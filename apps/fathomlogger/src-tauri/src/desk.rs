@@ -16,12 +16,13 @@ use fathomlogger_awards::{
 };
 use fathomlogger_core::{
     build_qso, chaser_csv, check_entry, contest_rates, find_duplicates, mhz_string, mobile_note,
-    qsl_cards, spawn_logbook, summit_chases, utc_from_ms, Band, BulkFix, CallHistory, Callsign,
-    ChangeKind, Changed as Revised, Chase, CheckPartial, ContactEdit, ContestDefinition,
-    ContestRates, ContestRules, ContestSession, Countries, EntryLine, FieldStanding, Happened,
-    Heard, HistoryHint, LogbookHandle, Multiplier, ProfileEdit, QslMark, QslRoute, QslSource, Qso,
-    QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile, SummitChase, SummitRef,
-    SyncState, SyncTarget, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
+    own_grid, qsl_cards, spawn_logbook, summit_chases, utc_from_ms, Band, BulkFix, CallHistory,
+    Callsign, ChangeKind, Changed as Revised, Chase, CheckPartial, ContactEdit, ContestDefinition,
+    ContestRates, ContestRules, ContestSession, Counted, CountedRule, Countries, EntryLine,
+    FieldStanding, Happened, Heard, HistoryHint, LogbookHandle, Multiplier, ProfileEdit, QslMark,
+    QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile,
+    SummitChase, SummitRef, SyncState, SyncTarget, UtcDate, UtcTime, WorkedSet,
+    DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -42,6 +43,27 @@ const AWARDS: [(&str, AwardId, bool); 7] = [
     ("Parks hunted (POTA)", AwardId::PotaHunter, false),
     ("Parks activated (POTA)", AwardId::PotaActivator, false),
 ];
+
+/// Excluded contacts shown, oldest first. The count covers all.
+const EXCLUDED_ROWS: usize = 500;
+
+/// What the rule for counting leaves out, and what it can be set to.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CountedView {
+    total: usize,
+    excluded: usize,
+    rows: Vec<ExcludedRow>,
+    /// Station calls and own grids in the log.
+    stations: Vec<String>,
+    grids: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ExcludedRow {
+    why: &'static str,
+    row: Row,
+}
 
 /// What some of the contacts have worked.
 #[derive(Default)]
@@ -83,6 +105,8 @@ pub struct Desk {
     worked: Mutex<Option<Arc<Hunted>>>,
     /// What the operator hunts, and the confirmations that count toward it.
     hunt: Mutex<(Hunt, Vec<QslSource>)>,
+    /// Which contacts count toward awards, scores and needed spots.
+    counted: Mutex<CountedRule>,
     /// The contest session last asked for, with its contacts. Cleared with
     /// the worked cache.
     contest: Mutex<Option<(ContestSetup, ContestSession)>>,
@@ -1009,6 +1033,7 @@ impl Desk {
             logbook: spawn_logbook(db),
             path: path.to_path_buf(),
             worked: Mutex::new(None),
+            counted: Mutex::new(CountedRule::default()),
             hunt: Mutex::default(),
             contest: Mutex::new(None),
             from_log: Mutex::new(None),
@@ -1030,6 +1055,52 @@ impl Desk {
         *self.worked.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
 
+    /// Count only some contacts from now on, in awards, the scorecard and
+    /// needed spots. A rule that cannot be read changes nothing.
+    pub fn set_counted(&self, counted: &Counted) -> Result<CountedView, String> {
+        let rule = counted.rule().map_err(err)?;
+        {
+            let mut now = self.counted.lock().unwrap_or_else(|p| p.into_inner());
+            if *now != rule {
+                *now = rule.clone();
+                *self.worked.lock().unwrap_or_else(|p| p.into_inner()) = None;
+            }
+        }
+        let mut view = CountedView::default();
+        let (mut stations, mut grids) = (BTreeSet::new(), BTreeSet::new());
+        let contacts = self.logbook.contacts().map_err(err)?;
+        for qso in &contacts {
+            stations.extend(qso.station_call.as_ref().map(|c| c.as_str().to_string()));
+            grids.extend(own_grid(qso));
+            view.total += 1;
+            if let Some(why) = rule.excludes(qso) {
+                view.excluded += 1;
+                if view.rows.len() < EXCLUDED_ROWS {
+                    view.rows.push(ExcludedRow {
+                        why: why.as_str(),
+                        row: Row::from(qso),
+                    });
+                }
+            }
+        }
+        view.stations = stations.into_iter().collect();
+        view.grids = grids.into_iter().collect();
+        Ok(view)
+    }
+
+    fn counted(&self) -> CountedRule {
+        let rule = self.counted.lock().unwrap_or_else(|p| p.into_inner());
+        rule.clone()
+    }
+
+    /// [`Self::placed_contacts`] without those the operator does not count.
+    fn counted_contacts(&self) -> Result<(Vec<Qso>, usize), String> {
+        let rule = self.counted();
+        let mut contacts = self.logbook.contacts().map_err(err)?;
+        contacts.retain(|qso| rule.excludes(qso).is_none());
+        Ok(self.place(contacts))
+    }
+
     /// What the log holds toward the operator's hunt.
     pub fn hunted(&self) -> Result<Arc<Hunted>, String> {
         let mut cache = self.worked.lock().unwrap_or_else(|p| p.into_inner());
@@ -1046,17 +1117,22 @@ impl Desk {
         let countries = self.countries();
         let mut chases = BTreeSet::new();
         let mut homes = Homes::default();
+        let rule = self.counted();
         for mut qso in self.placed_contacts()?.0 {
-            if let Some(countries) = &countries {
-                countries.fill_region(&mut qso);
-            }
-            log.observe(&qso);
+            // These are about the station and today, whatever counts.
             calls.insert(qso.call.as_str().to_string());
-            marathon.observe(&qso, cq_country(countries.as_deref(), &qso).as_deref());
             homes.observe(&qso);
             if qso.qso_date >= today {
                 chases.extend(Chase::of(&qso));
             }
+            if rule.excludes(&qso).is_some() {
+                continue;
+            }
+            if let Some(countries) = &countries {
+                countries.fill_region(&mut qso);
+            }
+            log.observe(&qso);
+            marathon.observe(&qso, cq_country(countries.as_deref(), &qso).as_deref());
             let Some(part) = hunt.scope.part(qso.band, qso.mode.as_ref()) else {
                 continue;
             };
@@ -1091,13 +1167,13 @@ impl Desk {
     /// each mode group.
     pub fn scorecard(&self, sources: &[QslSource]) -> Result<ScorecardView, String> {
         let mut card = Scorecard::new();
-        for qso in self.logbook.contacts().map_err(err)? {
+        for qso in self.counted_contacts()?.0 {
             card.observe(&qso, qso.confirmed_by_any(sources));
         }
         let bands = card.bands().into_iter();
         let modes = card.modes().into_iter();
         Ok(ScorecardView {
-            total: TallyRow::new("Whole log", card.total()),
+            total: TallyRow::new("All", card.total()),
             bands: bands.map(|(b, t)| TallyRow::new(b.as_adif(), t)).collect(),
             modes: modes.map(|(m, t)| TallyRow::new(m.label(), t)).collect(),
         })
@@ -1106,7 +1182,7 @@ impl Desk {
     /// The parts of one of the lists that are not on the award board.
     fn list_slots(&self, id: ListId, sources: &[QslSource]) -> Result<AwardSlots, String> {
         let mut list = ListTracker::new(id);
-        let mut contacts = self.placed_contacts()?.0;
+        let mut contacts = self.counted_contacts()?.0;
         if let Some(countries) = self.countries() {
             contacts.iter_mut().for_each(|q| countries.fill_region(q));
         }
@@ -1141,7 +1217,7 @@ impl Desk {
             _ => return Err(format!("no list for {award}")),
         };
         let mut tracker = AwardTracker::new();
-        for qso in self.placed_contacts()?.0 {
+        for qso in self.counted_contacts()?.0 {
             tracker.observe(&qso, qso.confirmed_by_any(sources));
         }
         let bands = tracker.bands();
@@ -1194,7 +1270,7 @@ impl Desk {
     /// per band, per mode group and for VUCC band by band.
     pub fn awards(&self, sources: &[QslSource]) -> Result<AwardBoard, String> {
         let mut tracker = AwardTracker::new();
-        let (contacts, from_calls) = self.placed_contacts()?;
+        let (contacts, from_calls) = self.counted_contacts()?;
         for qso in contacts {
             tracker.observe(&qso, qso.confirmed_by_any(sources));
         }
@@ -1263,7 +1339,7 @@ impl Desk {
     pub fn marathon(&self, today: UtcDate) -> Result<Vec<MarathonYear>, String> {
         let countries = self.countries();
         let mut marathon = Marathon::new();
-        for qso in self.placed_contacts()?.0 {
+        for qso in self.counted_contacts()?.0 {
             marathon.observe(&qso, cq_country(countries.as_deref(), &qso).as_deref());
         }
         Ok((0..MARATHON_YEARS)
@@ -1314,15 +1390,18 @@ impl Desk {
     /// record has none, and how many contacts that changed. For counting
     /// only: never save these.
     fn placed_contacts(&self) -> Result<(Vec<Qso>, usize), String> {
-        let mut contacts = self.logbook.contacts().map_err(err)?;
+        Ok(self.place(self.logbook.contacts().map_err(err)?))
+    }
+
+    fn place(&self, mut contacts: Vec<Qso>) -> (Vec<Qso>, usize) {
         let Some(countries) = self.countries() else {
-            return Ok((contacts, 0));
+            return (contacts, 0);
         };
         let placed = contacts
             .iter_mut()
             .filter_map(|qso| countries.fill(qso).then_some(()))
             .count();
-        Ok((contacts, placed))
+        (contacts, placed)
     }
 
     fn log_changed(&self) {
@@ -3106,6 +3185,62 @@ mod tests {
             desk.worked()
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_counted_contacts_reach_awards_scores_and_needs() {
+        let dir = scratch("counted");
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("in.adi");
+        let contact = |call: &str, own: &str, mine: &str, theirs: &str| {
+            format!(
+                "<CALL:{}>{call}<STATION_CALLSIGN:{}>{own}<MY_GRIDSQUARE:4>{mine}<GRIDSQUARE:4>{theirs}\
+                 <QSO_DATE:8>20260102<TIME_ON:4>1200<BAND:3>20M<MODE:2>CW<EOR>",
+                call.len(),
+                own.len()
+            )
+        };
+        let text = contact("K1ABC", "N0CALL", "FN31", "FN31")
+            + &contact("K1ABD", "N0CALL", "FN42", "FN42")
+            + &contact("K1AMXT", "K1AMXT", "FN31", "FN20");
+        std::fs::write(&file, text).unwrap();
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        desk.import(&file).unwrap();
+        let grids = || desk.worked().unwrap().grids.into_iter().collect::<Vec<_>>();
+        assert_eq!(grids(), ["FN20", "FN31", "FN42"]);
+
+        let mut counted = Counted {
+            station: "N0CALL".into(),
+            ..Counted::default()
+        };
+        let view = desk.set_counted(&counted).unwrap();
+        assert_eq!((view.total, view.excluded), (3, 1));
+        assert_eq!(view.rows[0].why, "another station call");
+        assert_eq!(view.stations, ["K1AMXT", "N0CALL"]);
+        assert_eq!(grids(), ["FN31", "FN42"]);
+        counted.grid = "FN31".into();
+        assert_eq!(desk.set_counted(&counted).unwrap().excluded, 2);
+        assert_eq!(grids(), ["FN31"]);
+        let worked = |board: AwardBoard| {
+            let rows = board.rows.iter();
+            rows.filter(|r| r.name.starts_with("Grids"))
+                .map(|r| r.worked)
+                .sum::<usize>()
+        };
+        assert_eq!(worked(desk.awards(&[]).unwrap()), 1);
+        let card = serde_json::to_value(desk.scorecard(&[]).unwrap()).unwrap();
+        assert_eq!(card["total"]["contacts"], 1);
+        // The log still knows every station.
+        assert_eq!(desk.hunted().unwrap().calls.len(), 3);
+        assert_eq!(desk.search("K1AMXT", 5).unwrap().len(), 1);
+
+        counted.grid = "nowhere".into();
+        assert!(desk.set_counted(&counted).is_err());
+        assert_eq!(grids(), ["FN31"]);
+        desk.set_counted(&Counted::default()).unwrap();
+        assert_eq!(grids().len(), 3);
+        drop(desk);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

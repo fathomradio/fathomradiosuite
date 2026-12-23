@@ -1,5 +1,6 @@
 import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
+import { ALL_COUNT, countedText, readCounted, saveCounted } from "./counted.ts"
 import { ChaserPanel } from "./ChaserPanel.tsx"
 import { BandMap } from "./BandMap.tsx"
 import { BANDS, bandOf, onBand } from "./bandmap.ts"
@@ -19,6 +20,7 @@ import {
   type QslSource,
   type SlotAward,
   type Backend,
+  type CountedView,
   type CabrilloHeader,
   type CallAids,
   type CountryFile,
@@ -493,7 +495,9 @@ export function App({ backend }: { backend: Backend }) {
     if (awards) return
     quietUntil.current = Infinity
     let live = true
-    backend.setHunt(rules.hunt, readQslSources())
+    backend.setCounted(readCounted(localStorage))
+      .catch((e) => setStatus(String(e)))
+      .then(() => backend.setHunt(rules.hunt, readQslSources()))
       .catch((e) => setStatus(String(e)))
       // The list with the new marks may arrive just after the answer.
       .finally(() => { if (live) quietUntil.current = Date.now() + 1000 })
@@ -2174,7 +2178,7 @@ function readQslSources(): QslSource[] {
 const AWARD_VIEW_KEY = "fathomlogger.awards.view"
 type AwardView = "scorecard" | "total" | "band" | "mode" | "needed" | "marathon"
 const AWARD_VIEWS: readonly (readonly [AwardView, string])[] = [
-  ["total", "Whole log"],
+  ["total", "All bands and modes"],
   ["scorecard", "Scorecard"],
   ["band", "By band"],
   ["mode", "By mode"],
@@ -2200,7 +2204,66 @@ function workedConfirmed(worked: number, confirmed: number | null, granted: numb
  * A slot is confirmed when any contact for it was confirmed by a source the
  * operator counts. VUCC is counted band by band from 6 m up.
  */
-function AwardsPanel({ backend, logged, onContact }: { backend: Backend; logged: number; onContact: (id: number) => void }) {
+/** Choose which contacts count, and show the ones that do not. */
+function CountedRule({ backend, logged, onCounted, onContact }: { backend: Backend; logged: number; onCounted: () => void; onContact: (id: number) => void }) {
+  const [counted, setCounted] = useState(() => readCounted(localStorage))
+  const [view, setView] = useState<CountedView | null>(null)
+  const [problem, setProblem] = useState("")
+  useEffect(() => {
+    let live = true
+    backend.setCounted(counted).then(
+      (next) => {
+        if (!live) return
+        saveCounted(localStorage, counted)
+        setProblem("")
+        setView(next)
+        onCounted()
+      },
+      (e) => live && setProblem(`${e}. The last rule that worked still counts.`),
+    )
+    return () => { live = false }
+  }, [backend, counted, logged, onCounted])
+  const text = countedText(counted)
+  return (
+    <details className="rounded border border-line px-2 py-1">
+      <summary className="cursor-pointer">{text ? `Counting only contacts ${text}` : "Counting every contact"}{view && view.excluded > 0 ? `. ${view.excluded} of ${view.total} left out` : ""}</summary>
+      <div className="mt-2 flex flex-wrap items-end gap-3 text-xs text-muted">
+        <label className="flex flex-col gap-1">Station call
+          <input className={cn(FIELD, "h-7 w-32 uppercase")} list="counted-stations" autoComplete="off" spellCheck={false} value={counted.station} onChange={(e) => setCounted({ ...counted, station: e.target.value })} />
+        </label>
+        <label className="flex flex-col gap-1">My grid starts with
+          <input className={cn(FIELD, "h-7 w-28 uppercase")} list="counted-grids" autoComplete="off" spellCheck={false} maxLength={6} value={counted.grid} onChange={(e) => setCounted({ ...counted, grid: e.target.value })} />
+        </label>
+        <label className="flex flex-col gap-1">From this UTC time on
+          <input type="datetime-local" className={cn(FIELD, "h-7")} value={counted.since} onChange={(e) => setCounted({ ...counted, since: e.target.value })} />
+        </label>
+        <Button size="sm" variant="ghost" disabled={!text} onClick={() => setCounted(ALL_COUNT)}>Count every contact</Button>
+        <datalist id="counted-stations">{view?.stations.map((s) => <option key={s} value={s} />)}</datalist>
+        <datalist id="counted-grids">{view?.grids.map((g) => <option key={g} value={g} />)}</datalist>
+      </div>
+      {problem && <p role="alert" className="mt-1 text-amber">{problem}</p>}
+      {view && view.excluded > 0 && (
+        <>
+          <ul aria-label="Contacts left out" className="mt-2 max-h-40 overflow-auto">
+            {view.rows.map(({ row, why }) => (
+              <li key={row.id}>
+                <button type="button" className="font-mono underline" onClick={() => onContact(row.id)}>{row.call}</button>{" "}
+                <span className="font-mono">{row.date} {row.time} {row.band} {row.mode}</span> <span className="text-xs text-muted">{why}</span>
+              </li>
+            ))}
+          </ul>
+          {view.rows.length < view.excluded && <p className="text-xs text-muted">The first {view.rows.length} of {view.excluded}.</p>}
+        </>
+      )}
+      <p className="my-1 text-xs text-muted">This decides awards, the scorecard, the marathon and which spots are needed. The log and contests stay as they are.</p>
+    </details>
+  )
+}
+
+function AwardsPanel({ backend, logged: saved, onContact }: { backend: Backend; logged: number; onContact: (id: number) => void }) {
+  // Goes up when something else counts, so every view asks again.
+  const [logged, setLogged] = useState(0)
+  const onCounted = useCallback(() => setLogged((n) => n + 1), [])
   const [sources, setSources] = useState<QslSource[]>(readQslSources)
   const [view, setView] = useState<AwardView>(readAwardView)
   const [board, setBoard] = useState<AwardBoard | null>(null)
@@ -2238,6 +2301,7 @@ function AwardsPanel({ backend, logged, onContact }: { backend: Backend; logged:
   }
   return (
     <div className="flex flex-col gap-3 text-sm">
+      <CountedRule backend={backend} logged={saved} onCounted={onCounted} onContact={onContact} />
       <fieldset className="flex flex-wrap gap-3">
         <legend className="mb-1 text-xs text-muted">Count confirmations from</legend>
         {QSL_SOURCES.map(([source, label]) => (
@@ -2295,7 +2359,7 @@ function AwardsPanel({ backend, logged, onContact }: { backend: Backend; logged:
           : view === "needed"
           ? "C is confirmed and W is worked but not confirmed, on that band."
           : view === "marathon"
-          ? "The score is countries + CQ zones worked in a UTC year, on 160 to 6 m. Satellite, repeater, /MM and /AM contacts do not count. The rules have no image class, so image contacts count in all modes only. Contacts from more than one location count together here, but not in an entry."
+          ? "The score is countries + CQ zones worked in a UTC year, on 160 to 6 m. Satellite, repeater, /MM and /AM contacts do not count. The rules have no image class, so image contacts count in all modes only. Contacts from more than one location count together here unless you choose a grid above, but not in an entry."
           : view === "total"
           ? "Grids count every band. VUCC counts each band from 6 m up on its own, and satellite contacts (PROP_MODE SAT) only toward the satellite award. Granted is credit a sponsor's report gave (CREDIT_GRANTED); import the report as ADIF. POTA credit comes from log uploads, so parks show worked only."
           : "Each cell is worked / confirmed, plus any granted by a credit report. A confirmation counts only on the band or mode it was made on. POTA shows worked only."}

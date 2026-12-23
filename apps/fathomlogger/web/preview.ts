@@ -601,7 +601,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       }
       const by = (names: string[], key: (r: Row) => string) =>
         names.map((n) => line(n, rows.filter((r) => key(r) === n))).filter((t) => t.contacts)
-      return { total: line("Whole log", rows), bands: by(BANDS.map(([b]) => b), (r) => r.band), modes: by(["CW", "Phone", "Digital"], modeGroup) }
+      return { total: line("All", rows), bands: by(BANDS.map(([b]) => b), (r) => r.band), modes: by(["CW", "Phone", "Digital"], modeGroup) }
     },
     marathon: async () => [],
     pickFile: async (kind) => (kind === "activationKey" ? "preview.key" : null),
@@ -733,6 +733,13 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       showBus()
     },
     async setHunt() {},
+    async setCounted({ station, grid }) {
+      // The preview only shows what would be left out. Its awards count everything.
+      const wanted = station.trim().toUpperCase()
+      const out = rows.filter((r) => wanted && r.station.toUpperCase() !== wanted).map((r) => ({ why: r.station ? "another station call" : "no station call in the record", row: plain(r) }))
+      if (grid && !/^[A-R]{1,2}/i.test(grid)) throw `invalid grid \`${grid}\``
+      return { total: rows.length, excluded: out.length, rows: out, stations: [...new Set(rows.map((r) => r.station).filter(Boolean))].sort(), grids: [] }
+    },
     async setBusSpots(on) {
       const spots = on ? previewSpots(now().getTime()) : []
       // As if the operator picked the first one in FathomCW.

@@ -509,6 +509,19 @@ fn set_hunt(
     renew_needs(&app, &desk, &link);
 }
 
+/// Count only some contacts in awards, the scorecard and needed spots.
+#[tauri::command(async)]
+fn set_counted(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    counted: fathomlogger_core::Counted,
+) -> Result<desk::CountedView, String> {
+    let view = desk.set_counted(&counted)?;
+    renew_needs(&app, &desk, &link);
+    Ok(view)
+}
+
 #[tauri::command]
 fn set_bus_spots(app: tauri::AppHandle, link: State<'_, Link>, on: bool) {
     let view = {
@@ -774,6 +787,7 @@ fn main() {
             clear_spots,
             bus_view,
             set_hunt,
+            set_counted,
             set_bus_spots,
             set_history,
             activity,

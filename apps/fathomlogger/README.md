@@ -152,6 +152,10 @@ compares bands and modes and shows the farthest and nearest contact on each.
 Choose a distance to open its contact. Distances need both grids in the
 contact.
 
+Open **Counting every contact** in Awards to count only those made with one station
+call, from one grid or since a UTC time. It also decides which spots are needed.
+What is left out is listed with the reason. The log itself does not change.
+
 ## DX cluster
 
 In the desktop window, open Settings → Spots, enter a trusted cluster's

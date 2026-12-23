@@ -3,6 +3,7 @@
 // browser (the dev server or the UI tests) the page uses a preview log that
 // lives in memory and says so on screen.
 
+import type { Counted } from "./counted.ts"
 import type { BusView, SpotRow } from "./bus.ts"
 import type { Hunt } from "./rules.ts"
 import type { EntryFields } from "./entry.ts"
@@ -31,6 +32,9 @@ export type Row = {
   /** The satellite's name, `SAT` when the record does not name it, or empty. */
   satellite?: string
 }
+
+/** What does not count, oldest first, and what the rule can be set to. */
+export type CountedView = { total: number; excluded: number; rows: { why: string; row: Row }[]; stations: string[]; grids: string[] }
 
 /** A contact with a station on a summit. `again` means the summit was already worked that UTC day. */
 export type ChaseRow = { row: Row; summit: string; own: string; again: boolean; note: string }
@@ -518,6 +522,8 @@ export interface Backend {
   clearSpots(): Promise<void>
   setBusSpots(on: boolean): Promise<void>
   /** What the spot list marks as needed, and which confirmations count. */
+  /** Rejects a rule that cannot be read, and the one before stays. */
+  setCounted(counted: Counted): Promise<CountedView>
   setHunt(hunt: Hunt, sources: QslSource[]): Promise<void>
   /** Forget a contact another app asked to open. */
   dropDraft(id: string): Promise<void>
@@ -659,6 +665,7 @@ async function tauriBackend(): Promise<Backend> {
     postSpot: (session, call, freqHz, note) => invoke("post_spot", { session, call, freqHz, note }),
     clearSpots: () => invoke("clear_spots"),
     dropDraft: (id) => invoke("drop_draft", { id }),
+    setCounted: (counted) => invoke("set_counted", { counted }),
     setHunt: (hunt, sources) => invoke("set_hunt", { hunt, sources }),
     setBusSpots: (on) => invoke("set_bus_spots", { on }),
     setHistory: (on) => invoke("set_history", { on }),

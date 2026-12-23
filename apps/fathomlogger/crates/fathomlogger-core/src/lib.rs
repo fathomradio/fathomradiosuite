@@ -15,6 +15,7 @@ mod callaids;
 mod callsign;
 mod chaser;
 mod contest;
+mod counted;
 mod country;
 mod edit;
 mod entry;
@@ -52,6 +53,7 @@ pub use contest::{
     BandChangeLimit, ContestDefinition, ContestRules, ContestScore, ContestSession, DupeScope,
     EntryPreview, Multiplier, MultiplierRule, MultiplierScope,
 };
+pub use counted::{own_grid, Counted, CountedRule, Excluded};
 pub use country::{mobile_note, Countries};
 pub use edit::ContactEdit;
 pub use entry::{
