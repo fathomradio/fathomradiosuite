@@ -125,6 +125,7 @@ export function preview(): Backend {
           const [state, repeat] = over ? ["complete" as const, message % 3 === 0] : ["receiving" as const, false]
           hear({ type: "navtex", message, title: `${about} | ${state}${repeat ? " | repeat" : ""}`, text: over ? WARNING : WARNING.split("\n")[0]!, state, repeat, started_ms: began + message * 10_000 })
         }
+        if (reading.kind === "pages" && at % 40 === 0) hear({ type: "page", title: "1234567 | function 3 | 1200 baud", text: "TEST ONLY. N0CALL calling K1ABC", at_ms: Date.now() })
         for (const s of chosen) hear({ type: "text", id: s.id, text: s.text[at % s.text.length]!, at_ms: Date.now() })
       }, 83)
     },

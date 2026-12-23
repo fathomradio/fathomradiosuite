@@ -23,6 +23,7 @@ pub mod macros;
 pub mod mail;
 mod navtex;
 pub mod packet;
+mod pocsag;
 pub mod send;
 pub mod split;
 

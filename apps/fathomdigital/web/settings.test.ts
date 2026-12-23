@@ -49,3 +49,9 @@ test("safety broadcasts are read at their usual place and never sent", () => {
   assert.match(whyNotSend(s, "TEST")!, /only received/)
   assert.equal(orderOf(s, "TEST"), null)
 })
+
+test("pages are received and never sent", () => {
+  const s = { ...DEFAULTS, mode: "pocsag", output: { kind: "default" as const } }
+  assert.deepEqual(readingOf(s), { kind: "pages" })
+  assert.equal(orderOf(s, "hello"), null)
+})

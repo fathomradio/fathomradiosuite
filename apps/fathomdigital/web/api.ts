@@ -8,6 +8,7 @@ export type Reading =
   | { kind: "find_rtty" }
   | { kind: "one"; mode: string; center_hz: number | null; shift_hz: number | null; reverse: boolean }
   | { kind: "packet"; mode: string }
+  | { kind: "pages" }
   | { kind: "periods"; mode: string; depth: Depth }
   | { kind: "broadcast"; mode: string; center_hz: number | null; reverse: boolean }
 
@@ -29,6 +30,7 @@ export type Heard =
   | { type: "period"; mode: string; start_ms: number; width_hz: number; messages: Message[]; left_out: boolean }
   /** The same `message` comes again when there is more of it. */
   | { type: "navtex"; message: number; title: string; text: string; state: "receiving" | "complete" | "incomplete"; repeat: boolean; started_ms: number }
+  | { type: "page"; title: string; text: string; at_ms: number }
   | { type: "gap"; samples: number }
   | { type: "retuned" }
   | { type: "ended"; why: string | null }

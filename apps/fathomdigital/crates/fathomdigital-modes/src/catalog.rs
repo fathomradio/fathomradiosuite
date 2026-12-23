@@ -2,6 +2,7 @@ use fathomdigital_core::{ModeDecoder, ModeEncoder, ModeError, ModeFamily, ModeIn
 
 use crate::ft::{FtDecoder, FtEncoder, FtMode, USUAL_HZ};
 use crate::packet::audio::{PacketDecoder, PacketEncoder, PacketSpeed};
+use crate::pocsag::{PocsagDecoder, PocsagEncoder, PocsagSpeed};
 use crate::psk::{PskConfig, PskDecoder, PskEncoder, PskSpeed};
 use crate::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed};
 use crate::sitor::{SitorConfig, SitorDecoder, SitorEncoder};
@@ -519,9 +520,9 @@ const CATALOG: &[ModeInfo] = &[
         "pocsag",
         ModeFamily::Utility,
         "POCSAG",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         0.0,
-        "Radio Paging Code No. 1",
+        "ITU-R M.584",
     ),
 ];
 
@@ -539,6 +540,9 @@ pub fn open_decoder(id: &str) -> Result<Box<dyn ModeDecoder>, ModeError> {
     }
     if let Some(id) = sitor_id(id) {
         return Ok(Box::new(SitorDecoder::named(id, SitorConfig::default())));
+    }
+    if id == "pocsag" {
+        return Ok(Box::new(PocsagDecoder::default()));
     }
     match packet_speed(id) {
         Some(speed) => Ok(Box::new(PacketDecoder::new(speed))),
@@ -560,6 +564,10 @@ pub fn open_encoder(id: &str) -> Result<Box<dyn ModeEncoder>, ModeError> {
     }
     if let Some(id) = sitor_id(id) {
         return Ok(Box::new(SitorEncoder::new(id, SitorConfig::default())));
+    }
+    if id == "pocsag" {
+        let speed = PocsagSpeed::Baud1200;
+        return Ok(Box::new(PocsagEncoder { speed }));
     }
     match packet_speed(id) {
         Some(speed) => Ok(Box::new(PacketEncoder::new(speed))),

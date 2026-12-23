@@ -137,6 +137,26 @@ Use upper sideband with the dial 1.7 kHz below the station, for example 516.3 kH
 
 **Do not rely on this for safety at sea.** It is not an approved receiver.
 
+### POCSAG
+
+`decode` and `listen` take `--mode pocsag`, for amateur paging and other networks that you may receive. It is written from ITU-R Recommendation M.584-2. The speed, 512, 1200 or 2400 baud, and the polarity are found without a setting. FathomDigital only receives pages, and it keeps none.
+
+```sh
+cargo run -p fathomdigital-cli -- listen --mode pocsag
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/pocsag.wav --mode pocsag
+```
+
+```text
+1234567 | function 3 | 1200 baud | TEST ONLY. N0CALL DE K1ABC: a message that is longer than one batch, to see that it goes on past the synchronization codeword in the middle of it. 73
+1000 | function 0 | 1200 baud | 0123456789-U[5]
+2097142 | function 1 | 1200 baud | no message
+5 | function 2 | 1200 baud | K1ABD
+```
+
+Take the audio from the FM receiver's data or discriminator output. A speaker output usually cuts the low frequencies that the bits need. Function 0 is read as digits and the others as text. `--as numeric` or `--as text` is for a network that does otherwise. A lost character is printed as `*`.
+
+Pages are often private, and in many places the law forbids receiving or passing on those that are meant for others.
+
 ### FT8 and FT4
 
 `decode`, `listen` and `encode` take `--mode ft8` and `--mode ft4`. Both are written from the authors' article in QEX, July/August 2020, and the tables they placed in the public domain.

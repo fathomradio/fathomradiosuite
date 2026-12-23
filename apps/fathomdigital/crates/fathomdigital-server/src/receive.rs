@@ -18,6 +18,8 @@ use fathomdigital_modes::ft::{FtEncoder, FtMode};
 use fathomdigital_modes::navtex::{self, NavtexReceiver};
 use fathomdigital_modes::packet::audio::PacketDemodulator;
 use fathomdigital_modes::packet::{self, describe};
+use fathomdigital_modes::pocsag;
+use fathomdigital_modes::pocsag::{PocsagEncoder, PocsagReceiver, PocsagSpeed, Sent};
 use fathomdigital_modes::psk::{PskConfig, PskDecoder, PskEncoder, PskSpeed};
 use fathomdigital_modes::psk_find::PskFinder;
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed};
@@ -78,6 +80,8 @@ pub enum Reading {
         /// `fast`, `normal` or `deep`.
         depth: String,
     },
+    /// POCSAG pages at any speed. There is no way to send them.
+    Pages,
     /// The messages of `navtex`, or the text of `sitor-b`. These are safety
     /// broadcasts, so there is no way to send them.
     Broadcast {
@@ -171,6 +175,13 @@ pub enum Heard {
         repeat: bool,
         started_ms: i64,
     },
+    /// A POCSAG page.
+    Page {
+        /// The pager, and what is wrong with the page.
+        title: String,
+        text: String,
+        at_ms: i64,
+    },
     /// Audio went missing.
     Gap {
         samples: u64,
@@ -195,6 +206,7 @@ enum Reader {
     Packet(Box<PacketDemodulator>, packet::Receiver),
     Periods(FtMode, PeriodReader),
     Navtex(Box<NavtexReceiver>),
+    Pages(PocsagReceiver),
 }
 
 /// Turns audio into spectrum lines and text.
@@ -296,6 +308,11 @@ impl Ear {
                 navtex.push(samples, rate, at_ms, &mut messages)?;
                 out.extend(messages.into_iter().map(navtex_message));
             }
+            Reader::Pages(pocsag) => {
+                let mut pages = Vec::new();
+                pocsag.push(samples, rate, &mut pages)?;
+                out.extend(pages.iter().map(|page| page_of(page, at_ms)));
+            }
             Reader::Periods(mode, periods) => {
                 periods.push(samples, rate, at_ms);
                 for read in periods.take() {
@@ -347,6 +364,11 @@ impl Ear {
                 let mut messages = Vec::new();
                 navtex.reset(at_ms, &mut messages);
                 out.extend(messages.into_iter().map(navtex_message));
+            }
+            Reader::Pages(pocsag) => {
+                let mut pages = Vec::new();
+                pocsag.reset(&mut pages);
+                out.extend(pages.iter().map(|page| page_of(page, at_ms)));
             }
         }
         self.spectrum = None;
@@ -456,6 +478,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
     Ok(match reading {
         Reading::FindPsk => Reader::Psk(Box::default()),
         Reading::FindRtty => Reader::Rtty(Box::default()),
+        Reading::Pages => Reader::Pages(PocsagReceiver::new()),
         Reading::Packet { mode } => {
             let speed = packet_speed(mode).ok_or_else(|| format!("{mode} is not a packet mode"))?;
             Reader::Packet(
@@ -516,6 +539,14 @@ fn broadcast(mode: &str, config: &SitorConfig) -> Heard {
         width_hz: SitorConfig::WIDTH_HZ,
         snr_db: None,
         reversed: config.reverse,
+    }
+}
+
+fn page_of(page: &pocsag::Page, at_ms: i64) -> Heard {
+    Heard::Page {
+        title: page.title(),
+        text: page.text(),
+        at_ms,
     }
 }
 
@@ -636,7 +667,7 @@ impl Receiver {
             };
             let why = result.err().filter(|_| !run.stopped());
             // A message that was coming in is over.
-            if matches!(ear.reader, Reader::Navtex(_)) {
+            if matches!(ear.reader, Reader::Navtex(_) | Reader::Pages(_)) {
                 ear.reset();
                 ear.take().into_iter().for_each(&mut sink);
             }
@@ -799,6 +830,8 @@ impl Run {
         let count = rate.hz() as usize / 20;
         let broadcast = test_broadcast(rate).map_err(|e| e.to_string())?;
         let mut broadcast = broadcast.chunks_exact(count).cycle();
+        let pages = test_pages(rate).map_err(|e| e.to_string())?;
+        let mut pages = pages.chunks_exact(count).cycle();
         let mut periods: Option<(FtMode, Vec<f32>)> = None;
         for block in samples.chunks_exact(count).cycle() {
             if self.stopped() {
@@ -825,6 +858,9 @@ impl Run {
                 self.hear(ear, &block, rate, sink)?;
             } else if matches!(ear.reader, Reader::Navtex(_)) {
                 let block = broadcast.next().unwrap_or(block);
+                self.hear(ear, block, rate, sink)?;
+            } else if matches!(ear.reader, Reader::Pages(_)) {
+                let block = pages.next().unwrap_or(block);
                 self.hear(ear, block, rate, sink)?;
             } else {
                 self.hear(ear, block, rate, sink)?;
@@ -889,6 +925,30 @@ fn test_broadcast(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
     for sample in &mut pcm {
         x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         *sample = 0.1 * *sample + 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
+    }
+    Ok(pcm)
+}
+
+/// Made-up pages with a pause after them, in noise.
+fn test_pages(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
+    let sent = [
+        (1_234_567, 3, "TEST ONLY. N0CALL calling K1ABC"),
+        (1_000, 0, "0123 456-789"),
+        (2_001, 1, ""),
+    ];
+    let sent = sent.map(|(address, function, text)| Sent {
+        address,
+        function,
+        text,
+    });
+    let speed = PocsagSpeed::Baud1200;
+    let mut pcm = Vec::new();
+    PocsagEncoder { speed }.pages(&sent, rate, &mut pcm)?;
+    pcm.resize(pcm.len() + 3 * rate.hz() as usize, 0.0);
+    let mut x = 1u32;
+    for sample in &mut pcm {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *sample = 0.2 * *sample + 0.05 * (x as f32 / u32::MAX as f32 - 0.5);
     }
     Ok(pcm)
 }
@@ -1090,6 +1150,27 @@ mod tests {
         for mode in ["navtex", "sitor-b"] {
             assert!(Keyboard::new(mode, None, None, false).is_err());
         }
+    }
+
+    #[test]
+    fn pages_are_read_and_cannot_be_sent() {
+        let rate = SampleRate::HZ_12K;
+        let mut ear = Ear::new(&Reading::Pages).unwrap();
+        for block in test_pages(rate).unwrap().chunks(600) {
+            ear.push(block, rate).unwrap();
+        }
+        let pages: Vec<(String, String)> = ear
+            .take()
+            .into_iter()
+            .filter_map(|h| match h {
+                Heard::Page { title, text, .. } => Some((title, text)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pages.len(), 3, "{pages:?}");
+        assert_eq!(pages[0].1, "TEST ONLY. N0CALL calling K1ABC");
+        assert_eq!(pages[2].0, "2001 | function 1 | 1200 baud | no message");
+        assert!(Keyboard::new("pocsag", None, None, false).is_err());
     }
 
     #[test]

@@ -125,7 +125,7 @@ A Winlink session is connect, transfer, disconnect over whichever path the opera
 | SITOR-B | ITU-R M.476-5 and M.625-4. 7-bit codes, 100 baud. In tree: `sitor.rs`. Receive only. The selective form, addressed to one ship, is not read | `sitor-b` |
 | ALE 2G | MIL-STD-188-141, 8-FSK | `ale-2g` |
 | WEFAX | WMO HF facsimile, IOC 576, 120 lines per minute, APT tones | `wefax` |
-| POCSAG | Radio Paging Code No. 1. 512, 1200, and 2400 baud, BCH(31,21), from a discriminator baseband | `pocsag` |
+| POCSAG | ITU-R M.584-2, radio paging code No. 1. 512, 1200 and 2400 baud, BCH(31,21), from a discriminator baseband. In tree: `pocsag.rs`. Receive only | `pocsag` |
 
 HF WEFAX is in scope. NOAA weather-satellite APT is a related public facsimile format and waits until HF WEFAX is in tree; it is not a separate catalog row yet.
 

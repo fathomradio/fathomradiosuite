@@ -6,6 +6,7 @@ use std::io::Write;
 use crate::ft::{FtOptions, FtReader};
 use crate::listen::Listener;
 use crate::navtex::{self, NavtexReader};
+use crate::pocsag::PocsagReader;
 use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, ModeError, SampleRate};
 use fathomdigital_modes::psk::{PskConfig, PskDecoder, PskEncoder};
 use fathomdigital_modes::psk_find::{PskFinder, PskSignal};
@@ -25,7 +26,8 @@ pub(crate) const MODE_USAGE: &str =
               --mode psk31|qpsk31|... [--center 1000] [--reverse]
               --mode ft8|ft4 [--depth fast|normal|deep], and [--center 1525] for encode
               --mode sitor-b [--center 1700] [--reverse], to receive only
-              --mode navtex [--center 1700] [--reverse] [--messages FOLDER], to receive only\n";
+              --mode navtex [--center 1700] [--reverse] [--messages FOLDER], to receive only
+              --mode pocsag [--as numeric|text], to receive only\n";
 
 /// Rate of a file `encode` writes.
 const ENCODE_RATE: SampleRate = SampleRate::HZ_8K;
@@ -107,6 +109,7 @@ pub(crate) enum Reader {
     /// The messages of whole periods.
     Ft(FtReader),
     Navtex(Box<NavtexReader>),
+    Pocsag(PocsagReader),
 }
 
 /// What `--find` looks for.
@@ -214,6 +217,9 @@ impl Reader {
             };
             return Ok((reader, rest));
         }
+        if let Some((reader, rest)) = PocsagReader::take(args, live)? {
+            return Ok((Self::Pocsag(reader), rest));
+        }
         let Some(at) = args.iter().position(|arg| arg == "--find") else {
             let (mode, rest) = ModeOptions::take(args)?;
             return Ok((Self::One(mode.decoder()), rest));
@@ -255,6 +261,7 @@ impl Listener for Reader {
             Self::Find(finder, signals) => signals.print(finder.push(samples, rate)?, out),
             Self::Ft(reader) => reader.push(samples, rate, out),
             Self::Navtex(reader) => reader.push(samples, rate, out),
+            Self::Pocsag(reader) => reader.push(samples, rate, out),
         }
     }
 
@@ -267,6 +274,7 @@ impl Listener for Reader {
             Self::Find(finder, signals) => signals.print(finder.reset(), out),
             Self::Ft(reader) => reader.reset(out),
             Self::Navtex(reader) => reader.reset(out),
+            Self::Pocsag(reader) => reader.reset(out),
         }
     }
 
@@ -279,6 +287,7 @@ impl Listener for Reader {
             }
             Self::Ft(reader) => reader.finish(out),
             Self::Navtex(reader) => reader.finish(out),
+            Self::Pocsag(reader) => reader.finish(out),
         }
     }
 }

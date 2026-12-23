@@ -20,8 +20,9 @@ export type Row = {
   octets?: number[]
   /** How much later than usual a message of a period started, in seconds. */
   dtS?: number
-  /** A NAVTEX message, and what is known about it. */
+  /** A NAVTEX message. */
   message?: number
+  /** What is known about a NAVTEX message or a page. */
   title?: string
 }
 
@@ -72,6 +73,8 @@ export function hear(state: Decodes, heard: Heard, now = Date.now()): Decodes {
       })
     case "navtex":
       return messageOf(state, heard)
+    case "page":
+      return add(state, { signal: null, atMs: heard.at_ms, hz: null, snrDb: null, mode: "pocsag", text: heard.text, title: heard.title, kind: "text", open: false })
     case "gap":
       return note({ ...state, rows: close(state.rows) }, now, `${heard.samples} samples of audio lost`)
     case "retuned":
