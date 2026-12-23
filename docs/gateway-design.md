@@ -122,9 +122,21 @@ CI cannot do these. Run them with the radio's transmitter off or on a dummy load
 5. Leave the Wi-Fi with the station computer. The controls should say that the address went away, and stay off after it returns.
 6. Remove the phone while it shows the dial. It should be out within a second or two.
 
+## Finding the station
+
+`--gateway-announce` lets a computer on the same network find the gateway, so nobody types an address. It is off by default. The gateway then answers Multicast DNS questions (RFC 6762 and RFC 6763) for `_fathom-station._tcp.local`, on the network of its own address only and only while it is open there.
+
+- An answer has the address and the port. There is no callsign, computer name or version in it.
+- `fathom-stationd nearby ADDRESS` asks on the network of this computer's `ADDRESS` and lists who answers. It asks nothing until it is run.
+- A program can only answer for the address its packet comes from, and only with a private one.
+- Anyone on the network could answer, so a found address is only a suggestion. Joining still needs the fingerprint to match, a code and the operator's yes.
+- It gives at most ten answers a second. It uses IPv4, and many guest and routed networks do not carry it. Typing the address or scanning the QR always works.
+
+`fathom_pairing::nearby` does both sides, so a club log can use it too.
+
 ## Left for later
 
-Finding the station on the network by itself (opt-in, and without a callsign), receive audio, waterfall, and club log sync, which will use this registry with its own role. A log invitation gives no radio control.
+Receive audio, waterfall, and club log sync, which will use this registry with its own role. A log invitation gives no radio control.
 
 ## Answers from the review
 

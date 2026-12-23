@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use fathom_ipc::wsjtx::DEFAULT_UDP_PORT;
 use fathom_ipc::RotatorLimits;
+use fathom_pairing::nearby::{find, Service};
 use fathom_rig::native::{Model, Options, Port, PROFILES};
 use fathom_rig::{Backend, RigOptions, RigctldConfig};
 use fathom_stationd::{start, ClockConfig, Config, RotatorConfig, DEFAULT_PANEL_PORT};
@@ -20,6 +21,9 @@ fn main() -> ExitCode {
     let mut args = env::args().skip(1).peekable();
     if args.next_if(|a| a == "gateway-link").is_some() {
         return gateway_link(args.collect());
+    }
+    if args.next_if(|a| a == "nearby").is_some() {
+        return nearby(args.collect());
     }
     if args.next_if(|a| a == "setup").is_some() {
         return setup(args.collect());
@@ -41,6 +45,35 @@ fn main() -> ExitCode {
         Err(err) => {
             eprintln!("fathom-stationd: {err}");
             ExitCode::from(2)
+        }
+    }
+}
+
+/// List the gateways that answer on the network of one of this computer's
+/// addresses.
+fn nearby(args: Vec<String>) -> ExitCode {
+    let own = match args.as_slice() {
+        [own] => own.parse::<std::net::IpAddr>().ok(),
+        _ => None,
+    };
+    let Some(own) = own else {
+        eprintln!("usage: fathom-stationd nearby ADDRESS\nADDRESS is this computer's own, such as 192.168.1.30");
+        return ExitCode::from(2);
+    };
+    match find(Service::Station, own, Duration::from_secs(3)) {
+        Ok(found) if found.is_empty() => {
+            println!("No station answered. It must run with --gateway-announce");
+            ExitCode::from(1)
+        }
+        Ok(found) => {
+            for addr in found {
+                println!("https://{addr}/");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("fathom-stationd: {err}");
+            ExitCode::from(1)
         }
     }
 }
@@ -190,6 +223,9 @@ fn run(config: Config) -> std::io::Result<()> {
                 Ok(addr) => eprintln!("Gateway for paired devices at https://{addr}/"),
                 Err(why) => eprintln!("The gateway is closed: {why}"),
             }
+            if let Some(why) = gateway.hidden() {
+                eprintln!("Other computers cannot find the gateway by themselves: {why}");
+            }
             // The link lets its reader accept devices, so it goes to a person
             // at a terminal and not into a log.
             if std::io::stderr().is_terminal() {
@@ -219,6 +255,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     let mut rotator_limits = None;
     let mut gateway = None;
     let mut gateway_dir = None;
+    let mut gateway_announce = false;
     let mut gateway_controls = None;
     let mut index = 0;
     while index < args.len() {
@@ -323,6 +360,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                 config.uplink_vfo = vfo;
             }
             "--gateway" => gateway = Some(parse_addr(&value(&args, &mut index, arg)?)?),
+            "--gateway-announce" => gateway_announce = true,
             "--gateway-dir" => gateway_dir = Some(value(&args, &mut index, arg)?),
             "--gateway-controls" => {
                 gateway_controls = Some(parse_addr(&value(&args, &mut index, arg)?)?);
@@ -357,13 +395,14 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     config.gateway = match gateway {
         Some(listen) => {
             let mut options = fathom_gateway::Options::at(listen, gateway_dir.map(Into::into))?;
+            options.announce = gateway_announce;
             options.controls = gateway_controls.unwrap_or(options.controls);
             if let Some(text) = options.problem() {
                 return Err(text);
             }
             Some(options)
         }
-        None if gateway_dir.is_some() || gateway_controls.is_some() => {
+        None if gateway_dir.is_some() || gateway_controls.is_some() || gateway_announce => {
             return Err("gateway options require --gateway ADDR".into());
         }
         None => None,
@@ -526,8 +565,12 @@ PTT is not sent, and the rigctl t command is not sent.
                        Off unless this flag is set. Devices never key
   --gateway-controls A Where you accept devices, on this computer only.
                        Default 127.0.0.1:7321
+  --gateway-announce   Let computers on that network find the gateway. It gives
+                       its address and port, and no name or callsign
   --gateway-dir DIR    Where paired devices are kept
   gateway-link         First argument. Print the link to those controls
+  nearby ADDRESS       First argument. List the gateways that answer on the
+                       network of this computer's ADDRESS
   --audio              Open the default capture and playback devices
   --audio-input NAME   Open this capture device instead
   --audio-output NAME  Open this playback device instead

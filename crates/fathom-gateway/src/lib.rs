@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
 
 use access::Access;
 use fathom_pairing::http::{lock, Listener};
+use fathom_pairing::nearby::{Announce, Service};
 use fathom_pairing::registry::Registry;
 use fathom_pairing::{identity, secret};
 use pages::{Controls, Devices, Lan, SharedAccess, SharedStation};
@@ -49,6 +50,9 @@ pub struct Options {
     pub controls: SocketAddr,
     /// Where devices, the password's hash and the TLS key are kept.
     pub dir: PathBuf,
+    /// Answer programs on that network that look for a station. Off unless
+    /// the operator asks.
+    pub announce: bool,
 }
 
 impl Options {
@@ -65,6 +69,7 @@ impl Options {
             dir: dir
                 .or_else(default_dir)
                 .ok_or("this user has no data folder; name one with --gateway-dir")?,
+            announce: false,
         })
     }
 
@@ -112,6 +117,7 @@ pub(crate) struct Shared {
     pub(crate) listen: SocketAddr,
     pub(crate) started: Instant,
     pub(crate) dir: PathBuf,
+    announce: bool,
     pub(crate) access: SharedAccess,
     pub(crate) station: SharedStation,
     pub(crate) lan: Mutex<Lan>,
@@ -155,6 +161,7 @@ impl Gateway {
             listen: options.listen,
             started: Instant::now(),
             dir: options.dir.clone(),
+            announce: options.announce,
             access: Arc::new(Mutex::new(Access::new(devices))),
             station: Station::start(station)?,
             lan: Mutex::new(Lan {
@@ -221,6 +228,12 @@ impl Gateway {
         }
     }
 
+    /// Why other programs cannot find the gateway, when they were meant to.
+    #[must_use]
+    pub fn hidden(&self) -> Option<String> {
+        lock(&self.shared.lan).hidden.clone()
+    }
+
     /// The certificate's SHA-256, in groups of four.
     #[must_use]
     pub fn fingerprint(&self) -> Option<String> {
@@ -246,7 +259,10 @@ fn free_port(addr: SocketAddr) -> io::Result<SocketAddr> {
     std::net::TcpListener::bind(addr)?.local_addr()
 }
 
-fn watch(shared: &Arc<Shared>, mut lan: Option<Listener>, stop: &AtomicBool) {
+/// The open listener, and what answers for it while it is open.
+type Open = (Listener, Option<Announce>);
+
+fn watch(shared: &Arc<Shared>, mut lan: Option<Open>, stop: &AtomicBool) {
     let mut next = Instant::now() + pages::LOOK;
     while !stop.load(Ordering::SeqCst) {
         // A press of the button should not wait a whole second.
@@ -264,7 +280,7 @@ fn watch(shared: &Arc<Shared>, mut lan: Option<Listener>, stop: &AtomicBool) {
 
 /// Bring the listener in line with what the operator wants and the network
 /// allows. When it has to close it stays closed until the operator acts.
-fn look(shared: &Arc<Shared>, lan: &mut Option<Listener>) {
+fn look(shared: &Arc<Shared>, lan: &mut Option<Open>) {
     let wanted = lock(&shared.lan).wanted;
     let gone = !(shared.present)(shared.listen.ip());
     let problem = match (wanted, lan.is_some()) {
@@ -278,8 +294,17 @@ fn look(shared: &Arc<Shared>, lan: &mut Option<Listener>) {
         (true, true) => return,
         (true, false) => match open_lan(shared) {
             Ok((listener, print)) => {
-                *lan = Some(listener);
+                let told = shared
+                    .announce
+                    .then(|| Announce::start(Service::Station, shared.listen));
+                let (nearby, hidden) = match told {
+                    Some(Ok(on)) => (Some(on), None),
+                    Some(Err(e)) => (None, Some(e.to_string())),
+                    None => (None, None),
+                };
+                *lan = Some((listener, nearby));
                 let mut state = lock(&shared.lan);
+                state.hidden = hidden;
                 state.fingerprint = Some(print);
                 state.on = true;
                 state.problem = None;
@@ -339,6 +364,7 @@ mod tests {
         let options = Options {
             listen,
             controls: "127.0.0.1:0".parse().unwrap(),
+            announce: false,
             dir: dir.clone(),
         };
         // Nothing answers as the station, which the gateway must survive too.

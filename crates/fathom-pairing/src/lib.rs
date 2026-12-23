@@ -17,6 +17,7 @@ pub mod address;
 pub mod client;
 pub mod http;
 pub mod identity;
+pub mod nearby;
 pub mod registry;
 pub mod secret;
 pub mod store;

@@ -514,6 +514,8 @@ pub(crate) const LOOK: Duration = Duration::from_secs(1);
 /// Whether the private network listener should run, and how it is.
 #[derive(Default)]
 pub(crate) struct Lan {
+    /// Why the gateway cannot be found, when it should be.
+    pub(crate) hidden: Option<String>,
     pub wanted: bool,
     pub on: bool,
     pub problem: Option<String>,

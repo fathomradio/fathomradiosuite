@@ -59,6 +59,7 @@ fn bench(name: &str) -> Bench {
         gateway: Some(Options {
             listen: lan,
             controls: "127.0.0.1:0".parse().unwrap(),
+            announce: false,
             dir: dir.clone(),
         }),
         ..Config::default()
@@ -666,6 +667,7 @@ fn a_bad_address_stops_the_start_and_a_missing_one_does_not() {
         gateway: Some(Options {
             listen: listen.parse().unwrap(),
             controls: controls.parse().unwrap(),
+            announce: false,
             dir: dir.clone(),
         }),
         ..Config::default()
