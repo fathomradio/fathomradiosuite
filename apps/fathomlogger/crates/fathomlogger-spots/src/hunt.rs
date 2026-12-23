@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fathomlogger_core::{
-    is_us_state, Activation, Band, Chase, Grid, Mode, ModeFamily, Program, Qso, UtcDate, UtcTime,
-    WorkedSet,
+    is_us_state, utc_from_ms, wpx_prefix, Activation, Band, Chase, Grid, Mode, ModeFamily, Program,
+    Qso, UtcDate, UtcTime, WorkedSet,
 };
 use serde::Deserialize;
 
@@ -20,10 +20,18 @@ pub enum NeedKind {
     Iota,
     Pota,
     Sota,
+    Itu,
+    Continent,
+    Prefix,
+    /// Countries and zones not worked this UTC year. Every band and mode
+    /// counts together, whatever the scope.
+    MarathonCountry,
+    MarathonZone,
 }
 
 impl NeedKind {
-    pub const ALL: [Self; 7] = [
+    /// What a new operator hunts.
+    pub const USUAL: [Self; 7] = [
         Self::Dxcc,
         Self::Was,
         Self::Vucc,
@@ -42,6 +50,11 @@ impl NeedKind {
             Self::Iota => "island",
             Self::Pota => "park",
             Self::Sota => "summit",
+            Self::Itu => "ITU zone",
+            Self::Continent => "continent",
+            Self::Prefix => "prefix",
+            Self::MarathonCountry => "marathon country",
+            Self::MarathonZone => "marathon zone",
         }
     }
 }
@@ -55,20 +68,50 @@ pub enum HuntScope {
     Band,
     Mode,
     BandMode,
+    /// Each mode by itself, so FT8 and RTTY count apart.
+    OneMode,
+    BandOneMode,
+}
+
+/// A mode group, or one mode.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PartMode {
+    Group(ModeFamily),
+    One(String),
+}
+
+impl PartMode {
+    /// The sidebands are one mode.
+    fn one(mode: &Mode) -> Self {
+        Self::One(match mode {
+            Mode::Usb | Mode::Lsb => "SSB".into(),
+            mode => mode.as_adif().into(),
+        })
+    }
+
+    fn label(&self) -> &str {
+        match self {
+            Self::Group(family) => family.label(),
+            Self::One(mode) => mode,
+        }
+    }
 }
 
 /// The part of the log a contact counts in.
-pub type Part = (Option<Band>, Option<ModeFamily>);
+pub type Part = (Option<Band>, Option<PartMode>);
 
 impl HuntScope {
     /// None when the band or mode this scope needs is not known.
     pub fn part(self, band: Option<Band>, mode: Option<&Mode>) -> Option<Part> {
-        let family = mode.map(Mode::family);
+        let family = mode.map(|mode| PartMode::Group(mode.family()));
+        let one = mode.map(PartMode::one);
         Some(match self {
             Self::Log => (None, None),
             Self::Band => (Some(band?), None),
             Self::Mode => (None, Some(family?)),
             Self::BandMode => (Some(band?), Some(family?)),
+            Self::OneMode => (None, Some(one?)),
+            Self::BandOneMode => (Some(band?), Some(one?)),
         })
     }
 }
@@ -87,7 +130,7 @@ impl Default for Hunt {
         Self {
             scope: HuntScope::Log,
             confirmed: false,
-            kinds: NeedKind::ALL.into(),
+            kinds: NeedKind::USUAL.into(),
         }
     }
 }
@@ -105,6 +148,10 @@ pub struct Hunted {
     /// The grid each station gave in its newest contact that has one. See
     /// [`Homes`].
     pub homes: Homes,
+    /// Marathon countries and CQ zones worked in each UTC year.
+    pub marathon: BTreeMap<i32, (BTreeSet<String>, BTreeSet<u8>)>,
+    /// Every call in the log.
+    pub calls: BTreeSet<String>,
 }
 
 /// Where stations said they were when they were worked, by call. It places a
@@ -153,7 +200,7 @@ impl From<WorkedSet> for Hunted {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Why {
     /// Never worked at all.
     Ever,
@@ -161,9 +208,11 @@ pub enum Why {
     Here(Part),
     /// Worked here and not confirmed yet.
     Unconfirmed(Part),
+    /// Not worked yet this UTC year.
+    Year,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Need {
     pub kind: NeedKind,
     pub why: Why,
@@ -172,8 +221,9 @@ pub struct Need {
 impl std::fmt::Display for Need {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let noun = self.kind.noun();
-        let (band, mode) = match self.why {
+        let (band, mode) = match &self.why {
             Why::Ever => return write!(f, "new {noun}"),
+            Why::Year => return write!(f, "{noun}"),
             Why::Here(part) => {
                 write!(f, "new {noun}")?;
                 part
@@ -205,11 +255,18 @@ pub fn needs_for(spot: &Spot, hunted: &Hunted) -> Vec<Need> {
     let nothing = WorkedSet::default();
     let mut needs = Vec::new();
     for kind in hunt.kinds.iter().copied() {
+        if matches!(kind, NeedKind::MarathonCountry | NeedKind::MarathonZone) {
+            if lacks_this_year(kind, spot, hunted) {
+                let why = Why::Year;
+                needs.push(Need { kind, why });
+            }
+            continue;
+        }
         let why = if lacks(kind, spot, &hunted.log) {
             Why::Ever
         } else {
             // The spot's band or mode is not known, so nothing more can be said.
-            let Some(part) = part else { continue };
+            let Some(part) = part.clone() else { continue };
             let here = match hunt.scope {
                 HuntScope::Log => &hunted.log,
                 _ => hunted.worked.get(&part).unwrap_or(&nothing),
@@ -226,6 +283,24 @@ pub fn needs_for(spot: &Spot, hunted: &Hunted) -> Vec<Need> {
         needs.push(Need { kind, why });
     }
     needs
+}
+
+/// The marathon counts 160 to 6 m, and starts again every UTC year.
+fn lacks_this_year(kind: NeedKind, spot: &Spot, hunted: &Hunted) -> bool {
+    let Ok((day, _)) = utc_from_ms(spot.spotted_at_ms) else {
+        return false;
+    };
+    if !Band::from_hz(spot.freq_hz).is_some_and(|band| band <= Band::M6) {
+        return false;
+    }
+    let worked = hunted.marathon.get(&day.year());
+    if kind == NeedKind::MarathonZone {
+        let zone = spot.cqz.filter(|zone| (1..=40).contains(zone));
+        return zone.is_some_and(|zone| !worked.is_some_and(|w| w.1.contains(&zone)));
+    }
+    let number = spot.dxcc.map(|number| number.to_string());
+    let country = spot.cq_country.clone().or(number);
+    country.is_some_and(|c| !worked.is_some_and(|w| w.0.contains(&c)))
 }
 
 /// Whether the spot has something of this kind that `set` does not.
@@ -254,5 +329,17 @@ fn lacks(kind: NeedKind, spot: &Spot, set: &WorkedSet) -> bool {
             .is_some_and(|iota| !set.iota.contains(&iota.to_ascii_uppercase())),
         NeedKind::Pota => place(Program::Pota, &set.parks),
         NeedKind::Sota => place(Program::Sota, &set.summits),
+        NeedKind::Itu => spot
+            .ituz
+            .is_some_and(|zone| (1..=90).contains(&zone) && !set.itu_zones.contains(&zone)),
+        NeedKind::Continent => spot
+            .continent
+            .as_deref()
+            .is_some_and(|c| !set.continents.contains(c)),
+        NeedKind::Prefix => {
+            wpx_prefix(spot.call.as_str()).is_some_and(|p| !set.prefixes.contains(&p))
+        }
+        // These start again every year. See `lacks_this_year`.
+        NeedKind::MarathonCountry | NeedKind::MarathonZone => false,
     }
 }

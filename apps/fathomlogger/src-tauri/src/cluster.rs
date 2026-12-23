@@ -64,6 +64,8 @@ fn parse(line: &str, now: i64) -> Option<Spot> {
         state: None,
         grid: None,
         cqz: None,
+        ituz: None,
+        cq_country: None,
         iota: None,
     })
 }

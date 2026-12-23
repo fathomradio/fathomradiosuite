@@ -12,7 +12,7 @@ mod hunt;
 
 use fathomlogger_core::{says_qrt, Activation, Callsign, Grid, Mode};
 
-pub use hunt::{needs_for, Homes, Hunt, HuntScope, Hunted, Need, NeedKind, Part, Why};
+pub use hunt::{needs_for, Homes, Hunt, HuntScope, Hunted, Need, NeedKind, Part, PartMode, Why};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SpotSource {
@@ -41,6 +41,9 @@ pub struct Spot {
     pub state: Option<String>,
     pub grid: Option<Grid>,
     pub cqz: Option<u8>,
+    pub ituz: Option<u8>,
+    /// The prefix of a country only the CQ list has.
+    pub cq_country: Option<String>,
     pub iota: Option<String>,
     /// The parks and summit in the comment.
     pub activations: Vec<Activation>,
@@ -232,6 +235,8 @@ mod tests {
             state: Some("MA".into()),
             grid: Some(Grid::parse("FN31").unwrap()),
             cqz: Some(5),
+            ituz: Some(8),
+            cq_country: None,
             iota: None,
             activations: Activation::in_comment("US-9998"),
         }
@@ -271,6 +276,84 @@ mod tests {
     }
 
     #[test]
+    fn a_hunt_covers_regions_prefixes_and_the_marathon_year() {
+        let mut hunted = Hunted {
+            hunt: Hunt {
+                kinds: [
+                    NeedKind::Itu,
+                    NeedKind::Continent,
+                    NeedKind::Prefix,
+                    NeedKind::MarathonCountry,
+                    NeedKind::MarathonZone,
+                ]
+                .into(),
+                ..Hunt::default()
+            },
+            ..Hunted::default()
+        };
+        let said = |spot: &Spot, hunted: &Hunted| -> Vec<String> {
+            let needs = needs_for(spot, hunted);
+            needs.iter().map(|n| n.to_string()).collect()
+        };
+        // The last minute of 2026.
+        let mut heard = spot(SpotSource::Suite, 14_025_000, 1_798_761_540_000);
+        heard.continent = Some("NA".into());
+        assert_eq!(
+            said(&heard, &hunted),
+            [
+                "new ITU zone",
+                "new continent",
+                "new prefix",
+                "marathon country",
+                "marathon zone"
+            ]
+        );
+        let mut qso = Qso::new(
+            Callsign::parse("N0CALL").unwrap(),
+            UtcDate::parse_adif("20260102").unwrap(),
+            UtcTime::parse_adif("1200").unwrap(),
+        );
+        qso.ituz = Some(8);
+        qso.set_adif_value("CONT", Some("NA"));
+        hunted.log.add_region(&qso);
+        let year = (["291".to_string()].into(), [5].into());
+        hunted.marathon.insert(2026, year);
+        assert!(said(&heard, &hunted).is_empty());
+        // A minute later it is 2027, on 2 m it never counts, and a place of
+        // its own on the CQ list is another country.
+        heard.spotted_at_ms += 60_000;
+        assert_eq!(said(&heard, &hunted), ["marathon country", "marathon zone"]);
+        heard.freq_hz = 144_050_000;
+        assert!(said(&heard, &hunted).is_empty());
+        heard.freq_hz = 14_025_000;
+        heard.spotted_at_ms -= 60_000;
+        heard.cq_country = Some("XX".into());
+        assert_eq!(said(&heard, &hunted), ["marathon country"]);
+    }
+
+    #[test]
+    fn one_mode_can_count_apart_from_its_group() {
+        let part = |scope: HuntScope, mode: Mode| scope.part(Some(Band::M20), Some(&mode)).unwrap();
+        assert_ne!(
+            part(HuntScope::OneMode, Mode::Ft8),
+            part(HuntScope::OneMode, Mode::Rtty)
+        );
+        assert_eq!(
+            part(HuntScope::Mode, Mode::Ft8),
+            part(HuntScope::Mode, Mode::Rtty)
+        );
+        assert_eq!(
+            part(HuntScope::BandOneMode, Mode::Usb),
+            part(HuntScope::BandOneMode, Mode::Ssb)
+        );
+        let need = Need {
+            kind: NeedKind::Dxcc,
+            why: Why::Here(part(HuntScope::BandOneMode, Mode::Ft8)),
+        };
+        assert_eq!(need.to_string(), "new entity on 20M FT8");
+    }
+
+    #[test]
     fn a_hunt_tells_new_from_new_here_and_unconfirmed() {
         let set = |grid: &str, park: &str| WorkedSet {
             grids: [grid.to_string()].into(),
@@ -294,9 +377,9 @@ mod tests {
                 .collect()
         };
         assert_eq!(said(&heard, &hunted), ["new grid on 20M CW", "new park"]);
-        let here = (Some(Band::M20), Some(ModeFamily::Cw));
+        let here = (Some(Band::M20), Some(PartMode::Group(ModeFamily::Cw)));
         hunted.log.parks.insert("US-9998".into());
-        hunted.worked.insert(here, set("FN31", "US-9998"));
+        hunted.worked.insert(here.clone(), set("FN31", "US-9998"));
         assert_eq!(
             said(&heard, &hunted),
             ["unconfirmed grid on 20M CW", "unconfirmed park on 20M CW"]

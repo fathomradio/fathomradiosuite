@@ -90,9 +90,9 @@ import {
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, type OperatorTotal, type ParkedDraft } from "./operator.ts"
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { AlertsPanel } from "./AlertsPanel.tsx"
-import { alertText, choiceFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
+import { alertText, choiceFor, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { RulesPanel } from "./RulesPanel.tsx"
-import { applyRules, readRules, saveRules, type RosterRow } from "./rules.ts"
+import { applyRules, callsCq, readRules, saveRules, type RosterRow } from "./rules.ts"
 import { activationNote, bothActive, shows, SHOW, type Show } from "./activations.ts"
 import { modeGroup, dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
 import {
@@ -229,6 +229,7 @@ export function App({ backend }: { backend: Backend }) {
     // Stepping through spots follows the order on the screen.
     return bandMap && !mapOpen ? onBand(shown, mapBand) : shown
   }, [roster, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand])
+  const markOf = useCallback((s: RosterRow) => markFor(s, alerts), [alerts])
   const spotSel = spots.findIndex(s => spotKey(s) === selectedSpot)
   const setSpotSel = (index: number) => selectSpot(spots[index] ? spotKey(spots[index]) : null)
   const [post, setPost] = useState<{ call: string; hz: number; session: number; cluster: string } | null>(null)
@@ -1226,7 +1227,7 @@ export function App({ backend }: { backend: Backend }) {
                 <Button variant="ghost" size="sm" onClick={() => backend.clearSpots()}>Clear</Button>
                 <Button variant="ghost" size="sm" onClick={() => setRulesOpen("rules")}>Rules…</Button>
                 <Button variant="ghost" size="sm" onClick={() => setRulesOpen("alerts")}>{alerts.on ? "Alerts on…" : "Alerts…"}</Button>
-                {roster.hidden > 0 && <span className="text-xs text-muted">{roster.hidden} ignored</span>}
+                {roster.hidden > 0 && <span className="text-xs text-muted">{roster.hidden} hidden</span>}
                 <Button variant="outline" size="sm" disabled={spotSel < 0} onClick={() => draftSpot(spots[spotSel])}>Draft</Button>
                 {bus.cluster && <Button size="sm" disabled={!line.call.trim() || !line.freqHz || posting}
                   onClick={() => {
@@ -1237,8 +1238,8 @@ export function App({ backend }: { backend: Backend }) {
                   }}>Post spot…</Button>}
               </div>
               {bandMap
-                ? <BandMap spots={spots} band={mapBand} dialHz={rigDial(bus)?.freqHz ?? null} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />
-                : <SpotPane spots={spots} heard={bus.spots.length > 0} myRef={line.myRef} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
+                ? <BandMap spots={spots} markOf={markOf} band={mapBand} dialHz={rigDial(bus)?.freqHz ?? null} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />
+                : <SpotPane spots={spots} markOf={markOf} heard={bus.spots.length > 0} myRef={line.myRef} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
             </div>
           )}
         </div>
@@ -1828,6 +1829,7 @@ const today = () => new Date().toISOString().slice(0, 10)
 /** Spots beside the log. Alt+Up/Down select; Ctrl+Enter or a double click QSYs. */
 function SpotPane({
   spots,
+  markOf,
   heard,
   myRef,
   selected,
@@ -1835,6 +1837,8 @@ function SpotPane({
   onQsy,
 }: {
   spots: RosterRow[]
+  /** Why a spot is highlighted, or null. */
+  markOf: (spot: RosterRow) => string | null
   /** Whether there are any before the filters. */
   heard: boolean
   /** This station's own park or summit. */
@@ -1869,11 +1873,12 @@ function SpotPane({
                   onDoubleClick={() => onQsy(s)}
                   className={cn("border-t border-line", i === selected && "bg-wash", s.dupe && "text-muted")}
                 >
-                  <td className={cn("px-2 py-1 font-mono font-medium", s.dupe && "line-through")}>{s.call}
+                  <td className={cn("border-l-4 px-2 py-1 font-mono font-medium", markOf(s) ? "border-l-amber" : "border-l-transparent", s.dupe && "line-through")}>{s.call}
+                    {markOf(s) && <span className="sr-only"> highlighted</span>}
                     {s.entity && <div className="font-sans text-xs font-normal text-muted">{s.entity}</div>}
                   </td>
                   <td className="px-2 py-1 font-mono">{s.mhz}</td>
-                  <td className="px-2 py-1 font-mono">{s.mode}</td>
+                  <td className="px-2 py-1 font-mono">{s.mode}{callsCq(s.comment) && <div className="text-xs text-muted">CQ</div>}</td>
                   <td className="px-2 py-1 text-xs">
                     {s.watched.map((name) => (
                       <span key={name} title="Matches a watch" className="mr-1 whitespace-nowrap rounded border border-amber px-1">{name}</span>

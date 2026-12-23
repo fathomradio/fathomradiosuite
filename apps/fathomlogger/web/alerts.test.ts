@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { alertFor, alertText, choiceFor, firedList, localVoice, newAlerts, NO_ALERTS, readAlerts, saveAlerts, spokenText, type AlertKind, type AlertSettings, type Fired } from "./alerts.ts"
+import { alertFor, alertText, choiceFor, firedList, localVoice, markFor, newAlerts, NO_ALERTS, readAlerts, saveAlerts, spokenText, type AlertKind, type AlertSettings, type Fired } from "./alerts.ts"
 import type { RosterRow } from "./rules.ts"
 
 const row = (over: Partial<RosterRow> = {}): RosterRow => ({
@@ -102,7 +102,7 @@ test("alerts can keep to the radio's band and kind of mode", () => {
 })
 
 test("a band and mode can have their own choice", () => {
-  const profile = (band: string, group: "" | "CW" | "Phone" | "Digital", kinds: AlertKind[]) => ({ band, group, kinds, sound: false, speak: false })
+  const profile = (band: string, group: "" | "CW" | "Phone" | "Digital", kinds: AlertKind[]) => ({ band, group, kinds, marks: [], sound: false, speak: false })
   const settings = on({ profiles: [profile("", "Phone", ["watched"]), profile("20M", "", []), profile("20M", "CW", ["needed"])] })
   const kinds = (band: string | null, mode: string) => choiceFor(settings, band, mode).kinds
   assert.deepEqual(kinds("40M", "CW"), ALL)
@@ -125,7 +125,16 @@ test("one station can be armed again without the others", () => {
 })
 
 test("saved profiles are checked, and one place has one", () => {
-  const profile = { band: "20M", group: "CW", kinds: ["watched"], sound: true, speak: false }
+  const profile = { band: "20M", group: "CW", kinds: ["watched"], marks: ["ever"], sound: true, speak: false }
   const saved = JSON.stringify({ profiles: [profile, { ...profile, kinds: [] }, { band: "", group: "" }, { band: "9M" }, null, { group: "Digital", kinds: ["x"] }] })
-  assert.deepEqual(readAlerts({ getItem: () => saved }).profiles, [profile, { band: "", group: "Digital", kinds: [], sound: true, speak: false }])
+  assert.deepEqual(readAlerts({ getItem: () => saved }).profiles, [profile, { band: "", group: "Digital", kinds: [], marks: [], sound: true, speak: false }])
+})
+
+test("a highlight has its own choice for each band and mode, also with alerts off", () => {
+  const settings = on({ on: false, marks: ["ever"], profiles: [{ band: "20M", group: "CW", kinds: [], marks: ["watched"], sound: true, speak: false }] })
+  assert.equal(markFor(row({ watched: ["A"], needs: ["new grid"] }), settings), "watched: A")
+  assert.equal(markFor(row({ needs: ["new grid"] }), settings), null)
+  assert.equal(markFor(row({ band: "40M", needs: ["new grid"] }), settings), "new grid")
+  assert.equal(markFor(row({ band: "40M", needs: ["marathon country"] }), settings), null, "a marathon point is needed, not new")
+  assert.deepEqual(newAlerts([row({ watched: ["A"] })], settings, new Map(), 1000), [])
 })

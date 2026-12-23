@@ -2,7 +2,7 @@ import { Button, cn } from "@fathom/ui"
 import { useState } from "react"
 
 import type { SpotRow } from "./bus.ts"
-import { addIgnore, HUNT_KINDS, HUNT_SCOPES, IGNORE_FIELDS, ignoreChoices, SPOT_MINUTES, WATCH_FIELDS, WATCH_HOW, watchLabel, watchProblem, type Ignore, type Rules, type Watch } from "./rules.ts"
+import { addIgnore, HUNT_KINDS, HUNT_SCOPES, IGNORE_FIELDS, ignoreChoices, ONLY, SPOT_MINUTES, WATCH_FIELDS, WATCH_HOW, watchLabel, watchProblem, type Ignore, type Rules, type Watch } from "./rules.ts"
 
 const NEW_WATCH: Watch = { name: "", field: "call", how: "is", text: "", until: "", on: true }
 const nameOf = (list: readonly (readonly [string, string])[], value: string) => list.find(([v]) => v === value)?.[1] ?? value
@@ -21,7 +21,10 @@ export function RulesPanel({ rules, spot, field, onChange }: {
   const [editing, setEditing] = useState<number | null>(null)
   const [problem, setProblem] = useState("")
   const [ignore, setIgnore] = useState<Ignore>({ field: "call", text: "" })
+  const [copied, setCopied] = useState("")
   const { hunt } = rules
+  const copy = (text: string) =>
+    navigator.clipboard.writeText(text).then(() => setCopied(`Copied ${text}`), () => setCopied("The system did not allow copying"))
   const setWatch = (index: number, next: Watch | null) =>
     onChange({ ...rules, watch: rules.watch.flatMap((w, i) => (i !== index ? [w] : next ? [next] : [])) })
   const addWatch = () => {
@@ -47,12 +50,16 @@ export function RulesPanel({ rules, spot, field, onChange }: {
           <h3 className="mb-2 font-medium">Selected: <span className="font-mono">{spot.call}</span></h3>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => onChange({ ...rules, watch: [...rules.watch, { ...NEW_WATCH, text: spot.call }] })}>Watch {spot.call}</Button>
+            <Button size="sm" variant="outline" onClick={() => onChange({ ...rules, watch: [...rules.watch, { ...NEW_WATCH, field: "spotter", text: spot.reporter }] })}>Watch spotter {spot.reporter}</Button>
+            <Button size="sm" variant="ghost" onClick={() => void copy(spot.call)}>Copy {spot.call}</Button>
+            <Button size="sm" variant="ghost" onClick={() => void copy(spot.reporter)}>Copy spotter</Button>
             {ignoreChoices(spot).map((i) => (
               <Button key={i.field} size="sm" variant="ghost" onClick={() => onChange(addIgnore(rules, i))}>
                 Ignore {i.field === "call" ? "" : `${nameOf(IGNORE_FIELDS, i.field)} `}{i.text}
               </Button>
             ))}
           </div>
+          <p role="status" className="min-h-4 text-xs text-muted">{copied}</p>
         </section>
       )}
 
@@ -65,6 +72,17 @@ export function RulesPanel({ rules, spot, field, onChange }: {
           <label className="flex items-center gap-1"><input type="checkbox" checked={rules.hideOwn} onChange={(e) => onChange({ ...rules, hideOwn: e.target.checked })} /> Hide spots of my call</label>
           <label className="flex items-center gap-1"><input type="checkbox" checked={rules.hideBeacons} onChange={(e) => onChange({ ...rules, hideBeacons: e.target.checked })} /> Hide beacons</label>
         </div>
+        <fieldset className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+          <legend className="sr-only">Only stations that are</legend>
+          <span aria-hidden>Only:</span>
+          {ONLY.map(([only, label]) => (
+            <label key={only} className="flex items-center gap-1">
+              <input type="checkbox" checked={rules.only.includes(only)} onChange={(e) => onChange({ ...rules, only: ONLY.map(([o]) => o).filter((o) => (o === only ? e.target.checked : rules.only.includes(o))) })} />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+        {rules.only.length > 0 && <p className="mt-1 text-xs text-muted">Watched stations and parks and summits never worked are shown as well. A contest CQ does not count as calling CQ.</p>}
       </section>
 
       <section aria-label="Hunt" className="mb-5">
@@ -86,6 +104,7 @@ export function RulesPanel({ rules, spot, field, onChange }: {
             </label>
           ))}
         </div>
+        {hunt.kinds.some((k) => k.startsWith("marathon")) && <p className="mt-2 text-xs text-muted">The marathon counts 160 to 6 m together, worked since January 1 UTC.</p>}
         {hunt.confirmed && <p className="mt-2 text-xs text-muted">The confirmation sources chosen in Awards count.</p>}
       </section>
 

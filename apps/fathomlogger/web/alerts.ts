@@ -24,7 +24,13 @@ export type AlertWhere = (typeof ALERT_WHERE)[number][0]
 export const MODE_GROUPS = ["CW", "Phone", "Digital"] as const
 
 /** Which alerts to give, and how. */
-export type AlertChoice = { kinds: AlertKind[]; sound: boolean; speak: boolean }
+export type AlertChoice = {
+  kinds: AlertKind[]
+  /** The reasons that highlight a spot in the lists, also with alerts off. */
+  marks: AlertKind[]
+  sound: boolean
+  speak: boolean
+}
 
 /** A choice of its own for a band, a kind of mode, or both. "" is any. */
 export type AlertProfile = AlertChoice & { band: string; group: "" | (typeof MODE_GROUPS)[number] }
@@ -32,6 +38,7 @@ export type AlertProfile = AlertChoice & { band: string; group: "" | (typeof MOD
 export type AlertSettings = {
   on: boolean
   kinds: AlertKind[]
+  marks: AlertKind[]
   /** Which spots count, by the radio. Without one, all do. */
   where: AlertWhere
   sound: boolean
@@ -43,7 +50,7 @@ export type AlertSettings = {
   profiles: AlertProfile[]
 }
 
-export const NO_ALERTS: AlertSettings = { on: false, kinds: ["watched", "ever"], where: "all", sound: true, speak: false, volume: 0.5, again: 0, profiles: [] }
+export const NO_ALERTS: AlertSettings = { on: false, kinds: ["watched", "ever"], marks: [], where: "all", sound: true, speak: false, volume: 0.5, again: 0, profiles: [] }
 
 /** The choice for a band and mode. Both named beats a band, which beats a mode. */
 export function choiceFor(settings: AlertSettings, band: string | null, mode: string): AlertChoice {
@@ -63,7 +70,7 @@ function profilesOf(saved: unknown): AlertProfile[] {
   const profiles = saved.flatMap((p: Partial<AlertProfile> | null): AlertProfile[] => {
     const band = typeof p?.band === "string" && p.band in BANDS ? p.band : ""
     const group = MODE_GROUPS.find((g) => g === p?.group) ?? ""
-    return band || group ? [{ band, group, kinds: kindsOf(p?.kinds, []), sound: p?.sound !== false, speak: p?.speak === true }] : []
+    return band || group ? [{ band, group, kinds: kindsOf(p?.kinds, []), marks: kindsOf(p?.marks, []), sound: p?.sound !== false, speak: p?.speak === true }] : []
   })
   return profiles.filter((p, at) => profiles.findIndex((other) => profileName(other) === profileName(p)) === at)
 }
@@ -78,6 +85,7 @@ export function readAlerts(store: Pick<Storage, "getItem">): AlertSettings {
     return {
       on: saved?.on === true,
       kinds: kindsOf(saved?.kinds, NO_ALERTS.kinds),
+      marks: kindsOf(saved?.marks, []),
       where: ALERT_WHERE.find(([w]) => w === saved?.where)?.[0] ?? "all",
       sound: saved?.sound !== false,
       speak: saved?.speak === true,
@@ -118,6 +126,10 @@ export function alertFor(s: RosterRow, kinds: AlertKind[]): Alert | null {
   if (kinds.includes("activations") && active.length) return make("activations", active.map((a) => a.reference).join(", "))
   return null
 }
+
+/** Why a spot is highlighted on its band and mode, or null. */
+export const markFor = (s: RosterRow, settings: AlertSettings): string | null =>
+  alertFor(s, choiceFor(settings, s.band, s.mode).marks)?.why ?? null
 
 /** One alert for each station, band and mode, whatever its frequency. */
 const keyOf = (s: Pick<RosterRow, "call" | "band" | "mode">) => `${s.call} ${s.band ?? ""} ${s.mode}`

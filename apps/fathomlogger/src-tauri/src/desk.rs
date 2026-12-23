@@ -43,6 +43,35 @@ const AWARDS: [(&str, AwardId, bool); 7] = [
     ("Parks activated (POTA)", AwardId::PotaActivator, false),
 ];
 
+/// What some of the contacts have worked.
+#[derive(Default)]
+struct Toward {
+    tracker: AwardTracker,
+    region: WorkedSet,
+}
+
+impl Toward {
+    fn observe(&mut self, qso: &Qso) {
+        self.tracker.observe(qso, false);
+        self.region.add_region(qso);
+    }
+
+    fn set(self) -> WorkedSet {
+        WorkedSet {
+            itu_zones: self.region.itu_zones,
+            continents: self.region.continents,
+            prefixes: self.region.prefixes,
+            ..self.tracker.worked_set()
+        }
+    }
+}
+
+/// The prefix of a country that only the CQ list has.
+fn cq_country(countries: Option<&Countries>, qso: &Qso) -> Option<String> {
+    let place = countries?.place(&qso.call)?;
+    (place.cq_only && place.number == qso.dxcc).then_some(place.prefix)
+}
+
 /// Contacts read for the dupe check: enough for any dupe window in a run.
 const DUPE_SCAN: usize = 500;
 
@@ -1008,14 +1037,22 @@ impl Desk {
             return Ok(worked.clone());
         }
         let (hunt, sources) = self.hunt.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        let mut parts: BTreeMap<Part, AwardTracker> = BTreeMap::new();
-        let mut confirmed = parts.clone();
+        let mut parts: BTreeMap<Part, Toward> = BTreeMap::new();
+        let mut confirmed: BTreeMap<Part, Toward> = BTreeMap::new();
         let today = now().0;
-        let mut tracker = AwardTracker::new();
+        let mut log = Toward::default();
+        let mut calls = BTreeSet::new();
+        let mut marathon = Marathon::new();
+        let countries = self.countries();
         let mut chases = BTreeSet::new();
         let mut homes = Homes::default();
-        for qso in self.placed_contacts()?.0 {
-            tracker.observe(&qso, false);
+        for mut qso in self.placed_contacts()?.0 {
+            if let Some(countries) = &countries {
+                countries.fill_region(&mut qso);
+            }
+            log.observe(&qso);
+            calls.insert(qso.call.as_str().to_string());
+            marathon.observe(&qso, cq_country(countries.as_deref(), &qso).as_deref());
             homes.observe(&qso);
             if qso.qso_date >= today {
                 chases.extend(Chase::of(&qso));
@@ -1024,25 +1061,27 @@ impl Desk {
                 continue;
             };
             if hunt.scope != HuntScope::Log {
-                parts.entry(part).or_default().observe(&qso, false);
+                parts.entry(part.clone()).or_default().observe(&qso);
             }
             if hunt.confirmed && qso.confirmed_by_any(&sources) {
-                confirmed.entry(part).or_default().observe(&qso, false);
+                confirmed.entry(part).or_default().observe(&qso);
             }
         }
-        let sets = |parts: BTreeMap<Part, AwardTracker>| {
-            let sets = parts.into_iter().map(|(part, t)| (part, t.worked_set()));
+        let sets = |parts: BTreeMap<Part, Toward>| {
+            let sets = parts.into_iter().map(|(part, t)| (part, t.set()));
             sets.collect()
         };
         let worked = Arc::new(Hunted {
             hunt,
             log: WorkedSet {
                 chases,
-                ..tracker.worked_set()
+                ..log.set()
             },
             worked: sets(parts),
             confirmed: sets(confirmed),
             homes,
+            marathon: marathon.years(),
+            calls,
         });
         *cache = Some(worked.clone());
         Ok(worked)
@@ -1225,11 +1264,7 @@ impl Desk {
         let countries = self.countries();
         let mut marathon = Marathon::new();
         for qso in self.placed_contacts()?.0 {
-            let cq_only = countries
-                .as_ref()
-                .and_then(|c| c.place(&qso.call))
-                .filter(|place| place.cq_only && place.number == qso.dxcc);
-            marathon.observe(&qso, cq_only.as_ref().map(|place| place.prefix.as_str()));
+            marathon.observe(&qso, cq_country(countries.as_deref(), &qso).as_deref());
         }
         Ok((0..MARATHON_YEARS)
             .map(|back| today.year() - back)
@@ -2656,6 +2691,8 @@ mod tests {
                 state: None,
                 grid: Some(Grid::parse("FN31").unwrap()),
                 cqz: None,
+                ituz: None,
+                cq_country: None,
                 iota: None,
                 activations: Vec::new(),
             };
@@ -2679,6 +2716,12 @@ mod tests {
         desk.mark_qsl(&[id], &received, now().0).unwrap();
         assert_eq!(said(&desk, 14_025_000), ["unconfirmed grid on 20M"]);
         desk.set_hunt(desk.hunted().unwrap().hunt.clone(), vec![QslSource::Card]);
+        assert!(said(&desk, 14_025_000).is_empty());
+        // One mode by itself, in the words the page uses.
+        let hunt = r#"{"scope": "oneMode", "kinds": ["prefix", "marathoncountry", "marathonzone", "itu", "continent"]}"#;
+        desk.set_hunt(serde_json::from_str(hunt).unwrap(), vec![]);
+        let hunted = desk.hunted().unwrap();
+        assert!(hunted.log.prefixes.contains("K1") && hunted.calls.contains("K1ABC"));
         assert!(said(&desk, 14_025_000).is_empty());
         drop(desk);
         let _ = std::fs::remove_dir_all(&dir);

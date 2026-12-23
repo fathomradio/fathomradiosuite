@@ -37,7 +37,9 @@ fn place(spot: &mut Spot, countries: Option<&Countries>) {
     spot.dxcc = place.as_ref().and_then(|place| place.number);
     spot.entity = place.as_ref().map(|place| place.entity.clone());
     spot.continent = place.as_ref().map(|place| place.continent.clone());
-    spot.cqz = place.and_then(|place| u8::try_from(place.cq).ok());
+    spot.cqz = place.as_ref().and_then(|p| u8::try_from(p.cq).ok());
+    spot.ituz = place.as_ref().and_then(|p| u8::try_from(p.itu).ok());
+    spot.cq_country = place.filter(|p| p.cq_only).map(|p| p.prefix);
 }
 
 /// The continent and CQ zone of a spotter's call. Skimmers sign `K1ABC-#`, and nodes add numbers.
@@ -144,6 +146,8 @@ pub struct SpotRow {
     /// What working it would add that the log does not have yet, such as
     /// "new grid". Empty when nothing is new or nothing is known.
     pub needs: Vec<String>,
+    /// The log has a contact with this call.
+    pub known: bool,
     /// From the operator's country file.
     pub entity: Option<String>,
     pub continent: Option<String>,
@@ -441,6 +445,8 @@ impl Bus {
                         state: None,
                         grid: heard.grid,
                         cqz: None,
+                        ituz: None,
+                        cq_country: None,
                         iota: None,
                     },
                     now_ms,
@@ -494,6 +500,7 @@ impl Bus {
                         heard_ms: heard.heard_at_ms,
                         dupe: false,
                         needs: Vec::new(),
+                        known: self.hunted.calls.contains(heard.call.as_str()),
                     },
                 });
                 if self.view.drafts.len() > MAX_DRAFTS {
@@ -528,6 +535,10 @@ impl Bus {
         let new_day = self.day.is_some() && self.day != day_of(now_ms);
         if self.spots.expire(now_ms) == 0 && !new_day {
             return self.view.overhead.len() != set;
+        }
+        if new_day {
+            // The marathon may have started a new year.
+            self.spots.renew_needs(&self.hunted);
         }
         self.refresh_spots(now_ms);
         true
@@ -631,6 +642,7 @@ impl Bus {
                     comment: row.spot.comment.clone(),
                     heard_ms: row.spot.spotted_at_ms,
                     dupe: false,
+                    known: self.hunted.calls.contains(row.spot.call.as_str()),
                     needs: row.needs.iter().map(|n| n.to_string()).collect(),
                     entity: row.spot.entity.clone(),
                     continent: row.spot.continent.clone(),
@@ -998,6 +1010,8 @@ mod tests {
                     state: None,
                     grid: None,
                     cqz: None,
+                    ituz: None,
+                    cq_country: None,
                     iota: None,
                     activations: Vec::new(),
                 },

@@ -117,6 +117,13 @@ impl Marathon {
         }
     }
 
+    /// The countries and zones worked in each year, over all modes. A country
+    /// is named as [`Self::observe`] was told, or by its DXCC number.
+    pub fn years(self) -> BTreeMap<i32, (BTreeSet<String>, BTreeSet<u8>)> {
+        let years = self.mixed.into_iter();
+        years.map(|(y, w)| (y, (w.countries, w.zones))).collect()
+    }
+
     /// The year's score over all modes.
     pub fn mixed(&self, year: i32) -> MarathonScore {
         self.mixed

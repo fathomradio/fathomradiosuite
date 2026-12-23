@@ -399,7 +399,7 @@ impl AwardTracker {
             iota: all.iota.keys().cloned().collect(),
             parks: all.hunter_parks.keys().cloned().collect(),
             summits: all.chased_summits.keys().cloned().collect(),
-            chases: Default::default(),
+            ..WorkedSet::default()
         }
     }
 }

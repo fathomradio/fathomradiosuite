@@ -22,6 +22,8 @@ export type SpotRow = {
   dupe: boolean
   /** What working it would add that the log lacks, such as "new grid". */
   needs: string[]
+  /** The log has a contact with this call. */
+  known?: boolean
   /** From the operator's country file. */
   entity?: string | null
   continent?: string | null

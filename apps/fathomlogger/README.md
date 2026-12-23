@@ -91,10 +91,12 @@ A park reference needs the word POTA in the comment, or the prefix `US-` or
 **Rules…** above the spot list sets what it marks and hides.
 
 - **Show** sets how long a spot stays, up to an hour, and hides beacons or spots
-  of your own call.
-- **Hunt** picks what counts as needed: entities, states, grids, zones, islands,
-  parks or summits, over the whole log, by band, by mode group or both, until
-  worked or until confirmed. The badge says why, such as `new grid on 20M`.
+  of your own call. **Only** keeps to stations that call a general CQ, are not in
+  your log, or gave a grid. Watched stations and new parks and summits stay.
+- **Hunt** picks what counts as needed: entities, states, grids, CQ and ITU zones,
+  continents, prefixes, islands, parks, summits, or this year's CQ DX Marathon.
+  Count over the whole log, by band, by mode group, by single mode, or by band
+  and mode, until worked or until confirmed. The badge says why, such as `new grid on 20M`.
 - **Watch** marks stations by call, park or summit, grid, entity, spotter or
   comment. Give a watch a name and a last day if you like.
 - **Ignore** hides a call, entity, zone, grid or spotter, or every spotter on a
@@ -111,6 +113,8 @@ Alerts are off until you turn them on.
 
 - Choose watched stations, anything never worked before, other needed stations,
   and parks and summits. Each has its own sound.
+- **Highlight** puts a bar beside a spot in the list and band map, for the same
+  kinds. It also works with alerts off, and a band or mode can have its own.
 - A notice in the corner gives the time, station and reason. Speech is
   there where the computer has a voice of its own. Online voices are never used.
 - A station alerts once on each band and mode, or again after a time you set.

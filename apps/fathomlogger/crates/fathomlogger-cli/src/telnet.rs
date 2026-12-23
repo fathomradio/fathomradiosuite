@@ -74,6 +74,8 @@ fn event(line: &str, now: i64) -> Option<(bool, Spot)> {
             state: None,
             grid: None,
             cqz: None,
+            ituz: None,
+            cq_country: None,
             iota: None,
         },
     ))

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { SpotRow } from "./bus.ts"
-import { addIgnore, applyRules, ignoreChoices, NO_RULES, readRules, saveRules, watchMatches, watchProblem, type Rules, type Watch } from "./rules.ts"
+import { addIgnore, applyRules, callsCq, ignoreChoices, NO_RULES, readRules, saveRules, watchMatches, watchProblem, type Rules, type Watch } from "./rules.ts"
 
 const spot = (over: Partial<SpotRow> = {}): SpotRow => ({
   call: "K1ABC", freqHz: 14_025_000, mhz: "14.025", band: "20M", mode: "CW", sources: ["cluster"], reporter: "W1AMXY-#",
@@ -59,11 +59,11 @@ test("each match is explained by the watch's name", () => {
 test("rules survive a restart, and a damaged one is left out alone", () => {
   let saved = ""
   const store = { getItem: () => saved, setItem: (_: string, value: string) => { saved = value } }
-  const rules: Rules = { hunt: { scope: "band", confirmed: true, kinds: ["pota"] }, watch: [watch({ until: TODAY })], ignore: [{ field: "zone", text: "5" }], hideOwn: true, hideBeacons: true, minutes: 5 }
+  const rules: Rules = { hunt: { scope: "band", confirmed: true, kinds: ["pota"] }, only: ["cq"], watch: [watch({ until: TODAY })], ignore: [{ field: "zone", text: "5" }], hideOwn: true, hideBeacons: true, minutes: 5 }
   saveRules(store, rules)
   assert.deepEqual(readRules(store), rules)
-  saved = JSON.stringify({ hunt: { scope: "moon", kinds: ["dxcc", "x"] }, watch: [watch({ how: "pattern", text: "(" }), null, watch({})], ignore: [{ field: "size", text: "1" }, 7], minutes: 7 })
-  assert.deepEqual(readRules(store), { hunt: { scope: "log", confirmed: false, kinds: ["dxcc"] }, watch: [watch({})], ignore: [], hideOwn: false, hideBeacons: false, minutes: 30 })
+  saved = JSON.stringify({ hunt: { scope: "moon", kinds: ["dxcc", "x"] }, only: ["cq", "moon"], watch: [watch({ how: "pattern", text: "(" }), null, watch({})], ignore: [{ field: "size", text: "1" }, 7], minutes: 7 })
+  assert.deepEqual(readRules(store), { hunt: { scope: "log", confirmed: false, kinds: ["dxcc"] }, only: ["cq"], watch: [watch({})], ignore: [], hideOwn: false, hideBeacons: false, minutes: 30 })
   saved = "not json"
   assert.deepEqual(readRules(store), NO_RULES)
 })
@@ -96,4 +96,21 @@ test("a spotter's region can be ignored", () => {
   assert.deepEqual(left([{ field: "spotterContinent", text: "eu" }]), ["K1ABC"])
   assert.deepEqual(left([{ field: "spotterZone", text: "14" }]), ["K1ABC"])
   assert.deepEqual(ignoreChoices(far).slice(-2).map((i) => i.text), ["EU", "14"])
+})
+
+test("a general CQ is told from a contest and from a zone", () => {
+  for (const comment of ["CQ", "20 dB 22 WPM CQ", "cq dx", "CQ POTA US-9998"]) assert.equal(callsCq(comment), true, comment)
+  for (const comment of ["", "CQ TEST", "cq ww", "CQ zone 5", "CQ 14", "CQZ 5", "tnx"]) assert.equal(callsCq(comment), false, comment)
+})
+
+test("only what the operator asks for is shown, with watched stations and new activations", () => {
+  const plain = (over: Partial<SpotRow>) => spot({ activations: [], comment: "CQ", known: false, ...over })
+  const show = (over: Partial<Rules>, s: SpotRow, working = "") => applyRules({ ...NO_RULES, ...over }, [s], working, TODAY).rows.length === 1
+  assert.equal(show({ only: ["cq", "call", "grid"] }, plain({})), true)
+  assert.equal(show({ only: ["cq"] }, plain({ comment: "tnx" })), false)
+  assert.equal(show({ only: ["cq", "call"] }, plain({ known: true })), false)
+  assert.equal(show({ only: ["grid"] }, plain({ grid: null })), false)
+  assert.equal(show({ only: ["grid"] }, plain({ grid: null }), "K1ABC"), true)
+  assert.equal(show({ only: ["grid"], watch: [watch({})] }, plain({ grid: null })), true)
+  assert.equal(show({ only: ["grid", "cq"] }, spot({ grid: null })), true, "a park never worked")
 })

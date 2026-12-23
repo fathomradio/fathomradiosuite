@@ -9,6 +9,8 @@ export const HUNT_SCOPES = [
   ["band", "Each band"],
   ["mode", "CW, phone and digital apart"],
   ["bandMode", "Each band and mode group"],
+  ["oneMode", "Each mode by itself"],
+  ["bandOneMode", "Each band and each mode"],
 ] as const
 
 export const HUNT_KINDS = [
@@ -19,10 +21,17 @@ export const HUNT_KINDS = [
   ["iota", "Islands"],
   ["pota", "Parks"],
   ["sota", "Summits"],
+  ["itu", "ITU zones"],
+  ["continent", "Continents"],
+  ["prefix", "Prefixes"],
+  ["marathoncountry", "Marathon countries"],
+  ["marathonzone", "Marathon zones"],
 ] as const
 
 export type HuntScope = (typeof HUNT_SCOPES)[number][0]
 export type HuntKind = (typeof HUNT_KINDS)[number][0]
+/** Hunted until the operator chooses. */
+const USUAL: HuntKind[] = ["dxcc", "was", "vucc", "waz", "iota", "pota", "sota"]
 export type Hunt = { scope: HuntScope; confirmed: boolean; kinds: HuntKind[] }
 
 export const WATCH_FIELDS = [
@@ -62,8 +71,17 @@ export type Ignore = { field: (typeof IGNORE_FIELDS)[number][0]; text: string }
 
 export const SPOT_MINUTES = [1, 5, 10, 15, 30, 45, 60] as const
 
+/** What a station must have to be shown. All of the chosen ones together. */
+export const ONLY = [
+  ["cq", "Calling CQ"],
+  ["call", "Not in the log"],
+  ["grid", "Grid known"],
+] as const
+export type Only = (typeof ONLY)[number][0]
+
 export type Rules = {
   hunt: Hunt
+  only: Only[]
   watch: Watch[]
   ignore: Ignore[]
   /** Leave out spots of the operator's own call. */
@@ -74,7 +92,8 @@ export type Rules = {
 }
 
 export const NO_RULES: Rules = {
-  hunt: { scope: "log", confirmed: false, kinds: HUNT_KINDS.map(([k]) => k) },
+  hunt: { scope: "log", confirmed: false, kinds: USUAL },
+  only: [],
   watch: [],
   ignore: [],
   hideOwn: false,
@@ -98,6 +117,7 @@ export function readRules(store: Pick<Storage, "getItem">): Rules {
         confirmed: hunt?.confirmed === true,
         kinds: Array.isArray(hunt?.kinds) ? hunt.kinds.filter((k) => has(HUNT_KINDS, k)) : NO_RULES.hunt.kinds,
       },
+      only: Array.isArray(saved?.only) ? saved.only.filter((o) => has(ONLY, o)) : [],
       watch: list<Watch>(saved?.watch)
         .map((w) => ({ ...w, name: String(w.name ?? ""), until: w.until ?? "", on: w.on !== false }))
         .filter((w) => has(WATCH_FIELDS, w.field) && has(WATCH_HOW, w.how) && day(w.until) && !watchProblem(w)),
@@ -173,6 +193,18 @@ export function ignoreMatches(i: Ignore, s: SpotRow): boolean {
 /** A beacon, by its call or by what the spotter wrote. */
 export const isBeacon = (s: Pick<SpotRow, "call" | "comment">) => /\/B$/i.test(s.call) || /\b(beacon|bcn|ncdxf)\b/i.test(s.comment)
 
+/**
+ * A general CQ, by the comment. A contest CQ, such as `CQ TEST`, is not one,
+ * and `CQ zone 5` or `CQ 14` names a zone.
+ */
+export const callsCq = (comment: string) =>
+  /\bCQ\b(?!\s*(zone\b|z?\d))/i.test(comment) && !/\b(test|contest|WPX|WW)\b/i.test(comment)
+
+/** Whether a station has what the operator asks for. A new activation always does. */
+const passes = (only: Only[], s: SpotRow) =>
+  s.activations.some((a) => a.status === "new")
+  || only.every((o) => (o === "cq" ? callsCq(s.comment) : o === "call" ? !s.known : Boolean(s.grid)))
+
 /** The same station with or without `/P` and the like. */
 const ownCall = (call: string, own: string) => own.trim() !== "" && call.toUpperCase().split("/").includes(own.trim().toUpperCase())
 
@@ -201,7 +233,7 @@ export function applyRules(
     const matching = rules.ignore.filter((i) => ignoreMatches(i, s))
     const mine = ownCall(s.call, own)
     const hide = matching.some((i) => i.field === "call") || (rules.hideOwn && mine)
-      || ((matching.length > 0 || (rules.hideBeacons && isBeacon(s))) && watched.length === 0)
+      || ((matching.length > 0 || (rules.hideBeacons && isBeacon(s)) || !passes(rules.only, s)) && watched.length === 0)
     if (!hide || same(s.call, working)) rows.push({ ...s, watched, ...(mine && { mine }) })
   }
   return { rows, hidden: recent.length - rows.length }

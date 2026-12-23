@@ -49,9 +49,15 @@ export function AlertsPanel({ settings, last, field, fired, onChange }: {
               <input type="checkbox" checked={settings.kinds.includes(kind)} onChange={(e) => onChange({ ...settings, kinds: toggled(settings.kinds, kind, e.target.checked) })} />
               {label}
             </label>
+            <span className="flex items-center gap-3">
+            <label className="flex items-center gap-2 text-muted">
+              <input type="checkbox" aria-label={`Highlight ${label.toLowerCase()} in the lists`} checked={settings.marks.includes(kind)} onChange={(e) => onChange({ ...settings, marks: toggled(settings.marks, kind, e.target.checked) })} />
+              Highlight
+            </label>
             <Button size="sm" variant="ghost" aria-label={`Play the sound for ${label}`} onClick={async () => {
               setSaid((await playAlert(kind, settings.volume)) ? "" : "The system did not play the sound")
             }}>Play</Button>
+            </span>
           </div>
         ))}
       </section>
@@ -116,7 +122,7 @@ export function AlertsPanel({ settings, last, field, fired, onChange }: {
       )}
       <p role="status" className="min-h-4 text-xs text-muted">{said}</p>
       {last && <p>Last alert <span className="font-mono">{last.at}</span> UTC: {last.text}</p>}
-      <p className="text-xs text-muted">Alerts do not depend on what the spot list shows. With no radio reading, every band counts. Ignored stations, stations already worked and your own call never alert. A station counts apart on each band and mode.</p>
+      <p className="text-xs text-muted">A highlighted spot has a bar beside it in the list and band map, also while alerts are off. Alerts do not depend on what the spot list shows. With no radio reading, every band counts. Ignored stations, stations already worked and your own call never alert. A station counts apart on each band and mode.</p>
     </div>
   )
 }
@@ -148,6 +154,15 @@ function Profiles({ settings, voice, field, onChange }: { settings: AlertSetting
               onChange({ ...settings, profiles: profiles.filter((_, n) => n !== at) })
             }}>Remove</Button>
           </div>
+          <div className="flex flex-wrap items-center gap-x-4 text-muted">
+            <span>Highlight:</span>
+            {ALERT_KINDS.map(([kind, label]) => (
+              <label key={kind} className="flex items-center gap-2">
+                <input type="checkbox" aria-label={`Highlight ${label.toLowerCase()} on ${profileName(p)}`} checked={p.marks.includes(kind)} onChange={(e) => set(at, { marks: toggled(p.marks, kind, e.target.checked) })} />
+                {label}
+              </label>
+            ))}
+          </div>
           {!p.kinds.length && <p className="text-xs text-muted">Quiet: nothing alerts here.</p>}
         </fieldset>
       ))}
@@ -161,7 +176,7 @@ function Profiles({ settings, voice, field, onChange }: { settings: AlertSetting
           {MODE_GROUPS.map((g) => <option key={g}>{g}</option>)}
         </select>
         <Button size="sm" variant="outline" disabled={taken || !(band || group)} onClick={() => {
-          onChange({ ...settings, profiles: [...profiles, { band, group, kinds: settings.kinds, sound: settings.sound, speak: settings.speak }] })
+          onChange({ ...settings, profiles: [...profiles, { band, group, kinds: settings.kinds, marks: settings.marks, sound: settings.sound, speak: settings.speak }] })
         }}>Add</Button>
       </div>
     </section>

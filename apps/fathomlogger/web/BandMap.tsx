@@ -16,6 +16,7 @@ const ZOOMS = [1, 2, 4, 8]
  */
 export function BandMap({
   spots,
+  markOf,
   band,
   dialHz,
   selected,
@@ -24,6 +25,8 @@ export function BandMap({
 }: {
   /** The spots on this band, low to high. */
   spots: RosterRow[]
+  /** Why a spot is highlighted, or null. */
+  markOf: (spot: RosterRow) => string | null
   band: string
   /** The radio's dial, or null when there is none or its reading is old. */
   dialHz: number | null
@@ -85,10 +88,10 @@ export function BandMap({
                 title={`${s.mhz} MHz · heard by ${s.reporter}${s.comment ? ` · ${s.comment}` : ""}`}
                 onClick={() => onSelect(i)}
                 onDoubleClick={() => onQsy(s)}
-                className={cn("absolute right-0 flex cursor-default items-center gap-2 overflow-hidden whitespace-nowrap px-1 text-sm", i === selected && "bg-wash", s.dupe && "text-muted")}
+                className={cn("absolute right-0 flex cursor-default items-center gap-2 overflow-hidden whitespace-nowrap border-l-4 px-1 text-sm", markOf(s) ? "border-l-amber" : "border-l-transparent", i === selected && "bg-wash", s.dupe && "text-muted")}
                 style={{ left: SCALE_PX + LEAD_PX, top: labels[i] - LABEL_PX / 2, height: LABEL_PX }}
               >
-                <span className={cn("font-mono font-medium", s.dupe && "line-through")}>{s.call}</span>
+                <span className={cn("font-mono font-medium", s.dupe && "line-through")}>{s.call}{markOf(s) && <span className="sr-only"> highlighted</span>}</span>
                 <span className="font-mono text-xs text-muted">{s.mhz} {s.mode}</span>
                 {s.dupe && <span className="text-xs">worked</span>}
                 {s.activations.map((a) => <span key={`${a.program}${a.reference}`} className="font-mono text-xs">{a.reference ?? a.program}</span>)}
