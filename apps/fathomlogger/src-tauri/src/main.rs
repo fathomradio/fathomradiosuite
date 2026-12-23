@@ -1005,12 +1005,27 @@ fn lists(desk: State<'_, Arc<Desk>>) -> Vec<lists::ListView> {
     desk.lists.view()
 }
 
+/// Look again at where spotted stations are at home.
+fn renew_homes(app: &tauri::AppHandle, link: &Link, call: Option<&str>) {
+    let view = {
+        let mut bus = link.bus();
+        if !bus.renew_homes(call, desk::now_ms()) {
+            return;
+        }
+        bus.view().clone()
+    };
+    let _ = app.emit("bus", view);
+}
+
 #[tauri::command(async)]
 fn fetch_list(
+    app: tauri::AppHandle,
+    link: State<'_, Link>,
     desk: State<'_, Arc<Desk>>,
     kind: lists::Kind,
 ) -> Result<Vec<lists::ListView>, String> {
     desk.lists.fetch(kind, desk::now_ms())?;
+    renew_homes(&app, &link, None);
     Ok(desk.lists.view())
 }
 
@@ -1018,6 +1033,7 @@ fn fetch_list(
 #[tauri::command(async)]
 fn read_list(
     app: tauri::AppHandle,
+    link: State<'_, Link>,
     desk: State<'_, Arc<Desk>>,
     kind: lists::Kind,
 ) -> Result<Vec<lists::ListView>, String> {
@@ -1030,16 +1046,20 @@ fn read_list(
     if let Some(file) = picked {
         let file = file.into_path().map_err(|e| e.to_string())?;
         desk.lists.read(kind, &file, desk::now_ms())?;
+        renew_homes(&app, &link, None);
     }
     Ok(desk.lists.view())
 }
 
 #[tauri::command(async)]
 fn forget_list(
+    app: tauri::AppHandle,
+    link: State<'_, Link>,
     desk: State<'_, Arc<Desk>>,
     kind: lists::Kind,
 ) -> Result<Vec<lists::ListView>, String> {
     desk.lists.forget(kind)?;
+    renew_homes(&app, &link, None);
     Ok(desk.lists.view())
 }
 
@@ -1149,10 +1169,20 @@ fn known_station(desk: State<'_, Arc<Desk>>, call: String) -> Option<lookup::Fou
 
 /// Ask the lookup services the operator switched on.
 #[tauri::command(async)]
-fn look_up(desk: State<'_, Arc<Desk>>, call: String, again: bool) -> Result<lookup::Found, String> {
+fn look_up(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    call: String,
+    again: bool,
+) -> Result<lookup::Found, String> {
     let history = desk.sent_before(&call);
-    desk.lookups
-        .look_up(&call, history.as_ref(), again, desk::now_ms())
+    let found = desk
+        .lookups
+        .look_up(&call, history.as_ref(), again, desk::now_ms());
+    // The answer may settle which county a spotted station lives in.
+    renew_homes(&app, &link, Some(&call));
+    found
 }
 
 #[tauri::command]
@@ -1385,9 +1415,12 @@ fn main() {
             std::process::exit(1);
         }
     };
+    let mut bus = Bus::new(false);
+    let homes = Arc::clone(&desk);
+    bus.set_homes(Arc::new(move |call| homes.lookups.home(call)));
     let (requests, asked) = mpsc::channel();
     let link = Link {
-        bus: Arc::new(Mutex::new(Bus::new(false))),
+        bus: Arc::new(Mutex::new(bus)),
         requests: Mutex::new(requests),
         stop: Arc::new(AtomicBool::new(false)),
         thread: Mutex::new(None),

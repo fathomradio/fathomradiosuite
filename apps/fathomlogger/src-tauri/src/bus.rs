@@ -27,7 +27,7 @@ use fathomlogger_ipc::{
     draft_evidence, spot_evidence, station_at, ApiVersion, DecodeNotice, MapNotice, MessageKind,
     MessageRequest, MessageStop, PointRequest, Session, StationLink, SuiteEvent, SuitePeer,
 };
-use fathomlogger_spots::{Aggregator, Hunted, Spot, SpotSource};
+use fathomlogger_spots::{Aggregator, Home, Hunted, Spot, SpotSource};
 use serde::Serialize;
 
 use crate::desk::{self, Desk};
@@ -41,6 +41,14 @@ fn place(spot: &mut Spot, countries: Option<&Countries>) {
     spot.cqz = place.as_ref().and_then(|p| u8::try_from(p.cq).ok());
     spot.ituz = place.as_ref().and_then(|p| u8::try_from(p.itu).ok());
     spot.cq_country = place.filter(|p| p.cq_only).map(|p| p.prefix);
+}
+
+/// Where the station is at home, unless it is at a park or summit now.
+fn home_of(spot: &Spot, homes: &Homes) -> Option<Home> {
+    if !spot.activations.is_empty() {
+        return None;
+    }
+    homes(spot.call.as_str())
 }
 
 /// The continent and CQ zone of a spotter's call. Skimmers sign `K1ABC-#`, and nodes add numbers.
@@ -175,6 +183,11 @@ pub struct SpotRow {
     pub reporter_zone: Option<u8>,
     /// The parks and summit the station says it is at.
     pub activations: Vec<ActivationRow>,
+    /// The US state it is in, when a spot said so.
+    pub state: Option<String>,
+    /// The state of its home address, and the counties that could be in.
+    pub home_state: Option<String>,
+    pub counties: Vec<String>,
     /// The last message a decoder program read from it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decode: Option<DecodeRow>,
@@ -311,7 +324,8 @@ pub enum Note {
     Logged(String),
 }
 
-#[derive(Debug)]
+type Homes = Arc<dyn Fn(&str) -> Option<Home> + Send + Sync>;
+
 pub struct Bus {
     view: BusView,
     spots: Aggregator,
@@ -319,6 +333,8 @@ pub struct Bus {
     hunted: Arc<Hunted>,
     /// The operator's country file, for the entity and zone of each spot.
     countries: Option<Arc<Countries>>,
+    /// Where US stations are at home, from what the shell has at hand.
+    homes: Option<Homes>,
     cat_stale: bool,
     /// Reports not yet kept. [`keep_heard`] stores them.
     heard: Vec<Heard>,
@@ -350,6 +366,7 @@ impl Bus {
             spots: Aggregator::new(SPOT_WINDOW_MS, SPOT_TOLERANCE_HZ),
             hunted: Arc::default(),
             countries: None,
+            homes: None,
             cat_stale: false,
             heard: Vec::new(),
             happened: Vec::new(),
@@ -391,6 +408,7 @@ impl Bus {
             });
         }
         place(&mut spot, self.countries.as_deref());
+        spot.home = self.homes.as_ref().and_then(|homes| home_of(&spot, homes));
         if !self.spots.close(&spot) {
             self.spots.ingest(spot, &self.hunted);
             self.spots.keep_latest(MAX_SPOTS);
@@ -610,6 +628,7 @@ impl Bus {
                         entity: None,
                         continent: None,
                         state: None,
+                        home: None,
                         grid: heard.grid,
                         cqz: None,
                         ituz: None,
@@ -710,6 +729,9 @@ impl Bus {
                         heard_ms: heard.heard_at_ms,
                         dupe: false,
                         needs: Vec::new(),
+                        state: None,
+                        home_state: None,
+                        counties: Vec::new(),
                         decode: None,
                         known: self.hunted.calls.contains(heard.call.as_str()),
                     },
@@ -754,6 +776,7 @@ impl Bus {
             entity: None,
             continent: None,
             state: None,
+            home: None,
             grid: Grid::parse(&decode.grid).ok(),
             cqz: None,
             ituz: None,
@@ -822,6 +845,25 @@ impl Bus {
         self.countries = countries;
         let countries = self.countries.as_deref();
         self.spots.update(|spot| place(spot, countries));
+        self.renew_needs(now_ms)
+    }
+
+    /// Ask `homes` where stations are at home, from now on.
+    pub fn set_homes(&mut self, homes: Homes) {
+        self.homes = Some(homes);
+    }
+
+    /// Ask again for the spots of `call`, or of every station. True when a
+    /// spot changed.
+    pub fn renew_homes(&mut self, call: Option<&str>, now_ms: i64) -> bool {
+        let Some(homes) = self.homes.clone() else {
+            return false;
+        };
+        self.spots.update(|spot| {
+            if call.is_none_or(|c| c.eq_ignore_ascii_case(spot.call.as_str())) {
+                spot.home = home_of(spot, &homes);
+            }
+        });
         self.renew_needs(now_ms)
     }
 
@@ -925,6 +967,13 @@ impl Bus {
                         row.spot.mode.as_ref(),
                         self.day,
                     ),
+                    state: row.spot.state.clone(),
+                    home_state: row.spot.home.as_ref().map(|h| h.state.clone()),
+                    counties: row
+                        .spot
+                        .home
+                        .as_ref()
+                        .map_or_else(Vec::new, |h| h.counties.clone()),
                     decode: self
                         .decodes
                         .get(row.spot.call.as_str())
@@ -1387,6 +1436,7 @@ mod tests {
                     entity: None,
                     continent: None,
                     state: None,
+                    home: None,
                     grid: None,
                     cqz: None,
                     ituz: None,

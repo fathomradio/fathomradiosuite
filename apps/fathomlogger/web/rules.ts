@@ -18,6 +18,7 @@ export const HUNT_SCOPES = [
 export const HUNT_KINDS = [
   ["dxcc", "Entities"],
   ["was", "US states"],
+  ["county", "US counties"],
   ["vucc", "Grids"],
   ["waz", "CQ zones"],
   ["iota", "Islands"],

@@ -18,6 +18,8 @@ pub struct WorkedSet {
     pub parks: BTreeSet<String>,
     /// Summits chased.
     pub summits: BTreeSet<String>,
+    /// US counties, as [`county_key`](crate::county_key) writes them.
+    pub counties: BTreeSet<String>,
     pub itu_zones: BTreeSet<u8>,
     /// `NA` and so on.
     pub continents: BTreeSet<String>,
@@ -29,10 +31,12 @@ pub struct WorkedSet {
 }
 
 impl WorkedSet {
-    /// Count the ITU zone, continent and prefix of a contact.
+    /// Count the county, ITU zone, continent and prefix of a contact.
     pub fn add_region(&mut self, qso: &Qso) {
         self.itu_zones
             .extend(qso.ituz.filter(|zone| (1..=90).contains(zone)));
+        self.counties
+            .extend(qso.adif_value("CNTY").and_then(crate::county_key));
         let continent = qso.adif_value("CONT").map(|c| c.trim().to_uppercase());
         self.continents.extend(continent.filter(|c| c.len() == 2));
         self.prefixes.extend(wpx_prefix(qso.call.as_str()));

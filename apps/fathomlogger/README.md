@@ -269,6 +269,7 @@ Every service starts off, and you choose the order.
 | QRZ | Worldwide | Your QRZ user name and password. An XML subscription for full details |
 | HamQTH | Worldwide | A free API key from your HamQTH settings, under Apps and API keys |
 | Callook | US calls, from the FCC | Nothing |
+| US and Canadian call lists | Kept on this computer, for use offline | Fetch them in **Settings**, see below |
 
 - A later service is asked only for what is still missing, and never mixes in a
   place that contradicts the first. Your own log is the last backup. **Last time**
@@ -332,16 +333,26 @@ its own choice of feeds, and has **Send a test**.
 - The keys stay in this computer's password store. A refused key stops the service
   until you correct it.
 
-## Lists of users, parks and summits
+## Lists of users, calls, parks and summits
 
-**Settings** can fetch five public lists: LoTW users, eQSL members (AG), Club Log
-users, parks and summits. Each is fetched from its own site when you press
+**Settings** can fetch eight public lists: LoTW users, eQSL members (AG), Club Log
+users, parks, summits, US calls (FCC), Canadian calls, and the counties of each US
+ZIP code (Census Bureau). Each is fetched from its own site when you press
 **Fetch**, or read from a file you already have, and kept on this computer for when
 you are offline. Tick **Fetch again each week** to keep one fresh. Nothing about you
 is sent.
 
 - The entry line shows how a station confirms and when it last uploaded, and the
   name, height, points, region and grid of its park or summit with your history there.
+- **US calls** is a download of about 190 MB and is kept as about 40 MB: name, town,
+  state, ZIP code and class of each active license, never the street. The lookup uses
+  the call lists after the services and before your own log, so it works offline.
+- With **US counties** too, a US call gets its home county. A ZIP code can be in
+  several counties. Then all of them are named, until a lookup service settles it.
+- Spots can show **State** and **County**, and the hunt can include US counties. A
+  spot rarely says where a station is, so both are marked as its home: "new county, at
+  home", or "new county, perhaps" when it could also be one you have. A portable call
+  or a station at a park or summit gets none. No spot is looked up online by itself.
 - **Rules…** can keep the spot list to stations that use LoTW, with a recent upload
   if you like, use eQSL, or take card requests. The **Confirms by** column shows them.
 - A spot with no grid is placed by its park or summit, and says so.

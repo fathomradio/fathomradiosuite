@@ -3,7 +3,7 @@ import { test } from "node:test"
 
 import { parseLocator } from "@fathom/map/geo"
 
-import { columnsFor, inOrder, moved, reach, readLayout, saveLayout, sorted, USUAL, type Layout } from "./columns.ts"
+import { countiesOf, stateOf, columnsFor, inOrder, moved, reach, readLayout, saveLayout, sorted, USUAL, type Layout } from "./columns.ts"
 import type { RosterRow } from "./rules.ts"
 
 const row = (call: string, over: Partial<RosterRow> = {}): RosterRow => ({
@@ -61,4 +61,12 @@ test("a feed shown by itself can have its own columns", () => {
   assert.deepEqual(readLayout(store, "cluster"), all, "the shared one until it is changed")
   saveLayout(store, USUAL, "cluster")
   assert.deepEqual([readLayout(store), readLayout(store, "cluster"), readLayout(store, "suite")], [all, USUAL, all])
+})
+
+test("a home state is told from one the spot gave, and an open county lists each", () => {
+  assert.deepEqual(stateOf({ state: "CT", homeState: "MA" }), { state: "CT", home: false })
+  assert.deepEqual(stateOf({ homeState: "MA" }), { state: "MA", home: true })
+  assert.equal(stateOf({}), null)
+  assert.deepEqual(countiesOf({ counties: ["MA,Hampden", "MA,Hampshire"] }), ["Hampden", "Hampshire"])
+  assert.deepEqual(countiesOf({}), [])
 })

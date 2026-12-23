@@ -79,6 +79,11 @@ export type SpotRow = {
   ituZone?: number | null
   /** The prefix that counts for WPX. */
   prefix?: string | null
+  /** The US state it is in, when a spot said so. */
+  state?: string | null
+  /** The state of its home address, and the counties that could be in, such as `MA,Hampden`. */
+  homeState?: string | null
+  counties?: string[]
   reporterContinent?: string | null
   reporterZone?: number | null
   /** What the public lists say of the call. */

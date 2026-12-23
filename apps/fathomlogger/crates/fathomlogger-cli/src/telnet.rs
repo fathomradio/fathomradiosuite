@@ -72,6 +72,7 @@ fn event(line: &str, now: i64) -> Option<(bool, Spot)> {
             entity: None,
             continent: None,
             state: None,
+            home: None,
             grid: None,
             cqz: None,
             ituz: None,

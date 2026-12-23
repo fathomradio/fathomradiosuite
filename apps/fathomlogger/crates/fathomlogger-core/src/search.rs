@@ -167,6 +167,14 @@ impl ContactFilter {
     }
 }
 
+/// `MA,Middlesex` in one spelling, or none when it names no US state.
+pub fn county_key(text: &str) -> Option<String> {
+    let (state, name) = text.split_once(',')?;
+    let state = state.trim().to_ascii_uppercase();
+    let name = county_form(name);
+    (crate::is_us_state(&state) && !name.is_empty()).then(|| format!("{state},{name}"))
+}
+
 /// A county or state without what logs spell differently: `St. Louis`,
 /// `SAINT LOUIS` and `St Louis` are one county.
 pub fn county_form(name: &str) -> String {

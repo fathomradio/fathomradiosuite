@@ -3565,7 +3565,7 @@ function LookupSection({ backend, settings, onSettings, onSaid }: { backend: Bac
   )
 }
 
-function LookupAccount({ backend, source, settings, onSettings }: { backend: Backend; source: Exclude<LookupSource, "log">; settings: LookupSettings; onSettings: (s: LookupSettings) => void }) {
+function LookupAccount({ backend, source, settings, onSettings }: { backend: Backend; source: Exclude<LookupSource, "lists" | "log">; settings: LookupSettings; onSettings: (s: LookupSettings) => void }) {
   const about = SOURCES[source]
   const [user, setUser] = useState(settings.user)
   const [secret, setSecret] = useState("")

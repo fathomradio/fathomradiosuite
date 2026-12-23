@@ -62,6 +62,7 @@ fn parse(line: &str, now: i64) -> Option<Spot> {
         entity: None,
         continent: None,
         state: None,
+        home: None,
         grid: None,
         cqz: None,
         ituz: None,

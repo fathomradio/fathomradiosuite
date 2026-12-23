@@ -14,7 +14,7 @@ use fathomlogger_core::{says_qrt, Activation, Callsign, Grid, Mode, ModeFamily};
 
 pub use hunt::{
     needs_for, needs_from, Feed, Homes, Hunt, HuntScope, Hunted, Need, NeedKind, OwnHunt, Part,
-    PartMode, Why,
+    PartMode, Sure, Why,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -26,6 +26,16 @@ pub enum SpotSource {
     Pota,
     Sota,
     PskReporter,
+}
+
+/// A US station's home, by its license or a callbook. It says nothing about
+/// where the station is on the air today.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Home {
+    /// Two letters.
+    pub state: String,
+    /// `MA,Hampden`. More than one when the address could be in any of them.
+    pub counties: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +52,8 @@ pub struct Spot {
     pub entity: Option<String>,
     pub continent: Option<String>,
     pub state: Option<String>,
+    /// Where the station is at home. The spot itself did not say so.
+    pub home: Option<Home>,
     pub grid: Option<Grid>,
     pub cqz: Option<u8>,
     pub ituz: Option<u8>,
@@ -266,6 +278,7 @@ mod tests {
             entity: None,
             continent: None,
             state: Some("MA".into()),
+            home: None,
             grid: Some(Grid::parse("FN31").unwrap()),
             cqz: Some(5),
             ituz: Some(8),
@@ -457,6 +470,7 @@ mod tests {
         let need = Need {
             kind: NeedKind::Dxcc,
             why: Why::Here(part(HuntScope::BandOneMode, Mode::Ft8)),
+            by: Sure::Said,
         };
         assert_eq!(need.to_string(), "new entity on 20M FT8");
     }
@@ -622,6 +636,43 @@ mod tests {
         worked.log.parks.insert("US-9998".into());
         let needs = needs_for(&spot(SpotSource::PskReporter, 14_025_000, 0), &worked);
         assert!(needs.is_empty());
+    }
+
+    #[test]
+    fn a_home_state_or_county_is_needed_but_said_to_be_home() {
+        let mut heard = spot(SpotSource::Suite, 14_025_000, 0);
+        heard.state = None;
+        heard.home = Some(Home {
+            state: "MA".into(),
+            counties: vec!["MA,Hampden".into(), "MA,Hampshire".into()],
+        });
+        let texts = |spot: &Spot, worked: &Hunted| -> Vec<String> {
+            needs_for(spot, worked)
+                .iter()
+                .filter(|n| matches!(n.kind, NeedKind::Was | NeedKind::County))
+                .map(ToString::to_string)
+                .collect()
+        };
+        let mut worked = Hunted::default();
+        worked.hunt.kinds.insert(NeedKind::County);
+        assert_eq!(
+            texts(&heard, &worked),
+            ["new state, at home", "new county, at home"]
+        );
+        worked.log.states.insert("MA".into());
+        worked
+            .log
+            .counties
+            .extend(fathomlogger_core::county_key("ma, HAMPDEN"));
+        assert_eq!(texts(&heard, &worked), ["new county, perhaps"]);
+        worked
+            .log
+            .counties
+            .extend(fathomlogger_core::county_key("MA,Hampshire"));
+        assert!(texts(&heard, &worked).is_empty());
+        // What the station says itself needs no such word.
+        heard.state = Some("CT".into());
+        assert_eq!(texts(&heard, &worked), ["new state"]);
     }
 
     #[test]

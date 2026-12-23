@@ -7,7 +7,7 @@
 //! contact.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -16,11 +16,12 @@ use std::time::Duration;
 use fathomlogger_core::Grid;
 use serde::{Deserialize, Serialize};
 
+use crate::lookup::Station;
 use crate::services::agent;
 
-const LONGEST: Duration = Duration::from_secs(180);
-/// The largest is about 11 MB, and one is packed down from 40.
-const LARGEST: u64 = 200 << 20;
+const LONGEST: Duration = Duration::from_secs(1_800);
+/// The FCC's archive is about 190 MB. The others are far smaller.
+const LARGEST: u64 = 400 << 20;
 const WEEK_MS: i64 = 7 * 86_400_000;
 /// After a failure, a fresh copy waits this long.
 const AGAIN_MS: i64 = 6 * 3_600_000;
@@ -33,15 +34,24 @@ pub enum Kind {
     Clublog,
     Parks,
     Summits,
+    /// US licenses, from the FCC.
+    Us,
+    /// Canadian call signs, from the government.
+    Canada,
+    /// The counties each US ZIP code is in, from the Census Bureau.
+    Zips,
 }
 
 impl Kind {
-    const ALL: [Kind; 5] = [
+    const ALL: [Kind; 8] = [
         Kind::Lotw,
         Kind::Eqsl,
         Kind::Clublog,
         Kind::Parks,
         Kind::Summits,
+        Kind::Us,
+        Kind::Canada,
+        Kind::Zips,
     ];
 
     fn word(self) -> &'static str {
@@ -51,6 +61,9 @@ impl Kind {
             Kind::Clublog => "clublog",
             Kind::Parks => "parks",
             Kind::Summits => "summits",
+            Kind::Us => "us",
+            Kind::Canada => "canada",
+            Kind::Zips => "zips",
         }
     }
 
@@ -61,6 +74,9 @@ impl Kind {
             Kind::Clublog => "https://clublog.org/clublog-users.json.zip",
             Kind::Parks => "https://pota.app/all_parks_ext.csv",
             Kind::Summits => "https://storage.sota.org.uk/summitslist.csv",
+            Kind::Us => "https://data.fcc.gov/download/pub/uls/complete/l_amat.zip",
+            Kind::Canada => "https://apc-cap.ic.gc.ca/datafiles/amateur_delim.zip",
+            Kind::Zips => "https://www2.census.gov/geo/docs/maps-data/data/rel2020/zcta520/tab20_zcta520_county20_natl.txt",
         }
     }
 
@@ -177,6 +193,7 @@ pub struct Place {
     pub closed: bool,
 }
 
+#[derive(Default)]
 pub struct Lists {
     folder: PathBuf,
     all: Mutex<BTreeMap<Kind, List>>,
@@ -295,15 +312,15 @@ impl Lists {
             (list.busy, list.tried_ms) = (true, now_ms);
         }
         let made = get()
-            .and_then(|bytes| plain(kind, &bytes))
-            .and_then(|rows| {
+            .and_then(|bytes| match kind {
+                Kind::Us | Kind::Canada | Kind::Zips => callbook(kind, &bytes),
+                _ => Ok(plain(kind, &bytes)?.into_values().collect()),
+            })
+            .and_then(|rows: Vec<String>| {
                 if rows.len() < kind.least() {
                     return Err("that is not the whole list. The one kept is unchanged".into());
                 }
-                let text = format!(
-                    "#{now_ms}\n{}\n",
-                    rows.into_values().collect::<Vec<_>>().join("\n")
-                );
+                let text = format!("#{now_ms}\n{}\n", rows.join("\n"));
                 // A crash leaves the old list or the new one, never half of one.
                 let file = self.folder.join(kind.word());
                 std::fs::create_dir_all(&self.folder)
@@ -407,6 +424,303 @@ impl Lists {
             reference,
             ..Place::default()
         })
+    }
+}
+
+impl Lists {
+    /// Who holds a US or Canadian call, by the lists, and when the list was
+    /// fetched. The place is where the license is mailed.
+    pub fn holder(&self, call: &str) -> Option<(i64, Station)> {
+        let of = |kind: Kind| {
+            let all = self.lock();
+            let list = all.get(&kind)?;
+            Some((list.fetched_ms, list.table.clone()))
+        };
+        if let Some((at, table)) = of(Kind::Us) {
+            if let Some([_, name, town, state, zip, class]) = table.get(call).as_deref() {
+                let zips = self.table(Kind::Zips);
+                let within = format!("{state},");
+                let counties: Vec<String> = zips
+                    .get(zip)
+                    .and_then(|row| row.get(1).map(|c| c.to_string()))
+                    .unwrap_or_default()
+                    .split(';')
+                    .filter_map(|c| c.strip_prefix(&within).map(String::from))
+                    .collect();
+                let one = counties.len() == 1;
+                let station = Station {
+                    name: (*name).into(),
+                    qth: (*town).into(),
+                    state: (*state).into(),
+                    county: counties
+                        .first()
+                        .filter(|_| one)
+                        .cloned()
+                        .unwrap_or_default(),
+                    counties: if one { Vec::new() } else { counties },
+                    country: "United States".into(),
+                    class: (*class).into(),
+                    ..Station::default()
+                };
+                return Some((at, station));
+            }
+        }
+        let (at, table) = of(Kind::Canada)?;
+        let row = table.get(call)?;
+        let [_, name, town, province] = row[..] else {
+            return None;
+        };
+        let place = [town, province].map(str::trim);
+        let station = Station {
+            name: name.into(),
+            qth: place
+                .iter()
+                .filter(|p| !p.is_empty())
+                .copied()
+                .collect::<Vec<_>>()
+                .join(", "),
+            country: "Canada".into(),
+            ..Station::default()
+        };
+        Some((at, station))
+    }
+}
+
+/// The lines of the three lists about people and places, sorted by key. Of an
+/// address only the town, state and ZIP code are kept.
+fn callbook(kind: Kind, bytes: &[u8]) -> Result<Vec<String>, String> {
+    let mut rows = match kind {
+        Kind::Us => us(bytes)?,
+        Kind::Canada => canada(bytes)?,
+        _ => zips(bytes)?,
+    };
+    rows.sort_unstable();
+    rows.dedup_by(|b, a| key(a) == key(b));
+    Ok(rows)
+}
+
+/// The FCC's three files with one line for each license: its state, who holds
+/// it, and the class. A number of its own ties them together.
+fn us(bytes: &[u8]) -> Result<Vec<String>, String> {
+    let mut active = HashSet::new();
+    each_line(bytes, "HD.dat", |line| {
+        if let ["HD", id, _, _, call, "A", ..] = line.split('|').collect::<Vec<_>>()[..] {
+            if !call.is_empty() {
+                active.extend(id.parse::<u32>());
+            }
+        }
+    })?;
+    let mut classes: HashMap<u32, &'static str> = HashMap::new();
+    each_line(bytes, "AM.dat", |line| {
+        let mut cells = line.split('|').skip(1);
+        let id = cells.next().and_then(|id| id.parse().ok());
+        let class = match cells.nth(3) {
+            Some("E") => "Extra",
+            Some("A") => "Advanced",
+            Some("G") => "General",
+            Some("T") => "Technician",
+            Some("P") => "Technician Plus",
+            Some("N") => "Novice",
+            _ => return,
+        };
+        if let Some(id) = id.filter(|id| active.contains(id)) {
+            classes.insert(id, class);
+        }
+    })?;
+    let mut rows = Vec::with_capacity(active.len());
+    each_line(bytes, "EN.dat", |line| {
+        let cells: Vec<&str> = line.split('|').collect();
+        let ["EN", id, _, _, call, "L", _, whole, first, _, last, ..] = cells[..] else {
+            return;
+        };
+        let Some(id) = id.parse::<u32>().ok().filter(|id| active.contains(id)) else {
+            return;
+        };
+        let cell = |at: usize| cells.get(at).copied().unwrap_or_default();
+        let name = if last.trim().is_empty() {
+            whole.to_string()
+        } else {
+            format!("{} {}", first.trim(), last.trim())
+        };
+        let zip: String = cell(18).chars().take(5).collect();
+        let class = classes.get(&id).copied().unwrap_or_default();
+        rows.push(row(&[
+            &call.trim().to_ascii_uppercase(),
+            &capitals(&name),
+            &capitals(cell(16)),
+            cell(17),
+            &zip,
+            class,
+        ]));
+    })?;
+    Ok(rows)
+}
+
+fn canada(bytes: &[u8]) -> Result<Vec<String>, String> {
+    let mut rows = Vec::new();
+    each_line(bytes, "amateur_delim.txt", |line| {
+        let cells: Vec<&str> = line.split(';').collect();
+        let [call, first, last, _, town, province, ..] = cells[..] else {
+            return;
+        };
+        if call == "callsign" || call.trim().is_empty() {
+            return;
+        }
+        let person = format!("{} {}", first.trim(), last.trim());
+        let club = cells.get(12).copied().unwrap_or_default();
+        let home = [town, province].iter().any(|c| !c.trim().is_empty());
+        let club_place = |at: usize| cells.get(at).copied().unwrap_or_default();
+        let (town, province) = if home {
+            (town, province)
+        } else {
+            (club_place(15), club_place(16))
+        };
+        let name = if person.trim().is_empty() {
+            club
+        } else {
+            &person
+        };
+        rows.push(row(&[
+            &call.trim().to_ascii_uppercase(),
+            &capitals(name),
+            &capitals(town),
+            province.trim(),
+        ]));
+    })?;
+    Ok(rows)
+}
+
+/// The FIPS numbers of the states and territories, each with its letters.
+const FIPS: &str = "01AL02AK04AZ05AR06CA08CO09CT10DE11DC12FL13GA15HI16ID17IL18IN19IA20KS21KY22LA23ME24MD25MA26MI27MN28MS29MO30MT31NE32NV33NH34NJ35NM36NY37NC38ND39OH40OK41OR42PA44RI45SC46SD47TN48TX49UT50VT51VA53WA54WV55WI56WY60AS66GU69MP72PR78VI";
+
+/// Each ZIP code with its counties, the one with the most of its land first.
+fn zips(bytes: &[u8]) -> Result<Vec<String>, String> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut lines = text.trim_start_matches('\u{feff}').lines();
+    let head: Vec<&str> = lines.next().unwrap_or_default().split('|').collect();
+    let at = |name: &str| {
+        head.iter()
+            .position(|h| *h == name)
+            .ok_or("that is not the list of ZIP codes and counties")
+    };
+    let (zip, id, name, land) = (
+        at("GEOID_ZCTA5_20")?,
+        at("GEOID_COUNTY_20")?,
+        at("NAMELSAD_COUNTY_20")?,
+        at("AREALAND_PART")?,
+    );
+    let mut by: BTreeMap<&str, Vec<(u64, String)>> = BTreeMap::new();
+    for line in lines {
+        let cells: Vec<&str> = line.split('|').collect();
+        let cell = |at: usize| cells.get(at).copied().unwrap_or_default();
+        let number = cell(id).get(..2).unwrap_or("--");
+        let state = FIPS
+            .as_bytes()
+            .chunks(4)
+            .find(|s| &s[..2] == number.as_bytes())
+            .and_then(|s| std::str::from_utf8(&s[2..]).ok());
+        // Some touch a county with water only, where nobody gets mail.
+        let land: u64 = cell(land).parse().unwrap_or(0);
+        if let (Some(state), 5, true) = (state, cell(zip).len(), land > 0) {
+            let county = cell(name);
+            let county = [" County", " Parish"]
+                .iter()
+                .find_map(|s| county.strip_suffix(s))
+                .unwrap_or(county);
+            by.entry(cell(zip))
+                .or_default()
+                .push((land, format!("{state},{county}")));
+        }
+    }
+    Ok(by
+        .into_iter()
+        .map(|(zip, mut all)| {
+            all.sort_by_key(|(land, _)| std::cmp::Reverse(*land));
+            let names: Vec<_> = all.into_iter().map(|(_, name)| name).collect();
+            row(&[zip, &names.join(";")])
+        })
+        .collect())
+}
+
+/// One line, with nothing in a cell that would end it.
+fn row(cells: &[&str]) -> String {
+    let clean = |c: &&str| c.trim().replace(|c: char| c.is_control(), " ");
+    cells.iter().map(clean).collect::<Vec<_>>().join("\t")
+}
+
+/// `SPRINGFIELD` as `Springfield`. Words already in small letters stay.
+fn capitals(text: &str) -> String {
+    if text.chars().any(char::is_lowercase) {
+        return text.trim().into();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut start = true;
+    for c in text.trim().chars() {
+        if start {
+            out.push(c);
+        } else {
+            out.extend(c.to_lowercase());
+        }
+        start = !c.is_alphanumeric() && c != '\'';
+    }
+    out
+}
+
+/// Each line of the file called `name` in a zip archive, by the directory at
+/// the archive's end. The FCC's largest unpacks to 240 MB, so none is held.
+fn each_line(archive: &[u8], name: &str, mut take: impl FnMut(&str)) -> Result<(), String> {
+    let number = |at: usize, bytes: usize| {
+        let cell = archive.get(at..at + bytes)?;
+        Some(
+            cell.iter()
+                .rev()
+                .fold(0_usize, |n, b| n << 8 | usize::from(*b)),
+        )
+    };
+    let find = || {
+        let tail = archive.len().saturating_sub(66_000);
+        let end = tail
+            + archive[tail..]
+                .windows(4)
+                .rposition(|w| w == b"PK\x05\x06")?;
+        let mut at = number(end + 16, 4)?;
+        for _ in 0..number(end + 10, 2)? {
+            if archive.get(at..at + 4)? != b"PK\x01\x02" {
+                return None;
+            }
+            let (named, extra, note) = (
+                number(at + 28, 2)?,
+                number(at + 30, 2)?,
+                number(at + 32, 2)?,
+            );
+            if archive.get(at + 46..at + 46 + named)? == name.as_bytes() {
+                let (method, size, from) = (
+                    number(at + 10, 2)?,
+                    number(at + 20, 4)?,
+                    number(at + 42, 4)?,
+                );
+                let data = from + 30 + number(from + 26, 2)? + number(from + 28, 2)?;
+                return (method == 8).then_some(archive.get(data..data + size)?);
+            }
+            at += 46 + named + extra + note;
+        }
+        None
+    };
+    let packed = find().ok_or("that is not the list, or it broke off")?;
+    let mut lines = std::io::BufReader::new(flate2::read::DeflateDecoder::new(packed));
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        let got = std::io::BufRead::read_until(&mut lines, b'\n', &mut line);
+        if got.map_err(|_| "the archive is broken")? == 0 {
+            return Ok(());
+        }
+        let line = line.trim_ascii_end();
+        match std::str::from_utf8(line) {
+            Ok(text) => take(text),
+            // Old records are in Latin-1.
+            Err(_) => take(&line.iter().map(|b| char::from(*b)).collect::<String>()),
+        }
     }
 }
 
@@ -533,7 +847,7 @@ fn plain(kind: Kind, bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
                 }
             }
         }
-        Kind::Clublog => {}
+        _ => {}
     }
     Ok(rows)
 }
@@ -716,6 +1030,151 @@ mod tests {
         again.forget(Kind::Lotw).unwrap();
         assert_eq!(Lists::open(&log).view()[0].rows, 0);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// An archive with several files, as the FCC's.
+    fn archive(files: &[(&str, String)]) -> Vec<u8> {
+        use std::io::Write;
+        let (mut out, mut index) = (Vec::new(), Vec::new());
+        for (name, text) in files {
+            let from = u32::try_from(out.len()).unwrap();
+            let mut packed =
+                flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+            // Latin-1, as the old records are.
+            let bytes: Vec<u8> = text.chars().map(|c| u8::try_from(c).unwrap()).collect();
+            packed.write_all(&bytes).unwrap();
+            let packed = packed.finish().unwrap();
+            let size = u32::try_from(packed.len()).unwrap().to_le_bytes();
+            let named = u16::try_from(name.len()).unwrap().to_le_bytes();
+            out.extend(b"PK\x03\x04\x14\0\x08\0\x08\0");
+            out.extend([0; 16]);
+            out.extend(named);
+            out.extend([0, 0]);
+            out.extend(name.as_bytes());
+            out.extend(packed);
+            index.extend(b"PK\x01\x02\x14\0\x14\0\x08\0\x08\0");
+            index.extend([0; 8]);
+            index.extend(size);
+            index.extend([0; 4]);
+            index.extend(named);
+            index.extend([0; 12]);
+            index.extend(from.to_le_bytes());
+            index.extend(name.as_bytes());
+        }
+        let at = u32::try_from(out.len()).unwrap();
+        out.extend(index);
+        out.extend(b"PK\x05\x06\0\0\0\0");
+        let count = u16::try_from(files.len()).unwrap().to_le_bytes();
+        out.extend(count);
+        out.extend(count);
+        out.extend([0; 4]);
+        out.extend(at.to_le_bytes());
+        out.extend([0, 0]);
+        out
+    }
+
+    #[test]
+    fn call_lists_name_the_holder_and_the_counties_of_the_address() {
+        let dir = folder("holders");
+        let lists = Lists::open(&dir.join("log.sqlite"));
+        let hd = |id: usize, call: &str, state: &str| format!("HD|{id}|||{call}|{state}|HA|\n");
+        let en = |id: usize, call: &str, kind: &str, name: &str, zip: &str| {
+            format!(
+                "EN|{id}|||{call}|{kind}|L1|{name}||||||||1 EXAMPLE ST|SPRINGFIELD|MA|{zip}||||\n"
+            )
+        };
+        let many = 2_000;
+        let hds = (10..many).map(|i| hd(i, &format!("N0CALL{i}"), "A"));
+        let ens = (10..many).map(|i| en(i, &format!("N0CALL{i}"), "L", "X", ""));
+        let us = archive(&[
+            ("counts", "x".into()),
+            ("AM.dat", "AM|2|||K1ABC|E||\nAM|1|||K1ABC|G||\n".into()),
+            (
+                "EN.dat",
+                en(1, "K1ABC", "L", "OLD HOLDER|OLD||HOLDER", "00001")
+                    + &en(2, "K1ABC", "CL", "CONTACT|A||B", "00001")
+                    + "EN|2|||K1ABC|L|L1|EXAMPLE, AVERY|AVERY|Q|EXAMPLE|||||1 EXAMPLE ST|SPRINGFIELD|MA|000011234||||\n"
+                    + "EN|3|||W1AMXY|L|L1|RADIO CLUB|||||||||SPRINGFIELD|MA|00002||||\n"
+                    + &ens.collect::<String>(),
+            ),
+            (
+                "HD.dat",
+                hd(1, "K1ABC", "C") + &hd(2, "K1ABC", "A") + &hd(3, "W1AMXY", "A") + &hds.collect::<String>(),
+            ),
+        ]);
+        lists.renew(Kind::Us, 7, || Ok(us.clone())).unwrap();
+        let (at, who) = lists.holder("K1ABC").unwrap();
+        assert_eq!(
+            (at, who.name.as_str(), who.qth.as_str(), who.state.as_str()),
+            (7, "Avery Example", "Springfield", "MA")
+        );
+        assert_eq!((who.class.as_str(), who.county.as_str()), ("Extra", ""));
+        assert_eq!(lists.holder("W1AMXY").unwrap().1.name, "Radio Club");
+        assert!(lists.holder("K1ABD").is_none());
+
+        let head = "\u{feff}OID_ZCTA5_20|GEOID_ZCTA5_20|GEOID_COUNTY_20|NAMELSAD_COUNTY_20|AREALAND_PART\n";
+        let zips = format!(
+            "{head}1|00001|25015|Hampshire County|5\n1|00001|25013|Hampden County|90\n1|00001|09003|Hartford County|8\n1|00002|25013|Hampden County|1\n1|00002|25015|Hampshire County|0\n||25013|Hampden County|7\n{}",
+            filler(|i| format!("1|{:05}|22001|Acadia Parish|1", i + 100))
+        );
+        lists.renew(Kind::Zips, 8, || Ok(zips.into())).unwrap();
+        let who = lists.holder("K1ABC").unwrap().1;
+        // The part in the next state is not where a Massachusetts address is.
+        assert_eq!(who.counties, ["Hampden", "Hampshire"]);
+        assert!(who.county.is_empty());
+        assert_eq!(lists.holder("W1AMXY").unwrap().1.county, "Hampden");
+
+        let canada = "callsign;first_name;surname;address_line;city;prov_cd;postal_code;qual_a;qual_b;qual_c;qual_d;qual_e;club_name;club_name_2;club_address;club_city;club_prov_cd;club_postal_code\r\n".to_string()
+            + &filler(|i| format!("N0CALL{i};A;B;;;;;;;;;;;;;;;"))
+            + "VE3AMXT;Avery;Example;1 Example St;Montr\u{e9}al;QC;X0X 0X0;A;;;;E;;;;;;\r\n"
+            + "VE3AMXY;;;;;;;;;;;;Radio Club;;;Example Town;ON;\r\n";
+        let canada = archive(&[("readme", "x".into()), ("amateur_delim.txt", canada)]);
+        lists.renew(Kind::Canada, 9, || Ok(canada)).unwrap();
+        let who = lists.holder("VE3AMXT").unwrap().1;
+        assert_eq!(
+            (who.name.as_str(), who.qth.as_str(), who.country.as_str()),
+            ("Avery Example", "Montr\u{e9}al, QC", "Canada")
+        );
+        assert_eq!(lists.holder("VE3AMXY").unwrap().1.qth, "Example Town, ON");
+
+        // Broken off, or something else: the good list stays.
+        assert!(lists
+            .renew(Kind::Us, 10, || Ok(us[..us.len() / 2].to_vec()))
+            .is_err());
+        assert!(lists.renew(Kind::Us, 10, || Ok(b"no".to_vec())).is_err());
+        assert!(lists.holder("K1ABC").is_some());
+        // Streets and postcodes are not kept.
+        for file in std::fs::read_dir(&dir).unwrap().flatten() {
+            if let Ok(text) = std::fs::read_to_string(file.path()) {
+                assert!(!text.to_uppercase().contains("1 EXAMPLE ST"));
+            }
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    #[ignore = "reads the real files named in FATHOM_REAL_LISTS"]
+    fn real_files_are_read() {
+        let from = PathBuf::from(std::env::var("FATHOM_REAL_LISTS").unwrap());
+        for (kind, file) in [
+            (Kind::Us, "fcc/l.zip"),
+            (Kind::Canada, "ca/a.zip"),
+            (Kind::Zips, "census/z.txt"),
+        ] {
+            let bytes = std::fs::read(from.join(file)).unwrap();
+            let start = std::time::Instant::now();
+            let rows = callbook(kind, &bytes).unwrap();
+            let size: usize = rows.iter().map(String::len).sum();
+            if kind == Kind::Zips {
+                let one = rows.iter().filter(|r| !r.contains(';')).count();
+                println!("one county: {one}");
+            }
+            println!(
+                "{kind:?} {} rows, {size} bytes, {:?}",
+                rows.len(),
+                start.elapsed()
+            );
+        }
     }
 
     #[test]

@@ -86,6 +86,7 @@ impl Toward {
 
     fn set(self) -> WorkedSet {
         WorkedSet {
+            counties: self.region.counties,
             itu_zones: self.region.itu_zones,
             continents: self.region.continents,
             prefixes: self.region.prefixes,
@@ -234,7 +235,7 @@ pub struct Desk {
     /// Other logging programs that are told about new contacts.
     pub relay: Relay,
     /// Who uses which service, and the parks and summits.
-    pub lists: Lists,
+    pub lists: Arc<Lists>,
     /// Who calls belong to, from the lookup services.
     pub lookups: Lookups,
     /// Other programs' logs, and the backup of new contacts.
@@ -1319,6 +1320,7 @@ impl Desk {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         let db = SqliteLogbook::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let lists = Arc::new(Lists::open(path));
         Ok(Desk {
             logbook: spawn_logbook(db),
             path: path.to_path_buf(),
@@ -1333,8 +1335,8 @@ impl Desk {
             sync: Mutex::new(None),
             sharing: Mutex::new(()),
             relay: Relay::open(path),
-            lists: Lists::open(path),
-            lookups: Lookups::open(path),
+            lookups: Lookups::open(path, Arc::clone(&lists)),
+            lists,
             log_files: Mutex::new(LogFiles::open(path)),
         })
     }
@@ -4079,6 +4081,7 @@ mod tests {
                 entity: None,
                 continent: None,
                 state: None,
+                home: None,
                 grid: Some(Grid::parse("FN31").unwrap()),
                 cqz: None,
                 ituz: None,

@@ -5,7 +5,7 @@ import { useEffect, useState, type MouseEvent } from "react"
 import { Flag } from "./Flag.tsx"
 import { activationNote, bothActive, placeGrid } from "./activations.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
-import { COLUMNS, columnsFor, INKS, moved, reach, sorted, USUAL, type Column, type Ink, type Layout, type SortBy, services } from "./columns.ts"
+import { countiesOf, COLUMNS, columnsFor, INKS, moved, reach, sorted, USUAL, type Column, type Ink, type Layout, type SortBy, services, stateOf } from "./columns.ts"
 import { memberText } from "./lists.ts"
 import { ageText, dtText, turnOf } from "./decodes.ts"
 import { utcClock } from "./entry.ts"
@@ -52,6 +52,16 @@ function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRo
     case "zone": return s.cqZone
     case "itu": return s.ituZone
     case "prefix": return s.prefix
+    case "state": {
+      const of = stateOf(s)
+      return of && (of.home ? <span className="text-muted" title="The spot gave no state. This is the station's home address.">{of.state} <span className="text-xs">home</span></span> : of.state)
+    }
+    case "county": {
+      const all = countiesOf(s)
+      if (!all.length) return null
+      const why = all.length > 1 ? "The home address could be in any of these. Look the call up to settle it." : "By the station's home address"
+      return <span className="text-muted" title={why}>{all.join(" or ")} <span className="text-xs">{all.length > 1 ? "?" : "home"}</span></span>
+    }
     case "grid": return s.grid ?? (placeGrid(s) && <span className="text-muted" title="The station gave no grid. This is where its park or summit is.">{placeGrid(s)} <span className="text-xs">by {s.activations.find((a) => a.grid)!.reference}</span></span>)
     case "services": return services(s) && <span className="text-xs" title={memberText(s.member)}>{services(s)}</span>
     case "km": return reach(s, home)?.km

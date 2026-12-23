@@ -254,7 +254,7 @@ export interface PhoneView extends AlertFeeds {
 /** Pushover: application token, user key, device. ntfy: access token, topic, server. */
 export type PhoneAccount = { token: string; to: string; place: string }
 
-export type ListKind = "lotw" | "eqsl" | "clublog" | "parks" | "summits"
+export type ListKind = "lotw" | "eqsl" | "clublog" | "parks" | "summits" | "us" | "canada" | "zips"
 /** A public list kept for use offline. */
 export interface ListView {
   kind: ListKind
@@ -314,10 +314,10 @@ export interface ProgramView extends OtherProgram {
   problem: string
 }
 
-export type LookupSource = "qrz" | "hamqth" | "callook" | "log"
+export type LookupSource = "qrz" | "hamqth" | "callook" | "lists" | "log"
 
 export interface LookupSettings {
-  order: Exclude<LookupSource, "log">[]
+  order: Exclude<LookupSource, "lists" | "log">[]
   on: LookupSource[]
   user: string
   saved: LookupSource[]
@@ -338,6 +338,8 @@ export interface FoundStation {
     qth: string
     state: string
     county: string
+    /** The counties the address could be in, when it could be in several. */
+    counties?: string[]
     country: string
     grid: string
     /** The grid was worked out from an address. */

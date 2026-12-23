@@ -2,13 +2,13 @@
 
 import type { FoundStation, LookupSettings, LookupSource } from "./api.ts"
 
-export const SOURCES: Record<Exclude<LookupSource, "log">, { name: string; about: string; user?: string; secret?: string }> = {
+export const SOURCES: Record<Exclude<LookupSource, "lists" | "log">, { name: string; about: string; user?: string; secret?: string }> = {
   qrz: { name: "QRZ", about: "Worldwide. Your QRZ user name and password, not the logbook key. Without an XML subscription it gives only a few details.", user: "User name", secret: "Password" },
   hamqth: { name: "HamQTH", about: "Worldwide and free. Create an API key at HamQTH.com, in your settings under Apps and API keys. Its answers are only as good as the profiles there, so register and keep yours up to date.", secret: "API key" },
   callook: { name: "Callook", about: "US calls, from the FCC. Free, with no account." },
 }
 
-const nameOf = (s: LookupSource) => (s === "log" ? "your log" : SOURCES[s].name)
+const nameOf = (s: LookupSource) => (s === "log" ? "your log" : s === "lists" ? "the call lists" : SOURCES[s].name)
 
 /** Whether what was typed could be a whole call, and so is worth asking about. */
 export const looksWhole = (call: string) => /^[A-Z0-9/]{3,20}$/.test(call.trim().toUpperCase()) && /[A-Z]/i.test(call) && /\d[A-Z]+(\/|$)/i.test(call.trim())
@@ -16,7 +16,7 @@ export const looksWhole = (call: string) => /^[A-Z0-9/]{3,20}$/.test(call.trim()
 /** `Avery Example · Springfield, Hampden, MA · FN32aa, from the address`. */
 export function stationParts(found: FoundStation): string[] {
   const s = found.station
-  const place = [s.qth, s.county, s.state].filter(Boolean).join(", ")
+  const place = [s.qth, s.county || s.counties?.join(" or "), s.state].filter(Boolean).join(", ")
   const grid = s.grid && `${s.grid}${s.about ? ", from the address" : ""}`
   const home = [place, s.country, grid].filter(Boolean).join(" · ")
   const cards = [s.lotw && "LoTW", s.eqsl && "eQSL", s.card && "cards"].filter(Boolean).join(", ")
@@ -51,7 +51,7 @@ export function whoSaid(found: FoundStation): string {
   })].join(" ")
 }
 
-/** Whether a lookup service said any of it. The log's part has its own place. */
+/** Whether a lookup service or call list said any of it. The log's part has its own place. */
 export const fromService = (found: FoundStation | null): found is FoundStation =>
   found !== null && Object.values(found.from).some((s) => s !== "log")
 

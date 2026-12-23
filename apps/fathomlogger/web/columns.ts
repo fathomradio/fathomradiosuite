@@ -19,6 +19,8 @@ export const COLUMNS = [
   ["zone", "CQ zone"],
   ["itu", "ITU zone"],
   ["prefix", "Prefix"],
+  ["state", "State"],
+  ["county", "County"],
   ["grid", "Grid"],
   ["services", "Confirms by"],
   ["km", "km"],
@@ -133,6 +135,13 @@ export function reach(s: SpotRow, home: LatLon | null): { km: number; bearing: n
 export const services = (s: Pick<SpotRow, "member">): string =>
   [s.member?.lotw && "LoTW", s.member?.eqsl && "eQSL", s.member?.oqrs && "OQRS"].filter(Boolean).join(" ")
 
+/** The US state the spot gave, or else the one of the station's home address. */
+export const stateOf = (s: Pick<SpotRow, "state" | "homeState">): { state: string; home: boolean } | null =>
+  s.state ? { state: s.state, home: false } : s.homeState ? { state: s.homeState, home: true } : null
+
+/** `Hampden`, or every county the home address could be in. */
+export const countiesOf = (s: Pick<SpotRow, "counties">): string[] => (s.counties ?? []).map((c) => c.slice(c.indexOf(",") + 1))
+
 /** What a column says about a spot, as a number or text to compare. Null has nothing to say. */
 function weight(s: RosterRow, by: SortBy, home: LatLon | null): number | string | null {
   switch (by) {
@@ -146,6 +155,8 @@ function weight(s: RosterRow, by: SortBy, home: LatLon | null): number | string 
     case "zone": return s.cqZone ?? null
     case "itu": return s.ituZone ?? null
     case "prefix": return s.prefix ?? null
+    case "state": return stateOf(s)?.state ?? null
+    case "county": return countiesOf(s).join(" or ") || null
     case "grid": return s.grid ?? placeGrid(s)
     case "services": return services(s) || null
     case "km": return reach(s, home)?.km ?? null

@@ -34,6 +34,7 @@ export function rosterFor(rows: RosterRow[], due: Due[], at: Date, test = false)
     ;(stations[s.call] ??= []).push({
       freqHz: s.freqHz, band: s.band, mode: s.mode, heardAt: new Date(s.heardMs).toISOString(), sources: s.sources, spotter: s.reporter, comment: s.comment,
       grid: s.grid ?? null, entity: s.entity ?? null, continent: s.continent ?? null, cqZone: s.cqZone ?? null, ituZone: s.ituZone ?? null, prefix: s.prefix ?? null,
+      state: s.state ?? null, homeState: s.homeState ?? null, homeCounties: s.counties ?? [],
       references: s.activations.flatMap((a) => (a.reference ? [{ program: a.program, reference: a.reference, status: a.status }] : [])),
       wanted: s.needs.length > 0 || s.watched.length > 0,
       needs: s.needs, watches: s.watched, workedHere: s.dupe, inLog: s.known === true,

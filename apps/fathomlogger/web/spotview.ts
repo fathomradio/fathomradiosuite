@@ -4,7 +4,7 @@
 import { type LatLon } from "@fathom/map/geo"
 import type { Show } from "./activations.ts"
 import { modeGroup, type RigView, type SpotRow } from "./bus.ts"
-import { reach, type SortBy } from "./columns.ts"
+import { reach, stateOf, type SortBy } from "./columns.ts"
 import { ignoreChoices, type Feed, type Ignore, type RosterRow, type Watch } from "./rules.ts"
 
 export const LOOKS = [["list", "List"], ["tiles", "Tiles"], ["band", "Band map"]] as const
@@ -103,6 +103,12 @@ export function spotActions(s: RosterRow, cell: SortBy, home: LatLon | null): Sp
         ]
       case "zone": return s.cqZone ? [log(`cqz:${s.cqZone}`, `CQ zone ${s.cqZone}`), ...ignore("zone", "CQ zone ")] : []
       case "itu": return s.ituZone ? [log(`ituz:${s.ituZone}`, `ITU zone ${s.ituZone}`)] : []
+      case "state": {
+        const state = stateOf(s)?.state
+        return state ? [log(`state:${state}`, state)] : []
+      }
+      case "county":
+        return (s.counties ?? []).map((c) => log(`county:${c.replaceAll(" ", "_")}`, c.replace(",", ", ")))
       case "prefix": return s.prefix ? [log(`prefix:${s.prefix}`, `prefix ${s.prefix}`), copy(s.prefix)] : []
       case "grid": case "km": case "bearing": return grid ? [log(`grid:${grid}`, grid), copy(s.grid!), watch("grid", grid), ...ignore("grid")] : []
       case "refs":

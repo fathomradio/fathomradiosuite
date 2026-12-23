@@ -8,6 +8,9 @@ export const LISTS: Record<ListKind, { name: string; about: string }> = {
   clublog: { name: "Club Log users", about: "Calls that upload to Club Log, and who takes card requests there (OQRS)." },
   parks: { name: "Parks", about: "Parks on the Air, with the grid of each park." },
   summits: { name: "Summits", about: "Summits on the Air, with height, points, region and position." },
+  us: { name: "US calls", about: "Every US license from the FCC: name, town, state, ZIP code and class. A download of about 190 MB." },
+  canada: { name: "Canadian calls", about: "Every Canadian call sign from the government: name, town and province." },
+  zips: { name: "US counties", about: "The counties each ZIP code is in, from the Census Bureau. With US calls it gives the home county, or the few it could be." },
 }
 
 const DAY_MS = 86_400_000

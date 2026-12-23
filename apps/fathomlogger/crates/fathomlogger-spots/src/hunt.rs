@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fathomlogger_core::{
-    is_us_state, utc_from_ms, wpx_prefix, Activation, Band, Chase, Grid, Mode, ModeFamily, Program,
-    Qso, UtcDate, UtcTime, WorkedSet,
+    county_key, is_us_state, utc_from_ms, wpx_prefix, Activation, Band, Chase, Grid, Mode,
+    ModeFamily, Program, Qso, UtcDate, UtcTime, WorkedSet,
 };
 use serde::Deserialize;
 
@@ -23,6 +23,8 @@ pub enum NeedKind {
     Itu,
     Continent,
     Prefix,
+    /// US counties, by where stations are at home.
+    County,
     /// Countries and zones not worked this UTC year. Every band and mode
     /// counts together, whatever the scope.
     MarathonCountry,
@@ -53,6 +55,7 @@ impl NeedKind {
             Self::Itu => "ITU zone",
             Self::Continent => "continent",
             Self::Prefix => "prefix",
+            Self::County => "county",
             Self::MarathonCountry => "marathon country",
             Self::MarathonZone => "marathon zone",
         }
@@ -261,14 +264,32 @@ pub enum Why {
 pub struct Need {
     pub kind: NeedKind,
     pub why: Why,
+    pub by: Sure,
+}
+
+/// How well the place is known.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Sure {
+    /// The spot said it.
+    #[default]
+    Said,
+    /// It is where the station is at home.
+    Home,
+    /// The home could also be in a place already worked.
+    Maybe,
 }
 
 impl std::fmt::Display for Need {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let noun = self.kind.noun();
+        let by = match self.by {
+            Sure::Said => "",
+            Sure::Home => ", at home",
+            Sure::Maybe => ", perhaps",
+        };
         let (band, mode) = match &self.why {
-            Why::Ever => return write!(f, "new {noun}"),
-            Why::Year => return write!(f, "{noun}"),
+            Why::Ever => return write!(f, "new {noun}{by}"),
+            Why::Year => return write!(f, "{noun}{by}"),
             Why::Here(part) => {
                 write!(f, "new {noun}")?;
                 part
@@ -287,7 +308,7 @@ impl std::fmt::Display for Need {
         if let Some(mode) = mode {
             write!(f, " {}", mode.label())?;
         }
-        Ok(())
+        write!(f, "{by}")
     }
 }
 
@@ -309,10 +330,12 @@ pub fn needs_from(spot: &Spot, sources: &BTreeSet<SpotSource>, hunted: &Hunted) 
         if matches!(kind, NeedKind::MarathonCountry | NeedKind::MarathonZone) {
             if lacks_this_year(kind, spot, hunted) {
                 let why = Why::Year;
-                needs.push(Need { kind, why });
+                let by = Sure::Said;
+                needs.push(Need { kind, why, by });
             }
             continue;
         }
+        let mut set = &hunted.log;
         let why = if lacks(kind, spot, &hunted.log) {
             Why::Ever
         } else {
@@ -324,16 +347,34 @@ pub fn needs_from(spot: &Spot, sources: &BTreeSet<SpotSource>, hunted: &Hunted) 
             };
             let confirmed = hunted.confirmed.get(&part).unwrap_or(&nothing);
             if lacks(kind, spot, here) {
+                set = here;
                 Why::Here(part)
             } else if hunt.confirmed && lacks(kind, spot, confirmed) {
+                set = confirmed;
                 Why::Unconfirmed(part)
             } else {
                 continue;
             }
         };
-        needs.push(Need { kind, why });
+        let by = sure(kind, spot, set);
+        needs.push(Need { kind, why, by });
     }
     needs
+}
+
+fn sure(kind: NeedKind, spot: &Spot, set: &WorkedSet) -> Sure {
+    match (kind, &spot.home) {
+        (NeedKind::Was, _) if spot.state.is_none() => Sure::Home,
+        (NeedKind::County, Some(home)) => {
+            let worked = |c: &String| county_key(c).is_some_and(|c| set.counties.contains(&c));
+            if home.counties.iter().any(worked) {
+                Sure::Maybe
+            } else {
+                Sure::Home
+            }
+        }
+        _ => Sure::Said,
+    }
 }
 
 /// The marathon counts 160 to 6 m, and starts again every UTC year.
@@ -354,6 +395,12 @@ fn lacks_this_year(kind: NeedKind, spot: &Spot, hunted: &Hunted) -> bool {
     country.is_some_and(|c| !worked.is_some_and(|w| w.0.contains(&c)))
 }
 
+/// The state the spot gave, or else the one the station is at home in.
+fn state_of(spot: &Spot) -> Option<&str> {
+    let home = || Some(spot.home.as_ref()?.state.as_str());
+    spot.state.as_deref().or_else(home)
+}
+
 /// Whether the spot has something of this kind that `set` does not.
 fn lacks(kind: NeedKind, spot: &Spot, set: &WorkedSet) -> bool {
     let place = |program, known: &BTreeSet<String>| {
@@ -363,7 +410,7 @@ fn lacks(kind: NeedKind, spot: &Spot, set: &WorkedSet) -> bool {
     };
     match kind {
         NeedKind::Dxcc => spot.dxcc.is_some_and(|entity| !set.dxcc.contains(&entity)),
-        NeedKind::Was => spot.state.as_deref().is_some_and(|state| {
+        NeedKind::Was => state_of(spot).is_some_and(|state| {
             let state = state.to_ascii_uppercase();
             is_us_state(&state) && !set.states.contains(&state)
         }),
@@ -389,6 +436,11 @@ fn lacks(kind: NeedKind, spot: &Spot, set: &WorkedSet) -> bool {
             .is_some_and(|c| !set.continents.contains(c)),
         NeedKind::Prefix => {
             wpx_prefix(spot.call.as_str()).is_some_and(|p| !set.prefixes.contains(&p))
+        }
+        NeedKind::County => {
+            spot.home.iter().flat_map(|h| &h.counties).any(|county| {
+                county_key(county).is_some_and(|county| !set.counties.contains(&county))
+            })
         }
         // These start again every year. See `lacks_this_year`.
         NeedKind::MarathonCountry | NeedKind::MarathonZone => false,

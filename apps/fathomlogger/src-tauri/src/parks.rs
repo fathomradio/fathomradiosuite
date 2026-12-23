@@ -284,6 +284,7 @@ fn spot(r: Reported, now_ms: i64) -> Option<(Spot, String, Option<String>)> {
         entity: None,
         continent: None,
         state,
+        home: None,
         // The grid is the park's. The station did not send one.
         grid: None,
         cqz: None,

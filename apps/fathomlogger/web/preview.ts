@@ -101,8 +101,8 @@ function previewSpots(at: number): SpotRow[] {
   }
   return [
     { ...spot("K1ABC", 14_025_000, "20M", "CW", 20, "CQ POTA US-9998"), needs: ["new park"], activations: [{ program: "POTA", reference: "US-9998", name: "Example Ridge", status: "new" }] },
-    { ...spot("W1AMXY", 7_030_500, "40M", "CW", 75, "CQ"), grid: "FN31", needs: ["new grid"] },
-    spot("K1AMXT", 14_060_000, "20M", "CW", 140, "QRP"),
+    { ...spot("W1AMXY", 7_030_500, "40M", "CW", 75, "CQ"), grid: "FN31", homeState: "CT", counties: ["CT,Hartford"], needs: ["new grid", "new county, at home"] },
+    { ...spot("K1AMXT", 14_060_000, "20M", "CW", 140, "QRP"), homeState: "MA", counties: ["MA,Hampden", "MA,Hampshire"], needs: ["new county, perhaps"] },
     decoded("K1ABD", 1_200, -11, "N0CALL K1ABD -07", "N0CALL", 12),
     decoded("W1AMXT", 2_310, -19, "CQ W1AMXT FN32", "", 12),
   ]
@@ -214,7 +214,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   let auto: AutoSend[] = []
   let programs: ProgramView[] = []
   let phones: PhoneView[] = (["pushover", "ntfy"] as const).map((service) => ({ service, on: false, cluster: true, suite: true, parks: true, saved: false, sent: 0, waiting: 0, problem: "" }))
-  let lists: ListView[] = (["lotw", "eqsl", "clublog", "parks", "summits"] as const).map((kind) => ({ kind, rows: 0, fetchedMs: 0, fresh: false, busy: false, problem: "" }))
+  let lists: ListView[] = (["lotw", "eqsl", "clublog", "parks", "summits", "us", "canada", "zips"] as const).map((kind) => ({ kind, rows: 0, fetchedMs: 0, fresh: false, busy: false, problem: "" }))
   let contestLog: ContestLogView = { on: false, port: 12060, radio: true, heardMs: 0, station: "", contacts: 0, problem: "" }
   const takes = (t: SyncTarget, r: Stored) => t !== "pota" || r.myRef.trim() !== ""
   const queueRow = (r: Stored, targets: Iterable<SyncTarget>) => {

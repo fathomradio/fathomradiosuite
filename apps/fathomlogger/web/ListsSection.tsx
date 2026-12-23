@@ -22,7 +22,7 @@ export function ListsSection({ backend }: { backend: Backend }) {
   }
   return (
     <section aria-label="Lists" className="mb-6">
-      <h3 className="mb-2 text-sm font-medium">Lists of users, parks and summits</h3>
+      <h3 className="mb-2 text-sm font-medium">Lists of users, calls, parks and summits</h3>
       <p className="mb-2 text-xs text-muted">Each is a public list, fetched from its own site when you press Fetch and kept on this computer for when you are offline. Nothing about you is sent.</p>
       <ul className="flex flex-col gap-2">
         {lists.map((l) => (

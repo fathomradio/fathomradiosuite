@@ -80,7 +80,9 @@ pub use qso::{QslSource, Qso, QsoId};
 pub use rates::{contest_rates, ContestRates, HourCount};
 pub use refs::{iota_ok, parse_park_list, ParkRef, SummitRef};
 pub use revision::{ChangeKind, Changed, QsoChange, QsoRevision};
-pub use search::{county_form, search_tokens, ContactFilter, HistoryQuery, PLACE_FILTERS};
+pub use search::{
+    county_form, county_key, search_tokens, ContactFilter, HistoryQuery, PLACE_FILTERS,
+};
 pub use station::{ProfileEdit, ProfilePlace, StationProfile};
 pub use store::{refused, spawn_logbook, LogbookHandle, LogbookStore, MemoryLogbook};
 pub use sync_job::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};

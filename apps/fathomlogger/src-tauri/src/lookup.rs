@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use fathomlogger_core::{app_field, Callsign, Grid, HistoryHint, Qso};
@@ -18,6 +18,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ureq::Agent;
 
+use fathomlogger_spots::Home;
+
+use crate::lists::Lists;
 use crate::services::{agent, read, said, Answer};
 use crate::uploads::{forget_secret, read_secret, save_secret};
 
@@ -38,6 +41,8 @@ pub enum Source {
     Qrz,
     Hamqth,
     Callook,
+    /// The lists of US and Canadian calls kept here. They need no network.
+    Lists,
     /// What the operator logged before, always the last.
     Log,
 }
@@ -51,6 +56,7 @@ impl Source {
             Self::Qrz => "QRZ",
             Self::Hamqth => "HamQTH",
             Self::Callook => "Callook",
+            Self::Lists => "the call lists",
             Self::Log => "your log",
         }
     }
@@ -60,6 +66,7 @@ impl Source {
             Self::Qrz => "qrz",
             Self::Hamqth => "hamqth",
             Self::Callook => "callook",
+            Self::Lists => "lists",
             Self::Log => "log",
         }
     }
@@ -108,6 +115,9 @@ pub struct Station {
     pub state: String,
     /// The county alone, without the state.
     pub county: String,
+    /// The counties the address could be in, when it could be in several.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub counties: Vec<String>,
     pub country: String,
     pub grid: String,
     /// The grid was worked out from an address.
@@ -176,6 +186,7 @@ pub struct Lookups {
     state: Mutex<State>,
     /// One call is looked up at a time.
     asking: Mutex<()>,
+    lists: Arc<Lists>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -207,7 +218,7 @@ fn american(call: &str) -> bool {
 }
 
 impl Lookups {
-    pub fn open(logbook: &Path) -> Self {
+    pub fn open(logbook: &Path, lists: Arc<Lists>) -> Self {
         let file = logbook.with_extension("lookup.json");
         let cache = logbook.with_extension("lookups.jsonl");
         let settings = std::fs::read(&file)
@@ -248,6 +259,7 @@ impl Lookups {
                 ..State::default()
             }),
             asking: Mutex::new(()),
+            lists,
         }
     }
 
@@ -356,12 +368,40 @@ impl Lookups {
         Ok(())
     }
 
+    fn listed(&self, call: &str) -> Option<(Source, i64, Station)> {
+        let (at, station) = self.lists.holder(call)?;
+        Some((Source::Lists, at, station))
+    }
+
+    /// Where a US station is at home, as far as is known here. A call with a
+    /// stroke is away from it.
+    pub fn home(&self, call: &str) -> Option<Home> {
+        if call.contains('/') || !american(call) {
+            return None;
+        }
+        let station = self.known(call, None)?.station;
+        let state = station.state;
+        if state.is_empty() {
+            return None;
+        }
+        let counties = if station.county.is_empty() {
+            station.counties
+        } else {
+            vec![station.county]
+        };
+        Some(Home {
+            counties: counties.iter().map(|c| format!("{state},{c}")).collect(),
+            state,
+        })
+    }
+
     /// What is known about `call` without asking anybody.
     pub fn known(&self, call: &str, log: Option<&HistoryHint>) -> Option<Found> {
         let call = Callsign::parse(call).ok()?;
         let call = call.as_str().to_ascii_uppercase();
         let state = self.state();
         let home = home_call(&call);
+        let listed = self.listed(home);
         let answers: Vec<_> = state
             .settings
             .order
@@ -369,6 +409,7 @@ impl Lookups {
             .filter(|s| state.settings.on.contains(s))
             .filter_map(|s| state.kept.get(&(home.to_string(), *s)))
             .filter_map(|k| Some((k.source, k.at_ms, k.station.clone()?)))
+            .chain(listed)
             .collect();
         let found = join(&call, answers, log);
         (!found.from.is_empty()).then_some(found)
@@ -460,6 +501,7 @@ impl Lookups {
                 answers.push((source, at, station));
             }
         }
+        answers.extend(self.listed(&home));
         let mut found = join(&call, answers, log);
         found.problems = problems;
         Ok(found)
@@ -584,7 +626,7 @@ impl Lookups {
             Source::Qrz => self.qrz(agent, QRZ, call),
             Source::Hamqth => hamqth(agent, HAMQTH, &self.secret(source)?, call),
             Source::Callook => callook(agent, CALLOOK, call),
-            Source::Log => Ok(None),
+            Source::Lists | Source::Log => Ok(None),
         }
     }
 
@@ -740,6 +782,9 @@ fn join(call: &str, answers: Vec<(Source, i64, Station)>, log: Option<&HistoryHi
             take("qth", &mut mine.qth, &next.qth);
             take("state", &mut mine.state, &next.state);
             take("county", &mut mine.county, &next.county);
+            if mine.county.is_empty() && mine.counties.is_empty() {
+                mine.counties = next.counties;
+            }
             take("country", &mut mine.country, &next.country);
             if mine.offset.is_none() {
                 mine.offset = next.offset;
@@ -754,6 +799,9 @@ fn join(call: &str, answers: Vec<(Source, i64, Station)>, log: Option<&HistoryHi
                 from.insert("address", source);
                 used = true;
             }
+        }
+        if !mine.county.is_empty() {
+            mine.counties.clear();
         }
         mine.lotw = mine.lotw.or(next.lotw);
         mine.eqsl = mine.eqsl.or(next.eqsl);
@@ -876,6 +924,7 @@ fn qrz_read(record: &str, call: &str) -> Option<Station> {
     let geoloc = get("geoloc");
     let known = matches!(geoloc.as_str(), "user" | "grid" | "geocode" | "zip");
     Some(Station {
+        counties: Vec::new(),
         name: name.trim().into(),
         qth: place,
         state: if us { state } else { String::new() },
@@ -973,6 +1022,7 @@ fn hamqth(agent: &Agent, at: &str, key: &str, call: &str) -> Result<Option<Stati
         (a, b) => Some(a == Some(true) || b == Some(true)),
     };
     Ok(Some(Station {
+        counties: Vec::new(),
         name,
         qth: word(&v, "/qth"),
         state: word(&v, "/region/usState"),
@@ -1066,7 +1116,7 @@ mod tests {
     }
 
     fn lookups(dir: &Path, on: &[Source]) -> Lookups {
-        let l = Lookups::open(&dir.join("log.sqlite"));
+        let l = Lookups::open(&dir.join("log.sqlite"), Arc::default());
         l.choose(Settings {
             on: on.to_vec(),
             fill: true,
@@ -1260,6 +1310,25 @@ mod tests {
     }
 
     #[test]
+    fn a_home_county_is_the_lookup_s_or_else_all_the_address_could_be_in() {
+        let listed = Station {
+            counties: vec!["Hampden".into(), "Hampshire".into()],
+            grid: String::new(),
+            ..home()
+        };
+        let found = join("K1ABC", vec![(Source::Lists, 5, listed.clone())], None);
+        assert_eq!(found.station.counties.len(), 2);
+        let asked = Station {
+            county: "Hampden".into(),
+            ..home()
+        };
+        let both = vec![(Source::Qrz, 9, asked), (Source::Lists, 5, listed)];
+        let found = join("K1ABC", both, None);
+        assert_eq!(found.station.county, "Hampden");
+        assert!(found.station.counties.is_empty());
+    }
+
+    #[test]
     fn online_answers_come_first_and_the_log_fills_in() {
         let log = HistoryHint {
             call: "K1ABC".into(),
@@ -1350,7 +1419,7 @@ mod tests {
             .unwrap()
             .write_all(b"{half")
             .unwrap();
-        let l = Lookups::open(&dir.join("log.sqlite"));
+        let l = Lookups::open(&dir.join("log.sqlite"), Arc::default());
         assert_eq!(l.known("K1ABC", None).unwrap().station.state, "MA");
         l.clear().unwrap();
         assert!(l.known("K1ABC", None).is_none() && !l.cache.exists());
@@ -1432,7 +1501,7 @@ mod tests {
     fn every_source_starts_off_and_no_password_is_in_the_file() {
         keyring::set_default_credential_builder(keyring::mock::default_credential_builder());
         let dir = scratch("settings");
-        let l = Lookups::open(&dir.join("log.sqlite"));
+        let l = Lookups::open(&dir.join("log.sqlite"), Arc::default());
         let now = l.settings().settings;
         assert!(now.on.is_empty() && !now.fill && !now.fill_grid);
         let none =
@@ -1450,7 +1519,9 @@ mod tests {
         .unwrap();
         let text = std::fs::read_to_string(&l.file).unwrap();
         assert!(text.contains("someone") && !text.contains("hidden"));
-        let now = Lookups::open(&dir.join("log.sqlite")).settings().settings;
+        let now = Lookups::open(&dir.join("log.sqlite"), Arc::default())
+            .settings()
+            .settings;
         assert_eq!(now.order, [Source::Hamqth, Source::Qrz, Source::Callook]);
         assert_eq!(
             (now.saved.len(), now.fill_grid),
