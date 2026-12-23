@@ -1,7 +1,9 @@
 import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
 import { ALL_COUNT, countedText, readCounted, saveCounted } from "./counted.ts"
+import { inOrder, readLayout, saveLayout, type Layout } from "./columns.ts"
 import { ChaserPanel } from "./ChaserPanel.tsx"
+import { ColumnsPanel, SpotPane } from "./SpotPane.tsx"
 import { BandMap } from "./BandMap.tsx"
 import { BANDS, bandOf, onBand } from "./bandmap.ts"
 import { LogMap } from "./LogMap.tsx"
@@ -94,9 +96,10 @@ import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rate
 import { AlertsPanel } from "./AlertsPanel.tsx"
 import { alertText, choiceFor, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { RulesPanel } from "./RulesPanel.tsx"
-import { applyRules, callsCq, readRules, saveRules, type RosterRow } from "./rules.ts"
-import { activationNote, bothActive, shows, SHOW, type Show } from "./activations.ts"
+import { applyRules, readRules, saveRules, type RosterRow } from "./rules.ts"
+import { shows, SHOW, type Show } from "./activations.ts"
 import { modeGroup, dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
+import { parseLocator } from "@fathom/map/geo"
 import {
   formatFrequency,
   spotDraft,
@@ -200,7 +203,7 @@ export function App({ backend }: { backend: Backend }) {
   const [spotMode, setSpotMode] = useState("")
   const [spotShow, setSpotShow] = useState<Show>("all")
   const [rules, setRules] = useState(() => readRules(localStorage))
-  const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | null>(null)
+  const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | "columns" | null>(null)
   // Old spots go even when no new one arrives.
   const minuteNow = clock.slice(0, 5)
   const roster = useMemo(() => applyRules(rules, bus.spots, line.call, today(), info?.profile?.call, Date.now()), [rules, bus.spots, line.call, info, minuteNow])
@@ -226,11 +229,18 @@ export function App({ backend }: { backend: Backend }) {
     if (dialMode) setSpotMode(dialMode)
   }, [follow, dialBand, dialMode])
   const mapBand = spotBand in BANDS ? spotBand : bandOf(line.freqHz) ?? "20M"
+  const [layout, setLayoutNow] = useState(() => readLayout(localStorage))
+  const setLayout = useCallback((next: Layout) => {
+    saveLayout(localStorage, next)
+    setLayoutNow(next)
+  }, [])
+  const ownGrid = info?.profile?.grid
+  const home = useMemo(() => (ownGrid ? parseLocator(ownGrid)?.center ?? null : null), [ownGrid])
   const spots = useMemo(() => {
     const shown = roster.rows.filter(s => (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode || modeGroup(s.mode) === spotMode) && shows(spotShow, s))
     // Stepping through spots follows the order on the screen.
-    return bandMap && !mapOpen ? onBand(shown, mapBand) : shown
-  }, [roster, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand])
+    return bandMap && !mapOpen ? onBand(shown, mapBand) : inOrder(shown, layout.sort, home)
+  }, [roster, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand, layout.sort, home])
   const markOf = useCallback((s: RosterRow) => markFor(s, alerts), [alerts])
   const spotSel = spots.findIndex(s => spotKey(s) === selectedSpot)
   const setSpotSel = (index: number) => selectSpot(spots[index] ? spotKey(spots[index]) : null)
@@ -1231,6 +1241,7 @@ export function App({ backend }: { backend: Backend }) {
                 <Button variant="ghost" size="sm" onClick={() => backend.clearSpots()}>Clear</Button>
                 <Button variant="ghost" size="sm" onClick={() => setRulesOpen("rules")}>Rules…</Button>
                 <Button variant="ghost" size="sm" onClick={() => setRulesOpen("alerts")}>{alerts.on ? "Alerts on…" : "Alerts…"}</Button>
+                {!bandMap && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("columns")}>Columns…</Button>}
                 {roster.hidden > 0 && <span className="text-xs text-muted">{roster.hidden} hidden</span>}
                 <Button variant="outline" size="sm" disabled={spotSel < 0} onClick={() => draftSpot(spots[spotSel])}>Draft</Button>
                 {bus.cluster && <Button size="sm" disabled={!line.call.trim() || !line.freqHz || posting}
@@ -1243,7 +1254,7 @@ export function App({ backend }: { backend: Backend }) {
               </div>
               {bandMap
                 ? <BandMap spots={spots} markOf={markOf} band={mapBand} dialHz={rigDial(bus)?.freqHz ?? null} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />
-                : <SpotPane spots={spots} markOf={markOf} heard={bus.spots.length > 0} myRef={line.myRef} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
+                : <SpotPane layout={layout} home={home} onLayout={setLayout} spots={spots} markOf={markOf} heard={bus.spots.length > 0} myRef={line.myRef} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
             </div>
           )}
         </div>
@@ -1260,6 +1271,11 @@ export function App({ backend }: { backend: Backend }) {
               saveAlerts(localStorage, next)
               setAlerts(next)
             }} />
+          </Layer>
+        )}
+        {rulesOpen === "columns" && (
+          <Layer label="Spot list columns" onClose={() => setRulesOpen(null)}>
+            <ColumnsPanel layout={layout} field={FIELD} onChange={setLayout} />
           </Layer>
         )}
         {rulesOpen === "rules" && (
@@ -1829,94 +1845,6 @@ function ClusterSettings({ backend, cluster }: { backend: Backend; cluster: stri
 
 /** Today in UTC, as `2026-12-22`. */
 const today = () => new Date().toISOString().slice(0, 10)
-
-/** Spots beside the log. Alt+Up/Down select; Ctrl+Enter or a double click QSYs. */
-function SpotPane({
-  spots,
-  markOf,
-  heard,
-  myRef,
-  selected,
-  onSelect,
-  onQsy,
-}: {
-  spots: RosterRow[]
-  /** Why a spot is highlighted, or null. */
-  markOf: (spot: RosterRow) => string | null
-  /** Whether there are any before the filters. */
-  heard: boolean
-  /** This station's own park or summit. */
-  myRef: string
-  selected: number
-  onSelect: (i: number) => void
-  onQsy: (spot: SpotRow) => void
-}) {
-  return (
-    <section aria-label="Spots" className="flex min-h-0 flex-1 flex-col">
-      <h2 className="border-b border-line px-2 py-1 text-xs font-medium text-muted">Spots</h2>
-      {spots.length === 0 ? (
-        <p className="px-3 py-6 text-sm text-muted">{heard ? "No spot matches the filters and rules." : "No spots yet."}</p>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-auto">
-          <table role="grid" aria-label="Spot list" className="w-full border-collapse text-sm">
-            <thead className="sticky top-0 bg-panel text-left text-xs text-muted">
-              <tr>
-                {["Call", "MHz", "Mode", "Needed", "Park or summit", "Heard by", "Comment"].map((h) => (
-                  <th key={h} scope="col" className="px-2 py-1 font-medium">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {spots.map((s, i) => (
-                <tr
-                  key={spotKey(s)}
-                  aria-selected={i === selected}
-                  onClick={() => onSelect(i)}
-                  onDoubleClick={() => onQsy(s)}
-                  className={cn("border-t border-line", i === selected && "bg-wash", s.dupe && "text-muted")}
-                >
-                  <td className={cn("border-l-4 px-2 py-1 font-mono font-medium", markOf(s) ? "border-l-amber" : "border-l-transparent", s.dupe && "line-through")}>{s.call}
-                    {markOf(s) && <span className="sr-only"> highlighted</span>}
-                    {s.entity && <div className="font-sans text-xs font-normal text-muted">{s.entity}</div>}
-                  </td>
-                  <td className="px-2 py-1 font-mono">{s.mhz}</td>
-                  <td className="px-2 py-1 font-mono">{s.mode}{callsCq(s.comment) && <div className="text-xs text-muted">CQ</div>}</td>
-                  <td className="px-2 py-1 text-xs">
-                    {s.watched.map((name) => (
-                      <span key={name} title="Matches a watch" className="mr-1 whitespace-nowrap rounded border border-amber px-1">{name}</span>
-                    ))}
-                    {s.needs.map((n) => (
-                      <span key={n} className="mr-1 whitespace-nowrap rounded border border-line px-1">
-                        {n}
-                      </span>
-                    ))}
-                  </td>
-                  <td className="min-w-44 px-2 py-1 text-xs">
-                    {s.activations.map((a) => (
-                      <div key={`${a.program}${a.reference}`}>
-                        <span className="whitespace-nowrap font-mono">{a.reference ?? a.program}</span>
-                        {a.name && ` ${a.name}`}
-                        {activationNote(a) && <span className="text-muted"> · {activationNote(a)}</span>}
-                      </div>
-                    ))}
-                    {bothActive(s.activations, myRef) && <span className="whitespace-nowrap rounded border border-line px-1">{bothActive(s.activations, myRef)}</span>}
-                  </td>
-                  <td className="px-2 py-1 text-xs" title={[s.reporterContinent, s.reporterZone && `CQ zone ${s.reporterZone}`].filter(Boolean).join(", ") || undefined}>
-                    <span className="font-mono">{s.reporter}</span>
-                    <div className="text-muted">{s.sources.join(" ")}</div>
-                  </td>
-                  <td className="px-2 py-1">{s.comment}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-  )
-}
 
 const CABRILLO_KEY = "fathomlogger.cabrillo"
 const CATEGORY_OPERATORS = ["SINGLE-OP", "MULTI-OP", "CHECKLOG"]

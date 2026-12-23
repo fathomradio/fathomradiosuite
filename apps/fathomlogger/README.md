@@ -106,6 +106,12 @@ Select a spot first to watch or ignore it with one click. Rules stay on this
 computer and never change the log. **Follow radio** above the list keeps it to
 the radio's band and kind of mode.
 
+## Columns
+
+**Columns…** above the spot list chooses the columns, their order and color.
+Choose a heading to sort by it, again to turn it around, and once more for the
+newest first. The call always stays in view.
+
 ## Alerts
 
 **Alerts…** above the spot list says so when a station worth working appears.

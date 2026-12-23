@@ -1,0 +1,166 @@
+import type { LatLon } from "@fathom/map/geo"
+import { Button, cn } from "@fathom/ui"
+
+import { activationNote, bothActive } from "./activations.ts"
+import { spotKey, type SpotRow } from "./bus.ts"
+import { COLUMNS, columnsFor, INKS, moved, reach, sorted, USUAL, type Column, type Ink, type Layout, type SortBy } from "./columns.ts"
+import { utcClock } from "./entry.ts"
+import { callsCq, type RosterRow } from "./rules.ts"
+
+const TITLE = Object.fromEntries(COLUMNS) as Record<Column, string>
+const INK: Record<Ink, string> = { "": "", muted: "text-muted", accent: "text-amber", bold: "font-bold" }
+const MONO: Column[] = ["mhz", "band", "mode", "grid", "km", "bearing", "zone", "heard"]
+
+function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRow; myRef: string; home: LatLon | null }) {
+  switch (column) {
+    case "mhz": return s.mhz
+    case "band": return s.band
+    case "mode": return <>{s.mode}{callsCq(s.comment) && <div className="text-xs text-muted">CQ</div>}</>
+    case "needed":
+      return (
+        <span className="text-xs">
+          {s.watched.map((name) => (
+            <span key={name} title="Matches a watch" className="mr-1 whitespace-nowrap rounded border border-amber px-1">{name}</span>
+          ))}
+          {s.needs.map((n) => (
+            <span key={n} className="mr-1 whitespace-nowrap rounded border border-line px-1">{n}</span>
+          ))}
+        </span>
+      )
+    case "refs":
+      return (
+        <div className="text-xs">
+          {s.activations.map((a) => (
+            <div key={`${a.program}${a.reference}`}>
+              <span className="whitespace-nowrap font-mono">{a.reference ?? a.program}</span>
+              {a.name && ` ${a.name}`}
+              {activationNote(a) && <span className="text-muted"> · {activationNote(a)}</span>}
+            </div>
+          ))}
+          {bothActive(s.activations, myRef) && <span className="whitespace-nowrap rounded border border-line px-1">{bothActive(s.activations, myRef)}</span>}
+        </div>
+      )
+    case "entity": return s.entity
+    case "continent": return s.continent
+    case "zone": return s.cqZone
+    case "grid": return s.grid
+    case "km": return reach(s, home)?.km
+    case "bearing": {
+      const way = reach(s, home)?.bearing
+      return way === undefined || way === null ? null : `${way}°`
+    }
+    case "spotter":
+      return (
+        <div className="text-xs" title={[s.reporterContinent, s.reporterZone && `CQ zone ${s.reporterZone}`].filter(Boolean).join(", ") || undefined}>
+          <span className="font-mono">{s.reporter}</span>
+          <div className="text-muted">{s.sources.join(" ")}</div>
+        </div>
+      )
+    case "heard": return utcClock(new Date(s.heardMs))
+    case "comment": return s.comment
+  }
+}
+
+/** Spots beside the log. Alt+Up/Down select; Ctrl+Enter or a double click QSYs. */
+export function SpotPane({ spots, layout, home, markOf, heard, myRef, selected, onLayout, onSelect, onQsy }: {
+  /** In the order to show. */
+  spots: RosterRow[]
+  layout: Layout
+  /** The middle of the operator's grid, for range and bearing. */
+  home: LatLon | null
+  /** Why a spot is highlighted, or null. */
+  markOf: (spot: RosterRow) => string | null
+  /** Whether there are any before the filters. */
+  heard: boolean
+  /** This station's own park or summit. */
+  myRef: string
+  selected: number
+  onLayout: (next: Layout) => void
+  onSelect: (i: number) => void
+  onQsy: (spot: SpotRow) => void
+}) {
+  const columns = columnsFor(layout, spots)
+  const heading = (by: SortBy, title: string) => {
+    const now = layout.sort?.by === by ? (layout.sort.down ? "descending" : "ascending") : "none"
+    return (
+      <th key={by} scope="col" aria-sort={now} className={cn("whitespace-nowrap bg-panel px-2 py-1 font-medium", by === "call" && "sticky left-0 z-10")}>
+        <button type="button" title="Sort" className="font-medium" onClick={() => onLayout(sorted(layout, by))}>
+          {title}<span aria-hidden>{now === "ascending" ? " ▲" : now === "descending" ? " ▼" : ""}</span>
+        </button>
+      </th>
+    )
+  }
+  return (
+    <section aria-label="Spots" className="flex min-h-0 flex-1 flex-col">
+      <h2 className="border-b border-line px-2 py-1 text-xs font-medium text-muted">Spots</h2>
+      {spots.length === 0 ? (
+        <p className="px-3 py-6 text-sm text-muted">{heard ? "No spot matches the filters and rules." : "No spots yet."}</p>
+      ) : (
+        <div className="isolate min-h-0 flex-1 overflow-auto">
+          <table role="grid" aria-label="Spot list" className="w-full border-separate border-spacing-0 text-sm">
+            <thead className="sticky top-0 z-20 text-left text-xs text-muted">
+              <tr>
+                {heading("call", "Call")}
+                {columns.map((c) => heading(c, TITLE[c]))}
+              </tr>
+            </thead>
+            <tbody>
+              {spots.map((s, i) => (
+                <tr
+                  key={spotKey(s)}
+                  aria-selected={i === selected}
+                  onClick={() => onSelect(i)}
+                  onDoubleClick={() => onQsy(s)}
+                  className={cn(i === selected && "bg-wash", s.dupe && "text-muted")}
+                >
+                  {/* Opaque, because the other columns scroll under it. */}
+                  <td className={cn(
+                    "sticky left-0 border-l-4 border-t border-t-line px-2 py-1 font-mono font-medium",
+                    i === selected ? "bg-panel" : "bg-abyss",
+                    markOf(s) ? "border-l-amber" : "border-l-transparent",
+                    s.dupe && "line-through",
+                  )}>
+                    {s.call}
+                    {markOf(s) && <span className="sr-only"> highlighted</span>}
+                    {s.entity && !columns.includes("entity") && <div className="font-sans text-xs font-normal text-muted">{s.entity}</div>}
+                  </td>
+                  {columns.map((c) => (
+                    <td key={c} className={cn("border-t border-line px-2 py-1", MONO.includes(c) && "font-mono", c === "refs" && "min-w-44", INK[layout.inks[c] ?? ""])}>
+                      <Cell column={c} spot={s} myRef={myRef} home={home} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** Choose the columns, their order and how each one looks. */
+export function ColumnsPanel({ layout, field, onChange }: { layout: Layout; field: string; onChange: (next: Layout) => void }) {
+  return (
+    <div className="flex max-h-[70vh] flex-col gap-3 overflow-auto text-sm">
+      <p className="text-xs text-muted">The call comes first and stays in view. Choose a heading in the list to sort by it, again to turn it around, and once more for the newest first.</p>
+      <ul aria-label="Columns">
+        {layout.order.map((c, i) => (
+          <li key={c} className="flex items-center gap-2 py-0.5">
+            <label className="flex flex-1 items-center gap-2">
+              <input type="checkbox" checked={layout.shown.includes(c)} onChange={(e) => onChange({ ...layout, shown: layout.order.filter((o) => (o === c ? e.target.checked : layout.shown.includes(o))) })} />
+              {TITLE[c]}
+            </label>
+            <select aria-label={`Color of ${TITLE[c]}`} className={field} value={layout.inks[c] ?? ""} onChange={(e) => onChange({ ...layout, inks: { ...layout.inks, [c]: e.target.value as Ink } })}>
+              {INKS.map(([ink, label]) => <option key={ink} value={ink}>{label}</option>)}
+            </select>
+            <Button size="sm" variant="ghost" aria-label={`Move ${TITLE[c]} earlier`} disabled={i === 0} onClick={() => onChange(moved(layout, c, -1))}>↑</Button>
+            <Button size="sm" variant="ghost" aria-label={`Move ${TITLE[c]} later`} disabled={i === layout.order.length - 1} onClick={() => onChange(moved(layout, c, 1))}>↓</Button>
+          </li>
+        ))}
+      </ul>
+      <Button size="sm" variant="outline" className="self-start" onClick={() => onChange(USUAL)}>Reset</Button>
+      <p className="text-xs text-muted">Mode comes into view by itself when the spots differ in it, and band does when MHz is hidden. km and Bearing need your grid in the profile and a grid in the spot. Entity, continent and zone need a country file.</p>
+    </div>
+  )
+}
