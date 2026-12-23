@@ -1298,6 +1298,17 @@ fn set_lotw(
     Ok(uploads.lotw())
 }
 
+/// Name the TQSL station location for another call. An empty one drops it.
+#[tauri::command]
+fn set_lotw_place(
+    uploads: State<'_, uploads::Uploads>,
+    location: String,
+    call: String,
+) -> Result<uploads::LotwView, String> {
+    uploads.set_place(&location, &call)?;
+    Ok(uploads.lotw())
+}
+
 #[tauri::command(async)]
 fn choose_tqsl(
     app: tauri::AppHandle,
@@ -1378,6 +1389,21 @@ fn set_account(
     secret: String,
 ) -> Result<Vec<uploads::AccountView>, String> {
     uploads.set_account(target, &call, &nickname, &secret)?;
+    Ok(uploads.accounts())
+}
+
+/// Save the account of another call, or drop it when `secret` is null.
+#[tauri::command(async)]
+fn set_other_account(
+    uploads: State<'_, uploads::Uploads>,
+    target: SyncTarget,
+    call: String,
+    secret: Option<String>,
+) -> Result<Vec<uploads::AccountView>, String> {
+    match secret {
+        Some(secret) => uploads.add_account(target, &call, &secret)?,
+        None => uploads.drop_account(target, &call)?,
+    }
     Ok(uploads.accounts())
 }
 
@@ -1642,11 +1668,13 @@ fn main() {
             check_lookup,
             clear_lookups,
             set_lotw,
+            set_lotw_place,
             choose_tqsl,
             send_lotw,
             service_accounts,
             set_account,
             forget_account,
+            set_other_account,
             check_account,
             send_service,
             log_files,

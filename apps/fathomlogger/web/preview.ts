@@ -654,6 +654,15 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       (accounts = accounts.map((a) =>
         a.target !== target ? a : { ...a, target, call: call.trim().toUpperCase(), nickname, saved: secret !== "" || (a.saved && a.call === call.trim().toUpperCase()) },
       )),
+    setLotwPlace: async (location, call) => {
+      const others = (lotw.others ?? []).filter((p) => p.call !== call.trim().toUpperCase())
+      return (lotw = { ...lotw, others: location.trim() ? [...others, { location: location.trim(), call: call.trim().toUpperCase() }] : others })
+    },
+    setOtherAccount: async (target, call, secret) =>
+      (accounts = accounts.map((a) => {
+        const others = (a.others ?? []).filter((o) => o.call !== call.trim().toUpperCase())
+        return a.target !== target ? a : { ...a, others: secret === null ? others : [...others, { call: call.trim().toUpperCase() }] }
+      })),
     forgetAccount: async (target) => (accounts = accounts.map((a) => (a.target === target ? { ...a, saved: false } : a))),
     async checkAccount() {
       throw "The preview sends nothing"

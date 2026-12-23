@@ -457,6 +457,8 @@ export type AccountView = {
   nickname: string
   /** Whether the system's password store holds the secret. */
   saved: boolean
+  /** Accounts for contacts made as other calls. */
+  others?: { call: string }[]
   /** When confirmations were last fetched, or 0, and why the last try failed. */
   fetchedMs: number
   problem: string
@@ -649,6 +651,8 @@ export type LotwView = {
   call: string
   /** The TQSL program, or null when none was found. */
   found: string | null
+  /** Locations for contacts made as other calls. */
+  others?: { location: string; call: string }[]
 }
 
 /** Another program's log and when it is read. */
@@ -757,6 +761,8 @@ export interface Backend {
   retryFailed(target: SyncTarget): Promise<TargetView[]>
   lotwSettings(): Promise<LotwView>
   setLotw(location: string, call: string): Promise<LotwView>
+  /** The station location for contacts made as another call. An empty one drops it. */
+  setLotwPlace(location: string, call: string): Promise<LotwView>
   /** Pick the TQSL program. */
   chooseTqsl(): Promise<LotwView>
   /** Send what waits for LoTW. Says what was sent. */
@@ -775,6 +781,8 @@ export interface Backend {
   clearLookups(): Promise<LookupSettings>
   setAccount(target: AccountView["target"], call: string, nickname: string, secret: string): Promise<AccountView[]>
   forgetAccount(target: AccountView["target"]): Promise<AccountView[]>
+  /** The account of another call. A null secret drops it. */
+  setOtherAccount(target: AccountView["target"], call: string, secret: string | null): Promise<AccountView[]>
   /** Ask the service whether it knows the account. Sends no contact. */
   checkAccount(target: ServiceTarget): Promise<string>
   sendService(target: ServiceTarget): Promise<string>
@@ -990,6 +998,7 @@ async function tauriBackend(): Promise<Backend> {
     retryFailed: (target) => invoke("retry_failed", { target }),
     lotwSettings: () => invoke("lotw_settings"),
     setLotw: (location, call) => invoke("set_lotw", { location, call }),
+    setLotwPlace: (location, call) => invoke("set_lotw_place", { location, call }),
     chooseTqsl: () => invoke("choose_tqsl"),
     sendLotw: () => invoke("send_lotw"),
     serviceAccounts: () => invoke("service_accounts"),
@@ -1002,6 +1011,7 @@ async function tauriBackend(): Promise<Backend> {
     clearLookups: () => invoke("clear_lookups"),
     setAccount: (target, call, nickname, secret) => invoke("set_account", { target, call, nickname, secret }),
     forgetAccount: (target) => invoke("forget_account", { target }),
+    setOtherAccount: (target, call, secret) => invoke("set_other_account", { target, call, secret }),
     checkAccount: (target) => invoke("check_account", { target }),
     sendService: (target) => invoke("send_service", { target }),
     callAids: (typed) => invoke("call_aids", { typed }),

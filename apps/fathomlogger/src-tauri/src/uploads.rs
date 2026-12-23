@@ -32,6 +32,16 @@ pub struct Lotw {
     pub location: String,
     /// The call that location signs for.
     pub call: String,
+    /// Locations for contacts made as other calls.
+    pub others: Vec<Place>,
+}
+
+/// A TQSL station location and the call it signs for.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Place {
+    pub location: String,
+    pub call: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -41,7 +51,12 @@ struct Choice {
     /// The targets that send by themselves, each with why it is held, or empty.
     auto: BTreeMap<String, String>,
     accounts: BTreeMap<String, Account>,
+    /// Accounts for contacts made as other calls, by target.
+    others: BTreeMap<String, Vec<Account>>,
 }
+
+/// The most calls beside the usual one.
+const MOST_OTHERS: usize = 20;
 
 /// Who a service knows the operator as. The key, token, password or upload
 /// code is in the system's own password store, never in this file.
@@ -67,6 +82,8 @@ pub struct AccountView {
     pub target: SyncTarget,
     #[serde(flatten)]
     pub account: Account,
+    /// Accounts for contacts made as other calls.
+    pub others: Vec<Account>,
 }
 
 /// A target that sends by itself.
@@ -243,6 +260,11 @@ impl Uploads {
                     .get(target.as_str())
                     .cloned()
                     .unwrap_or_default(),
+                others: choice
+                    .others
+                    .get(target.as_str())
+                    .cloned()
+                    .unwrap_or_default(),
             })
             .collect()
     }
@@ -275,6 +297,9 @@ impl Uploads {
             return Err("that has characters no account uses".into());
         }
         let old = self.account(target)?;
+        if self.others(target).iter().any(|o| o.call == call) {
+            return Err(format!("{call} is one of the other calls already"));
+        }
         if !secret.is_empty() {
             entry(target, &call)?
                 .set_password(secret)
@@ -299,6 +324,78 @@ impl Uploads {
         self.change(|c| {
             c.accounts.insert(target.as_str().into(), account);
         })
+    }
+
+    fn others(&self, target: SyncTarget) -> Vec<Account> {
+        let choice = self.choice();
+        choice
+            .others
+            .get(target.as_str())
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Add an account for contacts made as another call, or give it a new
+    /// secret.
+    pub fn add_account(&self, target: SyncTarget, call: &str, secret: &str) -> Result<(), String> {
+        if !SERVICES.contains(&target) {
+            return Err("that service has no account here".into());
+        }
+        let call = plain_call(call)?;
+        let secret = secret.trim();
+        if secret.is_empty() || secret.len() > 500 || secret.chars().any(char::is_control) {
+            return Err("type the password or key for that call".into());
+        }
+        if self.account(target)?.call == call {
+            return Err(format!("{call} is the usual call already"));
+        }
+        let mut others = self.others(target);
+        if !others.iter().any(|o| o.call == call) {
+            if others.len() >= MOST_OTHERS {
+                return Err("that is too many calls".into());
+            }
+            others.push(Account {
+                call: call.clone(),
+                saved: true,
+                ..Account::default()
+            });
+        }
+        entry(target, &call)?
+            .set_password(secret)
+            .map_err(no_store)?;
+        self.change(|c| {
+            c.others.insert(target.as_str().into(), others);
+        })
+    }
+
+    /// Drop the account of another call, with its secret.
+    pub fn drop_account(&self, target: SyncTarget, call: &str) -> Result<(), String> {
+        let mut others = self.others(target);
+        let before = others.len();
+        others.retain(|o| o.call != call);
+        if others.len() == before {
+            return Err(format!("{call} is not one of the other calls"));
+        }
+        forget(target, call)?;
+        self.change(|c| {
+            c.others.insert(target.as_str().into(), others);
+        })
+    }
+
+    /// Every account of `target` that has a secret, the usual call first.
+    pub fn logins(&self, target: SyncTarget) -> Result<Vec<(Account, String)>, String> {
+        let others = self.others(target);
+        if others.is_empty() || self.account(target)?.saved {
+            let mut all = vec![self.login(target)?];
+            for other in others {
+                all.push(with_secret(target, other)?);
+            }
+            return Ok(all);
+        }
+        others
+            .into_iter()
+            .map(|other| with_secret(target, other))
+            .collect()
     }
 
     /// Take the secret of `target` out of the password store.
@@ -353,10 +450,7 @@ impl Uploads {
         if !account.saved {
             return Err("save the account first".into());
         }
-        let secret = entry(target, &account.call)?
-            .get_password()
-            .map_err(no_store)?;
-        Ok((account, secret))
+        with_secret(target, account)
     }
 
     pub fn lotw(&self) -> LotwView {
@@ -376,22 +470,59 @@ impl Uploads {
 
     /// Everything but the program, which only the file dialog names.
     pub fn set_lotw(&self, location: &str, call: &str) -> Result<(), String> {
-        let location = location.trim();
-        if location.len() > 100 || location.chars().any(char::is_control) {
-            return Err("that is not a station location".into());
-        }
+        let location = plain_location(location)?;
         let call = match call.trim() {
             "" => String::new(),
-            call => Callsign::parse(call)
-                .map_err(|e| e.to_string())?
-                .as_str()
-                .to_ascii_uppercase(),
+            call => plain_call(call)?,
         };
+        if self.choice().lotw.others.iter().any(|p| p.call == call) {
+            return Err(format!("{call} is one of the other calls already"));
+        }
         self.change(|c| {
-            c.lotw.location = location.into();
+            c.lotw.location = location;
             c.lotw.call = call;
         })
     }
+
+    /// Name the station location that signs for another call. An empty one
+    /// drops the call.
+    pub fn set_place(&self, location: &str, call: &str) -> Result<(), String> {
+        let location = plain_location(location)?;
+        let call = plain_call(call)?;
+        let now = self.choice().lotw.clone();
+        if now.call == call {
+            return Err(format!("{call} is the usual call already"));
+        }
+        let mut others = now.others;
+        others.retain(|p| p.call != call);
+        if !location.is_empty() {
+            if others.len() >= MOST_OTHERS {
+                return Err("that is too many calls".into());
+            }
+            others.push(Place { location, call });
+        }
+        self.change(|c| c.lotw.others = others)
+    }
+}
+
+fn with_secret(target: SyncTarget, account: Account) -> Result<(Account, String), String> {
+    let secret = entry(target, &account.call)?
+        .get_password()
+        .map_err(no_store)?;
+    Ok((account, secret))
+}
+
+fn plain_call(call: &str) -> Result<String, String> {
+    let call = Callsign::parse(call.trim()).map_err(|e| e.to_string())?;
+    Ok(call.as_str().to_ascii_uppercase())
+}
+
+fn plain_location(location: &str) -> Result<String, String> {
+    let location = location.trim();
+    if location.len() > 100 || location.chars().any(char::is_control) {
+        return Err("that is not a station location".into());
+    }
+    Ok(location.into())
 }
 
 fn forget(target: SyncTarget, call: &str) -> Result<(), String> {
@@ -583,6 +714,15 @@ mod tests {
             (lotw.location.as_str(), lotw.call.as_str()),
             ("Home", "N0CALL")
         );
+        assert!(uploads.set_place("Hill", "N0CALL").is_err());
+        uploads.set_place("Hill", "n0call/p").unwrap();
+        uploads.set_place("Hill top", "N0CALL/P").unwrap();
+        assert!(uploads.set_lotw("Home", "N0CALL/P").is_err());
+        let others = Uploads::open(&log).lotw().lotw.others;
+        assert_eq!(others.len(), 1);
+        assert_eq!(others[0].location, "Hill top");
+        uploads.set_place("", "N0CALL/P").unwrap();
+        assert!(uploads.lotw().lotw.others.is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -607,6 +747,19 @@ mod tests {
         assert_eq!((view.call.as_str(), view.saved), ("N0CALL", true));
         let kept = std::fs::read_to_string(log.with_extension("uploads.json")).unwrap();
         assert!(!kept.contains("ABCD"));
+        // Another call has a key of its own.
+        assert!(uploads.add_account(qrz, "N0CALL", "x").is_err());
+        assert!(uploads.add_account(qrz, "N0CALL/P", " ").is_err());
+        assert!(uploads
+            .add_account(SyncTarget::Lotw, "N0CALL/P", "x")
+            .is_err());
+        uploads.add_account(qrz, "n0call/p", "WXYZ-9").unwrap();
+        assert!(uploads.set_account(qrz, "N0CALL/P", "", "").is_err());
+        let kept = std::fs::read_to_string(log.with_extension("uploads.json")).unwrap();
+        assert!(!kept.contains("WXYZ"));
+        assert_eq!(uploads.accounts()[1].others[0].call, "N0CALL/P");
+        uploads.drop_account(qrz, "N0CALL/P").unwrap();
+        assert!(uploads.accounts()[1].others.is_empty());
         // The key was for the other call.
         uploads.set_account(qrz, "K1ABC", "", "").unwrap();
         assert!(!uploads.accounts()[1].account.saved);

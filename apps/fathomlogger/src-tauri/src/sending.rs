@@ -30,22 +30,52 @@ fn send(desk: &Desk, uploads: &Uploads, target: SyncTarget, until_ms: i64) -> Re
         }
         let program = view.found.ok_or("TQSL was not found. Choose it first")?;
         let most = uploads::LOTW_BATCH;
-        return desk.run_queue(target, &view.lotw.call, most, most, until_ms, |contacts| {
-            let file = uploads::one_file(contacts);
-            let outcome = uploads::send_to_lotw(&program, &view.lotw.location, &file);
-            vec![outcome; contacts.len()]
-        });
+        let usual = uploads::Place {
+            location: view.lotw.location,
+            call: view.lotw.call,
+        };
+        return each(
+            std::iter::once(usual).chain(view.lotw.others),
+            |place: uploads::Place| {
+                desk.run_queue(target, &place.call, most, most, until_ms, |contacts| {
+                    let file = uploads::one_file(contacts);
+                    let outcome = uploads::send_to_lotw(&program, &place.location, &file);
+                    vec![outcome; contacts.len()]
+                })
+            },
+        );
     }
-    let (account, secret) = uploads.login(target)?;
-    let login = services::Login {
-        call: &account.call,
-        secret: &secret,
-        nickname: &account.nickname,
-    };
     let (batch, most) = (services::batch(target), services::most(target));
-    desk.run_queue(target, &account.call, batch, most, until_ms, |contacts| {
-        services::send(target, &login, contacts)
+    each(uploads.logins(target)?, |(account, secret)| {
+        let login = services::Login {
+            call: &account.call,
+            secret: &secret,
+            nickname: &account.nickname,
+        };
+        desk.run_queue(target, &account.call, batch, most, until_ms, |contacts| {
+            services::send(target, &login, contacts)
+        })
     })
+}
+
+/// Send for each account in turn, until one says that something is wrong.
+fn each<T>(
+    accounts: impl IntoIterator<Item = T>,
+    mut send: impl FnMut(T) -> Result<Ran, String>,
+) -> Result<Ran, String> {
+    let mut all: Option<Ran> = None;
+    for account in accounts {
+        let ran = send(account)?;
+        let stop = ran.offline || ran.trouble.is_some();
+        all = Some(match all {
+            Some(before) => before.and(ran),
+            None => ran,
+        });
+        if stop {
+            break;
+        }
+    }
+    all.ok_or_else(|| "save the account first".into())
 }
 
 /// Send everything that waits for `target`, because the operator asked.
@@ -116,6 +146,60 @@ impl Auto {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contacts_made_as_another_call_go_out_with_its_own_account() {
+        let dir = std::env::temp_dir().join(format!("fathomlogger-calls-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let target = SyncTarget::Hrdlog;
+        desk.set_sync_target(target, true).unwrap();
+        for (call, own) in [
+            ("K1ABC", "N0CALL"),
+            ("K1ABD", "N0CALL/P"),
+            ("K1AMXT", "W1AMXY"),
+        ] {
+            let edit = serde_json::json!({ "call": own }).to_string();
+            desk.save_profile(&serde_json::from_str(&edit).unwrap())
+                .unwrap();
+            let line = EntryLine {
+                call: call.into(),
+                freq_hz: Some(14_025_000),
+                mode: "CW".into(),
+                ..EntryLine::default()
+            };
+            let at = fathomlogger_core::utc_from_ms(1_797_000_000_000).unwrap();
+            desk.log(&line, true, at).unwrap();
+        }
+        let run = |outcome: Outcome| {
+            let mut went = Vec::new();
+            let ran = each(["N0CALL", "N0CALL/P"], |own| {
+                desk.run_queue(target, own, 9, 99, i64::MAX, |contacts| {
+                    went.extend(contacts.iter().map(|c| (own, c.adif.clone())));
+                    vec![outcome.clone(); contacts.len()]
+                })
+            })
+            .unwrap();
+            (ran, went)
+        };
+        // One that is not let in stops the rest.
+        let (ran, went) = run(Outcome::Offline("away".into()));
+        assert!(ran.offline && went.len() == 1);
+        for job in desk.unsent(target, 9).unwrap() {
+            assert!(job.error.is_none() || job.call == "K1ABC");
+        }
+        let (ran, went) = run(Outcome::Sent);
+        assert_eq!(went.len(), 2);
+        assert!(went[0].0 == "N0CALL" && went[0].1.contains("K1ABC"));
+        assert!(went[1].0 == "N0CALL/P" && went[1].1.contains("K1ABD"));
+        let said = ran.said().unwrap();
+        assert!(
+            said.ends_with("1 contact not made as N0CALL or N0CALL/P in the queue"),
+            "{said}"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     use crate::uploads::Outcome;
     use fathomlogger_core::EntryLine;
 

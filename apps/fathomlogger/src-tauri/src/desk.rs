@@ -4,6 +4,7 @@
 //! Kept free of Tauri so the tests run without a WebView.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -401,7 +402,12 @@ fn unsent(job: &SyncJob, target: SyncTarget) -> bool {
 #[derive(Debug)]
 pub struct Ran {
     said: String,
+    /// Contacts made as another call that still wait.
+    others: usize,
+    call: String,
     failed: bool,
+    /// Contacts made as this call that still wait.
+    waiting: usize,
     /// The service could not be reached.
     pub offline: bool,
     /// What the operator has to sort out before more is sent.
@@ -411,11 +417,33 @@ pub struct Ran {
 impl Ran {
     /// What to tell the operator, as an error when something was not sent.
     pub fn said(self) -> Result<String, String> {
-        if self.failed {
-            Err(self.said)
-        } else {
-            Ok(self.said)
+        let mut said = self.said;
+        if self.others > 0 {
+            let s = if self.others == 1 { "" } else { "s" };
+            let _ = write!(
+                said,
+                ". {} contact{s} not made as {} in the queue",
+                self.others, self.call
+            );
         }
+        if self.failed {
+            Err(said)
+        } else {
+            Ok(said)
+        }
+    }
+
+    /// This and what another account sent after it.
+    pub fn and(mut self, next: Self) -> Self {
+        // Each counts what only the other one can send as left over.
+        self.others = next.others.saturating_sub(self.waiting);
+        self.waiting += next.waiting;
+        self.said = format!("{}. {}", self.said, next.said);
+        self.call = format!("{} or {}", self.call, next.call);
+        self.failed |= next.failed;
+        self.offline |= next.offline;
+        self.trouble = self.trouble.or(next.trouble);
+        self
     }
 }
 
@@ -2489,12 +2517,12 @@ impl Desk {
         } else if mine > 0 {
             said.push(format!("{} still waiting", some(mine)));
         }
-        if others > 0 {
-            said.push(format!("{} not made as {call} in the queue", some(others)));
-        }
         let said = said.join(". ");
         Ok(Ran {
             said,
+            others,
+            call: call.into(),
+            waiting: mine,
             failed: refused > 0 || away.is_some(),
             offline,
             trouble,

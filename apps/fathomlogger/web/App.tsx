@@ -3412,7 +3412,9 @@ function LotwFields({ backend, waiting, onSaid, onSent }: { backend: Backend; wa
         })
       }}>{sending ? "Sending…" : "Send now"}</Button>
       {told && <p role="status" className="text-ink">{told}</p>}
-      <p>Only contacts made as this call are sent. TQSL keeps your certificate, and asks for its password if it has one.</p>
+      <OtherCalls name="LoTW" about="Station location in TQSL" secret={false} calls={(view.others ?? []).map((p) => [p.call, p.location])}
+        onAdd={(call, location) => backend.setLotwPlace(location, call).then(show)} onDrop={(call) => backend.setLotwPlace("", call).then(show)} />
+      <p>Only contacts made as {view.others?.length ? "these calls" : "this call"} are sent. TQSL keeps your certificate, and asks for its password if it has one.</p>
     </div>
   )
 }
@@ -3707,8 +3709,45 @@ function ServiceFields({ backend, target, name, waiting, onSaid, onSent }: { bac
         }))}>Forget</Button>}
       </div>
       {told && <p role="status" className="text-ink">{told}</p>}
+      <OtherCalls name={name} about={about.secret} secret calls={(account.others ?? []).map((o) => [o.call, ""])}
+        onAdd={(call, secret) => backend.setOtherAccount(target, call, secret).then(show)} onDrop={(call) => backend.setOtherAccount(target, call, null).then(show)} />
       <p>{about.where} Kept in this computer's password store.</p>
     </form>
+  )
+}
+
+/** Accounts for contacts made as other calls, such as a club's or a portable one. Not a form: it can sit in one. */
+function OtherCalls({ name, about, secret, calls, onAdd, onDrop }: { name: string; about: string; secret: boolean; calls: [call: string, note: string][]; onAdd: (call: string, value: string) => Promise<void>; onDrop: (call: string) => Promise<void> }) {
+  const [typed, setTyped] = useState({ call: "", value: "" })
+  const [problem, setProblem] = useState("")
+  const [busy, setBusy] = useState(false)
+  const work = (job: Promise<void>, after?: () => void) => {
+    setBusy(true)
+    setProblem("")
+    job.then(after, (e) => setProblem(String(e))).finally(() => setBusy(false))
+  }
+  const box = (key: "call" | "value", label: string, more: InputHTMLAttributes<HTMLInputElement>) => (
+    <label className="flex min-w-0 flex-1 flex-col gap-1">{label}
+      <input {...more} autoComplete="off" spellCheck={false} value={typed[key]} onChange={(e) => setTyped({ ...typed, [key]: e.target.value })} onKeyDown={(e) => e.key === "Enter" && e.preventDefault()} className={cn(FIELD, "w-full", more.className)} />
+    </label>
+  )
+  return (
+    <details open={calls.length > 0 || undefined}>
+      <summary className="cursor-pointer hover:text-ink">Contacts made as another call{calls.length ? ` (${calls.length})` : ""}</summary>
+      <ul aria-label={`Other calls at ${name}`}>
+        {calls.map(([call, note]) => (
+          <li key={call} className="flex items-center gap-2"><span className="font-mono text-ink">{call}</span> {note}
+            <Button size="sm" type="button" variant="ghost" className="ml-auto" disabled={busy} aria-label={`Remove ${call}`} onClick={() => work(onDrop(call))}>Remove</Button>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-1 flex items-end gap-2">
+        {box("call", "Other call", { maxLength: 20, className: "uppercase" })}
+        {box("value", about, secret ? { type: "password", maxLength: 500 } : { maxLength: 100, className: "font-sans" })}
+        <Button size="sm" type="button" variant="outline" disabled={busy || !typed.call.trim() || !typed.value.trim()} onClick={() => work(onAdd(typed.call, typed.value), () => setTyped({ call: "", value: "" }))}>Add</Button>
+      </div>
+      {problem && <p role="alert" className="text-amber">{problem}</p>}
+    </details>
   )
 }
 

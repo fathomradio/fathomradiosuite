@@ -359,6 +359,14 @@ is sent.
 - An opened contact with a station that takes requests through Club Log's OQRS has
   **Ask for a card…**. It opens Club Log in your browser, where you ask yourself.
 
+### Contacts made as another call
+
+A service knows one call for each account. Under its settings, **Contacts made as
+another call** adds the account of a club call or a portable one, up to 20: a key or
+password, or for LoTW the TQSL station location of that call. **Send now** goes
+through them in turn, and each contact goes out only with the account of the call it
+was made as. Confirmations are fetched for the usual account.
+
 ## Other logging programs
 
 **Settings**, **Other logging programs…** tells programs such as a contest logger
