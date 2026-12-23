@@ -88,6 +88,23 @@ The station owner checks antenna sharing, slew limits, cable wrap, end stops and
 
 Tests run the tracker through the 2008 ISS pass over FN31 with a simulated station, and stop it once for each cause.
 
+### With the station
+
+`fathomsatellite-station` joins the tracker to the station's [tracking lease](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#tracking-lease), on a thread of its own that looks at the orbit once a second.
+
+| Matter | Rule |
+| --- | --- |
+| Asking | Only from the app page, for one pass at a time, at most 15 minutes before the rise. The receive range is the downlink's passband with its Doppler shift and 10 kHz more on each side. |
+| Window | From 90 seconds before the rise, so the antenna is there in time, to the set or the end of the lease. |
+| Pointing | The station's limits go through the route planner, which gives the rotator's own azimuth and elevation. |
+| Tuning | Steps of 20 Hz, or 500 Hz for FM. Each names the dial it was worked out from. A step the radio has not shown after 2 seconds is sent again. |
+| The operator's dial | A dial that is neither where a step came from nor where it was going is the operator's. The frequency heard there is worked back to the satellite and held from then on. An FM radio may round a step by up to 5 kHz. |
+| Clock | The station's GPS reference when it has one, or else what the operator says. |
+| Telemetry | The station says when the rotator is stale, and ends the lease. |
+| Contact | Checked by `ContactDraft::review`, then sent as `qso_logged` with a stable id, only while a logger is connected to the station. The page keeps it until then. |
+
+Tests run the real station with a stand-in radio and rotator through the 2008 pass, on a clock that is 30 times as fast. They need the ALSA headers on Linux (`libasound2-dev`), because the station does.
+
 ## Verification strategy
 
 Keep deterministic fixtures for invalid intervals, exact acquisition and loss, overlapping passes, Doppler sign and overflow. Add independently sourced orbital reference vectors, high-latitude observers, date-line crossings, grazing passes, continuous visibility, stale clocks and recorded equipment replies as the corresponding modules land. Report simulated and on-air results separately.

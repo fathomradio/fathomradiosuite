@@ -1,0 +1,69 @@
+//! What this app asks of the station: its receiver and rotator for one pass,
+//! and to pass a reviewed contact on to the logger.
+//!
+//! The station owns the equipment. It lends it for at most 30 minutes, after
+//! the operator has allowed the request at the station. The lease is for
+//! receiving. Nothing here has a transmit frequency or can key anything.
+
+mod contact;
+mod dial;
+mod follow;
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use fathom_ipc::{open, ConnectOptions, Session, StationLink, SuitePeer};
+
+pub use contact::log_contact;
+pub use follow::{Follower, Now, Phase, Plan, View};
+
+/// How long the station may take for an answer of its own.
+const ANSWER: Duration = Duration::from_secs(3);
+
+fn join(station: SocketAddr, client: &str) -> Result<Session, String> {
+    let options = ConnectOptions {
+        addr: station,
+        peer: SuitePeer::FathomSatellite,
+        version: env!("CARGO_PKG_VERSION").into(),
+        client: client.into(),
+        timeout: ANSWER,
+    };
+    match open(&options) {
+        Ok(StationLink::Live(session)) => Ok(session),
+        Ok(StationLink::Standalone { reason }) => {
+            Err(format!("The station does not answer: {reason}"))
+        }
+        Err(e) => Err(format!("The station does not answer: {e}")),
+    }
+}
+
+/// `YYYYMMDD` and `HHMMSS` in UTC.
+fn stamp(utc: i64) -> (String, String) {
+    let (days, s) = (utc.div_euclid(86_400), utc.rem_euclid(86_400));
+    // Days since 1 March of year 0, in eras of 400 years.
+    let z = days + 719_468;
+    let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    (
+        format!("{year:04}{month:02}{:02}", doy - (153 * mp + 2) / 5 + 1),
+        format!("{:02}{:02}{:02}", s / 3600, s / 60 % 60, s % 60),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn stamps() {
+        let at = |t| {
+            let (a, b) = super::stamp(t);
+            a + &b
+        };
+        assert_eq!(at(0), "19700101000000");
+        assert_eq!(at(951_825_599), "20000229115959");
+        assert_eq!(at(1_222_038_000), "20080921230000");
+    }
+}

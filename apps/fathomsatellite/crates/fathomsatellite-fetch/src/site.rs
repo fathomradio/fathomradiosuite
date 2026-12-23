@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use fathom_pairing::http::{Listener, Reply, Request, Site};
+use fathomsatellite_core::{import_omm_json, ContactDraft, Observer};
+use fathomsatellite_station::{log_contact, Follower, Plan};
 use serde::Deserialize;
 
 use crate::{Keeper, NewFeed, Push};
@@ -23,10 +25,93 @@ enum Ask {
     Remove { id: String },
     Push { to: Option<Push> },
     Say { text: String, again: bool },
+    Follow { pass: Wanted },
+    StopFollowing,
+    Log { contact: Contact },
+}
+
+/// The pass that the operator chose on the page, and what to follow it with.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Wanted {
+    /// The elements the page predicts with, OMM JSON.
+    elements: String,
+    /// Latitude, longitude, height and mask.
+    home: [f64; 4],
+    start: f64,
+    end: f64,
+    downlink_hz: Option<f64>,
+    passband: Option<(f64, f64)>,
+    mode: Option<String>,
+    rotator: bool,
+    clock_s: Option<f64>,
+}
+
+impl Wanted {
+    fn plan(self) -> Result<Plan, String> {
+        let mut read = import_omm_json(&self.elements, "page", 0);
+        if read.sets.len() != 1 {
+            return Err("The elements of this satellite could not be read.".into());
+        }
+        let [lat, lon, height, mask] = self.home;
+        let mode = |m: &String| {
+            !m.is_empty() && m.len() <= 12 && m.bytes().all(|b| b.is_ascii_alphanumeric())
+        };
+        if !self.mode.as_ref().is_none_or(mode) {
+            return Err("This is not a mode.".into());
+        }
+        Ok(Plan {
+            set: read.sets.remove(0),
+            observer: Observer::new(lat, lon, height, mask)?,
+            start: self.start,
+            end: self.end,
+            downlink_hz: self.downlink_hz,
+            passband: self.passband,
+            mode: self.mode,
+            rotator: self.rotator,
+            clock_s: self.clock_s,
+        })
+    }
+}
+
+/// A contact the operator has checked on the page.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Contact {
+    utc: i64,
+    satellite: String,
+    catalog_id: u64,
+    mode: String,
+    uplink_hz: u64,
+    downlink_hz: u64,
+    station: String,
+    station_grid: String,
+    partner: String,
+    partner_grid: String,
+}
+
+impl Contact {
+    fn send(self, follower: &Follower) -> Result<(), String> {
+        let draft = ContactDraft {
+            utc: self.utc,
+            satellite: self.satellite,
+            catalog_id: self.catalog_id,
+            mode: self.mode,
+            uplink_hz: self.uplink_hz,
+            downlink_hz: self.downlink_hz,
+            station: self.station,
+            station_grid: self.station_grid,
+            partner: self.partner,
+            partner_grid: self.partner_grid,
+        };
+        let checked = draft.review().map_err(|e| format!("Not sent: {e}."))?;
+        log_contact(follower.station(), &checked)
+    }
 }
 
 struct Pages {
     keeper: Keeper,
+    follower: Follower,
     page: PathBuf,
     /// The names of this listener. Another name means that some web page
     /// pointed its own at this computer.
@@ -44,7 +129,12 @@ impl App {
     /// # Errors
     ///
     /// The page is not there, or the port is taken.
-    pub fn start(keeper: Keeper, page: &Path, port: u16) -> Result<Self, String> {
+    pub fn start(
+        keeper: Keeper,
+        follower: Follower,
+        page: &Path,
+        port: u16,
+    ) -> Result<Self, String> {
         let told = |e: &dyn std::fmt::Display| format!("{}: {e}", page.display());
         let root = page.canonicalize().map_err(|e| told(&e))?;
         if !root.join("index.html").is_file() {
@@ -52,6 +142,7 @@ impl App {
         }
         let site = Arc::new(Pages {
             keeper,
+            follower,
             page: root,
             hosts: OnceLock::new(),
         });
@@ -114,6 +205,7 @@ impl Pages {
             "daily": self.keeper.daily(),
             "push": { "site": site, "sent": sent },
             "feeds": self.keeper.view(),
+            "follow": self.follower.view(),
         }))
     }
 
@@ -135,6 +227,12 @@ impl Pages {
             Ask::Remove { id } => keeper.remove(&id),
             Ask::Push { to } => keeper.set_push(to),
             Ask::Say { text, again } => keeper.say(&text, again),
+            Ask::Follow { pass } => pass.plan().and_then(|plan| self.follower.follow(plan)),
+            Ask::StopFollowing => {
+                self.follower.stop();
+                Ok(())
+            }
+            Ask::Log { contact } => contact.send(&self.follower),
         };
         match done {
             Ok(()) => self.status(),

@@ -1,5 +1,6 @@
 // Downloads made by the local app, `fathomsatellite app`. The page itself
 // never asks another site. No DOM here.
+import type { Contact, Follow, WantedPass } from "./follow.ts"
 import type { Source } from "./sources.ts"
 import type { Transmitter } from "./transmitters.ts"
 
@@ -29,6 +30,8 @@ export interface Status {
   feeds: Feed[]
   /** Where announcements are also sent, and how the last one went. */
   push: { site: string | null; sent: { good: number | null; error: string | null } }
+  /** The pass that the station's equipment follows. */
+  follow: Follow
 }
 
 export type Login = { password: { user: string; password: string } } | { token: { token: string } }
@@ -41,6 +44,9 @@ export type Ask =
   | { do: "push"; to: { url: string; login: Login | null } | null }
   /** `again` sends words that were sent a moment ago. */
   | { do: "say"; text: string; again: boolean }
+  | { do: "follow"; pass: WantedPass }
+  | { do: "stopFollowing" }
+  | { do: "log"; contact: Contact }
 
 /** A kept file, and which one it is. */
 export interface Kept { version: number; good: number; text: string }

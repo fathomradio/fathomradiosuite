@@ -1,9 +1,11 @@
 //! The commands that may use the network: `fetch` and `app`.
 
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fathomsatellite_fetch::{default_dir, App, Get, Https, Keeper, Store};
+use fathomsatellite_station::Follower;
 
 use crate::{utc, USAGE};
 
@@ -16,6 +18,7 @@ struct Options {
     page: Option<PathBuf>,
     watch: Vec<PathBuf>,
     port: Option<u16>,
+    station: Option<SocketAddr>,
     names: Vec<String>,
 }
 
@@ -35,6 +38,13 @@ fn options(args: &[String], allowed: &[&str]) -> Result<Options, String> {
             "--data" => found.data = Some(value.into()),
             "--page" => found.page = Some(value.into()),
             "--watch" => found.watch.push(value.into()),
+            "--station" => {
+                let at: SocketAddr = value.parse().map_err(|_| "invalid station address")?;
+                if !at.ip().is_loopback() {
+                    return Err("the station must be on this computer".into());
+                }
+                found.station = Some(at);
+            }
             _ => found.port = Some(value.parse().map_err(|_| "invalid port")?),
         }
     }
@@ -117,13 +127,20 @@ fn usual_page() -> PathBuf {
 
 /// Serve the page to a browser on this computer, until stopped.
 pub fn app(args: &[String]) -> Result<(), String> {
-    let options = options(args, &["--data", "--page", "--watch", "--port"])?;
+    let options = options(
+        args,
+        &["--data", "--page", "--watch", "--port", "--station"],
+    )?;
     if !options.names.is_empty() {
         return Err(USAGE.into());
     }
     let keeper = Keeper::start(store(options.data)?, options.watch, Https::new()?, None)?;
     let page = options.page.unwrap_or_else(usual_page);
-    let app = App::start(keeper, &page, options.port.unwrap_or(PORT))?;
+    let station = options
+        .station
+        .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], fathom_ipc::DEFAULT_PORT)));
+    let port = options.port.unwrap_or(PORT);
+    let app = App::start(keeper, Follower::at(station), &page, port)?;
     println!("Open http://{} in a browser. Ctrl+C stops it.", app.addr());
     loop {
         std::thread::park();

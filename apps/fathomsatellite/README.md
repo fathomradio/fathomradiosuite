@@ -1,6 +1,6 @@
 <h1><img src="brand/wordmark.svg" alt="FathomSatellite" height="56"></h1>
 
-Predict satellite passes and check the received frequency of a pass. Orbital elements and transmitter data come from files of yours, or are downloaded when you ask. Everything else runs offline. Live tracking and radio control are planned.
+Predict satellite passes and check the received frequency of a pass. Orbital elements and transmitter data come from files of yours, or are downloaded when you ask. Everything else runs offline. With `fathom-stationd` running, the app page can follow a pass with the receiver and antenna that you lend it. It never transmits.
 
 Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
 
@@ -195,6 +195,21 @@ This is one of the two commands that use the network; the other is `app` below. 
 Name one to ask for only that, such as `fetch amsat`. `--data` keeps the files in another folder. SatNOGS DB is the work of volunteers and is shared under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
 These sites serve everyone for free, so the rules are strict. No list is asked for again within 2 hours of an answer. When a site refuses, fails or says that a file moved, nothing asks it again until you do. A file that cannot be used never replaces the last good one. A request holds the address of the file and no more: not your location, your call or what you do with the data.
+
+## Follow a pass
+
+Start `fathom-stationd` with your radio, `--panel` and, for an antenna, `--rotctld`. Then start `fathomsatellite app`, choose a pass and open **Follow this pass**. It can be asked for from 15 minutes before the rise. Choose what to use, say how exact this computer's clock is, and press **Ask the station**. Nothing moves until you press **Allow** on the station's panel.
+
+- The receiver follows the Doppler shift of the downlink. Turn the dial whenever you like, and it goes on from there.
+- The antenna goes to the point of rise 90 seconds early and then follows. The route takes the rotator's limits and cable wrap into account.
+- It ends when the satellite sets, when you press **Stop** on either page, or when the station, radio, rotator or clock is lost. It never starts again by itself.
+- The station lends for at most 30 minutes, so a longer pass is followed for that long.
+
+A station with a GPS clock tells how exact the time is, and that is used instead of what you typed. The clock must be right to within a second. A frequency converter between the antenna and the radio is not supported yet.
+
+**Log a contact** takes a call, a grid and the satellite with both frequencies, and hands them to FathomLogger once you have checked them. FathomLogger must be connected to the station. If it is not, the page says so and keeps the contact for another try. `--station` names another address on this computer than `127.0.0.1:7311`.
+
+This has been tried with a simulated radio and rotator, not yet with real ones.
 
 ## App view
 

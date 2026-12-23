@@ -14,6 +14,7 @@ workspace = true
 base64 = "0.22"
 fathom-pairing = { workspace = true }
 fathomsatellite-core = { path = "../fathomsatellite-core" }
+fathomsatellite-station = { path = "../fathomsatellite-station" }
 # Certificates come from the system, not from a list built into the program.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "0.8"

@@ -3,6 +3,7 @@ import { Button } from "@fathom/ui"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import example from "../examples/iss-2008.tle?raw"
 import { Arrange } from "./Arrange.tsx"
+import { FollowBar, FollowPass, LogContact } from "./FollowPass.tsx"
 import { Announcements } from "./Announcements.tsx"
 import { events, isFirstWording, speak, unsaid, wording, type Said } from "./announce.ts"
 import { calendar } from "./calendar.ts"
@@ -345,6 +346,7 @@ export function App() {
       <div role="status" className="px-4 text-sm">
         {said && <p className="py-2 font-medium text-amber">{said}</p>}
         {message && <p className="py-2">{message}</p>}
+        {status && <FollowBar follow={status.follow} send={remote.send} />}
       </div>
       {exampleOn && (
         <p className="flex items-center gap-3 px-4 py-2 text-sm">
@@ -543,7 +545,15 @@ export function App() {
                   <Transmitters list={offered} rate={live?.rangeRateKmS} listening={downlink} credit={status?.feeds.find(f => f.holds === "transmitters")?.credit ?? ""}
                     onListen={hz => { setDownlink(shownId, String(hz / 1e6)); setFilled(n => n + 1) }} />
                 )}
-                <p className="text-xs text-muted">Predictions only. Nothing here tunes a radio or turns an antenna. Times are no better than this device's clock and the age of the elements.</p>
+                {status && selected && catalog && observer && (
+                  <FollowPass key={`follow ${passKey(selected)}`} pass={selected} follow={status.follow} elements={() => catalog.record(selected.satellite)} home={observer} downlink={downlink}
+                    list={offered} clockS={settings.clockS} now={device} field={FIELD} onClock={clockS => set({ clockS })} send={remote.send} />
+                )}
+                {status && (
+                  <LogContact key={`log ${shownId}`} id={shownId} name={shownName} call={settings.call} grid={settings.grid} downlink={downlink} list={offered} now={device} field={FIELD}
+                    onCall={call => set({ call })} send={remote.send} />
+                )}
+                <p className="text-xs text-muted">{status ? "Predictions only. The radio and the antenna move only for a pass that you follow and allow at the station." : "Predictions only. Nothing here tunes a radio or turns an antenna."} Times are no better than this device's clock and the age of the elements.</p>
               </>
             ) : <p className="text-sm text-muted">No pass selected.</p>}
           </section>

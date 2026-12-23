@@ -24,7 +24,7 @@ const USAGE: &str = "Usage:
   fathomsatellite route ELEMENTS_FILE LAT_DEG LON_DEG HEIGHT_M START_UNIX HOURS MIN_AZ MAX_AZ MIN_EL MAX_EL
       [--step S] [--az-rate DEG_S] [--el-rate DEG_S]
   fathomsatellite fetch [NAME ...] [--data DIR]
-  fathomsatellite app [--page DIR] [--data DIR] [--port N] [--watch ELEMENTS_FILE] ...
+  fathomsatellite app [--page DIR] [--data DIR] [--port N] [--station 127.0.0.1:7311] [--watch ELEMENTS_FILE] ...
 
 ELEMENTS_FILE holds TLE text, OMM JSON or OMM CSV. Times are UTC.
 passes --publish sends each pass to fathom-stationd on loopback as a
@@ -50,7 +50,9 @@ where each file is kept. NAME is celestrak, amsat, satnogs-elements or
 satnogs-transmitters. No site is asked again within 2 hours.
 app shows the app page at http://127.0.0.1:43121 to browsers on this
 computer. It downloads only when you ask on the page or turn on daily
-refresh there. --watch also reads a file of your own whenever it changes.";
+refresh there. --watch also reads a file of your own whenever it changes.
+With fathom-stationd running, the page can follow a pass with the receiver
+and rotator that you allow it to use at the station.";
 
 fn run(args: &[String]) -> Result<(), String> {
     match args {

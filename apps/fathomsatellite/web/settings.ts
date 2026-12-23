@@ -16,6 +16,8 @@ export interface Settings {
   /** What a satellite must offer to be searched. */
   wish: Wish
   localTime: boolean
+  /** How exact the operator says this computer's clock is, seconds. */
+  clockS: number | null
   /** The downlink the operator listens to on each satellite, Hz, by catalog number. */
   downlinks: Record<string, number>
   /** Calendar reminders: minutes before, and the lowest peak that reminds. */
@@ -46,7 +48,7 @@ export interface Settings {
 export const MAX_TRACKED = 50
 
 export const DEFAULTS: Settings = {
-  grid: "", heightM: 0, maskDeg: 0, hours: 24, minPeak: 10, favourites: [], onlyFavourites: false, wish: ANY, localTime: false,
+  grid: "", heightM: 0, maskDeg: 0, hours: 24, minPeak: 10, favourites: [], onlyFavourites: false, wish: ANY, localTime: false, clockS: null,
   downlinks: {}, remindMin: 10, remindPeak: 30, announce: DEFAULT_ANNOUNCE,
   call: "", partners: [], minShared: 1, pick: "next", stay: false,
   twilight: 6, onlyByEye: false, rows: DEFAULT_ROWS, panels: DEFAULT_PANELS,
@@ -77,6 +79,7 @@ export function parseSettings(text: string | null): Settings {
     onlyFavourites: v.onlyFavourites === true,
     wish: parseWish(v.wish),
     localTime: v.localTime === true,
+    clockS: typeof v.clockS === "number" && v.clockS >= 0 && v.clockS <= 60 ? v.clockS : null,
     downlinks: Object.fromEntries(Object.entries(v.downlinks && typeof v.downlinks === "object" ? v.downlinks : {})
       .filter(([id, hz]) => /^\d+$/.test(id) && typeof hz === "number" && hz >= MIN_HZ && hz <= MAX_HZ)) as Record<string, number>,
     remindMin: within(v.remindMin, 0, 120, DEFAULTS.remindMin),

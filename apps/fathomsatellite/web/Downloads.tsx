@@ -1,5 +1,6 @@
 import { Button } from "@fathom/ui"
 import { useEffect, useRef, useState } from "react"
+import { active } from "./follow.ts"
 import { ask, files, standing, status, type Ask, type Feed, type Kept, type Login, type Status } from "./remote.ts"
 import type { SourceReport } from "./sources.ts"
 
@@ -40,7 +41,7 @@ export function useRemote(): Remote {
         setNow(s)
         setKept(f)
         setLost(false)
-        if (s.feeds.some(feed => feed.busy)) next = BUSY_MS
+        if (s.feeds.some(feed => feed.busy) || active(s.follow)) next = BUSY_MS
       } catch {
         if (over || !seen) return
         setLost(true)

@@ -24,11 +24,11 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## Supervised following and logging
 
-- [ ] **S011** Inspect active transmitters, uplink and downlink ranges, mode, tones and computed shifts. Choose automatically by supported bands or assign each VFO manually. Progress: the transmitters of a satellite show their ranges, mode, a tone named in the description, and where to listen and send right now. One the radio covers is chosen by itself until the operator chooses another. Open: assigning each VFO, which needs the station's tracking lease.
-- [ ] **S012** Correct both Doppler directions, link VFOs for linear or inverted transponders, retain manual offsets, recenter and disengage on an intentional band change.
+- [ ] **S011** Inspect active transmitters, uplink and downlink ranges, mode, tones and computed shifts. Choose automatically by supported bands or assign each VFO manually. Progress: the transmitters of a satellite show their ranges, mode, a tone named in the description, and where to listen and send right now. One the radio covers is chosen by itself until the operator chooses another. Open: assigning each VFO.
+- [ ] **S012** Correct both Doppler directions, link VFOs for linear or inverted transponders, retain manual offsets, recenter and disengage on an intentional band change. Progress: the receiver follows the downlink under the station's lease, goes on from wherever the operator turns the dial, and lets go when the dial leaves the band that was allowed. Open: the uplink, and real equipment.
 - [ ] **S013** Configure split and uplink tone on the intended VFO only. Support duplex satellite mode where available, restore prior state and avoid unsafe swaps while keyed.
 - [ ] **S014** Account for tuning latency with a half-second prediction, 1 kHz FM correction steps on the IC-9700, USB for FT modes and a 600 Hz CW beacon listening offset.
-- [ ] **S015** Coordinate permitted rotor following, receiver mode, decoder selection and receive-only pass recording at acquisition and loss. Distinguish packet BPSK from telemetry and keep uplink audio out.
+- [ ] **S015** Coordinate permitted rotor following, receiver mode, decoder selection and receive-only pass recording at acquisition and loss. Distinguish packet BPSK from telemetry and keep uplink audio out. Progress: the antenna and the receiver's mode follow a pass that the operator allowed. Open: decoder selection, recording, and a real rotator.
 - [x] **S016** Propose satellite propagation and name in a contact during an active pass. Preserve existing values and enable satellite filtering and review in Logger. Checked with made-up contacts and with satellites that were up at the time. No contact has been made through one.
 
 ## Tracking details

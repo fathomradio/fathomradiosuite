@@ -74,6 +74,9 @@ pub struct TrackerConfig {
     pub observer: Observer,
     /// The downlink to receive, at the satellite, Hz.
     pub downlink_at_satellite_hz: f64,
+    /// Whether the lease has a rotator. Without one nothing is pointed and
+    /// no telemetry is needed.
+    pub rotator: bool,
     pub limits: Limits,
     pub freshness: FreshnessPolicy,
     /// Clock uncertainty above this stops tracking, seconds.
@@ -90,6 +93,7 @@ impl TrackerConfig {
         Self {
             observer,
             downlink_at_satellite_hz,
+            rotator: true,
             limits: Limits::default(),
             freshness: FreshnessPolicy::default(),
             clock_limit_s: 1.0,
@@ -241,6 +245,13 @@ impl ReceiveTracker {
         self.phase
     }
 
+    /// Follow another downlink of the same satellite from the next tick on,
+    /// such as when the operator has turned the dial. This never arms.
+    pub fn retune(&mut self, downlink_at_satellite_hz: f64) {
+        self.config.downlink_at_satellite_hz = downlink_at_satellite_hz;
+        self.last_tune = None;
+    }
+
     /// Arm for the approved pass.
     ///
     /// # Errors
@@ -300,7 +311,8 @@ impl ReceiveTracker {
             Some(StopReason::PassEnded)
         } else if self.elements_stale(now.utc) {
             Some(StopReason::ElementsStale)
-        } else if now.utc >= approval.aos_utc && !self.telemetry_current(now) {
+        } else if self.config.rotator && now.utc >= approval.aos_utc && !self.telemetry_current(now)
+        {
             Some(StopReason::TelemetryLost)
         } else {
             None
@@ -321,8 +333,8 @@ impl ReceiveTracker {
         };
         let limits = self.config.limits;
         let mut requests = Vec::new();
-        let reachable = (limits.min_azimuth_deg..=limits.max_azimuth_deg)
-            .contains(&look.azimuth_deg)
+        let reachable = self.config.rotator
+            && (limits.min_azimuth_deg..=limits.max_azimuth_deg).contains(&look.azimuth_deg)
             && (limits.min_elevation_deg..=limits.max_elevation_deg).contains(&look.elevation_deg);
         let moved = self.last_point.is_none_or(|(az, el)| {
             let daz = (look.azimuth_deg - az + 180.0).rem_euclid(360.0) - 180.0;
