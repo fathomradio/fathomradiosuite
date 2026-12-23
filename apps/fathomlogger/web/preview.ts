@@ -124,7 +124,7 @@ function previewConflicts(): Conflict[] {
 
 export function previewBackend(now: () => Date = () => new Date()): Backend {
   let script: ScriptView = NO_SCRIPT
-  type Stored = Row & { station: string; operator: string; at: number; contest: string | null; name: string; grid: string; state: string; mhzRx?: string; propagation?: string; myGrid?: string; power?: string; myAntenna?: string; myRig?: string }
+  type Stored = Row & { station: string; operator: string; at: number; contest: string | null; name: string; grid: string; state: string; mhzRx?: string; propagation?: string; myGrid?: string; power?: string; myAntenna?: string; myRig?: string } & Partial<Pick<ContactEdit, "timeOff" | "qth" | "county" | "cqZone" | "ituZone" | "iota" | "stationCall" | "operator" | "myName" | "myCity" | "myState" | "myCounty" | "myCqZone" | "myItuZone" | "myIota">>
   const rows: Stored[] = []
   /** Deleted contacts, most recently deleted first. */
   const deleted: Stored[] = []
@@ -162,6 +162,21 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     power: r.power ?? "",
     myAntenna: r.myAntenna ?? "",
     myRig: r.myRig ?? "",
+    timeOff: r.timeOff ?? "",
+    qth: r.qth ?? "",
+    county: r.county ?? "",
+    cqZone: r.cqZone ?? "",
+    ituZone: r.ituZone ?? "",
+    iota: r.iota ?? "",
+    stationCall: r.stationCall ?? "",
+    operator: r.operator ?? "",
+    myName: r.myName ?? "",
+    myCity: r.myCity ?? "",
+    myState: r.myState ?? "",
+    myCounty: r.myCounty ?? "",
+    myCqZone: r.myCqZone ?? "",
+    myItuZone: r.myItuZone ?? "",
+    myIota: r.myIota ?? "",
   })
   const stored = (id: number) => {
     const r = rows.find((x) => x.id === id)

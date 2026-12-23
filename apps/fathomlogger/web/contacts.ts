@@ -1,34 +1,83 @@
 // Small rules for the contact form: which field a refusal names, and what the
 // status line says after a delete or restore.
 
-import type { BulkFix, ContactEdit, Corrected, Edited, Row } from "./api.ts"
+import type { BulkFix, ContactEdit, Corrected, Edited, ProfileEdit, Row } from "./api.ts"
 
-/** The form's fields in the order Tab visits them, with their labels. */
-export const CONTACT_FIELDS: [keyof ContactEdit, string][] = [
-  ["call", "Call"],
-  ["date", "Date (UTC)"],
-  ["time", "Time (UTC)"],
-  ["mhz", "MHz"],
-  ["band", "Band"],
-  ["mode", "Mode"],
-  ["rstSent", "Sent"],
-  ["rstRcvd", "Rcvd"],
-  ["exchangeSent", "Exch sent"],
-  ["exchangeRcvd", "Exch rcvd"],
-  ["name", "Name"],
-  ["grid", "Grid"],
-  ["state", "State"],
-  ["theirRef", "Their park or summit"],
-  ["myRef", "My park or summit"],
-  ["satellite", "Satellite"],
-  ["mhzRx", "Downlink MHz"],
-  ["propagation", "Propagation"],
-  ["myGrid", "My grid"],
-  ["power", "My power, W"],
-  ["myAntenna", "My antenna"],
-  ["myRig", "My radio"],
-  ["comment", "Comment"],
+type Fields = readonly (readonly [keyof ContactEdit, string])[]
+
+/** The form's tabs, with their fields in the order Tab visits them. */
+export const CONTACT_TABS: readonly { label: string; fields: Fields }[] = [
+  {
+    label: "Contact",
+    fields: [
+      ["call", "Call"],
+      ["date", "Date (UTC)"],
+      ["time", "Time (UTC)"],
+      ["mhz", "MHz"],
+      ["band", "Band"],
+      ["mode", "Mode"],
+      ["rstSent", "Sent"],
+      ["rstRcvd", "Rcvd"],
+      ["timeOff", "Ended (UTC)"],
+      ["exchangeSent", "Exch sent"],
+      ["exchangeRcvd", "Exch rcvd"],
+      ["name", "Name"],
+      ["grid", "Grid"],
+      ["state", "State"],
+      ["theirRef", "Their park or summit"],
+      ["comment", "Comment"],
+    ],
+  },
+  {
+    label: "More",
+    fields: [
+      ["satellite", "Satellite"],
+      ["mhzRx", "Downlink MHz"],
+      ["propagation", "Propagation"],
+      ["qth", "Town"],
+      ["county", "County"],
+      ["iota", "Island group"],
+      ["cqZone", "CQ zone"],
+      ["ituZone", "ITU zone"],
+    ],
+  },
+  {
+    label: "My station",
+    fields: [
+      ["stationCall", "Call I used"],
+      ["operator", "Operator"],
+      ["myRef", "My park or summit"],
+      ["myGrid", "My grid"],
+      ["power", "My power, W"],
+      ["myAntenna", "My antenna"],
+      ["myRig", "My radio"],
+      ["myName", "My name"],
+      ["myCity", "My town"],
+      ["myState", "My state"],
+      ["myCounty", "My county"],
+      ["myIota", "My island group"],
+      ["myCqZone", "My CQ zone"],
+      ["myItuZone", "My ITU zone"],
+    ],
+  },
 ]
+
+/** The tab with `field`, so a refusal can be shown where it is. */
+export const tabOf = (field: string): number => Math.max(0, CONTACT_TABS.findIndex((t) => t.fields.some(([name]) => name === field)))
+
+/** The form with the empty own-station fields filled from the station profile. */
+export function withProfile(edit: ContactEdit, profile: ProfileEdit): ContactEdit {
+  return {
+    ...edit,
+    stationCall: edit.stationCall || profile.call,
+    operator: edit.operator || profile.operator,
+    myRef: edit.myRef || (profile.place.kind === "home" ? "" : profile.place.refs),
+    myGrid: edit.myGrid || profile.grid,
+    power: edit.power || profile.power,
+    myAntenna: edit.myAntenna || profile.antenna,
+    myRig: edit.myRig || profile.rig,
+  }
+}
 
 /** The ADIF propagation modes, by what they mean. */
 export const PROPAGATION: readonly (readonly [string, string])[] = [

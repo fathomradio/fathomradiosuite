@@ -13,6 +13,7 @@
 use crate::adif_field::AdifField;
 use crate::band::Band;
 use crate::callsign::Callsign;
+use crate::edit::{check_text, MAX_COMMENT, MAX_EXCHANGE, MAX_REPORT};
 use crate::mode::Mode;
 use crate::qso::{Qso, QsoId};
 use crate::refs::{parse_park_list, SummitRef};
@@ -147,6 +148,17 @@ pub fn check_entry(
             field: "mode",
             message: "no mode".into(),
         });
+    }
+    for (field, raw, max) in [
+        ("rstSent", &line.rst_sent, MAX_REPORT),
+        ("rstRcvd", &line.rst_rcvd, MAX_REPORT),
+        ("exchangeSent", &line.exchange_sent, MAX_EXCHANGE),
+        ("exchangeRcvd", &line.exchange_rcvd, MAX_EXCHANGE),
+        ("comment", &line.comment, MAX_COMMENT),
+    ] {
+        if let Err(message) = check_text(raw, max) {
+            check.problems.push(EntryProblem { field, message });
+        }
     }
     for (field, raw) in [("theirRef", &line.their_ref), ("myRef", &line.my_ref)] {
         if let Err(message) = reference(raw) {
@@ -290,6 +302,17 @@ mod tests {
             UtcDate::parse_adif(date).unwrap(),
             UtcTime::parse_adif(time).unwrap(),
         )
+    }
+
+    #[test]
+    fn a_text_too_long_for_its_box_is_named() {
+        let mut long = line("K1ABC");
+        long.rst_sent = "599599599".into();
+        long.comment = "a\tb".into();
+        let problems = check_entry(&long, &[], at("20261217", "1944"), 0).problems;
+        let fields: Vec<_> = problems.iter().map(|p| p.field).collect();
+        assert_eq!(fields, ["rstSent", "comment"]);
+        assert_eq!(problems[0].message, "at most 8 characters");
     }
 
     fn line(call: &str) -> EntryLine {

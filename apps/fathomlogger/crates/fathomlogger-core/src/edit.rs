@@ -12,6 +12,7 @@ use crate::freq::{mhz_string, parse_mhz_to_hz};
 use crate::grid::Grid;
 use crate::mode::Mode;
 use crate::qso::Qso;
+use crate::refs::iota_ok;
 use crate::satellite::{downlink_hz, satellite_name};
 use crate::time::{UtcDate, UtcTime};
 
@@ -51,6 +52,24 @@ pub struct ContactEdit {
     pub power: String,
     pub my_antenna: String,
     pub my_rig: String,
+    /// `TIME_OFF`, as `1944` or `194400`, UTC.
+    pub time_off: String,
+    pub qth: String,
+    /// `CNTY`, such as `MA,Middlesex`.
+    pub county: String,
+    pub cq_zone: String,
+    pub itu_zone: String,
+    pub iota: String,
+    /// The call used on the air, and who used it.
+    pub station_call: String,
+    pub operator: String,
+    pub my_name: String,
+    pub my_city: String,
+    pub my_state: String,
+    pub my_county: String,
+    pub my_cq_zone: String,
+    pub my_itu_zone: String,
+    pub my_iota: String,
 }
 
 /// The ADIF propagation modes.
@@ -59,8 +78,52 @@ const PROPAGATION: &[&str] = &[
     "LOS", "MS", "RPT", "RS", "SAT", "TEP", "TR",
 ];
 
-/// The longest text kept for an antenna or radio.
+/// The longest text taken for a name, place, antenna or radio, and for an
+/// exchange and a comment. ADIF sets no limits. These keep a paste that went
+/// wrong out of the log.
 const MAX_TEXT: usize = 100;
+pub(crate) const MAX_REPORT: usize = 8;
+pub(crate) const MAX_EXCHANGE: usize = 60;
+pub(crate) const MAX_COMMENT: usize = 500;
+
+/// Whether `raw` fits a text field: one line of at most `max` characters.
+pub(crate) fn check_text(raw: &str, max: usize) -> Result<(), String> {
+    if raw.trim().chars().any(char::is_control) {
+        Err("one line of text only".into())
+    } else if raw.trim().chars().count() > max {
+        Err(format!("at most {max} characters"))
+    } else {
+        Ok(())
+    }
+}
+
+/// How an own-station or place field is checked.
+#[derive(Clone, Copy)]
+enum Kind {
+    Text,
+    /// ADIF's code for a state or province, of up to 3 letters or digits.
+    State,
+    Zone(u8),
+    Iota,
+}
+
+/// The value to store for `raw`, which is not empty.
+fn checked(kind: Kind, raw: &str) -> Result<String, String> {
+    let upper = raw.to_ascii_uppercase();
+    match kind {
+        Kind::Text => check_text(raw, MAX_TEXT).map(|()| raw.to_string()),
+        Kind::State if raw.len() <= 3 && raw.chars().all(|c| c.is_ascii_alphanumeric()) => {
+            Ok(upper)
+        }
+        Kind::State => Err(format!("{raw} is not a state or province code")),
+        Kind::Zone(most) => match raw.parse::<u8>() {
+            Ok(zone) if (1..=most).contains(&zone) => Ok(zone.to_string()),
+            _ => Err(format!("a zone is 1 to {most}")),
+        },
+        Kind::Iota if iota_ok(raw) => Ok(upper),
+        Kind::Iota => Err(format!("{raw} is not an island group, such as NA-001")),
+    }
+}
 
 /// A park list or summit for the form: the `SIG_INFO` of a POTA or SOTA
 /// contact, or nothing when `SIG` names another program.
@@ -144,6 +207,29 @@ impl ContactEdit {
             power: text(&qso.tx_pwr),
             my_antenna: field("MY_ANTENNA"),
             my_rig: field("MY_RIG"),
+            time_off: qso.time_off.map(|t| t.to_adif()).unwrap_or_default(),
+            qth: field("QTH"),
+            county: field("CNTY"),
+            cq_zone: qso.cqz.map(|z| z.to_string()).unwrap_or_default(),
+            itu_zone: qso.ituz.map(|z| z.to_string()).unwrap_or_default(),
+            iota: text(&qso.iota),
+            station_call: qso
+                .station_call
+                .as_ref()
+                .map(|c| c.as_str().to_string())
+                .unwrap_or_default(),
+            operator: qso
+                .operator
+                .as_ref()
+                .map(|c| c.as_str().to_string())
+                .unwrap_or_default(),
+            my_name: field("MY_NAME"),
+            my_city: field("MY_CITY"),
+            my_state: field("MY_STATE"),
+            my_county: field("MY_CNTY"),
+            my_cq_zone: field("MY_CQ_ZONE"),
+            my_itu_zone: field("MY_ITU_ZONE"),
+            my_iota: field("MY_IOTA"),
         }
     }
 
@@ -153,6 +239,7 @@ impl ContactEdit {
     pub fn apply(&self, stored: &Qso) -> Result<Qso, EntryProblem> {
         let problem = |field: &'static str, message: String| EntryProblem { field, message };
         let text = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
+        let shown = Self::from_qso(stored);
         let mut qso = stored.clone();
 
         qso.call = Callsign::parse(self.call.trim()).map_err(|e| problem("call", e.to_string()))?;
@@ -186,6 +273,31 @@ impl ContactEdit {
             }
         }
 
+        // Only what changed: a longer text from an import is not refused when
+        // the operator corrects something else.
+        for (now, was, form, max) in [
+            (&self.rst_sent, &shown.rst_sent, "rstSent", MAX_REPORT),
+            (&self.rst_rcvd, &shown.rst_rcvd, "rstRcvd", MAX_REPORT),
+            (
+                &self.exchange_sent,
+                &shown.exchange_sent,
+                "exchangeSent",
+                MAX_EXCHANGE,
+            ),
+            (
+                &self.exchange_rcvd,
+                &shown.exchange_rcvd,
+                "exchangeRcvd",
+                MAX_EXCHANGE,
+            ),
+            (&self.name, &shown.name, "name", MAX_TEXT),
+            (&self.comment, &shown.comment, "comment", MAX_COMMENT),
+            (&self.mode, &shown.mode, "mode", 20),
+        ] {
+            if now != was {
+                check_text(now, max).map_err(|m| problem(form, m))?;
+            }
+        }
         let mode = text(&self.mode).map(|m| Mode::parse(&m));
         if mode != stored.mode {
             // A submode belongs to the mode it was logged with.
@@ -208,7 +320,6 @@ impl ContactEdit {
         set_reference(&self.my_ref, "myRef", &mut qso.my_sig, &mut qso.my_sig_info)?;
 
         // Only what changed, so a record written another way stays as it is.
-        let shown = Self::from_qso(stored);
         if self.satellite.trim() != shown.satellite {
             if self.satellite.trim().is_empty() {
                 qso.set_adif_value("SAT_NAME", None);
@@ -248,21 +359,128 @@ impl ContactEdit {
             }
             qso.tx_pwr = power;
         }
-        for (now, was, name, form) in [
+        for (now, was, name, form, kind) in [
             (
                 &self.my_antenna,
                 &shown.my_antenna,
                 "MY_ANTENNA",
                 "myAntenna",
+                Kind::Text,
             ),
-            (&self.my_rig, &shown.my_rig, "MY_RIG", "myRig"),
+            (&self.my_rig, &shown.my_rig, "MY_RIG", "myRig", Kind::Text),
+            (&self.qth, &shown.qth, "QTH", "qth", Kind::Text),
+            (&self.county, &shown.county, "CNTY", "county", Kind::Text),
+            (
+                &self.my_name,
+                &shown.my_name,
+                "MY_NAME",
+                "myName",
+                Kind::Text,
+            ),
+            (
+                &self.my_city,
+                &shown.my_city,
+                "MY_CITY",
+                "myCity",
+                Kind::Text,
+            ),
+            (
+                &self.my_state,
+                &shown.my_state,
+                "MY_STATE",
+                "myState",
+                Kind::State,
+            ),
+            (
+                &self.my_county,
+                &shown.my_county,
+                "MY_CNTY",
+                "myCounty",
+                Kind::Text,
+            ),
+            (
+                &self.my_cq_zone,
+                &shown.my_cq_zone,
+                "MY_CQ_ZONE",
+                "myCqZone",
+                Kind::Zone(40),
+            ),
+            (
+                &self.my_itu_zone,
+                &shown.my_itu_zone,
+                "MY_ITU_ZONE",
+                "myItuZone",
+                Kind::Zone(90),
+            ),
+            (
+                &self.my_iota,
+                &shown.my_iota,
+                "MY_IOTA",
+                "myIota",
+                Kind::Iota,
+            ),
         ] {
             if now.trim() != was {
-                if now.trim().chars().count() > MAX_TEXT {
-                    return Err(problem(form, format!("at most {MAX_TEXT} characters")));
-                }
-                qso.set_adif_value(name, text(now).as_deref());
+                let value = text(now)
+                    .map(|raw| checked(kind, &raw))
+                    .transpose()
+                    .map_err(|m| problem(form, m))?;
+                qso.set_adif_value(name, value.as_deref());
             }
+        }
+        for (now, was, form, most, zone) in [
+            (&self.cq_zone, &shown.cq_zone, "cqZone", 40, &mut qso.cqz),
+            (
+                &self.itu_zone,
+                &shown.itu_zone,
+                "ituZone",
+                90,
+                &mut qso.ituz,
+            ),
+        ] {
+            if now.trim() != was {
+                *zone = text(now)
+                    .map(|raw| checked(Kind::Zone(most), &raw))
+                    .transpose()
+                    .map_err(|m| problem(form, m))?
+                    .and_then(|z| z.parse().ok());
+            }
+        }
+        if self.iota.trim() != shown.iota {
+            qso.iota = text(&self.iota)
+                .map(|raw| checked(Kind::Iota, &raw))
+                .transpose()
+                .map_err(|m| problem("iota", m))?;
+        }
+        for (now, was, form, call) in [
+            (
+                &self.station_call,
+                &shown.station_call,
+                "stationCall",
+                &mut qso.station_call,
+            ),
+            (
+                &self.operator,
+                &shown.operator,
+                "operator",
+                &mut qso.operator,
+            ),
+        ] {
+            if now.trim() != was {
+                *call = text(now)
+                    .map(|raw| Callsign::parse(&raw))
+                    .transpose()
+                    .map_err(|e| problem(form, e.to_string()))?;
+            }
+        }
+        if self.time_off.trim() != shown.time_off {
+            qso.time_off = text(&self.time_off)
+                .map(|raw| UtcTime::parse_adif(&raw.replace(':', "")))
+                .transpose()
+                .map_err(|_| {
+                    let raw = self.time_off.trim();
+                    problem("timeOff", format!("{raw} is not a UTC time (HHMM)"))
+                })?;
         }
         if self.mhz_rx.trim() != shown.mhz_rx {
             qso.set_downlink(downlink_hz(&self.mhz_rx).map_err(|m| problem("mhzRx", m))?);
@@ -478,5 +696,57 @@ mod tests {
             e.propagation = "TR".into();
         });
         assert_eq!(direct.unwrap().adif_value("PROP_MODE"), Some("TR"));
+    }
+
+    #[test]
+    fn places_and_the_own_station_take_only_what_adif_does() {
+        let stored = stored();
+        let edited = |stored: &Qso, change: &dyn Fn(&mut ContactEdit)| {
+            let mut edit = ContactEdit::from_qso(stored);
+            change(&mut edit);
+            edit.apply(stored)
+        };
+        let full = edited(&stored, &|e| {
+            e.time_off = "19:50".into();
+            e.county = "MA,Middlesex".into();
+            e.cq_zone = "05".into();
+            e.iota = "na-001".into();
+            e.station_call = "n0call".into();
+            e.operator = "k1abd".into();
+            e.my_state = "ct".into();
+            e.my_itu_zone = "8".into();
+        })
+        .unwrap();
+        for (name, want) in [
+            ("TIME_OFF", "195000"),
+            ("CNTY", "MA,Middlesex"),
+            ("CQZ", "5"),
+            ("IOTA", "NA-001"),
+            ("STATION_CALLSIGN", "N0CALL"),
+            ("OPERATOR", "K1ABD"),
+            ("MY_STATE", "CT"),
+            ("MY_ITU_ZONE", "8"),
+            ("APP_EXAMPLE_NOTE", "kept"),
+        ] {
+            assert_eq!(value(&full, name).as_deref(), Some(want), "{name}");
+        }
+        assert_eq!(edited(&full, &|_| {}).unwrap(), full);
+
+        let field = |change: &dyn Fn(&mut ContactEdit)| edited(&stored, change).unwrap_err().field;
+        assert_eq!(field(&|e| e.cq_zone = "41".into()), "cqZone");
+        assert_eq!(field(&|e| e.my_itu_zone = "0".into()), "myItuZone");
+        assert_eq!(field(&|e| e.my_iota = "island".into()), "myIota");
+        assert_eq!(field(&|e| e.my_state = "Maine".into()), "myState");
+        assert_eq!(field(&|e| e.operator = "me".into()), "operator");
+        assert_eq!(field(&|e| e.time_off = "2460".into()), "timeOff");
+        assert_eq!(field(&|e| e.rst_rcvd = "599599599".into()), "rstRcvd");
+        assert_eq!(field(&|e| e.comment = "two\nlines".into()), "comment");
+        assert_eq!(field(&|e| e.exchange_sent = "x".repeat(61)), "exchangeSent");
+
+        // A longer text that came with an import does not block a correction.
+        let mut long = stored.clone();
+        long.comment = Some("x".repeat(900));
+        let named = edited(&long, &|e| e.name = "Sam".into()).unwrap();
+        assert_eq!(named.comment, long.comment);
     }
 }

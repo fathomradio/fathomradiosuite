@@ -117,6 +117,13 @@ the radio's band and kind of mode.
 follows the same order. A hidden box shows itself when it holds something that
 would be logged, so nothing is saved unseen.
 
+## The contact form
+
+Double-click a contact in the log, or press Enter on it, to correct it. The
+form has three tabs: the contact, more about the other station, and your own
+station. **Fill in from my profile** fills your empty station fields. Values are
+checked when they change, and fields the form does not show stay as they were.
+
 ## The log list
 
 Choose a heading of the log to sort by it, again to turn it around, and once

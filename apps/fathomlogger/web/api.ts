@@ -151,6 +151,21 @@ export type ContactEdit = {
   power: string
   myAntenna: string
   myRig: string
+  timeOff: string
+  qth: string
+  county: string
+  cqZone: string
+  ituZone: string
+  iota: string
+  stationCall: string
+  operator: string
+  myName: string
+  myCity: string
+  myState: string
+  myCounty: string
+  myCqZone: string
+  myItuZone: string
+  myIota: string
 }
 
 export type ChangeKind = "edit" | "delete" | "restore"

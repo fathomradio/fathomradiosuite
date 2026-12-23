@@ -56,13 +56,15 @@ import {
   type TargetView,
 } from "./api.ts"
 import {
-  CONTACT_FIELDS,
+  CONTACT_TABS,
   correctedNote,
   deletedNote,
   editedNote,
   FIX_KINDS,
   fixFrom,
   propagationChoices,
+  tabOf,
+  withProfile,
   restoredNote,
   undoTarget,
   type FixKind,
@@ -1419,6 +1421,7 @@ export function App({ backend }: { backend: Backend }) {
             <ContactPanel
               backend={backend}
               id={contactId}
+              profile={info?.profile ?? null}
               onSaved={(said) => {
                 setStatus(said)
                 changed()
@@ -3711,16 +3714,19 @@ function CorrectPanel({
 function ContactPanel({
   backend,
   id,
+  profile,
   onSaved,
   onDeleted,
 }: {
   backend: Backend
   id: number
+  profile: Profile | null
   onSaved: (said: string) => void
   onDeleted: (row: Row) => void
 }) {
   const [view, setView] = useState<ContactView | null>(null)
   const [edit, setEdit] = useState<ContactEdit | null>(null)
+  const [tab, setTab] = useState(0)
   const [said, setSaid] = useState<{ ok: boolean; text: string; field?: string } | null>(null)
   const load = useCallback(
     () =>
@@ -3748,6 +3754,7 @@ function ContactPanel({
           const text = editedNote(result)
           if (result.kind === "refused") {
             setSaid({ ok: false, text, field: result.problem.field })
+            setTab(tabOf(result.problem.field))
             return
           }
           setSaid({ ok: true, text })
@@ -3760,8 +3767,16 @@ function ContactPanel({
         }
       }}
     >
+      <div role="group" aria-label="Fields" className="flex gap-1">
+        {CONTACT_TABS.map((t, i) => (
+          <Button key={t.label} type="button" size="sm" variant={i === tab ? "default" : "outline"} aria-pressed={i === tab} onClick={() => setTab(i)}>{t.label}</Button>
+        ))}
+        {CONTACT_TABS[tab].label === "My station" && profile && (
+          <Button type="button" size="sm" variant="ghost" className="ml-auto" onClick={() => setEdit(withProfile(edit, profileFields(profile)))}>Fill in from my profile</Button>
+        )}
+      </div>
       <div className="grid max-h-[50vh] grid-cols-3 gap-2 overflow-auto">
-        {CONTACT_FIELDS.map(([name, label]) => (
+        {CONTACT_TABS[tab].fields.map(([name, label]) => (
           <label key={name} className={cn("flex flex-col gap-1 text-xs text-muted", name === "comment" && "col-span-3")}>
             {label}
             {name === "propagation" ? (
