@@ -52,6 +52,8 @@ export interface MapObservation {
   locator?: string
   /** Optional frequency, hertz. Shown only; selecting never tunes. */
   frequencyHz?: number
+  /** Mode such as `CW`, `USB` or `FT8`, for coloring by mode. */
+  mode?: string
   /** True for predictions, which are labelled apart from observations. */
   predicted?: boolean
   /** The publishing app, shown as the source. */

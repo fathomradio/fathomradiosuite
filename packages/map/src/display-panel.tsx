@@ -2,6 +2,8 @@ import { useId, type ReactNode } from "react"
 
 import { CELL_LABELS } from "./cells.ts"
 import { DEFAULT_DISPLAY, LINE_LABELS, NIGHT_LABELS, RINGS_KM, SPACINGS_DEG, type LineKind, type MapDisplay, type NightFrom } from "./display.ts"
+import { overlay } from "./overlays.ts"
+import { BANDS, MODE_LABELS, type ModeKind, type PinColoring } from "./pins.ts"
 import { formatDistance } from "./stations.ts"
 
 export interface DisplayPanelProps {
@@ -10,6 +12,8 @@ export interface DisplayPanelProps {
   onChange: (display: MapDisplay) => void
   /** Rings and range need a home. */
   home?: boolean
+  /** Overlays the app draws, by ID, whose color can be chosen. */
+  layers?: Readonly<Record<string, string>>
   distanceUnit?: "km" | "mi"
   className?: string
 }
@@ -34,7 +38,7 @@ const NIGHTS = [1, 2, 3, 4] as const
  * What the map draws and in which colours: each kind of line, night shading,
  * grid labels, sun, moon and grid cells. It changes only the drawing.
  */
-export function DisplayPanel({ display, onChange, home = false, distanceUnit = "km", className }: DisplayPanelProps) {
+export function DisplayPanel({ display, onChange, home = false, layers = {}, distanceUnit = "km", className }: DisplayPanelProps) {
   const id = useId()
   const box = "bg-transparent border border-line rounded px-1 py-0.5"
   const set = (part: Partial<MapDisplay>) => onChange({ ...display, ...part })
@@ -70,6 +74,7 @@ export function DisplayPanel({ display, onChange, home = false, distanceUnit = "
     )
   }
   const cells = (part: Partial<MapDisplay["cells"]>) => set({ cells: { ...display.cells, ...part } })
+  const pins = (part: Partial<MapDisplay["pins"]>) => set({ pins: { ...display.pins, ...part } })
   const night = (part: Partial<MapDisplay["night"]>) => set({ night: { ...display.night, ...part } })
   return (
     <div className={["flex flex-col gap-3 text-sm", className].filter(Boolean).join(" ")}>
@@ -88,7 +93,42 @@ export function DisplayPanel({ display, onChange, home = false, distanceUnit = "
             {RINGS_KM.map((km) => <option key={km} value={km}>{formatDistance(km, distanceUnit)}</option>)}
           </select>
         ))}
+        {line("path")}
         {check("Name the grid squares", display.gridLabels, (gridLabels) => set({ gridLabels }))}
+      </fieldset>
+      <fieldset className="flex flex-col gap-1">
+        <legend className="font-semibold">Stations</legend>
+        <label className="flex items-center gap-2">
+          Color by
+          <select className={box} value={display.pins.color} onChange={(e) => pins({ color: e.currentTarget.value as PinColoring })}>
+            <option value="layer">Kind of station</option>
+            <option value="band">Band</option>
+            <option value="mode">Mode</option>
+          </select>
+        </label>
+        <div className="grid grid-cols-3 gap-1">
+          {display.pins.color === "band"
+            ? BANDS.map(([name]) => (
+                <span key={name} className="flex items-center gap-1">
+                  {swatch(`Stations on ${name}`, display.pins.bands[name], (color) => pins({ bands: { ...display.pins.bands, [name]: color } }))}
+                  {name}
+                </span>
+              ))
+            : display.pins.color === "mode"
+              ? (Object.keys(MODE_LABELS) as ModeKind[]).map((kind) => (
+                  <span key={kind} className="flex items-center gap-1">
+                    {swatch(`Stations in ${MODE_LABELS[kind]}`, display.pins.modes[kind], (color) => pins({ modes: { ...display.pins.modes, [kind]: color } }))}
+                    {MODE_LABELS[kind]}
+                  </span>
+                ))
+              : Object.entries(layers).map(([id, name]) => (
+                  <span key={id} className="flex items-center gap-1">
+                    {swatch(`${name}: color`, display.pins.layers[id] ?? overlay(id)?.color ?? "currentColor", (color) => pins({ layers: { ...display.pins.layers, [id]: color } }))}
+                    {name}
+                  </span>
+                ))}
+        </div>
+        {check("Outline the grid square around each point", display.pins.squares, (squares) => pins({ squares }))}
       </fieldset>
       <fieldset className="flex flex-col gap-1">
         <legend className="font-semibold">Sky</legend>

@@ -139,6 +139,8 @@ Expose field readiness, GPS health and disconnected station status.
 - Provide live totals, duplicate and band warnings, propagation and band conditions with source age, offline spotting queues with expiry, and per-device replication health.
 - Run a disconnected activation and restore an encrypted backup on a spare laptop. Require device accounting, integrity checks, operator attribution and a validated club ADIF manifest before verified closeout.
 
+Done in FathomLogger: a check of what this computer has and lacks before a trip (fathomlogger#149), and public spots that wait for a cluster and are sent only by a press (fathomlogger#150). The map shows grids, sky, rings and kept views without a network (fathomlogger#150). Open: propagation and band conditions, which need a data source, and recovery media.
+
 Before departure, download maps and catalogs and test the spare machine. In the field, join by QR and show per-operator totals, park-to-park contacts and outstanding devices. At teardown, flag missing logs, validate club and operator calls, and show the backup location. Allow partial recovery exports even when verification fails.
 
 ## [Wave 9 · Coordinate voice, contests and multiple transmitters](https://github.com/fathomradio/fathom/issues/14)

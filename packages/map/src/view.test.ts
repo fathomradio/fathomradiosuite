@@ -103,7 +103,7 @@ test("pinch zooms about the midpoint and stays in range", () => {
   assert.ok(Math.abs(under.x - held.x) < 1e-12 && Math.abs(under.y - held.y) < 1e-12)
   // Pinching in past the whole map stops at zoom 1; past the limit at MAX_ZOOM.
   assert.equal(gestureView(start, to, from).zoom, 1)
-  assert.equal(gestureView({ zoom: 60, center: { x: 0, y: 0 } }, from, to).zoom, MAX_ZOOM)
+  assert.equal(gestureView({ zoom: MAX_ZOOM - 10, center: { x: 0, y: 0 } }, from, to).zoom, MAX_ZOOM)
   // Two fingers on one spot, or three fingers, change nothing.
   const same = [from[0], from[0]]
   assert.equal(gestureView(start, same, to).zoom, 2)

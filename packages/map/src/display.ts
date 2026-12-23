@@ -6,6 +6,7 @@
 
 import { CELL_COLORS, type CellMode, type CellPrecision, type CellStyle } from "./cells.ts"
 import { isValidPosition, toLocator, type LatLon } from "./geo.ts"
+import { BANDS, DEFAULT_PINS, type BandName, type ModeKind, type PinColoring, type PinDisplay } from "./pins.ts"
 import { project, TWILIGHT, unproject, type Point, type Projection } from "./projection.ts"
 import type { ViewState } from "./view.ts"
 
@@ -16,6 +17,7 @@ export const LINE_LABELS = {
   parallels: "Equator, tropics and polar circles",
   grid: "Grid squares",
   rings: "Range rings from home",
+  path: "Path to the chosen station",
 } as const
 export type LineKind = keyof typeof LINE_LABELS
 
@@ -58,6 +60,7 @@ export interface MapDisplay {
     fillOpacity: number
     colors: CellStyle["colors"]
   }
+  pins: PinDisplay
 }
 
 export const SPACINGS_DEG = [10, 15, 30, 45] as const
@@ -70,6 +73,7 @@ export const DEFAULT_DISPLAY: MapDisplay = {
     parallels: { on: false, color: "var(--color-line)", opacity: 1, width: 1 },
     grid: { on: true, color: "var(--color-muted)", opacity: 0.6, width: 0.8 },
     rings: { on: false, color: "var(--color-amber)", opacity: 1, width: 0.8 },
+    path: { on: true, color: "var(--color-amber)", opacity: 1, width: 2 },
   },
   spacingDeg: 30,
   ringsKm: 2500,
@@ -78,6 +82,7 @@ export const DEFAULT_DISPLAY: MapDisplay = {
   sun: false,
   moon: false,
   cells: { on: false, mode: "combined", precision: 4, minutes: 15, fillOpacity: 0.35, colors: CELL_COLORS },
+  pins: DEFAULT_PINS,
 }
 
 type Loose = Record<string, unknown>
@@ -102,6 +107,9 @@ export function parseDisplay(json: string | null | undefined): MapDisplay {
   const night = object(data.night)
   const cells = object(data.cells)
   const colors = object(cells.colors)
+  const pins = object(data.pins)
+  const bands = object(pins.bands)
+  const modes = object(pins.modes)
   return {
     lines: Object.fromEntries(
       (Object.keys(LINE_LABELS) as LineKind[]).map((kind) => {
@@ -125,6 +133,13 @@ export function parseDisplay(json: string | null | undefined): MapDisplay {
       colors: Object.fromEntries(
         Object.entries(usual.cells.colors).map(([kind, u]) => [kind, color(colors[kind], u)]),
       ) as CellStyle["colors"],
+    },
+    pins: {
+      color: oneOf<PinColoring>(pins.color, ["layer", "band", "mode"], usual.pins.color),
+      squares: flag(pins.squares, usual.pins.squares),
+      bands: Object.fromEntries(BANDS.map(([name, , , u]) => [name, color(bands[name], u)])) as Record<BandName, string>,
+      modes: Object.fromEntries(Object.entries(usual.pins.modes).map(([kind, u]) => [kind, color(modes[kind], u)])) as Record<ModeKind, string>,
+      layers: Object.fromEntries(Object.entries(object(pins.layers)).filter(([, v]) => color(v, "") !== "").slice(0, 50)) as Record<string, string>,
     },
   }
 }

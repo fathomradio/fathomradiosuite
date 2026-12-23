@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react"
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react"
 
 import { cellHalves, cellPaint, describeCell, DEFAULT_CELL_STYLE, type CellPrecision, type CellState, type CellStyle } from "./cells.ts"
 import { BASE_ATTRIBUTION, coastlines } from "./coastline.ts"
 import { lunarLook, lunarPosition, type LunarLook } from "./moon.ts"
-import { arrowHead, dashes, observationShapes, overlay } from "./overlays.ts"
+import { arrowHead, dashes, observationShapes } from "./overlays.ts"
+import { DEFAULT_PINS, pinColor } from "./pins.ts"
 import { DEFAULT_DISPLAY, gridLabels, nightLayers, ringDistances, SQUARES_ZOOM, viewBounds, type LineKind, type MapDisplay } from "./display.ts"
-import { greatCirclePath, solarPosition, toLocator, type LatLon } from "./geo.ts"
+import { greatCirclePath, parseLocator, solarPosition, toLocator, type LatLon } from "./geo.ts"
 import {
   boxOutline,
   fromHome,
@@ -26,6 +27,8 @@ import { describeRow, formatBearing, formatDistance, type StationRow } from "./s
 
 /** Projected units are scaled to this many SVG units. */
 const S = 500
+/** Decimals of those units, fine enough for the closest view. */
+const DIGITS = 4
 
 export interface MapViewProps {
   projection: Projection
@@ -64,6 +67,16 @@ export interface MapViewProps {
   selectedKey?: string
   /** Selection only highlights. Tuning, pointing and logging are separate actions. */
   onSelect?: (row: StationRow) => void
+  /**
+   * A picture for a station at a reported point, such as an `<svg>` icon, in
+   * place of the dot. Draw it around 0, 0, up to 16 units across.
+   */
+  picture?: (row: StationRow) => ReactNode
+  /**
+   * Called with the locator under a resting mouse, at `cellPrecision`
+   * characters, and with nothing as it leaves. A finger or a key has the click.
+   */
+  onHoverCell?: (locator: string | undefined) => void
   /** Called as a mouse, pen or finger comes onto a marker, and with nothing as it leaves. */
   onHover?: (row: StationRow | undefined) => void
   /** Zoom and centre. Omit to let the map keep its own. */
@@ -106,6 +119,8 @@ export function MapView({
   selectedKey,
   onSelect,
   onHover,
+  picture,
+  onHoverCell,
   view: controlledView,
   onViewChange,
   distanceUnit = "km",
@@ -124,6 +139,7 @@ export function MapView({
     const style = (display ?? DEFAULT_DISPLAY).lines[kind]
     return { stroke: style.color, strokeWidth: style.width, opacity: kind === "grid" ? cellStyle.gridOpacity : style.opacity }
   }
+  const pins = display?.pins ?? DEFAULT_PINS
   const [cursor, setCursor] = useState<Cursor>()
   const [ownView, setOwnView] = useState<ViewState>(WHOLE_MAP)
   const view = controlledView ?? ownView
@@ -133,11 +149,11 @@ export function MapView({
   }
   // Pins and markers keep their screen size as the map zooms.
   const px = 1 / view.zoom
-  const line = (points: readonly LatLon[]) => toPathData(projectLine(projection, points), S)
+  const line = (points: readonly LatLon[]) => toPathData(projectLine(projection, points), S, DIGITS)
   const utcMs = utc?.getTime()
 
   const base = useMemo(() => {
-    const ln = (points: readonly LatLon[]) => toPathData(projectLine(projection, points), S)
+    const ln = (points: readonly LatLon[]) => toPathData(projectLine(projection, points), S, DIGITS)
     return {
       coast: coastline ? coastlines().map(ln).join("") : "",
       graticule: graticuleDeg > 0 ? graticule(graticuleDeg).map(ln).join("") : "",
@@ -157,7 +173,7 @@ export function MapView({
     const box = maidenhead && close ? viewBounds(projection, view) : undefined
     if (!box) return ""
     const parts = box.east > 180 ? [{ ...box, east: 180 }, { ...box, west: -180, east: box.east - 360 }] : box.west < -180 ? [{ ...box, west: -180 }, { ...box, west: box.west + 360, east: 180 }] : [box]
-    return parts.flatMap((p) => maidenheadLines(2, p)).map((points) => toPathData(projectLine(projection, points), S)).join("")
+    return parts.flatMap((p) => maidenheadLines(2, p)).map((points) => toPathData(projectLine(projection, points), S, DIGITS)).join("")
   }, [projection, maidenhead, close, view])
   const labels = useMemo(() => (display?.gridLabels ? gridLabels(projection, view) : []), [display?.gridLabels, projection, view])
   const sunPoint = display?.sun && utc ? project(projection, solarPosition(utc).subsolar) : undefined
@@ -230,7 +246,17 @@ export function MapView({
     const position = unproject(projection, q)
     if (!position) return setCursor(undefined)
     setCursor(home ? { position, ...fromHome(home, position) } : { position })
+    if (event.pointerType === "mouse" && !gesture.current) rest(toLocator(position, (cellPrecision / 2) as 1 | 2 | 3))
   }
+
+  // Only a mouse that stays in a cell for a moment asks about it.
+  const resting = useRef<{ locator?: string; timer?: ReturnType<typeof setTimeout> }>({})
+  function rest(locator: string | undefined) {
+    if (!onHoverCell || resting.current.locator === locator) return
+    clearTimeout(resting.current.timer)
+    resting.current = { locator, timer: setTimeout(() => onHoverCell(locator), locator ? 300 : 0) }
+  }
+  useEffect(() => () => clearTimeout(resting.current.timer), [])
 
   // Wheel zoom needs a non-passive listener so the page does not scroll too.
   const svgRef = useRef<SVGSVGElement>(null)
@@ -287,6 +313,7 @@ export function MapView({
         onPointerCancel={onPointerEnd}
         onPointerLeave={(event) => {
           setCursor(undefined)
+          rest(undefined)
           // A press that leaves before it became a drag will not see its release.
           if (!gesture.current?.moved) onPointerEnd(event)
         }}
@@ -331,19 +358,23 @@ export function MapView({
             </text>
           ))}
           <path vectorEffect="non-scaling-stroke" d={rings} {...drawn("rings")} strokeDasharray="3 3" />
-          {selectedPath ? (
+          {pins.squares ? rows.map((row) => {
+            if (row.location.kind !== "point") return null
+            const cell = parseLocator(toLocator(row.location.position, ((display?.cells.precision ?? 4) / 2) as 1 | 2 | 3))
+            return cell ? <path key={`square:${row.key}`} vectorEffect="non-scaling-stroke" d={line(boxOutline(cell.bounds, 0.5)) + "Z"} stroke={pinColor(row.observation, pins)} strokeOpacity={0.6} fill={pinColor(row.observation, pins)} fillOpacity={0.08} pointerEvents="none" /> : null
+          }) : null}
+          {selectedPath && (display?.lines.path.on ?? true) ? (
             <path
               vectorEffect="non-scaling-stroke"
-              d={toPathData(selectedPath.flatMap((run) => projectLine(projection, run)), S)}
-              stroke="var(--color-amber)"
-              strokeWidth={2}
+              d={toPathData(selectedPath.flatMap((run) => projectLine(projection, run)), S, DIGITS)}
+              {...drawn("path")}
             />
           ) : null}
           {rows.map((row) => {
             const { path, footprint } = observationShapes(row.observation)
             if (path.length < 2 && !footprint) return null
             const style = row.observation.style
-            const color = style?.color ?? overlay(row.observation.layer)?.color ?? "currentColor"
+            const color = pinColor(row.observation, pins)
             const opacity = style?.opacity ?? (row.fresh ? 0.9 : 0.4)
             const runs = projectLine(projection, path)
             const head = style?.arrow ? arrowHead(runs.at(-1) ?? [], (9 * px) / S) : undefined
@@ -352,18 +383,18 @@ export function MapView({
                 {path.length > 1 ? (
                   <path
                     vectorEffect="non-scaling-stroke"
-                    d={toPathData(runs, S)}
+                    d={toPathData(runs, S, DIGITS)}
                     strokeWidth={style?.width ?? (row.key === selectedKey ? 2 : 1.2)}
                     strokeDasharray={dashes(row.observation)}
                   />
                 ) : null}
                 {head ? (
-                  <path vectorEffect="non-scaling-stroke" d={toPathData([head], S)} strokeWidth={style?.width ?? 1.2} />
+                  <path vectorEffect="non-scaling-stroke" d={toPathData([head], S, DIGITS)} strokeWidth={style?.width ?? 1.2} />
                 ) : null}
                 {footprint ? (
                   <path
                     vectorEffect="non-scaling-stroke"
-                    d={toPathData(projectLine(projection, footprint), S)}
+                    d={toPathData(projectLine(projection, footprint), S, DIGITS)}
                     strokeWidth={style?.width ?? 1}
                     strokeDasharray={dashes(row.observation, true)}
                   />
@@ -376,7 +407,7 @@ export function MapView({
             if (loc.kind === "unknown") return null
             const isSelected = row.key === selectedKey
             const { style, text } = row.observation
-            const color = style?.color ?? overlay(row.observation.layer)?.color ?? "currentColor"
+            const color = pinColor(row.observation, pins)
             const events = {
               onClick: (event: MouseEvent) => {
                 event.stopPropagation()
@@ -406,12 +437,19 @@ export function MapView({
             if (!q) return null
             const x = q.x * S
             const y = q.y * S
-            const r = (isSelected ? 6 : (style?.size ?? 4)) * px
+            const image = picture?.(row)
+            const r = (image ? (isSelected ? 20 : 17) : isSelected ? 6 : (style?.size ?? 4)) * px
             return (
               <g key={row.key} {...events}>
                 {/* A small marker is hard to hit, so the area around it counts too. */}
                 {onHover ? <circle cx={x} cy={y} r={r + 8 * px} fill="none" pointerEvents="all" /> : null}
-                <circle
+                {image ? (
+                  <g transform={`translate(${x} ${y}) scale(${1.5 * px * (isSelected ? 1.2 : 1)})`} color={isSelected ? "var(--color-amber)" : color} opacity={row.fresh ? 1 : 0.5}>
+                    <circle r={11} fill="var(--color-panel)" stroke="currentColor" strokeWidth={isSelected ? 2 : 1} strokeDasharray={row.observation.predicted ? "2 2" : undefined} />
+                    {image}
+                  </g>
+                ) : null}
+                {image ? null : <circle
                   vectorEffect="non-scaling-stroke"
                   cx={x}
                   cy={y}
@@ -420,7 +458,7 @@ export function MapView({
                   fillOpacity={row.fresh ? 1 : 0.4}
                   strokeDasharray={row.observation.predicted ? "2 2" : undefined}
                   stroke="var(--color-ink)"
-                />
+                />}
                 {text ? (
                   <text
                     x={x + r + 5 * px}

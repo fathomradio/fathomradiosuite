@@ -7,7 +7,8 @@ import { isValidPosition, type LatLon } from "./geo.ts"
 import type { Point, Projection } from "./projection.ts"
 
 export const MIN_ZOOM = 1
-export const MAX_ZOOM = 64
+/** About 80 km across, for local packet stations. */
+export const MAX_ZOOM = 512
 export const MAX_SAVED_VIEWS = 6
 
 export interface ViewState {
