@@ -186,6 +186,21 @@ Alerts are off until you turn them on.
 Ignored and already worked stations and your own call never alert. An alert never tunes the radio
 or changes the entry line.
 
+## Log files and backup
+
+**Settings**, **Log files and backup…** keeps a second copy of new contacts and
+reads the logs of other programs.
+
+- **Backup.** Each contact is added to `fathomlogger-backup.adi` as it is
+  logged, beside the logbook or in a folder you choose. A memory card is safer.
+  If it cannot be written, the contact is still logged and the window says so.
+  **Put back what is missing** restores contacts the log lost, never ones you
+  deleted.
+- **Logs of other programs.** Logs of WSJT-X and JTDX are found by themselves,
+  one for each named instance, and any ADIF file can be added. A loaded file
+  marks what is worked in the spots. Its contacts join your log only when you
+  add them. The logger never writes to these files.
+
 ## Phone contacts
 
 **Phone contact**, or Alt+P, pins the radio's frequency and the time while you

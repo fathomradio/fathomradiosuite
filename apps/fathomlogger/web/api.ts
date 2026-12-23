@@ -445,6 +445,28 @@ export type LiveView = {
   keyFile: string | null
 }
 
+/** Another program's log and when it is read. */
+export type LogFile = {
+  path: string
+  name: string
+  atStart: boolean
+  onConnect: boolean
+  onChange: boolean
+  toolbar: boolean
+  add: boolean
+  send: boolean
+}
+export type LogFileAct = "keep" | "load" | "unload" | "forget" | "add"
+export type FileView = LogFile & {
+  /** Null while it is not loaded. */
+  contacts: number | null
+  missing: number
+  unread: number
+  readMs: number | null
+  problem: string | null
+}
+export type FilesView = { files: FileView[]; found: LogFile[]; backup: string | null; backupProblem: string | null; said: string }
+
 export interface Backend {
   /** True for the in-memory preview, which stores nothing. */
   preview: boolean
@@ -586,6 +608,19 @@ export interface Backend {
    * the station owner, which decides whether it goes on the air. The logger
    * keys nothing.
    */
+  /** Other programs' logs, and the backup of new contacts. */
+  logFiles(): Promise<FilesView>
+  changeLogFile(file: LogFile, act: LogFileAct): Promise<FilesView>
+  /** Pick a log file to add. Null when they cancel. */
+  chooseLogFile(): Promise<FilesView | null>
+  /** Read the files due now. Null when none was. */
+  readLogFiles(moment: "start" | "connect" | "change"): Promise<FilesView | null>
+  setBackup(on: boolean, folder: string | null): Promise<FilesView>
+  /** Pick the folder for the backup. Null when they cancel. */
+  chooseBackup(): Promise<FilesView | null>
+  restoreBackup(): Promise<FilesView>
+  /** Why the last new contact is not in the backup, or null. */
+  backupProblem(): Promise<string | null>
   /** Ask the station to point its antenna. Rejects when no station would hear it. */
   pointAntenna(target: string, azimuth: number, longPath: boolean): Promise<void>
   /** Keep the window above the others. */
@@ -728,6 +763,22 @@ async function tauriBackend(): Promise<Backend> {
     activity: (query) => invoke("activity", { query }),
     forgetHeard: (query) => invoke("forget_heard", { query }),
     qsy: (spot) => invoke("qsy", { freqHz: spot.freqHz, mode: spot.mode || null, call: spot.call }),
+    logFiles: () => invoke("log_files"),
+    changeLogFile: (file, act) => invoke("change_log_file", { file, act }),
+    async chooseLogFile() {
+      const path = await dialog.open({ multiple: false, directory: false, filters: adif })
+      if (typeof path !== "string") return null
+      const file: LogFile = { path, name: "", atStart: true, onConnect: false, onChange: true, toolbar: false, add: false, send: false }
+      return invoke("change_log_file", { file, act: "keep" })
+    },
+    readLogFiles: (moment) => invoke("read_log_files", { moment }),
+    setBackup: (on, folder) => invoke("set_backup", { on, folder }),
+    async chooseBackup() {
+      const folder = await dialog.open({ multiple: false, directory: true })
+      return typeof folder === "string" ? invoke("set_backup", { on: true, folder }) : null
+    },
+    restoreBackup: () => invoke("restore_backup"),
+    backupProblem: () => invoke("backup_problem"),
     pointAntenna: (target, azimuth, longPath) => invoke("point_antenna", { target, azimuth, longPath }),
     setOnTop: (on) => invoke("set_on_top", { on }),
     sendMessage: (kind, text, label, wpm) => invoke("send_message", { kind, text, label, wpm }),

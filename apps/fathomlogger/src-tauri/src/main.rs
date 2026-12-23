@@ -8,6 +8,7 @@ mod bus;
 mod cluster;
 mod desk;
 mod live;
+mod logfiles;
 mod script;
 mod share;
 
@@ -738,6 +739,78 @@ fn script_status(script: State<'_, script::Script>) -> script::ScriptView {
 /// Ask the operator for the script in the system's own dialog. The page
 /// cannot name a file.
 #[tauri::command(async)]
+fn log_files(desk: State<'_, Arc<Desk>>) -> Result<logfiles::FilesView, String> {
+    desk.log_files_view(String::new())
+}
+
+/// Read, unload, forget or add from a log file, or change when it is read.
+#[tauri::command(async)]
+fn change_log_file(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    file: logfiles::LogFile,
+    act: String,
+) -> Result<logfiles::FilesView, String> {
+    let said = match act.as_str() {
+        "keep" => desk.keep_log_file(file).map(|()| String::new()),
+        "load" => desk.load_log_file(&file.path),
+        "unload" => desk
+            .unload_log_file(&file.path, false)
+            .map(|()| String::new()),
+        "forget" => desk
+            .unload_log_file(&file.path, true)
+            .map(|()| String::new()),
+        "add" => desk.add_from_log_file(&file.path),
+        _ => Err("unknown action".into()),
+    }?;
+    renew_needs(&app, &desk, &link);
+    desk.log_files_view(said)
+}
+
+/// Read the log files due at a moment. Null when none was.
+#[tauri::command(async)]
+fn read_log_files(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    moment: logfiles::Moment,
+) -> Result<Option<logfiles::FilesView>, String> {
+    let (any, said) = desk.read_due_log_files(moment);
+    if !any {
+        return Ok(None);
+    }
+    renew_needs(&app, &desk, &link);
+    desk.log_files_view(said.join(". ")).map(Some)
+}
+
+#[tauri::command(async)]
+fn set_backup(
+    desk: State<'_, Arc<Desk>>,
+    on: bool,
+    folder: Option<PathBuf>,
+) -> Result<logfiles::FilesView, String> {
+    desk.set_backup(on, folder)?;
+    desk.log_files_view(String::new())
+}
+
+#[tauri::command]
+fn backup_problem(desk: State<'_, Arc<Desk>>) -> Option<String> {
+    desk.backup_problem()
+}
+
+#[tauri::command(async)]
+fn restore_backup(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+) -> Result<logfiles::FilesView, String> {
+    let said = desk.restore_backup()?;
+    renew_needs(&app, &desk, &link);
+    desk.log_files_view(said)
+}
+
+#[tauri::command(async)]
 fn choose_script(
     app: tauri::AppHandle,
     script: State<'_, script::Script>,
@@ -864,6 +937,12 @@ fn main() {
             sync_status,
             send_message,
             point_antenna,
+            log_files,
+            change_log_file,
+            read_log_files,
+            set_backup,
+            restore_backup,
+            backup_problem,
             set_on_top,
             stop_messages,
             set_sync_target,

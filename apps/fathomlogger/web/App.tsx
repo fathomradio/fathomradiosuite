@@ -13,6 +13,8 @@ import { SpotTiles } from "./SpotTiles.tsx"
 import { choiceOf, LOOKS, onRadio, readView, saveView, spotActions, TILE_ENTITY, withChoice, type Choice, type Choices, type SpotAction, type SpotView, type TileEntity } from "./spotview.ts"
 import { PinnedContact } from "./PinnedContact.tsx"
 import { capturePhone } from "./phone.ts"
+import { LogFilesPanel } from "./LogFilesPanel.tsx"
+import { joined, logFileNote } from "./logfiles.ts"
 import { SortHead } from "./SortHead.tsx"
 import { LOG_COLUMNS, qslNames, sortRows, type LogColumn, type Sort } from "./sorting.ts"
 import { FilterBar } from "./FilterBar.tsx"
@@ -36,6 +38,7 @@ import {
   type QslSource,
   type SlotAward,
   type Backend,
+  type FilesView,
   type CountedView,
   type CabrilloHeader,
   type CallAids,
@@ -563,6 +566,47 @@ export function App({ backend }: { backend: Backend }) {
   const badge = byFolder ? shareBadge(share.on, exchange.view, exchange.problem) : liveBadge(share.on, live.view, live.problem)
   const badgeBad = byFolder ? exchange.problem !== null : /^not|asks? to/.test(badge)
 
+  const [files, setFiles] = useState<FilesView | null>(null)
+  const [filesOpen, setFilesOpen] = useState(false)
+  const showFiles = useCallback((view: FilesView | null) => {
+    if (!view) return
+    setFiles(view)
+    if (view.said) setStatus(view.said)
+  }, [])
+  /** Do something with the log files, then show the log as it is now. */
+  const withFiles = (work: Promise<FilesView | null>) => work.then((view) => {
+    showFiles(view)
+    if (view?.said) changed()
+  }, async (e) => {
+    setStatus(String(e))
+    showFiles({ ...await backend.logFiles(), said: "" })
+  }).catch((e) => setStatus(String(e)))
+  const readFiles = useRef((_: "start" | "connect" | "change") => {})
+  readFiles.current = (moment) => {
+    backend.readLogFiles(moment).then((view) => {
+      showFiles(view)
+      if (view?.said) changed()
+    }, (e) => setStatus(String(e)))
+  }
+  useEffect(() => {
+    // The buttons in the top bar need the list before anything is loaded.
+    backend.logFiles().then((view) => {
+      setFiles(view)
+      readFiles.current("start")
+    }, (e) => setStatus(String(e)))
+    const timer = setInterval(() => readFiles.current("change"), 10_000)
+    return () => clearInterval(timer)
+  }, [backend])
+  const peersBefore = useRef<string[]>([])
+  useEffect(() => {
+    if (joined(peersBefore.current, bus.peers)) readFiles.current("connect")
+    peersBefore.current = bus.peers
+  }, [bus.peers])
+  /** A contact is saved whatever happens to its backup, but the operator must know. */
+  const tellBackup = useCallback(() => {
+    backend.backupProblem().then((problem) => { if (problem) setStatus((said) => `${said}. ${problem}`) }, () => {})
+  }, [backend])
+
   const restore = useCallback(
     async (id: number) => {
       try {
@@ -683,6 +727,7 @@ export function App({ backend }: { backend: Backend }) {
       .onLogged((said) => {
         if (!live) return
         setStatus(said)
+        tellBackup()
         refresh()
       })
       .then((stop) => (live ? stops.push(stop) : stop()))
@@ -690,7 +735,7 @@ export function App({ backend }: { backend: Backend }) {
       live = false
       stops.forEach((stop) => stop())
     }
-  }, [backend, refresh])
+  }, [backend, refresh, tellBackup])
 
   // With a radio open, frequency and mode come from it, not the entry line.
   // Through a satellite that reading may be the downlink, so it stays out.
@@ -888,6 +933,7 @@ export function App({ backend }: { backend: Backend }) {
       setClearArmed(false)
       setLine(nextLine(line))
       setConfirmDupe(false)
+      tellBackup()
       refresh()
       focusCall()
     } else if (result.kind === "dupe") {
@@ -1029,7 +1075,7 @@ export function App({ backend }: { backend: Backend }) {
         // Browsers give F1 and F5 meanings of their own; here they are message keys.
         e.preventDefault()
         // Nothing goes out for an entry that is out of sight.
-        if (spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || rulesOpen) return
+        if (spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || filesOpen || rulesOpen) return
         if (!e.repeat) sendKeyRef.current(e.key)
         return
       }
@@ -1063,7 +1109,7 @@ export function App({ backend }: { backend: Backend }) {
       }
       if (e.altKey && e.code === "KeyP" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || rulesOpen) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || filesOpen || rulesOpen) return
         if (!e.repeat) pinPhoneRef.current()
         return
       }
@@ -1096,7 +1142,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly])
+  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen])
 
   pinPhoneRef.current = pinPhone
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
@@ -1201,7 +1247,12 @@ export function App({ backend }: { backend: Backend }) {
           <Button variant="outline" size="sm" title="Change operator (Ctrl+O)" disabled={!info?.profile} onClick={() => setSeatOpen(true)}>
             Op: {info?.profile?.operator ?? info?.profile?.call ?? "—"}
           </Button>
-          <div className="ml-auto flex items-center gap-1">
+          <div className="ml-auto flex flex-wrap items-center gap-1">
+            {files?.files.filter((f) => f.toolbar).map((f) => (
+              <Button key={f.path} variant="ghost" size="sm" className="max-w-40" title={`Load ${f.path} again. ${f.problem ?? logFileNote(f)}`} onClick={() => withFiles(backend.changeLogFile(f, "load"))}>
+                <span className="truncate">↻ {f.name}</span>{f.problem && <span className="ml-1 text-amber">!</span>}
+              </Button>
+            ))}
             <Button variant="ghost" size="sm" aria-pressed={mapOpen} onClick={() => setMapOpen(!mapOpen)}>
               {mapOpen ? "Back to log" : "Map"}
             </Button>
@@ -1529,6 +1580,19 @@ export function App({ backend }: { backend: Backend }) {
         </div>
 
         {menu && <SpotMenu call={menu.spot.call} actions={spotActions(menu.spot, menu.cell, home)} x={menu.x} y={menu.y} onChoose={(a) => actOn(menu.spot, a)} onClose={() => setMenu(null)} />}
+        {filesOpen && (
+          <Layer label="Log files and backup" wide onClose={() => setFilesOpen(false)}>
+            <LogFilesPanel
+              view={files}
+              field={FIELD}
+              onAct={(file, act) => withFiles(backend.changeLogFile(file, act))}
+              onAddFile={() => withFiles(backend.chooseLogFile())}
+              onBackup={(on) => withFiles(backend.setBackup(on, null))}
+              onChooseFolder={() => withFiles(backend.chooseBackup())}
+              onRestore={() => withFiles(backend.restoreBackup())}
+            />
+          </Layer>
+        )}
         {rulesOpen === "alerts" && (
           <Layer label="Spot alerts" onClose={() => setRulesOpen(null)}>
             <AlertsPanel
@@ -1857,7 +1921,8 @@ export function App({ backend }: { backend: Backend }) {
               saved contact. country-files.com publishes a current one.
             </p>
             <h3 className="mb-2 mt-6 text-sm font-medium">ADIF</h3>
-            <div className="mb-2 flex gap-2">
+            <div className="mb-2 flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setFilesOpen(true) }}>Log files and backup…</Button>
               <Button
                 size="sm"
                 variant="outline"

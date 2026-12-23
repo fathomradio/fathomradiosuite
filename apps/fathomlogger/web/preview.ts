@@ -9,6 +9,7 @@ import type {
   AwardRow,
   TallyRow,
   Backend,
+  FilesView,
   Check,
   Conflict,
   ContactEdit,
@@ -355,6 +356,11 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     return { qsos: seen.size, dupes, points, multipliers: mults.size, total, rates }
   }
 
+  let files: FilesView = {
+    files: [],
+    found: ["WSJT-X", "WSJT-X - portable"].map((name) => ({ path: `/home/op/.local/share/${name}/wsjtx_log.adi`, name, atStart: true, onConnect: false, onChange: true, toolbar: false, add: false, send: false })),
+    backup: "/home/op/fathomlogger-backup.adi", backupProblem: null, said: "",
+  }
   const backend: Backend = {
     preview: true,
     info: async () => ({ path: "preview (not saved)", profile }),
@@ -800,6 +806,29 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return gone.length
     },
     qsy: async () => "copied",
+    logFiles: async () => files,
+    async changeLogFile(file, act) {
+      const name = file.name || "wsjtx_log"
+      const others = files.files.filter((f) => f.path !== file.path)
+      const old = files.files.find((f) => f.path === file.path)
+      const held = act === "load" ? { contacts: 12, missing: 3 } : act === "unload" ? { contacts: null, missing: 0 } : { contacts: old?.contacts ?? null, missing: act === "add" ? 0 : old?.missing ?? 0 }
+      const next = { unread: 0, readMs: null, problem: null, ...file, name, ...held }
+      files = {
+        ...files,
+        files: act === "forget" ? others : [...others, next].sort((a, b) => a.path.localeCompare(b.path)),
+        found: files.found.filter((f) => f.path !== file.path),
+        said: act === "add" ? `Added 3 contacts from ${name}` : "",
+      }
+      return files
+    },
+    async chooseLogFile() {
+      return backend.changeLogFile({ path: "/home/op/old.adi", name: "old", atStart: true, onConnect: false, onChange: true, toolbar: false, add: false, send: false }, "keep")
+    },
+    readLogFiles: async () => null,
+    setBackup: async (on, folder) => (files = { ...files, backup: on ? `${folder ?? "/home/op"}/fathomlogger-backup.adi` : null }),
+    chooseBackup: async () => backend.setBackup(true, "/media/card"),
+    restoreBackup: async () => ({ ...files, said: "This log has everything in the backup" }),
+    backupProblem: async () => null,
     pointAntenna: async () => { throw "The preview asks no station to point an antenna" },
     async setOnTop() {},
     sendMessage: async () => ({ kind: "refused", problem: "The preview sends nothing; messages go out from the window" }),

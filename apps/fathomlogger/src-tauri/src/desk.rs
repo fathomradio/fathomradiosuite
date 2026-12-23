@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::logfiles::{self, FilesView, LogFile, LogFiles, Moment};
 use fathomlogger_adif::AdifFile;
 use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog};
 use fathomlogger_awards::{
@@ -226,6 +227,8 @@ pub struct Desk {
     sync: Mutex<Option<SyncQueue>>,
     /// Held during an exchange with the shared folder, one at a time.
     sharing: Mutex<()>,
+    /// Other programs' logs, and the backup of new contacts.
+    log_files: Mutex<LogFiles>,
 }
 
 /// The upload targets the Sync settings offer, in order, and what each takes.
@@ -1177,6 +1180,7 @@ impl Desk {
             countries: Mutex::new(None),
             sync: Mutex::new(None),
             sharing: Mutex::new(()),
+            log_files: Mutex::new(LogFiles::open(path)),
         })
     }
 
@@ -1265,7 +1269,11 @@ impl Desk {
         let mut chases = BTreeSet::new();
         let mut homes = Homes::default();
         let rule = self.counted();
-        for mut qso in self.placed_contacts()?.0 {
+        let mut contacts = self.logbook.contacts().map_err(err)?;
+        // What another program logged is worked too, though not in this log.
+        let beside = self.log_files().beside(&contacts);
+        contacts.extend(beside);
+        for mut qso in self.place(contacts).0 {
             // These are about the station and today, whatever counts.
             calls.insert(qso.call.as_str().to_string());
             homes.observe(&qso);
@@ -1586,6 +1594,134 @@ impl Desk {
             .filter_map(|qso| countries.fill(qso).then_some(()))
             .count();
         (contacts, placed)
+    }
+
+    fn log_files(&self) -> std::sync::MutexGuard<'_, LogFiles> {
+        self.log_files.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The log files, with what each holds that this log does not.
+    pub fn log_files_view(&self, said: String) -> Result<FilesView, String> {
+        let found = logfiles::log_folder().map_or_else(Vec::new, |f| logfiles::discover(&f));
+        let contacts = self.logbook.contacts().map_err(err)?;
+        Ok(self.log_files().view(&contacts, found, said))
+    }
+
+    pub fn keep_log_file(&self, file: LogFile) -> Result<(), String> {
+        self.log_files().keep(file)
+    }
+
+    /// Read a log file again. Its missing contacts go into the log only when
+    /// the operator chose that for the file.
+    pub fn load_log_file(&self, path: &Path) -> Result<String, String> {
+        self.log_files().load(path, now_ms())?;
+        self.log_changed();
+        let add = self.log_files().get(path).is_some_and(|f| f.add);
+        let said = if add {
+            self.add_from_log_file(path)?
+        } else {
+            String::new()
+        };
+        // Contacts deleted here are no news each time the file changes.
+        Ok(if said.starts_with("Added") {
+            said
+        } else {
+            String::new()
+        })
+    }
+
+    /// Forget what was read from a log file, and the file too when asked.
+    /// Neither the file nor a contact in this log changes.
+    pub fn unload_log_file(&self, path: &Path, forget: bool) -> Result<(), String> {
+        if forget {
+            self.log_files().forget(path)?;
+        } else {
+            self.log_files().unload(path);
+        }
+        self.log_changed();
+        Ok(())
+    }
+
+    /// Read the files due at `moment`. Whether any was.
+    pub fn read_due_log_files(&self, moment: Moment) -> (bool, Vec<String>) {
+        let due = self.log_files().due(moment);
+        let told = due.iter().map(|path| match self.load_log_file(path) {
+            Ok(said) => said,
+            Err(problem) => problem,
+        });
+        let told: Vec<String> = told.filter(|said| !said.is_empty()).collect();
+        (!due.is_empty(), told)
+    }
+
+    /// Put the contacts of a log file that this log lacks into it.
+    pub fn add_from_log_file(&self, path: &Path) -> Result<String, String> {
+        let (qsos, file) = {
+            let files = self.log_files();
+            let file = files.get(path).ok_or("that file is not in the list")?;
+            (files.contacts(path).to_vec(), file.clone())
+        };
+        let (added, left) = self.add_missing(&qsos, file.send)?;
+        self.log_files().back_up(&added);
+        Ok(match (added.len(), left) {
+            (0, 0) => String::new(),
+            (0, left) => format!(
+                "Nothing new from {}. {left} are deleted or changed here",
+                file.name
+            ),
+            (added, _) => format!("Added {added} contacts from {}", file.name),
+        })
+    }
+
+    /// Why the last new contact is not in the backup.
+    pub fn backup_problem(&self) -> Option<String> {
+        self.log_files().backup_problem.clone()
+    }
+
+    /// Where the backup goes, and whether there is one.
+    pub fn set_backup(&self, on: bool, folder: Option<PathBuf>) -> Result<(), String> {
+        self.log_files().set_backup(on, folder)
+    }
+
+    /// Put back contacts the backup has and this log lacks. Deleted and
+    /// corrected ones stay as they are here.
+    pub fn restore_backup(&self) -> Result<String, String> {
+        let file = self.log_files().backup_file().ok_or("there is no backup")?;
+        let (added, _) = self.add_missing(&logfiles::read_backup(&file)?, true)?;
+        Ok(match added.len() {
+            0 => "This log has everything in the backup".into(),
+            1 => "Put back 1 contact from the backup".into(),
+            n => format!("Put back {n} contacts from the backup"),
+        })
+    }
+
+    /// Those added, and how many this log had before in another form.
+    fn add_missing(&self, qsos: &[Qso], send: bool) -> Result<(Vec<Qso>, usize), String> {
+        let contacts = self.logbook.contacts().map_err(err)?;
+        let missing = logfiles::Known::new(&contacts).missing(qsos);
+        if missing.is_empty() {
+            return Ok((Vec::new(), 0));
+        }
+        let _changed = self.writing();
+        let mut added = Vec::new();
+        let mut ids = Vec::new();
+        let mut left = 0;
+        for qso in missing {
+            match self
+                .logbook
+                .insert_qso_once(&SourceKey::fingerprint(&qso), &qso)
+                .map_err(err)?
+            {
+                Saved::Inserted(id) => {
+                    ids.push(id);
+                    added.push(qso);
+                }
+                _ => left += 1,
+            }
+        }
+        if send {
+            self.queue_uploads(&ids);
+        }
+        Ok((added, left))
     }
 
     fn log_changed(&self) {
@@ -2100,6 +2236,7 @@ impl Desk {
             }
         };
         self.queue_uploads(&[id]);
+        self.log_files().back_up(std::slice::from_ref(&qso));
         let mut stored = qso;
         stored.id = Some(id);
         Ok(Logged::Saved {
@@ -2667,6 +2804,11 @@ impl Desk {
         if let Ingested::Stored { id, .. } | Ingested::Filled { id, .. } = &outcome {
             self.log_changed();
             self.queue_uploads(&[*id]);
+            if matches!(outcome, Ingested::Stored { .. }) {
+                if let Ok(Some(qso)) = self.logbook.get_qso(*id) {
+                    self.log_files().back_up(&[qso]);
+                }
+            }
         }
         match outcome {
             Ingested::Stored { call, .. } => Some(format!("Stored {call} from the bus")),
@@ -2699,7 +2841,14 @@ impl Desk {
         spots: &[(String, u64, String)],
         at: (UtcDate, UtcTime),
     ) -> Result<Vec<bool>, String> {
-        let recent = self.recent_for_dupes()?;
+        let mut recent = self.recent_for_dupes()?;
+        // Enough for any window, over midnight too.
+        let day = utc_from_ms(now_ms() - 86_400_000).map_err(err)?.0;
+        let beside = self.log_files().beside_since(&recent, Some(day));
+        recent.extend(beside.into_iter().map(|mut qso| {
+            qso.id = Some(QsoId(0));
+            qso
+        }));
         Ok(spots
             .iter()
             .map(|(call, freq_hz, mode)| {
@@ -3063,6 +3212,84 @@ mod tests {
             std::env::temp_dir().join(format!("fathomlogger-desk-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn another_programs_log_marks_what_is_worked_and_is_added_only_when_asked() {
+        let dir = scratch("logfile");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let at = now();
+        let text = |call: &str| {
+            format!(
+                "<CALL:{}>{call} <QSO_DATE:8>{} <TIME_ON:6>{} <FREQ:6>14.025 <BAND:3>20m <MODE:2>CW <EOR>\n",
+                call.len(),
+                at.0.to_adif(),
+                at.1.to_adif()
+            )
+        };
+        let path = dir.join("wsjtx_log.adi");
+        let body = format!("x<EOH>\n{}{}", text("K1ABC"), text("K1AMXT"));
+        std::fs::write(&path, &body).unwrap();
+        let mut file = LogFile {
+            path: path.clone(),
+            at_start: true,
+            ..LogFile::default()
+        };
+        desk.keep_log_file(file.clone()).unwrap();
+        assert!(desk.read_due_log_files(Moment::Start).0);
+        let worked = |desk: &Desk| desk.hunted().unwrap().calls.len();
+        assert_eq!(worked(&desk), 2);
+        let spot = [("K1ABC".to_string(), 14_025_000, "CW".to_string())];
+        assert_eq!(desk.dupes(&spot, at).unwrap(), [true]);
+        assert!(desk.find("", None, 9).unwrap().is_empty(), "not in the log");
+
+        desk.unload_log_file(&path, false).unwrap();
+        assert_eq!(worked(&desk), 0);
+        assert_eq!(desk.dupes(&spot, at).unwrap(), [false]);
+
+        file.add = true;
+        desk.keep_log_file(file).unwrap();
+        assert!(desk.load_log_file(&path).unwrap().starts_with("Added 2"));
+        assert_eq!(desk.load_log_file(&path).unwrap(), "");
+        let rows = desk.find("", None, 9).unwrap();
+        assert_eq!(rows.len(), 2);
+        // A contact deleted here does not come back from either file.
+        desk.delete_contact(rows[0].id).unwrap();
+        assert_eq!(desk.load_log_file(&path).unwrap(), "");
+        assert!(desk
+            .add_from_log_file(&path)
+            .unwrap()
+            .starts_with("Nothing"));
+        assert!(desk.restore_backup().unwrap().starts_with("This log has"));
+        assert_eq!(desk.find("", None, 9).unwrap().len(), 1);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_lost_log_comes_back_from_the_backup() {
+        let dir = scratch("backup");
+        let safe = scratch("backup-safe");
+        std::fs::create_dir_all(&safe).unwrap();
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        desk.set_backup(true, Some(safe.clone())).unwrap();
+        for call in ["K1ABC", "K1AMXT"] {
+            let logged = desk.log(&line(call), false, now()).unwrap();
+            assert!(matches!(logged, Logged::Saved { .. }));
+        }
+        drop(desk);
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        desk.set_backup(true, Some(safe.clone())).unwrap();
+        assert_eq!(
+            desk.restore_backup().unwrap(),
+            "Put back 2 contacts from the backup"
+        );
+        assert_eq!(desk.find("", None, 9).unwrap().len(), 2);
+        assert!(desk.restore_backup().unwrap().starts_with("This log has"));
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(safe);
     }
 
     #[test]
