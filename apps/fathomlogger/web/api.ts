@@ -5,6 +5,7 @@
 
 import type { Counted } from "./counted.ts"
 import type { BusView, SpotRow } from "./bus.ts"
+import type { ScriptView } from "./roster.ts"
 import type { ModeGroup } from "./bus.ts"
 import type { Hunt, OwnHunt } from "./rules.ts"
 import type { EntryFields } from "./entry.ts"
@@ -526,6 +527,12 @@ export interface Backend {
   /** What the spot list marks as needed, and which confirmations count. */
   /** Rejects a rule that cannot be read, and the one before stays. */
   setCounted(counted: Counted): Promise<CountedView>
+  scriptStatus(): Promise<ScriptView>
+  /** The system asks for the file. The page never names one. */
+  chooseScript(): Promise<ScriptView>
+  forgetScript(): Promise<ScriptView>
+  setScript(on: boolean, cluster: boolean, suite: boolean): Promise<ScriptView>
+  runScript(roster: object, test: boolean): Promise<void>
   setHunt(hunt: Hunt, own: OwnHunt[], sources: QslSource[]): Promise<void>
   /** Forget a contact another app asked to open. */
   dropDraft(id: string): Promise<void>
@@ -668,6 +675,11 @@ async function tauriBackend(): Promise<Backend> {
     clearSpots: () => invoke("clear_spots"),
     dropDraft: (id) => invoke("drop_draft", { id }),
     setCounted: (counted) => invoke("set_counted", { counted }),
+    scriptStatus: () => invoke("script_status"),
+    chooseScript: () => invoke("choose_script"),
+    forgetScript: () => invoke("forget_script"),
+    setScript: (on, cluster, suite) => invoke("set_script", { on, cluster, suite }),
+    runScript: (roster, test) => invoke("run_script", { roster, test }),
     setHunt: (hunt, own, sources) => invoke("set_hunt", { hunt, own, sources }),
     setBusSpots: (on) => invoke("set_bus_spots", { on }),
     setHistory: (on) => invoke("set_history", { on }),

@@ -149,6 +149,8 @@ Alerts are off until you turn them on.
 - **Own sound…** uses a sound file of yours, up to 400 kB, kept on this
   computer. **Say** sets your own words, such as `{call} on {band}`.
 - **Show** on a notice selects the spot. It does not tune or fill the entry line.
+- **Choose a script…** starts a program of yours for alerts and gives it the spot
+  list as JSON. See [Alert script](docs/alert-script.md).
 - A station alerts once on each band and mode, or again after a time you set.
   **Reset** lets every station alert again.
 - Alerts can cover every band, the radio's band, or its band and kind of mode.

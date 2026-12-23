@@ -4,6 +4,7 @@ import { ALL_COUNT, countedText, readCounted, saveCounted } from "./counted.ts"
 import { inOrder, readLayout, saveLayout, type Layout } from "./columns.ts"
 import { goalsFor, listOf, progressOf, readGoals, type Goal } from "./goals.ts"
 import { GoalsPanel } from "./GoalsPanel.tsx"
+import { forScript, NO_SCRIPT, rosterFor, type ScriptView } from "./roster.ts"
 import { SortHead } from "./SortHead.tsx"
 import { sortRows, type Sort } from "./sorting.ts"
 import { FilterBar } from "./FilterBar.tsx"
@@ -158,6 +159,7 @@ const KEYS: [string, string][] = [
   ["Alt+E", "Put the suggested exchange from call history into Exch rcvd"],
   ["Alt+Up / Alt+Down", "Previous and next spot"],
   ["Ctrl+Enter", "QSY to the selected spot: the radio tunes, or with no radio the frequency is copied"],
+  ["Alt+S", "Switch the alert script off or on, once one is chosen"],
   ["F1 to F8", "Ask the station to send that key's message: CW for CW, a recording for phone. The logger never keys the radio"],
   ["Esc after a message", "Stop the message, before clearing the line"],
 ]
@@ -260,6 +262,7 @@ export function App({ backend }: { backend: Backend }) {
   // Until then, spots are noted without an alert: at the start, and after the
   // operator changes what counts.
   const quietUntil = useRef(Infinity)
+  const [script, setScript] = useState(NO_SCRIPT)
   const [bandMap, setBandMap] = useState(() => localStorage.getItem(SPOT_VIEW_KEY) === "band")
   const dialBand = bandOf(rigDial(bus)?.freqHz)
   // The band map shows one band. It starts on the radio's and follows it to a new one.
@@ -588,9 +591,38 @@ export function App({ backend }: { backend: Backend }) {
         .then((played) => { if (!played) setStatus("The system did not play the alert sound") })
         .catch((e) => setStatus(String(e)))
     }
+    const scripted = forScript(due, script)
+    if (scripted.length) backend.runScript(rosterFor(roster.rows, scripted, new Date(now)), false).catch((e) => setStatus(String(e)))
     const spoken = wants("speak")
     if (spoken.length && !speakAlert(spokenText(spoken, alerts.words), alerts.volume)) setStatus("This computer has no voice of its own for alerts")
-  }, [roster, alerts, line.call, dialBand, dialMode])
+  }, [backend, script, roster, alerts, line.call, dialBand, dialMode])
+
+  const onScript = (what: Parameters<Parameters<typeof AlertsPanel>[0]["onScript"]>[0]) => {
+    const show = (work: Promise<ScriptView>) => work.then(setScript, (e) => setStatus(String(e)))
+    if (what === "choose") void show(backend.chooseScript())
+    else if (what === "forget") void show(backend.forgetScript())
+    else if (what === "test") {
+      backend.runScript(rosterFor(roster.rows, [], new Date(), true), true).catch((e) => setStatus(String(e)))
+      setTimeout(() => void show(backend.scriptStatus()), 1000)
+    } else void show(backend.setScript(what.on, what.cluster, what.suite))
+  }
+  useEffect(() => {
+    // The panel shows the latest runs.
+    if (rulesOpen === null || rulesOpen === "alerts") backend.scriptStatus().then(setScript, (e) => setStatus(String(e)))
+  }, [backend, rulesOpen])
+  // The switch works anywhere, also while a dialog is open.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.code !== "KeyS" || !script.path) return
+      e.preventDefault()
+      backend.setScript(!script.on, script.cluster, script.suite).then((next) => {
+        setScript(next)
+        setStatus(next.on ? "The alert script is on" : "The alert script is off")
+      }, (problem) => setStatus(String(problem)))
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [backend, script])
 
   // Alerts for the band just left are out of date. Losing the dial is not a
   // band change.
@@ -1330,7 +1362,9 @@ export function App({ backend }: { backend: Backend }) {
 
         {rulesOpen === "alerts" && (
           <Layer label="Spot alerts" onClose={() => setRulesOpen(null)}>
-            <AlertsPanel settings={alerts} last={lastNotice} field={FIELD} fired={fired.current} onChange={(next) => {
+            <AlertsPanel
+              script={script}
+              onScript={onScript} settings={alerts} last={lastNotice} field={FIELD} fired={fired.current} onChange={(next) => {
               // Turning alerts on, or a kind of them, is not news about spots already here.
               quietUntil.current = Math.max(quietUntil.current, Date.now() + 500)
               if (!next.on) {

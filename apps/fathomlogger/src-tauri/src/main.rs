@@ -8,6 +8,7 @@ mod bus;
 mod cluster;
 mod desk;
 mod live;
+mod script;
 mod share;
 
 use std::path::PathBuf;
@@ -688,6 +689,54 @@ fn clear_spots(app: tauri::AppHandle, link: State<'_, Link>) {
     let _ = app.emit("bus", b.view());
 }
 
+#[tauri::command]
+fn script_status(script: State<'_, script::Script>) -> script::ScriptView {
+    script.view()
+}
+
+/// Ask the operator for the script in the system's own dialog. The page
+/// cannot name a file.
+#[tauri::command(async)]
+fn choose_script(
+    app: tauri::AppHandle,
+    script: State<'_, script::Script>,
+) -> Result<script::ScriptView, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Script to start for alerts")
+        .blocking_pick_file();
+    match picked {
+        Some(file) => script.choose(file.into_path().map_err(|e| e.to_string())?),
+        None => Ok(script.view()),
+    }
+}
+
+#[tauri::command]
+fn forget_script(script: State<'_, script::Script>) -> Result<script::ScriptView, String> {
+    script.forget()
+}
+
+#[tauri::command]
+fn set_script(
+    script: State<'_, script::Script>,
+    on: bool,
+    cluster: bool,
+    suite: bool,
+) -> Result<script::ScriptView, String> {
+    script.set(on, cluster, suite)
+}
+
+#[tauri::command]
+fn run_script(
+    script: State<'_, script::Script>,
+    roster: serde_json::Value,
+    test: bool,
+) -> Result<(), String> {
+    script.run(&roster, test)
+}
+
 fn main() {
     let path = fathomlogger_db::default_logbook_path()
         .expect("no config folder for the logbook; set FATHOMLOGGER_DB");
@@ -710,6 +759,9 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(desk.clone())
         .manage(link)
+        .manage(script::Script::open(
+            path.with_file_name("alert-script.json"),
+        ))
         .manage(cluster::Cluster::default())
         .manage(live::Live::default())
         .setup(move |app| {
@@ -788,6 +840,11 @@ fn main() {
             drop_draft,
             clear_spots,
             bus_view,
+            script_status,
+            choose_script,
+            forget_script,
+            set_script,
+            run_script,
             set_hunt,
             set_counted,
             set_bus_spots,

@@ -8,6 +8,7 @@ import {
 } from "./alerts.ts"
 import { BANDS } from "./bandmap.ts"
 import { utcClock } from "./entry.ts"
+import type { ScriptView } from "./roster.ts"
 import { FEEDS, type Feed } from "./rules.ts"
 
 /** Made up, to show what the operator's words come out as. */
@@ -23,7 +24,9 @@ const toggled = (kinds: AlertKind[], kind: AlertKind, on: boolean) =>
 const keepKeyboard = (button: HTMLElement) => button.closest<HTMLElement>("[role=dialog]")?.focus()
 
 /** When to say that a spot is worth working. Every change applies at once. */
-export function AlertsPanel({ settings, last, field, fired, onChange }: {
+export function AlertsPanel({ settings, last, field, fired, script, onScript, onChange }: {
+  script: ScriptView
+  onScript: (what: "choose" | "forget" | "test" | Pick<ScriptView, "on" | "cluster" | "suite">) => void
   settings: AlertSettings
   last: Notice | null
   /** The input style the rest of the window uses. */
@@ -162,6 +165,32 @@ export function AlertsPanel({ settings, last, field, fired, onChange }: {
           </ul>
         </section>
       )}
+      <section aria-label="Script" className="flex flex-col gap-1">
+        <h3 className="font-medium">Script</h3>
+        {script.path ? (
+          <>
+            <p className="break-all font-mono text-xs">{script.path}</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={script.on} onChange={(e) => onScript({ ...script, on: e.target.checked })} />Start it for alerts</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={script.cluster} onChange={(e) => onScript({ ...script, cluster: e.target.checked })} />From the cluster</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={script.suite} onChange={(e) => onScript({ ...script, suite: e.target.checked })} />From suite apps</label>
+              <Button size="sm" variant="ghost" onClick={() => onScript("test")}>Test</Button>
+              <Button size="sm" variant="ghost" onClick={(e) => {
+                keepKeyboard(e.currentTarget)
+                onScript("forget")
+              }}>Remove script</Button>
+            </div>
+            {script.runs.length > 0 && (
+              <ul aria-label="Script runs" className="max-h-24 overflow-auto text-xs">
+                {script.runs.map((r, i) => <li key={`${r.atMs} ${i}`}><span className="font-mono text-muted">{utcClock(new Date(r.atMs))}</span> {r.problem ? `Failed: ${r.problem}` : "Went well"}</li>)}
+              </ul>
+            )}
+          </>
+        ) : (
+          <Button size="sm" variant="outline" className="self-start" onClick={() => onScript("choose")}>Choose a script…</Button>
+        )}
+        <p className="text-xs text-muted">A program on this computer that you trust. It gets the spot list as JSON when a spot alerts. Alt+S switches it off and on.</p>
+      </section>
       <p role="status" className="min-h-4 text-xs text-muted">{said}</p>
       {last && <p>Last alert <span className="font-mono">{last.at}</span> UTC: {last.text}</p>}
       <p className="text-xs text-muted">A highlighted spot has a bar beside it in the list and band map, also while alerts are off. Alerts do not depend on what the spot list shows. With no radio reading, every band counts. Ignored stations, stations already worked and your own call never alert. A station counts apart on each band and mode.</p>

@@ -31,6 +31,7 @@ import { ratesOf } from "./contest.ts"
 import { queuedNote, SYNC_TARGETS } from "./sync.ts"
 import { modeGroup as groupOf, NO_BUS, type BusView, type SpotRow } from "./bus.ts"
 import type { EntryFields } from "./entry.ts"
+import { NO_SCRIPT, type ScriptView } from "./roster.ts"
 import { formatFrequency, parseFrequency } from "./entry.ts"
 
 const BANDS: [string, number, number][] = [
@@ -122,6 +123,7 @@ function previewConflicts(): Conflict[] {
 }
 
 export function previewBackend(now: () => Date = () => new Date()): Backend {
+  let script: ScriptView = NO_SCRIPT
   type Stored = Row & { station: string; operator: string; at: number; contest: string | null; name: string; grid: string; state: string; mhzRx?: string; propagation?: string; myGrid?: string; power?: string; myAntenna?: string; myRig?: string }
   const rows: Stored[] = []
   /** Deleted contacts, most recently deleted first. */
@@ -731,6 +733,14 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     async dropDraft(id) {
       bus = { ...bus, drafts: bus.drafts.filter((d) => d.id !== id) }
       showBus()
+    },
+    // The preview starts no programs. It shows what the panel would.
+    scriptStatus: async () => script,
+    chooseScript: async () => (script = { ...NO_SCRIPT, path: "/home/op/alert.sh" }),
+    forgetScript: async () => (script = NO_SCRIPT),
+    setScript: async (on, cluster, suite) => (script = { ...script, on, cluster, suite }),
+    async runScript(_, test) {
+      if (script.on || test) script = { ...script, runs: [{ atMs: Date.now(), problem: "the preview starts no programs" }, ...script.runs] }
     },
     async setHunt() {},
     async setCounted({ station, grid }) {

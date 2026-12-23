@@ -56,7 +56,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **L037** Show spotter, spotted and reporting entities and continents, MHz, comment and CQ status excluding contest CQs. Offer spotter lookup, copy and watch. Progress: the list shows the spotter, the spotted entity, MHz and the comment, with the spotter's continent and zone on hover, a general CQ is marked and a contest CQ is not, and a spotter can be watched or copied. Open: lookup.
 - [ ] **L038** Hide self-spots, follow active band and mode and suppress individual spotters or their regions on both list and map. Match variants of a skimmer identifier. Progress: a spotter can be ignored, with every numbered or skimmer form of its call, on the list, band map and map. A spotter's continent or CQ zone can be ignored. Spots of the operator's own call can be hidden and never alert, and the list can follow the radio's band and kind of mode. Open: a check with a live cluster and radio.
 - [ ] **L039** Prefer a matching radio, then a configured logger endpoint, then the active decoder message draft. Show the selected destination, target and reason an unavailable spot cannot be worked.
-- [ ] **L040** Offer manual logging for any spot, preserve activation references and allow independent sound, push and script permissions for feeds.
+- [ ] **L040** Offer manual logging for any spot, preserve activation references and allow independent sound, push and script permissions for feeds. Progress: any spot can be drafted into the entry line with its park or summit, sound and speech can differ by feed, and the alert script has a permission for each feed. Open: push.
 
 ## Park and summit chasing
 
@@ -87,7 +87,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **L059** Trigger speech, a selectable library of over 200 licensed sounds, custom media, a popup or map centering. Record last trigger and message, flag the event and clear transient notices on band changes. Progress: an alert shows a notice, plays a generated sound and can speak where the system has a voice. The last alert is kept until the window closes, and notices clear when the radio changes band. Each kind can use a sound file of the operator's, and a notice can select its spot in the list or on the map. Open: a sound library and centering the map.
 - [x] **L060** Repeat until deletion or exit or fire once until explicitly reset. Allow editing, removal and rearming. Progress: a station alerts once for a band and mode, or again after a set time when it is heard again, and a reset arms everything. One station can be armed again alone. Watches can be edited, switched off and removed. Checked by tests and in a browser on Linux.
 - [ ] **L061** Offer two independent phone push providers with device credentials, test delivery, enablement and provider limits. Keep secrets out of diagnostics.
-- [ ] **L062** When a newly wanted station appears, pass the full roster as documented JSON to an explicitly authorized local script on Windows, macOS and Linux. Provide a keyboard toggle, feed permission and failure log. Never execute received content.
+- [ ] **L062** When a newly wanted station appears, pass the full roster as documented JSON to an explicitly authorized local script on Windows, macOS and Linux. Provide a keyboard toggle, feed permission and failure log. Never execute received content. Progress: a file the operator picks in the system's dialog and turns on gets the shown spot list as JSON on its standard input when a spot alerts, with no shell and no arguments. Alt+S switches it, the cluster and the suite apps each need permission, and the last 20 runs are listed with why they failed. `docs/alert-script.md` describes the document. Run with real scripts on Linux. Open: a run on Windows and macOS.
 
 ## Additional operating cases
 
@@ -100,7 +100,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 ## Log follow-through
 
 - [ ] **L068** Let a user explicitly request confirmation for an eligible unconfirmed contact via an online request service. Filter by confirmation source and clear individual search fields.
-- [ ] **L069** Supply a callsign-keyed roster snapshot with wanted and matching-rule metadata to approved alert hooks, with separate enablement for each event source.
+- [x] **L069** Supply a callsign-keyed roster snapshot with wanted and matching-rule metadata to approved alert hooks, with separate enablement for each event source. Done: the alert script gets every shown station by call, with what it is wanted for, the watches it matched and the reason it alerted. The cluster and the suite apps, which are the event sources there are, are allowed one by one.
 
 ## Acceptance exercise
 
