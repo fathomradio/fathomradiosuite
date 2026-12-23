@@ -546,6 +546,17 @@ Select a grid or list row to review it. **Open contact** opens a saved entry.
 Check **Log reported grid** only after verifying the locator for that call.
 Use **Back to log** to return to the table. No download or account is needed.
 
+## Before you go offline
+
+**Settings** → **Check this computer…** lists what is here for a day without a
+network: your station call, grid and operator, the backup, the clock, the radio, the
+shared log, the park, summit and call lists with their age, the country file and
+contacts that still wait for a service. What you would miss comes first. At a park the
+park list counts as missing, at a summit the summit list does.
+
+It only looks. It fetches nothing, changes nothing and sends nothing. The clock can
+only be compared when the station has a GPS receiver or an offset you entered.
+
 ## Awards and scorecard
 
 **Awards** counts worked and confirmed entities, states, zones, grids, islands

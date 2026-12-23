@@ -143,6 +143,7 @@ import { DecoderStrip, SessionPanel } from "./Decoders.tsx"
 import { decoderProblem, destinationOf, destinationText } from "./destination.ts"
 import { exchangeOf, hear, reportsTo, type Session } from "./decodes.ts"
 import { PlannedParks } from "./PlannedParks.tsx"
+import { ReadyPanel } from "./ReadyPanel.tsx"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
 import { parkSpotFor, placeGrid, plannedNow, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
 import { type Decode, modeGroup, dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
@@ -245,7 +246,7 @@ export function App({ backend }: { backend: Backend }) {
   const [flash, setFlash] = useState("")
   const [menu, setMenu] = useState<{ spot: RosterRow; cell: SortBy; x: number; y: number } | null>(null)
   const [rules, setRules] = useState(() => readRules(localStorage))
-  const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | "columns" | "parks" | "session" | null>(null)
+  const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | "columns" | "parks" | "session" | "ready" | null>(null)
   // Old spots go even when no new one arrives.
   const minuteNow = clock.slice(0, 5)
   const [ownEntity, setOwnEntity] = useState("")
@@ -1957,6 +1958,11 @@ export function App({ backend }: { backend: Backend }) {
             }} />
           </Layer>
         )}
+        {rulesOpen === "ready" && (
+          <Layer label="Ready to go offline" wide onClose={() => setRulesOpen(null)}>
+            <ReadyPanel backend={backend} bus={bus} countries={!!countryFile} />
+          </Layer>
+        )}
         {rulesOpen === "parks" && (
           <Layer label="Planned park visits" wide onClose={() => setRulesOpen(null)}>
             <PlannedParks backend={backend} />
@@ -2259,6 +2265,11 @@ export function App({ backend }: { backend: Backend }) {
               <span>Stations at parks, from the Parks on the Air site<span className="block text-xs text-muted">Asks the site for its public lists every two minutes. Nothing about you is sent.</span></span>
             </label>
             <ClusterSettings backend={backend} cluster={bus.cluster} />
+            <section aria-label="Going offline" className="mb-6">
+              <h3 className="mb-2 text-sm font-medium">Going offline</h3>
+              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setRulesOpen("ready") }}>Check this computer…</Button>
+              <p className="mt-1 text-xs text-muted">Before a park or a field day: what is on this computer, and what is not.</p>
+            </section>
             <ListsSection backend={backend} />
             {lookup && <LookupSection backend={backend} settings={lookup} onSettings={setLookup} onSaid={setStatus} />}
             <SyncSection backend={backend} own={info?.profile?.call ?? ""} logged={rows.length} onSaid={setStatus} />

@@ -138,6 +138,37 @@ pub struct BusView {
     /// Satellites another app says are up now, by the name to log. Offered
     /// for a contact, and never filled in by themselves.
     pub overhead: Vec<String>,
+    /// The station's clock against its reference, when it has one (API 1.8).
+    pub clock: Option<Clock>,
+}
+
+/// How far the computer's clock is off.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Clock {
+    /// `gps`, `manual`, or `system` when there is nothing to compare with.
+    pub source: &'static str,
+    /// Reference minus computer, to the nearest tenth of a second. Positive
+    /// means the computer is behind.
+    pub offset_ms: Option<i64>,
+    pub stale: bool,
+}
+
+impl From<&fathomlogger_ipc::ClockReport> for Clock {
+    fn from(report: &fathomlogger_ipc::ClockReport) -> Self {
+        use fathomlogger_ipc::ClockSource;
+        Self {
+            source: match report.source {
+                ClockSource::Gps => "gps",
+                ClockSource::Manual => "manual",
+                ClockSource::System => "system",
+            },
+            offset_ms: report
+                .offset_ms
+                .map(|ms| ms.saturating_add(50).div_euclid(100).saturating_mul(100)),
+            stale: report.stale,
+        }
+    }
 }
 
 /// What the program that sends the operator's voice says (API 1.13).
@@ -703,6 +734,7 @@ impl Bus {
                 peers.sort();
                 peers.dedup();
                 self.view.peers = peers;
+                self.view.clock = report.clock.as_ref().map(Clock::from);
             }
             SuiteEvent::Spot { spot } if self.view.spots_on => {
                 let Ok(heard) = spot_evidence(spot, now_ms) else {
@@ -1786,6 +1818,20 @@ mod tests {
             0
         ));
         assert_eq!(bus.view().peers, ["fathomcw", "fathomdigital"]);
+        assert_eq!(bus.view().clock, None);
+
+        // The clock is shown to a tenth of a second.
+        let mut timed = report(&[]);
+        if let SuiteEvent::Diagnostics { report } = &mut timed {
+            report.clock = Some(fathomlogger_ipc::ClockReport {
+                source: fathomlogger_ipc::ClockSource::Gps,
+                offset_ms: Some(-1_249),
+                ..Default::default()
+            });
+        }
+        bus.apply(&timed, 0);
+        let clock = bus.view().clock.as_ref().unwrap();
+        assert_eq!((clock.source, clock.offset_ms), ("gps", Some(-1_200)));
 
         // No radio open: nothing to tune.
         bus.apply(&rig("none", 0), 0);

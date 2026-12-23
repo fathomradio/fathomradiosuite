@@ -126,6 +126,8 @@ export type BusView = {
   drafts: DraftRow[]
   /** Names of satellites another app says are up now. */
   overhead?: string[]
+  /** The station's clock against its reference, to a tenth of a second. */
+  clock?: { source: "gps" | "manual" | "system"; offsetMs: number | null; stale: boolean } | null
 }
 
 /** What the voice sender does. `sending` names the message on the air. */

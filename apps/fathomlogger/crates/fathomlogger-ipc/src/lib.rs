@@ -12,6 +12,7 @@ use fathomlogger_core::{
     SpotEvidence, StoreError, UtcDate, UtcTime,
 };
 
+pub use fathom_ipc::diag::{ClockReport, ClockSource};
 pub use fathom_ipc::{
     derived_event_id, new_event_id, wsjtx, ActivityNotice, ApiVersion, AudioDirection, AudioMeta,
     Bus, CatHealth, ClientReport, DecodeNotice, DecoderSetup, DecoderState, DraftRequest,
