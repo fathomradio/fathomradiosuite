@@ -87,6 +87,8 @@ pub struct BusView {
     /// The app that owns a radio, or none when no radio is open.
     pub owner: Option<String>,
     pub rig: Option<RigView>,
+    /// The radio as a contest logger tells it, used while there is no other.
+    pub contest_rig: Option<Box<RigView>>,
     /// Bus spots are a source like any other: off until the operator turns them on.
     pub spots_on: bool,
     /// Heard stations are kept in the logbook file. Off until the operator
@@ -563,6 +565,14 @@ impl Bus {
     /// Forget a draft: the page opened it, or the operator dismissed it.
     pub fn drop_draft(&mut self, id: &str) {
         self.view.drafts.retain(|d| d.id != id);
+    }
+
+    /// The radio a contest logger has, or none. True when that is news.
+    pub fn set_contest_rig(&mut self, rig: Option<RigView>) -> bool {
+        let rig = rig.map(Box::new);
+        let news = self.view.contest_rig != rig;
+        self.view.contest_rig = rig;
+        news
     }
 
     /// Drop spots older than the window, and judge activations again on a new

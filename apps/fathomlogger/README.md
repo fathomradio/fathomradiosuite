@@ -295,6 +295,24 @@ about each contact that is new in this log, as it is logged.
 - UDP gives no receipt. The window counts what was sent, and says when nothing
   listens on this computer. **Send the last contact** tries it.
 
+### Contacts from N1MM Logger+
+
+The same window can take contacts from N1MM Logger+ on this computer. It is off
+until you switch it on.
+
+- In N1MM, open **Config**, **Configure Ports**, **Broadcast Data**. Tick
+  **Contacts** and **Radio**, each to `127.0.0.1:12060`. If another program
+  already listens on that port, choose another in both programs.
+- Each contact is stored once, however often it is heard. A correction in N1MM is
+  made here too, as a revision that can be undone. What only this log has, such as
+  a park, stays.
+- A contact deleted in N1MM stays here, and you are told.
+- N1MM keeps the radio. Its frequency and mode fill the entry line only while the
+  station has no radio of its own.
+- These contacts are not passed on to your other programs unless you ask.
+- Contacts made while this app was closed are not sent again by N1MM. Export them
+  as ADIF there and import that file here.
+
 ## Log files and backup
 
 **Settings**, **Log files and backup…** keeps a second copy of new contacts and

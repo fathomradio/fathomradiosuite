@@ -26,6 +26,11 @@ test("only a fresh reading of an open radio fills the dial", () => {
   assert.equal(rigDial({ ...live, rig: { ...live.rig!, stale: true } }), null)
   assert.equal(rigDial({ ...live, rig: null }), null)
   assert.equal(rigDial({ ...live, connected: false }), null)
+  // A contest logger's radio counts only while the station has none.
+  const contestRig = { freqHz: 7_030_000, mode: "cw", stale: false }
+  assert.deepEqual(rigDial({ ...live, contestRig }), { freqHz: 14_025_000, mode: "CW" })
+  assert.equal(rigDial({ ...live, rig: { ...live.rig!, stale: true }, contestRig }), null)
+  assert.deepEqual(rigDial({ ...live, connected: false, contestRig }), { freqHz: 7_030_000, mode: "CW" })
 })
 
 test("spot selection stays inside the list", () => {

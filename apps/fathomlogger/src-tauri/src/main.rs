@@ -6,6 +6,7 @@
 
 mod bus;
 mod cluster;
+mod contestlog;
 mod desk;
 mod live;
 mod logfiles;
@@ -859,6 +860,20 @@ fn set_backup(
 }
 
 #[tauri::command]
+fn contest_log(log: State<'_, Arc<contestlog::ContestLog>>) -> contestlog::View {
+    log.view()
+}
+
+#[tauri::command]
+fn set_contest_log(
+    log: State<'_, Arc<contestlog::ContestLog>>,
+    settings: contestlog::Settings,
+) -> Result<contestlog::View, String> {
+    log.set(settings)?;
+    Ok(log.view())
+}
+
+#[tauri::command]
 fn programs(desk: State<'_, Arc<Desk>>) -> Vec<relay::ProgramView> {
     desk.relay.view()
 }
@@ -1153,6 +1168,7 @@ fn main() {
         .manage(script::Script::open(
             path.with_file_name("alert-script.json"),
         ))
+        .manage(Arc::new(contestlog::ContestLog::open(&path)))
         .manage(uploads::Uploads::open(&path))
         .manage(cluster::Cluster::default())
         .manage(live::Live::default())
@@ -1172,6 +1188,31 @@ fn main() {
                     );
                     auto.tick(&desk, &uploads, desk::now_ms());
                 }
+            });
+            let app = app.handle().clone();
+            thread::spawn(move || {
+                let desk = Arc::clone(&app.state::<Arc<Desk>>());
+                let log = Arc::clone(&app.state::<Arc<contestlog::ContestLog>>());
+                let stop = Arc::clone(&app.state::<Link>().stop);
+                log.run(
+                    &desk,
+                    || stop.load(Ordering::Relaxed),
+                    |told| {
+                        let link = app.state::<Link>();
+                        match told {
+                            contestlog::Told::Said(said) => {
+                                let _ = app.emit("logged", said);
+                            }
+                            contestlog::Told::Changed => renew_needs(&app, &desk, &link),
+                            contestlog::Told::Radio(rig) => {
+                                let mut bus = link.bus();
+                                if bus.set_contest_rig(rig) {
+                                    let _ = app.emit("bus", bus.view().clone());
+                                }
+                            }
+                        }
+                    },
+                );
             });
             let addr = fathomlogger_ipc::station_addr();
             let thread = thread::spawn(move || {
@@ -1256,6 +1297,8 @@ fn main() {
             restore_backup,
             backup_problem,
             programs,
+            contest_log,
+            set_contest_log,
             set_programs,
             tell_again,
             set_on_top,

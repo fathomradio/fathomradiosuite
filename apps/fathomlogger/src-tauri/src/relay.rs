@@ -58,6 +58,18 @@ pub struct Program {
     /// Also contacts WSJT-X logged. Off, since WSJT-X can tell the program
     /// itself, and the contact would be there twice.
     pub from_wsjtx: bool,
+    /// Also contacts that came from a contest logger. It is never the program
+    /// to choose this for, since it has them.
+    pub from_contest_log: bool,
+}
+
+/// Which program a new contact was logged in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// Here, or in an app of the suite.
+    Own,
+    Wsjtx,
+    ContestLog,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -211,12 +223,17 @@ impl Relay {
 
     /// Tell the programs about a contact that is new in the log. It returns
     /// at once and can never keep a contact from being logged.
-    pub fn tell(&self, qso: &Qso, from_wsjtx: bool) {
+    pub fn tell(&self, qso: &Qso, origin: Origin) {
         let contest = qso.contest_id.is_some();
         let wanted: Vec<(String, SocketAddr, Form)> = locked(&self.all)
             .iter()
             .map(|s| &s.program)
-            .filter(|p| p.on && (!from_wsjtx || p.from_wsjtx))
+            .filter(|p| p.on)
+            .filter(|p| match origin {
+                Origin::Own => true,
+                Origin::Wsjtx => p.from_wsjtx,
+                Origin::ContestLog => p.from_contest_log,
+            })
             .filter(|p| match p.takes {
                 Takes::All => true,
                 Takes::Contest => contest,
@@ -336,7 +353,7 @@ mod tests {
                 },
             ])
             .unwrap();
-        relay.tell(&qso("K1ABC"), false);
+        relay.tell(&qso("K1ABC"), Origin::Own);
         let text = String::from_utf8(heard(&one).unwrap()).unwrap();
         let record = &fathomlogger_adif::parse(&text).unwrap().records[0];
         let has = |n: &str, v: &str| record.iter().any(|f| f.name == n && f.value == v);
@@ -352,9 +369,9 @@ mod tests {
         // WSJT-X logged only where that is switched on.
         let mut contest = qso("K1ABD");
         contest.contest_id = Some("ARRL-FD".into());
-        relay.tell(&contest, false);
+        relay.tell(&contest, Origin::Own);
         assert!(heard(&one).is_some() && heard(&two).is_none());
-        relay.tell(&qso("K1AMXT"), true);
+        relay.tell(&qso("K1AMXT"), Origin::Wsjtx);
         assert!(heard(&one).is_none());
         assert!(heard(&off).is_none(), "switched off");
         relay.send_again(&c, &qso("K1ABC")).unwrap();
@@ -370,7 +387,7 @@ mod tests {
         drop(gone);
         relay.set(vec![program(&at)]).unwrap();
         let start = Instant::now();
-        relay.tell(&qso("K1ABC"), false);
+        relay.tell(&qso("K1ABC"), Origin::Own);
         assert!(start.elapsed() < Duration::from_millis(50));
         std::thread::sleep(REFUSAL * 4);
         let view = &relay.view()[0];

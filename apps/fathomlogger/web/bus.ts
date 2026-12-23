@@ -44,6 +44,8 @@ export type BusView = {
   peers: string[]
   owner: string | null
   rig: RigView | null
+  /** The radio as a contest logger tells it, used while there is no other. */
+  contestRig?: RigView | null
   clusterSession: number
   cluster: string | null
   spotsOn: boolean
@@ -95,8 +97,11 @@ export function dotLabel(label: string, state: DotState): string {
 
 /** The dial to fill the entry line from: a fresh reading of an open radio, else none. */
 export function rigDial(view: BusView): { freqHz: number; mode: string } | null {
-  if (!view.connected || !view.rig || view.rig.stale || view.rig.freqHz <= 0) return null
-  return { freqHz: view.rig.freqHz, mode: view.rig.mode.trim().toUpperCase() }
+  const own = view.connected ? view.rig : null
+  // The station's own radio, even one gone quiet, is never replaced by another.
+  const rig = own ?? view.contestRig
+  if (!rig || rig.stale || rig.freqHz <= 0) return null
+  return { freqHz: rig.freqHz, mode: rig.mode.trim().toUpperCase() }
 }
 
 const PHONE = ["PHONE", "SSB", "USB", "LSB", "AM", "FM", "WFM", "DIGITALVOICE"]

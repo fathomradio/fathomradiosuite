@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::logfiles::{self, FilesView, LogFile, LogFiles, Moment};
 use crate::lookup::Lookups;
-use crate::relay::Relay;
+use crate::relay::{Origin, Relay};
 use crate::uploads::{Contact, Outcome, SERVICES};
 use fathomlogger_adif::AdifFile;
 use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog};
@@ -30,7 +30,7 @@ use fathomlogger_core::{
     PLACE_FIELDS, PLACE_FILTERS,
 };
 use fathomlogger_db::SqliteLogbook;
-use fathomlogger_ipc::{Ingested, SuiteEvent};
+use fathomlogger_ipc::{Ingested, QsoNotice, SuiteEvent};
 use fathomlogger_spots::{Homes, Hunt, HuntScope, Hunted, OwnHunt, Part};
 use fathomlogger_sync::SyncQueue;
 use serde::{Deserialize, Serialize};
@@ -2648,7 +2648,7 @@ impl Desk {
         };
         self.queue_uploads(&[id]);
         self.log_files().back_up(std::slice::from_ref(&qso));
-        self.relay.tell(&qso, false);
+        self.relay.tell(&qso, Origin::Own);
         let mut stored = qso;
         stored.id = Some(id);
         Ok(Logged::Saved {
@@ -3267,8 +3267,16 @@ impl Desk {
             if matches!(outcome, Ingested::Stored { .. }) {
                 if let Ok(Some(qso)) = self.logbook.get_qso(*id) {
                     // The station names WSJT-X's contacts this way.
-                    let by_wsjtx = matches!(event, SuiteEvent::QsoLogged { qso } if qso.event_id.starts_with("wsjtx-qso"));
-                    self.relay.tell(&qso, by_wsjtx);
+                    let origin = match event {
+                        SuiteEvent::QsoLogged { qso } if qso.event_id.starts_with("wsjtx-qso") => {
+                            Origin::Wsjtx
+                        }
+                        SuiteEvent::QsoLogged { qso } if qso.event_id.starts_with("n1mm-") => {
+                            Origin::ContestLog
+                        }
+                        _ => Origin::Own,
+                    };
+                    self.relay.tell(&qso, origin);
                     self.log_files().back_up(&[qso]);
                 }
             }
@@ -3284,6 +3292,57 @@ impl Desk {
                 Some(format!("A contact from the bus was refused: {reason}"))
             }
         }
+    }
+
+    /// Whether the contact another program knows as `event_id` is in the log.
+    pub fn has_event(&self, event_id: &str) -> bool {
+        let find = |key| self.logbook.find_source(&key).ok().flatten();
+        let id = SourceKey::event(event_id).and_then(find);
+        id.is_some_and(|id| matches!(self.logbook.get_qso(id), Ok(Some(_))))
+    }
+
+    /// A contest logger changed a contact: make the same change here, as a
+    /// revision. What that program does not have stays. One never stored is
+    /// new, and one deleted here stays deleted. Gives what to tell.
+    pub fn follow(&self, notice: &QsoNotice) -> Result<Option<String>, String> {
+        let known = match SourceKey::event(&notice.event_id) {
+            Some(key) => self.logbook.find_source(&key).map_err(err)?,
+            None => return Err("it gave the contact no id".into()),
+        };
+        let Some(id) = known else {
+            let qso = notice.clone();
+            return Ok(self.ingest(&SuiteEvent::QsoLogged { qso }));
+        };
+        let _changed = self.writing();
+        let Some(stored) = self.logbook.get_qso(id).map_err(err)? else {
+            return Ok(None);
+        };
+        let (theirs, _) = fathomlogger_ipc::contact(notice)?;
+        let mut next = stored.clone();
+        next.call = theirs.call;
+        next.qso_date = theirs.qso_date;
+        next.time_on = theirs.time_on;
+        next.band = theirs.band.or(next.band);
+        next.freq_hz = theirs.freq_hz.or(next.freq_hz);
+        next.mode = theirs.mode.or(next.mode);
+        next.submode = theirs.submode;
+        next.rst_sent = theirs.rst_sent.or(next.rst_sent);
+        next.rst_rcvd = theirs.rst_rcvd.or(next.rst_rcvd);
+        next.stx = theirs.stx.or(next.stx);
+        next.srx = theirs.srx.or(next.srx);
+        next.grid = theirs.grid.or(next.grid);
+        next.name = theirs.name.or(next.name);
+        next.comment = theirs.comment.or(next.comment);
+        next.operator = theirs.operator.or(next.operator);
+        if next == stored {
+            return Ok(None);
+        }
+        let call = next.call.as_str().to_string();
+        self.logbook
+            .change_qso(&QsoChange::Update(id, Box::new(next)))
+            .map_err(err)?;
+        self.queue_uploads(&[id]);
+        Ok(Some(format!("N1MM corrected {call}")))
     }
 
     /// The names of parks and summits in the operator's own lists.
@@ -5111,7 +5170,6 @@ mod tests {
 
     #[test]
     fn only_a_contact_new_here_is_told_to_other_programs() {
-        use fathomlogger_ipc::QsoNotice;
         let dir = scratch("tell");
         let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -5157,6 +5215,7 @@ mod tests {
         assert!(heard().unwrap().contains("K1ABD"));
         desk.ingest(&event("K1ABD", "fathomcw-7"));
         desk.ingest(&event("K1AMXT", "wsjtx-qso-7"));
+        desk.ingest(&event("W1AMXY", "n1mm-7"));
         assert_eq!(heard(), None);
         drop(desk);
         std::fs::remove_dir_all(&dir).ok();

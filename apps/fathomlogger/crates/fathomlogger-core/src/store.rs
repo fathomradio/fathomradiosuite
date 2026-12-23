@@ -134,6 +134,8 @@ pub trait LogbookStore: Send {
     fn happened(&self, _query: &str, _limit: usize) -> Result<Vec<Happened>, StoreError> {
         Ok(Vec::new())
     }
+    /// The contact stored under `key`, also when it was deleted since.
+    fn find_source(&self, key: &SourceKey) -> Result<Option<QsoId>, StoreError>;
     /// Delete the heard stations and reports a search finds. Contacts stay.
     fn forget_heard(&mut self, _query: &str) -> Result<usize, StoreError> {
         Ok(0)
@@ -248,6 +250,10 @@ impl MemoryLogbook {
 }
 
 impl LogbookStore for MemoryLogbook {
+    fn find_source(&self, key: &SourceKey) -> Result<Option<QsoId>, StoreError> {
+        Ok(self.sources.get(key).copied())
+    }
+
     fn insert_qso(&mut self, qso: &Qso) -> Result<QsoId, StoreError> {
         qso.validate()
             .map_err(|err: DomainError| StoreError::Invalid(err.to_string()))?;
@@ -551,6 +557,10 @@ enum Job {
         limit: usize,
         ack: Sender<Result<Vec<Heard>, StoreError>>,
     },
+    FindSource {
+        key: SourceKey,
+        ack: Sender<Result<Option<QsoId>, StoreError>>,
+    },
     ForgetHeard {
         query: String,
         ack: Sender<Result<usize, StoreError>>,
@@ -841,6 +851,16 @@ impl LogbookHandle {
         recv(rx)
     }
 
+    /// See [`LogbookStore::find_source`].
+    pub fn find_source(&self, key: &SourceKey) -> Result<Option<QsoId>, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::FindSource {
+            key: key.clone(),
+            ack,
+        })?;
+        recv(rx)
+    }
+
     /// See [`LogbookStore::forget_heard`].
     pub fn forget_heard(&self, query: &str) -> Result<usize, StoreError> {
         let (ack, rx) = mpsc::channel();
@@ -961,6 +981,9 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             }
             Job::Heard { query, limit, ack } => {
                 let _ = ack.send(store.heard(&query, limit));
+            }
+            Job::FindSource { key, ack } => {
+                let _ = ack.send(store.find_source(&key));
             }
             Job::ForgetHeard { query, ack } => {
                 let _ = ack.send(store.forget_heard(&query));

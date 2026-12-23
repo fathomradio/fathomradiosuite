@@ -5,6 +5,7 @@
 
 import type {
   AutoSend,
+  ContestLogView,
   ActivityRow,
   AwardBoard,
   AwardRow,
@@ -203,6 +204,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   const sent = new Map<SyncTarget, number>()
   let auto: AutoSend[] = []
   let programs: ProgramView[] = []
+  let contestLog: ContestLogView = { on: false, port: 12060, radio: true, heardMs: 0, station: "", contacts: 0, problem: "" }
   const takes = (t: SyncTarget, r: Stored) => t !== "pota" || r.myRef.trim() !== ""
   const queueRow = (r: Stored, targets: Iterable<SyncTarget>) => {
     for (const t of targets) if (takes(t, r)) waiting.get(t)!.add(r.id)
@@ -910,6 +912,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return backend.changeLogFile({ path: "/home/op/old.adi", name: "old", atStart: true, onConnect: false, onChange: true, toolbar: false, add: false, send: false }, "keep")
     },
     readLogFiles: async () => null,
+    contestLog: async () => contestLog,
+    setContestLog: async (settings) => (contestLog = { ...contestLog, ...settings }),
     programs: async () => programs,
     setPrograms: async (next) => (programs = next.map((p) => ({ sent: 0, problem: "", ...programs.find((o) => o.address === p.address), ...p }))),
     tellAgain: async () => {

@@ -847,6 +847,17 @@ impl LogbookStore for SqliteLogbook {
         heard::happened(&self.conn, query, limit)
     }
 
+    fn find_source(&self, key: &SourceKey) -> Result<Option<QsoId>, StoreError> {
+        self.conn
+            .query_row(
+                "SELECT qso_id FROM qso_sources WHERE source_key = ?1",
+                params![key.as_str()],
+                |row| row.get(0).map(QsoId),
+            )
+            .optional()
+            .map_err(sql)
+    }
+
     fn forget_heard(&mut self, query: &str) -> Result<usize, StoreError> {
         heard::forget(&self.conn, query)
     }

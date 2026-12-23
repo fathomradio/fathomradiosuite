@@ -1,8 +1,8 @@
 import { Button } from "@fathom/ui"
 import { useEffect, useRef, useState } from "react"
 
-import type { Backend, OtherProgram, ProgramView } from "./api.ts"
-import { FORMS, NEW_PROGRAM, programNote, TAKES } from "./programs.ts"
+import type { Backend, ContestLogSettings, ContestLogView, OtherProgram, ProgramView } from "./api.ts"
+import { contestLogNote, FORMS, NEW_PROGRAM, programNote, TAKES } from "./programs.ts"
 
 /** The logging programs that are told about each new contact. */
 export function ProgramsPanel({ backend, field }: { backend: Backend; field: string }) {
@@ -22,7 +22,7 @@ export function ProgramsPanel({ backend, field }: { backend: Backend; field: str
     }
   }, [backend])
   if (!view) return <p className="text-sm text-muted">Reading…</p>
-  const plain = ({ name, address, form, takes, on, fromWsjtx }: OtherProgram): OtherProgram => ({ name, address, form, takes, on, fromWsjtx })
+  const plain = ({ name, address, form, takes, on, fromWsjtx, fromContestLog }: OtherProgram): OtherProgram => ({ name, address, form, takes, on, fromWsjtx, fromContestLog })
   const keep = (next: OtherProgram[], after?: () => void) =>
     backend.setPrograms(next.map(plain)).then(
       (v) => {
@@ -49,6 +49,8 @@ export function ProgramsPanel({ backend, field }: { backend: Backend; field: str
   )
   return (
     <div className="flex flex-col gap-4 text-sm">
+      <FromN1mm backend={backend} field={field} />
+      <h3 className="font-medium">Tell other programs</h3>
       <p className="text-xs text-muted">Each contact that is new in this log goes to the programs that are on, once, as it is logged. Imports, corrections and deletions do not. Switch the other program's own sending to this log off, or a contact can be in one of them twice.</p>
       {view.map((p) => (
         <div key={p.address} role="group" aria-label={p.name} className="rounded border border-line p-2">
@@ -66,6 +68,7 @@ export function ProgramsPanel({ backend, field }: { backend: Backend; field: str
           <div className="mt-2 flex flex-wrap items-end gap-3">
             {choices(p, (part) => change(p.address, part))}
             <label className="flex h-9 items-center gap-2 text-xs"><input type="checkbox" checked={p.fromWsjtx} onChange={(e) => change(p.address, { fromWsjtx: e.target.checked })} />Also contacts WSJT-X logged</label>
+            <label className="flex h-9 items-center gap-2 text-xs"><input type="checkbox" checked={p.fromContestLog} onChange={(e) => change(p.address, { fromContestLog: e.target.checked })} />Also contacts from N1MM</label>
           </div>
           <p role={p.problem ? "alert" : undefined} className={`mt-1 text-xs ${p.problem ? "text-amber" : "text-muted"}`}>{programNote(p)}</p>
         </div>
@@ -89,5 +92,55 @@ export function ProgramsPanel({ backend, field }: { backend: Backend; field: str
       </form>
       {said && <p role={said.ok ? "status" : "alert"} className={`text-xs ${said.ok ? "text-muted" : "text-amber"}`}>{said.text}</p>}
     </div>
+  )
+}
+
+/** Contacts and the radio from N1MM Logger+ on this computer. */
+function FromN1mm({ backend, field }: { backend: Backend; field: string }) {
+  const [view, setView] = useState<ContestLogView | null>(null)
+  const [port, setPort] = useState("")
+  const [problem, setProblem] = useState("")
+  useEffect(() => {
+    let live = true
+    const read = (first: boolean) => backend.contestLog().then((v) => {
+      if (!live) return
+      setView(v)
+      if (first) setPort(String(v.port))
+    }, (e) => live && setProblem(String(e)))
+    read(true)
+    const every = setInterval(() => read(false), 2_000)
+    return () => {
+      live = false
+      clearInterval(every)
+    }
+  }, [backend])
+  if (!view) return null
+  const keep = (part: Partial<ContestLogSettings>) =>
+    backend.setContestLog({ on: view.on, port: view.port, radio: view.radio, ...part }).then((v) => {
+      setView(v)
+      setPort(String(v.port))
+      setProblem("")
+    }, (e) => setProblem(String(e)))
+  const bad = problem || (view.on && view.problem)
+  return (
+    <section aria-label="From N1MM" className="rounded border border-line p-2">
+      <div className="flex flex-wrap items-center gap-4">
+        <label className="flex items-center gap-2 font-medium">
+          <input type="checkbox" role="switch" aria-checked={view.on} checked={view.on} onChange={(e) => keep({ on: e.target.checked })} />
+          Take contacts from N1MM Logger+
+        </label>
+        <label className="flex items-center gap-2 text-xs text-muted">Port
+          <input className={`${field} h-8 w-20`} inputMode="numeric" maxLength={5} value={port} onChange={(e) => setPort(e.target.value)} onBlur={() => {
+            const n = Number(port)
+            if (!Number.isInteger(n) || n < 1024 || n > 65535) setProblem("The port is a number from 1024 to 65535")
+            else if (n !== view.port) keep({ port: n })
+            else setProblem("")
+          }} />
+        </label>
+        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={view.radio} onChange={(e) => keep({ radio: e.target.checked })} />Use its frequency when the station has no radio</label>
+      </div>
+      <p role={bad ? "alert" : "status"} className={`mt-1 text-xs ${bad ? "text-amber" : "text-muted"}`}>{bad || contestLogNote(view, Date.now())}</p>
+      <p className="mt-1 text-xs text-muted">In N1MM: Config, Configure Ports, Broadcast Data. Tick Contacts and Radio, each to 127.0.0.1:{view.port}. A correction there is made here too. A contact deleted there stays here, and you are told.</p>
+    </section>
   )
 }

@@ -227,6 +227,23 @@ export interface OtherProgram {
   takes: "all" | "contest" | "other"
   on: boolean
   fromWsjtx: boolean
+  fromContestLog: boolean
+}
+
+/** Listening to N1MM Logger+ on this computer. */
+export interface ContestLogSettings {
+  on: boolean
+  port: number
+  /** Use its frequency and mode while the station has no radio. */
+  radio: boolean
+}
+
+export interface ContestLogView extends ContestLogSettings {
+  /** When anything was last heard, or 0. */
+  heardMs: number
+  station: string
+  contacts: number
+  problem: string
 }
 
 export interface ProgramView extends OtherProgram {
@@ -753,6 +770,8 @@ export interface Backend {
   chooseLogFile(): Promise<FilesView | null>
   /** Read the files due now. Null when none was. */
   readLogFiles(moment: "start" | "connect" | "change"): Promise<FilesView | null>
+  contestLog(): Promise<ContestLogView>
+  setContestLog(settings: ContestLogSettings): Promise<ContestLogView>
   programs(): Promise<ProgramView[]>
   setPrograms(programs: OtherProgram[]): Promise<ProgramView[]>
   /** Send the newest contact to a program again. */
@@ -940,6 +959,8 @@ async function tauriBackend(): Promise<Backend> {
       return invoke("change_log_file", { file, act: "keep" })
     },
     readLogFiles: (moment) => invoke("read_log_files", { moment }),
+    contestLog: () => invoke("contest_log"),
+    setContestLog: (settings) => invoke("set_contest_log", { settings }),
     programs: () => invoke("programs"),
     setPrograms: (programs) => invoke("set_programs", { programs }),
     tellAgain: (address) => invoke("tell_again", { address }),
