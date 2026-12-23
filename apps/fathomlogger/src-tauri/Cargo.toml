@@ -21,8 +21,8 @@ getrandom = "0.4"
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 # The sound cards, for listening and replay. Needs ALSA's headers on Linux.
-fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "f1c159823705d187970899d79780913a5968b285" }
-fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "f1c159823705d187970899d79780913a5968b285" }
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "3f957d911328210a355ecb1f85f68396b9ee1135" }
+fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "3f957d911328210a355ecb1f85f68396b9ee1135" }
 fathomlogger-core = { path = "../crates/fathomlogger-core" }
 fathomlogger-db = { path = "../crates/fathomlogger-db" }
 fathomlogger-adif = { path = "../crates/fathomlogger-adif" }

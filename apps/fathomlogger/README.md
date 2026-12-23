@@ -543,6 +543,25 @@ Awards separate worked and confirmed contacts.
 
 Select a grid or list row to review it. **Open contact** opens a saved entry.
 **Draft** copies a spot to an empty line for review without tuning or saving.
+Click any grid square to see who is in it, its distance and bearing, sunrise, sunset
+and twilight there, and when both ends are in the greyline over the next 1 to 30 days.
+
+**Display** sets what the map draws:
+
+- **Projection**: Mercator, Mercator centered on home, or the round map from home, where
+  a straight line from the middle is the beam heading.
+- **Lines**: coastlines, meridians, tropics, grid squares with their names, and range
+  rings from home, each with its color, strength and width.
+- **Sky**: night from the horizon or from the end of a twilight, and where the sun and
+  moon are overhead. With the moon on, a line says where it stands from home and
+  whether it is low or below the horizon.
+- **Grid cells**: worked and confirmed grids, and stations a decoder hears now. A grid
+  with both is split. Live ones fade out after the minutes you choose. Cluster spots
+  are not colored, since they do not say whom a station is calling.
+- **Kept views**: six places on the map to return to.
+
+It is kept on this computer. **Back to the usual map** undoes it, except the kept views.
+
 Check **Log reported grid** only after verifying the locator for that call.
 Use **Back to log** to return to the table. No download or account is needed.
 
@@ -585,6 +604,12 @@ destination, call and frequency, optionally add a public comment, then choose
 log a station in a park that is in your imported list, **Post a spot for…** opens
 the same review with the park filled in, for 10 minutes. A successful write does
 not confirm publication. The logger never retries a post.
+
+With no cluster connected, the same review offers **Keep until connected** for 5 to 30
+minutes. The spot is then listed under the entry line with the minutes it has left.
+Connect a cluster and press **Send now**. Nothing is sent by itself, and a spot whose
+time is over is dropped, because a cluster would show it as new. Spots that wait are
+kept through a restart, on this computer only.
 
 ## Local FathomCW spots
 

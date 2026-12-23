@@ -1537,6 +1537,7 @@ mod tests {
                 tracking: None,
                 setup: None,
                 rotator: None,
+                tx_stopped: false,
             }),
         }
     }

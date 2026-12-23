@@ -142,6 +142,7 @@ import { applyRules, heardBy, FEEDS, logHunt, ownHunts, readRules, saveRules, ty
 import { DecoderStrip, SessionPanel } from "./Decoders.tsx"
 import { decoderProblem, destinationOf, destinationText } from "./destination.ts"
 import { exchangeOf, hear, reportsTo, type Session } from "./decodes.ts"
+import { addWaiting, readWaiting, saveWaiting, stillWaiting, USUAL_WAIT, WAIT_MINUTES, waitingNote, type WaitingSpot } from "./waitingspots.ts"
 import { PlannedParks } from "./PlannedParks.tsx"
 import { ReadyPanel } from "./ReadyPanel.tsx"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
@@ -434,10 +435,40 @@ export function App({ backend }: { backend: Backend }) {
     else setStatus(`${one.call} is not in the spots shown. It may be gone, or a filter hides it`)
   }
   const setSpotSel = (index: number) => selectSpot(spots[index] ? spotKey(spots[index]) : null)
-  const [post, setPost] = useState<{ call: string; hz: number; session: number; cluster: string; park?: string } | null>(null)
+  const [post, setPost] = useState<{ call: string; hz: number; session: number; cluster: string | null; park?: string } | null>(null)
   const [publicNote, setPublicNote] = useState("")
   const [posting, setPosting] = useState(false)
   const [postError, setPostError] = useState("")
+  /** Reviewed while no cluster was connected. Each is sent only by a press. */
+  const [waitingSpots, setWaitingSpots] = useState(() => readWaiting(localStorage, Date.now()))
+  const [waitMinutes, setWaitMinutes] = useState<number>(USUAL_WAIT)
+  const keepWaiting = (list: WaitingSpot[]) => {
+    setWaitingSpots(list)
+    saveWaiting(localStorage, list)
+  }
+  useEffect(() => {
+    if (!waitingSpots.length) return
+    const timer = setInterval(() => {
+      const left = stillWaiting(waitingSpots, Date.now())
+      // A new list also renews the minutes that are shown.
+      if (left.length !== waitingSpots.length) saveWaiting(localStorage, left)
+      setWaitingSpots([...left])
+    }, 15_000)
+    return () => clearInterval(timer)
+  }, [waitingSpots])
+  const sendWaiting = async (spot: WaitingSpot) => {
+    if (!bus.cluster || posting || !stillWaiting([spot], Date.now()).length) return
+    setPosting(true)
+    try {
+      await backend.postSpot(bus.clusterSession, spot.call, spot.hz, spot.note)
+      keepWaiting(waitingSpots.filter((s) => s.id !== spot.id))
+      setStatus(`Sent ${spot.call} to the cluster. Publication unconfirmed.`)
+    } catch (e) {
+      setStatus(String(e))
+    } finally {
+      setPosting(false)
+    }
+  }
   /** A contact just logged whose known park could be spotted. */
   const [parkSpot, setParkSpot] = useState<ParkSpot | null>(null)
   const spotted = useRef(new Set<string>())
@@ -1681,15 +1712,26 @@ export function App({ backend }: { backend: Backend }) {
               <span className={check.contest.newMultiplier || check.contest.bandChange ? "text-amber" : "text-muted"}>{checkNote(check.contest)}</span>
             ) : null}
             {status && <span className="ml-3">{status}</span>}
-            {parkSpot && bus.cluster && Date.now() < parkSpot.untilMs && (
+            {parkSpot && Date.now() < parkSpot.untilMs && (
               <Button size="sm" variant="ghost" className="ml-2" onClick={() => {
-                if (!bus.cluster) return
                 setPublicNote(parkSpot.note)
                 setPostError("")
                 setPost({ call: parkSpot.call, hz: parkSpot.hz, session: bus.clusterSession, cluster: bus.cluster, park: parkSpot.key })
               }}>Post a spot for {parkSpot.reference}…</Button>
             )}
           </p>
+          {waitingSpots.length > 0 && (
+            <ul aria-label="Spots waiting for a cluster" className="mt-1 space-y-1 text-sm">
+              {waitingSpots.map((s) => (
+                <li key={s.id} className="flex flex-wrap items-center gap-2">
+                  <span>Spot of <span className="font-mono">{s.call}</span> {formatFrequency(s.hz)}{s.note && ` “${s.note}”`}</span>
+                  <span className="text-xs text-muted">{waitingNote(s, Date.now())}{!bus.cluster && ", waiting for a cluster"}</span>
+                  <Button size="sm" disabled={!bus.cluster || posting} title={bus.cluster ? `Send to ${bus.cluster}` : "Connect a cluster in Settings"} onClick={() => sendWaiting(s)}>Send now</Button>
+                  <Button size="sm" variant="outline" onClick={() => keepWaiting(waitingSpots.filter((other) => other.id !== s.id))}>Drop</Button>
+                </li>
+              ))}
+            </ul>
+          )}
           {parked.length > 0 && (
             <ul aria-label="Parked contacts" className="mt-1 space-y-1 text-sm">
               {parked.map((d) => (
@@ -1822,7 +1864,11 @@ export function App({ backend }: { backend: Backend }) {
 
         <div className="flex min-h-0 flex-1">
           {mapOpen ? (
-            <LogMap center={center} tuned={tuned} onMenu={openMenu} contacts={rows} spots={spots} home={info?.profile?.grid} sources={readQslSources()}
+            <LogMap center={center} tuned={tuned} onMenu={openMenu} contacts={rows} spots={spots} home={info?.profile?.grid} own={info?.profile?.call} onLookup={(call) => {
+              setMapOpen(false)
+              setSearching(true)
+              setQuery(`call:${call}`)
+            }} sources={readQslSources()}
               selectedSpot={selectedSpot} onSpot={selectSpot} onDraft={draftSpot} onContact={setContactId} />
           ) : !spotsOnly && <LogTable rows={rows} sort={logSort} onSort={setLogSort} onOpen={setContactId} />}
           {!mapOpen && (bus.spotsOn || bus.cluster || bus.parksOn) && (
@@ -1884,13 +1930,13 @@ export function App({ backend }: { backend: Backend }) {
                 {session.size > 0 && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("session")}>Heard…</Button>}
                 <Button variant="outline" size="sm" disabled={spotSel < 0} onClick={() => draftSpot(spots[spotSel])}>Draft</Button>
                 <Button variant="ghost" size="sm" aria-haspopup="menu" disabled={spotSel < 0} onClick={(e) => openMenu(e, spotSel, "call")}>Actions…</Button>
-                {bus.cluster && <Button size="sm" disabled={!line.call.trim() || !line.freqHz || posting}
+                <Button size="sm" disabled={!line.call.trim() || !line.freqHz || posting}
                   onClick={() => {
-                    if (!bus.cluster || !line.freqHz) return
+                    if (!line.freqHz) return
                     setPublicNote("")
                     setPostError("")
                     setPost({ call: line.call.trim().toUpperCase(), hz: line.freqHz, session: bus.clusterSession, cluster: bus.cluster })
-                  }}>Post spot…</Button>}
+                  }}>Post spot…</Button>
               </div>}
               {goes && <p aria-label="Where the spot goes" className="border-b border-line px-2 py-1 text-xs text-muted">{goes}</p>}
               <HintList hints={hints} muted={mutedHints} onShow={(key) => {
@@ -2001,12 +2047,31 @@ export function App({ backend }: { backend: Backend }) {
         )}
         {post && (
           <Layer label="Post a public spot" onClose={() => setPost(null)}>
-            <p className="mb-3 text-sm">{post.call} · {formatFrequency(post.hz)} MHz via {post.cluster}</p>
+            <p className="mb-3 text-sm">{post.call} · {formatFrequency(post.hz)} MHz {post.cluster ? `via ${post.cluster}` : "· no cluster is connected"}</p>
             <label className="text-sm">Public comment (optional)
               <input className={cn(FIELD, "my-2 w-full")} maxLength={30} value={publicNote} onChange={e => setPublicNote(e.target.value)} />
             </label>
             {postError && <p role="alert" className="mb-2 text-sm text-amber">{postError}</p>}
-            <Button disabled={posting} onClick={async () => {
+            {!post.cluster && (
+              <div className="flex flex-col gap-3 text-sm">
+                <label>Keep it for{" "}
+                  <select className={FIELD} value={waitMinutes} onChange={(e) => setWaitMinutes(Number(e.target.value))}>{WAIT_MINUTES.map((m) => <option key={m} value={m}>{m} minutes</option>)}</select>
+                </label>
+                <p className="text-xs text-muted">Nothing is sent now. Once a cluster is connected, press Send now on the entry line. After that time it is dropped, because a cluster would show it as new.</p>
+                <Button className="self-start" onClick={() => {
+                  const note = publicNote.trim()
+                  if (!/^[ -~]*$/.test(note)) return setPostError("Use plain letters, digits and signs in a public comment")
+                  keepWaiting(addWaiting(waitingSpots, { call: post.call, hz: post.hz, note }, waitMinutes, Date.now()))
+                  setStatus(`The spot of ${post.call} waits for a cluster`)
+                  if (post.park) {
+                    spotted.current.add(post.park)
+                    setParkSpot(null)
+                  }
+                  setPost(null)
+                }}>Keep until connected</Button>
+              </div>
+            )}
+            {post.cluster && <Button disabled={posting} onClick={async () => {
               setPosting(true)
               try {
                 await backend.postSpot(post.session, post.call, post.hz, publicNote)
@@ -2022,7 +2087,7 @@ export function App({ backend }: { backend: Backend }) {
               } finally {
                 setPosting(false)
               }
-            }}>Send public spot</Button>
+            }}>Send public spot</Button>}
           </Layer>
         )}
         {keys && (

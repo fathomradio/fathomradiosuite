@@ -1,4 +1,4 @@
-import { clampView, MapView, project, StationList, WHOLE_MAP, type StationRow } from "@fathom/map"
+import { CellCard, clampView, DisplayPanel, inspectCell, lunarLook, MapView, parseLocator, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, WHOLE_MAP, type StationRow } from "@fathom/map"
 import { Button } from "@fathom/ui"
 import { useEffect, useMemo, useState, type MouseEvent } from "react"
 import type { Row, QslSource } from "./api.ts"
@@ -7,6 +7,7 @@ import { spotKey, type SpotRow } from "./bus.ts"
 import type { SortBy } from "./columns.ts"
 import type { RosterRow } from "./rules.ts"
 import { logMap } from "./map.ts"
+import { cellsOf, projectionFor, readDisplay, readProjection, readViews, saveDisplay, saveProjection, saveViews } from "./mapview.ts"
 
 type Props = {
   contacts: Row[]
@@ -14,6 +15,9 @@ type Props = {
   tuned: (spot: RosterRow) => boolean
   onMenu: (e: MouseEvent, i: number, cell: SortBy) => void
   home?: string | null
+  /** The operator's call, to tell messages to this station from others. */
+  own?: string | null
+  onLookup: (call: string) => void
   sources: QslSource[]
   selectedSpot: string | null
   /** A spot to bring to the middle. A new `at` does it again. */
@@ -24,19 +28,41 @@ type Props = {
 }
 
 const layers = { worked: "Worked only", confirmed: "Confirmed", spots: "Spots" }
-const projection = { kind: "mercator" } as const
 
-export function LogMap({ contacts, spots, home, sources, tuned, onMenu, selectedSpot, center, onSpot, onDraft, onContact }: Props) {
+const FIELD = "bg-transparent border border-line rounded px-1 py-0.5"
+
+/** Where the moon stands from home, with a warning when it cannot be used. */
+function moonText(home: { lat: number; lon: number }, utc: Date): string {
+  const look = lunarLook(home, utc)
+  const at = `Moon from home: azimuth ${look.azimuth.toFixed(0)}°, elevation ${look.elevation.toFixed(1)}°`
+  return look.belowHorizon ? `${at}, below the horizon` : look.low ? `${at}, low` : at
+}
+
+export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, onMenu, selectedSpot, center, onSpot, onDraft, onContact }: Props) {
   const [hidden, setHidden] = useState(new Set<string>())
   const [contact, setContact] = useState<string | null>(null)
   const minute = Math.floor(Date.now() / 60000)
   const utc = useMemo(() => new Date(minute * 60000), [minute])
   const policy = sources.join(",")
-  const data = useMemo(() => logMap(contacts, spots, sources, home, Date.now()), [contacts, spots, policy, home, minute])
+  const data = useMemo(() => logMap(contacts, spots, sources, home, Date.now(), own), [contacts, spots, policy, home, own, minute])
   const rows = data.rows.filter(row => !hidden.has(row.observation.layer))
   const selected = rows.find(({ observation: o }) => o.sourceId === (o.layer === "spots" ? selectedSpot : contact))
   const spot = selected?.observation.layer === "spots" ? spots.find(s => spotKey(s) === selectedSpot) : undefined
   const [view, setView] = useState(WHOLE_MAP)
+  const [display, setDisplay] = useState(readDisplay)
+  const [chosen, setChosen] = useState(readProjection)
+  const [views, setViews] = useState(readViews)
+  const [panel, setPanel] = useState(false)
+  const [cell, setCell] = useState<string | null>(null)
+  const [days, setDays] = useState(1)
+  const projection = useMemo(() => projectionFor(chosen, data.home), [chosen, data.home?.lat, data.home?.lon])
+  const cells = useMemo(() => cellsOf(rows, display, data.home, Date.now()), [data, hidden, display])
+  const inspected = cell ? inspectCell(cell, cells, { home: data.home, precision: display.cells.precision }) : undefined
+  const middleOf = cell ? parseLocator(cell)?.center : undefined
+  const keepViews = (next: typeof views) => {
+    setViews(next)
+    saveViews(next)
+  }
   const middle = (row: StationRow) => {
     const at = row.location.kind === "unknown" ? undefined : project(projection, row.location.position)
     // Never zoom out, so a view the operator chose stays as close.
@@ -68,13 +94,57 @@ export function LogMap({ contacts, spots, home, sources, tuned, onMenu, selected
             {name} ({data.rows.filter(row => row.observation.layer === id).length})
           </label>
         ))}
+        <Button size="sm" variant="ghost" aria-expanded={panel} onClick={() => setPanel(!panel)}>{panel ? "▾ Display" : "▸ Display"}</Button>
         <span className="text-xs text-muted">Current log results (up to 200) and filtered spots · {data.home ? `Home ${home}` : "Set a profile grid for range and bearing"}</span>
       </div>
       <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_32rem]">
         <div className="min-h-60 overflow-auto">
-          <MapView className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} selectedKey={selected?.key} onSelect={select} />
+          <MapView className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} selectedKey={selected?.key} onSelect={select} />
+          {display.moon && <p className="text-center text-xs tabular-nums text-muted">{data.home ? moonText(data.home, utc) : "Set a profile grid to see where the moon stands"}</p>}
         </div>
         <div className="flex min-h-48 min-w-0 flex-col gap-2">
+          {panel && (
+            <div className="flex max-h-[45vh] flex-col gap-3 overflow-auto rounded border border-line p-3">
+              <ProjectionSwitch projection={projection} home={data.home} onChange={(p) => {
+                const id = projectionChoiceId(p)
+                setChosen(id)
+                saveProjection(id)
+                setView(WHOLE_MAP)
+              }} />
+              <DisplayPanel display={display} home={!!data.home} onChange={(d) => {
+                setDisplay(d)
+                saveDisplay(d)
+              }} />
+              <fieldset className="flex flex-col gap-1 text-sm">
+                <legend className="font-semibold">Kept views</legend>
+                {views.map((v, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <input aria-label={`Name of view ${i + 1}`} className={`${FIELD} min-w-0 flex-1`} placeholder={`View ${i + 1}`} defaultValue={v?.name ?? ""} key={v?.name ?? ""}
+                      onBlur={(e) => { if (v && e.target.value.trim() !== v.name) keepViews(saveView(views, i, { ...v, name: e.target.value })) }} />
+                    <Button size="sm" variant="ghost" disabled={!v} onClick={() => {
+                      if (!v) return
+                      const id = projectionChoiceId(v.projection)
+                      setChosen(id)
+                      saveProjection(id)
+                      setView(v.view)
+                    }}>Show</Button>
+                    <Button size="sm" variant="ghost" onClick={() => keepViews(saveView(views, i, { name: v?.name ?? "", projection, view }))}>{v ? "Replace" : "Keep this"}</Button>
+                  </div>
+                ))}
+              </fieldset>
+            </div>
+          )}
+          {inspected && middleOf && (
+            <div className="flex max-h-[45vh] flex-col gap-2 overflow-auto rounded border border-line p-3">
+              <CellCard inspection={inspected} onLookup={onLookup} onClose={() => setCell(null)} />
+              <SunCard position={middleOf} utc={utc} home={data.home} days={days} label="Sun" />
+              {data.home && (
+                <label className="text-xs text-muted">Greyline for the next{" "}
+                  <select className={FIELD} value={days} onChange={(e) => setDays(Number(e.target.value))}>{[1, 3, 7, 14, 30].map((d) => <option key={d} value={d}>{d === 1 ? "24 hours" : `${d} days`}</option>)}</select>
+                </label>
+              )}
+            </div>
+          )}
           <div aria-live="polite" className="flex flex-wrap items-center gap-2 text-sm">
             {selected ? (
               <>
