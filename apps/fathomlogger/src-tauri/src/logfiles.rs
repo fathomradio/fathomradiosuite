@@ -326,6 +326,10 @@ impl LogFiles {
         }
     }
 
+    pub fn backup_problem(&self) -> Option<String> {
+        self.backup_problem.clone()
+    }
+
     pub fn backup_file(&self) -> Option<PathBuf> {
         let folder = self.choice.backup_folder.as_ref().unwrap_or(&self.beside);
         (!self.choice.no_backup).then(|| folder.join(BACKUP_NAME))
@@ -353,7 +357,7 @@ impl LogFiles {
 }
 
 /// When a file was last written.
-fn changed_ms(path: &Path) -> Option<i64> {
+pub fn changed_ms(path: &Path) -> Option<i64> {
     let at = std::fs::metadata(path).ok()?.modified().ok()?;
     let since = at.duration_since(SystemTime::UNIX_EPOCH).ok()?;
     i64::try_from(since.as_millis()).ok()

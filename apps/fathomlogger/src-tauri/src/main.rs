@@ -1809,7 +1809,17 @@ fn main() {
             });
             let addr = fathomlogger_ipc::station_addr();
             let thread = thread::spawn(move || {
-                bus::run(addr, bus, asked, desk, stop, |note| {
+                let log = desk.clone();
+                let panel = handle.clone();
+                let health = move |now| {
+                    let mut items = log.health(now);
+                    if let Some(live) = panel.state::<live::Live>().health(now) {
+                        items.retain(|i| i.kind != live.kind);
+                        items.push(live);
+                    }
+                    items
+                };
+                bus::run(addr, bus, asked, desk, stop, health, |note| {
                     let _ = match note {
                         Note::View(view) => handle.emit("bus", view),
                         Note::Logged(said) => handle.emit("logged", said),

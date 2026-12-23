@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use fathomlogger_core::{FieldHolding, FieldTaken};
+use fathomlogger_ipc::HealthItem;
 use fathomlogger_live::{
     Host, HostSetup, Log, Member, Mesh, MeshSetup, Since, Spot, State, View, DEFAULT_PORT,
 };
@@ -176,6 +177,25 @@ impl Live {
 
     pub fn stop(&self) {
         *self.lock() = Running::Off;
+    }
+
+    /// How live sharing stands, for the station panel. It names nobody.
+    pub fn health(&self, now_ms: i64) -> Option<HealthItem> {
+        let view = self.view()?.view;
+        let heard = view.computers.iter().filter(|c| !c.own);
+        let reached = matches!(view.state, State::Together | State::Behind)
+            || heard.filter_map(|c| c.heard).any(|s| s < 60);
+        Some(HealthItem {
+            kind: "shared_log".into(),
+            waiting: u32::try_from(view.only_here).unwrap_or(u32::MAX),
+            review: u32::try_from(view.conflicts).unwrap_or(u32::MAX),
+            last_ok_ms: reached.then_some(now_ms),
+            problem: match view.state {
+                State::Lost => "the coordinator does not answer".into(),
+                _ if view.problem.is_some() => "sharing has a problem".into(),
+                _ => String::new(),
+            },
+        })
     }
 
     pub fn view(&self) -> Option<LiveView> {

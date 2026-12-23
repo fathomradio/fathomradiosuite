@@ -24,9 +24,9 @@ use fathomlogger_core::{
     Heard, Mode, UtcDate,
 };
 use fathomlogger_ipc::{
-    draft_evidence, spot_evidence, station_at, ApiVersion, DecodeNotice, DecoderSetup, MapNotice,
-    MessageKind, MessageRequest, MessageStop, PointRequest, Session, StationLink, SuiteEvent,
-    SuitePeer, VoxArm, VoxState,
+    draft_evidence, spot_evidence, station_at, ApiVersion, DecodeNotice, DecoderSetup, HealthItem,
+    MapNotice, MessageKind, MessageRequest, MessageStop, PointRequest, Session, StationLink,
+    SuiteEvent, SuitePeer, VoxArm, VoxState,
 };
 use fathomlogger_spots::{Aggregator, Home, Hunted, Spot, SpotSource};
 use serde::Serialize;
@@ -1293,6 +1293,44 @@ fn logged_satellite(label: &str) -> Option<String> {
     (!name.is_empty() && name.len() <= 30 && plain).then(|| name.to_string())
 }
 
+/// What the station was last told about this log's uploads, sharing and
+/// backup, and when.
+#[derive(Default)]
+struct Told {
+    looked: Option<Instant>,
+    said: Option<(Instant, Vec<HealthItem>)>,
+}
+
+impl Told {
+    const LOOK_EVERY: Duration = Duration::from_secs(20);
+    /// Said again unchanged, so the times stay true.
+    const SAY_EVERY: Duration = Duration::from_secs(300);
+
+    /// What to say now, if anything.
+    fn due(&mut self, health: impl Fn(i64) -> Vec<HealthItem>) -> Option<Vec<HealthItem>> {
+        if self.looked.is_some_and(|t| t.elapsed() < Self::LOOK_EVERY) {
+            return None;
+        }
+        self.looked = Some(Instant::now());
+        let items = health(desk::now_ms());
+        let same = |a: &HealthItem, b: &HealthItem| {
+            (&a.kind, a.waiting, a.review, &a.problem) == (&b.kind, b.waiting, b.review, &b.problem)
+        };
+        if self.said.as_ref().is_some_and(|(at, old)| {
+            at.elapsed() < Self::SAY_EVERY
+                && old.len() == items.len()
+                && old.iter().zip(&items).all(|(a, b)| same(a, b))
+        }) {
+            return None;
+        }
+        if self.said.is_none() && items.is_empty() {
+            return None;
+        }
+        self.said = Some((Instant::now(), items.clone()));
+        Some(items)
+    }
+}
+
 /// Keep a link to the station at `addr` until `stop` is set. Contacts from
 /// other apps go into the logbook through `desk`. `notify` hears every change.
 pub fn run(
@@ -1301,6 +1339,7 @@ pub fn run(
     requests: Receiver<Request>,
     desk: Arc<Desk>,
     stop: Arc<AtomicBool>,
+    health: impl Fn(i64) -> Vec<HealthItem>,
     notify: impl Fn(Note),
 ) {
     assert!(addr.ip().is_loopback(), "the station must be on loopback");
@@ -1323,6 +1362,10 @@ pub fn run(
             // A 1.0 station has no diagnostics, so its peers stay unknown.
             let diagnostics = session.peer_api().supports(ApiVersion::DIAGNOSTICS);
             let mut asked: Option<Instant> = None;
+            let mut told = session
+                .peer_api()
+                .supports(ApiVersion::APP_HEALTH)
+                .then(Told::default);
             // Spots that arrived and are not shown yet, and since when.
             let mut burst: Option<Instant> = None;
             loop {
@@ -1343,6 +1386,11 @@ pub fn run(
                         break;
                     }
                     asked = Some(Instant::now());
+                }
+                if let Some(items) = told.as_mut().and_then(|t| t.due(&health)) {
+                    if session.send(&SuiteEvent::AppHealth { items }).is_err() {
+                        break;
+                    }
                 }
                 let wait = if burst.is_some() { BURST_QUIET } else { TICK };
                 let event = match session.recv_timeout(wait) {
@@ -1431,6 +1479,7 @@ mod tests {
             peer: *peer,
             version: "0".into(),
             api: ApiVersion::CURRENT,
+            health: Vec::new(),
         };
         SuiteEvent::Diagnostics {
             report: Box::new(StationReport {
@@ -1449,6 +1498,7 @@ mod tests {
                 audio_fault: None,
                 clock: None,
                 tracking: None,
+                setup: None,
                 rotator: None,
             }),
         }
@@ -1799,6 +1849,27 @@ mod tests {
     }
 
     #[test]
+    fn the_station_hears_of_the_records_when_they_change() {
+        let item = |waiting| HealthItem {
+            kind: "uploads".into(),
+            waiting,
+            ..HealthItem::default()
+        };
+        let mut told = Told::default();
+        let mut look = |items: &[HealthItem]| {
+            told.looked = None;
+            told.due(|_| items.to_vec())
+        };
+        assert_eq!(look(&[]), None);
+        assert!(look(&[item(1)]).is_some());
+        assert_eq!(look(&[item(1)]), None);
+        assert!(look(&[item(2)]).is_some());
+        // Nothing left to say takes back the last one.
+        assert_eq!(look(&[]), Some(Vec::new()));
+        assert!(told.due(|_| panic!("asked again at once")).is_none());
+    }
+
+    #[test]
     fn the_link_stores_contacts_shows_peers_and_sends_only_what_the_page_asks() {
         let dir = std::env::temp_dir().join(format!("fathomlogger-bus-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1813,9 +1884,18 @@ mod tests {
         let link = {
             let (bus, desk, stop) = (bus.clone(), desk.clone(), stop.clone());
             thread::spawn(move || {
-                run(addr, bus, asked, desk, stop, move |note| {
-                    let _ = tell.send(note);
-                })
+                let own = desk.clone();
+                run(
+                    addr,
+                    bus,
+                    asked,
+                    desk,
+                    stop,
+                    move |now| own.health(now),
+                    move |note| {
+                        let _ = tell.send(note);
+                    },
+                )
             })
         };
 

@@ -33,7 +33,7 @@ use fathomlogger_core::{
 };
 use fathomlogger_core::{is_shift_field, position_name, Shift, StoreError, POSITION_FIELD};
 use fathomlogger_db::SqliteLogbook;
-use fathomlogger_ipc::{Ingested, QsoNotice, SuiteEvent};
+use fathomlogger_ipc::{HealthItem, Ingested, QsoNotice, SuiteEvent};
 use fathomlogger_spots::{Homes, Hunt, HuntScope, Hunted, OwnHunt, Part};
 use fathomlogger_sync::SyncQueue;
 use serde::{Deserialize, Serialize};
@@ -234,6 +234,8 @@ pub struct Desk {
     sync: Mutex<Option<SyncQueue>>,
     /// Held during an exchange with the shared folder, one at a time.
     sharing: Mutex<()>,
+    /// The last exchange through a folder, for the station panel.
+    last_share: Mutex<Option<HealthItem>>,
     /// Other logging programs that are told about new contacts.
     pub relay: Relay,
     /// Who uses which service, and the parks and summits.
@@ -816,6 +818,18 @@ pub fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// One line that fits in a report to the station.
+fn short(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(HealthItem::MAX_TEXT)
+        .collect()
+}
+
 /// How many shifts the window lists.
 const SHOWN_SHIFTS: usize = 20;
 
@@ -1395,6 +1409,7 @@ impl Desk {
             countries: Mutex::new(None),
             sync: Mutex::new(None),
             sharing: Mutex::new(()),
+            last_share: Mutex::new(None),
             relay: Relay::open(path),
             lookups: Lookups::open(path, Arc::clone(&lists)),
             lists,
@@ -2562,6 +2577,60 @@ impl Desk {
         })
     }
 
+    /// How this log's uploads, sharing and backup stand, for the station
+    /// panel. It names no contact, call or account.
+    pub fn health(&self, now_ms: i64) -> Vec<HealthItem> {
+        let mut items = Vec::new();
+        let on: Vec<_> = self
+            .sync_status()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|t| t.on)
+            .collect();
+        if !on.is_empty() {
+            let refused = |t: &&TargetView| t.failed + t.conflicts > 0;
+            items.push(HealthItem {
+                kind: "uploads".into(),
+                waiting: count(on.iter().map(|t| t.waiting).sum()),
+                review: count(on.iter().map(|t| t.failed + t.conflicts).sum()),
+                last_ok_ms: None,
+                problem: on
+                    .iter()
+                    .find(refused)
+                    .map(|t| format!("{} refused some", t.name))
+                    .unwrap_or_default(),
+            });
+        }
+        let shared = self.last_share.lock().unwrap_or_else(|p| p.into_inner());
+        items.extend(shared.clone());
+        drop(shared);
+        let (file, problem) = {
+            let files = self.log_files();
+            (files.backup_file(), files.backup_problem())
+        };
+        let logged = !self.logbook.search("", 1).unwrap_or_default().is_empty();
+        if let Some(file) = file.filter(|_| logged) {
+            // Each contact is added as it is logged, so a backup without a
+            // problem is as new as the log.
+            let whole = problem.is_none() && file.exists();
+            items.push(HealthItem {
+                kind: "backup".into(),
+                last_ok_ms: if whole {
+                    Some(now_ms)
+                } else {
+                    logfiles::changed_ms(&file)
+                },
+                problem: if problem.is_some() {
+                    "the last contact was not backed up".into()
+                } else {
+                    String::new()
+                },
+                ..HealthItem::default()
+            });
+        }
+        items
+    }
+
     pub fn info(&self) -> Result<Info, String> {
         Ok(Info {
             path: self.path.display().to_string(),
@@ -2984,6 +3053,13 @@ impl Desk {
             share::publish(&setup.folder, &own, data)?;
         }
         share::retire(&setup.folder, &own, &found);
+        *self.last_share.lock().unwrap_or_else(|p| p.into_inner()) = Some(HealthItem {
+            kind: "shared_log".into(),
+            waiting: count(pass.only_here),
+            review: count(pass.conflicts),
+            last_ok_ms: Some(now_ms()),
+            problem: short(problems.first().map_or("", String::as_str)),
+        });
         Ok(ShareView {
             joined: pass.joined,
             added: pass.added,
@@ -4631,6 +4707,38 @@ mod tests {
             .unwrap()
             .iter()
             .all(|t| t.today == 0));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_panel_hears_how_uploads_sharing_and_the_backup_stand() {
+        let dir = scratch("health");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        // An empty log with nothing switched on has nothing to say.
+        assert_eq!(desk.health(5), []);
+        let edit = ProfileEdit {
+            call: Some("N0CALL".into()),
+            ..Default::default()
+        };
+        desk.save_profile(&edit).unwrap();
+        desk.set_sync_target(SyncTarget::ClubLog, true).unwrap();
+        let said = desk.log(&line("K1AMXT"), false, at("194400")).unwrap();
+        assert!(matches!(said, Logged::Saved { .. }));
+        let items = desk.health(5);
+        let kinds: Vec<_> = items.iter().map(|i| (i.kind.as_str(), i.waiting)).collect();
+        assert_eq!(kinds, [("uploads", 1), ("backup", 0)]);
+        assert_eq!(
+            (items[1].last_ok_ms, items[1].problem.as_str()),
+            (Some(5), "")
+        );
+        assert_eq!(HealthItem::problem_with(&items), None);
+        // A backup that cannot be written says so, without naming the folder.
+        std::fs::remove_file(dir.join("fathomlogger-backup.adi")).unwrap();
+        std::fs::create_dir(dir.join("fathomlogger-backup.adi")).unwrap();
+        desk.log(&line("K1AMXY"), false, at("194500")).unwrap();
+        let backup = desk.health(5).pop().unwrap();
+        assert!(backup.problem.contains("not backed up"), "{backup:?}");
+        assert!(!backup.problem.contains("fathomlogger"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

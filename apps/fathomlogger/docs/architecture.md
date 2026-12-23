@@ -419,3 +419,7 @@ It may not:
 - Open a serial port while `RigHub` reports another owner.
 - Turn on a sync target or a spot source by default.
 - Drop `adif_fields` on import or export.
+
+## What the station panel hears
+
+A station with API 1.16 gets a short report of this log's own records: how many contacts wait to be uploaded or were refused, how the shared log stands, and whether the backup is whole (`Desk::health`, `Live::health`). It is looked at every 20 seconds and sent when it changes, or every five minutes so its times stay true. It holds counts and plain sentences. No contact, call, account or folder is named. The station shows it on its panel and passes it to no other app.
