@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::logfiles::{self, FilesView, LogFile, LogFiles, Moment};
 use crate::lookup::Lookups;
+use crate::relay::Relay;
 use crate::uploads::{Contact, Outcome, SERVICES};
 use fathomlogger_adif::AdifFile;
 use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog};
@@ -229,6 +230,8 @@ pub struct Desk {
     sync: Mutex<Option<SyncQueue>>,
     /// Held during an exchange with the shared folder, one at a time.
     sharing: Mutex<()>,
+    /// Other logging programs that are told about new contacts.
+    pub relay: Relay,
     /// Who calls belong to, from the lookup services.
     pub lookups: Lookups,
     /// Other programs' logs, and the backup of new contacts.
@@ -1326,6 +1329,7 @@ impl Desk {
             countries: Mutex::new(None),
             sync: Mutex::new(None),
             sharing: Mutex::new(()),
+            relay: Relay::open(path),
             lookups: Lookups::open(path),
             log_files: Mutex::new(LogFiles::open(path)),
         })
@@ -2644,6 +2648,7 @@ impl Desk {
         };
         self.queue_uploads(&[id]);
         self.log_files().back_up(std::slice::from_ref(&qso));
+        self.relay.tell(&qso, false);
         let mut stored = qso;
         stored.id = Some(id);
         Ok(Logged::Saved {
@@ -2962,6 +2967,13 @@ impl Desk {
         })
     }
 
+    /// Send the newest contact to a program again, because the operator asked.
+    pub fn tell_again(&self, address: &str) -> Result<String, String> {
+        let last = self.logbook.search("", 1).map_err(err)?.pop();
+        self.relay
+            .send_again(address, &last.ok_or("the log is empty")?)
+    }
+
     /// Contacts that look logged twice: the same call, band and mode within
     /// `minutes`. Oldest group first; each group oldest first.
     pub fn duplicates(&self, minutes: u32) -> Result<Vec<Vec<Row>>, String> {
@@ -3254,6 +3266,9 @@ impl Desk {
             self.queue_uploads(&[*id]);
             if matches!(outcome, Ingested::Stored { .. }) {
                 if let Ok(Some(qso)) = self.logbook.get_qso(*id) {
+                    // The station names WSJT-X's contacts this way.
+                    let by_wsjtx = matches!(event, SuiteEvent::QsoLogged { qso } if qso.event_id.starts_with("wsjtx-qso"));
+                    self.relay.tell(&qso, by_wsjtx);
                     self.log_files().back_up(&[qso]);
                 }
             }
@@ -5090,6 +5105,59 @@ mod tests {
         // Another target's jobs are not touched by the wrong name.
         let qrz = desk.mark_sent(SyncTarget::Qrz, &out.ids).unwrap();
         assert_eq!(of(qrz), (1, 3, 0));
+        drop(desk);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn only_a_contact_new_here_is_told_to_other_programs() {
+        use fathomlogger_ipc::QsoNotice;
+        let dir = scratch("tell");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let wait = std::time::Duration::from_millis(300);
+        socket.set_read_timeout(Some(wait)).unwrap();
+        let here = socket.local_addr().unwrap();
+        let list = format!(r#"[{{"name":"Other","address":"{here}","on":true}}]"#);
+        desk.relay
+            .set(serde_json::from_str(&list).unwrap())
+            .unwrap();
+        let heard = || {
+            let mut buf = [0; 9_000];
+            let n = socket.recv(&mut buf).ok()?;
+            Some(String::from_utf8_lossy(&buf[..n]).into_owned())
+        };
+        let Logged::Saved { row } = desk.log(&line("K1ABC"), false, at("194400")).unwrap() else {
+            panic!("expected a save");
+        };
+        assert!(heard().unwrap().contains("K1ABC"));
+        // A dupe that was not confirmed, a correction and a deletion.
+        desk.log(&line("K1ABC"), false, at("194400")).unwrap();
+        let mut edit = desk.contact(row.id).unwrap().edit;
+        edit.name = "Avery".into();
+        desk.edit_contact(row.id, &edit).unwrap();
+        desk.delete_contact(row.id).unwrap();
+        assert_eq!(heard(), None);
+        // From the station: an app's contact goes out once, WSJT-X's not.
+        let event = |call: &str, id: &str| SuiteEvent::QsoLogged {
+            qso: QsoNotice {
+                call: call.into(),
+                freq_hz: 14_074_000,
+                mode: "FT8".into(),
+                grid: String::new(),
+                time_on: "20261217 194500".into(),
+                rst_sent: "-10".into(),
+                rst_rcvd: "-12".into(),
+                adif: String::new(),
+                event_id: id.into(),
+                utc_ms: None,
+            },
+        };
+        desk.ingest(&event("K1ABD", "fathomcw-7"));
+        assert!(heard().unwrap().contains("K1ABD"));
+        desk.ingest(&event("K1ABD", "fathomcw-7"));
+        desk.ingest(&event("K1AMXT", "wsjtx-qso-7"));
+        assert_eq!(heard(), None);
         drop(desk);
         std::fs::remove_dir_all(&dir).ok();
     }

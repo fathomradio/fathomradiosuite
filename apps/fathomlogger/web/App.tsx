@@ -8,6 +8,7 @@ import { forScript, NO_SCRIPT, rosterFor, type ScriptView } from "./roster.ts"
 import { LABELS, readTiles, saveTiles, tilesFor } from "./tiles.ts"
 import { TilesSection } from "./TilesSection.tsx"
 import { Flag } from "./Flag.tsx"
+import { ProgramsPanel } from "./ProgramsPanel.tsx"
 import { SpotMenu } from "./SpotMenu.tsx"
 import { SpotTiles } from "./SpotTiles.tsx"
 import { choiceOf, LOOKS, onRadio, readView, saveView, spotActions, TILE_ENTITY, withChoice, type Choice, type Choices, type SpotAction, type SpotView, type TileEntity } from "./spotview.ts"
@@ -608,6 +609,7 @@ export function App({ backend }: { backend: Backend }) {
 
   const [files, setFiles] = useState<FilesView | null>(null)
   const [filesOpen, setFilesOpen] = useState(false)
+  const [programsOpen, setProgramsOpen] = useState(false)
   const showFiles = useCallback((view: FilesView | null) => {
     if (!view) return
     setFiles(view)
@@ -1116,7 +1118,7 @@ export function App({ backend }: { backend: Backend }) {
         // Browsers give F1 and F5 meanings of their own; here they are message keys.
         e.preventDefault()
         // Nothing goes out for an entry that is out of sight.
-        if (spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || filesOpen || rulesOpen || about !== null) return
+        if (spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || filesOpen || programsOpen || rulesOpen || about !== null) return
         if (!e.repeat) sendKeyRef.current(e.key)
         return
       }
@@ -1150,13 +1152,13 @@ export function App({ backend }: { backend: Backend }) {
       }
       if (e.altKey && e.code === "KeyP" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || filesOpen || rulesOpen || about !== null) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || filesOpen || programsOpen || rulesOpen || about !== null) return
         if (!e.repeat) pinPhoneRef.current()
         return
       }
       if (e.altKey && e.code === "KeyL" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || filesOpen || rulesOpen) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || filesOpen || programsOpen || rulesOpen) return
         if (!e.repeat) setAbout((now) => now ?? callNow.current.trim().toUpperCase())
         return
       }
@@ -1189,7 +1191,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen, about])
+  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen, programsOpen, about])
 
   pinPhoneRef.current = pinPhone
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
@@ -1633,6 +1635,11 @@ export function App({ backend }: { backend: Backend }) {
         </div>
 
         {menu && <SpotMenu call={menu.spot.call} actions={spotActions(menu.spot, menu.cell, home)} x={menu.x} y={menu.y} onChoose={(a) => actOn(menu.spot, a)} onClose={() => setMenu(null)} />}
+        {programsOpen && (
+          <Layer label="Other logging programs" wide onClose={() => setProgramsOpen(false)}>
+            <ProgramsPanel backend={backend} field={FIELD} />
+          </Layer>
+        )}
         {filesOpen && (
           <Layer label="Log files and backup" wide onClose={() => setFilesOpen(false)}>
             <LogFilesPanel
@@ -1985,6 +1992,7 @@ export function App({ backend }: { backend: Backend }) {
             <h3 className="mb-2 mt-6 text-sm font-medium">ADIF</h3>
             <div className="mb-2 flex flex-wrap gap-2">
               <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setFilesOpen(true) }}>Log files and backup…</Button>
+              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setProgramsOpen(true) }}>Other logging programs…</Button>
               <Button
                 size="sm"
                 variant="outline"

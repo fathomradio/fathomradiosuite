@@ -29,6 +29,7 @@ import type {
   Profile,
   FoundStation,
   LookupSettings,
+  ProgramView,
   Row,
   SyncTarget,
   TargetView,
@@ -201,6 +202,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   const waiting = new Map<SyncTarget, Set<number>>(SYNC_TARGETS.map(([t]) => [t, new Set<number>()]))
   const sent = new Map<SyncTarget, number>()
   let auto: AutoSend[] = []
+  let programs: ProgramView[] = []
   const takes = (t: SyncTarget, r: Stored) => t !== "pota" || r.myRef.trim() !== ""
   const queueRow = (r: Stored, targets: Iterable<SyncTarget>) => {
     for (const t of targets) if (takes(t, r)) waiting.get(t)!.add(r.id)
@@ -908,6 +910,11 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return backend.changeLogFile({ path: "/home/op/old.adi", name: "old", atStart: true, onConnect: false, onChange: true, toolbar: false, add: false, send: false }, "keep")
     },
     readLogFiles: async () => null,
+    programs: async () => programs,
+    setPrograms: async (next) => (programs = next.map((p) => ({ sent: 0, problem: "", ...programs.find((o) => o.address === p.address), ...p }))),
+    tellAgain: async () => {
+      throw new Error("Other programs are told from the window, not the preview")
+    },
     setBackup: async (on, folder) => (files = { ...files, backup: on ? `${folder ?? "/home/op"}/fathomlogger-backup.adi` : null }),
     chooseBackup: async () => backend.setBackup(true, "/media/card"),
     restoreBackup: async () => ({ ...files, said: "This log has everything in the backup" }),

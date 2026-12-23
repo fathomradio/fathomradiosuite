@@ -10,6 +10,7 @@ mod desk;
 mod live;
 mod logfiles;
 mod lookup;
+mod relay;
 mod script;
 mod sending;
 mod services;
@@ -858,6 +859,25 @@ fn set_backup(
 }
 
 #[tauri::command]
+fn programs(desk: State<'_, Arc<Desk>>) -> Vec<relay::ProgramView> {
+    desk.relay.view()
+}
+
+#[tauri::command]
+fn set_programs(
+    desk: State<'_, Arc<Desk>>,
+    programs: Vec<relay::Program>,
+) -> Result<Vec<relay::ProgramView>, String> {
+    desk.relay.set(programs)?;
+    Ok(desk.relay.view())
+}
+
+#[tauri::command(async)]
+fn tell_again(desk: State<'_, Arc<Desk>>, address: String) -> Result<String, String> {
+    desk.tell_again(&address)
+}
+
+#[tauri::command]
 fn backup_problem(desk: State<'_, Arc<Desk>>) -> Option<String> {
     desk.backup_problem()
 }
@@ -1235,6 +1255,9 @@ fn main() {
             set_backup,
             restore_backup,
             backup_problem,
+            programs,
+            set_programs,
+            tell_again,
             set_on_top,
             stop_messages,
             set_sync_target,

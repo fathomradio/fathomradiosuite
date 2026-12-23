@@ -218,6 +218,23 @@ export type HistoryHint = {
 }
 
 /** Help for the call being typed. Nothing here changes the entry line. */
+/** A logging program that is told about new contacts by datagram. */
+export interface OtherProgram {
+  name: string
+  /** `127.0.0.1:2333`, on this computer or the local network. */
+  address: string
+  form: "adif" | "wsjtx"
+  takes: "all" | "contest" | "other"
+  on: boolean
+  fromWsjtx: boolean
+}
+
+export interface ProgramView extends OtherProgram {
+  /** Since the start. Nothing says that they arrived. */
+  sent: number
+  problem: string
+}
+
 export type LookupSource = "qrz" | "hamqth" | "callook" | "log"
 
 export interface LookupSettings {
@@ -736,6 +753,10 @@ export interface Backend {
   chooseLogFile(): Promise<FilesView | null>
   /** Read the files due now. Null when none was. */
   readLogFiles(moment: "start" | "connect" | "change"): Promise<FilesView | null>
+  programs(): Promise<ProgramView[]>
+  setPrograms(programs: OtherProgram[]): Promise<ProgramView[]>
+  /** Send the newest contact to a program again. */
+  tellAgain(address: string): Promise<string>
   setBackup(on: boolean, folder: string | null): Promise<FilesView>
   /** Pick the folder for the backup. Null when they cancel. */
   chooseBackup(): Promise<FilesView | null>
@@ -919,6 +940,9 @@ async function tauriBackend(): Promise<Backend> {
       return invoke("change_log_file", { file, act: "keep" })
     },
     readLogFiles: (moment) => invoke("read_log_files", { moment }),
+    programs: () => invoke("programs"),
+    setPrograms: (programs) => invoke("set_programs", { programs }),
+    tellAgain: (address) => invoke("tell_again", { address }),
     setBackup: (on, folder) => invoke("set_backup", { on, folder }),
     async chooseBackup() {
       const folder = await dialog.open({ multiple: false, directory: true })

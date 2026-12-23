@@ -1,0 +1,93 @@
+import { Button } from "@fathom/ui"
+import { useEffect, useRef, useState } from "react"
+
+import type { Backend, OtherProgram, ProgramView } from "./api.ts"
+import { FORMS, NEW_PROGRAM, programNote, TAKES } from "./programs.ts"
+
+/** The logging programs that are told about each new contact. */
+export function ProgramsPanel({ backend, field }: { backend: Backend; field: string }) {
+  const [view, setView] = useState<ProgramView[] | null>(null)
+  const [draft, setDraft] = useState<OtherProgram>(NEW_PROGRAM)
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
+  const live = useRef(true)
+  useEffect(() => {
+    live.current = true
+    // What came of a contact is known a moment after it is logged.
+    const read = () => backend.programs().then((v) => live.current && setView(v), (e) => live.current && setSaid({ ok: false, text: String(e) }))
+    read()
+    const every = setInterval(read, 3_000)
+    return () => {
+      live.current = false
+      clearInterval(every)
+    }
+  }, [backend])
+  if (!view) return <p className="text-sm text-muted">Reading…</p>
+  const plain = ({ name, address, form, takes, on, fromWsjtx }: OtherProgram): OtherProgram => ({ name, address, form, takes, on, fromWsjtx })
+  const keep = (next: OtherProgram[], after?: () => void) =>
+    backend.setPrograms(next.map(plain)).then(
+      (v) => {
+        setView(v)
+        setSaid(null)
+        after?.()
+      },
+      (e) => setSaid({ ok: false, text: String(e) }),
+    )
+  const change = (address: string, part: Partial<OtherProgram>) => keep(view.map((p) => (p.address === address ? { ...p, ...part } : p)))
+  const choices = (p: OtherProgram, onChange: (part: Partial<OtherProgram>) => void) => (
+    <>
+      <label className="flex flex-col gap-1 text-xs text-muted">Sent as
+        <select className={`${field} font-sans`} value={p.form} onChange={(e) => onChange({ form: e.target.value as OtherProgram["form"] })}>
+          {FORMS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+        </select>
+      </label>
+      <label className="flex flex-col gap-1 text-xs text-muted">Contacts
+        <select className={`${field} font-sans`} value={p.takes} onChange={(e) => onChange({ takes: e.target.value as OtherProgram["takes"] })}>
+          {TAKES.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+        </select>
+      </label>
+    </>
+  )
+  return (
+    <div className="flex flex-col gap-4 text-sm">
+      <p className="text-xs text-muted">Each contact that is new in this log goes to the programs that are on, once, as it is logged. Imports, corrections and deletions do not. Switch the other program's own sending to this log off, or a contact can be in one of them twice.</p>
+      {view.map((p) => (
+        <div key={p.address} role="group" aria-label={p.name} className="rounded border border-line p-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-2 font-medium">
+              <input type="checkbox" role="switch" aria-checked={p.on} checked={p.on} onChange={(e) => change(p.address, { on: e.target.checked })} />
+              {p.name}
+            </label>
+            <span className="font-mono text-xs text-muted">{p.address}</span>
+            <span className="ml-auto flex gap-1">
+              <Button size="sm" variant="outline" onClick={() => backend.tellAgain(p.address).then((text) => setSaid({ ok: true, text }), (e) => setSaid({ ok: false, text: String(e) }))}>Send the last contact</Button>
+              <Button size="sm" variant="ghost" onClick={() => keep(view.filter((o) => o.address !== p.address))}>Remove</Button>
+            </span>
+          </div>
+          <div className="mt-2 flex flex-wrap items-end gap-3">
+            {choices(p, (part) => change(p.address, part))}
+            <label className="flex h-9 items-center gap-2 text-xs"><input type="checkbox" checked={p.fromWsjtx} onChange={(e) => change(p.address, { fromWsjtx: e.target.checked })} />Also contacts WSJT-X logged</label>
+          </div>
+          <p role={p.problem ? "alert" : undefined} className={`mt-1 text-xs ${p.problem ? "text-amber" : "text-muted"}`}>{programNote(p)}</p>
+        </div>
+      ))}
+      <form aria-label="Add a program" className="flex flex-col gap-2 rounded border border-line p-2" onSubmit={(e) => {
+        e.preventDefault()
+        keep([...view, draft], () => setDraft(NEW_PROGRAM))
+      }}>
+        <h3 className="font-medium">Add a program</h3>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-xs text-muted">Name
+            <input className={`${field} w-40 font-sans`} maxLength={60} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-muted">Address and port
+            <input className={`${field} w-44`} maxLength={60} spellCheck={false} value={draft.address} onChange={(e) => setDraft({ ...draft, address: e.target.value })} />
+          </label>
+          {choices(draft, (part) => setDraft({ ...draft, ...part }))}
+          <Button size="sm" type="submit" disabled={!draft.name.trim() || !draft.address.trim()}>Add</Button>
+        </div>
+        <p className="text-xs text-muted">Use the port the other program listens on for contacts by UDP. Many use 2333 for ADIF. 127.0.0.1 is this computer. It starts switched off.</p>
+      </form>
+      {said && <p role={said.ok ? "status" : "alert"} className={`text-xs ${said.ok ? "text-muted" : "text-amber"}`}>{said.text}</p>}
+    </div>
+  )
+}

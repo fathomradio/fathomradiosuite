@@ -279,6 +279,22 @@ Every service starts off, and you choose the order.
 - A grid that is only the middle of a country or state is ignored. One worked out
   from an address is cut to four characters.
 
+## Other logging programs
+
+**Settings**, **Other logging programs…** tells programs such as a contest logger
+about each contact that is new in this log, as it is logged.
+
+- Add the program by name with the address and UDP port it listens on. Many listen
+  on 2333 for ADIF. It can be on this computer or your own network, never beyond,
+  and starts switched off.
+- **ADIF text** suits most programs. **As WSJT-X does** suits those that already
+  take contacts from WSJT-X.
+- Choose all contacts, only those of a contest, or all but those.
+- Each contact goes out once. Imports, corrections and deletions do not. Contacts
+  that WSJT-X logged are left out unless you ask, since WSJT-X can send them itself.
+- UDP gives no receipt. The window counts what was sent, and says when nothing
+  listens on this computer. **Send the last contact** tries it.
+
 ## Log files and backup
 
 **Settings**, **Log files and backup…** keeps a second copy of new contacts and
