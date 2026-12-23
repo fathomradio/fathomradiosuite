@@ -4,7 +4,7 @@
 export interface Segment { start: number; centerHz: number | null; utcMs: number | null; gainDb: number | null; lost: boolean }
 export interface Info { rate: number; format: string; sampleBytes: number; segments: Segment[] }
 
-export type Mode = "am" | "fm" | "usb" | "lsb" | "cw"
+export type Mode = "am" | "fm" | "wfm" | "usb" | "lsb" | "cw"
 export interface Receiver {
   id: number
   dialHz: number
@@ -13,6 +13,9 @@ export interface Receiver {
   squelch: boolean
   blanker: boolean
   reduceDb: number
+  /** FM broadcast: treble set for 75 µs, and no stereo. */
+  us75: boolean
+  mono: boolean
   volume: number
   muted: boolean
 }
@@ -20,6 +23,7 @@ export interface Receiver {
 export const MODES: Record<Mode, { name: string; widthHz: number }> = {
   am: { name: "AM", widthHz: 6000 },
   fm: { name: "FM", widthHz: 12500 },
+  wfm: { name: "FM broadcast", widthHz: 200000 },
   usb: { name: "USB", widthHz: 2700 },
   lsb: { name: "LSB", widthHz: 2700 },
   cw: { name: "CW", widthHz: 500 },

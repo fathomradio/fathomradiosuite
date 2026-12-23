@@ -5,6 +5,7 @@ use fathomsdr_core::{
 };
 use std::process::ExitCode;
 
+mod broadcast;
 mod live;
 mod pipe;
 mod serve;
@@ -18,6 +19,10 @@ const USAGE: &str = "Usage:
       [--publish [127.0.0.1:7311]]
   fathomsdr audio RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ:WIDTH_HZ:MODE OUT.wav
       [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
+  fathomsdr stations RECORDING.sigmf-meta [RECORDING.sigmf-data] fm|fm-200|am|am-10
+      [--bank FILE]
+  fathomsdr broadcast RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ OUT.wav
+      [--75us] [--mono]
   fathomsdr schedule RECORDING.sigmf-meta [RECORDING.sigmf-data] SCHEDULE OUT_DIR [--check]
   fathomsdr pipe RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ:WIDTH_HZ:MODE
       [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
@@ -49,6 +54,11 @@ audio writes the receiver's audio to OUT.wav and its timing to OUT.json.
 --blanker silences impulses such as ignition noise before the receiver.
 --reduce lowers steady noise in the audio by up to that many dB; 12 suits
 most listening. Both are off by default. Leave them off for a decoder.
+stations looks for broadcast stations: fm every 100 kHz, fm-200 every
+200 kHz as in the Americas, am every 9 kHz or am-10 every 10 kHz. --bank
+keeps them as memories in a new file.
+broadcast writes one FM station in stereo, or in mono when the signal is
+weak. The treble is set for 50 us; use --75us in the Americas.
 pipe writes the same audio to standard output as raw 16-bit little-endian
 mono at the audio rate, for a decoder reading standard input; messages go
 to standard error. --speed paces the output at that many times real time
@@ -92,6 +102,8 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, meta, rest @ ..] if cmd == "scan" => scan(meta, rest)?,
         [cmd, rest @ ..] if cmd == "memories" => memories(rest)?,
         [cmd, meta, rest @ ..] if cmd == "audio" => audio(meta, rest)?,
+        [cmd, meta, rest @ ..] if cmd == "stations" => broadcast::stations(meta, rest)?,
+        [cmd, meta, rest @ ..] if cmd == "broadcast" => broadcast::listen(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "pipe" => pipe::pipe(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "serve" => serve::serve(meta, rest)?,
         [cmd, from, rest @ ..] if cmd == "record" => live::record(from, rest)?,

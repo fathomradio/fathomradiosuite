@@ -1,6 +1,7 @@
 import { BUILT_IN_PALETTES, findPalette, paletteWords } from "@fathom/waterfall"
 import { useEffect, useRef, useState } from "react"
 import { COLUMNS, elapsed, fftSize, kHz, levels, LINES, lineSamples, passband, segmentAt, ticks, type Info, type Receiver, type View } from "./recording.ts"
+import { stationName, type Station } from "./stations.ts"
 import type { Workspace } from "./pkg/fathomsdr_web.js"
 
 type Props = {
@@ -13,11 +14,12 @@ type Props = {
   sample: number
   receivers: Receiver[]
   selected: number | null
+  stations: Station[]
   onPick: (offsetHz: number, sample: number) => void
 }
 
 /** Time runs down the picture, from the start of the part shown. */
-export function Waterfall({ workspace, data, info, total, view, centerHz, sample, receivers, selected, onPick }: Props) {
+export function Waterfall({ workspace, data, info, total, view, centerHz, sample, receivers, selected, stations, onPick }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const lines = useRef<(Float32Array | undefined)[]>([])
   const [palette, setPalette] = useState("ocean")
@@ -120,6 +122,14 @@ export function Waterfall({ workspace, data, info, total, view, centerHz, sample
           ))}
           {sample >= view.from && sample <= view.to && <path d={`M0 ${y(sample)}H100`} stroke="white" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
         </svg>
+        {stations.map(s => ({ ...s, left: x(s.hz - centerHz) })).filter(s => s.left > 0 && s.left < 100).map(s => {
+          const tuned = receivers.some(r => r.dialHz === s.hz)
+          return (
+            <span key={s.hz} className={`pointer-events-none absolute top-0 -translate-x-1/2 border-l px-1 text-xs whitespace-nowrap ${tuned ? "border-white bg-white text-black" : "border-white bg-black/70 text-white"}`} style={{ left: `${s.left}%` }}>
+              {stationName(s.hz)}
+            </span>
+          )
+        })}
         {info.segments.filter(s => s.start > view.from && s.start < view.to).map(s => (
           <span key={s.start} className="pointer-events-none absolute left-1 bg-black/70 px-1 text-xs text-white" style={{ top: `${y(s.start)}%` }}>
             {segmentAt(info, s.start).centerHz === null ? "New capture" : `Retuned to ${kHz(s.centerHz!)} kHz`}{s.lost ? ", samples missing before it" : ""}

@@ -6,8 +6,9 @@
 
 use fathom_dsp::Resampler;
 use fathomsdr_core::{
-    decode, BlockReader, Demod, ListenEvent, Listener, ReceiverConfig, Recording, Spectrum,
-    Squelch, VirtualReceiver,
+    decode, Block, BlockReader, BroadcastReceiver, DeEmphasis, Demod, ListenEvent, Listener,
+    ReceiverConfig, ReceiverError, Recording, Spectrum, Squelch, StationBand, StationScan,
+    VirtualReceiver,
 };
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -23,26 +24,108 @@ pub struct Workspace {
     recording: Recording,
     spectrum: Option<Spectrum>,
     receivers: Vec<Receiver>,
+    scan: Option<StationScan>,
 }
 
 struct Receiver {
     id: u32,
     settings: Settings,
-    listener: Listener,
-    audio: Vec<f32>,
+    engine: Engine,
+    /// One channel, or left and right.
+    audio: [Vec<f32>; 2],
     /// To the output rate, made when the receiver's own rate is known.
-    resampler: Option<Resampler>,
+    resamplers: [Option<Resampler>; 2],
+}
+
+enum Engine {
+    One(Box<Listener>),
+    Broadcast(Box<Station>),
+}
+
+/// An FM broadcast receiver, set up when the capture's center is known.
+struct Station {
+    dial_hz: f64,
+    de_emphasis: DeEmphasis,
+    mono: bool,
+    rx: Option<BroadcastReceiver>,
+    outside: bool,
+    pairs: Vec<[f32; 2]>,
+}
+
+impl Station {
+    fn process(&mut self, block: &Block, audio: &mut [Vec<f32>; 2]) -> Vec<ListenEvent> {
+        self.pairs.clear();
+        let done = match &mut self.rx {
+            Some(rx) => rx.process_block(block, &mut self.pairs),
+            None => {
+                let center = block.center_hz.unwrap_or(f64::NAN);
+                BroadcastReceiver::new(self.dial_hz, center, block.sample_rate, self.de_emphasis)
+                    .and_then(|mut rx| {
+                        rx.set_mono(self.mono);
+                        let done = rx.process_block(block, &mut self.pairs);
+                        self.rx = Some(rx);
+                        done
+                    })
+            }
+        };
+        for pair in &self.pairs {
+            audio[0].push(pair[0]);
+            audio[1].push(pair[1]);
+        }
+        match done {
+            Ok(()) => self.outside = false,
+            Err(error) if !self.outside => {
+                self.outside = true;
+                return vec![ListenEvent::Unavailable {
+                    at_sample: block.start_sample,
+                    error,
+                }];
+            }
+            Err(_) => {}
+        }
+        Vec::new()
+    }
 }
 
 #[derive(Clone, Copy)]
-struct Settings {
+enum Settings {
+    One(OneSettings),
+    Broadcast {
+        dial_hz: f64,
+        de_emphasis: DeEmphasis,
+        mono: bool,
+    },
+}
+
+impl Settings {
+    fn engine(self) -> Engine {
+        match self {
+            Self::One(one) => Engine::One(Box::new(one.listener())),
+            Self::Broadcast {
+                dial_hz,
+                de_emphasis,
+                mono,
+            } => Engine::Broadcast(Box::new(Station {
+                dial_hz,
+                de_emphasis,
+                mono,
+                rx: None,
+                outside: false,
+                pairs: Vec::new(),
+            })),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct OneSettings {
     config: ReceiverConfig,
     squelch: bool,
     blanker: bool,
     reduce_db: f64,
 }
 
-impl Settings {
+impl OneSettings {
     fn listener(self) -> Listener {
         let mut listener = Listener::new(self.config, self.squelch.then(|| Squelch::new(8.0, 5.0)));
         if self.blanker {
@@ -65,6 +148,7 @@ impl Workspace {
             recording,
             spectrum: None,
             receivers: Vec::new(),
+            scan: None,
         })
     }
 
@@ -163,28 +247,108 @@ impl Workspace {
         };
         VirtualReceiver::new(config, center_hz, self.recording.sample_rate)
             .map_err(|e| e.to_string())?;
-        let settings = Settings {
+        let settings = OneSettings {
             config,
             squelch,
             blanker,
             reduce_db,
         };
-        let listener = settings.listener();
-        match self.receivers.iter_mut().find(|r| r.id == id) {
-            Some(r) => {
-                r.settings = settings;
-                r.listener = listener;
-                r.resampler = None;
-            }
-            None => self.receivers.push(Receiver {
-                id,
-                settings,
-                listener,
-                audio: Vec::new(),
-                resampler: None,
-            }),
-        }
+        self.put(id, Settings::One(settings));
         Ok(())
+    }
+
+    /// Add receiver `id` for an FM broadcast station, or change it to one.
+    /// Refused when the station does not fit the capture at `center_hz`.
+    pub fn set_broadcast(
+        &mut self,
+        id: u32,
+        dial_hz: f64,
+        us75: bool,
+        mono: bool,
+        center_hz: f64,
+    ) -> Result<(), String> {
+        let de_emphasis = if us75 {
+            DeEmphasis::Us75
+        } else {
+            DeEmphasis::Us50
+        };
+        BroadcastReceiver::new(dial_hz, center_hz, self.recording.sample_rate, de_emphasis)
+            .map_err(|e: ReceiverError| e.to_string())?;
+        let settings = Settings::Broadcast {
+            dial_hz,
+            de_emphasis,
+            mono,
+        };
+        self.put(id, settings);
+        Ok(())
+    }
+
+    /// How much of the stereo receiver `id` lets through, from 0 to 1. Less
+    /// than 0 when the station sends none, or it is no broadcast receiver.
+    pub fn stereo(&self, id: u32) -> f32 {
+        let receiver = self.receivers.iter().find(|r| r.id == id);
+        let Some(Engine::Broadcast(station)) = receiver.map(|r| &r.engine) else {
+            return -1.0;
+        };
+        let stereo = station.rx.as_ref().map(BroadcastReceiver::stereo);
+        stereo.filter(|s| s.pilot).map_or(-1.0, |s| s.blend)
+    }
+
+    /// Samples that a search for stations wants.
+    pub fn scan_samples(&self) -> usize {
+        StationScan::samples_wanted(self.recording.sample_rate)
+    }
+
+    /// Get ready to search the bytes for stations around `center_hz`. `band`
+    /// is `fm`, `fm-200`, `am` or `am-10`. Returns how many places to check.
+    pub fn scan_start(
+        &mut self,
+        bytes: &[u8],
+        center_hz: f64,
+        band: &str,
+    ) -> Result<usize, String> {
+        let band = match band {
+            "fm" => StationBand::Fm100,
+            "fm-200" => StationBand::Fm200,
+            "am" => StationBand::Am9,
+            "am-10" => StationBand::Am10,
+            _ => return Err("unknown band".into()),
+        };
+        let samples = decode(self.recording.datatype, bytes).0;
+        let scan = StationScan::new(samples, center_hz, self.recording.sample_rate, band);
+        let (_, places) = scan.progress();
+        self.scan = Some(scan);
+        Ok(places)
+    }
+
+    /// Check one place: `{hz, snrDb, stereo, atCenter}`, or `null` for no
+    /// station. Empty at the end.
+    pub fn scan_step(&mut self) -> String {
+        match self.scan.as_mut().and_then(StationScan::step) {
+            None => {
+                self.scan = None;
+                String::new()
+            }
+            Some(None) => "null".into(),
+            Some(Some(s)) => json!({
+                "hz": s.hz, "snrDb": s.snr_db, "stereo": s.stereo, "atCenter": s.at_center,
+            })
+            .to_string(),
+        }
+    }
+
+    fn put(&mut self, id: u32, settings: Settings) {
+        let new = Receiver {
+            id,
+            settings,
+            engine: settings.engine(),
+            audio: Default::default(),
+            resamplers: [None, None],
+        };
+        match self.receivers.iter_mut().find(|r| r.id == id) {
+            Some(r) => *r = new,
+            None => self.receivers.push(new),
+        }
     }
 
     pub fn remove_receiver(&mut self, id: u32) {
@@ -194,9 +358,9 @@ impl Workspace {
     /// Start every receiver afresh, before playing from another place.
     pub fn restart(&mut self) {
         for r in &mut self.receivers {
-            r.listener = r.settings.listener();
-            r.audio.clear();
-            r.resampler = None;
+            r.engine = r.settings.engine();
+            r.audio = Default::default();
+            r.resamplers = [None, None];
         }
     }
 
@@ -216,32 +380,42 @@ impl Workspace {
             let block = block.map_err(|e| e.to_string())?;
             at = block.start_sample + block.samples.len() as u64;
             for r in &mut self.receivers {
-                let noticed = r
-                    .listener
-                    .process_block(&block, &mut r.audio)
-                    .map_err(|e| e.to_string())?;
+                let noticed = match &mut r.engine {
+                    Engine::One(listener) => listener
+                        .process_block(&block, &mut r.audio[0])
+                        .map_err(|e| e.to_string())?,
+                    Engine::Broadcast(station) => station.process(&block, &mut r.audio),
+                };
                 events.extend(noticed.iter().map(|event| describe(r.id, event)));
             }
         }
         Ok(Value::Array(events).to_string())
     }
 
-    /// Receiver `id`'s audio since this was last called, at `rate` Hz.
+    /// Receiver `id`'s audio since this was last called, at `rate` Hz. A
+    /// broadcast receiver gives all of the left and then all of the right.
     pub fn take_audio(&mut self, id: u32, rate: u32) -> Vec<f32> {
         let Some(r) = self.receivers.iter_mut().find(|r| r.id == id) else {
             return Vec::new();
         };
-        let native = r.listener.audio_rate().unwrap_or(0.0).round() as u32;
-        let audio = std::mem::take(&mut r.audio);
-        if native == rate {
-            return audio;
-        }
-        if r.resampler.is_none() {
-            r.resampler = Resampler::new(native, rate).ok();
-        }
+        let native = match &r.engine {
+            Engine::One(listener) => listener.audio_rate(),
+            Engine::Broadcast(station) => station.rx.as_ref().map(BroadcastReceiver::audio_rate),
+        };
+        let native = native.unwrap_or(0.0).round() as u32;
         let mut out = Vec::new();
-        if let Some(resampler) = &mut r.resampler {
-            resampler.process(&audio, &mut out);
+        for (audio, resampler) in r.audio.iter_mut().zip(&mut r.resamplers) {
+            let audio = std::mem::take(audio);
+            if native == rate {
+                out.extend(audio);
+                continue;
+            }
+            if resampler.is_none() {
+                *resampler = Resampler::new(native, rate).ok();
+            }
+            if let Some(resampler) = resampler {
+                resampler.process(&audio, &mut out);
+            }
         }
         out
     }
@@ -351,6 +525,57 @@ mod tests {
         let open_s = (at(1) - at(0)) / 24_000.0;
         assert!((whole.1.len() as f64 / 48_000.0 - open_s).abs() < 0.001);
         assert!(whole.2.len() > 2 * whole.1.len());
+    }
+
+    #[test]
+    fn a_broadcast_station_is_found_and_heard_on_two_channels() {
+        const RATE: usize = 480_000;
+        let meta = r#"{"global": {"core:datatype": "cu8", "core:sample_rate": 480000, "core:version": "1.0.0"},
+            "captures": [{"core:sample_start": 0, "core:frequency": 100000000}], "annotations": []}"#;
+        let turn = std::f64::consts::TAU;
+        let mut phase = 0.0f64;
+        let data: Vec<u8> = (0..RATE / 2)
+            .flat_map(|n| {
+                let t = n as f64 / RATE as f64;
+                let (left, theta) = (0.6 * (turn * 1_000.0 * t).sin(), turn * 19_000.0 * t);
+                let sent = left / 2.0 * (1.0 + (2.0 * theta).sin()) + 0.09 * theta.sin();
+                phase = (phase + 75_000.0 * sent / RATE as f64).fract();
+                let (sin, cos) = (turn * phase).sin_cos();
+                [cos, sin].map(|v| (127.5 + 100.0 * v).round() as u8)
+            })
+            .collect();
+        let mut w = Workspace::new(meta).unwrap();
+        assert!(w.scan_samples() <= RATE / 2);
+        assert!(w.scan_start(&data, 100.0e6, "dab").is_err());
+        assert_eq!(w.scan_step(), "", "nothing was started");
+        let places = w.scan_start(&data, 100.0e6, "fm").unwrap();
+        let steps: Vec<String> = (0..places).map(|_| w.scan_step()).collect();
+        assert_eq!(w.scan_step(), "");
+        let found: Vec<Value> = steps
+            .iter()
+            .map(|s| serde_json::from_str(s).unwrap())
+            .filter(|v: &Value| !v.is_null())
+            .collect();
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(
+            (found[0]["hz"].as_f64(), found[0]["stereo"].as_bool()),
+            (Some(100.0e6), Some(true))
+        );
+
+        assert!(w.set_broadcast(1, 100.2e6, false, false, 100.0e6).is_err());
+        w.set_broadcast(1, 100.0e6, false, false, 100.0e6).unwrap();
+        assert_eq!(w.listen(&data, 0.0).unwrap(), "[]");
+        assert!(w.stereo(1) > 0.5 && w.stereo(2) < 0.0);
+        let audio = w.take_audio(1, 48_000);
+        assert_eq!(audio.len() % 2, 0);
+        let power = |side: &[f32]| side[side.len() / 2..].iter().map(|v| v * v).sum::<f32>();
+        let (left, right) = audio.split_at(audio.len() / 2);
+        assert!(power(left) > 10.0 * power(right));
+        w.restart();
+        assert!(w.stereo(1) < 0.0 && w.take_audio(1, 48_000).is_empty());
+        w.set_receiver(1, 100.0e6, 8_000.0, "am", false, false, 0.0, 100.0e6)
+            .unwrap();
+        assert!(w.stereo(1) < 0.0);
     }
 
     #[test]

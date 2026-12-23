@@ -120,6 +120,17 @@ Both parts are for listening and are off unless asked for. A decoder does better
 
 The blanker clips the sudden start of a very strong signal, so on a clean, loud one it does more harm than good. The voice is a synthetic harmonic series, and the settings were chosen on these same signals. SNR here is not a measure of how clear speech sounds, and neither part has been tried on recorded air noise.
 
+
+## Broadcast stations
+
+`MultiplexDecoder` follows Recommendation ITU-R BS.450-4 (pilot-tone system). A second-order loop of 12 Hz locks to the 19 kHz pilot, looking at it once a millisecond through a Hann window so that the sound beside it does not count as noise. Twice its phase brings the difference signal down. De-emphasis runs before the decimation, where one pole matches the analog curve closely.
+
+FM noise grows with frequency, so the difference signal is much noisier than the sum. The blend goes from mono at a pilot 14 dB over its noise to full stereo at 30 dB, over about 0.15 s. In a test with white noise at the antenna, the hiss stays about 35 dB under full scale over that whole range. Without noise the channels are more than 34 dB apart.
+
+`StationScan` checks each channel that stands out of the noise. An FM station must keep an even level (a spread under 0.3, where noise has 0.52) and stand within 25 kHz of its channel on average. This leaves out the edges of strong neighbors. Tests space the stations as ITU-R BS.412 plans for: 7 dB between them at 300 kHz and 20 dB at 400 kHz. An AM station must show a carrier within 120 Hz of its channel that is stronger than everything around it. One right at the center of the capture is marked, as many receivers make one there themselves.
+
+Hearing one station in stereo from a 1.024 MS/s recording took 6.5% of one core of a cloud x86_64 machine. A Raspberry Pi 5 was not tested.
+
 ## Audio recordings
 
 `Listener` follows a capture block by block with one receiver and keeps its audio for recording. Without a squelch it keeps everything after the filters settle. With one, it measures the passband SNR in 20 ms windows against the `NoiseFloor`, as the scanner does, and keeps audio only while the squelch is open. The floor needs 16 spectrum frames, so a signal present from the start of a capture opens the squelch once the floor is measured. A retune, a flagged discontinuity or `mark_lost` (for a `Gap` from `Fanout`) resets the receiver and starts a new run of audio. A passband that does not fit the current capture is reported once as `Unavailable` and records nothing until the capture changes.

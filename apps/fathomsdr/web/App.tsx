@@ -5,6 +5,7 @@ import exampleData from "../examples/scan-net.sigmf-data?url"
 import { Workspace } from "./pkg/fathomsdr_web.js"
 import { Player, type Heard } from "./player.ts"
 import { elapsed, kHz, MODES, pairFiles, parseKHz, segmentAt, timePage, utcAt, zoomed, type Info, type Mode, type Receiver, type View } from "./recording.ts"
+import { BANDS, isFm, merge, readStations, saveStations, stationName, type Band, type Station } from "./stations.ts"
 import { Waterfall } from "./Waterfall.tsx"
 
 const FIELD = "h-8 rounded-md border border-line bg-abyss px-2 text-sm"
@@ -72,8 +73,12 @@ function Recording({ open }: { open: Open }) {
   const [playing, setPlaying] = useState(false)
   const [pageS, setPageS] = useState(0)
   const [span, setSpan] = useState<View>({ low: -info.rate / 2, high: info.rate / 2, from: 0, to: total })
+  const [stereo, setStereo] = useState<Record<number, number>>({})
+  const [stations, setStations] = useState(readStations)
   const ids = useRef(1)
   const player = useRef<Player | null>(null)
+  const live = useRef(receivers)
+  live.current = receivers
   const view = timePage(span, info.rate, total, sample, pageS)
   const center = segmentAt(info, sample).centerHz ?? first
 
@@ -94,10 +99,11 @@ function Recording({ open }: { open: Open }) {
       if (!p?.playing) return
       setSample(p.position())
       const events = p.due()
+      setStereo(Object.fromEntries(live.current.filter(r => r.mode === "wfm").map(r => [r.id, workspace.stereo(r.id)])))
       if (events.length > 0) setHeard(old => ({ ...old, ...Object.fromEntries(events.map(e => [e.id, e])) }))
     }, 100)
     return () => clearInterval(timer)
-  }, [playing])
+  }, [playing, workspace])
 
   const start = (at: number, list = receivers) => {
     setHeard({})
@@ -120,7 +126,8 @@ function Recording({ open }: { open: Open }) {
   /** Give the receivers to the engine. Nothing changes if one is refused. */
   const apply = (r: Receiver, list: Receiver[]) => {
     try {
-      workspace.set_receiver(r.id, r.dialHz, r.widthHz, r.mode, r.squelch, r.blanker, r.reduceDb, center)
+      if (r.mode === "wfm") workspace.set_broadcast(r.id, r.dialHz, r.us75, r.mono, center)
+      else workspace.set_receiver(r.id, r.dialHz, r.widthHz, r.mode, r.squelch, r.blanker, r.reduceDb, center)
     } catch (e) {
       setProblem(`${kHz(r.dialHz)} kHz ${MODES[r.mode].name}: ${text(e)}.`)
       return false
@@ -130,11 +137,12 @@ function Recording({ open }: { open: Open }) {
     if (playing) start(player.current?.position() ?? sample, list)
     return true
   }
-  const add = (dialHz: number) => {
-    const r: Receiver = { id: ids.current, dialHz, widthHz: MODES.am.widthHz, mode: "am", squelch: false, blanker: false, reduceDb: 0, volume: 0.5, muted: false }
+  const add = (dialHz: number, mode: Mode = "am") => {
+    const last = receivers.filter(r => r.mode === "wfm").at(-1)
+    const r: Receiver = { id: ids.current, dialHz, widthHz: MODES[mode].widthHz, mode, squelch: false, blanker: false, reduceDb: 0, us75: last?.us75 ?? false, mono: last?.mono ?? false, volume: 0.5, muted: false }
     // Near an edge or in a narrow capture, start with what fits.
     const room = 2 * (info.rate / 2 - Math.abs(dialHz - center))
-    r.widthHz = Math.max(100, Math.min(r.widthHz, Math.floor(room / 100) * 100))
+    if (mode !== "wfm") r.widthHz = Math.max(100, Math.min(r.widthHz, Math.floor(room / 100) * 100))
     if (!apply(r, [...receivers, r])) return
     ids.current += 1
     setSelected(r.id)
@@ -156,6 +164,16 @@ function Recording({ open }: { open: Open }) {
     if (selected === id) setSelected(null)
     if (playing) start(player.current?.position() ?? sample, list)
   }
+  const listenTo = (s: Station) => {
+    const mode = isFm(s.hz) ? "wfm" : "am"
+    if (chosen) change(chosen.id, { dialHz: s.hz, mode, widthHz: mode === "wfm" ? MODES.wfm.widthHz : 8000 })
+    else add(s.hz, mode)
+  }
+  const keep = (list: Station[]) => {
+    setStations(list)
+    saveStations(list)
+  }
+  const chosen = receivers.find(r => r.id === selected)
   const pick = (offset: number, at: number) => {
     const pickedCenter = segmentAt(info, at).centerHz ?? first
     if (pickedCenter !== center) {
@@ -163,11 +181,12 @@ function Recording({ open }: { open: Open }) {
       setProblem(`The recording is on ${kHz(pickedCenter)} kHz there, so playback moved to it. Click again to tune.`)
       return
     }
-    const hz = Math.round((center + offset) / 10) * 10
+    // Broadcast stations stand on whole tenths of a megahertz.
+    const step = chosen?.mode === "wfm" ? 100_000 : 10
+    const hz = Math.round((center + offset) / step) * step
     if (selected === null) add(hz)
     else change(selected, { dialHz: hz })
   }
-  const chosen = receivers.find(r => r.id === selected)
   const zoom = (factor: number) => setSpan(zoomed(span, info.rate, factor, chosen ? chosen.dialHz - center : (span.low + span.high) / 2))
   const utc = utcAt(info, sample)
   const summary = useMemo(() => `${kHz(info.rate)} kS/s, ${info.format}, ${elapsed(total, info.rate)} long, ${info.segments.length} ${info.segments.length === 1 ? "capture" : "captures"}`, [info, total])
@@ -180,7 +199,7 @@ function Recording({ open }: { open: Open }) {
           <span className="text-sm text-muted">{summary}</span>
         </div>
         <Waterfall workspace={workspace} data={data} info={info} total={total} view={view} centerHz={center} sample={sample}
-          receivers={receivers} selected={selected} onPick={pick} />
+          receivers={receivers} selected={selected} stations={stations} onPick={pick} />
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <Button size="sm" onClick={() => (playing ? stop() : start(sample))} disabled={!playing && receivers.length === 0}>{playing ? "Stop" : "Play"}</Button>
           <Button size="sm" variant="outline" onClick={() => seek((player.current?.position() ?? sample) - 5 * info.rate)}>Back 5 s</Button>
@@ -208,17 +227,94 @@ function Recording({ open }: { open: Open }) {
         {problem && <p role="alert" className="text-sm text-amber">{problem}</p>}
         {receivers.length === 0 && <p className="text-sm text-muted">Click a signal in the waterfall, or add a receiver and type its frequency.</p>}
         {receivers.map(r => (
-          <ReceiverCard key={r.id} receiver={r} selected={r.id === selected} heard={playing ? heard[r.id] : undefined}
+          <ReceiverCard key={r.id} receiver={r} selected={r.id === selected} stereo={playing ? stereo[r.id] : undefined} heard={playing ? heard[r.id] : undefined}
             onSelect={() => setSelected(r.id === selected ? null : r.id)} onChange={part => change(r.id, part)} onRemove={() => remove(r.id)} />
         ))}
+        <Stations open={open} center={center} sample={sample} stations={stations} tuned={chosen?.dialHz} onKeep={keep} onListen={listenTo} />
         <p className="text-xs text-muted">Leave noise reduction off for signals you will decode.</p>
       </section>
     </main>
   )
 }
 
-function ReceiverCard({ receiver: r, selected, heard, onSelect, onChange, onRemove }: {
-  receiver: Receiver; selected: boolean; heard: Heard | undefined
+/** Search what is around the place in the recording for broadcast stations. */
+function Stations({ open, center, sample, stations, tuned, onKeep, onListen }: {
+  open: Open; center: number; sample: number; stations: Station[]; tuned: number | undefined
+  onKeep: (list: Station[]) => void; onListen: (s: Station) => void
+}) {
+  const { workspace, data, info, total } = open
+  const [band, setBand] = useState<Band>(isFm(center) ? "fm" : "am")
+  const [done, setDone] = useState<[number, number] | null>(null)
+  const [said, setSaid] = useState("")
+  const run = useRef(0)
+  useEffect(() => () => { run.current += 1 }, [])
+  const low = center - info.rate / 2, high = center + info.rate / 2
+  const here = stations.filter(s => s.hz >= low && s.hz <= high)
+  const search = async () => {
+    const mine = (run.current += 1)
+    setSaid("")
+    try {
+      const wanted = workspace.scan_samples()
+      // From here on, or as late as this tuning still gives enough.
+      const segment = segmentAt(info, sample)
+      const end = Math.min(total, ...info.segments.filter(s => s.start > segment.start).map(s => s.start))
+      if (end - segment.start < wanted) return setSaid(`A search needs ${elapsed(wanted, info.rate)} on one frequency.`)
+      const from = Math.max(segment.start, Math.min(sample, end - wanted))
+      const bytes = new Uint8Array(await data.slice(from * info.sampleBytes, (from + wanted) * info.sampleBytes).arrayBuffer())
+      if (mine !== run.current) return
+      const places = workspace.scan_start(bytes, center, band)
+      const found: Station[] = []
+      for (let n = 1; ; n += 1) {
+        setDone([Math.min(n, places), places])
+        await new Promise(next => setTimeout(next))
+        if (mine !== run.current) return
+        const text = workspace.scan_step()
+        if (!text) break
+        const station = JSON.parse(text) as Station | null
+        if (station) found.push(station)
+      }
+      setSaid(found.length === 0 ? "No stations found." : `${found.length} found.`)
+      onKeep(merge(stations, found, low, high))
+    } catch (e) {
+      setSaid(text(e))
+    } finally {
+      if (mine === run.current) setDone(null)
+    }
+  }
+  const cancel = () => {
+    run.current += 1
+    setDone(null)
+    setSaid("Stopped. The list is as it was.")
+  }
+  return (
+    <section aria-label="Broadcast stations" className="flex flex-col gap-2 border-t border-line pt-3 text-sm">
+      <h2 className="text-base font-medium">Broadcast stations</h2>
+      <div className="flex flex-wrap items-center gap-2">
+        <select className={`${FIELD} min-w-0 flex-1`} aria-label="Stations to search for" value={band} disabled={done !== null} onChange={e => setBand(e.target.value as Band)}>
+          {Object.entries(BANDS).map(([id, b]) => <option key={id} value={id}>{b.name}</option>)}
+        </select>
+        <Button size="sm" variant="outline" onClick={() => (done ? cancel() : void search())}>{done ? "Cancel" : "Search"}</Button>
+      </div>
+      <p role="status" className="text-muted">{done ? `Checking ${done[0]} of ${done[1]}` : said}</p>
+      {here.length > 0 && (
+        <ul className="flex max-h-64 flex-col overflow-y-auto">
+          {here.map(s => (
+            <li key={s.hz}>
+              <button type="button" aria-pressed={s.hz === tuned} className={`flex w-full justify-between gap-2 rounded px-2 py-1 text-left hover:bg-line/40 ${s.hz === tuned ? "bg-line/60" : ""}`} onClick={() => onListen(s)}>
+                <span className="font-mono">{stationName(s.hz)}</span>
+                <span className="text-muted">{isFm(s.hz) ? (s.stereo ? "stereo, " : "mono, ") : s.atCenter ? "perhaps the receiver itself, " : ""}{Math.round(s.snrDb)} dB</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {here.length > 0 && <div><Button size="sm" variant="ghost" onClick={() => onKeep(merge(stations, [], low, high))}>Clear these</Button></div>}
+    </section>
+  )
+}
+
+function ReceiverCard({ receiver: r, selected, stereo, heard, onSelect, onChange, onRemove }: {
+  receiver: Receiver; selected: boolean; stereo: number | undefined; heard: Heard | undefined
   onSelect: () => void; onChange: (part: Partial<Receiver>) => void; onRemove: () => void
 }) {
   const [freq, setFreq] = useState(kHz(r.dialHz))
@@ -227,6 +323,7 @@ function ReceiverCard({ receiver: r, selected, heard, onSelect, onChange, onRemo
   useEffect(() => setWidth(String(r.widthHz)), [r.widthHz])
   const name = `Receiver ${r.id}`
   const state = heard?.state === "outside" ? "Outside this part of the recording"
+    : r.mode === "wfm" ? (stereo === undefined ? "" : stereo < 0 ? "Mono station" : r.mono ? "Stereo station, heard in mono" : stereo < 0.05 ? "Stereo station, too weak for stereo" : `Stereo, ${Math.round(100 * stereo)}%`)
     : !r.squelch ? "" : heard?.state === "open" ? `Signal, ${Math.round(heard.snrDb ?? 0)} dB over the noise` : "Waiting for a signal"
   const tune = () => {
     const hz = parseKHz(freq)
@@ -248,15 +345,25 @@ function ReceiverCard({ receiver: r, selected, heard, onSelect, onChange, onRemo
         <select className={FIELD} aria-label={`${name} mode`} value={r.mode} onChange={e => { const mode = e.target.value as Mode; onChange({ mode, widthHz: MODES[mode].widthHz }) }}>
           {Object.entries(MODES).map(([id, m]) => <option key={id} value={id}>{m.name}</option>)}
         </select>
-        <input className={`${FIELD} w-16 font-mono`} aria-label={`${name} width in hertz`} value={width} inputMode="numeric" onChange={e => setWidth(e.target.value)}
+        {r.mode !== "wfm" && <><input className={`${FIELD} w-16 font-mono`} aria-label={`${name} width in hertz`} value={width} inputMode="numeric" onChange={e => setWidth(e.target.value)}
           onBlur={widen} onKeyDown={e => e.key === "Enter" && widen()} />
-        <span>Hz</span>
+        <span>Hz</span></>}
       </div>
-      <div className="flex flex-wrap items-center gap-3">
+      {r.mode === "wfm" ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2">Treble
+            <select className={FIELD} value={r.us75 ? 75 : 50} onChange={e => onChange({ us75: e.target.value === "75" })}>
+              <option value={50}>50 µs</option>
+              <option value={75}>75 µs (Americas)</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-1"><input type="checkbox" checked={r.mono} onChange={e => onChange({ mono: e.target.checked })} /> Mono</label>
+        </div>
+      ) : <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-1"><input type="checkbox" checked={r.squelch} onChange={e => onChange({ squelch: e.target.checked })} /> Squelch</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={r.blanker} onChange={e => onChange({ blanker: e.target.checked })} /> Noise blanker</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={r.reduceDb > 0} onChange={e => onChange({ reduceDb: e.target.checked ? 12 : 0 })} /> Noise reduction</label>
-      </div>
+      </div>}
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2">Volume <input type="range" className="w-28" min={0} max={1} step={0.05} value={r.volume} onChange={e => onChange({ volume: e.target.valueAsNumber })} /></label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={r.muted} onChange={e => onChange({ muted: e.target.checked })} /> Mute</label>

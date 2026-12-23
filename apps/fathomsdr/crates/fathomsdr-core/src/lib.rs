@@ -8,6 +8,7 @@
 //! has opened, and can only change its frequency and gain.
 
 mod bank;
+mod broadcast;
 mod fanout;
 mod feed;
 mod listen;
@@ -20,11 +21,13 @@ mod samples;
 mod scan;
 mod schedule;
 mod spectrum;
+mod stations;
 mod stream;
 mod wav;
 mod writer;
 
 pub use bank::{locator, Bank, BankError, BankMemory};
+pub use broadcast::{BroadcastReceiver, DeEmphasis, MultiplexDecoder, Stereo};
 pub use fanout::{Delivery, Fanout, Subscriber};
 pub use feed::{iq_block, AudioFeed};
 pub use listen::{AudioLog, AudioSpan, ListenError, ListenEvent, Listener};
@@ -39,6 +42,7 @@ pub use schedule::{
     Conflict, Entry, Issue, Occurrence, Outcome, Schedule, ScheduleError, ScheduledRecorder,
 };
 pub use spectrum::Spectrum;
+pub use stations::{FoundStation, StationBand, StationScan};
 pub use stream::{Block, BlockReader, StreamError};
 pub use wav::WavWriter;
 pub use writer::{RecordingWriter, Tuning};

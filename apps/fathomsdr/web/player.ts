@@ -99,11 +99,14 @@ export class Player {
     const at = this.began.time + (from - this.began.sample) / this.rate
     for (const r of receivers) {
       const audio = this.workspace.take_audio(r.id, RATE)
+      const channels = r.mode === "wfm" ? 2 : 1
+      const length = Math.floor(audio.length / channels)
       const gain = this.gains.get(r.id)
-      if (audio.length === 0 || !gain) continue
-      const buffer = context.createBuffer(1, audio.length, RATE)
+      if (length === 0 || !gain) continue
+      const buffer = context.createBuffer(channels, length, RATE)
       // FM noise goes past full scale.
-      buffer.copyToChannel(Float32Array.from(audio, v => Math.max(-1, Math.min(1, v))), 0)
+      const safe = Float32Array.from(audio, v => Math.max(-1, Math.min(1, v)))
+      for (let c = 0; c < channels; c += 1) buffer.copyToChannel(safe.subarray(c * length, (c + 1) * length), c)
       const source = context.createBufferSource()
       source.buffer = buffer
       source.connect(gain)

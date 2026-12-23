@@ -20,6 +20,8 @@ Start with a documented recording format and RTL-SDR. Specify sample rate, cente
 
 Channelize independent passbands and demodulate AM, FM, SSB and CW audio using shared DSP. Add memories, scan dwell and measured signal detection. Reuse the waterfall and bounded replay. Verify tuning, dropped samples and CPU use with two carriers on desktop and Pi 5.
 
+[FM and AM broadcasts (#34)](https://github.com/fathomradio/fathomsdr/issues/34) work on recordings: stereo, and a search for stations.
+
 Receivers, memories, scanning, replay and the [app view](../README.md#app-view) work on recordings. The Pi 5 measurement is open.
 
 ## 4. Route receiver streams to CW and Digital and publish map observations

@@ -133,6 +133,19 @@ fathomsdr pipe RECORDING.sigmf-meta 7030300:500:cw --rate 48000 --speed 1 \
 
 Never name your radio's sound device there: a radio with VOX on would transmit the audio.
 
+### Listen to broadcast stations
+
+```sh
+cargo run --locked -q -p fathomsdr-cli -- stations RECORDING.sigmf-meta fm --bank stations.csv
+cargo run --locked -q -p fathomsdr-cli -- broadcast RECORDING.sigmf-meta 100100000 station.wav
+```
+
+`stations` lists the broadcast stations a recording holds: `fm` every 100 kHz, `fm-200` every 200 kHz as in the Americas, `am` every 9 kHz and `am-10` every 10 kHz. It needs 0.4 seconds on each frequency. `--bank` keeps the list as memories in a new file. A station at the very edge of the recording is left out.
+
+`broadcast` writes one FM station with its left and right sound. When the signal gets weak it goes over to mono little by little, as stereo needs a much stronger signal. `--mono` always gives mono. The treble is set for 50 µs. Use `--75us` for stations in the Americas and South Korea.
+
+The app view does the same: choose **Search** under **Broadcast stations**, then a station. The list is kept on this device. Song titles and station names (RDS) are not read yet.
+
 ### Serve I/Q and audio to other Fathom programs
 
 ```sh

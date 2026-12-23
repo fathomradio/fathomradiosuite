@@ -84,7 +84,7 @@ const MAX_TAPS: usize = 2047;
 
 /// One filter-and-decimate stage on complex samples.
 #[derive(Debug, Clone)]
-struct Stage {
+pub(crate) struct Stage {
     taps: Vec<f32>,
     /// The newest `taps.len()` samples, as a ring.
     history: Vec<Iq>,
@@ -94,7 +94,7 @@ struct Stage {
 }
 
 impl Stage {
-    fn new(
+    pub(crate) fn new(
         input_rate: f64,
         factor: usize,
         pass_hz: f64,
@@ -114,14 +114,18 @@ impl Stage {
         })
     }
 
-    fn reset(&mut self) {
+    pub(crate) fn factor(&self) -> usize {
+        self.factor
+    }
+
+    pub(crate) fn reset(&mut self) {
         self.history.fill([0.0; 2]);
         self.next = 0;
         self.phase = 0;
     }
 
     /// Take one sample; every `factor`th returns a filtered output.
-    fn push(&mut self, sample: Iq) -> Option<Iq> {
+    pub(crate) fn push(&mut self, sample: Iq) -> Option<Iq> {
         self.history[self.next] = sample;
         self.next = (self.next + 1) % self.history.len();
         self.phase += 1;
@@ -148,14 +152,14 @@ impl Stage {
 /// A complex oscillator kept as a unit phasor, renormalized now and then
 /// so rounding never changes its amplitude.
 #[derive(Debug, Clone)]
-struct Oscillator {
+pub(crate) struct Oscillator {
     phasor: [f64; 2],
     step: [f64; 2],
     count: u32,
 }
 
 impl Oscillator {
-    fn new(cycles_per_sample: f64) -> Self {
+    pub(crate) fn new(cycles_per_sample: f64) -> Self {
         let angle = std::f64::consts::TAU * cycles_per_sample;
         Self {
             phasor: [1.0, 0.0],
@@ -169,6 +173,32 @@ impl Oscillator {
         let [c, d] = self.phasor;
         let (a, b) = (f64::from(s[0]), f64::from(s[1]));
         let out = [(a * c - b * d) as f32, (a * d + b * c) as f32];
+        self.turn();
+        out
+    }
+
+    /// Its value now. Then advance it.
+    pub(crate) fn next(&mut self) -> Iq {
+        let out = self.phasor.map(|v| v as f32);
+        self.turn();
+        out
+    }
+
+    /// Jump ahead by `cycles`.
+    pub(crate) fn advance(&mut self, cycles: f64) {
+        let (f, e) = (std::f64::consts::TAU * cycles).sin_cos();
+        let [c, d] = self.phasor;
+        self.phasor = [c * e - d * f, c * f + d * e];
+    }
+
+    /// Turn at another rate from here on.
+    pub(crate) fn set_step(&mut self, cycles_per_sample: f64) {
+        let (sin, cos) = (std::f64::consts::TAU * cycles_per_sample).sin_cos();
+        self.step = [cos, sin];
+    }
+
+    fn turn(&mut self) {
+        let [c, d] = self.phasor;
         let [e, f] = self.step;
         self.phasor = [c * e - d * f, c * f + d * e];
         self.count += 1;
@@ -177,7 +207,6 @@ impl Oscillator {
             let norm = self.phasor[0].hypot(self.phasor[1]);
             self.phasor = [self.phasor[0] / norm, self.phasor[1] / norm];
         }
-        out
     }
 
     fn reset(&mut self) {
@@ -203,6 +232,8 @@ pub struct VirtualReceiver {
     /// Sum of |s|² of filtered passband samples since the last
     /// [`VirtualReceiver::take_power`], and how many.
     power_sum: f64,
+    /// Sum of |s| of the same samples.
+    level_sum: f64,
     power_count: u64,
 }
 
@@ -286,12 +317,18 @@ impl VirtualReceiver {
             carrier: 0.0,
             carrier_alpha,
             power_sum: 0.0,
+            level_sum: 0.0,
             power_count: 0,
         })
     }
 
     pub fn config(&self) -> &ReceiverConfig {
         &self.config
+    }
+
+    /// Centre of the capture it is set to, Hz.
+    pub fn center_hz(&self) -> f64 {
+        self.center_hz
     }
 
     /// Audio samples per second.
@@ -332,9 +369,15 @@ impl VirtualReceiver {
     /// in full-scale units (a full-scale carrier is 1.0). `None` when no
     /// output sample was produced.
     pub fn take_power(&mut self) -> Option<f64> {
+        self.take_level().map(|(_, power)| power)
+    }
+
+    /// Mean of |s| and of |s|², as [`VirtualReceiver::take_power`].
+    pub fn take_level(&mut self) -> Option<(f64, f64)> {
         let count = std::mem::take(&mut self.power_count);
-        let sum = std::mem::take(&mut self.power_sum);
-        (count > 0).then(|| sum / count as f64)
+        let power = std::mem::take(&mut self.power_sum);
+        let level = std::mem::take(&mut self.level_sum);
+        (count > 0).then(|| (level / count as f64, power / count as f64))
     }
 
     /// Clear every filter and the demodulator, as after a gap.
@@ -349,6 +392,7 @@ impl VirtualReceiver {
         self.previous = [0.0; 2];
         self.carrier = 0.0;
         self.power_sum = 0.0;
+        self.level_sum = 0.0;
         self.power_count = 0;
     }
 
@@ -359,7 +403,9 @@ impl VirtualReceiver {
         for stage in &mut self.stages {
             s = stage.push(s)?;
         }
-        self.power_sum += f64::from(s[0]).powi(2) + f64::from(s[1]).powi(2);
+        let power = f64::from(s[0]).powi(2) + f64::from(s[1]).powi(2);
+        self.power_sum += power;
+        self.level_sum += power.sqrt();
         self.power_count += 1;
         Some(s)
     }
@@ -452,7 +498,7 @@ impl VirtualReceiver {
 
 /// Split a decimation into stages of at most [`MAX_STAGE`], largest
 /// first, so the early stages run few taps on many samples.
-fn stage_factors(total: usize) -> Vec<usize> {
+pub(crate) fn stage_factors(total: usize) -> Vec<usize> {
     let mut primes = Vec::new();
     let mut n = total;
     let mut p = 2;
