@@ -16,10 +16,10 @@ use fathom_gateway::Gateway;
 use fathom_ipc::wsjtx::{self, WsjtxMessage};
 use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms};
 use fathom_ipc::{
-    ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, DecodeNotice, DecoderState,
-    LeaseReport, QsoNotice, QsyRequest, ReleaseReason, RigHub, RigSnapshot, RotatorState, Server,
-    Session, SpotNotice, StationReport, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant,
-    TrackingRequest, TrackingStep, VERSION,
+    ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, DecodeNotice, DecoderSetup,
+    DecoderState, LeaseReport, QsoNotice, QsyRequest, ReleaseReason, RigHub, RigSnapshot,
+    RotatorState, Server, Session, SpotNotice, StationReport, SuiteEvent, SuitePeer, TrackingEnd,
+    TrackingGrant, TrackingRequest, TrackingStep, VERSION,
 };
 use fathom_rig::ptt::Ptt;
 
@@ -268,6 +268,8 @@ impl Drop for DoneFlag {
 struct Program {
     state: DecoderState,
     heard: Instant,
+    /// Where its datagrams come from. Always loopback.
+    from: std::net::SocketAddr,
 }
 
 struct World {
@@ -926,6 +928,12 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 },
             ),
         },
+        // It fills in the program's own form and never asks it to send.
+        SuiteEvent::DecoderSetup { request } => {
+            if let Err(text) = fill_decoder(world, &request) {
+                send_one(clients, index, &SuiteEvent::Fault { text });
+            }
+        }
         SuiteEvent::Activity { ref activity } => match activity.problem() {
             None => broadcast_since(clients, &event, ApiVersion::ACTIVITY),
             Some(text) => send_one(
@@ -1372,7 +1380,7 @@ fn read_udp(world: &mut World, clients: &mut [Client]) {
                     }
                     // A datagram never tunes and never keys.
                     if let Ok(message) = wsjtx::decode(&buf[..n]) {
-                        packets.push(message);
+                        packets.push((message, from));
                     }
                 }
                 Err(err) if would_block(&err) => break,
@@ -1380,8 +1388,8 @@ fn read_udp(world: &mut World, clients: &mut [Client]) {
             }
         }
     }
-    for message in packets {
-        apply_udp(world, clients, message);
+    for (message, from) in packets {
+        apply_udp(world, clients, message, from);
     }
     world.decoders.retain(|_, program| {
         let here = program.heard.elapsed() < DECODER_GONE;
@@ -1392,7 +1400,12 @@ fn read_udp(world: &mut World, clients: &mut [Client]) {
     });
 }
 
-fn apply_udp(world: &mut World, clients: &mut [Client], message: WsjtxMessage) {
+fn apply_udp(
+    world: &mut World,
+    clients: &mut [Client],
+    message: WsjtxMessage,
+    from: std::net::SocketAddr,
+) {
     match message {
         WsjtxMessage::Status(status) => {
             broadcast(
@@ -1406,7 +1419,7 @@ fn apply_udp(world: &mut World, clients: &mut [Client], message: WsjtxMessage) {
                     source: SuitePeer::WsjtX,
                 },
             );
-            told_state(world, clients, decoder_state(status));
+            told_state(world, clients, decoder_state(status), from);
         }
         WsjtxMessage::Close { id } => {
             if let Some(program) = world.decoders.remove(&id) {
@@ -1618,10 +1631,47 @@ fn decoder_state(status: wsjtx::Status) -> DecoderState {
     }
 }
 
+/// Put a station into a decoder program's form, with its messages ready. A
+/// program that transmits, or will in its next turn, is left alone: a new
+/// call would change what goes out.
+fn fill_decoder(world: &World, request: &DecoderSetup) -> Result<(), String> {
+    if let Some(text) = request.problem() {
+        return Err(text.into());
+    }
+    let name = &request.program;
+    let (Some(program), Some(socket)) = (world.decoders.get(name), world.wsjtx.as_ref()) else {
+        return Err(format!("{name} is not running"));
+    };
+    if program.state.transmitting || program.state.tx_enabled {
+        return Err(format!("{name} is set to transmit. Stop it there first"));
+    }
+    let message = WsjtxMessage::Configure(wsjtx::Configure {
+        id: name.clone(),
+        mode: String::new(),
+        freq_tolerance: u32::MAX,
+        submode: String::new(),
+        fast_mode: false,
+        tr_period: u32::MAX,
+        rx_df: u32::MAX,
+        dx_call: request.call.to_ascii_uppercase(),
+        dx_grid: request.grid.clone(),
+        generate_messages: true,
+    });
+    wsjtx::send_message(socket, program.from, &message)
+        .map(drop)
+        .map_err(|e| format!("{name} was not reached: {e}"))
+}
+
 /// Keep a program's state, and tell the clients when it changed.
-fn told_state(world: &mut World, clients: &mut [Client], state: DecoderState) {
+fn told_state(
+    world: &mut World,
+    clients: &mut [Client],
+    state: DecoderState,
+    from: std::net::SocketAddr,
+) {
     if let Some(program) = world.decoders.get_mut(&state.program) {
         program.heard = Instant::now();
+        program.from = from;
         if program.state == state {
             return;
         }
@@ -1632,6 +1682,7 @@ fn told_state(world: &mut World, clients: &mut [Client], state: DecoderState) {
     let program = Program {
         state: state.clone(),
         heard: Instant::now(),
+        from,
     };
     world.decoders.insert(state.program.clone(), program);
     broadcast_since(

@@ -84,3 +84,43 @@ pub struct DecoderState {
     #[serde(default, skip_serializing_if = "no")]
     pub closed: bool,
 }
+
+/// Ask a decoder program to fill in a station to work, from an explicit
+/// operator action (station API 1.12). The program makes its messages ready
+/// and sends nothing: the operator starts it there. The station refuses while
+/// the program transmits or is set to.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecoderSetup {
+    /// Stable ID from the requester, the same on a retry.
+    pub request_id: String,
+    /// The program, as it names itself in its [`DecoderState`].
+    pub program: String,
+    /// The station to work.
+    pub call: String,
+    /// Its locator, when it sent one. Never looked up from the call. Without
+    /// one the program keeps what it had.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub grid: String,
+}
+
+impl DecoderSetup {
+    /// Why the request should not be sent, if anything.
+    #[must_use]
+    pub fn problem(&self) -> Option<&'static str> {
+        if [&self.request_id, &self.program, &self.call]
+            .iter()
+            .any(|field| field.trim().is_empty())
+        {
+            return Some("decoder setup needs a request_id, a program and a call");
+        }
+        let plain =
+            |text: &str, also: u8| text.bytes().all(|b| b.is_ascii_alphanumeric() || b == also);
+        if self.call.len() > 20 || !plain(&self.call, b'/') {
+            return Some("decoder setup call must be at most 20 letters, digits and slashes");
+        }
+        if ![0, 4, 6].contains(&self.grid.len()) || !plain(&self.grid, b'0') {
+            return Some("decoder setup grid must have four or six characters");
+        }
+        None
+    }
+}

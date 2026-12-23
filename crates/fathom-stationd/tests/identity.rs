@@ -6,7 +6,7 @@ use std::net::UdpSocket;
 use std::time::{Duration, Instant};
 
 use fathom_ipc::wsjtx::{self, Decode, QsoLogged, WsjtxMessage, WsjtxTime};
-use fathom_ipc::{open, ConnectOptions, Session, StationLink, SuiteEvent, SuitePeer};
+use fathom_ipc::{open, ConnectOptions, DecoderSetup, Session, StationLink, SuiteEvent, SuitePeer};
 use fathom_stationd::{start_with, Config};
 
 const TIME_ON_MS: i64 = 1_797_536_655_000; // 2026-12-17 19:44:15 UTC
@@ -231,4 +231,86 @@ fn a_decode_keeps_its_program_its_slot_and_its_mode() {
     );
     assert!(matches!(&got[1], SuiteEvent::Decode { decode } if decode.repeated));
     assert!(matches!(&got[2], SuiteEvent::DecoderState { state } if state.closed));
+}
+
+#[test]
+fn a_decoder_is_filled_in_only_while_it_is_not_set_to_transmit() {
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        wsjtx: Some("127.0.0.1:0".parse().unwrap()),
+        ..Config::default()
+    };
+    let station = start_with(config, None).unwrap();
+    let mut logger = connect(station.addr());
+    let program = UdpSocket::bind("127.0.0.1:0").unwrap();
+    program
+        .set_read_timeout(Some(Duration::from_millis(300)))
+        .unwrap();
+    let status = |tx_enabled, transmitting| {
+        let mut state = wsjtx::Status::empty("one", 14_074_000, "FT8");
+        (state.tx_enabled, state.transmitting) = (tx_enabled, transmitting);
+        let message = WsjtxMessage::Status(state);
+        wsjtx::send_message(&program, station.wsjtx_addr().unwrap(), &message).unwrap();
+    };
+    fn told<T>(logger: &mut Session, pick: impl Fn(SuiteEvent) -> Option<T>) -> T {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            assert!(Instant::now() < deadline, "not told");
+            let event = logger.recv_timeout(Duration::from_millis(50)).unwrap();
+            if let Some(found) = event.and_then(&pick) {
+                return found;
+            }
+        }
+    }
+    let state = |event| match event {
+        SuiteEvent::DecoderState { state } => Some(state),
+        _ => None,
+    };
+    let fault = |event| match event {
+        SuiteEvent::Fault { text } => Some(text),
+        _ => None,
+    };
+    let ask = |program: &str, call: &str| SuiteEvent::DecoderSetup {
+        request: DecoderSetup {
+            request_id: "s1".into(),
+            program: program.into(),
+            call: call.into(),
+            grid: "FN31".into(),
+        },
+    };
+
+    logger.send(&ask("one", "K1ABC")).unwrap();
+    assert!(told(&mut logger, fault).contains("not running"));
+
+    status(false, false);
+    told(&mut logger, state);
+    logger.send(&ask("one", "k1abc")).unwrap();
+    let (message, _) = wsjtx::recv_message(&program).unwrap();
+    let WsjtxMessage::Configure(got) = message else {
+        panic!("{message:?}")
+    };
+    assert_eq!(
+        (got.dx_call.as_str(), got.dx_grid.as_str()),
+        ("K1ABC", "FN31")
+    );
+    assert!(got.generate_messages && got.mode.is_empty());
+    assert_eq!((got.rx_df, got.tr_period), (u32::MAX, u32::MAX));
+
+    // It would change what goes out.
+    for (enabled, sending) in [(true, false), (true, true), (false, true)] {
+        status(enabled, sending);
+        told(&mut logger, state);
+        logger.send(&ask("one", "K1ABD")).unwrap();
+        assert!(told(&mut logger, fault).contains("set to transmit"));
+    }
+    status(false, false);
+    told(&mut logger, state);
+    logger.send(&ask("two", "K1ABD")).unwrap();
+    assert!(told(&mut logger, fault).contains("not running"));
+    logger.send(&ask("one", "K1 ABD")).unwrap();
+    assert!(told(&mut logger, fault).contains("letters"));
+    assert!(
+        wsjtx::recv_message(&program).is_err(),
+        "one datagram in all"
+    );
 }

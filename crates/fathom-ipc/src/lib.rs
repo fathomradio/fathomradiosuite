@@ -26,7 +26,7 @@ pub mod link;
 pub mod tracking;
 pub mod wsjtx;
 
-pub use decode::{DecodeNotice, DecoderState};
+pub use decode::{DecodeNotice, DecoderSetup, DecoderState};
 pub use diag::{
     ApiVersion, CatHealth, ClientReport, ClockReport, ClockSource, LeaseReport, StationReport,
 };
@@ -407,6 +407,13 @@ pub enum SuiteEvent {
     DecoderState {
         /// The program and its state.
         state: DecoderState,
+    },
+    /// Ask a decoder program to fill in a station to work. The station passes
+    /// it to that program only, and never while it transmits. Nothing is
+    /// sent on the air. API 1.12.
+    DecoderSetup {
+        /// Which program and station.
+        request: DecoderSetup,
     },
     /// An event from a later API this crate does not know. Never sent.
     #[serde(other)]

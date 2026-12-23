@@ -18,7 +18,7 @@ The suite check below passed all 16 scenarios on 2026-12-23 UTC on Linux x86_64 
 | Item | Version |
 | --- | --- |
 | Station protocol (`fathom_ipc::VERSION`) | `0.1.0` |
-| Station API (`ApiVersion::CURRENT`) | `1.11`; see [station-api.md](station-api.md) |
+| Station API (`ApiVersion::CURRENT`) | `1.12`; see [station-api.md](station-api.md) |
 | Frame format (`FIPC` header byte) | `1` |
 | Station port | `127.0.0.1:7311` |
 

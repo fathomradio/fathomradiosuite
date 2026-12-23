@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.11`. The minor number is a number, so `1.11` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.12`. The minor number is a number, so `1.12` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -25,6 +25,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.9 | `draft_request`; see [Draft requests](#draft-requests) |
 | 1.10 | The tracking lease (`tracking_request`, `tracking_grant`, `tracking_step`, `tracking_release`, `tracking_end`), `rotator_state`, and `tracking` and `rotator` in the diagnostics report; see [Tracking lease](#tracking-lease). `activity`; see [Activity](#activity) |
 | 1.11 | `decode` and `decoder_state`; see [Decoded text](#decoded-text) |
+| 1.12 | `decoder_setup`; see [Filling in a decoder](#filling-in-a-decoder) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`.
 
@@ -217,6 +218,23 @@ From 1.11 the station sends `{"type": "decode", "decode": {...}}` for every mess
 | `doubtful`, `playback`, `repeated` | Present and true when the decoder was not sure, the sound came from a recording, or the program sent an old decode again |
 
 `{"type": "decoder_state", "state": {...}}` says what a program is doing: `program`, `dial_hz`, `mode`, `my_call`, `my_grid`, `dx_call` and `dx_grid` (the station it is set to work), `tx_enabled`, `transmitting`, `tx_message` and `period_s`. The station sends it when it changes and after the `welcome`. `closed` is true when the program left. It is a report: nothing in it tunes, keys or asks for the lease.
+
+## Filling in a decoder
+
+From 1.12 an app can ask a decoder program to fill in a station to work with `{"type": "decoder_setup", "request": {...}}`. Send one only from an explicit operator action. Hearing or selecting a station never sends one.
+
+| Field | Meaning |
+| --- | --- |
+| `request_id` | Stable identity, required |
+| `program` | The program, required, as named in its `decoder_state` |
+| `call` | The station to work, required: at most 20 letters, digits and slashes |
+| `grid` | Its locator, four or six characters. Absent when it sent none; the program then keeps the one it had. Never looked up from the call |
+
+The station sends that program one Configure (15) datagram, at the loopback address its own datagrams come from. It sets the call and the locator and asks for the standard messages to be made. Mode, period and audio offset stay as they are. It never sends Reply (4), or Free Text (9) with `send`, which can start a transmission. Nothing goes on the air until the operator starts it in that program.
+
+The request gets a `fault` back, and the program hears nothing, when the program is not running, when it transmits or is set to transmit in its next turn, or when a field is not valid. There is no other answer. A program that took it says so in its next `decoder_state`, with the call in `dx_call`. One that is set to refuse requests stays silent.
+
+The gateway for other devices has no such request.
 
 ## CAT health
 
