@@ -22,6 +22,12 @@ export type EntryFields = {
   satellite?: string
   /** The satellite's downlink. */
   downHz?: number | null
+  /** When it began and ended, if not when it is logged. Milliseconds since 1970. */
+  startMs?: number
+  endMs?: number | null
+  /** The band, when the frequency is not known. */
+  band?: string
+  submode?: string
 }
 
 /** Tab order of the entry line, as the UI spec lists it. */
@@ -111,5 +117,7 @@ export function hasEntry(line: EntryFields): boolean {
 export function changeMode(line: EntryFields, mode: string): EntryFields {
   const previous = defaultReport(line.mode)
   const update = (report: string) => report === previous ? defaultReport(mode) : report
-  return { ...line, mode, rstSent: update(line.rstSent), rstRcvd: update(line.rstRcvd) }
+  // A submode belongs to its mode.
+  const { submode, ...rest } = line
+  return { ...rest, ...(submode && mode === line.mode && { submode }), mode, rstSent: update(line.rstSent), rstRcvd: update(line.rstRcvd) }
 }

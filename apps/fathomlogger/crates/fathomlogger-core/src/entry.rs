@@ -14,6 +14,7 @@ use crate::adif_field::AdifField;
 use crate::band::Band;
 use crate::callsign::Callsign;
 use crate::edit::{check_text, MAX_COMMENT, MAX_EXCHANGE, MAX_REPORT};
+use crate::handoff::utc_from_ms;
 use crate::mode::Mode;
 use crate::qso::{Qso, QsoId};
 use crate::refs::{parse_park_list, SummitRef};
@@ -51,12 +52,53 @@ pub struct EntryLine {
     pub satellite: Option<String>,
     /// The downlink the other station was heard on, with a satellite only.
     pub down_hz: Option<u64>,
+    /// When the contact began, in milliseconds since 1970, if that is not
+    /// when it is logged.
+    pub start_ms: Option<i64>,
+    /// When it ended. Without one, a contact with a start ended when logged.
+    pub end_ms: Option<i64>,
+    /// The band, when the frequency is not known.
+    pub band: Option<Band>,
+    /// `USB` with `SSB`, or `DMR` with `DIGITALVOICE`.
+    pub submode: Option<String>,
+}
+
+impl EntryLine {
+    /// When the contact began, given the time now.
+    fn began(&self, now: (UtcDate, UtcTime)) -> Result<(UtcDate, UtcTime), String> {
+        let Some(ms) = self.start_ms else {
+            return Ok(now);
+        };
+        let began = utc_from_ms(ms).map_err(|e| e.to_string())?;
+        // A radio's or another app's clock can be a little ahead.
+        if minutes(began) - minutes(now) > 5 {
+            return Err("the contact starts in the future".into());
+        }
+        Ok(began)
+    }
+
+    /// When it ended, for a contact with a start of its own.
+    fn ended(&self, now: (UtcDate, UtcTime)) -> Result<Option<(UtcDate, UtcTime)>, String> {
+        let began = self.began(now)?;
+        let ended = match self.end_ms {
+            Some(ms) => utc_from_ms(ms).map_err(|e| e.to_string())?,
+            None if self.start_ms.is_some() => now.max(began),
+            None => return Ok(None),
+        };
+        if ended < began {
+            return Err("the contact ends before it starts".into());
+        }
+        if minutes(ended) - minutes(now) > 5 {
+            return Err("the contact ends in the future".into());
+        }
+        Ok(Some(ended))
+    }
 }
 
 /// A field that stops the contact from logging.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EntryProblem {
-    /// `call`, `freqHz`, `mode`, `theirRef`, `myRef`, `operator` or `satellite`.
+    /// `call`, `freqHz`, `mode`, `started`, `theirRef`, `myRef`, `operator` or `satellite`.
     pub field: &'static str,
     pub message: String,
 }
@@ -138,6 +180,7 @@ pub fn check_entry(
                 message: format!("{hz} Hz is outside the amateur bands"),
             }),
         },
+        None if line.band.is_some() => check.band = line.band,
         None => check.problems.push(EntryProblem {
             field: "freqHz",
             message: "no frequency".into(),
@@ -159,6 +202,12 @@ pub fn check_entry(
         if let Err(message) = check_text(raw, max) {
             check.problems.push(EntryProblem { field, message });
         }
+    }
+    if let Err(message) = line.ended(at) {
+        check.problems.push(EntryProblem {
+            field: "started",
+            message,
+        });
     }
     for (field, raw) in [("theirRef", &line.their_ref), ("myRef", &line.my_ref)] {
         if let Err(message) = reference(raw) {
@@ -183,7 +232,7 @@ pub fn check_entry(
     };
     if let (Some(call), Some(band)) = (call, check.band) {
         let mode = Mode::parse(line.mode.trim());
-        let now = minutes(at);
+        let now = minutes(line.began(at).unwrap_or(at));
         check.dupe_of = recent
             .iter()
             .filter(|q| q.call == call && q.band == Some(band) && q.mode.as_ref() == Some(&mode))
@@ -193,7 +242,9 @@ pub fn check_entry(
             })
             .filter(|q| {
                 let then = minutes((q.qso_date, q.time_on));
-                now >= then && now - then < i64::from(dupe_minutes)
+                // A contact logged late can come before one already in the log.
+                (now >= then || line.start_ms.is_some())
+                    && (now - then).abs() < i64::from(dupe_minutes)
             })
             .find_map(|q| q.id);
     }
@@ -229,12 +280,20 @@ pub fn build_qso(
     }
     let problem = |field, message: String| EntryProblem { field, message };
     let call = Callsign::parse(line.call.trim()).map_err(|e| problem("call", e.to_string()))?;
-    let mut qso = Qso::new(call, at.0, at.1);
+    let began = line.began(at).map_err(|m| problem("started", m))?;
+    let ended = line.ended(at).map_err(|m| problem("started", m))?;
+    let mut qso = Qso::new(call, began.0, began.1);
+    qso.time_off = ended.map(|(_, time)| time);
     qso.grid = line.grid.clone();
     qso.freq_hz = line.freq_hz;
-    qso.band = line.freq_hz.and_then(Band::from_hz);
+    qso.band = line.freq_hz.and_then(Band::from_hz).or(line.band);
     qso.mode = Some(Mode::parse(line.mode.trim()));
     let text = |s: &str| (!s.trim().is_empty()).then(|| s.trim().to_string());
+    qso.submode = line
+        .submode
+        .as_deref()
+        .and_then(text)
+        .map(|s| s.to_ascii_uppercase());
     qso.rst_sent = text(&line.rst_sent);
     qso.rst_rcvd = text(&line.rst_rcvd);
     qso.stx = text(&line.exchange_sent);
@@ -268,6 +327,9 @@ pub fn build_qso(
             extra.push(AdifField::new("MY_RIG", rig));
         }
         qso.adif_fields = extra;
+    }
+    if let Some((day, _)) = ended.filter(|(day, _)| *day != began.0) {
+        qso.set_adif_value("QSO_DATE_OFF", Some(&day.to_adif()));
     }
     if let Some(name) = &line.satellite {
         let name = satellite_name(name).map_err(|m| problem("satellite", m))?;
@@ -313,6 +375,69 @@ mod tests {
         let fields: Vec<_> = problems.iter().map(|p| p.field).collect();
         assert_eq!(fields, ["rstSent", "comment"]);
         assert_eq!(problems[0].message, "at most 8 characters");
+    }
+
+    /// 2026-12-17 23:50 UTC.
+    const LATE: i64 = 1_797_551_400_000;
+
+    #[test]
+    fn a_contact_keeps_the_time_it_was_captured() {
+        let mut phone = line("K1ABC");
+        phone.mode = "SSB".into();
+        phone.submode = Some("lsb".into());
+        phone.start_ms = Some(LATE);
+        let qso = build_qso(&phone, None, at("20261218", "0005")).unwrap();
+        assert_eq!(
+            (qso.qso_date, qso.time_on),
+            at("20261217", "2350"),
+            "not when it is logged"
+        );
+        assert_eq!(qso.time_off, Some(at("20261218", "0005").1));
+        assert_eq!(qso.adif_value("QSO_DATE_OFF"), Some("20261218"));
+        assert_eq!(qso.submode.as_deref(), Some("LSB"));
+        phone.end_ms = Some(LATE + 60_000);
+        let qso = build_qso(&phone, None, at("20261218", "0005")).unwrap();
+        assert_eq!(qso.time_off, Some(at("20261217", "2351").1));
+        assert_eq!(qso.adif_value("QSO_DATE_OFF"), None);
+
+        for (began, ended) in [(LATE + 3_600_000, None), (LATE, Some(LATE - 60_000))] {
+            phone.start_ms = Some(began);
+            phone.end_ms = ended;
+            let problems = check_entry(&phone, &[], at("20261217", "2355"), 30).problems;
+            assert_eq!(problems.len(), 1);
+            assert_eq!(problems[0].field, "started");
+            assert!(build_qso(&phone, None, at("20261217", "2355")).is_err());
+        }
+        // An ordinary contact has no end, as before.
+        let plain = build_qso(&line("K1ABC"), None, at("20261217", "2355")).unwrap();
+        assert_eq!(plain.time_off, None);
+    }
+
+    #[test]
+    fn a_contact_logged_late_is_checked_at_its_own_time() {
+        let mut late = line("K1ABC");
+        late.start_ms = Some(LATE);
+        let after = [logged("K1ABC", 1, "2355")];
+        let now = at("20261218", "0100");
+        assert_eq!(check_entry(&late, &after, now, 30).dupe_of, Some(QsoId(1)));
+        late.start_ms = Some(LATE - 7_200_000);
+        assert_eq!(check_entry(&late, &after, now, 30).dupe_of, None);
+    }
+
+    #[test]
+    fn a_band_stands_in_for_an_unknown_frequency() {
+        let mut banded = line("K1ABC");
+        banded.freq_hz = None;
+        assert!(!check_entry(&banded, &[], at("20261217", "1944"), 0)
+            .problems
+            .is_empty());
+        banded.band = Some(Band::parse("40m").unwrap());
+        let qso = build_qso(&banded, None, at("20261217", "1944")).unwrap();
+        assert_eq!((qso.band, qso.freq_hz), (banded.band, None));
+        // A frequency always says more.
+        banded.freq_hz = Some(14_025_000);
+        let qso = build_qso(&banded, None, at("20261217", "1944")).unwrap();
+        assert_eq!(qso.band.map(|b| b.as_adif()), Some("20M"));
     }
 
     fn line(call: &str) -> EntryLine {

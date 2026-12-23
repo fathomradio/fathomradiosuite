@@ -11,6 +11,8 @@ import { Flag } from "./Flag.tsx"
 import { SpotMenu } from "./SpotMenu.tsx"
 import { SpotTiles } from "./SpotTiles.tsx"
 import { choiceOf, LOOKS, onRadio, readView, saveView, spotActions, TILE_ENTITY, withChoice, type Choice, type Choices, type SpotAction, type SpotView, type TileEntity } from "./spotview.ts"
+import { PinnedContact } from "./PinnedContact.tsx"
+import { capturePhone } from "./phone.ts"
 import { SortHead } from "./SortHead.tsx"
 import { LOG_COLUMNS, qslNames, sortRows, type LogColumn, type Sort } from "./sorting.ts"
 import { FilterBar } from "./FilterBar.tsx"
@@ -145,6 +147,7 @@ const KEYS: [string, string][] = [
   ["Alt+E", "Put the suggested exchange from call history into Exch rcvd"],
   ["Alt+Up / Alt+Down", "Previous and next spot"],
   ["Ctrl+Enter", "QSY to the selected spot: the radio tunes, or with no radio the frequency is copied"],
+  ["Alt+P", "Pin a phone contact: the radio's frequency and the time now"],
   ["Alt+M, right click", "What can be done with the selected spot"],
   ["Alt+S", "Switch the alert script off or on, once one is chosen"],
   ["F1 to F8", "Ask the station to send that key's message: CW for CW, a recording for phone. The logger never keys the radio"],
@@ -159,6 +162,7 @@ const THEME_KEY = "fathomlogger.theme"
 const LOG_SHOWN = 200
 const BUS_SPOTS_KEY = "fathomlogger.spots.bus"
 const KEEP_HEARD_KEY = "fathomlogger.spots.history"
+const LOCAL_TIME_KEY = "fathomlogger.pinned.times"
 const SPOT_FOLLOW_KEY = "fathomlogger.spots.follow"
 const MODE_GROUPS = ["CW", "Phone", "Digital"]
 const FIELD = "h-8 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink placeholder:text-muted"
@@ -204,6 +208,7 @@ export function App({ backend }: { backend: Backend }) {
   const [choices, setChoices] = useState<Choices>({})
   /** Only the spots, for a small window. Drafting one brings the rest back. */
   const [spotsOnly, setSpotsOnly] = useState(false)
+  const [localTime, setLocalTime] = useState(() => localStorage.getItem(LOCAL_TIME_KEY) === "local")
   const [flash, setFlash] = useState("")
   const [menu, setMenu] = useState<{ spot: RosterRow; cell: SortBy; x: number; y: number } | null>(null)
   const [rules, setRules] = useState(() => readRules(localStorage))
@@ -910,6 +915,29 @@ export function App({ backend }: { backend: Backend }) {
     setClearArmed(false)
   }
 
+  /** Pin a phone contact now, also while another mode's decoder is open. */
+  const pinPhone = () => {
+    if (capture && capture !== "manual") {
+      setStatus("Log or clear the drafted spot first")
+      return
+    }
+    if (line.startMs !== undefined) {
+      setStatus("This contact is already pinned. Its times are below the entry line")
+      return
+    }
+    const radio = satellite ? null : rigDial(bus)
+    const next = capturePhone(line, radio, Date.now())
+    setSpotsOnly(false)
+    setMapOpen(false)
+    setCapture("manual")
+    setLine(next)
+    setFreqText(formatFrequency(next.freqHz))
+    setConfirmDupe(false)
+    setClearArmed(false)
+    setStatus(radio && modeGroup(radio.mode) !== "Phone" ? `Pinned. The radio says ${radio.mode || "no mode"}, so check the mode` : "Pinned the frequency and the start")
+    focusCall()
+  }
+
   /** Hand the seat over. A pending entry is parked first, or dropped when asked. */
   const changeOperator = async (call: string, pending: "park" | "discard") => {
     const profile = info?.profile
@@ -978,6 +1006,8 @@ export function App({ backend }: { backend: Backend }) {
     }
   }
 
+  const pinPhoneRef = useRef(() => {})
+
   // Window-wide keys. Letters type into the call field unless a field has focus.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1031,6 +1061,12 @@ export function App({ backend }: { backend: Backend }) {
         setSpotSel(moveSpot(spotSel, e.key === "ArrowDown" ? 1 : -1, spots.length))
         return
       }
+      if (e.altKey && e.code === "KeyP" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault()
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || rulesOpen) return
+        if (!e.repeat) pinPhoneRef.current()
+        return
+      }
       if (e.altKey && e.code === "KeyM" && !keys && !drawer && !rulesOpen) {
         e.preventDefault()
         const row = document.querySelector('[aria-label="Spots"] [aria-selected=true], [aria-label="Spot tiles"] [aria-selected=true], [aria-label="Spots by frequency"] [aria-selected=true]')
@@ -1062,6 +1098,7 @@ export function App({ backend }: { backend: Backend }) {
     return () => window.removeEventListener("keydown", onKey)
   }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly])
 
+  pinPhoneRef.current = pinPhone
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
   const shownTiles = tilesFor(tiles, line, check?.problems.map((p) => p.field) ?? [], contest !== null, inBox)
@@ -1093,7 +1130,8 @@ export function App({ backend }: { backend: Backend }) {
                 setConfirmDupe(false)
                 setClearArmed(false)
                 setFreqText(e.target.value)
-                setLine((old) => ({ ...old, freqHz: parseFrequency(e.target.value) }))
+                const freqHz = parseFrequency(e.target.value)
+                setLine((old) => ({ ...old, freqHz, ...(freqHz !== null && old.band && { band: undefined }) }))
               }}
             />
           </label>
@@ -1123,6 +1161,7 @@ export function App({ backend }: { backend: Backend }) {
             }}>
             {capture ? "Release hold" : "Hold dial"}
           </Button>
+          <Button size="sm" variant="outline" title="Pin the radio's frequency and the time for a phone contact (Alt+P)" onClick={pinPhone}>Phone contact</Button>
           <Button size="sm" variant="outline" aria-pressed={satellite}
             title="Log contacts through a satellite, with its name and downlink"
             onClick={() => {
@@ -1222,6 +1261,34 @@ export function App({ backend }: { backend: Backend }) {
               </label>
             ))}
           </div>
+          {line.startMs !== undefined && !spotsOnly && (
+            <PinnedContact
+              line={line}
+              local={localTime}
+              field={cn(FIELD, "h-8")}
+              problem={problemFor("started")?.message}
+              onLocal={(local) => {
+                localStorage.setItem(LOCAL_TIME_KEY, local ? "local" : "utc")
+                setLocalTime(local)
+              }}
+              onLine={(next) => {
+                setConfirmDupe(false)
+                setClearArmed(false)
+                setLine(next)
+                if (next.freqHz !== line.freqHz) setFreqText(formatFrequency(next.freqHz))
+              }}
+              onMode={(mode) => {
+                setConfirmDupe(false)
+                setLine((old) => changeMode(old, mode))
+              }}
+              onUnpin={() => {
+                setConfirmDupe(false)
+                setLine(({ startMs: _, endMs: __, band: ___, submode: ____, ...rest }) => rest)
+                setStatus("The contact will be logged at the time you save it. Frequency and mode are still held")
+              }}
+              onKeyDown={onEntryKey}
+            />
+          )}
           {satellite && (
             <SatelliteFields
               name={line.satellite ?? ""}
@@ -1254,6 +1321,7 @@ export function App({ backend }: { backend: Backend }) {
             {capture && capture !== "manual" && Number.isFinite(new Date(capture.heardMs).getTime()) && (
               <span className="mr-3 font-mono text-xs text-muted">
                 Spot · {capture.call} · {capture.reporter} · {utcClock(new Date(capture.heardMs))} UTC
+                {line.startMs === undefined && <Button size="sm" variant="ghost" className="ml-1" onClick={() => setLine((old) => ({ ...old, startMs: capture.heardMs }))}>Start when heard</Button>}
               </span>
             )}
             {offeredGrid && (

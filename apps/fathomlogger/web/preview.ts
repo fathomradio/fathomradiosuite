@@ -276,6 +276,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     const call = line.call.trim()
     if (!call) out.push({ field: "call", message: "type a call" })
     else if (!CALL.test(call)) out.push({ field: "call", message: `${call} is not a callsign` })
+    if (line.freqHz === null && line.band) return out
     if (line.freqHz === null) out.push({ field: "freqHz", message: "no frequency" })
     else if (!band(line.freqHz)) out.push({ field: "freqHz", message: `${line.freqHz} Hz is outside the amateur bands` })
     if (!line.mode.trim()) out.push({ field: "mode", message: "no mode" })
@@ -319,14 +320,14 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     const p = problems(line)
     if (!contest || p.length) {
       const dupe = p.length ? null : dupeOf(line)
-      return { band: band(line.freqHz), dupe, problems: p, ready: !p.length && !dupe, contest: null }
+      return { band: band(line.freqHz) ?? line.band ?? null, dupe, problems: p, ready: !p.length && !dupe, contest: null }
     }
     const earlier = session(contest)
     const dupe = earlier.find((r) => sameSlot(r, line)) ?? null
     const mult = multiplierOf(contest, line.exchangeRcvd)
     const newMultiplier = !dupe && mult !== null && !earlier.some((r) => multiplierOf(contest, r.exchangeRcvd) === mult)
     return {
-      band: band(line.freqHz),
+      band: band(line.freqHz) ?? line.band ?? null,
       dupe,
       problems: p,
       ready: !dupe,
@@ -437,7 +438,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       const c = await check(line, contest)
       if (c.problems.length) return { kind: "refused", problem: c.problems[0] }
       if (c.dupe && !confirmDupe) return { kind: "dupe", of: c.dupe }
-      const at = now()
+      const at = line.startMs === undefined ? now() : new Date(line.startMs)
       const iso = at.toISOString()
       const row = {
         id: next++,

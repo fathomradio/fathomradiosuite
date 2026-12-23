@@ -186,6 +186,14 @@ Alerts are off until you turn them on.
 Ignored and already worked stations and your own call never alert. An alert never tunes the radio
 or changes the entry line.
 
+## Phone contacts
+
+**Phone contact**, or Alt+P, pins the radio's frequency and the time while you
+talk, also when a CW or digital app is open. Correct the start, end, band, mode
+or submode before you log it. Times can show in UTC or local time and are always
+logged in UTC. Choosing another band clears the frequency, and the contact is
+then logged with the band alone.
+
 ## Tiles and a small window
 
 **Tiles** shows the spots as small boxes, with the entity as a flag, a name or
