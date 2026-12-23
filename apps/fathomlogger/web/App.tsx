@@ -2,6 +2,8 @@ import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
 import { ALL_COUNT, countedText, readCounted, saveCounted } from "./counted.ts"
 import { inOrder, readLayout, saveLayout, type Layout } from "./columns.ts"
+import { SortHead } from "./SortHead.tsx"
+import { sortRows, type Sort } from "./sorting.ts"
 import { FilterBar } from "./FilterBar.tsx"
 import { ChaserPanel } from "./ChaserPanel.tsx"
 import { ColumnsPanel, SpotPane } from "./SpotPane.tsx"
@@ -79,7 +81,7 @@ import {
   shareBadge, shareProblem, shareSetup, spokenCode, withJoined, type Share,
 } from "./share.ts"
 import { Scorecard } from "./Scorecard.tsx"
-import { partialNote, SLOT_AWARDS, SLOT_FILTERS, slotStatus, sourceNote, slotsShown, type SlotFilter } from "./slots.ts"
+import { partialNote, SLOT_AWARDS, SLOT_FILTERS, slotQuery, slotsNamed, slotStatus, sourceNote, slotsShown, type SlotFilter } from "./slots.ts"
 import { queueLine } from "./sync.ts"
 import {
   DEFAULT_MESSAGES,
@@ -162,6 +164,9 @@ const KEYS: [string, string][] = [
 const STOP_WINDOW_MS = 60_000
 
 const THEME_KEY = "fathomlogger.theme"
+/** The most contacts the log lists at once. */
+const LOG_SHOWN = 200
+const QSL_SHORT: Record<QslSource, string> = { card: "Card", lotw: "LoTW", eqsl: "eQSL" }
 const BUS_SPOTS_KEY = "fathomlogger.spots.bus"
 const KEEP_HEARD_KEY = "fathomlogger.spots.history"
 const SPOT_FOLLOW_KEY = "fathomlogger.spots.follow"
@@ -286,7 +291,7 @@ export function App({ backend }: { backend: Backend }) {
   const checkSeq = useRef(0)
 
   const refresh = useMemo(
-    () => historySearch<Row>((q) => backend.search(q, 200), setRows, setStatus),
+    () => historySearch<Row>((q) => backend.search(q, LOG_SHOWN), setRows, setStatus),
     [backend],
   )
 
@@ -1472,6 +1477,12 @@ export function App({ backend }: { backend: Backend }) {
                 setAwards(false)
                 setContactId(id)
               }}
+              onQuery={(next) => {
+                setAwards(false)
+                setMapOpen(false)
+                setSearching(true)
+                setQuery(next)
+              }}
             />
           </Layer>
         )}
@@ -1682,9 +1693,33 @@ export function App({ backend }: { backend: Backend }) {
  * The log as a grid. Arrow keys move the selected row while it has focus;
  * Enter or a double click opens it.
  */
-function LogTable({ rows, onOpen }: { rows: Row[]; onOpen: (id: number) => void }) {
+const LOG_COLUMNS = [
+  ["date", "Date"], ["time", "UTC"], ["call", "Call"], ["band", "Band"], ["mode", "Mode"], ["mhz", "MHz"], ["rstSent", "Sent"],
+  ["rstRcvd", "Rcvd"], ["exchange", "Exch"], ["theirRef", "Ref"], ["qsl", "QSL"], ["comment", "Comment"],
+] as const
+type LogColumn = (typeof LOG_COLUMNS)[number][0]
+
+function logValue(r: Row, by: LogColumn): string | number {
+  switch (by) {
+    // A date or a time by itself would mix up the contacts of a day.
+    case "date": return `${r.date} ${r.time}`
+    case "time": return `${r.time} ${r.date}`
+    case "band": case "mhz": return Number(r.mhz) || r.band
+    case "exchange": return [r.exchangeSent, r.exchangeRcvd].filter(Boolean).join(" / ")
+    case "qsl": return qslNames(r)
+    default: return r[by]
+  }
+}
+
+const qslNames = (r: Row) => (r.confirmations ?? []).map((source) => QSL_SHORT[source] ?? source).join(" ")
+
+function LogTable({ rows: found, onOpen }: { rows: Row[]; onOpen: (id: number) => void }) {
+  const [sort, setSort] = useState<Sort<LogColumn>>(null)
+  const rows = useMemo(() => sortRows(found, sort, logValue), [found, sort])
   const [active, setActive] = useState(0)
   const onKey = (e: ReactKeyboardEvent<HTMLTableElement>) => {
+    // Enter on a heading sorts. It does not open a contact.
+    if (e.target !== e.currentTarget) return
     if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && rows[active]) {
       e.preventDefault()
       onOpen(rows[active].id)
@@ -1714,11 +1749,7 @@ function LogTable({ rows, onOpen }: { rows: Row[]; onOpen: (id: number) => void 
       >
         <thead className="sticky top-0 bg-panel text-left text-xs text-muted">
           <tr>
-            {["Date", "UTC", "Call", "Band", "Mode", "MHz", "Sent", "Rcvd", "Exch", "Ref", "Comment"].map((h) => (
-              <th key={h} scope="col" className="px-3 py-1 font-medium">
-                {h}
-              </th>
-            ))}
+            {LOG_COLUMNS.map(([by, title]) => <SortHead key={by} by={by} title={title} sort={sort} onSort={(next) => { setSort(next); setActive(0) }} className="px-3 py-1" />)}
           </tr>
         </thead>
         <tbody>
@@ -1741,11 +1772,13 @@ function LogTable({ rows, onOpen }: { rows: Row[]; onOpen: (id: number) => void 
               <td className="px-3 py-1 font-mono">{r.rstRcvd}</td>
               <td className="px-3 py-1 font-mono">{[r.exchangeSent, r.exchangeRcvd].filter(Boolean).join(" / ")}</td>
               <td className="px-3 py-1 font-mono">{r.theirRef}</td>
+              <td className="px-3 py-1 text-xs">{qslNames(r)}</td>
               <td className="px-3 py-1">{r.comment}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      {found.length >= LOG_SHOWN && <p className="px-3 py-2 text-xs text-muted">The newest {LOG_SHOWN} that match. Sorting puts only these in order.</p>}
     </div>
   )
 }
@@ -2209,7 +2242,7 @@ function CountedRule({ backend, logged, onCounted, onContact }: { backend: Backe
   )
 }
 
-function AwardsPanel({ backend, logged: saved, onContact }: { backend: Backend; logged: number; onContact: (id: number) => void }) {
+function AwardsPanel({ backend, logged: saved, onContact, onQuery }: { backend: Backend; logged: number; onContact: (id: number) => void; onQuery: (query: string) => void }) {
   // Goes up when something else counts, so every view asks again.
   const [logged, setLogged] = useState(0)
   const onCounted = useCallback(() => setLogged((n) => n + 1), [])
@@ -2275,7 +2308,7 @@ function AwardsPanel({ backend, logged: saved, onContact }: { backend: Backend; 
       ) : view === "marathon" ? (
         <MarathonTable years={years} />
       ) : view === "needed" ? (
-        <SlotList backend={backend} sources={sources} logged={logged} report={setProblem} />
+        <SlotList backend={backend} sources={sources} logged={logged} report={setProblem} onQuery={onQuery} />
       ) : !board ? (
         <p className="text-muted">Counting…</p>
       ) : view === "total" ? (
@@ -2317,7 +2350,7 @@ function AwardsPanel({ backend, logged: saved, onContact }: { backend: Backend; 
   )
 }
 
-function SlotList({ backend, sources, logged, report }: { backend: Backend; sources: QslSource[]; logged: number; report: (problem: string) => void }) {
+function SlotList({ backend, sources, logged, report, onQuery }: { backend: Backend; sources: QslSource[]; logged: number; report: (problem: string) => void; onQuery: (query: string) => void }) {
   const [award, setAward] = useState<SlotAward>("dxcc")
   const [show, setShow] = useState<SlotFilter>("needed")
   const [list, setList] = useState<AwardSlots | null>(null)
@@ -2332,7 +2365,14 @@ function SlotList({ backend, sources, logged, report }: { backend: Backend; sour
       live = false
     }
   }, [backend, award, sources, logged, report])
-  const rows = list ? slotsShown(list.slots, show) : []
+  const [find, setFind] = useState("")
+  const [sort, setSort] = useState<Sort<string>>(null)
+  const rows = !list ? [] : sortRows(slotsNamed(slotsShown(list.slots, show), find), sort, (s, by) => {
+    if (by === "name") return s.name
+    if (by === "status") return slotStatus(s)
+    const cell = s.cells[list.bands.indexOf(by)]
+    return cell === true ? "C" : cell === false ? "W" : ""
+  })
   return (
     <>
       <div className="flex flex-wrap gap-3">
@@ -2361,6 +2401,10 @@ function SlotList({ backend, sources, logged, report }: { backend: Backend; sour
             ))}
           </select>
         </label>
+        <label className="flex items-center gap-2">
+          Find
+          <input className={cn(FIELD, "w-32")} value={find} onChange={(e) => setFind(e.target.value)} />
+        </label>
       </div>
       {!list ? (
         <p className="text-muted">Counting…</p>
@@ -2375,12 +2419,10 @@ function SlotList({ backend, sources, logged, report }: { backend: Backend; sour
           {rows.length ? (
             <div className="max-h-96 overflow-auto">
               <table aria-label="Award list" className="tabular-nums whitespace-nowrap">
-                <thead className="text-left text-xs text-muted">
+                <thead className="sticky top-0 bg-panel text-left text-xs text-muted">
                   <tr>
-                    {["Name", "Status", ...list.bands].map((h) => (
-                      <th key={h} scope="col" className={`${CELL} font-medium`}>
-                        {h}
-                      </th>
+                    {[["name", "Name"], ["status", "Status"], ...list.bands.map((b) => [b, b])].map(([by, title]) => (
+                      <SortHead key={by} by={by} title={title} sort={sort} onSort={setSort} className={CELL} />
                     ))}
                   </tr>
                 </thead>
@@ -2388,7 +2430,9 @@ function SlotList({ backend, sources, logged, report }: { backend: Backend; sour
                   {rows.map((s) => (
                     <tr key={s.key} className="border-t border-line">
                       <th scope="row" className={`py-1 ${CELL} text-left font-normal`}>
-                        {s.name}
+                        {slotQuery(award, s)
+                          ? <button type="button" title="Show these contacts in the log" className="underline" onClick={() => onQuery(slotQuery(award, s)!)}>{s.name}</button>
+                          : s.name}
                       </th>
                       <td className={CELL}>{slotStatus(s)}</td>
                       {s.cells.map((c, i) => (

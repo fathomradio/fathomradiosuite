@@ -109,9 +109,15 @@ impl ContactFilter {
             Self::Dxcc(entity) => qso.dxcc.unwrap_or(0) == *entity && entity_known(qso),
             Self::State(state) => qso.state.as_deref() == Some(state.as_str()),
             Self::County(county) => qso.adif_value("CNTY").is_some_and(|whole| {
-                let whole = whole.to_ascii_uppercase();
-                let name = whole.split_once(',').map(|(_, name)| name.trim());
-                whole == *county || name == Some(county.as_str())
+                // `CT,Hartford` and `CT, Hartford` are the same county.
+                let parts = |text: &str| -> Vec<String> {
+                    let text = text.to_ascii_uppercase();
+                    text.split(',')
+                        .map(|part| part.trim().to_string())
+                        .collect()
+                };
+                let (has, wanted) = (parts(whole), parts(county));
+                has == wanted || (has.len() == 2 && has[1..] == wanted[..])
             }),
             Self::Park(park) => activity()
                 .and_then(|a| a.pota)
@@ -322,6 +328,7 @@ mod tests {
             ("state:ct", "state:ma"),
             ("county:new_haven", "county:haven"),
             ("county:ct,new_haven", "county:ma,new_haven"),
+            ("county:CT,_NEW_HAVEN", "county:ct"),
             ("park:us-9998", "mypark:us-9998"),
             ("mysummit:w1/ha-999", "summit:w1/ha-999"),
             ("sat:yes", "sat:no"),

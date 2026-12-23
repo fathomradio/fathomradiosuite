@@ -47,3 +47,18 @@ export function slotStatus(slot: AwardSlot): string {
   if (slot.confirmed) return "Confirmed"
   return slot.worked ? "Worked" : "Needed"
 }
+
+/** The rows whose name has `text` in it. */
+export function slotsNamed(slots: AwardSlot[], text: string): AwardSlot[] {
+  const wanted = text.trim().toLowerCase()
+  return wanted ? slots.filter((s) => s.name.toLowerCase().includes(wanted)) : slots
+}
+
+/** The log search that lists the contacts of a row, or null where there is none. */
+export function slotQuery(award: SlotAward, slot: AwardSlot): string | null {
+  if (!slot.worked) return null
+  const key = slot.key.replace(/ /g, "_")
+  if (award === "dxcc") return `dxcc:${key}`
+  if (award === "was") return `state:${key}`
+  return award === "counties" ? `county:${key}` : null
+}

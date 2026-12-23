@@ -108,6 +108,14 @@ Select a spot first to watch or ignore it with one click. Rules stay on this
 computer and never change the log. **Follow radio** above the list keeps it to
 the radio's band and kind of mode.
 
+## The log list
+
+Choose a heading of the log to sort by it, again to turn it around, and once
+more for the newest first. The list holds the newest 200 contacts that match the
+search, and sorting orders only those. In **Awards**, the Needed list sorts the
+same way, finds a row by name, and opens the contacts of an entity, state or
+county in the log.
+
 ## Columns
 
 **Columns…** above the spot list chooses the columns, their order and color.
