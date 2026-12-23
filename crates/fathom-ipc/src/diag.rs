@@ -48,9 +48,11 @@ impl ApiVersion {
     /// 1.11 adds [`SuiteEvent::Decode`](crate::SuiteEvent::Decode) and
     /// [`SuiteEvent::DecoderState`](crate::SuiteEvent::DecoderState).
     /// 1.12 adds [`SuiteEvent::DecoderSetup`](crate::SuiteEvent::DecoderSetup).
+    /// 1.13 adds [`SuiteEvent::VoiceState`](crate::SuiteEvent::VoiceState) and
+    /// [`SuiteEvent::VoxArm`](crate::SuiteEvent::VoxArm).
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 12,
+        minor: 13,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -102,6 +104,12 @@ impl ApiVersion {
     pub const DECODER_SETUP: Self = Self {
         major: 1,
         minor: 12,
+    };
+
+    /// The first version with the voice sender's state and voice keying.
+    pub const VOICE: Self = Self {
+        major: 1,
+        minor: 13,
     };
 
     /// `major.minor`.
@@ -403,7 +411,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.12");
+        assert_eq!(current.to_string(), "1.13");
     }
 
     #[test]

@@ -11,6 +11,7 @@ members = [
     "crates/fathom-ipc",
     "crates/fathom-stationd",
     "crates/fathom-client",
+    "crates/fathom-voice",
     "crates/fathom-stream",
     "crates/fathom-gateway",
     "crates/fathom-pairing",

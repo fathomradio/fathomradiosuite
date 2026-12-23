@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.12`. The minor number is a number, so `1.12` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.13`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -26,6 +26,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.10 | The tracking lease (`tracking_request`, `tracking_grant`, `tracking_step`, `tracking_release`, `tracking_end`), `rotator_state`, and `tracking` and `rotator` in the diagnostics report; see [Tracking lease](#tracking-lease). `activity`; see [Activity](#activity) |
 | 1.11 | `decode` and `decoder_state`; see [Decoded text](#decoded-text) |
 | 1.12 | `decoder_setup`; see [Filling in a decoder](#filling-in-a-decoder) |
+| 1.13 | `voice_state` and `vox_arm`; see [Voice sending](#voice-sending) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`.
 
@@ -115,7 +116,7 @@ From 1.7 an app can ask the station owner to send a CW message or play a recorde
 | --- | --- |
 | `request_id` | Stable identity, required. A retry keeps it |
 | `kind` | `cw` (the default) or `voice` |
-| `text` | Required, at most 200 characters, no control characters. For `cw`, the text to send with any substitution done: letters, digits, space, `.,?/=+-'():;@"!&_$`, and `<` `>` around a prosign such as `<AR>`. For `voice`, the name of a recorded message, such as `cq` |
+| `text` | Required, at most 200 characters, no control characters. For `cw`, the text to send with any substitution done: letters, digits, space, `.,?/=+-'():;@"!&_$`, and `<` `>` around a prosign such as `<AR>`. For `voice`, the name of a recorded message, such as `cq`, or `N0CALL/cq` for an operator's own |
 | `wpm` | CW speed, 5 to 60. Absent keeps the sender's own |
 | `label` | The key or button that asked, such as `F2`, for the owner's display |
 | `client` | The asking client. The station sets it from the connection and ignores what the sender wrote |
@@ -123,6 +124,46 @@ From 1.7 an app can ask the station owner to send a CW message or play a recorde
 `{"type": "message_stop", "stop": {"request_id": "..."}}` stops that request, or with no `request_id` every request from the sender. The owner stops at once and drops anything queued behind it.
 
 The station keys nothing for a request. It relays requests and stops to every client that announced 1.7 or later, including the sender. Older clients never receive them. The app that sends for the station owner decides whether to act. It takes the PTT lease like any other transmission, under the key guard and watchdog, and releases it when the message ends or stops. The station keeps no queue, so a client that connects later never sees an earlier request. An owner never resumes a message after a reconnect. A request with an empty `request_id` or `text`, text that is too long, has a control character or, for CW, has a character Morse cannot send, or a speed out of range gets a `fault` back to the sender and is relayed to no one. `MessageRequest::problem` gives the same answer before sending.
+
+## Voice sending
+
+`fathom-voice` answers `voice` message requests for the station owner. It is a client like any other: it takes the transmit lease, and the station's key guard, watchdog and passive receive apply. It runs only when the owner starts it with `--send`:
+
+```bash
+fathom-voice --devices
+fathom-voice --messages DIR --output CARD --mic CARD --send
+```
+
+`DIR/cq.wav`, or `DIR/N0CALL/cq.wav` for an operator's own, holds one channel of 16-bit sound at 8 to 48 kHz. A name has only letters, digits, `-` and `_`, so a request cannot reach another folder. Leave out `--mic` for messages only.
+
+It sends only while the radio answers and is on an amateur band in a phone mode. One message goes out at a time; a second request meanwhile is refused, not queued. It unkeys at once on a `message_stop` from the app that asked, a lease the station ends, a lost station, a failed sound card, or a change of band or mode. Nothing resumes. It never sends received sound.
+
+From 1.13 it tells what it does with `{"type": "voice_state", "state": {...}}`, on every change and at least every 5 seconds. Without one for 15 seconds, take it as gone.
+
+| Field | Meaning |
+| --- | --- |
+| `sending` | The message that goes out now. Absent for none |
+| `request_id` | The request it came from |
+| `vox` | `off`, `armed`, or `open` while a voice keys the radio |
+| `microphone` | It has a microphone, so voice keying can be armed |
+| `output` | The sound card that feeds the radio. Never play received sound there |
+| `problem` | Why the last thing asked for did not happen, or ended early |
+| `client` | The sender. The station sets it from the connection |
+
+`{"type": "vox_arm", "arm": {...}}` arms or disarms keying by voice (VOX). Send `on` only from an explicit operator action.
+
+| Field | Meaning |
+| --- | --- |
+| `on` | Arm, or disarm. Any client may disarm |
+| `renew` | True to keep it armed. Send one every 5 seconds or so. A renewal never arms what was disarmed |
+| `threshold_db` | Speech is louder than this, -60 to -3 dB. The default is -30 |
+| `hang_ms` | How long the key stays after the last word, 100 to 3000. The default is 600 |
+| `gain_db` | Gain on the microphone, -20 to 20 |
+| `client` | The asking client. The station sets it from the connection |
+
+VOX goes off by itself after 15 seconds without a renewal, after a change of band or mode, when the station is lost or ends the transmission, when the lease is refused, when a sound card fails, and when one over lasts 90 seconds. A `message_stop` without a `request_id` from the app that armed it also disarms it. The microphone stays out of a recorded message.
+
+The station relays both to clients at 1.13 or later and keys nothing for them. A value out of range gets a `fault` back to the sender. The gateway for other devices has neither.
 
 ## Draft requests
 

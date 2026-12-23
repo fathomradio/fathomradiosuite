@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: MIT
+
+//! Voice sending: the station relays its state and the arming, and keys
+//! nothing for either.
+
+use std::net::SocketAddr;
+use std::time::{Duration, Instant};
+
+use fathom_ipc::{
+    open, ConnectOptions, Session, StationLink, SuiteEvent, SuitePeer, VoiceState, VoxArm, VoxState,
+};
+use fathom_stationd::{start_with, Config};
+
+fn connect(addr: SocketAddr, client: &str) -> Session {
+    let options = ConnectOptions {
+        addr,
+        peer: SuitePeer::FathomLogger,
+        version: "0.1.0".into(),
+        client: client.into(),
+        timeout: Duration::from_secs(2),
+    };
+    match open(&options).unwrap() {
+        StationLink::Live(session) => session,
+        StationLink::Standalone { reason } => panic!("no station: {reason}"),
+    }
+}
+
+/// The first event `pick` takes, within `ms`. Nothing may be keyed meanwhile.
+fn hear<T>(session: &mut Session, ms: u64, pick: impl Fn(&SuiteEvent) -> Option<T>) -> Option<T> {
+    let until = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < until {
+        if let Some(event) = session.recv_timeout(Duration::from_millis(20)).unwrap() {
+            assert!(!matches!(event, SuiteEvent::PttState { keyed: true, .. }));
+            if let Some(found) = pick(&event) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn state_and_arming_reach_the_other_side_with_the_true_sender() {
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        ..Config::default()
+    };
+    let station = start_with(config, None).unwrap();
+    let mut logger = connect(station.addr(), "logger");
+    let mut voice = connect(station.addr(), "fathom-voice");
+
+    let armed = |arm: VoxArm| SuiteEvent::VoxArm { arm };
+    logger
+        .send(&armed(VoxArm {
+            on: true,
+            client: "someone-else".into(),
+            ..VoxArm::default()
+        }))
+        .unwrap();
+    let got = hear(&mut voice, 2_000, |e| match e {
+        SuiteEvent::VoxArm { arm } => Some(arm.clone()),
+        _ => None,
+    });
+    assert_eq!(got.unwrap().client, "logger");
+
+    voice
+        .send(&SuiteEvent::VoiceState {
+            state: VoiceState {
+                vox: VoxState::Armed,
+                ..VoiceState::default()
+            },
+        })
+        .unwrap();
+    let got = hear(&mut logger, 2_000, |e| match e {
+        SuiteEvent::VoiceState { state } => Some(state.clone()),
+        _ => None,
+    })
+    .unwrap();
+    assert_eq!(
+        (got.vox, got.client.as_str()),
+        (VoxState::Armed, "fathom-voice")
+    );
+
+    // What is out of range goes back to who sent it, and nowhere else.
+    logger
+        .send(&armed(VoxArm {
+            on: true,
+            hang_ms: 60_000,
+            ..VoxArm::default()
+        }))
+        .unwrap();
+    assert!(hear(&mut logger, 2_000, |e| matches!(
+        e,
+        SuiteEvent::Fault { .. }
+    )
+    .then_some(()))
+    .is_some());
+    assert!(
+        hear(&mut voice, 300, |e| matches!(e, SuiteEvent::VoxArm { .. })
+            .then_some(()))
+        .is_none()
+    );
+}

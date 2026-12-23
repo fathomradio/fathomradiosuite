@@ -1,0 +1,18 @@
+[package]
+name = "fathom-voice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Plays an operator's recorded messages to the radio, and opens it by voice when armed, under the station's transmit lease."
+
+[dependencies]
+fathom-audio = { workspace = true }
+fathom-client = { workspace = true }
+fathom-dsp = { path = "../fathom-dsp" }
+fathom-ipc = { workspace = true }
+fathom-rig = { workspace = true }
+
+[dev-dependencies]
+fathom-stationd = { path = "../fathom-stationd" }

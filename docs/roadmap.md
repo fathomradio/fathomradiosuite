@@ -151,6 +151,8 @@ Arbitrate transmit resources and route audio, antenna, amplifier and rotator req
 
 The station owner executes authorized SSB playback and handles the local stop control. Logger associates optional recordings with the correct QSO and keeps speech recognition local. Test simultaneous voice, CW and digital requests against a shared antenna.
 
+`fathom-voice` plays an operator's recorded messages and keys by voice while an app keeps it armed, under the station's transmit lease. It was tested with a simulated radio and simulated sound cards. A first test into a dummy load, with a real sound card and microphone, is open.
+
 ## [Wave 10 · Ship remote access, mobile operation and unified releases](https://github.com/fathomradio/fathom/issues/15)
 
 Own signed packages, remote access policy, plugin API and shared device interfaces for FathomSatellite.

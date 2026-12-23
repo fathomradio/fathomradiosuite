@@ -24,6 +24,7 @@ pub mod frame;
 pub mod hub;
 pub mod link;
 pub mod tracking;
+mod voice;
 pub mod wsjtx;
 
 pub use decode::{DecodeNotice, DecoderSetup, DecoderState};
@@ -41,6 +42,7 @@ pub use tracking::{
     ActivityNotice, Band, DialStep, PointStep, RotatorLimits, RotatorState, TrackingEnd,
     TrackingGrant, TrackingReport, TrackingRequest, TrackingStep,
 };
+pub use voice::{VoiceState, VoxArm, VoxState};
 pub use wsjtx::WsjtxMessage;
 
 use serde::{Deserialize, Serialize};
@@ -414,6 +416,19 @@ pub enum SuiteEvent {
     DecoderSetup {
         /// Which program and station.
         request: DecoderSetup,
+    },
+    /// What the program that sends an operator's voice is doing. Relayed to
+    /// 1.13 clients. API 1.13.
+    VoiceState {
+        /// What it does now.
+        state: VoiceState,
+    },
+    /// Arm or disarm voice keying (VOX) at that program, from an explicit
+    /// action of the operator. The station relays it to 1.13 clients and keys
+    /// nothing. API 1.13.
+    VoxArm {
+        /// On or off, and how it listens.
+        arm: VoxArm,
     },
     /// An event from a later API this crate does not know. Never sent.
     #[serde(other)]

@@ -964,6 +964,37 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 ApiVersion::MESSAGES,
             );
         }
+        // Relayed only, like message requests. The sender takes the lease.
+        SuiteEvent::VoiceState { mut state } => match state.problem() {
+            None => {
+                state.client = clients[index].id.clone();
+                broadcast_since(
+                    clients,
+                    &SuiteEvent::VoiceState { state },
+                    ApiVersion::VOICE,
+                );
+            }
+            Some(text) => send_one(
+                clients,
+                index,
+                &SuiteEvent::Fault {
+                    text: text.to_string(),
+                },
+            ),
+        },
+        SuiteEvent::VoxArm { mut arm } => match arm.problem() {
+            None => {
+                arm.client = clients[index].id.clone();
+                broadcast_since(clients, &SuiteEvent::VoxArm { arm }, ApiVersion::VOICE);
+            }
+            Some(text) => send_one(
+                clients,
+                index,
+                &SuiteEvent::Fault {
+                    text: text.to_string(),
+                },
+            ),
+        },
         SuiteEvent::DiagnosticsRequest { .. } => {
             let mut report = report(clients, world);
             // Leave out clients whose names the asking client cannot read.
