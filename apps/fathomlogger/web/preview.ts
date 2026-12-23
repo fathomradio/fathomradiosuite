@@ -6,6 +6,7 @@
 import type {
   AutoSend,
   ContestLogView,
+  ListView,
   ActivityRow,
   AwardBoard,
   AwardRow,
@@ -204,6 +205,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   const sent = new Map<SyncTarget, number>()
   let auto: AutoSend[] = []
   let programs: ProgramView[] = []
+  let lists: ListView[] = (["lotw", "eqsl", "clublog", "parks", "summits"] as const).map((kind) => ({ kind, rows: 0, fetchedMs: 0, fresh: false, busy: false, problem: "" }))
   let contestLog: ContestLogView = { on: false, port: 12060, radio: true, heardMs: 0, station: "", contacts: 0, problem: "" }
   const takes = (t: SyncTarget, r: Stored) => t !== "pota" || r.myRef.trim() !== ""
   const queueRow = (r: Stored, targets: Iterable<SyncTarget>) => {
@@ -894,6 +896,14 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return { reports: 1, oldestMs: Date.now() - 3_000_000 }
     },
     heardMe: async (call) => heard.filter((r) => r.call === call).map((r) => [r.heardBy.split(" ")[0]!, r.band]),
+    lists: async () => lists,
+    fetchList: async (kind) => (lists = lists.map((l) => (l.kind === kind ? { ...l, rows: 1234, fetchedMs: Date.now() } : l))),
+    readList: async () => lists,
+    forgetList: async (kind) => (lists = lists.map((l) => (l.kind === kind ? { ...l, rows: 0, fetchedMs: 0 } : l))),
+    keepListFresh: async (kind, on) => (lists = lists.map((l) => (l.kind === kind ? { ...l, fresh: on } : l))),
+    members: async (calls) => (lists.some((l) => l.kind === "lotw" && l.rows) ? Object.fromEntries(calls.filter((c) => c.startsWith("K1A")).map((c) => [c, { lotw: "2026-12-01", eqsl: true, clublog: null, oqrs: c === "K1ABC" }])) : {}),
+    askForCard: async () => { throw Error("The preview opens no pages") },
+    place: async (reference) => (reference === "W1/AA-001" ? { reference, name: "Example Peak", area: "Example Hills, Example", grid: "FN31SM", altM: 500, points: 4, bonus: 3, activations: 7, closed: false } : reference.startsWith("US-999") ? { reference, name: "Example Park", area: "US-CT", grid: "FN31SL", altM: null, points: null, bonus: null, activations: null, closed: false } : null),
     placeNames: async (references) => Object.fromEntries(references.filter((r) => r.startsWith("US-999")).map((r) => [r, "Example Park"])),
     async forgetHeard(query) {
       const gone = heardFor(query)

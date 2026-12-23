@@ -2,6 +2,7 @@
 // the radio's dial, and the spot pane. The shell keeps the link; these are
 // the small rules the page applies to what it reports.
 
+import type { Member } from "./api.ts"
 import type { Activation } from "./activations.ts"
 
 export type RigView = { freqHz: number; mode: string; stale: boolean }
@@ -35,6 +36,8 @@ export type SpotRow = {
   prefix?: string | null
   reporterContinent?: string | null
   reporterZone?: number | null
+  /** What the public lists say of the call. */
+  member?: Member
   /** The parks and summit the station says it is at. */
   activations: Activation[]
 }

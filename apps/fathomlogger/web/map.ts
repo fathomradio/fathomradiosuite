@@ -1,10 +1,14 @@
 import { buildStationList, type MapObservation } from "@fathom/map/stations"
 import { parseLocator } from "@fathom/map/geo"
 import type { Row, QslSource } from "./api.ts"
+import { placeGrid } from "./activations.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
 
 /** Said of a spot that is placed by an earlier contact, since it may be elsewhere today. */
 export const FROM_LOG = "grid from your log"
+
+/** Said of a spot placed by the park or summit it named. */
+export const FROM_PLACE = "grid of the park or summit"
 
 export function logMap(contacts: Row[], spots: SpotRow[], sources: QslSource[], grid: string | null | undefined, now: number) {
   const home = grid ? parseLocator(grid)?.center : undefined
@@ -22,8 +26,8 @@ export function logMap(contacts: Row[], spots: SpotRow[], sources: QslSource[], 
   for (const spot of spots) {
     observations.push({
       sourceId: spotKey(spot), layer: "spots", label: spot.call, observedAt: spot.heardMs,
-      locator: spot.grid || spot.logGrid || undefined, frequencyHz: spot.freqHz,
-      source: [spot.reporter, ...(!spot.grid && spot.logGrid ? [FROM_LOG] : []), ...spot.activations.map((a) => a.reference ?? a.program)].join(", "),
+      locator: spot.grid || placeGrid(spot) || spot.logGrid || undefined, frequencyHz: spot.freqHz,
+      source: [spot.reporter, ...(placeGrid(spot) ? [FROM_PLACE] : !spot.grid && spot.logGrid ? [FROM_LOG] : []), ...spot.activations.map((a) => a.reference ?? a.program)].join(", "),
     })
   }
   return { home, rows: buildStationList(observations, { home, now, freshSeconds: 1800 }) }

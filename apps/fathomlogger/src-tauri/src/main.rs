@@ -8,6 +8,7 @@ mod bus;
 mod cluster;
 mod contestlog;
 mod desk;
+mod lists;
 mod live;
 mod logfiles;
 mod lookup;
@@ -875,7 +876,90 @@ fn place_names(
     desk: State<'_, Arc<Desk>>,
     references: std::collections::BTreeSet<String>,
 ) -> std::collections::BTreeMap<String, String> {
-    desk.place_names(references)
+    let named = desk.place_names(references);
+    named.into_iter().map(|(r, (name, _))| (r, name)).collect()
+}
+
+#[tauri::command]
+fn lists(desk: State<'_, Arc<Desk>>) -> Vec<lists::ListView> {
+    desk.lists.view()
+}
+
+#[tauri::command(async)]
+fn fetch_list(
+    desk: State<'_, Arc<Desk>>,
+    kind: lists::Kind,
+) -> Result<Vec<lists::ListView>, String> {
+    desk.lists.fetch(kind, desk::now_ms())?;
+    Ok(desk.lists.view())
+}
+
+/// Take a list from a file the operator picks.
+#[tauri::command(async)]
+fn read_list(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    kind: lists::Kind,
+) -> Result<Vec<lists::ListView>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("The list, as its site gives it")
+        .blocking_pick_file();
+    if let Some(file) = picked {
+        let file = file.into_path().map_err(|e| e.to_string())?;
+        desk.lists.read(kind, &file, desk::now_ms())?;
+    }
+    Ok(desk.lists.view())
+}
+
+#[tauri::command(async)]
+fn forget_list(
+    desk: State<'_, Arc<Desk>>,
+    kind: lists::Kind,
+) -> Result<Vec<lists::ListView>, String> {
+    desk.lists.forget(kind)?;
+    Ok(desk.lists.view())
+}
+
+#[tauri::command]
+fn keep_list_fresh(
+    desk: State<'_, Arc<Desk>>,
+    kind: lists::Kind,
+    on: bool,
+) -> Result<Vec<lists::ListView>, String> {
+    desk.lists.set_fresh(kind, on)?;
+    Ok(desk.lists.view())
+}
+
+/// Open Club Log's page for card requests in the browser. The page can name
+/// only a call, never an address.
+#[tauri::command]
+fn ask_for_card(app: tauri::AppHandle, call: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let call = fathomlogger_core::Callsign::parse(&call).map_err(|e| e.to_string())?;
+    let page = format!(
+        "https://clublog.org/logsearch/{}",
+        call.as_str().replace('/', "%2F")
+    );
+    app.opener()
+        .open_url(page, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// What the lists say of each call.
+#[tauri::command]
+fn members(
+    desk: State<'_, Arc<Desk>>,
+    calls: Vec<String>,
+) -> std::collections::HashMap<String, lists::Member> {
+    desk.lists.members(&calls)
+}
+
+#[tauri::command]
+fn place(desk: State<'_, Arc<Desk>>, reference: String) -> Option<lists::Place> {
+    desk.lists.place(&reference, &desk::now().0.to_adif())
 }
 
 #[tauri::command(async)]
@@ -1192,6 +1276,7 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(desk.clone())
         .manage(link)
         .manage(script::Script::open(
@@ -1217,6 +1302,10 @@ fn main() {
                         sender.state::<uploads::Uploads>(),
                     );
                     auto.tick(&desk, &uploads, desk::now_ms());
+                    if let Some(kind) = desk.lists.due(desk::now_ms()) {
+                        // Why it failed is kept for the window.
+                        let _ = desk.lists.fetch(kind, desk::now_ms());
+                    }
                 }
             });
             let app = app.handle().clone();
@@ -1366,6 +1455,14 @@ fn main() {
             fetch_reception,
             heard_me,
             place_names,
+            lists,
+            fetch_list,
+            read_list,
+            forget_list,
+            keep_list_fresh,
+            members,
+            place,
+            ask_for_card,
             forget_heard,
             qsy
         ])

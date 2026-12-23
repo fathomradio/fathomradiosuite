@@ -287,6 +287,22 @@ Every service starts off, and you choose the order.
 - A grid that is only the middle of a country or state is ignored. One worked out
   from an address is cut to four characters.
 
+## Lists of users, parks and summits
+
+**Settings** can fetch five public lists: LoTW users, eQSL members (AG), Club Log
+users, parks and summits. Each is fetched from its own site when you press
+**Fetch**, or read from a file you already have, and kept on this computer for when
+you are offline. Tick **Fetch again each week** to keep one fresh. Nothing about you
+is sent.
+
+- The entry line shows how a station confirms and when it last uploaded, and the
+  name, height, points, region and grid of its park or summit with your history there.
+- **Rules…** can keep the spot list to stations that use LoTW, with a recent upload
+  if you like, use eQSL, or take card requests. The **Confirms by** column shows them.
+- A spot with no grid is placed by its park or summit, and says so.
+- An opened contact with a station that takes requests through Club Log's OQRS has
+  **Ask for a card…**. It opens Club Log in your browser, where you ask yourself.
+
 ## Other logging programs
 
 **Settings**, **Other logging programs…** tells programs such as a contest logger

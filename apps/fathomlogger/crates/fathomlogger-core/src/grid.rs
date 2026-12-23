@@ -16,6 +16,31 @@ impl Grid {
         }
     }
 
+    /// The subsquare that holds a point, in degrees north and east.
+    pub fn at(lat: f64, lon: f64) -> Option<Self> {
+        if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+            return None;
+        }
+        // The pole and the date line belong to the last square before them.
+        let (x, y) = (
+            ((lon + 180.0) * 12.0).floor().clamp(0.0, 4319.0) as u32,
+            ((lat + 90.0) * 24.0).floor().clamp(0.0, 4319.0) as u32,
+        );
+        let letter = |n: u32| char::from(b'A' + n as u8);
+        let digit = |n: u32| char::from(b'0' + n as u8);
+        let text: String = [
+            letter(x / 240),
+            letter(y / 240),
+            digit(x / 24 % 10),
+            digit(y / 24 % 10),
+            letter(x % 24),
+            letter(y % 24),
+        ]
+        .iter()
+        .collect();
+        Self::parse(&text).ok()
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -96,6 +121,23 @@ mod tests {
     fn accepts_field_and_subsquare() {
         assert_eq!(Grid::parse("fn31").unwrap().as_str(), "FN31");
         assert_eq!(Grid::parse("FN31pr").unwrap().square(), "FN31");
+    }
+
+    #[test]
+    fn a_point_has_a_subsquare_and_its_middle_leads_back() {
+        for (lat, lon, grid) in [
+            (41.5, -72.5, "FN31SM"),
+            (-33.9, 18.4, "JF96EC"),
+            (90.0, 180.0, "RR99XX"),
+            (-90.0, -180.0, "AA00AA"),
+        ] {
+            let found = Grid::at(lat, lon).unwrap();
+            assert_eq!(found.as_str(), grid);
+            let (lat, lon) = found.centre();
+            assert_eq!(Grid::at(lat, lon), Some(found));
+        }
+        assert_eq!(Grid::at(91.0, 0.0), None);
+        assert_eq!(Grid::at(f64::NAN, 0.0), None);
     }
 
     #[test]

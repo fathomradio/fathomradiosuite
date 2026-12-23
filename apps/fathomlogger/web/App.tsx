@@ -70,6 +70,7 @@ import {
   type LiveView,
   type SharedLog,
   type ShareView,
+  type Member,
   type SyncTarget,
   type TargetView,
   type Unsent,
@@ -127,7 +128,8 @@ import { AlertsPanel } from "./AlertsPanel.tsx"
 import { alertText, choiceFor, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { ScopedRules } from "./ScopedRules.tsx"
 import { applyRules, heardBy, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow, addIgnore, addWatch, ownFor, type RuleSet } from "./rules.ts"
-import { parkSpotFor, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
+import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
+import { parkSpotFor, placeGrid, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
 import { modeGroup, dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
 import { parseLocator } from "@fathom/map/geo"
 import {
@@ -272,10 +274,20 @@ export function App({ backend }: { backend: Backend }) {
     backend.heardMe(ownCall).then((list) => live && setReportedMe(list), () => {})
     return () => { live = false }
   }, [backend, ownCall, minuteNow, activity])
+  // Who uses LoTW and the rest, by the lists in Settings.
+  const [membership, setMembership] = useState<Record<string, Member>>({})
+  const spottedCalls = useMemo(() => [...new Set(bus.spots.map((s) => s.call))].sort().join(" "), [bus.spots])
+  useEffect(() => {
+    if (!spottedCalls) return setMembership({})
+    let live = true
+    backend.members(spottedCalls.split(" ")).then((m) => live && setMembership(m), () => {})
+    return () => { live = false }
+  }, [backend, spottedCalls, drawer])
+  const listed = useMemo(() => bus.spots.map((s) => (membership[s.call] ? { ...s, member: membership[s.call] } : s)), [bus.spots, membership])
   const heardOwn = useMemo(() => heardBy(ownCall, reportedMe, bus.spots, Date.now()), [ownCall, reportedMe, bus.spots, minuteNow])
   const roster = useMemo(
-    () => applyRules(rules, bus.spots, line.call, today(), ownCall, Date.now(), ownEntity, (s, confirmed) => goalsFor(s, tracked, confirmed), heardOwn),
-    [rules, bus.spots, line.call, ownCall, ownEntity, minuteNow, tracked, heardOwn],
+    () => applyRules(rules, listed, line.call, today(), ownCall, Date.now(), ownEntity, (s, confirmed) => goalsFor(s, tracked, confirmed), heardOwn),
+    [rules, listed, line.call, ownCall, ownEntity, minuteNow, tracked, heardOwn],
   )
   const [alerts, setAlerts] = useState(() => readAlerts(localStorage))
   const [notices, setNotices] = useState<Notice[]>([])
@@ -909,7 +921,7 @@ export function App({ backend }: { backend: Backend }) {
       case "map":
         setSpotsOnly(false)
         setMapOpen(true)
-        if (!spot.grid && !spot.logGrid) setStatus(`${spot.call} gave no grid, so it is in the map's list but not on the map`)
+        if (!spot.grid && !placeGrid(spot) && !spot.logGrid) setStatus(`${spot.call} gave no grid, so it is in the map's list but not on the map`)
         return
       case "aim":
         backend.pointAntenna(spot.call, action.azimuth, action.longPath).then(
@@ -1566,6 +1578,7 @@ export function App({ backend }: { backend: Backend }) {
           {!spotsOnly && lookup !== null && lookup.on.length > 0 && looksWhole(line.call) && (
             <StationFound found={found} looking={looking} onLookUp={() => lookUp(found !== null)} />
           )}
+          {!spotsOnly && <ListedLine backend={backend} call={line.call} reference={line.theirRef} renew={drawer} />}
           {!spotsOnly && messageKindFor(line.mode) && (
             <p className="mt-1 font-mono text-xs text-muted" aria-label="Function keys">
               {keyStrip(messages[messageKindFor(line.mode)!])}
@@ -1975,6 +1988,7 @@ export function App({ backend }: { backend: Backend }) {
               Keep spotted stations and file transfers for 90 days, on this computer only
             </label>
             <ClusterSettings backend={backend} cluster={bus.cluster} />
+            <ListsSection backend={backend} />
             {lookup && <LookupSection backend={backend} settings={lookup} onSettings={setLookup} onSaid={setStatus} />}
             <SyncSection backend={backend} own={info?.profile?.call ?? ""} logged={rows.length} onSaid={setStatus} />
             <TilesSection tiles={tiles} onChange={(next) => {
@@ -4643,6 +4657,7 @@ function ContactPanel({
       }}
     >
       {lookup && looksWhole(view.edit.call) && <CallStation key={view.edit.call} backend={backend} call={view.edit.call} />}
+      <CardRequest key={`card-${view.edit.call}`} backend={backend} call={view.edit.call} />
       <div role="group" aria-label="Fields" className="flex gap-1">
         {CONTACT_TABS.map((t, i) => (
           <Button key={t.label} type="button" size="sm" variant={i === tab ? "default" : "outline"} aria-pressed={i === tab} onClick={() => setTab(i)}>{t.label}</Button>

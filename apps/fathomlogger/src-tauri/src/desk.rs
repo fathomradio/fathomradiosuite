@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::lists::Lists;
 use crate::logfiles::{self, FilesView, LogFile, LogFiles, Moment};
 use crate::lookup::Lookups;
 use crate::relay::{Origin, Relay};
@@ -232,6 +233,8 @@ pub struct Desk {
     sharing: Mutex<()>,
     /// Other logging programs that are told about new contacts.
     pub relay: Relay,
+    /// Who uses which service, and the parks and summits.
+    pub lists: Lists,
     /// Who calls belong to, from the lookup services.
     pub lookups: Lookups,
     /// Other programs' logs, and the backup of new contacts.
@@ -1330,6 +1333,7 @@ impl Desk {
             sync: Mutex::new(None),
             sharing: Mutex::new(()),
             relay: Relay::open(path),
+            lists: Lists::open(path),
             lookups: Lookups::open(path),
             log_files: Mutex::new(LogFiles::open(path)),
         })
@@ -3363,13 +3367,19 @@ impl Desk {
             .collect())
     }
 
-    /// The names of parks and summits in the operator's own lists.
-    pub fn place_names(&self, references: BTreeSet<String>) -> BTreeMap<String, String> {
+    /// The names of parks and summits, from the operator's own lists or the
+    /// ones fetched, with the grid where a list gives a position.
+    pub fn place_names(
+        &self,
+        references: BTreeSet<String>,
+    ) -> BTreeMap<String, (String, Option<String>)> {
         references
             .into_iter()
             .filter_map(|r| {
-                let name = self.logbook.place_name(&r).ok()??;
-                Some((r, name))
+                let listed = self.lists.place(&r, "");
+                let own = self.logbook.place_name(&r).ok().flatten();
+                let name = own.or_else(|| Some(listed.as_ref()?.name.clone()))?;
+                Some((r, (name, listed.and_then(|p| p.grid))))
             })
             .collect()
     }

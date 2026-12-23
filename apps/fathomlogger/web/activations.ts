@@ -6,6 +6,8 @@ export type Activation = {
   reference: string | null
   /** From the operator's own park or summit list. */
   name: string | null
+  /** Where the lists place it. The station did not say this itself. */
+  grid?: string | null
   status: "new" | "before" | "elsewhere" | "today" | "unknown"
 }
 
@@ -43,6 +45,10 @@ export function shows(show: Show, spot: { needs: string[]; watched: string[]; ac
   if (show === "needed") return spot.needs.length > 0 || spot.watched.length > 0
   return show === "all" || spot.activations.length > 0
 }
+
+/** The grid of a listed park or summit the station says it is at, for one that gave none. */
+export const placeGrid = (s: { grid?: string | null; activations: Activation[] }): string | null =>
+  s.grid ? null : s.activations.find((a) => a.grid)?.grid ?? null
 
 /** A spot the operator may send for a park just worked. Nothing is sent until they press it. */
 export type ParkSpot = { call: string; hz: number; reference: string; note: string; key: string; untilMs: number }

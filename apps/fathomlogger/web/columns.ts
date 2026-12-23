@@ -3,6 +3,7 @@
 
 import { parseLocator, path, type LatLon } from "@fathom/map/geo"
 
+import { placeGrid } from "./activations.ts"
 import type { SpotRow } from "./bus.ts"
 import { callsCq, type Feed, type RosterRow } from "./rules.ts"
 
@@ -18,6 +19,7 @@ export const COLUMNS = [
   ["itu", "ITU zone"],
   ["prefix", "Prefix"],
   ["grid", "Grid"],
+  ["services", "Confirms by"],
   ["km", "km"],
   ["bearing", "Bearing"],
   ["spotter", "Heard by"],
@@ -109,13 +111,18 @@ export function columnsFor(layout: Layout, spots: readonly SpotRow[]): Column[] 
   return layout.order.filter((c) => layout.shown.includes(c) || needed(c))
 }
 
-/** Range and bearing from the operator's grid, by the grid the spot gave. */
+/** Range and bearing from the operator's grid, by the grid the spot gave, or else its listed park or summit. */
 export function reach(s: SpotRow, home: LatLon | null): { km: number; bearing: number | null } | null {
-  const there = s.grid ? parseLocator(s.grid)?.center : undefined
+  const grid = s.grid ?? placeGrid(s)
+  const there = grid ? parseLocator(grid)?.center : undefined
   if (!home || !there) return null
   const way = path(home, there)
   return { km: Math.round(way.distanceKm), bearing: way.bearing === undefined ? null : Math.round(way.bearing) % 360 }
 }
+
+/** `LoTW eQSL OQRS`, by the public lists. */
+export const services = (s: Pick<SpotRow, "member">): string =>
+  [s.member?.lotw && "LoTW", s.member?.eqsl && "eQSL", s.member?.oqrs && "OQRS"].filter(Boolean).join(" ")
 
 /** What a column says about a spot, as a number or text to compare. Null has nothing to say. */
 function weight(s: RosterRow, by: SortBy, home: LatLon | null): number | string | null {
@@ -130,7 +137,8 @@ function weight(s: RosterRow, by: SortBy, home: LatLon | null): number | string 
     case "zone": return s.cqZone ?? null
     case "itu": return s.ituZone ?? null
     case "prefix": return s.prefix ?? null
-    case "grid": return s.grid ?? null
+    case "grid": return s.grid ?? placeGrid(s)
+    case "services": return services(s) || null
     case "km": return reach(s, home)?.km ?? null
     case "bearing": return reach(s, home)?.bearing ?? null
     case "spotter": return s.reporter

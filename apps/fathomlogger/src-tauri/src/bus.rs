@@ -176,6 +176,8 @@ pub struct ActivationRow {
     pub reference: Option<String>,
     /// From the operator's own park or summit list.
     pub name: Option<String>,
+    /// Where the lists place it. The station did not say this itself.
+    pub grid: Option<String>,
     /// `new`, `before`, `elsewhere`, `today` or `unknown`.
     pub status: &'static str,
 }
@@ -242,7 +244,7 @@ pub struct Bus {
     /// What other apps said has happened, not yet kept either.
     happened: Vec<Happened>,
     /// Names of the parks and summits spotted so far.
-    names: BTreeMap<String, String>,
+    names: BTreeMap<String, (String, Option<String>)>,
     /// The UTC day the activations were last judged for.
     day: Option<UtcDate>,
     /// Draft requests already shown, by client and request id.
@@ -635,6 +637,10 @@ impl Bus {
         }
     }
 
+    fn named(&self, reference: &Option<String>) -> Option<&(String, Option<String>)> {
+        self.names.get(reference.as_ref()?)
+    }
+
     fn activation_rows(
         &self,
         activations: &[Activation],
@@ -651,11 +657,8 @@ impl Bus {
             .iter()
             .map(|a| ActivationRow {
                 program: a.program.as_sig(),
-                name: a
-                    .reference
-                    .as_ref()
-                    .and_then(|r| self.names.get(r))
-                    .cloned(),
+                name: self.named(&a.reference).map(|n| n.0.clone()),
+                grid: self.named(&a.reference).and_then(|n| n.1.clone()),
                 status: a.status(&self.hunted.log, call, band, mode, day).as_str(),
                 reference: a.reference.clone(),
             })
@@ -746,11 +749,9 @@ pub fn mark_dupes(bus: &mut Bus, desk: &Desk) {
     if !unnamed.is_empty() {
         bus.names.extend(desk.place_names(unnamed));
         for row in bus.view.spots.iter_mut().flat_map(|s| &mut s.activations) {
-            row.name = row
-                .reference
-                .as_ref()
-                .and_then(|r| bus.names.get(r))
-                .cloned();
+            let found = row.reference.as_ref().and_then(|r| bus.names.get(r));
+            row.name = found.map(|n| n.0.clone());
+            row.grid = found.and_then(|n| n.1.clone());
         }
     }
     let spots: Vec<_> = bus

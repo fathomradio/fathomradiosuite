@@ -3,9 +3,10 @@ import { Button, cn } from "@fathom/ui"
 import type { MouseEvent } from "react"
 
 import { Flag } from "./Flag.tsx"
-import { activationNote, bothActive } from "./activations.ts"
+import { activationNote, bothActive, placeGrid } from "./activations.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
-import { COLUMNS, columnsFor, INKS, moved, reach, sorted, USUAL, type Column, type Ink, type Layout, type SortBy } from "./columns.ts"
+import { COLUMNS, columnsFor, INKS, moved, reach, sorted, USUAL, type Column, type Ink, type Layout, type SortBy, services } from "./columns.ts"
+import { memberText } from "./lists.ts"
 import { utcClock } from "./entry.ts"
 import { callsCq, isContest, type RosterRow } from "./rules.ts"
 
@@ -48,7 +49,8 @@ function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRo
     case "zone": return s.cqZone
     case "itu": return s.ituZone
     case "prefix": return s.prefix
-    case "grid": return s.grid
+    case "grid": return s.grid ?? (placeGrid(s) && <span className="text-muted" title="The station gave no grid. This is where its park or summit is.">{placeGrid(s)} <span className="text-xs">by {s.activations.find((a) => a.grid)!.reference}</span></span>)
+    case "services": return services(s) && <span className="text-xs" title={memberText(s.member)}>{services(s)}</span>
     case "km": return reach(s, home)?.km
     case "bearing": {
       const way = reach(s, home)?.bearing

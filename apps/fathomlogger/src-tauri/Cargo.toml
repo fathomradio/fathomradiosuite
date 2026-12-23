@@ -30,8 +30,11 @@ fathomlogger-awards = { path = "../crates/fathomlogger-awards" }
 fathomlogger-sync = { path = "../crates/fathomlogger-sync" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Club Log packs its list of users.
+flate2 = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
 tauri-plugin-window-state = "2"
 
 [features]

@@ -236,6 +236,44 @@ export interface Fetched {
   oldestMs: number
 }
 
+export type ListKind = "lotw" | "eqsl" | "clublog" | "parks" | "summits"
+/** A public list kept for use offline. */
+export interface ListView {
+  kind: ListKind
+  rows: number
+  /** When it was fetched, or 0. */
+  fetchedMs: number
+  /** Fetched again each week. */
+  fresh: boolean
+  busy: boolean
+  problem: string
+}
+
+/** What the lists say of a call. */
+export interface Member {
+  /** The last upload to LoTW, `2026-12-01`. */
+  lotw: string | null
+  /** In eQSL's Authenticity Guaranteed list. */
+  eqsl: boolean
+  /** The last upload to Club Log. */
+  clublog: string | null
+  /** Takes requests for cards through Club Log. */
+  oqrs: boolean
+}
+
+/** A park or summit, by the lists. */
+export interface Place {
+  reference: string
+  name: string
+  area: string
+  grid: string | null
+  altM: number | null
+  points: number | null
+  bonus: number | null
+  activations: number | null
+  closed: boolean
+}
+
 /** Listening to N1MM Logger+ on this computer. */
 export interface ContestLogSettings {
   on: boolean
@@ -761,6 +799,17 @@ export interface Backend {
   fetchReception(call: string, side: "by" | "of"): Promise<Fetched>
   /** Who heard `call` in the last hour, each with the band, from the kept reports. */
   heardMe(call: string): Promise<[string, string][]>
+  lists(): Promise<ListView[]>
+  fetchList(kind: ListKind): Promise<ListView[]>
+  /** The system asks for the file. */
+  readList(kind: ListKind): Promise<ListView[]>
+  forgetList(kind: ListKind): Promise<ListView[]>
+  keepListFresh(kind: ListKind, on: boolean): Promise<ListView[]>
+  /** What the lists say of each call. One in no list is left out. */
+  members(calls: string[]): Promise<Record<string, Member>>
+  place(reference: string): Promise<Place | null>
+  /** Open Club Log's page for card requests to `call` in the browser. */
+  askForCard(call: string): Promise<void>
   /** The names the operator's own lists have for parks and summits. */
   placeNames(references: string[]): Promise<Record<string, string>>
   /** Delete the heard stations a search finds, never contacts. Resolves to how many went. */
@@ -962,6 +1011,14 @@ async function tauriBackend(): Promise<Backend> {
     activity: (query) => invoke("activity", { query }),
     fetchReception: (call, side) => invoke("fetch_reception", { call, side }),
     heardMe: (call) => invoke("heard_me", { call }),
+    lists: () => invoke("lists"),
+    fetchList: (kind) => invoke("fetch_list", { kind }),
+    readList: (kind) => invoke("read_list", { kind }),
+    forgetList: (kind) => invoke("forget_list", { kind }),
+    keepListFresh: (kind, on) => invoke("keep_list_fresh", { kind, on }),
+    members: (calls) => invoke("members", { calls }),
+    place: (reference) => invoke("place", { reference }),
+    askForCard: (call) => invoke("ask_for_card", { call }),
     placeNames: (references) => invoke("place_names", { references }),
     forgetHeard: (query) => invoke("forget_heard", { query }),
     qsy: (spot) => invoke("qsy", { freqHz: spot.freqHz, mode: spot.mode || null, call: spot.call }),

@@ -59,11 +59,11 @@ test("each match is explained by the watch's name", () => {
 test("rules survive a restart, and a damaged one is left out alone", () => {
   let saved = ""
   const store = { getItem: () => saved, setItem: (_: string, value: string) => { saved = value } }
-  const rules: Rules = { hunt: { scope: "band", confirmed: true, kinds: ["pota"] }, only: ["cq"], closing: true, from: "other", watch: [watch({ until: TODAY })], ignore: [{ field: "zone", text: "5" }], hideOwn: true, hideBeacons: true, hideContest: true, minutes: 5, own: [] }
+  const rules: Rules = { hunt: { scope: "band", confirmed: true, kinds: ["pota"] }, only: ["cq"], lotwDays: 90, closing: true, from: "other", watch: [watch({ until: TODAY })], ignore: [{ field: "zone", text: "5" }], hideOwn: true, hideBeacons: true, hideContest: true, minutes: 5, own: [] }
   saveRules(store, rules)
   assert.deepEqual(readRules(store), rules)
   saved = JSON.stringify({ hunt: { scope: "moon", kinds: ["dxcc", "x"] }, only: ["cq", "moon"], from: "moon", watch: [watch({ how: "pattern", text: "(" }), null, watch({})], ignore: [{ field: "size", text: "1" }, 7], minutes: 7 })
-  assert.deepEqual(readRules(store), { hunt: { scope: "log", confirmed: false, kinds: ["dxcc"] }, only: ["cq"], closing: false, from: "", watch: [watch({})], ignore: [], hideOwn: false, hideBeacons: false, hideContest: false, minutes: 30, own: [] })
+  assert.deepEqual(readRules(store), { hunt: { scope: "log", confirmed: false, kinds: ["dxcc"] }, only: ["cq"], lotwDays: 0, closing: false, from: "", watch: [watch({})], ignore: [], hideOwn: false, hideBeacons: false, hideContest: false, minutes: 30, own: [] })
   saved = "not json"
   assert.deepEqual(readRules(store), NO_RULES)
 })
@@ -159,4 +159,15 @@ test("stations that heard the operator are told by band, from reports and spots"
   const show = (over: Partial<Rules>) => applyRules({ ...NO_RULES, ...over }, [{ band: "20M" }, { band: "40M" }, { call: "W1AMXT", band: "20M" }].map((o) => spot({ ...o, activations: [] })), "", TODAY, "N0CALL", 0, "", undefined, heard).rows.map((r) => `${r.call} ${r.band} ${r.heardMe ?? false}`)
   assert.deepEqual(show({}), ["K1ABC 20M true", "K1ABC 40M false", "W1AMXT 20M false"])
   assert.deepEqual(show({ only: ["heardme"] }), ["K1ABC 20M true"])
+})
+
+test("the list can keep to stations that confirm", () => {
+  const now = Date.UTC(2026, 11, 17)
+  const on = (call: string, lotw: string | null, eqsl = false, oqrs = false) => spot({ call, activations: [], heardMs: now, member: { lotw, eqsl, oqrs, clublog: null } })
+  const spots = [on("K1ABC", "2026-12-01"), on("K1ABD", "2020-01-01", true), on("W1AMXT", null, false, true), spot({ call: "W1AMXY", activations: [], heardMs: now })]
+  const left = (over: Partial<Rules>) => applyRules({ ...NO_RULES, ...over }, spots, "", TODAY, "", now).rows.map((r) => r.call).join(" ")
+  assert.equal(left({ only: ["lotw"] }), "K1ABC K1ABD")
+  assert.equal(left({ only: ["lotw"], lotwDays: 90 }), "K1ABC")
+  assert.equal(left({ only: ["eqsl"] }), "K1ABD")
+  assert.equal(left({ only: ["oqrs"] }), "W1AMXT")
 })
