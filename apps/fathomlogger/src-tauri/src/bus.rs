@@ -20,7 +20,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathomlogger_core::{
-    mhz_string, utc_from_ms, Activation, Band, Callsign, Countries, Heard, Mode, UtcDate,
+    mhz_string, utc_from_ms, Activation, Band, Callsign, Countries, Happened, Heard, Mode, UtcDate,
 };
 use fathomlogger_ipc::{
     draft_evidence, spot_evidence, station_at, ApiVersion, MapNotice, MessageKind, MessageRequest,
@@ -219,6 +219,8 @@ pub struct Bus {
     cat_stale: bool,
     /// Reports not yet kept. [`keep_heard`] stores them.
     heard: Vec<Heard>,
+    /// What other apps said has happened, not yet kept either.
+    happened: Vec<Happened>,
     /// Names of the parks and summits spotted so far.
     names: BTreeMap<String, String>,
     /// The UTC day the activations were last judged for.
@@ -241,6 +243,7 @@ impl Bus {
             countries: None,
             cat_stale: false,
             heard: Vec::new(),
+            happened: Vec::new(),
             names: BTreeMap::new(),
             day: None,
             seen_drafts: VecDeque::new(),
@@ -253,6 +256,7 @@ impl Bus {
         self.view.history_on = on;
         self.view.history_problem = None;
         self.heard.clear();
+        self.happened.clear();
     }
 
     /// Show a report in the spot list, and note it down when history is on.
@@ -438,6 +442,12 @@ impl Bus {
                     },
                     now_ms,
                 );
+            }
+            SuiteEvent::Activity { activity } if self.view.history_on => {
+                self.happened
+                    .extend(fathomlogger_ipc::happened(activity, now_ms));
+                // Nothing on the page changes until it is asked for.
+                return false;
             }
             SuiteEvent::DraftRequest { request } => {
                 let id = (request.client.clone(), request.request_id.clone());
@@ -680,13 +690,15 @@ pub fn mark_dupes(bus: &mut Bus, desk: &Desk) {
     }
 }
 
-/// Store what the feeds reported. A failure is shown, and the spots stay.
+/// Store what the feeds and apps reported. A failure is shown, and the spots
+/// stay.
 pub fn keep_heard(bus: &mut Bus, desk: &Desk) {
-    if bus.heard.is_empty() {
+    if bus.heard.is_empty() && bus.happened.is_empty() {
         return;
     }
     let heard = std::mem::take(&mut bus.heard);
-    bus.view.history_problem = desk.keep_heard(heard).err();
+    let happened = std::mem::take(&mut bus.happened);
+    bus.view.history_problem = desk.keep_heard(heard, happened).err();
 }
 
 fn lock(bus: &Mutex<Bus>) -> std::sync::MutexGuard<'_, Bus> {
@@ -914,6 +926,8 @@ mod tests {
                 audio: Vec::new(),
                 audio_fault: None,
                 clock: None,
+                tracking: None,
+                rotator: None,
             }),
         }
     }

@@ -345,9 +345,11 @@ export function profileFields(p: Profile | null): ProfileEdit {
   }
 }
 
-/** A contact, or with no `contact` a station that was only heard. */
+/** A contact, something an app reported, or with neither a station that was only heard. */
 export type ActivityRow = {
   contact: number | null
+  /** What an app reported, such as `transfer`. */
+  happened: string | null
   /** `2026-12-17 1944` UTC: the contact, or when the station was last heard. */
   at: string
   /** When it was first heard, if earlier. */

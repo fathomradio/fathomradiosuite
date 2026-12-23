@@ -18,10 +18,10 @@ use fathomlogger_core::{
     build_qso, check_entry, contest_rates, find_duplicates, mhz_string, mobile_note, qsl_cards,
     spawn_logbook, utc_from_ms, Band, BulkFix, CallHistory, Callsign, ChangeKind,
     Changed as Revised, Chase, CheckPartial, ContactEdit, ContestDefinition, ContestRates,
-    ContestRules, ContestSession, Countries, EntryLine, FieldStanding, Heard, HistoryHint,
-    LogbookHandle, Multiplier, ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId,
-    QsoRevision, Saved, SourceKey, StationProfile, SyncState, SyncTarget, UtcDate, UtcTime,
-    WorkedSet, DEFAULT_DUPE_MINUTES,
+    ContestRules, ContestSession, Countries, EntryLine, FieldStanding, Happened, Heard,
+    HistoryHint, LogbookHandle, Multiplier, ProfileEdit, QslMark, QslRoute, QslSource, Qso,
+    QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile, SyncState, SyncTarget,
+    UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
@@ -651,12 +651,15 @@ pub struct Check {
     pub contest: Option<ContestCheck>,
 }
 
-/// One line of the activity timeline: a contact, or a station that was heard.
+/// One line of the activity timeline: a contact, a station that was heard, or
+/// something an app reported.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ActivityRow {
     /// The contact, or none for a station that was only heard.
     pub contact: Option<i64>,
+    /// What an app reported, such as `transfer`. None for the others.
+    pub happened: Option<String>,
     /// `2026-12-17 1944`, the contact's start or when it was last heard.
     pub at: String,
     /// When it was first heard, in the same form, if that was earlier.
@@ -675,6 +678,7 @@ impl ActivityRow {
         let row = Row::from(qso);
         ActivityRow {
             contact: Some(row.id),
+            happened: None,
             at: format!("{} {}", row.date, row.time),
             since: None,
             call: row.call,
@@ -686,22 +690,32 @@ impl ActivityRow {
         }
     }
 
-    fn heard(heard: &Heard) -> Result<Self, String> {
-        let clock = |ms: i64| {
-            let (date, time) = utc_from_ms(ms).map_err(err)?;
-            let date = date.to_adif();
-            Ok::<_, String>(format!(
-                "{}-{}-{} {}",
-                &date[..4],
-                &date[4..6],
-                &date[6..],
-                time.to_cabrillo()
-            ))
-        };
-        let (at, since) = (clock(heard.last_ms)?, clock(heard.first_ms)?);
+    fn happened(happened: &Happened) -> Result<Self, String> {
+        let (at, since) = stay(happened.first_ms, happened.last_ms)?;
         Ok(ActivityRow {
             contact: None,
-            since: (since != at).then_some(since),
+            happened: Some(happened.kind.clone()),
+            since,
+            at,
+            call: happened.call.as_ref().map_or("", |c| c.as_str()).into(),
+            mhz: happened.freq_hz.map(mhz_string).unwrap_or_default(),
+            band: happened
+                .freq_hz
+                .and_then(Band::from_hz)
+                .map_or("", |b| b.as_adif())
+                .into(),
+            mode: String::new(),
+            heard_by: happened.reporter.clone(),
+            comment: happened.comment.clone(),
+        })
+    }
+
+    fn heard(heard: &Heard) -> Result<Self, String> {
+        let (at, since) = stay(heard.first_ms, heard.last_ms)?;
+        Ok(ActivityRow {
+            contact: None,
+            happened: None,
+            since,
             at,
             call: heard.call.as_str().into(),
             mhz: mhz_string(heard.freq_hz),
@@ -711,6 +725,24 @@ impl ActivityRow {
             comment: heard.comment.clone(),
         })
     }
+}
+
+/// The last minute, and the first when it was another.
+fn stay(first_ms: i64, last_ms: i64) -> Result<(String, Option<String>), String> {
+    let clock = |ms: i64| {
+        let (date, time) = utc_from_ms(ms).map_err(err)?;
+        let date = date.to_adif();
+        Ok::<_, String>(format!(
+            "{}-{}-{} {}",
+            &date[..4],
+            &date[4..6],
+            &date[6..],
+            time.to_cabrillo()
+        ))
+    };
+    let (at, since) = (clock(last_ms)?, clock(first_ms)?);
+    let since = (since != at).then_some(since);
+    Ok((at, since))
 }
 
 /// One contact in the log table.
@@ -2164,12 +2196,19 @@ impl Desk {
             .collect())
     }
 
-    /// Keep heard stations beside the log.
-    pub fn keep_heard(&self, heard: Vec<Heard>) -> Result<(), String> {
-        self.logbook.keep_heard(heard, now_ms()).map_err(err)
+    /// Keep heard stations, and what other apps report, beside the log.
+    pub fn keep_heard(&self, heard: Vec<Heard>, happened: Vec<Happened>) -> Result<(), String> {
+        let now = now_ms();
+        if !heard.is_empty() {
+            self.logbook.keep_heard(heard, now).map_err(err)?;
+        }
+        if !happened.is_empty() {
+            self.logbook.keep_happened(happened, now).map_err(err)?;
+        }
+        Ok(())
     }
 
-    /// Contacts and heard stations for one log search, newest first.
+    /// Contacts, heard stations and reports for one log search, newest first.
     pub fn activity(&self, query: &str, limit: usize) -> Result<Vec<ActivityRow>, String> {
         let mut rows: Vec<ActivityRow> = self
             .logbook
@@ -2178,6 +2217,9 @@ impl Desk {
             .iter()
             .map(ActivityRow::heard)
             .collect::<Result<_, _>>()?;
+        for happened in self.logbook.happened(query, limit).map_err(err)? {
+            rows.push(ActivityRow::happened(&happened)?);
+        }
         for qso in self.logbook.search(query, limit).map_err(err)? {
             rows.push(ActivityRow::contact(&qso));
         }
@@ -2186,7 +2228,7 @@ impl Desk {
         Ok(rows)
     }
 
-    /// Delete the heard stations `query` finds. Contacts stay.
+    /// Delete the heard stations and reports `query` finds. Contacts stay.
     pub fn forget_heard(&self, query: &str) -> Result<usize, String> {
         self.logbook.forget_heard(query).map_err(err)
     }
@@ -2510,7 +2552,7 @@ mod tests {
     #[test]
     fn activity_shows_contacts_and_heard_stations_and_forgets_only_the_heard() {
         use crate::bus::{keep_heard, Bus};
-        use fathomlogger_ipc::{SpotNotice, SuitePeer};
+        use fathomlogger_ipc::{ActivityNotice, SpotNotice, SuitePeer};
 
         let file = scratch("activity");
         let desk = Desk::open(&file).unwrap();
@@ -2558,6 +2600,30 @@ mod tests {
         assert_eq!(rows[0].heard_by, "fathomcw · suite");
         assert_eq!(desk.activity("call:K1ABC", 9).unwrap().len(), 2);
         assert_eq!(desk.activity("", 1).unwrap(), rows[..1]);
+
+        // A file that came through is one row, from its start to its end.
+        let mut transfer = |state: &str, ms: i64| {
+            let activity = ActivityNotice {
+                event_id: "transfer-1".into(),
+                kind: "transfer".into(),
+                state: state.into(),
+                text: format!("net.txt from K1ABD: {state}"),
+                call: "K1ABD".into(),
+                utc_ms: ms,
+                freq_hz: None,
+                source: "fathomdigital".into(),
+            };
+            bus.apply(&SuiteEvent::Activity { activity }, now);
+            keep_heard(&mut bus, &desk);
+        };
+        transfer("started", now - 20 * minute);
+        transfer("verified", now - 15 * minute);
+        let found = desk.activity("call:K1ABD", 9).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].happened.as_deref(), Some("transfer"));
+        assert_eq!(found[0].comment, "net.txt from K1ABD: verified");
+        assert!(found[0].since.is_some());
+        assert_eq!(desk.forget_heard("call:K1ABD").unwrap(), 1);
 
         // Kept across a restart, and left out of the exported log.
         drop(desk);

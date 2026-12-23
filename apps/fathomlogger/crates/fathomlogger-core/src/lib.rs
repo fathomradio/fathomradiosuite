@@ -66,7 +66,7 @@ pub use handoff::{
     draft_from_spot, reconcile, same_contact, utc_from_ms, Draft, DraftNote, FreqSource, Reconcile,
     RigReading, Saved, SourceKey, SpotEvidence, CAT_FRESH_MS, DIAL_TOLERANCE_HZ,
 };
-pub use heard::{Heard, HEARD_KEEP_MS, STAY_GAP_MS, STAY_TOLERANCE_HZ};
+pub use heard::{Happened, Heard, HEARD_KEEP_MS, STAY_GAP_MS, STAY_TOLERANCE_HZ};
 pub use mode::{Mode, ModeFamily};
 pub use prefix::wpx_prefix;
 pub use qsl::{qsl_cards, QslCard, QslMark, QslRoute};

@@ -10,9 +10,9 @@ use std::time::Duration;
 
 use fathomlogger_core::{
     reconcile, refused, AdifField, Band, Callsign, ChangeKind, Changed, DomainError, FieldBundle,
-    FieldHolding, FieldPass, FieldReview, FieldTaken, Grid, Heard, HistoryQuery, LogbookStore,
-    Mode, ParkRef, Qso, QsoChange, QsoId, QsoRevision, Reconcile, Saved, SourceKey, StationProfile,
-    StoreError, SummitRef, UserDef, UtcDate, UtcTime,
+    FieldHolding, FieldPass, FieldReview, FieldTaken, Grid, Happened, Heard, HistoryQuery,
+    LogbookStore, Mode, ParkRef, Qso, QsoChange, QsoId, QsoRevision, Reconcile, Saved, SourceKey,
+    StationProfile, StoreError, SummitRef, UserDef, UtcDate, UtcTime,
 };
 use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
 use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
@@ -31,6 +31,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../sql/008_sync_targets.sql"),
     include_str!("../sql/009_field_versions.sql"),
     include_str!("../sql/010_heard.sql"),
+    include_str!("../sql/011_happened.sql"),
 ];
 
 const QSO_COLUMNS: &str = "\
@@ -829,6 +830,14 @@ impl LogbookStore for SqliteLogbook {
 
     fn heard(&self, query: &str, limit: usize) -> Result<Vec<Heard>, StoreError> {
         heard::search(&self.conn, query, limit)
+    }
+
+    fn keep_happened(&mut self, happened: &[Happened], now_ms: i64) -> Result<(), StoreError> {
+        heard::keep_happened(&mut self.conn, happened, now_ms)
+    }
+
+    fn happened(&self, query: &str, limit: usize) -> Result<Vec<Happened>, StoreError> {
+        heard::happened(&self.conn, query, limit)
     }
 
     fn forget_heard(&mut self, query: &str) -> Result<usize, StoreError> {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { stayText } from "./activity.ts"
+import { kindOf, stayText } from "./activity.ts"
 import { NO_BUS, type BusView } from "./bus.ts"
 import { previewBackend } from "./preview.ts"
 
@@ -21,10 +21,10 @@ test("the preview keeps heard stations only when asked, and forgetting them leav
   assert.equal(bus.historyOn, true)
   const line = { call: "K1ABC", freqHz: 14_025_000, mode: "CW", rstSent: "599", rstRcvd: "599", exchangeSent: "", exchangeRcvd: "", comment: "", theirRef: "", myRef: "" }
   await backend.log(line, true)
-  const kinds = async (query: string) => (await backend.activity(query)).map((r) => (r.contact === null ? "heard" : "contact")).sort()
-  assert.deepEqual(await kinds(""), ["contact", "heard", "heard", "heard"])
-  assert.deepEqual(await kinds("call:K1ABC"), ["contact", "heard"])
+  const kinds = async (query: string) => (await backend.activity(query)).map((r) => kindOf(r)).sort()
+  assert.deepEqual(await kinds(""), ["Contact", "Heard", "Heard", "Heard", "Transfer"])
+  assert.deepEqual(await kinds("call:K1ABC"), ["Contact", "Heard"])
   assert.deepEqual(await kinds("call:"), [])
   assert.equal(await backend.forgetHeard("call:K1ABC"), 1)
-  assert.deepEqual(await kinds(""), ["contact", "heard", "heard"])
+  assert.deepEqual(await kinds(""), ["Contact", "Heard", "Heard", "Transfer"])
 })

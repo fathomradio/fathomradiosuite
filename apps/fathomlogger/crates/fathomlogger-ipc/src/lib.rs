@@ -8,14 +8,14 @@
 use std::net::SocketAddr;
 
 use fathomlogger_core::{
-    Band, Callsign, DomainError, Grid, Mode, Qso, QsoId, RigReading, Saved, SourceKey,
+    Band, Callsign, DomainError, Grid, Happened, Mode, Qso, QsoId, RigReading, Saved, SourceKey,
     SpotEvidence, StoreError, UtcDate, UtcTime,
 };
 
 pub use fathom_ipc::{
-    wsjtx, ApiVersion, Bus, CatHealth, ClientReport, DraftRequest, MapNotice, MessageKind,
-    MessageRequest, MessageStop, QsoNotice, RigHub, RigSnapshot, Server, Session, SpotNotice,
-    StationLink, StationReport, SuiteEvent, SuitePeer, VERSION,
+    wsjtx, ActivityNotice, ApiVersion, Bus, CatHealth, ClientReport, DraftRequest, MapNotice,
+    MessageKind, MessageRequest, MessageStop, QsoNotice, RigHub, RigSnapshot, Server, Session,
+    SpotNotice, StationLink, StationReport, SuiteEvent, SuitePeer, VERSION,
 };
 
 pub fn station() -> std::io::Result<StationLink> {
@@ -35,6 +35,26 @@ pub fn station_at(addr: SocketAddr) -> std::io::Result<StationLink> {
         client: "fathomlogger".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         ..Default::default()
+    })
+}
+
+/// Something an app says has happened. None when the notice is not usable. A
+/// time ahead of this computer's is taken as now.
+pub fn happened(notice: &ActivityNotice, now_ms: i64) -> Option<Happened> {
+    if notice.problem().is_some() {
+        return None;
+    }
+    let at = notice.utc_ms.min(now_ms);
+    Some(Happened {
+        event_id: notice.event_id.clone(),
+        reporter: notice.source.clone(),
+        kind: notice.kind.clone(),
+        state: notice.state.clone(),
+        call: Callsign::parse(&notice.call).ok(),
+        freq_hz: notice.freq_hz.filter(|hz| *hz > 0),
+        comment: notice.text.trim().into(),
+        first_ms: at,
+        last_ms: at,
     })
 }
 

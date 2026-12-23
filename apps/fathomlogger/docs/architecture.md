@@ -234,12 +234,13 @@ A new spot matches an existing row when the call is the same, the frequencies ar
 
 ### Heard stations
 
-The spot list lasts up to 60 minutes. The page shows the last 30 unless the operator chooses otherwise. When the operator turns on **Keep spotted stations**, `Desk::keep_heard` also stores each report in the `heard` table (schema 010).
+The spot list lasts up to 60 minutes. The page shows the last 30 unless the operator chooses otherwise. When the operator turns on **Keep spotted stations and file transfers**, `Desk::keep_heard` also stores each report in the `heard` table (schema 010).
 
 - One row is one stay. A report joins a row with the same source, receiver and call, within 1 kHz and 10 minutes. It moves the start or the end, so a replay changes nothing.
 - Rows go 90 days after they were last heard, or when the operator deletes what a search finds.
 - The table never refers to a contact. Exports, uploads and shared field logs do not read it.
-- `Desk::activity` runs one search over contacts and heard stations. A date or minute finds any stay that touches it. `station:` and `operator:` find contacts only.
+- What other apps report as station activity (API 1.10), such as a file transfer, goes to the `happened` table (schema 011) under the same switch and the same 90 days. A later report with the same id brings its row up to date, so a transfer is one row from start to end. It holds the file's name and the other station's call, never the contents or a position.
+- `Desk::activity` runs one search over contacts, heard stations and these reports. A date or minute finds any stay that touches it. `station:` and `operator:` find contacts only.
 
 `expire` drops rows last heard more than the window ago.
 

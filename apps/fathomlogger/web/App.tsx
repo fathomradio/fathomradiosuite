@@ -3,7 +3,7 @@ import { Button, cn } from "@fathom/ui"
 import { BandMap } from "./BandMap.tsx"
 import { BANDS, bandOf, onBand } from "./bandmap.ts"
 import { LogMap } from "./LogMap.tsx"
-import { stayText } from "./activity.ts"
+import { kindOf, stayText } from "./activity.ts"
 import { historySearch } from "./history.ts"
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { createPortal } from "react-dom"
@@ -1480,7 +1480,7 @@ export function App({ backend }: { backend: Backend }) {
                   backend.setHistory(e.target.checked)
                 }}
               />
-              Keep spotted stations for 90 days, on this computer only
+              Keep spotted stations and file transfers for 90 days, on this computer only
             </label>
             <ClusterSettings backend={backend} cluster={bus.cluster} />
             <SyncSection backend={backend} logged={rows.length} onSaid={setStatus} />
@@ -3712,8 +3712,8 @@ function ActivityPanel({
         onChange={(e) => setQuery(e.target.value)}
       />
       <p className="text-xs text-muted">
-        {keeping ? "Spotted stations are kept for 90 days." : "Spotted stations are not being kept. Turn that on in Settings under Spots."} A heard
-        station is a report, not a contact.
+        {keeping ? "Spotted stations and file transfers are kept for 90 days." : "Spotted stations and file transfers are not being kept. Turn that on in Settings under Spots."} They are
+        reports, not contacts.
       </p>
       {problem && <p role="alert" className="text-xs text-amber">Not kept: {problem}</p>}
       {rows.length === 0 ? (
@@ -3723,7 +3723,7 @@ function ActivityPanel({
           <table aria-label="Activity" className="w-full border-collapse text-sm">
             <thead className="sticky top-0 bg-panel text-left text-xs text-muted">
               <tr>
-                {["UTC", "", "Call", "MHz", "Mode", "Heard by", "Comment"].map((h, i) => (
+                {["UTC", "", "Call", "MHz", "Mode", "Reported by", "Comment"].map((h, i) => (
                   <th key={i} scope="col" className="px-2 py-1 font-medium">
                     {h || <span className="sr-only">Kind</span>}
                   </th>
@@ -3735,7 +3735,7 @@ function ActivityPanel({
                 <tr key={r.contact ?? `heard-${i}`} className="border-t border-line">
                   <td className="whitespace-nowrap px-2 py-1 font-mono text-xs">{stayText(r.since, r.at)}</td>
                   <td className="px-2 py-1 text-xs">
-                    {r.contact === null ? "Heard" : <Button size="sm" variant="outline" onClick={() => onContact(r.contact!)}>Contact</Button>}
+                    {r.contact === null ? kindOf(r) : <Button size="sm" variant="outline" onClick={() => onContact(r.contact!)}>{kindOf(r)}</Button>}
                   </td>
                   <td className="px-2 py-1 font-mono font-medium">{r.call}</td>
                   <td className="px-2 py-1 font-mono">{r.mhz || r.band}</td>
@@ -3758,14 +3758,14 @@ function ActivityPanel({
             setArmed(false)
             try {
               const gone = await backend.forgetHeard(query)
-              setSaid(`Deleted ${gone} heard ${gone === 1 ? "station" : "stations"}. The log is unchanged.`)
+              setSaid(`Deleted ${gone} ${gone === 1 ? "report" : "reports"}. The log is unchanged.`)
               await load(query)
             } catch (error) {
               setSaid(String(error))
             }
           }}
         >
-          {armed ? "Press again to delete" : query.trim() ? "Delete heard stations in this search" : "Delete all heard stations"}
+          {armed ? "Press again to delete" : query.trim() ? "Delete reports in this search" : "Delete all reports"}
         </Button>
         <span role="status" className="text-xs text-muted">{said}</span>
       </div>

@@ -67,9 +67,10 @@ satellite marking and changes nothing else.
 
 ## Activity
 
-Turn on **Keep spotted stations** in Settings → Spots to remember for 90 days
-what your enabled spot feeds report. **Activity** then shows contacts and heard
-stations together. It uses the log's search words, such as `call:K1ABC
+Turn on **Keep spotted stations and file transfers** in Settings → Spots to
+remember for 90 days what your enabled spot feeds report and which files
+FathomDigital sent or received. **Activity** then shows them together with your
+contacts. It uses the log's search words, such as `call:K1ABC
 date:2026-12-17`. The history stays in your logbook file and is never exported,
 uploaded or shared. You can delete it without changing a contact.
 

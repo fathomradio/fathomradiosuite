@@ -24,6 +24,27 @@ pub struct Heard {
     pub last_ms: i64,
 }
 
+/// Something another app says has happened, such as a file that arrived. It
+/// is never a contact.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Happened {
+    /// The app's own name for it. A later report with the same one replaces
+    /// the earlier.
+    pub event_id: String,
+    /// The app that says so.
+    pub reporter: String,
+    /// A short word, such as `transfer`.
+    pub kind: String,
+    /// How it stands, such as `started` or `verified`.
+    pub state: String,
+    /// The other station, when there is one.
+    pub call: Option<Callsign>,
+    pub freq_hz: Option<u64>,
+    pub comment: String,
+    pub first_ms: i64,
+    pub last_ms: i64,
+}
+
 impl Heard {
     pub fn band(&self) -> Option<Band> {
         Band::from_hz(self.freq_hz)

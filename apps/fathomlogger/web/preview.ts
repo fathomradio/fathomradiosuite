@@ -233,9 +233,14 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   const hear = () => {
     if (!bus.historyOn) return
     heard = bus.spots.map((s) => ({
-      contact: null, at: new Date(s.heardMs).toISOString().slice(0, 16).replace("T", " ").replace(/:(?=\d\d$)/, ""), since: null,
+      contact: null, happened: null, at: new Date(s.heardMs).toISOString().slice(0, 16).replace("T", " ").replace(/:(?=\d\d$)/, ""), since: null,
       call: s.call, mhz: s.mhz, band: s.band ?? "", mode: s.mode, heardBy: `${s.reporter} · ${s.sources.join(" ")}`, comment: s.comment,
     }))
+    // As if FathomDigital had received a file.
+    heard.push({
+      contact: null, happened: "transfer", at: heard[0]?.at ?? "2026-12-17 1944", since: null,
+      call: "K1ABD", mhz: "", band: "", mode: "", heardBy: "fathomdigital", comment: "net.txt from K1ABD, 40 bytes: whole and checked",
+    })
   }
   const heardFor = (query: string) => heard.filter((r) => finds(query, { ...r, date: r.at.slice(0, 10), time: r.at.slice(11) }))
   let bus: BusView = { ...NO_BUS, connected: true, peers: ["fathomcw"], messages: true }
@@ -724,7 +729,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     async activity(query) {
       const contacts = (await backend.search(query)).map((r): ActivityRow => ({
-        contact: r.id, at: `${r.date} ${r.time}`, since: null, call: r.call, mhz: r.mhz, band: r.band, mode: r.mode, heardBy: "", comment: r.comment,
+        contact: r.id, happened: null, at: `${r.date} ${r.time}`, since: null, call: r.call, mhz: r.mhz, band: r.band, mode: r.mode, heardBy: "", comment: r.comment,
       }))
       return [...contacts, ...heardFor(query)].sort((a, b) => b.at.localeCompare(a.at))
     },

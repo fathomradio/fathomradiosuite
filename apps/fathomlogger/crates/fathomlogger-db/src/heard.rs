@@ -1,8 +1,9 @@
-//! Heard stations. See `sql/010_heard.sql`.
+//! Heard stations and what other apps report. See `sql/010_heard.sql` and
+//! `sql/011_happened.sql`.
 
 use fathomlogger_core::{
-    Callsign, Heard, HistoryQuery, Mode, ModeFamily, StoreError, HEARD_KEEP_MS, STAY_GAP_MS,
-    STAY_TOLERANCE_HZ,
+    Band, Callsign, Happened, Heard, HistoryQuery, Mode, ModeFamily, StoreError, HEARD_KEEP_MS,
+    STAY_GAP_MS, STAY_TOLERANCE_HZ,
 };
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 
@@ -102,7 +103,9 @@ fn filter(query: &str) -> Option<(String, Vec<String>)> {
     for word in q.words {
         // Tokens hold only letters, digits, - and /, so none is a wildcard.
         add(
-            "' ' || callsign || ' ' || reporter || ' ' || comment LIKE '% ' || ? || '%'",
+            // A file name is searched by its parts, as the words are.
+            "' ' || callsign || ' ' || reporter || ' '
+                 || replace(replace(comment, '.', ' '), '_', ' ') LIKE '% ' || ? || '%'",
             word,
         );
     }
@@ -204,11 +207,93 @@ pub(crate) fn forget(conn: &Connection, query: &str) -> Result<usize, StoreError
     let Some((clause, values)) = filter(query) else {
         return Ok(0);
     };
-    conn.execute(
-        &format!("DELETE FROM heard WHERE {clause}"),
-        params_from_iter(values),
+    let mut gone = 0;
+    for table in ["heard", "happened"] {
+        gone += conn
+            .execute(
+                &format!("DELETE FROM {table} WHERE {clause}"),
+                params_from_iter(&values),
+            )
+            .map_err(sql)?;
+    }
+    Ok(gone)
+}
+
+/// Add what happened, or bring it up to date. An older report than the one
+/// kept changes nothing but the beginning.
+pub(crate) fn keep_happened(
+    conn: &mut Connection,
+    happened: &[Happened],
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    let tx = conn.transaction().map_err(sql)?;
+    for h in happened {
+        tx.execute(
+            "INSERT INTO happened (event_id, reporter, kind, state, callsign, freq_hz, band,
+                 comment, first_ms, last_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT (reporter, event_id) DO UPDATE SET
+                 kind = iif(excluded.last_ms >= last_ms, excluded.kind, kind),
+                 state = iif(excluded.last_ms >= last_ms, excluded.state, state),
+                 callsign = iif(excluded.last_ms >= last_ms, excluded.callsign, callsign),
+                 freq_hz = iif(excluded.last_ms >= last_ms, excluded.freq_hz, freq_hz),
+                 band = iif(excluded.last_ms >= last_ms, excluded.band, band),
+                 comment = iif(excluded.last_ms >= last_ms, excluded.comment, comment),
+                 first_ms = min(first_ms, excluded.first_ms),
+                 last_ms = max(last_ms, excluded.last_ms)",
+            params![
+                h.event_id,
+                h.reporter,
+                h.kind,
+                h.state,
+                h.call.as_ref().map_or("", |c| c.as_str()),
+                h.freq_hz.map(|hz| hz as i64),
+                h.freq_hz.and_then(Band::from_hz).map(|b| b.as_adif()),
+                h.comment,
+                h.first_ms,
+                h.last_ms
+            ],
+        )
+        .map_err(sql)?;
+    }
+    tx.execute(
+        "DELETE FROM happened WHERE last_ms < ?1",
+        params![now_ms - HEARD_KEEP_MS],
     )
-    .map_err(sql)
+    .map_err(sql)?;
+    tx.commit().map_err(sql)
+}
+
+pub(crate) fn happened(
+    conn: &Connection,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<Happened>, StoreError> {
+    let Some((clause, mut values)) = filter(query) else {
+        return Ok(Vec::new());
+    };
+    values.push(limit.to_string());
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT event_id, reporter, kind, state, callsign, freq_hz, comment, first_ms, last_ms
+             FROM happened WHERE {clause} ORDER BY last_ms DESC, id DESC LIMIT ?"
+        ))
+        .map_err(sql)?;
+    let rows = stmt
+        .query_map(params_from_iter(values), |row| {
+            Ok(Happened {
+                event_id: row.get(0)?,
+                reporter: row.get(1)?,
+                kind: row.get(2)?,
+                state: row.get(3)?,
+                call: Callsign::parse(&row.get::<_, String>(4)?).ok(),
+                freq_hz: row.get::<_, Option<i64>>(5)?.map(|hz| hz as u64),
+                comment: row.get(6)?,
+                first_ms: row.get(7)?,
+                last_ms: row.get(8)?,
+            })
+        })
+        .map_err(sql)?;
+    rows.collect::<Result<_, _>>().map_err(sql)
 }
 
 #[cfg(test)]
@@ -344,5 +429,54 @@ mod tests {
         db.keep_heard(&[], START + HEARD_KEEP_MS + 1).unwrap();
         assert!(db.heard("", 9).unwrap().is_empty());
         assert_eq!(db.search("call:K1ABC", 9).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_transfer_is_one_row_from_start_to_end_and_is_searched_like_a_station() {
+        let mut db = SqliteLogbook::open_in_memory().unwrap();
+        let says = |id: &str, call: &str, state: &str, at: i64| Happened {
+            event_id: id.into(),
+            reporter: "fathomdigital".into(),
+            kind: "transfer".into(),
+            state: state.into(),
+            call: Callsign::parse(call).ok(),
+            freq_hz: Some(14_100_000),
+            comment: format!("net.txt: {state}"),
+            first_ms: START + at * MINUTE,
+            last_ms: START + at * MINUTE,
+        };
+        db.keep_happened(
+            &[
+                says("1", "K1ABC", "started", 0),
+                says("1", "K1ABC", "verified", 5),
+                says("2", "", "sent", 7),
+            ],
+            START,
+        )
+        .unwrap();
+        // The start arrives again, late.
+        db.keep_happened(&[says("1", "K1ABC", "started", 0)], START)
+            .unwrap();
+        let all = db.happened("", 9).unwrap();
+        assert_eq!((all.len(), all[0].call.as_ref()), (2, None));
+        assert_eq!(all[1].state, "verified");
+        assert_eq!(all[1].last_ms - all[1].first_ms, 5 * MINUTE);
+        let count = |db: &SqliteLogbook, query: &str| db.happened(query, 9).unwrap().len();
+        assert_eq!(
+            [
+                count(&db, "call:K1ABC"),
+                count(&db, "net.txt"),
+                count(&db, "band:20m")
+            ],
+            [1, 2, 2]
+        );
+        assert_eq!(
+            [count(&db, "band:40m"), count(&db, "station:K1ABC")],
+            [0, 0]
+        );
+        assert_eq!(db.forget_heard("call:K1ABC").unwrap(), 1);
+        db.keep_happened(&[], START + HEARD_KEEP_MS + 8 * MINUTE)
+            .unwrap();
+        assert_eq!(count(&db, ""), 0);
     }
 }
