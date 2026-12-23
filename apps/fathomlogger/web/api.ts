@@ -237,11 +237,14 @@ export interface Fetched {
 }
 
 export type PhoneService = "pushover" | "ntfy"
-export interface PhoneView {
+/** Which feeds' alerts may start something outside the window. */
+export type AlertFeeds = { cluster: boolean; suite: boolean; parks: boolean }
+/** A visit to a park that an activator announced. Times are UTC in ms. */
+export interface PlannedPark { call: string; reference: string; name: string; area: string; startMs: number; endMs: number; frequencies: string; comment: string }
+export interface ParksView { on: boolean; fetchedMs: number; problem: string; planned: PlannedPark[] }
+export interface PhoneView extends AlertFeeds {
   service: PhoneService
   on: boolean
-  cluster: boolean
-  suite: boolean
   /** An account is in the password store. */
   saved: boolean
   sent: number
@@ -801,7 +804,7 @@ export interface Backend {
   /** The system asks for the file. The page never names one. */
   chooseScript(): Promise<ScriptView>
   forgetScript(): Promise<ScriptView>
-  setScript(on: boolean, cluster: boolean, suite: boolean): Promise<ScriptView>
+  setScript(on: boolean, feeds: AlertFeeds): Promise<ScriptView>
   runScript(roster: object, test: boolean): Promise<void>
   setHunt(hunt: Hunt, own: OwnHunt[], sources: QslSource[]): Promise<void>
   /** Forget a contact another app asked to open. */
@@ -815,11 +818,14 @@ export interface Backend {
   /** Who heard `call` in the last hour, each with the band, from the kept reports. */
   heardMe(call: string): Promise<[string, string][]>
   phones(): Promise<PhoneView[]>
-  setPhone(service: PhoneService, on: boolean, cluster: boolean, suite: boolean): Promise<PhoneView[]>
+  /** Stations at parks from the park site, on or off. */
+  setParks(on: boolean): Promise<void>
+  parksFeed(): Promise<ParksView>
+  setPhone(service: PhoneService, on: boolean, feeds: AlertFeeds): Promise<PhoneView[]>
   setPhoneAccount(service: PhoneService, account: PhoneAccount): Promise<PhoneView[]>
   forgetPhone(service: PhoneService): Promise<PhoneView[]>
   testPhone(service: PhoneService): Promise<PhoneView[]>
-  alertPhones(lines: { text: string; cluster: boolean; suite: boolean }[]): Promise<void>
+  alertPhones(lines: ({ text: string } & AlertFeeds)[]): Promise<void>
   lists(): Promise<ListView[]>
   fetchList(kind: ListKind): Promise<ListView[]>
   /** The system asks for the file. */
@@ -1024,7 +1030,7 @@ async function tauriBackend(): Promise<Backend> {
     scriptStatus: () => invoke("script_status"),
     chooseScript: () => invoke("choose_script"),
     forgetScript: () => invoke("forget_script"),
-    setScript: (on, cluster, suite) => invoke("set_script", { on, cluster, suite }),
+    setScript: (on, feeds) => invoke("set_script", { on, feeds }),
     runScript: (roster, test) => invoke("run_script", { roster, test }),
     setHunt: (hunt, own, sources) => invoke("set_hunt", { hunt, own, sources }),
     setBusSpots: (on) => invoke("set_bus_spots", { on }),
@@ -1033,7 +1039,9 @@ async function tauriBackend(): Promise<Backend> {
     fetchReception: (call, side) => invoke("fetch_reception", { call, side }),
     heardMe: (call) => invoke("heard_me", { call }),
     phones: () => invoke("phones"),
-    setPhone: (service, on, cluster, suite) => invoke("set_phone", { service, on, cluster, suite }),
+    setParks: (on) => invoke("set_parks", { on }),
+    parksFeed: () => invoke("parks_feed"),
+    setPhone: (service, on, feeds) => invoke("set_phone", { service, on, feeds }),
     setPhoneAccount: (service, account) => invoke("set_phone_account", { service, account }),
     forgetPhone: (service) => invoke("forget_phone", { service }),
     testPhone: (service) => invoke("test_phone", { service }),

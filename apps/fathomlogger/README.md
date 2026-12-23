@@ -287,6 +287,19 @@ Every service starts off, and you choose the order.
 - A grid that is only the middle of a country or state is ignored. One worked out
   from an address is cut to four characters.
 
+## Stations at parks
+
+**Settings** can add the stations on the air from parks now, from the Parks on the
+Air site. It is off until you turn it on. The app then asks for the site's public
+lists every two minutes, and sends nothing about you.
+
+- They join the spot list with the park's name and grid, and leave when the site no
+  longer lists them. A station also decoded here stays, and keeps its park.
+- **Parks…** above the list shows the visits planned for the next week. A station
+  heard without a park during its plan says **planned** beside it.
+- There is no such feed for summits. The Summits on the Air site does not allow apps
+  like this one to use its live service.
+
 ## Alerts on your phone
 
 **Alerts…** above the spot list can also send spot alerts to a phone, through

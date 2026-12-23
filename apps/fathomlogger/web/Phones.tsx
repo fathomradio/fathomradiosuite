@@ -2,6 +2,7 @@ import { Button } from "@fathom/ui"
 import { useEffect, useState } from "react"
 
 import type { Backend, PhoneAccount, PhoneService, PhoneView } from "./api.ts"
+import { ALERT_FEEDS } from "./roster.ts"
 
 const SERVICES: Record<PhoneService, { name: string; about: string; fields: [keyof PhoneAccount, string, string, boolean][] }> = {
   pushover: {
@@ -53,15 +54,14 @@ export function Phones({ backend, field }: { backend: Backend; field: string }) 
         const account = typed[p.service]
         const set = (part: Partial<PhoneView>) => {
           const next = { ...p, ...part }
-          void run(backend.setPhone(p.service, next.on, next.cluster, next.suite))
+          void run(backend.setPhone(p.service, next.on, next))
         }
         return (
           <div key={p.service} role="group" aria-label={about.name} className="rounded border border-line p-2">
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2"><input type="checkbox" role="switch" aria-checked={p.on} disabled={!p.saved || busy} checked={p.on} onChange={(e) => set({ on: e.target.checked })} />{about.name}</label>
               {p.saved && <>
-                <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={p.cluster} disabled={busy} onChange={(e) => set({ cluster: e.target.checked })} />From the cluster</label>
-                <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={p.suite} disabled={busy} onChange={(e) => set({ suite: e.target.checked })} />From suite apps</label>
+                {ALERT_FEEDS.map(([feed, label]) => <label key={feed} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={p[feed]} disabled={busy} onChange={(e) => set({ [feed]: e.target.checked })} />{label}</label>)}
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(backend.testPhone(p.service), `${about.name} took the test message. Look at your phone.`)}>Send a test</Button>
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(backend.forgetPhone(p.service), `${about.name} is forgotten`)}>Forget</Button>
               </>}

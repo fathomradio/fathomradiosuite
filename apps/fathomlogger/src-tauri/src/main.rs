@@ -12,6 +12,7 @@ mod lists;
 mod live;
 mod logfiles;
 mod lookup;
+mod parks;
 mod phone;
 mod reception;
 mod relay;
@@ -881,6 +882,47 @@ fn place_names(
     named.into_iter().map(|(r, (name, _))| (r, name)).collect()
 }
 
+/// Ask the park site, and show what it has.
+fn fetch_parks(app: &tauri::AppHandle) {
+    let now = desk::now_ms();
+    let Some(update) = app.state::<Arc<parks::Parks>>().fetch(now) else {
+        return;
+    };
+    let desk = app.state::<Arc<Desk>>();
+    let link = app.state::<Link>();
+    let mut bus = link.bus();
+    if bus.park_spots(update, now) {
+        bus::keep_heard(&mut bus, &desk);
+        bus::mark_dupes(&mut bus, &desk);
+        let _ = app.emit("bus", bus.view());
+    }
+}
+
+/// Switch the park site on or off. The first answer comes in its own time.
+#[tauri::command]
+fn set_parks(
+    app: tauri::AppHandle,
+    link: State<'_, Link>,
+    parks: State<'_, Arc<parks::Parks>>,
+    on: bool,
+) {
+    let was = parks.is_on();
+    parks.set(on);
+    {
+        let mut bus = link.bus();
+        bus.set_parks(on);
+        let _ = app.emit("bus", bus.view());
+    }
+    if on && !was {
+        thread::spawn(move || fetch_parks(&app));
+    }
+}
+
+#[tauri::command]
+fn parks_feed(parks: State<'_, Arc<parks::Parks>>) -> parks::ParksView {
+    parks.view(desk::now_ms())
+}
+
 type Phones<'a> = State<'a, Arc<phone::Phone>>;
 
 #[tauri::command]
@@ -893,10 +935,9 @@ fn set_phone(
     phone: Phones<'_>,
     service: phone::Service,
     on: bool,
-    cluster: bool,
-    suite: bool,
+    feeds: phone::Feeds,
 ) -> Result<Vec<phone::PhoneView>, String> {
-    phone.set(service, on, cluster, suite)?;
+    phone.set(service, on, feeds)?;
     Ok(phone.view())
 }
 
@@ -1295,10 +1336,9 @@ fn forget_script(script: State<'_, script::Script>) -> Result<script::ScriptView
 fn set_script(
     script: State<'_, script::Script>,
     on: bool,
-    cluster: bool,
-    suite: bool,
+    feeds: phone::Feeds,
 ) -> Result<script::ScriptView, String> {
-    script.set(on, cluster, suite)
+    script.set(on, feeds)
 }
 
 #[tauri::command]
@@ -1339,6 +1379,7 @@ fn main() {
         .manage(Arc::new(contestlog::ContestLog::open(&path)))
         .manage(uploads::Uploads::open(&path))
         .manage(Arc::new(phone::Phone::open(&path)))
+        .manage(Arc::new(parks::Parks::default()))
         .manage(reception::Reception::default())
         .manage(cluster::Cluster::default())
         .manage(live::Live::default())
@@ -1388,6 +1429,11 @@ fn main() {
                         }
                     },
                 );
+            });
+            let parks = handle.clone();
+            thread::spawn(move || loop {
+                thread::sleep(std::time::Duration::from_millis(parks::EVERY_MS as u64));
+                fetch_parks(&parks);
             });
             let addr = fathomlogger_ipc::station_addr();
             let thread = thread::spawn(move || {
@@ -1513,6 +1559,8 @@ fn main() {
             place_names,
             lists,
             phones,
+            set_parks,
+            parks_feed,
             set_phone,
             set_phone_account,
             forget_phone,

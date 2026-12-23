@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { activationNote, bothActive, draftRef, parkSpotFor, shows, type Activation } from "./activations.ts"
+import { activationNote, bothActive, draftRef, parkSpotFor, shows, type Activation, planTime, plannedNow } from "./activations.ts"
 import { nextLine, spotDraft } from "./entry.ts"
 
 const park = (reference: string | null, status: Activation["status"] = "new"): Activation => ({ program: "POTA", reference, name: null, status })
@@ -42,4 +42,15 @@ test("a park just worked can be offered as a spot", () => {
   assert.equal(of(""), null)
   assert.equal(of("W1/AA-001"), null)
   assert.notEqual(of("US-9998")!.key, of("US-9998", 7_030_000)!.key)
+})
+
+test("a plan tells when, and counts only while it lasts", () => {
+  const now = Date.UTC(2026, 11, 23, 15)
+  const plan = (from: number, to: number) => ({ call: "K1ABC", reference: "US-9998", name: "", area: "", startMs: now + from * 3_600_000, endMs: now + to * 3_600_000, frequencies: "", comment: "" })
+  assert.equal(planTime(plan(-1, 3), now), "now until 18:00")
+  assert.equal(planTime(plan(-1, 24), now), "now until 2026-12-24 15:00")
+  assert.equal(planTime(plan(3, 6), now), "today 18:00 to 21:00")
+  assert.equal(planTime(plan(23, 26), now), "2026-12-24 14:00 to 17:00")
+  assert.equal(plannedNow([plan(-1, 3), plan(3, 6)], "K1ABC", now).length, 1)
+  assert.equal(plannedNow([plan(-1, 3)], "K1ABD", now).length, 0)
 })

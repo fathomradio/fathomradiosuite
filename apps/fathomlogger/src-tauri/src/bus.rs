@@ -96,6 +96,8 @@ pub struct BusView {
     pub history_on: bool,
     /// Why the last heard station could not be kept.
     pub history_problem: Option<String>,
+    /// Stations at parks come from the park site. Off until the operator turns it on.
+    pub parks_on: bool,
     pub cluster: Option<String>,
     pub cluster_session: u32,
     pub spots: Vec<SpotRow>,
@@ -225,7 +227,7 @@ pub enum MessageSent {
 /// What happened, for the page.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Note {
-    View(BusView),
+    View(Box<BusView>),
     /// A contact from another app was stored or completed. The text says how.
     Logged(String),
 }
@@ -407,6 +409,34 @@ impl Bus {
             return false;
         }
         self.take_in(spot, now);
+        true
+    }
+
+    pub fn set_parks(&mut self, on: bool) {
+        self.view.parks_on = on;
+        if !on {
+            self.remove_feed(SpotSource::Pota);
+        }
+    }
+
+    /// Take in what the park site has now. False once it is turned off.
+    pub fn park_spots(&mut self, update: crate::parks::Update, now: i64) -> bool {
+        if !self.view.parks_on {
+            return false;
+        }
+        for (reference, place) in update.places {
+            // The operator's own list comes first.
+            self.names.entry(reference).or_insert(place);
+        }
+        self.spots.keep_listed(SpotSource::Pota, |call| {
+            update.active.contains(call.as_str())
+        });
+        for spot in update.fresh {
+            if now - spot.spotted_at_ms <= SPOT_WINDOW_MS {
+                self.take_in(spot, now);
+            }
+        }
+        self.refresh_spots(now);
         true
     }
 
@@ -881,7 +911,7 @@ pub fn run(
     notify: impl Fn(Note),
 ) {
     assert!(addr.ip().is_loopback(), "the station must be on loopback");
-    let show = |bus: &Bus| notify(Note::View(bus.view().clone()));
+    let show = |bus: &Bus| notify(Note::View(Box::new(bus.view().clone())));
     while !stop.load(Ordering::Relaxed) {
         if let Ok(StationLink::Live(mut session)) = station_at(addr) {
             {

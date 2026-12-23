@@ -71,6 +71,7 @@ import {
   type SharedLog,
   type ShareView,
   type Member,
+  type PlannedPark,
   type SyncTarget,
   type TargetView,
   type Unsent,
@@ -128,8 +129,9 @@ import { AlertsPanel } from "./AlertsPanel.tsx"
 import { phoneLines, alertText, choiceFor, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { ScopedRules } from "./ScopedRules.tsx"
 import { applyRules, heardBy, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow, addIgnore, addWatch, ownFor, type RuleSet } from "./rules.ts"
+import { PlannedParks } from "./PlannedParks.tsx"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
-import { parkSpotFor, placeGrid, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
+import { parkSpotFor, placeGrid, plannedNow, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
 import { modeGroup, dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
 import { parseLocator } from "@fathom/map/geo"
 import {
@@ -177,6 +179,7 @@ const THEME_KEY = "fathomlogger.theme"
 /** The most contacts the log lists at once. */
 const LOG_SHOWN = 200
 const BUS_SPOTS_KEY = "fathomlogger.spots.bus"
+const PARKS_KEY = "fathomlogger.spots.parks"
 const KEEP_HEARD_KEY = "fathomlogger.spots.history"
 const LOCAL_TIME_KEY = "fathomlogger.pinned.times"
 const SPOT_FOLLOW_KEY = "fathomlogger.spots.follow"
@@ -228,7 +231,7 @@ export function App({ backend }: { backend: Backend }) {
   const [flash, setFlash] = useState("")
   const [menu, setMenu] = useState<{ spot: RosterRow; cell: SortBy; x: number; y: number } | null>(null)
   const [rules, setRules] = useState(() => readRules(localStorage))
-  const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | "columns" | null>(null)
+  const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | "columns" | "parks" | null>(null)
   // Old spots go even when no new one arrives.
   const minuteNow = clock.slice(0, 5)
   const [ownEntity, setOwnEntity] = useState("")
@@ -283,7 +286,23 @@ export function App({ backend }: { backend: Backend }) {
     backend.members(spottedCalls.split(" ")).then((m) => live && setMembership(m), () => {})
     return () => { live = false }
   }, [backend, spottedCalls, drawer])
-  const listed = useMemo(() => bus.spots.map((s) => (membership[s.call] ? { ...s, member: membership[s.call] } : s)), [bus.spots, membership])
+  // What activators announced, for a station heard without a park.
+  const [plans, setPlans] = useState<PlannedPark[]>([])
+  useEffect(() => {
+    if (!bus.parksOn) return setPlans([])
+    let live = true
+    const read = () => backend.parksFeed().then((f) => live && setPlans(f.planned), () => {})
+    read()
+    const every = setInterval(read, 60_000)
+    return () => {
+      live = false
+      clearInterval(every)
+    }
+  }, [backend, bus.parksOn])
+  const listed = useMemo(() => bus.spots.map((s) => {
+    const announced = s.activations.some((a) => a.reference) ? [] : plannedNow(plans, s.call, Date.now()).map((p) => p.reference)
+    return membership[s.call] || announced.length ? { ...s, member: membership[s.call], ...(announced.length > 0 && { announced }) } : s
+  }), [bus.spots, membership, plans])
   const heardOwn = useMemo(() => heardBy(ownCall, reportedMe, bus.spots, Date.now()), [ownCall, reportedMe, bus.spots, minuteNow])
   const roster = useMemo(
     () => applyRules(rules, listed, line.call, today(), ownCall, Date.now(), ownEntity, (s, confirmed) => goalsFor(s, tracked, confirmed), heardOwn),
@@ -739,7 +758,7 @@ export function App({ backend }: { backend: Backend }) {
     else if (what === "test") {
       backend.runScript(rosterFor(roster.rows, [], new Date(), true), true).catch((e) => setStatus(String(e)))
       setTimeout(() => void show(backend.scriptStatus()), 1000)
-    } else void show(backend.setScript(what.on, what.cluster, what.suite))
+    } else void show(backend.setScript(what.on, what))
   }
   useEffect(() => {
     // The panel shows the latest runs.
@@ -750,7 +769,7 @@ export function App({ backend }: { backend: Backend }) {
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.code !== "KeyS" || !script.path) return
       e.preventDefault()
-      backend.setScript(!script.on, script.cluster, script.suite).then((next) => {
+      backend.setScript(!script.on, script).then((next) => {
         setScript(next)
         setStatus(next.on ? "The alert script is on" : "The alert script is off")
       }, (problem) => setStatus(String(problem)))
@@ -787,6 +806,7 @@ export function App({ backend }: { backend: Backend }) {
       stops.push(stop)
       if (localStorage.getItem(KEEP_HEARD_KEY) === "on") await backend.setHistory(true)
       if (localStorage.getItem(BUS_SPOTS_KEY) === "on") await backend.setBusSpots(true)
+      if (localStorage.getItem(PARKS_KEY) === "on") await backend.setParks(true)
       const requested = version
       const view = await backend.busView()
       if (live && requested === version) setBus(view)
@@ -1617,7 +1637,7 @@ export function App({ backend }: { backend: Backend }) {
             <LogMap tuned={tuned} onMenu={openMenu} contacts={rows} spots={spots} home={info?.profile?.grid} sources={readQslSources()}
               selectedSpot={selectedSpot} onSpot={selectSpot} onDraft={draftSpot} onContact={setContactId} />
           ) : !spotsOnly && <LogTable rows={rows} sort={logSort} onSort={setLogSort} onOpen={setContactId} />}
-          {!mapOpen && (bus.spotsOn || bus.cluster) && (
+          {!mapOpen && (bus.spotsOn || bus.cluster || bus.parksOn) && (
             <div className={cn("flex min-h-0 flex-col", spotsOnly ? "min-w-0 flex-1" : "w-[38rem] max-w-[60%] shrink-0 ml-auto border-l border-line")}>
               <div className="flex flex-wrap items-center gap-2 px-2 py-1 text-sm">
                 <Button variant="ghost" size="sm" aria-expanded={view.controls} onClick={() => setView({ controls: !view.controls })}>{view.controls ? "▾ Fewer controls" : "▸ Controls"}</Button>
@@ -1666,6 +1686,7 @@ export function App({ backend }: { backend: Backend }) {
                 )}
                 <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={view.onTop} onChange={(e) => setView({ onTop: e.target.checked })} />Keep on top</label>
                 <Button variant="ghost" size="sm" onClick={() => backend.clearSpots()}>Clear</Button>
+                {bus.parksOn && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("parks")}>Parks…</Button>}
                 <Button variant="ghost" size="sm" onClick={() => setRulesOpen("rules")}>Rules…</Button>
                 <Button variant="ghost" size="sm" onClick={() => setRulesOpen("alerts")}>{alerts.on ? "Alerts on…" : "Alerts…"}</Button>
                 {view.look === "list" && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("columns")}>Columns…</Button>}
@@ -1706,6 +1727,11 @@ export function App({ backend }: { backend: Backend }) {
               onChooseFolder={() => withFiles(backend.chooseBackup())}
               onRestore={() => withFiles(backend.restoreBackup())}
             />
+          </Layer>
+        )}
+        {rulesOpen === "parks" && (
+          <Layer label="Planned park visits" wide onClose={() => setRulesOpen(null)}>
+            <PlannedParks backend={backend} />
           </Layer>
         )}
         {rulesOpen === "alerts" && (
@@ -1989,6 +2015,20 @@ export function App({ backend }: { backend: Backend }) {
                 }}
               />
               Keep spotted stations and file transfers for 90 days, on this computer only
+            </label>
+            <label className="mb-6 flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                role="switch"
+                className="mt-1"
+                aria-checked={bus.parksOn === true}
+                checked={bus.parksOn === true}
+                onChange={(e) => {
+                  localStorage.setItem(PARKS_KEY, e.target.checked ? "on" : "off")
+                  backend.setParks(e.target.checked)
+                }}
+              />
+              <span>Stations at parks, from the Parks on the Air site<span className="block text-xs text-muted">Asks the site for its public lists every two minutes. Nothing about you is sent.</span></span>
             </label>
             <ClusterSettings backend={backend} cluster={bus.cluster} />
             <ListsSection backend={backend} />

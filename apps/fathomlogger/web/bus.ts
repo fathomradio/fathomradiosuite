@@ -38,6 +38,8 @@ export type SpotRow = {
   reporterZone?: number | null
   /** What the public lists say of the call. */
   member?: Member
+  /** Parks it announced for now, without having said it is there. */
+  announced?: string[]
   /** The parks and summit the station says it is at. */
   activations: Activation[]
 }
@@ -52,6 +54,8 @@ export type BusView = {
   clusterSession: number
   cluster: string | null
   spotsOn: boolean
+  /** Stations at parks come from the park site. */
+  parksOn?: boolean
   /** Heard stations are kept beside the log. Off by default. */
   historyOn: boolean
   /** Why the last heard station could not be kept. */

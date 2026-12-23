@@ -102,6 +102,7 @@ export const FEEDS = [
   ["", "Every feed"],
   ["cluster", "Cluster"],
   ["suite", "Suite apps"],
+  ["pota", "Park site"],
 ] as const
 export type Feed = (typeof FEEDS)[number][0]
 export const RULE_MODES = ["CW", "Phone", "Digital"] as const

@@ -176,8 +176,8 @@ test("a feed can have alerts of its own", () => {
 test("a phone gets a line for each station and the feeds it came from", () => {
   const due = newAlerts([row({ needs: ["new grid"] }), row({ call: "K1ABD", sources: ["suite", "cluster"], watched: ["K1ABD"] })], on(), new Map(), 1)
   assert.deepEqual(phoneLines(due), [
-    { text: "K1ABC 14.025 CW: new grid", cluster: true, suite: false },
-    { text: "K1ABD 14.025 CW: watched: K1ABD", cluster: true, suite: true },
+    { text: "K1ABC 14.025 CW: new grid", cluster: true, suite: false, parks: false },
+    { text: "K1ABD 14.025 CW: watched: K1ABD", cluster: true, suite: true, parks: false },
   ])
   assert.equal(phoneLines(due, "{call} on {band}")[0].text, "K1ABC on 20M")
 })

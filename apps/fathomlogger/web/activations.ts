@@ -1,5 +1,7 @@
 // Parks and summits in the spot list.
 
+import type { PlannedPark } from "./api.ts"
+
 export type Activation = {
   program: "POTA" | "SOTA"
   /** Null when the spot named only the program. */
@@ -44,6 +46,19 @@ export type Show = keyof typeof SHOW
 export function shows(show: Show, spot: { needs: string[]; watched: string[]; activations: Activation[] }): boolean {
   if (show === "needed") return spot.needs.length > 0 || spot.watched.length > 0
   return show === "all" || spot.activations.length > 0
+}
+
+/** The parks a station announced for now. It has not said it is there. */
+export const plannedNow = (planned: PlannedPark[], call: string, now: number): PlannedPark[] =>
+  planned.filter((p) => p.call === call && p.startMs <= now && now < p.endMs)
+
+/** `now until 18:00`, `today 18:00 to 21:00`, `2026-12-25 14:00 to 17:00`. */
+export function planTime(p: Pick<PlannedPark, "startMs" | "endMs">, now: number): string {
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+  const clock = (ms: number) => new Date(ms).toISOString().slice(11, 16)
+  const named = (ms: number, beside: number) => (day(ms) === day(beside) ? clock(ms) : `${day(ms)} ${clock(ms)}`)
+  if (p.startMs <= now) return `now until ${named(p.endMs, now)}`
+  return `${day(p.startMs) === day(now) ? "today" : day(p.startMs)} ${clock(p.startMs)} to ${named(p.endMs, p.startMs)}`
 }
 
 /** The grid of a listed park or summit the station says it is at, for one that gave none. */

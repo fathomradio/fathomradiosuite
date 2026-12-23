@@ -8,6 +8,7 @@ import type {
   ContestLogView,
   ListView,
   PhoneView,
+  PlannedPark,
   ActivityRow,
   AwardBoard,
   AwardRow,
@@ -206,7 +207,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   const sent = new Map<SyncTarget, number>()
   let auto: AutoSend[] = []
   let programs: ProgramView[] = []
-  let phones: PhoneView[] = (["pushover", "ntfy"] as const).map((service) => ({ service, on: false, cluster: true, suite: true, saved: false, sent: 0, waiting: 0, problem: "" }))
+  let phones: PhoneView[] = (["pushover", "ntfy"] as const).map((service) => ({ service, on: false, cluster: true, suite: true, parks: true, saved: false, sent: 0, waiting: 0, problem: "" }))
   let lists: ListView[] = (["lotw", "eqsl", "clublog", "parks", "summits"] as const).map((kind) => ({ kind, rows: 0, fetchedMs: 0, fresh: false, busy: false, problem: "" }))
   let contestLog: ContestLogView = { on: false, port: 12060, radio: true, heardMs: 0, station: "", contacts: 0, problem: "" }
   const takes = (t: SyncTarget, r: Stored) => t !== "pota" || r.myRef.trim() !== ""
@@ -860,7 +861,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     scriptStatus: async () => script,
     chooseScript: async () => (script = { ...NO_SCRIPT, path: "/home/op/alert.sh" }),
     forgetScript: async () => (script = NO_SCRIPT),
-    setScript: async (on, cluster, suite) => (script = { ...script, on, cluster, suite }),
+    setScript: async (on, { cluster, suite, parks }) => (script = { ...script, on, cluster, suite, parks }),
     async runScript(_, test) {
       if (script.on || test) script = { ...script, runs: [{ atMs: Date.now(), problem: "the preview starts no programs" }, ...script.runs] }
     },
@@ -898,8 +899,19 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return { reports: 1, oldestMs: Date.now() - 3_000_000 }
     },
     heardMe: async (call) => heard.filter((r) => r.call === call).map((r) => [r.heardBy.split(" ")[0]!, r.band]),
+    setParks: async (on) => {
+      const at = now().getTime()
+      const spots: SpotRow[] = [{ call: "K1ABD", freqHz: 14_044_200, mhz: "14.0442", band: "20M", mode: "CW", sources: ["pota"], reporter: "W1AMXT", comment: "599 in CT", heardMs: at - 90_000, dupe: false, needs: ["new park"], activations: [{ program: "POTA", reference: "US-9999", name: "Example Park", grid: "FN31PR", status: "new" }] }]
+      bus = { ...bus, parksOn: on, spots: [...bus.spots.filter((s) => !s.sources.includes("pota")), ...(on ? spots : [])] }
+      showBus()
+    },
+    parksFeed: async () => {
+      const at = Math.floor(now().getTime() / 3_600_000) * 3_600_000
+      const plan = (call: string, reference: string, hours: number, frequencies: string): PlannedPark => ({ call, reference, name: "Example Park", area: "US-CT", startMs: at + hours * 3_600_000, endMs: at + (hours + 3) * 3_600_000, frequencies, comment: "" })
+      return { on: true, fetchedMs: now().getTime() - 40_000, problem: "", planned: [plan("K1ABC", "US-9998", -1, "14.044"), plan("W1AMXY", "US-9997", 20, "40m, 20m")] }
+    },
     phones: async () => phones,
-    setPhone: async (service, on, cluster, suite) => (phones = phones.map((p) => (p.service === service ? { ...p, on, cluster, suite } : p))),
+    setPhone: async (service, on, { cluster, suite, parks }) => (phones = phones.map((p) => (p.service === service ? { ...p, on, cluster, suite, parks } : p))),
     setPhoneAccount: async (service) => (phones = phones.map((p) => (p.service === service ? { ...p, saved: true } : p))),
     forgetPhone: async (service) => (phones = phones.map((p) => (p.service === service ? { ...p, on: false, saved: false } : p))),
     testPhone: async () => { throw Error("The preview sends nothing") },

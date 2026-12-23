@@ -55,25 +55,33 @@ impl Service {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Which feeds' alerts may start something outside the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Feeds {
+    pub cluster: bool,
+    pub suite: bool,
+    pub parks: bool,
+}
+
+impl Default for Feeds {
+    fn default() -> Self {
+        Self {
+            cluster: true,
+            suite: true,
+            parks: true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Choice {
     pub on: bool,
-    pub cluster: bool,
-    pub suite: bool,
+    #[serde(flatten)]
+    pub feeds: Feeds,
     /// An account is in the password store.
     pub saved: bool,
-}
-
-impl Default for Choice {
-    fn default() -> Self {
-        Self {
-            on: false,
-            cluster: true,
-            suite: true,
-            saved: false,
-        }
-    }
 }
 
 /// What one service needs. Kept whole in the password store: whoever knows an
@@ -93,8 +101,8 @@ pub struct Account {
 #[derive(Clone, Debug, Deserialize)]
 pub struct Line {
     pub text: String,
-    pub cluster: bool,
-    pub suite: bool,
+    #[serde(flatten)]
+    pub from: Feeds,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -202,19 +210,11 @@ impl Phone {
         std::fs::write(&self.file, text).map_err(|e| format!("cannot keep the choice: {e}"))
     }
 
-    pub fn set(
-        &self,
-        service: Service,
-        on: bool,
-        cluster: bool,
-        suite: bool,
-    ) -> Result<(), String> {
+    pub fn set(&self, service: Service, on: bool, feeds: Feeds) -> Result<(), String> {
         if on && !self.lock().get(&service).is_some_and(|s| s.choice.saved) {
             return Err(format!("add your {} account first", service.name()));
         }
-        self.change(service, |c| {
-            (c.on, c.cluster, c.suite) = (on, cluster, suite)
-        })
+        self.change(service, |c| (c.on, c.feeds) = (on, feeds))
     }
 
     pub fn set_account(&self, service: Service, account: Account) -> Result<(), String> {
@@ -253,7 +253,11 @@ impl Phone {
                 continue;
             }
             for line in lines {
-                if !(c.cluster && line.cluster || c.suite && line.suite) {
+                let (may, from) = (c.feeds, line.from);
+                if !(may.cluster && from.cluster
+                    || may.suite && from.suite
+                    || may.parks && from.parks)
+                {
                     continue;
                 }
                 if stand.waiting.len() < MOST {
@@ -454,8 +458,11 @@ mod tests {
     fn line(text: &str, cluster: bool) -> Line {
         Line {
             text: text.into(),
-            cluster,
-            suite: !cluster,
+            from: Feeds {
+                cluster,
+                suite: !cluster,
+                parks: false,
+            },
         }
     }
 
@@ -465,13 +472,22 @@ mod tests {
             std::env::temp_dir().join(format!("fathomlogger-phone-{}.sqlite", std::process::id()));
         let phone = Phone::open(&file);
         assert!(
-            phone.set(Service::Ntfy, true, true, true).is_err(),
+            phone.set(Service::Ntfy, true, Feeds::default()).is_err(),
             "no account yet"
         );
         for s in [Service::Pushover, Service::Ntfy] {
             phone.change(s, |c| (c.on, c.saved) = (true, true)).unwrap();
         }
-        phone.set(Service::Ntfy, true, false, true).unwrap();
+        phone
+            .set(
+                Service::Ntfy,
+                true,
+                Feeds {
+                    cluster: false,
+                    ..Feeds::default()
+                },
+            )
+            .unwrap();
         let sent = RefCell::new(Vec::new());
         let answer = RefCell::new(None::<fn() -> Trouble>);
         let flush = |now| {
@@ -536,7 +552,7 @@ mod tests {
         // The choices are kept, and the keys are not in the file.
         let kept = std::fs::read_to_string(file.with_extension("phone.json")).unwrap();
         assert!(kept.contains("\"suite\": true") && !kept.contains("token"));
-        assert!(!Phone::open(&file).view()[1].choice.cluster);
+        assert!(!Phone::open(&file).view()[1].choice.feeds.cluster);
         let _ = std::fs::remove_file(file.with_extension("phone.json"));
     }
 

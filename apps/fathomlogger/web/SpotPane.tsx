@@ -41,6 +41,7 @@ function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRo
               {activationNote(a) && <span className="text-muted"> · {activationNote(a)}</span>}
             </div>
           ))}
+          {s.announced && <div className="text-muted" title="It announced this visit. It has not said it is there.">planned <span className="font-mono">{s.announced.join(", ")}</span></div>}
           {bothActive(s.activations, myRef) && <span className="whitespace-nowrap rounded border border-line px-1">{bothActive(s.activations, myRef)}</span>}
         </div>
       )

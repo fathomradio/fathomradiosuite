@@ -4,6 +4,7 @@
 
 import { BANDS } from "./bandmap.ts"
 import { modeGroup } from "./bus.ts"
+import { feedsOf } from "./roster.ts"
 import { FEEDS, type Feed, type RosterRow } from "./rules.ts"
 
 export const ALERT_KINDS = [
@@ -201,7 +202,7 @@ export function alertText(alerts: Alert[], words = ""): string {
 
 /** The alerts as a phone gets them, each with the feeds it came from. */
 export const phoneLines = (alerts: Alert[], words = "") =>
-  alerts.map((a) => ({ text: alertText([a], words), cluster: a.sources.includes("cluster"), suite: a.sources.includes("suite") }))
+  alerts.map((a) => ({ text: alertText([a], words), ...feedsOf(a.sources) }))
 
 /** The same for a voice, which reads a call letter by letter. */
 export function spokenText(alerts: Alert[], words = ""): string {

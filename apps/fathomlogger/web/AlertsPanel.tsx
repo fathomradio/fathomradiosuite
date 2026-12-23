@@ -10,7 +10,7 @@ import {
 } from "./alerts.ts"
 import { BANDS } from "./bandmap.ts"
 import { utcClock } from "./entry.ts"
-import type { ScriptView } from "./roster.ts"
+import { ALERT_FEEDS, type ScriptView } from "./roster.ts"
 import { FEEDS, type Feed } from "./rules.ts"
 
 /** Made up, to show what the operator's words come out as. */
@@ -29,7 +29,7 @@ const keepKeyboard = (button: HTMLElement) => button.closest<HTMLElement>("[role
 export function AlertsPanel({ backend, settings, last, field, fired, script, onScript, onChange }: {
   backend: Backend
   script: ScriptView
-  onScript: (what: "choose" | "forget" | "test" | Pick<ScriptView, "on" | "cluster" | "suite">) => void
+  onScript: (what: "choose" | "forget" | "test" | Omit<ScriptView, "path" | "runs">) => void
   settings: AlertSettings
   last: Notice | null
   /** The input style the rest of the window uses. */
@@ -176,8 +176,7 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
             <p className="break-all font-mono text-xs">{script.path}</p>
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2"><input type="checkbox" checked={script.on} onChange={(e) => onScript({ ...script, on: e.target.checked })} />Start it for alerts</label>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={script.cluster} onChange={(e) => onScript({ ...script, cluster: e.target.checked })} />From the cluster</label>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={script.suite} onChange={(e) => onScript({ ...script, suite: e.target.checked })} />From suite apps</label>
+              {ALERT_FEEDS.map(([feed, label]) => <label key={feed} className="flex items-center gap-2"><input type="checkbox" checked={script[feed]} onChange={(e) => onScript({ ...script, [feed]: e.target.checked })} />{label}</label>)}
               <Button size="sm" variant="ghost" onClick={() => onScript("test")}>Test</Button>
               <Button size="sm" variant="ghost" onClick={(e) => {
                 keepKeyboard(e.currentTarget)

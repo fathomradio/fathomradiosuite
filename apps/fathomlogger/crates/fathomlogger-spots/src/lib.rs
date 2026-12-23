@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 mod hunt;
 
-use fathomlogger_core::{says_qrt, Activation, Callsign, Grid, Mode};
+use fathomlogger_core::{says_qrt, Activation, Callsign, Grid, Mode, ModeFamily};
 
 pub use hunt::{
     needs_for, needs_from, Feed, Homes, Hunt, HuntScope, Hunted, Need, NeedKind, OwnHunt, Part,
@@ -120,6 +120,12 @@ impl Aggregator {
         });
     }
 
+    /// Drop a feed's rows for stations it no longer lists.
+    pub fn keep_listed(&mut self, source: SpotSource, listed: impl Fn(&Callsign) -> bool) {
+        self.spots
+            .retain(|row| row.spot.source != source || listed(&row.spot.call));
+    }
+
     /// Bound a live feed even when every incoming call is different.
     pub fn keep_latest(&mut self, limit: usize) {
         if self.spots.len() > limit {
@@ -140,6 +146,7 @@ impl Aggregator {
                     || row.spot.activations.is_empty()
                     || row.spot.spotted_at_ms > spot.spotted_at_ms
                     || freq_close(row.spot.freq_hz, spot.freq_hz, tolerance)
+                    || same_channel(&row.spot, &spot)
             });
         }
         if let Some(index) = self.find_match(&spot) {
@@ -205,13 +212,36 @@ impl Aggregator {
         }
     }
 
+    /// One feed gives a digital station's dial frequency and another the
+    /// frequency of the signal itself.
+    fn reach(&self, left: &Spot, right: &Spot) -> u64 {
+        if same_channel(left, right) {
+            DIGITAL_CHANNEL_HZ
+        } else {
+            self.tolerance_hz
+        }
+    }
+
     fn find_match(&self, spot: &Spot) -> Option<usize> {
         self.spots.iter().position(|row| {
             row.spot.call == spot.call
-                && freq_close(row.spot.freq_hz, spot.freq_hz, self.tolerance_hz)
+                && freq_close(row.spot.freq_hz, spot.freq_hz, self.reach(&row.spot, spot))
                 && (spot.spotted_at_ms - row.spot.spotted_at_ms).abs() <= self.window_ms
         })
     }
+}
+
+/// The audio above a dial frequency that digital signals share.
+const DIGITAL_CHANNEL_HZ: u64 = 3_500;
+
+/// Both in the same digital mode, and within one channel.
+fn same_channel(left: &Spot, right: &Spot) -> bool {
+    left.mode == right.mode
+        && left
+            .mode
+            .as_ref()
+            .is_some_and(|m| m.family() == ModeFamily::Digital)
+        && freq_close(left.freq_hz, right.freq_hz, DIGITAL_CHANNEL_HZ)
 }
 
 fn freq_close(left: u64, right: u64, tolerance: u64) -> bool {
@@ -221,7 +251,7 @@ fn freq_close(left: u64, right: u64, tolerance: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fathomlogger_core::{Band, ModeFamily, Qso, UtcDate, UtcTime, WorkedSet};
+    use fathomlogger_core::{Band, Qso, UtcDate, UtcTime, WorkedSet};
 
     fn spot(source: SpotSource, freq: u64, at: i64) -> Spot {
         Spot {
@@ -276,6 +306,40 @@ mod tests {
         assert_eq!(homes.of(&heard), Grid::parse("FN42").ok().as_ref());
         heard.call = Callsign::parse("N0CALL/P").unwrap();
         assert_eq!(homes.of(&heard), None);
+    }
+
+    #[test]
+    fn a_decode_takes_the_park_from_a_report_of_the_same_station() {
+        let at = |source, freq, ms, mode| {
+            let mut s = spot(source, freq, ms);
+            s.mode = Some(mode);
+            if source == SpotSource::Suite {
+                s.activations.clear();
+            }
+            s
+        };
+        let hunted = Hunted::default();
+        let mut all = Aggregator::default();
+        all.ingest(at(SpotSource::Pota, 14_074_000, 0, Mode::Ft8), &hunted);
+        all.ingest(at(SpotSource::Suite, 14_075_800, 10, Mode::Ft8), &hunted);
+        assert_eq!(all.spots().len(), 1);
+        let row = &all.spots()[0];
+        assert_eq!((row.sources.len(), row.spot.freq_hz), (2, 14_075_800));
+        assert_eq!(
+            row.spot.activations[0].reference.as_deref(),
+            Some("US-9998")
+        );
+        // Heard here since, so it stays when the site drops it.
+        all.keep_listed(SpotSource::Pota, |_| false);
+        assert_eq!(all.spots().len(), 1);
+        // Another mode, or CW that far away, is another signal.
+        all.ingest(at(SpotSource::Suite, 14_075_800, 20, Mode::Ft4), &hunted);
+        let mut cw = Aggregator::default();
+        cw.ingest(at(SpotSource::Pota, 14_030_000, 0, Mode::Cw), &hunted);
+        cw.ingest(at(SpotSource::Suite, 14_031_800, 10, Mode::Cw), &hunted);
+        assert_eq!(cw.spots().len(), 2);
+        cw.keep_listed(SpotSource::Pota, |_| false);
+        assert_eq!(cw.spots().len(), 1);
     }
 
     #[test]

@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::phone::Feeds;
+
 /// A script that takes longer is stopped.
 const LONGEST: Duration = Duration::from_secs(10);
 /// The most JSON handed over at once.
@@ -32,9 +34,8 @@ const KEPT: usize = 20;
 pub struct Choice {
     pub path: Option<PathBuf>,
     pub on: bool,
-    /// Whether alerts from the cluster start it, and from the suite apps.
-    pub cluster: bool,
-    pub suite: bool,
+    #[serde(flatten)]
+    pub feeds: Feeds,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -119,8 +120,7 @@ impl Script {
             *choice = Choice {
                 path: Some(path),
                 on: false,
-                cluster: true,
-                suite: true,
+                feeds: Feeds::default(),
             }
         })
     }
@@ -129,14 +129,13 @@ impl Script {
         self.change(|choice| *choice = Choice::default())
     }
 
-    pub fn set(&self, on: bool, cluster: bool, suite: bool) -> Result<ScriptView, String> {
+    pub fn set(&self, on: bool, feeds: Feeds) -> Result<ScriptView, String> {
         if on && self.state().choice.path.is_none() {
             return Err("choose a script first".into());
         }
         self.change(|choice| {
             choice.on = on;
-            choice.cluster = cluster;
-            choice.suite = suite;
+            choice.feeds = feeds;
         })
     }
 
@@ -280,11 +279,18 @@ mod tests {
         let choice = dir.join("choice.json");
         let ours = Script::open(choice.clone());
         let list = serde_json::json!({"call": "$(touch pwned); `id`"});
-        assert!(ours.run(&list, false).is_err() && ours.set(true, true, true).is_err());
+        assert!(ours.run(&list, false).is_err() && ours.set(true, Feeds::default()).is_err());
         assert!(!ours.choose(hook.clone()).unwrap().choice.on);
         ours.run(&list, false).unwrap();
         assert!(ours.view().runs.is_empty(), "it is off");
-        ours.set(true, true, false).unwrap();
+        ours.set(
+            true,
+            Feeds {
+                suite: false,
+                ..Feeds::default()
+            },
+        )
+        .unwrap();
         ours.run(&list, false).unwrap();
         assert_eq!(runs(&ours, 1)[0].problem, "");
         let said = std::fs::read_to_string(&out).unwrap();
@@ -292,7 +298,7 @@ mod tests {
         // The choice outlasts a restart, and what was sent did nothing.
         let again = Script::open(choice).view().choice;
         assert_eq!(
-            (again.path, again.on, again.suite),
+            (again.path, again.on, again.feeds.suite),
             (Some(hook), true, false)
         );
         assert_eq!(ours.forget().unwrap().choice, Choice::default());
