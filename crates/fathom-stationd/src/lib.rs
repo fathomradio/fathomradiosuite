@@ -21,11 +21,14 @@ mod arbiter;
 pub mod clock;
 mod panel;
 mod radio;
+mod rotator;
 mod serve;
 mod signal;
+mod tracking;
 mod tx;
 mod worker;
 
+pub use rotator::RotatorConfig;
 pub use serve::{start, start_with, Running};
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -67,8 +70,12 @@ pub struct Config {
     /// The clock reference reported in diagnostics. None by default.
     pub clock: ClockConfig,
     /// Serve the station panel to a browser at this loopback address. `None`
-    /// does not open a socket. The panel only shows the station.
+    /// does not open a socket. The panel shows the station, and is where the
+    /// operator answers a tracking request.
     pub panel: Option<SocketAddr>,
+    /// The rotator, for an app the operator lets follow a satellite. `None`
+    /// has no rotator.
+    pub rotator: Option<RotatorConfig>,
     /// Let paired devices on a private network see the station, and tune it
     /// when the operator allows one. `None` opens nothing.
     pub gateway: Option<fathom_gateway::Options>,
@@ -112,6 +119,7 @@ impl Default for Config {
             wsjtx: None,
             clock: ClockConfig::None,
             panel: None,
+            rotator: None,
             gateway: None,
         }
     }

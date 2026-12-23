@@ -2,11 +2,12 @@
 
 //! The station panel: a page the station serves to a browser on this computer.
 //!
-//! It shows the station's own diagnostics report and changes nothing. No
-//! request here reaches the radio, the lease or the audio devices: the only
-//! input this module has is a copy of the report. It binds to loopback and
-//! answers only a request addressed to loopback, so a website that points its
-//! own name at this computer gets nothing.
+//! It shows the station's own diagnostics report. The one thing it changes is
+//! the tracking lease: the operator allows, refuses or stops it here. No
+//! request here reaches the radio, the transmit lease or the audio devices. It
+//! binds to loopback and answers only a request addressed to loopback, so a
+//! website that points its own name at this computer gets nothing, and an
+//! answer must come from this page itself.
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -17,19 +18,60 @@ use std::time::{Duration, Instant};
 
 use fathom_ipc::StationReport;
 
+use crate::tracking::Answer;
+
 /// How often the station hands over a new report.
 pub(crate) const REFRESH: Duration = Duration::from_millis(500);
 /// A whole request must arrive within this long.
 const PATIENCE: Duration = Duration::from_secs(2);
 const MAX_REQUEST: usize = 8 * 1024;
+const MAX_BODY: usize = 256;
+/// Answers that may wait for the station's loop.
+const MAX_ANSWERS: usize = 8;
 const MAX_CONNECTIONS: usize = 8;
 
 const PAGE: &str = include_str!("panel/index.html");
 const SCRIPT: &str = include_str!("panel/panel.js");
 const STYLE: &str = include_str!("panel/panel.css");
 
-/// The newest report and when it was made.
-pub(crate) type Shared = Arc<Mutex<Option<(Instant, StationReport)>>>;
+/// What the panel and the station's loop pass each other.
+#[derive(Default)]
+pub(crate) struct Board {
+    /// The newest report and when it was made.
+    report: Mutex<Option<(Instant, StationReport)>>,
+    answers: Mutex<Vec<Click>>,
+}
+
+/// What the operator answered, and to which request.
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Click {
+    #[serde(rename = "do")]
+    pub(crate) answer: Answer,
+    pub(crate) lease: u64,
+}
+
+impl Board {
+    pub(crate) fn show(&self, report: StationReport) {
+        *self.report.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((Instant::now(), report));
+    }
+
+    pub(crate) fn take_answers(&self) -> Vec<Click> {
+        std::mem::take(&mut *self.answers.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    fn click(&self, click: Click) -> bool {
+        let mut answers = self.answers.lock().unwrap_or_else(PoisonError::into_inner);
+        let room = answers.len() < MAX_ANSWERS;
+        if room {
+            answers.push(click);
+        }
+        room
+    }
+}
+
+pub(crate) type Shared = Arc<Board>;
 
 /// The listener. Drop stops it.
 pub(crate) struct Panel {
@@ -123,13 +165,12 @@ fn answer(mut stream: TcpStream, addr: SocketAddr, shared: &Shared) -> io::Resul
     stream.flush()
 }
 
-/// Read up to the blank line that ends the headers. A body is not read:
-/// nothing here takes one.
+/// Read the headers, and as much of the body as they announce.
 fn read_request(stream: &mut TcpStream) -> io::Result<String> {
     let until = Instant::now() + PATIENCE;
     let mut got = Vec::new();
     let mut chunk = [0; 1024];
-    while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+    while missing(&got) {
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() || got.len() > MAX_REQUEST {
             return Err(ErrorKind::TimedOut.into());
@@ -143,54 +184,91 @@ fn read_request(stream: &mut TcpStream) -> io::Result<String> {
     String::from_utf8(got).map_err(|_| ErrorKind::InvalidData.into())
 }
 
+/// Whether more is to come. A body that is too long is not waited for.
+fn missing(got: &[u8]) -> bool {
+    let Some(end) = got.windows(4).position(|w| w == b"\r\n\r\n") else {
+        return true;
+    };
+    let head = String::from_utf8_lossy(&got[..end]);
+    let length = field(&head, "content-length").and_then(|v| v.parse::<usize>().ok());
+    length.is_some_and(|n| n <= MAX_BODY && got.len() < end + 4 + n)
+}
+
+/// The value of a header that is there exactly once.
+fn field<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+    let mut found = head
+        .split("\r\n")
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(is, _)| is.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.trim());
+    found.next().filter(|_| found.next().is_none())
+}
+
+/// Take an answer from the page. A page from anywhere else is told apart by
+/// its origin, which the browser writes.
+fn take(head: &str, body: &str, host: &str, shared: &Shared) -> Reply {
+    let text = "text/plain; charset=utf-8";
+    let own = field(head, "origin").is_some_and(|o| o == format!("http://{host}"));
+    let json = field(head, "content-type").is_some_and(|t| t == "application/json");
+    if !own || !json {
+        let why = "Answer on the panel itself.\n";
+        return ("403 Forbidden", text, why.into(), "");
+    }
+    match serde_json::from_str(body) {
+        Ok(click) if shared.click(click) => ("204 No Content", text, String::new(), ""),
+        Ok(_) => ("503 Service Unavailable", text, "Try again.\n".into(), ""),
+        Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+    }
+}
+
 fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
-    let mut lines = request.split("\r\n");
+    let (head, sent) = request.split_once("\r\n\r\n").unwrap_or((request, ""));
+    let mut lines = head.split("\r\n");
     let mut first = lines.next().unwrap_or_default().split(' ');
     let (method, path) = (
         first.next().unwrap_or_default(),
         first.next().unwrap_or_default(),
     );
-    let hosts: Vec<&str> = lines
-        .take_while(|line| !line.is_empty())
-        .filter_map(|line| line.split_once(':'))
-        .filter(|(name, _)| name.eq_ignore_ascii_case("host"))
-        .map(|(_, value)| value.trim())
-        .collect();
+    let host = field(head, "host").filter(|host| here(host, addr));
     let head_only = method == "HEAD";
     let text = "text/plain; charset=utf-8";
-    let (status, kind, body, extra) = if !matches!(hosts[..], [host] if here(host, addr)) {
-        (
-            "421 Misdirected Request",
-            text,
-            "Open the panel at its own address on this computer.\n".to_string(),
-            "",
-        )
-    } else if method != "GET" && !head_only {
-        (
-            "405 Method Not Allowed",
-            text,
-            "The panel only shows the station.\n".to_string(),
-            "Allow: GET, HEAD\r\n",
-        )
-    } else {
-        match path.split('?').next().unwrap_or_default() {
-            "/" => ("200 OK", "text/html; charset=utf-8", PAGE.into(), ""),
-            "/panel.js" => (
-                "200 OK",
-                "text/javascript; charset=utf-8",
-                SCRIPT.into(),
+    let (status, kind, body, extra) =
+        if let (Some(host), "POST", "/tracking") = (host, method, path) {
+            take(head, sent, host, shared)
+        } else if host.is_none() {
+            (
+                "421 Misdirected Request",
+                text,
+                "Open the panel at its own address on this computer.\n".to_string(),
                 "",
-            ),
-            "/panel.css" => ("200 OK", "text/css; charset=utf-8", STYLE.into(), ""),
-            "/status.json" => json(status(shared), ""),
-            // For a support request: no device names, addresses or client ids.
-            "/report.json" => json(
-                newest(shared).map(|(_, report)| report.redacted()),
-                "Content-Disposition: attachment; filename=\"fathom-station-report.json\"\r\n",
-            ),
-            _ => ("404 Not Found", text, "Not found\n".to_string(), ""),
-        }
-    };
+            )
+        } else if method != "GET" && !head_only {
+            (
+                "405 Method Not Allowed",
+                text,
+                "The panel only shows the station.\n".to_string(),
+                "Allow: GET, HEAD\r\n",
+            )
+        } else {
+            match path.split('?').next().unwrap_or_default() {
+                "/" => ("200 OK", "text/html; charset=utf-8", PAGE.into(), ""),
+                "/panel.js" => (
+                    "200 OK",
+                    "text/javascript; charset=utf-8",
+                    SCRIPT.into(),
+                    "",
+                ),
+                "/panel.css" => ("200 OK", "text/css; charset=utf-8", STYLE.into(), ""),
+                "/status.json" => json(status(shared), ""),
+                // For a support request: no device names, addresses or client ids.
+                "/report.json" => json(
+                    newest(shared).map(|(_, report)| report.redacted()),
+                    "Content-Disposition: attachment; filename=\"fathom-station-report.json\"\r\n",
+                ),
+                _ => ("404 Not Found", text, "Not found\n".to_string(), ""),
+            }
+        };
     let head = format!(
         "HTTP/1.1 {status}\r\n\
          Content-Type: {kind}\r\n\
@@ -247,6 +325,7 @@ fn status(shared: &Shared) -> Option<Status> {
 
 fn newest(shared: &Shared) -> Option<(Instant, StationReport)> {
     shared
+        .report
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone()

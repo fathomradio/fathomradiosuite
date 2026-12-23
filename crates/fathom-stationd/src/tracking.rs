@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: MIT
+
+//! Who has borrowed the receiver and the rotator, and until when.
+//!
+//! One request at a time waits for the operator. One lease at a time lasts.
+//! This keeps the rules; the server loop moves the equipment.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use fathom_ipc::{RotatorLimits, TrackingReport, TrackingRequest, TrackingStep};
+
+/// How long a request waits for the operator.
+const ANSWER_WITHIN: Duration = Duration::from_secs(60);
+const QUIET: Duration = Duration::from_millis(TrackingStep::QUIET_MS);
+
+/// What the threads that move equipment check right before they do.
+#[derive(Default)]
+pub(crate) struct Gate {
+    /// The lease in force. Zero is none.
+    lease: AtomicU64,
+    /// The transmitter is keyed, or is about to be.
+    keyed: AtomicBool,
+}
+
+impl Gate {
+    /// Whether this lease is still in force.
+    pub(crate) fn lent_to(&self, lease: u64) -> bool {
+        lease != 0 && self.lease.load(Ordering::SeqCst) == lease
+    }
+
+    /// Whether this lease may tune now.
+    pub(crate) fn may_tune(&self, lease: u64) -> bool {
+        self.lent_to(lease) && !self.keyed.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn set_keyed(&self, keyed: bool) {
+        self.keyed.store(keyed, Ordering::SeqCst);
+    }
+}
+
+/// A click on the panel. Each names the request it was about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Answer {
+    Allow,
+    Refuse,
+    Stop,
+}
+
+/// The one request or lease.
+pub(crate) struct Loan {
+    /// The connection that asked.
+    pub(crate) from: u64,
+    pub(crate) request: TrackingRequest,
+    pub(crate) lease: u64,
+    pub(crate) granted: bool,
+    until: Instant,
+    heard: Instant,
+    /// The receiver has been moved into the range at least once.
+    pub(crate) tuned: bool,
+    /// A tuning step is still on its way to the radio.
+    pub(crate) tuning: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct Tracking {
+    last: u64,
+    loan: Option<Loan>,
+    pub(crate) gate: Arc<Gate>,
+}
+
+impl Tracking {
+    pub(crate) fn loan(&self) -> Option<&Loan> {
+        self.loan.as_ref()
+    }
+
+    pub(crate) fn loan_mut(&mut self) -> Option<&mut Loan> {
+        self.loan.as_mut()
+    }
+
+    /// Put a request before the operator.
+    pub(crate) fn ask(&mut self, from: u64, request: TrackingRequest, now: Instant) {
+        self.last += 1;
+        self.loan = Some(Loan {
+            from,
+            request,
+            lease: self.last,
+            granted: false,
+            until: now + ANSWER_WITHIN,
+            heard: now,
+            tuned: false,
+            tuning: false,
+        });
+    }
+
+    /// The operator allowed the waiting request.
+    pub(crate) fn grant(&mut self, now: Instant) {
+        if let Some(loan) = &mut self.loan {
+            loan.granted = true;
+            loan.heard = now;
+            loan.until = now + Duration::from_millis(loan.request.hold_ms);
+            self.gate.lease.store(loan.lease, Ordering::SeqCst);
+        }
+    }
+
+    /// End it. From here on no thread moves anything for it.
+    pub(crate) fn end(&mut self) -> Option<Loan> {
+        self.gate.lease.store(0, Ordering::SeqCst);
+        self.loan.take()
+    }
+
+    /// Why time has ended it, if it has.
+    pub(crate) fn over(&self, now: Instant) -> Option<&'static str> {
+        let loan = self.loan.as_ref()?;
+        match loan.granted {
+            false if now >= loan.until => Some("nobody answered at the station"),
+            true if now >= loan.until => Some("the time is up"),
+            true if now.saturating_duration_since(loan.heard) > QUIET => {
+                Some("the app has gone quiet")
+            }
+            _ => None,
+        }
+    }
+
+    /// Take a step from a connection. `Err` ends the lease. `Ok(false)` is a
+    /// step for a lease that is not this connection's, or is over.
+    pub(crate) fn step(
+        &mut self,
+        from: u64,
+        step: &TrackingStep,
+        limits: Option<RotatorLimits>,
+        now: Instant,
+    ) -> Result<bool, &'static str> {
+        let Some(loan) = self
+            .loan
+            .as_mut()
+            .filter(|l| l.granted && l.from == from && l.lease == step.lease)
+        else {
+            return Ok(false);
+        };
+        loan.heard = now;
+        if let Some(dial) = &step.dial {
+            if !loan.request.receive.is_some_and(|b| b.contains(dial.to_hz)) {
+                return Err("the app asked for a frequency outside the range that was allowed");
+            }
+        }
+        if let Some(point) = &step.point {
+            if !loan.request.rotator || !limits.is_some_and(|l| l.contains(point)) {
+                return Err("the app asked the rotator to go past its limits");
+            }
+        }
+        Ok(true)
+    }
+
+    pub(crate) fn report(&self, now: Instant) -> Option<TrackingReport> {
+        self.loan.as_ref().map(|loan| TrackingReport {
+            client: loan.request.client.clone(),
+            target: loan.request.target.clone(),
+            lease: loan.lease,
+            granted: loan.granted,
+            left_ms: u64::try_from(loan.until.saturating_duration_since(now).as_millis())
+                .unwrap_or(u64::MAX),
+            receive: loan.request.receive,
+            rotator: loan.request.rotator,
+        })
+    }
+}

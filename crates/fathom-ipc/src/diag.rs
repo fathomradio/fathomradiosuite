@@ -15,7 +15,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AudioMeta, RigSnapshot, SuitePeer};
+use crate::{AudioMeta, RigSnapshot, RotatorState, SuitePeer, TrackingReport};
 
 /// Version of the station API.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -41,7 +41,14 @@ impl ApiVersion {
     /// and [`SuiteEvent::MessageStop`](crate::SuiteEvent::MessageStop).
     /// 1.8 adds [`StationReport::clock`].
     /// 1.9 adds [`SuiteEvent::DraftRequest`](crate::SuiteEvent::DraftRequest).
-    pub const CURRENT: Self = Self { major: 1, minor: 9 };
+    /// 1.10 adds the tracking lease ([`crate::tracking`]),
+    /// [`SuiteEvent::RotatorState`](crate::SuiteEvent::RotatorState),
+    /// [`SuiteEvent::Activity`](crate::SuiteEvent::Activity), and
+    /// [`StationReport::tracking`] and [`StationReport::rotator`].
+    pub const CURRENT: Self = Self {
+        major: 1,
+        minor: 10,
+    };
 
     /// What a peer speaks when its hello or welcome carries no version.
     pub const ORIGINAL: Self = Self { major: 1, minor: 0 };
@@ -69,6 +76,18 @@ impl ApiVersion {
 
     /// The first version with contact draft requests.
     pub const DRAFTS: Self = Self { major: 1, minor: 9 };
+
+    /// The first version with the tracking lease and the rotator's position.
+    pub const TRACKING: Self = Self {
+        major: 1,
+        minor: 10,
+    };
+
+    /// The first version with activity notices.
+    pub const ACTIVITY: Self = Self {
+        major: 1,
+        minor: 10,
+    };
 
     /// `major.minor`.
     #[must_use]
@@ -177,6 +196,14 @@ pub struct StationReport {
     /// Absent before 1.8 and when the station has no reference.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clock: Option<ClockReport>,
+    /// The tracking lease, or the request that waits for the operator.
+    /// Absent before 1.10 and when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracking: Option<TrackingReport>,
+    /// Where the rotator is. Absent before 1.10 and when the station has none
+    /// or it never answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotator: Option<RotatorState>,
 }
 
 /// Where the station's clock reference comes from.
@@ -255,6 +282,11 @@ impl StationReport {
             client: name_for(&l.client, None),
             ..l.clone()
         });
+        let tracking = self.tracking.as_ref().map(|t| TrackingReport {
+            client: name_for(&t.client, None),
+            target: "(redacted)".into(),
+            ..t.clone()
+        });
         let audio = self
             .audio
             .iter()
@@ -273,6 +305,7 @@ impl StationReport {
             }),
             clients,
             lease,
+            tracking,
             audio,
             ..self.clone()
         }
@@ -336,6 +369,14 @@ mod tests {
                 satellites: Some(7),
                 note: Some("NMEA on /dev/ttyACM0 without PPS".into()),
             }),
+            tracking: Some(TrackingReport {
+                client: "shack-pc-logger".into(),
+                target: "RS-44".into(),
+                lease: 7,
+                granted: true,
+                ..TrackingReport::default()
+            }),
+            rotator: None,
         }
     }
 
@@ -347,7 +388,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.9");
+        assert_eq!(current.to_string(), "1.10");
     }
 
     #[test]
@@ -362,6 +403,7 @@ mod tests {
             "serial 0042",
             "USB Audio",
             "ttyACM0",
+            "RS-44",
         ] {
             assert!(!json.contains(secret), "{secret} in {json}");
         }
@@ -369,6 +411,7 @@ mod tests {
         assert_eq!(red.clients[1].client, "fathommodem-1");
         // The lease holder keeps the same label as its client entry.
         assert_eq!(red.lease.as_ref().unwrap().client, "fathommodem-1");
+        assert_eq!(red.tracking.as_ref().unwrap().client, "fathomlogger-1");
         assert_eq!(red.radio_reason, "rigctld");
         assert_eq!(red.cat, full.cat);
         assert_eq!(red.clients[1].version, "0.2.0");

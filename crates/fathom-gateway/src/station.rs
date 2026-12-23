@@ -292,6 +292,8 @@ mod tests {
             audio: Vec::new(),
             audio_fault: Some("secret-card".into()),
             clock: None,
+            tracking: None,
+            rotator: None,
         };
         let shown = view(&report, None);
         assert_eq!((shown.dial_hz, shown.by), (14_025_000, Some("FathomCW")));

@@ -42,6 +42,7 @@ pub mod native;
 pub mod ptt;
 pub mod qsy;
 pub mod rigctld;
+pub mod rotctld;
 mod signal;
 pub mod watch;
 pub mod xmlrpc;

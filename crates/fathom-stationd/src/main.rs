@@ -9,9 +9,10 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use fathom_ipc::wsjtx::DEFAULT_UDP_PORT;
+use fathom_ipc::RotatorLimits;
 use fathom_rig::native::{Model, Options, Port, PROFILES};
 use fathom_rig::{Backend, RigOptions, RigctldConfig};
-use fathom_stationd::{start, ClockConfig, Config, DEFAULT_PANEL_PORT};
+use fathom_stationd::{start, ClockConfig, Config, RotatorConfig, DEFAULT_PANEL_PORT};
 
 fn main() -> ExitCode {
     let mut args = env::args().skip(1).peekable();
@@ -138,6 +139,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     let mut device = None;
     let mut rigctld = None;
     let mut cat = None;
+    let mut rotator = None;
+    let mut rotator_limits = None;
     let mut gateway = None;
     let mut gateway_dir = None;
     let mut gateway_controls = None;
@@ -232,6 +235,10 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             "--panel" => {
                 config.panel = Some(address_or(&args, &mut index, DEFAULT_PANEL_PORT)?);
             }
+            "--rotctld" => rotator = Some(parse_addr(&value(&args, &mut index, arg)?)?),
+            "--rotator-limits" => {
+                rotator_limits = Some(parse_limits(&value(&args, &mut index, arg)?)?);
+            }
             "--gateway" => gateway = Some(parse_addr(&value(&args, &mut index, arg)?)?),
             "--gateway-dir" => gateway_dir = Some(value(&args, &mut index, arg)?),
             "--gateway-controls" => {
@@ -245,6 +252,14 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
         }
         index += 1;
     }
+    config.rotator = match (rotator, rotator_limits) {
+        (Some(addr), limits) => Some(RotatorConfig {
+            addr,
+            limits: limits.unwrap_or_default(),
+        }),
+        (None, Some(_)) => return Err("--rotator-limits requires --rotctld ADDR".into()),
+        (None, None) => None,
+    };
     config.gateway = match gateway {
         Some(listen) => {
             let mut options = fathom_gateway::Options::at(listen, gateway_dir.map(Into::into))?;
@@ -348,6 +363,23 @@ fn parse_addr(text: &str) -> Result<SocketAddr, String> {
     text.parse().map_err(|_| format!("{text} is not host:port"))
 }
 
+/// `0-450,0-90`: azimuth, then elevation.
+fn parse_limits(text: &str) -> Result<RotatorLimits, String> {
+    let range = |text: &str, most: f64| {
+        let (low, high) = text.split_once('-')?;
+        let (low, high) = (low.parse::<f64>().ok()?, high.parse::<f64>().ok()?);
+        (low < high && high <= most).then_some((low, high))
+    };
+    text.split_once(',')
+        .and_then(|(azimuth, elevation)| {
+            Some(RotatorLimits {
+                azimuth_deg: range(azimuth, 540.0)?,
+                elevation_deg: range(elevation, 180.0)?,
+            })
+        })
+        .ok_or_else(|| format!("{text} is not rotator limits such as 0-360,0-90"))
+}
+
 fn print_help() {
     println!(
         "\
@@ -378,7 +410,10 @@ PTT is not sent, and the rigctl t command is not sent.
   --max-key-ms N       PTT watchdog in milliseconds. Default 120000
   --panel [ADDR]       Show the station in a browser on this computer.
                        Default 127.0.0.1:7310. Off unless this flag is set.
-                       It changes nothing
+                       You allow or stop an app that follows a satellite there
+  --rotctld ADDR       Use a rotctld that is already running, such as
+                       127.0.0.1:4533. It turns only for an app you allow
+  --rotator-limits L   Azimuth and elevation it may use. Default 0-360,0-90
   --gateway ADDR       Let devices you accept see the station from one private
                        address of this computer, such as 192.168.1.20:7320.
                        Off unless this flag is set. Devices never key
@@ -476,5 +511,19 @@ mod tests {
         assert!(args("--gps /dev/ttyACM0 --clock-offset-ms 5").is_err());
         assert!(args("--clock-offset-ms 99999999999").is_err());
         assert!(args("--gps /dev/ttyACM0,0").is_err());
+        let rotator = args("--rotctld 127.0.0.1:4533 --rotator-limits 0-450,5-90").unwrap();
+        let limits = rotator.rotator.unwrap().limits;
+        assert_eq!(limits.azimuth_deg, (0.0, 450.0));
+        assert_eq!(limits.elevation_deg, (5.0, 90.0));
+        assert!(args("--rotator-limits 0-360,0-90").is_err());
+        for bad in [
+            "0-360",
+            "360-0,0-90",
+            "0-999,0-90",
+            "a-b,0-90",
+            "0-360,NaN-90",
+        ] {
+            assert!(args(&format!("--rotctld 127.0.0.1:4533 --rotator-limits {bad}")).is_err());
+        }
     }
 }

@@ -9,7 +9,7 @@ Foundation commit `c4460b1ffde61109359b3e1cefef2ed514b0bd74` in FathomDigital ([
 | Item | Version |
 | --- | --- |
 | Station protocol (`fathom_ipc::VERSION`) | `0.1.0` |
-| Station API (`ApiVersion::CURRENT`) | `1.9`; see [station-api.md](station-api.md) |
+| Station API (`ApiVersion::CURRENT`) | `1.10`; see [station-api.md](station-api.md) |
 | Frame format (`FIPC` header byte) | `1` |
 | Station port | `127.0.0.1:7311` |
 

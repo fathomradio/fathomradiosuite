@@ -14,6 +14,17 @@
     </header>
     <noscript><p class="note">This page needs JavaScript to show the station.</p></noscript>
     <main id="panel" hidden>
+      <section id="tracking" class="wide" aria-labelledby="tracking-title" hidden>
+        <h2 id="tracking-title">Tracking</h2>
+        <p id="tracking-what" role="status"></p>
+        <dl id="tracking-list"></dl>
+        <p class="buttons">
+          <button id="allow" type="button">Allow</button>
+          <button id="refuse" type="button">Refuse</button>
+          <button id="stop" type="button">Stop now</button>
+        </p>
+        <p id="tracking-problem" role="alert"></p>
+      </section>
       <section aria-labelledby="radio-title">
         <h2 id="radio-title">Radio</h2>
         <p class="dial"><span id="freq"></span> <span id="mode"></span></p>
@@ -22,6 +33,10 @@
       <section aria-labelledby="transmit-title">
         <h2 id="transmit-title">Transmit</h2>
         <dl id="transmit"></dl>
+      </section>
+      <section id="rotator-box" aria-labelledby="rotator-title" hidden>
+        <h2 id="rotator-title">Rotator</h2>
+        <dl id="rotator"></dl>
       </section>
       <section aria-labelledby="audio-title">
         <h2 id="audio-title">Audio</h2>

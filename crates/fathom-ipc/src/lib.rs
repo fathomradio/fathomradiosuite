@@ -22,6 +22,7 @@ pub mod event;
 pub mod frame;
 pub mod hub;
 pub mod link;
+pub mod tracking;
 pub mod wsjtx;
 
 pub use diag::{
@@ -34,6 +35,10 @@ pub use hub::{
     MessageStop, PointRequest, QsoNotice, QsyRequest, RigHub, RigSnapshot, SpotNotice,
 };
 pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink};
+pub use tracking::{
+    ActivityNotice, Band, DialStep, PointStep, RotatorLimits, RotatorState, TrackingEnd,
+    TrackingGrant, TrackingReport, TrackingRequest, TrackingStep,
+};
 pub use wsjtx::WsjtxMessage;
 
 use serde::{Deserialize, Serialize};
@@ -351,6 +356,44 @@ pub enum SuiteEvent {
     DraftRequest {
         /// The contact to open, and who asked.
         request: DraftRequest,
+    },
+    /// Ask to borrow the receiver and the rotator for a short time. The
+    /// operator answers on the station panel. API 1.10.
+    TrackingRequest {
+        /// What for, and who asked.
+        request: TrackingRequest,
+    },
+    /// The operator allowed the request. Sent to the asking client only.
+    /// API 1.10.
+    TrackingGrant {
+        /// The lease.
+        grant: TrackingGrant,
+    },
+    /// Tune or point under a lease. API 1.10.
+    TrackingStep {
+        /// The move.
+        step: TrackingStep,
+    },
+    /// Give the lease back, or take a waiting request back. API 1.10.
+    TrackingRelease {
+        /// The request the lease came from.
+        request_id: String,
+    },
+    /// The request was refused or the lease is over. Sent to the asking
+    /// client only. API 1.10.
+    TrackingEnd {
+        /// Which, and why.
+        end: TrackingEnd,
+    },
+    /// Where the rotator is. Sent to 1.10 clients on a change. API 1.10.
+    RotatorState {
+        /// The position.
+        state: RotatorState,
+    },
+    /// A line for the station's history. Relayed to 1.10 clients. API 1.10.
+    Activity {
+        /// What happened.
+        activity: ActivityNotice,
     },
     /// An event from a later API this crate does not know. Never sent.
     #[serde(other)]

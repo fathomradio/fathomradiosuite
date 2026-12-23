@@ -13,10 +13,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fathom_ipc::RigSnapshot;
+use fathom_ipc::{DialStep, RigSnapshot, TrackingStep};
 use fathom_rig::BAND_MEMORY_SETTLE;
 
 use crate::radio::Radio;
+use crate::tracking::Gate;
 
 /// A tuning request from a client.
 #[derive(Debug)]
@@ -38,6 +39,13 @@ pub enum Job {
         /// Mode token.
         mode: Option<String>,
     },
+    /// Follow a satellite under a tracking lease.
+    Track {
+        /// The lease.
+        lease: u64,
+        /// Where from and where to.
+        step: DialStep,
+    },
     /// Turn split on or off.
     SetSplit {
         /// On.
@@ -54,6 +62,10 @@ pub enum Done {
     Polled(RigSnapshot),
     /// The radio did not answer a poll.
     PollFailed,
+    /// A tracking step finished. `None` when it was not taken: the lease is
+    /// over or the transmitter is keyed. The dial is the one the radio has
+    /// now, moved by the step or by the operator.
+    Tracked(Option<Result<RigSnapshot, String>>),
     /// A tuning request finished.
     Tuned(Result<RigSnapshot, String>),
 }
@@ -67,14 +79,18 @@ pub struct Worker {
 
 impl Worker {
     /// Start polling `radio` every `every`.
-    pub fn start(radio: Arc<Mutex<Radio>>, every: Duration) -> std::io::Result<Self> {
+    pub fn start(
+        radio: Arc<Mutex<Radio>>,
+        every: Duration,
+        gate: Arc<Gate>,
+    ) -> std::io::Result<Self> {
         let (jobs, job_rx) = mpsc::channel();
         let (done_tx, done) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
         thread::Builder::new()
             .name("fathom-stationd-cat".into())
-            .spawn(move || run(&radio, &job_rx, &done_tx, &stopped, every))?;
+            .spawn(move || run(&radio, &job_rx, &done_tx, &stopped, every, &gate))?;
         Ok(Self { jobs, done, stop })
     }
 
@@ -101,6 +117,7 @@ fn run(
     done: &Sender<Done>,
     stop: &AtomicBool,
     every: Duration,
+    gate: &Gate,
 ) {
     let mut next_poll = Instant::now();
     while !stop.load(Ordering::SeqCst) {
@@ -108,6 +125,13 @@ fn run(
             .saturating_duration_since(Instant::now())
             .min(Duration::from_millis(50));
         match jobs.recv_timeout(wait) {
+            Ok(Job::Track { lease, step }) => {
+                let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
+                let outcome = track(&mut radio, lease, &step, gate);
+                if done.send(Done::Tracked(outcome)).is_err() {
+                    return;
+                }
+            }
             Ok(job) => {
                 let outcome = {
                     let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
@@ -124,6 +148,7 @@ fn run(
                             enabled,
                             tx_freq_hz,
                         } => radio.set_split(enabled, tx_freq_hz),
+                        Job::Track { .. } => unreachable!("handled above"),
                     }
                 };
                 if done.send(Done::Tuned(outcome)).is_err() {
@@ -145,4 +170,25 @@ fn run(
             next_poll = Instant::now() + every;
         }
     }
+}
+
+/// One tracking step. The dial is read first: when it is not where the app
+/// thinks, the operator has turned it, and it stays there.
+fn track(
+    radio: &mut Radio,
+    lease: u64,
+    step: &DialStep,
+    gate: &Gate,
+) -> Option<Result<RigSnapshot, String>> {
+    let Some(now) = radio.poll() else {
+        return Some(Err("the radio did not answer".into()));
+    };
+    if now.freq_hz.abs_diff(step.from_hz) > TrackingStep::SAME_DIAL_HZ {
+        return Some(Ok(now));
+    }
+    let mode = step.mode.as_deref().filter(|mode| *mode != now.mode);
+    // Keying waits for the lock this thread holds, so nothing can key between
+    // this check and the tuning.
+    gate.may_tune(lease)
+        .then(|| radio.set_dial(step.to_hz, mode, None))
 }

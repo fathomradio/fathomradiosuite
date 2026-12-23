@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.10`. The minor number is a number, so `1.10` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -23,6 +23,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.7 | `message_request` and `message_stop`; see [Message requests](#message-requests) |
 | 1.8 | `clock` in the diagnostics report; see [Clock reference](#clock-reference) |
 | 1.9 | `draft_request`; see [Draft requests](#draft-requests) |
+| 1.10 | The tracking lease (`tracking_request`, `tracking_grant`, `tracking_step`, `tracking_release`, `tracking_end`), `rotator_state`, and `tracking` and `rotator` in the diagnostics report; see [Tracking lease](#tracking-lease). `activity`; see [Activity](#activity) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`.
 
@@ -138,6 +139,62 @@ The station relays the request to every client that announced 1.9 or later, incl
 
 The logger shows the draft and saves nothing until the operator does. It does not replace a contact the operator is already typing without asking.
 
+## Tracking lease
+
+From 1.10 an app can borrow the receiver, the rotator or both, for one satellite pass or another short time. The operator allows each request on the [station panel](#station-panel). The lease is for receiving. Nothing in it sets split, a transmit frequency or PTT.
+
+1. The app sends `{"type": "tracking_request", "request": {...}}` after the operator asks it to follow something.
+2. The panel shows who asks, for what and which frequencies. The operator chooses **Allow** or **Refuse** within 60 seconds.
+3. The app gets `tracking_grant` with a `lease` number, or `tracking_end` with a `reason`.
+4. The app sends `tracking_step` at least every 10 seconds, with a new dial, a new position, or neither.
+5. The app sends `tracking_release` with its `request_id` when it is done.
+
+| Request field | Meaning |
+| --- | --- |
+| `request_id` | Identity of the request, at most 64 characters |
+| `target` | What is followed, such as a satellite name. The operator reads it |
+| `hold_ms` | How long the lease should last, at most 30 minutes |
+| `receive` | `low_hz` and `high_hz` that the receiver may use, at most 1 MHz apart. Absent leaves the radio alone |
+| `rotator` | Turn the rotator |
+| `client` | The asking client. The station sets it from the connection |
+
+| Step field | Meaning |
+| --- | --- |
+| `lease` | Number from the grant |
+| `dial` | `from_hz`, the dial this step was worked out from, `to_hz`, and `mode` when it should change |
+| `point` | `azimuth_deg` and `elevation_deg`. Past 360 only when the grant's `limits` allow it |
+
+The station reads the dial before each step. If it is more than 20 Hz from `from_hz`, the operator has turned it: the station leaves it there and sends `rig_state`, and the app goes on from the new dial. While the transmitter is keyed through the station, the dial stays where it is and the antenna goes on. The station cannot see a transmission that was keyed at the radio.
+
+The lease ends, the antenna stops and the app gets `tracking_end` when:
+
+- the operator chooses **Stop now**, or the time is up;
+- the app disconnects, says nothing for 10 seconds, or gives the lease back;
+- the radio or the rotator stops answering;
+- the dial leaves the range that was allowed, or another app tunes the radio;
+- the app asks for a frequency or position that was not allowed.
+
+It never comes back by itself. The app needs a new request and a new answer. One request or lease exists at a time, and an app that connects again gets nothing back, even with the same client id.
+
+`fathom-stationd --rotctld 127.0.0.1:4533` uses a rotctld that already runs on this computer. `--rotator-limits 0-450,0-90` sets the azimuth and elevation it may use, `0-360,0-90` by default. The station turns the rotator only under a lease, and sends `rotator_state` with `azimuth_deg`, `elevation_deg` and `stale` to 1.10 clients when it moves. A [pointing request](#pointing-requests) still moves nothing.
+
+Without `--panel` nobody can answer, so every request is refused.
+
+## Activity
+
+From 1.10 an app can add a line to the station's history with `{"type": "activity", "activity": {...}}`, such as a file that arrived or a recording that was made. The station relays it to 1.10 clients and keeps nothing. FathomLogger keeps the history.
+
+| Field | Meaning |
+| --- | --- |
+| `event_id` | Identity, required. A later notice with the same id replaces the earlier one |
+| `kind` | `transfer`, `message`, `recording`, `radio` or another short lowercase word |
+| `state` | How it stands, such as `started`, `verified` or `stopped` |
+| `text` | A short line for the operator, at most 200 characters. Never the contents of a message or file |
+| `call` | The other station. Absent when there is none |
+| `utc_ms` | UTC milliseconds when it happened |
+| `freq_hz` | The dial, when it is known |
+| `source` | Publishing app, such as `fathomdigital` |
+
 ## CAT health
 
 `cat_health` says whether the radio is answering CAT. The station sends it after the `welcome` and whenever it changes:
@@ -205,14 +262,15 @@ cargo run -p fathom-client --example station-watch -- --export --full   # everyt
 
 `fathom-stationd --panel` serves a page at `http://127.0.0.1:7310/` for a browser on the same computer. `--panel ADDR` picks another loopback address. It is off unless asked for, and the station does not start if the address is taken or not loopback.
 
-The page shows the [diagnostics](#versions) report once a second: the radio and whether it answers, the transmit state, audio, the clock reference, and the connected apps with their versions. Values are marked when the radio, the station's own loop or the station itself stops answering. Nothing on the page changes the station, and no request to it reaches the radio.
+The page shows the [diagnostics](#versions) report once a second: the radio and whether it answers, the transmit state, audio, the clock reference, and the connected apps with their versions. Values are marked when the radio, the station's own loop or the station itself stops answering. When an app asks for a [tracking lease](#tracking-lease), the page shows the request with **Allow** and **Refuse**, and **Stop now** while it lasts. Nothing else on the page changes the station.
 
 | Path | Answer |
 | --- | --- |
 | `/status.json` | `{"age_ms": 120, "report": {...}}`. `age_ms` is the age of the report, which grows if the station's loop stops |
+| `POST /tracking` | Takes the operator's answer: `{"do": "allow", "lease": 3}`, or `refuse` or `stop`. The browser must say that it comes from this page |
 | `/report.json` | The redacted report for a support request, without device names, addresses or client ids |
 
-The listener answers only a `Host` of `localhost` or its own address, with its port, so a website that points its name at this computer is refused. It takes `GET` and `HEAD` only and sends no cross-origin headers. Any program on this computer can read it. Other devices cannot. They use the gateway.
+The listener answers only a `Host` of `localhost` or its own address, with its port, so a website that points its name at this computer is refused. Apart from the answers it takes `GET` and `HEAD` only, and it sends no cross-origin headers. Any program on this computer can read it. Other devices cannot. They use the gateway.
 
 ## Devices on your network
 

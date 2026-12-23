@@ -16,8 +16,9 @@ use fathom_ipc::wsjtx::{self, WsjtxMessage};
 use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms};
 use fathom_ipc::{
     ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, LeaseReport, QsoNotice,
-    QsyRequest, ReleaseReason, RigHub, RigSnapshot, Server, Session, SpotNotice, StationReport,
-    SuiteEvent, SuitePeer, VERSION,
+    QsyRequest, ReleaseReason, RigHub, RigSnapshot, RotatorState, Server, Session, SpotNotice,
+    StationReport, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest,
+    TrackingStep, VERSION,
 };
 use fathom_rig::ptt::Ptt;
 
@@ -25,7 +26,9 @@ use crate::arbiter::{Arbiter, AuthError};
 use crate::clock::{self, ClockState};
 use crate::panel::{self, Panel};
 use crate::radio::{Radio, RadioPtt};
+use crate::rotator::Rotator;
 use crate::signal;
+use crate::tracking::{Answer, Tracking};
 use crate::tx::{KeyView, Tx};
 use crate::worker::{Done, Job, Worker};
 use crate::ClockConfig;
@@ -161,7 +164,13 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     let radio_reason = reason.clone();
     let cat = CatTrack::new(&first_snap.radio);
     let radio = Arc::new(Mutex::new(radio));
-    let worker = Worker::start(Arc::clone(&radio), Duration::from_millis(500))?;
+    let tracking = Tracking::default();
+    let gate = Arc::clone(&tracking.gate);
+    let rotator = match &config.rotator {
+        Some(rotator) => Some(Rotator::start(rotator, Arc::clone(&gate))?),
+        None => None,
+    };
+    let worker = Worker::start(Arc::clone(&radio), Duration::from_millis(500), gate)?;
     let (tx, view) = if config.passive_rx {
         (None, KeyView::detached())
     } else {
@@ -220,6 +229,10 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 clock,
                 shown,
                 shown_at: None,
+                tracking,
+                rotator,
+                rotator_told: None,
+                connections: 0,
             };
             run(server, stop_thread, world);
         })?;
@@ -272,6 +285,12 @@ struct World {
     /// Where the panel reads the report, when there is one.
     shown: Option<panel::Shared>,
     shown_at: Option<Instant>,
+    tracking: Tracking,
+    rotator: Option<Rotator>,
+    /// What the clients last heard of the rotator.
+    rotator_told: Option<RotatorState>,
+    /// Connections so far, to number the next one.
+    connections: u64,
 }
 
 /// Start following the configured clock reference. A GPS receiver that
@@ -335,6 +354,8 @@ impl CatTrack {
 }
 
 struct Client {
+    /// No other connection has this, though it may use the same id.
+    serial: u64,
     session: Session,
     id: String,
     peer: Option<SuitePeer>,
@@ -354,7 +375,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
     let mut last_snap = None;
     let mut was_keyed = false;
     while !stop.load(Ordering::SeqCst) && !signal::stop_requested() {
-        accept(&server, &mut clients);
+        accept(&server, &mut clients, &mut world.connections);
         let mut index = 0;
         while index < clients.len() {
             if clients[index].dead {
@@ -425,6 +446,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
             }
         }
         was_keyed = world.view.is_keyed();
+        world.tracking.gate.set_keyed(was_keyed);
         for done in world.worker.drain() {
             match done {
                 Done::PollFailed => world.cat.answering = false,
@@ -438,15 +460,18 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
                         broadcast(&mut clients, &SuiteEvent::RigState { snapshot: snap });
                     }
                 }
+                Done::Tracked(outcome) => on_tracked(&mut clients, &mut world, outcome),
                 Done::Tuned(outcome) => apply_tune(&mut clients, &mut world, outcome),
             }
         }
         publish_cat(&mut clients, &mut world);
+        watch_tracking(&mut clients, &mut world);
         show(&clients, &mut world);
         read_udp(&mut world, &mut clients);
         let _open_streams = world.streams.len();
         thread::sleep(Duration::from_millis(5));
     }
+    end_tracking(&mut clients, &mut world, "the station is stopping");
     if world.arbiter.holder().is_some() {
         if let Some((client, lease)) = world.arbiter.take() {
             unkey(&world);
@@ -465,7 +490,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
     }
 }
 
-fn accept(server: &Server, clients: &mut Vec<Client>) {
+fn accept(server: &Server, clients: &mut Vec<Client>, connections: &mut u64) {
     loop {
         match server.accept() {
             Ok(mut session) => {
@@ -477,7 +502,9 @@ fn accept(server: &Server, clients: &mut Vec<Client>) {
                     continue;
                 }
                 let _ = session.set_nonblocking(true);
+                *connections += 1;
                 clients.push(Client {
+                    serial: *connections,
                     session,
                     id: String::new(),
                     peer: None,
@@ -553,6 +580,11 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 let health = world.cat.health(Instant::now());
                 send_one(clients, index, &SuiteEvent::CatHealth { health });
             }
+            if api.supports(ApiVersion::TRACKING) {
+                if let Some(state) = world.rotator_told {
+                    send_one(clients, index, &SuiteEvent::RotatorState { state });
+                }
+            }
             for audio in world.audio.clone() {
                 send_one(clients, index, &SuiteEvent::Audio { audio });
             }
@@ -589,6 +621,7 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
             mode,
             call,
         } => {
+            taken_over(clients, world);
             world.hub.queue_qsy(QsyRequest {
                 freq_hz,
                 mode: mode.clone(),
@@ -611,11 +644,15 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
             freq_hz,
             mode,
             passband_hz,
-        } => tune(clients, world, freq_hz, mode.as_deref(), passband_hz),
+        } => {
+            taken_over(clients, world);
+            tune(clients, world, freq_hz, mode.as_deref(), passband_hz);
+        }
         SuiteEvent::SetSplit {
             enabled,
             tx_freq_hz,
         } => {
+            taken_over(clients, world);
             world.worker.send(Job::SetSplit {
                 enabled,
                 tx_freq_hz,
@@ -700,6 +737,8 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
             match world.arbiter.authorize(&client, lease, Instant::now()) {
                 Ok(()) => {
                     world.trips_at_key = world.view.trips();
+                    // Before the key, so a tracking step cannot move the dial under it.
+                    world.tracking.gate.set_keyed(true);
                     let keyed = world.tx.as_ref().and_then(|tx| tx.key().err());
                     match keyed {
                         None => broadcast(
@@ -870,6 +909,28 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 },
             ),
         },
+        SuiteEvent::Activity { ref activity } => match activity.problem() {
+            None => broadcast_since(clients, &event, ApiVersion::ACTIVITY),
+            Some(text) => send_one(
+                clients,
+                index,
+                &SuiteEvent::Fault {
+                    text: text.to_string(),
+                },
+            ),
+        },
+        SuiteEvent::TrackingRequest { request } => ask_tracking(index, request, clients, world),
+        SuiteEvent::TrackingStep { step } => step_tracking(index, step, clients, world),
+        SuiteEvent::TrackingRelease { request_id } => {
+            let serial = clients[index].serial;
+            if world
+                .tracking
+                .loan()
+                .is_some_and(|l| l.from == serial && l.request.request_id == request_id)
+            {
+                end_tracking(clients, world, "the app gave it back");
+            }
+        }
         SuiteEvent::MessageStop { mut stop } => {
             stop.client = clients[index].id.clone();
             broadcast_since(
@@ -934,6 +995,241 @@ fn report(clients: &[Client], world: &World) -> StationReport {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .report(now)
         }),
+        tracking: world.tracking.report(now),
+        rotator: world.rotator.as_ref().and_then(|r| r.state(now)),
+    }
+}
+
+/// An app asks to borrow the receiver or the rotator. The operator answers on
+/// the panel, so without one the answer is no.
+fn ask_tracking(
+    index: usize,
+    mut request: TrackingRequest,
+    clients: &mut [Client],
+    world: &mut World,
+) {
+    let refused = if clients[index].id.is_empty() {
+        Some("say hello first")
+    } else if let Some(text) = request.problem() {
+        Some(text)
+    } else if world.shown.is_none() {
+        Some("the operator answers on the station panel, and it is off. Start the station with --panel")
+    } else if world.tracking.loan().is_some() {
+        Some("another request is waiting or active")
+    } else {
+        lost(&request, world)
+    };
+    if let Some(reason) = refused {
+        let end = TrackingEnd {
+            request_id: request.request_id,
+            lease: None,
+            reason: reason.to_string(),
+        };
+        send_one(clients, index, &SuiteEvent::TrackingEnd { end });
+        return;
+    }
+    request.client = clients[index].id.clone();
+    let from = clients[index].serial;
+    world.tracking.ask(from, request, Instant::now());
+    world.shown_at = None;
+}
+
+/// What the request needs and the station does not have right now.
+fn lost(request: &TrackingRequest, world: &World) -> Option<&'static str> {
+    let now = Instant::now();
+    if request.receive.is_some() && world.cat.health(now).stale {
+        return Some("the radio is not answering");
+    }
+    if request.rotator {
+        return match &world.rotator {
+            None => Some("the station has no rotator"),
+            Some(r) if r.state(now).is_none_or(|s| s.stale) => Some("the rotator is not answering"),
+            Some(_) => None,
+        };
+    }
+    None
+}
+
+fn step_tracking(index: usize, step: TrackingStep, clients: &mut [Client], world: &mut World) {
+    let limits = world.rotator.as_ref().map(Rotator::limits);
+    let from = clients[index].serial;
+    match world.tracking.step(from, &step, limits, Instant::now()) {
+        Err(reason) => end_tracking(clients, world, reason),
+        Ok(false) => {}
+        Ok(true) => {
+            let keyed = world.view.is_keyed();
+            if let (Some(rotator), Some(to)) = (&world.rotator, step.point) {
+                rotator.point(step.lease, to);
+            }
+            if let (Some(dial), Some(loan)) = (step.dial, world.tracking.loan_mut()) {
+                // A radio slower than the steps gets the next one instead.
+                if !loan.tuning && !keyed {
+                    loan.tuning = true;
+                    world.worker.send(Job::Track {
+                        lease: step.lease,
+                        step: dial,
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// The radio answered a tracking step.
+fn on_tracked(
+    clients: &mut [Client],
+    world: &mut World,
+    outcome: Option<Result<RigSnapshot, String>>,
+) {
+    let mut current = false;
+    if let Some(loan) = world.tracking.loan_mut() {
+        current = std::mem::take(&mut loan.tuning);
+        loan.tuned |= matches!((&outcome, loan.request.receive), (Some(Ok(snap)), Some(band))
+            if band.contains(snap.freq_hz));
+    }
+    match outcome {
+        None => {}
+        Some(Ok(snap)) => apply_tune(clients, world, Ok(snap)),
+        // Not when it is about a lease that has ended meanwhile.
+        Some(Err(text)) if current => end_tracking(clients, world, &text),
+        Some(Err(_)) => {}
+    }
+}
+
+/// Take the operator's answers, and end a lease when anything it stands on
+/// is gone.
+fn watch_tracking(clients: &mut [Client], world: &mut World) {
+    let now = Instant::now();
+    let clicks = world.shown.as_ref().map(|board| board.take_answers());
+    for click in clicks.unwrap_or_default() {
+        // A click about an earlier request must not answer a later one.
+        let Some(granted) = world
+            .tracking
+            .loan()
+            .filter(|l| l.lease == click.lease)
+            .map(|l| l.granted)
+        else {
+            continue;
+        };
+        match click.answer {
+            Answer::Allow if !granted => {
+                let missing = world.tracking.loan().and_then(|l| lost(&l.request, world));
+                match missing {
+                    Some(reason) => end_tracking(clients, world, reason),
+                    None => grant_tracking(clients, world),
+                }
+            }
+            Answer::Allow => {}
+            Answer::Refuse if !granted => {
+                end_tracking(clients, world, "the operator said no");
+            }
+            Answer::Refuse | Answer::Stop => {
+                end_tracking(clients, world, "the operator stopped it");
+            }
+        }
+    }
+    if let Some(text) = world.rotator.as_ref().and_then(Rotator::take_fault) {
+        end_tracking(clients, world, &text);
+        broadcast(clients, &SuiteEvent::Fault { text });
+    }
+    let reason = world.tracking.over(now).or_else(|| {
+        let loan = world.tracking.loan()?;
+        if !clients.iter().any(|c| c.serial == loan.from && !c.dead) {
+            return Some("the app disconnected");
+        }
+        if !loan.granted {
+            return None;
+        }
+        let elsewhere = loan.request.receive.is_some_and(|band| {
+            let hz = world.snap.freq_hz;
+            loan.tuned
+                && !band.contains(hz)
+                && band.low_hz.abs_diff(hz).min(band.high_hz.abs_diff(hz))
+                    > TrackingStep::SAME_DIAL_HZ
+        });
+        if elsewhere {
+            return Some("the radio was tuned somewhere else");
+        }
+        lost(&loan.request, world)
+    });
+    if let Some(reason) = reason {
+        end_tracking(clients, world, reason);
+    }
+    publish_rotator(clients, world, now);
+}
+
+fn grant_tracking(clients: &mut [Client], world: &mut World) {
+    world.tracking.grant(Instant::now());
+    world.shown_at = None;
+    let Some(loan) = world.tracking.loan() else {
+        return;
+    };
+    let grant = TrackingGrant {
+        request_id: loan.request.request_id.clone(),
+        lease: loan.lease,
+        hold_ms: loan.request.hold_ms,
+        limits: world
+            .rotator
+            .as_ref()
+            .filter(|_| loan.request.rotator)
+            .map(Rotator::limits),
+    };
+    if let Some(index) = clients.iter().position(|c| c.serial == loan.from) {
+        send_one(clients, index, &SuiteEvent::TrackingGrant { grant });
+    }
+}
+
+/// Somebody else tunes the radio. That is the operator's choice, so the
+/// lease gives way.
+fn taken_over(clients: &mut [Client], world: &mut World) {
+    if world
+        .tracking
+        .loan()
+        .is_some_and(|l| l.granted && l.request.receive.is_some())
+    {
+        end_tracking(clients, world, "an app tuned the radio");
+    }
+}
+
+/// End the lease or the waiting request, stop the rotator, and tell the app.
+fn end_tracking(clients: &mut [Client], world: &mut World, reason: &str) {
+    let Some(loan) = world.tracking.end() else {
+        return;
+    };
+    world.shown_at = None;
+    if let Some(rotator) = world.rotator.as_ref().filter(|_| loan.request.rotator) {
+        rotator.stop();
+    }
+    let end = TrackingEnd {
+        request_id: loan.request.request_id,
+        lease: loan.granted.then_some(loan.lease),
+        reason: reason.to_string(),
+    };
+    let index = clients
+        .iter()
+        .position(|c| c.serial == loan.from && !c.dead);
+    if let Some(index) = index {
+        send_one(clients, index, &SuiteEvent::TrackingEnd { end });
+    }
+}
+
+/// Tell 1.10 clients where the rotator is, when it moves or goes quiet.
+fn publish_rotator(clients: &mut [Client], world: &mut World, now: Instant) {
+    let Some(state) = world.rotator.as_ref().and_then(|r| r.state(now)) else {
+        return;
+    };
+    let same = world.rotator_told.is_some_and(|told| {
+        told.stale == state.stale
+            && (told.azimuth_deg - state.azimuth_deg).abs() < 0.1
+            && (told.elevation_deg - state.elevation_deg).abs() < 0.1
+    });
+    if !same {
+        world.rotator_told = Some(state);
+        broadcast_since(
+            clients,
+            &SuiteEvent::RotatorState { state },
+            ApiVersion::TRACKING,
+        );
     }
 }
 
@@ -947,10 +1243,7 @@ fn show(clients: &[Client], world: &mut World) {
         return;
     }
     world.shown_at = Some(now);
-    let report = report(clients, world);
-    *shown
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((now, report));
+    shown.show(report(clients, world));
 }
 
 fn millis(d: Duration) -> u64 {

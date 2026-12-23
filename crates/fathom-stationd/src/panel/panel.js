@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Shows the station's report once a second. It only reads.
+// Shows the station's report once a second. The one thing it sends is the
+// operator's answer to an app that asks to follow something.
 
 const $ = (id) => document.getElementById(id);
 const APPS = {
@@ -94,6 +95,60 @@ function clock({ clock }) {
   ]);
 }
 
+const mhz = (hz) => (hz / 1e6).toFixed(3);
+/** The request or lease on screen. A click answers this one and no other. */
+let shown = null;
+
+function tracking({ tracking: t, clients }) {
+  $("tracking").hidden = !t;
+  if (!t) {
+    shown = null;
+    $("tracking-problem").textContent = "";
+    return;
+  }
+  if (shown !== t.lease) $("tracking-problem").textContent = "";
+  shown = t.lease;
+  const app = clients.find((c) => c.client === t.client);
+  const who = APPS[app?.peer] ?? t.client;
+  const parts = [t.receive && "tune the receiver", t.rotator && "turn the antenna"].filter(Boolean).join(" and ");
+  const what = t.granted ? `${who} is following ${t.target}` : `${who} asks to ${parts} to follow ${t.target}`;
+  if ($("tracking-what").textContent !== what) $("tracking-what").textContent = what;
+  rows($("tracking-list"), [
+    t.receive && ["Receiver", `${mhz(t.receive.low_hz)} to ${mhz(t.receive.high_hz)} MHz`],
+    t.rotator && ["Antenna", "Turns with it. Make sure nobody is near it"],
+    ["Transmitter", "Not part of this"],
+    [t.granted ? "Ends in" : "Waits for", span(t.left_ms)],
+  ]);
+  $("allow").hidden = $("refuse").hidden = t.granted;
+  $("stop").hidden = !t.granted;
+}
+
+async function answer(what) {
+  if (shown === null) return;
+  try {
+    const got = await fetch("tracking", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ do: what, lease: shown }),
+      signal: AbortSignal.timeout(3000),
+    });
+    $("tracking-problem").textContent = got.ok ? "" : "The station did not take that. Try again.";
+  } catch {
+    $("tracking-problem").textContent = "The station is not answering.";
+  }
+}
+for (const what of ["allow", "refuse", "stop"]) $(what).addEventListener("click", () => answer(what));
+
+function rotator({ rotator: r }) {
+  $("rotator-box").hidden = !r;
+  if (!r) return;
+  rows($("rotator"), [
+    ["Azimuth", `${r.azimuth_deg.toFixed(1)}°`],
+    ["Elevation", `${r.elevation_deg.toFixed(1)}°`],
+    r.stale && ["Link", "Not answering. This is the last position", true],
+  ]);
+}
+
 function apps({ clients, api }) {
   $("no-apps").hidden = clients.length > 0;
   $("apps").hidden = clients.length === 0;
@@ -124,7 +179,7 @@ async function refresh() {
     const got = await fetch("status.json", { signal: AbortSignal.timeout(3000) });
     if (!got.ok) throw new Error(String(got.status));
     const { age_ms, report } = await got.json();
-    [radio, transmit, audio, clock, apps].forEach((show) => show(report));
+    [tracking, radio, transmit, rotator, audio, clock, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;
     $("panel").hidden = false;
     if (age_ms > OLD_MS) say("The station has stopped updating. These values are old.", true);
