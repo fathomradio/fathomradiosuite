@@ -54,6 +54,13 @@ export interface MapObservation {
   frequencyHz?: number
   /** Mode such as `CW`, `USB` or `FT8`, for coloring by mode. */
   mode?: string
+  /** Band such as `20m`, for an item without a frequency. */
+  band?: string
+  /**
+   * The position was not reported but found another way, such as in a callsign
+   * lookup or the log. It is drawn dashed and named an estimate.
+   */
+  estimated?: boolean
   /** True for predictions, which are labelled apart from observations. */
   predicted?: boolean
   /** The publishing app, shown as the source. */
@@ -218,6 +225,7 @@ export function describeRow(row: StationRow): string {
   const o = row.observation
   const parts = [o.label]
   if (o.predicted) parts.push("predicted")
+  if (o.estimated && row.location.kind !== "unknown") parts.push("estimated position")
   if (row.location.kind === "unknown") parts.push("location unknown")
   else {
     if (row.location.kind === "area") parts.push(`grid ${row.location.locator}`)

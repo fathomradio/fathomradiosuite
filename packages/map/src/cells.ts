@@ -69,6 +69,8 @@ export interface CellStation {
   precision: "point" | CellPrecision | 8
   source?: string
   predicted?: boolean
+  /** The position was not reported. */
+  estimated?: boolean
 }
 
 export interface CellState {
@@ -196,6 +198,7 @@ export function buildCells(observations: Iterable<MapObservation>, options: Cell
       precision: place.precision,
       ...(observation.source ? { source: observation.source } : {}),
       ...(observation.predicted ? { predicted: true } : {}),
+      ...(observation.estimated ? { estimated: true } : {}),
     })
     if (isLog) {
       const kind = status as LogKind

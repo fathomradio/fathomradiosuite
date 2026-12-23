@@ -5,6 +5,7 @@ import {
   MAX_ZOOM,
   WHOLE_MAP,
   clampView,
+  fitView,
   gestureView,
   keyMove,
   panBy,
@@ -13,7 +14,10 @@ import {
   viewBox,
   viewToMap,
   zoomAt,
+  type ViewState,
 } from "./view.ts"
+import type { LatLon } from "./geo.ts"
+import { project } from "./projection.ts"
 
 test("zoom keeps the anchor fixed and clamps", () => {
   const anchor = { x: 0.4, y: -0.2 }
@@ -108,4 +112,18 @@ test("pinch zooms about the midpoint and stays in range", () => {
   const same = [from[0], from[0]]
   assert.equal(gestureView(start, same, to).zoom, 2)
   assert.deepEqual(gestureView(start, [...from, from[0]], [...to, to[0]]), start)
+})
+
+test("a view fits what it is given, and no closer than asked", () => {
+  const at = (view: ViewState, p: LatLon) => {
+    const q = project({ kind: "mercator" }, p)!
+    return Math.max(Math.abs(q.x - view.center.x), Math.abs(q.y - view.center.y)) * view.zoom
+  }
+  const places = [{ lat: 41, lon: -73 }, { lat: 52, lon: 5 }, { lat: 20, lon: -10 }]
+  const view = fitView({ kind: "mercator" }, places)!
+  for (const p of places) assert.ok(at(view, p) <= 0.8 + 1e-9, "inside, with room")
+  assert.ok(places.some((p) => at(view, p) > 0.79), "as close as it can be")
+  assert.equal(fitView({ kind: "mercator" }, [places[0]!], 32)!.zoom, 32)
+  assert.equal(fitView({ kind: "mercator" }, []), undefined)
+  assert.equal(fitView({ kind: "mercator" }, [{ lat: NaN, lon: 0 }]), undefined)
 })

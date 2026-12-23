@@ -4,7 +4,7 @@
  */
 
 import { isValidPosition, type LatLon } from "./geo.ts"
-import type { Point, Projection } from "./projection.ts"
+import { project, type Point, type Projection } from "./projection.ts"
 
 export const MIN_ZOOM = 1
 /** About 80 km across, for local packet stations. */
@@ -36,6 +36,26 @@ export function clampView(view: ViewState): ViewState {
       y: clamp(Number.isFinite(view.center.y) ? view.center.y : 0, -limit, limit),
     },
   }
+}
+
+/**
+ * The closest view that holds all of `positions` with some room around them,
+ * not closer than `maxZoom`. Nothing when none of them is on the map. On a
+ * Mercator map, positions on both sides of the date line give a wide view.
+ */
+export function fitView(projection: Projection, positions: readonly LatLon[], maxZoom = MAX_ZOOM): ViewState | undefined {
+  const points = positions.filter(isValidPosition).map((p) => project(projection, p)).filter((p) => p !== undefined)
+  if (!points.length) return undefined
+  let [left, right, low, high] = [Infinity, -Infinity, Infinity, -Infinity]
+  for (const { x, y } of points) {
+    left = Math.min(left, x)
+    right = Math.max(right, x)
+    low = Math.min(low, y)
+    high = Math.max(high, y)
+  }
+  // The whole map is 2 wide.
+  const zoom = Math.min(maxZoom, 1.6 / Math.max(right - left, high - low, 1e-6))
+  return clampView({ center: { x: (left + right) / 2, y: (low + high) / 2 }, zoom })
 }
 
 /** Zoom by `factor`, keeping `anchor` (a projected point) under the same screen position. */

@@ -75,8 +75,8 @@ const UNKNOWN = "var(--color-muted)"
 export function pinColor(observation: MapObservation, pins: PinDisplay = DEFAULT_PINS): string {
   if (observation.style?.color) return observation.style.color
   if (pins.color === "band") {
-    const band = bandOf(observation.frequencyHz)
-    return band ? pins.bands[band] : UNKNOWN
+    const band = bandOf(observation.frequencyHz) ?? observation.band?.trim().toLowerCase()
+    return pins.bands[band as BandName] ?? UNKNOWN
   }
   if (pins.color === "mode") {
     const kind = modeKind(observation.mode)

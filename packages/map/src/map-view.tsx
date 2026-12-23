@@ -427,6 +427,7 @@ export function MapView({
                   fillOpacity={inCells.has(row.key) ? 0 : row.fresh ? 0.25 : 0.1}
                   stroke={isSelected ? "var(--color-amber)" : inCells.has(row.key) ? "none" : color}
                   strokeWidth={isSelected ? 2 : 1}
+                  strokeDasharray={row.observation.estimated ? "4 3" : undefined}
                   {...events}
                 >
                   <title>{describeRow(row)}</title>
@@ -445,7 +446,7 @@ export function MapView({
                 {onHover ? <circle cx={x} cy={y} r={r + 8 * px} fill="none" pointerEvents="all" /> : null}
                 {image ? (
                   <g transform={`translate(${x} ${y}) scale(${1.5 * px * (isSelected ? 1.2 : 1)})`} color={isSelected ? "var(--color-amber)" : color} opacity={row.fresh ? 1 : 0.5}>
-                    <circle r={11} fill="var(--color-panel)" stroke="currentColor" strokeWidth={isSelected ? 2 : 1} strokeDasharray={row.observation.predicted ? "2 2" : undefined} />
+                    <circle r={11} fill="var(--color-panel)" stroke="currentColor" strokeWidth={isSelected ? 2 : 1} strokeDasharray={row.observation.predicted || row.observation.estimated ? "2 2" : undefined} />
                     {image}
                   </g>
                 ) : null}
@@ -456,7 +457,7 @@ export function MapView({
                   r={r}
                   fill={isSelected ? "var(--color-amber)" : color}
                   fillOpacity={row.fresh ? 1 : 0.4}
-                  strokeDasharray={row.observation.predicted ? "2 2" : undefined}
+                  strokeDasharray={row.observation.predicted || row.observation.estimated ? "2 2" : undefined}
                   stroke="var(--color-ink)"
                 />}
                 {text ? (

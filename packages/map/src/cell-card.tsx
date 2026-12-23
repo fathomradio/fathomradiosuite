@@ -88,6 +88,7 @@ export function CellCard({ inspection, distanceUnit = "km", onLookup, onDetach, 
               <span className="text-muted">{formatAge(s.ageSeconds)}</span>
               <span className="text-muted">{describePrecision(s.precision)}</span>
               {s.predicted ? <span className="text-muted">predicted</span> : null}
+              {s.estimated ? <span className="text-muted">estimated position</span> : null}
               {s.source ? <span className="text-muted">from {s.source}</span> : null}
             </li>
           ))}

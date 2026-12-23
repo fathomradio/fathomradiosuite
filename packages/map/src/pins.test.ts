@@ -24,6 +24,8 @@ test("a pin is colored by overlay, band or mode, and an app's own style wins", (
   assert.equal(pinColor(seen, { ...DEFAULT_PINS, layers: { spots: "#123456" } }), "#123456")
   const band = { ...DEFAULT_PINS, color: "band" as const }
   assert.equal(pinColor({ ...seen, frequencyHz: 7_030_000 }, band), DEFAULT_PINS.bands["40m"])
+  assert.equal(pinColor({ ...seen, band: "2M" }, band), DEFAULT_PINS.bands["2m"], "a contact without a frequency")
+  assert.equal(pinColor({ ...seen, band: "9m" }, band), "var(--color-muted)")
   assert.equal(pinColor(seen, band), "var(--color-muted)", "unknown is not a band")
   const mode = { ...DEFAULT_PINS, color: "mode" as const }
   assert.equal(pinColor({ ...seen, mode: "CW" }, mode), DEFAULT_PINS.modes.cw)
