@@ -39,6 +39,13 @@ id, callsign, station_callsign, operator, qso_date, time_on, time_off, band, mod
 freq_hz, rst_sent, rst_rcvd, grid, dxcc, state, cqz, ituz, iota, sig, sig_info, my_sig, \
 my_sig_info, comment, name, contest_id, stx, srx, tx_pwr, adif_json";
 
+/// To recognize a file later.
+#[must_use]
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    use sha2::Digest as _;
+    sha2::Sha256::digest(data).into()
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogPlace {
     pub reference: String,

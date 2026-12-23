@@ -3078,8 +3078,9 @@ function JoinForm({ backend, share, onJoined }: { backend: Backend; share: Share
 }
 
 /** Live sharing while it is on: who is here, who asks, and where the contacts are. */
-function LivePanel({ backend, live, onLook }: { backend: Backend; live: LiveStand; onLook: () => void }) {
+function LivePanel({ backend, live, keyFile, onLook }: { backend: Backend; live: LiveStand; keyFile: string | null; onLook: () => void }) {
   const [problem, setProblem] = useState<string | null>(null)
+  const [final, setFinal] = useState<{ ok: boolean; text: string } | null>(null)
   const [sure, setSure] = useState<string | null>(null)
   const box = useRef<HTMLDivElement>(null)
   const { view } = live
@@ -3148,6 +3149,21 @@ function LivePanel({ backend, live, onLook }: { backend: Backend; live: LiveStan
               </dl>
               <p className="text-xs text-muted">Good once, for {Math.ceil(view.invitation.seconds / 60)} min. Check that the other screen shows the same fingerprint.</p>
               <Button size="sm" variant="ghost" className="self-start" onClick={() => void act(backend.liveInvite(false))}>Close the code</Button>
+            </div>
+          )}
+          {keyFile && view.shared > 0 && (
+            <div className="flex flex-col gap-1">
+              <Button size="sm" variant="outline" className="self-start" onClick={async () => {
+                setFinal(null)
+                try {
+                  const text = await backend.exportFinal(keyFile)
+                  setFinal(text ? { ok: true, text } : null)
+                } catch (e) {
+                  setFinal({ ok: false, text: String(e) })
+                }
+              }}>Export the final log…</Button>
+              <p className="text-xs text-muted">The shared contacts, once every computer is here and holds the same. A list of them goes beside the file.</p>
+              {final && (final.ok ? <p role="status">{final.text}</p> : <p role="alert" className="text-xs text-amber">Not final yet: {final.text}.</p>)}
             </div>
           )}
         </>
@@ -3321,7 +3337,7 @@ function SharedPanel({ backend, share, keyFile, exchange, live, onKeyFile, onSha
             )}
           </>
         )}
-        {share.on && share.way !== "folder" && <LivePanel backend={backend} live={live} onLook={onLook} />}
+        {share.on && share.way !== "folder" && <LivePanel backend={backend} live={live} keyFile={live.view?.keyFile ?? keyFile} onLook={onLook} />}
         {share.on && share.way === "folder" && exchange.problem && (
           <p role="alert" className="text-xs text-amber">
             {exchange.problem}. Contacts are saved here and are exchanged once the folder can be used.

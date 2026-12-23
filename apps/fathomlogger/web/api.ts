@@ -495,6 +495,8 @@ export interface Backend {
   /** Import a Cabrillo log the operator picks. `digital` is the mode for DG lines. Null when they cancel. */
   importCabrillo(digital: string | null): Promise<string | null>
   exportAdif(): Promise<string | null>
+  /** The shared contacts and a list of them. Rejects with who is missing until every computer holds the same. */
+  exportFinal(keyFile: string): Promise<string | null>
   /** The station bus as the shell sees it now. */
   busView(): Promise<BusView>
   /** Hear every change to the bus view. Returns a function that stops listening. */
@@ -631,6 +633,10 @@ async function tauriBackend(): Promise<Backend> {
     async exportAdif() {
       const path = await dialog.save({ defaultPath: "fathomlogger.adi", filters: adif })
       return path ? invoke("export_adif", { path }) : null
+    },
+    async exportFinal(keyFile) {
+      const path = await dialog.save({ defaultPath: "final-log.adi", filters: adif })
+      return path ? invoke("export_final", { keyFile, path }) : null
     },
     busView: () => invoke("bus_view"),
     onBus: (handler) => listen<BusView>("bus", (e) => handler(e.payload)),

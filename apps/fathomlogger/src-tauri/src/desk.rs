@@ -2374,6 +2374,64 @@ impl Desk {
         Ok(text)
     }
 
+    /// Write the contacts shared under `key` to `file`, and what they were
+    /// beside it. `computers` are the ones that were checked to hold the
+    /// same. Refused when the log no longer holds `shared` settled contacts,
+    /// because then it changed since the check.
+    pub fn export_final(
+        &self,
+        key: &[u8; 32],
+        shared: usize,
+        computers: &[String],
+        file: &Path,
+    ) -> Result<String, String> {
+        let review = self.logbook.field_review(key).map_err(err)?;
+        if review.shared != shared || !review.conflicts.is_empty() {
+            return Err(
+                "the log changed just now. Try again when it is the same everywhere".into(),
+            );
+        }
+        let mut kept: Vec<_> = review.contacts.iter().filter(|c| !c.deleted).collect();
+        if kept.is_empty() {
+            return Err("there are no shared contacts to export".into());
+        }
+        kept.sort_by_key(|c| (c.qso.qso_date, c.qso.time_on, c.event));
+        let qsos: Vec<Qso> = kept.iter().map(|c| c.qso.clone()).collect();
+        let defs = self.logbook.user_defs().map_err(err)?;
+        let text =
+            fathomlogger_adif::write(&AdifFile::export(&qsos, env!("CARGO_PKG_VERSION"), &defs));
+        let (date, time) = now();
+        let manifest = serde_json::json!({
+            "format": "fathomlogger final log 1",
+            "madeUtc": format!("{} {}", date.to_adif(), time.to_adif()),
+            "adif": file.file_name().map(|n| n.to_string_lossy()),
+            "adifSha256": hex(&fathomlogger_db::sha256(text.as_bytes())),
+            "computers": computers,
+            "deleted": review.shared - kept.len(),
+            "submitted": "by hand, not by FathomLogger",
+            "contacts": kept.iter().map(|c| serde_json::json!({
+                "id": hex(&c.event),
+                "version": hex(&c.version),
+                "utc": format!("{} {}", c.qso.qso_date.to_adif(), c.qso.time_on.to_adif()),
+                "call": c.qso.call.as_str(),
+                "station": c.qso.station_call.as_ref().map(|s| s.as_str()),
+                "operator": c.qso.operator.as_ref().map(|s| s.as_str()),
+            })).collect::<Vec<_>>(),
+        });
+        let list = file.with_extension("manifest.json");
+        write_atomically(file, &text)?;
+        write_atomically(
+            &list,
+            &serde_json::to_string_pretty(&manifest).map_err(err)?,
+        )?;
+        Ok(format!(
+            "Exported {} shared contacts to {}, and the list of them to {}",
+            kept.len(),
+            file.display(),
+            list.display()
+        ))
+    }
+
     /// Write every contact, oldest first, to `file`.
     pub fn export(&self, file: &Path) -> Result<String, String> {
         let qsos = self.logbook.contacts().map_err(err)?;

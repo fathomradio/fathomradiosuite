@@ -24,12 +24,23 @@ pub struct FieldConflict {
     pub choices: Vec<FieldChoice>,
 }
 
+/// A shared contact as this log shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldContact {
+    /// Names it on every computer.
+    pub event: [u8; 16],
+    pub version: [u8; 32],
+    pub deleted: bool,
+    pub qso: Qso,
+}
+
 /// The shared contacts of one activation.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FieldReview {
     /// Contacts this log shares under the key. None means that the key is for
     /// another activation, or that nothing was exchanged yet.
     pub shared: usize,
+    pub contacts: Vec<FieldContact>,
     pub conflicts: Vec<FieldConflict>,
 }
 

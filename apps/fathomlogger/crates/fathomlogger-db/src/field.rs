@@ -15,7 +15,7 @@ use fathomlogger_core::{
     FieldBundle, FieldHolding, FieldPass, FieldStanding, FieldTaken, Qso, QsoChange, QsoId,
     StoreError, UtcDate, UtcTime,
 };
-pub use fathomlogger_core::{FieldChoice, FieldConflict, FieldReview};
+pub use fathomlogger_core::{FieldChoice, FieldConflict, FieldContact, FieldReview};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -888,9 +888,16 @@ impl SqliteLogbook {
     pub fn field_review(&mut self, key: &ActivationKey) -> Result<FieldReview> {
         let tx = self.conn.transaction().map_err(sql)?;
         let all = load_all(&tx, key)?;
-        let shared_contacts = all.len();
+        let mut contacts = Vec::with_capacity(all.len());
         let mut out = Vec::new();
         for (event, shared) in all {
+            let head = &shared.versions[&shared.head];
+            contacts.push(FieldContact {
+                event,
+                version: shared.head,
+                deleted: head.deleted,
+                qso: head.contact()?,
+            });
             let ids = choices(&shared.versions, &shared.head)?;
             if ids.len() < 2 {
                 continue;
@@ -914,7 +921,8 @@ impl SqliteLogbook {
         }
         tx.commit().map_err(sql)?;
         Ok(FieldReview {
-            shared: shared_contacts,
+            shared: contacts.len(),
+            contacts,
             conflicts: out,
         })
     }

@@ -3,11 +3,13 @@
 //! Off until the operator turns it on. The exchange itself is in `fathomlogger-live`.
 
 use std::net::{IpAddr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use fathomlogger_core::{FieldHolding, FieldTaken};
-use fathomlogger_live::{Host, HostSetup, Log, Member, Mesh, MeshSetup, Since, View, DEFAULT_PORT};
+use fathomlogger_live::{
+    Host, HostSetup, Log, Member, Mesh, MeshSetup, Since, State, View, DEFAULT_PORT,
+};
 use serde::Serialize;
 
 use crate::desk::{activation_key, share_start, Desk};
@@ -194,6 +196,30 @@ impl Live {
         }
     }
 
+    /// Write the final log, once every computer that joined is here and holds
+    /// the same. A computer that is gone for good is removed first, so
+    /// someone decided about its contacts.
+    pub fn export_final(
+        &self,
+        desk: &Desk,
+        key_file: &Path,
+        file: &Path,
+    ) -> Result<String, String> {
+        let view = self
+            .view()
+            .ok_or("the final log needs the log to be shared over the network now")?
+            .view;
+        if let Some(why) = unsettled(&view) {
+            return Err(why);
+        }
+        let mut names: Vec<String> = view.computers.iter().map(|c| c.name.clone()).collect();
+        // The one that lets others in does not list itself.
+        if !view.computers.iter().any(|c| c.own) {
+            names.push(view.lead.clone());
+        }
+        desk.export_final(&activation_key(key_file)?, view.shared, &names, file)
+    }
+
     /// Something was logged. The others hear of it at their next comparison.
     pub fn nudge(&self) {
         // Never wait here: whoever holds the lock compares anyway.
@@ -263,6 +289,35 @@ impl Live {
     }
 }
 
+/// Why a log is not final yet.
+fn unsettled(view: &View) -> Option<String> {
+    if view.conflicts > 0 {
+        return Some(format!(
+            "settle the conflicts first. {} left",
+            view.conflicts
+        ));
+    }
+    let leads = view.state == State::Open;
+    // Everyone else was removed, so this log is all there is.
+    if view.verified || (leads && view.computers.is_empty() && view.problem.is_none()) {
+        return None;
+    }
+    let missing: Vec<&str> = view
+        .computers
+        .iter()
+        .filter(|c| !c.own && (c.behind != Some(0) || c.heard.is_none_or(|s| s > 15)))
+        .map(|c| c.name.as_str())
+        .collect();
+    let who = if missing.is_empty() {
+        "the others were not checked just now".to_string()
+    } else {
+        format!("not checked to hold the same: {}", missing.join(", "))
+    };
+    Some(format!(
+        "{who}. Wait until every computer is here and has everything, or remove one that is gone for good"
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,6 +348,57 @@ mod tests {
             let found = address(&offered).unwrap();
             assert_eq!(fathomlogger_live::address::problem(found), None);
         }
+    }
+
+    #[test]
+    fn a_log_is_final_only_when_every_computer_is_accounted_for() {
+        let computer = |name: &str, behind, heard| fathomlogger_live::Computer {
+            id: name.into(),
+            name: name.into(),
+            behind,
+            heard,
+            own: false,
+        };
+        let view = |verified, conflicts, computers| View {
+            state: State::Open,
+            problem: None,
+            address: String::new(),
+            fingerprint: None,
+            lead: "Lead".into(),
+            invitation: None,
+            asking: Vec::new(),
+            computers,
+            shared: 3,
+            only_here: 0,
+            conflicts,
+            verified,
+            changes: 0,
+            direct: false,
+        };
+        let here = || computer("Tent 2", Some(0), Some(1));
+        assert_eq!(unsettled(&view(true, 0, vec![here()])), None);
+        let gone = view(
+            false,
+            0,
+            vec![here(), computer("Tent 3", Some(0), Some(90))],
+        );
+        let why = unsettled(&gone).unwrap();
+        assert!(why.contains("Tent 3") && !why.contains("Tent 2"), "{why}");
+        for late in [
+            computer("Tent 3", Some(2), Some(1)),
+            computer("Tent 3", None, None),
+        ] {
+            assert!(unsettled(&view(false, 0, vec![late])).is_some());
+        }
+        assert!(unsettled(&view(true, 1, vec![here()])).is_some());
+        // Everyone else was removed.
+        assert_eq!(unsettled(&view(false, 0, vec![])), None);
+        // One that joined cannot say so for the others.
+        let member = View {
+            state: State::Lost,
+            ..view(false, 0, vec![])
+        };
+        assert!(unsettled(&member).is_some());
     }
 
     #[test]
@@ -378,6 +484,37 @@ mod tests {
         assert_eq!(b.shared_contacts(&file).unwrap().shared, 1);
         let text = serde_json::to_string(&tent.view().unwrap()).unwrap();
         assert!(text.contains("\"onlyHere\":") && text.contains("\"keyFile\":"));
+
+        // Final only while both hold the same.
+        let out = dir.join("final.adi");
+        assert!(Live::default().export_final(&a, &key, &out).is_err());
+        let said = until("the final log", || lead.export_final(&a, &key, &out).ok());
+        assert!(said.starts_with("Exported 1 shared contacts"), "{said}");
+        let adif = std::fs::read_to_string(&out).unwrap();
+        let list = std::fs::read_to_string(dir.join("final.manifest.json")).unwrap();
+        assert!(adif.contains("K1ABC"));
+        let list: serde_json::Value = serde_json::from_str(&list).unwrap();
+        let mut names: Vec<_> = list["computers"].as_array().unwrap().iter().collect();
+        names.sort_by_key(|n| n.to_string());
+        assert_eq!(names, ["Lead", "Tent 2"]);
+        assert_eq!(list["contacts"][0]["call"], "K1ABC");
+        // The other's file lists the same contact and version.
+        let theirs = dir.join("theirs.adi");
+        until("their final log", || {
+            tent.export_final(&b, &file, &theirs).ok()
+        });
+        let text = std::fs::read_to_string(dir.join("theirs.manifest.json")).unwrap();
+        let other: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(other["contacts"], list["contacts"]);
+        assert_eq!(other["adifSha256"], list["adifSha256"]);
+
+        // A view that says otherwise holds it back. See the test of the rule.
+        // Without the others, once removed, this log is all there is.
+        tent.stop();
+        let id = lead.view().unwrap().view.computers;
+        let id = id.iter().find(|c| !c.own).unwrap().id.clone();
+        lead.remove(&id).unwrap();
+        lead.export_final(&a, &key, &out).unwrap();
 
         lead.stop();
         assert!(look(&at).is_err());

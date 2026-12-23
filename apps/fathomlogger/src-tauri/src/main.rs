@@ -463,6 +463,16 @@ fn export_adif(desk: State<'_, Arc<Desk>>, path: PathBuf) -> Result<String, Stri
     desk.export(&path)
 }
 
+#[tauri::command(async)]
+fn export_final(
+    desk: State<'_, Arc<Desk>>,
+    live: State<'_, live::Live>,
+    key_file: PathBuf,
+    path: PathBuf,
+) -> Result<String, String> {
+    live.export_final(&desk, &key_file, &path)
+}
+
 #[tauri::command]
 fn bus_view(link: State<'_, Link>) -> BusView {
     link.bus().view().clone()
@@ -736,6 +746,7 @@ fn main() {
             search_log,
             import_adif,
             export_adif,
+            export_final,
             connect_cluster,
             disconnect_cluster,
             post_spot,

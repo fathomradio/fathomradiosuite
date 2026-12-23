@@ -695,6 +695,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     importAdif: async () => "Import works in the window, not the preview",
     importCabrillo: async () => "Cabrillo import works in the window, not the preview",
+    exportFinal: async () => { throw "not checked to hold the same: Tent 3. Wait until every computer is here and has everything, or remove one that is gone for good" },
     exportAdif: async () => "Export works in the window, not the preview",
     busView: async () => bus,
     async onBus(listen) {

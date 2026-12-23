@@ -133,6 +133,16 @@ not called the same.
 | checked to be the same on all | Every computer that joined was heard from in the last 15 seconds and holds the same contacts, versions and deletions, and no conflict waits |
 | 2 contacts behind | That computer did not have these when it last compared |
 
+**Export the final log** in the Shared log dialog writes the shared contacts to
+an ADIF file for the club to submit. It is refused until every computer that
+joined is here and holds the same, and names the ones that are missing. Remove a
+computer that is gone for good first, knowing that contacts made only there are
+not in the file. `<name>.manifest.json` beside it lists each contact's ID and
+version, the computers that were checked and the SHA-256 of the ADIF file, so
+two people can compare what they have. FathomLogger submits nothing itself. A
+shared folder cannot show whether a laptop still holds contacts, so the final
+log needs sharing over the network.
+
 The coordinator lists every computer that joined and when it was last heard
 from, and the others see the same list. Without a coordinator, each computer
 shows whom it heard from itself. A computer that is gone for good keeps
