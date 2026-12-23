@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, sync_channel, Receiver, Sender, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::recording::Datatype;
 use crate::samples::Iq;
@@ -27,6 +27,8 @@ const WAITING: usize = 100;
 const SETTLE_S: f64 = 0.15;
 /// A receiver that gives nothing for this long is gone.
 const SILENT: Duration = Duration::from_secs(3);
+/// How long a start may take to catch up with what the driver kept.
+const KEPT_WITHIN: Duration = Duration::from_secs(2);
 /// How far the sample clock may drift from the computer's before the time is
 /// set anew.
 const DRIFT_NS: i128 = 100_000_000;
@@ -250,9 +252,11 @@ pub struct Live {
 }
 
 impl Live {
+    /// Start with what is received from now on. What the driver has kept since
+    /// it was opened is thrown away: its times are not known.
     #[must_use]
     pub fn start(source: Box<dyn LiveSource>) -> Self {
-        Self::with_clock(source, WAITING, || {
+        Self::with_clock(source, WAITING, true, || {
             let now = SystemTime::now().duration_since(UNIX_EPOCH);
             now.map_or(0, |d| d.as_nanos() as i128)
         })
@@ -261,6 +265,7 @@ impl Live {
     fn with_clock(
         mut source: Box<dyn LiveSource>,
         waiting: usize,
+        fresh: bool,
         now_ns: impl Fn() -> i128 + Send + 'static,
     ) -> Self {
         let (to, blocks) = sync_channel(waiting);
@@ -268,7 +273,13 @@ impl Live {
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
         let thread = thread::spawn(move || {
-            if let Err(why) = read(source.as_mut(), &to, &wanted, &stopped, &now_ns) {
+            let ready = if fresh {
+                discard_kept(source.as_mut())
+            } else {
+                Ok(())
+            };
+            let ended = ready.and_then(|()| read(source.as_mut(), &to, &wanted, &stopped, &now_ns));
+            if let Err(why) = ended {
                 // Waits for room, so that the program learns of it.
                 let _ = to.send(Err(StreamError::Source(io::Error::other(why))));
             }
@@ -311,6 +322,23 @@ impl Drop for Live {
             let _ = thread.join();
         }
     }
+}
+
+/// Read and forget until the receiver has to be waited for.
+fn discard_kept(source: &mut dyn LiveSource) -> Result<(), String> {
+    let mut buf = vec![[0.0; 2]; 4096];
+    let began = Instant::now();
+    while began.elapsed() < KEPT_WITHIN {
+        let asked = Instant::now();
+        match source.read(&mut buf, Duration::from_millis(100))? {
+            // Nobody can receive this much in half its time.
+            LiveRead::Samples(n)
+                if asked.elapsed().as_secs_f64() < n as f64 / source.sample_rate() / 2.0 => {}
+            LiveRead::Lost => {}
+            _ => return Ok(()),
+        }
+    }
+    Ok(())
 }
 
 fn read(
@@ -614,7 +642,7 @@ mod tests {
             clock,
             center_hz: 7_100_000.0,
         };
-        Live::with_clock(Box::new(source), waiting, move || {
+        Live::with_clock(Box::new(source), waiting, false, move || {
             i128::from(time.load(Ordering::SeqCst))
         })
     }
@@ -645,6 +673,26 @@ mod tests {
         // What fitted, and the reason for the end.
         assert_eq!(all.len(), 5);
         assert!(all[4].is_err());
+    }
+
+    #[test]
+    fn what_was_kept_before_the_start_is_thrown_away() {
+        let source = TestSource::new(7_100_000.0, RATE);
+        thread::sleep(Duration::from_millis(700));
+        let now = || SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let began = now().as_nanos() as i128;
+        let mut live = Live::start(Box::new(source));
+        let mut samples = 0;
+        for _ in 0..10 {
+            let block = live.next().unwrap().unwrap();
+            let end = block.utc_ns.unwrap() + ns(block.samples.len() as u64);
+            assert_eq!(block.epoch, 0);
+            assert!(end <= now().as_nanos() as i128 + 5_000_000, "in the future");
+            assert!(end > began, "from before the start");
+            samples += block.samples.len() as u64;
+        }
+        let took = now().as_nanos() as i128 - began;
+        assert!(ns(samples) <= took, "{} in {took}", ns(samples));
     }
 
     #[test]
