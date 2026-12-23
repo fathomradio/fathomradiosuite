@@ -70,4 +70,5 @@ test("a recording is named by its time", () => {
   assert.deepEqual([clockText(62.9), clockText(3723)], ["1:02", "1:02:03"])
   assert.deepEqual([fileName("/home/a/b.wav"), fileName("C:\\x\\b.wav"), fileName("b.wav")], ["b.wav", "b.wav", "b.wav"])
   assert.deepEqual([parseSettings('{"recordMin":7}').recordMin, parseSettings('{"recordMin":30}').recordMin], [60, 30])
+  assert.deepEqual([parseSettings("{}").share, parseSettings('{"share":true}').share], [false, true])
 })

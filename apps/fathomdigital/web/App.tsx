@@ -44,6 +44,8 @@ export function App({ backend }: { backend: Backend }) {
   const [played, setPlayed] = useState<{ seconds: number; of: number } | null>(null)
   /** Seconds recorded so far. */
   const [recording, setRecording] = useState<number | null>(null)
+  /** Why the station does not get messages. */
+  const [unshared, setUnshared] = useState<string | null>("looking for the station")
   const [note, setNote] = useState<string | null>(null)
   /** What this computer's clock lacks, by the signals. */
   const [clockMs, setClockMs] = useState(0)
@@ -99,6 +101,7 @@ export function App({ backend }: { backend: Backend }) {
       }),
       backend.onMail((view) => !gone && setMail(view)),
       backend.onTransfers((view) => !gone && setFiles(view)),
+      backend.onSharing((why) => !gone && setUnshared(why)),
       backend.onSending((news) => {
         if (gone) return
         if (news.type === "waiting") return setProgress({ startsAt: news.starts_ms })
@@ -135,6 +138,11 @@ export function App({ backend }: { backend: Backend }) {
       backend.stopListening().catch(() => {})
     }
   }, [backend, ready, settings.running || file !== null, source])
+  useEffect(() => {
+    if (!ready) return
+    setUnshared("looking for the station")
+    backend.share(settings.share).catch((e) => setProblem(String(e)))
+  }, [backend, ready, settings.share])
   // Another mode in the same audio does not close the sound device.
   useEffect(() => {
     if (wanted.current === reading) return
@@ -286,7 +294,7 @@ export function App({ backend }: { backend: Backend }) {
           feed={feed} palette={palette} topHz={settings.topHz} signals={one ? [] : decodes.signals} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
           onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
         />
-        <DecodeColumn decodes={decodes} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} />
+        <DecodeColumn decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} />
       </main>
       <Composer
         backend={sender} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
@@ -312,8 +320,10 @@ export function App({ backend }: { backend: Backend }) {
   )
 }
 
-function DecodeColumn({ decodes, live, mode, clockMs, onClock, passband, pinned, onPin, onOld, periods, one, hover, onHover, onPick, onClear, onAnswer }: {
+function DecodeColumn({ decodes, shared, live, mode, clockMs, onClock, passband, pinned, onPin, onOld, periods, one, hover, onHover, onPick, onClear, onAnswer }: {
   decodes: Decodes
+  /** What becomes of FT8 and FT4 messages, when they are to be shared. */
+  shared: string | null
   /** Not a recording: its periods are those of the clock. */
   live: boolean
   mode: string
@@ -370,6 +380,7 @@ function DecodeColumn({ decodes, live, mode, clockMs, onClock, passband, pinned,
           <button type="button" className="underline hover:text-ink" onClick={() => onClock(clockMs - 1000 * off)}>follow the signals</button>.
         </p>
       )}
+      {periods && shared && <p className="border-b border-line px-2 py-1 text-xs text-muted">{shared}</p>}
       {periods && live && <PeriodBar mode={mode} clockMs={clockMs} onClock={onClock} />}
       {slots && <p className="border-b border-line px-2 py-1 text-xs text-muted" title="At the place where you send, by the last two periods">{slots}</p>}
       {pinned !== null && (
@@ -553,6 +564,9 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
         <select className={cn(FIELD, "w-56")} value={settings.depth} onChange={(e) => onSettings({ depth: e.target.value as Depth })}>
           {DEPTHS.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
+      </label>
+      <label className={row}>
+        <span className="flex items-center gap-2"><input type="checkbox" checked={settings.share} onChange={(e) => onSettings({ share: e.target.checked })} />Give FT8 and FT4 messages to the station, for the logger</span>
       </label>
       <label className={row}>Longest recording
         <select className={cn(FIELD, "w-56")} value={settings.recordMin} onChange={(e) => onSettings({ recordMin: Number(e.target.value) })}>

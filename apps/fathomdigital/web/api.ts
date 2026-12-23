@@ -33,6 +33,7 @@ export type Heard =
   | { type: "page"; title: string; text: string; at_ms: number }
   | { type: "gap"; samples: number }
   | { type: "retuned" }
+  | { type: "dial"; hz: number | null }
   | { type: "recording"; path: string; seconds: number }
   | { type: "recorded"; path: string; why: string | null }
   | { type: "playing"; seconds: number; of: number }
@@ -150,6 +151,10 @@ export interface Backend {
   pickFile(): Promise<string | null>
   pickSave(name: string): Promise<string | null>
   onHeard(hear: (heard: Heard) => void): Promise<() => void>
+  /** Give FT8 and FT4 messages to the station of this computer, or stop. */
+  share(on: boolean): Promise<void>
+  /** Why messages cannot be given, or null when they can. */
+  onSharing(hear: (why: string | null) => void): Promise<() => void>
   onSending(hear: (news: Sending) => void): Promise<() => void>
   onMail(show: (view: Mail) => void): Promise<() => void>
   onTransfers(show: (view: Transfers) => void): Promise<() => void>
@@ -181,6 +186,8 @@ export async function connect(): Promise<Backend> {
     },
     pickSave: (name) => dialog.save({ defaultPath: name }),
     onHeard: (hear) => listen<Heard>("heard", (e) => hear(e.payload)),
+    share: (on) => invoke("share", { on }),
+    onSharing: (hear) => listen<string | null>("sharing", (e) => hear(e.payload)),
     onSending: (hear) => listen<Sending>("sending", (e) => hear(e.payload)),
     onMail: (show) => listen<Mail>("mail", (e) => show(e.payload)),
     onTransfers: (show) => listen<Transfers>("transfers", (e) => show(e.payload)),

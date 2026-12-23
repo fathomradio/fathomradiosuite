@@ -21,6 +21,7 @@ pub mod periods;
 pub mod receive;
 pub mod recording;
 mod session;
+pub mod share;
 pub mod transmit;
 pub mod turn;
 

@@ -16,11 +16,16 @@ use fathomdigital_modes::ft::exchange::{Reply, Station};
 use fathomdigital_server::compose::{Order, Sender};
 use fathomdigital_server::mail;
 use fathomdigital_server::receive::{Reading, Receiver, Source};
+use fathomdigital_server::share::Sharer;
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
 
 #[derive(Default)]
 struct Ears(Mutex<Option<Receiver>>);
+
+/// Gives FT8 and FT4 messages to the station, when that is turned on.
+#[derive(Default)]
+struct Sharing(Mutex<Option<Sharer>>);
 
 /// The transmission under way, if there is one.
 #[derive(Default)]
@@ -70,15 +75,40 @@ fn sound_devices() -> Result<Devices, String> {
 fn listen(
     app: tauri::AppHandle,
     ears: State<'_, Ears>,
+    sharing: State<'_, Sharing>,
     source: Source,
     reading: Reading,
 ) -> Result<(), String> {
     let mut ears = ears.0.lock().unwrap_or_else(PoisonError::into_inner);
     *ears = None;
+    if let Some(sharer) = &*sharing.0.lock().unwrap_or_else(PoisonError::into_inner) {
+        sharer.new_source();
+    }
+    // Test signals and recordings stay in this window.
+    let live = matches!(source, Source::Device { .. } | Source::Stream { .. });
     *ears = Some(Receiver::start(source, &reading, move |heard| {
+        if live {
+            let sharing = app.state::<Sharing>();
+            let sharer = sharing.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(sharer) = &*sharer {
+                sharer.hear(&heard);
+            }
+        }
         let _ = app.emit("heard", heard);
     })?);
     Ok(())
+}
+
+/// Give the messages of FT8 and FT4 to the station of this computer, or stop.
+#[tauri::command(async)]
+fn share(app: tauri::AppHandle, sharing: State<'_, Sharing>, on: bool) {
+    let addr = fathomdigital_server::compose::station_addr();
+    let sharer = on.then(|| {
+        Sharer::start(addr, move |why| {
+            let _ = app.emit("sharing", why);
+        })
+    });
+    *sharing.0.lock().unwrap_or_else(PoisonError::into_inner) = sharer;
 }
 
 /// Read something else in the same audio.
@@ -229,6 +259,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(Ears::default())
+        .manage(Sharing::default())
         .manage(Mouth::default())
         .setup(|app| {
             let handle = app.handle().clone();
@@ -265,6 +296,7 @@ fn main() {
             read_as,
             stop_listening,
             record,
+            share,
             transfers
         ])
         .build(tauri::generate_context!())

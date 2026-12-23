@@ -33,6 +33,7 @@ export function preview(): Backend {
   let timer: ReturnType<typeof setInterval> | undefined
   let reading: Reading = { kind: "find_psk" }
   let at = 0
+  let sharing: (why: string | null) => void = () => {}
   let taping: { path: string; from: number } | null = null
   const began = Date.now()
   const base = { broadcast: false, changed_ms: Date.now(), snr_db: 11, retries: 0, signature: null, held: false, saved_to: null }
@@ -176,6 +177,13 @@ export function preview(): Backend {
     pickSave: async (name) => `/preview/${name}`,
     onHeard: async (to) => {
       hear = to
+      return () => {}
+    },
+    share: async (on) => {
+      if (on) sharing(null)
+    },
+    onSharing: async (to) => {
+      sharing = to
       return () => {}
     },
     onSending: async (to) => {

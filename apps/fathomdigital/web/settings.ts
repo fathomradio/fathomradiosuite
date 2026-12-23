@@ -26,6 +26,8 @@ export type Settings = {
   topHz: number
   /** Longest recording, in minutes. */
   recordMin: number
+  /** Give FT8 and FT4 messages to the station, which passes them to the logger. */
+  share: boolean
   /** Clicks on the waterfall do not move the chosen place. */
   locked: boolean
   modem: string
@@ -41,7 +43,7 @@ export type Settings = {
 export const DEFAULTS: Settings = {
   source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
-  theme: "system", palette: "ocean", topHz: 3000, recordMin: 60, locked: false, modem: "127.0.0.1:8303", files: false,
+  theme: "system", palette: "ocean", topHz: 3000, recordMin: 60, share: false, locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
 }
 
@@ -117,6 +119,7 @@ export function parseSettings(raw: string | null): Settings {
     palette: text("palette", DEFAULTS.palette),
     topHz: v.topHz === 4000 ? 4000 : 3000,
     recordMin: RECORD_MIN.includes(v.recordMin as number) ? (v.recordMin as number) : DEFAULTS.recordMin,
+    share: v.share === true,
     locked: v.locked === true,
     modem: addr("modem"),
     files: v.files === true,

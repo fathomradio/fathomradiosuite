@@ -201,6 +201,10 @@ pub enum Heard {
     },
     /// The source was retuned or restarted. Halves are not joined.
     Retuned,
+    /// Where a receive stream is tuned, when it says so.
+    Dial {
+        hz: Option<f64>,
+    },
     /// What is received is being written to `path`. Told each second.
     Recording {
         path: String,
@@ -986,6 +990,7 @@ impl Run {
             close();
         });
         let mut epoch = None;
+        let mut dial = None;
         let ended = loop {
             let step = match client.next_event() {
                 Ok(Some(Event::Block(block))) => {
@@ -996,6 +1001,12 @@ impl Run {
                         }
                     }
                     epoch = Some(block.epoch);
+                    if dial != Some(block.center_hz) {
+                        dial = Some(block.center_hz);
+                        sink(Heard::Dial {
+                            hz: block.center_hz,
+                        });
+                    }
                     self.hear(ear, &block.values, rate, sink)
                 }
                 Ok(Some(Event::Gap { samples, .. })) => {

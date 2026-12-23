@@ -355,6 +355,33 @@ fn a_form_is_sent_whole_and_saved() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A pretend radio that answers for its frequency and refuses the rest, as
+/// `rigctld` does for what a radio does not have.
+fn radio_without_split() -> SocketAddr {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            std::thread::spawn(move || {
+                let mut out = stream.try_clone().unwrap();
+                for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                    let answer: &[u8] = match line.trim() {
+                        "f" => b"14074000\n",
+                        "m" => b"USB\n2400\n",
+                        "t" => b"0\n",
+                        _ => b"RPRT -11\n",
+                    };
+                    if out.write_all(answer).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    addr
+}
+
 #[test]
 fn split_is_set_by_the_station_and_never_keys() {
     let split = |addr: SocketAddr, word: &str| {
@@ -380,11 +407,11 @@ fn split_is_set_by_the_station_and_never_keys() {
     assert!(stderr(&split(nobody(), "off")).contains("needs the station"));
 
     // A radio that cannot do it says so.
-    let radio = FakeRigctld::start();
+    let addr = radio_without_split();
     let config = Config {
         listen: "127.0.0.1:0".parse().unwrap(),
         rig: fathom_rig::RigOptions {
-            backend: fathom_rig::Backend::Rigctld { addr: radio.addr() },
+            backend: fathom_rig::Backend::Rigctld { addr },
             ..fathom_rig::RigOptions::default()
         },
         ..Config::default()
