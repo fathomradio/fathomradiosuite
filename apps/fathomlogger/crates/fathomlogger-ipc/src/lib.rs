@@ -13,10 +13,11 @@ use fathomlogger_core::{
 };
 
 pub use fathom_ipc::{
-    derived_event_id, new_event_id, wsjtx, ActivityNotice, ApiVersion, Bus, CatHealth,
-    ClientReport, DecodeNotice, DecoderSetup, DecoderState, DraftRequest, MapNotice, MessageKind,
-    MessageRequest, MessageStop, PointRequest, QsoNotice, RigHub, RigSnapshot, Server, Session,
-    SpotNotice, StationLink, StationReport, SuiteEvent, SuitePeer, VERSION,
+    derived_event_id, new_event_id, wsjtx, ActivityNotice, ApiVersion, AudioDirection, AudioMeta,
+    Bus, CatHealth, ClientReport, DecodeNotice, DecoderSetup, DecoderState, DraftRequest,
+    MapNotice, MessageKind, MessageRequest, MessageStop, PointRequest, QsoNotice, RigHub,
+    RigSnapshot, Server, Session, SpotNotice, StationLink, StationReport, SuiteEvent, SuitePeer,
+    VERSION,
 };
 
 pub fn station() -> std::io::Result<StationLink> {

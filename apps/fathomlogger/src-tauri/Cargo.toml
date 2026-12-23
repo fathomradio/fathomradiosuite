@@ -20,6 +20,9 @@ getrandom = "0.4"
 # list of its own (CDLA license) is pulled in.
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+# The sound cards, for listening and replay. Needs ALSA's headers on Linux.
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "2720a47cf8a6db26e63be3867468d52845024983" }
+fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "2720a47cf8a6db26e63be3867468d52845024983" }
 fathomlogger-core = { path = "../crates/fathomlogger-core" }
 fathomlogger-db = { path = "../crates/fathomlogger-db" }
 fathomlogger-adif = { path = "../crates/fathomlogger-adif" }

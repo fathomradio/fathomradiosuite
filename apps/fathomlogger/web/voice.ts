@@ -1,0 +1,143 @@
+// Words for the voice panel: how loud, which recordings belong to a contact,
+// and what a written-down recording may say. A suggestion is only offered.
+
+export type Level = { peakDb: number; meanDb: number; clipped: number }
+
+export type VoiceProfile = { mic: string; gainDb: number; lowCutHz: number; highCutHz: number; presenceDb: number }
+export const PLAIN_PROFILE: VoiceProfile = { mic: "", gainDb: 0, lowCutHz: 150, highCutHz: 3200, presenceDb: 0 }
+
+export type VoiceEdit = {
+  on: boolean
+  /** The sound card the radio's receiver is on. */
+  radio: string
+  /** The operator's own speaker. */
+  speaker: string
+  /** Play the radio on the speaker as it comes. */
+  monitor: boolean
+  /** How much is remembered, 1 to 10. */
+  minutes: number
+  withContacts: boolean
+  /** 0 keeps a recording until it is deleted. */
+  keepDays: number
+}
+
+export type VoiceView = VoiceEdit & {
+  reader: string | null
+  model: string | null
+  /** By operator call, with a hyphen for a slash. */
+  profiles: Record<string, VoiceProfile>
+  listening: boolean
+  level: Level
+  /** Seconds remembered. */
+  past: number
+  playing: { what: string; at: number; of: number } | null
+  /** Seconds of microphone so far, or null while it is closed. */
+  recording: number | null
+  micLevel: Level
+  /** Seconds of the last take, or null. */
+  take: number | null
+  clips: number
+  folder: string
+  problem: string
+}
+
+export type Clip = {
+  id: string
+  atMs: number
+  seconds: number
+  freqHz: number | null
+  mode: string
+  call: string
+  contact: number | null
+  keep: boolean
+  text: string
+}
+
+export type VoiceMessage = { name: string; seconds: number }
+export type Play = { kind: "last"; seconds: number } | { kind: "clip"; id: string } | { kind: "take"; operator: string } | { kind: "message"; operator: string; name: string }
+
+/** The part of the view the page may set. */
+export const editOf = ({ on, radio, speaker, monitor, minutes, withContacts, keepDays }: VoiceView): VoiceEdit => ({ on, radio, speaker, monitor, minutes, withContacts, keepDays })
+
+/** How an operator's profile and messages are named: `K1ABC-P` for `K1ABC/P`. */
+export const operatorKey = (call: string) => call.trim().toUpperCase().replaceAll("/", "-")
+
+/** Whether a level is one to work with, in words. */
+export function levelWords(l: Level): { ok: boolean; text: string } {
+  if (l.clipped > 0) return { ok: false, text: "Too loud, and cut off. Turn it down" }
+  if (l.peakDb <= -119) return { ok: false, text: "Silent" }
+  if (l.peakDb < -40) return { ok: false, text: "Very quiet. Turn it up" }
+  if (l.peakDb > -3) return { ok: false, text: "Close to too loud" }
+  return { ok: true, text: "Good" }
+}
+
+/** How far a meter goes, from 0 to 1, over the top 60 dB. */
+export const meter = (db: number) => Math.min(1, Math.max(0, (db + 60) / 60))
+
+/** The recordings of a contact. Its number alone could be another contact's after a restore. */
+export function clipsOf(clips: readonly Clip[], row: { id: number; date: string }): Clip[] {
+  const day = Date.parse(`${row.date}T00:00:00Z`)
+  return clips.filter((c) => c.contact === row.id && c.atMs > day - 86_400_000 && c.atMs < day + 2 * 86_400_000)
+}
+
+/** `2026-12-23 1412 · K1ABC · 14.25 SSB · 24 s`. */
+export function clipLine(c: Clip): string {
+  const at = new Date(c.atMs).toISOString()
+  const where = [c.freqHz ? String(c.freqHz / 1e6) : "", c.mode].filter(Boolean).join(" ")
+  return [`${at.slice(0, 10)} ${at.slice(11, 13)}${at.slice(14, 16)}`, c.call, where, `${Math.round(c.seconds)} s`].filter(Boolean).join(" · ")
+}
+
+/** How many seconds to keep for a contact that began at `startMs`. */
+export function secondsSince(startMs: number | undefined, nowMs: number, minutes: number): number {
+  // A little before the start, since the call came first.
+  const since = startMs === undefined ? 60 : Math.ceil((nowMs - startMs) / 1000) + 15
+  return Math.min(minutes * 60, Math.max(15, since))
+}
+
+const SPOKEN: Record<string, string> = {
+  alpha: "A", alfa: "A", bravo: "B", charlie: "C", delta: "D", echo: "E", foxtrot: "F", golf: "G", hotel: "H", india: "I",
+  juliet: "J", juliett: "J", kilo: "K", lima: "L", mike: "M", november: "N", oscar: "O", papa: "P", quebec: "Q", romeo: "R",
+  sierra: "S", tango: "T", uniform: "U", victor: "V", whiskey: "W", whisky: "W", xray: "X", yankee: "Y", zulu: "Z",
+  zero: "0", one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", niner: "9",
+  stroke: "/", slash: "/", portable: "/P",
+}
+const CALL = "(?:[A-Z]{1,2}|[A-Z][0-9]|[0-9][A-Z]{1,2})[0-9]{1,2}[A-Z]{1,4}(?:/[A-Z0-9]{1,3})?"
+
+export type Heard = { calls: string[]; report: string | null; numbers: string[] }
+
+/** Calls, a report and numbers a written-down recording may hold, for the operator to judge. */
+export function heardIn(text: string): Heard {
+  const calls: string[] = []
+  const numbers: string[] = []
+  let report: string | null = null
+  const add = (list: string[], v: string) => list.includes(v) || list.push(v)
+  // Whatever is not spelled out ends a run.
+  const runs = text
+    .replace(/x[- ]ray/gi, "xray")
+    .split(/[.,;:!?]+/)
+    .flatMap((part) => {
+      const out = [""]
+      for (const word of part.trim().split(/[\s-]+/)) {
+        const spelled = SPOKEN[word.toLowerCase()] ?? (/^(?:[A-Z]|[0-9/]+|(?=.*[0-9])[A-Z0-9/]{2,10})$/.test(word) && word !== "I" && word !== "A" ? word : null)
+        if (spelled === null) out.push("")
+        // A call written as one word stands by itself.
+        else if (word.length > 1 && spelled === word && /[A-Z]/.test(word)) out.push(word, "")
+        else out[out.length - 1] += spelled
+      }
+      return out
+    })
+    .filter(Boolean)
+  for (const run of runs) {
+    if (/^[0-9]+$/.test(run)) {
+      const [, told, rest] = /^(5[1-9])?([0-9]*)$/.exec(run)!
+      if (told) report ??= told
+      if (rest) add(numbers, rest)
+      continue
+    }
+    // A call is often given twice in one breath.
+    const unit = /^(.+?)\1+$/.exec(run)?.[1]
+    if (unit && new RegExp(`^${CALL}$`).test(unit)) add(calls, unit)
+    else for (const call of run.match(new RegExp(CALL, "g")) ?? []) add(calls, call)
+  }
+  return { calls, report, numbers }
+}

@@ -342,6 +342,8 @@ type Homes = Arc<dyn Fn(&str) -> Option<Home> + Send + Sync>;
 pub struct Bus {
     view: BusView,
     spots: Aggregator,
+    /// Sound cards the station plays to its radio on.
+    station_out: Vec<String>,
     /// What the log has worked, for the spots' needs.
     hunted: Arc<Hunted>,
     /// The operator's country file, for the entity and zone of each spot.
@@ -390,6 +392,7 @@ impl Bus {
             decodes: BTreeMap::new(),
             recent: VecDeque::new(),
             unsaid: Vec::new(),
+            station_out: Vec::new(),
         }
     }
 
@@ -497,6 +500,11 @@ impl Bus {
     }
 
     /// Whether the connected station speaks API 1.7.
+    /// The sound cards the station plays to its radio on.
+    pub fn station_out(&self) -> &[String] {
+        &self.station_out
+    }
+
     pub fn set_messages(&mut self, messages: bool) {
         self.view.messages = messages;
     }
@@ -515,6 +523,7 @@ impl Bus {
             self.view.owner = None;
             self.view.rig = None;
             self.view.messages = false;
+            self.station_out.clear();
             self.view.fills = false;
             self.view.decoders.clear();
             self.cat_stale = false;
@@ -597,6 +606,12 @@ impl Bus {
     pub fn apply(&mut self, event: &SuiteEvent, now_ms: i64) -> bool {
         let before = self.view.clone();
         match event {
+            SuiteEvent::Audio { audio } => {
+                let playback = audio.direction == fathomlogger_ipc::AudioDirection::Playback;
+                if playback && !self.station_out.contains(&audio.device) {
+                    self.station_out.push(audio.device.clone());
+                }
+            }
             SuiteEvent::RigState { snapshot } => {
                 let open = snapshot.radio != "none" && snapshot.freq_hz > 0;
                 self.view.owner = open.then(|| snapshot.owner.as_str().to_string());
@@ -1502,6 +1517,29 @@ mod tests {
         state.tx_enabled = true;
         tell(&mut bus, &state);
         assert!(ask(&bus).unwrap_err().contains("set to transmit"));
+    }
+
+    #[test]
+    fn the_cards_the_station_plays_on_are_known_while_it_is_there() {
+        let mut bus = Bus::new(true);
+        bus.set_connected(true);
+        let mut tell = |device: &str, direction| {
+            let audio = fathomlogger_ipc::AudioMeta {
+                device: device.into(),
+                direction,
+                sample_rate_hz: 48_000,
+                channels: 1,
+                sample_format: "f32".into(),
+            };
+            bus.apply(&SuiteEvent::Audio { audio }, 1_000);
+        };
+        use fathomlogger_ipc::AudioDirection::{Capture, Playback};
+        tell("rig out", Playback);
+        tell("rig out", Playback);
+        tell("rig in", Capture);
+        assert_eq!(bus.station_out(), ["rig out"]);
+        bus.set_connected(false);
+        assert!(bus.station_out().is_empty());
     }
 
     #[test]

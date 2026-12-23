@@ -460,6 +460,31 @@ or submode before you log it. Times can show in UTC or local time and are always
 logged in UTC. Choosing another band clears the frequency, and the contact is
 then logged with the band alone.
 
+## Voice
+
+**Settings**, **Voice…** listens to the radio through its sound card. It is off until
+you switch it on, and it only receives.
+
+- Choose the radio's sound card and your own speaker. The last 1 to 10 minutes stay in
+  memory. Beside the entry line, **Hear 10 s again** and its neighbors play them back,
+  and a meter says whether the level is good, too quiet or cut off.
+- Playback goes to your speaker only. The radio's card, and any card the station plays
+  to its radio on, is refused, since a radio with VOX would send what you hear. Do not
+  choose another card that feeds the radio.
+- **Keep the last minute** saves a recording. **Keep the sound of each phone contact I
+  log** does it for each contact, from a little before its start. An opened contact
+  shows its recordings.
+- Recordings are deleted after 30 days, or as you choose, except those with **Hold**.
+  They stay in a folder beside the logbook. Backups, shared logs and uploads leave them
+  out. In some places you must tell the other station that you record.
+- **Write down** has a program of yours turn a recording into text, on this computer.
+  Choose whisper.cpp's `whisper-cli` and a model for it, or any program that takes a
+  file's name and prints the words. Calls, a report and numbers found in the text are
+  offered. Nothing is filled in until you press one.
+- Each operator has a microphone, gain, and tone settings. **Record** checks the
+  microphone and makes the messages the phone function keys name, such as `cq`. The
+  quiet around a message is cut off.
+
 ## Tiles and a small window
 
 **Tiles** shows the spots as small boxes, with the entity as a flag, a name or
@@ -561,6 +586,9 @@ docs/                        architecture, roadmap, shared UI contract
 The crate graph is in [docs/architecture.md](docs/architecture.md).
 
 ## Building
+
+On Linux the desktop window also needs ALSA's development files (`libasound2-dev` on
+Debian and Ubuntu), for the voice panel.
 
 Rust 1.97, pinned in [rust-toolchain.toml](rust-toolchain.toml). A C compiler is required because SQLite is built with the crate. No system SQLite package is required.
 

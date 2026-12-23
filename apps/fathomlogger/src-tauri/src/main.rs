@@ -21,7 +21,9 @@ mod script;
 mod sending;
 mod services;
 mod share;
+mod sound;
 mod uploads;
+mod voice;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1484,6 +1486,132 @@ fn run_script(
     script.run(&roster, test)
 }
 
+#[tauri::command]
+fn voice_view(voice: State<'_, Arc<voice::Voice>>) -> voice::VoiceView {
+    voice.view()
+}
+
+#[tauri::command(async)]
+fn voice_devices() -> Result<voice::Devices, String> {
+    voice::devices()
+}
+
+#[tauri::command(async)]
+fn set_voice(
+    voice: State<'_, Arc<voice::Voice>>,
+    settings: voice::Edit,
+) -> Result<voice::VoiceView, String> {
+    voice.set(settings)
+}
+
+#[tauri::command(async)]
+fn set_voice_profile(
+    voice: State<'_, Arc<voice::Voice>>,
+    operator: String,
+    profile: sound::Profile,
+) -> Result<voice::VoiceView, String> {
+    voice.set_profile(&operator, profile)
+}
+
+/// Pick the program that writes recordings down, or its speech model.
+#[tauri::command(async)]
+fn choose_voice_reader(
+    app: tauri::AppHandle,
+    voice: State<'_, Arc<voice::Voice>>,
+    model: bool,
+) -> Result<voice::VoiceView, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let title = if model {
+        "The speech model"
+    } else {
+        "The program that writes down speech"
+    };
+    match app.dialog().file().set_title(title).blocking_pick_file() {
+        Some(file) => {
+            let path = file.into_path().map_err(|e| e.to_string())?;
+            voice.choose(Some(path), model)
+        }
+        None => Ok(voice.view()),
+    }
+}
+
+#[tauri::command(async)]
+fn forget_voice_reader(voice: State<'_, Arc<voice::Voice>>) -> Result<voice::VoiceView, String> {
+    voice.choose(None, false)
+}
+
+#[tauri::command(async)]
+fn voice_play(voice: State<'_, Arc<voice::Voice>>, play: voice::Play) -> Result<(), String> {
+    voice.play(&play)
+}
+
+/// Stop playing and recording.
+#[tauri::command]
+fn voice_stop(voice: State<'_, Arc<voice::Voice>>) {
+    voice.stop();
+}
+
+#[tauri::command]
+fn voice_record(voice: State<'_, Arc<voice::Voice>>, operator: String) -> Result<(), String> {
+    voice.record(&operator)
+}
+
+#[tauri::command(async)]
+fn voice_messages(
+    voice: State<'_, Arc<voice::Voice>>,
+    operator: String,
+) -> Result<Vec<voice::Message>, String> {
+    voice.messages(&operator)
+}
+
+/// Save the take as a message, or delete a message.
+#[tauri::command(async)]
+fn voice_message(
+    voice: State<'_, Arc<voice::Voice>>,
+    operator: String,
+    name: String,
+    save: bool,
+) -> Result<Vec<voice::Message>, String> {
+    if save {
+        voice.save_message(&operator, &name)
+    } else {
+        voice.drop_message(&operator, &name)
+    }
+}
+
+#[tauri::command(async)]
+fn voice_clips(voice: State<'_, Arc<voice::Voice>>) -> Vec<voice::Clip> {
+    voice.clips()
+}
+
+#[tauri::command(async)]
+fn keep_clip(
+    voice: State<'_, Arc<voice::Voice>>,
+    seconds: u32,
+    about: voice::About,
+) -> Result<voice::Clip, String> {
+    voice.keep(seconds, about)
+}
+
+/// Keep a recording whatever its age, or let it go in time. Null deletes it.
+#[tauri::command(async)]
+fn change_clip(
+    voice: State<'_, Arc<voice::Voice>>,
+    id: String,
+    keep: Option<bool>,
+) -> Result<Vec<voice::Clip>, String> {
+    match keep {
+        Some(keep) => voice.hold_clip(&id, keep)?,
+        None => voice.drop_clip(&id)?,
+    }
+    Ok(voice.clips())
+}
+
+#[tauri::command(async)]
+fn read_out_clip(voice: State<'_, Arc<voice::Voice>>, id: String) -> Result<String, String> {
+    voice.read_out(&id)
+}
+
 fn main() {
     let path = fathomlogger_db::default_logbook_path()
         .expect("no config folder for the logbook; set FATHOMLOGGER_DB");
@@ -1515,6 +1643,7 @@ fn main() {
         ))
         .manage(Arc::new(contestlog::ContestLog::open(&path)))
         .manage(Arc::new(holder::RadioHolder::open(&path)))
+        .manage(Arc::new(voice::Voice::open(&path)))
         .manage(uploads::Uploads::open(&path))
         .manage(Arc::new(phone::Phone::open(&path)))
         .manage(Arc::new(parks::Parks::default()))
@@ -1525,6 +1654,24 @@ fn main() {
             let handle = app.handle().clone();
             let link = app.state::<Link>();
             let (bus, stop) = (link.bus.clone(), link.stop.clone());
+            // Has the sound cards open while the voice panel is on.
+            let listener = app.state::<Arc<voice::Voice>>().inner().clone();
+            let (its_bus, its_stop) = (link.bus.clone(), link.stop.clone());
+            thread::spawn(move || {
+                let mut known = Vec::new();
+                voice::Engine::new(listener.clone(), voice::Cards).run(|| {
+                    let now = its_bus
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .station_out()
+                        .to_vec();
+                    if now != known {
+                        listener.set_station(now.clone());
+                        known = now;
+                    }
+                    !its_stop.load(Ordering::Relaxed)
+                });
+            });
             let sender = app.handle().clone();
             // Ends with the app. A run cut short is sent again next time.
             thread::spawn(move || {
@@ -1653,6 +1800,21 @@ fn main() {
             load_contest_definition,
             sync_status,
             send_message,
+            voice_view,
+            voice_devices,
+            set_voice,
+            set_voice_profile,
+            choose_voice_reader,
+            forget_voice_reader,
+            voice_play,
+            voice_stop,
+            voice_record,
+            voice_messages,
+            voice_message,
+            voice_clips,
+            keep_clip,
+            change_clip,
+            read_out_clip,
             point_antenna,
             lotw_settings,
             auto_send,

@@ -9,6 +9,8 @@ import { LABELS, readTiles, saveTiles, tilesFor } from "./tiles.ts"
 import { TilesSection } from "./TilesSection.tsx"
 import { Flag } from "./Flag.tsx"
 import { ProgramsPanel } from "./ProgramsPanel.tsx"
+import { ContactClips, useVoice, VoiceBar, VoicePanel } from "./VoicePanel.tsx"
+import { clipsOf, secondsSince } from "./voice.ts"
 import { SpotMenu } from "./SpotMenu.tsx"
 import { SpotTiles } from "./SpotTiles.tsx"
 import { choiceOf, LOOKS, onRadio, readView, saveView, spotActions, TILE_ENTITY, withChoice, type Choice, type Choices, type SpotAction, type SpotView, type TileEntity } from "./spotview.ts"
@@ -702,6 +704,14 @@ export function App({ backend }: { backend: Backend }) {
   const [files, setFiles] = useState<FilesView | null>(null)
   const [filesOpen, setFilesOpen] = useState(false)
   const [programsOpen, setProgramsOpen] = useState(false)
+  const [voiceOpen, setVoiceOpen] = useState(false)
+  const [voice, setVoice] = useVoice(backend, voiceOpen)
+  /** Keep what was just heard, with a contact when there is one. */
+  const keepHeard = (seconds: number, contact: Row | null) =>
+    backend.keepClip(seconds, { freqHz: line.freqHz, mode: contact?.mode ?? line.mode, call: contact?.call ?? line.call, contact: contact?.id ?? null }).then(
+      (clip) => !contact && setStatus(`Kept ${Math.round(clip.seconds)} s${clip.call ? ` of ${clip.call}` : ""}`),
+      (e) => setStatus(`The sound was not kept. ${String(e)}`),
+    )
   const showFiles = useCallback((view: FilesView | null) => {
     if (!view) return
     setFiles(view)
@@ -1132,6 +1142,7 @@ export function App({ backend }: { backend: Backend }) {
     if (result.kind === "saved") {
       setStatus(`Logged ${result.row.call} at ${result.row.time} on ${result.row.band} ${result.row.mode}`)
       offerParkSpot(result.row)
+      if (voice?.on && voice.withContacts && messageKindFor(line.mode) === "voice") keepHeard(secondsSince(line.startMs, Date.now(), voice.minutes), result.row)
       setCapture(null)
       setClearArmed(false)
       setLine(nextLine(line))
@@ -1278,7 +1289,7 @@ export function App({ backend }: { backend: Backend }) {
         // Browsers give F1 and F5 meanings of their own; here they are message keys.
         e.preventDefault()
         // Nothing goes out for an entry that is out of sight.
-        if (spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || filesOpen || programsOpen || rulesOpen || about !== null) return
+        if (spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
         if (!e.repeat) sendKeyRef.current(e.key)
         return
       }
@@ -1312,13 +1323,13 @@ export function App({ backend }: { backend: Backend }) {
       }
       if (e.altKey && e.code === "KeyP" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || filesOpen || programsOpen || rulesOpen || about !== null) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
         if (!e.repeat) pinPhoneRef.current()
         return
       }
       if (e.altKey && e.code === "KeyL" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || filesOpen || programsOpen || rulesOpen) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen) return
         if (!e.repeat) setAbout((now) => now ?? callNow.current.trim().toUpperCase())
         return
       }
@@ -1351,7 +1362,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen, programsOpen, about])
+  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen, programsOpen, voiceOpen, about])
 
   pinPhoneRef.current = pinPhone
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
@@ -1524,6 +1535,7 @@ export function App({ backend }: { backend: Backend }) {
               </label>
             ))}
           </div>
+          {voice?.on && !spotsOnly && <VoiceBar backend={backend} view={voice} onKeep={(seconds) => keepHeard(seconds, null)} onOpen={() => setVoiceOpen(true)} onSaid={setStatus} />}
           {line.startMs !== undefined && !spotsOnly && (
             <PinnedContact
               line={line}
@@ -1812,6 +1824,20 @@ export function App({ backend }: { backend: Backend }) {
         </div>
 
         {menu && <SpotMenu call={menu.spot.call} actions={spotActions(menu.spot, menu.cell, home, (bus.decoders ?? []).filter((d) => decoderProblem(d, menu.spot, bus.fills === true) === null).map((d) => d.program))} x={menu.x} y={menu.y} onChoose={(a) => actOn(menu.spot, a)} onClose={() => setMenu(null)} />}
+        {voiceOpen && voice && (
+          <Layer label="Voice" wide onClose={() => {
+            setVoiceOpen(false)
+            // A microphone left open would go on recording unseen.
+            void backend.voiceStop()
+          }}>
+            <VoicePanel backend={backend} view={voice} field={FIELD} operator={info?.profile?.operator ?? info?.profile?.call ?? ""} names={[...new Set(messages.voice.keys.map((k) => k.text.trim()).filter((n) => /^[\w-]{1,32}$/.test(n)))]}
+              onView={setVoice} onUse={(call) => {
+                setVoiceOpen(false)
+                edit("call", call)
+                focusCall()
+              }} />
+          </Layer>
+        )}
         {programsOpen && (
           <Layer label="Other logging programs" wide onClose={() => setProgramsOpen(false)}>
             <ProgramsPanel backend={backend} field={FIELD} />
@@ -2212,6 +2238,7 @@ export function App({ backend }: { backend: Backend }) {
             <div className="mb-2 flex flex-wrap gap-2">
               <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setFilesOpen(true) }}>Log files and backup…</Button>
               <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setProgramsOpen(true) }}>Other logging programs…</Button>
+              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setVoiceOpen(true) }}>Voice…</Button>
               <Button
                 size="sm"
                 variant="outline"
@@ -4915,6 +4942,7 @@ function ContactPanel({
           </span>
         ) : null}
       </div>
+      <ContactClips backend={backend} of={(all) => clipsOf(all, { id, date: view.edit.date })} />
       <h3 className="text-sm font-medium">History</h3>
       {view.history.length ? (
         <ol aria-label="History" className="max-h-40 overflow-auto text-xs">

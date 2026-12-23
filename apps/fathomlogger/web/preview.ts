@@ -3,6 +3,7 @@
 // "Preview" while it is in use. The rules are a rough copy of the logbook's;
 // the logbook in the window is the authority.
 
+import { type Clip, operatorKey, type VoiceMessage, type VoiceView } from "./voice.ts"
 import type {
   AutoSend,
   ContestLogView,
@@ -216,6 +217,13 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   let programs: ProgramView[] = []
   let phones: PhoneView[] = (["pushover", "ntfy"] as const).map((service) => ({ service, on: false, cluster: true, suite: true, parks: true, saved: false, sent: 0, waiting: 0, problem: "" }))
   let lists: ListView[] = (["lotw", "eqsl", "clublog", "parks", "summits", "us", "canada", "zips"] as const).map((kind) => ({ kind, rows: 0, fetchedMs: 0, fresh: false, busy: false, problem: "" }))
+  const quiet = { peakDb: -120, meanDb: -120, clipped: 0 }
+  let voice: VoiceView = {
+    on: false, radio: "", speaker: "", monitor: false, minutes: 5, withContacts: false, keepDays: 30, reader: null, model: null, profiles: {},
+    listening: false, level: quiet, past: 0, playing: null, recording: null, micLevel: quiet, take: null, clips: 0, folder: "~/fathomlogger/log.voice", problem: "",
+  }
+  let clips: Clip[] = []
+  const voiceMessages: Record<string, VoiceMessage[]> = {}
   let radioHolder: RadioHolderView = { on: false, kind: "n3fjp", address: "127.0.0.1:1100", tune: false, fill: false, contacts: false, connected: false, program: "", freqHz: 0, stored: 0, problem: "" }
   let contestLog: ContestLogView = { on: false, port: 12060, radio: true, heardMs: 0, station: "", contacts: 0, problem: "" }
   const takes = (t: SyncTarget, r: Stored) => t !== "pota" || r.myRef.trim() !== ""
@@ -998,6 +1006,43 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     backupProblem: async () => null,
     pointAntenna: async () => { throw "The preview asks no station to point an antenna" },
     async setOnTop() {},
+    voiceView: async () => (voice = { ...voice, listening: voice.on && !!voice.radio, level: voice.on && voice.radio ? { peakDb: -14 - Math.random() * 8, meanDb: -28, clipped: 0 } : quiet, past: voice.on && voice.radio ? Math.min(voice.minutes * 60, voice.past + 0.3) : 0, clips: clips.length }),
+    voiceDevices: async () => ({ inputs: ["USB Audio CODEC", "Headset"], outputs: ["USB Audio CODEC", "Desk speakers"] }),
+    setVoice: async (settings) => {
+      if (settings.speaker && settings.speaker === settings.radio) throw "that speaker is the radio's sound card. Choose your own"
+      return (voice = { ...voice, ...settings })
+    },
+    setVoiceProfile: async (operator, profile) => (voice = { ...voice, profiles: { ...voice.profiles, [operatorKey(operator)]: profile } }),
+    chooseVoiceReader: async (model) => (voice = { ...voice, [model ? "model" : "reader"]: model ? "/home/op/speech.bin" : "/usr/bin/whisper-cli" }),
+    forgetVoiceReader: async () => (voice = { ...voice, reader: null, model: null }),
+    voicePlay: async () => {
+      throw "The preview has no sound"
+    },
+    voiceStop: async () => {
+      if (voice.recording !== null) voice = { ...voice, recording: null, take: 3.2 }
+    },
+    voiceRecord: async () => {
+      voice = { ...voice, recording: 1, take: null, micLevel: { peakDb: -10, meanDb: -24, clipped: 0 } }
+    },
+    voiceMessages: async (operator) => voiceMessages[operatorKey(operator)] ?? [],
+    voiceMessage: async (operator, name, save) => {
+      const key = operatorKey(operator)
+      const rest = (voiceMessages[key] ?? []).filter((m) => m.name !== name)
+      voice = { ...voice, take: null }
+      return (voiceMessages[key] = save ? [...rest, { name, seconds: 3.1 }] : rest)
+    },
+    voiceClips: async () => clips,
+    keepClip: async (seconds, about) => {
+      const clip: Clip = { ...about, id: String(clips.length + 1), atMs: Date.now() - seconds * 1000, seconds, keep: false, text: "" }
+      clips = [clip, ...clips]
+      return clip
+    },
+    changeClip: async (id, keep) => (clips = keep === null ? clips.filter((c) => c.id !== id) : clips.map((c) => (c.id === id ? { ...c, keep } : c))),
+    readOutClip: async (id) => {
+      const text = "CQ contest kilo one alfa bravo charlie, you are five nine zero five"
+      clips = clips.map((c) => (c.id === id ? { ...c, text } : c))
+      return text
+    },
     sendMessage: async () => ({ kind: "refused", problem: "The preview sends nothing; messages go out from the window" }),
     stopMessages: async () => false,
   }

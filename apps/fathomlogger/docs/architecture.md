@@ -393,6 +393,16 @@ It sends nothing else after its hello: no claim, no dial or split request, no PT
 
 `web/` is the React tree. Run in a browser without Tauri, `api.ts` falls back to an in-memory preview backend and the top bar says **Preview**; nothing is saved. The preview pretends FathomCW is on the bus with no radio open, and offers three fictional spots when bus spots are on.
 
+### Voice
+
+`sound.rs` holds the arithmetic: one channel at 16 kHz, levels, a microphone's filters, trimming and WAV files. `voice.rs` holds the settings, the last minutes, the recordings and the messages, and one thread (`Engine`) that has the sound cards open through `fathom-audio`. The thread compares what is open with what is wanted every 25 ms, so a switch in the panel or a replay that ends closes its device.
+
+The module has no access to the station link, so nothing in it can ask for a transmission. It takes one thing from the bus: the names of the cards the station plays on (`audio` events), which it then refuses to play on. It also refuses the card it listens to. The tests run the thread's steps against stand-in cards.
+
+Recordings are `<logbook>.voice/*.wav` with a list in `clips.json`. Messages are `<logbook>.voice/messages/<OPERATOR>/<name>.wav`. Neither is in the logbook, so no export, backup or shared log can carry them. A recording names its contact by the row's number and belongs to it only within a day of its date.
+
+Speech is written down by a program the operator picks in the file dialog. It is started without a shell, with the file's name as an argument, and stopped after ten minutes.
+
 ## What the shell is allowed to do
 
 The window may:

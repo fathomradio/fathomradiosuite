@@ -3,6 +3,7 @@
 // browser (the dev server or the UI tests) the page uses a preview log that
 // lives in memory and says so on screen.
 
+import type { Clip, Play, VoiceEdit, VoiceMessage, VoiceProfile, VoiceView } from "./voice.ts"
 import type { Counted } from "./counted.ts"
 import type { BusView, Decode, SpotRow } from "./bus.ts"
 import type { LogColumn, Sort } from "./sorting.ts"
@@ -920,6 +921,30 @@ export interface Backend {
   pointAntenna(target: string, azimuth: number, longPath: boolean): Promise<void>
   /** Keep the window above the others. */
   setOnTop(on: boolean): Promise<void>
+  voiceView(): Promise<VoiceView>
+  voiceDevices(): Promise<{ inputs: string[]; outputs: string[] }>
+  setVoice(settings: VoiceEdit): Promise<VoiceView>
+  setVoiceProfile(operator: string, profile: VoiceProfile): Promise<VoiceView>
+  /** Pick the program that writes speech down, or its model. */
+  chooseVoiceReader(model: boolean): Promise<VoiceView>
+  forgetVoiceReader(): Promise<VoiceView>
+  /** On the operator's speaker, never on the radio's sound card. */
+  voicePlay(play: Play): Promise<void>
+  /** Stop playing and recording. */
+  voiceStop(): Promise<void>
+  /** Open the operator's microphone for a check or a message. */
+  voiceRecord(operator: string): Promise<void>
+  voiceMessages(operator: string): Promise<VoiceMessage[]>
+  /** Save the last take as a message, or delete one. */
+  voiceMessage(operator: string, name: string, save: boolean): Promise<VoiceMessage[]>
+  /** Newest first. */
+  voiceClips(): Promise<Clip[]>
+  /** Keep the last `seconds` of what the radio gave. */
+  keepClip(seconds: number, about: { freqHz: number | null; mode: string; call: string; contact: number | null }): Promise<Clip>
+  /** Null deletes it. */
+  changeClip(id: string, keep: boolean | null): Promise<Clip[]>
+  /** Have the operator's program write it down. */
+  readOutClip(id: string): Promise<string>
   sendMessage(kind: MessageKind, text: string, label: string, wpm: number | null): Promise<MessageSent>
   /** Esc: stop one message, or with null every message the logger asked for. True when the stop reached the station. */
   stopMessages(requestId: string | null): Promise<boolean>
@@ -1134,6 +1159,21 @@ async function tauriBackend(): Promise<Backend> {
     backupProblem: () => invoke("backup_problem"),
     pointAntenna: (target, azimuth, longPath) => invoke("point_antenna", { target, azimuth, longPath }),
     setOnTop: (on) => invoke("set_on_top", { on }),
+    voiceView: () => invoke("voice_view"),
+    voiceDevices: () => invoke("voice_devices"),
+    setVoice: (settings) => invoke("set_voice", { settings }),
+    setVoiceProfile: (operator, profile) => invoke("set_voice_profile", { operator, profile }),
+    chooseVoiceReader: (model) => invoke("choose_voice_reader", { model }),
+    forgetVoiceReader: () => invoke("forget_voice_reader"),
+    voicePlay: (play) => invoke("voice_play", { play }),
+    voiceStop: () => invoke("voice_stop"),
+    voiceRecord: (operator) => invoke("voice_record", { operator }),
+    voiceMessages: (operator) => invoke("voice_messages", { operator }),
+    voiceMessage: (operator, name, save) => invoke("voice_message", { operator, name, save }),
+    voiceClips: () => invoke("voice_clips"),
+    keepClip: (seconds, about) => invoke("keep_clip", { seconds, about }),
+    changeClip: (id, keep) => invoke("change_clip", { id, keep }),
+    readOutClip: (id) => invoke("read_out_clip", { id }),
     sendMessage: (kind, text, label, wpm) => invoke("send_message", { kind, text, label, wpm }),
     stopMessages: (requestId) => invoke("stop_messages", { requestId }),
   }
