@@ -197,3 +197,52 @@ fn paths_and_footprints_are_relayed_intact() {
         None
     );
 }
+
+/// What one app shows is all that another learns, as exactly as it was given,
+/// and only while both are there.
+#[test]
+fn an_app_sees_only_what_another_shows_and_nothing_is_kept() {
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        ..Config::default()
+    };
+    let station = start_with(config, None).unwrap();
+    let mut digital = connect(station.addr(), SuitePeer::FathomDigital, "digital");
+    let mut map = connect(station.addr(), SuitePeer::FathomLogger, "map");
+    // Only an area is known. Nobody makes a point of it.
+    let shown = MapNotice {
+        event_id: "area-1".into(),
+        locator: "FN31".into(),
+        lat: None,
+        lon: None,
+        precision_km: None,
+        ..notice()
+    };
+    // Dropped apps and faults must not carry anything over either.
+    let mut hidden = notice();
+    hidden.event_id = "hidden-1".into();
+    hidden.lat = None;
+    for observation in [hidden, shown.clone()] {
+        let event = SuiteEvent::MapObservation { observation };
+        digital.send(&event).unwrap();
+    }
+    let mut seen = Vec::new();
+    wait_for(&mut map, |e| {
+        seen.push(format!("{e:?}"));
+        matches!(e, SuiteEvent::MapObservation { observation } if *observation == shown)
+    })
+    .expect("the area arrives as it was sent");
+    assert!(seen
+        .iter()
+        .all(|e| !e.contains("hidden-1") && !e.contains("-73")));
+
+    // An app that comes later is not told what was shown before.
+    let mut late = connect(station.addr(), SuitePeer::FathomSatellite, "late");
+    assert_eq!(
+        wait_for(&mut late, |e| matches!(
+            e,
+            SuiteEvent::MapObservation { .. }
+        )),
+        None
+    );
+}

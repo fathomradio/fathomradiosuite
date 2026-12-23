@@ -12,6 +12,8 @@
 //! FathomModem and FathomDigital binaries against the same fake when their paths are given.
 
 pub mod apps;
+#[cfg(target_os = "linux")]
+pub mod portable;
 pub mod report;
 
 use std::io::{self, BufRead, BufReader};

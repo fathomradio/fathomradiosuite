@@ -31,6 +31,10 @@ pub struct Binaries {
     pub modem: Option<PathBuf>,
     /// `fathomdigital-cli`.
     pub digital: Option<PathBuf>,
+    /// `fathomsatellite`, for the portable check.
+    pub satellite: Option<PathBuf>,
+    /// `fathomsdr`, for the portable check.
+    pub sdr: Option<PathBuf>,
 }
 
 fn default_station() -> SocketAddr {
@@ -210,6 +214,33 @@ fn output(bin: &Path, args: &[&str]) -> Result<String, String> {
     let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&out.stderr));
     Ok(text.trim().to_string())
+}
+
+/// `bin` in `dir`, which is also its home, so no real settings are touched.
+pub(crate) fn at_home(bin: &Path, args: &[&str], dir: &Path) -> Command {
+    // A relative path would be looked for in `dir`.
+    let mut command = Command::new(std::fs::canonicalize(bin).unwrap_or_else(|_| bin.into()));
+    command.args(args).current_dir(dir).env("HOME", dir);
+    for name in [
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_STATE_HOME",
+    ] {
+        command.env_remove(name);
+    }
+    command
+}
+
+/// What `bin` printed. It has to end well.
+pub(crate) fn output_in(bin: &Path, args: &[&str], dir: &Path) -> Result<String, String> {
+    let mut command = at_home(bin, args, dir);
+    let (ok, text) = finish(command.stdin(Stdio::null()))?;
+    if ok {
+        Ok(text)
+    } else {
+        Err(format!("{}: {text}", args.first().unwrap_or(&"")))
+    }
 }
 
 /// `fathomlogger station` says `connected` with a station and `standalone` without.
@@ -540,7 +571,7 @@ fn kiss_port(banner: &str) -> Option<u16> {
 }
 
 /// SIGTERM, then a kill if it lingers.
-fn stop(child: &mut Child) {
+pub(crate) fn stop(child: &mut Child) {
     if child.try_wait().ok().flatten().is_some() {
         return;
     }
@@ -559,7 +590,7 @@ fn stop(child: &mut Child) {
 }
 
 /// The 16-bit mono samples of a canonical WAV file, as raw bytes.
-fn read_wav_pcm(path: &Path) -> std::io::Result<Vec<u8>> {
+pub(crate) fn read_wav_pcm(path: &Path) -> std::io::Result<Vec<u8>> {
     let bytes = std::fs::read(path)?;
     let mut at = 12;
     while at + 8 <= bytes.len() {

@@ -117,6 +117,25 @@ Run on Linux x86_64 on 2026-12-23 at `515360c` with FathomLogger `9bac21b` and t
 
 A stalled radio used to stop the station from serving its clients. Polling and tuning now run on their own thread, and the watchdog, lease expiry and a disconnect send the unkey without waiting for the radio to answer. A client's own `ptt_key` or `ptt_unkey` still waits up to 2 s for the radio.
 
+### Portable check
+
+`--portable` runs the apps with no network, radio, station or account. It works on Linux, in a network namespace that has only the loopback interface. A packet for any other computer has no route there, and the kernel counts it. The check fails when an app raises that count or looks up a name. First it sends one such packet itself, to prove that the count works.
+
+```bash
+cargo build -p fathom-suitecheck
+unshare -rn sh -c 'ip link set lo up && target/debug/fathom-suitecheck --portable \
+  --logger ../fathomlogger/target/debug/fathomlogger \
+  --cw ../fathomcw/target/release/fathom \
+  --modem ../fathommodem/target/release/fathommodem \
+  --digital ../fathomdigital/target/debug/fathomdigital-cli \
+  --satellite ../fathomsatellite/target/debug/fathomsatellite \
+  --sdr ../fathomsdr/target/debug/fathomsdr'
+```
+
+Logger imports, finds and exports a contact. CW copies a passband from a file and from live audio. Modem carries a file through audio. Digital reads its own RTTY. Satellite predicts passes from a stored file and serves its page. SDR records test signals. Each app gets an empty home folder, so your settings and logs stay as they are.
+
+Run on Linux x86_64 on 2026-12-23 with FathomLogger `7b5bb9e`, FathomCW `fc3c352`, FathomModem `8b7b43f`, FathomDigital `4a148b7`, FathomSatellite `5a1159d` and FathomSDR `27209a4`. All passed, with no packet for another computer and no name looked up. The desktop windows are not part of it.
+
 ## Not yet covered
 
 - Hosted CI. The local runs did not verify the private checkout with `FATHOM_READ_TOKEN` ([#8](https://github.com/fathomradio/fathom/issues/8)).
