@@ -14,6 +14,7 @@ pub enum SyncTarget {
     Qrz,
     ClubLog,
     Eqsl,
+    Hrdlog,
     Pota,
     CallsignLookup,
 }
@@ -25,6 +26,7 @@ impl SyncTarget {
             Self::Qrz => "qrz",
             Self::ClubLog => "clublog",
             Self::Eqsl => "eqsl",
+            Self::Hrdlog => "hrdlog",
             Self::Pota => "pota",
             Self::CallsignLookup => "callsign_lookup",
         }
@@ -36,6 +38,7 @@ impl SyncTarget {
             "qrz" => Self::Qrz,
             "clublog" => Self::ClubLog,
             "eqsl" => Self::Eqsl,
+            "hrdlog" => Self::Hrdlog,
             "pota" => Self::Pota,
             "callsign_lookup" => Self::CallsignLookup,
             _ => return None,

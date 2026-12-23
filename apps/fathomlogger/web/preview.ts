@@ -11,6 +11,8 @@ import type {
   Backend,
   FilesView,
   LotwView,
+  AccountView,
+  ServiceTarget,
   Check,
   Conflict,
   ContactEdit,
@@ -30,7 +32,7 @@ import type {
 } from "./api.ts"
 import { parseLocator, path } from "@fathom/map/geo"
 import { ratesOf } from "./contest.ts"
-import { queuedNote, SYNC_TARGETS } from "./sync.ts"
+import { queuedNote, SERVICES, SYNC_TARGETS } from "./sync.ts"
 import { modeGroup as groupOf, NO_BUS, type BusView, type SpotRow } from "./bus.ts"
 import { logValue, sortRows } from "./sorting.ts"
 import type { EntryFields } from "./entry.ts"
@@ -357,6 +359,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     return { qsos: seen.size, dupes, points, multipliers: mults.size, total, rates }
   }
 
+  let accounts: AccountView[] = (Object.keys(SERVICES) as ServiceTarget[]).map((target) => ({ target, call: "", nickname: "", saved: false }))
   let lotw: LotwView = { location: "", call: "", found: null }
   let files: FilesView = {
     files: [],
@@ -583,6 +586,18 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     lotwSettings: async () => lotw,
     setLotw: async (location, call) => (lotw = { ...lotw, location: location.trim(), call: call.trim().toUpperCase() }),
     chooseTqsl: async () => (lotw = { ...lotw, found: "/usr/bin/tqsl" }),
+    serviceAccounts: async () => accounts,
+    setAccount: async (target, call, nickname, secret) =>
+      (accounts = accounts.map((a) =>
+        a.target !== target ? a : { target, call: call.trim().toUpperCase(), nickname, saved: secret !== "" || (a.saved && a.call === call.trim().toUpperCase()) },
+      )),
+    forgetAccount: async (target) => (accounts = accounts.map((a) => (a.target === target ? { ...a, saved: false } : a))),
+    async checkAccount() {
+      throw "The preview sends nothing"
+    },
+    async sendService() {
+      throw "The preview sends nothing"
+    },
     async sendLotw() {
       throw "The preview sends nothing"
     },

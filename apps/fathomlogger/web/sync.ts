@@ -1,7 +1,17 @@
 // Words for the Sync settings. The logbook keeps the switches and the queue;
 // nothing here uploads.
 
-import type { SyncTarget, TargetView } from "./api.ts"
+import type { ServiceTarget, SyncTarget, TargetView } from "./api.ts"
+
+/** What each service calls its secret, and where the operator finds it. */
+export const SERVICES: Record<ServiceTarget, { secret: string; where: string; checks: boolean }> = {
+  qrz: { secret: "Logbook API key", where: "On QRZ, in your logbook's settings. Needs a QRZ subscription. A key is for one logbook, which has one call.", checks: true },
+  club_log: { secret: "API token", where: "On Club Log, in Settings, API. Create a token for this app, not in test mode.", checks: true },
+  eqsl: { secret: "Password", where: "Your eQSL password. The QTH nickname is only for several accounts with one call.", checks: false },
+  hrdlog: { secret: "Upload code", where: "From the email HRDLOG.net sent when you registered. It is not your password.", checks: false },
+}
+
+export const isService = (target: SyncTarget): target is ServiceTarget => target in SERVICES
 
 /** The upload targets, in the order the settings show them, with what each takes. */
 export const SYNC_TARGETS: readonly (readonly [SyncTarget, string, string])[] = [
@@ -9,6 +19,7 @@ export const SYNC_TARGETS: readonly (readonly [SyncTarget, string, string])[] = 
   ["qrz", "QRZ Logbook", "every contact"],
   ["club_log", "Club Log", "every contact"],
   ["eqsl", "eQSL", "every contact"],
+  ["hrdlog", "HRDLOG.net", "every contact"],
   ["pota", "POTA", "park activations"],
 ]
 

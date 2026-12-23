@@ -25,7 +25,7 @@ import { BANDS, bandOf, onBand } from "./bandmap.ts"
 import { LogMap } from "./LogMap.tsx"
 import { kindOf, stayText } from "./activity.ts"
 import { historySearch } from "./history.ts"
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type InputHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { createPortal } from "react-dom"
 
 import {
@@ -40,6 +40,8 @@ import {
   type Backend,
   type FilesView,
   type LotwView,
+  type AccountView,
+  type ServiceTarget,
   type CountedView,
   type CabrilloHeader,
   type CallAids,
@@ -100,7 +102,7 @@ import {
 } from "./share.ts"
 import { Scorecard } from "./Scorecard.tsx"
 import { onlyWorked, partialNote, SLOT_AWARDS, SLOT_FILTERS, slotQuery, slotsNamed, slotStatus, sourceNote, slotsShown, type SlotFilter } from "./slots.ts"
-import { queueLine } from "./sync.ts"
+import { isService, queueLine, SERVICES } from "./sync.ts"
 import {
   DEFAULT_MESSAGES,
   fillMessage,
@@ -2981,7 +2983,7 @@ function SyncSection({ backend, logged, onSaid }: { backend: Backend; logged: nu
     <section aria-label="Sync" className="mb-6">
       <h3 className="mb-2 text-sm font-medium">Sync</h3>
       <p className="mb-2 text-xs text-muted">
-        Every target starts off. Contacts saved while one is on wait in its queue, and a corrected contact is queued again. Only LoTW can be sent so far, and only when you press Send now. The others keep their queue until their uploaders come.
+        Every target starts off. Contacts saved while one is on wait in its queue, and a corrected contact is queued again. Nothing is sent until you press Send now. POTA cannot be sent yet and keeps its queue.
       </p>
       <ul className="flex flex-col gap-2">
         {targets.map((t) => (
@@ -3010,6 +3012,7 @@ function SyncSection({ backend, logged, onSaid }: { backend: Backend; logged: nu
               {t.lastError ? ` · last error: ${t.lastError}` : ""}
             </p>
             {t.target === "lotw" && t.on && <LotwFields backend={backend} waiting={t.waiting} onSaid={onSaid} onSent={() => run(backend.syncStatus())} />}
+            {t.on && isService(t.target) && <ServiceFields backend={backend} target={t.target} name={t.name} waiting={t.waiting} onSaid={onSaid} onSent={() => run(backend.syncStatus())} />}
           </li>
         ))}
       </ul>
@@ -3066,6 +3069,65 @@ function LotwFields({ backend, waiting, onSaid, onSent }: { backend: Backend; wa
       {told && <p role="status" className="text-ink">{told}</p>}
       <p>Only contacts made as this call are sent. TQSL keeps your certificate, and asks for its password if it has one.</p>
     </div>
+  )
+}
+
+/** The account at a service the Logger reaches itself, and sending to it. */
+function ServiceFields({ backend, target, name, waiting, onSaid, onSent }: { backend: Backend; target: ServiceTarget; name: string; waiting: number; onSaid: (text: string) => void; onSent: () => void }) {
+  const [account, setAccount] = useState<AccountView | null>(null)
+  const [edit, setEdit] = useState({ call: "", nickname: "", secret: "" })
+  const [busy, setBusy] = useState("")
+  const [told, setTold] = useState("")
+  const show = useCallback((all: AccountView[]) => {
+    const mine = all.find((a) => a.target === target)
+    if (!mine) return
+    setAccount(mine)
+    setEdit({ call: mine.call, nickname: mine.nickname, secret: "" })
+  }, [target])
+  useEffect(() => {
+    backend.serviceAccounts().then(show, (e) => onSaid(String(e)))
+  }, [backend, show, onSaid])
+  if (!account) return null
+  const about = SERVICES[target]
+  const changed = edit.secret !== "" || edit.call.trim().toUpperCase() !== account.call || edit.nickname.trim() !== account.nickname
+  const work = (doing: string, job: Promise<string>, after?: () => void) => {
+    setBusy(doing)
+    setTold("")
+    job.then(setTold, (e) => setTold(String(e))).finally(() => {
+      setBusy("")
+      after?.()
+    })
+  }
+  const box = (key: "call" | "nickname" | "secret", label: string, more: InputHTMLAttributes<HTMLInputElement>) => (
+    <label className="flex min-w-0 flex-1 flex-col gap-1">{label}
+      <input {...more} autoComplete="off" spellCheck={false} value={edit[key]} onChange={(e) => setEdit({ ...edit, [key]: e.target.value })} className={cn(FIELD, "w-full", more.className)} />
+    </label>
+  )
+  return (
+    <form aria-label={`${name} account`} className="mt-1 flex flex-col gap-2 rounded border border-line p-2 text-xs text-muted" onSubmit={(e) => {
+      e.preventDefault()
+      work("save", backend.setAccount(target, edit.call, edit.nickname, edit.secret).then((all) => {
+        show(all)
+        return all.find((a) => a.target === target)?.saved ? "Saved" : `Saved. The ${about.secret} for this call is still missing`
+      }))
+    }}>
+      <div className="flex gap-2">
+        {box("call", "Station call", { maxLength: 20, className: "uppercase" })}
+        {box("secret", about.secret, { type: "password", maxLength: 500, placeholder: account.saved ? "Saved" : "" })}
+      </div>
+      {target === "eqsl" && box("nickname", "QTH nickname, if you have several accounts", { maxLength: 100, className: "font-sans" })}
+      <div className="flex flex-wrap gap-1">
+        <Button size="sm" type="submit" variant="outline" disabled={!edit.call.trim() || !changed || busy !== ""}>Save</Button>
+        {about.checks && <Button size="sm" type="button" variant="outline" disabled={!account.saved || changed || busy !== ""} onClick={() => work("check", backend.checkAccount(target))}>{busy === "check" ? "Checking…" : "Check"}</Button>}
+        <Button size="sm" type="button" variant="outline" disabled={!account.saved || changed || !waiting || busy !== ""} onClick={() => work("send", backend.sendService(target), onSent)}>{busy === "send" ? "Sending…" : "Send now"}</Button>
+        {account.saved && <Button size="sm" type="button" variant="ghost" disabled={busy !== ""} onClick={() => work("forget", backend.forgetAccount(target).then((all) => {
+          show(all)
+          return "Forgotten"
+        }))}>Forget</Button>}
+      </div>
+      {told && <p role="status" className="text-ink">{told}</p>}
+      <p>{about.where} Kept in this computer's password store.</p>
+    </form>
   )
 }
 

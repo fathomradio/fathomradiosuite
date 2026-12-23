@@ -279,7 +279,19 @@ export type MessageSent =
   | { kind: "oldStation" }
   | { kind: "refused"; problem: string }
 
-export type SyncTarget = "lotw" | "qrz" | "club_log" | "eqsl" | "pota"
+export type SyncTarget = "lotw" | "qrz" | "club_log" | "eqsl" | "hrdlog" | "pota"
+
+/** The services the Logger reaches itself. */
+export type ServiceTarget = "qrz" | "club_log" | "eqsl" | "hrdlog"
+
+/** Who a service knows the operator as. Its secret never comes to the page. */
+export type AccountView = {
+  target: ServiceTarget
+  call: string
+  nickname: string
+  /** Whether the system's password store holds the secret. */
+  saved: boolean
+}
 
 /** One upload target in the Sync settings. Every target starts off. */
 export type TargetView = {
@@ -552,6 +564,13 @@ export interface Backend {
   chooseTqsl(): Promise<LotwView>
   /** Send what waits for LoTW. Says what was sent. */
   sendLotw(): Promise<string>
+  serviceAccounts(): Promise<AccountView[]>
+  /** An empty secret keeps the one saved for the same call. */
+  setAccount(target: ServiceTarget, call: string, nickname: string, secret: string): Promise<AccountView[]>
+  forgetAccount(target: ServiceTarget): Promise<AccountView[]>
+  /** Ask the service whether it knows the account. Sends no contact. */
+  checkAccount(target: ServiceTarget): Promise<string>
+  sendService(target: ServiceTarget): Promise<string>
   /** Check-partial matches, one-character neighbours and history for a typed call. */
   callAids(typed: string): Promise<CallAids>
   /** Read the operator's files; null forgets one. Rejects naming a file it could not read. */
@@ -712,6 +731,11 @@ async function tauriBackend(): Promise<Backend> {
     setLotw: (location, call) => invoke("set_lotw", { location, call }),
     chooseTqsl: () => invoke("choose_tqsl"),
     sendLotw: () => invoke("send_lotw"),
+    serviceAccounts: () => invoke("service_accounts"),
+    setAccount: (target, call, nickname, secret) => invoke("set_account", { target, call, nickname, secret }),
+    forgetAccount: (target) => invoke("forget_account", { target }),
+    checkAccount: (target) => invoke("check_account", { target }),
+    sendService: (target) => invoke("send_service", { target }),
     callAids: (typed) => invoke("call_aids", { typed }),
     loadCallFiles: (checkPartial, callHistory) => invoke("load_call_files", { checkPartial, callHistory }),
     loadCountryFile: (file) => invoke("load_country_file", { file }),

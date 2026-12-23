@@ -4,6 +4,7 @@
 //! signs and uploads, so this starts it and reads how it ended. The operator
 //! picks the program with the system's file dialog; the page cannot name one.
 
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -11,7 +12,8 @@ use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fathomlogger_core::Callsign;
+use fathomlogger_adif::AdifFile;
+use fathomlogger_core::{Callsign, SyncTarget};
 use serde::{Deserialize, Serialize};
 
 /// Signing and sending a large log takes a while.
@@ -36,6 +38,50 @@ pub struct Lotw {
 #[serde(default, rename_all = "camelCase")]
 struct Choice {
     lotw: Lotw,
+    accounts: BTreeMap<String, Account>,
+}
+
+/// Who a service knows the operator as. The key, token, password or upload
+/// code is in the system's own password store, never in this file.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Account {
+    pub call: String,
+    /// The QTH nickname, for eQSL.
+    pub nickname: String,
+    /// Whether the password store holds its secret.
+    pub saved: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AccountView {
+    pub target: SyncTarget,
+    #[serde(flatten)]
+    pub account: Account,
+}
+
+/// The services this app reaches itself.
+pub const SERVICES: [SyncTarget; 4] = [
+    SyncTarget::Qrz,
+    SyncTarget::ClubLog,
+    SyncTarget::Eqsl,
+    SyncTarget::Hrdlog,
+];
+
+/// A contact to send, as ADIF.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Contact {
+    pub adif: String,
+    /// What the service got for it before it was corrected.
+    pub before: Option<String>,
+}
+
+fn entry(target: SyncTarget, call: &str) -> Result<keyring::Entry, String> {
+    keyring::Entry::new("FathomLogger", &format!("{} {call}", target.as_str())).map_err(no_store)
+}
+
+fn no_store(e: keyring::Error) -> String {
+    format!("the system's password store: {e}")
 }
 
 #[derive(Debug, Serialize)]
@@ -58,7 +104,8 @@ pub struct Uploads {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Sent,
-    /// The service could not be reached. This does not count as a try.
+    /// The service could not be reached or does not know the operator. Nothing
+    /// more is sent now, and this does not count as a try.
     Later(String),
     /// Sending the same again would not help.
     Refused(String),
@@ -91,6 +138,101 @@ impl Uploads {
             .map_err(|e| format!("cannot keep the upload settings: {e}"))?;
         *now = next;
         Ok(())
+    }
+
+    pub fn accounts(&self) -> Vec<AccountView> {
+        let choice = self.choice();
+        SERVICES
+            .iter()
+            .map(|&target| AccountView {
+                target,
+                account: choice
+                    .accounts
+                    .get(target.as_str())
+                    .cloned()
+                    .unwrap_or_default(),
+            })
+            .collect()
+    }
+
+    /// Set who `target` knows the operator as. An empty `secret` keeps the one
+    /// saved for the same call.
+    pub fn set_account(
+        &self,
+        target: SyncTarget,
+        call: &str,
+        nickname: &str,
+        secret: &str,
+    ) -> Result<(), String> {
+        let call = Callsign::parse(call.trim())
+            .map_err(|e| e.to_string())?
+            .as_str()
+            .to_ascii_uppercase();
+        let (nickname, secret) = (nickname.trim(), secret.trim());
+        if nickname.len() > 100 || secret.len() > 500 {
+            return Err("that is too long".into());
+        }
+        if [nickname, secret]
+            .iter()
+            .any(|t| t.chars().any(char::is_control))
+        {
+            return Err("that has characters no account uses".into());
+        }
+        let old = self.account(target)?;
+        if !secret.is_empty() {
+            entry(target, &call)?
+                .set_password(secret)
+                .map_err(no_store)?;
+        }
+        let same = old.call == call;
+        if old.saved && !same {
+            forget(target, &old.call)?;
+        }
+        let account = Account {
+            saved: !secret.is_empty() || (old.saved && same),
+            call,
+            nickname: nickname.into(),
+        };
+        self.change(|c| {
+            c.accounts.insert(target.as_str().into(), account);
+        })
+    }
+
+    /// Take the secret of `target` out of the password store.
+    pub fn forget(&self, target: SyncTarget) -> Result<(), String> {
+        let account = self.account(target)?;
+        if account.saved {
+            forget(target, &account.call)?;
+        }
+        self.change(|c| {
+            if let Some(account) = c.accounts.get_mut(target.as_str()) {
+                account.saved = false;
+            }
+        })
+    }
+
+    fn account(&self, target: SyncTarget) -> Result<Account, String> {
+        if !SERVICES.contains(&target) {
+            return Err("that service has no account here".into());
+        }
+        let choice = self.choice();
+        Ok(choice
+            .accounts
+            .get(target.as_str())
+            .cloned()
+            .unwrap_or_default())
+    }
+
+    /// The account of `target` and its secret.
+    pub fn login(&self, target: SyncTarget) -> Result<(Account, String), String> {
+        let account = self.account(target)?;
+        if !account.saved {
+            return Err("save the account first".into());
+        }
+        let secret = entry(target, &account.call)?
+            .get_password()
+            .map_err(no_store)?;
+        Ok((account, secret))
     }
 
     pub fn lotw(&self) -> LotwView {
@@ -128,6 +270,13 @@ impl Uploads {
     }
 }
 
+fn forget(target: SyncTarget, call: &str) -> Result<(), String> {
+    match entry(target, call)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(no_store(e)),
+    }
+}
+
 fn usual_places() -> Vec<&'static str> {
     if cfg!(windows) {
         vec![
@@ -142,6 +291,17 @@ fn usual_places() -> Vec<&'static str> {
     } else {
         vec!["/usr/bin/tqsl", "/usr/local/bin/tqsl"]
     }
+}
+
+/// The contacts as one ADIF file.
+pub fn one_file(contacts: &[Contact]) -> String {
+    let mut file = AdifFile::export(&[], env!("CARGO_PKG_VERSION"), &[]);
+    file.records = contacts
+        .iter()
+        .filter_map(|c| fathomlogger_adif::parse(&c.adif).ok())
+        .flat_map(|f| f.records)
+        .collect();
+    fathomlogger_adif::write(&file)
 }
 
 /// Sign the ADIF records in `adif` at `location` and upload them, by TQSL.
@@ -298,6 +458,33 @@ mod tests {
             (lotw.location.as_str(), lotw.call.as_str()),
             ("Home", "N0CALL")
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_settings_file_never_holds_a_secret() {
+        // A store in memory, so the test leaves the real one alone.
+        keyring::set_default_credential_builder(keyring::mock::default_credential_builder());
+        let dir =
+            std::env::temp_dir().join(format!("fathomlogger-accounts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("log.sqlite");
+        let uploads = Uploads::open(&log);
+        let qrz = SyncTarget::Qrz;
+        assert!(uploads.login(qrz).is_err(), "nothing saved");
+        assert!(uploads
+            .set_account(SyncTarget::Pota, "N0CALL", "", "x")
+            .is_err());
+        assert!(uploads.set_account(qrz, "N0CALL", "", "a\nb").is_err());
+        uploads.set_account(qrz, "n0call", "", "ABCD-1234").unwrap();
+        uploads.set_account(qrz, "N0CALL", "", "").unwrap();
+        let view = &Uploads::open(&log).accounts()[0].account;
+        assert_eq!((view.call.as_str(), view.saved), ("N0CALL", true));
+        let kept = std::fs::read_to_string(log.with_extension("uploads.json")).unwrap();
+        assert!(!kept.contains("ABCD"));
+        // The key was for the other call.
+        uploads.set_account(qrz, "K1ABC", "", "").unwrap();
+        assert!(!uploads.accounts()[0].account.saved);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

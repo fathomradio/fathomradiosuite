@@ -10,6 +10,7 @@ mod desk;
 mod live;
 mod logfiles;
 mod script;
+mod services;
 mod share;
 mod uploads;
 
@@ -857,8 +858,77 @@ fn send_lotw(
         return Err("name the TQSL station location and its call first".into());
     }
     let program = view.found.ok_or("TQSL was not found. Choose it first")?;
-    let send = |adif: &str| uploads::send_to_lotw(&program, &view.lotw.location, adif);
-    desk.send_lotw(&view.lotw.call, uploads::LOTW_BATCH, send)
+    let send = |contacts: &[uploads::Contact]| {
+        let file = uploads::one_file(contacts);
+        let outcome = uploads::send_to_lotw(&program, &view.lotw.location, &file);
+        vec![outcome; contacts.len()]
+    };
+    let most = uploads::LOTW_BATCH;
+    desk.send_waiting(SyncTarget::Lotw, &view.lotw.call, most, most, send)
+}
+
+#[tauri::command]
+fn service_accounts(uploads: State<'_, uploads::Uploads>) -> Vec<uploads::AccountView> {
+    uploads.accounts()
+}
+
+/// Save an account. The secret goes to the system's password store and is
+/// never handed back to the page.
+#[tauri::command(async)]
+fn set_account(
+    uploads: State<'_, uploads::Uploads>,
+    target: SyncTarget,
+    call: String,
+    nickname: String,
+    secret: String,
+) -> Result<Vec<uploads::AccountView>, String> {
+    uploads.set_account(target, &call, &nickname, &secret)?;
+    Ok(uploads.accounts())
+}
+
+#[tauri::command(async)]
+fn forget_account(
+    uploads: State<'_, uploads::Uploads>,
+    target: SyncTarget,
+) -> Result<Vec<uploads::AccountView>, String> {
+    uploads.forget(target)?;
+    Ok(uploads.accounts())
+}
+
+/// Ask a service whether it knows the account, sending no contact.
+#[tauri::command(async)]
+fn check_account(
+    uploads: State<'_, uploads::Uploads>,
+    target: SyncTarget,
+) -> Result<String, String> {
+    let (account, secret) = uploads.login(target)?;
+    services::check(target, &login(&account, &secret))
+}
+
+fn login<'a>(account: &'a uploads::Account, secret: &'a str) -> services::Login<'a> {
+    services::Login {
+        call: &account.call,
+        secret,
+        nickname: &account.nickname,
+    }
+}
+
+/// Send what waits for a service, when the operator asks.
+#[tauri::command(async)]
+fn send_service(
+    desk: State<'_, Arc<Desk>>,
+    uploads: State<'_, uploads::Uploads>,
+    target: SyncTarget,
+) -> Result<String, String> {
+    let Ok(_one) = uploads.sending.try_lock() else {
+        return Err("contacts are being sent already".into());
+    };
+    let (account, secret) = uploads.login(target)?;
+    let login = login(&account, &secret);
+    let (batch, most) = (services::batch(target), services::most(target));
+    desk.send_waiting(target, &account.call, batch, most, |contacts| {
+        services::send(target, &login, contacts)
+    })
 }
 
 #[tauri::command(async)]
@@ -993,6 +1063,11 @@ fn main() {
             set_lotw,
             choose_tqsl,
             send_lotw,
+            service_accounts,
+            set_account,
+            forget_account,
+            check_account,
+            send_service,
             log_files,
             change_log_file,
             read_log_files,

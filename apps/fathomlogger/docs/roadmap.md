@@ -125,6 +125,7 @@ The queue in `fathomlogger-sync` gains real transports. Each target has its own 
 - QRZ Logbook.
 - ClubLog.
 - eQSL.
+- HRDLOG.net.
 - POTA uploads.
 - Callsign lookup with a local cache so a later lookup works offline.
 
@@ -132,7 +133,7 @@ Retries, the lease, and conflicts stay in the queue. A conflict is shown to the 
 
 Acceptance: with the network disabled, a logged QSO sits in `sync_jobs` until the target is enabled. A forced conflict stays in `conflict` and is absent from `due`.
 
-Status: the settings drawer's Sync section has one switch per upload target (LoTW, QRZ Logbook, Club Log, eQSL, POTA), all off by default and kept in the logbook file (schema 008). While a target is on, every contact saved from the entry line, an import or the station bus is queued for it as an ADIF record. POTA takes park activations only. A correction or bulk correction updates a waiting job, or queues the contact again once it was sent. Delete withdraws a waiting job and restore queues it again. Changes to confirmation and upload-status fields send nothing. **Queue earlier** adds the contacts from before the switch, once. Each target shows waiting, sent, failed and conflict counts and the last error, and **Retry failed** starts failed jobs again from the first attempt. Off keeps the queue. **Send now** sends the LoTW queue by TQSL, for one station call and location at a time. The other targets have no transport yet; they and callsign lookup are next.
+Status: the settings drawer's Sync section has one switch per upload target (LoTW, QRZ Logbook, Club Log, eQSL, HRDLOG.net, POTA), all off by default and kept in the logbook file (schema 008). While a target is on, every contact saved from the entry line, an import or the station bus is queued for it as an ADIF record. POTA takes park activations only. A correction or bulk correction updates a waiting job, or queues the contact again once it was sent. Delete withdraws a waiting job and restore queues it again. Changes to confirmation and upload-status fields send nothing. **Queue earlier** adds the contacts from before the switch, once. Each target shows waiting, sent, failed and conflict counts and the last error, and **Retry failed** starts failed jobs again from the first attempt. Off keeps the queue. **Send now** sends the LoTW queue by TQSL, for one station call and location at a time. QRZ Logbook, Club Log, eQSL and HRDLOG.net are sent to directly, with the operator's own key for each. POTA has no transport yet; it, downloads from the services and callsign lookup are next.
 
 ## Phase 6 — Suite hub
 

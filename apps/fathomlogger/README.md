@@ -202,7 +202,31 @@ LoTW already has count as sent. If LoTW cannot be reached, they stay queued. If
 TQSL refuses some, the window gives its reason and **Retry failed** queues them
 again. The Logger never sees your certificate or its password.
 
-QRZ Logbook, Club Log, eQSL and POTA only queue contacts so far.
+## Sending to QRZ, Club Log, eQSL and HRDLOG.net
+
+Switch the service on in **Settings**, **Sync**, type your station call and its
+key, press **Save**, then **Send now**. Nothing is sent before you press it.
+
+| Service | What to type | Where it is |
+| --- | --- | --- |
+| QRZ Logbook | Logbook API key | Your logbook's settings on QRZ. Needs a QRZ subscription |
+| Club Log | API token | Settings, API on Club Log. Not a test token |
+| eQSL | Your password | Add the QTH nickname if one call has several accounts |
+| HRDLOG.net | Upload code | The email you got when you registered |
+
+- Keys and passwords go to this computer's own password store: Keychain on macOS,
+  Credential Manager on Windows, or the Secret Service on Linux. They are never
+  in the logbook, a settings file or a backup. **Forget** removes one.
+- **Check** asks QRZ or Club Log whether the key works, and sends no contact.
+- Only contacts made as that call are sent, 500 at a time, or 5,000 for Club Log.
+- A contact the service already has counts as sent. A wrong key or a service that
+  is away stops the sending and keeps the contacts queued. A refused contact is
+  shown as failed with the service's own reason.
+- A corrected contact is changed on Club Log and HRDLOG.net. QRZ and eQSL may keep
+  the first version, and the window then says to correct it there.
+- Notes, comments, addresses and exact positions are not sent. A QSL message is.
+
+POTA only queues contacts so far.
 
 ## Log files and backup
 
