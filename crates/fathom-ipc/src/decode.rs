@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: MIT
+
+//! What a decoder program read off the air, and what it is doing now
+//! (station API 1.11).
+
+use serde::{Deserialize, Serialize};
+
+fn no(value: &bool) -> bool {
+    !*value
+}
+
+/// One decoded message. When it names a station, the station also sends a
+/// [`SpotNotice`](crate::SpotNotice) with the same `event_id`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecodeNotice {
+    /// Stable ID, the same as on the spot for this decode.
+    pub event_id: String,
+    /// UTC milliseconds since 1970 when the period began.
+    pub utc_ms: i64,
+    /// The program that decoded it, as it names itself.
+    pub program: String,
+    /// The text as decoded.
+    pub message: String,
+    /// The mode's name. Empty when the program has not said it.
+    pub mode: String,
+    /// The signal's frequency in hertz. Zero when the dial is not known.
+    pub freq_hz: u64,
+    /// The dial in hertz. Zero when it is not known.
+    pub dial_hz: u64,
+    /// Signal to noise in decibels.
+    pub snr: i32,
+    /// How far the signal was from its time slot, in milliseconds.
+    pub dt_ms: i32,
+    /// Who sent it. Empty when the text names no station.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub call: String,
+    /// The station it was sent to. Empty for a CQ or free text.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub to: String,
+    /// The locator in the text. Empty when there is none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub grid: String,
+    /// A WSPR beacon's power in dBm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power_dbm: Option<i32>,
+    /// The decoder was not sure of the text.
+    #[serde(default, skip_serializing_if = "no")]
+    pub doubtful: bool,
+    /// It came from a recording, not off the air.
+    #[serde(default, skip_serializing_if = "no")]
+    pub playback: bool,
+    /// The program sent an old decode again.
+    #[serde(default, skip_serializing_if = "no")]
+    pub repeated: bool,
+}
+
+/// What a decoder program is doing. Sent when it changes. It is a report:
+/// nothing in it asks the station to tune or key.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecoderState {
+    /// The program, as it names itself.
+    pub program: String,
+    /// The dial in hertz.
+    pub dial_hz: u64,
+    /// The mode's name.
+    pub mode: String,
+    /// The operator's callsign in that program.
+    pub my_call: String,
+    /// The operator's locator in that program.
+    pub my_grid: String,
+    /// The station it is set to work. Empty when there is none.
+    pub dx_call: String,
+    /// That station's locator.
+    pub dx_grid: String,
+    /// The program will transmit in its next turn.
+    pub tx_enabled: bool,
+    /// The program says it is transmitting.
+    pub transmitting: bool,
+    /// What it is sending, or will send.
+    pub tx_message: String,
+    /// Seconds in a period. Zero when the program does not say.
+    pub period_s: u32,
+    /// The program closed.
+    #[serde(default, skip_serializing_if = "no")]
+    pub closed: bool,
+}

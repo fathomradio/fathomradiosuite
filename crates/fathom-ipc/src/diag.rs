@@ -45,9 +45,11 @@ impl ApiVersion {
     /// [`SuiteEvent::RotatorState`](crate::SuiteEvent::RotatorState),
     /// [`SuiteEvent::Activity`](crate::SuiteEvent::Activity), and
     /// [`StationReport::tracking`] and [`StationReport::rotator`].
+    /// 1.11 adds [`SuiteEvent::Decode`](crate::SuiteEvent::Decode) and
+    /// [`SuiteEvent::DecoderState`](crate::SuiteEvent::DecoderState).
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 10,
+        minor: 11,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -87,6 +89,12 @@ impl ApiVersion {
     pub const ACTIVITY: Self = Self {
         major: 1,
         minor: 10,
+    };
+
+    /// The first version with decoder text and state.
+    pub const DECODES: Self = Self {
+        major: 1,
+        minor: 11,
     };
 
     /// `major.minor`.
@@ -388,7 +396,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.10");
+        assert_eq!(current.to_string(), "1.11");
     }
 
     #[test]

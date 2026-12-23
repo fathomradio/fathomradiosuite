@@ -148,3 +148,87 @@ fn relayed_decodes_get_fresh_ids() {
     // Two receptions are two observations, even with the same text.
     assert_ne!(ids[0], ids[1]);
 }
+
+#[test]
+fn a_decode_keeps_its_program_its_slot_and_its_mode() {
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        wsjtx: Some("127.0.0.1:0".parse().unwrap()),
+        ..Config::default()
+    };
+    let station = start_with(config, None).unwrap();
+    let mut logger = connect(station.addr());
+    let sender = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let send = |message: &WsjtxMessage| {
+        wsjtx::send_message(&sender, station.wsjtx_addr().unwrap(), message).unwrap();
+    };
+    let mut events = |count: usize| {
+        let mut found = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while found.len() < count {
+            assert!(Instant::now() < deadline, "only {found:?}");
+            if let Some(
+                event @ (SuiteEvent::Spot { .. }
+                | SuiteEvent::Decode { .. }
+                | SuiteEvent::DecoderState { .. }),
+            ) = logger.recv_timeout(Duration::from_millis(50)).unwrap()
+            {
+                found.push(event);
+            }
+        }
+        found
+    };
+    // Two programs, each on its own dial.
+    let mut state = wsjtx::Status::empty("one", 14_074_000, "FT8");
+    state.dx_call = "K1ABC".into();
+    send(&WsjtxMessage::Status(state.clone()));
+    // The same again is no news.
+    send(&WsjtxMessage::Status(state));
+    send(&WsjtxMessage::Status(wsjtx::Status::empty(
+        "two", 7_047_500, "FT4",
+    )));
+    let decode = |id: &str, message: &str, new| {
+        WsjtxMessage::Decode(Decode {
+            id: id.into(),
+            new,
+            millis: 71_055_000,
+            snr: -10,
+            delta_time: -0.25,
+            delta_freq: 1_200,
+            mode: "~".into(),
+            message: message.into(),
+            low_confidence: true,
+            off_air: false,
+        })
+    };
+    send(&decode("one", "K1ABC N0CALL FN31", true));
+    let got = events(4);
+    assert!(
+        matches!(&got[0], SuiteEvent::DecoderState { state } if state.dx_call == "K1ABC" && state.period_s == 0)
+    );
+    assert!(matches!(&got[1], SuiteEvent::DecoderState { state } if state.dial_hz == 7_047_500));
+    let (SuiteEvent::Spot { spot }, SuiteEvent::Decode { decode: heard }) = (&got[2], &got[3])
+    else {
+        panic!("{got:?}")
+    };
+    assert_eq!((spot.freq_hz, spot.mode.as_str()), (14_075_200, "FT8"));
+    assert_eq!(heard.event_id, spot.event_id);
+    assert_eq!(
+        (heard.call.as_str(), heard.to.as_str(), heard.grid.as_str()),
+        ("N0CALL", "K1ABC", "FN31")
+    );
+    assert_eq!((heard.dial_hz, heard.dt_ms), (14_074_000, -250));
+    assert!(heard.doubtful && !heard.repeated);
+    assert_eq!(heard.utc_ms.rem_euclid(86_400_000), 71_055_000);
+
+    // Free text and an old decode sent again are not spots.
+    send(&decode("two", "TNX BOB 73 GL", true));
+    send(&decode("one", "CQ K1ABC FN31", false));
+    send(&WsjtxMessage::Close { id: "two".into() });
+    let got = events(3);
+    assert!(
+        matches!(&got[0], SuiteEvent::Decode { decode } if decode.call.is_empty() && decode.mode == "FT4")
+    );
+    assert!(matches!(&got[1], SuiteEvent::Decode { decode } if decode.repeated));
+    assert!(matches!(&got[2], SuiteEvent::DecoderState { state } if state.closed));
+}

@@ -3,6 +3,7 @@
 //! Accept loop. CAT polls and client frames share one thread. Audio callbacks
 //! do not: they only move samples through `SpscRing`.
 
+use std::collections::BTreeMap;
 use std::io::{self, ErrorKind};
 use std::net::UdpSocket;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,10 +16,10 @@ use fathom_gateway::Gateway;
 use fathom_ipc::wsjtx::{self, WsjtxMessage};
 use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms};
 use fathom_ipc::{
-    ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, LeaseReport, QsoNotice,
-    QsyRequest, ReleaseReason, RigHub, RigSnapshot, RotatorState, Server, Session, SpotNotice,
-    StationReport, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest,
-    TrackingStep, VERSION,
+    ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, DecodeNotice, DecoderState,
+    LeaseReport, QsoNotice, QsyRequest, ReleaseReason, RigHub, RigSnapshot, RotatorState, Server,
+    Session, SpotNotice, StationReport, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant,
+    TrackingRequest, TrackingStep, VERSION,
 };
 use fathom_rig::ptt::Ptt;
 
@@ -35,6 +36,10 @@ use crate::ClockConfig;
 use crate::Config;
 
 const MAX_CLIENTS: usize = 16;
+const MAX_DECODERS: usize = 16;
+/// A decoder program sends something at least every 15 seconds. One quiet
+/// for this long has gone.
+const DECODER_GONE: Duration = Duration::from_secs(60);
 
 /// The dial is stale once the radio has not answered for this long: four
 /// missed polls.
@@ -221,7 +226,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 wsjtx,
                 streams,
                 trips_at_key: 0,
-                udp_hz: 0,
+                decoders: BTreeMap::new(),
                 started: Instant::now(),
                 max_key,
                 radio_reason,
@@ -260,6 +265,11 @@ impl Drop for DoneFlag {
     }
 }
 
+struct Program {
+    state: DecoderState,
+    heard: Instant,
+}
+
 struct World {
     hub: RigHub,
     arbiter: Arbiter,
@@ -275,7 +285,8 @@ struct World {
     wsjtx: Option<UdpSocket>,
     streams: Vec<AudioStream>,
     trips_at_key: u64,
-    udp_hz: u64,
+    /// The decoder programs that told their state, by the name each gave.
+    decoders: BTreeMap<String, Program>,
     started: Instant,
     max_key: Duration,
     radio_reason: String,
@@ -583,6 +594,12 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
             if api.supports(ApiVersion::TRACKING) {
                 if let Some(state) = world.rotator_told {
                     send_one(clients, index, &SuiteEvent::RotatorState { state });
+                }
+            }
+            if api.supports(ApiVersion::DECODES) {
+                for program in world.decoders.values() {
+                    let state = program.state.clone();
+                    send_one(clients, index, &SuiteEvent::DecoderState { state });
                 }
             }
             for audio in world.audio.clone() {
@@ -1366,32 +1383,89 @@ fn read_udp(world: &mut World, clients: &mut [Client]) {
     for message in packets {
         apply_udp(world, clients, message);
     }
+    world.decoders.retain(|_, program| {
+        let here = program.heard.elapsed() < DECODER_GONE;
+        if !here {
+            told_closed(clients, program.state.clone());
+        }
+        here
+    });
 }
 
 fn apply_udp(world: &mut World, clients: &mut [Client], message: WsjtxMessage) {
     match message {
         WsjtxMessage::Status(status) => {
-            world.udp_hz = status.dial_hz;
             broadcast(
                 clients,
                 &SuiteEvent::Dial {
                     freq_hz: status.dial_hz,
-                    mode: status.mode,
+                    mode: status.mode.clone(),
                     passband_hz: 0,
                     split: false,
                     tx_freq_hz: 0,
                     source: SuitePeer::WsjtX,
                 },
             );
+            told_state(world, clients, decoder_state(status));
         }
-        WsjtxMessage::Decode(decode) => relay_spot(
-            world,
-            clients,
-            decode.message,
-            decode.delta_freq,
-            decode.mode,
-            decode.snr,
-        ),
+        WsjtxMessage::Close { id } => {
+            if let Some(program) = world.decoders.remove(&id) {
+                told_closed(clients, program.state);
+            }
+        }
+        WsjtxMessage::Heartbeat(beat) => {
+            if let Some(program) = world.decoders.get_mut(&beat.id) {
+                program.heard = Instant::now();
+            }
+        }
+        WsjtxMessage::Decode(decode) => {
+            let (dial_hz, mode) = world.decoder(&decode.id, decode.mode);
+            let notice = DecodeNotice {
+                event_id: new_event_id(),
+                utc_ms: slot_ms(decode.millis, utc_now_ms()),
+                program: decode.id,
+                call: wsjtx::sender_call(&decode.message).unwrap_or_default(),
+                to: wsjtx::called_call(&decode.message).unwrap_or_default(),
+                grid: wsjtx::message_grid(&decode.message).unwrap_or_default(),
+                message: decode.message,
+                mode,
+                freq_hz: signal_hz(dial_hz, decode.delta_freq),
+                dial_hz,
+                snr: decode.snr,
+                dt_ms: dt_ms(decode.delta_time),
+                power_dbm: None,
+                doubtful: decode.low_confidence,
+                playback: decode.off_air,
+                repeated: !decode.new,
+            };
+            relay_spot(clients, &notice);
+            let event = SuiteEvent::Decode { decode: notice };
+            broadcast_since(clients, &event, ApiVersion::DECODES);
+        }
+        // A beacon is not calling anyone, so it is a decode and not a spot.
+        WsjtxMessage::WsprDecode(beacon) => {
+            let (dial_hz, _) = world.decoder(&beacon.id, String::new());
+            let event = SuiteEvent::Decode {
+                decode: DecodeNotice {
+                    event_id: new_event_id(),
+                    utc_ms: slot_ms(beacon.millis, utc_now_ms()),
+                    program: beacon.id,
+                    message: format!("{} {} {}", beacon.call, beacon.grid, beacon.power_dbm),
+                    mode: "WSPR".into(),
+                    freq_hz: beacon.freq_hz,
+                    dial_hz,
+                    snr: beacon.snr,
+                    dt_ms: dt_ms(beacon.delta_time),
+                    call: beacon.call.trim_matches(['<', '>']).to_ascii_uppercase(),
+                    grid: beacon.grid,
+                    power_dbm: Some(beacon.power_dbm),
+                    playback: beacon.off_air,
+                    repeated: !beacon.new,
+                    ..DecodeNotice::default()
+                },
+            };
+            broadcast_since(clients, &event, ApiVersion::DECODES);
+        }
         WsjtxMessage::QsoLogged(qso) => {
             let utc_ms = qso.time_on.unix_millis();
             let time_on = utc_ms.map(utc_stamp).unwrap_or_default();
@@ -1456,14 +1530,20 @@ fn apply_udp(world: &mut World, clients: &mut [Client], message: WsjtxMessage) {
         }
         // A companion picked this decode. It reaches the operator as a spot
         // to review; it never tunes, keys or starts transmit.
-        WsjtxMessage::Reply(reply) => relay_spot(
-            world,
-            clients,
-            reply.message,
-            reply.delta_freq,
-            reply.mode,
-            reply.snr,
-        ),
+        WsjtxMessage::Reply(reply) => {
+            let (dial_hz, mode) = world.decoder(&reply.id, reply.mode);
+            let notice = DecodeNotice {
+                event_id: new_event_id(),
+                utc_ms: utc_now_ms(),
+                call: wsjtx::sender_call(&reply.message).unwrap_or_default(),
+                message: reply.message,
+                mode,
+                freq_hz: signal_hz(dial_hz, reply.delta_freq),
+                snr: reply.snr,
+                ..DecodeNotice::default()
+            };
+            relay_spot(clients, &notice);
+        }
         // Halt Tx, Free Text, Location, Highlight Callsign, Replay, Switch
         // Configuration and Configure ask a decoder program to change its own
         // state. The station is not that program, so it acts on none of them.
@@ -1471,34 +1551,119 @@ fn apply_udp(world: &mut World, clients: &mut [Client], message: WsjtxMessage) {
     }
 }
 
-fn relay_spot(
-    world: &World,
-    clients: &mut [Client],
-    message: String,
-    delta_freq: u32,
-    mode: String,
-    snr: i32,
-) {
+fn relay_spot(clients: &mut [Client], decode: &DecodeNotice) {
     // A decode with no callsign in it, such as free text, names no station.
-    let Some(call) = wsjtx::sender_call(&message) else {
+    // A repeated one was a spot when it was new.
+    if decode.call.is_empty() || decode.repeated {
         return;
-    };
+    }
     broadcast(
         clients,
         &SuiteEvent::Spot {
             spot: SpotNotice {
-                call,
-                freq_hz: world.udp_hz.saturating_add(u64::from(delta_freq)),
-                mode,
-                snr,
+                call: decode.call.clone(),
+                freq_hz: decode.freq_hz,
+                mode: decode.mode.clone(),
+                snr: decode.snr,
                 grid: String::new(),
-                comment: message,
+                comment: decode.message.clone(),
                 peer: SuitePeer::WsjtX,
-                event_id: new_event_id(),
-                utc_ms: Some(utc_now_ms()),
+                event_id: decode.event_id.clone(),
+                utc_ms: Some(decode.utc_ms),
             },
         },
     );
+}
+
+fn signal_hz(dial_hz: u64, audio_hz: u32) -> u64 {
+    match dial_hz {
+        0 => 0,
+        dial => dial.saturating_add(u64::from(audio_hz)),
+    }
+}
+
+/// Seconds to whole milliseconds. A number that is not one gives zero.
+#[allow(clippy::cast_possible_truncation)]
+fn dt_ms(seconds: f64) -> i32 {
+    (seconds * 1_000.0).round() as i32
+}
+
+/// The UTC time of `millis` after midnight on the day that puts it nearest
+/// to now, as a decode just before midnight arrives just after.
+fn slot_ms(millis: u32, now_ms: i64) -> i64 {
+    const DAY: i64 = 86_400_000;
+    let at = now_ms - now_ms.rem_euclid(DAY) + i64::from(millis);
+    match at - now_ms {
+        ahead if ahead > DAY / 2 => at - DAY,
+        behind if behind < -DAY / 2 => at + DAY,
+        _ => at,
+    }
+}
+
+fn decoder_state(status: wsjtx::Status) -> DecoderState {
+    DecoderState {
+        program: status.id,
+        dial_hz: status.dial_hz,
+        mode: status.mode,
+        my_call: status.de_call,
+        my_grid: status.de_grid,
+        dx_call: status.dx_call,
+        dx_grid: status.dx_grid,
+        tx_enabled: status.tx_enabled,
+        transmitting: status.transmitting,
+        tx_message: status.tx_message,
+        // The largest number stands for none.
+        period_s: Some(status.tr_period).filter(|s| *s < 86_400).unwrap_or(0),
+        closed: false,
+    }
+}
+
+/// Keep a program's state, and tell the clients when it changed.
+fn told_state(world: &mut World, clients: &mut [Client], state: DecoderState) {
+    if let Some(program) = world.decoders.get_mut(&state.program) {
+        program.heard = Instant::now();
+        if program.state == state {
+            return;
+        }
+    }
+    if world.decoders.len() >= MAX_DECODERS && !world.decoders.contains_key(&state.program) {
+        return;
+    }
+    let program = Program {
+        state: state.clone(),
+        heard: Instant::now(),
+    };
+    world.decoders.insert(state.program.clone(), program);
+    broadcast_since(
+        clients,
+        &SuiteEvent::DecoderState { state },
+        ApiVersion::DECODES,
+    );
+}
+
+fn told_closed(clients: &mut [Client], mut state: DecoderState) {
+    state.closed = true;
+    (state.transmitting, state.tx_enabled) = (false, false);
+    broadcast_since(
+        clients,
+        &SuiteEvent::DecoderState { state },
+        ApiVersion::DECODES,
+    );
+}
+
+impl World {
+    /// The dial of the program `id`, and the mode's name. A decode carries
+    /// only a one-character mark for its mode, so the program's own name for
+    /// it is used.
+    fn decoder(&self, id: &str, mark: String) -> (u64, String) {
+        let known = self.decoders.get(id).map(|p| &p.state);
+        let mode = if mark.chars().any(|c| c.is_ascii_alphanumeric()) {
+            mark
+        } else {
+            known.map(|d| d.mode.clone()).unwrap_or_default()
+        };
+        (known.map_or(0, |d| d.dial_hz), mode)
+    }
 }
 
 fn send_one(clients: &mut [Client], index: usize, event: &SuiteEvent) {

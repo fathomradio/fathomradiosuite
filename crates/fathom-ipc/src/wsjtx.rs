@@ -44,6 +44,7 @@ const CLOSE: u32 = 6;
 const REPLAY: u32 = 7;
 const HALT_TX: u32 = 8;
 const FREE_TEXT: u32 = 9;
+const WSPR_DECODE: u32 = 10;
 const LOCATION: u32 = 11;
 const LOGGED_ADIF: u32 = 12;
 const HIGHLIGHT_CALLSIGN: u32 = 13;
@@ -243,6 +244,33 @@ pub struct Decode {
     pub off_air: bool,
 }
 
+/// WSPR Decode, type 10.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WsprDecode {
+    /// Program id.
+    pub id: String,
+    /// The decode is new.
+    pub new: bool,
+    /// Milliseconds since midnight.
+    pub millis: u32,
+    /// Signal to noise, in decibels.
+    pub snr: i32,
+    /// Time offset in seconds.
+    pub delta_time: f64,
+    /// Signal frequency in hertz.
+    pub freq_hz: u64,
+    /// Drift in hertz.
+    pub drift: i32,
+    /// Beacon callsign.
+    pub call: String,
+    /// Beacon grid.
+    pub grid: String,
+    /// Power in dBm.
+    pub power_dbm: i32,
+    /// The decode was not off the air.
+    pub off_air: bool,
+}
+
 /// Clear, type 3.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Clear {
@@ -419,6 +447,8 @@ pub enum WsjtxMessage {
     Status(Status),
     /// Type 2.
     Decode(Decode),
+    /// Type 10.
+    WsprDecode(WsprDecode),
     /// Type 3.
     Clear(Clear),
     /// Type 5.
@@ -512,6 +542,20 @@ pub fn encode(message: &WsjtxMessage) -> Vec<u8> {
             push_bool(&mut out, body.low_confidence);
             push_bool(&mut out, body.off_air);
         }
+        WsjtxMessage::WsprDecode(body) => {
+            header(&mut out, WSPR_DECODE);
+            push_text(&mut out, &body.id);
+            push_bool(&mut out, body.new);
+            push_u32(&mut out, body.millis);
+            push_i32(&mut out, body.snr);
+            push_f64(&mut out, body.delta_time);
+            push_u64(&mut out, body.freq_hz);
+            push_i32(&mut out, body.drift);
+            push_text(&mut out, &body.call);
+            push_text(&mut out, &body.grid);
+            push_i32(&mut out, body.power_dbm);
+            push_bool(&mut out, body.off_air);
+        }
         WsjtxMessage::Clear(body) => {
             header(&mut out, CLEAR);
             push_text(&mut out, &body.id);
@@ -601,6 +645,7 @@ impl WsjtxMessage {
             Self::Heartbeat(body) => &body.id,
             Self::Status(body) => &body.id,
             Self::Decode(body) => &body.id,
+            Self::WsprDecode(body) => &body.id,
             Self::Clear(body) => &body.id,
             Self::QsoLogged(body) => &body.id,
             Self::Reply(body) => &body.id,
@@ -638,6 +683,19 @@ pub fn decode(bytes: &[u8]) -> Result<WsjtxMessage, CodecError> {
         HEARTBEAT => WsjtxMessage::Heartbeat(read_heartbeat(&mut cursor)?),
         STATUS => WsjtxMessage::Status(read_status(&mut cursor)?),
         DECODE => WsjtxMessage::Decode(read_decode(&mut cursor)?),
+        WSPR_DECODE => WsjtxMessage::WsprDecode(WsprDecode {
+            id: cursor.text()?,
+            new: cursor.bool_byte()?,
+            millis: cursor.u32()?,
+            snr: cursor.i32()?,
+            delta_time: cursor.f64()?,
+            freq_hz: cursor.u64()?,
+            drift: cursor.i32()?,
+            call: cursor.text()?,
+            grid: cursor.text()?,
+            power_dbm: cursor.i32()?,
+            off_air: optional_bool(&mut cursor)?,
+        }),
         CLEAR => WsjtxMessage::Clear(Clear {
             id: cursor.text()?,
             window: if cursor.exhausted() { 0 } else { cursor.u8()? },
@@ -733,6 +791,26 @@ pub fn sender_call(text: &str) -> Option<String> {
             .find(|word| looks_like_call(word))
             .map(|word| word.to_ascii_uppercase()),
     }
+}
+
+/// The station a decoded message is addressed to, or `None` for a CQ, free
+/// text or a message with one callsign.
+#[must_use]
+pub fn called_call(text: &str) -> Option<String> {
+    let mut words = text
+        .split_whitespace()
+        .map(|word| word.trim_start_matches('<').trim_end_matches('>'));
+    let (first, second) = (words.next()?, words.next()?);
+    let call = |word: &str| looks_like_call(word);
+    (call(first) && call(second)).then(|| first.to_ascii_uppercase())
+}
+
+/// The locator that ends a decoded message. `RR73` has the shape of one and
+/// means "received, best regards".
+#[must_use]
+pub fn message_grid(text: &str) -> Option<String> {
+    let last = text.split_whitespace().skip(1).last()?.to_ascii_uppercase();
+    (last != "RR73" && is_grid(&last)).then_some(last)
 }
 
 fn looks_like_call(word: &str) -> bool {
@@ -1448,6 +1526,42 @@ mod tests {
         for (text, want) in cases {
             assert_eq!(sender_call(text).as_deref(), want, "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_message_names_who_it_is_for_and_its_grid() {
+        for (text, to, grid) in [
+            ("CQ K1ABC FN31", None, Some("FN31")),
+            ("K1ABC N0CALL FN31", Some("K1ABC"), Some("FN31")),
+            ("<K1AMXT> N0CALL -12", Some("K1AMXT"), None),
+            ("K1ABC N0CALL RR73", Some("K1ABC"), None),
+            ("TNX BOB 73 GL", None, None),
+            ("FN31", None, None),
+        ] {
+            assert_eq!(called_call(text).as_deref(), to, "{text:?}");
+            assert_eq!(message_grid(text).as_deref(), grid, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_wspr_decode_round_trips_and_may_leave_out_its_last_field() {
+        let beacon = WsjtxMessage::WsprDecode(WsprDecode {
+            id: "WSJT-X".into(),
+            new: true,
+            millis: 120_000,
+            snr: -21,
+            delta_time: -0.4,
+            freq_hz: 14_097_100,
+            drift: -1,
+            call: "K1ABC".into(),
+            grid: "FN31".into(),
+            power_dbm: 23,
+            off_air: false,
+        });
+        let bytes = encode(&beacon);
+        assert_eq!(decode(&bytes).unwrap(), beacon);
+        assert_eq!(decode(&bytes[..bytes.len() - 1]).unwrap(), beacon);
+        assert!(decode(&bytes[..bytes.len() - 3]).is_err());
     }
 
     #[test]

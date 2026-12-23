@@ -17,6 +17,7 @@
 //! WSJT-X UDP port is [`wsjtx::DEFAULT_UDP_PORT`], also on `127.0.0.1`.
 //! `fathom-stationd` is the process that listens.
 
+pub mod decode;
 pub mod diag;
 pub mod event;
 pub mod frame;
@@ -25,6 +26,7 @@ pub mod link;
 pub mod tracking;
 pub mod wsjtx;
 
+pub use decode::{DecodeNotice, DecoderState};
 pub use diag::{
     ApiVersion, CatHealth, ClientReport, ClockReport, ClockSource, LeaseReport, StationReport,
 };
@@ -394,6 +396,17 @@ pub enum SuiteEvent {
     Activity {
         /// What happened.
         activity: ActivityNotice,
+    },
+    /// A message a decoder program read. Sent to 1.11 clients. API 1.11.
+    Decode {
+        /// The message.
+        decode: DecodeNotice,
+    },
+    /// What a decoder program is doing. Sent to 1.11 clients on a change.
+    /// API 1.11.
+    DecoderState {
+        /// The program and its state.
+        state: DecoderState,
     },
     /// An event from a later API this crate does not know. Never sent.
     #[serde(other)]

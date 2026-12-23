@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.10`. The minor number is a number, so `1.10` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.11`. The minor number is a number, so `1.11` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -24,6 +24,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.8 | `clock` in the diagnostics report; see [Clock reference](#clock-reference) |
 | 1.9 | `draft_request`; see [Draft requests](#draft-requests) |
 | 1.10 | The tracking lease (`tracking_request`, `tracking_grant`, `tracking_step`, `tracking_release`, `tracking_end`), `rotator_state`, and `tracking` and `rotator` in the diagnostics report; see [Tracking lease](#tracking-lease). `activity`; see [Activity](#activity) |
+| 1.11 | `decode` and `decoder_state`; see [Decoded text](#decoded-text) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`.
 
@@ -47,12 +48,14 @@ When `--wsjtx-udp` is set, `fathom-stationd` reads datagrams only from loopback 
 
 | Type | Station action |
 | --- | --- |
-| Status (1) | `dial` event with `source: wsjt_x`. The radio is not tuned. |
-| Decode (2) | `spot` event with a fresh id. `call` is the station that sent the decode: the call after `CQ`, `QRZ` or `DE` and any modifier, else the second word of a directed message. A decode with no callsign, such as free text, is not relayed. |
+| Status (1) | `dial` event with `source: wsjt_x`. The radio is not tuned. From 1.11 also `decoder_state`, when it changed. |
+| Decode (2) | `decode` event (1.11), and a `spot` event with the same fresh id. The spot's `mode` is the name the program gave in its Status, and its time is the start of the period. `call` is the station that sent the decode: the call after `CQ`, `QRZ` or `DE` and any modifier, else the second word of a directed message. A decode with no callsign, such as free text, or one the program sends again, is not a spot. |
+| WSPR Decode (10) | `decode` event (1.11). It is not a spot. |
 | Clear (3) | `clear_decodes` event. |
 | QSO Logged (5), Logged ADIF (12) | `qso_logged` event with the shared contact id. |
 | Reply (4) | `spot` event with a fresh id, quoting the decode a companion picked, for the operator to review. `call` follows the Decode rule. It starts no contact and no transmission. |
-| Heartbeat (0), Close (6) | None. |
+| Heartbeat (0) | Keeps the program's state. A program quiet for a minute is taken as closed. |
+| Close (6) | `decoder_state` with `closed` (1.11). |
 | Replay (7), Halt Tx (8), Free Text (9), Location (11), Highlight Callsign (13), Switch Configuration (14), Configure (15) | None. They ask a decoder program to change its own state, and the station is not that program. A Free Text with `send` set sends nothing. |
 | Any other type | None. |
 
@@ -194,6 +197,26 @@ From 1.10 an app can add a line to the station's history with `{"type": "activit
 | `utc_ms` | UTC milliseconds when it happened |
 | `freq_hz` | The dial, when it is known |
 | `source` | Publishing app, such as `fathomdigital` |
+
+## Decoded text
+
+From 1.11 the station sends `{"type": "decode", "decode": {...}}` for every message a decoder program reads, with or without a callsign. Several programs can send to the station, and each keeps its own dial. A decode that names a station also comes as a `spot` with the same `event_id`, so an app that uses both can join them.
+
+| Field | Meaning |
+| --- | --- |
+| `event_id` | Identity, the same as on the spot |
+| `utc_ms` | UTC milliseconds when the period began |
+| `program` | The program that read it, as it names itself |
+| `message` | The text |
+| `mode` | The mode's name. Empty when the program has not said it |
+| `freq_hz`, `dial_hz` | The signal and the dial. The difference is the audio offset. Zero when the dial is not known |
+| `snr` | Decibels |
+| `dt_ms` | How far the signal was from its time slot |
+| `call`, `to`, `grid` | Who sent it, to whom, and the locator in the text. Absent when the text has none |
+| `power_dbm` | A WSPR beacon's power |
+| `doubtful`, `playback`, `repeated` | Present and true when the decoder was not sure, the sound came from a recording, or the program sent an old decode again |
+
+`{"type": "decoder_state", "state": {...}}` says what a program is doing: `program`, `dial_hz`, `mode`, `my_call`, `my_grid`, `dx_call` and `dx_grid` (the station it is set to work), `tx_enabled`, `transmitting`, `tx_message` and `period_s`. The station sends it when it changes and after the `welcome`. `closed` is true when the program left. It is a report: nothing in it tunes, keys or asks for the lease.
 
 ## CAT health
 
