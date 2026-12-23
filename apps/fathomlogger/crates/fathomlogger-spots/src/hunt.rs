@@ -8,7 +8,7 @@ use fathomlogger_core::{
 };
 use serde::Deserialize;
 
-use crate::Spot;
+use crate::{Spot, SpotSource};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -135,10 +135,55 @@ impl Default for Hunt {
     }
 }
 
+/// A hunt of its own for some spots. What it leaves out is any.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OwnHunt {
+    pub band: Option<Band>,
+    pub feed: Option<Feed>,
+    /// Kinds of mode, or none for every mode.
+    pub modes: BTreeSet<ModeFamily>,
+    pub hunt: Hunt,
+}
+
+/// Where spots come from, as the operator chooses rules for them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Feed {
+    Cluster,
+    Suite,
+}
+
+impl Feed {
+    fn has(self, source: SpotSource) -> bool {
+        match self {
+            Self::Cluster => source == SpotSource::TelnetDxCluster,
+            Self::Suite => source == SpotSource::Suite,
+        }
+    }
+}
+
+impl OwnHunt {
+    fn covers(&self, spot: &Spot, sources: &BTreeSet<SpotSource>) -> bool {
+        self.band
+            .is_none_or(|b| Band::from_hz(spot.freq_hz) == Some(b))
+            && self
+                .feed
+                .is_none_or(|feed| sources.iter().any(|source| feed.has(*source)))
+            && (self.modes.is_empty()
+                || spot
+                    .mode
+                    .as_ref()
+                    .is_some_and(|mode| self.modes.contains(&mode.family())))
+    }
+}
+
 /// What the log holds toward a [`Hunt`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Hunted {
     pub hunt: Hunt,
+    /// Hunts for some spots. The first that covers a spot is used for it.
+    pub own: Vec<OwnHunt>,
     /// Everything ever worked.
     pub log: WorkedSet,
     /// Worked in each part of the log. Empty when the scope is the whole log.
@@ -248,7 +293,13 @@ impl std::fmt::Display for Need {
 
 /// What working `spot` would add to the hunt.
 pub fn needs_for(spot: &Spot, hunted: &Hunted) -> Vec<Need> {
-    let hunt = &hunted.hunt;
+    needs_from(spot, &[spot.source].into(), hunted)
+}
+
+/// [`needs_for`] a spot that several sources reported.
+pub fn needs_from(spot: &Spot, sources: &BTreeSet<SpotSource>, hunted: &Hunted) -> Vec<Need> {
+    let own = hunted.own.iter().find(|own| own.covers(spot, sources));
+    let hunt = own.map_or(&hunted.hunt, |own| &own.hunt);
     let part = hunt
         .scope
         .part(Band::from_hz(spot.freq_hz), spot.mode.as_ref());

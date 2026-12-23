@@ -26,7 +26,7 @@ use fathomlogger_core::{
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{Ingested, SuiteEvent};
-use fathomlogger_spots::{Homes, Hunt, HuntScope, Hunted, Part};
+use fathomlogger_spots::{Homes, Hunt, HuntScope, Hunted, OwnHunt, Part};
 use fathomlogger_sync::SyncQueue;
 use serde::{Deserialize, Serialize};
 
@@ -120,7 +120,7 @@ pub struct Desk {
     /// contact is stored, rebuilt on the next read.
     worked: Mutex<Option<Arc<Hunted>>>,
     /// What the operator hunts, and the confirmations that count toward it.
-    hunt: Mutex<(Hunt, Vec<QslSource>)>,
+    hunt: Mutex<(Hunt, Vec<OwnHunt>, Vec<QslSource>)>,
     /// Which contacts count toward awards, scores and needed spots.
     counted: Mutex<CountedRule>,
     /// The contest session last asked for, with its contacts. Cleared with
@@ -1066,8 +1066,8 @@ impl Desk {
     }
 
     /// Hunt for something else from now on.
-    pub fn set_hunt(&self, hunt: Hunt, sources: Vec<QslSource>) {
-        *self.hunt.lock().unwrap_or_else(|p| p.into_inner()) = (hunt, sources);
+    pub fn set_hunt(&self, hunt: Hunt, own: Vec<OwnHunt>, sources: Vec<QslSource>) {
+        *self.hunt.lock().unwrap_or_else(|p| p.into_inner()) = (hunt, own, sources);
         *self.worked.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
 
@@ -1123,7 +1123,16 @@ impl Desk {
         if let Some(worked) = cache.as_ref() {
             return Ok(worked.clone());
         }
-        let (hunt, sources) = self.hunt.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let (hunt, own, sources) = self.hunt.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        // One map holds the parts of every scope, since no two scopes cut the
+        // log into the same part. Each scope is counted once.
+        let mut scopes: Vec<(HuntScope, bool)> = Vec::new();
+        for hunt in std::iter::once(&hunt).chain(own.iter().map(|own| &own.hunt)) {
+            match scopes.iter_mut().find(|(scope, _)| *scope == hunt.scope) {
+                Some((_, confirmed)) => *confirmed |= hunt.confirmed,
+                None => scopes.push((hunt.scope, hunt.confirmed)),
+            }
+        }
         let mut parts: BTreeMap<Part, Toward> = BTreeMap::new();
         let mut confirmed: BTreeMap<Part, Toward> = BTreeMap::new();
         let today = now().0;
@@ -1149,14 +1158,16 @@ impl Desk {
             }
             log.observe(&qso);
             marathon.observe(&qso, cq_country(countries.as_deref(), &qso).as_deref());
-            let Some(part) = hunt.scope.part(qso.band, qso.mode.as_ref()) else {
-                continue;
-            };
-            if hunt.scope != HuntScope::Log {
-                parts.entry(part.clone()).or_default().observe(&qso);
-            }
-            if hunt.confirmed && qso.confirmed_by_any(&sources) {
-                confirmed.entry(part).or_default().observe(&qso);
+            for (scope, wants_confirmed) in &scopes {
+                let Some(part) = scope.part(qso.band, qso.mode.as_ref()) else {
+                    continue;
+                };
+                if *scope != HuntScope::Log {
+                    parts.entry(part.clone()).or_default().observe(&qso);
+                }
+                if *wants_confirmed && qso.confirmed_by_any(&sources) {
+                    confirmed.entry(part).or_default().observe(&qso);
+                }
             }
         }
         let sets = |parts: BTreeMap<Part, Toward>| {
@@ -1165,6 +1176,7 @@ impl Desk {
         };
         let worked = Arc::new(Hunted {
             hunt,
+            own,
             log: WorkedSet {
                 chases,
                 ..log.set()
@@ -2814,7 +2826,7 @@ mod tests {
             confirmed: true,
             kinds: [NeedKind::Vucc].into(),
         };
-        desk.set_hunt(hunt, vec![QslSource::Lotw]);
+        desk.set_hunt(hunt, vec![], vec![QslSource::Lotw]);
         assert_eq!(said(&desk, 14_025_000), ["unconfirmed grid on 20M"]);
         assert_eq!(said(&desk, 7_025_000), ["new grid on 40M"]);
         // A card arrives, which does not count until the operator says so.
@@ -2824,14 +2836,25 @@ mod tests {
         };
         desk.mark_qsl(&[id], &received, now().0).unwrap();
         assert_eq!(said(&desk, 14_025_000), ["unconfirmed grid on 20M"]);
-        desk.set_hunt(desk.hunted().unwrap().hunt.clone(), vec![QslSource::Card]);
+        desk.set_hunt(
+            desk.hunted().unwrap().hunt.clone(),
+            vec![],
+            vec![QslSource::Card],
+        );
+
         assert!(said(&desk, 14_025_000).is_empty());
         // One mode by itself, in the words the page uses.
         let hunt = r#"{"scope": "oneMode", "kinds": ["prefix", "marathoncountry", "marathonzone", "itu", "continent"]}"#;
-        desk.set_hunt(serde_json::from_str(hunt).unwrap(), vec![]);
+        desk.set_hunt(serde_json::from_str(hunt).unwrap(), vec![], vec![]);
         let hunted = desk.hunted().unwrap();
         assert!(hunted.log.prefixes.contains("K1") && hunted.calls.contains("K1ABC"));
         assert!(said(&desk, 14_025_000).is_empty());
+        // One band hunts by band while the rest counts the whole log.
+        let own = r#"[{"band": "40M", "feed": "suite", "modes": ["cw"], "hunt": {"scope": "band", "kinds": ["prefix"]}}]"#;
+        let own = serde_json::from_str(own).unwrap();
+        desk.set_hunt(serde_json::from_str(hunt).unwrap(), own, vec![]);
+        assert!(said(&desk, 14_025_000).is_empty());
+        assert_eq!(said(&desk, 7_025_000), ["new prefix on 40M"]);
         drop(desk);
         let _ = std::fs::remove_dir_all(&dir);
     }

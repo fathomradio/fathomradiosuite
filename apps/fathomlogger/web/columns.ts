@@ -4,7 +4,7 @@
 import { parseLocator, path, type LatLon } from "@fathom/map/geo"
 
 import type { SpotRow } from "./bus.ts"
-import { callsCq, type RosterRow } from "./rules.ts"
+import { callsCq, type Feed, type RosterRow } from "./rules.ts"
 
 export const COLUMNS = [
   ["mhz", "MHz"],
@@ -54,12 +54,14 @@ export const USUAL: Layout = {
 }
 
 const KEY = "fathomlogger.spots.columns"
+/** One feed shown by itself can have its own columns. */
+const keyFor = (feed: Feed) => (feed ? `${KEY}.${feed}` : KEY)
 const isColumn = (value: unknown): value is Column => ALL.includes(value as Column)
 
-/** The saved layout. A column that a later version added goes to the end, hidden. */
-export function readLayout(store: Pick<Storage, "getItem">): Layout {
+/** The saved layout, for one feed or for all. A feed without one takes the one for all. A column that a later version added goes to the end, hidden. */
+export function readLayout(store: Pick<Storage, "getItem">, feed: Feed = ""): Layout {
   try {
-    const saved = JSON.parse(store.getItem(KEY) ?? "null") as Partial<Layout> | null
+    const saved = JSON.parse(store.getItem(keyFor(feed)) ?? store.getItem(KEY) ?? "null") as Partial<Layout> | null
     if (!saved || !Array.isArray(saved.order) || !Array.isArray(saved.shown)) return USUAL
     const order = [...new Set([...saved.order.filter(isColumn), ...ALL])]
     const inks = Object.entries(saved.inks ?? {}).filter(([c, ink]) => isColumn(c) && INKS.some(([i]) => i === ink))
@@ -75,8 +77,8 @@ export function readLayout(store: Pick<Storage, "getItem">): Layout {
   }
 }
 
-export function saveLayout(store: Pick<Storage, "setItem">, layout: Layout): void {
-  store.setItem(KEY, JSON.stringify(layout))
+export function saveLayout(store: Pick<Storage, "setItem">, layout: Layout, feed: Feed = ""): void {
+  store.setItem(keyFor(feed), JSON.stringify(layout))
 }
 
 /** `layout` with a column one place earlier or later. */

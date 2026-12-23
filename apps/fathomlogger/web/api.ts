@@ -5,7 +5,7 @@
 
 import type { Counted } from "./counted.ts"
 import type { BusView, SpotRow } from "./bus.ts"
-import type { Hunt } from "./rules.ts"
+import type { Hunt, OwnHunt } from "./rules.ts"
 import type { EntryFields } from "./entry.ts"
 import type { OperatorTotal } from "./operator.ts"
 import type { MessageKind } from "./messages.ts"
@@ -524,7 +524,7 @@ export interface Backend {
   /** What the spot list marks as needed, and which confirmations count. */
   /** Rejects a rule that cannot be read, and the one before stays. */
   setCounted(counted: Counted): Promise<CountedView>
-  setHunt(hunt: Hunt, sources: QslSource[]): Promise<void>
+  setHunt(hunt: Hunt, own: OwnHunt[], sources: QslSource[]): Promise<void>
   /** Forget a contact another app asked to open. */
   dropDraft(id: string): Promise<void>
   /** Keep heard stations beside the log, or stop. What was kept stays. */
@@ -666,7 +666,7 @@ async function tauriBackend(): Promise<Backend> {
     clearSpots: () => invoke("clear_spots"),
     dropDraft: (id) => invoke("drop_draft", { id }),
     setCounted: (counted) => invoke("set_counted", { counted }),
-    setHunt: (hunt, sources) => invoke("set_hunt", { hunt, sources }),
+    setHunt: (hunt, own, sources) => invoke("set_hunt", { hunt, own, sources }),
     setBusSpots: (on) => invoke("set_bus_spots", { on }),
     setHistory: (on) => invoke("set_history", { on }),
     activity: (query) => invoke("activity", { query }),

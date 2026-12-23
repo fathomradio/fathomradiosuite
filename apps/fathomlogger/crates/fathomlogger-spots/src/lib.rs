@@ -12,7 +12,10 @@ mod hunt;
 
 use fathomlogger_core::{says_qrt, Activation, Callsign, Grid, Mode};
 
-pub use hunt::{needs_for, Homes, Hunt, HuntScope, Hunted, Need, NeedKind, Part, PartMode, Why};
+pub use hunt::{
+    needs_for, needs_from, Feed, Homes, Hunt, HuntScope, Hunted, Need, NeedKind, OwnHunt, Part,
+    PartMode, Why,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SpotSource {
@@ -156,7 +159,7 @@ impl Aggregator {
                     std::mem::take(&mut row.spot.activations),
                 );
             }
-            row.needs = needs_for(&row.spot, hunted);
+            row.needs = needs_from(&row.spot, &row.sources, hunted);
             index
         } else {
             let needs = needs_for(&spot, hunted);
@@ -198,7 +201,7 @@ impl Aggregator {
     /// Recompute every row's needs, after the log changed.
     pub fn renew_needs(&mut self, hunted: &Hunted) {
         for row in &mut self.spots {
-            row.needs = needs_for(&row.spot, hunted);
+            row.needs = needs_from(&row.spot, &row.sources, hunted);
         }
     }
 
@@ -329,6 +332,47 @@ mod tests {
         heard.spotted_at_ms -= 60_000;
         heard.cq_country = Some("XX".into());
         assert_eq!(said(&heard, &hunted), ["marathon country"]);
+    }
+
+    #[test]
+    fn some_spots_can_have_a_hunt_of_their_own() {
+        let own = |band, feed, modes: &[ModeFamily], kinds: &[NeedKind]| OwnHunt {
+            band,
+            feed,
+            modes: modes.iter().copied().collect(),
+            hunt: Hunt {
+                kinds: kinds.iter().copied().collect(),
+                ..Hunt::default()
+            },
+        };
+        let both = [ModeFamily::Cw, ModeFamily::Phone];
+        let hunted = Hunted {
+            own: vec![
+                own(
+                    Some(Band::M20),
+                    Some(Feed::Cluster),
+                    &[],
+                    &[NeedKind::Prefix],
+                ),
+                own(None, None, &both, &[]),
+            ],
+            ..Hunted::default()
+        };
+        let mut heard = spot(SpotSource::TelnetDxCluster, 14_025_000, 1_000);
+        heard.mode = Some(Mode::Cw);
+        let said = |spot: &Spot, sources: &[SpotSource]| -> Vec<String> {
+            let needs = needs_from(spot, &sources.iter().copied().collect(), &hunted);
+            needs.iter().map(|n| n.to_string()).collect()
+        };
+        let (cluster, suite) = (SpotSource::TelnetDxCluster, SpotSource::Suite);
+        assert_eq!(said(&heard, &[cluster]), ["new prefix"]);
+        assert_eq!(said(&heard, &[suite, cluster]), ["new prefix"]);
+        assert!(said(&heard, &[suite]).is_empty());
+        heard.mode = Some(Mode::Ft8);
+        assert!(!said(&heard, &[suite]).contains(&"new prefix".to_string()));
+        assert!(!said(&heard, &[suite]).is_empty(), "the usual hunt");
+        heard.mode = None;
+        assert!(!said(&heard, &[suite]).is_empty(), "the mode is not known");
     }
 
     #[test]

@@ -104,6 +104,9 @@ A park reference needs the word POTA in the comment, or the prefix `US-` or
   others such as `CQ DX`, or every spotter on a
   continent or in a CQ zone. The count of hidden spots stays visible.
 
+**Own rules for…** gives a band, a feed or kinds of mode their own set, which starts
+as a copy. A spot follows the first set that covers it, or else the usual rules.
+
 Select a spot first to watch or ignore it with one click. Rules stay on this
 computer and never change the log. **Follow radio** above the list keeps it to
 the radio's band and kind of mode.

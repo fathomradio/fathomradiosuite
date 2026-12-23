@@ -99,8 +99,8 @@ import { addParked, operatorName, park, parkedLabel, readParked, saveParked, typ
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { AlertsPanel } from "./AlertsPanel.tsx"
 import { alertText, choiceFor, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
-import { RulesPanel } from "./RulesPanel.tsx"
-import { applyRules, readRules, saveRules, type RosterRow } from "./rules.ts"
+import { ScopedRules } from "./ScopedRules.tsx"
+import { applyRules, FEEDS, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow } from "./rules.ts"
 import { shows, SHOW, type Show } from "./activations.ts"
 import { modeGroup, dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
 import { parseLocator } from "@fathom/map/geo"
@@ -246,18 +246,19 @@ export function App({ backend }: { backend: Backend }) {
     if (dialMode) setSpotMode(dialMode)
   }, [follow, dialBand, dialMode])
   const mapBand = spotBand in BANDS ? spotBand : bandOf(line.freqHz) ?? "20M"
+  const [spotFeed, setSpotFeed] = useState<Feed>("")
   const [layout, setLayoutNow] = useState(() => readLayout(localStorage))
   const setLayout = useCallback((next: Layout) => {
-    saveLayout(localStorage, next)
+    saveLayout(localStorage, next, spotFeed)
     setLayoutNow(next)
-  }, [])
+  }, [spotFeed])
   const ownGrid = info?.profile?.grid
   const home = useMemo(() => (ownGrid ? parseLocator(ownGrid)?.center ?? null : null), [ownGrid])
   const spots = useMemo(() => {
-    const shown = roster.rows.filter(s => (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode || modeGroup(s.mode) === spotMode) && shows(spotShow, s))
+    const shown = roster.rows.filter(s => (!spotFeed || s.sources.includes(spotFeed)) && (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode || modeGroup(s.mode) === spotMode) && shows(spotShow, s))
     // Stepping through spots follows the order on the screen.
     return bandMap && !mapOpen ? onBand(shown, mapBand) : inOrder(shown, layout.sort, home)
-  }, [roster, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand, layout.sort, home])
+  }, [roster, spotFeed, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand, layout.sort, home])
   const markOf = useCallback((s: RosterRow) => markFor(s, alerts), [alerts])
   const spotSel = spots.findIndex(s => spotKey(s) === selectedSpot)
   // Selects the station in the list or on the map. It never tunes or drafts.
@@ -523,6 +524,8 @@ export function App({ backend }: { backend: Backend }) {
     [backend, changed],
   )
 
+  // As text, so a new watch does not count the log again.
+  const hunts = JSON.stringify([rules.hunt, ownHunts(rules)])
   // Awards decides which confirmations count, so ask again when it closes.
   useEffect(() => {
     if (awards) return
@@ -530,12 +533,15 @@ export function App({ backend }: { backend: Backend }) {
     let live = true
     backend.setCounted(readCounted(localStorage))
       .catch((e) => setStatus(String(e)))
-      .then(() => backend.setHunt(rules.hunt, readQslSources()))
+      .then(() => {
+        const [hunt, own] = JSON.parse(hunts) as [Hunt, OwnHunt[]]
+        return backend.setHunt(hunt, own, readQslSources())
+      })
       .catch((e) => setStatus(String(e)))
       // The list with the new marks may arrive just after the answer.
       .finally(() => { if (live) quietUntil.current = Date.now() + 1000 })
     return () => { live = false }
-  }, [backend, rules.hunt, awards])
+  }, [backend, hunts, awards])
 
   useEffect(() => {
     const now = Date.now()
@@ -546,7 +552,7 @@ export function App({ backend }: { backend: Backend }) {
     setNotices((shown) => [notice, ...shown].slice(0, 3))
     setLastNotice(notice)
     // Each band and mode has its own say. The most important that wants a sound makes it.
-    const wants = (how: "sound" | "speak") => due.filter((a) => choiceFor(alerts, a.band, a.mode)[how])
+    const wants = (how: "sound" | "speak") => due.filter((a) => choiceFor(alerts, a.band, a.mode, a.sources)[how])
     const [loud] = wants("sound")
     if (loud) {
       playAlert(loud.kind, alerts.volume)
@@ -1254,6 +1260,13 @@ export function App({ backend }: { backend: Backend }) {
                   {MODE_GROUPS.map(m => <option key={m}>{m}</option>)}
                   {[...new Set([spotMode, ...bus.spots.map(s => s.mode)])].filter(m => m && !MODE_GROUPS.includes(m)).sort().map(m => <option key={m}>{m}</option>)}
                 </select>
+                <select aria-label="Spot feed" className={FIELD} value={spotFeed} onChange={e => {
+                  const next = e.target.value as Feed
+                  setSpotFeed(next)
+                  setLayoutNow(readLayout(localStorage, next))
+                }}>
+                  {FEEDS.map(([feed, name]) => <option key={feed} value={feed}>{name}</option>)}
+                </select>
                 <select aria-label="Spots shown" className={FIELD} value={spotShow} onChange={e => setSpotShow(e.target.value as Show)}>
                   {Object.entries(SHOW).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
@@ -1307,7 +1320,7 @@ export function App({ backend }: { backend: Backend }) {
         )}
         {rulesOpen === "rules" && (
           <Layer label="Spot rules" wide onClose={() => setRulesOpen(null)}>
-            <RulesPanel rules={rules} spot={spots[spotSel] ?? null} field={FIELD} onChange={(next) => {
+            <ScopedRules rules={rules} spot={spots[spotSel] ?? null} field={FIELD} onChange={(next) => {
               quietUntil.current = Math.max(quietUntil.current, Date.now() + 500)
               saveRules(localStorage, next)
               setRules(next)

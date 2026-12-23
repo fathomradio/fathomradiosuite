@@ -4,7 +4,7 @@
 
 import { BANDS } from "./bandmap.ts"
 import { modeGroup } from "./bus.ts"
-import type { RosterRow } from "./rules.ts"
+import { FEEDS, type Feed, type RosterRow } from "./rules.ts"
 
 export const ALERT_KINDS = [
   ["watched", "Watched stations"],
@@ -33,7 +33,7 @@ export type AlertChoice = {
 }
 
 /** A choice of its own for a band, a kind of mode, or both. "" is any. */
-export type AlertProfile = AlertChoice & { band: string; group: "" | (typeof MODE_GROUPS)[number] }
+export type AlertProfile = AlertChoice & { band: string; group: "" | (typeof MODE_GROUPS)[number]; /** Where spots come from, or any. */ feed?: Feed }
 
 export type AlertSettings = {
   on: boolean
@@ -54,15 +54,15 @@ export type AlertSettings = {
 
 export const NO_ALERTS: AlertSettings = { on: false, kinds: ["watched", "ever"], marks: [], where: "all", sound: true, speak: false, volume: 0.5, again: 0, words: "", profiles: [] }
 
-/** The choice for a band and mode. Both named beats a band, which beats a mode. */
-export function choiceFor(settings: AlertSettings, band: string | null, mode: string): AlertChoice {
+/** The choice for a band and mode. Both named beats a band, which beats a mode, which beats a feed. */
+export function choiceFor(settings: AlertSettings, band: string | null, mode: string, sources: string[] = []): AlertChoice {
   const group = modeGroup(mode)
-  const weight = (p: AlertProfile) => (p.band ? 2 : 0) + (p.group ? 1 : 0)
-  const fits = settings.profiles.filter((p) => (!p.band || p.band === band) && (!p.group || p.group === group))
+  const weight = (p: AlertProfile) => (p.band ? 4 : 0) + (p.group ? 2 : 0) + (p.feed ? 1 : 0)
+  const fits = settings.profiles.filter((p) => (!p.band || p.band === band) && (!p.group || p.group === group) && (!p.feed || sources.includes(p.feed)))
   return fits.reduce<AlertProfile | null>((best, p) => (best && weight(best) >= weight(p) ? best : p), null) ?? settings
 }
 
-export const profileName = (p: Pick<AlertProfile, "band" | "group">) => [p.band, p.group].filter(Boolean).join(" ") || "every band"
+export const profileName = (p: Pick<AlertProfile, "band" | "group" | "feed">) => [p.band, p.group, p.feed && FEEDS.find(([f]) => f === p.feed)![1]].filter(Boolean).join(" ") || "every band"
 
 const kindsOf = (saved: unknown, other: AlertKind[]) =>
   Array.isArray(saved) ? ALERT_KINDS.map(([k]) => k).filter((k) => saved.includes(k)) : other
@@ -72,7 +72,8 @@ function profilesOf(saved: unknown): AlertProfile[] {
   const profiles = saved.flatMap((p: Partial<AlertProfile> | null): AlertProfile[] => {
     const band = typeof p?.band === "string" && p.band in BANDS ? p.band : ""
     const group = MODE_GROUPS.find((g) => g === p?.group) ?? ""
-    return band || group ? [{ band, group, kinds: kindsOf(p?.kinds, []), marks: kindsOf(p?.marks, []), sound: p?.sound !== false, speak: p?.speak === true }] : []
+    const feed = FEEDS.find(([f]) => f && f === p?.feed)?.[0]
+    return band || group || feed ? [{ band, group, ...(feed && { feed }), kinds: kindsOf(p?.kinds, []), marks: kindsOf(p?.marks, []), sound: p?.sound !== false, speak: p?.speak === true }] : []
   })
   return profiles.filter((p, at) => profiles.findIndex((other) => profileName(other) === profileName(p)) === at)
 }
@@ -115,6 +116,7 @@ export type Alert = {
   entity: string
   reference: string
   comment: string
+  sources: string[]
 }
 
 /** `new grid` was never worked anywhere. `new grid on 20M` and `unconfirmed grid` were. */
@@ -124,7 +126,7 @@ const everNew = (need: string) => need.startsWith("new ") && !need.includes(" on
 export function alertFor(s: RosterRow, kinds: AlertKind[]): Alert | null {
   if (s.dupe || s.mine) return null
   const make = (kind: AlertKind, why: string): Alert => ({ kind, call: s.call, band: s.band ?? "", mode: s.mode, mhz: s.mhz, why,
-    entity: s.entity ?? "", reference: s.activations.map((a) => a.reference ?? "").filter(Boolean).join(" "), comment: s.comment,
+    entity: s.entity ?? "", reference: s.activations.map((a) => a.reference ?? "").filter(Boolean).join(" "), comment: s.comment, sources: s.sources,
   })
   const ever = s.needs.filter(everNew)
   const active = s.activations.filter((a) => a.reference && a.status !== "today")
@@ -137,7 +139,7 @@ export function alertFor(s: RosterRow, kinds: AlertKind[]): Alert | null {
 
 /** Why a spot is highlighted on its band and mode, or null. */
 export const markFor = (s: RosterRow, settings: AlertSettings): string | null =>
-  alertFor(s, choiceFor(settings, s.band, s.mode).marks)?.why ?? null
+  alertFor(s, choiceFor(settings, s.band, s.mode, s.sources).marks)?.why ?? null
 
 /** One alert for each station, band and mode, whatever its frequency. */
 const keyOf = (s: Pick<RosterRow, "call" | "band" | "mode">) => `${s.call} ${s.band ?? ""} ${s.mode}`
@@ -164,7 +166,7 @@ export function newAlerts(rows: RosterRow[], settings: AlertSettings, fired: Fir
   if (!settings.on) return []
   const due: Alert[] = []
   for (const s of rows) {
-    const alert = inPlace(s, settings.where, dial) ? alertFor(s, choiceFor(settings, s.band, s.mode).kinds) : null
+    const alert = inPlace(s, settings.where, dial) ? alertFor(s, choiceFor(settings, s.band, s.mode, s.sources).kinds) : null
     if (!alert) continue
     const last = fired.get(keyOf(s))
     // A station that turns out to matter more alerts again.

@@ -2,7 +2,8 @@
 // The logbook works out what a hunt still needs. Watching and ignoring
 // happen here and change nothing in the log.
 
-import type { SpotRow } from "./bus.ts"
+import { BANDS } from "./bandmap.ts"
+import { modeGroup, type SpotRow } from "./bus.ts"
 
 export const HUNT_SCOPES = [
   ["log", "The whole log"],
@@ -88,7 +89,24 @@ export const FROM = [
 ] as const
 export type From = (typeof FROM)[number][0]
 
-export type Rules = {
+/** Where spots come from. */
+export const FEEDS = [
+  ["", "Every feed"],
+  ["cluster", "Cluster"],
+  ["suite", "Suite apps"],
+] as const
+export type Feed = (typeof FEEDS)[number][0]
+export const RULE_MODES = ["CW", "Phone", "Digital"] as const
+type RuleMode = (typeof RULE_MODES)[number]
+
+/** The spots a set of rules is for. An empty one is any. */
+export type Scope = { band: string; feed: Feed; modes: RuleMode[] }
+export type OwnRules = Scope & { rules: RuleSet }
+
+/** The usual rules, and the ones some spots have instead. */
+export type Rules = RuleSet & { own: OwnRules[] }
+
+export type RuleSet = {
   hunt: Hunt
   only: Only[]
   /** Take a closing message, such as RR73, for a CQ. */
@@ -115,6 +133,7 @@ export const NO_RULES: Rules = {
   hideBeacons: false,
   hideContest: false,
   minutes: 30,
+  own: [],
 }
 
 const RULES_KEY = "fathomlogger.spots.rules"
@@ -125,30 +144,59 @@ const day = (text: unknown) => typeof text === "string" && /^(\d{4}-\d\d-\d\d)?$
 export function readRules(store: Pick<Storage, "getItem">): Rules {
   try {
     const saved = JSON.parse(store.getItem(RULES_KEY) ?? "{}") as Partial<Rules> | null
-    const list = <T>(items: unknown) => (Array.isArray(items) ? (items.filter((i) => i && typeof i === "object" && typeof i.text === "string") as T[]) : [])
-    const hunt = saved?.hunt
-    return {
-      hunt: {
-        scope: has(HUNT_SCOPES, hunt?.scope) ? hunt.scope : "log",
-        confirmed: hunt?.confirmed === true,
-        kinds: Array.isArray(hunt?.kinds) ? hunt.kinds.filter((k) => has(HUNT_KINDS, k)) : NO_RULES.hunt.kinds,
-      },
-      only: Array.isArray(saved?.only) ? saved.only.filter((o) => has(ONLY, o)) : [],
-      closing: saved?.closing === true,
-      from: has(FROM, saved?.from) ? saved.from : "",
-      watch: list<Watch>(saved?.watch)
-        .map((w) => ({ ...w, name: String(w.name ?? ""), until: w.until ?? "", on: w.on !== false }))
-        .filter((w) => has(WATCH_FIELDS, w.field) && has(WATCH_HOW, w.how) && day(w.until) && !watchProblem(w)),
-      ignore: list<Ignore>(saved?.ignore).filter((i) => has(IGNORE_FIELDS, i.field) && i.text.trim()),
-      hideOwn: saved?.hideOwn === true,
-      hideBeacons: saved?.hideBeacons === true,
-      hideContest: saved?.hideContest === true,
-      minutes: SPOT_MINUTES.find((m) => m === saved?.minutes) ?? NO_RULES.minutes,
-    }
+    const own = (Array.isArray(saved?.own) ? saved.own : []).flatMap((o: Partial<OwnRules> | null): OwnRules[] => {
+      const scope = {
+        band: typeof o?.band === "string" && o.band in BANDS ? o.band : "",
+        feed: has(FEEDS, o?.feed) ? o.feed : "" as const,
+        modes: RULE_MODES.filter((m) => Array.isArray(o?.modes) && o.modes.includes(m)),
+      }
+      return o?.rules && isScope(scope) ? [{ ...scope, rules: readSet(o.rules) }] : []
+    })
+    return { ...readSet(saved), own: own.filter((o, at) => own.findIndex((other) => scopeName(other) === scopeName(o)) === at) }
   } catch {
     return NO_RULES
   }
 }
+
+function readSet(saved: Partial<RuleSet> | null): RuleSet {
+  const list = <T>(items: unknown) => (Array.isArray(items) ? (items.filter((i) => i && typeof i === "object" && typeof i.text === "string") as T[]) : [])
+  const hunt = saved?.hunt
+  return {
+    hunt: {
+      scope: has(HUNT_SCOPES, hunt?.scope) ? hunt.scope : "log",
+      confirmed: hunt?.confirmed === true,
+      kinds: Array.isArray(hunt?.kinds) ? hunt.kinds.filter((k) => has(HUNT_KINDS, k)) : NO_RULES.hunt.kinds,
+    },
+    only: Array.isArray(saved?.only) ? saved.only.filter((o) => has(ONLY, o)) : [],
+    closing: saved?.closing === true,
+    from: has(FROM, saved?.from) ? saved.from : "",
+    watch: list<Watch>(saved?.watch)
+      .map((w) => ({ ...w, name: String(w.name ?? ""), until: w.until ?? "", on: w.on !== false }))
+      .filter((w) => has(WATCH_FIELDS, w.field) && has(WATCH_HOW, w.how) && day(w.until) && !watchProblem(w)),
+    ignore: list<Ignore>(saved?.ignore).filter((i) => has(IGNORE_FIELDS, i.field) && i.text.trim()),
+    hideOwn: saved?.hideOwn === true,
+    hideBeacons: saved?.hideBeacons === true,
+    hideContest: saved?.hideContest === true,
+    minutes: SPOT_MINUTES.find((m) => m === saved?.minutes) ?? NO_RULES.minutes,
+  }
+}
+
+/** Whether it names some spots, and not all of them. */
+export const isScope = (s: Scope) => s.band !== "" || s.feed !== "" || s.modes.length > 0
+
+export const scopeName = (s: Scope) =>
+  [s.band, s.modes.join(" and "), s.feed && FEEDS.find(([f]) => f === s.feed)![1]].filter(Boolean).join(", ")
+
+/** Which set of `rules.own` a spot follows, or -1 for the usual rules. The first that covers it. */
+export const ownFor = (rules: Rules, s: Pick<SpotRow, "band" | "mode" | "sources">): number =>
+  rules.own.findIndex((o) => (!o.band || o.band === s.band) && (!o.feed || s.sources.includes(o.feed)) && (o.modes.length === 0 || o.modes.some((m) => m === modeGroup(s.mode))))
+
+export type OwnHunt = { band: string | null; feed: string | null; modes: string[]; hunt: Hunt }
+
+/** The hunts of `rules.own`, as the logbook takes them. */
+export const ownHunts = (rules: Rules): OwnHunt[] => rules.own.map((o) => ({
+  band: o.band || null, feed: o.feed || null, modes: o.modes.map((m) => m.toLowerCase()), hunt: o.rules.hunt,
+}))
 
 export function saveRules(store: Pick<Storage, "setItem">, rules: Rules): void {
   store.setItem(RULES_KEY, JSON.stringify(rules))
@@ -236,7 +284,7 @@ function directedTo(comment: string): string[] {
 }
 
 /** Whether a station has what the operator asks for. A new activation always does. */
-const passes = ({ only, closing, from }: Rules, s: SpotRow, ownEntity: string) =>
+const passes = ({ only, closing, from }: RuleSet, s: SpotRow, ownEntity: string) =>
   s.activations.some((a) => a.status === "new")
   // Without a country file nothing says which entity is the operator's own.
   || (from === "" || !ownEntity || (s.entity ? same(s.entity, ownEntity) === (from === "same") : false))
@@ -260,12 +308,14 @@ export type RosterRow = SpotRow & { watched: string[]; mine?: boolean }
  * worked is always shown, except that an old spot of it goes like any other.
  */
 export function applyRules(
-  rules: Rules, spots: SpotRow[], working: string, today: string, own = "", now = 0, ownEntity = "",
+  all: Rules, spots: SpotRow[], working: string, today: string, own = "", now = 0, ownEntity = "",
 ): { rows: RosterRow[]; hidden: number } {
   const rows: RosterRow[] = []
-  const oldest = now - rules.minutes * 60_000
-  const recent = spots.filter((s) => s.heardMs >= oldest)
-  for (const s of recent) {
+  let recent = 0
+  for (const s of spots) {
+    const rules = all.own[ownFor(all, s)]?.rules ?? all
+    if (s.heardMs < now - rules.minutes * 60_000) continue
+    recent += 1
     const watched = rules.watch.filter((w) => watchMatches(w, s, today)).map(watchLabel)
     const matching = rules.ignore.filter((i) => ignoreMatches(i, s))
     const mine = ownCall(s.call, own)
@@ -273,7 +323,7 @@ export function applyRules(
       || ((matching.length > 0 || (rules.hideBeacons && isBeacon(s)) || (rules.hideContest && isContest(s.comment)) || !passes(rules, s, ownEntity)) && watched.length === 0)
     if (!hide || same(s.call, working)) rows.push({ ...s, watched, ...(mine && { mine }) })
   }
-  return { rows, hidden: recent.length - rows.length }
+  return { rows, hidden: recent - rows.length }
 }
 
 /** The ignore rules one click away for a spot. */
@@ -292,7 +342,7 @@ export function ignoreChoices(s: SpotRow): Ignore[] {
 }
 
 /** `rules` with `next` ignored once. */
-export function addIgnore(rules: Rules, next: Ignore): Rules {
+export function addIgnore<R extends RuleSet>(rules: R, next: Ignore): R {
   if (rules.ignore.some((i) => i.field === next.field && same(i.text, next.text))) return rules
   return { ...rules, ignore: [...rules.ignore, { ...next, text: next.text.trim() }] }
 }

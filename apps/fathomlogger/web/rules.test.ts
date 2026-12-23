@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { SpotRow } from "./bus.ts"
-import { addIgnore, applyRules, callsCq, ignoreChoices, NO_RULES, readRules, saveRules, watchMatches, watchProblem, type Rules, type Watch } from "./rules.ts"
+import { addIgnore, applyRules, callsCq, ignoreChoices, NO_RULES, ownFor, ownHunts, readRules, saveRules, watchMatches, watchProblem, type Rules, type Watch } from "./rules.ts"
 
 const spot = (over: Partial<SpotRow> = {}): SpotRow => ({
   call: "K1ABC", freqHz: 14_025_000, mhz: "14.025", band: "20M", mode: "CW", sources: ["cluster"], reporter: "W1AMXY-#",
@@ -59,11 +59,11 @@ test("each match is explained by the watch's name", () => {
 test("rules survive a restart, and a damaged one is left out alone", () => {
   let saved = ""
   const store = { getItem: () => saved, setItem: (_: string, value: string) => { saved = value } }
-  const rules: Rules = { hunt: { scope: "band", confirmed: true, kinds: ["pota"] }, only: ["cq"], closing: true, from: "other", watch: [watch({ until: TODAY })], ignore: [{ field: "zone", text: "5" }], hideOwn: true, hideBeacons: true, hideContest: true, minutes: 5 }
+  const rules: Rules = { hunt: { scope: "band", confirmed: true, kinds: ["pota"] }, only: ["cq"], closing: true, from: "other", watch: [watch({ until: TODAY })], ignore: [{ field: "zone", text: "5" }], hideOwn: true, hideBeacons: true, hideContest: true, minutes: 5, own: [] }
   saveRules(store, rules)
   assert.deepEqual(readRules(store), rules)
   saved = JSON.stringify({ hunt: { scope: "moon", kinds: ["dxcc", "x"] }, only: ["cq", "moon"], from: "moon", watch: [watch({ how: "pattern", text: "(" }), null, watch({})], ignore: [{ field: "size", text: "1" }, 7], minutes: 7 })
-  assert.deepEqual(readRules(store), { hunt: { scope: "log", confirmed: false, kinds: ["dxcc"] }, only: ["cq"], closing: false, from: "", watch: [watch({})], ignore: [], hideOwn: false, hideBeacons: false, hideContest: false, minutes: 30 })
+  assert.deepEqual(readRules(store), { hunt: { scope: "log", confirmed: false, kinds: ["dxcc"] }, only: ["cq"], closing: false, from: "", watch: [watch({})], ignore: [], hideOwn: false, hideBeacons: false, hideContest: false, minutes: 30, own: [] })
   saved = "not json"
   assert.deepEqual(readRules(store), NO_RULES)
 })
@@ -129,4 +129,24 @@ test("closing messages, contests, directed CQs and the own entity", () => {
   assert.deepEqual([from("other", "Canada"), from("other", "Italy"), from("other", null), from("other", "Canada", "")], [false, true, false, true])
   assert.deepEqual([from("same", "canada"), from("same", "Italy")], [true, false])
   assert.equal(show({ from: "same" }, spot({ entity: "Italy" })), true, "a park never worked")
+})
+
+test("some spots follow rules of their own", () => {
+  const { own: _, ...usual } = NO_RULES
+  const rules: Rules = { ...NO_RULES, own: [
+    { band: "40M", feed: "cluster", modes: [], rules: { ...usual, only: ["grid"], hunt: { ...usual.hunt, scope: "band" } } },
+    { band: "", feed: "", modes: ["CW", "Phone"], rules: { ...usual, hideBeacons: true } },
+  ] }
+  const at = (over: Partial<SpotRow>) => ownFor(rules, spot(over))
+  assert.equal(at({ band: "40M", sources: ["suite", "cluster"] }), 0)
+  assert.equal(at({ band: "40M", sources: ["suite"], mode: "SSB" }), 1)
+  assert.equal(at({ band: "20M", mode: "FT8" }), -1)
+  const shown = (over: Partial<SpotRow>) => applyRules(rules, [spot({ activations: [], grid: null, ...over })], "", TODAY).rows.length
+  assert.deepEqual([shown({ band: "40M", sources: ["cluster"] }), shown({ band: "40M", sources: ["suite"] }), shown({ call: "K1ABC/B" }), shown({ call: "K1ABC/B", mode: "FT8" })], [0, 1, 0, 1])
+  assert.deepEqual(ownHunts(rules).map(({ hunt, ...scope }) => [scope, hunt.scope]), [[{ band: "40M", feed: "cluster", modes: [] }, "band"], [{ band: null, feed: null, modes: ["cw", "phone"] }, "log"]])
+  let saved = JSON.stringify(rules)
+  const store = { getItem: () => saved }
+  assert.deepEqual(readRules(store), rules)
+  saved = JSON.stringify({ own: [{ band: "9M", rules: {} }, { feed: "cluster" }, null, rules.own[0], rules.own[0], { modes: ["CW"], rules: { minutes: 7 } }] })
+  assert.deepEqual(readRules(store).own.map((o) => [o.band, o.modes, o.rules.minutes]), [["40M", [], 30], ["", ["CW"], 30]])
 })

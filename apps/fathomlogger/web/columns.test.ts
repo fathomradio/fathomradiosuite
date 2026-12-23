@@ -52,3 +52,13 @@ test("the layout survives a restart, and a damaged one is put right", () => {
   saved = "{"
   assert.deepEqual(readLayout(store), USUAL)
 })
+
+test("a feed shown by itself can have its own columns", () => {
+  const kept = new Map<string, string>()
+  const store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v) } }
+  const all = moved(USUAL, "mode", -1)
+  saveLayout(store, all)
+  assert.deepEqual(readLayout(store, "cluster"), all, "the shared one until it is changed")
+  saveLayout(store, USUAL, "cluster")
+  assert.deepEqual([readLayout(store), readLayout(store, "cluster"), readLayout(store, "suite")], [all, USUAL, all])
+})

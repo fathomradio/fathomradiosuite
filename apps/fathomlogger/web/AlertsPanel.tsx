@@ -8,11 +8,12 @@ import {
 } from "./alerts.ts"
 import { BANDS } from "./bandmap.ts"
 import { utcClock } from "./entry.ts"
+import { FEEDS, type Feed } from "./rules.ts"
 
 /** Made up, to show what the operator's words come out as. */
 const EXAMPLE: Alert = {
   kind: "watched", call: "N0CALL", band: "20M", mode: "CW", mhz: "14.025", why: "watched: Friend",
-  entity: "United States", reference: "US-9999", comment: "CQ POTA",
+  entity: "United States", reference: "US-9999", comment: "CQ POTA", sources: ["cluster"],
 }
 
 const toggled = (kinds: AlertKind[], kind: AlertKind, on: boolean) =>
@@ -172,12 +173,14 @@ export function AlertsPanel({ settings, last, field, fired, onChange }: {
 function Profiles({ settings, voice, field, onChange }: { settings: AlertSettings; voice: boolean; field: string; onChange: (next: AlertSettings) => void }) {
   const [band, setBand] = useState("")
   const [group, setGroup] = useState<AlertProfile["group"]>("")
+  const [feed, setFeed] = useState<Feed>("")
   const { profiles } = settings
-  const taken = profiles.some((p) => p.band === band && p.group === group)
+  const next = { band, group, ...(feed && { feed }) }
+  const taken = profiles.some((p) => profileName(p) === profileName(next))
   const set = (at: number, change: Partial<AlertChoice>) => onChange({ ...settings, profiles: profiles.map((p, n) => (n === at ? { ...p, ...change } : p)) })
   return (
     <section aria-label="Bands and modes with their own alerts">
-      <h3 className="mb-1 font-medium">Different on some bands and modes</h3>
+      <h3 className="mb-1 font-medium">Different on some bands, modes and feeds</h3>
       {profiles.map((p, at) => (
         <fieldset key={profileName(p)} className="mb-2 rounded border border-line px-2 py-1">
           <legend className="font-mono text-xs">{profileName(p)}</legend>
@@ -216,8 +219,11 @@ function Profiles({ settings, voice, field, onChange }: { settings: AlertSetting
           <option value="">Any mode</option>
           {MODE_GROUPS.map((g) => <option key={g}>{g}</option>)}
         </select>
-        <Button size="sm" variant="outline" disabled={taken || !(band || group)} onClick={() => {
-          onChange({ ...settings, profiles: [...profiles, { band, group, kinds: settings.kinds, marks: settings.marks, sound: settings.sound, speak: settings.speak }] })
+        <select aria-label="Feed with its own alerts" className={field} value={feed} onChange={(e) => setFeed(e.target.value as Feed)}>
+          {FEEDS.map(([f, label]) => <option key={f} value={f}>{label}</option>)}
+        </select>
+        <Button size="sm" variant="outline" disabled={taken || !(band || group || feed)} onClick={() => {
+          onChange({ ...settings, profiles: [...profiles, { ...next, kinds: settings.kinds, marks: settings.marks, sound: settings.sound, speak: settings.speak }] })
         }}>Add</Button>
       </div>
     </section>

@@ -20,7 +20,7 @@ use fathomlogger_core::{
     BulkFix, ContactEdit, ContestDefinition, EntryLine, ProfileEdit, QslRoute, QslSource,
     SyncTarget,
 };
-use fathomlogger_spots::Hunt;
+use fathomlogger_spots::{Hunt, OwnHunt};
 use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent, State};
 
@@ -503,9 +503,10 @@ fn set_hunt(
     desk: State<'_, Arc<Desk>>,
     link: State<'_, Link>,
     hunt: Hunt,
+    own: Vec<OwnHunt>,
     sources: Vec<QslSource>,
 ) {
-    desk.set_hunt(hunt, sources);
+    desk.set_hunt(hunt, own, sources);
     renew_needs(&app, &desk, &link);
 }
 

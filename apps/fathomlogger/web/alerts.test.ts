@@ -164,3 +164,11 @@ test("own words and sounds survive a restart, and a damaged sound is left out", 
   for (const key of ["ever"]) kept.set(`fathomlogger.spots.sound.${key}`, "{")
   assert.equal(ownSound(store, "ever"), null)
 })
+
+test("a feed can have alerts of its own", () => {
+  const choice = { kinds: [] as AlertKind[], marks: [], sound: true, speak: false }
+  const settings = on({ profiles: [{ band: "", group: "", feed: "cluster", ...choice }, { band: "20M", group: "", ...choice, kinds: ["watched"] }] })
+  const kinds = (band: string, sources: string[]) => choiceFor(settings, band, "CW", sources).kinds
+  assert.deepEqual([kinds("40M", ["cluster"]), kinds("40M", ["suite"]), kinds("20M", ["cluster"])], [[], ALL, ["watched"]])
+  assert.deepEqual(readAlerts({ getItem: () => JSON.stringify(settings) }).profiles, settings.profiles)
+})
