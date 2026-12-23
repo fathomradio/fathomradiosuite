@@ -4,8 +4,8 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter};
 
 use fathomsdr_core::{
-    Bank, BankMemory, BlockReader, BroadcastReceiver, DeEmphasis, Demod, FoundStation, Iq, Memory,
-    ReceiverConfig, StationBand, StationScan, WavWriter,
+    format_utc, Bank, BankMemory, BlockReader, BroadcastReceiver, DataRegion, DeEmphasis, Demod,
+    FoundStation, Iq, Memory, ReceiverConfig, StationBand, StationData, StationScan, WavWriter,
 };
 
 use crate::{at, open_recording, split_flags, write_new, USAGE};
@@ -173,6 +173,12 @@ pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
     let wav_file = File::create_new(out).map_err(failed)?;
     let mut wav =
         WavWriter::stereo(BufWriter::new(wav_file), audio_rate.round() as u32).map_err(failed)?;
+    let region = if has("--75us") {
+        DataRegion::NorthAmerica
+    } else {
+        DataRegion::Elsewhere
+    };
+    let mut told: Vec<String> = Vec::new();
     let mut lines = Vec::new();
     let mut pilot = false;
     let (mut most, mut skipped) = (0.0f32, 0);
@@ -198,10 +204,21 @@ pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
             let what = if pilot { "stereo pilot" } else { "no pilot" };
             lines.push(format!("{} | {what}", at(block.start_sample, rate)));
         }
+        let now = rx.station().map_or_else(Vec::new, |s| about(s, region));
+        for line in now.iter().filter(|line| !told.contains(line)) {
+            lines.push(format!("{} | {line}", at(block.start_sample, rate)));
+        }
+        told = now;
         wav.write(audio.as_flattened()).map_err(failed)?;
     }
     let seconds = wav.samples() as f64 / 2.0 / audio_rate;
     wav.finish().map_err(failed)?;
+    // A text that never came whole, with its gaps.
+    if let Some(text) = rx.station().and_then(StationData::text) {
+        if !text.complete && !text.text.is_empty() {
+            lines.push(format!("text so far: {}", text.text));
+        }
+    }
     if skipped > 0 {
         lines.push(format!(
             "left out {} without the station",
@@ -218,4 +235,30 @@ pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
     ));
     println!("{}", lines.join("\n"));
     Ok(())
+}
+
+/// What the station says about itself and is certain, one line for each.
+fn about(station: &StationData, region: DataRegion) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(identity) = station.identity() {
+        let call = station
+            .call_letters()
+            .filter(|_| region == DataRegion::NorthAmerica);
+        lines.push(match call {
+            Some(call) => format!("station {identity:04X}, perhaps {call}"),
+            None => format!("station {identity:04X}"),
+        });
+    }
+    lines.extend(station.names().iter().map(|name| format!("name {name}")));
+    lines.extend(station.kind(region).map(|kind| format!("program {kind}")));
+    if let Some(text) = station.text().filter(|t| t.complete && !t.text.is_empty()) {
+        lines.push(format!("text {}", text.text));
+    }
+    if station.traffic().1 {
+        lines.push("traffic news".into());
+    }
+    if let Some(time) = station.time() {
+        lines.extend(format_utc(i128::from(time.utc_ms) * 1_000_000).map(|t| format!("clock {t}")));
+    }
+    lines
 }

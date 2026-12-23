@@ -4,6 +4,7 @@ import { MadeUp, Workspace } from "./pkg/fathomsdr_web.js"
 import { Player, type Heard } from "./player.ts"
 import { elapsed, kHz, MODES, pairFiles, parseKHz, segmentAt, timePage, utcAt, zoomed, type Info, type Mode, type Receiver, type View } from "./recording.ts"
 import { BANDS, isFm, merge, readStations, saveStations, stationName, type Band, type Station } from "./stations.ts"
+import { readAbout, title, type About } from "./about.ts"
 import { Waterfall } from "./Waterfall.tsx"
 
 const FIELD = "h-8 rounded-md border border-line bg-abyss px-2 text-sm"
@@ -25,7 +26,7 @@ function load(name: string, meta: string, data: Blob, signals: Signal[] = []): O
 /** Recordings the page can make itself. */
 const MADE = {
   modes: { button: "Every mode", name: "Made-up signals in every mode", seconds: 20 },
-  fm: { button: "FM stations", name: "Made-up FM stations", seconds: 6 },
+  fm: { button: "FM stations", name: "Made-up FM stations", seconds: 10 },
 }
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -94,6 +95,7 @@ function Recording({ open }: { open: Open }) {
   const [pageS, setPageS] = useState(0)
   const [span, setSpan] = useState<View>({ low: -info.rate / 2, high: info.rate / 2, from: 0, to: total })
   const [stereo, setStereo] = useState<Record<number, number>>({})
+  const [about, setAbout] = useState<Record<number, About | null>>({})
   const [stations, setStations] = useState(readStations)
   const ids = useRef(1)
   const player = useRef<Player | null>(null)
@@ -120,6 +122,7 @@ function Recording({ open }: { open: Open }) {
       setSample(p.position())
       const events = p.due()
       setStereo(Object.fromEntries(live.current.filter(r => r.mode === "wfm").map(r => [r.id, workspace.stereo(r.id)])))
+      setAbout(Object.fromEntries(live.current.filter(r => r.mode === "wfm").map(r => [r.id, readAbout(workspace.station(r.id))])))
       if (events.length > 0) setHeard(old => ({ ...old, ...Object.fromEntries(events.map(e => [e.id, e])) }))
     }, 100)
     return () => clearInterval(timer)
@@ -263,7 +266,7 @@ function Recording({ open }: { open: Open }) {
         )}
         {receivers.length === 0 && <p className="text-sm text-muted">Click a signal in the waterfall, or add a receiver and type its frequency.</p>}
         {receivers.map(r => (
-          <ReceiverCard key={r.id} receiver={r} selected={r.id === selected} stereo={playing ? stereo[r.id] : undefined} heard={playing ? heard[r.id] : undefined}
+          <ReceiverCard key={r.id} receiver={r} selected={r.id === selected} stereo={playing ? stereo[r.id] : undefined} heard={playing ? heard[r.id] : undefined} about={playing ? about[r.id] : undefined}
             onSelect={() => setSelected(r.id === selected ? null : r.id)} onChange={part => change(r.id, part)} onRemove={() => remove(r.id)} />
         ))}
         <Stations open={open} center={center} sample={sample} stations={stations} tuned={chosen?.dialHz} onKeep={keep} onListen={listenTo} />
@@ -349,8 +352,20 @@ function Stations({ open, center, sample, stations, tuned, onKeep, onListen }: {
   )
 }
 
-function ReceiverCard({ receiver: r, selected, stereo, heard, onSelect, onChange, onRemove }: {
-  receiver: Receiver; selected: boolean; stereo: number | undefined; heard: Heard | undefined
+/** What the station sends about itself. */
+function StationInfo({ about: a }: { about: About }) {
+  return (
+    <div className={`flex flex-col gap-1 border-t border-line pt-2 ${a.now ? "" : "text-muted"}`}>
+      <p><strong className="font-medium">{title(a)}</strong>{a.kind && <span className="text-muted"> · {a.kind}</span>}{a.traffic && <span className="text-amber"> · Traffic news</span>}</p>
+      {a.names.length > 1 && <p className="text-muted">Sends in turn: {a.names.join(" · ")}</p>}
+      {a.text && <p className="break-words">{a.text}{!a.complete && <span className="text-muted"> (not all of it yet)</span>}</p>}
+      {!a.now && <p className="text-xs">Too weak to read now. This came before.</p>}
+    </div>
+  )
+}
+
+function ReceiverCard({ receiver: r, selected, stereo, heard, about, onSelect, onChange, onRemove }: {
+  receiver: Receiver; selected: boolean; stereo: number | undefined; heard: Heard | undefined; about: About | null | undefined
   onSelect: () => void; onChange: (part: Partial<Receiver>) => void; onRemove: () => void
 }) {
   const [freq, setFreq] = useState(kHz(r.dialHz))
@@ -386,15 +401,18 @@ function ReceiverCard({ receiver: r, selected, stereo, heard, onSelect, onChange
         <span>Hz</span></>}
       </div>
       {r.mode === "wfm" ? (
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2">Treble
-            <select className={FIELD} value={r.us75 ? 75 : 50} onChange={e => onChange({ us75: e.target.value === "75" })}>
-              <option value={50}>50 µs</option>
-              <option value={75}>75 µs (Americas)</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-1"><input type="checkbox" checked={r.mono} onChange={e => onChange({ mono: e.target.checked })} /> Mono</label>
-        </div>
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2">Treble
+              <select className={FIELD} value={r.us75 ? 75 : 50} onChange={e => onChange({ us75: e.target.value === "75" })}>
+                <option value={50}>50 µs</option>
+                <option value={75}>75 µs (Americas)</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-1"><input type="checkbox" checked={r.mono} onChange={e => onChange({ mono: e.target.checked })} /> Mono</label>
+          </div>
+          {about && <StationInfo about={about} />}
+        </>
       ) : <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-1"><input type="checkbox" checked={r.squelch} onChange={e => onChange({ squelch: e.target.checked })} /> Squelch</label>
         <label className="flex items-center gap-1"><input type="checkbox" checked={r.blanker} onChange={e => onChange({ blanker: e.target.checked })} /> Noise blanker</label>

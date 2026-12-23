@@ -11,6 +11,7 @@
 //! than mono. The blend from one to the other is gradual and slow, and it
 //! never touches `M`.
 
+use crate::rds::{RadioDataReceiver, StationData};
 use crate::receiver::{stage_factors, Oscillator, Stage};
 use crate::{Block, Demod, Iq, ReceiverConfig, ReceiverError, VirtualReceiver};
 
@@ -264,6 +265,8 @@ impl MultiplexDecoder {
 pub struct BroadcastReceiver {
     rx: VirtualReceiver,
     decoder: MultiplexDecoder,
+    /// None when the multiplex is too narrow for the radio data.
+    data: Option<RadioDataReceiver>,
     multiplex: Vec<f32>,
 }
 
@@ -290,6 +293,7 @@ impl BroadcastReceiver {
         let rx = VirtualReceiver::new(config, center_hz, input_rate)?;
         let decoder = MultiplexDecoder::new(rx.audio_rate(), de_emphasis)?;
         Ok(Self {
+            data: RadioDataReceiver::new(rx.audio_rate()).ok(),
             rx,
             decoder,
             multiplex: Vec::new(),
@@ -310,6 +314,18 @@ impl BroadcastReceiver {
         self.decoder.stereo()
     }
 
+    /// What the station says about itself, so far.
+    pub fn station(&self) -> Option<&StationData> {
+        self.data.as_ref().map(RadioDataReceiver::station)
+    }
+
+    /// Radio data is being read now.
+    pub fn has_data(&self) -> bool {
+        self.data
+            .as_ref()
+            .is_some_and(RadioDataReceiver::is_synchronized)
+    }
+
     /// Turn a block into left and right samples. The dial stays where it is
     /// when the capture moves.
     ///
@@ -326,6 +342,12 @@ impl BroadcastReceiver {
         self.rx.process_block(block, &mut self.multiplex)?;
         if block.discontinuity || self.rx.center_hz() != center {
             self.decoder.reset();
+            if let Some(data) = &mut self.data {
+                data.reset();
+            }
+        }
+        if let Some(data) = &mut self.data {
+            data.process(&self.multiplex);
         }
         self.decoder.process(&self.multiplex, audio);
         Ok(())

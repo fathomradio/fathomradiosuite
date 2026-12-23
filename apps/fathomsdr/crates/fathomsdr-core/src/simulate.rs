@@ -5,6 +5,7 @@
 
 use std::f64::consts::TAU;
 
+use crate::rds::MadeUpData;
 use crate::recording::Datatype;
 use crate::samples::Iq;
 use crate::Demod;
@@ -122,6 +123,8 @@ pub struct Simulation {
     dice: u64,
     /// Turns of each station so far.
     phases: [f64; 3],
+    /// The radio data of the two stereo stations.
+    data: Option<[MadeUpData; 2]>,
 }
 
 impl Simulation {
@@ -132,6 +135,7 @@ impl Simulation {
             made: 0,
             dice: 0x9e37_79b9_7f4a_7c15,
             phases: [0.0; 3],
+            data: (scene == Scene::Broadcast).then(made_up_data),
         }
     }
 
@@ -177,11 +181,15 @@ impl Simulation {
         };
         let first = t.fract() < 0.5;
         let on = |yes: bool| if yes { 0.7 } else { 0.0 };
+        let data = self.data.as_ref().map_or([0.0; 2], |data| {
+            // About 2 kHz of deviation.
+            data.each_ref().map(|d| 0.027 * d.at(t))
+        });
         let sent = [
-            (0.02, stereo(side(800.0, 0.7), 0.0)),
+            (0.02, stereo(side(800.0, 0.7), 0.0) + data[0]),
             (
                 0.4,
-                stereo(side(1_000.0, on(first)), side(400.0, on(!first))),
+                stereo(side(1_000.0, on(first)), side(400.0, on(!first))) + data[1],
             ),
             (0.2, side(600.0, 0.6)),
         ];
@@ -196,6 +204,22 @@ impl Simulation {
         }
         (re, im)
     }
+}
+
+/// Identities that no station has: reserved, and without call letters.
+fn made_up_data() -> [MadeUpData; 2] {
+    let groups = |identity, kind, names: &[&str], text| {
+        MadeUpData::new(&MadeUpData::groups(identity, kind, names, text))
+    };
+    [
+        groups(0x0AB1, 1, &["WEAK ONE"], "Made up: a weak station"),
+        groups(
+            0x0AB2,
+            14,
+            &["FATHOM", "MADE UP"],
+            "Made up: left, then right",
+        ),
+    ]
 }
 
 fn modes(t: f64) -> (f64, f64) {

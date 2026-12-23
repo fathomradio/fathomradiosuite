@@ -161,7 +161,14 @@ cargo run --locked -q -p fathomsdr-cli -- broadcast RECORDING.sigmf-meta 1001000
 
 `broadcast` writes one FM station with its left and right sound. When the signal gets weak it goes over to mono little by little, as stereo needs a much stronger signal. `--mono` always gives mono. The treble is set for 50 µs. Use `--75us` for stations in the Americas and South Korea.
 
-The app view does the same: choose **Search** under **Broadcast stations**, then a station. The list is kept on this device. Song titles and station names (RDS) are not read yet.
+The app view does the same: choose **Search** under **Broadcast stations**, then a station. The list is kept on this device.
+
+Many FM stations also send their name, the kind of program and a text such as the song (RDS, called RBDS in the Americas). Both the app and `broadcast` show them as they come:
+
+- A name counts only when it came twice, whole and in order. Some stations send slogans or the song in its place, a few letters at a time. Those are listed as sent in turn, and never taken for the station's name.
+- In the app, letters of the text that have not come yet show as `_`.
+- With the treble at 75 µs, the kind of program is read by the American table and the call letters are worked out from the station's code. They can be wrong, as some stations use another's code.
+- A retune clears everything.
 
 ### Serve I/Q and audio to other Fathom programs
 

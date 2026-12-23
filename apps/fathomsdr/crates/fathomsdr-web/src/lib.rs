@@ -6,9 +6,9 @@
 
 use fathom_dsp::Resampler;
 use fathomsdr_core::{
-    decode, Block, BlockReader, BroadcastReceiver, DeEmphasis, Demod, ListenEvent, Listener,
-    ReceiverConfig, ReceiverError, Recording, RecordingWriter, Scene, Simulation, Spectrum,
-    Squelch, StationBand, StationScan, Tuning, VirtualReceiver,
+    decode, Block, BlockReader, BroadcastReceiver, DataRegion, DeEmphasis, Demod, ListenEvent,
+    Listener, ReceiverConfig, ReceiverError, Recording, RecordingWriter, Scene, Simulation,
+    Spectrum, Squelch, StationBand, StationScan, Tuning, VirtualReceiver,
 };
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -368,6 +368,44 @@ impl Workspace {
         stereo.filter(|s| s.pilot).map_or(-1.0, |s| s.blend)
     }
 
+    /// What the station of broadcast receiver `id` says about itself, in
+    /// JSON. `null` for nothing yet.
+    pub fn station(&self, id: u32) -> String {
+        let found = self.receivers.iter().find(|r| r.id == id);
+        let Some(Engine::Broadcast(station)) = found.map(|r| &r.engine) else {
+            return "null".into();
+        };
+        let Some((rx, data)) = station
+            .rx
+            .as_ref()
+            .and_then(|rx| Some((rx, rx.station()?)))
+            .filter(|(_, data)| data.identity().is_some())
+        else {
+            return "null".into();
+        };
+        // The Americas have another table, and the other treble.
+        let region = match station.de_emphasis {
+            DeEmphasis::Us75 => DataRegion::NorthAmerica,
+            DeEmphasis::Us50 => DataRegion::Elsewhere,
+        };
+        let call = data
+            .call_letters()
+            .filter(|_| region == DataRegion::NorthAmerica);
+        let text = data.text().filter(|t| !t.text.is_empty());
+        json!({
+            "identity": data.identity().map(|code| format!("{code:04X}")),
+            "call": call,
+            "names": data.names(),
+            "partialName": data.partial_name(),
+            "kind": data.kind(region),
+            "text": text.as_ref().map(|t| &t.text),
+            "complete": text.is_some_and(|t| t.complete),
+            "traffic": data.traffic().1,
+            "now": rx.has_data(),
+        })
+        .to_string()
+    }
+
     /// Samples that a search for stations wants.
     pub fn scan_samples(&self) -> usize {
         StationScan::samples_wanted(self.recording.sample_rate)
@@ -640,6 +678,7 @@ mod tests {
         w.set_broadcast(1, 100.0e6, false, false, 100.0e6).unwrap();
         assert_eq!(w.listen(&data, 0.0).unwrap(), "[]");
         assert!(w.stereo(1) > 0.5 && w.stereo(2) < 0.0);
+        assert_eq!((w.station(1), w.station(2)), ("null".into(), "null".into()));
         let audio = w.take_audio(1, 48_000);
         assert_eq!(audio.len() % 2, 0);
         let power = |side: &[f32]| side[side.len() / 2..].iter().map(|v| v * v).sum::<f32>();

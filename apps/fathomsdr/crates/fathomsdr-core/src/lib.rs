@@ -14,6 +14,7 @@ mod feed;
 mod listen;
 mod live;
 mod noise;
+mod rds;
 mod receiver;
 mod recording;
 mod replay;
@@ -34,6 +35,10 @@ pub use feed::{iq_block, AudioFeed};
 pub use listen::{AudioLog, AudioSpan, ListenError, ListenEvent, Listener};
 pub use live::{Live, LiveRead, LiveSource, TestSource};
 pub use noise::{NoiseBlanker, NoiseReducer};
+pub use rds::{
+    DataBlock, DataGroup, DataRegion, MadeUpData, RadioDataReceiver, StationData, StationText,
+    StationTime,
+};
 pub use receiver::{Demod, ReceiverConfig, ReceiverError, VirtualReceiver};
 pub use recording::{format_utc, parse_utc, Datatype, MetaError, Recording, Segment};
 pub use replay::{Replay, ReplayBuffer};

@@ -96,3 +96,44 @@ fn the_stations_are_found_and_one_of_them_is_in_stereo() {
     assert!(power(1.1, 0) > 1_000.0 * power(1.1, 1));
     assert!(power(1.6, 1) > 1_000.0 * power(1.6, 0));
 }
+
+#[test]
+fn the_stations_say_who_they_are() {
+    let scene = Scene::Broadcast;
+    let rate = scene.sample_rate();
+    let samples = made(scene, 7.5);
+    let hear = |dial_hz: f64, seconds: f64| {
+        let mut rx =
+            BroadcastReceiver::new(dial_hz, scene.center_hz(), rate, DeEmphasis::Us50).unwrap();
+        for (n, part) in samples[..(seconds * rate) as usize]
+            .chunks(16_384)
+            .enumerate()
+        {
+            let block = Block {
+                start_sample: n as u64 * 16_384,
+                sample_rate: rate,
+                center_hz: Some(scene.center_hz()),
+                utc_ns: None,
+                gain_db: None,
+                discontinuity: false,
+                clipped: 0,
+                epoch: 0,
+                samples: part.to_vec(),
+            };
+            rx.process_block(&block, &mut Vec::new()).unwrap();
+        }
+        rx
+    };
+    let strong = hear(100_300_000.0, 7.5);
+    let station = strong.station().unwrap();
+    assert_eq!(station.identity(), Some(0x0AB2));
+    let mut names = station.names();
+    names.sort();
+    assert_eq!(names, ["FATHOM", "MADE UP"]);
+    let text = station.text().unwrap();
+    assert!(text.complete, "{text:?}");
+    assert!(text.text == "Made up: left, then right");
+    // The mono station sends no data.
+    let mono = hear(100_000_000.0, 2.0);
+    assert!(mono.station().unwrap().identity().is_none() && !mono.has_data());
+}

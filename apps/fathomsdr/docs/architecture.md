@@ -131,6 +131,14 @@ FM noise grows with frequency, so the difference signal is much noisier than the
 
 Hearing one station in stereo from a 1.024 MS/s recording took 6.5% of one core of a cloud x86_64 machine. A Raspberry Pi 5 was not tested.
 
+### Radio data
+
+`RadioDataReceiver` follows the United States RBDS Standard of April 1998, the same system as CENELEC EN 50067, and the call letter table of NRSC-4-B. It mixes the multiplex down by 57 kHz and filters each bit with the receiver's half of the standard's shaping. A second-order loop about 15 Hz wide follows the phase, and the slope of the power on both sides of a bit follows the timing. A change of phase is a 1, so it does not matter which way up the loop locks.
+
+Blocks are found when three of them fit within six. After that, one or two neighboring wrong bits are corrected. The code could correct five, but would then take noise for data far too often. A corrected block never sets the identity, the kind or the clock. In a text its characters count only when they come a second time. Reading starts over when 36 of the last 50 blocks, or 12 in a row, are bad.
+
+The data changes nothing in the sound: the same recording gives the same audio file, byte for byte. It adds about 0.9% of one core of a cloud x86_64 machine to one station. A Raspberry Pi 5 was not tested. The two auxiliary character tables (Greek, Cyrillic, Hebrew and Arabic) and tagged artist and title are not read.
+
 ## Audio recordings
 
 `Listener` follows a capture block by block with one receiver and keeps its audio for recording. Without a squelch it keeps everything after the filters settle. With one, it measures the passband SNR in 20 ms windows against the `NoiseFloor`, as the scanner does, and keeps audio only while the squelch is open. The floor needs 16 spectrum frames, so a signal present from the start of a capture opens the squelch once the floor is measured. A retune, a flagged discontinuity or `mark_lost` (for a `Gap` from `Fanout`) resets the receiver and starts a new run of audio. A passband that does not fit the current capture is reported once as `Unavailable` and records nothing until the capture changes.
