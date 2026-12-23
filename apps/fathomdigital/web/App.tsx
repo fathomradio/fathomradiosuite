@@ -17,6 +17,8 @@ import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } 
 import { StationsPanel } from "./StationsPanel.tsx"
 import { FrequencyPanel } from "./FrequencyPanel.tsx"
 import { dialText, placeAt, placesFor, planMode, PLAN_MODES, readPlan, rigMode, savePlan } from "./plan.ts"
+import { PicturePanel } from "./PicturePanel.tsx"
+import { isOpen, readShots, saveShots, takePicture, type Shot } from "./shots.ts"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
 import { GUIDES_S, SPEEDS } from "./raster.ts"
 
@@ -30,6 +32,14 @@ const reduce = (state: Decodes, act: Heard | { type: "clear" } | { type: "old"; 
   return period
     ? sent(state, Math.floor((Date.now() + act.order.clock_ms) / period.ms) * period.ms, center_hz - period.widthHz / 2, mode, act.text)
     : sent(state, Date.now(), center_hz, mode, act.text)
+}
+
+const NO_TONES: { hz: number; name: string }[] = []
+/** The sync pulse, black and white: where they should be, or where those of the picture coming in are. */
+const tonesOf = (shots: Shot[]) => {
+  const now = shots.at(-1)
+  const off = now && isOpen(now) ? now.offHz : 0
+  return [{ hz: 1200 + off, name: "Sync" }, { hz: 1500 + off, name: "Black" }, { hz: 2300 + off, name: "White" }]
 }
 
 export function App({ backend }: { backend: Backend }) {
@@ -49,8 +59,29 @@ export function App({ backend }: { backend: Backend }) {
     const timer = setTimeout(() => saveStations(stations, Date.now()), 2000)
     return () => clearTimeout(timer)
   }, [backend, stations])
+  const [shots, setShots] = useState<Shot[]>([])
+  const pictures = settings.mode === "sstv"
+  // Those of the last time, under what came since.
+  useEffect(() => {
+    if (backend.preview) return
+    let gone = false
+    void readShots().then((old) => !gone && setShots((now) => (now.length ? now : old)))
+    return () => {
+      gone = true
+    }
+  }, [backend])
+  // Rows are not worth a write. Whole pictures are.
+  const whole = shots.filter((s) => !isOpen(s) && !s.test).map((s) => s.key).join()
+  const written = useRef("")
+  useEffect(() => {
+    if (backend.preview || whole === written.current) return
+    written.current = whole
+    void saveShots(shots)
+  }, [backend, whole, shots])
   const [mailTo, setMailTo] = useState("")
   const [radio, setRadio] = useState<RadioView | null>(null)
+  const dial = useRef<number | null>(null)
+  dial.current = settings.radio && radio?.connected && !radio.stale && radio.hz ? radio.hz : null
   const [plan, setPlan] = useState(readPlan)
   /** The mode was changed and the dial has not been moved since. */
   const [moved, setMoved] = useState(false)
@@ -102,6 +133,9 @@ export function App({ backend }: { backend: Backend }) {
         if (gone) return
         if (heard.type === "line") return feed.current?.push(heard, playing.current ? null : Date.now())
         if (heard.type === "level") return setLevel(heard)
+        if (heard.type.startsWith("picture") || heard.type === "started" || heard.type === "ended") {
+          setShots((all) => takePicture(all, heard, playing.current || testing.current ? null : dial.current, testing.current && !playing.current))
+        }
         if (heard.type === "station") return setStations((all) => hearStation(all, heard, playing.current || testing.current))
         if (heard.type === "recording") return setRecording(heard)
         if (heard.type === "recorded") {
@@ -258,6 +292,20 @@ export function App({ backend }: { backend: Backend }) {
       setProblem(String(e))
     }
   }
+  const savePicture = async (name: string, png: Blob) => {
+    setNote(null)
+    try {
+      const path = await backend.pickSave(name)
+      if (!path) return
+      const bytes = new Uint8Array(await png.arrayBuffer())
+      let raw = ""
+      for (let n = 0; n < bytes.length; n += 8192) raw += String.fromCharCode(...bytes.subarray(n, n + 8192))
+      await backend.savePicture(path, btoa(raw))
+      setNote(`Saved ${fileName(path)}`)
+    } catch (e) {
+      setProblem(String(e))
+    }
+  }
   const play = async () => {
     setNote(null)
     if (file !== null) return setFile(null)
@@ -367,10 +415,11 @@ export function App({ backend }: { backend: Backend }) {
       )}
       <main className="flex min-h-0 flex-1 flex-col min-[960px]:flex-row">
         <Waterfall
-          feed={feed} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
+          feed={feed} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} tones={pictures ? tonesOf(shots) : NO_TONES} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
           onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
         />
-        <DecodeColumn decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />
+        {pictures && <PicturePanel shots={shots} onSave={savePicture} onDelete={(key) => setShots((all) => all.filter((s) => s.key !== key))} />}
+        {!pictures && <DecodeColumn decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
       </main>
       <Composer
         backend={sender} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}

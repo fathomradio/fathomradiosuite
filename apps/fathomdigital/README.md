@@ -137,6 +137,19 @@ Use upper sideband with the dial 1.7 kHz below the station, for example 516.3 kH
 
 **Do not rely on this for safety at sea.** It is not an approved receiver.
 
+### Slow-scan pictures
+
+`decode` and `listen` take `--mode sstv`. It is written from the mode specifications that JL Barber, N7CXI, presented at Dayton in 2000, and reads Martin 1 and 2, Scottie 1, 2 and DX, Robot 36 and 72, PD 50 to 290, Pasokon P3, P5 and P7, and SC2-180. The mode is found by itself, up to 1 kHz off, and also when the start of the picture was missed. `--pictures` names a folder for PNG files. No picture is written over another.
+
+```bash
+cargo run -p fathomdigital-cli -- listen --mode sstv --pictures pictures
+cargo run -p fathomdigital-cli -- picture test.wav --mode robot-36
+```
+
+`picture` makes a WAV file of a test picture, or of a PNG named after it. It opens no radio, and FathomDigital cannot send pictures yet.
+
+In the window, choose **SSTV**. A picture is painted as it comes, and the newest twelve are kept. Lightness, contrast, sharpness, specks and inversion change only what is shown, saved and copied. The picture that came stays as it was.
+
 ### POCSAG
 
 `decode` and `listen` take `--mode pocsag`, for amateur paging and other networks that you may receive. It is written from ITU-R Recommendation M.584-2. The speed, 512, 1200 or 2400 baud, and the polarity are found without a setting. FathomDigital only receives pages, and it keeps none.

@@ -177,6 +177,18 @@ fn save_text(path: PathBuf, text: String) -> Result<(), String> {
     std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Write a picture that is shown to a file the operator named.
+#[tauri::command(async)]
+fn save_picture(path: PathBuf, png: String) -> Result<(), String> {
+    if path.extension() != Some("png".as_ref()) {
+        return Err("end the name with .png".into());
+    }
+    let png = fathomdigital_server::base64::decode(&png)
+        .filter(|png| png.starts_with(b"\x89PNG\r\n\x1a\n"))
+        .ok_or("this is no picture")?;
+    std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 #[tauri::command(async)]
 fn stop_listening(ears: State<'_, Ears>) {
     *ears.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
@@ -357,6 +369,7 @@ fn main() {
             stop_listening,
             record,
             save_text,
+            save_picture,
             share,
             follow_radio,
             tune,

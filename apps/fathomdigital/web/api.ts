@@ -11,6 +11,7 @@ export type Reading =
   | { kind: "one"; mode: string; center_hz: number | null; shift_hz: number | null; reverse: boolean }
   | { kind: "packet"; mode: string }
   | { kind: "pages" }
+  | { kind: "pictures" }
   | { kind: "periods"; mode: string; depth: Depth; clock_ms: number; /** Lowest tone of the signals to look closer at. */ focus_hz: number }
   | { kind: "broadcast"; mode: string; center_hz: number | null; reverse: boolean }
 
@@ -37,6 +38,13 @@ export type Heard =
   /** The same `message` comes again when there is more of it. */
   | { type: "navtex"; message: number; title: string; text: string; state: "receiving" | "complete" | "incomplete"; repeat: boolean; started_ms: number }
   | { type: "page"; title: string; text: string; at_ms: number }
+  /** A slow-scan picture begins. `picture` names it. */
+  | { type: "picture"; picture: number; name: string; width: number; height: number; /** Without one, its top is missing. */ header: boolean; /** How much too high it is. */ off_hz: number; started_ms: number }
+  /** `rgb` is red, green and blue in base64. */
+  | { type: "picture_rows"; picture: number; first: number; rgb: string }
+  /** All of it once more, put straight. */
+  | { type: "picture_done"; picture: number; rows: number; clock_ppm: number; off_hz: number; rgb: string }
+  | { type: "picture_dropped"; picture: number }
   | { type: "gap"; samples: number }
   | { type: "retuned" }
   | { type: "dial"; hz: number | null }
@@ -157,6 +165,8 @@ export interface Backend {
   record(path: string | null, longestS: number): Promise<void>
   /** Write text to a file named by `pickSave`. */
   saveText(path: string, text: string): Promise<void>
+  /** Write a PNG, in base64, to a file named by `pickSave`. */
+  savePicture(path: string, png: string): Promise<void>
   /** Keys the radio. Only the Send button calls it. */
   send(order: Order): Promise<void>
   stopSending(): Promise<void>
@@ -197,6 +207,7 @@ export async function connect(): Promise<Backend> {
     stopListening: () => invoke("stop_listening"),
     record: (path, longestS) => invoke("record", { path, longestS }),
     saveText: (path, text) => invoke("save_text", { path, text }),
+    savePicture: (path, png) => invoke("save_picture", { path, png }),
     send: (order) => invoke("send", { order }),
     stopSending: () => invoke("stop_sending"),
     macros: (change) => invoke("macros", { change }),

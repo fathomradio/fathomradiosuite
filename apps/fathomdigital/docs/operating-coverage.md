@@ -52,9 +52,9 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## Pictures, charts and maritime reception
 
-- [ ] **D033** Receive Martin 1/2, Scottie 1/2/DX, Robot 36/72 and PD 90/120/180. Detect VIS, support starts without VIS, tolerate ±1 kHz and clock drift and mark sync, black and white tones.
-- [ ] **D034** Render pictures progressively, retain the newest twelve, navigate by keyboard, display mode, UTC, band, frequency and completeness and allow saving, copying and deleting.
-- [ ] **D035** Provide sharpening, noise reduction, smoothing, automatic contrast, equalization, lightening, darkening and inversion with access to the original.
+- [ ] **D033** Receive Martin 1/2, Scottie 1/2/DX, Robot 36/72 and PD 90/120/180. Detect VIS, support starts without VIS, tolerate ±1 kHz and clock drift and mark sync, black and white tones. Progress: all of these are read, and also PD 50/160/240/290, Pasokon and SC2-180, up to 1 kHz off, with drift, and from the middle of a picture. The waterfall marks sync, black and white. Tested with made-up audio and noise only. Open: signals off the air.
+- [ ] **D034** Render pictures progressively, retain the newest twelve, navigate by keyboard, display mode, UTC, band, frequency and completeness and allow saving, copying and deleting. Progress: a picture is painted as it comes, the newest twelve are kept over a restart, and arrow keys move between them. Each shows its mode, UTC, the band and frequency of the radio that is followed, and how much of it came, and can be saved as PNG, copied and deleted. Open: the same check in the desktop window on each system.
+- [ ] **D035** Provide sharpening, noise reduction, smoothing, automatic contrast, equalization, lightening, darkening and inversion with access to the original. Progress: all of these are in the window, and the original is one press away and never changed. Open: a look at pictures received off the air.
 - [ ] **D036** Prepare SSTV CQ, reply, report and sign-off stages. Choose card, counterpart, report, mode, VFO, output, power and keying method. Preview and simulate reception without RF.
 - [ ] **D037** Require operator authorization, compatible output and exclusive station ownership for picture sends. Limit the 1900 Hz tune tone to 30 seconds and stop on cancel, mode change, lease loss or exit.
 - [ ] **D038** Configure interval, end condition, card, message and ordered image rotation with refresh, removal, immediate stop and safe local simulation. Validate identification, frequency and device readiness.

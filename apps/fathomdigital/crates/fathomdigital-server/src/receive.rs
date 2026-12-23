@@ -27,9 +27,11 @@ use fathomdigital_modes::psk_find::PskFinder;
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed};
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
 use fathomdigital_modes::sitor::{SitorConfig, SitorDecoder};
+use fathomdigital_modes::sstv::{self, PictureEvent, SstvMode, SstvReceiver};
 use fathomdigital_modes::{ft_mode, open_encoder, packet_speed, psk_config, rtty_speed};
 use serde::{Deserialize, Serialize};
 
+use crate::base64;
 use crate::periods::PeriodReader;
 use crate::recording::{Recorder, Recording};
 use crate::stations::{self, StationNews};
@@ -100,6 +102,8 @@ pub enum Reading {
     },
     /// POCSAG pages at any speed. There is no way to send them.
     Pages,
+    /// Slow-scan pictures in every format.
+    Pictures,
     /// The messages of `navtex`, or the text of `sitor-b`. These are safety
     /// broadcasts, so there is no way to send them.
     Broadcast {
@@ -218,6 +222,39 @@ pub enum Heard {
         text: String,
         at_ms: i64,
     },
+    /// A picture begins. `picture` names it.
+    Picture {
+        picture: u32,
+        /// Its format, for people.
+        name: String,
+        width: usize,
+        height: usize,
+        /// It began with a header. Otherwise its top is missing.
+        header: bool,
+        /// How much too high its tones are.
+        off_hz: f64,
+        started_ms: i64,
+    },
+    /// More of a picture: rows from `first` on, as red, green and blue in
+    /// base64.
+    PictureRows {
+        picture: u32,
+        first: usize,
+        rgb: String,
+    },
+    /// The picture is over. This is all of it once more, put straight.
+    PictureDone {
+        picture: u32,
+        /// Rows that came.
+        rows: usize,
+        clock_ppm: f64,
+        off_hz: f64,
+        rgb: String,
+    },
+    /// It was no picture.
+    PictureDropped {
+        picture: u32,
+    },
     /// Audio went missing.
     Gap {
         samples: u64,
@@ -268,6 +305,7 @@ enum Reader {
     Periods(FtMode, i64, Depth, PeriodReader),
     Navtex(Box<NavtexReceiver>),
     Pages(PocsagReceiver),
+    Pictures(Box<SstvReceiver>),
 }
 
 /// Turns audio into spectrum lines and text.
@@ -405,6 +443,11 @@ impl Ear {
                 pocsag.push(samples, rate, &mut pages)?;
                 out.extend(pages.iter().map(|page| page_of(page, at_ms)));
             }
+            Reader::Pictures(sstv) => {
+                let mut events = Vec::new();
+                sstv.push(samples, rate, &mut events)?;
+                out.extend(events.into_iter().map(|event| picture_news(event, at_ms)));
+            }
             Reader::Periods(mode, clock_ms, _, periods) => {
                 periods.push(samples, rate, at_ms + *clock_ms);
                 for read in periods.take() {
@@ -481,6 +524,11 @@ impl Ear {
                 let mut pages = Vec::new();
                 pocsag.reset(&mut pages);
                 out.extend(pages.iter().map(|page| page_of(page, at_ms)));
+            }
+            Reader::Pictures(sstv) => {
+                let mut events = Vec::new();
+                sstv.reset(&mut events);
+                out.extend(events.into_iter().map(|event| picture_news(event, at_ms)));
             }
         }
         self.spectrum = None;
@@ -591,6 +639,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
         Reading::FindPsk => Reader::Psk(Box::default()),
         Reading::FindRtty => Reader::Rtty(Box::default()),
         Reading::Pages => Reader::Pages(PocsagReceiver::new()),
+        Reading::Pictures => Reader::Pictures(Box::default()),
         Reading::Packet { mode } => {
             let speed = packet_speed(mode).ok_or_else(|| format!("{mode} is not a packet mode"))?;
             Reader::Packet(
@@ -671,6 +720,45 @@ fn page_of(page: &pocsag::Page, at_ms: i64) -> Heard {
         title: page.title(),
         text: page.text(),
         at_ms,
+    }
+}
+
+fn picture_news(event: PictureEvent, at_ms: i64) -> Heard {
+    match event {
+        PictureEvent::Started {
+            id,
+            mode,
+            header,
+            off_hz,
+            ago_s,
+        } => Heard::Picture {
+            picture: id,
+            name: mode.name().into(),
+            width: mode.size().0,
+            height: mode.size().1,
+            header,
+            off_hz,
+            started_ms: at_ms - (1_000.0 * ago_s) as i64,
+        },
+        PictureEvent::Rows { id, first, rgb } => Heard::PictureRows {
+            picture: id,
+            first,
+            rgb: base64::encode(&rgb),
+        },
+        PictureEvent::Done {
+            id,
+            picture,
+            rows,
+            clock_ppm,
+            off_hz,
+        } => Heard::PictureDone {
+            picture: id,
+            rows,
+            clock_ppm,
+            off_hz,
+            rgb: base64::encode(&picture.rgb),
+        },
+        PictureEvent::Dropped { id } => Heard::PictureDropped { picture: id },
     }
 }
 
@@ -807,7 +895,10 @@ impl Receiver {
             run.end_recording(None, &mut sink);
             let why = result.err().filter(|_| !run.stopped());
             // A message that was coming in is over.
-            if matches!(ear.reader, Reader::Navtex(_) | Reader::Pages(_)) {
+            if matches!(
+                ear.reader,
+                Reader::Navtex(_) | Reader::Pages(_) | Reader::Pictures(_)
+            ) {
                 ear.reset();
                 ear.take().into_iter().for_each(&mut sink);
             }
@@ -1182,6 +1273,7 @@ fn test_mode(reading: &Reading) -> String {
         | Reading::Periods { mode, .. }
         | Reading::Broadcast { mode, .. } => mode,
         Reading::Pages => "pocsag",
+        Reading::Pictures => "sstv",
     };
     mode.into()
 }
@@ -1194,6 +1286,7 @@ fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
     let text = match mode {
         "" => return Ok(test_signals()?.0),
         "pocsag" => return test_pages(rate),
+        "sstv" => return test_pictures(rate),
         "navtex" => "ZCZC XA07\nTEST ONLY. NOT A REAL WARNING.\nLIGHT BUOY 4 UNLIT.\nNNNN\n\n",
         "sitor-b" => "TEST ONLY. NOT A REAL BROADCAST.\nRYRYRY 0123456789\n\n",
         _ if packet_speed(mode).is_some() => {
@@ -1261,6 +1354,21 @@ fn test_signals() -> Result<(Vec<f32>, SampleRate), ModeError> {
         *sample += 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
     }
     Ok((mixed, rate))
+}
+
+/// Two made-up pictures with pauses after them, in noise.
+fn test_pictures(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
+    let mut pcm = Vec::new();
+    for mode in [SstvMode::Robot36, SstvMode::Martin2] {
+        sstv::encode(mode, &sstv::test_picture(mode), rate, &mut pcm)?;
+        pcm.resize(pcm.len() + 3 * rate.hz() as usize, 0.0);
+    }
+    let mut x = 1u32;
+    for sample in &mut pcm {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *sample = 0.2 * *sample + 0.02 * (x as f32 / u32::MAX as f32 - 0.5);
+    }
+    Ok(pcm)
 }
 
 /// Made-up pages with a pause after them, in noise.
@@ -1649,6 +1757,59 @@ mod tests {
             }
             assert!(said.to_uppercase().contains("TEST"), "{reading:?}: {said}");
         }
+    }
+
+    #[test]
+    fn a_picture_is_painted_row_by_row() {
+        let rate = SampleRate::HZ_12K;
+        let mut ear = Ear::new(&serde_json::from_str(r#"{"kind":"pictures"}"#).unwrap()).unwrap();
+        // The first of the two test pictures.
+        let audio = &test_audio("sstv", rate).unwrap()[..rate.hz() as usize * 39];
+        let (mut news, mut at_ms) = (Vec::new(), 1_000_000);
+        for block in audio.chunks(600) {
+            at_ms += 50;
+            ear.push_at(block, rate, at_ms).unwrap();
+            news.extend(ear.take());
+        }
+        let started = news.iter().find_map(|h| match h {
+            Heard::Picture {
+                picture,
+                name,
+                width,
+                height,
+                header,
+                started_ms,
+                ..
+            } => Some((
+                *picture,
+                name.as_str(),
+                *width,
+                *height,
+                *header,
+                *started_ms,
+            )),
+            _ => None,
+        });
+        let started = started.unwrap();
+        assert_eq!(
+            (started.1, started.2, started.3, started.4),
+            ("Robot 36", 320, 240, true)
+        );
+        // The header takes 910 ms.
+        assert!((started.5 - 1_000_910).abs() < 60, "{}", started.5);
+        let mut rows = 0;
+        for heard in &news {
+            if let Heard::PictureRows { first, rgb, .. } = heard {
+                assert_eq!(*first, rows);
+                rows += base64::decode(rgb).unwrap().len() / 960;
+            }
+        }
+        assert_eq!(rows, 240);
+        let done = news.iter().any(|h| {
+            matches!(h, Heard::PictureDone { picture, rows: 240, rgb, .. }
+                if *picture == started.0 && base64::decode(rgb).unwrap().len() == 960 * 240)
+        });
+        assert!(done);
     }
 
     #[test]

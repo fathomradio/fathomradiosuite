@@ -88,15 +88,16 @@ Keyboard transmit macros are planned with these modes. A macro is a saved messag
 
 ## Image
 
-Analog SSTV timings come from the published mode tables (Martin, Scottie, Robot, PD, Wraase, AVT, Pasokon, and the VIS code list those tables use). MMSSTV and QSSTV are not the source of the constants. Phase 4 transcribes the tables into our own constants and locks them with vectors this tree generates. This document does not repeat line timings that have not been transcribed yet.
+Analog SSTV is written from "Proposal for SSTV Mode Specifications" by JL Barber, N7CXI, presented at the Dayton SSTV forum on 20 May 2000. It gives the line timings, the tones and the VIS codes. In tree: `sstv/`. Receive only so far: the encoder makes test audio, and no command or page sends a picture. MMSSTV and QSSTV are not the source of the constants. Not built, because that paper does not describe them: Robot 12 and 24, Wraase SC-2 120, and AVT. FAX480 is in the paper and is not built either.
 
 | Family | Modes the operator expects | Catalog id |
 | --- | --- | --- |
 | Martin | M1, M2 | `sstv-martin` |
 | Scottie | S1, S2, DX | `sstv-scottie` |
-| Robot | 12, 24, 36, 72 | `sstv-robot` |
+| Robot | 36, 72 (12 and 24 need a description) | `sstv-robot` |
 | PD | 50, 90, 120, 160, 180, 240, 290 | `sstv-pd` |
-| Wraase | SC-2 120 and 180 | `sstv-wraase` |
+| Wraase | SC-2 180 (120 needs a description) | `sstv-wraase` |
+| Pasokon | P3, P5, P7 | `sstv-pasokon` |
 | HamDRM | Amateur DRM parameter sets inside an SSB channel. Open image codec only | `hamdrm` |
 
 Analog SSTV is an FM subcarrier in an SSB channel. The catalog uses a 2400 Hz waterfall width for that channel. HamDRM uses 2500 Hz as the placeholder.

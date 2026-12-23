@@ -91,6 +91,7 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
   { label: "Packet", modes: [{ id: "packet-1200", name: "Packet 1200" }, { id: "packet-300", name: "Packet 300 (HF)" }] },
   { label: "Safety broadcasts", modes: [{ id: "navtex", name: "NAVTEX" }, { id: "sitor-b", name: "SITOR-B" }] },
   { label: "Paging", modes: [{ id: "pocsag", name: "POCSAG" }] },
+  { label: "Pictures", modes: [{ id: "sstv", name: "SSTV" }] },
 ]
 
 export const DEPTHS: { id: Depth; name: string }[] = [
@@ -244,6 +245,7 @@ export function readingOf(s: Settings, clockMs = 0): Reading {
   if (isPeriods(s.mode)) return { kind: "periods", mode: s.mode, depth: s.depth, clock_ms: clockMs, focus_hz: s.centerHz - PERIOD[s.mode]!.widthHz / 2 }
   if (isBroadcast(s.mode)) return { kind: "broadcast", mode: s.mode, center_hz: Math.min(3800, Math.max(200, s.centerHz)), reverse: s.reverse }
   if (s.mode === "pocsag") return { kind: "pages" }
+  if (s.mode === "sstv") return { kind: "pictures" }
   if (s.mode.startsWith("packet")) return { kind: "packet", mode: s.mode }
   return { kind: "one", mode: s.mode, center_hz: s.centerHz, shift_hz: null, reverse: s.reverse }
 }
@@ -252,6 +254,7 @@ export function readingOf(s: Settings, clockMs = 0): Reading {
 export function whyNotSend(s: Settings, text: string): string | null {
   if (isBroadcast(s.mode)) return "Safety broadcasts are only received"
   if (s.mode === "pocsag") return "Pages are only received"
+  if (s.mode === "sstv") return "Pictures are only received so far"
   if (!isOne(s.mode) && !isPeriods(s.mode)) return "To send, choose one mode or pick a signal"
   if (s.running && s.source === "test") return "Test signals are on, so sending is off"
   if (!s.output) return "To send, choose a sound output in Settings"

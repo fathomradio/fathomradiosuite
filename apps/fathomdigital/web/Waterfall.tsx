@@ -63,10 +63,12 @@ export type Look = { palette: Palette; topHz: number; speed: number; floorDb: nu
 /** The page hands each new line over here, without a render of React. */
 export type Feed = { push(line: Line, atMs: number | null): void }
 
-export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb, smooth, guideS }, signals, chosen, pinned, passband, locked, onSignal, onPlace, onHover }: {
+export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb, smooth, guideS }, signals, tones, chosen, pinned, passband, locked, onSignal, onPlace, onHover }: {
   feed: RefObject<Feed | null>
   look: Look
   signals: Signal[]
+  /** Tones that say where to tune. */
+  tones: { hz: number; name: string }[]
   /** The signal the operator points at or picked. */
   chosen: number | null
   /** The signal whose text alone is shown. */
@@ -196,6 +198,11 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
         <canvas ref={canvas} className="absolute inset-0 h-full w-full" />
         <canvas ref={marks} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden />
         {at !== null && <div className="pointer-events-none absolute inset-y-0 border-l border-white/50" style={{ left: x(at) }} />}
+        {tones.map((t) => (
+          <div key={t.name} className="pointer-events-none absolute inset-y-0 border-l border-dashed border-amber" style={{ left: x(t.hz) }}>
+            <span className="bg-black/60 px-1 text-xs text-white">{t.name}</span>
+          </div>
+        ))}
         {passband && (
           <div className="pointer-events-none absolute inset-y-0 border-x border-amber bg-amber/30" style={{ left: x(passband.lowHz), width: x(passband.highHz - passband.lowHz) }} />
         )}

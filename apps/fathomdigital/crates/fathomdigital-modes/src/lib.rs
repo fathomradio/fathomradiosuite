@@ -24,6 +24,7 @@ pub mod psk_find;
 pub mod rtty;
 pub mod rtty_find;
 pub mod sitor;
+pub mod sstv;
 mod varicode;
 
 pub use catalog::{
@@ -103,6 +104,7 @@ mod tests {
             "sstv-robot",
             "sstv-pd",
             "sstv-wraase",
+            "sstv-pasokon",
             "hamdrm",
             "winlink-b2f",
             "ax25",
@@ -142,6 +144,8 @@ mod tests {
         assert_eq!(registry.list().len(), catalog().len());
         for info in catalog() {
             let in_tree = info.status == ModeStatus::InTree;
+            // Pictures are no text. They have their own receiver.
+            let in_tree = in_tree && info.family != ModeFamily::Image;
             assert_eq!(open_decoder(info.id).is_ok(), in_tree, "{}", info.id);
             assert_eq!(open_encoder(info.id).is_ok(), in_tree, "{}", info.id);
         }

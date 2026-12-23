@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod base64;
 mod bind;
 pub mod compose;
 pub mod mail;

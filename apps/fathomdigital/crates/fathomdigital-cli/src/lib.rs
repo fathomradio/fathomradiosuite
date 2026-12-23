@@ -9,6 +9,7 @@
 //! radio itself. `fathomdigital mail` keeps APRS messages, and hands one to a TNC when
 //! the operator says so. `fathomdigital form` writes and reads a message form.
 //! `fathomdigital files` sends and receives files over a running modem.
+//! `fathomdigital picture` makes audio of a picture.
 //! `fathomdigital split` asks the station for a separate transmit frequency.
 
 #![forbid(unsafe_code)]
@@ -26,6 +27,7 @@ pub mod packet;
 mod pocsag;
 pub mod send;
 pub mod split;
+pub mod sstv;
 
 use std::fmt::Write as _;
 use std::io::Write;
@@ -54,6 +56,7 @@ pub fn printing(name: &str) -> Option<Printing> {
         "macro" => Some(macros::run),
         "mail" => Some(mail::run),
         "packet" => Some(packet::run),
+        "picture" => Some(sstv::run),
         "send" => Some(send::send),
         "split" => Some(split::run),
         _ => None,
@@ -67,7 +70,7 @@ pub fn command(args: &[String]) -> Exit {
         None | Some("help") | Some("--help") | Some("-h") => Exit {
             code: 0,
             stdout: format!(
-                "fathomdigital version\nfathomdigital modes\n{}{}{}{}{}{}{}{}{}{}",
+                "fathomdigital version\nfathomdigital modes\n{}{}{}{}{}{}{}{}{}{}{}",
                 usage_lines(keyboard::USAGE),
                 usage_lines(listen::USAGE),
                 usage_lines(packet::USAGE),
@@ -77,6 +80,7 @@ pub fn command(args: &[String]) -> Exit {
                 usage_lines(form::USAGE),
                 usage_lines(split::USAGE),
                 usage_lines(files::USAGE),
+                usage_lines(sstv::USAGE),
                 keyboard::MODE_USAGE
             ),
             stderr: String::new(),

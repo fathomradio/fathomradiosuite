@@ -37,6 +37,17 @@ function places(now: number): Extract<Heard, { type: "station" }>[] {
   ]
 }
 
+/** Rows of a made-up picture, 240 wide, as base64. */
+function colors(first: number, rows: number, picture: number): string {
+  let raw = ""
+  for (let y = first; y < first + rows; y++)
+    for (let x = 0; x < 240; x++) {
+      const inside = (x - 120) ** 2 + (y - 96) ** 2 < 2500
+      raw += String.fromCharCode(...(inside ? [240, 180, 40] : [x, (y + 60 * picture) % 256, 200 - (x >> 1)]))
+    }
+  return btoa(raw)
+}
+
 export function preview(): Backend {
   let hear: (heard: Heard) => void = () => {}
   let show: (view: Transfers) => void = () => {}
@@ -113,6 +124,7 @@ export function preview(): Backend {
       })
     },
     async saveText() {},
+    async savePicture() {},
     async record(path) {
       if (!path) {
         hear({ type: "recorded", path: taping?.path ?? "", why: null })
@@ -168,6 +180,14 @@ export function preview(): Backend {
           const about = "XA07 | station X | subject A (navigational warning) | number 07"
           const [state, repeat] = over ? ["complete" as const, message % 3 === 0] : ["receiving" as const, false]
           hear({ type: "navtex", message, title: `${about} | ${state}${repeat ? " | repeat" : ""}`, text: over ? WARNING : WARNING.split("\n")[0]!, state, repeat, started_ms: began + message * 10_000 })
+        }
+        if (reading.kind === "pictures") {
+          // 192 rows of colors, a few at a time.
+          const row = (at - 1) % 128
+          const picture = Math.ceil(at / 128)
+          if (row === 0) hear({ type: "picture", picture, name: "Made up", width: 240, height: 192, header: true, off_hz: 40, started_ms: Date.now() })
+          if (row < 96) hear({ type: "picture_rows", picture, first: 2 * row, rgb: colors(2 * row, 2, picture) })
+          if (row === 96) hear({ type: "picture_done", picture, rows: 192, clock_ppm: 12, off_hz: 40, rgb: colors(0, 192, picture) })
         }
         if (reading.kind === "packet" && at === 12) for (const news of places(Date.now())) hear(news)
         if (reading.kind === "pages" && at % 40 === 0) hear({ type: "page", title: "1234567 | function 3 | 1200 baud", text: "TEST ONLY. N0CALL calling K1ABC", at_ms: Date.now() })

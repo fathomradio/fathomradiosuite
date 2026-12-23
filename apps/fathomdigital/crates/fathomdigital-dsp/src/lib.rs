@@ -12,6 +12,7 @@ mod spectrum;
 mod transform;
 mod window;
 
+pub use fathom_dsp::lowpass_taps;
 pub use goertzel::goertzel_power;
 pub use pool::map_parallel;
 pub use rustfft::num_complex::Complex32;
