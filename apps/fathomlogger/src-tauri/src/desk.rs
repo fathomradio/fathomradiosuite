@@ -1785,6 +1785,23 @@ impl Desk {
         })
     }
 
+    /// Keep the logbook a service gave, or note why there is none. The log
+    /// itself changes only when the operator chose to add from this copy.
+    pub fn take_logbook(
+        &self,
+        target: SyncTarget,
+        got: Result<String, String>,
+    ) -> Result<String, String> {
+        let kept = got.and_then(|adif| self.log_files().keep_copy(target, &adif, now_ms()));
+        match kept {
+            Ok(path) => self.load_log_file(&path),
+            Err(why) => {
+                self.log_files().copy_failed(target, &why);
+                Err(why)
+            }
+        }
+    }
+
     /// Forget what was read from a log file, and the file too when asked.
     /// Neither the file nor a contact in this log changes.
     pub fn unload_log_file(&self, path: &Path, forget: bool) -> Result<(), String> {

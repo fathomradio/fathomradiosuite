@@ -837,6 +837,25 @@ fn change_log_file(
     desk.log_files_view(said)
 }
 
+/// Fetch the whole logbook that QRZ or Club Log keeps, as a copy beside the log.
+#[tauri::command(async)]
+fn fetch_logbook(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    uploads: State<'_, uploads::Uploads>,
+    service: SyncTarget,
+) -> Result<logfiles::FilesView, String> {
+    let Ok(_one) = uploads.sending.try_lock() else {
+        return Err("another transfer is running".into());
+    };
+    let (account, secret) = uploads.login(service)?;
+    let got = services::logbook(service, &login(&account, &secret));
+    let said = desk.take_logbook(service, got)?;
+    renew_needs(&app, &desk, &link);
+    desk.log_files_view(said)
+}
+
 /// Read the log files due at a moment. Null when none was.
 #[tauri::command(async)]
 fn read_log_files(
@@ -1520,6 +1539,7 @@ fn main() {
             send_service,
             log_files,
             change_log_file,
+            fetch_logbook,
             read_log_files,
             set_backup,
             restore_backup,

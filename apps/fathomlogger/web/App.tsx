@@ -1775,6 +1775,7 @@ export function App({ backend }: { backend: Backend }) {
               view={files}
               field={FIELD}
               onAct={(file, act) => withFiles(backend.changeLogFile(file, act))}
+              onFetch={(service) => withFiles(backend.fetchLogbook(service))}
               onAddFile={() => withFiles(backend.chooseLogFile())}
               onBackup={(on) => withFiles(backend.setBackup(on, null))}
               onChooseFolder={() => withFiles(backend.chooseBackup())}

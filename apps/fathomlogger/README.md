@@ -394,6 +394,11 @@ reads the logs of other programs.
   one for each named instance, and any ADIF file can be added. A loaded file
   marks what is worked in the spots. Its contacts join your log only when you
   add them. The logger never writes to these files.
+- **Your logbook at QRZ or Club Log.** **Fetch my QRZ Logbook** and **Fetch my Club
+  Log** keep a whole copy on this computer, which works like any other log file and
+  offline. A copy comes whole or not at all. **Fetch again** replaces it, and
+  **Delete this copy** removes it. Both use the account you saved for uploads, and
+  QRZ asks for a subscription.
 
 ## Phone contacts
 

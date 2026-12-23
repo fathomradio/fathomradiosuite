@@ -646,7 +646,11 @@ export type FileView = LogFile & {
   unread: number
   readMs: number | null
   problem: string | null
+  /** The service it is a copy of, and when it was fetched. */
+  service: LogbookService | null
+  fetchedMs: number | null
 }
+export type LogbookService = "qrz" | "club_log"
 export type FilesView = { files: FileView[]; found: LogFile[]; backup: string | null; backupProblem: string | null; said: string }
 
 export interface Backend {
@@ -859,6 +863,8 @@ export interface Backend {
   logFiles(): Promise<FilesView>
   changeLogFile(file: LogFile, act: LogFileAct): Promise<FilesView>
   /** Pick a log file to add. Null when they cancel. */
+  /** Fetch the whole logbook a service keeps, as a copy beside the log. */
+  fetchLogbook(service: LogbookService): Promise<FilesView>
   chooseLogFile(): Promise<FilesView | null>
   /** Read the files due now. Null when none was. */
   readLogFiles(moment: "start" | "connect" | "change"): Promise<FilesView | null>
@@ -1064,6 +1070,7 @@ async function tauriBackend(): Promise<Backend> {
     forgetHeard: (query) => invoke("forget_heard", { query }),
     qsy: (spot) => invoke("qsy", { freqHz: spot.freqHz, mode: spot.mode || null, call: spot.call }),
     logFiles: () => invoke("log_files"),
+    fetchLogbook: (service) => invoke("fetch_logbook", { service }),
     changeLogFile: (file, act) => invoke("change_log_file", { file, act }),
     async chooseLogFile() {
       const path = await dialog.open({ multiple: false, directory: false, filters: adif })

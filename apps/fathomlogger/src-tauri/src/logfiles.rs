@@ -15,12 +15,17 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use fathomlogger_adif::AdifFile;
-use fathomlogger_core::{Band, ModeFamily, Qso, SourceKey, UtcDate};
+use fathomlogger_core::{Band, ModeFamily, Qso, SourceKey, SyncTarget, UtcDate};
 use serde::{Deserialize, Serialize};
 
 const MAX_FILE: u64 = 200_000_000;
 /// Two programs may note the start of one contact a little apart.
 const SAME_MINUTES: i64 = 5;
+/// The services whose whole logbook can be fetched, with the name of the copy.
+const FETCHED: [(SyncTarget, &str, &str); 2] = [
+    (SyncTarget::Qrz, "qrz.adi", "QRZ Logbook"),
+    (SyncTarget::ClubLog, "club-log.adi", "Club Log"),
+];
 const BACKUP_NAME: &str = "fathomlogger-backup.adi";
 
 /// A log file and when it is read.
@@ -94,6 +99,9 @@ pub struct FileView {
     pub unread: usize,
     pub read_ms: Option<i64>,
     pub problem: Option<String>,
+    /// The service it is a copy of, and when it was fetched.
+    pub service: Option<SyncTarget>,
+    pub fetched_ms: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -153,9 +161,68 @@ impl LogFiles {
         )
     }
 
-    /// Take a file off the list. The file stays as it is.
+    /// The copy of the logbook at `target`, in a folder of its own.
+    fn copy_of(&self, target: SyncTarget) -> Option<LogFile> {
+        let (_, file, name) = FETCHED.iter().find(|(t, ..)| *t == target)?;
+        Some(LogFile {
+            path: self.file.with_extension("d").join(file),
+            name: (*name).into(),
+            at_start: true,
+            ..LogFile::default()
+        })
+    }
+
+    fn service_of(&self, path: &Path) -> Option<SyncTarget> {
+        let own = |t: &SyncTarget| self.copy_of(*t).is_some_and(|f| f.path == path);
+        FETCHED.iter().map(|(t, ..)| *t).find(own)
+    }
+
+    /// Keep a fetched logbook in place of the last one and read it. The
+    /// choices made for the last one stay.
+    pub fn keep_copy(
+        &mut self,
+        target: SyncTarget,
+        adif: &str,
+        now_ms: i64,
+    ) -> Result<PathBuf, String> {
+        let file = self.copy_of(target).ok_or("not a service with a logbook")?;
+        let path = file.path.clone();
+        let part = path.with_extension("part");
+        std::fs::create_dir_all(path.parent().unwrap_or(Path::new("")))
+            .and_then(|()| std::fs::write(&part, adif))
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        // One that cannot be read never replaces a good one.
+        if let Err(problem) = read(&part, now_ms) {
+            let _ = std::fs::remove_file(&part);
+            return Err(problem);
+        }
+        std::fs::rename(&part, &path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if self.get(&path).is_none() {
+            self.keep(file)?;
+        }
+        self.load(&path, now_ms)?;
+        Ok(path)
+    }
+
+    /// Note why a fetch failed beside the copy there is.
+    pub fn copy_failed(&mut self, target: SyncTarget, why: &str) {
+        if let Some(file) = self.copy_of(target) {
+            self.problems.insert(file.path, why.into());
+        }
+    }
+
+    /// Take a file off the list. The file stays as it is, but a copy this app
+    /// fetched goes too.
     pub fn forget(&mut self, path: &Path) -> Result<(), String> {
         self.unload(path);
+        if self.service_of(path).is_some() {
+            match std::fs::remove_file(path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(format!("{}: {e}", path.display()));
+                }
+                _ => {}
+            }
+        }
         self.change(|choice| choice.files.retain(|f| f.path != path))
     }
 
@@ -237,6 +304,7 @@ impl LogFiles {
         let known = Known::new(log);
         let files = self.choice.files.iter().map(|file| {
             let loaded = self.loaded.get(&file.path);
+            let service = self.service_of(&file.path);
             FileView {
                 file: file.clone(),
                 contacts: loaded.map(|l| l.qsos.len()),
@@ -244,6 +312,8 @@ impl LogFiles {
                 unread: loaded.map_or(0, |l| l.unread),
                 read_ms: loaded.map(|l| l.read_ms),
                 problem: self.problems.get(&file.path).cloned(),
+                fetched_ms: service.and_then(|_| changed_ms(&file.path)),
+                service,
             }
         });
         let listed = |f: &LogFile| self.get(&f.path).is_some();
@@ -280,6 +350,13 @@ impl LogFiles {
             .err()
             .map(|e| format!("not backed up to {}: {e}", file.display()));
     }
+}
+
+/// When a file was last written.
+fn changed_ms(path: &Path) -> Option<i64> {
+    let at = std::fs::metadata(path).ok()?.modified().ok()?;
+    let since = at.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_millis()).ok()
 }
 
 fn named(path: &Path) -> String {
@@ -527,6 +604,33 @@ mod tests {
         let names: Vec<_> = discover(&dir).into_iter().map(|f| f.name).collect();
         assert_eq!(names, ["JTDX", "WSJT-X", "WSJT-X - portable"]);
         assert!(discover(&dir.join("absent")).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_fetched_logbook_stays_until_it_is_removed_or_a_good_one_comes() {
+        let dir = folder("fetched");
+        let log = dir.join("log.sqlite");
+        let mut files = LogFiles::open(&log);
+        let one = format!("x<EOH>\n{}", record("K1ABC", "1944", "FT8"));
+        let path = files.keep_copy(SyncTarget::Qrz, &one, 1).unwrap();
+        assert!(files.keep_copy(SyncTarget::Qrz, "<CALL:99>K", 2).is_err());
+        files.copy_failed(SyncTarget::Qrz, "away");
+        assert!(files.keep_copy(SyncTarget::Lotw, &one, 1).is_err());
+
+        // Another start, with the network off.
+        let mut files = LogFiles::open(&log);
+        assert_eq!(files.due(Moment::Start), std::slice::from_ref(&path));
+        files.load(&path, 3).unwrap();
+        let view = files.view(&[], Vec::new(), String::new());
+        let shown = &view.files[0];
+        assert_eq!((shown.contacts, shown.missing), (Some(1), 1));
+        assert_eq!(shown.service, Some(SyncTarget::Qrz));
+        assert!(shown.fetched_ms.is_some() && shown.problem.is_none());
+
+        files.forget(&path).unwrap();
+        assert!(!path.exists());
+        assert!(files.view(&[], Vec::new(), String::new()).files.is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

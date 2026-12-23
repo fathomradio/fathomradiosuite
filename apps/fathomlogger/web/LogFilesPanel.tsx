@@ -1,14 +1,15 @@
 import { Button } from "@fathom/ui"
 import { useState } from "react"
 
-import type { FilesView, LogFile, LogFileAct } from "./api.ts"
-import { logFileNote, WHEN } from "./logfiles.ts"
+import type { FilesView, LogbookService, LogFile, LogFileAct } from "./api.ts"
+import { LOGBOOKS, logFileNote, WHEN } from "./logfiles.ts"
 
 /** Other programs' logs, read beside this one, and the backup of new contacts. */
-export function LogFilesPanel({ view, field, onAct, onAddFile, onBackup, onChooseFolder, onRestore }: {
+export function LogFilesPanel({ view, field, onAct, onFetch, onAddFile, onBackup, onChooseFolder, onRestore }: {
   view: FilesView | null
   field: string
   onAct: (file: LogFile, act: LogFileAct) => void
+  onFetch: (service: LogbookService) => Promise<void>
   onAddFile: () => void
   onBackup: (on: boolean) => void
   onChooseFolder: () => void
@@ -16,6 +17,12 @@ export function LogFilesPanel({ view, field, onAct, onAddFile, onBackup, onChoos
 }) {
   // A name is kept when the box is left, not at every key.
   const [names, setNames] = useState<Record<string, string>>({})
+  const [fetching, setFetching] = useState<LogbookService | null>(null)
+  const fetchFrom = async (service: LogbookService) => {
+    setFetching(service)
+    await onFetch(service)
+    setFetching(null)
+  }
   if (!view) return <p className="text-sm text-muted">Reading…</p>
   return (
     <div className="flex flex-col gap-5 text-sm">
@@ -49,7 +56,8 @@ export function LogFilesPanel({ view, field, onAct, onAddFile, onBackup, onChoos
                 <Button size="sm" onClick={() => onAct(file, "load")}>{f.contacts === null ? "Load" : "Load again"}</Button>
                 <Button size="sm" variant="outline" disabled={f.contacts === null} onClick={() => onAct(file, "unload")}>Unload</Button>
                 <Button size="sm" variant="outline" disabled={!f.missing} onClick={() => onAct(file, "add")}>Add to my log</Button>
-                <Button size="sm" variant="ghost" onClick={() => onAct(file, "forget")}>Remove</Button>
+                {f.service && <Button size="sm" variant="outline" disabled={fetching !== null} onClick={() => f.service && fetchFrom(f.service)}>{fetching === f.service ? "Fetching…" : "Fetch again"}</Button>}
+                <Button size="sm" variant="ghost" onClick={() => onAct(file, "forget")}>{f.service ? "Delete this copy" : "Remove"}</Button>
               </div>
               <p className="mt-1 break-all font-mono text-xs text-muted">{f.path}</p>
               <p className="mt-1 text-xs">{logFileNote(f)}</p>
@@ -75,7 +83,13 @@ export function LogFilesPanel({ view, field, onAct, onAddFile, onBackup, onChoos
             ))}
           </ul>
         )}
-        <Button size="sm" variant="outline" onClick={onAddFile}>Choose a file…</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={onAddFile}>Choose a file…</Button>
+          {LOGBOOKS.filter(([service]) => !view.files.some((f) => f.service === service)).map(([service, name]) => (
+            <Button key={service} size="sm" variant="outline" disabled={fetching !== null} onClick={() => fetchFrom(service)}>{fetching === service ? "Fetching…" : `Fetch my ${name}`}</Button>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-muted">QRZ and Club Log give the whole logbook with the account saved in Settings. QRZ asks for a subscription. The copy stays on this computer and works offline. A large logbook can take minutes.</p>
       </section>
     </div>
   )

@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use fathomlogger_adif::AdifFile;
-use fathomlogger_core::{AdifField, SyncTarget};
+use fathomlogger_core::{AdifField, Callsign, SyncTarget};
 use serde_json::{json, Value};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::Agent;
@@ -125,6 +125,146 @@ pub fn fetch(
     // Both take the password in the address, over https. Whatever went wrong,
     // it is not repeated on the screen.
     got.map_err(|why| why.replace(login.secret, "…"))
+}
+
+/// QRZ's guide suggests this many contacts at a time.
+const QRZ_PAGE: usize = 250;
+/// Enough for a million contacts. It ends an answer that never does.
+const QRZ_PAGES: usize = 4_000;
+
+/// The whole logbook kept at `target`, as ADIF, or nothing when any part of
+/// it is missing.
+pub fn logbook(target: SyncTarget, login: &Login) -> Result<String, String> {
+    let at = address(target);
+    let got = match target {
+        SyncTarget::Qrz => qrz_logbook(agent(), at, login),
+        SyncTarget::ClubLog => club_log_logbook(agent(), at, login),
+        _ => Err("logbooks are not fetched from this service".into()),
+    };
+    got.map_err(|why| why.replace(login.secret, "…"))
+}
+
+fn qrz_logbook(agent: &Agent, at: &str, login: &Login) -> Result<String, String> {
+    let mut all = String::from("<EOH>\n");
+    let (mut from, mut got, mut total) = (0_u64, 0, 0);
+    for page in 0..QRZ_PAGES {
+        let option = format!("MAX:{QRZ_PAGE},AFTERLOGID:{from}");
+        let form = [
+            ("KEY", login.secret),
+            ("ACTION", "FETCH"),
+            ("OPTION", option.as_str()),
+        ];
+        let sent = agent
+            .post(at)
+            .config()
+            .timeout_global(Some(Duration::from_secs(120)))
+            .build()
+            .send_form(form);
+        let answer = read_report(sent).map_err(|why| format!("QRZ {why}"))?;
+        if answer.status != 200 {
+            return Err(format!("QRZ answered with code {}", answer.status));
+        }
+        let (rest, adif) = split_adif(&answer.text);
+        let count = pair(&rest, "COUNT").and_then(|n| n.trim().parse::<usize>().ok());
+        if pair(&rest, "RESULT").as_deref() != Some("OK") {
+            // Asking past the last contact finds none, which QRZ calls a failure.
+            if count == Some(0) && pair(&rest, "REASON").is_none_or(|why| !why.contains("key")) {
+                break;
+            }
+            let why = said(&pair(&rest, "REASON").unwrap_or_default());
+            return Err(format!("QRZ did not give the logbook. {why}"));
+        }
+        let file = fathomlogger_adif::parse(&adif).map_err(|e| format!("QRZ: {e}"))?;
+        if page == 0 {
+            total = count.unwrap_or(0);
+        }
+        let last = file
+            .records
+            .iter()
+            .flatten()
+            .filter(|f| f.name.eq_ignore_ascii_case("APP_QRZLOG_LOGID"))
+            .filter_map(|f| f.value.trim().parse::<u64>().ok())
+            .max();
+        got += file.records.len();
+        all.push_str(&adif);
+        all.push('\n');
+        if file.records.len() < QRZ_PAGE {
+            break;
+        }
+        // The same contacts again would never end.
+        from = last
+            .filter(|last| *last >= from)
+            .ok_or("QRZ did not number its contacts")?
+            + 1;
+    }
+    if got < total {
+        return Err(format!("QRZ's logbook broke off at {got} of {total}"));
+    }
+    Ok(all)
+}
+
+/// The ADIF in QRZ's answer, and the answer without it. A comment may hold the
+/// `&` that divides the other values, so the ADIF ends only at a known name.
+fn split_adif(text: &str) -> (String, String) {
+    let Some(start) = text
+        .match_indices("ADIF=")
+        .map(|(at, _)| at)
+        .find(|at| *at == 0 || text.as_bytes()[at - 1] == b'&')
+    else {
+        return (text.into(), String::new());
+    };
+    let body = start + "ADIF=".len();
+    let end = ["&RESULT=", "&COUNT=", "&LOGIDS=", "&REASON="]
+        .iter()
+        .filter_map(|name| text[body..].find(name))
+        .min()
+        .map_or(text.len(), |at| body + at);
+    let adif = &text[body..end];
+    let adif = if adif.contains("&lt;") {
+        adif.replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&amp;", "&")
+    } else if adif.contains('<') {
+        adif.into()
+    } else {
+        unescape(adif)
+    };
+    (format!("{}{}", &text[..start], &text[end..]), adif)
+}
+
+fn club_log_logbook(agent: &Agent, at: &str, login: &Login) -> Result<String, String> {
+    let call = Callsign::parse(login.call).map_err(|e| e.to_string())?;
+    let sent = agent
+        .post(format!("{at}/logs/{}/adif-export", call.as_str()))
+        .config()
+        .timeout_global(Some(REPORT_LONGEST))
+        .build()
+        .header("Authorization", format!("Bearer {}", login.secret))
+        .content_type("application/json")
+        .send("{}");
+    let answer = read_report(sent).map_err(|why| format!("Club Log {why}"))?;
+    match answer.status {
+        200 => {}
+        401 => return Err("Club Log does not accept the token".into()),
+        403 => {
+            return Err(format!(
+                "Club Log has no log of {} for this token",
+                call.as_str()
+            ))
+        }
+        _ => return Err(club_log_said(&answer)),
+    }
+    let end = answer.text.trim_end().to_ascii_lowercase();
+    if !end.contains("<eoh>") {
+        return Err("Club Log gave no log. Try again later".into());
+    }
+    // A file cut short ends inside a contact.
+    if !end.ends_with("<eor>") && !end.ends_with("<eoh>") {
+        return Err("Club Log's file broke off".into());
+    }
+    Ok(answer.text)
 }
 
 /// Read a report, and say so when it is longer than what is read.
@@ -954,6 +1094,60 @@ pub(crate) mod tests {
         let (at, _handle) = service(&[(200, "RESULT=OK")]);
         let got = send_to(&build(true), &at, SyncTarget::Qrz, &LOGIN, &[contact(None)]);
         assert_eq!(kinds(&got), "O");
+    }
+
+    #[test]
+    fn a_whole_logbook_comes_in_pages_or_not_at_all() {
+        let record = |id: usize| {
+            format!("&lt;call:5&gt;K1ABC &lt;comment:6&gt;A&amp;B TU &lt;app_qrzlog_logid:4&gt;{id} &lt;eor&gt;\n")
+        };
+        let full: String = (1000..1250).map(record).collect();
+        let first = format!("RESULT=OK&COUNT=251&LOGIDS=1000,1001&ADIF={full}");
+        let last = format!("ADIF={}&RESULT=OK&COUNT=1", record(1300));
+        let (at, handle) = service(&[(200, &first), (200, &last)]);
+        let got = qrz_logbook(&build(false), &at, &LOGIN).unwrap();
+        let file = fathomlogger_adif::parse(&got).unwrap();
+        assert_eq!(file.records.len(), 251);
+        assert_eq!(file.records[250][1].value, "A&B TU");
+        let asked = handle.join().unwrap();
+        assert!(asked[0].1.contains("AFTERLOGID%3A0"));
+        assert!(asked[1].1.contains("AFTERLOGID%3A1250"));
+
+        // Less than QRZ says there is, a full last page, an empty logbook.
+        let some = first.replace("COUNT=251", "COUNT=900");
+        let none = "RESULT=FAIL&COUNT=0";
+        let (at, _h) = service(&[(200, &some), (200, none)]);
+        let why = qrz_logbook(&build(false), &at, &LOGIN).unwrap_err();
+        assert_eq!(why, "QRZ's logbook broke off at 250 of 900");
+        let exact = first.replace("COUNT=251", "COUNT=250");
+        let (at, _h) = service(&[(200, &exact), (200, none)]);
+        assert!(qrz_logbook(&build(false), &at, &LOGIN).is_ok());
+        let (at, _h) = service(&[(200, none)]);
+        assert_eq!(qrz_logbook(&build(false), &at, &LOGIN).unwrap(), "<EOH>\n");
+        let (at, _h) = service(&[(200, "RESULT=AUTH&REASON=subscription required")]);
+        let why = qrz_logbook(&build(false), &at, &LOGIN).unwrap_err();
+        assert!(why.ends_with("subscription required"), "{why}");
+    }
+
+    #[test]
+    fn club_log_gives_a_whole_file_or_none() {
+        let get = |status, text: &str| {
+            let (at, handle) = service(&[(status, text)]);
+            let got = club_log_logbook(&build(false), &at, &LOGIN);
+            (got, handle.join().unwrap())
+        };
+        let (got, asked) = get(200, "x<EOH>\n<CALL:5>K1ABC<EOR>\n");
+        assert!(got.is_ok());
+        assert!(asked[0].0.starts_with("POST /logs/N0CALL/adif-export "));
+        assert!(asked[0].0.to_ascii_lowercase().contains("bearer s3cret"));
+        assert_eq!(asked[0].1, "{}");
+        assert!(get(200, "x<EOH>\n").0.is_ok());
+        assert_eq!(
+            get(200, "x<EOH><CALL:5>K1A").0.unwrap_err(),
+            "Club Log's file broke off"
+        );
+        assert!(get(200, "<html>").0.is_err());
+        assert!(get(401, "").0.unwrap_err().contains("token"));
     }
 
     #[test]

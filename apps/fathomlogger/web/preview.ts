@@ -951,13 +951,20 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       const others = files.files.filter((f) => f.path !== file.path)
       const old = files.files.find((f) => f.path === file.path)
       const held = act === "load" ? { contacts: 12, missing: 3 } : act === "unload" ? { contacts: null, missing: 0 } : { contacts: old?.contacts ?? null, missing: act === "add" ? 0 : old?.missing ?? 0 }
-      const next = { unread: 0, readMs: null, problem: null, ...file, name, ...held }
+      const next = { unread: 0, readMs: null, problem: null, service: old?.service ?? null, fetchedMs: old?.fetchedMs ?? null, ...file, name, ...held }
       files = {
         ...files,
         files: act === "forget" ? others : [...others, next].sort((a, b) => a.path.localeCompare(b.path)),
         found: files.found.filter((f) => f.path !== file.path),
         said: act === "add" ? `Added 3 contacts from ${name}` : "",
       }
+      return files
+    },
+    async fetchLogbook(service) {
+      const name = service === "qrz" ? "QRZ Logbook" : "Club Log"
+      const path = `/home/op/fathomlogger.logfiles.d/${service}.adi`
+      const copy = { path, name, atStart: true, onConnect: false, onChange: false, toolbar: false, add: false, send: false, contacts: 412, missing: 5, unread: 0, readMs: now().getTime(), problem: null, service, fetchedMs: now().getTime() }
+      files = { ...files, files: [...files.files.filter((f) => f.path !== path), copy], said: "" }
       return files
     },
     async chooseLogFile() {
