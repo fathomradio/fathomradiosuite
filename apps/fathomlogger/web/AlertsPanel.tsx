@@ -3,7 +3,7 @@ import { Phones } from "./Phones.tsx"
 import { Button } from "@fathom/ui"
 import { useEffect, useState } from "react"
 
-import {
+import { EACH_TIME,
   ALERT_KINDS, ALERT_WHERE, alertText, canSpeak, firedList, keepSound, MODE_GROUPS, ownSound, playAlert, profileName, readSound, speakAlert,
   spokenText, WORDS, type Alert,
   type AlertChoice, type AlertKind, type AlertProfile, type AlertSettings, type AlertWhere, type Fired, type Notice,
@@ -138,8 +138,8 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
         <label>
           Each station alerts{" "}
           <select className={field} value={settings.again} onChange={(e) => onChange({ ...settings, again: Number(e.target.value) })}>
-            {[...new Set([0, 10, 30, 60, settings.again])].sort((a, b) => a - b).map((m) => (
-              <option key={m} value={m}>{m ? `again after ${m} minutes` : "once"}</option>
+            {[...new Set([0, EACH_TIME, 10, 30, 60, settings.again])].sort((a, b) => a - b).map((m) => (
+              <option key={m} value={m}>{m === EACH_TIME ? "each time it is heard" : m ? `again after ${m} minutes` : "once"}</option>
             ))}
           </select>
         </label>

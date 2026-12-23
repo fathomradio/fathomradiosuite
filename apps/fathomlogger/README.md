@@ -287,6 +287,22 @@ Every service starts off, and you choose the order.
 - A grid that is only the middle of a country or state is ignored. One worked out
   from an address is cut to four characters.
 
+## Stations your decoders hear
+
+With **Spots from suite apps** on in **Settings**, what WSJT-X and similar programs
+decode joins the spot list. The station service passes it on, so both must run.
+
+- A line above the list says what each program is sending or set to work. Untick a
+  program to leave its stations out.
+- A station that calls you says **calling you**, and the one a program is set to says
+  **working**. Neither is ever hidden by a rule. **Alerts…** can sound for callers.
+- **Columns…** has signal, time error, audio frequency, whom the station calls, its
+  turn, its age, and the last report it gave you. **Rules…** can limit decodes by
+  signal, time error and audio range, and watch for a called station or a message.
+- **Heard…** lists every station decoded since the window opened, with its last
+  messages. It is not the log.
+- The app only listens to these programs. It never answers a station through them.
+
 ## Stations at parks
 
 **Settings** can add the stations on the air from parks now, from the Parks on the

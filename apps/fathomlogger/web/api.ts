@@ -4,7 +4,7 @@
 // lives in memory and says so on screen.
 
 import type { Counted } from "./counted.ts"
-import type { BusView, SpotRow } from "./bus.ts"
+import type { BusView, Decode, SpotRow } from "./bus.ts"
 import type { LogColumn, Sort } from "./sorting.ts"
 import type { ScriptView } from "./roster.ts"
 import type { ModeGroup } from "./bus.ts"
@@ -790,6 +790,10 @@ export interface Backend {
   /** Hear every change to the bus view. Returns a function that stops listening. */
   onBus(listen: (view: BusView) => void): Promise<() => void>
   /** Hear contacts another app handed to the logbook. */
+  /** Messages from decoder programs, in batches. */
+  onDecodes(listen: (rows: Decode[]) => void): Promise<() => void>
+  /** The latest ones, for a page that has just opened. */
+  recentDecodes(): Promise<Decode[]>
   onLogged(listen: (said: string) => void): Promise<() => void>
   /** Show spots from the bus, or stop. Off by default. */
   connectCluster(endpoint: string, login: string): Promise<void>
@@ -1020,6 +1024,8 @@ async function tauriBackend(): Promise<Backend> {
     },
     busView: () => invoke("bus_view"),
     onBus: (handler) => listen<BusView>("bus", (e) => handler(e.payload)),
+    onDecodes: (handler) => listen<Decode[]>("decodes", (e) => handler(e.payload)),
+    recentDecodes: () => invoke("recent_decodes"),
     onLogged: (handler) => listen<string>("logged", (e) => handler(e.payload)),
     connectCluster: (endpoint, login) => invoke("connect_cluster", { endpoint, login }),
     disconnectCluster: () => invoke("disconnect_cluster"),

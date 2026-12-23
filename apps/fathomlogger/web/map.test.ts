@@ -43,7 +43,7 @@ test("the same call keeps its contact and spot separate with the chosen QSL sour
   const [saved] = await backend.search("")
   const contact = { ...saved, grid: "FN31", confirmations: ["lotw" as const] }
   const { rows } = logMap([contact], spots, ["lotw"], null, now)
-  assert.equal(rows.length, 4)
+  assert.equal(rows.length, 6)
   const confirmed = rows.find(row => row.observation.layer === "confirmed")!
   assert.equal(confirmed.observedAt, now)
   assert.equal(confirmed.observation.sourceId, String(saved.id))

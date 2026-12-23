@@ -23,8 +23,12 @@ export type SpotView = {
   /** Keep the kind of mode, the feed and what is shown for each band by itself. */
   perBand: boolean
   entity: TileEntity
+  /** Start over when the radio changes band. */
+  clearOnBand: boolean
+  /** Hold the list still while the pointer is on it. */
+  hold: boolean
 }
-export const USUAL_VIEW: SpotView = { look: "list", controls: true, onTop: false, perBand: false, entity: "name" }
+export const USUAL_VIEW: SpotView = { look: "list", controls: true, onTop: false, perBand: false, entity: "name", clearOnBand: false, hold: false }
 
 const KEY = "fathomlogger.spots.look"
 /** Where the choice between list and band map was kept before. */
@@ -40,6 +44,8 @@ export function readView(store: Pick<Storage, "getItem">): SpotView {
       controls: saved.controls !== false,
       onTop: saved.onTop === true,
       perBand: saved.perBand === true,
+      clearOnBand: saved.clearOnBand === true,
+      hold: saved.hold === true,
       entity: TILE_ENTITY.find(([e]) => e === saved.entity)?.[0] ?? "name",
     }
   } catch {
@@ -102,7 +108,8 @@ export function spotActions(s: RosterRow, cell: SortBy, home: LatLon | null): Sp
       case "refs":
         return s.activations.flatMap((a) => (a.reference ? [log(`${a.program === "SOTA" ? "summit" : "park"}:${a.reference}`, a.reference), copy(a.reference), watch("reference", a.reference)] : []))
       case "spotter": return [copy(s.reporter), watch("spotter", s.reporter.replace(/-(#|\d+)$/, "")), ...ignore("spotter", "spots by ")]
-      case "comment": case "mode": return [...(s.comment ? [copy(s.comment)] : []), ...ignore("cq", "CQ ")]
+      case "to": return s.decode?.to ? [copy(s.decode.to), watch("to", s.decode.to), log(`call:${s.decode.to}`, s.decode.to)] : []
+      case "comment": case "mode": return [...(s.comment ? [copy(s.comment)] : []), ...ignore("cq", "CQ "), ...ignore("cqFrom", "directed CQs from ")]
       case "mhz": case "band": return [copy(s.mhz)]
       default: return []
     }

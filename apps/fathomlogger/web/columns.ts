@@ -3,6 +3,7 @@
 
 import { parseLocator, path, type LatLon } from "@fathom/map/geo"
 
+import { turnOf } from "./decodes.ts"
 import { placeGrid } from "./activations.ts"
 import type { SpotRow } from "./bus.ts"
 import { callsCq, type Feed, type RosterRow } from "./rules.ts"
@@ -25,6 +26,14 @@ export const COLUMNS = [
   ["spotter", "Heard by"],
   ["heard", "UTC"],
   ["comment", "Comment"],
+  ["db", "dB"],
+  ["dt", "DT"],
+  ["audio", "Audio Hz"],
+  ["to", "Calling"],
+  ["turn", "Turn"],
+  ["age", "Age"],
+  ["gave", "Gave you"],
+  ["program", "Decoder"],
 ] as const
 export type Column = (typeof COLUMNS)[number][0]
 export type SortBy = Column | "call"
@@ -144,6 +153,15 @@ function weight(s: RosterRow, by: SortBy, home: LatLon | null): number | string 
     case "spotter": return s.reporter
     case "heard": return s.heardMs
     case "comment": return s.comment || null
+    case "db": return s.decode?.snr ?? null
+    case "dt": return s.decode?.dtMs ?? null
+    case "audio": return s.decode?.audioHz ?? null
+    case "to": return s.decode?.to || null
+    case "turn": return s.decode ? turnOf(s.decode, s.periodS) : null
+    // The youngest first, as the heading says age.
+    case "age": return -s.heardMs
+    case "gave": return s.gave ? Number(s.gave.db) : null
+    case "program": return s.decode?.program ?? null
   }
 }
 

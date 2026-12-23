@@ -41,7 +41,7 @@ import type {
 import { parseLocator, path } from "@fathom/map/geo"
 import { ratesOf } from "./contest.ts"
 import { queuedNote, SERVICES, SYNC_TARGETS } from "./sync.ts"
-import { modeGroup as groupOf, NO_BUS, type BusView, type SpotRow } from "./bus.ts"
+import { modeGroup as groupOf, NO_BUS, type BusView, type Decode, type SpotRow } from "./bus.ts"
 import { logValue, sortRows } from "./sorting.ts"
 import type { EntryFields } from "./entry.ts"
 import { NO_SCRIPT, type ScriptView } from "./roster.ts"
@@ -95,10 +95,16 @@ function previewSpots(at: number): SpotRow[] {
     needs: [],
     activations: [],
   })
+  const decoded = (call: string, audioHz: number, snr: number, message: string, to: string, ago: number): SpotRow => {
+    const freqHz = 14_074_000 + audioHz
+    return { ...spot(call, freqHz, "20M", "FT8", ago, message), reporter: "wsjtx", decode: { id: call, utcMs: at - ago * 1000, program: "WSJT-X", message, mode: "FT8", freqHz, band: "20M", audioHz, snr, dtMs: 200, call, to, grid: to ? "" : "FN32", powerDbm: null, doubtful: false, playback: false } }
+  }
   return [
     { ...spot("K1ABC", 14_025_000, "20M", "CW", 20, "CQ POTA US-9998"), needs: ["new park"], activations: [{ program: "POTA", reference: "US-9998", name: "Example Ridge", status: "new" }] },
     { ...spot("W1AMXY", 7_030_500, "40M", "CW", 75, "CQ"), grid: "FN31", needs: ["new grid"] },
     spot("K1AMXT", 14_060_000, "20M", "CW", 140, "QRP"),
+    decoded("K1ABD", 1_200, -11, "N0CALL K1ABD -07", "N0CALL", 12),
+    decoded("W1AMXT", 2_310, -19, "CQ W1AMXT FN32", "", 12),
   ]
 }
 
@@ -280,6 +286,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   }
   const heardFor = (query: string) => heard.filter((r) => finds(query, { ...r, date: r.at.slice(0, 10), time: r.at.slice(11) }))
   let bus: BusView = { ...NO_BUS, connected: true, peers: ["fathomcw"], messages: true }
+  const decodeListeners = new Set<(rows: Decode[]) => void>()
   const busListeners = new Set<(view: BusView) => void>()
   const showBus = () => {
     const spots = bus.spotsOn
@@ -846,6 +853,11 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return () => busListeners.delete(listen)
     },
     onLogged: async () => () => {},
+    async onDecodes(listen) {
+      decodeListeners.add(listen)
+      return () => decodeListeners.delete(listen)
+    },
+    recentDecodes: async () => (bus.spotsOn ? bus.spots.flatMap((s) => (s.decode ? [s.decode] : [])) : []),
     async connectCluster() { throw Error("Clusters require the desktop app") },
     async disconnectCluster() {},
     async postSpot() { throw Error("The preview sends nothing") },
@@ -877,7 +889,9 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       const spots = on ? previewSpots(now().getTime()) : []
       // As if the operator picked the first one in FathomCW.
       const drafts = spots.slice(0, 1).map((spot) => ({ id: `fathomcw/${spot.heardMs}`, spot: { ...spot, reporter: "fathomcw" } }))
-      bus = { ...bus, spotsOn: on, spots, drafts }
+      const decoders = on ? [{ program: "WSJT-X", dialHz: 14_074_000, mode: "FT8", myCall: "N0CALL", dxCall: "W1AMXT", txEnabled: true, transmitting: false, txMessage: "W1AMXT N0CALL FN31", periodS: 0 }] : []
+      bus = { ...bus, spotsOn: on, spots, drafts, decoders }
+      for (const listen of decodeListeners) listen(spots.flatMap((s) => (s.decode ? [s.decode] : [])))
       hear()
       showBus()
     },

@@ -1,18 +1,19 @@
 import type { LatLon } from "@fathom/map/geo"
 import { Button, cn } from "@fathom/ui"
-import type { MouseEvent } from "react"
+import { useEffect, useState, type MouseEvent } from "react"
 
 import { Flag } from "./Flag.tsx"
 import { activationNote, bothActive, placeGrid } from "./activations.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
 import { COLUMNS, columnsFor, INKS, moved, reach, sorted, USUAL, type Column, type Ink, type Layout, type SortBy, services } from "./columns.ts"
 import { memberText } from "./lists.ts"
+import { ageText, dtText, turnOf } from "./decodes.ts"
 import { utcClock } from "./entry.ts"
 import { callsCq, isContest, type RosterRow } from "./rules.ts"
 
 const TITLE = Object.fromEntries(COLUMNS) as Record<Column, string>
 const INK: Record<Ink, string> = { "": "", muted: "text-muted", accent: "text-amber", bold: "font-bold" }
-const MONO: Column[] = ["mhz", "band", "mode", "grid", "km", "bearing", "zone", "itu", "prefix", "heard"]
+const MONO: Column[] = ["mhz", "band", "mode", "grid", "km", "bearing", "zone", "itu", "prefix", "heard", "db", "dt", "audio", "to"]
 
 function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRow; myRef: string; home: LatLon | null }) {
   switch (column) {
@@ -22,6 +23,7 @@ function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRo
     case "needed":
       return (
         <span className="text-xs">
+          {s.exchange && <span className="mr-1 whitespace-nowrap rounded border border-accent px-1 font-medium">{s.exchange}</span>}
           {s.heardMe && <span title="Reported your call on this band in the last hour" className="mr-1 rounded border border-line px-1 text-xs text-muted">heard you</span>}
           {s.watched.map((name) => (
             <span key={name} title="Matches a watch" className="mr-1 whitespace-nowrap rounded border border-amber px-1">{name}</span>
@@ -66,7 +68,25 @@ function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRo
       )
     case "heard": return utcClock(new Date(s.heardMs))
     case "comment": return s.comment
+    case "db": return s.decode && <span title={s.decode.doubtful ? "The decoder was not sure of the text" : undefined}>{s.decode.snr}{s.decode.doubtful && " ?"}</span>
+    case "dt": return s.decode && dtText(s.decode.dtMs)
+    case "audio": return s.decode?.audioHz
+    case "to": return s.decode?.to
+    case "turn": return s.decode && turnOf(s.decode, s.periodS)
+    case "age": return <Age at={s.heardMs} />
+    case "gave": return s.gave && <span title="The last report it sent you"><span className="font-mono">{s.gave.db}</span> <span className="text-xs text-muted"><Age at={s.gave.atMs} /> ago</span></span>
+    case "program": return s.decode?.program
   }
+}
+
+/** How long ago, kept up to date each second. */
+function Age({ at }: { at: number }) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const every = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(every)
+  }, [])
+  return <span className="whitespace-nowrap">{ageText(at, now)}</span>
 }
 
 /** Spots beside the log. Alt+Up/Down select; Ctrl+Enter or a double click QSYs. */

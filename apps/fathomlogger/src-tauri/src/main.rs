@@ -923,6 +923,12 @@ fn parks_feed(parks: State<'_, Arc<parks::Parks>>) -> parks::ParksView {
     parks.view(desk::now_ms())
 }
 
+/// The latest messages from decoder programs, for a page that has just opened.
+#[tauri::command]
+fn recent_decodes(link: State<'_, Link>) -> Vec<bus::DecodeRow> {
+    link.bus().recent_decodes()
+}
+
 type Phones<'a> = State<'a, Arc<phone::Phone>>;
 
 #[tauri::command]
@@ -1441,6 +1447,7 @@ fn main() {
                     let _ = match note {
                         Note::View(view) => handle.emit("bus", view),
                         Note::Logged(said) => handle.emit("logged", said),
+                        Note::Decodes(rows) => handle.emit("decodes", rows),
                     };
                 })
             });
@@ -1559,6 +1566,7 @@ fn main() {
             place_names,
             lists,
             phones,
+            recent_decodes,
             set_parks,
             parks_feed,
             set_phone,

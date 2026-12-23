@@ -413,7 +413,7 @@ checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 [[package]]
 name = "fathom-adif"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=5c1ebdc4fa337f2a274e3d9699f543f5481208cb#5c1ebdc4fa337f2a274e3d9699f543f5481208cb"
+source = "git+https://github.com/fathomradio/fathom?rev=58d5bfc1e5bac79640a2c394d117d78f543685c9#58d5bfc1e5bac79640a2c394d117d78f543685c9"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -421,7 +421,7 @@ dependencies = [
 [[package]]
 name = "fathom-audio"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=5c1ebdc4fa337f2a274e3d9699f543f5481208cb#5c1ebdc4fa337f2a274e3d9699f543f5481208cb"
+source = "git+https://github.com/fathomradio/fathom?rev=58d5bfc1e5bac79640a2c394d117d78f543685c9#58d5bfc1e5bac79640a2c394d117d78f543685c9"
 dependencies = [
  "cpal",
  "thiserror 2.0.21",
@@ -430,7 +430,7 @@ dependencies = [
 [[package]]
 name = "fathom-callsign"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=5c1ebdc4fa337f2a274e3d9699f543f5481208cb#5c1ebdc4fa337f2a274e3d9699f543f5481208cb"
+source = "git+https://github.com/fathomradio/fathom?rev=58d5bfc1e5bac79640a2c394d117d78f543685c9#58d5bfc1e5bac79640a2c394d117d78f543685c9"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -438,7 +438,7 @@ dependencies = [
 [[package]]
 name = "fathom-gateway"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=5c1ebdc4fa337f2a274e3d9699f543f5481208cb#5c1ebdc4fa337f2a274e3d9699f543f5481208cb"
+source = "git+https://github.com/fathomradio/fathom?rev=58d5bfc1e5bac79640a2c394d117d78f543685c9#58d5bfc1e5bac79640a2c394d117d78f543685c9"
 dependencies = [
  "argon2",
  "fathom-ipc",
@@ -451,7 +451,7 @@ dependencies = [
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=5c1ebdc4fa337f2a274e3d9699f543f5481208cb#5c1ebdc4fa337f2a274e3d9699f543f5481208cb"
+source = "git+https://github.com/fathomradio/fathom?rev=58d5bfc1e5bac79640a2c394d117d78f543685c9#58d5bfc1e5bac79640a2c394d117d78f543685c9"
 dependencies = [
  "serde",
  "serde_json",
@@ -461,7 +461,7 @@ dependencies = [
 [[package]]
 name = "fathom-pairing"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=5c1ebdc4fa337f2a274e3d9699f543f5481208cb#5c1ebdc4fa337f2a274e3d9699f543f5481208cb"
+source = "git+https://github.com/fathomradio/fathom?rev=58d5bfc1e5bac79640a2c394d117d78f543685c9#58d5bfc1e5bac79640a2c394d117d78f543685c9"
 dependencies = [
  "rcgen",
  "ring",
@@ -474,7 +474,7 @@ dependencies = [
 [[package]]
 name = "fathom-rig"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=5c1ebdc4fa337f2a274e3d9699f543f5481208cb#5c1ebdc4fa337f2a274e3d9699f543f5481208cb"
+source = "git+https://github.com/fathomradio/fathom?rev=58d5bfc1e5bac79640a2c394d117d78f543685c9#58d5bfc1e5bac79640a2c394d117d78f543685c9"
 dependencies = [
  "libc",
  "libloading",
@@ -485,7 +485,7 @@ dependencies = [
 [[package]]
 name = "fathom-stationd"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=5c1ebdc4fa337f2a274e3d9699f543f5481208cb#5c1ebdc4fa337f2a274e3d9699f543f5481208cb"
+source = "git+https://github.com/fathomradio/fathom?rev=58d5bfc1e5bac79640a2c394d117d78f543685c9#58d5bfc1e5bac79640a2c394d117d78f543685c9"
 dependencies = [
  "fathom-audio",
  "fathom-gateway",

@@ -2,7 +2,7 @@ import { Button, cn } from "@fathom/ui"
 import { useState } from "react"
 
 import type { SpotRow } from "./bus.ts"
-import { addIgnore, FROM, HUNT_KINDS, HUNT_SCOPES, IGNORE_FIELDS, ignoreChoices, LOTW_DAYS, NEW_WATCH, ONLY, SPOT_MINUTES, WATCH_FIELDS, WATCH_HOW, watchLabel, watchProblem, type Ignore, type RuleSet, type Watch } from "./rules.ts"
+import { addIgnore, audioRange, MAX_DT, FROM, HUNT_KINDS, HUNT_SCOPES, IGNORE_FIELDS, ignoreChoices, LOTW_DAYS, NEW_WATCH, ONLY, SPOT_MINUTES, WATCH_FIELDS, WATCH_HOW, watchLabel, watchProblem, type Ignore, type RuleSet, type Watch } from "./rules.ts"
 
 const nameOf = (list: readonly (readonly [string, string])[], value: string) => list.find(([v]) => v === value)?.[1] ?? value
 
@@ -22,6 +22,12 @@ export function RulesPanel({ rules, spot, field, onChange }: {
   const [ignore, setIgnore] = useState<Ignore>({ field: "call", text: "" })
   const [copied, setCopied] = useState("")
   const { hunt } = rules
+  // One end alone is not a range yet, so the form keeps what is typed.
+  const [audio, setAudio] = useState<[string, string]>(rules.audio ? [String(rules.audio[0]), String(rules.audio[1])] : ["", ""])
+  const setRange = (low: string, high: string) => {
+    setAudio([low, high])
+    onChange({ ...rules, audio: low === "" && high === "" ? null : audioRange([Number(low || 0), Number(high || 6000)]) })
+  }
   const copy = (text: string) =>
     navigator.clipboard.writeText(text).then(() => setCopied(`Copied ${text}`), () => setCopied("The system did not allow copying"))
   const setWatch = (index: number, next: Watch | null) =>
@@ -72,6 +78,15 @@ export function RulesPanel({ rules, spot, field, onChange }: {
           <label className="flex items-center gap-1"><input type="checkbox" checked={rules.hideBeacons} onChange={(e) => onChange({ ...rules, hideBeacons: e.target.checked })} /> Hide beacons</label>
           <label className="flex items-center gap-1"><input type="checkbox" checked={rules.hideContest} onChange={(e) => onChange({ ...rules, hideContest: e.target.checked })} /> Hide contest stations</label>
           <label>From <select className={field} value={rules.from} onChange={(e) => onChange({ ...rules, from: e.target.value as RuleSet["from"] })}>{options(FROM)}</select></label>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+          <label>Decodes at least <input type="number" min={-40} max={40} className={cn(field, "w-16")} placeholder="any" value={rules.minDb ?? ""} onChange={(e) => onChange({ ...rules, minDb: e.target.value === "" ? null : Math.max(-40, Math.min(40, Math.round(Number(e.target.value)))) })} /> dB</label>
+          <label>Time error <select className={field} value={rules.maxDt} onChange={(e) => onChange({ ...rules, maxDt: Number(e.target.value) })}>
+            {MAX_DT.map((m) => <option key={m} value={m}>{m ? `up to ${m} s` : "any"}</option>)}
+          </select></label>
+          <span className="flex items-center gap-1">Audio
+            <input type="number" aria-label="Lowest audio frequency" min={0} max={6000} step={50} className={cn(field, "w-20")} placeholder="any" value={audio[0]} onChange={(e) => setRange(e.target.value, audio[1])} />
+            to <input type="number" aria-label="Highest audio frequency" min={0} max={6000} step={50} className={cn(field, "w-20")} placeholder="any" value={audio[1]} onChange={(e) => setRange(audio[0], e.target.value)} /> Hz</span>
         </div>
         <fieldset className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
           <legend className="sr-only">Only stations that are</legend>
@@ -183,7 +198,7 @@ export function RulesPanel({ rules, spot, field, onChange }: {
           <input aria-label="What to ignore" className={cn(field, "w-40")} maxLength={60} value={ignore.text} onChange={(e) => setIgnore({ ...ignore, text: e.target.value })} />
           <Button size="sm" type="submit">Ignore</Button>
         </form>
-        <p className="mt-2 text-xs text-muted">A watched station is shown even when its entity, zone, grid or spotter is ignored. The station in the entry line is always shown. Entities, continents and zones need a country file. A spotter's are where the call belongs, not where the receiver is.</p>
+        <p className="mt-2 text-xs text-muted">A watched station is shown even when its entity, zone, grid or spotter is ignored. The station in the entry line, one that calls you and one a decoder is set to are always shown. Entities, continents and zones need a country file. A spotter's are where the call belongs, not where the receiver is.</p>
       </section>
     </div>
   )

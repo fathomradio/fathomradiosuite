@@ -330,6 +330,12 @@ The shared `Bus` distributes `SuiteEvent` messages in process. The [station clie
 
 A notice carries callsign, frequency in Hz, mode, grid, UTC time and reports. Its `adif` field is empty when the sender lacks a lossless record.
 
+### Decodes
+
+Station API 1.11 sends each decoded message as `Decode` and what each program is doing as `DecoderState`. `Bus` puts a message on the row of the station that sent it, next to the spot of the same event, and drops one marked as repeated. A message without a call has no row. Messages reach the page in batches (`decodes`), and bursts of spots redraw the list at most every 400 ms. The shell keeps the last 1,000 messages for a page that opens later. The list of stations heard this session is only in the page.
+
+A station that calls the operator, or that a decoder is set to, passes every rule. Limits on signal, time error and audio range apply only to rows that have a decode.
+
 ### WSJT-X UDP
 
 Third-party programs that speak the WSJT-X datagram protocol are a second ingress. The codec follows the layout documented in that program's network message header:

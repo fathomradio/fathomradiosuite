@@ -20,12 +20,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathomlogger_core::{
-    mhz_string, utc_from_ms, wpx_prefix, Activation, Band, Callsign, Countries, Happened, Heard,
-    Mode, UtcDate,
+    mhz_string, utc_from_ms, wpx_prefix, Activation, Band, Callsign, Countries, Grid, Happened,
+    Heard, Mode, UtcDate,
 };
 use fathomlogger_ipc::{
-    draft_evidence, spot_evidence, station_at, ApiVersion, MapNotice, MessageKind, MessageRequest,
-    MessageStop, PointRequest, Session, StationLink, SuiteEvent, SuitePeer,
+    draft_evidence, spot_evidence, station_at, ApiVersion, DecodeNotice, MapNotice, MessageKind,
+    MessageRequest, MessageStop, PointRequest, Session, StationLink, SuiteEvent, SuitePeer,
 };
 use fathomlogger_spots::{Aggregator, Hunted, Spot, SpotSource};
 use serde::Serialize;
@@ -69,6 +69,12 @@ const SEEN_DRAFTS: usize = 64;
 /// A satellite not reported again for this long is no longer up.
 const OVERHEAD_MS: i64 = 60_000;
 const MAX_OVERHEAD: usize = 20;
+/// Decoded messages kept for a page that opens later.
+const MAX_RECENT: usize = 1_000;
+/// Decodes come in bursts. The page gets them together, and never waits
+/// longer than this.
+const BURST_QUIET: Duration = Duration::from_millis(40);
+const BURST_MOST: Duration = Duration::from_millis(400);
 /// A message request older than this when the link could send it is
 /// dropped: a message must never go out late or after a reconnect.
 pub const MESSAGE_FRESH: Duration = Duration::from_secs(2);
@@ -89,6 +95,8 @@ pub struct BusView {
     pub rig: Option<RigView>,
     /// The radio as a contest logger tells it, used while there is no other.
     pub contest_rig: Option<Box<RigView>>,
+    /// The decoder programs that send to the station, by the name each gave.
+    pub decoders: Vec<Decoder>,
     /// Bus spots are a source like any other: off until the operator turns them on.
     pub spots_on: bool,
     /// Heard stations are kept in the logbook file. Off until the operator
@@ -167,6 +175,75 @@ pub struct SpotRow {
     pub reporter_zone: Option<u8>,
     /// The parks and summit the station says it is at.
     pub activations: Vec<ActivationRow>,
+    /// The last message a decoder program read from it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub decode: Option<DecodeRow>,
+}
+
+/// One message a decoder program read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecodeRow {
+    pub id: String,
+    /// When its period began.
+    pub utc_ms: i64,
+    pub program: String,
+    pub message: String,
+    pub mode: String,
+    pub freq_hz: u64,
+    pub band: Option<String>,
+    /// Above the dial. None when the dial is not known.
+    pub audio_hz: Option<u64>,
+    pub snr: i32,
+    pub dt_ms: i32,
+    /// Who sent it, to whom, and the grid in it. Empty when it has none.
+    pub call: String,
+    pub to: String,
+    pub grid: String,
+    pub power_dbm: Option<i32>,
+    pub doubtful: bool,
+    pub playback: bool,
+}
+
+impl DecodeRow {
+    fn of(d: &DecodeNotice) -> Self {
+        Self {
+            id: d.event_id.clone(),
+            utc_ms: d.utc_ms,
+            program: d.program.clone(),
+            message: d.message.clone(),
+            mode: d.mode.clone(),
+            freq_hz: d.freq_hz,
+            band: Band::from_hz(d.freq_hz).map(|b| b.as_adif().to_string()),
+            audio_hz: (d.dial_hz > 0)
+                .then(|| d.freq_hz.checked_sub(d.dial_hz))
+                .flatten(),
+            snr: d.snr,
+            dt_ms: d.dt_ms,
+            call: d.call.clone(),
+            to: d.to.clone(),
+            grid: d.grid.clone(),
+            power_dbm: d.power_dbm,
+            doubtful: d.doubtful,
+            playback: d.playback,
+        }
+    }
+}
+
+/// What a decoder program is doing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Decoder {
+    pub program: String,
+    pub dial_hz: u64,
+    pub mode: String,
+    pub my_call: String,
+    /// The station it is set to work, or empty.
+    pub dx_call: String,
+    pub tx_enabled: bool,
+    pub transmitting: bool,
+    pub tx_message: String,
+    pub period_s: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -228,6 +305,8 @@ pub enum MessageSent {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Note {
     View(Box<BusView>),
+    /// Messages that decoder programs read.
+    Decodes(Vec<DecodeRow>),
     /// A contact from another app was stored or completed. The text says how.
     Logged(String),
 }
@@ -253,6 +332,12 @@ pub struct Bus {
     seen_drafts: VecDeque<(String, String)>,
     /// Satellites reported up, by name, and when each was last heard of.
     overhead: BTreeMap<String, i64>,
+    /// The last message from each call, for its row.
+    decodes: BTreeMap<String, DecodeRow>,
+    /// The latest messages, for a page that has just opened.
+    recent: VecDeque<DecodeRow>,
+    /// Messages the page has not had yet.
+    unsaid: Vec<DecodeRow>,
 }
 
 impl Bus {
@@ -272,6 +357,9 @@ impl Bus {
             day: None,
             seen_drafts: VecDeque::new(),
             overhead: BTreeMap::new(),
+            decodes: BTreeMap::new(),
+            recent: VecDeque::new(),
+            unsaid: Vec::new(),
         }
     }
 
@@ -284,8 +372,13 @@ impl Bus {
     }
 
     /// Show a report in the spot list, and note it down when history is on.
-    fn take_in(&mut self, mut spot: Spot, now: i64) {
-        if self.view.history_on {
+    fn take_in(&mut self, spot: Spot, now: i64) {
+        self.take_in_quietly(spot, true);
+        self.refresh_spots(now);
+    }
+
+    fn take_in_quietly(&mut self, mut spot: Spot, history: bool) {
+        if self.view.history_on && history {
             self.heard.push(Heard {
                 source: source_name(spot.source).into(),
                 reporter: spot.spotter.clone(),
@@ -302,7 +395,6 @@ impl Bus {
             self.spots.ingest(spot, &self.hunted);
             self.spots.keep_latest(MAX_SPOTS);
         }
-        self.refresh_spots(now);
     }
 
     pub fn view(&self) -> &BusView {
@@ -392,6 +484,7 @@ impl Bus {
             self.view.owner = None;
             self.view.rig = None;
             self.view.messages = false;
+            self.view.decoders.clear();
             self.cat_stale = false;
         }
     }
@@ -442,6 +535,7 @@ impl Bus {
 
     pub fn clear_spots(&mut self) {
         self.spots = Aggregator::new(SPOT_WINDOW_MS, SPOT_TOLERANCE_HZ);
+        self.decodes.clear();
         self.view.spots.clear();
     }
 
@@ -460,6 +554,8 @@ impl Bus {
     pub fn set_spots(&mut self, on: bool) {
         self.view.spots_on = on;
         if !on {
+            self.decodes.clear();
+            self.recent.clear();
             self.remove_feed(SpotSource::Suite);
         }
     }
@@ -523,6 +619,46 @@ impl Bus {
                     now_ms,
                 );
             }
+            SuiteEvent::Decode { decode } if self.view.spots_on => {
+                // An old one the program sent again was here before.
+                if decode.repeated || decode.message.len() > 200 || decode.utc_ms > now_ms + 60_000
+                {
+                    return false;
+                }
+                let row = DecodeRow::of(decode);
+                self.recent.push_back(row.clone());
+                if self.recent.len() > MAX_RECENT {
+                    self.recent.pop_front();
+                }
+                self.unsaid.push(row.clone());
+                self.decoded(decode, row, now_ms);
+            }
+            SuiteEvent::DecoderState { state } => {
+                let at = self
+                    .view
+                    .decoders
+                    .iter()
+                    .position(|d| d.program == state.program);
+                if state.closed {
+                    self.view.decoders.retain(|d| d.program != state.program);
+                } else {
+                    let now = Decoder {
+                        program: state.program.clone(),
+                        dial_hz: state.dial_hz,
+                        mode: state.mode.clone(),
+                        my_call: state.my_call.clone(),
+                        dx_call: state.dx_call.trim_matches(['<', '>']).to_ascii_uppercase(),
+                        tx_enabled: state.tx_enabled,
+                        transmitting: state.transmitting,
+                        tx_message: state.tx_message.clone(),
+                        period_s: state.period_s,
+                    };
+                    match at {
+                        Some(i) => self.view.decoders[i] = now,
+                        None => self.view.decoders.push(now),
+                    }
+                }
+            }
             SuiteEvent::Activity { activity } if self.view.history_on => {
                 self.happened
                     .extend(fathomlogger_ipc::happened(activity, now_ms));
@@ -574,6 +710,7 @@ impl Bus {
                         heard_ms: heard.heard_at_ms,
                         dupe: false,
                         needs: Vec::new(),
+                        decode: None,
                         known: self.hunted.calls.contains(heard.call.as_str()),
                     },
                 });
@@ -592,6 +729,50 @@ impl Bus {
             _ => {}
         }
         self.view != before
+    }
+
+    /// Put a decode on its station's row. The spot sent with it has no grid.
+    fn decoded(&mut self, decode: &DecodeNotice, row: DecodeRow, now_ms: i64) {
+        let Ok(call) = Callsign::parse(&decode.call) else {
+            return;
+        };
+        if Band::from_hz(decode.freq_hz).is_none() || now_ms - decode.utc_ms > SPOT_WINDOW_MS {
+            return;
+        }
+        self.decodes.insert(call.as_str().to_string(), row);
+        let spot = Spot {
+            source: SpotSource::Suite,
+            spotter: SuitePeer::WsjtX.as_str().into(),
+            call,
+            freq_hz: decode.freq_hz,
+            mode: Some(decode.mode.trim())
+                .filter(|m| !m.is_empty())
+                .map(Mode::parse),
+            comment: decode.message.clone(),
+            spotted_at_ms: decode.utc_ms,
+            dxcc: None,
+            entity: None,
+            continent: None,
+            state: None,
+            grid: Grid::parse(&decode.grid).ok(),
+            cqz: None,
+            ituz: None,
+            cq_country: None,
+            iota: None,
+            activations: Activation::in_comment(&decode.message),
+        };
+        // The history has the spot already. A beacon has none.
+        self.take_in_quietly(spot, decode.power_dbm.is_some());
+        self.refresh_spots(now_ms);
+    }
+
+    /// The messages the page has not had yet.
+    pub fn take_unsaid(&mut self) -> Vec<DecodeRow> {
+        std::mem::take(&mut self.unsaid)
+    }
+
+    pub fn recent_decodes(&self) -> Vec<DecodeRow> {
+        self.recent.iter().cloned().collect()
     }
 
     /// Forget a draft: the page opened it, or the operator dismissed it.
@@ -697,6 +878,8 @@ impl Bus {
 
     fn refresh_spots(&mut self, now_ms: i64) {
         self.spots.expire(now_ms);
+        self.decodes
+            .retain(|_, d| now_ms - d.utc_ms <= SPOT_WINDOW_MS);
         self.day = day_of(now_ms);
         let mut rows: Vec<SpotRow> = self
             .spots
@@ -742,6 +925,11 @@ impl Bus {
                         row.spot.mode.as_ref(),
                         self.day,
                     ),
+                    decode: self
+                        .decodes
+                        .get(row.spot.call.as_str())
+                        .filter(|d| d.freq_hz.abs_diff(row.spot.freq_hz) <= 4_000)
+                        .cloned(),
                 }
             })
             .collect();
@@ -911,18 +1099,26 @@ pub fn run(
     notify: impl Fn(Note),
 ) {
     assert!(addr.ip().is_loopback(), "the station must be on loopback");
-    let show = |bus: &Bus| notify(Note::View(Box::new(bus.view().clone())));
+    let show = |bus: &mut Bus| {
+        notify(Note::View(Box::new(bus.view().clone())));
+        let decodes = bus.take_unsaid();
+        if !decodes.is_empty() {
+            notify(Note::Decodes(decodes));
+        }
+    };
     while !stop.load(Ordering::Relaxed) {
         if let Ok(StationLink::Live(mut session)) = station_at(addr) {
             {
                 let mut b = lock(&bus);
                 b.set_connected(true);
                 b.set_messages(session.peer_api().supports(ApiVersion::MESSAGES));
-                show(&b);
+                show(&mut b);
             }
             // A 1.0 station has no diagnostics, so its peers stay unknown.
             let diagnostics = session.peer_api().supports(ApiVersion::DIAGNOSTICS);
             let mut asked: Option<Instant> = None;
+            // Spots that arrived and are not shown yet, and since when.
+            let mut burst: Option<Instant> = None;
             loop {
                 if !send_requests(&mut session, &requests) {
                     break;
@@ -942,13 +1138,15 @@ pub fn run(
                     }
                     asked = Some(Instant::now());
                 }
-                let event = match session.recv_timeout(TICK) {
+                let wait = if burst.is_some() { BURST_QUIET } else { TICK };
+                let event = match session.recv_timeout(wait) {
                     Ok(Some(event)) => event,
                     Ok(None) => {
                         let mut b = lock(&bus);
-                        if b.expire(desk::now_ms()) {
+                        let waiting = burst.take().is_some();
+                        if b.expire(desk::now_ms()) || waiting {
                             mark_dupes(&mut b, &desk);
-                            show(&b);
+                            show(&mut b);
                         }
                         continue;
                     }
@@ -965,21 +1163,26 @@ pub fn run(
                 let changed = b.apply(&event, now);
                 keep_heard(&mut b, &desk);
                 if changed || renewed {
-                    if matches!(event, SuiteEvent::Spot { .. }) {
+                    if matches!(event, SuiteEvent::Spot { .. } | SuiteEvent::Decode { .. })
+                        && burst.get_or_insert_with(Instant::now).elapsed() < BURST_MOST
+                    {
+                        continue;
+                    }
+                    if burst.take().is_some() {
                         mark_dupes(&mut b, &desk);
                     }
-                    show(&b);
+                    show(&mut b);
                 }
             }
             let mut b = lock(&bus);
             b.set_connected(false);
-            show(&b);
+            show(&mut b);
         }
         {
             let mut b = lock(&bus);
             if b.expire(desk::now_ms()) {
                 mark_dupes(&mut b, &desk);
-                show(&b);
+                show(&mut b);
             }
         }
         // Absent or dropped: wait, but notice a stop quickly.
@@ -1078,6 +1281,90 @@ mod tests {
         assert!(row.dupe);
         // The same set again changes nothing.
         assert!(!bus.set_hunted(Arc::new(worked.into()), 2_000));
+    }
+
+    #[test]
+    fn a_decode_fills_its_row_and_the_decoder_says_what_it_does() {
+        let mut bus = Bus::new(true);
+        let mut heard = DecodeNotice {
+            event_id: "d1".into(),
+            utc_ms: 1_000,
+            program: "one".into(),
+            message: "N0CALL K1ABC FN31".into(),
+            mode: "FT8".into(),
+            freq_hz: 14_075_200,
+            dial_hz: 14_074_000,
+            snr: -11,
+            dt_ms: 200,
+            call: "K1ABC".into(),
+            to: "N0CALL".into(),
+            grid: "FN31".into(),
+            ..DecodeNotice::default()
+        };
+        let say = |bus: &mut Bus, d: &DecodeNotice| {
+            bus.apply(&SuiteEvent::Decode { decode: d.clone() }, 2_000)
+        };
+        let mut plain = spot("K1ABC", 14_075_200, 1_000);
+        if let SuiteEvent::Spot { spot } = &mut plain {
+            spot.mode = "FT8".into();
+        }
+        bus.apply(&plain, 2_000);
+        assert!(say(&mut bus, &heard));
+        let [row] = &bus.view().spots[..] else {
+            panic!("one station, one row")
+        };
+        let d = row.decode.as_ref().unwrap();
+        assert_eq!(
+            (d.audio_hz, d.snr, d.to.as_str()),
+            (Some(1_200), -11, "N0CALL")
+        );
+        assert_eq!(
+            (row.grid.as_deref(), &row.needs[..]),
+            (Some("FN31"), &["new grid".to_string()][..])
+        );
+
+        // Free text has no row, and an old message sent again is not news.
+        heard.call.clear();
+        heard.message = "TNX BOB 73 GL".into();
+        say(&mut bus, &heard);
+        heard.repeated = true;
+        say(&mut bus, &heard);
+        assert_eq!((bus.view().spots.len(), bus.take_unsaid().len()), (1, 2));
+        assert_eq!(
+            (bus.take_unsaid().len(), bus.recent_decodes().len()),
+            (0, 2)
+        );
+
+        // A beacon is listed too.
+        let beacon = DecodeNotice {
+            mode: "WSPR".into(),
+            call: "K1ABD".into(),
+            message: "K1ABD FN31 23".into(),
+            power_dbm: Some(23),
+            freq_hz: 14_097_100,
+            repeated: false,
+            ..heard
+        };
+        say(&mut bus, &beacon);
+        assert_eq!(bus.view().spots.len(), 2);
+
+        let mut state = fathomlogger_ipc::DecoderState {
+            program: "one".into(),
+            dx_call: "<K1ABC>".into(),
+            transmitting: true,
+            ..Default::default()
+        };
+        let tell = |bus: &mut Bus, s: &fathomlogger_ipc::DecoderState| {
+            bus.apply(&SuiteEvent::DecoderState { state: s.clone() }, 2_000)
+        };
+        assert!(tell(&mut bus, &state));
+        assert!(!tell(&mut bus, &state));
+        assert_eq!(bus.view().decoders[0].dx_call, "K1ABC");
+        state.closed = true;
+        assert!(tell(&mut bus, &state) && bus.view().decoders.is_empty());
+        // With bus spots off, nothing is taken in.
+        bus.set_spots(false);
+        assert!(!say(&mut bus, &beacon) && bus.recent_decodes().is_empty());
     }
 
     #[test]

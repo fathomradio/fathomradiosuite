@@ -43,7 +43,8 @@ export const WATCH_FIELDS = [
   ["grid", "Grid"],
   ["entity", "Entity"],
   ["spotter", "Spotter"],
-  ["comment", "Comment"],
+  ["comment", "Comment or message"],
+  ["to", "Station called"],
 ] as const
 export const WATCH_HOW = [
   ["is", "is"],
@@ -67,6 +68,7 @@ export const IGNORE_FIELDS = [
   ["zone", "CQ zone"],
   ["grid", "Grid"],
   ["cq", "CQ directed to"],
+  ["cqFrom", "Directed CQs from entity"],
   ["spotter", "Spotter"],
   ["spotterContinent", "Spotter's continent"],
   ["spotterZone", "Spotter's CQ zone"],
@@ -131,7 +133,14 @@ export type RuleSet = {
   hideContest: boolean
   /** How long a spot stays after it was last heard. */
   minutes: number
+  /** For decoded stations only, as other spots have no such readings. Null is no limit. */
+  minDb: number | null
+  /** The largest time error in seconds, or 0 for any. */
+  maxDt: number
+  /** The audio range in hertz. */
+  audio: [number, number] | null
 }
+export const MAX_DT = [0, 0.5, 1, 1.5, 2] as const
 
 export const NO_RULES: Rules = {
   hunt: { scope: "log", confirmed: false, kinds: USUAL },
@@ -145,6 +154,9 @@ export const NO_RULES: Rules = {
   hideBeacons: false,
   hideContest: false,
   minutes: 30,
+  minDb: null,
+  maxDt: 0,
+  audio: null,
   own: [],
 }
 
@@ -191,8 +203,24 @@ function readSet(saved: Partial<RuleSet> | null): RuleSet {
     hideBeacons: saved?.hideBeacons === true,
     hideContest: saved?.hideContest === true,
     minutes: SPOT_MINUTES.find((m) => m === saved?.minutes) ?? NO_RULES.minutes,
+    minDb: typeof saved?.minDb === "number" && saved.minDb >= -40 && saved.minDb <= 40 ? Math.round(saved.minDb) : null,
+    maxDt: MAX_DT.find((m) => m === saved?.maxDt) ?? 0,
+    audio: audioRange(saved?.audio),
   }
 }
+
+/** Two frequencies in order, within what a receiver passes, or null. */
+export function audioRange(value: unknown): [number, number] | null {
+  if (!Array.isArray(value) || value.length !== 2 || !value.every((v) => typeof v === "number" && v >= 0 && v <= 6_000)) return null
+  return value[0] < value[1] ? [value[0], value[1]] : null
+}
+
+/** Whether a decode is within the limits. Anything not from a decoder is. */
+export const inLimits = ({ minDb, maxDt, audio }: Pick<RuleSet, "minDb" | "maxDt" | "audio">, s: Pick<SpotRow, "decode">): boolean =>
+  !s.decode
+  || (minDb === null || s.decode.snr >= minDb)
+  && (maxDt === 0 || Math.abs(s.decode.dtMs) <= maxDt * 1000)
+  && (audio === null || s.decode.audioHz === null || (s.decode.audioHz >= audio[0] && s.decode.audioHz <= audio[1]))
 
 /** Whether it names some spots, and not all of them. */
 export const isScope = (s: Scope) => s.band !== "" || s.feed !== "" || s.modes.length > 0
@@ -240,6 +268,8 @@ function values(field: Watch["field"] | Ignore["field"], s: SpotRow): string[] {
     case "spotterZone": return s.reporterZone ? [String(s.reporterZone)] : []
     case "comment": return [s.comment]
     case "cq": return directedTo(s.comment)
+    case "cqFrom": return s.entity && directedTo(s.comment).length ? [s.entity] : []
+    case "to": return s.decode?.to ? [s.decode.to] : []
     case "grid": return s.grid ? [s.grid] : []
     case "entity": return s.entity ? [s.entity] : []
     case "zone": return s.cqZone ? [String(s.cqZone)] : []
@@ -342,7 +372,8 @@ export function heardBy(own: string, reports: [string, string][], spots: Pick<Sp
  * The spots after the rules, each with the watches it matches, and how many
  * were hidden. A watch shows a station that an entity, zone, grid or spotter
  * rule would hide, but not one ignored by its own call. The station being
- * worked is always shown, except that an old spot of it goes like any other.
+ * worked is always shown, and so is one calling the operator or one a decoder
+ * is set to. An old spot of it goes like any other.
  */
 export function applyRules(
   all: Rules, spots: SpotRow[], working: string, today: string, own = "", now = 0, ownEntity = "",
@@ -362,8 +393,8 @@ export function applyRules(
     const mine = ownCall(s.call, own)
     const heardMe = heardOwn.has(heardKey(s.call, s.band))
     const hide = matching.some((i) => i.field === "call") || (rules.hideOwn && mine)
-      || ((matching.length > 0 || (rules.hideBeacons && isBeacon(s)) || (rules.hideContest && isContest(s.comment)) || !passes(rules, s, ownEntity, heardMe, now)) && watched.length === 0)
-    if (!hide || same(s.call, working)) rows.push({ ...s, needs: [...s.needs, ...(rules.hunt.kinds.includes("goals") ? goals(s, rules.hunt.confirmed) : []).map((g) => `for ${g}`)], watched, ...(mine && { mine }), ...(heardMe && { heardMe }) })
+      || ((matching.length > 0 || (rules.hideBeacons && isBeacon(s)) || (rules.hideContest && isContest(s.comment)) || !inLimits(rules, s) || !passes(rules, s, ownEntity, heardMe, now)) && watched.length === 0)
+    if (!hide || same(s.call, working) || s.exchange) rows.push({ ...s, needs: [...s.needs, ...(rules.hunt.kinds.includes("goals") ? goals(s, rules.hunt.confirmed) : []).map((g) => `for ${g}`)], watched, ...(mine && { mine }), ...(heardMe && { heardMe }) })
   }
   return { rows, hidden: recent - rows.length }
 }
@@ -377,6 +408,7 @@ export function ignoreChoices(s: SpotRow): Ignore[] {
     ...one("zone", s.cqZone ? String(s.cqZone) : null),
     ...one("grid", s.grid?.slice(0, 4)),
     ...one("cq", directedTo(s.comment)[0]),
+    ...one("cqFrom", directedTo(s.comment).length ? s.entity : null),
     ...one("spotter", plainSpotter(s.reporter)),
     ...one("spotterContinent", s.reporterContinent),
     ...one("spotterZone", s.reporterZone ? String(s.reporterZone) : null),

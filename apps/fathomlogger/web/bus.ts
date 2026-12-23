@@ -7,7 +7,52 @@ import type { Activation } from "./activations.ts"
 
 export type RigView = { freqHz: number; mode: string; stale: boolean }
 
+/** One message a decoder program read. */
+export type Decode = {
+  id: string
+  /** When its period began. */
+  utcMs: number
+  program: string
+  message: string
+  mode: string
+  freqHz: number
+  band: string | null
+  /** Above the dial, when that is known. */
+  audioHz: number | null
+  snr: number
+  dtMs: number
+  /** Who sent it, to whom, and the grid in it. Empty when it has none. */
+  call: string
+  to: string
+  grid: string
+  powerDbm: number | null
+  doubtful: boolean
+  playback: boolean
+}
+
+/** What a decoder program is doing. */
+export type Decoder = {
+  program: string
+  dialHz: number
+  mode: string
+  myCall: string
+  /** The station it is set to work, or empty. */
+  dxCall: string
+  txEnabled: boolean
+  transmitting: boolean
+  txMessage: string
+  periodS: number
+}
+
 export type SpotRow = {
+  /** The last message a decoder program read from it. */
+  decode?: Decode
+  /** `working` when a decoder is set to it, or `calling you`. */
+  exchange?: "working" | "calling you"
+  /** The last report it gave the operator. */
+  gave?: { db: string; atMs: number }
+  /** Seconds in a period of the decoder that heard it, or 0. */
+  periodS?: number
   grid?: string | null
   /** With no grid of its own, the one this station gave when it was last worked. Only for the map. */
   logGrid?: string | null
@@ -54,6 +99,7 @@ export type BusView = {
   clusterSession: number
   cluster: string | null
   spotsOn: boolean
+  decoders?: Decoder[]
   /** Stations at parks come from the park site. */
   parksOn?: boolean
   /** Heard stations are kept beside the log. Off by default. */

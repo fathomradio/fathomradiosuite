@@ -129,10 +129,12 @@ import { AlertsPanel } from "./AlertsPanel.tsx"
 import { phoneLines, alertText, choiceFor, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { ScopedRules } from "./ScopedRules.tsx"
 import { applyRules, heardBy, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow, addIgnore, addWatch, ownFor, type RuleSet } from "./rules.ts"
+import { DecoderStrip, SessionPanel } from "./Decoders.tsx"
+import { exchangeOf, hear, reportsTo, type Session } from "./decodes.ts"
 import { PlannedParks } from "./PlannedParks.tsx"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
 import { parkSpotFor, placeGrid, plannedNow, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
-import { modeGroup, dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
+import { type Decode, modeGroup, dotLabel, dotState, moveSpot, newDrafts, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
 import { parseLocator } from "@fathom/map/geo"
 import {
   formatFrequency,
@@ -231,7 +233,7 @@ export function App({ backend }: { backend: Backend }) {
   const [flash, setFlash] = useState("")
   const [menu, setMenu] = useState<{ spot: RosterRow; cell: SortBy; x: number; y: number } | null>(null)
   const [rules, setRules] = useState(() => readRules(localStorage))
-  const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | "columns" | "parks" | null>(null)
+  const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | "columns" | "parks" | "session" | null>(null)
   // Old spots go even when no new one arrives.
   const minuteNow = clock.slice(0, 5)
   const [ownEntity, setOwnEntity] = useState("")
@@ -286,6 +288,31 @@ export function App({ backend }: { backend: Backend }) {
     backend.members(spottedCalls.split(" ")).then((m) => live && setMembership(m), () => {})
     return () => { live = false }
   }, [backend, spottedCalls, drawer])
+  // What decoder programs read since the window opened.
+  const [session, setSession] = useState<Session>(new Map())
+  const [toMe, setToMe] = useState<Decode[]>([])
+  const [offPrograms, setOffPrograms] = useState<string[]>([])
+  const myCalls = useMemo(() => [ownCall, ...(bus.decoders ?? []).map((d) => d.myCall)].filter(Boolean).join(" "), [ownCall, bus.decoders])
+  const gaveMe = useMemo(() => reportsTo(myCalls.split(" "), toMe), [myCalls, toMe])
+  useEffect(() => {
+    let live = true
+    let stop = () => {}
+    const take = (rows: Decode[]) => {
+      if (!live || !rows.length) return
+      setSession((now) => hear(now, rows))
+      const directed = rows.filter((d) => d.to)
+      if (directed.length) setToMe((now) => [...now, ...directed].slice(-2_000))
+    }
+    void backend.onDecodes(take).then(async (off) => {
+      if (!live) return off()
+      stop = off
+      take(await backend.recentDecodes())
+    }).catch((e) => live && setStatus(String(e)))
+    return () => {
+      live = false
+      stop()
+    }
+  }, [backend])
   // What activators announced, for a station heard without a park.
   const [plans, setPlans] = useState<PlannedPark[]>([])
   useEffect(() => {
@@ -302,7 +329,15 @@ export function App({ backend }: { backend: Backend }) {
   const listed = useMemo(() => bus.spots.map((s) => {
     const announced = s.activations.some((a) => a.reference) ? [] : plannedNow(plans, s.call, Date.now()).map((p) => p.reference)
     return membership[s.call] || announced.length ? { ...s, member: membership[s.call], ...(announced.length > 0 && { announced }) } : s
-  }), [bus.spots, membership, plans])
+  }).map((s): SpotRow => {
+    const exchange = exchangeOf(s, bus.decoders ?? [], ownCall)
+    const gave = gaveMe[s.call]
+    const period = bus.decoders?.find((d) => d.program === s.decode?.program)?.periodS
+    return exchange || gave || period ? { ...s, ...(exchange && { exchange }), ...(gave && { gave }), ...(period && { periodS: period }) } : s
+  }).filter((s) => !(s.decode && offPrograms.includes(s.decode.program) && s.sources.length === 1 && !s.exchange)), [bus.spots, bus.decoders, membership, plans, gaveMe, ownCall, offPrograms])
+  // The country file's word on each call, kept after its spot has gone.
+  const places = useRef(new Map<string, { entity: string | null; zone: number | null; known: boolean; dupe: boolean }>())
+  for (const s of bus.spots) places.current.set(s.call, { entity: s.entity ?? null, zone: s.cqZone ?? null, known: s.known === true, dupe: s.dupe })
   const heardOwn = useMemo(() => heardBy(ownCall, reportedMe, bus.spots, Date.now()), [ownCall, reportedMe, bus.spots, minuteNow])
   const roster = useMemo(
     () => applyRules(rules, listed, line.call, today(), ownCall, Date.now(), ownEntity, (s, confirmed) => goalsFor(s, tracked, confirmed), heardOwn),
@@ -322,6 +357,12 @@ export function App({ backend }: { backend: Backend }) {
   useEffect(() => {
     if (bandMap && dialBand) setSpotBand(dialBand)
   }, [bandMap, dialBand])
+  const lastBand = useRef(dialBand)
+  useEffect(() => {
+    if (!dialBand || dialBand === lastBand.current) return
+    if (lastBand.current && view.clearOnBand) void backend.clearSpots()
+    lastBand.current = dialBand
+  }, [backend, dialBand, view.clearOnBand])
   const dialMode = modeGroup(rigDial(bus)?.mode ?? "")
   const [follow, setFollow] = useState(() => localStorage.getItem(SPOT_FOLLOW_KEY) === "on")
   // A lost radio leaves the list as it is.
@@ -343,11 +384,17 @@ export function App({ backend }: { backend: Backend }) {
   }, [spotFeed])
   const ownGrid = info?.profile?.grid
   const home = useMemo(() => (ownGrid ? parseLocator(ownGrid)?.center ?? null : null), [ownGrid])
+  // The list holds still while the operator points at it, when they asked for that.
+  const [pointing, setPointing] = useState(false)
+  const still = useRef<typeof roster | null>(null)
+  if (!view.hold || !pointing) still.current = null
+  else still.current ??= roster
+  const listedNow = still.current ?? roster
   const spots = useMemo(() => {
-    const shown = roster.rows.filter(s => (!spotFeed || s.sources.includes(spotFeed)) && (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode || modeGroup(s.mode) === spotMode) && shows(spotShow, s))
+    const shown = listedNow.rows.filter(s => (!spotFeed || s.sources.includes(spotFeed)) && (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode || modeGroup(s.mode) === spotMode) && shows(spotShow, s))
     // Stepping through spots follows the order on the screen.
     return bandMap && !mapOpen ? onBand(shown, mapBand) : inOrder(shown, layout.sort, home)
-  }, [roster, spotFeed, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand, layout.sort, home])
+  }, [listedNow, spotFeed, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand, layout.sort, home])
   const tuned = (s: RosterRow) => onRadio(s, bus.rig)
   const openMenu = (e: { preventDefault(): void; clientX: number; clientY: number; currentTarget: Element }, i: number, cell: SortBy) => {
     e.preventDefault()
@@ -1685,12 +1732,15 @@ export function App({ backend }: { backend: Backend }) {
                   </label>
                 )}
                 <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={view.onTop} onChange={(e) => setView({ onTop: e.target.checked })} />Keep on top</label>
+                <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={view.clearOnBand} onChange={(e) => setView({ clearOnBand: e.target.checked })} />Clear on a new band</label>
+                <label className="flex items-center gap-1 text-xs text-muted" title="New spots and those that end wait until the pointer leaves"><input type="checkbox" checked={view.hold} onChange={(e) => setView({ hold: e.target.checked })} />Hold still under the pointer</label>
                 <Button variant="ghost" size="sm" onClick={() => backend.clearSpots()}>Clear</Button>
                 {bus.parksOn && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("parks")}>Parks…</Button>}
                 <Button variant="ghost" size="sm" onClick={() => setRulesOpen("rules")}>Rules…</Button>
                 <Button variant="ghost" size="sm" onClick={() => setRulesOpen("alerts")}>{alerts.on ? "Alerts on…" : "Alerts…"}</Button>
                 {view.look === "list" && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("columns")}>Columns…</Button>}
-                {roster.hidden > 0 && <span className="text-xs text-muted">{roster.hidden} hidden</span>}
+                <span className="text-xs text-muted">{spots.length} of {roster.rows.length + roster.hidden}{still.current && still.current !== roster && ", held"}</span>
+                {session.size > 0 && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("session")}>Heard…</Button>}
                 <Button variant="outline" size="sm" disabled={spotSel < 0} onClick={() => draftSpot(spots[spotSel])}>Draft</Button>
                 <Button variant="ghost" size="sm" aria-haspopup="menu" disabled={spotSel < 0} onClick={(e) => openMenu(e, spotSel, "call")}>Actions…</Button>
                 {bus.cluster && <Button size="sm" disabled={!line.call.trim() || !line.freqHz || posting}
@@ -1701,11 +1751,14 @@ export function App({ backend }: { backend: Backend }) {
                     setPost({ call: line.call.trim().toUpperCase(), hz: line.freqHz, session: bus.clusterSession, cluster: bus.cluster })
                   }}>Post spot…</Button>}
               </div>}
+              <DecoderStrip decoders={bus.decoders ?? []} off={offPrograms} onOff={setOffPrograms} />
+              <div className="flex min-h-0 flex-1 flex-col" onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>
               {bandMap
                 ? <BandMap spots={spots} markOf={markOf} band={mapBand} dialHz={rigDial(bus)?.freqHz ?? null} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} tuned={tuned} onMenu={openMenu} />
                 : view.look === "tiles"
                 ? <SpotTiles spots={spots} entity={view.entity} markOf={markOf} tuned={tuned} flash={flash} heard={bus.spots.length > 0} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} onMenu={openMenu} />
                 : <SpotPane tuned={tuned} flash={flash} onMenu={openMenu} layout={layout} home={home} onLayout={setLayout} spots={spots} markOf={markOf} heard={bus.spots.length > 0} myRef={line.myRef} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
+              </div>
             </div>
           )}
         </div>
@@ -1727,6 +1780,16 @@ export function App({ backend }: { backend: Backend }) {
               onChooseFolder={() => withFiles(backend.chooseBackup())}
               onRestore={() => withFiles(backend.restoreBackup())}
             />
+          </Layer>
+        )}
+        {rulesOpen === "session" && (
+          <Layer label="Stations decoded this session" wide onClose={() => setRulesOpen(null)}>
+            <SessionPanel session={session} place={(call) => places.current.get(call)} field={FIELD} onClear={() => setSession(new Map())} onCall={(call) => {
+              setRulesOpen(null)
+              setMapOpen(false)
+              setSearching(true)
+              setQuery(`call:${call}`)
+            }} />
           </Layer>
         )}
         {rulesOpen === "parks" && (

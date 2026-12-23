@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { SpotRow } from "./bus.ts"
-import { addIgnore, heardBy, applyRules, callsCq, ignoreChoices, NO_RULES, ownFor, ownHunts, readRules, saveRules, watchMatches, watchProblem, type Rules, type Watch } from "./rules.ts"
+import { audioRange, addIgnore, heardBy, applyRules, callsCq, ignoreChoices, NO_RULES, ownFor, ownHunts, readRules, saveRules, watchMatches, watchProblem, type Rules, type Watch } from "./rules.ts"
 
 const spot = (over: Partial<SpotRow> = {}): SpotRow => ({
   call: "K1ABC", freqHz: 14_025_000, mhz: "14.025", band: "20M", mode: "CW", sources: ["cluster"], reporter: "W1AMXY-#",
@@ -59,11 +59,11 @@ test("each match is explained by the watch's name", () => {
 test("rules survive a restart, and a damaged one is left out alone", () => {
   let saved = ""
   const store = { getItem: () => saved, setItem: (_: string, value: string) => { saved = value } }
-  const rules: Rules = { hunt: { scope: "band", confirmed: true, kinds: ["pota"] }, only: ["cq"], lotwDays: 90, closing: true, from: "other", watch: [watch({ until: TODAY })], ignore: [{ field: "zone", text: "5" }], hideOwn: true, hideBeacons: true, hideContest: true, minutes: 5, own: [] }
+  const rules: Rules = { hunt: { scope: "band", confirmed: true, kinds: ["pota"] }, only: ["cq"], lotwDays: 90, closing: true, from: "other", watch: [watch({ until: TODAY })], ignore: [{ field: "zone", text: "5" }], hideOwn: true, hideBeacons: true, hideContest: true, minutes: 5, minDb: -20, maxDt: 1, audio: [300, 2700], own: [] }
   saveRules(store, rules)
   assert.deepEqual(readRules(store), rules)
   saved = JSON.stringify({ hunt: { scope: "moon", kinds: ["dxcc", "x"] }, only: ["cq", "moon"], from: "moon", watch: [watch({ how: "pattern", text: "(" }), null, watch({})], ignore: [{ field: "size", text: "1" }, 7], minutes: 7 })
-  assert.deepEqual(readRules(store), { hunt: { scope: "log", confirmed: false, kinds: ["dxcc"] }, only: ["cq"], lotwDays: 0, closing: false, from: "", watch: [watch({})], ignore: [], hideOwn: false, hideBeacons: false, hideContest: false, minutes: 30, own: [] })
+  assert.deepEqual(readRules(store), { hunt: { scope: "log", confirmed: false, kinds: ["dxcc"] }, only: ["cq"], lotwDays: 0, closing: false, from: "", watch: [watch({})], ignore: [], hideOwn: false, hideBeacons: false, hideContest: false, minutes: 30, minDb: null, maxDt: 0, audio: null, own: [] })
   saved = "not json"
   assert.deepEqual(readRules(store), NO_RULES)
 })
@@ -170,4 +170,21 @@ test("the list can keep to stations that confirm", () => {
   assert.equal(left({ only: ["lotw"], lotwDays: 90 }), "K1ABC")
   assert.equal(left({ only: ["eqsl"] }), "K1ABD")
   assert.equal(left({ only: ["oqrs"] }), "W1AMXT")
+})
+
+test("limits hold for decodes, and an exchange is never hidden", () => {
+  const now = Date.UTC(2026, 11, 17)
+  const heard = (call: string, snr: number, dtMs: number, audioHz: number, over: Partial<SpotRow> = {}) => spot({
+    call, activations: [], heardMs: now, comment: `CQ DX ${call} FN31`, entity: "Example",
+    decode: { id: call, utcMs: now, program: "one", message: `CQ DX ${call} FN31`, mode: "FT8", freqHz: 14_075_000, band: "20M", audioHz, snr, dtMs, call, to: "", grid: "FN31", powerDbm: null, doubtful: false, playback: false }, ...over,
+  })
+  const spots = [heard("K1ABC", -5, 100, 1000), heard("K1ABD", -20, 100, 1000), heard("W1AMXT", -5, -1800, 1000), heard("W1AMXY", -5, 100, 2900), spot({ call: "K1AMXT", activations: [], heardMs: now, comment: "" })]
+  const left = (over: Partial<Rules>, from = spots) => applyRules({ ...NO_RULES, ...over }, from, "", TODAY, "", now).rows.map((r) => r.call).join(" ")
+  assert.equal(left({ minDb: -10 }), "K1ABC W1AMXT W1AMXY K1AMXT")
+  assert.equal(left({ maxDt: 1 }), "K1ABC K1ABD W1AMXY K1AMXT")
+  assert.equal(left({ audio: [200, 2700] }), "K1ABC K1ABD W1AMXT K1AMXT")
+  assert.equal(left({ ignore: [{ field: "cqFrom", text: "Example" }] }), "K1AMXT")
+  assert.equal(left({ minDb: 0 }, [heard("K1ABC", -5, 0, 1000, { exchange: "calling you" })]), "K1ABC")
+  assert.equal(watchMatches({ name: "", field: "to", how: "is", text: "n0call", until: "", on: true }, { ...spots[0], decode: { ...spots[0].decode!, to: "N0CALL" } }, TODAY), true)
+  assert.deepEqual([audioRange([200, 2700]), audioRange([2700, 200]), audioRange([0, 9000]), audioRange("x")], [[200, 2700], null, null, null])
 })
