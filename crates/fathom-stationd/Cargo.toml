@@ -19,6 +19,7 @@ serde_json = { workspace = true }
 serial2 = "0.2.41"
 
 [dev-dependencies]
+fathom-client = { path = "../fathom-client" }
 fathom-ipc = { workspace = true }
 fathom-rig = { workspace = true }
 fathom-stream = { workspace = true }

@@ -55,9 +55,11 @@ impl ApiVersion {
     /// 1.15 lets an app send its own decodes and decoder state.
     /// 1.16 adds [`SuiteEvent::AppHealth`](crate::SuiteEvent::AppHealth) and
     /// the station's setup.
+    ///
+    /// 1.17 adds [`StationReport::tx_stopped`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 16,
+        minor: 17,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -270,6 +272,10 @@ pub struct StationReport {
     /// The setup it was started with. Absent before 1.16 and when unnamed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<SetupReport>,
+    /// The operator stopped transmitting and has not allowed it again. Absent
+    /// before 1.17.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tx_stopped: bool,
 }
 
 /// Where the station's clock reference comes from.
@@ -387,6 +393,7 @@ impl StationReport {
             tracking,
             audio,
             setup: None,
+            tx_stopped: false,
             ..self.clone()
         }
     }
@@ -464,6 +471,7 @@ mod tests {
                 ..TrackingReport::default()
             }),
             rotator: None,
+            tx_stopped: true,
             setup: Some(SetupReport {
                 name: "n0call shack".into(),
                 ..SetupReport::default()
@@ -479,7 +487,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.16");
+        assert_eq!(current.to_string(), "1.17");
     }
 
     #[test]

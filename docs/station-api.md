@@ -30,8 +30,9 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.14 | `uplink` in the tracking lease; see [Uplink](#uplink) |
 | 1.15 | An app can send its own `decode` and `decoder_state`; see [Decoded text](#decoded-text) |
 | 1.16 | `app_health`, `health` for each client and `setup` in the diagnostics report; see [Station panel](#station-panel) |
+| 1.17 | `tx_stopped` in the diagnostics report; see [Station panel](#station-panel) |
 
-When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`.
+When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`.
 
 ## Event identity
 
@@ -369,12 +370,17 @@ cargo run -p fathom-client --example station-watch -- --export --full   # everyt
 
 `fathom-stationd --panel` serves a page at `http://127.0.0.1:7310/` for a browser on the same computer. `--panel ADDR` picks another loopback address. It is off unless asked for, and the station does not start if the address is taken or not loopback.
 
-The page shows the [diagnostics](#versions) report once a second: the radio and whether it answers, the transmit state, audio, the clock reference, and the connected apps with their versions. Values are marked when the radio, the station's own loop or the station itself stops answering. When an app asks for a [tracking lease](#tracking-lease), the page shows the request with **Allow** and **Refuse**, and **Stop now** while it lasts. Nothing else on the page changes the station.
+The page shows the [diagnostics](#versions) report once a second: the radio and whether it answers, the transmit state, audio, the clock reference, and the connected apps with their versions. Values are marked when the radio, the station's own loop or the station itself stops answering. When an app asks for a [tracking lease](#tracking-lease), the page shows the request with **Allow** and **Refuse**, and **Stop now** while it lasts. 
+
+**Stop transmitting** ends the transmit lease at once, whichever app holds it, and refuses every new one until the operator presses **Let apps transmit again**. That button never keys: the operator has to send again from the app. The button is there only on a station that may transmit. The app hears `ptt_released` with the reason `shutdown`, and a refused request names the operator. The stop is not kept when the station restarts, and neither is any lease.
+
+Nothing else on the page changes the station.
 
 | Path | Answer |
 | --- | --- |
 | `/status.json` | `{"age_ms": 120, "report": {...}}`. `age_ms` is the age of the report, which grows if the station's loop stops |
 | `POST /tracking` | Takes the operator's answer: `{"do": "allow", "lease": 3}`, or `refuse` or `stop`. The browser must say that it comes from this page |
+| `POST /transmit` | Takes `{"do": "stop"}` or `{"do": "allow"}`, from this page only |
 | `/report.json` | The redacted report for a support request, without device names, addresses or client ids |
 
 The listener answers only a `Host` of `localhost` or its own address, with its port, so a website that points its name at this computer is refused. Apart from the answers it takes `GET` and `HEAD` only, and it sends no cross-origin headers. Any program on this computer can read it. Other devices cannot. They use the gateway.

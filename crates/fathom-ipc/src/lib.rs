@@ -121,7 +121,7 @@ pub enum ReleaseReason {
     Timeout,
     /// The PTT watchdog unkeyed the radio.
     Watchdog,
-    /// The station is stopping.
+    /// The station is stopping, or its operator stopped transmitting.
     Shutdown,
 }
 

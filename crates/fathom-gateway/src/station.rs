@@ -296,6 +296,7 @@ mod tests {
             tracking: None,
             rotator: None,
             setup: None,
+            tx_stopped: false,
         };
         let shown = view(&report, None);
         assert_eq!((shown.dial_hz, shown.by), (14_025_000, Some("FathomCW")));

@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: MIT
 
-//! The panel shows the station to this computer's browser and changes nothing.
+//! The panel shows the station to this computer's browser, and stops transmitting.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
+use fathom_client::{Identity, LeasePtt};
 use fathom_ipc::{
     open, ConnectOptions, HealthItem, StationLink, StationReport, SuiteEvent, SuitePeer,
 };
-use fathom_stationd::{start, Config, Running};
+use fathom_rig::ptt::{FakePtt, Ptt};
+use fathom_stationd::{start, start_with, Config, Running};
 
 fn station() -> (Running, SocketAddr) {
     let running = start(Config {
@@ -215,4 +217,67 @@ fn the_panel_stays_on_this_computer_and_is_off_by_default() {
         .unwrap()
         .to_string()
         .contains("loopback"));
+}
+
+#[test]
+fn the_operator_stops_transmitting_and_nobody_keys_until_allowed() {
+    let fake = FakePtt::new();
+    let running = start_with(
+        Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            panel: Some("127.0.0.1:0".parse().unwrap()),
+            passive_rx: false,
+            ..Config::default()
+        },
+        Some(Box::new(fake.clone())),
+    )
+    .unwrap();
+    let addr = running.panel_addr().unwrap();
+    let press = |what: &str, origin: &str| {
+        let body = format!("{{\"do\":\"{what}\"}}");
+        let (head, _) = send(
+            addr,
+            &format!("POST /transmit HTTP/1.1\r\nHost: {addr}\r\nOrigin: {origin}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()),
+        );
+        head.lines().next().unwrap_or_default().to_string()
+    };
+    let own = format!("http://{addr}");
+    let who = |client: &str| Identity::new(SuitePeer::FathomModem, client, "0.1.0");
+    let ask =
+        |client: &str| LeasePtt::request(running.addr(), &who(client), Duration::from_secs(9));
+    let keyed = |want: bool| {
+        let until = Instant::now() + Duration::from_secs(2);
+        while fake.is_keyed() != want {
+            assert!(Instant::now() < until, "keyed is not {want}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let mut lease = ask("modem").unwrap();
+    lease.set(true).unwrap();
+    keyed(true);
+    // Another website cannot press it.
+    assert!(press("stop", "http://example.test").contains("403"));
+    assert!(press("key", &own).contains("400"));
+    assert!(fake.is_keyed());
+
+    assert!(press("stop", &own).contains("204"));
+    keyed(false);
+    let status = wait(addr, "/status.json", |body| body.contains("tx_stopped"));
+    assert!(status.contains("\"lease\":null"), "{status}");
+    // The app that sent keeps trying, and so does another one.
+    let error = lease.set(true).unwrap_err().to_string();
+    assert!(error.contains("operator"), "{error}");
+    let Err(error) = ask("other") else {
+        panic!("a lease was granted")
+    };
+    assert!(error.to_string().contains("operator"), "{error}");
+    assert!(!fake.is_keyed());
+
+    // Allowing it keys nothing by itself.
+    assert!(press("allow", &own).contains("204"));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!fake.is_keyed());
+    let mut lease = ask("modem").unwrap();
+    lease.set(true).unwrap();
+    keyed(true);
 }

@@ -524,3 +524,208 @@ fn datagrams_sent_to_a_decoder_never_key_or_tune_and_a_reply_is_only_a_spot() {
         );
     }
 }
+
+/// A link between an app and the station that can stop passing anything on
+/// without closing, like a radio link that fades. What waits comes later.
+struct FadingLink {
+    addr: std::net::SocketAddr,
+    faded: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl FadingLink {
+    fn to(station: std::net::SocketAddr) -> Self {
+        use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let faded = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = faded.clone();
+        thread::spawn(move || {
+            for near in listener.incoming() {
+                let near = near.unwrap();
+                let far = std::net::TcpStream::connect(station).unwrap();
+                for (mut from, mut to) in [
+                    (near.try_clone().unwrap(), far.try_clone().unwrap()),
+                    (far, near),
+                ] {
+                    let flag = flag.clone();
+                    thread::spawn(move || {
+                        let mut buf = [0; 4096];
+                        while let Ok(n) = from.read(&mut buf) {
+                            while flag.load(Ordering::SeqCst) {
+                                thread::sleep(Duration::from_millis(2));
+                            }
+                            if n == 0 || to.write_all(&buf[..n]).is_err() {
+                                break;
+                            }
+                        }
+                        let _ = to.shutdown(std::net::Shutdown::Both);
+                    });
+                }
+            }
+        });
+        Self { addr, faded }
+    }
+
+    fn fade(&self, on: bool) {
+        self.faded.store(on, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+fn armed(fake: &FakePtt, max_key_ms: u64, max_lease_ms: u64) -> fathom_stationd::Running {
+    start_with(
+        Config {
+            passive_rx: false,
+            max_key: Duration::from_millis(max_key_ms),
+            max_lease: Duration::from_millis(max_lease_ms),
+            ..idle()
+        },
+        Some(Box::new(fake.clone())),
+    )
+    .unwrap()
+}
+
+fn request(client: &str) -> SuiteEvent {
+    SuiteEvent::PttRequest {
+        client: client.into(),
+        hold_ms: 60_000,
+    }
+}
+
+fn key(client: &str, lease: u64) -> SuiteEvent {
+    SuiteEvent::PttKey {
+        client: client.into(),
+        lease,
+    }
+}
+
+/// The lease this client is given, or none when it is refused.
+fn answer_to_request(session: &mut Session, client: &str) -> Option<u64> {
+    session.send(&request(client)).unwrap();
+    match wait_for(session, |e| match e {
+        SuiteEvent::PttGrant { client: who, .. } | SuiteEvent::PttDeny { client: who, .. } => {
+            who == client
+        }
+        _ => false,
+    }) {
+        SuiteEvent::PttGrant { lease, .. } => Some(lease),
+        _ => None,
+    }
+}
+
+fn times_keyed(fake: &FakePtt) -> usize {
+    fake.log().iter().filter(|(on, _)| *on).count()
+}
+
+#[test]
+fn a_faded_link_unkeys_with_the_lease_and_what_waited_never_keys() {
+    let fake = FakePtt::new();
+    let station = armed(&fake, 30_000, 300);
+    let link = FadingLink::to(station.addr());
+    let mut app = connect(link.addr, SuitePeer::FathomCw, "cw");
+    let lease = answer_to_request(&mut app, "cw").unwrap();
+    app.send(&key("cw", lease)).unwrap();
+    wait_until(|| fake.is_keyed());
+
+    link.fade(true);
+    // The operator goes on sending, and the app wants more time.
+    for _ in 0..5 {
+        app.send(&SuiteEvent::PttUnkey {
+            client: "cw".into(),
+            lease,
+        })
+        .unwrap();
+        app.send(&key("cw", lease)).unwrap();
+        app.send(&request("cw")).unwrap();
+        app.send(&key("cw", lease)).unwrap();
+    }
+    wait_until(|| !fake.is_keyed() && !station.is_keyed());
+    assert_eq!(times_keyed(&fake), 1);
+
+    link.fade(false);
+    // The requests that waited get a new lease, but it keys nothing: a key
+    // names the lease it was meant for.
+    wait_for(
+        &mut app,
+        |e| matches!(e, SuiteEvent::PttGrant { lease: new, .. } if *new != lease),
+    );
+    thread::sleep(Duration::from_millis(400));
+    assert_eq!(
+        times_keyed(&fake),
+        1,
+        "a command that waited keyed the radio"
+    );
+    // Joining again keys nothing either.
+    drop(app);
+    let mut app = connect(link.addr, SuitePeer::FathomCw, "cw");
+    app.send(&key("cw", lease)).unwrap();
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(times_keyed(&fake), 1);
+    let lease = answer_to_request(&mut app, "cw").unwrap();
+    app.send(&key("cw", lease)).unwrap();
+    wait_until(|| fake.is_keyed());
+}
+
+#[test]
+fn a_key_that_sticks_ends_once_and_stays_ended() {
+    let fake = FakePtt::new();
+    let station = armed(&fake, 150, 30_000);
+    let mut app = connect(station.addr(), SuitePeer::FathomCw, "cw");
+    let lease = answer_to_request(&mut app, "cw").unwrap();
+    // A stuck switch repeats its order for as long as it is held.
+    let until = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < until {
+        app.send(&key("cw", lease)).unwrap();
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!fake.is_keyed() && !station.is_keyed());
+    assert_eq!(station.watchdog_trips(), 1);
+    let log = fake.log();
+    let on = log.iter().find(|(on, _)| *on).unwrap().1;
+    let last_on = log.iter().rev().find(|(on, _)| *on).unwrap().1;
+    let off = log.iter().find(|(state, at)| !state && *at > on).unwrap().1;
+    assert!(last_on < off, "it was keyed again: {log:?}");
+    assert!(off - on < Duration::from_millis(600), "{:?}", off - on);
+}
+
+#[test]
+fn many_apps_that_want_to_send_do_so_one_at_a_time() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let fake = FakePtt::new();
+    let station = armed(&fake, 30_000, 30_000);
+    let sending = AtomicUsize::new(0);
+    let turns = AtomicUsize::new(0);
+    thread::scope(|scope| {
+        for n in 0..6 {
+            let (fake, sending, turns, addr) = (&fake, &sending, &turns, station.addr());
+            scope.spawn(move || {
+                let name = format!("app-{n}");
+                let mut app = connect(addr, SuitePeer::FathomDigital, &name);
+                let until = Instant::now() + Duration::from_secs(20);
+                while Instant::now() < until {
+                    let Some(lease) = answer_to_request(&mut app, &name) else {
+                        thread::sleep(Duration::from_millis(5));
+                        continue;
+                    };
+                    assert_eq!(sending.fetch_add(1, Ordering::SeqCst), 0, "two at once");
+                    app.send(&key(&name, lease)).unwrap();
+                    wait_for(&mut app, |e| {
+                        matches!(e, SuiteEvent::PttState { client, keyed: true, .. } if *client == name)
+                    });
+                    assert!(fake.is_keyed());
+                    sending.fetch_sub(1, Ordering::SeqCst);
+                    turns.fetch_add(1, Ordering::SeqCst);
+                    app.send(&SuiteEvent::PttRelease {
+                        client: name.clone(),
+                        lease,
+                    })
+                    .unwrap();
+                    return;
+                }
+                panic!("{name} never had its turn");
+            });
+        }
+    });
+    assert_eq!(turns.load(Ordering::SeqCst), 6);
+    wait_until(|| !fake.is_keyed());
+}

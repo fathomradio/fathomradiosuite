@@ -438,6 +438,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
             index += 1;
         }
         release_dead(&mut clients, &mut world);
+        stop_transmit(&mut clients, &mut world);
         if let Some((client, lease)) = world.arbiter.expire(Instant::now()) {
             release_ptt(&world);
             let reason = if world.view.trips() > world.trips_at_key {
@@ -728,6 +729,17 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                     &SuiteEvent::PttDeny {
                         client,
                         holder: "passive receive".into(),
+                    },
+                );
+                return;
+            }
+            if tx_stopped(world) {
+                send_one(
+                    clients,
+                    index,
+                    &SuiteEvent::PttDeny {
+                        client,
+                        holder: "the operator stopped it on the station panel".into(),
                     },
                 );
                 return;
@@ -1132,7 +1144,40 @@ fn report(clients: &[Client], world: &World) -> StationReport {
         tracking: world.tracking.report(now),
         rotator: world.rotator.as_ref().and_then(|r| r.state(now)),
         setup: world.setup.clone(),
+        tx_stopped: tx_stopped(world),
     }
+}
+
+fn tx_stopped(world: &World) -> bool {
+    world.shown.as_ref().is_some_and(|s| s.tx_stopped())
+}
+
+/// End the transmit lease when the operator stopped transmitting. Clients are
+/// told that the station ended it, which every version knows.
+fn stop_transmit(clients: &mut [Client], world: &mut World) {
+    if !tx_stopped(world) {
+        return;
+    }
+    let Some((client, lease)) = world.arbiter.take() else {
+        return;
+    };
+    unkey(world);
+    broadcast(
+        clients,
+        &SuiteEvent::PttReleased {
+            client: client.clone(),
+            lease,
+            reason: ReleaseReason::Shutdown,
+        },
+    );
+    broadcast(
+        clients,
+        &SuiteEvent::PttState {
+            client,
+            lease,
+            keyed: false,
+        },
+    );
 }
 
 /// An app asks to borrow the receiver or the rotator. The operator answers on

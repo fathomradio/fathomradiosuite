@@ -519,6 +519,7 @@ name = "fathom-stationd"
 version = "0.1.0"
 dependencies = [
  "fathom-audio",
+ "fathom-client",
  "fathom-gateway",
  "fathom-ipc",
  "fathom-pairing",

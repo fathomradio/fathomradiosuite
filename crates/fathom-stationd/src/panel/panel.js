@@ -61,9 +61,12 @@ function radio({ cat, rig, radio_reason }) {
   ]);
 }
 
-function transmit({ armed, lease, max_key_ms, watchdog_trips }) {
+function transmit({ armed, lease, max_key_ms, watchdog_trips, tx_stopped }) {
+  $("tx-buttons").hidden = !armed;
+  $("tx-stop").hidden = !!tx_stopped;
+  $("tx-allow").hidden = !tx_stopped;
   rows($("transmit"), [
-    ["State", !armed ? "Receive only" : lease?.keyed ? "Transmitting" : "Allowed, not transmitting", lease?.keyed],
+    ["State", !armed ? "Receive only" : tx_stopped ? "Stopped by you. Every app is refused" : lease?.keyed ? "Transmitting" : "Allowed, not transmitting", tx_stopped || lease?.keyed],
     lease && ["In use by", lease.client],
     armed && ["Time limit", span(max_key_ms)],
     watchdog_trips > 0 && ["Cut off by the time limit", `${watchdog_trips} times`, true],
@@ -125,21 +128,22 @@ function tracking({ tracking: t, clients }) {
   $("stop").hidden = !t.granted;
 }
 
-async function answer(what) {
-  if (shown === null) return;
+/** Send the operator's answer, and say so when the station did not take it. */
+async function post(path, body, problem) {
   try {
-    const got = await fetch("tracking", {
+    const got = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ do: what, lease: shown }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(3000),
     });
-    $("tracking-problem").textContent = got.ok ? "" : "The station did not take that. Try again.";
+    $(problem).textContent = got.ok ? "" : "The station did not take that. Try again.";
   } catch {
-    $("tracking-problem").textContent = "The station is not answering.";
+    $(problem).textContent = "The station is not answering.";
   }
 }
-for (const what of ["allow", "refuse", "stop"]) $(what).addEventListener("click", () => answer(what));
+for (const what of ["allow", "refuse", "stop"]) $(what).addEventListener("click", () => shown !== null && post("tracking", { do: what, lease: shown }, "tracking-problem"));
+for (const what of ["stop", "allow"]) $(`tx-${what}`).addEventListener("click", () => post("transmit", { do: what }, "tx-problem"));
 
 function rotator({ rotator: r }) {
   $("rotator-box").hidden = !r;

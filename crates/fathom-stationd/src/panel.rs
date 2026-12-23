@@ -2,10 +2,10 @@
 
 //! The station panel: a page the station serves to a browser on this computer.
 //!
-//! It shows the station's own diagnostics report. The one thing it changes is
-//! the tracking lease: the operator allows, refuses or stops it here. No
-//! request here reaches the radio, the transmit lease or the audio devices. It
-//! binds to loopback and answers only a request addressed to loopback, so a
+//! It shows the station's own diagnostics report. The operator answers a
+//! tracking lease here, and can stop transmitting: that ends the transmit
+//! lease and refuses every new one until the operator allows them again.
+//! Nothing here can key the radio, tune it or open an audio device. It binds to loopback and answers only a request addressed to loopback, so a
 //! website that points its own name at this computer gets nothing, and an
 //! answer must come from this page itself.
 
@@ -40,6 +40,8 @@ pub(crate) struct Board {
     /// The newest report and when it was made.
     report: Mutex<Option<(Instant, StationReport)>>,
     answers: Mutex<Vec<Click>>,
+    /// The operator stopped transmitting.
+    tx_stopped: AtomicBool,
 }
 
 /// What the operator answered, and to which request.
@@ -51,7 +53,27 @@ pub(crate) struct Click {
     pub(crate) lease: u64,
 }
 
+/// What the operator wants of transmitting.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Transmit {
+    #[serde(rename = "do")]
+    wants: Wants,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Wants {
+    Stop,
+    Allow,
+}
+
 impl Board {
+    /// Whether the operator stopped transmitting.
+    pub(crate) fn tx_stopped(&self) -> bool {
+        self.tx_stopped.load(Ordering::SeqCst)
+    }
+
     pub(crate) fn show(&self, report: StationReport) {
         *self.report.lock().unwrap_or_else(PoisonError::into_inner) =
             Some((Instant::now(), report));
@@ -207,13 +229,24 @@ fn field<'a>(head: &'a str, name: &str) -> Option<&'a str> {
 
 /// Take an answer from the page. A page from anywhere else is told apart by
 /// its origin, which the browser writes.
-fn take(head: &str, body: &str, host: &str, shared: &Shared) -> Reply {
+fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Reply {
     let text = "text/plain; charset=utf-8";
     let own = field(head, "origin").is_some_and(|o| o == format!("http://{host}"));
     let json = field(head, "content-type").is_some_and(|t| t == "application/json");
     if !own || !json {
         let why = "Answer on the panel itself.\n";
         return ("403 Forbidden", text, why.into(), "");
+    }
+    if path == "/transmit" {
+        return match serde_json::from_str::<Transmit>(body) {
+            Ok(t) => {
+                shared
+                    .tx_stopped
+                    .store(t.wants == Wants::Stop, Ordering::SeqCst);
+                ("204 No Content", text, String::new(), "")
+            }
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
     }
     match serde_json::from_str(body) {
         Ok(click) if shared.click(click) => ("204 No Content", text, String::new(), ""),
@@ -234,8 +267,8 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
     let head_only = method == "HEAD";
     let text = "text/plain; charset=utf-8";
     let (status, kind, body, extra) =
-        if let (Some(host), "POST", "/tracking") = (host, method, path) {
-            take(head, sent, host, shared)
+        if let (Some(host), "POST", "/tracking" | "/transmit") = (host, method, path) {
+            take(head, path, sent, host, shared)
         } else if host.is_none() {
             (
                 "421 Misdirected Request",
