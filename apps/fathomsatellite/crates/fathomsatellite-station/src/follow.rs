@@ -5,8 +5,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{
-    ActivityNotice, Band, ClockSource, DecoderWanted, DialStep, PointStep, RigSnapshot,
-    RotatorLimits, Session, SuiteEvent, TrackingGrant, TrackingRequest, TrackingStep,
+    identity_of, ActivityNotice, Band, ClockSource, DecoderWanted, DialStep, PointStep,
+    RigSnapshot, RotatorLimits, Session, SuiteEvent, SuitePeer, TrackingGrant, TrackingRequest,
+    TrackingStep,
 };
 use fathomsatellite_core::{
     plan_route, sent_hz, Approval, Conditions, ElementSet, Lease, Limits, Observer, Predictor,
@@ -17,7 +18,7 @@ use serde::Serialize;
 use crate::dial::Dial;
 use crate::record::{Notes, Recorded, Recorder, Recording};
 use crate::uplink::{Sender, Uplink};
-use crate::{join, RadioChoices, StationAt, ANSWER};
+use crate::{join, RadioChoices, StationAt, StationIdentity, ANSWER};
 
 /// The antenna starts for the point of rise this long before it, seconds.
 const EARLY_S: f64 = 90.0;
@@ -248,6 +249,12 @@ impl Follower {
             StationAt::Fixed(_) => RadioChoices::default(),
             StationAt::Chosen(radio) => radio.look(),
         }
+    }
+
+    /// The callsign, grid and height that the operator wrote on the station
+    /// panel. None without a station.
+    pub fn identity(&self) -> Option<StationIdentity> {
+        identity_of(self.station.now().ok()?, SuitePeer::FathomSatellite).ok()?
     }
 
     /// Use this radio from now on, or the usual station.

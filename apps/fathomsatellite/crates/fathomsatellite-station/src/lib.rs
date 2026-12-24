@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use fathom_ipc::{open, ConnectOptions, Session, StationLink, SuitePeer};
-pub use fathom_ipc::{ChosenRadio, RadioChoices, StationAt};
+pub use fathom_ipc::{ChosenRadio, RadioChoices, StationAt, StationIdentity};
 
 pub use contact::log_contact;
 pub use follow::{Follower, Now, Phase, Plan, View};

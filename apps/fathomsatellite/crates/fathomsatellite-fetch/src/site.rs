@@ -247,6 +247,7 @@ impl Site for Pages {
             ("GET" | "HEAD", "/data/status") => self.status(),
             ("GET" | "HEAD", "/data/inputs") => self.inputs(),
             ("GET" | "HEAD", "/data/radios") => Reply::json(&json!(self.follower.radios())),
+            ("GET" | "HEAD", "/data/identity") => Reply::json(&json!(self.follower.identity())),
             ("GET" | "HEAD", "/data/versions") => Reply::json(&json!(self.keeper.versions())),
             ("GET" | "HEAD", path) => match path.strip_prefix("/data/file/") {
                 Some(id) => self.data(id),

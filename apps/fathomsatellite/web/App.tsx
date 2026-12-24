@@ -1,5 +1,5 @@
 import { buildStationList, MapView, nextIndex, parseLocator, projectionChoiceId, projectionChoices, ProjectionSwitch, WHOLE_MAP } from "@fathom/map"
-import { Button } from "@fathom/ui"
+import { Button, StationOffer } from "@fathom/ui"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import example from "../examples/iss-2008.tle?raw"
 import { Help } from "./Help.tsx"
@@ -25,7 +25,7 @@ import { Partners } from "./Partners.tsx"
 import { MAX_HZ, MAX_TRACKED, MIN_HZ, parseSettings, type Settings } from "./settings.ts"
 import { Downloads, useRemote } from "./Downloads.tsx"
 import { PushTo } from "./PushTo.tsx"
-import { feedName } from "./remote.ts"
+import { feedName, stationIdentity } from "./remote.ts"
 import { Sources } from "./Sources.tsx"
 import { Transmitters, WishList } from "./Transmitters.tsx"
 import { bySatellite, firstChoice, fits, KINDS, middle } from "./transmitters.ts"
@@ -333,6 +333,13 @@ export function App() {
             aria-invalid={settings.grid !== "" && !cell} onChange={e => set({ grid: e.target.value })} />
         </Field>
         <Field label="Height, m">{number("heightM", -500, 10000)}</Field>
+        {status && (
+          <StationOffer
+            // The header has no room to say that all is the same.
+            className="self-center text-xs not-has-[button]:hidden" ask={stationIdentity} own={{ call: settings.call, grid: settings.grid, height_m: settings.heightM }}
+            onUse={({ call, grid, height_m }) => set({ ...(call && { call }), ...(grid && { grid }), ...(height_m != null && { heightM: height_m }) })}
+          />
+        )}
         <Field label="Horizon, °">{number("maskDeg", 0, 60)}</Field>
         <Field label="Hours">{number("hours", 1, 72)}</Field>
         <Field label="Min peak, °">{number("minPeak", 0, 90)}</Field>

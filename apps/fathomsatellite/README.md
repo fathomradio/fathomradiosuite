@@ -256,7 +256,7 @@ npm run build
 cargo run --locked -q -p fathomsatellite-cli -- app      # http://127.0.0.1:43121, this computer only
 ```
 
-Enter your grid, then ask for elements under **Downloads** or open a file of TLE text, OMM JSON or OMM CSV. The page keeps your grid and your own files in the browser on this device. The page is not allowed to connect anywhere but to `fathomsatellite app`, which does the downloading. `npm run preview` shows the page without it, and then there are no downloads. **Show an example** uses the 2008 elements and does not touch what you saved. Mark favourites under the list to see only those, and set a minimum peak to drop low passes. The list, times and directions work by keyboard and screen reader without the map.
+Enter your grid, or take over the callsign, grid and height kept on the station panel with one button. Then ask for elements under **Downloads** or open a file of TLE text, OMM JSON or OMM CSV. The page keeps your grid and your own files in the browser on this device. The page is not allowed to connect anywhere but to `fathomsatellite app`, which does the downloading. `npm run preview` shows the page without it, and then there are no downloads. **Show an example** uses the 2008 elements and does not touch what you saved. Mark favourites under the list to see only those, and set a minimum peak to drop low passes. The list, times and directions work by keyboard and screen reader without the map.
 
 **Help** shows this manual inside the page, with a search. It opens again where you stopped reading and works without a network.
 

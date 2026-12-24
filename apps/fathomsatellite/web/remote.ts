@@ -1,6 +1,6 @@
 // Downloads made by the local app, `fathomsatellite app`. The page itself
 // never asks another site. No DOM here.
-import type { RadioChoices, UpdateView } from "@fathom/ui"
+import type { RadioChoices, StationIdentity, UpdateView } from "@fathom/ui"
 import type { Contact, Follow, WantedPass } from "./follow.ts"
 import type { Source } from "./sources.ts"
 import type { Transmitter } from "./transmitters.ts"
@@ -61,6 +61,9 @@ export type Ask =
 /** What a recording can come from, and where it goes. */
 export interface Inputs { inputs: { id: string; label: string }[]; error: string | null; stream: string; folder: string }
 export const inputs = async (get: typeof fetch = fetch) => await answered(await get("data/inputs")) as Inputs
+
+/** What the operator wrote on the station panel. Null without a station. */
+export const stationIdentity = async (get: typeof fetch = fetch) => await answered(await get("data/identity")) as StationIdentity | null
 
 /** The radios of this computer, and the one in use. */
 export const radios = async (get: typeof fetch = fetch) => await answered(await get("data/radios")) as RadioChoices
