@@ -175,7 +175,9 @@ export interface Backend {
   /** The page runs in a browser, with made-up signals and files. */
   preview: boolean
   soundDevices(): Promise<{ inputs: Device[]; outputs: Device[] }>
-  listen(source: Source, reading: Reading): Promise<void>
+  listen(source: Source, reading: Reading, gainDb: number): Promise<void>
+  /** Louder or quieter for the decoders. The level shown is that of the input. */
+  inputGain(db: number): Promise<void>
   readAs(reading: Reading): Promise<void>
   stopListening(): Promise<void>
   /** Write what is received to a WAV file from now on, at most this long. Null ends it. */
@@ -219,7 +221,8 @@ export async function connect(): Promise<Backend> {
   return {
     preview: false,
     soundDevices: () => invoke("sound_devices"),
-    listen: (source, reading) => invoke("listen", { source, reading }),
+    listen: (source, reading, gainDb) => invoke("listen", { source, reading, gainDb }),
+    inputGain: (db) => invoke("input_gain", { db }),
     readAs: (reading) => invoke("read_as", { reading }),
     stopListening: () => invoke("stop_listening"),
     record: (path, longestS) => invoke("record", { path, longestS }),

@@ -10,7 +10,7 @@ import type { Heard } from "./api.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
+import { DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, hasOwnSound, ownSound, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
@@ -228,10 +228,16 @@ export function App({ backend }: { backend: Backend }) {
   const source = JSON.stringify(file === null ? sourceOf(settings) : { kind: "file", path: file })
   const reading = JSON.stringify(readingOf(settings, clockMs, time ? dial.current : null, order))
   const wanted = useRef(reading)
+  const gain = useRef(settings.gainDb)
+  useEffect(() => {
+    if (gain.current === settings.gainDb) return
+    gain.current = settings.gainDb
+    backend.inputGain(settings.gainDb).catch(() => {})
+  }, [backend, settings.gainDb])
   useEffect(() => {
     if (!ready || !(settings.running || file !== null)) return
     setProblem(null)
-    backend.listen(JSON.parse(source), JSON.parse(wanted.current)).catch((e) => setProblem(String(e)))
+    backend.listen(JSON.parse(source), JSON.parse(wanted.current), gain.current).catch((e) => setProblem(String(e)))
     return () => {
       backend.stopListening().catch(() => {})
     }
@@ -720,6 +726,14 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
           />
         </label>
         <label className="flex items-center gap-2"><input type="radio" name="source" checked={settings.source === "test"} onChange={() => onSettings({ source: "test" })} />Test signals, made on this computer</label>
+        <label className={row}>Gain for the decoders
+          <span className="flex w-56 items-center gap-2">
+            <input type="range" aria-label="Gain for the decoders" className="min-w-0 flex-1" min={-GAIN_DB} max={GAIN_DB} value={settings.gainDb} onChange={(e) => onSettings({ gainDb: Number(e.target.value) })} />
+            <span className="w-14 text-right font-mono text-xs">{settings.gainDb} dB</span>
+          </span>
+        </label>
+        <p className="text-xs text-muted">The level at the top is measured before this. When it says "Too loud", turn down the radio or the sound card.</p>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={hasOwnSound(settings)} onChange={(e) => onSettings(ownSound(settings, e.target.checked))} />{MODES.flatMap((f) => f.modes).find((m) => m.id === settings.mode)!.name} has its own sound input, gain and output</label>
       </fieldset>
       <fieldset className="flex flex-col gap-2 border-t border-line pt-4 text-sm">
         <legend className="sr-only">Sending</legend>

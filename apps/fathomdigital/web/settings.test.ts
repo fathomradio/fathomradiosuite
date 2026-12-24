@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { changed, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, sourceOf, whyNotSend } from "./settings.ts"
+import { changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, sourceOf, whyNotSend } from "./settings.ts"
 
 test("stored settings come back, and anything odd is the default", () => {
   assert.deepEqual(parseSettings(null), DEFAULTS)
@@ -88,4 +88,21 @@ test("each mode keeps its place and its waterfall", () => {
 test("saved text has a name of its own", () => {
   assert.equal(textName(0), "digital-19700101T000000Z.txt")
   assert.equal(textName(0, "FA01 / weather: ../x"), "fa01-weather-x-19700101T000000Z.txt")
+})
+
+test("a mode can have its own sound, and the others keep the shared one", () => {
+  const radio = { kind: "device" as const, name: "Radio" }
+  let s = changed({ ...DEFAULTS, device: "Line", output: radio }, { mode: "pocsag" })
+  assert.ok(!hasOwnSound(s) && s.device === "Line")
+  s = changed(s, ownSound(s, true))
+  s = changed(s, { device: "Scanner", gainDb: 12, output: null })
+  s = changed(parseSettings(JSON.stringify(s)), { mode: "ft8" })
+  assert.deepEqual([s.device, s.gainDb, s.output, hasOwnSound(s)], ["Line", 0, radio, false])
+  s = changed(s, { device: "Other" })
+  s = changed(s, { mode: "pocsag" })
+  assert.deepEqual([s.device, s.gainDb, s.output, hasOwnSound(s)], ["Scanner", 12, null, true])
+  s = changed(s, ownSound(s, false))
+  assert.deepEqual([s.device, s.gainDb, s.output, hasOwnSound(s)], ["Other", 0, radio, false])
+  assert.equal(parseSettings(JSON.stringify({ gainDb: 99, sounds: { jt65: {}, ft8: 3 } })).gainDb, 0)
+  assert.deepEqual(parseSettings(JSON.stringify({ sounds: { jt65: {}, ft8: 3 } })).sounds, {})
 })

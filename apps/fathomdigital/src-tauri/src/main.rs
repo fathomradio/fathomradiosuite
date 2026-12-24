@@ -83,6 +83,7 @@ fn listen(
     sharing: State<'_, Sharing>,
     source: Source,
     reading: Reading,
+    gain_db: f32,
 ) -> Result<(), String> {
     let mut ears = ears.0.lock().unwrap_or_else(PoisonError::into_inner);
     *ears = None;
@@ -91,7 +92,7 @@ fn listen(
     }
     // Test signals and recordings stay in this window.
     let live = matches!(source, Source::Device { .. } | Source::Stream { .. });
-    *ears = Some(Receiver::start(source, &reading, move |heard| {
+    let receiver = Receiver::start(source, &reading, move |heard| {
         if live {
             let sharing = app.state::<Sharing>();
             let sharer = sharing.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -100,8 +101,19 @@ fn listen(
             }
         }
         let _ = app.emit("heard", heard);
-    })?);
+    })?;
+    receiver.gain(gain_db);
+    *ears = Some(receiver);
     Ok(())
+}
+
+/// Make what the decoders hear louder or quieter.
+#[tauri::command(async)]
+fn input_gain(ears: State<'_, Ears>, db: f32) {
+    let ears = ears.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(ear) = &*ears {
+        ear.gain(db);
+    }
 }
 
 /// Give the messages of FT8 and FT4 to the station of this computer, or stop.
@@ -365,6 +377,7 @@ fn main() {
             form_text,
             mail,
             listen,
+            input_gain,
             read_as,
             stop_listening,
             record,

@@ -143,6 +143,7 @@ export function preview(): Backend {
         taping = null
       } else taping = { path, from: Date.now() }
     },
+    async inputGain() {},
     async listen(from, as) {
       clearInterval(timer)
       const start = Date.now()

@@ -5,7 +5,7 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -399,6 +399,8 @@ pub struct Ear {
     test: String,
     spectrum: Option<Lines>,
     peak: f32,
+    /// What the decoders hear is this much louder than what came in.
+    gain: f32,
     until_level: usize,
     /// Messages so far, and those of the last period.
     messages: u32,
@@ -421,6 +423,7 @@ impl Ear {
             test: test_mode(reading),
             spectrum: None,
             peak: 0.0,
+            gain: 1.0,
             until_level: 0,
             messages: 1,
             marked: 0..0,
@@ -496,7 +499,15 @@ impl Ear {
 
     /// `samples` ended at `at_ms`.
     fn push_at(&mut self, samples: &[f32], rate: SampleRate, at_ms: i64) -> Result<(), ModeError> {
+        // The level is that of the input: a gain here cannot undo clipping.
         self.look(samples, rate);
+        let louder: Vec<f32>;
+        let samples = if self.gain == 1.0 {
+            samples
+        } else {
+            louder = samples.iter().map(|s| s * self.gain).collect();
+            &louder
+        };
         let out = &mut self.out;
         match &mut self.reader {
             Reader::Psk(finder) => {
@@ -1049,11 +1060,15 @@ enum Tape {
 /// Longest recording that can be asked for.
 pub const LONGEST_RECORDING: Duration = Duration::from_secs(24 * 3_600);
 
+/// The most the input can be made louder or quieter, in decibels.
+pub const MAX_GAIN_DB: f32 = 40.0;
+
 /// A source being received, until it is dropped.
 pub struct Receiver {
     stop: Arc<AtomicBool>,
     wanted: Arc<Mutex<Option<Reading>>>,
     tape: Arc<Mutex<Option<Tape>>>,
+    gain: Arc<AtomicU32>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -1073,10 +1088,12 @@ impl Receiver {
         let stop = Arc::new(AtomicBool::new(false));
         let wanted = Arc::new(Mutex::new(None));
         let tape = Arc::new(Mutex::new(None));
+        let gain = Arc::new(AtomicU32::new(1.0_f32.to_bits()));
         let mut run = Run {
             stop: Arc::clone(&stop),
             wanted: Arc::clone(&wanted),
             tape: Arc::clone(&tape),
+            gain: Arc::clone(&gain),
             recorder: None,
         };
         let thread = thread::spawn(move || {
@@ -1102,6 +1119,7 @@ impl Receiver {
             stop,
             wanted,
             tape,
+            gain,
             thread: Some(thread),
         })
     }
@@ -1124,6 +1142,14 @@ impl Receiver {
     pub fn record(&self, path: PathBuf, longest: Duration) {
         let longest = longest.min(LONGEST_RECORDING);
         self.tape(Tape::Start { path, longest });
+    }
+
+    /// Make what the decoders hear louder or quieter, by at most
+    /// [`MAX_GAIN_DB`]. The level shown and recordings stay as they came in.
+    pub fn gain(&self, db: f32) {
+        let db = if db.is_finite() { db } else { 0.0 };
+        let gain = 10.0_f32.powf(db.clamp(-MAX_GAIN_DB, MAX_GAIN_DB) / 20.0);
+        self.gain.store(gain.to_bits(), Ordering::Relaxed);
     }
 
     /// End the recording, if there is one.
@@ -1149,6 +1175,7 @@ struct Run {
     stop: Arc<AtomicBool>,
     wanted: Arc<Mutex<Option<Reading>>>,
     tape: Arc<Mutex<Option<Tape>>>,
+    gain: Arc<AtomicU32>,
     recorder: Option<Taping>,
 }
 
@@ -1204,6 +1231,7 @@ impl Run {
             ear.change(&reading)?;
         }
         drop(wanted);
+        ear.gain = f32::from_bits(self.gain.load(Ordering::Relaxed));
         ear.push(samples, rate).map_err(|e| e.to_string())?;
         ear.take().into_iter().for_each(&mut *sink);
         self.record(ear, samples, rate, sink);
@@ -2043,6 +2071,29 @@ mod tests {
             .take()
             .iter()
             .any(|h| matches!(h, Heard::TimeSecond { .. })));
+    }
+
+    #[test]
+    fn a_gain_reaches_the_decoders_and_not_the_level() {
+        let (mut audio, rate) = test_signals().unwrap();
+        audio[0] = 1.0;
+        let text = |gain: f32| {
+            let mut ear = Ear::new(&Reading::FindPsk).unwrap();
+            ear.gain = gain;
+            ear.push(&audio, rate).unwrap();
+            let heard = ear.take();
+            let clipped = |h: &Heard| matches!(h, Heard::Level { clipped: true, .. });
+            assert!(heard.iter().any(clipped), "the level is that of the input");
+            heard.iter().any(|h| matches!(h, Heard::Text { .. }))
+        };
+        assert!(text(1.0) && text(0.1) && !text(0.0));
+
+        let receiver = Receiver::start(Source::Test, &Reading::FindPsk, |_| {}).unwrap();
+        for (db, gain) in [(20.0, 10.0), (-90.0, 0.01), (f32::NAN, 1.0)] {
+            receiver.gain(db);
+            let now = f32::from_bits(receiver.gain.load(Ordering::Relaxed));
+            assert!((now / gain - 1.0).abs() < 1.0e-4, "{db} dB is {now}");
+        }
     }
 
     #[test]

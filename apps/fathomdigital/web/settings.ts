@@ -9,7 +9,17 @@ import { AGES_MIN, type Units } from "./stations.ts"
 const OWN = ["centerHz", "reverse", "topHz", "floorDb", "spanDb"] as const
 type Own = Pick<Settings, (typeof OWN)[number]>
 
+/** Where audio comes from and goes to. Modes share it, or keep their own. */
+const SOUND = ["source", "device", "output", "gainDb"] as const
+export type Sound = Pick<Settings, (typeof SOUND)[number]>
+const soundOf = (s: Sound) => Object.fromEntries(SOUND.map((key) => [key, s[key]])) as Sound
+const SHARED = ""
+
 export type Settings = {
+  /** The sound of the modes with their own, and under "" the shared one while such a mode is chosen. */
+  sounds: Record<string, Sound>
+  /** Decibels added to what the decoders hear. */
+  gainDb: number
   /** What each mode had when it was last used. */
   own: Record<string, Own>
   source: "device" | "stream" | "test"
@@ -69,7 +79,7 @@ export type Settings = {
 }
 
 export const DEFAULTS: Settings = {
-  own: {},
+  own: {}, sounds: {}, gainDb: 0,
   source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, guideS: 0, stepHz: 1,
@@ -139,6 +149,16 @@ function outputOf(v: unknown): Settings["output"] {
 
 const isMode = (id: unknown) => MODES.some((f) => f.modes.some((m) => m.id === id))
 
+/** What the gain can be, in decibels. */
+export const GAIN_DB = 40
+
+const soundFrom = (v: Partial<Record<keyof Sound, unknown>>): Sound => ({
+  source: v.source === "stream" || v.source === "test" ? v.source : "device",
+  device: typeof v.device === "string" ? v.device : null,
+  output: outputOf(v.output),
+  gainDb: typeof v.gainDb === "number" && Math.abs(v.gainDb) <= GAIN_DB ? Math.round(v.gainDb) : 0,
+})
+
 export function parseSettings(raw: string | null): Settings {
   let v: Partial<Record<keyof Settings, unknown>> = {}
   try {
@@ -157,17 +177,17 @@ export function parseSettings(raw: string | null): Settings {
     spanDb: SPANS_DB.includes(o.spanDb as number) ? (o.spanDb as number) : DEFAULTS.spanDb,
   })
   const own = Object.entries(v.own && typeof v.own === "object" ? v.own : {}).filter(([id, o]) => isMode(id) && o && typeof o === "object")
+  const sounds = Object.entries(v.sounds && typeof v.sounds === "object" ? v.sounds : {}).filter(([id, o]) => (id === SHARED || isMode(id)) && o && typeof o === "object")
   return {
     ...ownOf(v),
+    ...soundFrom(v),
+    sounds: Object.fromEntries(sounds.map(([id, o]) => [id, soundFrom(o)])),
     own: Object.fromEntries(own.map(([id, o]) => [id, ownOf(o)])),
-    source: v.source === "stream" || v.source === "test" ? v.source : "device",
-    device: typeof v.device === "string" ? v.device : null,
     stream: addr("stream"),
     mode: isMode(v.mode) ? (v.mode as string) : DEFAULTS.mode,
     depth: DEPTHS.some((d) => d.id === v.depth) ? (v.depth as Depth) : DEFAULTS.depth,
     turn: v.turn === "even" || v.turn === "odd" ? v.turn : "next",
     running: v.running === true,
-    output: outputOf(v.output),
     rigctld: typeof v.rigctld === "string" && isLocal(v.rigctld) ? v.rigctld : null,
     maxTxS: MAX_TX_S.includes(v.maxTxS as number) ? (v.maxTxS as number) : DEFAULTS.maxTxS,
     theme: text("theme", DEFAULTS.theme),
@@ -218,7 +238,20 @@ export const modeChange = (mode: string): Partial<Settings> => (isBroadcast(mode
 export function changed(old: Settings, next: Partial<Settings>): Settings {
   if (next.mode === undefined || next.mode === old.mode) return { ...old, ...next }
   const kept = Object.fromEntries(OWN.map((key) => [key, old[key]])) as Own
-  return { ...old, ...modeChange(next.mode), ...old.own[next.mode], ...next, own: { ...old.own, [old.mode]: kept } }
+  const sounds = { ...old.sounds, [hasOwnSound(old) ? old.mode : SHARED]: soundOf(old) }
+  const sound = sounds[next.mode] ?? sounds[SHARED] ?? soundOf(old)
+  return { ...old, ...modeChange(next.mode), ...old.own[next.mode], ...sound, ...next, sounds, own: { ...old.own, [old.mode]: kept } }
+}
+
+/** The mode in use does not share its sound with the others. */
+export const hasOwnSound = (s: Settings) => s.mode in s.sounds
+
+/** Give the mode in use its own sound, beginning with what it has, or the shared one again. */
+export function ownSound(s: Settings, own: boolean): Partial<Settings> {
+  if (own === hasOwnSound(s)) return {}
+  if (own) return { sounds: { ...s.sounds, [SHARED]: soundOf(s), [s.mode]: soundOf(s) } }
+  const { [s.mode]: _, ...sounds } = s.sounds
+  return { ...sounds[SHARED], sounds }
 }
 
 export const isPeriods = (mode: string) => MODES[2]!.modes.some((m) => m.id === mode)
