@@ -598,6 +598,9 @@ park list counts as missing, at a summit the summit list does.
 It only looks. It fetches nothing, changes nothing and sends nothing. The clock can
 only be compared when the station has a GPS receiver or an offset you entered.
 
+Under **Settings**, **Record of grids** lists the last 50 grids your profile had, since when
+in UTC, and which came from GPS. It stays on this computer.
+
 A station started with `--gps DEVICE --gps-grid` also says which grid square it is in.
 When that is not the one in your profile, FathomLogger asks: **Use FN32ab** puts it in
 the profile, so that new contacts are logged from there, and **Keep** leaves it. Your

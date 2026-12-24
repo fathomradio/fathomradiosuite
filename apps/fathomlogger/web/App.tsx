@@ -2,6 +2,7 @@ import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
 import { Button, cn } from "@fathom/ui"
 import { ALL_COUNT, countedText, PLACES, readCounted, saveCounted, type PlaceFrom } from "./counted.ts"
 import { inOrder, readLayout, saveLayout, type Layout, type SortBy } from "./columns.ts"
+import { gridTime, noteGrid, readGrids } from "./gridlog.ts"
 import { goalsFor, listOf, progressOf, readGoals, type Goal } from "./goals.ts"
 import { GoalsPanel } from "./GoalsPanel.tsx"
 import { forScript, NO_SCRIPT, rosterFor, type ScriptView } from "./roster.ts"
@@ -400,6 +401,10 @@ export function App({ backend }: { backend: Backend }) {
   const ownGrid = info?.profile?.grid
   /** Squares as `FN31` the operator chose not to use this time. */
   const [gridKept, setGridKept] = useState<string | null>(null)
+  // Another laptop or a new profile may change it too, so the profile is watched and not the buttons.
+  useEffect(() => {
+    if (info?.profile) noteGrid(ownGrid ?? "", bus.gpsGrid, Date.now())
+  }, [info?.profile, ownGrid])
   const moved = info?.profile ? newGrid(bus.gpsGrid, ownGrid) : null
   const home = useMemo(() => (ownGrid ? parseLocator(ownGrid)?.center ?? null : null), [ownGrid])
   // The list holds still while the operator points at it, when they asked for that.
@@ -4008,6 +4013,26 @@ function OtherCalls({ name, about, secret, calls, onAdd, onDrop }: { name: strin
   )
 }
 
+/** The grids the profile had before, once there is more than one. */
+function GridRecord({ grid }: { grid: string }) {
+  const [open, setOpen] = useState(false)
+  const [list, setList] = useState<ReturnType<typeof readGrids>>([])
+  useEffect(() => {
+    if (!open) return
+    // After a save the window notes the new grid first.
+    const soon = setTimeout(() => setList(readGrids()))
+    return () => clearTimeout(soon)
+  }, [open, grid])
+  return (
+    <details className="text-xs text-muted" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer">Record of grids</summary>
+      {list.length ? (
+        <ol className="max-h-32 overflow-auto pt-1 select-text">{list.map((c) => <li key={c.at}>{gridTime(c.at)}: {c.grid ? <span className="font-mono">{c.grid}</span> : "no grid"}{c.from === "gps" ? ", from GPS" : ""}</li>)}</ol>
+      ) : <p className="pt-1">No grid was set yet.</p>}
+    </details>
+  )
+}
+
 function ProfileForm({
   backend,
   profile,
@@ -4064,6 +4089,7 @@ function ProfileForm({
           <Button size="sm" type="button" variant="ghost" onClick={() => setEdit({ ...edit, grid: gps })}>Fill in</Button>
         </p>
       )}
+      <GridRecord grid={profile?.grid ?? ""} />
       <fieldset className="flex flex-wrap items-center gap-3 text-sm">
         <legend className="mb-1 text-xs text-muted">Operating from</legend>
         {(
