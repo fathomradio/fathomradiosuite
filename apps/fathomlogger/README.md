@@ -558,7 +558,9 @@ number to see them all beside the map. A summit lies over a park and a park over
 spots. A ring marks the spot the radio is on, and an outline without color one that you
 have worked already.
 
-**Display** sets what the map draws:
+**Display** sets what the map draws. **Put over the map** lays these controls over the map
+and lets it show through, so that you see a color as you change it. **Close** or Escape puts
+them back beside it.
 
 - **Projection**: Mercator, Mercator centered on home, or the round map from home, where
   a straight line from the middle is the beam heading.

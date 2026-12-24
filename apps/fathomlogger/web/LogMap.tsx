@@ -1,4 +1,4 @@
-import { CellCard, clampView, DisplayPanel, fitView, inspectCell, lunarLook, MapView, parseLocator, placeAt, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, WHOLE_MAP, type StationRow } from "@fathom/map"
+import { CellCard, clampView, DisplayPanel, fitView, inspectCell, lunarLook, MapControls, MapView, parseLocator, placeAt, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, WHOLE_MAP, type StationRow } from "@fathom/map"
 import { Button } from "@fathom/ui"
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react"
 import type { Aurora, AwardSlots, Backend, Row, QslSource } from "./api.ts"
@@ -73,6 +73,8 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
   const [chosen, setChosen] = useState(readProjection)
   const [views, setViews] = useState(readViews)
   const [panel, setPanel] = useState(false)
+  /** The controls lie over the map and let it show through. */
+  const [overMap, setOverMap] = useState(false)
   const [cell, setCell] = useState<string | null>(null)
   /** Under the mouse. A chosen grid comes first. */
   const [over, setOver] = useState<string>()
@@ -157,6 +159,64 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
     setContact(o.layer === "spots" ? null : o.sourceId)
     onSpot(o.layer === "spots" ? o.sourceId : null)
   }
+  const controls = (
+    <>
+      <ProjectionSwitch projection={projection} home={data.home} onChange={(p) => {
+        const id = projectionChoiceId(p)
+        setChosen(id)
+        saveProjection(id)
+        setView(WHOLE_MAP)
+      }} />
+      <DisplayPanel display={display} home={!!data.home} layers={layers} onChange={(d) => {
+        setDisplay(d)
+        saveDisplay(d)
+      }} />
+      <fieldset className="flex flex-col gap-1 text-sm">
+        <legend className="font-semibold">Color by award</legend>
+        <div className="flex flex-wrap gap-2">
+          <select aria-label="Award to color" className={FIELD} value={regions.award} onChange={(e) => chooseRegions({ award: e.target.value as RegionChoice["award"] })}>
+            <option value="">Nothing</option>
+            {(Object.keys(REGION_AWARDS) as RegionAward[]).map((a) => <option key={a} value={a}>{REGION_AWARDS[a]}</option>)}
+          </select>
+          {regions.award && (
+            <>
+              <select aria-label="Band of the award" className={FIELD} value={regions.band} onChange={(e) => chooseRegions({ band: e.target.value })}>
+                <option value="">All bands</option>
+                {Object.keys(BANDS).map((b) => <option key={b}>{b}</option>)}
+              </select>
+              <select aria-label="Mode of the award" className={FIELD} value={regions.mode} onChange={(e) => chooseRegions({ mode: e.target.value as RegionChoice["mode"] })}>
+                <option value="">All modes</option>
+                {["CW", "Phone", "Digital"].map((m) => <option key={m}>{m}</option>)}
+              </select>
+            </>
+          )}
+        </div>
+      </fieldset>
+      <fieldset className="flex flex-col gap-1 text-sm">
+        <legend className="font-semibold">From NOAA, over the internet</legend>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={skyOn.weather} onChange={(e) => chooseSky({ weather: e.target.checked })} />Space weather</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={skyOn.aurora} onChange={(e) => chooseSky({ aurora: e.target.checked })} />Aurora</label>
+        <p className="text-xs text-muted">Asked every 30 minutes while the map is open. Nothing about you is sent.</p>
+      </fieldset>
+      <fieldset className="flex flex-col gap-1 text-sm">
+        <legend className="font-semibold">Kept views</legend>
+        {views.map((v, i) => (
+          <div key={i} className="flex items-center gap-1">
+            <input aria-label={`Name of view ${i + 1}`} className={`${FIELD} w-24 min-w-0 flex-1`} placeholder={`View ${i + 1}`} defaultValue={v?.name ?? ""} key={v?.name ?? ""}
+              onBlur={(e) => { if (v && e.target.value.trim() !== v.name) keepViews(saveView(views, i, { ...v, name: e.target.value })) }} />
+            <Button size="sm" variant="ghost" disabled={!v} onClick={() => {
+              if (!v) return
+              const id = projectionChoiceId(v.projection)
+              setChosen(id)
+              saveProjection(id)
+              setView(v.view)
+            }}>Show</Button>
+            <Button size="sm" variant="ghost" onClick={() => keepViews(saveView(views, i, { name: v?.name ?? "", projection, view }))}>{v ? "Replace" : "Keep this"}</Button>
+          </div>
+        ))}
+      </fieldset>
+    </>
+  )
   return (
     <section data-log-map aria-label="Offline log map" className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-auto p-3">
       <div className="flex flex-wrap items-center gap-4 text-sm">
@@ -179,6 +239,7 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
         <div className="relative min-h-60 overflow-auto">
           {/* Over the map, so that nothing moves as the mouse does. */}
           {hovered && <div className="pointer-events-none absolute left-2 top-2 z-10 max-h-44 max-w-72 overflow-hidden rounded border border-line bg-panel p-2 opacity-95" aria-hidden><CellCard inspection={hovered} now={utc} /></div>}
+          {panel && overMap && <MapControls onClose={() => setOverMap(false)}>{controls}</MapControls>}
           <MapView className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} regions={drawn} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
           {regions.award && list && (
             <p className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
@@ -211,62 +272,10 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
           {display.moon && <p className="text-center text-xs tabular-nums text-muted">{data.home ? moonText(data.home, utc) : "Set a profile grid to see where the moon stands"}</p>}
         </div>
         <div className="flex min-h-48 min-w-0 flex-col gap-2">
-          {panel && (
+          {panel && !overMap && (
             <div className="flex max-h-[45vh] flex-col gap-3 overflow-auto rounded border border-line p-3">
-              <ProjectionSwitch projection={projection} home={data.home} onChange={(p) => {
-                const id = projectionChoiceId(p)
-                setChosen(id)
-                saveProjection(id)
-                setView(WHOLE_MAP)
-              }} />
-              <DisplayPanel display={display} home={!!data.home} layers={layers} onChange={(d) => {
-                setDisplay(d)
-                saveDisplay(d)
-              }} />
-              <fieldset className="flex flex-col gap-1 text-sm">
-                <legend className="font-semibold">Color by award</legend>
-                <div className="flex flex-wrap gap-2">
-                  <select aria-label="Award to color" className={FIELD} value={regions.award} onChange={(e) => chooseRegions({ award: e.target.value as RegionChoice["award"] })}>
-                    <option value="">Nothing</option>
-                    {(Object.keys(REGION_AWARDS) as RegionAward[]).map((a) => <option key={a} value={a}>{REGION_AWARDS[a]}</option>)}
-                  </select>
-                  {regions.award && (
-                    <>
-                      <select aria-label="Band of the award" className={FIELD} value={regions.band} onChange={(e) => chooseRegions({ band: e.target.value })}>
-                        <option value="">All bands</option>
-                        {Object.keys(BANDS).map((b) => <option key={b}>{b}</option>)}
-                      </select>
-                      <select aria-label="Mode of the award" className={FIELD} value={regions.mode} onChange={(e) => chooseRegions({ mode: e.target.value as RegionChoice["mode"] })}>
-                        <option value="">All modes</option>
-                        {["CW", "Phone", "Digital"].map((m) => <option key={m}>{m}</option>)}
-                      </select>
-                    </>
-                  )}
-                </div>
-              </fieldset>
-              <fieldset className="flex flex-col gap-1 text-sm">
-                <legend className="font-semibold">From NOAA, over the internet</legend>
-                <label className="flex items-center gap-2"><input type="checkbox" checked={skyOn.weather} onChange={(e) => chooseSky({ weather: e.target.checked })} />Space weather</label>
-                <label className="flex items-center gap-2"><input type="checkbox" checked={skyOn.aurora} onChange={(e) => chooseSky({ aurora: e.target.checked })} />Aurora</label>
-                <p className="text-xs text-muted">Asked every 30 minutes while the map is open. Nothing about you is sent.</p>
-              </fieldset>
-              <fieldset className="flex flex-col gap-1 text-sm">
-                <legend className="font-semibold">Kept views</legend>
-                {views.map((v, i) => (
-                  <div key={i} className="flex items-center gap-2">
-                    <input aria-label={`Name of view ${i + 1}`} className={`${FIELD} min-w-0 flex-1`} placeholder={`View ${i + 1}`} defaultValue={v?.name ?? ""} key={v?.name ?? ""}
-                      onBlur={(e) => { if (v && e.target.value.trim() !== v.name) keepViews(saveView(views, i, { ...v, name: e.target.value })) }} />
-                    <Button size="sm" variant="ghost" disabled={!v} onClick={() => {
-                      if (!v) return
-                      const id = projectionChoiceId(v.projection)
-                      setChosen(id)
-                      saveProjection(id)
-                      setView(v.view)
-                    }}>Show</Button>
-                    <Button size="sm" variant="ghost" onClick={() => keepViews(saveView(views, i, { name: v?.name ?? "", projection, view }))}>{v ? "Replace" : "Keep this"}</Button>
-                  </div>
-                ))}
-              </fieldset>
+              <Button size="sm" variant="ghost" className="self-start" onClick={() => setOverMap(true)}>Put over the map</Button>
+              {controls}
             </div>
           )}
           {inspected && middleOf && (
