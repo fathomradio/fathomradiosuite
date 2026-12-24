@@ -49,7 +49,7 @@ import {
   type TrackedSpot,
 } from "./spots-view"
 import { DISPLAY_NR_LEVELS, FFT_SIZES, FFT_WINDOWS, MAX_LINE_RATE, MAX_ZOOM, MIN_LINE_RATE, WATERFALL_KEY, fractionInView, panBy, zoomAt, zoomLimit, nudgeHz, offsetHzInView, visibleBins, writeWaterfall, type DisplayNr, type FftWindow, type WaterfallView } from "./waterfall-view"
-import { looksLikeCall, markCopy, nextStation, occupiedBand, placeStationLabels, stationAt, stationMarks, type StationMark } from "./stations"
+import { DOING, looksLikeCall, markCopy, nextStation, occupiedBand, placeStationLabels, stationAt, stationMarks, type StationMark } from "./stations"
 import { AudioMonitor, MONITOR_WIDTHS, writeMonitor, MONITOR_KEY, stepWidth, widthFromEdge } from "./monitor"
 import { ListenSlice, SLICE_MAX_HZ, SLICE_MIN_HZ, clampSliceWidth, stepSliceWidth } from "./listen-slice"
 import {
@@ -948,7 +948,7 @@ export default function App() {
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
   }, [sensitivity])
   // The waterfall's FFT: size, window and line rate. Only the picture changes.
-  const displayKey = `${waterfall.fftSize}|${waterfall.fftWindow}|${waterfall.rate}|${waterfall.displayNr}`
+  const displayKey = `${waterfall.fftSize}|${waterfall.fftWindow}|${waterfall.rate}|${waterfall.displayNr}|${waterfall.hideClicks}`
   useEffect(() => {
     const msg: LiveIn = { kind: "display", display: displayOf(viewRef.current) }
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
@@ -3191,7 +3191,7 @@ export default function App() {
                         : "border-line bg-abyss/75 text-ink/80"
                 }`}
                 style={{ left: `${label.left * 100}%`, top: `${4 + label.row * 20}px` }}
-                title={`${label.mark.call || "Call not copied yet"} · ${(label.mark.rfHz / 1000).toFixed(1)} kHz · ${label.mark.wpm.toFixed(0)} WPM · ${label.mark.snrDb.toFixed(0)} dB${star ? " · on your watch list" : ""}${status === "unknown" ? "" : ` · ${describeStatus(status)}`}`}
+                title={`${label.mark.call || "Call not copied yet"} · ${(label.mark.rfHz / 1000).toFixed(1)} kHz · ${label.mark.wpm.toFixed(0)} WPM · ${label.mark.snrDb.toFixed(0)} dB${star ? " · on your watch list" : ""}${status === "unknown" ? "" : ` · ${describeStatus(status)}`}${label.mark.doing ? ` · ${DOING[label.mark.doing]}` : ""}${label.mark.tail ? `\n${label.mark.tail}` : ""}`}
                 onClick={(event) => {
                   if (event.detail > 1) return
                   // Shift-click centers the zoom on the station, as it does on the waterfall.
@@ -3207,7 +3207,7 @@ export default function App() {
               >
                 {star ? "★ " : ""}
                 {label.mark.call || "?"}
-                {label.mark.calling ? <span className="ml-1 text-[9px] opacity-80"> CQ</span> : null}
+                {label.mark.doing ? <span className="ml-1 text-[9px] opacity-80"> {label.mark.doing}</span> : null}
               </button>
             )
           })}
@@ -3441,7 +3441,7 @@ export default function App() {
               </span>
               <span className="font-mono text-sm text-ink">{(focus.rfHz / 1000).toFixed(1)} kHz</span>
               <span className="font-mono text-xs text-muted">
-                {focus.wpm.toFixed(0)} WPM · {focus.snrDb.toFixed(0)} dB{focus.calling ? " · calling CQ" : ""}
+                {focus.wpm.toFixed(0)} WPM · {focus.snrDb.toFixed(0)} dB{focus.doing ? ` · ${DOING[focus.doing]}` : ""}
                 {focus.confirmed ? " · confirmed" : ""}
               </span>
               {focus.call && statusOf(focus.call, focus.rfHz / 1000) !== "unknown" ? (
@@ -3748,7 +3748,7 @@ export default function App() {
                 >
                   <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-muted">
                     {call ? <span className="font-semibold text-amber">{call}</span> : null}
-                    {mark?.calling ? <span className="font-semibold text-sky-500">CQ</span> : null}
+                    {mark?.doing ? <span className={mark.doing === "CQ" ? "font-semibold text-sky-500" : "text-muted"} title={DOING[mark.doing]}>{mark.doing}</span> : null}
                     <span title="On the air, and in the audio">
                       {channel.gone ? (channel.rfHz / 1000).toFixed(1) : shownKhz(channel.frequencyHz)} kHz
                       {channel.gone || inputFormat.iq ? "" : ` · ${channel.frequencyHz.toFixed(0)} Hz`}
@@ -5033,6 +5033,9 @@ export default function App() {
                   </option>
                 ))}
               </select>
+            </Field>
+            <Field label="Darken key clicks" hint="Dims the wide haze that hard keying puts beside a loud station. Stations in it stay as bright as they are. It works on the picture only.">
+              <input type="checkbox" aria-label="Darken key clicks" checked={waterfall.hideClicks} onChange={(event) => setWaterfall((view) => ({ ...view, hideClicks: event.target.checked }))} />
             </Field>
           </Group>
           <Group title="Band plan">

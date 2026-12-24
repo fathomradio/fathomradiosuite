@@ -42,6 +42,8 @@ export type WaterfallView = {
   fftWindow: FftWindow
   /** Noise reduction on the drawn waterfall and spectrum. Decoding never sees it. */
   displayNr: DisplayNr
+  /** Dim the haze of key clicks beside a loud station. */
+  hideClicks: boolean
   /** Show the peak SNR history of the tuned passband. */
   snrChart: boolean
   /** Waterfall lines per second. */
@@ -74,6 +76,7 @@ export const DEFAULT_WATERFALL: WaterfallView = {
   fftSize: 0,
   fftWindow: "nuttall",
   displayNr: "off",
+  hideClicks: false,
   snrChart: false,
   rate: 25,
   zoom: 1,
@@ -133,6 +136,7 @@ export function readWaterfall(raw: string | null): WaterfallView {
       fftSize: FFT_SIZES.includes(size) ? size : d.fftSize,
       fftWindow: WINDOWS.has(parsed.fftWindow as FftWindow) ? (parsed.fftWindow as FftWindow) : d.fftWindow,
       displayNr: DISPLAY_NR_LEVELS.includes(parsed.displayNr as DisplayNr) ? (parsed.displayNr as DisplayNr) : d.displayNr,
+      hideClicks: parsed.hideClicks === true,
       snrChart: parsed.snrChart === true,
       rate: Math.round(num("rate", MIN_LINE_RATE, MAX_LINE_RATE)),
       zoom: num("zoom", 1, MAX_ZOOM),

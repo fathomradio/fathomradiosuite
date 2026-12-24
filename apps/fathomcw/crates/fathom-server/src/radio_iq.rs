@@ -69,7 +69,7 @@ impl fmt::Display for RadioAddr {
 
 /// Not reachable from the internet. The protocol has no password and nothing
 /// in it is secret from the network.
-fn is_private(ip: IpAddr) -> bool {
+pub(crate) fn is_private(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => {
             let [a, b, ..] = ip.octets();

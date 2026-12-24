@@ -3,6 +3,17 @@
 // from the same list.
 import type { Channel, Spot } from "./types"
 
+/** Calling CQ, asking whether the frequency is in use, or giving a report. */
+export type Doing = "CQ" | "QRL?" | "5NN" | ""
+
+/** The newest of these in the last 60 characters. */
+export function doing(text: string): Doing {
+  const last = [...text.slice(-60).matchAll(/(?<![A-Z0-9/])(CQ|TEST|QRL|5NN|599)(?![A-Z0-9/])/g)].at(-1)?.[1]
+  return last === "CQ" || last === "TEST" ? "CQ" : last === "QRL" ? "QRL?" : last ? "5NN" : ""
+}
+
+export const DOING: Record<Doing, string> = { CQ: "calling CQ", "QRL?": "asks whether the frequency is in use", "5NN": "giving a report", "": "" }
+
 export type StationMark = {
   id: number
   /** Audio (or IQ baseband) offset of the carrier. */
@@ -14,6 +25,10 @@ export type StationMark = {
   confirmed: boolean
   /** Calling CQ (or TEST), so this is a running station. */
   calling: boolean
+  /** What it sent last that says how the frequency is used. */
+  doing: Doing
+  /** The end of its copy. */
+  tail: string
   wpm: number
   snrDb: number
 }
@@ -52,6 +67,8 @@ export function stationMarks(
         call,
         confirmed: Boolean(best?.confirmed && best.callsign === call),
         calling: /\b(CQ|TEST)\b/.test(channel.text.slice(-60)),
+        doing: doing(channel.text),
+        tail: channel.text.trim().slice(-60).trim(),
         wpm: channel.wpm,
         snrDb: channel.snrDb,
       }
@@ -202,8 +219,8 @@ export function occupiedBand(
 export const LABEL_ROWS = 3
 
 /** About how wide a station label is, px: 11 px monospace text plus padding and border. */
-export function labelWidthPx(mark: Pick<StationMark, "call" | "calling">, star = false): number {
-  const chars = (mark.call || "?").length + (mark.calling ? 3 : 0) + (star ? 2 : 0)
+export function labelWidthPx(mark: Pick<StationMark, "call" | "doing">, star = false): number {
+  const chars = (mark.call || "?").length + (mark.doing ? mark.doing.length + 1 : 0) + (star ? 2 : 0)
   return chars * 6.7 + 16
 }
 
@@ -212,7 +229,7 @@ export function labelWidthPx(mark: Pick<StationMark, "call" | "calling">, star =
  * station is placed first, then the others from the strongest down; a label
  * with no room in any row is left out.
  */
-export function placeStationLabels<M extends Pick<StationMark, "id" | "call" | "calling" | "snrDb">>(
+export function placeStationLabels<M extends Pick<StationMark, "id" | "call" | "doing" | "snrDb">>(
   items: { mark: M; left: number; star?: boolean }[],
   widthPx: number,
   focusId: number | null = null,

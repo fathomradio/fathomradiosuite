@@ -1,10 +1,16 @@
 use super::*;
 
-pub(super) fn spawn_rtl(state: Arc<AppState>, addr: String, center_hz: u64, rtl_rate: u32) {
+pub(super) fn spawn_rtl(
+    state: Arc<AppState>,
+    addr: String,
+    center_hz: u64,
+    rtl_rate: u32,
+    width_khz: u32,
+) {
     tokio::task::spawn_blocking(move || {
         let mut delay = Duration::from_secs(1);
         loop {
-            let stop = run_rtl_session(&state, &addr, center_hz, rtl_rate);
+            let stop = run_rtl_session(&state, &addr, center_hz, rtl_rate, width_khz);
             if stop.streamed {
                 delay = Duration::from_secs(1);
             }
@@ -21,7 +27,13 @@ struct RtlStop {
     streamed: bool,
 }
 
-fn run_rtl_session(state: &AppState, addr: &str, center_hz: u64, rtl_rate: u32) -> RtlStop {
+fn run_rtl_session(
+    state: &AppState,
+    addr: &str,
+    center_hz: u64,
+    rtl_rate: u32,
+    width_khz: u32,
+) -> RtlStop {
     let mut rtl = match RtlTcp::connect(addr, center_hz as u32, rtl_rate) {
         Ok(rtl) => rtl,
         Err(err) => {
@@ -31,7 +43,7 @@ fn run_rtl_session(state: &AppState, addr: &str, center_hz: u64, rtl_rate: u32) 
             }
         }
     };
-    let factor = (rtl_rate / 24_000).max(1) as usize;
+    let factor = (rtl_rate / (width_khz * 1_000)).max(1) as usize;
     let out_rate = rtl_rate / factor as u32;
     println!("rtl_tcp {addr} at {rtl_rate} Hz, watching the center {out_rate} Hz");
     *state.dial_khz.lock() = center_hz as f64 / 1000.0;

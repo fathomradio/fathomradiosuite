@@ -36,10 +36,16 @@ pub struct FileConfig {
     /// Show spots on the TCI radio they were heard with.
     #[serde(alias = "radio-spots")]
     pub radio_spots: Option<bool>,
+    /// Where to send the waterfall's lines, as UDP datagrams.
+    #[serde(alias = "spectrum-udp")]
+    pub spectrum_udp: Option<String>,
     #[serde(alias = "center-hz")]
     pub center_hz: Option<u64>,
     #[serde(alias = "rtl-rate")]
     pub rtl_rate: Option<u32>,
+    /// How much around the center to copy, in kHz.
+    #[serde(alias = "rtl-width")]
+    pub rtl_width: Option<u32>,
     /// Tuner gain in dB. Absent means automatic.
     #[serde(alias = "rtl-gain")]
     pub rtl_gain: Option<f32>,
@@ -129,7 +135,9 @@ pub struct ServeOverrides {
     pub rtl_tcp: Option<String>,
     pub iq_stream: Vec<String>,
     pub radio_spots: Option<bool>,
+    pub spectrum_udp: Option<String>,
     pub center_hz: Option<u64>,
+    pub rtl_width: Option<u32>,
     pub rtl_rate: Option<u32>,
     pub rtl_gain: Option<f32>,
     pub rtl_agc: Option<bool>,
@@ -192,8 +200,11 @@ pub struct ServeSettings {
     /// Bands to copy from I/Q streams on this computer. Empty by default.
     pub iq_stream: Vec<crate::iq_stream::BandSpec>,
     pub radio_spots: bool,
+    pub spectrum_udp: Option<std::net::SocketAddr>,
     pub center_hz: u64,
     pub rtl_rate: u32,
+    /// In kHz.
+    pub rtl_width: u32,
     pub rtl_gain: Option<f32>,
     pub rtl_agc: bool,
     pub rtl_direct: u8,
@@ -250,8 +261,10 @@ impl ServeSettings {
             rtl_tcp: None,
             iq_stream: Vec::new(),
             radio_spots: false,
+            spectrum_udp: None,
             center_hz: 14_025_000,
             rtl_rate: 240_000,
+            rtl_width: 24,
             rtl_gain: None,
             rtl_agc: true,
             rtl_direct: 2,
@@ -328,6 +341,17 @@ pub fn resolve(
         ));
     }
     let paired = paired_page(cli, file)?;
+    let rtl_rate = cli.rtl_rate.or(file.rtl_rate).unwrap_or(base.rtl_rate);
+    let rtl_width = cli.rtl_width.or(file.rtl_width).unwrap_or(base.rtl_width);
+    if !(24..=192).contains(&rtl_width) {
+        return Err(format!("rtl_width {rtl_width} is not between 24 and 192"));
+    }
+    if (cli.rtl_width.is_some() || file.rtl_width.is_some()) && rtl_rate < rtl_width * 1_000 {
+        return Err(format!(
+            "rtl_width {rtl_width} needs an rtl_rate of at least {}",
+            rtl_width * 1_000
+        ));
+    }
     Ok(ServeSettings {
         browser,
         http: pick_addr(cli.http, file.http.as_deref(), base.http)?,
@@ -371,8 +395,17 @@ pub fn resolve(
             .radio_spots
             .or(file.radio_spots)
             .unwrap_or(base.radio_spots),
+        spectrum_udp: cli
+            .spectrum_udp
+            .clone()
+            .or_else(|| nonempty(file.spectrum_udp.clone()))
+            .map(|to| {
+                crate::spectrum_out::parse_target(&to).map_err(|why| format!("spectrum-udp: {why}"))
+            })
+            .transpose()?,
         center_hz: cli.center_hz.or(file.center_hz).unwrap_or(base.center_hz),
-        rtl_rate: cli.rtl_rate.or(file.rtl_rate).unwrap_or(base.rtl_rate),
+        rtl_rate,
+        rtl_width,
         rtl_gain: cli.rtl_gain.or(file.rtl_gain),
         rtl_agc: cli.rtl_agc.or(file.rtl_agc).unwrap_or(base.rtl_agc),
         rtl_direct: cli
@@ -693,6 +726,29 @@ mod tests {
         assert_eq!(keep("browser = true\nkeep_minutes = 0"), Ok(0));
         assert_eq!(keep("browser = true\nkeep-minutes = 10"), Ok(10));
         assert!(keep("keep_minutes = 11").is_err());
+    }
+
+    #[test]
+    fn the_spectrum_and_the_width_of_a_dongle_are_checked() {
+        let read = |text: &str| {
+            let file: FileConfig = toml::from_str(text).map_err(|e| e.to_string())?;
+            resolve(&ServeOverrides::default(), &file, None).map(|s| (s.spectrum_udp, s.rtl_width))
+        };
+        assert_eq!(read(""), Ok((None, 24)));
+        let near = "192.168.1.20:7340".parse().unwrap();
+        assert_eq!(
+            read("spectrum_udp = \"192.168.1.20:7340\"\nrtl_width = 192"),
+            Ok((Some(near), 192))
+        );
+        for bad in [
+            "spectrum_udp = \"203.0.113.5:7340\"",
+            "rtl_width = 12",
+            "rtl_width = 200",
+            "rtl_width = 96\nrtl_rate = 48000",
+        ] {
+            assert!(read(bad).is_err(), "{bad}");
+        }
+        assert!(read("rtl_rate = 24000").is_ok());
     }
 
     #[test]

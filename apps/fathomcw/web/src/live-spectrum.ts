@@ -60,5 +60,5 @@ export function binLabel(sampleRate: number, size: number) {
 }
 
 export function displayOf(view: WaterfallView): LiveDisplay {
-  return { fftSize: view.fftSize, window: view.fftWindow, rate: view.rate, nr: view.displayNr }
+  return { fftSize: view.fftSize, window: view.fftWindow, rate: view.rate, nr: view.displayNr, hideClicks: view.hideClicks }
 }

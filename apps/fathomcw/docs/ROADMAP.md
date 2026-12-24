@@ -46,7 +46,7 @@ Offer authorized read-only CW spots, waterfall and receive audio through the gat
 
 ## Inputs and radios
 
-- Wider-than-24 kHz coverage from `rtl_tcp`, and SoapySDR support.
+- SoapySDR support. `rtl_tcp` covers up to 192 kHz with `--rtl-width`; a check with a real dongle is open.
 - A second receiver on the sound card or `rtl_tcp`. I/Q streams already cover several.
 
 ## Releases
@@ -64,9 +64,6 @@ Refs fathomradio/fathom#64
 
 ### Low priority display items
 
-- QRL? and pileup report marks.
-- A key-click suppression option for the waterfall.
-- An element timing view.
-- Spectrum output over UDP.
 - A band scope view.
-- Decoded text on label hover, tracked with the hover linking already planned in [the operating-coverage checklist](operating-coverage.md) (C002).
+
+Built: marks for QRL? and reports beside a call, its newest copy when you point at it, **Darken key clicks** for the waterfall, a view of how evenly a station is keyed (under Copy again), and the listener's spectrum over UDP.

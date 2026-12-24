@@ -1,11 +1,14 @@
-import init, { SpotQuality, analyze_iq_pcm, analyze_pcm, prepare_offline } from "./pkg/fathom_wasm.js"
+import init, { SpotQuality, analyze_iq_pcm, analyze_pcm, keying, prepare_offline } from "./pkg/fathom_wasm.js"
 import wasmUrl from "./pkg/fathom_wasm_bg.wasm?url"
-import type { Analysis, Channel, Spectrogram, Spot } from "./types"
+import type { Analysis, Channel, Keying, Spectrogram, Spot } from "./types"
 import { SliceCopy, sliceStarts } from "./slices.ts"
 
 const CHUNK_SECONDS = 90
 const OVERLAP_SECONDS = 12
 const MAX_COLUMNS = 900
+/** Keying is measured over this much, of this many stations. */
+const KEYING_SECONDS = 30
+const MOST_KEYING = 40
 
 type TuneJob = {
   pitchHz: number
@@ -18,6 +21,8 @@ type TuneJob = {
   sensitivity?: number
   /** Correct gain and phase mismatch in an I/Q recording before decoding. */
   iqBalance?: boolean
+  /** Also measure how evenly each station is keyed, over the end of the audio. */
+  keying?: boolean
 }
 
 type PcmJob = TuneJob & {
@@ -135,6 +140,15 @@ async function copySamples(msg: PcmJob | FileJob, samples: Float32Array, sampleR
     await yieldThread()
   }
 
+  if (msg.keying) {
+    const end = samples.subarray(Math.max(0, frames - Math.round(KEYING_SECONDS * sampleRate)) * stride)
+    for (const channel of channels.slice(0, MOST_KEYING)) {
+      if (active !== id) return
+      const found = keying(end, iq, sampleRate, channel.frequencyHz, channel.wpm)
+      channel.keying = found ? (JSON.parse(found) as Keying) : null
+      await yieldThread()
+    }
+  }
   if (active !== id) return
   const analysis = view(columns, dialKhz, sampleRate, channels, spots)
   if (!analysis) {

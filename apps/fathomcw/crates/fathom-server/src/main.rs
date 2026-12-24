@@ -34,6 +34,7 @@ use fathom_server::iq_stream::SentSpots;
 use fathom_server::live::{self, Heard, LiveQueue};
 use fathom_server::paired::{self, Caller, Paired};
 use fathom_server::recent::{self, Recent};
+use fathom_server::spectrum_out::SpectrumOut;
 use fathom_server::telnet::{self, SpotHistory, TelnetIdentity};
 use fathomcw_rig::{cat_presets, format_link, serial_ports, Radio, RadioLink};
 use serde::Deserialize;
@@ -117,7 +118,7 @@ struct ServeArgs {
     /// Default 8000.
     #[arg(long)]
     sample_rate: Option<u32>,
-    /// rtl_tcp host:port. IQ is decimated to 24 kHz around the center.
+    /// rtl_tcp host:port. --rtl-width says how much around the center is copied.
     #[arg(long)]
     rtl_tcp: Option<String>,
     /// Copy a band from an I/Q stream on this computer, such as FathomSDR's:
@@ -131,12 +132,20 @@ struct ServeArgs {
     /// display. Off by default.
     #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
     radio_spots: Option<bool>,
+    /// Send the waterfall's lines as UDP datagrams to another program at
+    /// this address, on this computer or a private network. Off by default.
+    #[arg(long, value_name = "ADDR:PORT")]
+    spectrum_udp: Option<String>,
     /// Default 14025000, the 20 m CW segment. 14070000 is the FT8 center.
     #[arg(long)]
     center_hz: Option<u64>,
     /// Default 240000.
     #[arg(long)]
     rtl_rate: Option<u32>,
+    /// How much of the band around the center to copy, in kHz: 24 to 192.
+    /// Default 24. More takes more of the processor.
+    #[arg(long, value_name = "KHZ")]
+    rtl_width: Option<u32>,
     /// Tuner gain in dB. Omit for automatic gain.
     #[arg(long)]
     rtl_gain: Option<f32>,
@@ -381,6 +390,8 @@ struct AppState {
     analysis: Mutex<Option<Value>>,
     spots: broadcast::Sender<String>,
     live: broadcast::Sender<String>,
+    /// Waterfall lines for another program.
+    spectrum: Option<SpectrumOut>,
     spot_history: Arc<Mutex<SpotHistory>>,
     spotter: String,
     dial_khz: Arc<Mutex<f64>>,
@@ -600,8 +611,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 rtl_tcp,
                 iq_stream,
                 radio_spots,
+                spectrum_udp,
                 center_hz,
                 rtl_rate,
+                rtl_width,
                 rtl_gain,
                 rtl_agc,
                 rtl_direct,
@@ -655,8 +668,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     rtl_tcp,
                     iq_stream,
                     radio_spots,
+                    spectrum_udp,
                     center_hz,
                     rtl_rate,
+                    rtl_width,
                     rtl_gain,
                     rtl_agc,
                     rtl_direct,
@@ -811,6 +826,14 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
+    let spectrum = args
+        .spectrum_udp
+        .map(|to| {
+            SpectrumOut::open(to)
+                .map_err(|e| format!("cannot send the spectrum to {to}: {e}"))
+                .inspect(|_| println!("sending the spectrum to {to} (UDP)"))
+        })
+        .transpose()?;
     let telnet_ready = Arc::new(AtomicBool::new(false));
     let telnet_clients = Arc::new(AtomicUsize::new(0));
     let input_state = if source.starts_with("file ") || source == "idle" {
@@ -822,6 +845,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         analysis: Mutex::new(analysis),
         spots: spots_tx.clone(),
         live: live_tx,
+        spectrum,
         spot_history: Arc::clone(&spot_history),
         spotter: args.call.clone(),
         dial_khz: Arc::clone(&dial_khz),
@@ -1010,7 +1034,13 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
             set_input(&state, "stdin pcm", "idle", Some("stdin closed".into()));
         });
     } else if let Some(addr) = args.rtl_tcp.clone() {
-        spawn_rtl(state.clone(), addr, args.center_hz, args.rtl_rate);
+        spawn_rtl(
+            state.clone(),
+            addr,
+            args.center_hz,
+            args.rtl_rate,
+            args.rtl_width,
+        );
     } else {
         spawn_streams(&state);
     }
@@ -1280,6 +1310,9 @@ fn publish_live(state: &AppState, mut update: fathom_core::MonitorUpdate, band: 
         let extra = shown.len().saturating_sub(MAX_BAND_SPOTS);
         shown.drain(..extra);
         return;
+    }
+    if let Some(out) = &state.spectrum {
+        out.send(&update);
     }
     update.spots = judged.spots;
     update.spots.append(&mut state.bands_shown.lock());

@@ -57,7 +57,7 @@ export type LiveStart = {
 }
 /** The waterfall's own FFT. It changes only the picture, never the decode. */
 /** `nr` is display noise reduction: off, low, medium or high. */
-export type LiveDisplay = { fftSize: number; window: string; rate: number; nr?: string }
+export type LiveDisplay = { fftSize: number; window: string; rate: number; nr?: string; hideClicks?: boolean }
 export type LiveDisplayMsg = { kind: "display"; display: LiveDisplay }
 export type LiveTuneMsg = { kind: "tune"; tune: LiveTune }
 export type LiveSensitivity = { kind: "sensitivity"; value: number }
@@ -191,6 +191,7 @@ function makeEngine(sampleRate: number, iq: boolean, display: LiveDisplay, blank
   } catch {
     engine.set_noise_reduction("off")
   }
+  engine.set_hide_clicks(display.hideClicks ?? false)
   setSnrBand(engine, snrBand)
   return engine
 }

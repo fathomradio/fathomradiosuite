@@ -3,7 +3,7 @@
 // to its page. Nothing here is sent anywhere else, and what it copies is never
 // spotted.
 import { infoChunk, toInt24, wavHeader } from "./recorder.ts"
-import type { Channel, Spot } from "./types.ts"
+import type { Channel, Keying, Spot } from "./types.ts"
 
 export const RECENT_KEY = "fathom.recent"
 /** Minutes the operator can keep. 0 keeps nothing. */
@@ -142,7 +142,7 @@ export async function fetchListenerClips(seconds: number, token = "") {
 }
 
 /** One station copied again. */
-export type RecentRow = { key: string; atMs: number; rfHz: number; calls: string[]; confirmed: boolean; wpm: number; snrDb: number; text: string }
+export type RecentRow = { key: string; atMs: number; rfHz: number; calls: string[]; confirmed: boolean; wpm: number; snrDb: number; text: string; keying: Keying | null }
 
 /** Rows for one clip, by time. `rfAt` turns an audio frequency into the one on the air. */
 export function recentRows(clip: Clip, channels: Channel[], spots: Spot[], rfAt: (offsetHz: number) => number): RecentRow[] {
@@ -159,6 +159,7 @@ export function recentRows(clip: Clip, channels: Channel[], spots: Spot[], rfAt:
         wpm: channel.wpm,
         snrDb: channel.snrDb,
         text: channel.text.trim(),
+        keying: channel.keying ?? null,
       }
     })
     .sort((a, b) => a.atMs - b.atMs)

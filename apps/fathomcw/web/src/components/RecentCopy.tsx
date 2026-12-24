@@ -1,10 +1,11 @@
 import { Button } from "@fathom/ui"
 import { X } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { Fragment, useEffect, useRef, useState } from "react"
 import { KEEP_MINUTES, recentRows, type Clip, type RecentRow } from "../recent"
 import { rfHz } from "../tune"
 import type { Analysis } from "../types"
 import { Field, inputClass } from "./Drawer"
+import { KeyingView } from "./KeyingView"
 import { useDialogFocus } from "./use-dialog-focus"
 
 export type RecentOptions = { copies: number; masterText: string; iqBalance: boolean }
@@ -26,7 +27,7 @@ function copyClip(worker: Worker, clip: Clip, sensitivity: number, options: Rece
     worker.postMessage({
       kind: "file", id: 1, bytes: clip.wav, hint: clip.iq ? "wav-iq" : "wav", sampleRate: clip.sampleRate, dialKhz: tune.dialKhz,
       pitchHz: tune.pitchHz, sideband: tune.sideband, dialReference: tune.dialReference, sensitivity,
-      copies: options.copies, masterCopies: 1, masterText: options.masterText, iqBalance: options.iqBalance,
+      copies: options.copies, masterCopies: 1, masterText: options.masterText, iqBalance: options.iqBalance, keying: true,
     }, [clip.wav.buffer])
   })
 }
@@ -56,6 +57,8 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
   const [progress, setProgress] = useState<number | null>(null)
   const [result, setResult] = useState<{ rows: RecentRow[]; from: number; to: number; dials: number[] } | null>(null)
   const [error, setError] = useState("")
+  /** The row whose keying is open. */
+  const [shown, setShown] = useState<string | null>(null)
   useDialogFocus(true, dialogRef)
 
   useEffect(() => {
@@ -158,14 +161,17 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
                   <thead className="text-xs text-muted"><tr><th className="pr-3">UTC</th><th className="pr-3">kHz</th><th className="pr-3">Call</th><th className="pr-3">WPM</th><th className="pr-3">dB</th><th>Copy</th></tr></thead>
                   <tbody>
                     {rows.map((row) => (
-                      <tr key={row.key} className="border-t border-line/60 align-top">
+                      <Fragment key={row.key}>
+                      <tr className="border-t border-line/60 align-top">
                         <td className="py-1 pr-3 font-mono">{clock(row.atMs)}</td>
                         <td className="py-1 pr-3 font-mono">{(row.rfHz / 1000).toFixed(2)}</td>
                         <td className="py-1 pr-3 font-mono">{row.calls.map((call) => <span key={call} className="block">{call}{liveCalls.has(call) ? "" : <span className="ml-1 text-xs text-amber">not spotted live</span>}</span>)}</td>
                         <td className="py-1 pr-3 font-mono">{Math.round(row.wpm)}</td>
                         <td className="py-1 pr-3 font-mono">{Math.round(row.snrDb)}</td>
-                        <td className="py-1 font-mono">{row.text}</td>
+                        <td className="py-1 font-mono">{row.text}{row.keying ? <button type="button" className="ml-2 font-sans text-xs text-muted underline hover:text-ink" aria-expanded={shown === row.key} onClick={() => setShown((old) => (old === row.key ? null : row.key))}>Keying</button> : null}</td>
                       </tr>
+                      {shown === row.key && row.keying ? <tr><td colSpan={6} className="pb-3"><KeyingView keying={row.keying} /></td></tr> : null}
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>

@@ -5,6 +5,21 @@ export type TimedChar = {
   timeSec: number
 }
 
+/** One kind of element: how many, and their length and spread in dits. */
+export type Lengths = { count: number; mean: number; spread: number }
+
+/** How evenly a station is keyed. */
+export type Keying = {
+  ditS: number
+  /** Start and length of each key-down, in seconds of the audio. */
+  marks: [number, number][]
+  dits: Lengths
+  dahs: Lengths
+  inside: Lengths
+  between: Lengths
+  words: Lengths
+}
+
 export type Channel = {
   id: number
   frequencyHz: number
@@ -13,6 +28,8 @@ export type Channel = {
   text: string
   chars?: TimedChar[]
   callsigns: string[]
+  /** Measured only when asked for. */
+  keying?: Keying | null
 }
 
 export type Spot = {

@@ -231,6 +231,7 @@ fn test_state_with(
     let (live, _) = broadcast::channel(16);
     let dial = Arc::new(Mutex::new(7000.0));
     Arc::new(AppState {
+        spectrum: None,
         analysis: Mutex::new(None),
         spots,
         live,

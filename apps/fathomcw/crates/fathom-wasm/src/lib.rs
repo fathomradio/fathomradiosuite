@@ -4,9 +4,12 @@
 mod practice;
 
 use fathom_core::display::{DisplayConfig, DisplayFft, DisplayNr, DisplayWindow};
+use serde_json::json;
+
 use fathom_core::{
-    analyze_audio, analyze_iq, load_offline, AnalyzeOptions, BlankerLevel, ConfirmConfig,
-    CopyLedger, MasterList, Monitor, MonitorConfig, SampleLayout, Spot, Tune,
+    analyze_audio, analyze_iq, fingering, load_offline, AnalyzeOptions, BlankerLevel,
+    ConfirmConfig, CopyLedger, Lengths, MasterList, Monitor, MonitorConfig, SampleLayout, Spot,
+    Tune,
 };
 use wasm_bindgen::prelude::*;
 
@@ -152,6 +155,44 @@ pub fn analyze_iq_pcm(
     )?;
     let analysis = analyze_iq(&i, &q, sample_rate, &opts);
     to_json(&analysis)
+}
+
+/// How evenly the carrier at `freq_hz` is keyed, as JSON. Nothing when the
+/// audio is too short or the keying does not stand clear of the noise.
+#[wasm_bindgen]
+pub fn keying(
+    samples: &[f32],
+    iq: bool,
+    sample_rate: u32,
+    freq_hz: f32,
+    wpm: f32,
+) -> Option<String> {
+    let found = if iq {
+        let i: Vec<f32> = samples.iter().step_by(2).copied().collect();
+        let q: Vec<f32> = samples.iter().skip(1).step_by(2).copied().collect();
+        fingering(&i, Some(&q), sample_rate, freq_hz, wpm)
+    } else {
+        fingering(samples, None, sample_rate, freq_hz, wpm)
+    }?;
+    let lengths = |l: Lengths| json!({ "count": l.count, "mean": l.mean, "spread": l.spread });
+    let marks: Vec<_> = found
+        .elements
+        .iter()
+        .filter(|e| e.key_down)
+        .map(|e| [e.at_s, e.seconds])
+        .collect();
+    Some(
+        json!({
+            "ditS": found.dit_s,
+            "marks": marks,
+            "dits": lengths(found.dits),
+            "dahs": lengths(found.dahs),
+            "inside": lengths(found.inside),
+            "between": lengths(found.between),
+            "words": lengths(found.words),
+        })
+        .to_string(),
+    )
 }
 
 #[wasm_bindgen]
@@ -362,6 +403,11 @@ impl SpectrumEngine {
             .ok_or_else(|| JsValue::from_str("noise blanker is off, low, medium, or high"))?;
         self.inner.set_noise_blanker(level);
         Ok(())
+    }
+
+    /// Darken the skirts of key clicks in the drawn rows only.
+    pub fn set_hide_clicks(&mut self, on: bool) {
+        self.inner.set_hide_clicks(on);
     }
 
     /// Noise reduction for the drawn rows only: `off`, `low`, `medium`, or

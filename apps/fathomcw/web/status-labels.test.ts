@@ -76,7 +76,7 @@ test("recording spots show where in the file the call was last copied", () => {
   assert.equal(withFileTimes([spot("K1ABC", 900)], [])[0].timeUtc, "rec", "no timed copy")
 })
 
-const mark = (id: number, call: string, snrDb: number) => ({ id, call, calling: false, snrDb })
+const mark = (id: number, call: string, snrDb: number) => ({ id, call, doing: "" as const, snrDb })
 
 test("station labels that would overlap stack, and the weakest is left out", () => {
   const width = 390

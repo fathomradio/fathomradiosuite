@@ -28,6 +28,7 @@ mod practice;
 mod quality;
 mod send;
 mod spot;
+mod timing;
 mod tune;
 mod wav;
 mod workers;
@@ -51,7 +52,7 @@ pub use learn::{
     course_characters, next_level, practice_audio, practice_text, score_copy, CharacterScore,
     LearnError, Material, Score, COURSE, COURSE_TARGET, FIRST_LEVEL, MAX_LESSON_CHARS,
 };
-pub use monitor::{Monitor, MonitorConfig, MonitorUpdate};
+pub use monitor::{Monitor, MonitorConfig, MonitorUpdate, SpectrumColumn};
 pub use morse::{decode_morse, encode_morse};
 pub use practice::{
     normalize_practice, practice_cer, practice_word_accuracy, resample_linear, score_practice,
@@ -63,6 +64,7 @@ pub use spot::{
     activity_tag, band_name, format_cluster_spot, format_cluster_spot_now, hhmm_from_unix,
     parse_skimmer_spot, spotter_id, ParsedSpot, SkimQuality, Spot,
 };
+pub use timing::{fingering, Element, Fingering, Lengths};
 pub use tune::{
     rig_mode_note, round_spot_khz, BandSource, DialChoice, DialReference, Sideband, Tune,
 };

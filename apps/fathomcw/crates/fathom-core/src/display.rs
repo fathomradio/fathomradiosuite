@@ -255,6 +255,82 @@ impl NoiseReducer {
     }
 }
 
+/// How far the level around a bin must stand above the rest of the band before
+/// it counts as splatter, as a power ratio (3 dB).
+const SPLATTER_FROM: f32 = 2.0;
+/// A bin this far above the level around it is a signal and is left alone
+/// (12 dB). One under 6 dB is splatter, with a smooth change between.
+const OWN_SIGNAL: f32 = 16.0;
+
+/// Darkens the wide skirts that key clicks and hard keying put beside a loud
+/// station, for the picture only.
+///
+/// A long transform always holds some key edges, so the skirts stand still
+/// and cannot be told from noise by time. They can by width: they lift every
+/// bin over hundreds of hertz, and a station lifts a few. The level of each
+/// block of about 100 Hz is compared with the band's own floor, and bins near
+/// that level come down by the difference. What stands clear of it stays, so
+/// a weak station in the skirts is easier to see and is never hidden.
+struct SkirtFilter {
+    on: bool,
+    block: usize,
+    level: Vec<f32>,
+    scratch: Vec<f32>,
+}
+
+impl SkirtFilter {
+    fn new(bins: usize, bin_hz: f32) -> Self {
+        let per_100hz = (100.0 / bin_hz.max(1e-3)).round() as usize;
+        let block = per_100hz.clamp(16, 1024).min(bins.max(1));
+        Self {
+            on: false,
+            block,
+            level: vec![0.0; bins.div_ceil(block).max(1)],
+            scratch: Vec::with_capacity(bins),
+        }
+    }
+
+    fn run(&mut self, power: &mut [f32]) {
+        if !self.on || power.is_empty() {
+            return;
+        }
+        for (part, level) in power.chunks(self.block).zip(&mut self.level) {
+            self.scratch.clear();
+            self.scratch.extend_from_slice(part);
+            let middle = self.scratch.len() / 2;
+            *level = *self
+                .scratch
+                .select_nth_unstable_by(middle, f32::total_cmp)
+                .1;
+        }
+        // The band's floor. Splatter and a receiver filter's edges may each
+        // fill a good part of a narrow passband.
+        self.scratch.clear();
+        self.scratch.extend_from_slice(&self.level);
+        let at = self.scratch.len() * 2 / 5;
+        let floor = self
+            .scratch
+            .select_nth_unstable_by(at, f32::total_cmp)
+            .1
+            .max(1e-30);
+        let half = self.block as f32 / 2.0;
+        let last = self.level.len() - 1;
+        for (k, p) in power.iter_mut().enumerate() {
+            let x = ((k as f32 + 0.5 - half) / self.block as f32).max(0.0);
+            let i = (x as usize).min(last);
+            let (low, high) = (self.level[i], self.level[(i + 1).min(last)]);
+            let near = low + (high - low) * (x - i as f32).clamp(0.0, 1.0);
+            if near <= floor * SPLATTER_FROM {
+                continue;
+            }
+            // 0 up to 6 dB above the level around it, 1 from 12 dB.
+            let clear = ((*p / near) / OWN_SIGNAL).max(1e-6).log10() / OWN_SIGNAL.log10() * 2.0;
+            let keep = (clear + 1.0).clamp(0.0, 1.0);
+            *p *= (floor * SPLATTER_FROM / near).powf(1.0 - keep);
+        }
+    }
+}
+
 pub struct DisplayFft {
     cfg: DisplayConfig,
     fft_size: usize,
@@ -297,6 +373,7 @@ pub struct DisplayFft {
     dc: DcBlocker,
     /// I/Q gain and phase correction, off until turned on.
     iq_balance: IqBalancer,
+    skirts: SkirtFilter,
     nr: NoiseReducer,
     /// Band, in row Hz, whose peak SNR is measured on each row.
     snr_band: Option<(f32, f32)>,
@@ -380,6 +457,7 @@ impl DisplayFft {
                 b.set_enabled(false);
                 b
             },
+            skirts: SkirtFilter::new(out_bins, rate as f32 * group as f32 / fft_size as f32),
             nr: NoiseReducer::new(
                 out_bins,
                 rate as f32 * group as f32 / fft_size as f32,
@@ -447,6 +525,12 @@ impl DisplayFft {
 
     pub fn set_noise_blanker(&mut self, level: BlankerLevel) {
         self.blanker.set_level(level);
+    }
+
+    /// Darken the skirts of key clicks beside a loud station in the drawn
+    /// rows. The decoder does not see it.
+    pub fn set_hide_clicks(&mut self, on: bool) {
+        self.skirts.on = on;
     }
 
     pub fn set_noise_reduction(&mut self, level: DisplayNr) {
@@ -617,6 +701,7 @@ impl DisplayFft {
         if self.group > 1 && self.rows.is_multiple_of(4) {
             self.measure_group_bias();
         }
+        self.skirts.run(&mut self.power);
         self.nr.run(&mut self.power);
         self.rows += 1;
     }
@@ -992,6 +1077,56 @@ mod tests {
         assert!(off_tone < 12.0, "empty band {off_tone}");
         assert!((on - with_nr).abs() < 0.01);
         assert_eq!(measure(None, DisplayNr::Off), None);
+    }
+
+    #[test]
+    fn clicks_beside_a_loud_station_go_dark_and_a_weak_station_stays() {
+        use crate::generate::{render_audio, Station};
+        let rate = 12_000;
+        let mut loud = Station::new("PARIS PARIS PARIS PARIS PARIS", 1_500.0, 25.0, 45.0);
+        loud.hard = true;
+        let weak = Station::new("PARIS PARIS PARIS PARIS PARIS", 2_100.0, 25.0, 12.0);
+        let audio = render_audio(&[loud, weak], rate, 8.0, 0.02, 7);
+        let row = |on: bool| {
+            let mut d = DisplayFft::new(DisplayConfig::audio(rate));
+            d.set_hide_clicks(on);
+            let rows = d.push_real(&audio);
+            let bins = d.bins();
+            // The mean of many rows, in dB.
+            let count = rows.len() / bins;
+            (0..bins)
+                .map(|b| {
+                    (0..count)
+                        .map(|r| f32::from(rows[r * bins + b]))
+                        .sum::<f32>()
+                        / count as f32
+                        * DB_STEP
+                })
+                .collect::<Vec<_>>()
+        };
+        let hz = 12_000.0 / auto_fft_size(rate) as f32;
+        let at = |row: &[f32], from: f32, to: f32| {
+            let part = &row[(from / hz) as usize..(to / hz) as usize];
+            (
+                part.iter().sum::<f32>() / part.len() as f32,
+                part.iter().copied().fold(f32::MIN, f32::max),
+            )
+        };
+        let (before, after) = (row(false), row(true));
+        // The empty band far away sets the scale, since each run has its own.
+        let far = |row: &[f32]| at(row, 4_800.0, 5_600.0).0;
+        let skirt = |row: &[f32]| at(row, 1_650.0, 1_950.0).0 - far(row);
+        assert!(skirt(&before) > 8.0, "{}", skirt(&before));
+        assert!(skirt(&after) < skirt(&before) / 2.0, "{}", skirt(&after));
+        let stands = |row: &[f32]| at(row, 2_080.0, 2_120.0).1 - at(row, 1_750.0, 1_950.0).0;
+        assert!(
+            stands(&after) >= stands(&before),
+            "{} {}",
+            stands(&before),
+            stands(&after)
+        );
+        let top = |row: &[f32]| at(row, 1_480.0, 1_520.0).1 - far(row);
+        assert!((top(&after) - top(&before)).abs() < 1.5);
     }
 
     #[test]
