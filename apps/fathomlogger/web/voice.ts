@@ -74,12 +74,13 @@ export const recordingFor = (name: string, operator: string, own: readonly Voice
 export function senderWords(s: VoiceSender): string | null {
   if (s.sending) return `Sending ${s.sending}`
   if (s.vox === "open") return "Your voice is on the air"
+  if (s.vox === "armed" && s.byHand) return "The talk key is armed. Hold it to talk"
   if (s.vox === "armed") return "Voice keying is armed. Speaking keys the radio"
   return null
 }
 
 /** The command that starts the voice sender for these messages. */
-export const senderCommand = (folder: string) => `fathom-voice --messages "${folder}" --output "RADIO CARD" --mic "MICROPHONE" --send`
+export const senderCommand = (folder: string) => `fathom-voice --messages "${folder}" --output "RADIO CARD" --mic "MICROPHONE" --monitor "HEADPHONES" --send`
 
 /** Whether a level is one to work with, in words. */
 export function levelWords(l: Level): { ok: boolean; text: string } {

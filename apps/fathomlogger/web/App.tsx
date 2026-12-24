@@ -144,6 +144,7 @@ import { phoneLines, alertText, choiceFor, hushAlerts, markFor, newAlerts, playA
 import { ScopedRules } from "./ScopedRules.tsx"
 import { applyRules, heardBy, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow, addIgnore, addWatch, ownFor, type RuleSet } from "./rules.ts"
 import { ActivityBars } from "./ActivityBars.tsx"
+import { TALK_KEY, talker } from "./talk.ts"
 import { bandCounts } from "./activitybars.ts"
 import { DecoderStrip, SessionPanel } from "./Decoders.tsx"
 import { decoderProblem, destinationOf, destinationText } from "./destination.ts"
@@ -1250,9 +1251,9 @@ export function App({ backend }: { backend: Backend }) {
     return true
   }
   /** Voice keying stays armed only while this window says so. */
-  const armVox = (on: boolean) => {
+  const armVox = (on: boolean, byHand = false) => {
     setVoxKept(on)
-    backend.armVox(on, false, operator).catch((e) => {
+    backend.armVox(on, false, operator, byHand).catch((e) => {
       setVoxKept(false)
       setStatus(String(e))
     })
@@ -1260,16 +1261,48 @@ export function App({ backend }: { backend: Backend }) {
   const vox = bus.voice?.vox ?? "off"
   const voxRef = useRef(vox)
   voxRef.current = vox
+  // Held to talk: a key, a pedal that types one, or the button on the screen.
+  const handArmed = voxKept && vox !== "off" && !!bus.voice?.byHand
+  const [talkKey, setTalkKey] = useState(() => localStorage.getItem(TALK_KEY) ?? "")
+  const talkHeld = useRef(false)
+  const talk = useMemo(() => talker((on) => {
+    talkHeld.current = on
+    return backend.armVox(true, true, "", true, on)
+  }, (e) => setStatus(String(e))), [backend])
+  useEffect(() => {
+    if (!handArmed) return
+    const onKey = (e: KeyboardEvent) => {
+      if (!talkKey || e.code !== talkKey) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      if (e.type === "keydown") talk.hold()
+      else talk.release()
+    }
+    // A key that comes up elsewhere is never seen here.
+    const away = () => talk.release()
+    window.addEventListener("keydown", onKey, true)
+    window.addEventListener("keyup", onKey, true)
+    window.addEventListener("blur", away)
+    document.addEventListener("visibilitychange", away)
+    return () => {
+      window.removeEventListener("keydown", onKey, true)
+      window.removeEventListener("keyup", onKey, true)
+      window.removeEventListener("blur", away)
+      document.removeEventListener("visibilitychange", away)
+      talk.release()
+    }
+  }, [handArmed, talk, talkKey])
   useEffect(() => {
     if (!voxKept) return
     const every = setInterval(() => {
       // Switched off elsewhere, or by itself. Only the operator arms it again.
       if (voxRef.current === "off") setVoxKept(false)
-      else backend.armVox(true, true, "").catch((e) => setStatus(String(e)))
+      // A held key is told more often than this already.
+      else if (!talkHeld.current) backend.armVox(true, true, "").catch((e) => setStatus(String(e)))
     }, 4000)
     return () => clearInterval(every)
   }, [backend, voxKept])
-  useEffect(() => hushAlerts(voxKept || vox !== "off"), [voxKept, vox])
+  useEffect(() => hushAlerts(handArmed ? vox === "open" : voxKept || vox !== "off"), [handArmed, voxKept, vox])
 
   const sendKeyRef = useRef(sendKey)
   sendKeyRef.current = sendKey
@@ -1920,7 +1953,7 @@ export function App({ backend }: { backend: Backend }) {
             </p>
           )}
           {bus.voice && (!spotsOnly || vox !== "off") && (vox !== "off" || bus.voice.sending !== "" || messageKindFor(line.mode) === "voice") && (
-            <SenderBar sender={bus.voice} onArm={armVox} onStop={() => stopMessage()} />
+            <SenderBar sender={bus.voice} onArm={armVox} talkKey={talkKey} talk={talk} onStop={() => stopMessage()} />
           )}
           {contest && (
             <p className="mt-1 font-mono text-xs text-muted" aria-label="Contest score">
@@ -2056,7 +2089,10 @@ export function App({ backend }: { backend: Backend }) {
             // A microphone left open would go on recording unseen.
             void backend.voiceStop()
           }}>
-            <VoicePanel backend={backend} view={voice} field={FIELD} operator={operator} names={[...new Set(messages.voice.keys.map((k) => k.text.trim()).filter((n) => /^[\w-]{1,32}$/.test(n)))]}
+            <VoicePanel backend={backend} view={voice} field={FIELD} talkKey={talkKey} onTalkKey={(code) => {
+              localStorage.setItem(TALK_KEY, code)
+              setTalkKey(code)
+            }} operator={operator} names={[...new Set(messages.voice.keys.map((k) => k.text.trim()).filter((n) => /^[\w-]{1,32}$/.test(n)))]}
               onView={setVoice} onUse={(call) => {
                 setVoiceOpen(false)
                 edit("call", call)

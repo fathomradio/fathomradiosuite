@@ -1,3 +1,4 @@
+import { talkKeyProblem } from "./talk.ts"
 import { Button, cn } from "@fathom/ui"
 import { useCallback, useEffect, useState } from "react"
 
@@ -57,7 +58,14 @@ export function VoiceBar({ backend, view, onKeep, onOpen, onSaid }: { backend: B
 }
 
 /** What the voice sender does, and the switch for keying by voice. */
-export function SenderBar({ sender, onArm, onStop }: { sender: VoiceSender; onArm: (on: boolean) => void; onStop: () => void }) {
+export function SenderBar({ sender, onArm, onStop, talkKey, talk }: {
+  sender: VoiceSender
+  onArm: (on: boolean, byHand?: boolean) => void
+  onStop: () => void
+  /** The key that is held to talk, or empty. */
+  talkKey: string
+  talk: { hold(): void; release(): void }
+}) {
   const words = senderWords(sender)
   const live = sender.sending !== "" || sender.vox === "open"
   return (
@@ -65,8 +73,21 @@ export function SenderBar({ sender, onArm, onStop }: { sender: VoiceSender; onAr
       <span role="status" className={cn(live && "font-medium text-amber", !live && words && "text-ink")}>{words ?? "The voice sender is ready"}</span>
       {sender.sending !== "" && <Button size="sm" variant="outline" onClick={onStop}>Stop</Button>}
       {sender.vox !== "off"
-        ? <Button size="sm" variant="outline" onClick={() => onArm(false)}>Switch off voice keying</Button>
+        ? <Button size="sm" variant="outline" onClick={() => onArm(false)}>{sender.byHand ? "Switch off the talk key" : "Switch off voice keying"}</Button>
         : sender.microphone && <Button size="sm" variant="ghost" onClick={() => onArm(true)}>Arm voice keying</Button>}
+      {sender.vox === "off" && sender.microphone && sender.takesHand && <Button size="sm" variant="ghost" onClick={() => onArm(true, true)}>Arm the talk key</Button>}
+      {sender.vox !== "off" && sender.byHand && (
+        <Button
+          size="sm" className="touch-none select-none" aria-pressed={sender.vox === "open"}
+          onPointerDown={(e) => {
+            if (e.button !== 0) return
+            e.currentTarget.setPointerCapture(e.pointerId)
+            talk.hold()
+          }}
+          onPointerUp={talk.release} onPointerCancel={talk.release} onLostPointerCapture={talk.release}
+          onContextMenu={(e) => e.preventDefault()}
+        >Hold to talk{talkKey && ` (${talkKey})`}</Button>
+      )}
       {sender.problem && <span role="alert" className="text-amber">{sender.problem}</span>}
     </div>
   )
@@ -137,7 +158,7 @@ export function ContactClips({ backend, of }: { backend: Backend; of: (all: Clip
 }
 
 /** Everything about sound: the cards, the recordings, and the operator's own microphone and messages. */
-export function VoicePanel({ backend, view, field, operator, names, onView, onUse }: {
+export function VoicePanel({ backend, view, field, operator, names, talkKey, onTalkKey, onView, onUse }: {
   backend: Backend
   view: VoiceView
   field: string
@@ -145,6 +166,9 @@ export function VoicePanel({ backend, view, field, operator, names, onView, onUs
   operator: string
   /** The names the function keys use. */
   names: string[]
+  /** The key that is held to talk, or empty. */
+  talkKey: string
+  onTalkKey: (code: string) => void
   onView: (v: VoiceView) => void
   onUse: (call: string) => void
 }) {
@@ -218,8 +242,43 @@ export function VoicePanel({ backend, view, field, operator, names, onView, onUs
       {operator
         ? <OwnVoice key={operator} backend={backend} view={view} field={field} operator={operator} names={names} mics={cards.inputs.filter((n) => n !== view.radio)} onView={onView} />
         : <p className="text-xs text-muted">Set the station call in Settings to record messages.</p>}
+      <TalkKey code={talkKey} onCode={onTalkKey} />
       {(problem || view.problem) && <p role="alert" className="text-xs text-amber">{problem || view.problem}</p>}
     </div>
+  )
+}
+
+/** Choose the key that is held to talk. */
+function TalkKey({ code, onCode }: { code: string; onCode: (code: string) => void }) {
+  const [asking, setAsking] = useState(false)
+  const [why, setWhy] = useState("")
+  return (
+    <section aria-label="Talk key" className="flex flex-col gap-1 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-medium">Talk key</span>
+        <span className="font-mono">{code || "none"}</span>
+        <Button
+          size="sm" variant="outline" aria-pressed={asking} onClick={() => {
+            setWhy("")
+            setAsking(!asking)
+          }}
+          onBlur={() => setAsking(false)}
+          onKeyDown={(e) => {
+            if (!asking || e.key === "Tab") return
+            e.preventDefault()
+            e.stopPropagation()
+            setAsking(false)
+            if (e.key === "Escape") return
+            const problem = talkKeyProblem(e)
+            setWhy(problem ?? "")
+            if (!problem) onCode(e.code)
+          }}
+        >{asking ? "Press the key or pedal…" : "Choose…"}</Button>
+        {code && <Button size="sm" variant="ghost" onClick={() => onCode("")}>None</Button>}
+      </div>
+      {why && <p role="alert" className="text-amber">{why}.</p>}
+      <p className="text-muted">Hold it to talk while the talk key is armed. A foot pedal or a Stream Deck that types a key works the same way, for this and for F1 to F8. This window must be in front.</p>
+    </section>
   )
 }
 

@@ -140,7 +140,7 @@ export function newGrid(gps: string | null | undefined, profile: string | null |
 }
 
 /** What the voice sender does. `sending` names the message on the air. */
-export type VoiceSender = { sending: string; vox: "off" | "armed" | "open"; microphone: boolean; problem: string }
+export type VoiceSender = { sending: string; vox: "off" | "armed" | "open"; microphone: boolean; problem: string; /** Armed for holding a key, not for speaking. */ byHand: boolean; /** It can be armed that way. */ takesHand: boolean }
 
 /** Another logging program whose radio is followed. */
 export type Holder = { name: string; connected: boolean; radio: boolean; tune: boolean }

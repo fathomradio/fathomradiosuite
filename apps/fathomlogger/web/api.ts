@@ -1058,7 +1058,7 @@ export interface Backend {
   readOutClip(id: string): Promise<string>
   sendMessage(kind: MessageKind, text: string, label: string, wpm: number | null): Promise<MessageSent>
   /** Arm voice keying, keep it armed, or switch it off. The program that sends the voice keys the radio, never the logger. */
-  armVox(on: boolean, renew: boolean, operator: string): Promise<void>
+  armVox(on: boolean, renew: boolean, operator: string, byHand?: boolean, talk?: boolean): Promise<void>
   /** Esc: stop one message, or with null every message the logger asked for. True when the stop reached the station. */
   stopMessages(requestId: string | null): Promise<boolean>
 }
@@ -1318,7 +1318,7 @@ async function tauriBackend(): Promise<Backend> {
     changeClip: (id, keep) => invoke("change_clip", { id, keep }),
     readOutClip: (id) => invoke("read_out_clip", { id }),
     sendMessage: (kind, text, label, wpm) => invoke("send_message", { kind, text, label, wpm }),
-    armVox: (on, renew, operator) => invoke("arm_vox", { on, renew, operator }),
+    armVox: (on, renew, operator, byHand = false, talk = false) => invoke("arm_vox", { on, renew, operator, byHand, talk }),
     stopMessages: (requestId) => invoke("stop_messages", { requestId }),
   }
 }

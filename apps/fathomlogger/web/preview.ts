@@ -1099,7 +1099,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     setVoice: async (settings) => {
       if (settings.speaker && settings.speaker === settings.radio) throw "that speaker is the radio's sound card. Choose your own"
       // As if a voice sender ran, once there is something to hear.
-      bus = { ...bus, voice: settings.on ? { sending: "", vox: "off", microphone: true, problem: "" } : null }
+      bus = { ...bus, voice: settings.on ? { sending: "", vox: "off", microphone: true, problem: "", byHand: false, takesHand: true } : null }
       showBus()
       return (voice = { ...voice, ...settings })
     },
@@ -1135,9 +1135,10 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return text
     },
     sendMessage: async () => ({ kind: "refused", problem: "The preview sends nothing; messages go out from the window" }),
-    async armVox(on, renew) {
-      if (renew) return
-      bus = { ...bus, voice: { sending: "", vox: on ? "armed" : "off", microphone: true, problem: "" } }
+    async armVox(on, renew, _operator, byHand = false, talk = false) {
+      const was = bus.voice
+      if (renew && (!was?.byHand || was.vox === "off" || (was.vox === "open") === talk)) return
+      bus = { ...bus, voice: { sending: "", vox: renew ? (talk ? "open" : "armed") : on ? "armed" : "off", microphone: true, problem: "", byHand: renew || (on && byHand), takesHand: true } }
       showBus()
     },
     stopMessages: async () => false,

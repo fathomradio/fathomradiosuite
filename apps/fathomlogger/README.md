@@ -522,7 +522,14 @@ transmission into a dummy load.
   from the voice panel. It goes off when you switch it off, change the operator, band or
   mode, close the window, or lose the station or a sound card. It also goes off after an
   over of 90 seconds.
-- While it is armed this computer is silent: no replay, no monitor and no alert sounds,
+- **Arm the talk key** puts your microphone on the air while you hold a key, a foot pedal
+  that types a key, or **Hold to talk** on the screen. Choose the key in the voice panel.
+  Letting go unkeys, and so does another window in front, Esc, or a logger that hangs for
+  a second. The radio stays audible while the key is up. The logger's window must be in
+  front. This needs a station and a voice sender with API 1.27.
+- A foot pedal or a Stream Deck that types F1 to F8 sends those messages.
+- With `--monitor`, the voice sender plays a message on your headphones while it goes out.
+- While voice keying is armed, or the talk key is held, this computer is silent: no replay, no monitor and no alert sounds,
   since your microphone could send them. A receiver's own speaker could still key the
   radio, so use headphones.
 

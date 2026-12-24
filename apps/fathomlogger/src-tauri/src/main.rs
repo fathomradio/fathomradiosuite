@@ -887,16 +887,24 @@ fn arm_vox(
     on: bool,
     renew: bool,
     operator: String,
+    by_hand: bool,
+    talk: bool,
 ) -> Result<(), String> {
+    if talk && !link.bus().vox_on() {
+        // The speaker is silent before the microphone is on the air.
+        voice.hush(std::time::Duration::from_secs(1));
+        thread::sleep(std::time::Duration::from_millis(80));
+    }
     let how = if on && !renew {
         // This computer is silent first, or the microphone would send it.
         voice.hush(std::time::Duration::from_secs(3));
         thread::sleep(std::time::Duration::from_millis(150));
-        Some(voice.vox(&operator)?)
+        let arm = voice.vox(&operator)?;
+        Some(fathomlogger_ipc::VoxArm { by_hand, ..arm })
     } else {
         None
     };
-    let Some(arm) = link.bus().vox(on, how)? else {
+    let Some(arm) = link.bus().vox(on, how, talk)? else {
         return Ok(());
     };
     link.requests

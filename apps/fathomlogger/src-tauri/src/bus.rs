@@ -69,6 +69,9 @@ const RETRY: Duration = Duration::from_secs(2);
 /// How often to ask the station who is connected.
 const DIAGNOSTICS_EVERY: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(250);
+
+/// The same while a talk key is armed. Pressing and letting go must not wait.
+const HELD_TICK: Duration = Duration::from_millis(20);
 /// A spot leaves the list this long after it was last heard. The page can
 /// show fewer minutes, never more.
 pub const SPOT_WINDOW_MS: i64 = 60 * 60_000;
@@ -183,6 +186,10 @@ pub struct VoiceSender {
     /// The message that goes out now, or empty.
     pub sending: String,
     pub vox: VoxState,
+    /// It is armed for holding a key, not for speaking.
+    pub by_hand: bool,
+    /// It can be. Without this it must not be asked for.
+    pub takes_hand: bool,
     pub microphone: bool,
     pub problem: String,
 }
@@ -604,8 +611,14 @@ impl Bus {
 
     /// The arming, renewal or disarming of voice keying to send. `how` arms
     /// it, and without it what was armed is renewed. `None` when there is
-    /// nothing to renew.
-    pub fn vox(&mut self, on: bool, how: Option<VoxArm>) -> Result<Option<VoxArm>, String> {
+    /// nothing to renew. `talk` says that the talk key is held, when it was
+    /// armed for that.
+    pub fn vox(
+        &mut self,
+        on: bool,
+        how: Option<VoxArm>,
+        talk: bool,
+    ) -> Result<Option<VoxArm>, String> {
         if !on {
             self.vox = None;
             return Ok(Some(VoxArm::default()));
@@ -614,20 +627,37 @@ impl Bus {
             return Err("no voice sender is running".into());
         };
         let Some(arm) = how else {
-            let renewal = self.vox.clone().map(|arm| VoxArm { renew: true, ..arm });
+            let renewal = self.vox.clone().map(|arm| VoxArm {
+                renew: true,
+                talk: talk && arm.by_hand,
+                ..arm
+            });
             return Ok(renewal);
         };
         if !voice.microphone {
             return Err("the voice sender was started without a microphone".into());
         }
+        if arm.by_hand && !voice.takes_hand {
+            // An older one would let any sound key the radio.
+            return Err("the voice sender or the station is too old for a talk key".into());
+        }
         self.vox = Some(arm.clone());
         Ok(Some(arm))
     }
 
-    /// Whether a voice may key the radio now.
+    /// Whether sound at the microphone may go on the air now.
     pub fn vox_on(&self) -> bool {
         let voice = self.view.voice.as_ref();
-        voice.is_some_and(|v| v.vox != VoxState::Off)
+        voice.is_some_and(|v| match v.vox {
+            VoxState::Off => false,
+            VoxState::Armed => !v.by_hand,
+            VoxState::Open => true,
+        })
+    }
+
+    /// Whether a held key may key the radio, so requests must not wait.
+    fn by_hand(&self) -> bool {
+        self.vox.as_ref().is_some_and(|arm| arm.by_hand)
     }
 
     /// The sound cards the station plays to its radio on.
@@ -762,6 +792,8 @@ impl Bus {
                 self.view.voice = Some(VoiceSender {
                     sending: state.sending.clone(),
                     vox: state.vox,
+                    by_hand: state.by_hand,
+                    takes_hand: state.takes_hand,
                     microphone: state.microphone,
                     problem: state.problem.clone(),
                 });
@@ -1550,7 +1582,13 @@ pub fn run(
                         break;
                     }
                 }
-                let wait = if burst.is_some() { BURST_QUIET } else { TICK };
+                let wait = if burst.is_some() {
+                    BURST_QUIET
+                } else if lock(&bus).by_hand() {
+                    HELD_TICK
+                } else {
+                    TICK
+                };
                 let next = match others.next() {
                     Some(event) => Ok(Some(event)),
                     None => session.recv_timeout(wait),
@@ -2380,7 +2418,10 @@ mod tests {
             hang_ms: 900,
             ..VoxArm::default()
         };
-        assert!(bus.vox(true, Some(arm.clone())).is_err(), "nobody sends");
+        assert!(
+            bus.vox(true, Some(arm.clone()), false).is_err(),
+            "nobody sends"
+        );
         let mut state = fathomlogger_ipc::VoiceState {
             output: "rig out".into(),
             ..fathomlogger_ipc::VoiceState::default()
@@ -2391,22 +2432,54 @@ mod tests {
         };
         assert!(tell(&mut bus, &state, 1_000));
         assert_eq!(bus.station_out(), ["rig out"], "never played on here");
-        assert!(bus.vox(true, Some(arm.clone())).is_err(), "no microphone");
-        assert_eq!(bus.vox(true, None), Ok(None), "nothing to renew");
+        assert!(
+            bus.vox(true, Some(arm.clone()), false).is_err(),
+            "no microphone"
+        );
+        assert_eq!(bus.vox(true, None, false), Ok(None), "nothing to renew");
         state.microphone = true;
         tell(&mut bus, &state, 2_000);
-        assert_eq!(bus.vox(true, Some(arm.clone())), Ok(Some(arm.clone())));
+        assert_eq!(
+            bus.vox(true, Some(arm.clone()), false),
+            Ok(Some(arm.clone()))
+        );
         state.vox = VoxState::Armed;
         tell(&mut bus, &state, 3_000);
         assert!(bus.vox_on());
-        let renewal = bus.vox(true, None).unwrap().unwrap();
+        let renewal = bus.vox(true, None, false).unwrap().unwrap();
         assert!(renewal.renew && renewal.hang_ms == 900);
         assert!(!tell(&mut bus, &state, 9_000), "nothing new to show");
         assert!(!bus.expire(20_000) && bus.vox_on());
         assert!(bus.expire(25_000) && !bus.vox_on(), "the sender is gone");
         tell(&mut bus, &state, 26_000);
-        assert_eq!(bus.vox(true, None), Ok(None));
-        assert!(!bus.vox(false, None).unwrap().unwrap().on);
+        assert_eq!(bus.vox(true, None, false), Ok(None));
+        assert!(!bus.vox(false, None, false).unwrap().unwrap().on);
+
+        // Holding a key is asked for only where it is understood.
+        let hand = VoxArm {
+            by_hand: true,
+            ..arm
+        };
+        let tell = |bus: &mut Bus, takes_hand, vox, by_hand| {
+            let state = fathomlogger_ipc::VoiceState {
+                microphone: true,
+                takes_hand,
+                by_hand,
+                vox,
+                ..fathomlogger_ipc::VoiceState::default()
+            };
+            bus.apply(&SuiteEvent::VoiceState { state }, 1_000);
+        };
+        tell(&mut bus, false, VoxState::Off, false);
+        assert!(bus.vox(true, Some(hand.clone()), false).is_err());
+        tell(&mut bus, true, VoxState::Off, false);
+        assert!(!bus.vox(true, Some(hand), true).unwrap().unwrap().talk);
+        assert!(bus.by_hand() && bus.vox(true, None, true).unwrap().unwrap().talk);
+        // The radio is heard until the key is down.
+        tell(&mut bus, true, VoxState::Armed, true);
+        assert!(!bus.vox_on());
+        tell(&mut bus, true, VoxState::Open, true);
+        assert!(bus.vox_on());
     }
 
     #[test]
