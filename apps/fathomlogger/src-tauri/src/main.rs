@@ -38,6 +38,7 @@ use fathomlogger_core::{
     BulkFix, ContactEdit, ContestDefinition, EntryLine, ProfileEdit, QslRoute, QslSource,
     SyncTarget,
 };
+use fathomlogger_ipc::ChosenRadio;
 use fathomlogger_spots::{Hunt, OwnHunt};
 use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent, State};
@@ -314,6 +315,18 @@ fn live_leave(
     direct: bool,
 ) -> Result<(), String> {
     live.leave(&desk, direct)
+}
+
+/// Which radios this computer has, and the one the logger uses.
+#[tauri::command(async)]
+fn radios_look(radio: State<'_, Arc<ChosenRadio>>) -> fathomlogger_ipc::RadioChoices {
+    radio.look()
+}
+
+/// Use this radio from now on, or the usual station.
+#[tauri::command(async)]
+fn radios_choose(radio: State<'_, Arc<ChosenRadio>>, name: Option<String>) -> Result<(), String> {
+    radio.choose(name.as_deref())
 }
 
 #[tauri::command(async)]
@@ -1867,6 +1880,9 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .manage(desk.clone())
         .manage(link)
+        .manage(Arc::new(fathomlogger_ipc::chosen_radio(
+            path.with_file_name("radio.json"),
+        )))
         .manage(script::Script::open(
             path.with_file_name("alert-script.json"),
         ))
@@ -1982,7 +1998,7 @@ fn main() {
                 thread::sleep(std::time::Duration::from_millis(parks::EVERY_MS as u64));
                 fetch_parks(&parks);
             });
-            let addr = fathomlogger_ipc::station_addr();
+            let radio = Arc::clone(&handle.state::<Arc<ChosenRadio>>());
             let thread = thread::spawn(move || {
                 let log = desk.clone();
                 let panel = handle.clone();
@@ -1994,7 +2010,7 @@ fn main() {
                     }
                     items
                 };
-                bus::run(addr, bus, asked, desk, stop, health, |note| {
+                bus::run(&radio, bus, asked, desk, stop, health, |note| {
                     let _ = match note {
                         Note::View(view) => handle.emit("bus", view),
                         Note::Logged(said) => handle.emit("logged", said),
@@ -2040,6 +2056,8 @@ fn main() {
             live_look,
             live_join,
             live_leave,
+            radios_look,
+            radios_choose,
             screens_start,
             screens_stop,
             screens_view,

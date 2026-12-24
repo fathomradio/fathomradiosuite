@@ -15,14 +15,21 @@ use fathomlogger_core::{
 pub use fathom_ipc::diag::{ClockReport, ClockSource};
 pub use fathom_ipc::{
     derived_event_id, new_event_id, wsjtx, ActivityNotice, ApiVersion, AudioDirection, AudioMeta,
-    Bus, CatHealth, ClientReport, DecodeNotice, DecoderSetup, DecoderState, DraftRequest,
-    HealthItem, MapNotice, MessageKind, MessageRequest, MessageStop, PointRequest, QsoNotice,
-    RigHub, RigSnapshot, Server, Session, SpotNotice, StationLink, StationReport, SuiteEvent,
-    SuitePeer, VoiceState, VoxArm, VoxState, VERSION,
+    Bus, CatHealth, ChosenRadio, ClientReport, DecodeNotice, DecoderSetup, DecoderState,
+    DraftRequest, HealthItem, MapNotice, MessageKind, MessageRequest, MessageStop, PointRequest,
+    QsoNotice, RadioChoices, RadioReport, RadioState, RigHub, RigSnapshot, Server, Session,
+    SpotNotice, StationLink, StationReport, SuiteEvent, SuitePeer, VoiceState, VoxArm, VoxState,
+    VERSION,
 };
 
 pub fn station() -> std::io::Result<StationLink> {
     station_at(station_addr())
+}
+
+/// The radio that the operator chose, kept in `file`. The station the logger
+/// always used while none is.
+pub fn chosen_radio(file: std::path::PathBuf) -> ChosenRadio {
+    ChosenRadio::open(Some(file), SuitePeer::FathomLogger)
 }
 
 /// Where the station listens by default, on loopback.

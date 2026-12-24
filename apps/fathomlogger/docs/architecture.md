@@ -382,6 +382,7 @@ The CLI test decodes a Logged ADIF datagram and parses it with the ADIF crate. T
 
 `bus.rs` keeps the window's link to the station on loopback (`station_addr()`, 127.0.0.1:7311 by default). It connects at startup and retries every 2 s; without a station the window works as before and the peer dots stay muted. On the link it:
 
+- Follows the radio chosen under Settings → Radio when the station has several. The choice is kept in `radio.json` beside the logbook. While that radio's station is not running the window has no radio; it never takes the dial of another one. From the other radios' stations it takes only contacts, drafts and spots, and it asks them for nothing.
 - Stores each `qso_logged` through `Desk::ingest`, the same `ingest` and source keys as `fathomlogger listen`, so a replay or a contact also stored by `listen` leaves one record. The page hears `logged` and refreshes the log.
 - Sends `diagnostics_request` every 5 s, when the station speaks API 1.1, and shows the other clients in `StationReport::clients` as the top bar's peer dots. The station does not relay other clients' hellos, so this is how the window learns who is there.
 - Takes the dial from `rig_state` and staleness from `cat_health`. When a radio is open (`radio` is not `none`) and the reading is not stale, the entry line's frequency and mode come from it and become read-only; its owner gets the amber ring.

@@ -24,9 +24,9 @@ use fathomlogger_core::{
     Heard, Mode, UtcDate,
 };
 use fathomlogger_ipc::{
-    draft_evidence, spot_evidence, station_at, ApiVersion, DecodeNotice, DecoderSetup, HealthItem,
-    MapNotice, MessageKind, MessageRequest, MessageStop, PointRequest, Session, StationLink,
-    SuiteEvent, SuitePeer, VoxArm, VoxState,
+    draft_evidence, spot_evidence, station_at, ApiVersion, ChosenRadio, DecodeNotice, DecoderSetup,
+    HealthItem, MapNotice, MessageKind, MessageRequest, MessageStop, PointRequest, RadioReport,
+    RadioState, Session, StationLink, SuiteEvent, SuitePeer, VoxArm, VoxState,
 };
 use fathomlogger_spots::{Aggregator, Home, Hunted, Spot, SpotSource};
 use serde::Serialize;
@@ -1377,10 +1377,58 @@ impl Told {
     }
 }
 
-/// Keep a link to the station at `addr` until `stop` is set. Contacts from
+/// The stations of the radios that the logger does not use. Their apps report
+/// contacts, drafts and spots there, and none of them is to be missed. Nothing
+/// is ever asked of these stations.
+#[derive(Default)]
+struct Others(Vec<(SocketAddr, Session)>);
+
+impl Others {
+    /// Follow the radios that run besides `own`.
+    fn follow(&mut self, own: SocketAddr, radios: &[RadioReport]) {
+        let wanted: Vec<SocketAddr> = radios
+            .iter()
+            .filter(|r| !r.this && !matches!(r.state, RadioState::Off | RadioState::Unsure))
+            .filter_map(|r| r.station)
+            .filter(|at| *at != own && at.ip().is_loopback())
+            .collect();
+        self.0.retain(|(at, _)| wanted.contains(at));
+        for at in wanted {
+            if self.0.iter().all(|(known, _)| *known != at) {
+                if let Ok(StationLink::Live(session)) = station_at(at) {
+                    self.0.push((at, session));
+                }
+            }
+        }
+    }
+
+    /// The next thing that the log or the spot list takes.
+    fn next(&mut self) -> Option<SuiteEvent> {
+        let mut found = None;
+        self.0.retain_mut(|(_, session)| {
+            while found.is_none() {
+                match session.recv_timeout(Duration::from_millis(1)) {
+                    Ok(Some(
+                        event @ (SuiteEvent::QsoLogged { .. }
+                        | SuiteEvent::DraftRequest { .. }
+                        | SuiteEvent::Spot { .. }),
+                    )) => found = Some(event),
+                    // About the other radio, or an answer to nobody.
+                    Ok(Some(_)) => {}
+                    Ok(None) => break,
+                    Err(_) => return false,
+                }
+            }
+            true
+        });
+        found
+    }
+}
+
+/// Keep a link to the station of `radio` until `stop` is set. Contacts from
 /// other apps go into the logbook through `desk`. `notify` hears every change.
 pub fn run(
-    addr: SocketAddr,
+    radio: &ChosenRadio,
     bus: Arc<Mutex<Bus>>,
     requests: Receiver<Request>,
     desk: Arc<Desk>,
@@ -1388,7 +1436,6 @@ pub fn run(
     health: impl Fn(i64) -> Vec<HealthItem>,
     notify: impl Fn(Note),
 ) {
-    assert!(addr.ip().is_loopback(), "the station must be on loopback");
     let show = |bus: &mut Bus| {
         notify(Note::View(Box::new(bus.view().clone())));
         let decodes = bus.take_unsaid();
@@ -1396,8 +1443,20 @@ pub fn run(
             notify(Note::Decodes(decodes));
         }
     };
+    let mut last = radio.addr();
     while !stop.load(Ordering::Relaxed) {
-        if let Ok(StationLink::Live(mut session)) = station_at(addr) {
+        let chosen = radio.name();
+        let at = radio.station();
+        if at.as_ref().is_ok_and(|at| *at != last) {
+            // What was asked for was meant for the radio before.
+            while requests.try_recv().is_ok() {}
+        }
+        let link = at.ok().and_then(|at| {
+            last = at;
+            station_at(at).ok()
+        });
+        if let Some(StationLink::Live(mut session)) = link {
+            let mut others = Others::default();
             {
                 let mut b = lock(&bus);
                 b.set_connected(true);
@@ -1418,7 +1477,7 @@ pub fn run(
                 if !send_requests(&mut session, &requests) {
                     break;
                 }
-                if stop.load(Ordering::Relaxed) {
+                if stop.load(Ordering::Relaxed) || radio.name() != chosen {
                     let _ = session.send(&SuiteEvent::Bye {
                         client: CLIENT.into(),
                     });
@@ -1439,7 +1498,11 @@ pub fn run(
                     }
                 }
                 let wait = if burst.is_some() { BURST_QUIET } else { TICK };
-                let event = match session.recv_timeout(wait) {
+                let next = match others.next() {
+                    Some(event) => Ok(Some(event)),
+                    None => session.recv_timeout(wait),
+                };
+                let event = match next {
                     Ok(Some(event)) => event,
                     Ok(None) => {
                         let mut b = lock(&bus);
@@ -1452,6 +1515,9 @@ pub fn run(
                     }
                     Err(_) => break,
                 };
+                if let SuiteEvent::Diagnostics { report } = &event {
+                    others.follow(last, &report.radios);
+                }
                 if let Some(said) = desk.ingest(&event) {
                     notify(Note::Logged(said));
                 }
@@ -1487,7 +1553,7 @@ pub fn run(
         }
         // Absent or dropped: wait, but notice a stop quickly.
         let until = Instant::now() + RETRY;
-        while Instant::now() < until && !stop.load(Ordering::Relaxed) {
+        while Instant::now() < until && !stop.load(Ordering::Relaxed) && radio.name() == chosen {
             thread::sleep(TICK);
         }
     }
@@ -1551,6 +1617,8 @@ mod tests {
                 forwards: Vec::new(),
                 decoders: Vec::new(),
                 events: Vec::new(),
+                radios: Vec::new(),
+                second: None,
             }),
         }
     }
@@ -1915,6 +1983,10 @@ mod tests {
         session
     }
 
+    fn usual(addr: SocketAddr) -> ChosenRadio {
+        ChosenRadio::open(None, SuitePeer::FathomLogger).usual(addr)
+    }
+
     fn wait_for(notes: &Receiver<Note>, what: impl Fn(&Note) -> bool) -> Note {
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
@@ -1949,6 +2021,54 @@ mod tests {
     }
 
     #[test]
+    fn contacts_and_spots_at_another_radio_are_taken_and_nothing_else() {
+        let main = Server::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let second = Server::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let (own, at) = (main.local_addr().unwrap(), second.local_addr().unwrap());
+        let radio = |station, this, state| RadioReport {
+            station: Some(station),
+            this,
+            state,
+            ..RadioReport::default()
+        };
+        let list = |state| {
+            [
+                radio(own, true, RadioState::Receives),
+                radio(at, false, state),
+            ]
+        };
+        let answers = thread::spawn(move || {
+            let mut station = welcome(&second);
+            station.send(&rig("rigctld", 7_030_000)).unwrap();
+            station
+                .send(&spot("K1ABC", 7_030_000, desk::now_ms()))
+                .unwrap();
+            station
+        });
+        let mut others = Others::default();
+        others.follow(own, &list(RadioState::Off));
+        assert!(others.0.is_empty());
+        others.follow(own, &list(RadioState::Receives));
+        // Once, however often it is listed.
+        others.follow(own, &list(RadioState::Receives));
+        assert_eq!(others.0.len(), 1);
+        let station = answers.join().unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        let got = loop {
+            assert!(Instant::now() < until, "no event");
+            if let Some(event) = others.next() {
+                break event;
+            }
+        };
+        assert!(matches!(got, SuiteEvent::Spot { .. }), "{got:?}");
+        assert!(others.next().is_none());
+        drop(station);
+        thread::sleep(Duration::from_millis(50));
+        assert!(others.next().is_none());
+        assert!(others.0.is_empty());
+    }
+
+    #[test]
     fn the_link_stores_contacts_shows_peers_and_sends_only_what_the_page_asks() {
         let dir = std::env::temp_dir().join(format!("fathomlogger-bus-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1965,7 +2085,7 @@ mod tests {
             thread::spawn(move || {
                 let own = desk.clone();
                 run(
-                    addr,
+                    &usual(addr),
                     bus,
                     asked,
                     desk,

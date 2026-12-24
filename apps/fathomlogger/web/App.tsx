@@ -1,5 +1,5 @@
 import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
-import { Button, cn } from "@fathom/ui"
+import { Button, cn, RadioPicker } from "@fathom/ui"
 import { ALL_COUNT, countedText, PLACES, readCounted, saveCounted, type PlaceFrom } from "./counted.ts"
 import { inOrder, readLayout, saveLayout, type Layout, type SortBy } from "./columns.ts"
 import { gridTime, noteGrid, readGrids } from "./gridlog.ts"
@@ -2374,6 +2374,7 @@ export function App({ backend }: { backend: Backend }) {
                   ? `Owned by ${bus.owner}${bus.rig ? `, ${formatFrequency(bus.rig.freqHz)} MHz ${bus.rig.mode}${bus.rig.stale ? " (not answering)" : ""}` : ""}. The logger never keys it.`
                   : "None. The station has no radio open."}
             </p>
+            <RadioPicker className="mb-6" field={FIELD} look={backend.radiosLook} choose={backend.radiosChoose} />
             <h3 className="mb-2 text-sm font-medium">Spots</h3>
             <label className="mb-6 flex items-center gap-2 text-sm">
               <input

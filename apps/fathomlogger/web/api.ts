@@ -3,6 +3,8 @@
 // browser (the dev server or the UI tests) the page uses a preview log that
 // lives in memory and says so on screen.
 
+import type { RadioChoices } from "@fathom/ui"
+
 import type { Clip, Play, VoiceEdit, VoiceMessage, VoiceProfile, VoiceView } from "./voice.ts"
 import type { Counted } from "./counted.ts"
 import type { AppFacts } from "./support.ts"
@@ -813,6 +815,10 @@ export interface Backend {
   liveLeave(direct: boolean): Promise<void>
   /** Show the map and the spots on other screens, at this address of this computer. */
   screensStart(address: string): Promise<void>
+  /** The radios of this computer, and the one the logger uses. */
+  radiosLook(): Promise<RadioChoices>
+  /** Null is the usual station. */
+  radiosChoose(name: string | null): Promise<void>
   screensStop(): Promise<void>
   /** Null while it is off. */
   screensView(): Promise<ScreensView | null>
@@ -1110,6 +1116,8 @@ async function tauriBackend(): Promise<Backend> {
     liveJoin: (join) => invoke("live_join", { join }),
     liveLeave: (direct) => invoke("live_leave", { direct }),
     screensStart: (address) => invoke("screens_start", { address }),
+    radiosLook: () => invoke("radios_look"),
+    radiosChoose: (name) => invoke("radios_choose", { name }),
     screensStop: () => invoke("screens_stop"),
     screensView: () => invoke("screens_view"),
     screensAddresses: () => invoke("screens_addresses"),
