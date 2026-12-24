@@ -50,7 +50,7 @@ React 19, Vite 8, Tailwind CSS v4, IBM Plex Sans and IBM Plex Mono, Radix, and L
 | Package | Role |
 | --- | --- |
 | `@fathom/theme` | System, Deep (`data-theme="deep"`), Night, and Daylight, and the design tokens. |
-| `@fathom/ui` | Shared controls and layout tokens. |
+| `@fathom/ui` | Shared controls and layout tokens, and a reader for a manual inside an app: `articles` takes a README apart, and `Manual` shows it with a search and the last reading position. |
 | `@fathom/waterfall` | WebGL2 waterfall. WebGPU is an optional probe with the same history layout. |
 | `@fathom/map` | FathomMap, offline. Maidenhead cells, range and bearing, short and long paths, the greyline, and a keyboard-accessible station list. `@fathom/map/geo` and `@fathom/map/stations` need no DOM. See [its README](packages/map/README.md). |
 

@@ -60,3 +60,5 @@ jobs:
         run: npm run test -w @fathom/waterfall
       - name: Map geometry and station list
         run: npm run test -w @fathom/map
+      - name: Interface tests
+        run: npm run test -w @fathom/ui

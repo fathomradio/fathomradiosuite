@@ -34,7 +34,7 @@ Decided on 2026-12-24: layers use public domain data only, such as the US Census
 - [x] **M022** Submit an explicit pointing request for a map position to the station owner. Selection alone must never move equipment. The station owner answers it on the station panel.
 - [ ] **M023** Share auto, specific and mixed band and mode filters, phone and digital groups, propagation, live versus historical data and award scope across map, statistics and markers.
 - [ ] **M024** Offer a seasonal December countdown, local departure time, moving gift route, next stop, total, recentering, stop geography and holiday greeting.
-- [ ] **M025** Edit grid-state, band, mode, path and overlay colors, preview changes through translucent controls and restore defaults. Progress: line, night, cell, band, mode, path and overlay colors can be edited with each change shown at once, and restored, in FathomLogger and FathomDigital. The map package has a see-through panel for these controls that lies over the map. Open: the panel in both apps.
+- [x] **M025** Edit grid-state, band, mode, path and overlay colors, preview changes through translucent controls and restore defaults. Progress: line, night, cell, band, mode, path and overlay colors can be edited with each change shown at once, and restored, in FathomLogger and FathomDigital. The map package has a see-through panel for these controls that lies over the map. Both apps can put the controls over the map.
 
 ## Propagation and local context
 
