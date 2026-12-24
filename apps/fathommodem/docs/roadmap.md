@@ -1,5 +1,12 @@
 # FathomModem roadmap
 
+## Where things stand
+
+On 2026-12-24.
+
+- **To build:** nothing. Extra parity on request was measured and left out.
+- **Needs radios:** a trial of version 4 of the on-air format, and the other checks in [#78](https://github.com/fathomradio/fathommodem/issues/78). Until then version 3 stays the default.
+
 ## Transfer recovery and link quality
 
 Follow [the implementation issue](https://github.com/fathomradio/fathommodem/issues/37), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite integration plan](https://github.com/fathomradio/fathom/issues/26). These features are built and tested on the channel simulator. A trial of version 4 on the air is left.
@@ -57,7 +64,7 @@ On-air format version 4 will carry resumable connected sessions, extra parity on
 
 ## Suite milestones
 
-The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. These are planned outcomes. Each wave links to its acceptance checklist.
+The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. Waves 4 and 6 are finished. Each wave links to its acceptance checklist.
 
 Track [foundation adoption](https://github.com/fathomradio/fathommodem/issues/22). Preserve loopback command, data, KISS and JSON ports 8300–8303. Digital owns operator messaging.
 
