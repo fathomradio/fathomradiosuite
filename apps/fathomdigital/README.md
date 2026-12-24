@@ -247,6 +247,8 @@ Turn on **Frequencies on the air above the waterfall** in Settings to read the s
 
 `--depth fast` suits a slow computer and misses some of the weakest signals. `deep` takes two to three times as long as `normal` and reads a little more of the weakest FT8. A call in `<brackets>` was sent as a short code. It reads `<...>` until the whole call has been heard.
 
+A receiver that passes more than the usual 3 kHz can be read further up. `--up-to 9000` looks for signals up to 9 kHz above the dial. In the window, choose 6000 or 9000 Hz under **Show up to** in Settings, and the waterfall and the decoder both go that far. The audio must bring it: at 12000 samples a second it ends below 6 kHz. Looking up to 9 kHz takes about three times as long. You still send between 100 and 3900 Hz, so to answer a station further up, tune the radio to bring it to your place first.
+
 ### Help inside the app
 
 **Help** in the window shows these parts of the manual, one for each mode and task, with a search over all of them. It opens again where you stopped reading, works without a network and always matches the version you run.

@@ -19,6 +19,8 @@ pub(crate) struct FtOptions {
     pub depth: Depth,
     /// Lowest tone of what `encode` makes.
     pub base_hz: f64,
+    /// How far up to look. Below 3500 Hz nothing changes.
+    pub top_hz: f64,
 }
 
 impl FtOptions {
@@ -36,6 +38,7 @@ impl FtOptions {
             mode,
             depth: Depth::default(),
             base_hz: USUAL_HZ,
+            top_hz: 0.0,
         };
         let mut rest = Vec::new();
         let mut args = args.iter();
@@ -50,6 +53,13 @@ impl FtOptions {
                 "--depth" => {
                     options.depth =
                         Depth::named(value()?).ok_or("--depth is fast, normal or deep")?;
+                }
+                "--up-to" => {
+                    options.top_hz = value()?
+                        .parse()
+                        .ok()
+                        .filter(|hz| (1_000.0..=9_000.0).contains(hz))
+                        .ok_or("--up-to is a frequency from 1000 to 9000 Hz")?;
                 }
                 "--center" => {
                     let center: f64 = value()?
@@ -85,8 +95,10 @@ pub(crate) struct FtReader {
 
 impl FtReader {
     pub(crate) fn new(options: FtOptions, live: bool) -> Self {
+        let mut periods = PeriodReader::new(options.mode, options.depth, live);
+        periods.set_top(options.top_hz);
         Self {
-            periods: PeriodReader::new(options.mode, options.depth, live),
+            periods,
             file: (!live).then_some(0),
         }
     }

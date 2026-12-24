@@ -7,6 +7,10 @@ import { REGIONS, type Region } from "./plan.ts"
 import { AGES_MIN, type Units } from "./stations.ts"
 
 /** What a mode keeps for itself: where to listen, and how the waterfall looks. */
+/** How far up the waterfall goes. The last ones are for FT8 and FT4 with a wide receiver, which are also read that far. */
+export const TOPS_HZ = [3000, 4000, 6000, 9000]
+export const topsOf = (mode: string) => TOPS_HZ.filter((hz) => hz <= 4000 || isPeriods(mode))
+
 const OWN = ["centerHz", "reverse", "topHz", "floorDb", "spanDb"] as const
 type Own = Pick<Settings, (typeof OWN)[number]>
 
@@ -210,7 +214,7 @@ export function parseSettings(raw: string | null): Settings {
   const ownOf = (o: Partial<Record<keyof Own, unknown>>): Own => ({
     centerHz: typeof o.centerHz === "number" && o.centerHz >= 100 && o.centerHz <= 3900 ? o.centerHz : DEFAULTS.centerHz,
     reverse: o.reverse === true,
-    topHz: o.topHz === 4000 ? 4000 : 3000,
+    topHz: TOPS_HZ.includes(o.topHz as number) ? (o.topHz as number) : DEFAULTS.topHz,
     floorDb: FLOORS_DB.includes(o.floorDb as number) ? (o.floorDb as number) : DEFAULTS.floorDb,
     spanDb: SPANS_DB.includes(o.spanDb as number) ? (o.spanDb as number) : DEFAULTS.spanDb,
   })
@@ -294,7 +298,9 @@ export function changed(old: Settings, next: Partial<Settings>): Settings {
   const kept = Object.fromEntries(OWN.map((key) => [key, old[key]])) as Own
   const sounds = { ...old.sounds, [hasOwnSound(old) ? old.mode : SHARED]: soundOf(old) }
   const sound = sounds[next.mode] ?? sounds[SHARED] ?? soundOf(old)
-  return { ...old, ...modeChange(next.mode), ...old.own[next.mode], ...sound, ...next, sounds, own: { ...old.own, [old.mode]: kept } }
+  const now = { ...old, ...modeChange(next.mode), ...old.own[next.mode], ...sound, ...next, sounds, own: { ...old.own, [old.mode]: kept } }
+  // Only some modes go as far up as others.
+  return { ...now, topHz: Math.min(now.topHz, Math.max(...topsOf(next.mode))) }
 }
 
 /** The mode in use does not share its sound with the others. */
@@ -334,7 +340,7 @@ export const NO_ORDER: FaxOrder = { order: 0, start: null }
 /** `clockMs` is not kept: a clock is set sooner or later. */
 export function readingOf(s: Settings, clockMs = 0, dialHz: number | null = null, fax: FaxOrder = NO_ORDER): Reading {
   if (s.mode === "find_psk" || s.mode === "find_rtty") return { kind: s.mode }
-  if (isPeriods(s.mode)) return { kind: "periods", mode: s.mode, depth: s.depth, clock_ms: clockMs, focus_hz: s.centerHz - PERIOD[s.mode]!.widthHz / 2 }
+  if (isPeriods(s.mode)) return { kind: "periods", mode: s.mode, depth: s.depth, clock_ms: clockMs, focus_hz: s.centerHz - PERIOD[s.mode]!.widthHz / 2, top_hz: s.topHz > 4000 ? s.topHz : null }
   if (isBroadcast(s.mode)) return { kind: "broadcast", mode: s.mode, center_hz: Math.min(3800, Math.max(200, s.centerHz)), reverse: s.reverse }
   if (s.mode === "pocsag") return { kind: "pages" }
   if (s.mode === "sstv") return { kind: "pictures" }

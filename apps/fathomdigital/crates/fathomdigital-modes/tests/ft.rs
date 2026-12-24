@@ -212,6 +212,42 @@ fn a_crowded_period_and_signals_on_top_of_each_other_are_read() {
 }
 
 #[test]
+fn a_wide_receiver_is_read_up_to_9_khz_and_only_when_asked() {
+    let rate = SampleRate::new(24_000).unwrap();
+    for (mode, count, least) in [(FtMode::Ft8, 80, 78), (FtMode::Ft4, 54, 52)] {
+        let step = 8_700.0 / f64::from(count);
+        let place = |n: i32| 150.0 + step * f64::from(n);
+        let signals: Vec<Signal> = (0..count)
+            .map(|n| {
+                // Down to 7 dB below the strongest place of the noise, and up
+                // Up to half a second off the clock.
+                let snr = -14.0 + f64::from(n * 7 % 24);
+                let start = f64::from(n * 5 % 11) * 0.1;
+                signal(&format!("K1ABC K1ABD EM{n:02}"), snr, place(n), start)
+            })
+            .collect();
+        let audio = period(mode, rate, 90_210, &signals);
+        let mut wide = PeriodDecoder::new(mode);
+        wide.set_top(9_000.0);
+        let found = wide.decode(&audio, rate, &mut CallBook::default());
+        let mut good = 0;
+        for d in &found {
+            let n = signals.iter().position(|s| s.text == d.text);
+            let n = n.unwrap_or_else(|| panic!("{} was never sent", d.text));
+            good += 1;
+            assert!(
+                (f64::from(d.freq_hz) - place(n as i32)).abs() < 0.5,
+                "{d:?}"
+            );
+            assert!((f64::from(d.dt_s) + 0.5 - signals[n].start_s).abs() < 0.05);
+        }
+        assert!(good >= least, "{}: {good} of {count}", mode.id());
+        let usual = read(mode, &audio, rate);
+        assert!(!usual.is_empty() && usual.iter().all(|d| d.freq_hz <= 3_501.0));
+    }
+}
+
+#[test]
 fn every_usual_rate_and_an_early_or_late_start_are_read() {
     for mode in FtMode::ALL {
         for hz in [8_000, 11_025, 44_100, 48_000] {

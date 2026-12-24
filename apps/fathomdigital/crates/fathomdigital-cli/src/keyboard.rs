@@ -27,7 +27,7 @@ usage: fathomdigital decode FILE.wav [--find [rtty|psk] | MODE OPTIONS]
 pub(crate) const MODE_USAGE: &str =
     "mode options: [--mode rtty-45] [--shift 170] [--center 2210] [--reverse]
               --mode psk31|qpsk31|... [--center 1000] [--reverse]
-              --mode ft8|ft4 [--depth fast|normal|deep], and [--center 1525] for encode
+              --mode ft8|ft4 [--depth fast|normal|deep] [--up-to 9000], and [--center 1525] for encode
               --mode sitor-b [--center 1700] [--reverse], to receive only
               --mode navtex [--center 1700] [--reverse] [--messages FOLDER], to receive only
               --mode pocsag [--as numeric|text], to receive only

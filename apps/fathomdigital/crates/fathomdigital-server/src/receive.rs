@@ -44,6 +44,8 @@ const POLL: Duration = Duration::from_millis(20);
 const LINES: u32 = 12;
 /// Highest audio frequency shown.
 const TOP_HZ: f32 = 4_000.0;
+/// The most a wide receiver can be shown and read of.
+const WIDEST_HZ: f64 = 9_000.0;
 /// Range of a spectrum line, around the noise floor.
 const BELOW_FLOOR_DB: f32 = 6.0;
 const ABOVE_FLOOR_DB: f32 = 54.0;
@@ -115,6 +117,9 @@ pub enum Reading {
         /// Lowest tone of the signals to look closer at, in audio hertz.
         #[serde(default)]
         focus_hz: Option<f64>,
+        /// How far up to look, for a receiver wider than the usual 4 kHz.
+        #[serde(default)]
+        top_hz: Option<f64>,
     },
     /// POCSAG pages at any speed. There is no way to send them.
     Pages,
@@ -408,6 +413,8 @@ pub struct Ear {
     /// What the test signals are to be.
     test: String,
     spectrum: Option<Lines>,
+    /// How far up the lines go.
+    top_hz: f32,
     peak: f32,
     /// What the decoders hear is this much louder than what came in.
     gain: f32,
@@ -434,6 +441,7 @@ impl Ear {
             reader: reader(reading, &mut out)?,
             test: test_mode(reading),
             spectrum: None,
+            top_hz: shown_of(reading),
             peak: 0.0,
             gain: 1.0,
             until_level: 0,
@@ -459,12 +467,15 @@ impl Ear {
                 depth,
                 clock_ms,
                 focus_hz,
+                top_hz,
             },
         ) = (&mut self.reader, reading)
         {
             // Another place is no reason to lose the period that runs.
             if ft.id() == mode && clock == clock_ms && Depth::named(depth) == Some(*looks) {
+                self.top_hz = top_of(*top_hz)?;
                 periods.set_focus(*focus_hz);
+                periods.set_top(top_hz.unwrap_or(0.0));
                 return Ok(());
             }
         }
@@ -498,6 +509,7 @@ impl Ear {
         self.reader = reader;
         self.too_slow = None;
         self.test = test_mode(reading);
+        self.top_hz = shown_of(reading);
         self.out.extend(first);
         Ok(())
     }
@@ -709,9 +721,9 @@ impl Ear {
         if self
             .spectrum
             .as_ref()
-            .is_none_or(|lines| lines.rate != rate)
+            .is_none_or(|lines| lines.rate != rate || lines.top_hz != self.top_hz)
         {
-            self.spectrum = Lines::new(rate);
+            self.spectrum = Lines::new(rate, self.top_hz);
         }
         if let Some(lines) = &mut self.spectrum {
             lines.push(samples, &mut self.out);
@@ -719,9 +731,28 @@ impl Ear {
     }
 }
 
+/// How far up to show a receiver that is read to `hz`.
+fn top_of(hz: Option<f64>) -> Result<f32, String> {
+    match hz {
+        Some(hz) if !(1_000.0..=WIDEST_HZ).contains(&hz) => Err(format!(
+            "look up to a place between 1000 and {WIDEST_HZ} Hz"
+        )),
+        hz => Ok(TOP_HZ.max(hz.unwrap_or(0.0) as f32)),
+    }
+}
+
+/// The same for anything that is read. Only the periods can be wide.
+fn shown_of(reading: &Reading) -> f32 {
+    match reading {
+        Reading::Periods { top_hz, .. } => top_of(*top_hz).unwrap_or(TOP_HZ),
+        _ => TOP_HZ,
+    }
+}
+
 /// The spectrum of the last few tenths of a second, several times a second.
 struct Lines {
     rate: SampleRate,
+    top_hz: f32,
     plan: Spectrum,
     window: Vec<f32>,
     fresh: usize,
@@ -731,14 +762,15 @@ struct Lines {
 }
 
 impl Lines {
-    fn new(rate: SampleRate) -> Option<Self> {
+    fn new(rate: SampleRate, top_hz: f32) -> Option<Self> {
         // About 3 Hz a bin, enough to tell two PSK31 signals apart.
         let len = (rate.hz() as usize / 4).next_power_of_two();
         let plan = Spectrum::new(len).ok()?;
         let bins = plan.bin_count();
-        let shown = (TOP_HZ * len as f32 / rate.hz() as f32) as usize;
+        let shown = (top_hz * len as f32 / rate.hz() as f32) as usize;
         Some(Self {
             rate,
+            top_hz,
             plan,
             window: Vec::with_capacity(2 * len),
             fresh: 0,
@@ -812,6 +844,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
             depth,
             clock_ms,
             focus_hz,
+            top_hz,
         } => {
             let ft = ft_mode(mode).ok_or_else(|| format!("{mode} has no periods"))?;
             let depth = Depth::named(depth).ok_or("the depth is fast, normal or deep")?;
@@ -821,6 +854,8 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
             let mut periods = PeriodReader::new(ft, depth, true);
             periods.set_early(true);
             periods.set_focus(*focus_hz);
+            top_of(*top_hz)?;
+            periods.set_top(top_hz.unwrap_or(0.0));
             Reader::Periods(ft, *clock_ms, depth, periods)
         }
         Reading::Broadcast {
@@ -1982,6 +2017,7 @@ mod tests {
             depth: "fast".into(),
             clock_ms: 0,
             focus_hz: None,
+            top_hz: None,
         };
         let (_receiver, news) = start(Source::File { path: path.clone() }, &reading);
         let all = until(&news, |h| matches!(h, Heard::Ended { .. }));
@@ -2313,6 +2349,7 @@ mod tests {
                 depth: "normal".into(),
                 clock_ms,
                 focus_hz: Some(1_000.0),
+                top_hz: None,
             };
             assert!(Ear::new(&reading(60_000)).is_err());
             let mut ear = Ear::new(&reading(clock_ms)).unwrap();
@@ -2368,6 +2405,28 @@ mod tests {
             }
             ear.change(&near).unwrap();
             assert!(ear.take().is_empty());
+            // Nor does looking further up, as far as it goes.
+            let up_to = |hz| Reading::Periods {
+                mode: mode.id().into(),
+                depth: "normal".into(),
+                clock_ms,
+                focus_hz: None,
+                top_hz: Some(hz),
+            };
+            ear.change(&up_to(9_000.0)).unwrap();
+            assert!(ear.take().is_empty());
+            assert!(ear.change(&up_to(9_001.0)).is_err());
+            let wide = SampleRate::HZ_48K;
+            ear.push_at(&vec![0.1; 48_000], wide, noon + 60_000)
+                .unwrap();
+            let lines = ear.take().into_iter().filter_map(|h| match h {
+                Heard::Line {
+                    levels, hz_per_bin, ..
+                } => Some(levels.len() as f32 * hz_per_bin),
+                _ => None,
+            });
+            let tops: Vec<f32> = lines.collect();
+            assert!(!tops.is_empty() && tops.iter().all(|hz| (hz - 9_000.0).abs() < 10.0));
             // Their marks go when something else is read.
             ear.change(&Reading::FindPsk).unwrap();
             let lost: Vec<Heard> = [4, 5, 6].map(|id| Heard::Lost { id }).into();

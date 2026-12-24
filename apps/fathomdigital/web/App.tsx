@@ -9,7 +9,7 @@ import { clockOff, EMPTY, hear, frameAbout, howText, isCq, khz, rawHex, rowLine,
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { isBpsk, widthOf, DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
+import { topsOf, isBpsk, widthOf, DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { HelpPanel } from "./HelpPanel.tsx"
 import { MailPanel } from "./MailPanel.tsx"
@@ -887,8 +887,7 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
       </div>
       <label className={row}>Show up to
         <select className={cn(FIELD, "w-56")} value={settings.topHz} onChange={(e) => onSettings({ topHz: Number(e.target.value) })}>
-          <option value={3000}>3000 Hz</option>
-          <option value={4000}>4000 Hz</option>
+          {topsOf(settings.mode).map((hz) => <option key={hz} value={hz}>{hz} Hz</option>)}
         </select>
       </label>
       <label className={row}>Waterfall colors

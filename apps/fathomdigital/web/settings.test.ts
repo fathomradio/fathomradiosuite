@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, passChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, sourceOf, whyNotSend, type Settings } from "./settings.ts"
+import { topsOf, changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, passChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, sourceOf, whyNotSend, type Settings } from "./settings.ts"
 
 test("stored settings come back, and anything odd is the default", () => {
   assert.deepEqual(parseSettings(null), DEFAULTS)
@@ -23,7 +23,7 @@ test("a choice becomes what the receiver is asked for", () => {
   assert.deepEqual(readingOf(DEFAULTS), { kind: "find_psk" })
   assert.deepEqual(readingOf({ ...DEFAULTS, mode: "packet-300" }), { kind: "packet", mode: "packet-300", center_hz: null })
   assert.deepEqual(readingOf(changed(DEFAULTS, { mode: "bpsk-1200" })), { kind: "packet", mode: "bpsk-1200", center_hz: 1500 })
-  assert.deepEqual(readingOf({ ...DEFAULTS, mode: "ft4", depth: "fast" }), { kind: "periods", mode: "ft4", depth: "fast", clock_ms: 0, focus_hz: DEFAULTS.centerHz - (4 * 12000) / 576 / 2 })
+  assert.deepEqual(readingOf({ ...DEFAULTS, mode: "ft4", depth: "fast" }), { kind: "periods", mode: "ft4", depth: "fast", clock_ms: 0, focus_hz: DEFAULTS.centerHz - (4 * 12000) / 576 / 2, top_hz: null })
   assert.deepEqual(readingOf({ ...DEFAULTS, mode: "rtty-45", centerHz: 2210 }), { kind: "one", mode: "rtty-45", center_hz: 2210, shift_hz: null, reverse: false })
 })
 
@@ -59,7 +59,7 @@ test("pages are received and never sent", () => {
 
 test("a clock that is wrong moves the periods and only their messages", () => {
   const s = { ...DEFAULTS, mode: "ft8", output: { kind: "default" as const } }
-  assert.deepEqual(readingOf(s, -1400), { kind: "periods", mode: "ft8", depth: "normal", clock_ms: -1400, focus_hz: s.centerHz - 25 })
+  assert.deepEqual(readingOf(s, -1400), { kind: "periods", mode: "ft8", depth: "normal", clock_ms: -1400, focus_hz: s.centerHz - 25, top_hz: null })
   assert.equal(orderOf(s, "CQ K1ABC FN31", -1400)!.clock_ms, -1400)
   assert.equal(orderOf({ ...s, mode: "psk31" }, "CQ", -1400)!.clock_ms, 0)
   assert.deepEqual(periodAt("ft8", 15000, 0), { turn: "odd", part: 0, secondsLeft: 15 })
@@ -132,4 +132,15 @@ test("a followed pass changes the mode and gives it back", () => {
   assert.equal(passChange({ ...up, running: false }, null)?.running, false)
   // The next pass begins before the last one was told to be over.
   assert.equal(passChange(up, { id: "p2", mode: "sstv" })?.mode, "ft8")
+})
+
+test("only FT8 and FT4 go above 4000 Hz, and are read as far as they are shown", () => {
+  assert.deepEqual([topsOf("ft4"), topsOf("psk31")], [[3000, 4000, 6000, 9000], [3000, 4000]])
+  const wide = changed({ ...DEFAULTS, mode: "ft8" }, { topHz: 9000 })
+  assert.equal((readingOf(wide) as { top_hz: number }).top_hz, 9000)
+  const psk = changed(wide, { mode: "psk31" })
+  assert.equal(psk.topHz, 4000)
+  assert.equal(changed(psk, { mode: "ft8" }).topHz, 9000)
+  assert.equal(parseSettings('{"topHz":9000}').topHz, 9000)
+  assert.equal(parseSettings('{"topHz":12000}').topHz, 3000)
 })

@@ -17,7 +17,7 @@ export type Reading =
   | { kind: "fax"; order: number; start: { ioc: number; lpm: number } | null }
   /** Another place of the dial starts over. */
   | { kind: "time"; dial_hz: number | null }
-  | { kind: "periods"; mode: string; depth: Depth; clock_ms: number; /** Lowest tone of the signals to look closer at. */ focus_hz: number }
+  | { kind: "periods"; mode: string; depth: Depth; clock_ms: number; /** Lowest tone of the signals to look closer at. */ focus_hz: number; /** How far up to look, for a wide receiver. */ top_hz: number | null }
   | { kind: "broadcast"; mode: string; center_hz: number | null; reverse: boolean }
 
 export type Depth = "fast" | "normal" | "deep"

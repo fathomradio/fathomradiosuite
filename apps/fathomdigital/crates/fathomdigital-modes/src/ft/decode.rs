@@ -22,6 +22,10 @@ const SLOW: usize = 32;
 /// When a transmission starts in its period.
 pub const START_S: f64 = 0.5;
 
+/// Lowest and highest place of a signal's lowest tone, unless told otherwise.
+const USUAL_HZ: (f64, f64) = (100.0, 3_500.0);
+const USUAL_WIDTH_HZ: f64 = USUAL_HZ.1 - USUAL_HZ.0;
+
 /// How hard to look.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Depth {
@@ -66,7 +70,9 @@ impl Depth {
         Look {
             from_hz,
             to_hz,
-            candidates: self.candidates(),
+            // As many for each hertz, however wide.
+            candidates: (self.candidates() as f64 * ((to_hz - from_hz) / USUAL_WIDTH_HZ).max(1.0))
+                as usize,
             lags: 2,
             least_score: LEAST_SCORE,
             least_known: least_known(mode),
@@ -157,8 +163,8 @@ impl PeriodDecoder {
         Self {
             mode,
             depth: Depth::default(),
-            from_hz: 100.0,
-            to_hz: 3_500.0,
+            from_hz: USUAL_HZ.0,
+            to_hz: USUAL_HZ.1,
             focus_hz: None,
             plans: Transforms::default(),
             code: Decoder::default(),
@@ -178,6 +184,11 @@ impl PeriodDecoder {
     pub fn set_range(&mut self, from_hz: f64, to_hz: f64) {
         self.from_hz = from_hz.clamp(0.0, 11_000.0);
         self.to_hz = to_hz.clamp(self.from_hz, 11_000.0);
+    }
+
+    /// Look for signals up to `hz`, and never less far than usual.
+    pub fn set_top(&mut self, hz: f64) {
+        self.set_range(self.from_hz, hz.max(USUAL_HZ.1));
     }
 
     /// Look closer at signals whose lowest tone is within [`FOCUS_HZ`] of this,
