@@ -13,14 +13,19 @@ Everything the suite needs to receive, decode, send, log and show a map is on th
 | FathomLogger | DX cluster | The cluster you enter | Your call, and the spots you send |
 | FathomLogger | Alerts on a phone | Pushover or ntfy | The words of the alert |
 | FathomLogger | Space weather, aurora and the picture of the sun | NOAA | Nothing about you |
+| FathomLogger | New versions | GitHub | Nothing about you |
 | FathomSatellite, its local app | Orbital elements and transmitters | CelesTrak, AMSAT, SatNOGS, or an address you add | Your account where one is needed |
 | FathomSatellite, its local app | Announcements on a phone | The address you enter | The words of the announcement |
+| FathomSatellite, its local app | New versions | GitHub | Nothing about you |
 | FathomCW | Reports of what was heard | PSK Reporter | Your call and grid, and the stations heard |
+| FathomCW | New versions | GitHub | Nothing about you |
+| FathomDigital | New versions | GitHub | Nothing about you |
 
-FathomDigital, FathomModem, FathomSDR and the station ask nothing on the internet. Audio, decoder copies and other devices are held to this computer and private networks. A [private network tool](private-network.md) that the operator adds may itself use the internet.
+FathomModem, FathomSDR and the station ask nothing on the internet. Audio, decoder copies and other devices are held to this computer and private networks. A [private network tool](private-network.md) that the operator adds may itself use the internet.
 
 ## Without it
 
 - FathomLogger has one switch, **Keep off the internet**, under **Settings**, **Going offline**. **Check this computer…** beside it says what is already kept here before a park or a field day. Contacts wait in the log and are sent once when the switch is off again.
 - FathomSatellite has **Work offline** under **Downloads**. Passes are worked out from the elements that are kept.
-- FathomCW goes on as before. Reports to PSK Reporter are its only feature that needs the internet.
+- FathomCW goes on as before. Only reports to PSK Reporter and the look for new versions need the internet.
+- FathomDigital goes on as before. Only the look for new versions needs the internet.

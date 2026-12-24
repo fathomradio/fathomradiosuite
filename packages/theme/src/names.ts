@@ -34,3 +34,5 @@ const LABELS: Partial<Record<ThemeName, string>> = {
 }
 
 export const themeLabel = (name: ThemeName) => LABELS[name] ?? name[0]!.toUpperCase() + name.slice(1)
+
+export const isThemeName = (value: unknown): value is ThemeName => THEMES.some((theme) => theme === value)

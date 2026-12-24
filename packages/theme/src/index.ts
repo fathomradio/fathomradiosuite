@@ -1,14 +1,10 @@
 import "./theme.css"
-import { THEMES, type ThemeName } from "./names.ts"
+import { isThemeName, type ThemeName } from "./names.ts"
 
-export { THEME_GROUPS, THEMES, themeLabel, type ThemeName } from "./names.ts"
+export { isThemeName, THEME_GROUPS, THEMES, themeLabel, type ThemeName } from "./names.ts"
 
 /** The selection apps apply at startup. */
 export const DEFAULT_THEME: ThemeName = "system"
-
-export function isThemeName(value: string | null | undefined): value is ThemeName {
-  return THEMES.some((theme) => theme === value)
-}
 
 /** Put `data-theme` on `root`. Unknown values become System. */
 export function applyTheme(theme: string, root: HTMLElement = document.documentElement): ThemeName {

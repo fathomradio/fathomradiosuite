@@ -9,6 +9,7 @@
     "./radios": "./src/radios.ts",
     "./support": "./src/support.ts",
     "./identity": "./src/identity.ts",
+    "./units": "./src/units.ts",
     "./updates": "./src/updates.ts"
   },
   "scripts": {
