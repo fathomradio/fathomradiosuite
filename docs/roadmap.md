@@ -171,7 +171,7 @@ Own signed packages, remote access policy, plugin API and shared device interfac
 
 - Start with a read-only mobile dashboard. Review remote permissions, revocation, audit, local override and loss-of-link behavior before permitting control. Keep remote transmit disabled by default.
 - Ship selectable Windows, macOS and Linux installs and headless Pi packages. Include stable and testing channels, offline bundles, signed updates, compatibility checks and tested rollback.
-- Publish a versioned plugin SDK and sample integration. Validate rotor limits and tuning requests with recorded passes supplied by FathomSatellite. Run a disconnected upgrade and recovery drill.
+- Publish a versioned plugin SDK and sample integration. Done with station API 1.23: [Plugins](plugins.md), a sample in `examples/plugin`, and tests against several API versions. Validate rotor limits and tuning requests with recorded passes supplied by FathomSatellite. Run a disconnected upgrade and recovery drill.
 
 Begin with read-only mobile status. Preserve local authority on loss of the remote link. Offer one installer with selectable station services and apps, shared configuration and a compatibility check before changes. Exercise a plugin against two API versions and restore a pre-upgrade log before approving rollback.
 

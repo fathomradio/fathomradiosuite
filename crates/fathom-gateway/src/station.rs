@@ -116,6 +116,7 @@ fn app(peer: SuitePeer) -> &'static str {
         SuitePeer::FathomSdr => "FathomSDR",
         SuitePeer::WsjtX => "WSJT-X",
         SuitePeer::Station => "The station",
+        SuitePeer::Plugin => "A plugin",
     }
 }
 

@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.22`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.23`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -36,6 +36,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.19 | `pointing` in the diagnostics report; see [Pointing requests](#pointing-requests) |
 | 1.21 | `decoders` and `events` in the diagnostics report; see [Station panel](#station-panel) |
 | 1.22 | `decoder_wanted`; see [Which mode reads a signal](#which-mode-reads-a-signal) |
+| 1.23 | Peer `plugin`, for programs that are not part of the suite; see [Plugins](plugins.md) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`.
 
@@ -87,6 +88,8 @@ A station built before 1.2 drops both fields when it relays an event.
 A peer name a reader does not know makes it fail on the whole frame, and a failed diagnostics report drops its connection. From 1.4 the station checks each event before sending it. An event that names a peer newer than the client's API, such as a spot from `fathom_satellite` sent to a 1.2 client, is not sent to that client. A diagnostics report for an older client leaves out clients it could not name. `SuitePeer::since` gives the first version that knows each name, and `SuiteEvent::readable_by` makes the same check before sending.
 
 A 1.4 app that says hello to a station older than 1.4 is not understood and runs standalone. Satellite and SDR need a 1.4 station.
+
+From 1.23 a program that is not part of the suite calls itself `plugin`. It may listen, report and ask the operator, and the station refuses everything else. [Plugins](plugins.md) says how to write one.
 
 ## Map observations
 

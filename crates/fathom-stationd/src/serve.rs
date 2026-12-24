@@ -590,7 +590,53 @@ fn accept(server: &Server, clients: &mut Vec<Client>, connections: &mut u64) {
     }
 }
 
-fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut World) {
+/// Longest name of a plugin in what it publishes.
+const NAME_MAX: usize = 32;
+
+/// What a client is called in what it publishes. Plugins share one peer
+/// name, so their own name tells them apart.
+fn publisher(client: &Client) -> String {
+    match client.peer {
+        Some(SuitePeer::Plugin) => {
+            // One lowercase word, as an activity's source has to be.
+            let name = client.id.to_ascii_lowercase();
+            let words: Vec<&str> = name
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .collect();
+            let mut name = format!("plugin_{}", words.join("_"));
+            name.truncate(NAME_MAX);
+            name
+        }
+        peer => peer.unwrap_or(SuitePeer::Station).as_str().into(),
+    }
+}
+
+/// A plugin cannot publish in the name of an app.
+fn sign(event: &mut SuiteEvent, client: &Client) {
+    if client.peer != Some(SuitePeer::Plugin) {
+        return;
+    }
+    match event {
+        SuiteEvent::Spot { spot } => spot.peer = SuitePeer::Plugin,
+        SuiteEvent::MapObservation { observation } => observation.source = publisher(client),
+        SuiteEvent::Activity { activity } => activity.source = publisher(client),
+        _ => {}
+    }
+}
+
+fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: &mut World) {
+    if clients[index].peer.is_some_and(|p| !p.may_send(&event)) {
+        send_one(
+            clients,
+            index,
+            &SuiteEvent::Fault {
+                text: "a plugin may not ask for this; see docs/plugins.md".into(),
+            },
+        );
+        return;
+    }
+    sign(&mut event, &clients[index]);
     match event {
         SuiteEvent::Hello { .. } if !clients[index].id.is_empty() => {
             send_one(
@@ -1020,7 +1066,7 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
         SuiteEvent::Decode { mut decode } => match decode.problem() {
             None => {
                 let peer = clients[index].peer.unwrap_or(SuitePeer::Station);
-                decode.program = peer.as_str().into();
+                decode.program = publisher(&clients[index]);
                 world.has_decoded(&decode.program);
                 if !decode.playback {
                     relay_spot(clients, &decode, peer);
@@ -1037,11 +1083,7 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
         },
         SuiteEvent::DecoderState { mut state } => {
             let from = Reach::App(clients[index].serial);
-            state.program = clients[index]
-                .peer
-                .unwrap_or(SuitePeer::Station)
-                .as_str()
-                .into();
+            state.program = publisher(&clients[index]);
             if state.closed {
                 if let Some(program) = world.decoders.remove(&state.program) {
                     told_closed(clients, program.state);

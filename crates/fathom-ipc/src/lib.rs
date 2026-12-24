@@ -82,6 +82,9 @@ pub enum SuitePeer {
     FathomSatellite,
     /// SDR receiver app. API 1.4.
     FathomSdr,
+    /// A program that is not part of the suite. The station lets it listen,
+    /// report and ask the operator, and nothing else. API 1.23.
+    Plugin,
 }
 
 impl SuitePeer {
@@ -97,6 +100,7 @@ impl SuitePeer {
             Self::WsjtX => "wsjt-x",
             Self::FathomSatellite => "fathomsatellite",
             Self::FathomSdr => "fathomsdr",
+            Self::Plugin => "plugin",
         }
     }
 
@@ -106,8 +110,33 @@ impl SuitePeer {
     pub fn since(self) -> ApiVersion {
         match self {
             Self::FathomSatellite | Self::FathomSdr => ApiVersion::PEERS,
+            Self::Plugin => ApiVersion::PLUGINS,
             _ => ApiVersion::ORIGINAL,
         }
+    }
+
+    /// Whether the station takes this event from such a peer. The suite's own
+    /// apps are held to their leases and to the operator's settings instead.
+    ///
+    /// A plugin never keys, tunes, moves an antenna or writes a contact. It
+    /// can ask for a bearing or a contact, which the operator then decides.
+    #[must_use]
+    pub fn may_send(self, event: &SuiteEvent) -> bool {
+        self != Self::Plugin
+            || matches!(
+                event,
+                SuiteEvent::Hello { .. }
+                    | SuiteEvent::Bye { .. }
+                    | SuiteEvent::DiagnosticsRequest { .. }
+                    | SuiteEvent::AppHealth { .. }
+                    | SuiteEvent::Spot { .. }
+                    | SuiteEvent::MapObservation { .. }
+                    | SuiteEvent::Decode { .. }
+                    | SuiteEvent::DecoderState { .. }
+                    | SuiteEvent::Activity { .. }
+                    | SuiteEvent::DraftRequest { .. }
+                    | SuiteEvent::PointRequest { .. }
+            )
     }
 }
 

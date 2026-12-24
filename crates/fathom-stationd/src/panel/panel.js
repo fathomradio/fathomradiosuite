@@ -10,6 +10,7 @@ const APPS = {
   fathom_logger: "FathomLogger",
   fathom_satellite: "FathomSatellite",
   fathom_sdr: "FathomSDR",
+  plugin: "Plugin",
   wsjt_x: "WSJT-X",
   station: "Station",
 };

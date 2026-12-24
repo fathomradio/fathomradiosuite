@@ -64,9 +64,10 @@ impl ApiVersion {
     /// 1.20 adds [`StationReport::forwards`].
     /// 1.21 adds [`StationReport::decoders`] and [`StationReport::events`].
     /// 1.22 adds [`SuiteEvent::DecoderWanted`](crate::SuiteEvent::DecoderWanted).
+    /// 1.23 adds the peer [`SuitePeer::Plugin`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 22,
+        minor: 23,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -112,6 +113,12 @@ impl ApiVersion {
     pub const DECODER_WANTED: Self = Self {
         major: 1,
         minor: 22,
+    };
+
+    /// First version that knows [`SuitePeer::Plugin`].
+    pub const PLUGINS: Self = Self {
+        major: 1,
+        minor: 23,
     };
 
     /// The first version with activity notices.
@@ -676,7 +683,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.22");
+        assert_eq!(current.to_string(), "1.23");
     }
 
     #[test]
