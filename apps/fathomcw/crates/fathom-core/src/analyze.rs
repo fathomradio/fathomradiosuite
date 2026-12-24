@@ -10,7 +10,7 @@ use crate::envelope::{
     quadrature_envelope_iq, quadrature_envelope_iq_null, quadrature_envelope_null,
     quadrature_envelope_with,
 };
-use crate::letters::{letter_read_iq, letter_read_real};
+use crate::letters::{letter_read_iq, letter_read_real, LetterRead};
 use crate::morse::UNKNOWN;
 use crate::spot::{utc_hhmm, Spot};
 use crate::tune::{BandSource, Tune};
@@ -305,16 +305,14 @@ fn best_real(
             reads.push((score, decoded));
         }
     }
-    if !has_agreed_call(&reads) {
-        for (score, d) in &mut reads {
-            *score += repeat_bonus(&d.text);
-        }
-        if let Some(read) = letter_read_real(samples, sample_rate, freq_hz, speed) {
-            let mut decoded = read.decoded;
-            apply_prior(&mut decoded, prior);
-            let score = text_score(&decoded, prior) + letter_bonus(&decoded.text, read.combined);
-            reads.push((score, decoded));
-        }
+    let level = envelope_level(&reads);
+    let agreed = has_agreed_call(&reads);
+    if !agreed {
+        back_repeats(&mut reads);
+    }
+    if let Some(mut read) = letter_read_real(samples, sample_rate, freq_hz, speed, agreed) {
+        apply_prior(&mut read.decoded, prior);
+        reads.push(letter_look(read, prior, level));
     }
     pick_read(reads)
 }
@@ -819,6 +817,35 @@ fn letter_bonus(text: &str, combined: bool) -> i32 {
     }
 }
 
+/// While no two looks agree on a call, one that spelled it twice counts.
+fn back_repeats(reads: &mut [(i32, DecodedStream)]) {
+    for (score, d) in reads {
+        *score += repeat_bonus(&d.text);
+    }
+}
+
+/// A fade breaks the looks that slice an envelope in the same places, so they
+/// agree with each other and still miss letters. The letter reader follows
+/// it, and on a fading signal its copy stands above theirs.
+const FADING_TRUST: i32 = 200;
+
+/// The signal's level as the best of the other looks measures it. The letter
+/// reader's own figure is some 12 dB lower, so a station's level would jump,
+/// and with it the squelch, whenever its copy is chosen.
+fn envelope_level(reads: &[(i32, DecodedStream)]) -> Option<f32> {
+    let (_, best) = reads.iter().max_by_key(|(score, _)| *score)?;
+    Some(best.snr_db)
+}
+
+/// The letter reader's copy as another look at the keying.
+fn letter_look(read: LetterRead, prior: &[String], level: Option<f32>) -> (i32, DecodedStream) {
+    let mut decoded = read.decoded;
+    let trust = if read.fades { FADING_TRUST } else { 0 };
+    let score = text_score(&decoded, prior) + letter_bonus(&decoded.text, read.combined) + trust;
+    decoded.snr_db = level.unwrap_or(decoded.snr_db);
+    (score, decoded)
+}
+
 fn has_agreed_call(reads: &[(i32, DecodedStream)]) -> bool {
     let calls: Vec<Vec<String>> = reads
         .iter()
@@ -1013,15 +1040,13 @@ fn best_iq(
         let score = text_score(&decoded, prior);
         (score, decoded)
     });
-    if !has_agreed_call(&reads) {
-        for (score, d) in &mut reads {
-            *score += repeat_bonus(&d.text);
-        }
-        if let Some(read) = letter_read_iq(i, q, sample_rate, freq_hz, speed) {
-            let decoded = read.decoded;
-            let score = text_score(&decoded, prior) + letter_bonus(&decoded.text, read.combined);
-            reads.push((score, decoded));
-        }
+    let level = envelope_level(&reads);
+    let agreed = has_agreed_call(&reads);
+    if !agreed {
+        back_repeats(&mut reads);
+    }
+    if let Some(read) = letter_read_iq(i, q, sample_rate, freq_hz, speed, agreed) {
+        reads.push(letter_look(read, prior, level));
     }
     pick_read(reads)
 }

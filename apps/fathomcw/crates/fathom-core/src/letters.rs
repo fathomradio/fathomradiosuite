@@ -16,7 +16,9 @@
 //! Integrating a dah coherently needs the tone within about a hertz, so the
 //! reader refines the frequency the detector gave it (within 2 Hz), and it
 //! finds its own speed. The keyed level follows a fade, read from the
-//! loudest keying within about 0.4 s of each moment.
+//! loudest keying within about 0.4 s of each moment. When letting single marks
+//! lie below that level explains the signal clearly better, it fades faster
+//! than that, and is read so.
 //!
 //! A call sent several times is then read once more with the evidence of
 //! all its sendings summed (see [`combine_repeats`]).
@@ -256,20 +258,52 @@ struct Read {
     marks: Vec<(usize, usize)>,
 }
 
+/// How far under the nearby level a mark may lie on a fading signal, and what
+/// that costs. A fade faster than the level is followed leaves dits this weak
+/// at the bottom of each trough.
+const WEAK_MARKS: [(f64, f64); 2] = [(0.6, 0.5), (0.35, 1.0)];
+/// A signal fades when allowing weak marks explains it better by this much
+/// for each letter. Steady keying gains less than 0.05 at any level, by
+/// machine or by hand; a fade gains 0.5 to 5.
+const FADING_GAIN: f64 = 0.15;
+/// Far above the noise the shape of each mark's edges alone gains more than
+/// that, and the more so the stronger the signal: up to 12 for a letter that
+/// scores 2,600, where one at 10 dB scores 200. The gain has to beat this
+/// times the square of the letter's score.
+const FADING_EDGE: f64 = 2.0e-6;
+/// Noise read with weak marks allowed is a run of dits (`E IE SEES H5`).
+/// Morse text is about two fifths dahs, so a copy with fewer than this share
+/// is not a fading signal.
+const DAH_SHARE: f64 = 0.2;
+
+fn sends_dahs(letters: &[Letter]) -> bool {
+    let text: String = letters.iter().map(|l| l.0).collect();
+    let keyed = crate::morse::keying(&text);
+    let count = |mark: char| keyed.matches(mark).count() as f64;
+    count('-') > DAH_SHARE * (count('-') + count('.'))
+}
+
 /// Bins at one dit length, summed so any mark's phasor is one subtraction.
 struct Keyed<'a> {
     pre: Vec<(f64, f64)>,
     bin_ms: f64,
     lv: &'a Levels,
+    /// Marks may be weaker than the level near them.
+    weak: bool,
 }
 
 impl<'a> Keyed<'a> {
-    fn new(bins: &[(f64, f64)], bin_ms: f64, lv: &'a Levels) -> Self {
+    fn new(bins: &[(f64, f64)], bin_ms: f64, lv: &'a Levels, weak: bool) -> Self {
         let mut pre = vec![(0.0f64, 0.0f64); bins.len() + 1];
         for (i, b) in bins.iter().enumerate() {
             pre[i + 1] = (pre[i].0 + b.0, pre[i].1 + b.1);
         }
-        Self { pre, bin_ms, lv }
+        Self {
+            pre,
+            bin_ms,
+            lv,
+            weak,
+        }
     }
 
     fn len(&self) -> usize {
@@ -284,7 +318,16 @@ impl<'a> Keyed<'a> {
         let ms = (b - a) as f64 * bin_ms;
         let var = lv.noise * ms / 2.0;
         let nu = lv.at((a + b) as f64 * bin_ms / 2.0) * ms;
-        -nu * nu / (2.0 * var) + ln_i0((x * x + y * y).sqrt() * nu / var)
+        let size = (x * x + y * y).sqrt();
+        let keyed_at = |nu: f64| -nu * nu / (2.0 * var) + ln_i0(size * nu / var);
+        let full = keyed_at(nu);
+        if !self.weak {
+            return full;
+        }
+        WEAK_MARKS
+            .iter()
+            .map(|(part, cost)| keyed_at(nu * part) - cost)
+            .fold(full, f64::max)
     }
 }
 
@@ -968,8 +1011,13 @@ pub(crate) fn letter_read_real(
     sample_rate: u32,
     freq_hz: f32,
     speed: SpeedRange,
+    fading_only: bool,
 ) -> Option<LetterRead> {
-    letter_read(&Baseband::real(samples, sample_rate, freq_hz), speed)
+    letter_read(
+        &Baseband::real(samples, sample_rate, freq_hz),
+        speed,
+        fading_only,
+    )
 }
 
 pub(crate) fn letter_read_iq(
@@ -978,8 +1026,13 @@ pub(crate) fn letter_read_iq(
     sample_rate: u32,
     freq_hz: f32,
     speed: SpeedRange,
+    fading_only: bool,
 ) -> Option<LetterRead> {
-    letter_read(&Baseband::iq(i, q, sample_rate, freq_hz), speed)
+    letter_read(
+        &Baseband::iq(i, q, sample_rate, freq_hz),
+        speed,
+        fading_only,
+    )
 }
 
 /// A letter read, and whether repeated sendings of a call were read as one.
@@ -988,23 +1041,23 @@ pub(crate) fn letter_read_iq(
 pub(crate) struct LetterRead {
     pub decoded: DecodedStream,
     pub combined: bool,
+    /// The signal fades, and was read with weak marks allowed.
+    pub fades: bool,
 }
 
-fn letter_read(bb: &Baseband, speed: SpeedRange) -> Option<LetterRead> {
+fn letter_read(bb: &Baseband, speed: SpeedRange, fading_only: bool) -> Option<LetterRead> {
     let lv = levels(bb)?;
     let tree = Tree::new();
-    let pass = |wpm: f32, offset: f32| {
+    let pass = |wpm: f32, offset: f32, weak: bool| {
         let bin_ms = 1_200.0 / f64::from(wpm) / BINS_PER_DIT as f64;
         let bins = bb.bins(bin_ms, offset);
-        let keyed = Keyed::new(&bins, bin_ms, &lv);
+        let keyed = Keyed::new(&bins, bin_ms, &lv, weak);
         (
             read_bins(keyed.len(), |a, b| keyed.mark(a, b), &tree),
             bin_ms,
         )
     };
-    let mut tone = 0.0f32;
     // Speed first at the detector's tone, then the tone near that speed.
-    let mut best: Option<(Read, f64, f32)> = None;
     let mut speeds = Vec::new();
     let mut wpm = SLOWEST_WPM;
     while wpm < FASTEST_WPM {
@@ -1016,18 +1069,39 @@ fn letter_read(bb: &Baseband, speed: SpeedRange) -> Option<LetterRead> {
     if let Some(center) = speed.center() {
         speeds.push(center);
     }
-    for wpm in speeds {
-        let (read, bin_ms) = pass(wpm, 0.0);
-        if best.as_ref().is_none_or(|b| read.score > b.0.score) {
-            best = Some((read, bin_ms, wpm));
+    let best_speed = |weak: bool| {
+        let mut best: Option<(Read, f64, f32)> = None;
+        for &wpm in &speeds {
+            let (read, bin_ms) = pass(wpm, 0.0, weak);
+            if best.as_ref().is_none_or(|b| read.score > b.0.score) {
+                best = Some((read, bin_ms, wpm));
+            }
+        }
+        best
+    };
+    let mut best = best_speed(false);
+    let (steady, speed) = best.as_ref().map(|b| (b.0.score, b.2))?;
+    let (allowed, _) = pass(speed, 0.0, true);
+    let letters = allowed.letters.len().max(1) as f64;
+    let (each, gain) = (steady / letters, (allowed.score - steady) / letters);
+    let mut fades = false;
+    if gain > FADING_GAIN.max(FADING_EDGE * each * each) {
+        let weak = best_speed(true);
+        if weak.as_ref().is_some_and(|b| sends_dahs(&b.0.letters)) {
+            fades = true;
+            best = weak;
         }
     }
+    if fading_only && !fades {
+        return None;
+    }
     let speed = best.as_ref()?.2;
+    let mut tone = 0.0f32;
     for step in -TONE_STEPS..=TONE_STEPS {
         if step == 0 {
             continue;
         }
-        let (read, bin_ms) = pass(speed, step as f32 * TONE_STEP_HZ);
+        let (read, bin_ms) = pass(speed, step as f32 * TONE_STEP_HZ, fades);
         if best.as_ref().is_none_or(|b| read.score > b.0.score) {
             best = Some((read, bin_ms, speed));
             tone = step as f32 * TONE_STEP_HZ;
@@ -1040,7 +1114,7 @@ fn letter_read(bb: &Baseband, speed: SpeedRange) -> Option<LetterRead> {
     }
     split_run_together(&mut letters);
     let bins = bb.bins(bin_ms, tone);
-    let combined = combine_repeats(&mut letters, &Keyed::new(&bins, bin_ms, &lv), &tree);
+    let combined = combine_repeats(&mut letters, &Keyed::new(&bins, bin_ms, &lv, fades), &tree);
     mend_slipped_repeat(&mut letters);
     let mut text = String::new();
     let mut chars = Vec::new();
@@ -1067,6 +1141,7 @@ fn letter_read(bb: &Baseband, speed: SpeedRange) -> Option<LetterRead> {
             chars,
         },
         combined,
+        fades,
     })
 }
 
@@ -1087,7 +1162,7 @@ mod tests {
             st.seed = seed + 1;
             st.start_sec = 0.25;
             let audio = render_audio(&[st], 8_000, 12.0, 0.02, 40 + 2 * seed);
-            let read = letter_read_real(&audio, 8_000, 1_200.0, SpeedRange::ANY)
+            let read = letter_read_real(&audio, 8_000, 1_200.0, SpeedRange::ANY, false)
                 .unwrap()
                 .decoded;
             if read.text.contains("W1AMXY") {
@@ -1104,12 +1179,12 @@ mod tests {
         st.seed = 7;
         st.start_sec = 0.4;
         let audio = render_audio(std::slice::from_ref(&st), 8_000, 12.0, 0.02, 91);
-        let read = letter_read_real(&audio, 8_000, 300.0, SpeedRange::ANY)
+        let read = letter_read_real(&audio, 8_000, 300.0, SpeedRange::ANY, false)
             .unwrap()
             .decoded;
         assert!(read.text.contains("N0CALL"), "{:?}", read.text);
         let (i, q) = crate::generate::render_iq(&[st], 8_000, 12.0, 0.02, 93);
-        let read = letter_read_iq(&i, &q, 8_000, 300.0, SpeedRange::ANY)
+        let read = letter_read_iq(&i, &q, 8_000, 300.0, SpeedRange::ANY, false)
             .unwrap()
             .decoded;
         assert!(read.text.contains("N0CALL"), "{:?}", read.text);
@@ -1131,7 +1206,7 @@ mod tests {
                 st.qsb_depth = 0.75;
                 st.qsb_phase = seed as f32 * std::f32::consts::FRAC_PI_2;
                 let audio = render_audio(&[st], 8_000, 12.0, 0.02, 60 + 2 * seed);
-                let read = letter_read_real(&audio, 8_000, 900.0, SpeedRange::ANY)
+                let read = letter_read_real(&audio, 8_000, 900.0, SpeedRange::ANY, false)
                     .unwrap()
                     .decoded;
                 rows += 1;
@@ -1168,7 +1243,7 @@ mod tests {
                 st.seed = seed;
                 st.start_sec = 0.5;
                 let audio = render_audio(&[st], 8_000, 900.0 / wpm + 2.0, 0.02, 99 + seed);
-                let read = letter_read_real(&audio, 8_000, 700.0, SpeedRange::ANY)
+                let read = letter_read_real(&audio, 8_000, 700.0, SpeedRange::ANY, false)
                     .unwrap()
                     .decoded;
                 let words: Vec<&str> = read.text.split(' ').collect();
@@ -1193,10 +1268,43 @@ mod tests {
     }
 
     #[test]
+    fn a_fade_is_told_from_a_steady_signal_and_copied_through() {
+        for call in ["K1ABC", "W1AMXY", "N7AMQX"] {
+            let text = format!("CQ DE {call} {call} K");
+            let read = |depth: f32, snr: f32, jitter: f32| {
+                let mut station = Station::new(&text, 750.0, 25.0, in_500(snr));
+                station.qsb_hz = 0.6;
+                station.qsb_depth = depth;
+                station.jitter = jitter;
+                station.seed = 5;
+                let audio = render_audio(&[station], 8_000, 14.0, 0.02, 11);
+                letter_read_real(&audio, 8_000, 750.0, SpeedRange::ANY, false).unwrap()
+            };
+            for (snr, jitter) in [(3.0, 0.0), (10.0, 0.1), (40.0, 0.0)] {
+                assert!(!read(0.0, snr, jitter).fades, "{call} {snr} dB");
+            }
+            let faded = read(0.75, 10.0, 0.0);
+            assert!(faded.fades, "{call}");
+            let copy = &faded.decoded.text;
+            assert!(copy.matches(call).count() == 2, "{call}: {copy}");
+        }
+    }
+
+    #[test]
+    fn a_run_of_dits_is_not_a_fading_signal() {
+        let letters =
+            |text: &str| -> Vec<Letter> { text.chars().map(|c| (c, 0, false, 9.0, 0)).collect() };
+        assert!(sends_dahs(&letters("CQDEW1AMXY")));
+        assert!(sends_dahs(&letters("R5NN5NNTU")));
+        assert!(!sends_dahs(&letters("EIIHEEHEHE5SHHT")));
+        assert!(!sends_dahs(&[]));
+    }
+
+    #[test]
     fn pure_noise_reads_as_little_or_nothing() {
         for seed in 0..4u64 {
             let audio = render_audio(&[], 8_000, 10.0, 0.02, 300 + 2 * seed);
-            let text = letter_read_real(&audio, 8_000, 1_000.0, SpeedRange::ANY)
+            let text = letter_read_real(&audio, 8_000, 1_000.0, SpeedRange::ANY, false)
                 .map(|d| d.decoded.text)
                 .unwrap_or_default();
             let calls: Vec<String> = crate::callsign::extract_sending_calls(&text)

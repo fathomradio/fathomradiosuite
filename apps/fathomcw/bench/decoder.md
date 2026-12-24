@@ -18,8 +18,8 @@ Run `cargo test --release -p fathom-core --lib live_monitor_accuracy -- --ignore
 | Straight key | 20 dB | 0.00% |
 | Straight key, letters and words at 0.6 of their spacing | 10 dB | 4.41% |
 | Straight key, letters and words at 0.6 of their spacing | 20 dB | 5.88% |
-| Machine with 0.6 Hz fading at 75% depth | 10 dB | 13.24% |
-| Machine with 0.6 Hz fading at 95% depth | 10 dB | 52.94% |
+| Machine with 0.6 Hz fading at 75% depth | 10 dB | 1.47% |
+| Machine with 0.6 Hz fading at 95% depth | 10 dB | 50.00% |
 | Machine with eight static crashes per second | 10 dB | 0.00% |
 
 The straight key uses the generator's variable spacing model, and `Station::spacing` scales its letter and word gaps. Where the letter gaps are compressed, the reader splits element, letter and word gaps from the sender's own gaps instead of fixed multiples of the dit. Before that, the 0.6 spacing cases measured 17.65% and 20.59%, and 4 of 12 seeds copied the call in one batch read against 7 now. At 95% fading depth the carrier spends about a quarter of each cycle more than 14 dB down, and the letters sent then are mostly lost. Wall time divided by audio duration measures throughput, about 2 to 5% of one core here. Measure process CPU separately on the target hardware.
@@ -30,23 +30,31 @@ Run `cargo test --release -p fathom-core --lib live_monitor_wide -- --ignored --
 
 | Case | SNR in 500 Hz | CER |
 | --- | ---: | ---: |
-| Machine, 0.3 Hz fading at 75% depth | 10 dB | 16.0% |
-| Machine, 0.6 Hz fading at 75% depth | 10 dB | 20.0% |
-| Machine, 1.0 Hz fading at 75% depth | 10 dB | 34.5% |
-| Machine, 0.6 Hz fading at 90% depth | 10 dB | 45.5% |
-| Straight key, 0.6 Hz fading at 75% depth | 10 dB | 22.0% |
-| Machine, 0.5 Hz fading at 60% depth | 6 dB | 12.0% |
+| Machine, 0.3 Hz fading at 75% depth | 10 dB | 11.0% |
+| Machine, 0.6 Hz fading at 75% depth | 10 dB | 3.5% |
+| Machine, 1.0 Hz fading at 75% depth | 10 dB | 8.0% |
+| Machine, 0.6 Hz fading at 90% depth | 10 dB | 33.5% |
+| Straight key, 0.6 Hz fading at 75% depth | 10 dB | 9.0% |
+| Machine, 0.5 Hz fading at 60% depth | 6 dB | 5.0% |
 | Straight key at 0.6 of its spacing | 15 dB | 2.0% |
 | Straight key at 0.7 of its spacing | 8 dB | 5.5% |
-| Straight key | 3 dB | 4.5% |
+| Straight key | 3 dB | 3.5% |
 | Machine | 0 dB | 7.5% |
-| **All** | | **16.95%** |
+| **All** | | **8.85%** |
 
 When several bandwidth looks read the same call, a look whose whole copy another look spells letter for letter gets a small tiebreak bonus (at most 10 points, from the most confident matching look only). Before that tiebreak the sweep measured 18.50% overall, and 14.5% on the 0 dB row.
 
-On a fading signal, a reading is also scored on how well its keying fits the received level, not only on what it spells. It counts only while the signal fades: applied to every signal, it made the 0 dB row worse. The whole sweep before and after, with three shifts:
+On a fading signal the letter reader below is tried too, and its copy is preferred. The whole sweep before and after, with three shifts (the choices were made on the first one):
 
 | `FATHOM_BENCH_SHIFT` | Before | Now |
+| --- | ---: | ---: |
+| 0, the table above | 16.95% | 8.85% |
+| 303 | 15.85% | 10.15% |
+| 611 | 15.95% | 8.85% |
+
+Earlier, a reading was also scored on how well its keying fits the received level, not only on what it spells. It counts only while the signal fades: applied to every signal, it made the 0 dB row worse. That step alone:
+
+| `FATHOM_BENCH_SHIFT` | Before | After |
 | --- | ---: | ---: |
 | 0, the table above | 17.65% | 16.95% |
 | 303 | 17.25% | 15.85% |
@@ -101,7 +109,7 @@ One station per run unless stated. Each row is run once per call for four calls 
 | speed-10 | 10 WPM, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 10.82 s |
 | speed-50 | 50 WPM, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 3.19 s |
 | hand | straight key, 0.22 jitter, +8 dB | 16% | 10–18% | 25% | 0% | 0% | 75% | 9.91 s |
-| qsb | 0.4 Hz fade, depth 0.75, +8 dB; 4 calls x 4 fade phases | 19% | 0–47% | 75% | 0% | 0% | 25% | 8.68 s |
+| qsb | 0.4 Hz fade, depth 0.75, +8 dB; 4 calls x 4 fade phases | 12% | 0–41% | 94% | 0% | 0% | 8% | 8.11 s |
 | qrn | +10 dB plus 8 static crashes/s | 0% | 0–0% | 100% | 0% | 0% | 0% | 8.40 s |
 | qrm-70 | two calls 70 Hz apart, +6 dB | 8% | 6–12% | 100% | 0% | 0% | 0% | 7.23 s |
 | chirp | 45 Hz drift and key clicks, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 5.89 s |
@@ -120,6 +128,7 @@ A wider sweep (12 calls, three fists, -2 to -8 dB) puts the current floor at abo
 - **Timing.** A semi-Markov segment reader finds the elements and gaps. Long Farnsworth pauses are not mistaken for word spaces, and a lone dit between long pauses is kept.
 - **Fades.** The slicing level follows a fade so a faded copy is still read at the right threshold. Several readings are made, and the one kept has to fit the level of the keying as well as spell something.
 - **Letter reader.** When no two readings agree on a call, a coherent letter reader keeps the complex baseband, scores each mark by the phasor summed over the whole mark, and reads whole letters over the Morse tree.
+- **Fading signals.** The other readings slice an envelope, lose the same letters in a fade and agree with each other. A signal is taken to fade when letting single marks be weaker than the level near them explains it clearly better, and the copy is not just a run of dits. The letter reader's copy is then preferred even where the others agree on a call. A station's level always comes from the envelope, whichever copy is shown.
 - **Spot rules.** A call is spotted only when it follows `DE`, `CQ`, or `TEST`. A reading whose call came from one look while another look copied a different call is shown but not spotted.
 
 ## Loud neighbours and key clicks
@@ -135,7 +144,7 @@ A loud, hard-keyed carrier spreads clicks across the passband and can hide or im
 
 ## CPU
 
-Release build, `bench --cpu`: 1.5 seconds of a 192 kHz passband with 16 stations from 800 Hz to 45% of the sample rate, +12 dB in 500 Hz. On a 4-core development machine this found 6 channels in 0.286 s (5.25x realtime), with each carrier read on its own core. The two channels no longer found were noise reads at 0 dB SNR. Results depend on the host; measure on the target hardware. The letter reader adds about 15% on a band full of weak stations; strongly copied stations never run it.
+Release build, `bench --cpu`: 1.5 seconds of a 192 kHz passband with 16 stations from 800 Hz to 45% of the sample rate, +12 dB in 500 Hz. On a 4-core development machine this found 6 channels in 0.286 s (5.25x realtime), with each carrier read on its own core. The two channels no longer found were noise reads at 0 dB SNR. Results depend on the host; measure on the target hardware. The letter reader adds about 15% on a band full of weak stations; a strongly copied station runs it only to tell whether it fades. `bench --cpu` measured 0.200 s with that step and 0.234 s without, which is within the spread between runs; the 8 kHz monitor above took 2.4 to 4.9% of real time against 2.0 to 5.7%. Raspberry Pi 5: not tested.
 
 ### Live load on a wide passband
 
