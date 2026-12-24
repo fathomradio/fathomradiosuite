@@ -161,6 +161,8 @@ cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vector
 
 `--start 120/576` begins at once, with the lines a minute and the index of cooperation, for a chart that is already being sent. The window has **Start now** for the same. It keeps the newest twelve charts, and can move the left edge, take out a slant, cut off empty edges, save, copy and print. The chart that came stays as it was.
 
+**Schedule** lists the charts of nine stations by time, from the list the United States National Weather Service published in March 2025. Choose charts and press **Follow the plan**: half a minute before each, the radio of this computer's station is tuned to the published frequency with the best chance. The chance is a rule of thumb from the distance and the sun, not a forecast. When nothing comes, the plan goes on with the next chart. It stops when you tune the radio, choose another mode or press **Stop the plan**, and it never starts by itself.
+
 ### WWV and WWVH
 
 `decode` and `listen` take `--mode wwv` for the time signals of NIST on 2.5, 5, 10, 15, 20 and 25 MHz. It is written from NIST Special Publication 250-67. Receive in AM, since the time code is a 100 Hz tone that a filter for speech takes away.

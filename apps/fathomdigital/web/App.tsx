@@ -20,6 +20,7 @@ import { dialText, placeAt, placesFor, planMode, PLAN_MODES, readPlan, rigMode, 
 import { TimePanel } from "./TimePanel.tsx"
 import type { TimeSecond } from "./timesignal.ts"
 import { ChartPanel } from "./ChartPanel.tsx"
+import { FaxPlan } from "./FaxPlan.tsx"
 import { isOpen as isComing, readCharts, saveCharts, takeChart, type Chart } from "./charts.ts"
 import { PicturePanel } from "./PicturePanel.tsx"
 import { isOpen, readShots, saveShots, takePicture, type Shot } from "./shots.ts"
@@ -68,6 +69,10 @@ export function App({ backend }: { backend: Backend }) {
   const pictures = settings.mode === "sstv"
   const time = settings.mode === "wwv"
   const fax = settings.mode === "wefax"
+  // The grid is kept with the messages to send.
+  useEffect(() => {
+    if (fax) backend.macros(null).then((m) => setGrid(m.station.mygrid), () => {})
+  }, [backend, fax])
   const [charts, setCharts] = useState<Chart[]>([])
   const [order, setOrder] = useState(NO_ORDER)
   const [waiting, setWaiting] = useState(false)
@@ -466,7 +471,14 @@ export function App({ backend }: { backend: Backend }) {
         {time && <TimePanel second={second} live={file === null && settings.source !== "test"} clockMs={clockMs} onClock={moveClock} radio={settings.radio && radio?.connected && !radio.stale ? radio : null} running={settings.running || file !== null} backend={backend} onForget={() => setSecond(null)} />}
         {fax && (
           <ChartPanel
-            charts={charts} waiting={waiting} live={live !== null} onSave={savePicture} onOrder={(start) => setOrder((old) => ({ order: old.order + 1, start }))}
+            charts={charts} waiting={waiting} live={live !== null}
+            plan={(open) => (
+              <FaxPlan
+                open={open} picks={settings.faxPicks} onPicks={(faxPicks) => change({ faxPicks })} here={homeOf(grid)} radio={settings.radio && radio?.connected && !radio.stale ? radio : null}
+                running={live !== null && file === null && settings.source !== "test"} newest={charts.at(-1)} backend={backend} now={now}
+              />
+            )}
+            onSave={savePicture} onOrder={(start) => setOrder((old) => ({ order: old.order + 1, start }))}
             onFit={(key, fit) => setCharts((all) => all.map((c) => (c.key === key ? { ...c, fit } : c)))} onDelete={(key) => setCharts((all) => all.filter((c) => c.key !== key))}
           />
         )}

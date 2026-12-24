@@ -2,6 +2,7 @@
 
 import { GUIDES_S, SPEEDS } from "./raster.ts"
 import type { Depth, Order, Reading, Source, Turn } from "./api.ts"
+import { isChart } from "./faxplan.ts"
 import { REGIONS, type Region } from "./plan.ts"
 import { AGES_MIN, type Units } from "./stations.ts"
 
@@ -58,6 +59,8 @@ export type Settings = {
   recordMin: number
   /** Give FT8 and FT4 messages and packet positions to the station, which passes them to the logger and the map. */
   share: boolean
+  /** The weather charts to tune the radio for, as `NMF 0233`. */
+  faxPicks: string[]
   /** Show and tune the radio of this computer's station. */
   radio: boolean
   /** For the frequencies that differ. Empty shows those of all regions. */
@@ -83,7 +86,7 @@ export const DEFAULTS: Settings = {
   source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, guideS: 0, stepHz: 1,
-  recordMin: 60, share: false, radio: false, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
+  recordMin: 60, share: false, faxPicks: [], radio: false, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
   mapMinutes: 60, mapProjection: "mercator", units: "metric",
 }
@@ -199,6 +202,7 @@ export function parseSettings(raw: string | null): Settings {
     stepHz: among("stepHz", STEPS_HZ),
     recordMin: RECORD_MIN.includes(v.recordMin as number) ? (v.recordMin as number) : DEFAULTS.recordMin,
     share: v.share === true,
+    faxPicks: Array.isArray(v.faxPicks) ? [...new Set(v.faxPicks)].filter(isChart) : [],
     radio: v.radio === true,
     region: typeof v.region === "string" && v.region in REGIONS ? (v.region as Region) : "",
     locked: v.locked === true,

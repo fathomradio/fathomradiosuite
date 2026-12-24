@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { Button, cn } from "@fathom/ui"
 
 import { about, AS_IT_CAME, chartName, fitted, isAsItCame, isOpen, KEEP, toRgba, type Chart, type Fit, type Image } from "./charts.ts"
@@ -51,13 +51,15 @@ function print(image: Image, text: string) {
 }
 
 /** The chart that is coming in, or one of the newest that did. */
-export function ChartPanel({ charts, waiting, live, onOrder, onFit, onSave, onDelete }: {
+export function ChartPanel({ charts, waiting, live, plan, onOrder, onFit, onSave, onDelete }: {
   /** Oldest first. */
   charts: Chart[]
   /** The control signals before a chart are heard. */
   waiting: boolean
   /** Audio arrives, so one can be started. */
   live: boolean
+  /** The charts to come, shown instead of these when `open`. It stays, so that it goes on. */
+  plan: (open: boolean) => ReactNode
   /** Start a chart that is being sent already, or end the one under way. */
   onOrder: (start: { ioc: number; lpm: number } | null) => void
   onFit: (key: number, fit: Fit) => void
@@ -67,6 +69,7 @@ export function ChartPanel({ charts, waiting, live, onOrder, onFit, onSave, onDe
   /** Null follows the newest. */
   const [picked, setPicked] = useState<number | null>(null)
   const [large, setLarge] = useState(false)
+  const [planning, setPlanning] = useState(false)
   const [said, setSaid] = useState("")
   const [kind, setKind] = useState("120/576")
   const shown = charts.find((c) => c.key === picked) ?? charts.at(-1)
@@ -100,15 +103,21 @@ export function ChartPanel({ charts, waiting, live, onOrder, onFit, onSave, onDe
         </>
       )}
       <span role="status" className="text-muted">{coming ? "A chart is coming in" : waiting ? "A chart is about to begin" : live ? "Waiting for a chart" : "Receive is off"}</span>
+      <Button size="sm" variant="ghost" className="ml-auto" aria-expanded={planning} onClick={() => setPlanning((old) => !old)}>{planning ? "Back to the charts" : "Schedule"}</Button>
     </div>
   )
   const frame = "flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto border-line p-2 text-xs max-[959px]:border-t min-[960px]:flex-none min-[960px]:border-l"
-  if (!shown || !image) {
+  if (planning || !shown || !image) {
     return (
       <section aria-label="Weather charts" className={cn(frame, "min-[960px]:w-[480px]")}>
         {controls}
-        <p className="text-sm">No charts yet.</p>
-        <p className="text-sm text-muted">A chart starts by itself at its start tone or phasing lines. Tune in upper sideband 1.9 kHz below the published frequency, so that black is at 1500 Hz and white at 2300 Hz.</p>
+        {plan(planning)}
+        {!planning && (
+          <>
+            <p className="text-sm">No charts yet.</p>
+            <p className="text-sm text-muted">A chart starts by itself at its start tone or phasing lines. Tune in upper sideband 1.9 kHz below the published frequency, so that black is at 1500 Hz and white at 2300 Hz.</p>
+          </>
+        )}
       </section>
     )
   }
@@ -139,6 +148,7 @@ export function ChartPanel({ charts, waiting, live, onOrder, onFit, onSave, onDe
   return (
     <section aria-label="Weather charts" className={cn(frame, large ? "min-[960px]:w-[70%]" : "min-[960px]:w-[480px]")}>
       {controls}
+      {plan(false)}
       <div ref={view} tabIndex={0} aria-label="Chart" className="min-h-60 flex-1 overflow-auto border border-line bg-black">
         <canvas ref={canvas} role="img" aria-label={about(shown)} className={cn("block", large ? "max-w-none" : "h-auto w-full")} />
       </div>
