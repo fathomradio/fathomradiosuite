@@ -1,6 +1,7 @@
 // What may be worth a look among the spots, each with its reason, source and
 // age. A hint never tunes, drafts or logs.
 import type { LatLon } from "@fathom/map/geo"
+import { distanceText, type Units } from "@fathom/ui/units"
 
 import { spotKey } from "./bus.ts"
 import { ageText } from "./decodes.ts"
@@ -53,13 +54,13 @@ function openings(track: Track, now: number): Hint[] {
 }
 
 /** The hints for now, newest spots first, without the muted kinds. */
-export function hintsFor(rows: readonly RosterRow[], track: Track, home: LatLon | null, muted: readonly HintKind[], now: number): Hint[] {
+export function hintsFor(rows: readonly RosterRow[], track: Track, home: LatLon | null, muted: readonly HintKind[], now: number, units: Units = "metric"): Hint[] {
   const said = (s: RosterRow) => `${s.sources.join(" and ")}, ${ageText(s.heardMs, now)} ago`
   const newest = [...rows].filter((s) => !s.dupe && !s.mine).sort((a, b) => b.heardMs - a.heardMs)
   const nearby = newest.flatMap((s): Hint[] => {
     const at = s.activations.find((a) => a.reference)
     const km = at && reach(s, home)?.km
-    return at && km !== undefined && km !== null && km <= NEAR_KM ? [{ kind: "nearby", spot: spotKey(s), text: `${s.call} is at ${at.reference}, ${km} km from you (${said(s)})` }] : []
+    return at && km !== undefined && km !== null && km <= NEAR_KM ? [{ kind: "nearby", spot: spotKey(s), text: `${s.call} is at ${at.reference}, ${distanceText(km, units)} from you (${said(s)})` }] : []
   })
   const returning = newest
     .filter((s) => s.known && s.sources.includes("suite"))

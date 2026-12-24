@@ -1,6 +1,6 @@
 import type { LatLon } from "@fathom/map/geo"
-import { Button, cn } from "@fathom/ui"
-import { useEffect, useState, type MouseEvent } from "react"
+import { Button, cn, distanceText } from "@fathom/ui"
+import { useContext, useEffect, useState, type MouseEvent } from "react"
 
 import { Flag } from "./Flag.tsx"
 import { activationNote, bothActive, placeGrid } from "./activations.ts"
@@ -10,12 +10,14 @@ import { memberText } from "./lists.ts"
 import { ageText, dtText, turnOf } from "./decodes.ts"
 import { utcClock } from "./entry.ts"
 import { callsCq, isContest, type RosterRow } from "./rules.ts"
+import { UnitsContext } from "./units.ts"
 
 const TITLE = Object.fromEntries(COLUMNS) as Record<Column, string>
 const INK: Record<Ink, string> = { "": "", muted: "text-muted", accent: "text-amber", bold: "font-bold" }
 const MONO: Column[] = ["mhz", "band", "mode", "grid", "km", "bearing", "zone", "itu", "prefix", "heard", "db", "dt", "audio", "to"]
 
 function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRow; myRef: string; home: LatLon | null }) {
+  const units = useContext(UnitsContext)
   switch (column) {
     case "mhz": return s.mhz
     case "band": return s.band
@@ -64,7 +66,10 @@ function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRo
     }
     case "grid": return s.grid ?? (placeGrid(s) && <span className="text-muted" title="The station gave no grid. This is where its park or summit is.">{placeGrid(s)} <span className="text-xs">by {s.activations.find((a) => a.grid)!.reference}</span></span>)
     case "services": return services(s) && <span className="text-xs" title={memberText(s.member)}>{services(s)}</span>
-    case "km": return reach(s, home)?.km
+    case "km": {
+      const way = reach(s, home)
+      return way && <span className="whitespace-nowrap">{distanceText(way.km, units)}</span>
+    }
     case "bearing": {
       const way = reach(s, home)?.bearing
       return way === undefined || way === null ? null : `${way}°`
@@ -205,7 +210,7 @@ export function ColumnsPanel({ layout, field, onChange }: { layout: Layout; fiel
         ))}
       </ul>
       <Button size="sm" variant="outline" className="self-start" onClick={() => onChange(USUAL)}>Reset</Button>
-      <p className="text-xs text-muted">Mode comes into view by itself when the spots differ in it, and band does when MHz is hidden. km and Bearing need your grid in the profile and a grid in the spot. Entity, continent and zone need a country file.</p>
+      <p className="text-xs text-muted">Mode comes into view by itself when the spots differ in it, and band does when MHz is hidden. Distance and Bearing need your grid in the profile and a grid in the spot. Entity, continent and zone need a country file.</p>
     </div>
   )
 }

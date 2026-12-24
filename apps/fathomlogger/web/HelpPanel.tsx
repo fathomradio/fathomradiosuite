@@ -1,8 +1,7 @@
-import { Button, cn, Manual, SupportReport } from "@fathom/ui"
+import { Button, InternetList, KeyList, Manual, SupportReport, ZOOM_KEYS } from "@fathom/ui"
 import { articles } from "@fathom/ui/manual"
 import type { Part } from "@fathom/ui/support"
 import { useEffect, useState } from "react"
-import { createPortal } from "react-dom"
 
 import README from "../README.md?raw"
 import type { Backend } from "./api.ts"
@@ -31,33 +30,8 @@ export function HelpPanel({ backend, keys, bus, offline, known }: { backend: Bac
           <Button key={id} size="sm" variant={tab === id ? "outline" : "ghost"} aria-pressed={tab === id} onClick={() => setTab(id)}>{name}</Button>
         ))}
       </div>
-      {tab === "manual" ? <Manual articles={MANUAL} storageKey={PLACE_KEY} /> : tab === "keys" ? <Keys keys={keys} /> : <ThisApp backend={backend} bus={bus} offline={offline} known={known} />}
+      {tab === "manual" ? <Manual articles={MANUAL} storageKey={PLACE_KEY} /> : tab === "keys" ? <KeyList app="FathomLogger" groups={[{ title: "Logging", keys }, { title: "Window", keys: ZOOM_KEYS }]} /> : <ThisApp backend={backend} bus={bus} offline={offline} known={known} />}
     </div>
-  )
-}
-
-const KeyTable = ({ keys, paper }: { keys: readonly [string, string][]; paper?: boolean }) => (
-  <table className={cn("text-sm", paper && "bg-white text-black")}>
-    {paper && <caption className="pb-2 text-left font-medium">Fathom Logger keys</caption>}
-    <tbody>
-      {keys.map(([key, what]) => (
-        <tr key={key} className="break-inside-avoid">
-          <th scope="row" className={cn("pr-6 text-left align-top font-mono font-normal", !paper && "text-amber")}>{key}</th>
-          <td className="py-1">{what}</td>
-        </tr>
-      ))}
-    </tbody>
-  </table>
-)
-
-function Keys({ keys }: { keys: readonly [string, string][] }) {
-  const paper = document.getElementById("print-area")
-  return (
-    <>
-      <div><Button size="sm" variant="outline" onClick={() => window.print()}>Print…</Button></div>
-      <KeyTable keys={keys} />
-      {paper && createPortal(<KeyTable keys={keys} paper />, paper)}
-    </>
   )
 }
 
@@ -95,6 +69,11 @@ function ThisApp({ backend, bus, offline, known }: { backend: Backend; bus: BusV
             {facts.path && <Button size="sm" variant="outline" onClick={() => attempt(backend.showLogFile(), "")}>Show the file</Button>}</dd>
         </dl>
       )}
+      <section>
+        <h3 className="mb-2 font-medium">What uses the internet</h3>
+        <InternetList app="FathomLogger" />
+        <p className="mt-2 text-muted">Keep off the internet, in Settings under Going offline, pauses all of them at once.</p>
+      </section>
       <SupportReport make={make} known={own} save={(text) => backend.saveReport(text)} name="fathomlogger-report" disabled={!facts} />
       {said && <p role="status" className="text-xs text-muted">{said}</p>}
     </div>

@@ -11,7 +11,8 @@ test("the best line has the most contacts and the first wins a tie", () => {
   const row = (name: string, contacts: number): TallyRow => ({ name, contacts, confirmed: 0, stations: 1, farthest: null, nearest: null, measured: 0 })
   assert.equal(best([row("40M", 2), row("20M", 5), row("15M", 5)])?.name, "20M")
   assert.equal(best([]), null)
-  assert.equal(reachText({ contact: 1, call: "K1ABC", km: 1234 }), "K1ABC, 1234 km")
+  assert.equal(reachText({ contact: 1, call: "K1ABC", km: 1234 }), "K1ABC, 1,234 km")
+  assert.equal(reachText({ contact: 1, call: "K1ABC", km: 1609.344 }, "imperial"), "K1ABC, 1,000 mi")
   assert.equal(reachText({ contact: 1, call: "K1ABC", km: 0 }), "K1ABC, same grid")
 })
 

@@ -1,9 +1,10 @@
 import { CellCard, clampView, DisplayPanel, fitView, inspectCell, lunarLook, MapControls, MapView, parseLocator, placeAt, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, WHOLE_MAP, type StationRow } from "@fathom/map"
 import { Button } from "@fathom/ui"
-import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react"
+import { useCallback, useContext, useEffect, useMemo, useState, type MouseEvent } from "react"
 import type { Aurora, AwardSlots, Backend, Row, HeardWhere, QslSource, Sun } from "./api.ts"
 import { activationNote } from "./activations.ts"
 import { BANDS } from "./bandmap.ts"
+import { UnitsContext } from "./units.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
 import type { SortBy } from "./columns.ts"
 import type { RosterRow } from "./rules.ts"
@@ -200,6 +201,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
     if (at) setView((now) => clampView({ center: at, zoom: Math.max(now.zoom, 4) }))
   }
   const [opened] = useState(Date.now)
+  const mapUnit = useContext(UnitsContext) === "imperial" ? "mi" : "km"
   useEffect(() => {
     // One from before the map was opened is over.
     const row = center && center.at >= opened && data.rows.find(({ observation: o }) => o.layer === "spots" && o.sourceId === center.key)
@@ -218,7 +220,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
         saveProjection(id)
         setView(WHOLE_MAP)
       }} />
-      <DisplayPanel display={display} home={!!data.home} layers={layers} onChange={(d) => {
+      <DisplayPanel distanceUnit={mapUnit} display={display} home={!!data.home} layers={layers} onChange={(d) => {
         setDisplay(d)
         saveDisplay(d)
       }} />
@@ -464,7 +466,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
             {calling.length > 0 && <Button size="sm" variant="ghost" onClick={() => setView(fitView(projection, calling, 16) ?? WHOLE_MAP)}>Fit to spots</Button>}
             {view.zoom > 1 && <Button size="sm" variant="ghost" onClick={() => setView(WHOLE_MAP)}>Whole map</Button>}
           </div>
-          <StationList rows={rows} selectedKey={selected?.key} onSelect={select} label="Log contacts and spots" className="min-h-0" />
+          <StationList distanceUnit={mapUnit} rows={rows} selectedKey={selected?.key} onSelect={select} label="Log contacts and spots" className="min-h-0" />
         </div>
       </div>
     </section>

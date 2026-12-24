@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react"
+import { useContext, useEffect, useState } from "react"
 import { Button } from "@fathom/ui"
 import type { Backend, QslSource, Reach, ScorecardView, TallyRow } from "./api.ts"
 import { best, reachText } from "./scorecard.ts"
+import { UnitsContext } from "./units.ts"
 
 const CELL = "py-1 pr-6"
 
@@ -13,6 +14,7 @@ export function Scorecard({ backend, sources, logged, report, onContact }: {
   report: (problem: string) => void
   onContact: (id: number) => void
 }) {
+  const units = useContext(UnitsContext)
   const [card, setCard] = useState<ScorecardView | null>(null)
   useEffect(() => {
     let live = true
@@ -29,8 +31,8 @@ export function Scorecard({ backend, sources, logged, report, onContact }: {
   const reach = (r: Reach | null) => {
     if (!r) return ""
     const id = r.contact
-    return id === null ? reachText(r) : (
-      <Button size="sm" variant="ghost" title="Show this contact" onClick={() => onContact(id)}>{reachText(r)}</Button>
+    return id === null ? reachText(r, units) : (
+      <Button size="sm" variant="ghost" title="Show this contact" onClick={() => onContact(id)}>{reachText(r, units)}</Button>
     )
   }
   const tops = [["band", best(card.bands)], ["mode", best(card.modes)]] as const

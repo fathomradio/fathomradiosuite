@@ -1,5 +1,5 @@
-import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
-import { Button, cn, RadioPicker, StationOffer, UpdatePanel } from "@fathom/ui"
+import { applyTheme, readTheme, THEME_GROUPS, themeLabel, type ThemeName } from "@fathom/theme"
+import { Button, cn, RadioPicker, readUnits, StationOffer, UpdatePanel, useZoom, ZoomControl } from "@fathom/ui"
 import { ALL_COUNT, countedText, PLACES, readCounted, saveCounted, type PlaceFrom } from "./counted.ts"
 import { inOrder, readLayout, saveLayout, type Layout, type SortBy } from "./columns.ts"
 import { gridTime, noteGrid, readGrids } from "./gridlog.ts"
@@ -172,6 +172,8 @@ import {
   type EntryField,
   type EntryFields,
 } from "./entry.ts"
+import { windowZoom } from "./zoom.ts"
+import { keepUnits, keptUnits, UnitsContext } from "./units.ts"
 
 const KEYS: [string, string][] = [
   ["Type", "Into the call field, unless another field is focused"],
@@ -238,6 +240,8 @@ export function App({ backend }: { backend: Backend }) {
   const [score, setScore] = useState<ContestView | null>(null)
   const [clock, setClock] = useState(() => utcClock(new Date()))
   const [theme, setTheme] = useState<ThemeName>(() => readTheme())
+  const zoom = useZoom(windowZoom)
+  const [units, setUnits] = useState(keptUnits)
   const [bus, setBus] = useState<BusView>(NO_BUS)
   const [mapOpen, setMapOpen] = useState(false)
   const [selectedSpot, selectSpot] = useState<string | null>(null)
@@ -468,8 +472,8 @@ export function App({ backend }: { backend: Backend }) {
   const hints = useMemo(() => {
     const now = Date.now()
     bands.current = followBands(bands.current, roster.rows, dialBand, now)
-    return hintsFor(roster.rows, bands.current, home, mutedHints, now)
-  }, [roster, dialBand, home, mutedHints])
+    return hintsFor(roster.rows, bands.current, home, mutedHints, now, units)
+  }, [roster, dialBand, home, mutedHints, units])
   const markOf = useCallback((s: RosterRow) => markFor(s, alerts), [alerts])
   const spotSel = spots.findIndex(s => spotKey(s) === selectedSpot)
   // Selects the station in the list or on the map. It never tunes or drafts.
@@ -1581,7 +1585,7 @@ export function App({ backend }: { backend: Backend }) {
   const shownTiles = tilesFor(tiles, line, check?.problems.map((p) => p.field) ?? [], contest !== null, inBox)
 
   return (
-    <>
+    <UnitsContext value={units}>
       <div className="flex h-full flex-col print:hidden">
         <header className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 whitespace-nowrap border-b border-line bg-panel px-4 py-2", spotsOnly && "hidden")}>
           <span className="font-semibold">Fathom Logger</span>
@@ -2392,22 +2396,36 @@ export function App({ backend }: { backend: Backend }) {
         {drawer && (
           <Layer label="Settings" onClose={() => setDrawer(false)} drawer>
             <h3 className="mb-2 text-sm font-medium">Theme</h3>
-            <div role="group" aria-label="Theme" className="mb-6 flex gap-2">
-              {THEMES.map((name) => (
-                <Button
-                  key={name}
-                  size="sm"
-                  aria-pressed={theme === name}
-                  variant={theme === name ? "default" : "outline"}
-                  onClick={() => {
-                    localStorage.setItem(THEME_KEY, name)
-                    setTheme(applyTheme(name))
-                  }}
-                >
-                  {name[0].toUpperCase() + name.slice(1)}
-                </Button>
-              ))}
-            </div>
+            <select
+              aria-label="Theme"
+              className={`${FIELD} mb-6`}
+              value={theme}
+              onChange={(e) => {
+                localStorage.setItem(THEME_KEY, e.target.value)
+                setTheme(applyTheme(e.target.value))
+              }}
+            >
+              {THEME_GROUPS.map((g) => (
+                    <optgroup key={g.label} label={g.label}>
+                      {g.themes.map((t) => <option key={t} value={t}>{themeLabel(t)}</option>)}
+                    </optgroup>
+                  ))}
+            </select>
+            <h3 className="mb-2 text-sm font-medium">Distances</h3>
+            <select aria-label="Distances" className={`${FIELD} mb-6`} value={units} onChange={(e) => {
+              const next = readUnits(e.target.value)
+              keepUnits(next)
+              setUnits(next)
+            }}>
+              <option value="metric">Kilometres</option>
+              <option value="imperial">Miles</option>
+            </select>
+            {zoom && (
+              <>
+                <h3 className="mb-2 text-sm font-medium">Size of the contents</h3>
+                <ZoomControl zoom={zoom} className="mb-6" />
+              </>
+            )}
             <h3 className="mb-2 text-sm font-medium">Station</h3>
             <ProfileForm backend={backend} profile={info?.profile ?? null} gps={bus.gpsGrid ?? null} onSaved={setInfo} />
             <h3 className="mb-2 text-sm font-medium">Radio</h3>
@@ -2632,7 +2650,7 @@ export function App({ backend }: { backend: Backend }) {
       </div>
       {/* Print views render here, so paper starts at the top of the first page. */}
       <div id="print-area" className="hidden print:block" />
-    </>
+    </UnitsContext>
   )
 }
 

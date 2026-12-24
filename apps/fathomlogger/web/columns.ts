@@ -23,7 +23,7 @@ export const COLUMNS = [
   ["county", "County"],
   ["grid", "Grid"],
   ["services", "Confirms by"],
-  ["km", "km"],
+  ["km", "Distance"],
   ["bearing", "Bearing"],
   ["spotter", "Heard by"],
   ["heard", "UTC"],

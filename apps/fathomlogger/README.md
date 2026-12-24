@@ -138,6 +138,9 @@ band, and again for all.
 PSK Reporter in the last 15 minutes. It is off until you tick it, asks every five minutes
 while the bars are shown, and tells PSK Reporter only your square. Nothing of it is kept.
 
+**Settings** has 30 themes, kilometres or miles, and the size of the window's contents, which Ctrl with
++, - and 0 changes too.
+
 ## The entry line
 
 **Settings**, then **Entry line**, shows, hides, orders and sizes the boxes. Tab
