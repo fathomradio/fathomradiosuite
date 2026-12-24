@@ -102,6 +102,39 @@ fn two_programs_read_a_recording() {
     assert!(serve.child.wait().unwrap().success());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_named_stream_is_listed_while_it_runs() {
+    let data = std::env::temp_dir().join(format!("fathomsdr-named-{}", std::process::id()));
+    let start = || {
+        Command::new(env!("CARGO_BIN_EXE_fathomsdr"))
+            .args(["serve", &example(), "--as", "40 m"])
+            .env("XDG_DATA_HOME", &data)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let mut one = start();
+    let mut first = String::new();
+    // Kept open: a program that cannot print ends.
+    let mut out = BufReader::new(one.stdout.take().unwrap());
+    out.read_line(&mut first).unwrap();
+    let dir = data.join("fathom/streams");
+    let found = fathom_stream::find_stream(&dir, "40 M").unwrap();
+    assert!(first.contains(&found.addr.to_string()), "{first}");
+    assert_eq!((found.from.as_str(), found.audio), ("FathomSDR", None));
+    assert!(found.iq.is_some());
+    let second = start().wait_with_output().unwrap();
+    let why = String::from_utf8(second.stderr).unwrap();
+    assert!(why.contains("runs already"), "{why}");
+    one.kill().unwrap();
+    one.wait().unwrap();
+    drop(out);
+    assert!(fathom_stream::find_stream(&dir, "40 m").is_err());
+    let _ = std::fs::remove_dir_all(data);
+}
+
 #[test]
 fn audio_is_refused_without_a_receiver() {
     let serve = serve(&[]);

@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use fathom_stream::{Payload, StreamOffer, StreamServer};
+use fathom_stream::{name_stream, streams_dir, Payload, StreamOffer, StreamServer};
 use fathomsdr_core::{iq_block, AudioFeed, VirtualReceiver};
 
 use crate::live::{Input, OPTIONS};
@@ -23,6 +23,7 @@ pub fn serve(meta: &str, args: &[String]) -> Result<(), String> {
         &[
             &[
                 "--listen",
+                "--as",
                 "--clients",
                 "--open",
                 "--close",
@@ -42,13 +43,18 @@ pub fn serve(meta: &str, args: &[String]) -> Result<(), String> {
         [data, receiver] => (Some(*data), Some(*receiver)),
         _ => return Err(USAGE.into()),
     };
-    let mut addr = fathom_stream::default_addr();
+    let mut addr = None;
+    let mut called = None;
     let mut clients = 1;
-    for (flag, value) in flags.extract_if(.., |(f, _)| matches!(*f, "--listen" | "--clients")) {
+    for (flag, value) in
+        flags.extract_if(.., |(f, _)| matches!(*f, "--listen" | "--clients" | "--as"))
+    {
         let value = value.unwrap_or_default();
         let bad = || format!("invalid {flag} {value}");
         if flag == "--listen" {
-            addr = value.parse().map_err(|_| bad())?;
+            addr = Some(value.parse().map_err(|_| bad())?);
+        } else if flag == "--as" {
+            called = Some(value.to_owned());
         } else {
             clients = value
                 .parse()
@@ -57,6 +63,14 @@ pub fn serve(meta: &str, args: &[String]) -> Result<(), String> {
                 .ok_or_else(bad)?;
         }
     }
+    // One with a name is found by it, so any free port will do.
+    let addr = addr.unwrap_or_else(|| {
+        let mut usual = fathom_stream::default_addr();
+        if called.is_some() {
+            usual.set_port(0);
+        }
+        usual
+    });
     let speed = speed_option(&mut flags)?;
     let input = Input::open(meta, data, &mut flags)?;
     if input.is_live() && speed.is_some() {
@@ -105,6 +119,14 @@ pub fn serve(meta: &str, args: &[String]) -> Result<(), String> {
         feed = Some(AudioFeed::new(listener(config, flags)?));
     }
     let server = StreamServer::bind(addr, offers).map_err(|err| format!("{addr}: {err}"))?;
+    // Listed for as long as it is kept.
+    let _listing = called
+        .map(|name| {
+            let dir = streams_dir().ok_or("this user has no data folder")?;
+            lines.push(format!("named {name}"));
+            name_stream(&dir, &name, "FathomSDR", &server).map_err(|err| err.to_string())
+        })
+        .transpose()?;
     println!("serving on {} | {}", server.local_addr(), lines.join(" | "));
     println!("waiting for {clients} client(s)");
     while !server.wait_for_clients(clients, Duration::from_secs(3600)) {}

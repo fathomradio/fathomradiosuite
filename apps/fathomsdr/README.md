@@ -192,7 +192,7 @@ serving on 127.0.0.1:7312 | I/Q at 24000 S/s | audio at 8000 Hz from 7106000 Hz 
 waiting for 2 client(s)
 ```
 
-`serve` offers the recording as a [receive stream](https://github.com/fathomradio/fathom/blob/main/docs/receive-streams.md): the capture's I/Q, and one receiver's audio when you name one. It starts once `--clients` programs have connected (1 unless told) and sends in real time, or at `--speed` times that. Programs can join and leave while it runs. One that falls behind loses its own oldest blocks and is told how many. The squelch and noise options are the same as for `audio` and affect only the audio.
+`serve` offers the recording as a [receive stream](https://github.com/fathomradio/fathom/blob/main/docs/receive-streams.md): the capture's I/Q, and one receiver's audio when you name one. It starts once `--clients` programs have connected (1 unless told) and sends in real time, or at `--speed` times that. Programs can join and leave while it runs. `--as "40 m"` gives the stream a name, which FathomCW, FathomDigital and the station panel show, and picks a free port, so several can run at once. One that falls behind loses its own oldest blocks and is told how many. The squelch and noise options are the same as for `audio` and affect only the audio.
 
 It listens on this computer only. Clients choose what they receive and cannot tune or key anything.
 
