@@ -125,3 +125,10 @@ test("old text goes and what still talks stays", () => {
   const s = all([signal(1, 820), text(1, "CQ\r\nDE"), signal(2, 1240), text(2, "73\r\n"), { type: "lost", id: 2 }, { type: "gap", samples: 1 }])
   assert.deepEqual(withoutOld(s, null).rows.map((r) => r.text), ["CQ", "DE"])
 })
+
+test("a NAVTEX message keeps the frequency it began on", () => {
+  const news = (state: "receiving" | "complete", radioHz?: number) => ({ type: "navtex" as const, message: 1, title: "T", text: "GALE", state, repeat: false, started_ms: 0, ...(radioHz && { radioHz }) })
+  const s = hear(hear(EMPTY, news("receiving", 518_000)), news("complete", 490_000))
+  assert.deepEqual([s.rows.length, s.rows[0]!.radioHz, rowLine(s.rows[0]!).includes("518.0 kHz")], [1, 518_000, true])
+  assert.equal(hear(hear(EMPTY, news("receiving")), news("complete", 490_000)).rows[0]!.radioHz, undefined)
+})

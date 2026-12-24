@@ -41,6 +41,19 @@ export function onAir(station: FaxStation, ms: number): number[] {
   }).map(([khz]) => khz * 1000)
 }
 
+/**
+ * Who sends on a frequency, by the published schedule: `NMF Boston, by the
+ * schedule`, and the title of a chart that starts within four minutes of `ms`.
+ * Undefined when no station or more than one has it then. The chart itself is not read.
+ */
+export function sender(dialHz: number, ms: number): string | undefined {
+  const [one, other] = FAX_STATIONS.filter((s) => onAir(s, ms).some((hz) => Math.abs(dialOf(hz) - dialHz) <= 200))
+  if (!one || other) return undefined
+  const off = (c: Coming) => Math.min(Math.abs(c.startMs - ms), Math.abs(c.startMs - DAY_MS - ms))
+  const near = coming(ms).filter((c) => c.station === one && off(c) <= 4 * 60_000).sort((a, b) => off(a) - off(b))[0]
+  return `${one.call} ${one.name}${near ? `, ${near.title}` : ""}, by the schedule`
+}
+
 export type Chance = "good" | "fair" | "poor"
 export interface Way {
   hz: number

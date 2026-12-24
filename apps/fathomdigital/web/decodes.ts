@@ -24,6 +24,8 @@ export type Row = {
   how?: How
   /** A NAVTEX message. */
   message?: number
+  /** Where on the air it was read, when the radio's dial is known. */
+  radioHz?: number
   /** What is known about a NAVTEX message or a page. */
   title?: string
 }
@@ -52,7 +54,7 @@ const note = (state: Decodes, atMs: number, text: string) =>
 const close = (rows: Row[], signal?: number) =>
   rows.map((r) => (r.open && (signal === undefined || r.signal === signal) ? { ...r, open: false } : r))
 
-export function hear(state: Decodes, heard: Heard, now = Date.now()): Decodes {
+export function hear(state: Decodes, heard: Heard | Navtex, now = Date.now()): Decodes {
   switch (heard.type) {
     case "started":
       return { ...state, signals: [], rows: close(state.rows), period: null, heard: [] }
@@ -90,15 +92,19 @@ export function hear(state: Decodes, heard: Heard, now = Date.now()): Decodes {
   }
 }
 
+type Navtex = Extract<Heard, { type: "navtex" }> & { radioHz?: number }
+
 /** Puts a message in, or the longer copy in its place. */
-function messageOf(state: Decodes, heard: Extract<Heard, { type: "navtex" }>): Decodes {
+function messageOf(state: Decodes, heard: Navtex): Decodes {
   const row: Omit<Row, "key"> = {
     signal: 0, atMs: heard.started_ms, hz: null, snrDb: null, mode: "navtex", text: heard.text, message: heard.message, title: heard.title,
     kind: heard.repeat ? "repeat" : "text", open: heard.state === "receiving",
   }
   // Numbers start over with the receiver, and times do not.
   const at = state.rows.findLastIndex((r) => r.message === heard.message && r.atMs === heard.started_ms)
-  return at < 0 ? add(state, row) : { ...state, rows: state.rows.map((r, n) => (n === at ? { ...row, key: r.key } : r)) }
+  return at < 0 ? add(state, { ...row, ...(heard.radioHz !== undefined && { radioHz: heard.radioHz }) })
+    // The radio may have been moved since, and the message began where it was.
+    : { ...state, rows: state.rows.map((r, n) => (n === at ? { ...row, key: r.key, ...(r.radioHz !== undefined && { radioHz: r.radioHz }) } : r)) }
 }
 
 function periodOf(state: Decodes, heard: Extract<Heard, { type: "period" }>): Decodes {
@@ -216,8 +222,11 @@ export const isCq = (text: string) => /(^|[^A-Za-z0-9])cq([^A-Za-z0-9]|$)/i.test
 export const utcTime = (ms: number) => new Date(ms).toISOString().slice(11, 19)
 
 /** One line to copy. */
+/** `518.0 kHz` */
+export const khz = (hz: number) => `${(hz / 1000).toFixed(1)} kHz`
+
 export function rowLine(row: Row): string {
-  const about = [utcTime(row.atMs), row.hz === null ? "" : `${Math.round(row.hz)} Hz`, row.snrDb === null ? "" : `${Math.round(row.snrDb)} dB`, row.dtS === undefined ? "" : `${row.dtS.toFixed(1)} s`, row.kind === "sent" ? `${row.mode} sent` : row.mode]
+  const about = [utcTime(row.atMs), row.radioHz === undefined ? "" : khz(row.radioHz), row.hz === null ? "" : `${Math.round(row.hz)} Hz`, row.snrDb === null ? "" : `${Math.round(row.snrDb)} dB`, row.dtS === undefined ? "" : `${row.dtS.toFixed(1)} s`, row.kind === "sent" ? `${row.mode} sent` : row.mode]
   return [...about.filter(Boolean), row.title ? `${row.title}\n${row.text}` : row.text].join("  ")
 }
 

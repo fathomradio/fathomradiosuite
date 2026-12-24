@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { FAX_STATIONS } from "./faxes.ts"
-import { coming, dialOf, follow, FRESH, isChart, LATE_MS, onAir, way, ways, type Follow, type Now } from "./faxplan.ts"
+import { coming, dialOf, follow, FRESH, isChart, LATE_MS, onAir, sender, way, ways, type Follow, type Now } from "./faxplan.ts"
 
 const FN31 = { lat: 41.5, lon: -73 }
 const boston = FAX_STATIONS.find((s) => s.call === "NMF")!
@@ -85,4 +85,11 @@ test("a chart that is coming in, a radio that is gone and one that does not obey
   const { f, tuned } = run("02:32", 60, ["NMF 0233"], () => ({ dialHz: 7e6 }))
   assert.equal(tuned.length, 1)
   assert.match(f.log[0]!.text, /did not get there/)
+})
+
+test("the sender of a chart follows from its frequency and time, or is not said", () => {
+  const dial = (call: string, n = 0) => dialOf(FAX_STATIONS.find((s) => s.call === call)!.khz[n]![0] * 1000)
+  assert.equal(sender(dial("JMH"), at("02:42")), "JMH Tokyo, Surface analysis, by the schedule")
+  assert.equal(sender(dial("JMH"), at("00:15")), "JMH Tokyo, by the schedule")
+  assert.equal(sender(14_074_000, at("02:42")), undefined)
 })

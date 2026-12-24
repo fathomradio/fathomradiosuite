@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } 
 import { Button, cn } from "@fathom/ui"
 
 import type { Backend, Macros } from "./api.ts"
-import { addLayer, backRect, fill, FONTS, FORMATS, knownFields, MOST_CARDS, MOST_LAYERS, readCards, reorder, rgbText, saveCards, STAGES, wordsOf, type Card, type Fields, type Format, type Layer, type NewLayer, type Stage } from "./cards.ts"
+import { addLayer, backRect, fill, FONTS, FORMATS, knownFields, LARGEST_FILE, MOST_CARDS, MOST_LAYERS, parseCards, readCards, reorder, rgbText, saveCards, STAGES, wordsOf, writeCards, type Card, type Fields, type Format, type Layer, type NewLayer, type Stage } from "./cards.ts"
 import type { Progress } from "./Composer.tsx"
 import { FIELD } from "./Layer.tsx"
 import { isWhole, type Shot } from "./shots.ts"
@@ -95,7 +95,7 @@ const CONTACT = [["call", "Call"], ["report", "Report"], ["grid", "Grid"], ["nam
 
 /** Write a card and send it as a slow-scan picture. Send is pressed for each one. */
 export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, progress, now, onBack }: {
-  backend: Pick<Backend, "macros" | "rehearse" | "stopSending">
+  backend: Pick<Backend, "macros" | "rehearse" | "stopSending" | "pickSave" | "saveText">
   /** Oldest first. */
   shots: Shot[]
   dialHz: number | null
@@ -165,6 +165,30 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
       setSaid("")
     } catch {
       setSaid("That is no image this window can read")
+    }
+  }
+  const keep = async () => {
+    try {
+      const path = await backend.pickSave("sstv-cards.txt")
+      if (path === null) return
+      await backend.saveText(path, await writeCards(cards))
+      setSaid(`Saved ${cards.length} cards`)
+    } catch (e) {
+      setSaid(e instanceof Error ? e.message : String(e))
+    }
+  }
+  const fetchCards = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      if (file.size > LARGEST_FILE) throw Error("This file is too large for cards")
+      const more = parseCards(await file.text(), Math.max(...cards.map((c) => c.key)))
+      if (cards.length + more.length > MOST_CARDS) throw Error(`That would be more than ${MOST_CARDS} cards. Delete some first`)
+      setCards([...cards, ...more])
+      setKey(more[0]!.key)
+      setPicked("back")
+      setSaid(`Added ${more.length} cards`)
+    } catch (e) {
+      setSaid(e instanceof Error ? e.message : String(e))
     }
   }
   const finished = async () => {
@@ -289,6 +313,17 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
         {pick("Add image…", (image) => add({ kind: "image", image, x: 0.5, y: 0.5, size: 0.4 }))}
         <Button size="sm" variant="outline" onClick={() => add({ kind: "image", image: null, x: 0.75, y: 0.3, size: 0.4 })}>Add received picture</Button>
       </fieldset>
+      <div className="order-last flex flex-wrap items-center gap-1 border-t border-line pt-2">
+        <span className="text-muted">Cards for another computer:</span>
+        <Button size="sm" variant="ghost" onClick={keep}>Save all…</Button>
+        <label className={cn(FIELD, "inline-flex h-7 cursor-pointer items-center focus-within:outline-2")}>
+          Add from a file…
+          <input type="file" accept=".txt" className="sr-only" onChange={(e) => {
+            void fetchCards(e.target.files?.[0])
+            e.target.value = ""
+          }} />
+        </label>
+      </div>
       {layer ? (
         <div className="flex flex-col gap-1">
           {layer.kind === "text" && (

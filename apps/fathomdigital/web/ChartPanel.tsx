@@ -48,7 +48,7 @@ function print(image: Image, text: string) {
 }
 
 /** The chart that is coming in, or one of the newest that did. */
-export function ChartPanel({ charts, waiting, live, plan, onOrder, onFit, onSave, onDelete }: {
+export function ChartPanel({ charts, waiting, live, plan, crop, onCrop, onOrder, onFit, onSave, onDelete }: {
   /** Oldest first. */
   charts: Chart[]
   /** The control signals before a chart are heard. */
@@ -57,6 +57,9 @@ export function ChartPanel({ charts, waiting, live, plan, onOrder, onFit, onSave
   live: boolean
   /** The charts to come, shown instead of these when `open`. It stays, so that it goes on. */
   plan: (open: boolean) => ReactNode
+  /** Cut the empty edges off each new chart. */
+  crop: boolean
+  onCrop: (on: boolean) => void
   /** Start a chart that is being sent already, or end the one under way. */
   onOrder: (start: { ioc: number; lpm: number } | null) => void
   onFit: (key: number, fit: Fit) => void
@@ -168,6 +171,7 @@ export function ChartPanel({ charts, waiting, live, plan, onOrder, onFit, onSave
         {slide("Slant", shown.fit.slant, -Math.floor(shown.width / 4), Math.floor(shown.width / 4), (slant) => fit({ slant }))}
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-1"><input type="checkbox" checked={shown.fit.crop} onChange={(e) => fit({ crop: e.target.checked })} />Cut off empty edges</label>
+          <label className="flex items-center gap-1" title="The chart that came is kept"><input type="checkbox" checked={crop} onChange={(e) => onCrop(e.target.checked)} />of each new chart</label>
           {!isAsItCame(shown.fit) && <Button size="sm" variant="ghost" onClick={() => onFit(shown.key, AS_IT_CAME)}>As it came</Button>}
         </div>
       </fieldset>

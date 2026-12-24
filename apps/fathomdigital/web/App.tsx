@@ -5,8 +5,7 @@ import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "
 
 import type { Backend, Depth, Device, Mail, Order, RadioView, Transfers } from "./api.ts"
 import { Composer, type Progress } from "./Composer.tsx"
-import { clockOff, EMPTY, hear, howText, isCq, rawHex, rowLine, sent, signed, slotsAt, slotsText, utcTime, withoutOld, type Decodes, type Row, type Signal } from "./decodes.ts"
-import type { Heard } from "./api.ts"
+import { clockOff, EMPTY, hear, howText, isCq, khz, rawHex, rowLine, sent, signed, slotsAt, slotsText, utcTime, withoutOld, type Decodes, type Row, type Signal } from "./decodes.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
@@ -29,7 +28,7 @@ import { isOpen, readShots, saveShots, shotName, takePicture, type Shot } from "
 import { Waterfall, type Feed } from "./Waterfall.tsx"
 import { GUIDES_S, SPEEDS } from "./raster.ts"
 
-const reduce = (state: Decodes, act: Heard | { type: "clear" } | { type: "old"; periodMs: number | null } | { type: "sent"; order: Order; text: string }) => {
+const reduce = (state: Decodes, act: Parameters<typeof hear>[1] | { type: "clear" } | { type: "old"; periodMs: number | null } | { type: "sent"; order: Order; text: string }) => {
   if (act.type === "clear") return { ...state, rows: [] }
   if (act.type === "old") return withoutOld(state, act.periodMs)
   if (act.type !== "sent") return hear(state, act)
@@ -138,6 +137,11 @@ export function App({ backend }: { backend: Backend }) {
   const [mailTo, setMailTo] = useState("")
   const [radio, setRadio] = useState<RadioView | null>(null)
   const dial = useRef<number | null>(null)
+  /** From the dial to the middle of the chosen signal. */
+  const tones = useRef(0)
+  tones.current = settings.reverse ? -settings.centerHz : settings.centerHz
+  const cropping = useRef(false)
+  cropping.current = settings.cropCharts
   dial.current = settings.radio && radio?.connected && !radio.stale && radio.hz ? radio.hz : null
   const [plan, setPlan] = useState(readPlan)
   /** The mode was changed and the dial has not been moved since. */
@@ -198,7 +202,7 @@ export function App({ backend }: { backend: Backend }) {
         if (heard.type === "chart_waiting") return setWaiting(true)
         if (heard.type.startsWith("chart") || heard.type === "started" || heard.type === "ended") {
           setWaiting(false)
-          setCharts((all) => takeChart(all, heard, playing.current || testing.current ? null : dial.current, testing.current && !playing.current))
+          setCharts((all) => takeChart(all, heard, playing.current || testing.current ? null : dial.current, testing.current && !playing.current, cropping.current))
         }
         if (heard.type === "time_second") return setSecond(heard)
         if (heard.type === "no_ticks" || heard.type === "started" || heard.type === "ended") setSecond(null)
@@ -223,7 +227,8 @@ export function App({ backend }: { backend: Backend }) {
         }
         // Another band may bring stations whose clocks are right.
         if (heard.type === "retuned") setClockMs(0)
-        dispatch(heard)
+        // The place of the tones counts from the dial, down from it in lower sideband.
+        dispatch(heard.type === "navtex" && dial.current !== null && !playing.current && !testing.current ? { ...heard, radioHz: dial.current + tones.current } : heard)
       }),
       backend.onMail((view) => !gone && setMail(view)),
       backend.onTransfers((view) => !gone && setFiles(view)),
@@ -517,6 +522,7 @@ export function App({ backend }: { backend: Backend }) {
                 running={live !== null && file === null && settings.source !== "test"} newest={charts.at(-1)} backend={backend} now={now}
               />
             )}
+            crop={settings.cropCharts} onCrop={(cropCharts) => change({ cropCharts })}
             onSave={savePicture} onOrder={(start) => setOrder((old) => ({ order: old.order + 1, start }))}
             onFit={(key, fit) => setCharts((all) => all.map((c) => (c.key === key ? { ...c, fit } : c)))} onDelete={(key) => setCharts((all) => all.filter((c) => c.key !== key))}
           />
@@ -720,6 +726,7 @@ function DecodeRow({ onSave, row, first, old, signal, marked, pinned, onHover, o
     >
       <span className="flex gap-2 text-xs text-muted">
         <span>{utcTime(row.atMs)}</span>
+        {row.radioHz !== undefined && <span title="Where the radio was tuned, with the place of the signal">{khz(row.radioHz)}</span>}
         {row.hz !== null && <span>{Math.round(row.hz)} Hz</span>}
         {row.snrDb !== null && <span>{Math.round(row.snrDb)} dB</span>}
         <span>{row.title ?? (row.kind === "repeat" ? "repeat" : row.kind === "sent" ? `${row.mode}, sent` : row.mode)}</span>

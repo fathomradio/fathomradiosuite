@@ -1,6 +1,7 @@
 // Cards for slow-scan pictures: what is on them, and what they say to whom.
 // Places and sizes are shares of the picture, so a card fits every format.
 
+import { toBase64 } from "./keep.ts"
 import { readAll, saveAll } from "./store.ts"
 import { bandOf, utcMinute } from "./shots.ts"
 
@@ -149,6 +150,74 @@ export function rgbText(rgba: Uint8ClampedArray): string {
   let raw = ""
   for (let at = 0; at < rgb.length; at += 8190) raw += String.fromCharCode(...rgb.subarray(at, at + 8190))
   return btoa(raw)
+}
+
+const LETTER = "FathomDigital cards 1"
+/** A file of cards may be this long. */
+export const LARGEST_FILE = 60_000_000
+
+/** Cards as text, with their images inside, for another computer. */
+export async function writeCards(cards: Card[]): Promise<string> {
+  const inside = async (image: Blob | null) => image && { type: image.type, data: await toBase64(image) }
+  const all = await Promise.all(cards.map(async ({ key: _, ...c }) => ({
+    ...c,
+    back: { ...c.back, image: await inside(c.back.image) },
+    layers: await Promise.all(c.layers.map(async (l) => (l.kind === "image" ? { ...l, image: await inside(l.image) } : l))),
+  })))
+  return JSON.stringify({ format: LETTER, cards: all }, null, 1)
+}
+
+/** The cards of such a file, with keys after `last`. Whatever is not as it should be is refused as a whole, and says where. */
+export function parseCards(text: string, last: number): Card[] {
+  const no = (what: string): never => {
+    throw Error(what)
+  }
+  type Loose = Record<string, unknown>
+  const object = (v: unknown, what: string) => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Loose) : no(what))
+  let file: Loose
+  try {
+    file = object(JSON.parse(text), "")
+  } catch {
+    return no("This is not a file of cards")
+  }
+  if (file.format !== LETTER || !Array.isArray(file.cards)) return no("This is not a file of cards")
+  if (!file.cards.length || file.cards.length > MOST_CARDS) return no(`A file holds 1 to ${MOST_CARDS} cards`)
+  return file.cards.map((v: unknown, n) => {
+    const at = `Card ${n + 1}`
+    const c = object(v, at)
+    const number = (v: unknown, low: number, high: number) => (typeof v === "number" && v >= low && v <= high ? v : no(`${at} has a number out of range`))
+    const words = (v: unknown, most: number) => (typeof v === "string" && v.length <= most ? v : no(`${at} has text that is missing or too long`))
+    const color = (v: unknown) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v : no(`${at} has a color that is none`))
+    const oneOf = <T extends string>(v: unknown, all: readonly T[]) => (all.includes(v as T) ? (v as T) : no(`${at} has a choice that is not known`))
+    const image = (v: unknown): Blob | null => {
+      if (v === null) return null
+      const { type, data } = object(v, at)
+      // Only what the window itself writes. A drawing with scripts is none.
+      if (type !== "image/png") return no(`${at} has an image that is not PNG`)
+      let raw = ""
+      try {
+        raw = atob(words(data, LARGEST_FILE))
+      } catch {
+        return no(`${at} has a damaged image`)
+      }
+      return new Blob([Uint8Array.from(raw, (l) => l.charCodeAt(0))], { type })
+    }
+    const back = object(c.back, at)
+    if (!Array.isArray(c.layers) || c.layers.length > MOST_LAYERS) return no(`${at} has too many layers`)
+    return {
+      key: last + n + 1, stage: oneOf(c.stage, Object.keys(STAGES) as Stage[]), name: words(c.name, 32),
+      back: { color: color(back.color), image: image(back.image), zoom: number(back.zoom, 1, 5), x: number(back.x, -1, 1), y: number(back.y, -1, 1) },
+      layers: c.layers.map((v: unknown, n): Layer => {
+        const l = object(v, at)
+        const placed = { id: n + 1, x: number(l.x, 0, 1), y: number(l.y, 0, 1), size: number(l.size, 0.04, 1) }
+        if (oneOf(l.kind, ["text", "image"]) === "image") return { kind: "image", ...placed, image: image(l.image) }
+        return {
+          kind: "text", ...placed, text: words(l.text, 200), color: color(l.color), outline: l.outline === null ? null : color(l.outline),
+          font: oneOf(l.font, Object.keys(FONTS) as (keyof typeof FONTS)[]), bold: l.bold === true, align: oneOf(l.align, ["left", "center", "right"]),
+        }
+      }),
+    }
+  })
 }
 
 const DB = "fathom.digital.cards"

@@ -38,3 +38,9 @@ test("the left edge, a slant and empty edges", () => {
   const cut = fitted(all(start(1, 16), ...wide)[0]!, { ...AS_IT_CAME, crop: true })
   assert.deepEqual([cut.width, cut.height, cut.gray.length], [8, 8, 64])
 })
+
+test("empty edges of a new chart are cut off when that is chosen, and its rows are kept", () => {
+  const came = all(start(1), rows(1, 0, 1, 2, 3, 4))
+  const over = (crop: boolean) => takeChart(came, { type: "chart_done", chart: 1, rows: 1, end: "stop" }, null, false, crop)[0]!
+  assert.deepEqual([over(true).fit.crop, over(false).fit.crop, [...over(true).gray]], [true, false, [1, 2, 3, 4]])
+})

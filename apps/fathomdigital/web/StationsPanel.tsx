@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { Button, cn } from "@fathom/ui"
-import { buildStationList, clampView, DEFAULT_DISPLAY, DisplayPanel, formatAge, formatBearing, formatDistance, MapView, parseDisplay, project, projectionChoiceId, projectionChoices, ProjectionSwitch, WHOLE_MAP, type LatLon, type MapDisplay, type StationRow } from "@fathom/map"
+import { buildStationList, clampView, DEFAULT_DISPLAY, describeLocalTime, DisplayPanel, fitView, formatAge, formatBearing, formatDistance, inspectCell, MapView, parseDisplay, placeAt, project, projectionChoiceId, projectionChoices, ProjectionSwitch, toLocator, WHOLE_MAP, type LatLon, type MapDisplay, type StationRow } from "@fathom/map"
 
 import { FIELD } from "./Layer.tsx"
 import { Picture } from "./pictures.tsx"
@@ -40,7 +40,15 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
   )
   const rows = useMemo(() => buildStationList(shown.map(([key, s]) => observation(key, s)), { home, now }), [shown, home, now])
   const byKey = new Map(rows.map((row) => [row.observation.sourceId, row]))
+  /** The square that was clicked, and who is in it. */
+  const [square, setSquare] = useState<string>()
+  const precision = display.cells.precision
+  const inspected = square ? inspectCell(square, [], { home, precision }) : undefined
+  const inside = inspected ? rows.filter(({ location: l }) => l.kind !== "unknown" && toLocator(l.position, (precision / 2) as 1 | 2 | 3) === inspected.locator) : []
+  const around = inspected && placeAt(inspected.center)
   const chosen = selected !== undefined ? stations.get(selected) : undefined
+  const there = chosen?.place ? placeAt(chosen.place) : undefined
+  const local = there && describeLocalTime(there.zone, new Date(now))
   const units = settings.units
   const unit = units === "imperial" ? "mi" : "km"
   const at = (row: StationRow) => (row.location.kind === "unknown" ? undefined : project(projection, row.location.position))
@@ -49,12 +57,8 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
     if (point) setView((v) => clampView({ center: point, zoom: Math.max(v.zoom, 32) }))
   }
   const fit = () => {
-    const points = rows.map(at).filter((p) => p !== undefined)
-    if (!points.length) return
-    const [xs, ys] = [points.map((p) => p.x), points.map((p) => p.y)]
-    const [left, right, low, high] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
-    // The whole map is 2 wide. Some room is left around the outer ones.
-    setView(clampView({ center: { x: (left + right) / 2, y: (low + high) / 2 }, zoom: 1.6 / Math.max(right - left, high - low, 0.001) }))
+    const next = fitView(projection, rows.flatMap((r) => (r.location.kind === "unknown" ? [] : [r.location.position])))
+    if (next) setView(next)
   }
   // The first stations heard are looked at closely, later ones leave the view alone.
   const [fitted, setFitted] = useState(false)
@@ -90,6 +94,7 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
         <div className="min-w-0">
           <MapView
             className="mx-auto w-full max-w-[70vh]" label="Map of packet stations" rows={rows} projection={projection} home={home} distanceUnit={unit} picture={(row) => <Picture name={stations.get(row.observation.sourceId)?.place?.symbol_name ?? null} />} display={display} utc={new Date(now)} view={view} onViewChange={setView}
+            onInspectCell={setSquare} cellPrecision={precision}
             selectedKey={selected === undefined ? undefined : byKey.get(selected)?.key} onSelect={(row) => setSelected(row.observation.sourceId)}
           />
           <details className="text-sm">
@@ -119,9 +124,24 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
               <p className="text-sm break-words select-text">{summary(chosen)}</p>
               {chosen.status && chosen.status !== chosen.place?.comment && chosen.place?.comment && <p className="text-sm break-words select-text">Status: {chosen.status}</p>}
               {chosen.place ? facts("Position", chosen.place.heard_ms, placeFacts(chosen.place, units)) : <p className="text-sm text-muted">It has not given a position.</p>}
+              {local && <p className="text-sm text-muted">Local time {local}</p>}
               {chosen.weather && facts("Weather", chosen.weather.heard_ms, weatherFacts(chosen.weather, units))}
               {chosen.telemetry && facts(`Telemetry ${chosen.telemetry.sequence}`, chosen.telemetry.heard_ms, telemetryFacts(chosen.telemetry))}
               <p className="text-xs text-muted">{wayText(chosen.path)}{chosen.path.length ? `, path ${chosen.path.join(",")}` : ""}. {chosen.reports} {chosen.reports === 1 ? "report" : "reports"}{chosen.copies ? ` and ${chosen.copies} repeated` : ""} since {new Date(chosen.first_heard_ms).toISOString().slice(0, 16).replace("T", " ")} UTC</p>
+            </section>
+          )}
+          {inspected && (
+            <section aria-label={`Square ${inspected.locator}`} className="flex flex-col gap-1 rounded-md border border-line p-3 text-sm select-text">
+              <div className="flex items-center gap-2">
+                <h3 className="font-mono font-semibold">{inspected.locator}</h3>
+                {inspected.distanceKm !== undefined && <span className="text-xs text-muted">{formatDistance(inspected.distanceKm, unit)} {formatBearing(inspected.bearing, inspected.bearingUndefined)}</span>}
+                <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSquare(undefined)}>Close</Button>
+              </div>
+              {around?.country && <p>{[around.state?.name, around.country.name].filter(Boolean).join(", ")}</p>}
+              {around && <p className="text-xs text-muted">Local time {describeLocalTime(around.zone, new Date(now))}</p>}
+              {inside.length ? (
+                <div className="flex flex-wrap gap-1">{inside.map(({ observation: o }) => <Button key={o.sourceId} size="sm" variant="ghost" className="font-mono" onClick={() => setSelected(o.sourceId)}>{o.label}</Button>)}</div>
+              ) : <p className="text-xs text-muted">No station of the list is here.</p>}
             </section>
           )}
           {!shown.length && <p className="text-sm text-muted">{stations.size ? "No station fits the choice above." : "No packet station heard yet. Choose Packet 1200 or 300 and listen, or turn on Listen for messages under Mail."}</p>}

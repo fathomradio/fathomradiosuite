@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { addLayer, backRect, fill, firstCards, knownFields, MOST_LAYERS, reorder, rgbText, STAGES, wordsOf } from "./cards.ts"
+import { addLayer, backRect, fill, firstCards, knownFields, MOST_LAYERS, reorder, rgbText, STAGES, wordsOf, parseCards, writeCards } from "./cards.ts"
 
 const FIELDS = { mycall: "N0CALL", mygrid: "FN31", call: "", report: "59" }
 
@@ -41,4 +41,35 @@ test("colours go out without their opacity", () => {
   const back = Buffer.from(rgbText(rgba), "base64")
   assert.equal(back.length, 60_000)
   assert.deepEqual([back[0], back[3], back[59_999]], [rgba[0], rgba[4], rgba[79_998]])
+})
+
+test("cards go to another computer and back", async () => {
+  const image = new Blob([Uint8Array.of(1, 2, 3)], { type: "image/png" })
+  const cards = firstCards()
+  cards[0]!.back.image = image
+  cards[0]!.layers = addLayer(cards[0]!.layers, { kind: "image", image, x: 0.5, y: 0.5, size: 0.3 })
+  const text = await writeCards(cards)
+  const back = parseCards(text, 7)
+  assert.deepEqual(back.map((c) => c.key), [8, 9, 10, 11])
+  assert.deepEqual(back.slice(1).map((c) => c.layers.map((l) => ({ ...l, id: 0 }))), cards.slice(1).map((c) => c.layers.map((l) => ({ ...l, id: 0 }))))
+  assert.deepEqual([...new Uint8Array(await back[0]!.back.image!.arrayBuffer())], [1, 2, 3])
+  assert.equal(back[0]!.layers.at(-1)!.kind, "image")
+})
+
+test("a file that is not of cards is refused as a whole", async () => {
+  const good = JSON.parse(await writeCards(firstCards()))
+  const bad = (change: (file: typeof good) => void) => {
+    const file = structuredClone(good)
+    change(file)
+    return () => parseCards(JSON.stringify(file), 0)
+  }
+  for (const text of ["", "7", "null", "[]", '{"cards":[]}']) assert.throws(() => parseCards(text, 0), /not a file of cards/)
+  assert.throws(bad((f) => (f.cards = [])), /1 to 24/)
+  assert.throws(bad((f) => (f.cards[1].stage = "toString")), /Card 2 has a choice/)
+  assert.throws(bad((f) => (f.cards[0].back.color = "url(//x)")), /Card 1 has a color/)
+  assert.throws(bad((f) => (f.cards[0].layers[0].size = 99)), /out of range/)
+  assert.throws(bad((f) => (f.cards[0].back.image = { type: "image/svg+xml", data: "" })), /not PNG/)
+  assert.throws(bad((f) => (f.cards[0].back.image = { type: "image/png", data: "%" })), /damaged/)
+  assert.throws(bad((f) => (f.cards[0].layers = Array(13).fill(f.cards[0].layers[0]))), /too many/)
+  assert.throws(bad((f) => delete f.cards[0].layers[0].text), /missing/)
 })
