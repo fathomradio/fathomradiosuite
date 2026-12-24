@@ -17,6 +17,7 @@ mod sending;
 mod spots;
 mod theme;
 mod updates;
+mod window;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -518,7 +519,13 @@ async fn system_theme() -> theme::SystemTheme {
         .unwrap_or_default()
 }
 
+/// The settings of this instance.
 fn config_dir() -> PathBuf {
+    window::instance().folder(&shared_config_dir())
+}
+
+/// The settings of the usual instance. The others are in folders below it.
+fn shared_config_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("FATHOM_CONFIG_DIR") {
         return PathBuf::from(dir);
     }
@@ -612,7 +619,9 @@ fn main() {
     // executable (fathom-desktop) and leave it without an icon on Wayland.
     #[cfg(target_os = "linux")]
     glib::set_prgname(Some(LINUX_APP_NAME));
-    applog::init(applog::log_dir());
+    window::choose_instance();
+    let only = window::claim(&config_dir());
+    applog::init(window::instance().folder(&applog::log_dir()));
     log::info!(
         "FathomCW {} starting on {} ({})",
         env!("CARGO_PKG_VERSION"),
@@ -640,7 +649,12 @@ fn main() {
     let sending = fathomcw_keyer::Sending::default();
     let (reloaded, closing) = (sending.clone(), sending.clone());
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_filename(window::state_file())
+                .build(),
+        )
+        .manage(window::Taken::default())
         // Used only from the shell (the rigctld program picker); the page has
         // no dialog permission.
         .plugin(tauri_plugin_dialog::init())
@@ -661,6 +675,7 @@ fn main() {
         })
         .setup(|app| {
             use tauri::Manager;
+            window::open(app, config_dir(), only)?;
             app.manage(updates::start(
                 app.handle().clone(),
                 Some(config_dir().join("updates.json")),
@@ -719,7 +734,9 @@ fn main() {
             updates::updates_check,
             updates::updates_set,
             updates::updates_skip,
-            updates::updates_open
+            updates::updates_open,
+            window::window_picture,
+            window::window_picture_save
         ])
         .build(tauri::generate_context!())
         .expect("error while building FathomCW");

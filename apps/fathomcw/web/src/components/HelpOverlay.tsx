@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { useDialogFocus } from "./use-dialog-focus"
 import { X } from "lucide-react"
-import { InternetList, KeyList, ZOOM_KEYS } from "@fathom/ui"
+import { InternetList, KeyList, PICTURE_KEYS, ZOOM_KEYS } from "@fathom/ui"
+import { windowPicture } from "../window-picture"
 import { windowZoom } from "../zoom"
 
 /** The whole README, so it is only fetched when it is opened. */
@@ -105,7 +106,7 @@ export function HelpOverlay({
                 : "Settings → Station: a watch list for alerts. The logger feed runs in the desktop app and on the Linux listener."}
           </li>
         </ol>
-        <KeyList app="FathomCW" groups={[{ title: "Keys", keys: shortcutsFor(listener) }, ...(windowZoom ? [{ title: "Window", keys: ZOOM_KEYS }] : [])]} />
+        <KeyList app="FathomCW" groups={[{ title: "Keys", keys: shortcutsFor(listener) }, ...(windowZoom ? [{ title: "Window", keys: [...ZOOM_KEYS, ...(windowPicture ? PICTURE_KEYS : [])] }] : [])]} />
         <p className="mt-2 mb-5 text-xs text-muted">Keys are ignored while you type in a box.</p>
         <h2 className="mb-2 text-sm font-medium">What uses the internet</h2>
         <InternetList app="FathomCW" />

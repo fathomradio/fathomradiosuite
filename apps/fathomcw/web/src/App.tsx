@@ -6,7 +6,7 @@ import { savedSettings, savedWaterfall, savedInputFormat, INPUT_FORMAT_KEY, save
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
 import { useSyncRef } from "./latest-ref"
 import { CircleHelp, GraduationCap, Pause, Play, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
-import { Button, StationOffer, UpdatePanel, useZoom, ZoomControl } from "@fathom/ui"
+import { Button, StationOffer, UpdatePanel, useWindowPicture, useZoom, ZoomControl } from "@fathom/ui"
 import { THEME_GROUPS, themeLabel } from "@fathom/theme/names"
 import { DecodeCancelled, decodeFile, isRawName, startDecoder, type DecodeUpdate } from "./decoder"
 import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
@@ -138,6 +138,7 @@ import {
   type Contact,
   type SpotStatus,
 } from "./contest"
+import { windowPicture } from "./window-picture"
 import { windowZoom } from "./zoom"
 
 const LOG_KEY = "fathom.log"
@@ -259,6 +260,7 @@ export default function App() {
       return { text: next, at: Date.now() }
     })
   }, [])
+  useWindowPicture("fathomcw", windowPicture, setStatus)
   const [error, setError] = useState("")
   /** The listener's running summary. Messages in `status` show over it for a few seconds. */
   const [summary, setSummary] = useState("")
