@@ -798,6 +798,15 @@ Run `cargo run -p fathomlogger-cli -- station` to check station availability. Th
 
 The desktop window is in `src-tauri/`, with the React tree in `web/`. With Node 24, run `npm run dev` for the browser preview, which saves nothing, or `cd src-tauri && cargo tauri dev` for the window (install the Tauri CLI with `cargo install tauri-cli --locked`). It stores the log at the path `cargo run -p fathomlogger-cli -- path` prints, or at `FATHOMLOGGER_DB`. Follow the [web and Rust checklist](CONTRIBUTING.md#local-verification) before opening a pull request.
 
+### Linux packages
+
+```bash
+npm run foundation && npm ci
+cd src-tauri && npx @tauri-apps/cli@2 build --bundles deb,rpm
+```
+
+This writes a `.deb` and an `.rpm` for the computer it runs on to `src-tauri/target/release/bundle/`. Build on the oldest system that should be able to use them. They are not signed. Installing one, for example with `sudo apt install ./Fathom\ Logger_0.1.0_amd64.deb`, adds the app to the menu. It starts nothing and opens no port.
+
 Release builds use thin LTO and one codegen unit, matching FathomCW. Tests are optimized at `opt-level = 2`.
 
 ```bash

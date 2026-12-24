@@ -104,7 +104,7 @@ cargo test --workspace
 cargo deny check
 ```
 
-The desktop shell has its own workspace on the stable toolchain. Linux needs the WebKitGTK 4.1 development packages.
+The desktop shell has its own workspace on the stable toolchain. Linux needs the WebKitGTK 4.1, ALSA and OpenSSL development packages: `sudo apt-get install libwebkit2gtk-4.1-dev libasound2-dev libssl-dev`.
 
 ```bash
 cd src-tauri

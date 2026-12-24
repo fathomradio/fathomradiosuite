@@ -49,3 +49,42 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+
+  # Unsigned packages, kept with the run. Nothing is released.
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: fathomradio/fathom
+          ref: 215c44dbeb6f8c90b2ddaa02149b3aac83b74f62
+          fetch-depth: 0
+          path: .foundation
+          token: ${{ secrets.FATHOM_READ_TOKEN }}
+          persist-credentials: false
+      - name: Use the checked-out foundation for Cargo
+        run: |
+          git config --global url."file://$GITHUB_WORKSPACE/.foundation".insteadOf https://github.com/fathomradio/fathom
+          echo "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - name: Desktop headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libasound2-dev libssl-dev libwebkit2gtk-4.1-dev librsvg2-dev
+      - name: Packages
+        run: |
+          npm run foundation
+          npm ci
+          cd src-tauri
+          npx --yes @tauri-apps/cli@2 build --bundles deb,rpm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fathomlogger-linux-x64
+          path: src-tauri/target/release/bundle
+          if-no-files-found: error
