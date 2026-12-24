@@ -1234,6 +1234,14 @@ fn fetch_reception(
     reception.fetch(&desk, &call, side)
 }
 
+#[tauri::command(async)]
+fn heard_around(
+    reception: State<'_, reception::Reception>,
+    grid: String,
+) -> Result<reception::Around, String> {
+    reception.around(&grid)
+}
+
 /// What the help page says about this app.
 #[derive(serde::Serialize)]
 struct Facts {
@@ -2073,6 +2081,7 @@ fn main() {
             set_history,
             activity,
             fetch_reception,
+            heard_around,
             facts,
             show_log_file,
             save_report,

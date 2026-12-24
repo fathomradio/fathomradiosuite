@@ -42,13 +42,101 @@ pub struct Fetched {
     pub oldest_ms: i64,
 }
 
-/// When each question was last asked.
+/// What receivers in one grid square heard in the last minutes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Around {
+    pub grid: String,
+    pub at_ms: i64,
+    /// Each station once on a band and mode.
+    pub stations: Vec<AroundStation>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct AroundStation {
+    pub band: String,
+    pub mode: String,
+    pub call: String,
+}
+
+/// Seconds that count as now for [`Around`].
+const AROUND_S: i64 = 900;
+
+/// When each question was last asked, and the last answer about a square.
 #[derive(Default)]
-pub struct Reception(Mutex<HashMap<(Side, String), i64>>);
+pub struct Reception(
+    Mutex<HashMap<(Side, String), i64>>,
+    Mutex<HashMap<String, (i64, Option<Around>)>>,
+);
 
 impl Reception {
     pub fn fetch(&self, desk: &Desk, call: &str, side: Side) -> Result<Fetched, String> {
         self.fetch_from(agent(), QUERY, desk, call, side, crate::desk::now_ms())
+    }
+
+    /// What is heard in the square of `grid`. The square is all that is told.
+    /// The last answer is given again while it is too soon for another question.
+    pub fn around(&self, grid: &str) -> Result<Around, String> {
+        self.around_from(agent(), QUERY, grid, crate::desk::now_ms())
+    }
+
+    fn around_from(
+        &self,
+        agent: &Agent,
+        at: &str,
+        grid: &str,
+        now_ms: i64,
+    ) -> Result<Around, String> {
+        let grid = Grid::parse(grid.trim()).map_err(|e| e.to_string())?;
+        let square = grid
+            .as_str()
+            .get(..4)
+            .ok_or("a grid square of four signs is needed")?
+            .to_ascii_uppercase();
+        {
+            let mut asked = self.1.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some((last, kept)) = asked.get(&square) {
+                if now_ms - last < EVERY_MS {
+                    return kept.clone().ok_or_else(|| {
+                        format!("{SOURCE} gave no answer. It is asked again in five minutes")
+                    });
+                }
+            }
+            asked.insert(square.clone(), (now_ms, None));
+        }
+        let sent = agent
+            .get(at)
+            .query("receiverCallsign", &square)
+            .query("modify", "grid")
+            .query("flowStartSeconds", format!("-{AROUND_S}"))
+            .query("rronly", "1")
+            .query("noactive", "1")
+            .config()
+            .timeout_global(Some(LONGEST))
+            .build()
+            .call();
+        let mut stations: Vec<_> = answered(sent, now_ms)?
+            .iter()
+            .filter(|h| h.last_ms >= now_ms - AROUND_S * 1_000 - EVERY_MS)
+            .filter_map(|h| {
+                let at = heard_where(h).filter(|at| at.grid.starts_with(&square))?;
+                Some(AroundStation {
+                    band: Some(at.band).filter(|b| !b.is_empty())?,
+                    mode: at.mode,
+                    call: h.call.as_str().to_string(),
+                })
+            })
+            .collect();
+        stations.sort();
+        stations.dedup();
+        let found = Around {
+            grid: square.clone(),
+            at_ms: now_ms,
+            stations,
+        };
+        let mut asked = self.1.lock().unwrap_or_else(|p| p.into_inner());
+        asked.insert(square, (now_ms, Some(found.clone())));
+        Ok(found)
     }
 
     fn fetch_from(
@@ -90,13 +178,7 @@ impl Reception {
             .timeout_global(Some(LONGEST))
             .build()
             .call();
-        let answer = read_up_to(sent, LARGEST).map_err(|why| format!("{SOURCE} {why}"))?;
-        match answer.status {
-            200 => {}
-            429 | 503 => return Err(format!("{SOURCE} takes no more questions for now")),
-            code => return Err(format!("{SOURCE} answered with code {code}")),
-        }
-        let found = read(&answer.text, now_ms)?;
+        let found = answered(sent, now_ms)?;
         let mut heard: Vec<Heard> = found
             .into_iter()
             // It matches the call as it likes. Only the one asked for counts.
@@ -110,6 +192,18 @@ impl Reception {
         let oldest_ms = heard.first().map_or(0, |h| h.last_ms);
         desk.keep_heard(heard, Vec::new())?;
         Ok(Fetched { reports, oldest_ms })
+    }
+}
+
+fn answered(
+    sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    now_ms: i64,
+) -> Result<Vec<Heard>, String> {
+    let answer = read_up_to(sent, LARGEST).map_err(|why| format!("{SOURCE} {why}"))?;
+    match answer.status {
+        200 => read(&answer.text, now_ms),
+        429 | 503 => Err(format!("{SOURCE} takes no more questions for now")),
+        code => Err(format!("{SOURCE} answered with code {code}")),
     }
 }
 
@@ -360,5 +454,66 @@ mod tests {
         assert!(asked[1].starts_with("GET /query?senderCallsign=N0CALL&"));
         drop(desk);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn what_is_heard_in_a_square_is_counted_and_not_kept() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}/query", server.local_addr().unwrap());
+        let row = |call: &str, grid: &str, hz: u32, ago: i64| {
+            format!(
+                r#"<receptionReport receiverCallsign="N0CALL" receiverLocator="{grid}" senderCallsign="{call}" frequency="{hz}" flowStartSeconds="{}" mode="FT8"/>"#,
+                NOW / 1_000 - ago
+            )
+        };
+        let text = format!(
+            "<receptionReports>{}</receptionReports>",
+            [
+                row("K1ABC", "FN31pr", 14_075_000, 60),
+                row("K1ABC", "FN31", 14_076_000, 90),
+                row("K1ABC", "FN31", 7_075_000, 90),
+                row("K1ABD", "FN32", 14_075_000, 60),
+                row("W1AMXY", "FN31", 14_075_000, 3_000),
+                row("W1AMXT", "FN31", 1, 60),
+            ]
+            .concat()
+        );
+        let thread = std::thread::spawn(move || {
+            let mut asked = Vec::new();
+            for status in ["200 OK", "503 Busy"] {
+                let (mut to, _) = server.accept().unwrap();
+                let mut buf = [0; 2_048];
+                let n = to.read(&mut buf).unwrap();
+                asked.push(String::from_utf8_lossy(&buf[..n]).into_owned());
+                let len = text.len();
+                write!(
+                    to,
+                    "HTTP/1.1 {status}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n{text}"
+                )
+                .unwrap();
+            }
+            asked
+        });
+        let psk = Reception::default();
+        let agent = crate::services::build(false);
+        let ask = |grid: &str, ms| psk.around_from(&agent, &at, grid, ms);
+        assert!(ask("nowhere", NOW).is_err());
+        let got = ask("fn31pr", NOW).unwrap();
+        let on = |band: &str| AroundStation {
+            band: band.into(),
+            mode: "FT8".into(),
+            call: "K1ABC".into(),
+        };
+        assert_eq!(got.stations, [on("20M"), on("40M")]);
+        // Too soon: the same answer, and nobody is asked.
+        assert_eq!(ask("FN31", NOW + 1_000), Ok(got));
+        assert!(ask("FN31", NOW + EVERY_MS).unwrap_err().contains("no more"));
+        assert!(ask("FN31", NOW + EVERY_MS + 1)
+            .unwrap_err()
+            .contains("five minutes"));
+        let asked = thread.join().unwrap();
+        assert!(asked[0].starts_with(
+            "GET /query?receiverCallsign=FN31&modify=grid&flowStartSeconds=-900&rronly=1"
+        ));
     }
 }

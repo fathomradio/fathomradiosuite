@@ -25,13 +25,15 @@ export type SpotView = {
   perBand: boolean
   /** A bar for each band shows how many stations are on it. */
   bars: boolean
+  /** Beside them, what PSK Reporter says is heard around the station. */
+  around: boolean
   entity: TileEntity
   /** Start over when the radio changes band. */
   clearOnBand: boolean
   /** Hold the list still while the pointer is on it. */
   hold: boolean
 }
-export const USUAL_VIEW: SpotView = { look: "list", controls: true, onTop: false, perBand: false, bars: false, entity: "name", clearOnBand: false, hold: false }
+export const USUAL_VIEW: SpotView = { look: "list", controls: true, onTop: false, perBand: false, bars: false, around: false, entity: "name", clearOnBand: false, hold: false }
 
 const KEY = "fathomlogger.spots.look"
 /** Where the choice between list and band map was kept before. */
@@ -48,6 +50,7 @@ export function readView(store: Pick<Storage, "getItem">): SpotView {
       onTop: saved.onTop === true,
       perBand: saved.perBand === true,
       bars: saved.bars === true,
+      around: saved.around === true,
       clearOnBand: saved.clearOnBand === true,
       hold: saved.hold === true,
       entity: TILE_ENTITY.find(([e]) => e === saved.entity)?.[0] ?? "name",

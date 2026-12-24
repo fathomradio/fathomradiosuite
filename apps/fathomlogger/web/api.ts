@@ -232,6 +232,9 @@ export interface OtherProgram {
   fromContestLog: boolean
 }
 
+/** Each station once on a band and mode. */
+export type Around = { grid: string; atMs: number; stations: { band: string; mode: string; call: string }[] }
+
 /** Reports taken in from PSK Reporter, and when the oldest was heard, or 0. */
 export interface Fetched {
   reports: number
@@ -918,6 +921,8 @@ export interface Backend {
   activity(query: string): Promise<ActivityRow[]>
   /** Keep up to 24 hours from PSK Reporter: what `call` heard (`by`), or who heard it (`of`). */
   fetchReception(call: string, side: "by" | "of"): Promise<Fetched>
+  /** What receivers in the square of `grid` heard in the last 15 minutes, from PSK Reporter. Nothing of it is kept. */
+  heardAround(grid: string): Promise<Around>
   /** Ask NOAA, or give its last answer while that is new. */
   spaceWeather(): Promise<SpaceWeather>
   aurora(): Promise<Aurora>
@@ -1198,6 +1203,7 @@ async function tauriBackend(): Promise<Backend> {
     setHistory: (on) => invoke("set_history", { on }),
     activity: (query) => invoke("activity", { query }),
     fetchReception: (call, side) => invoke("fetch_reception", { call, side }),
+    heardAround: (grid) => invoke("heard_around", { grid }),
     spaceWeather: () => invoke("space_weather"),
     aurora: () => invoke("aurora"),
     sun: (view) => invoke("sun", { view }),

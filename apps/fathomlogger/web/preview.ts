@@ -1001,6 +1001,10 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       heard.push({ contact: null, happened: null, at, since: null, call: sender, mhz: "14.07521", band: "20M", mode: "FT8", heardBy: `${receiver} · PSK Reporter`, comment: "-12 dB, heard in FN31" })
       return { reports: 1, oldestMs: Date.now() - 3_000_000 }
     },
+    heardAround: async (grid) => ({
+      grid: grid.slice(0, 4).toUpperCase(), atMs: now().getTime(),
+      stations: ["20M", "20M", "20M", "40M", "10M"].map((band, n) => ({ band, mode: n === 2 ? "CW" : "FT8", call: ["K1ABC", "K1ABD", "W1AMXT", "K1ABC", "W1AMXY"][n] })),
+    }),
     heardWhere: async () => {
       const at = now().getTime()
       const one = (n: number, reporter: string, grid: string, band = "20M", db = -12): HeardWhere => ({ reporter, grid, db, freqHz: band === "20M" ? 14_075_210 : 7_075_000, band, mode: "FT8", atMs: at - n * 60_000 })

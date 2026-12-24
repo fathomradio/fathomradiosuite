@@ -423,6 +423,7 @@ export function App({ backend }: { backend: Backend }) {
     return bandMap && !mapOpen ? onBand(shown, mapBand) : inOrder(shown, layout.sort, home)
   }, [listedNow, spotFeed, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand, layout.sort, home])
   // All bands with the other filters, whichever band is shown.
+  const fitsMode = useCallback((mode: string) => !spotMode || mode === spotMode || modeGroup(mode) === spotMode, [spotMode])
   const counts = useMemo(() => (view.bars ? bandCounts(listedNow.rows.filter((s) => (!spotFeed || s.sources.includes(spotFeed)) && (!spotMode || s.mode === spotMode || modeGroup(s.mode) === spotMode) && shows(spotShow, s))) : []), [view.bars, listedNow, spotFeed, spotMode, spotShow])
   const tuned = useCallback((s: RosterRow) => onRadio(s, bus.rig), [bus.rig])
   const openMenu = (e: { preventDefault(): void; clientX: number; clientY: number; currentTarget: Element }, i: number, cell: SortBy) => {
@@ -2006,7 +2007,8 @@ export function App({ backend }: { backend: Backend }) {
                 setMutedHints(next)
                 saveMuted(localStorage, next)
               }} />
-              {view.bars && <ActivityBars counts={counts} band={chosenBand} onBand={(b) => (b || !bandMap) && setSpotBand(b)} />}
+              {view.bars && <ActivityBars counts={counts} band={chosenBand} onBand={(b) => (b || !bandMap) && setSpotBand(b)}
+                around={view.around} onAround={(around) => setView({ around })} grid={info?.profile?.grid ?? ""} fits={fitsMode} offline={offline} backend={backend} />}
               <DecoderStrip decoders={bus.decoders ?? []} off={offPrograms} onOff={setOffPrograms} />
               <div className="flex min-h-0 flex-1 flex-col" onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>
               {bandMap

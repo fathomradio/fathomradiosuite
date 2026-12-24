@@ -126,6 +126,10 @@ spotted on it now, with those that your own Fathom apps heard apart from the oth
 The mode, feed and rules count, and the band filter does not. Press a bar to see only that
 band, and again for all.
 
+**Heard around you** beside the bars adds what receivers in your grid square reported to
+PSK Reporter in the last 15 minutes. It is off until you tick it, asks every five minutes
+while the bars are shown, and tells PSK Reporter only your square. Nothing of it is kept.
+
 ## The entry line
 
 **Settings**, then **Entry line**, shows, hides, orders and sizes the boxes. Tab
