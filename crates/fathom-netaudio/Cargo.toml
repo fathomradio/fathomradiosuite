@@ -1,0 +1,13 @@
+[package]
+name = "fathom-netaudio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Receive audio over a private network: RTP with session descriptions and announcements, and plain TCP, in and out of receive streams."
+
+# Nothing of the radio here: this program cannot key or tune one.
+[dependencies]
+fathom-stream = { workspace = true }
+socket2 = { version = "0.6", features = ["all"] }

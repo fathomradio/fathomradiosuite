@@ -1,0 +1,345 @@
+// SPDX-License-Identifier: MIT
+
+//! Session descriptions, RFC 8866, for one run of 16-bit linear audio.
+
+use std::net::Ipv4Addr;
+
+use crate::Format;
+
+/// What a sender says about its audio.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Session {
+    pub name: String,
+    /// Tells this session from the sender's others.
+    pub id: u64,
+    /// Rises with each change of the description.
+    pub version: u64,
+    /// The sender's address.
+    pub origin: Ipv4Addr,
+    /// Where the audio goes: a multicast group, or one receiver.
+    pub to: Ipv4Addr,
+    pub port: u16,
+    pub payload_type: u8,
+    pub format: Format,
+    /// Milliseconds of audio in a packet, when it is said.
+    pub packet_ms: Option<u32>,
+}
+
+/// Longest name kept.
+const NAME: usize = 80;
+
+/// `text` in one line that is safe to show.
+#[must_use]
+pub fn plain(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control() && !matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}'))
+        .take(NAME)
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+impl Session {
+    /// The description, as in a file or an announcement.
+    #[must_use]
+    pub fn write(&self) -> String {
+        let name = plain(&self.name);
+        let name = if name.is_empty() { "-" } else { &name };
+        let ttl = if self.to.is_multicast() { "/1" } else { "" };
+        let mut out = format!(
+            "v=0\r\n{}\r\ns={name}\r\nc=IN IP4 {}{ttl}\r\nt=0 0\r\nm=audio {} RTP/AVP {}\r\n",
+            self.origin_line(),
+            self.to,
+            self.port,
+            self.payload_type
+        );
+        out += &format!(
+            "a=rtpmap:{} L16/{}/{}\r\n",
+            self.payload_type, self.format.rate, self.format.channels
+        );
+        if let Some(ms) = self.packet_ms {
+            out += &format!("a=ptime:{ms}\r\n");
+        }
+        out + "a=recvonly\r\n"
+    }
+
+    /// The `o=` line without its end.
+    #[must_use]
+    pub fn origin_line(&self) -> String {
+        format!("o=- {} {} IN IP4 {}", self.id, self.version, self.origin)
+    }
+
+    /// Read a description and take the first audio in it that can be used.
+    /// The error says why there is none.
+    pub fn read(text: &str) -> Result<Self, String> {
+        let mut lines = text
+            .lines()
+            .map(|line| line.trim_end_matches('\r'))
+            .filter(|line| !line.is_empty());
+        if lines.next() != Some("v=0") {
+            return Err("this is no session description".into());
+        }
+        let mut name = String::new();
+        let mut origin = None;
+        let mut to_all = None;
+        let mut media: Vec<Media> = Vec::new();
+        for line in lines {
+            let (kind, value) = line
+                .split_once('=')
+                .filter(|(kind, _)| kind.len() == 1)
+                .ok_or_else(|| format!("`{}` is no line of a description", plain(line)))?;
+            match (kind, media.last_mut()) {
+                ("o", None) => origin = Some(read_origin(value)?),
+                ("s", None) => name = plain(value),
+                ("c", None) => to_all = Some(value),
+                ("c", Some(media)) => media.to = Some(value),
+                ("m", _) => media.push(Media::new(value)),
+                ("a", Some(media)) => media.attributes.push(value),
+                _ => {}
+            }
+        }
+        let (id, version, origin) = origin.ok_or("the description has no `o=` line")?;
+        let mut why = "it has no audio".to_string();
+        for media in &media {
+            match media.usable(to_all) {
+                Ok((to, port, payload_type, format)) => {
+                    let packet_ms = media
+                        .attribute("ptime")
+                        .and_then(|ms| ms.trim().parse().ok());
+                    return Ok(Self {
+                        name,
+                        id,
+                        version,
+                        origin,
+                        to,
+                        port,
+                        payload_type,
+                        format,
+                        packet_ms,
+                    });
+                }
+                Err(reason) => why = reason,
+            }
+        }
+        Err(why)
+    }
+}
+
+/// The last of `<username> <sess-id> <sess-version> IN IP4 <address>`.
+fn read_origin(value: &str) -> Result<(u64, u64, Ipv4Addr), String> {
+    let bad = || "its `o=` line cannot be read".to_string();
+    let [_, id, version, "IN", kind, address] = value.split(' ').collect::<Vec<_>>()[..] else {
+        return Err(bad());
+    };
+    if kind != "IP4" {
+        return Err(format!(
+            "its sender has an address of kind {}, and only IP4 is read",
+            plain(kind)
+        ));
+    }
+    // A name of a computer is allowed here. It is shown by the address the
+    // description came from, so it is not looked up.
+    let address = address.parse().unwrap_or(Ipv4Addr::UNSPECIFIED);
+    Ok((
+        id.parse().map_err(|_| bad())?,
+        version.parse().map_err(|_| bad())?,
+        address,
+    ))
+}
+
+struct Media<'a> {
+    line: &'a str,
+    to: Option<&'a str>,
+    attributes: Vec<&'a str>,
+}
+
+impl<'a> Media<'a> {
+    fn new(line: &'a str) -> Self {
+        Self {
+            line,
+            to: None,
+            attributes: Vec::new(),
+        }
+    }
+
+    fn attribute(&self, name: &str) -> Option<&'a str> {
+        self.attributes
+            .iter()
+            .find_map(|a| a.strip_prefix(name)?.strip_prefix(':'))
+    }
+
+    fn usable(&self, to_all: Option<&str>) -> Result<(Ipv4Addr, u16, u8, Format), String> {
+        let mut words = self.line.split(' ');
+        if words.next() != Some("audio") {
+            return Err("it has no audio".into());
+        }
+        let port = words.next().unwrap_or_default();
+        let port = port
+            .parse()
+            .ok()
+            .filter(|port| *port != 0)
+            .ok_or("its audio has no single port")?;
+        if words.next() != Some("RTP/AVP") {
+            return Err("its audio is not sent as RTP/AVP, such as when it is encrypted".into());
+        }
+        let to = self
+            .to
+            .or(to_all)
+            .ok_or("it does not say where the audio goes")?;
+        let to = to
+            .strip_prefix("IN IP4 ")
+            .and_then(|to| to.split('/').next())
+            .and_then(|to| to.parse().ok())
+            .ok_or("its audio does not go to an IP4 address")?;
+        let mut other = String::new();
+        for word in words {
+            let Some(kind) = word.parse::<u8>().ok().filter(|kind| *kind < 128) else {
+                continue;
+            };
+            match self.format(kind) {
+                Ok(format) => return Ok((to, port, kind, format)),
+                Err(name) => other = name,
+            }
+        }
+        Err(format!("its audio is {other}, and only L16 is read"))
+    }
+
+    /// The format of a payload type, or the name of one that is not read.
+    fn format(&self, kind: u8) -> Result<Format, String> {
+        let map = self.attributes.iter().find_map(|a| {
+            let (number, map) = a.strip_prefix("rtpmap:")?.split_once(' ')?;
+            (number.parse() == Ok(kind)).then_some(map.trim())
+        });
+        let Some(map) = map else {
+            // The two that RFC 3551 table 4 gives a fixed number.
+            return match kind {
+                10 => Ok(Format {
+                    rate: 44_100,
+                    channels: 2,
+                }),
+                11 => Ok(Format {
+                    rate: 44_100,
+                    channels: 1,
+                }),
+                _ => Err(format!("payload type {kind}")),
+            };
+        };
+        let mut parts = map.split('/');
+        if !parts
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case("L16"))
+        {
+            return Err(plain(map));
+        }
+        let rate = parts.next().and_then(|rate| rate.parse().ok());
+        let channels = parts.next().map_or(Some(1), |n| n.parse().ok());
+        match (rate, channels) {
+            (Some(rate), Some(channels)) => Format::new(rate, channels),
+            _ => Err(plain(map)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session() -> Session {
+        Session {
+            name: "Receiver one".into(),
+            id: 4_000_000_000,
+            version: 2,
+            origin: Ipv4Addr::new(192, 168, 1, 30),
+            to: Ipv4Addr::new(239, 255, 1, 2),
+            port: 5_004,
+            payload_type: 96,
+            format: Format {
+                rate: 48_000,
+                channels: 1,
+            },
+            packet_ms: Some(10),
+        }
+    }
+
+    #[test]
+    fn a_description_is_as_the_standard_has_it_and_reads_back() {
+        let text = session().write();
+        assert_eq!(
+            text,
+            "v=0\r\no=- 4000000000 2 IN IP4 192.168.1.30\r\ns=Receiver one\r\nc=IN IP4 239.255.1.2/1\r\nt=0 0\r\n\
+             m=audio 5004 RTP/AVP 96\r\na=rtpmap:96 L16/48000/1\r\na=ptime:10\r\na=recvonly\r\n"
+        );
+        assert_eq!(Session::read(&text), Ok(session()));
+        let one = Session {
+            to: Ipv4Addr::new(192, 168, 1, 40),
+            packet_ms: None,
+            ..session()
+        };
+        assert!(one.write().contains("c=IN IP4 192.168.1.40\r\n"));
+        assert_eq!(Session::read(&one.write()), Ok(one));
+    }
+
+    #[test]
+    fn the_first_usable_audio_is_taken_with_its_own_address() {
+        let text = "v=0\no=jdoe 1 1 IN IP4 host.example.com\ns= \nc=IN IP4 239.1.1.1/127\nt=0 0\na=recvonly\n\
+                    m=video 5000 RTP/AVP 31\n\
+                    m=audio 5002 RTP/AVP 0\n\
+                    m=audio 5004 RTP/AVP 0 98 11\nc=IN IP4 239.1.1.2/127\na=rtpmap:98 l16/16000/2\n";
+        let read = Session::read(text).unwrap();
+        assert_eq!(
+            (read.to, read.port, read.payload_type),
+            (Ipv4Addr::new(239, 1, 1, 2), 5_004, 98)
+        );
+        assert_eq!(
+            read.format,
+            Format {
+                rate: 16_000,
+                channels: 2
+            }
+        );
+        assert_eq!(
+            (read.origin, read.name.as_str()),
+            (Ipv4Addr::UNSPECIFIED, "")
+        );
+        let fixed = text.replace(" 0 98 11", " 11");
+        assert_eq!(
+            Session::read(&fixed).unwrap().format,
+            Format {
+                rate: 44_100,
+                channels: 1
+            }
+        );
+    }
+
+    #[test]
+    fn what_cannot_be_used_says_why() {
+        let good = session().write();
+        let why = |from: &str, to: &str| Session::read(&good.replace(from, to)).unwrap_err();
+        assert_eq!(why("v=0", "v=1"), "this is no session description");
+        assert_eq!(
+            why("L16/48000/1", "L24/48000/2"),
+            "its audio is L24/48000/2, and only L16 is read"
+        );
+        assert_eq!(
+            why("a=rtpmap:96 L16/48000/1\r\n", ""),
+            "its audio is payload type 96, and only L16 is read"
+        );
+        assert!(why("RTP/AVP", "RTP/SAVP").contains("encrypted"));
+        assert!(why("IP4 239.255.1.2/1", "IP6 ff15::1").contains("IP4"));
+        assert!(why("IP4 192.168.1.30", "IP6 fd00::1").contains("only IP4"));
+        assert!(why("audio 5004", "audio 0").contains("port"));
+        assert!(why("audio 5004", "text 5004").contains("no audio"));
+        assert!(why("o=- 4000000000 2", "o=-").contains("`o=`"));
+        assert!(why("/48000/", "/0/").contains("only L16"));
+    }
+
+    #[test]
+    fn a_name_cannot_break_the_line_or_the_screen() {
+        let bad = Session {
+            name: "a\r\nm=audio 1\u{1b}[2J\u{202E}b".into(),
+            ..session()
+        };
+        assert_eq!(Session::read(&bad.write()).unwrap().name, "am=audio 1[2Jb");
+        assert_eq!(plain(&"x".repeat(500)).len(), NAME);
+    }
+}
