@@ -2,9 +2,10 @@
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::sync::Arc;
 
 use fathomsatellite_fetch::{Answer, App, Failure, Get, Keeper, Push, Records, Store, Want};
-use fathomsatellite_station::Follower;
+use fathomsatellite_station::{chosen_radio, Follower, RadioChoices};
 
 const TLE: &str = include_str!("../../../examples/iss-2008.tle");
 
@@ -17,7 +18,7 @@ fn records(dir: &std::path::Path) -> Records {
 }
 
 fn nobody() -> Follower {
-    Follower::at("127.0.0.1:1".parse().unwrap())
+    Follower::at(SocketAddr::from(([127, 0, 0, 1], 1)))
 }
 
 struct Good;
@@ -168,5 +169,25 @@ fn only_the_page_of_this_app_gets_answers() {
     }
     drop(app);
     assert!(TcpStream::connect(at).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_named_station_leaves_no_radio_to_choose() {
+    let follower = nobody();
+    assert_eq!(follower.radios(), RadioChoices::default());
+    let why = follower.choose_radio(Some("Home HF")).unwrap_err();
+    assert!(why.contains("--station"), "{why}");
+}
+
+#[test]
+fn a_chosen_radio_that_is_off_is_not_replaced() {
+    let dir = std::env::temp_dir().join(format!("fathomsatellite-radio-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("radio.json");
+    std::fs::write(&file, r#"{"name":"Home HF","station":"127.0.0.1:1"}"#).unwrap();
+    let follower = Follower::at(Arc::new(chosen_radio(Some(file))));
+    assert_eq!(follower.radios().chosen.as_deref(), Some("Home HF"));
+    assert!(follower.station().now().is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }

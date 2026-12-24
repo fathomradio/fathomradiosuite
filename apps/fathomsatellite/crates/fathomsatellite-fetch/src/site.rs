@@ -31,6 +31,7 @@ enum Ask {
     StopFollowing,
     Recenter,
     Log { contact: Contact },
+    ChooseRadio { name: Option<String> },
 }
 
 /// The pass that the operator chose on the page, and what to follow it with.
@@ -236,6 +237,7 @@ impl Site for Pages {
         match (&*request.method, &*request.path) {
             ("GET" | "HEAD", "/data/status") => self.status(),
             ("GET" | "HEAD", "/data/inputs") => self.inputs(),
+            ("GET" | "HEAD", "/data/radios") => Reply::json(&json!(self.follower.radios())),
             ("GET" | "HEAD", path) => match path.strip_prefix("/data/file/") {
                 Some(id) => self.data(id),
                 None => self.file(path),
@@ -325,6 +327,7 @@ impl Pages {
                 Ok(())
             }
             Ask::Log { contact } => contact.send(&self.follower),
+            Ask::ChooseRadio { name } => self.follower.choose_radio(name.as_deref()),
         };
         match done {
             Ok(()) => self.status(),

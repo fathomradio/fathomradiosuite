@@ -1,8 +1,8 @@
-import { Button } from "@fathom/ui"
+import { Button, RadioPicker } from "@fathom/ui"
 import { useEffect, useState } from "react"
 import { active, ASK_S, follows, listenOffset, loggedName, modeFor, noUplink, recorded, RADIO_MODES, transmitterAt, uplinkFor, uplinkModeFor, type Follow } from "./follow.ts"
 import { span, type Pass } from "./passes.ts"
-import { inputs, type Ask, type Inputs } from "./remote.ts"
+import { chooseRadio, inputs, radios, type Ask, type Inputs } from "./remote.ts"
 import type { Observer } from "./search.ts"
 import { readerFor, toneIn, type Transmitter } from "./transmitters.ts"
 
@@ -86,6 +86,7 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
       <summary className="font-medium">Follow this pass</summary>
       <div className="flex flex-col gap-2 py-1">
         <p className="text-xs text-muted">The station lends its receiver and antenna once you allow it on the station's panel. It never keys the radio. Turn the dial at any time, and it goes on from there.</p>
+        <RadioPicker field={field} look={radios} choose={chooseRadio} disabled={active(follow)} />
         <label className="flex items-center gap-1"><input type="checkbox" checked={radio} onChange={e => setRadio(e.target.checked)} /> Tune the receiver{downlink ? ` to ${(downlink / 1e6).toFixed(4)} MHz` : ""}</label>
         {radio && (
           <label className="flex flex-col gap-1 text-xs text-muted">Mode

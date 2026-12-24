@@ -433,7 +433,7 @@ fn a_reviewed_contact_reaches_the_logger_once_it_listens() {
     }
     .review()
     .unwrap();
-    let wrong = log_contact(station, &contact).unwrap_err();
+    let wrong = log_contact(&station.into(), &contact).unwrap_err();
     assert!(wrong.contains("not connected"), "{wrong}");
 
     let mut logger = match open(&ConnectOptions {
@@ -447,7 +447,7 @@ fn a_reviewed_contact_reaches_the_logger_once_it_listens() {
         StationLink::Live(session) => session,
         StationLink::Standalone { reason } => panic!("{reason}"),
     };
-    log_contact(station, &contact).unwrap();
+    log_contact(&station.into(), &contact).unwrap();
     let mut got = None;
     until("the logger has it", || {
         if let Ok(Some(SuiteEvent::QsoLogged { qso })) =

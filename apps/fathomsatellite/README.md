@@ -240,6 +240,8 @@ A mode is named only when the published description leaves no doubt: a BPSK or F
 
 **Log a contact** takes a call, a grid and the satellite with both frequencies, and hands them to FathomLogger once you have checked them. FathomLogger must be connected to the station. If it is not, the page says so and keeps the contact for another try. `--station` names another address on this computer than `127.0.0.1:7311`.
 
+**With several radios** at the station, **Follow this pass** also lists them. The one you choose is used for passes and contacts from then on, and is kept in `radio.json` in the app's data folder. When it is not running nothing is followed: another radio is never used instead. It cannot be changed while a pass is followed, nor when the app was started with `--station`.
+
 This has been tried with a simulated radio and rotator, not yet with real ones.
 
 ## App view

@@ -1,5 +1,6 @@
 // Downloads made by the local app, `fathomsatellite app`. The page itself
 // never asks another site. No DOM here.
+import type { RadioChoices } from "@fathom/ui"
 import type { Contact, Follow, WantedPass } from "./follow.ts"
 import type { Source } from "./sources.ts"
 import type { Transmitter } from "./transmitters.ts"
@@ -52,10 +53,16 @@ export type Ask =
   /** Back to the chosen downlink, with the uplink set for it now. */
   | { do: "recenter" }
   | { do: "log"; contact: Contact }
+  /** Null is the usual station. */
+  | { do: "chooseRadio"; name: string | null }
 
 /** What a recording can come from, and where it goes. */
 export interface Inputs { inputs: { id: string; label: string }[]; error: string | null; stream: string; folder: string }
 export const inputs = async (get: typeof fetch = fetch) => await answered(await get("data/inputs")) as Inputs
+
+/** The radios of this computer, and the one in use. */
+export const radios = async (get: typeof fetch = fetch) => await answered(await get("data/radios")) as RadioChoices
+export const chooseRadio = async (name: string | null) => { await ask({ do: "chooseRadio", name }) }
 
 /** A kept file, and which one it is. */
 export interface Kept { version: number; good: number; text: string }

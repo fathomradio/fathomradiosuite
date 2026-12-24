@@ -1,11 +1,9 @@
 //! Hand a reviewed contact to the logger, through the station.
 
-use std::net::SocketAddr;
-
 use fathom_ipc::{QsoNotice, SuiteEvent, SuitePeer};
 use fathomsatellite_core::ContactHandoff;
 
-use crate::{join, stamp, ANSWER};
+use crate::{join, stamp, StationAt, ANSWER};
 
 /// One ADIF record with both frequencies. `FREQ` is the operator's own
 /// transmission.
@@ -38,7 +36,7 @@ fn adif(handoff: &ContactHandoff) -> String {
 /// # Errors
 ///
 /// Why it did not reach a logger. The contact can be sent again.
-pub fn log_contact(station: SocketAddr, handoff: &ContactHandoff) -> Result<(), String> {
+pub fn log_contact(station: &StationAt, handoff: &ContactHandoff) -> Result<(), String> {
     let mut session = join(station, "fathomsatellite-log")?;
     let gone = |e: std::io::Error| format!("The station did not take the contact: {e}");
     let report = session.report(ANSWER).map_err(gone)?;

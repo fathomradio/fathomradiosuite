@@ -1,6 +1,5 @@
 //! Follow one pass with what the station lends.
 
-use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -18,7 +17,7 @@ use serde::Serialize;
 use crate::dial::Dial;
 use crate::record::{Notes, Recorded, Recorder, Recording};
 use crate::uplink::{Sender, Uplink};
-use crate::{join, ANSWER};
+use crate::{join, RadioChoices, StationAt, ANSWER};
 
 /// The antenna starts for the point of rise this long before it, seconds.
 const EARLY_S: f64 = 90.0;
@@ -210,7 +209,7 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
 
 /// Follows one pass at a time.
 pub struct Follower {
-    station: SocketAddr,
+    station: StationAt,
     now: Now,
     every: Duration,
     shared: Arc<Mutex<Shared>>,
@@ -218,9 +217,9 @@ pub struct Follower {
 
 impl Follower {
     /// `every` is the time between two looks at the orbit.
-    pub fn new(station: SocketAddr, now: Now, every: Duration) -> Self {
+    pub fn new(station: impl Into<StationAt>, now: Now, every: Duration) -> Self {
         Self {
-            station,
+            station: station.into(),
             now,
             every,
             shared: Arc::default(),
@@ -228,7 +227,7 @@ impl Follower {
     }
 
     /// Follow with this computer's clock and a look every second.
-    pub fn at(station: SocketAddr) -> Self {
+    pub fn at(station: impl Into<StationAt>) -> Self {
         let origin = Instant::now();
         let now = move || {
             let utc = std::time::SystemTime::now()
@@ -239,8 +238,34 @@ impl Follower {
         Self::new(station, Arc::new(now), Duration::from_secs(1))
     }
 
-    pub fn station(&self) -> SocketAddr {
-        self.station
+    pub fn station(&self) -> &StationAt {
+        &self.station
+    }
+
+    /// Which radios this computer has, and the one in use.
+    pub fn radios(&self) -> RadioChoices {
+        match &self.station {
+            StationAt::Fixed(_) => RadioChoices::default(),
+            StationAt::Chosen(radio) => radio.look(),
+        }
+    }
+
+    /// Use this radio from now on, or the usual station.
+    ///
+    /// # Errors
+    ///
+    /// A pass is followed, a station was named when the app started, or there
+    /// is no such radio.
+    pub fn choose_radio(&self, name: Option<&str>) -> Result<(), String> {
+        // Held until the end, so that no pass begins in between.
+        let shared = lock(&self.shared);
+        if shared.view.phase.active() {
+            return Err(format!("{} is still followed.", shared.view.target));
+        }
+        match &self.station {
+            StationAt::Fixed(_) => Err("The station was named with --station.".into()),
+            StationAt::Chosen(radio) => radio.choose(name),
+        }
     }
 
     pub fn view(&self) -> View {
@@ -270,7 +295,7 @@ impl Follower {
         };
         drop(shared);
         let run = Run {
-            station: self.station,
+            station: self.station.clone(),
             now: Arc::clone(&self.now),
             every: self.every,
             shared: Arc::clone(&self.shared),
@@ -317,7 +342,7 @@ impl Drop for Follower {
 }
 
 struct Run {
-    station: SocketAddr,
+    station: StationAt,
     now: Now,
     every: Duration,
     shared: Arc<Mutex<Shared>>,
@@ -360,7 +385,7 @@ fn aim(route: &Route, utc: f64) -> Option<(f64, f64)> {
 
 impl Run {
     fn whole(mut self) -> String {
-        let mut session = match join(self.station, "fathomsatellite") {
+        let mut session = match join(&self.station, "fathomsatellite") {
             Ok(session) => session,
             Err(why) => return why,
         };

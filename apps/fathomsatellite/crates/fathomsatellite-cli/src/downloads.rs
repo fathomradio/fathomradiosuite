@@ -2,10 +2,11 @@
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fathomsatellite_fetch::{default_dir, App, Get, Https, Keeper, Records, Store};
-use fathomsatellite_station::{default_stream, Follower};
+use fathomsatellite_station::{chosen_radio, default_stream, Follower, StationAt};
 
 use crate::{utc, USAGE};
 
@@ -166,11 +167,18 @@ pub fn app(args: &[String]) -> Result<(), String> {
             .ok_or("name a folder for the recordings with --recordings")?,
         stream: options.stream.unwrap_or_else(default_stream),
     };
+    let radio = options
+        .data
+        .clone()
+        .or_else(default_dir)
+        .map(|d| d.join("radio.json"));
     let keeper = Keeper::start(store(options.data)?, options.watch, Https::new()?, None)?;
     let page = options.page.unwrap_or_else(usual_page);
-    let station = options
-        .station
-        .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], fathom_ipc::DEFAULT_PORT)));
+    // An address that was named stays. Otherwise the page can choose a radio.
+    let station = options.station.map_or_else(
+        || StationAt::from(Arc::new(chosen_radio(radio))),
+        StationAt::from,
+    );
     let port = options.port.unwrap_or(PORT);
     let app = App::start(keeper, Follower::at(station), records, &page, port)?;
     println!("Open http://{} in a browser. Ctrl+C stops it.", app.addr());

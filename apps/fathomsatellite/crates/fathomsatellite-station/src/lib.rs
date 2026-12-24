@@ -14,9 +14,11 @@ mod record;
 mod uplink;
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use fathom_ipc::{open, ConnectOptions, Session, StationLink, SuitePeer};
+pub use fathom_ipc::{ChosenRadio, RadioChoices, StationAt};
 
 pub use contact::log_contact;
 pub use follow::{Follower, Now, Phase, Plan, View};
@@ -32,16 +34,33 @@ pub fn default_stream() -> SocketAddr {
 /// How long the station may take for an answer of its own.
 const ANSWER: Duration = Duration::from_secs(3);
 
-fn join(station: SocketAddr, client: &str) -> Result<Session, String> {
+/// The radio that FathomSatellite uses, kept in `file`. Without a choice it is
+/// the usual station.
+pub fn chosen_radio(file: Option<PathBuf>) -> ChosenRadio {
+    ChosenRadio::open(file, SuitePeer::FathomSatellite)
+}
+
+fn join(station: &StationAt, client: &str) -> Result<Session, String> {
     let options = ConnectOptions {
-        addr: station,
+        addr: station.now()?,
         peer: SuitePeer::FathomSatellite,
         version: env!("CARGO_PKG_VERSION").into(),
         client: client.into(),
         timeout: ANSWER,
     };
     match open(&options) {
-        Ok(StationLink::Live(session)) => Ok(session),
+        Ok(StationLink::Live(mut session)) => {
+            // Never the equipment of another radio in place of the chosen one.
+            if station.name().is_some() {
+                let report = session
+                    .report(ANSWER)
+                    .map_err(|e| format!("The station does not say which radio it has: {e}"))?;
+                if let Some(why) = station.problem(&report) {
+                    return Err(why);
+                }
+            }
+            Ok(session)
+        }
         Ok(StationLink::Standalone { reason }) => {
             Err(format!("The station does not answer: {reason}"))
         }
