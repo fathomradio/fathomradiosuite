@@ -34,6 +34,9 @@ table { width: 100%; border-collapse: collapse; text-align: left; }
 th { font-weight: 500; color: var(--muted); }
 th, td { padding: 4px 16px 4px 0; }
 td { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#events { margin: 0; padding: 0; max-height: 16rem; overflow-y: auto; list-style: none; }
+#events time { margin-right: 8px; color: var(--muted); font-family: "IBM Plex Mono", ui-monospace, monospace; }
+#no-events { margin: 0; }
 footer { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: 0.875rem; }
 #tracking { border-color: var(--mark); }
 #tracking-what { margin: 0 0 8px; font-size: 1.125rem; font-weight: 600; }

@@ -189,6 +189,59 @@ function rotator({ rotator: r }) {
   ]);
 }
 
+/** What each decoder program does, and when it was last heard. */
+function decoders({ decoders: list = [] }) {
+  $("decoders-box").hidden = !list.length;
+  rows($("decoders"), list.map((d) => {
+    const quiet = d.heard_ms > 30_000;
+    const doing = quiet ? `Not heard for ${span(d.heard_ms)}` : d.transmitting ? "Transmitting" : d.tx_enabled ? "Will transmit" : d.decoded_ms == null ? "No message yet" : `Last message ${span(d.decoded_ms)} ago`;
+    return [APPS[d.program] ?? d.program, [d.dial_hz && dial(d.dial_hz), d.mode, doing].filter(Boolean).join(", "), quiet || d.transmitting];
+  }));
+}
+
+const EVENTS = {
+  app_joined: (who) => `${who} connected`,
+  app_left: (who) => `${who} went away`,
+  radio_lost: () => "The radio stopped answering",
+  radio_back: () => "The radio answers",
+  transmit_began: (who) => `${who} was given the transmitter`,
+  transmit_ended: (who) => `${who} is done with the transmitter`,
+  watchdog: () => "The time limit ended a transmission",
+  transmit_stopped: () => "You stopped transmitting",
+  transmit_allowed: () => "You let apps transmit again",
+  decoder_found: (who) => `${who} was heard`,
+  decoder_gone: (who) => `${who} closed`,
+  audio_fault: () => "The audio failed",
+  clock_lost: () => "The clock reference is too old",
+  clock_back: () => "The clock reference is there",
+  copies_failed: (who) => `Copies for ${who} cannot be sent`,
+  tracking_began: (who) => `${who} follows a target`,
+  tracking_ended: (who) => `${who} stopped following`,
+  antenna_turns: () => "The antenna turns",
+  antenna_stopped: () => "The antenna stopped",
+};
+const BAD = ["radio_lost", "watchdog", "transmit_stopped", "audio_fault", "clock_lost", "copies_failed"];
+let told = "";
+
+/** What changed lately, newest first, by this computer's clock in UTC. */
+function events({ events: list = [] }) {
+  $("no-events").hidden = list.length > 0;
+  // Rebuilt only when there is something new, so that it can be read and copied.
+  const mark = JSON.stringify(list.map((e) => [e.kind, e.name, e.peer]));
+  if (mark === told) return;
+  told = mark;
+  $("events").replaceChildren(
+    ...list.map((e) => {
+      const item = document.createElement("li");
+      const time = document.createElement("time");
+      time.textContent = new Date(Date.now() - e.ago_ms).toISOString().slice(11, 19);
+      item.append(time, ` ${(EVENTS[e.kind] ?? (() => "Something changed"))(APPS[e.peer ?? e.name] ?? (e.name || "An app"))}`);
+      if (BAD.includes(e.kind)) item.className = "warn";
+      return item;
+    }),
+  );
+}
+
 /** Who gets copies of what the decoders report. */
 function forwards({ forwards: list = [] }) {
   $("forwards-box").hidden = !list.length;
@@ -259,7 +312,7 @@ async function refresh() {
     const got = await fetch("status.json", { signal: AbortSignal.timeout(3000) });
     if (!got.ok) throw new Error(String(got.status));
     const { age_ms, report } = await got.json();
-    [tracking, pointing, radio, transmit, rotator, forwards, setup, audio, clock, health, apps].forEach((show) => show(report));
+    [tracking, pointing, radio, transmit, rotator, decoders, forwards, events, setup, audio, clock, health, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;
     $("panel").hidden = false;
     if (age_ms > OLD_MS) say("The station has stopped updating. These values are old.", true);

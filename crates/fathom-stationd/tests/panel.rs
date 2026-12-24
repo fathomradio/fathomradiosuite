@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use fathom_client::{Identity, LeasePtt};
 use fathom_ipc::{
-    open, ConnectOptions, HealthItem, StationLink, StationReport, SuiteEvent, SuitePeer,
+    open, wsjtx, ConnectOptions, HealthItem, StationLink, StationReport, SuiteEvent, SuitePeer,
 };
 use fathom_rig::ptt::{FakePtt, Ptt};
 use fathom_stationd::{start, start_with, Config, Running};
@@ -280,4 +280,56 @@ fn the_operator_stops_transmitting_and_nobody_keys_until_allowed() {
     let mut lease = ask("modem").unwrap();
     lease.set(true).unwrap();
     keyed(true);
+}
+
+#[test]
+fn the_page_lists_decoders_and_what_happened() {
+    let running = start(Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        panel: Some("127.0.0.1:0".parse().unwrap()),
+        wsjtx: Some("127.0.0.1:0".parse().unwrap()),
+        ..Config::default()
+    })
+    .unwrap();
+    let addr = running.panel_addr().unwrap();
+    wait(addr, "/status.json", |body| body.contains("uptime_ms"));
+    let program = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let tell = |message: wsjtx::WsjtxMessage| {
+        let bytes = wsjtx::encode(&message);
+        program
+            .send_to(&bytes, running.wsjtx_addr().unwrap())
+            .unwrap();
+    };
+    tell(wsjtx::WsjtxMessage::Status(wsjtx::Status::empty(
+        "K1ABC shack",
+        14_074_000,
+        "FT8",
+    )));
+    let seen = wait(addr, "/status.json", |body| body.contains("decoder_found"));
+    assert!(seen.contains("\"dial_hz\":14074000"), "{seen}");
+    assert!(!seen.contains("decoded_ms"), "{seen}");
+    let link = open(&ConnectOptions {
+        addr: running.addr(),
+        peer: SuitePeer::FathomCw,
+        version: "0.1.0".into(),
+        client: "shack-cw".into(),
+        timeout: Duration::from_secs(2),
+    });
+    wait(addr, "/status.json", |body| body.contains("app_joined"));
+    drop(link);
+    let seen = wait(addr, "/status.json", |body| body.contains("app_left"));
+    assert!(
+        seen.find("app_left") < seen.find("app_joined"),
+        "newest first: {seen}"
+    );
+    tell(wsjtx::WsjtxMessage::Close {
+        id: "K1ABC shack".into(),
+    });
+    wait(addr, "/status.json", |body| body.contains("decoder_gone"));
+    // A report for support has the kinds and no names.
+    let (_, red) = get(addr, "/report.json");
+    assert!(
+        red.contains("decoder_gone") && !red.contains("K1ABC"),
+        "{red}"
+    );
 }

@@ -20,6 +20,7 @@
 mod arbiter;
 pub mod clock;
 mod forward;
+mod journal;
 mod panel;
 pub mod place;
 mod pointing;

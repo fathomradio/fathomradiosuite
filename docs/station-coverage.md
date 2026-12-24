@@ -10,11 +10,11 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 - [ ] **F001** Provide first-run and upgrade instructions, Windows x86 and x64 installation, universal macOS images and archives, Linux desktop and ARM packages and portable startup. Record unsupported legacy systems explicitly.
 - [ ] **F002** Guide initial station and decoder setup. Show active instance, frequency, band, mode, local or UTC clock, last counterpart, report, entity, distance and bearing.
-- [ ] **F003** Show waiting, receive, decode, transmit, connected, closed and ignored states per radio and time since last message. Make source selection explicit.
+- [ ] **F003** Show waiting, receive, decode, transmit, connected, closed and ignored states per radio and time since last message. Make source selection explicit. Progress: the station panel lists each decoder program with its dial, mode, whether it transmits, the time since its last message, and marks a quiet one. Open: the state for each of several radios, and choosing a source.
 - [ ] **F004** Graph activity per band for the current mode and grid, optionally include neighbors, distinguish two reporting networks, show exact counts and detach the chart.
 - [ ] **F005** Link heard calls, heard entities, QSO and QSL totals to their lists. Clear live history separately from unloading logs. Show active log restrictions and reload without deleting files.
 - [ ] **F006** Allow panel hiding, left or right docking, section collapse, button rearrangement, resets, window toggles, focus and contextual alternate actions.
-- [ ] **F007** Show timestamped station, decoder, alert, upload and error events. Support floating, docked and waterfall presentations with optional automatic opening on errors.
+- [ ] **F007** Show timestamped station, decoder, alert, upload and error events. Support floating, docked and waterfall presentations with optional automatic opening on errors. Progress: the station panel shows the last 100 changes of apps, decoders, radio, transmitter, clock, audio and copies with their UTC time, and marks failures. Open: alerts and uploads one by one, floating and docked presentations, and opening on errors.
 - [ ] **F008** Apply settings live where possible. Provide localized UI and restart cues, metric and imperial units, window styling, retro and seasonal palettes, high contrast, color-safe and night themes.
 - [ ] **F009** Provide printable shortcut discovery for every map layer, view memory, window, roster, alert script, log import, mute, tracking and offline action. Suppress action keys during editing and preserve clipboard shortcuts.
 - [ ] **F010** Zoom and reset each window, restore position and size, and copy and save a main-window PNG in one action.

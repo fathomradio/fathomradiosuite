@@ -16,16 +16,17 @@ use fathom_gateway::Gateway;
 use fathom_ipc::wsjtx::{self, WsjtxMessage};
 use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms};
 use fathom_ipc::{
-    ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, DecodeNotice, DecoderSetup,
-    DecoderState, HealthItem, LeaseReport, QsoNotice, QsyRequest, ReleaseReason, RigHub,
-    RigSnapshot, RotatorState, Server, Session, SetupReport, SpotNotice, StationReport, SuiteEvent,
-    SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest, TrackingStep, VERSION,
+    ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, DecodeNotice, DecoderReport,
+    DecoderSetup, DecoderState, HealthItem, LeaseReport, QsoNotice, QsyRequest, ReleaseReason,
+    RigHub, RigSnapshot, RotatorState, Server, Session, SetupReport, SpotNotice, StationReport,
+    SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest, TrackingStep, VERSION,
 };
 use fathom_rig::ptt::Ptt;
 
 use crate::arbiter::{Arbiter, AuthError};
 use crate::clock::{self, ClockState};
 use crate::forward::Forwarder;
+use crate::journal::Journal;
 use crate::panel::{self, Panel};
 use crate::pointing::{Pointing, Wish};
 use crate::radio::{Radio, RadioPtt};
@@ -234,6 +235,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 streams,
                 trips_at_grant: 0,
                 decoders: BTreeMap::new(),
+                journal: Journal::default(),
                 started: Instant::now(),
                 max_key,
                 radio_reason,
@@ -279,6 +281,8 @@ impl Drop for DoneFlag {
 struct Program {
     state: DecoderState,
     heard: Instant,
+    /// When it last read a message.
+    decoded: Option<Instant>,
     from: Reach,
 }
 
@@ -311,6 +315,8 @@ struct World {
     trips_at_grant: u64,
     /// The decoder programs that told their state, by the name each gave.
     decoders: BTreeMap<String, Program>,
+    /// What changed lately.
+    journal: Journal,
     started: Instant,
     max_key: Duration,
     radio_reason: String,
@@ -1012,6 +1018,7 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
             None => {
                 let peer = clients[index].peer.unwrap_or(SuitePeer::Station);
                 decode.program = peer.as_str().into();
+                world.has_decoded(&decode.program);
                 if !decode.playback {
                     relay_spot(clients, &decode, peer);
                 }
@@ -1183,6 +1190,22 @@ fn report(clients: &[Client], world: &World) -> StationReport {
         setup: world.setup.clone(),
         tx_stopped: tx_stopped(world),
         forwards: world.forwarder.report(now),
+        decoders: world
+            .decoders
+            .values()
+            .map(|p| DecoderReport {
+                program: p.state.program.clone(),
+                dial_hz: p.state.dial_hz,
+                mode: p.state.mode.clone(),
+                transmitting: p.state.transmitting,
+                tx_enabled: p.state.tx_enabled,
+                heard_ms: millis(now.saturating_duration_since(p.heard)),
+                decoded_ms: p
+                    .decoded
+                    .map(|at| millis(now.saturating_duration_since(at))),
+            })
+            .collect(),
+        events: world.journal.newest(now),
     }
 }
 
@@ -1561,15 +1584,19 @@ fn publish_rotator(clients: &mut [Client], world: &mut World, now: Instant) {
 
 /// Hand the panel a new copy of the report.
 fn show(clients: &[Client], world: &mut World) {
-    let Some(shown) = world.shown.clone() else {
-        return;
-    };
     let now = Instant::now();
     if world.shown_at.is_some_and(|at| now - at < panel::REFRESH) {
         return;
     }
     world.shown_at = Some(now);
-    shown.show(report(clients, world));
+    let state = report(clients, world);
+    world.journal.watch(&state, now);
+    if let Some(shown) = &world.shown {
+        shown.show(StationReport {
+            events: world.journal.newest(now),
+            ..state
+        });
+    }
 }
 
 fn millis(d: Duration) -> u64 {
@@ -1742,6 +1769,7 @@ fn apply_udp(
             }
         }
         WsjtxMessage::Decode(decode) => {
+            world.has_decoded(&decode.id);
             let (dial_hz, mode) = world.decoder(&decode.id, decode.mode);
             let notice = DecodeNotice {
                 event_id: new_event_id(),
@@ -1767,6 +1795,7 @@ fn apply_udp(
         }
         // A beacon is not calling anyone, so it is a decode and not a spot.
         WsjtxMessage::WsprDecode(beacon) => {
+            world.has_decoded(&beacon.id);
             let (dial_hz, _) = world.decoder(&beacon.id, String::new());
             let event = SuiteEvent::Decode {
                 decode: DecodeNotice {
@@ -1987,9 +2016,14 @@ fn told_state(world: &mut World, clients: &mut [Client], state: DecoderState, fr
     if world.decoders.len() >= MAX_DECODERS && !world.decoders.contains_key(&state.program) {
         return;
     }
+    let decoded = world
+        .decoders
+        .get(&state.program)
+        .and_then(|program| program.decoded);
     let program = Program {
         state: state.clone(),
         heard: Instant::now(),
+        decoded,
         from,
     };
     world.decoders.insert(state.program.clone(), program);
@@ -2011,6 +2045,13 @@ fn told_closed(clients: &mut [Client], mut state: DecoderState) {
 }
 
 impl World {
+    /// The program `id` has read a message.
+    fn has_decoded(&mut self, id: &str) {
+        if let Some(program) = self.decoders.get_mut(id) {
+            program.decoded = Some(Instant::now());
+        }
+    }
+
     /// The dial of the program `id`, and the mode's name. A decode carries
     /// only a one-character mark for its mode, so the program's own name for
     /// it is used.

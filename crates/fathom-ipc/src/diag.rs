@@ -62,9 +62,10 @@ impl ApiVersion {
     /// 1.18 adds [`SuiteEvent::StationGrid`](crate::SuiteEvent::StationGrid).
     /// 1.19 adds [`StationReport::pointing`].
     /// 1.20 adds [`StationReport::forwards`].
+    /// 1.21 adds [`StationReport::decoders`] and [`StationReport::events`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 20,
+        minor: 21,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -295,6 +296,99 @@ pub struct StationReport {
     /// nowhere.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub forwards: Vec<ForwardReport>,
+    /// The decoder programs and apps that said what they do. Absent before
+    /// 1.21 and when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub decoders: Vec<DecoderReport>,
+    /// What changed lately, newest first. Absent before 1.21.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<StationEvent>,
+}
+
+/// One decoder program or app that decodes (station API 1.21).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecoderReport {
+    /// Its name, as in `decoder_state`.
+    pub program: String,
+    /// Its dial, or 0 when it did not say.
+    pub dial_hz: u64,
+    /// Its mode.
+    pub mode: String,
+    /// It said that it transmits now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub transmitting: bool,
+    /// It said that it will transmit in its next turn.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tx_enabled: bool,
+    /// How long ago it was last heard, in milliseconds.
+    pub heard_ms: u64,
+    /// How long ago it last read a message. None while it has read none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decoded_ms: Option<u64>,
+}
+
+/// What can change at a station (API 1.21). A reader that does not know a
+/// word gets [`EventKind::Other`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventKind {
+    /// An app connected.
+    AppJoined,
+    /// An app went away.
+    AppLeft,
+    /// The radio stopped answering.
+    RadioLost,
+    /// The radio answers.
+    RadioBack,
+    /// An app was given the transmitter.
+    TransmitBegan,
+    /// It gave it back, or lost it.
+    TransmitEnded,
+    /// The time limit ended a key.
+    Watchdog,
+    /// The operator stopped transmitting.
+    TransmitStopped,
+    /// The operator allowed it again.
+    TransmitAllowed,
+    /// A decoder program was heard.
+    DecoderFound,
+    /// It closed or was not heard any more.
+    DecoderGone,
+    /// The station's audio failed.
+    AudioFault,
+    /// The clock reference is too old to go by.
+    ClockLost,
+    /// The clock reference is there.
+    ClockBack,
+    /// Copies for another program cannot be sent.
+    CopiesFailed,
+    /// An app follows a satellite with the receiver or the antenna.
+    TrackingBegan,
+    /// It ended.
+    TrackingEnded,
+    /// The antenna turns because the operator asked.
+    AntennaTurns,
+    /// It stopped.
+    AntennaStopped,
+    /// Something a newer station knows.
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+/// One change at the station (API 1.21).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StationEvent {
+    /// What happened.
+    pub kind: EventKind,
+    /// How long ago, in milliseconds.
+    pub ago_ms: u64,
+    /// The app, when it is about one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peer: Option<SuitePeer>,
+    /// The decoder program or destination, when it is about one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
 }
 
 /// A program or display that gets copies of what decoders say (station API
@@ -446,6 +540,23 @@ impl StationReport {
                     ..f.clone()
                 })
                 .collect(),
+            // A program can carry a name the operator gave it.
+            decoders: self
+                .decoders
+                .iter()
+                .map(|d| DecoderReport {
+                    program: "(redacted)".into(),
+                    ..d.clone()
+                })
+                .collect(),
+            events: self
+                .events
+                .iter()
+                .map(|e| StationEvent {
+                    name: String::new(),
+                    ..e.clone()
+                })
+                .collect(),
             audio,
             setup: None,
             tx_stopped: false,
@@ -534,6 +645,15 @@ mod tests {
                 sent: 4,
                 ..ForwardReport::default()
             }],
+            decoders: vec![DecoderReport {
+                program: "WSJT-X - n0call".into(),
+                ..DecoderReport::default()
+            }],
+            events: vec![StationEvent {
+                kind: EventKind::DecoderFound,
+                name: "WSJT-X - n0call".into(),
+                ..StationEvent::default()
+            }],
             setup: Some(SetupReport {
                 name: "n0call shack".into(),
                 ..SetupReport::default()
@@ -549,7 +669,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.20");
+        assert_eq!(current.to_string(), "1.21");
     }
 
     #[test]
