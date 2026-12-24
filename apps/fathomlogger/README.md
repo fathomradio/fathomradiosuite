@@ -677,12 +677,19 @@ Casting with Chromecast, AirPlay, Roku or DLNA, and video streams, are not built
 
 **Make a report** there writes how the app is set and what went wrong, for someone who helps you. It leaves out calls, names, grids, addresses, files, accounts and the exact number of contacts. You see all of it first and can add what happened. **Clean what I wrote** takes the same things out of your own words. The app sends it nowhere: save it or copy it yourself. It works by patterns, so read it before you give it away.
 
+## New versions
+
+**Look for a new version once a day**, in Settings, is off at first. With it on, the app
+asks github.com for the list of versions and says when a newer one is out. A button opens
+its page in your browser. Nothing is downloaded or installed, and older versions are
+listed for going back.
+
 ## Before you go offline
 
 **Settings** → **Keep off the internet** pauses everything that asks another computer on
 the internet: sending to and fetching from the logging services, callsign lookup, the DX
-cluster, park spots, PSK Reporter, list downloads, phone alerts and space weather. The
-header says **Offline** as long as it is on, and the choice is kept for the next start.
+cluster, park spots, PSK Reporter, list downloads, phone alerts, new versions and space
+weather. The header says **Offline** as long as it is on, and the choice is kept for the next start.
 What was on stays chosen and goes on when you switch back, except the DX cluster, which
 you connect again. Contacts wait in the log meanwhile and are sent once. Phone alerts older
 than ten minutes are dropped. The log, map, awards, station, radio, and a log

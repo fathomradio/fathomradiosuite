@@ -26,6 +26,7 @@ mod services;
 mod share;
 mod sky;
 mod sound;
+mod updates;
 mod uploads;
 mod voice;
 
@@ -1887,6 +1888,7 @@ fn main() {
         stop: Arc::new(AtomicBool::new(false)),
         thread: Mutex::new(None),
     };
+    let newer = path.with_file_name("updates.json");
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .plugin(tauri_plugin_dialog::init())
@@ -2006,6 +2008,7 @@ fn main() {
                     },
                 );
             });
+            handle.manage(updates::start(handle.clone(), Some(newer)));
             let parks = handle.clone();
             thread::spawn(move || loop {
                 thread::sleep(std::time::Duration::from_millis(parks::EVERY_MS as u64));
@@ -2210,7 +2213,12 @@ fn main() {
             qsy,
             fill_decoder,
             radio_holder,
-            set_radio_holder
+            set_radio_holder,
+            updates::updates_look,
+            updates::updates_check,
+            updates::updates_set,
+            updates::updates_skip,
+            updates::updates_open
         ])
         .build(tauri::generate_context!())
         .expect("the window failed to start");

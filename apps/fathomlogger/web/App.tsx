@@ -1,5 +1,5 @@
 import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
-import { Button, cn, RadioPicker } from "@fathom/ui"
+import { Button, cn, RadioPicker, UpdatePanel } from "@fathom/ui"
 import { ALL_COUNT, countedText, PLACES, readCounted, saveCounted, type PlaceFrom } from "./counted.ts"
 import { inOrder, readLayout, saveLayout, type Layout, type SortBy } from "./columns.ts"
 import { gridTime, noteGrid, readGrids } from "./gridlog.ts"
@@ -1010,6 +1010,14 @@ export function App({ backend }: { backend: Backend }) {
       const off = await backend.isOffline()
       if (live) setOffline(off)
     }).catch((e) => live && setStatus(String(e)))
+    return () => { live = false; stop() }
+  }, [backend])
+
+  useEffect(() => {
+    let live = true
+    let stop = () => {}
+    backend.onUpdates((view) => live && view.newer && setStatus(`Version ${view.newer.version} is out. See Settings`))
+      .then((end) => (live ? (stop = end) : end()), () => {})
     return () => { live = false; stop() }
   }, [backend])
 
@@ -2463,12 +2471,16 @@ export function App({ backend }: { backend: Backend }) {
               <label className="mb-3 flex items-start gap-2 text-sm">
                 <input type="checkbox" role="switch" className="mt-1" aria-checked={offline} checked={offline} onChange={(e) => backend.setOffline(e.target.checked).catch((error) => setStatus(String(error)))} />
                 <span>Keep off the internet
-                  <span className="block text-xs text-muted">Pauses sending to and fetching from logging services, callsign lookup, the DX cluster, park spots, PSK Reporter, list downloads, phone alerts and NOAA. What is on stays chosen, and contacts wait in the log.</span>
+                  <span className="block text-xs text-muted">Pauses sending to and fetching from logging services, callsign lookup, the DX cluster, park spots, PSK Reporter, list downloads, phone alerts, new versions and NOAA. What is on stays chosen, and contacts wait in the log.</span>
                   <span className="block text-xs text-muted">The log, the map, awards, contests, the station, your radio and a log shared on your own network go on.</span>
                 </span>
               </label>
               <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setRulesOpen("ready") }}>Check this computer…</Button>
               <p className="mt-1 text-xs text-muted">Before a park or a field day: what is on this computer, and what is not.</p>
+            </section>
+            <section aria-label="Versions" className="mb-6">
+              <h3 className="mb-2 text-sm font-medium">New versions</h3>
+              <UpdatePanel {...backend.updates} />
             </section>
             <ListsSection backend={backend} />
             {lookup && <LookupSection backend={backend} settings={lookup} onSettings={setLookup} onSaid={setStatus} />}

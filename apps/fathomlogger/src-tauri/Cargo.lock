@@ -1282,6 +1282,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-update"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=215c44dbeb6f8c90b2ddaa02149b3aac83b74f62#215c44dbeb6f8c90b2ddaa02149b3aac83b74f62"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fathomlogger-adif"
 version = "0.1.0"
 dependencies = [
@@ -1327,6 +1336,7 @@ dependencies = [
  "base64 0.23.1",
  "fathom-audio",
  "fathom-dsp",
+ "fathom-update",
  "fathomlogger-adif",
  "fathomlogger-awards",
  "fathomlogger-core",
@@ -2579,7 +2589,7 @@ dependencies = [
  "png",
  "serde",
  "thiserror 2.0.21",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4026,7 +4036,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
 dependencies = [
  "libc",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4840,7 +4850,7 @@ dependencies = [
  "png",
  "serde",
  "thiserror 2.0.21",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4869,7 +4879,7 @@ checksum = "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
 dependencies = [
  "memoffset",
  "tempfile",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5279,7 +5289,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-quartz-core",
  "raw-window-handle",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
  "windows-version",
 ]
 

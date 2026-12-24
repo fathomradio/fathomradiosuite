@@ -3,6 +3,7 @@
 // "Preview" while it is in use. The rules are a rough copy of the logbook's;
 // the logbook in the window is the authority.
 
+import type { UpdateView } from "@fathom/ui"
 import { isKind } from "./activity.ts"
 import { type Clip, operatorKey, type VoiceMessage, type VoiceView } from "./voice.ts"
 import type {
@@ -427,6 +428,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     backup: "/home/op/fathomlogger-backup.adi", backupProblem: null, said: "",
   }
   let offline = false
+  let version: UpdateView = { on: false, test: false, current: "0.1.0", newer: null, older: [], checked_ms: null, problem: null }
   let tellOffline = (_: boolean) => {}
   const backend: Backend = {
     preview: true,
@@ -924,6 +926,14 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       offline = off
       tellOffline(off)
     },
+    updates: {
+      look: async () => version,
+      check: async () => (version = { ...version, checked_ms: Date.now() }),
+      set: async (on, test) => (version = { ...version, on, test }),
+      skip: async () => version,
+      open: async () => {},
+    },
+    onUpdates: async () => () => {},
     onOffline: async (listen) => {
       tellOffline = listen
       return () => {}

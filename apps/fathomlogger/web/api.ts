@@ -3,7 +3,7 @@
 // browser (the dev server or the UI tests) the page uses a preview log that
 // lives in memory and says so on screen.
 
-import type { RadioChoices } from "@fathom/ui"
+import type { RadioChoices, UpdateView } from "@fathom/ui"
 
 import type { Clip, Play, VoiceEdit, VoiceMessage, VoiceProfile, VoiceView } from "./voice.ts"
 import type { Counted } from "./counted.ts"
@@ -933,6 +933,16 @@ export interface Backend {
   saveReport(text: string): Promise<string | null>
   setOffline(off: boolean): Promise<void>
   onOffline(listen: (off: boolean) => void): Promise<() => void>
+  /** Newer versions. Off until the operator turns it on, and nothing is installed. */
+  updates: {
+    look(): Promise<UpdateView>
+    check(): Promise<UpdateView>
+    set(on: boolean, test: boolean): Promise<UpdateView>
+    skip(version: string): Promise<UpdateView>
+    open(page: string): Promise<void>
+  }
+  /** What the daily question brought. */
+  onUpdates(show: (view: UpdateView) => void): Promise<() => void>
   /** Show spots from the bus, or stop. Off by default. */
   connectCluster(endpoint: string, login: string): Promise<void>
   disconnectCluster(): Promise<void>
@@ -1232,6 +1242,14 @@ async function tauriBackend(): Promise<Backend> {
       return path ? invoke("save_report", { text, path }) : null
     },
     setOffline: (off) => invoke("set_offline", { off }),
+    updates: {
+      look: () => invoke("updates_look"),
+      check: () => invoke("updates_check"),
+      set: (on, test) => invoke("updates_set", { on, test }),
+      skip: (version) => invoke("updates_skip", { version }),
+      open: (page) => invoke("updates_open", { page }),
+    },
+    onUpdates: (show) => listen<UpdateView>("updates", (e) => show(e.payload)),
     onOffline: (handler) => listen<boolean>("offline", (e) => handler(e.payload)),
     onLogged: (handler) => listen<string>("logged", (e) => handler(e.payload)),
     connectCluster: (endpoint, login) => invoke("connect_cluster", { endpoint, login }),
