@@ -479,6 +479,12 @@ fathom generate demo.wav
 fathom decode demo.wav --dial-khz 7000 --call N0CALL
 ```
 
+To try your own band, give each station's audio frequency, speed and text, and how far they stand above the noise:
+
+```bash
+fathom generate band.wav --station "600:20:CQ DE N0CALL N0CALL K" --station "1450:28:CQ TEST K1ABC" --snr 12
+```
+
 ## Testing and benchmarks
 
 See [Contributing](CONTRIBUTING.md#testing) for required PR checks and platform setup. After building, run the tests for each component from the repository root.

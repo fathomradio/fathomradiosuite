@@ -239,8 +239,21 @@ struct ServeArgs {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Write the built-in mixed-fist passband to a WAV file.
-    Generate { output: PathBuf },
+    /// Write the built-in mixed-fist passband, or stations of your own, to a WAV file.
+    Generate {
+        output: PathBuf,
+        /// A station as HZ:WPM:TEXT, such as "700:20:CQ DE N0CALL". Repeat it for up to 20.
+        #[arg(long = "station", value_name = "HZ:WPM:TEXT")]
+        stations: Vec<String>,
+        /// How far each of your stations stands above the noise, in dB over the whole passband.
+        #[arg(
+            long,
+            default_value_t = 15.0,
+            allow_negative_numbers = true,
+            requires = "stations"
+        )]
+        snr: f32,
+    },
     /// Learn Morse: make lessons and score your copy or your sending.
     #[command(subcommand)]
     Practice(fathom_server::learn::PracticeCommand),
@@ -506,8 +519,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Command::Practice(command) => println!("{}", fathom_server::learn::run(command)?),
         Command::Send(args) => fathom_server::send::run(&args)?,
         Command::Devices(args) => paired::run_devices(args)?,
-        Command::Generate { output } => {
-            let (audio, rate, expected) = fathom_core::demo_recording();
+        Command::Generate {
+            output,
+            stations,
+            snr,
+        } => {
+            let (audio, rate, expected) = if stations.is_empty() {
+                fathom_core::demo_recording()
+            } else {
+                fathom_server::generate::passband(&stations, snr)?
+            };
             if let Some(parent) = output.parent() {
                 std::fs::create_dir_all(parent)?;
             }
