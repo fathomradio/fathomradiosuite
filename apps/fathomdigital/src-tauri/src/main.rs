@@ -20,7 +20,7 @@ use fathomdigital_modes::ft::exchange::{Contest, Reply, Station};
 use fathomdigital_server::compose::{Order, Sender};
 use fathomdigital_server::mail;
 use fathomdigital_server::radio::Radio;
-use fathomdigital_server::receive::{Heard, Reading, Receiver, Source};
+use fathomdigital_server::receive::{audio_streams, AudioStream, Heard, Reading, Receiver, Source};
 use fathomdigital_server::share::Sharer;
 use fathomdigital_server::{
     chosen_radio, identity_of, ChosenRadio, RadioChoices, StationAt, StationIdentity, SuitePeer,
@@ -61,6 +61,7 @@ struct Input {
 struct Devices {
     inputs: Vec<Input>,
     outputs: Vec<Input>,
+    streams: Vec<AudioStream>,
 }
 
 /// The sound devices of this computer.
@@ -81,6 +82,7 @@ fn sound_devices() -> Result<Devices, String> {
     Ok(Devices {
         inputs: list!(fathomdigital_audio::input_devices()),
         outputs: list!(fathomdigital_audio::output_devices()),
+        streams: audio_streams(),
     })
 }
 
@@ -102,7 +104,10 @@ fn listen(
         sharer.new_source();
     }
     // Test signals and recordings stay in this window.
-    let live = matches!(source, Source::Device { .. } | Source::Stream { .. });
+    let live = matches!(
+        source,
+        Source::Device { .. } | Source::Stream { .. } | Source::Named { .. }
+    );
     hidden.listening.store(true, Ordering::SeqCst);
     let started = Receiver::start(source, &reading, move |heard| {
         if live {

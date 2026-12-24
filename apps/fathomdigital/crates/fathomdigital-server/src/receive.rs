@@ -69,10 +69,51 @@ pub enum Source {
     Device { name: Option<String> },
     /// A receive stream another Fathom program offers on this computer.
     Stream { addr: SocketAddr },
+    /// The same by its name, wherever it is now.
+    Named { name: String },
     /// Made-up signals, to try the window without a radio.
     Test,
     /// A WAV file, at the speed it was recorded.
     File { path: PathBuf },
+}
+
+/// The address of the receive stream with this name.
+pub fn named(name: &str) -> Result<SocketAddr, String> {
+    let dir = fathom_stream::streams_dir().ok_or("this user has no data folder")?;
+    fathom_stream::find_stream(&dir, name)
+        .map(|one| one.addr)
+        .map_err(|e| e.to_string())
+}
+
+/// A receive stream with audio that runs on this computer.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct AudioStream {
+    pub name: String,
+    /// The program that offers it.
+    pub from: String,
+    pub rate_hz: u32,
+}
+
+/// The receive streams with audio that run and have a name.
+#[must_use]
+pub fn audio_streams() -> Vec<AudioStream> {
+    fathom_stream::streams_dir()
+        .map(|dir| audio_streams_in(&dir))
+        .unwrap_or_default()
+}
+
+fn audio_streams_in(dir: &Path) -> Vec<AudioStream> {
+    fathom_stream::named_streams(dir)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|one| {
+            Some(AudioStream {
+                rate_hz: one.audio?,
+                name: one.name,
+                from: one.from,
+            })
+        })
+        .collect()
 }
 
 /// How a chart is sent that is started by hand.
@@ -1193,6 +1234,9 @@ impl Receiver {
             let result = match source {
                 Source::Device { name } => run.device(name.as_deref(), &mut ear, &mut sink),
                 Source::Stream { addr } => run.stream(addr, &mut ear, &mut sink),
+                Source::Named { name } => {
+                    named(&name).and_then(|addr| run.stream(addr, &mut ear, &mut sink))
+                }
                 Source::Test => run.test(&mut ear, &mut sink),
                 Source::File { path } => run.file(&path, &mut ear, &mut sink),
             };
@@ -2466,6 +2510,43 @@ mod tests {
             let lost: Vec<Heard> = [4, 5, 6].map(|id| Heard::Lost { id }).into();
             assert_eq!(ear.take(), lost);
         }
+    }
+
+    #[test]
+    fn only_streams_with_audio_are_offered() {
+        let dir =
+            std::env::temp_dir().join(format!("fathomdigital-streams-{}", std::process::id()));
+        assert_eq!(audio_streams_in(&dir), []);
+        let server = |payload, rate| {
+            let offer = StreamOffer::new(payload, rate);
+            StreamServer::bind("127.0.0.1:0".parse().unwrap(), vec![offer]).unwrap()
+        };
+        let audio = server(Payload::Audio, 12_000);
+        let iq = server(Payload::Iq, 48_000);
+        let _wide = fathom_stream::name_stream(&dir, "Wide", "FathomSDR", &iq).unwrap();
+        let one = fathom_stream::name_stream(&dir, "20 m", "FathomSDR", &audio).unwrap();
+        let offered = AudioStream {
+            name: "20 m".into(),
+            from: "FathomSDR".into(),
+            rate_hz: 12_000,
+        };
+        assert_eq!(audio_streams_in(&dir), [offered]);
+        drop(one);
+        assert_eq!(audio_streams_in(&dir), []);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_name_that_does_not_run_is_a_problem_and_nothing_else_is_opened() {
+        let source: Source =
+            serde_json::from_str(r#"{"kind":"named","name":"no such stream here"}"#).unwrap();
+        let (to, heard) = mpsc::channel();
+        let _receiver = Receiver::start(source, &Reading::FindPsk, move |h| {
+            let _ = to.send(h);
+        })
+        .unwrap();
+        let first = heard.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(first, Heard::Ended { why: Some(_) }), "{first:?}");
     }
 
     #[test]

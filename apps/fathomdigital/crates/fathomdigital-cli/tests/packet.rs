@@ -205,7 +205,12 @@ fn a_recording_is_read_and_a_later_beacon_is_not_a_duplicate() {
 fn packet_audio_on_a_stream_is_read() {
     let offer = StreamOffer::new(Payload::Audio, 12_000);
     let server = StreamServer::bind("127.0.0.1:0".parse().unwrap(), vec![offer]).unwrap();
-    let addr = server.local_addr().to_string();
+    // Its name is looked up in the data folder of the user.
+    let home = std::env::temp_dir().join(format!("fathomdigital-named-{}", std::process::id()));
+    let named =
+        fathom_stream::name_stream(&home.join("fathom/streams"), "Two metres", "test", &server)
+            .unwrap();
+    let mut addr = server.local_addr().to_string();
     let source = std::thread::spawn(move || {
         assert!(server.wait_for_clients(1, Duration::from_secs(5)));
         let mut at = 0;
@@ -229,13 +234,33 @@ fn packet_audio_on_a_stream_is_read() {
         server.end("done");
         server.drain(Duration::from_secs(5));
     });
-    let out = digital(&["packet", "--audio", "--stream", &addr]);
+    // Where the folder is depends on the system. This is Linux's way.
+    if cfg!(target_os = "linux") {
+        addr = "Two metres".into();
+    }
+    let by_name = |name: &str| {
+        Command::new(env!("CARGO_BIN_EXE_fathomdigital-cli"))
+            .args(["packet", "--audio", "--stream", name])
+            .env("XDG_DATA_HOME", &home)
+            .output()
+            .unwrap()
+    };
+    let out = by_name(&addr);
     source.join().unwrap();
     let printed = String::from_utf8(out.stdout).unwrap();
     assert!(
         printed.starts_with(&format!("{BEACON}\nframes 1")),
         "{printed}"
     );
+    drop(named);
+    let gone = by_name("Two metres");
+    assert!(!gone.status.success());
+    let said = String::from_utf8_lossy(&gone.stderr).into_owned();
+    assert!(
+        said.contains("--stream: ") && !said.contains("usage"),
+        "{said}"
+    );
+    std::fs::remove_dir_all(&home).unwrap();
     let bad = digital(&["packet", "--audio", "--baud", "45"]);
     assert!(String::from_utf8_lossy(&bad.stderr).contains("300, 1200"));
     assert!(!digital(&["packet", FIXTURE, "--baud", "300"])

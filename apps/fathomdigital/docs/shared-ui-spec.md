@@ -41,7 +41,7 @@ The title bar is the native title bar. There is no custom traffic-light strip. S
 
 ## Themes
 
-Four themes. The attribute is `data-theme` on the document element. System is the default. Deep is the built-in dark shack palette.
+Thirty themes. The attribute is `data-theme` on the document element. System is the default. Deep is the built-in dark shack palette.
 
 | Theme | `data-theme` | Behavior |
 | --- | --- | --- |
@@ -49,6 +49,7 @@ Four themes. The attribute is `data-theme` on the document element. System is th
 | Deep | `deep` | The built-in dark tokens in the table below. FathomCW leaves these as the `@theme` defaults. |
 | Night | `night` | Red, dim, for a dark shack. |
 | Daylight | `daylight` | High contrast for a bright room. |
+| 26 more | see `names.ts` of `@fathom/theme` | High contrast, colour-safe, few colours, black for OLED, other night colours, seasons, old equipment. |
 
 The page-background token stays `--color-abyss`. The dark theme that uses those defaults is Deep (`data-theme="deep"`).
 
@@ -59,7 +60,7 @@ The page-background token stays `--color-abyss`. The dark theme that uses those 
 | `--color-line` | `#243140` | `#3b1010` | `#b9c6d1` |
 | `--color-ink` | `#e7eef2` | `#ff8f7a` | `#0b1620` |
 | `--color-muted` | `#8aa0ae` | `#a8584c` | `#475b6a` |
-| `--color-amber` | `#f0a202` | `#ff4d2e` | `#a65f00` |
+| `--color-amber` | `#f0a202` | `#ff4d2e` | `#a05a00` |
 | `--color-foam` | `#7dffe1` | `#ff7a5c` | `#005f4e` |
 
 `--font-sans` is `"IBM Plex Sans", ui-sans-serif, system-ui, sans-serif`. `--font-mono` is `"IBM Plex Mono", ui-monospace, monospace`.
@@ -69,6 +70,8 @@ Night is red only, and dim, so a dark shack does not wipe out the operator's nig
 Daylight is the high-contrast palette for a bright room.
 
 `data-theme="system"` follows the OS. The page uses `color-scheme: light dark`, `Canvas` / `CanvasText`, and `AccentColor` shaded so it stays readable (the same mix FathomCW already applies: toward black in light mode, toward white in dark mode). On Linux the desktop shell may replace those with the Qt or GTK palette it already knows how to read. Windows and macOS follow the OS light/dark setting. System theme is allowed to look like the host. Deep, night, and daylight are not.
+
+The desktop window zooms from 50 to 200 % with Ctrl and +, - or 0, or under **Settings**. A browser uses its own zoom.
 
 `:focus-visible` is a 2 px amber outline, 1 px offset. Buttons and icon buttons use that ring and do not remove it.
 

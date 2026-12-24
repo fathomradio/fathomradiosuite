@@ -1,9 +1,9 @@
 import { useEffect, useReducer, useRef, useState } from "react"
-import { Button, cn, UpdatePanel } from "@fathom/ui"
-import { applyTheme, THEMES } from "@fathom/theme"
+import { Button, cn, UpdatePanel, useZoom, ZoomControl, type Zoom } from "@fathom/ui"
+import { applyTheme, THEME_GROUPS, themeLabel } from "@fathom/theme"
 import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "@fathom/waterfall"
 
-import type { Backend, Depth, Device, Mail, Order, RadioView, Transfers } from "./api.ts"
+import type { Backend, Depth, Mail, Order, RadioView, Transfers } from "./api.ts"
 import { Composer, type Progress } from "./Composer.tsx"
 import { clockOff, EMPTY, hear, frameAbout, howText, isCq, khz, rawHex, rowLine, sent, signed, slotsAt, slotsText, utcTime, withoutOld, type Decodes, type Row, type Signal } from "./decodes.ts"
 import { isActive } from "./files.ts"
@@ -27,6 +27,7 @@ import { chartName, isOpen as isComing, readCharts, toRgba, saveCharts, takeChar
 import { CardPanel } from "./CardPanel.tsx"
 import { PicturePanel } from "./PicturePanel.tsx"
 import { isOpen, readShots, saveShots, shotName, takePicture, type Shot } from "./shots.ts"
+import { windowZoom } from "./zoom.ts"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
 import { dialFor, GUIDES_S, sideOf, SPEEDS } from "./raster.ts"
 
@@ -58,6 +59,7 @@ export function App({ backend }: { backend: Backend }) {
   /** The operator's call, grid and name, to keep them out of a report. */
   const [own, setOwn] = useState<string[]>([])
   const [decodes, dispatch] = useReducer(reduce, EMPTY)
+  const zoom = useZoom(windowZoom)
   const [now, setNow] = useState(() => Date.now())
   const [live, setLive] = useState<{ source: string; rateHz: number } | null>(null)
   const [level, setLevel] = useState<{ peak_db: number; clipped: boolean } | null>(null)
@@ -619,7 +621,7 @@ export function App({ backend }: { backend: Backend }) {
       )}
       {open === "settings" && (
         <Layer title="Settings" onClose={() => setOpen(null)}>
-          <SettingsPanel backend={backend} settings={settings} onSettings={change} />
+          <SettingsPanel backend={backend} settings={settings} onSettings={change} zoom={zoom} />
         </Layer>
       )}
     </div>
@@ -808,8 +810,8 @@ function DecodeRow({ onSave, row, first, old, signal, marked, pinned, onHover, o
   )
 }
 
-function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; settings: Settings; onSettings: (change: Partial<Settings>) => void }) {
-  const [{ inputs, outputs }, setDevices] = useState<{ inputs: Device[]; outputs: Device[] }>({ inputs: [], outputs: [] })
+function SettingsPanel({ backend, settings, onSettings, zoom }: { backend: Backend; settings: Settings; onSettings: (change: Partial<Settings>) => void; zoom: Zoom | null }) {
+  const [{ inputs, outputs, streams }, setDevices] = useState<Awaited<ReturnType<Backend["soundDevices"]>>>({ inputs: [], outputs: [], streams: [] })
   const [rigctld, setRigctld] = useState(settings.rigctld ?? "127.0.0.1:4532")
   const chosen = settings.output?.kind === "device" ? settings.output.name : null
   const [problem, setProblem] = useState("")
@@ -841,6 +843,14 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
         {problem && <p className="text-xs text-amber">{problem}</p>}
         <label className={row}>
           <span className="flex items-center gap-2"><input type="radio" name="source" checked={settings.source === "stream"} onChange={() => onSettings({ source: "stream" })} />Another Fathom app</span>
+          <select aria-label="Stream of another app" className={cn(FIELD, "w-56")} value={settings.streamName ?? ""} onChange={(e) => onSettings({ streamName: e.target.value || null, source: "stream" })}>
+            <option value="">At the address below</option>
+            {settings.streamName && !streams.some((s) => s.name === settings.streamName) && <option value={settings.streamName}>{settings.streamName} (not running)</option>}
+            {streams.map((s) => <option key={s.name} value={s.name}>{s.name}, {s.from}, {s.rate_hz} Hz</option>)}
+          </select>
+        </label>
+        {settings.streamName === null && <label className={cn(row, "pl-6")}>
+          Its address
           <input
             aria-label="Stream address" className={cn(FIELD, "w-56 font-mono")} value={stream} aria-invalid={!isLocal(stream)}
             onChange={(e) => {
@@ -848,7 +858,7 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
               if (isLocal(e.target.value)) onSettings({ stream: e.target.value })
             }}
           />
-        </label>
+        </label>}
         <label className="flex items-center gap-2"><input type="radio" name="source" checked={settings.source === "test"} onChange={() => onSettings({ source: "test" })} />Test signals, made on this computer</label>
         <label className={row}>Gain for the decoders
           <span className="flex w-56 items-center gap-2">
@@ -952,9 +962,12 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
       </label>
       <label className={row}>Theme
         <select className={cn(FIELD, "w-56")} value={settings.theme} onChange={(e) => onSettings({ theme: e.target.value })}>
-          {THEMES.map((t) => <option key={t} value={t}>{t[0]!.toUpperCase() + t.slice(1)}</option>)}
+          {THEME_GROUPS.map((g) => (
+            <optgroup key={g.label} label={g.label}>{g.themes.map((t) => <option key={t} value={t}>{themeLabel(t)}</option>)}</optgroup>
+          ))}
         </select>
       </label>
+      {zoom && <div className={row}>Size of the contents<ZoomControl zoom={zoom} /></div>}
       <p className="text-xs text-muted">A radio is keyed only when you press Send, here, under Mail or under Files.</p>
     </>
   )

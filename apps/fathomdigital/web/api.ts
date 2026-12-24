@@ -4,7 +4,8 @@
 import type { RadioChoices, StationIdentity, UpdateView } from "@fathom/ui"
 import type { Station } from "./stations.ts"
 
-export type Source = { kind: "device"; name: string | null } | { kind: "stream"; addr: string } | { kind: "test" } | { kind: "file"; path: string }
+export interface AudioStream { name: string; from: string; rate_hz: number }
+export type Source = { kind: "device"; name: string | null } | { kind: "stream"; addr: string } | { kind: "named"; name: string } | { kind: "test" } | { kind: "file"; path: string }
 
 export type Reading =
   | { kind: "find_psk" }
@@ -201,7 +202,8 @@ export interface Contact {
 export interface Backend {
   /** The page runs in a browser, with made-up signals and files. */
   preview: boolean
-  soundDevices(): Promise<{ inputs: Device[]; outputs: Device[] }>
+  /** The streams are those of other programs that have a name and audio. */
+  soundDevices(): Promise<{ inputs: Device[]; outputs: Device[]; streams: AudioStream[] }>
   listen(source: Source, reading: Reading, gainDb: number): Promise<void>
   /** Louder or quieter for the decoders. The level shown is that of the input. */
   inputGain(db: number): Promise<void>

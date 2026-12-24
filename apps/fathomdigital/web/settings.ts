@@ -15,7 +15,7 @@ const OWN = ["centerHz", "reverse", "topHz", "floorDb", "spanDb"] as const
 type Own = Pick<Settings, (typeof OWN)[number]>
 
 /** Where audio comes from and goes to. Modes share it, or keep their own. */
-const SOUND = ["source", "device", "output", "gainDb"] as const
+const SOUND = ["source", "device", "streamName", "output", "gainDb"] as const
 export type Sound = Pick<Settings, (typeof SOUND)[number]>
 const soundOf = (s: Sound) => Object.fromEntries(SOUND.map((key) => [key, s[key]])) as Sound
 const SHARED = ""
@@ -31,6 +31,8 @@ export type Settings = {
   /** Null is the default device. */
   device: string | null
   stream: string
+  /** The receive stream with this name, or null for the one at `stream`. */
+  streamName: string | null
   /** `find_psk`, `find_rtty`, or a catalog mode. */
   mode: string
   centerHz: number
@@ -104,7 +106,7 @@ export type Before = { id: string; set: string; mode: string; running: boolean }
 
 export const DEFAULTS: Settings = {
   own: {}, sounds: {}, gainDb: 0,
-  source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", contest: null, reverse: false, running: false,
+  source: "device", device: null, stream: "127.0.0.1:7312", streamName: null, mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", contest: null, reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, airScale: false, guideS: 0, stepHz: 1,
   pictureFolder: null,
@@ -205,6 +207,7 @@ export const GAIN_DB = 40
 const soundFrom = (v: Partial<Record<keyof Sound, unknown>>): Sound => ({
   source: v.source === "stream" || v.source === "test" ? v.source : "device",
   device: typeof v.device === "string" ? v.device : null,
+  streamName: typeof v.streamName === "string" && v.streamName ? v.streamName.slice(0, 32) : null,
   output: outputOf(v.output),
   gainDb: typeof v.gainDb === "number" && Math.abs(v.gainDb) <= GAIN_DB ? Math.round(v.gainDb) : 0,
 })
@@ -276,6 +279,7 @@ export const saveSettings = (settings: Settings) => localStorage.setItem(KEY, JS
 
 export function sourceOf(s: Settings): Source {
   if (s.source === "test") return { kind: "test" }
+  if (s.source === "stream" && s.streamName !== null) return { kind: "named", name: s.streamName }
   // `localhost` is for people. The receiver wants an address.
   if (s.source === "stream") return { kind: "stream", addr: s.stream.replace("localhost", "127.0.0.1") }
   return { kind: "device", name: s.device }

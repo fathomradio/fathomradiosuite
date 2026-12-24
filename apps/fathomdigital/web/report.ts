@@ -19,7 +19,7 @@ export type Standing = {
   known: Known
 }
 
-const SOURCE: Record<string, string> = { device: "a sound device", stream: "a receive stream", test: "test signals" }
+const SOURCE: Record<string, string> = { device: "a sound device", stream: "a receive stream", named: "a receive stream", test: "test signals" }
 
 /** What a sound device or a folder is called stays out: it can hold a name. */
 export function digitalReport(s: Standing, now: number, engine: string): string {

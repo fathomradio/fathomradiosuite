@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "The digital window: its own commands, file pickers for transfers, and the saved window size.",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-open", "dialog:allow-save", "window-state:default"]
+  "permissions": ["core:default", "core:webview:allow-set-webview-zoom", "dialog:allow-open", "dialog:allow-save", "window-state:default"]
 }

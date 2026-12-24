@@ -106,7 +106,7 @@ export function preview(): Backend {
   }
   return {
     preview: true,
-    soundDevices: async () => ({ inputs: [{ label: "Preview input", default: true }], outputs: [{ label: "Preview output", default: true }] }),
+    soundDevices: async () => ({ inputs: [{ label: "Preview input", default: true }], outputs: [{ label: "Preview output", default: true }], streams: [{ name: "Preview stream", from: "FathomSDR", rate_hz: 12000 }] }),
     async send(order) {
       const period = PERIOD[order.mode]
       if (period) {

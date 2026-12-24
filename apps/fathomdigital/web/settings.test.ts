@@ -19,6 +19,7 @@ test("only this computer can be named", () => {
 
 test("a choice becomes what the receiver is asked for", () => {
   assert.deepEqual(sourceOf({ ...DEFAULTS, source: "stream", stream: "localhost:7312" }), { kind: "stream", addr: "127.0.0.1:7312" })
+  assert.deepEqual(sourceOf({ ...DEFAULTS, source: "stream", streamName: "40 m" }), { kind: "named", name: "40 m" })
   assert.deepEqual(sourceOf(DEFAULTS), { kind: "device", name: null })
   assert.deepEqual(readingOf(DEFAULTS), { kind: "find_psk" })
   assert.deepEqual(readingOf({ ...DEFAULTS, mode: "packet-300" }), { kind: "packet", mode: "packet-300", center_hz: null })

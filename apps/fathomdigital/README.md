@@ -283,7 +283,7 @@ cargo run -p fathomdigital-cli -- listen
 cargo run -p fathomdigital-cli -- listen --stream
 ```
 
-The first uses the default sound input. Choose another with `--input` and a name from `devices`. The second reads the audio that `fathomsdr serve` offers on `127.0.0.1:7312` through the [receive stream contract](https://github.com/fathomradio/fathom/blob/main/docs/receive-streams.md). Any address that is not loopback is refused.
+The first uses the default sound input. Choose another with `--input` and a name from `devices`. The second reads the audio that `fathomsdr serve` offers on `127.0.0.1:7312` through the [receive stream contract](https://github.com/fathomradio/fathom/blob/main/docs/receive-streams.md). A stream with a name is found by it: `--stream "40 m"`. Any address that is not loopback is refused.
 
 `send` transmits one message and ends. It is the only command that keys a radio itself. `mail send` and `mail ack` ask a TNC to, and `files` asks a running FathomModem.
 

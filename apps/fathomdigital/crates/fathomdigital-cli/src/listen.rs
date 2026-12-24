@@ -44,6 +44,8 @@ pub(crate) trait Listener {
 enum Source {
     Device(Option<String>),
     Stream(SocketAddr),
+    /// The stream with this name, wherever it is now.
+    Named(String),
 }
 
 /// `devices`: the sound devices `listen --input` takes.
@@ -92,6 +94,10 @@ fn hear(
     match source {
         Source::Device(name) => from_device(listener, name.as_deref(), limit, out),
         Source::Stream(addr) => from_stream(listener, addr, limit, out),
+        Source::Named(name) => {
+            let addr = find(&name).map_err(|e| format!("--stream: {e}"))?;
+            from_stream(listener, addr, limit, out)
+        }
     }
 }
 
@@ -113,18 +119,26 @@ fn parse(args: &[String]) -> Result<(Source, Option<Duration>), String> {
                 source = Some(Source::Device(Some(name.clone())));
             }
             "--stream" if source.is_none() => {
-                let addr = match args.next_if(|next| !next.starts_with("--")) {
-                    Some(text) => text
-                        .parse()
-                        .map_err(|_| format!("--stream: {text} is not an address"))?,
-                    None => fathom_stream::default_addr(),
-                };
-                source = Some(Source::Stream(addr));
+                source = Some(match args.next_if(|next| !next.starts_with("--")) {
+                    Some(text) => match text.parse() {
+                        Ok(addr) => Source::Stream(addr),
+                        Err(_) => Source::Named(text.clone()),
+                    },
+                    None => Source::Stream(fathom_stream::default_addr()),
+                });
             }
             _ => return Err(usage()),
         }
     }
     Ok((source.unwrap_or(Source::Device(None)), limit))
+}
+
+/// The address of the stream with this name.
+fn find(name: &str) -> Result<SocketAddr, String> {
+    let dir = fathom_stream::streams_dir().ok_or("this user has no data folder")?;
+    fathom_stream::find_stream(&dir, name)
+        .map(|one| one.addr)
+        .map_err(|e| e.to_string())
 }
 
 fn from_device(
