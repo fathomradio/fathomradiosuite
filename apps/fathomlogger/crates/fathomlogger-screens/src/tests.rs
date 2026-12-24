@@ -18,7 +18,26 @@ fn dir(name: &str) -> Folder {
 }
 
 fn start(dir: &Folder) -> Screens {
-    Screens::start("127.0.0.1:0".parse().unwrap(), &dir.0).unwrap()
+    Screens::start("127.0.0.1:0".parse().unwrap(), &dir.0, log()).unwrap()
+}
+
+/// A log of 60 contacts, newest first.
+fn log() -> Log {
+    Box::new(|text, most| {
+        if text == "broken" {
+            return Err("a file of the operator".into());
+        }
+        let all = (0..60).map(|n| Contact {
+            call: format!("W1AMXY/{n}"),
+            ..Contact::default()
+        });
+        Ok(all.filter(|c| c.call.contains(text)).take(most).collect())
+    })
+}
+
+fn find(screens: &Screens, cookie: &str, origin: &str, body: &str) -> (String, String) {
+    let more = format!("Origin: {origin}\r\nContent-Type: application/json\r\n");
+    ask(screens, "POST /log.json", cookie, &more, body)
 }
 
 /// One request, as a browser on this computer sends it.
@@ -173,7 +192,7 @@ fn other_pages_and_addresses_get_nothing() {
         assert!(get(&screens, &format!("/{file}"), "").0.contains("200 OK"));
     }
     for public in ["0.0.0.0:0", "203.0.113.5:7340", "8.8.8.8:7340"] {
-        assert!(Screens::start(public.parse().unwrap(), &folder.0).is_err());
+        assert!(Screens::start(public.parse().unwrap(), &folder.0, log()).is_err());
     }
 }
 
@@ -196,7 +215,7 @@ fn what_is_shown_is_limited() {
 fn on_a_network_it_is_encrypted_and_closes_with_the_address() {
     let folder = dir("network");
     let at = "127.0.0.1:0".parse().unwrap();
-    let screens = Screens::start_where(at, &folder.0, false, |_| true).unwrap();
+    let screens = Screens::start_where(at, &folder.0, log(), false, |_| true).unwrap();
     let first = screens.view();
     assert!(first.address.starts_with("https://") && first.problem.is_none());
     // No plain reply.
@@ -207,7 +226,7 @@ fn on_a_network_it_is_encrypted_and_closes_with_the_address() {
     assert!(!reply.starts_with(b"HTTP"));
     drop(screens);
     // The same certificate again, so that a screen warns once.
-    let screens = Screens::start_where(at, &folder.0, false, |_| false).unwrap();
+    let screens = Screens::start_where(at, &folder.0, log(), false, |_| false).unwrap();
     assert_eq!(screens.view().fingerprint, first.fingerprint);
     let end = Instant::now() + Duration::from_secs(5);
     while screens.view().problem.is_none() && Instant::now() < end {
@@ -215,4 +234,41 @@ fn on_a_network_it_is_encrypted_and_closes_with_the_address() {
     }
     assert!(screens.view().problem.unwrap().contains("network address"));
     assert!(TcpStream::connect(screens.addr()).is_err());
+}
+
+#[test]
+fn the_log_is_read_only_by_a_screen_that_shows_it() {
+    let folder = dir("log");
+    let screens = start(&folder);
+    screens.show(Some(MAP.into()), vec![line("K1ABC")]).unwrap();
+    let (cookie, id) = let_in(&screens);
+    let from = own(&screens);
+    for show in [Show::Both, Show::Map, Show::Spots, Show::Nothing] {
+        assert!(screens.choose(&id, show));
+        let (head, body) = find(&screens, &cookie, &from, "{}");
+        assert!(head.contains("403") && !body.contains("W1AMXY"), "{show:?}");
+    }
+    assert!(screens.choose(&id, Show::Log));
+    let (_, status) = get(&screens, "/status.json", &cookie);
+    assert!(status.contains(r#""show":"log""#) && !status.contains("K1ABC"));
+    assert!(get(&screens, "/map.svg", &cookie).0.contains("403"));
+    // Without the cookie, from another page, or as a link.
+    assert!(find(&screens, "", &from, "{}").0.contains("403"));
+    let other = find(&screens, &cookie, "https://example.com", "{}");
+    assert!(other.0.contains("403") && !other.1.contains("W1AMXY"));
+    assert!(get(&screens, "/log.json", &cookie).0.contains("404"));
+
+    let count = |body: &str| body.matches("W1AMXY").count();
+    let (_, first) = find(&screens, &cookie, &from, "{}");
+    assert!(count(&first) == 50 && first.contains(r#""more":true"#));
+    let (_, all) = find(&screens, &cookie, &from, r#"{"most":100000}"#);
+    assert!(count(&all) == 60 && all.contains(r#""more":false"#));
+    let (_, some) = find(&screens, &cookie, &from, r#"{"text":" /59 "}"#);
+    assert_eq!(count(&some), 1);
+    // Why it failed names a file of the operator, so it is not told.
+    let (head, said) = find(&screens, &cookie, &from, r#"{"text":"broken"}"#);
+    assert!(head.contains("500") && !said.contains("operator"));
+    assert!(find(&screens, &cookie, &from, "nonsense").0.contains("400"));
+    assert!(screens.remove(&id));
+    assert!(find(&screens, &cookie, &from, "{}").0.contains("403"));
 }

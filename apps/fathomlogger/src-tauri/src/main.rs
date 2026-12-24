@@ -346,8 +346,12 @@ fn radios_choose(radio: State<'_, Arc<ChosenRadio>>, name: Option<String>) -> Re
 }
 
 #[tauri::command(async)]
-fn screens_start(wall: State<'_, screens::Wall>, address: String) -> Result<(), String> {
-    wall.start(&address)
+fn screens_start(
+    wall: State<'_, screens::Wall>,
+    desk: State<'_, Arc<Desk>>,
+    address: String,
+) -> Result<(), String> {
+    wall.start(&address, screens::log_of(Arc::clone(&desk)))
 }
 
 #[tauri::command(async)]

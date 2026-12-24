@@ -72,6 +72,63 @@
     $("more").textContent = s.spots.length > shown ? s.spots.length - shown + " more in FathomLogger" : "";
   }
 
+  var most = 50;
+  var read = "";
+  var asked = 0;
+  var soon = null;
+
+  /** The contacts, newest first. Drawn again only when they changed. */
+  function contacts(got) {
+    var text = JSON.stringify(got);
+    if (text === read) return;
+    read = text;
+    var list = $("contacts");
+    while (list.firstChild) list.removeChild(list.firstChild);
+    got.contacts.forEach(function (c) {
+      var row = document.createElement("li");
+      var call = document.createElement("strong");
+      call.textContent = c.call;
+      row.appendChild(call);
+      row.appendChild(document.createTextNode([c.band, c.mode, c.place].filter(Boolean).join(" · ")));
+      var below = document.createElement("small");
+      var when = c.date + " " + c.time.slice(0, 2) + ":" + c.time.slice(2) + "z";
+      below.textContent = [when, c.sent && "sent " + c.sent, c.received && "rcvd " + c.received].filter(Boolean).join(" · ");
+      row.appendChild(below);
+      list.appendChild(row);
+    });
+    $("empty").textContent = got.contacts.length ? "" : $("find").value ? "No contact matches." : "No contacts yet.";
+    $("older").hidden = !got.more || most >= 500;
+  }
+
+  function forget() {
+    read = "";
+    asked++;
+    clearTimeout(soon);
+    $("find").value = "";
+    var list = $("contacts");
+    while (list.firstChild) list.removeChild(list.firstChild);
+  }
+
+  function readLog() {
+    var mine = ++asked;
+    clearTimeout(soon);
+    ask("POST", "log.json", { text: $("find").value, most: most }, function (status, got) {
+      // An answer to an older search is dropped.
+      if (mine !== asked) return;
+      if (status === 200 && got) contacts(got);
+      else if (got && got.error) $("empty").textContent = got.error;
+      soon = setTimeout(function () { if (document.body.className === "log") readLog(); }, 10000);
+    });
+  }
+
+  $("find").oninput = function () {
+    most = 50;
+    asked++;
+    clearTimeout(soon);
+    soon = setTimeout(readLog, 400);
+  };
+  $("older").onclick = function () { most = Math.min(500, most * 2); readLog(); };
+
   function map(version) {
     if (!version || version === wanted) return;
     wanted = version;
@@ -88,6 +145,10 @@
 
   function show(s) {
     last = s;
+    if (s.state !== "in" || s.show === "nothing") {
+      if (document.body.className === "log") forget();
+      document.body.className = "";
+    }
     if (s.state === "out") {
       if ($("out").hidden) {
         only("out");
@@ -101,8 +162,16 @@
       only("nothing");
       return;
     }
+    var before = document.body.className;
     document.body.className = s.show;
     only("in");
+    if (s.show === "log") {
+      $("more").textContent = "";
+      if (before !== "log") readLog();
+      return;
+    }
+    // Nothing of the log stays on a screen that no longer shows it.
+    if (before === "log") forget();
     map(s.map);
     if (s.show !== "map") lines(s);
     else $("more").textContent = "";
@@ -116,7 +185,8 @@
     ask("GET", "status.json", null, function (status, s) {
       if (status === 200 && s) {
         show(s);
-        old(s.age_ms === null || s.age_ms > OLD ? "FathomLogger does not update this now" : "");
+        // The log is read as it is now, and does not wait for the window.
+        old(s.show !== "log" && (s.age_ms === null || s.age_ms > OLD) ? "FathomLogger does not update this now" : "");
       } else if (last) {
         old("FathomLogger does not answer. This is old");
       }

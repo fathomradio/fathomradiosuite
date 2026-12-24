@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MIT
 
-//! The map and the spot list on a TV or another screen.
+//! The map, the spot list or the log on a TV, a phone or another screen.
 //!
 //! The window hands over what is to be seen: a picture of the map and the lines
 //! of the list. A screen opens one page in its browser, shows a code to the
-//! operator once, and then only looks. There is no request that changes the
+//! operator once, and then only looks. A screen that shows the log reads it a
+//! page at a time and can search it. There is no request that changes the
 //! log, the filters or the radio, and nothing here could carry one out.
 //!
 //! It listens at one address the operator chose: a private one, over TLS and
 //! only while this computer has it, or loopback for another screen of the same
 //! computer. Each screen is accepted by the operator and shown the map, the
-//! list, both or nothing.
+//! list, both, the log or nothing.
 
 use std::collections::HashMap;
 use std::io::ErrorKind;
@@ -34,6 +35,10 @@ pub const MAX_MAP: usize = 8 * 1024 * 1024;
 pub const MAX_SPOTS: usize = 60;
 /// Longest text in one place of a line.
 const MAX_TEXT: usize = 80;
+/// The most contacts that one screen is sent at once.
+pub const MAX_CONTACTS: usize = 500;
+/// How many it is sent when it asks for no more.
+const CONTACTS: usize = 50;
 /// A screen asks every two seconds. One this quiet is gone.
 const GONE: Duration = Duration::from_secs(15);
 /// How often the network address is looked at.
@@ -52,6 +57,8 @@ pub enum Show {
     Map,
     /// The list alone.
     Spots,
+    /// The contacts in the log, and nothing else.
+    Log,
     /// Nothing for now.
     Nothing,
 }
@@ -71,6 +78,27 @@ pub struct Line {
     /// UTC milliseconds.
     pub heard_ms: i64,
 }
+
+/// One contact of the log, as text. Names, notes and the operator's own place
+/// stay out of it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Contact {
+    /// `2026-12-17`
+    pub date: String,
+    /// `1944`
+    pub time: String,
+    pub call: String,
+    pub band: String,
+    pub mode: String,
+    pub sent: String,
+    pub received: String,
+    /// The park, summit or other reference of the other station.
+    pub place: String,
+}
+
+/// Finds the newest contacts that match a text, at most so many. An empty text
+/// matches all.
+pub type Log = Box<dyn Fn(&str, usize) -> Result<Vec<Contact>, String> + Send + Sync>;
 
 /// A screen that was accepted.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -137,6 +165,7 @@ struct Inner {
     seen: Mutex<HashMap<String, Instant>>,
     shown: Mutex<Shown>,
     problem: Mutex<Option<String>>,
+    log: Log,
 }
 
 /// The running page. Drop closes it on every screen.
@@ -147,23 +176,25 @@ pub struct Screens {
 }
 
 impl Screens {
-    /// Listen at `listen` and keep the accepted screens in `dir`.
+    /// Listen at `listen` and keep the accepted screens in `dir`. `log` is asked
+    /// only for a screen that shows the log.
     ///
     /// # Errors
     ///
     /// The text says why it cannot: the address is public or not here, or the
     /// folder cannot be used.
-    pub fn start(listen: SocketAddr, dir: &Path) -> Result<Self, String> {
+    pub fn start(listen: SocketAddr, dir: &Path, log: Log) -> Result<Self, String> {
         let own = listen.ip().is_loopback();
         if let Some(problem) = address::problem(listen).filter(|_| !own) {
             return Err(problem);
         }
-        Self::start_where(listen, dir, own, address::present)
+        Self::start_where(listen, dir, log, own, address::present)
     }
 
     fn start_where(
         listen: SocketAddr,
         dir: &Path,
+        log: Log,
         // Another screen of this computer: no certificate, and always here.
         own: bool,
         present: fn(IpAddr) -> bool,
@@ -184,6 +215,7 @@ impl Screens {
             seen: Mutex::default(),
             shown: Mutex::default(),
             problem: Mutex::default(),
+            log,
         });
         let listener =
             Listener::start(listen, tls, Arc::clone(&inner) as _).map_err(|e| match e.kind() {
@@ -364,6 +396,22 @@ struct Join {
     name: String,
 }
 
+/// Which contacts a screen wants to see.
+#[derive(Default, Deserialize)]
+struct Find {
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    most: usize,
+}
+
+#[derive(Serialize)]
+struct Found {
+    contacts: Vec<Contact>,
+    /// There are older ones.
+    more: bool,
+}
+
 /// What the page asks for every two seconds.
 #[derive(Default, Serialize)]
 struct Status {
@@ -464,6 +512,25 @@ impl Inner {
         }
     }
 
+    fn contacts(&self, request: &Request) -> Reply {
+        if !matches!(self.screen(request), Some((_, Show::Log))) {
+            return Reply::say("403 Forbidden", "This screen does not show the log");
+        }
+        let Ok(find) = serde_json::from_slice::<Find>(&request.body) else {
+            return Reply::say("400 Bad Request", "This request was not understood");
+        };
+        let text: String = find.text.chars().take(MAX_TEXT).collect();
+        let most = find.most.clamp(CONTACTS, MAX_CONTACTS);
+        match (self.log)(text.trim(), most + 1) {
+            Ok(mut contacts) => {
+                let more = contacts.len() > most;
+                contacts.truncate(most);
+                Reply::json(&Found { contacts, more })
+            }
+            Err(_) => Reply::say("500 Internal Server Error", "The log could not be read"),
+        }
+    }
+
     fn join(&self, request: &Request, from: IpAddr) -> Reply {
         let Ok(join) = serde_json::from_slice::<Join>(&request.body) else {
             return Reply::say("400 Bad Request", "This request was not understood");
@@ -512,6 +579,15 @@ impl Site for Inner {
             }
             ("GET", "/status.json") => self.status(request),
             ("GET", "/map.svg") => self.map(request),
+            // Changes nothing. A search stays out of the address this way.
+            ("POST", "/log.json") => {
+                let own = format!("{}://{}", self.scheme(), request.host);
+                if request.origin.as_deref() == Some(&own) && request.json {
+                    self.contacts(request)
+                } else {
+                    Reply::say("403 Forbidden", "This did not come from this page")
+                }
+            }
             ("POST", "/join") => {
                 let own = format!("{}://{}", self.scheme(), request.host);
                 if request.origin.as_deref() == Some(&own) && request.json {

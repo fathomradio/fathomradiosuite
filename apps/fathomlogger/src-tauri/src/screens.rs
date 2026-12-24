@@ -1,11 +1,13 @@
-//! The map and the spot list on other screens while the window is open. Off
+//! The map, the spot list and the log on other screens while the window is open. Off
 //! until the operator turns it on. The page itself is in `fathomlogger-screens`.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use fathomlogger_screens::{Line, Screens, Show, View, DEFAULT_PORT};
+use fathomlogger_screens::{Contact, Line, Log, Screens, Show, View, DEFAULT_PORT};
+
+use crate::desk::{Desk, Row};
 
 /// The running page, and the folder that remembers the accepted screens.
 pub struct Wall {
@@ -32,6 +34,27 @@ pub fn addresses() -> Vec<String> {
         .collect()
 }
 
+fn contact(row: Row) -> Contact {
+    Contact {
+        date: row.date,
+        time: row.time,
+        call: row.call,
+        band: row.band,
+        mode: row.mode,
+        sent: row.rst_sent,
+        received: row.rst_rcvd,
+        place: row.their_ref,
+    }
+}
+
+/// The logbook of `desk`, for a screen that shows it.
+pub fn log_of(desk: Arc<Desk>) -> Log {
+    Box::new(move |text, most| {
+        let found = desk.find(text, None, most)?;
+        Ok(found.into_iter().map(contact).collect())
+    })
+}
+
 impl Wall {
     /// `path` is the log's file.
     pub fn open(path: &std::path::Path) -> Self {
@@ -54,11 +77,11 @@ impl Wall {
     }
 
     /// Listen at `at`, in place of what ran.
-    pub fn start(&self, at: &str) -> Result<(), String> {
+    pub fn start(&self, at: &str, log: Log) -> Result<(), String> {
         let at = address(at)?;
         let mut running = self.lock();
         *running = None;
-        *running = Some(Screens::start(at, &self.dir)?);
+        *running = Some(Screens::start(at, &self.dir, log)?);
         Ok(())
     }
 
@@ -103,14 +126,18 @@ impl Wall {
 mod tests {
     use super::*;
 
+    fn none() -> Log {
+        Box::new(|_, _| Ok(Vec::new()))
+    }
+
     #[test]
     fn nothing_is_shown_before_it_is_turned_on() {
         let dir = std::env::temp_dir().join(format!("fathom-wall-{}", std::process::id()));
         let wall = Wall::open(&dir.join("log.db"));
         assert!(wall.view().is_none() && !dir.exists());
         assert!(wall.show(None, Vec::new()).is_err() && wall.invite(true).is_err());
-        assert!(wall.start("somewhere").is_err() && wall.start("8.8.8.8").is_err());
-        wall.start("127.0.0.1:0").unwrap();
+        assert!(wall.start("somewhere", none()).is_err() && wall.start("8.8.8.8", none()).is_err());
+        wall.start("127.0.0.1:0", none()).unwrap();
         wall.show(None, Vec::new()).unwrap();
         assert!(wall.view().unwrap().fingerprint.is_none());
         assert!(wall.decide("1", true).is_err());

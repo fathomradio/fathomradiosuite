@@ -34,7 +34,7 @@ export function ScreensPanel({ backend, setup, view, problem, field, onSetup, on
   const views = readViews()
   return (
     <div className="flex flex-col gap-4 text-sm">
-      <p className="text-muted">Shows the map and the spot list on a TV, a tablet or a second monitor, in its web browser. A screen only looks. It cannot tune, log or change anything here.</p>
+      <p className="text-muted">Shows the map, the spot list or the log on a TV, a phone, a tablet or a second monitor, in its web browser. A screen only looks. It cannot tune, log or change anything here.</p>
       <label className="flex items-start gap-2">
         <input type="checkbox" role="switch" className="mt-1" aria-checked={setup.on} checked={setup.on} disabled={!address} onChange={(e) => onSetup({ ...setup, address, on: e.target.checked })} />
         <span>Show on other screens
@@ -82,6 +82,7 @@ export function ScreensPanel({ backend, setup, view, problem, field, onSetup, on
               <Button size="sm" variant="ghost" className="self-start" onClick={() => void act(backend.screensInvite(false))}>Close the code</Button>
             </div>
           )}
+          {view.screens.some((s) => s.show === "log") && <p className="text-xs text-muted">A screen with the log can search all of it: calls, times, bands, modes, reports and references. It gets no names, notes or accounts.</p>}
           {view.screens.length > 0 && (
             <ul aria-label="Screens" className="flex flex-col">
               {view.screens.map((s) => (

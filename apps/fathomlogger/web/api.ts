@@ -669,7 +669,7 @@ export type LiveView = {
   keyFile: string | null
 }
 
-export type ScreenShow = "both" | "map" | "spots" | "nothing"
+export type ScreenShow = "both" | "map" | "spots" | "log" | "nothing"
 
 /** One spot on another screen, as text. */
 export type ScreenLine = { call: string; mhz: string; mode: string; place: string; why: string; heardMs: number }

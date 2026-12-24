@@ -662,15 +662,15 @@ and NOAA has no part in this app.
 
 ## TV or second screen
 
-**Settings**, **TV or second screen…** shows the map and the spot list on a TV, a tablet or
-a second monitor, in its web browser. It is off until you turn it on.
+**Settings**, **TV or second screen…** shows the map, the spot list or the log on a TV, a
+phone, a tablet or a second monitor, in its web browser. It is off until you turn it on.
 
 1. Choose where the screens are: on this computer, for a second monitor, or on your network.
 2. Turn on **Show on other screens**, then choose **Add a screen…**.
 3. Open the page it names on the screen, and type a name and the code there.
 4. Choose **Accept** here.
 
-Each screen shows the map and the spots, one of them, or nothing. You choose that here for
+Each screen shows the map and the spots, one of them, the log, or nothing. You choose that here for
 each one. Turning the switch off, or closing FathomLogger, stops every screen at once. Accepted screens
 are remembered and go on when it is on again. **Remove** makes one ask for a new code.
 
@@ -679,6 +679,12 @@ whole map or one of your kept views, without the award colors, the aurora, the g
 and who heard you. The list holds the spots you see here, in the same order, as many as fit.
 The map comes anew every 10 seconds. The page fits itself to the screen and stays sharp at
 any size. It says so when FathomLogger no longer answers.
+
+**Log** is for a phone or a tablet. It lists the newest contacts with date, time, band, mode,
+reports and the other station's reference, and finds a call in the whole log with the same
+words as the search here. It reads the log every 10 seconds and shows at most 500 contacts at
+once. Names, notes, grids and your accounts are not sent. The log is off for each screen
+until you choose it.
 
 A screen only looks. No request from it can tune, log or change anything. On a network the
 page is encrypted, at a private address only, and this computer makes the certificate itself.

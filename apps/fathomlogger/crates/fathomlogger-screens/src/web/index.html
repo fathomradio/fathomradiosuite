@@ -28,6 +28,12 @@
         </table>
         <p id="none">No spot matches the filters.</p>
       </section>
+      <section id="log" aria-label="Log">
+        <input id="find" type="search" maxlength="80" placeholder="Find a call" aria-label="Find in the log" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+        <ul id="contacts"></ul>
+        <p id="empty" role="status"></p>
+        <button id="older" type="button" hidden>Older contacts</button>
+      </section>
     </main>
     <footer id="foot" hidden><span id="utc"></span><span id="more"></span><strong id="old" role="status"></strong></footer>
   </body>
