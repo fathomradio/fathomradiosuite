@@ -445,7 +445,7 @@ A setup is checked before it is saved, and saving the same name replaces it. It 
 
 ## Devices on your network
 
-`fathom-stationd --gateway 192.168.1.20:7320` lets a phone or another computer see the dial, and tune when you allow that device. Use a private address this computer has. It is off unless asked for, a public address is refused, and no device can key the radio. The [design](gateway-design.md) explains the rules.
+`fathom-stationd --gateway 192.168.1.20:7320` lets a phone or another computer see the dial, and tune when you allow that device. Use a private address this computer has. It is off unless asked for, a public address is refused, and no device can key the radio. To watch from elsewhere, see [your own private network](private-network.md). The [design](gateway-design.md) explains the rules.
 
 1. Run `fathom-stationd gateway-link` on the station computer and open the link it prints. It opens the controls at `127.0.0.1:7321` and works once. Each use makes a new one.
 2. Choose **Show a code**, and scan the QR or type the address and code on the device.
