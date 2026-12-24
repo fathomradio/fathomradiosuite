@@ -61,7 +61,7 @@ export function DisplayPanel({ display, onChange, home = false, layers = {}, dis
     const name = LINE_LABELS[kind]
     return (
       <div key={kind} className="flex flex-wrap items-center gap-2">
-        <span className="min-w-0 flex-1">{check(name, style.on, (on) => change({ on }), kind === "rings" && !home ? "Set a home locator first" : undefined)}</span>
+        <span className="min-w-36 flex-1">{check(name, style.on, (on) => change({ on }), kind === "rings" && !home ? "Set a home locator first" : undefined)}</span>
         {style.on ? (
           <>
             {extra}
@@ -146,7 +146,7 @@ export function DisplayPanel({ display, onChange, home = false, layers = {}, dis
       <fieldset className="flex flex-col gap-1">
         <legend className="font-semibold">Sky</legend>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="min-w-0 flex-1">{check("Night", display.night.on, (on) => night({ on }))}</span>
+          <span className="min-w-36 flex-1">{check("Night", display.night.on, (on) => night({ on }))}</span>
           {display.night.on ? (
             <>
               <select aria-label="Night starts at" className={box} value={display.night.from} onChange={(e) => night({ from: Number(e.currentTarget.value) as NightFrom })}>
