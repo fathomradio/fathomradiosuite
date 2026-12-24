@@ -26,23 +26,13 @@ Follow [the implementation issue](https://github.com/fathomradio/fathomlogger/is
 
 **Acceptance.** Work an offline activation with GPS time, cached park and summit data and reduced display power. Log across a restart, restore a backup to a second machine, verify stored contacts, then reconnect and upload once. On a simulated station, change operators during a recorded CQ. Playback stops, the key releases and no old message resumes. Reject a conflicting CW request. With station services down, manual logging and local search still work.
 
-## Suite milestones
+## Suite
 
 Track the [logging and hunting acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 69 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.
 
-The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. Waves 4 and 6 are finished. Each wave links to its acceptance checklist.
+The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) has the state of each area and links to its issue.
 
-Local phases describe product development. Suite waves describe integration across apps. Start identity work in Phase 1 and handoff in Phase 2. Use the [multi-operator acceptance tests](#multi-operator-pota-and-club-stations) for Waves 7 and 8.
-
-| Wave | FathomLogger deliverable |
-| --- | --- |
-| [4 · Adopt the shared foundation across all four apps](https://github.com/fathomradio/fathom/issues/10) | Maintain shared ADIF, callsign, station IPC and theme integration. Check standalone startup with no daemon. |
-| [5 · Validate station ownership, passive receive and Pi 5 performance](https://github.com/fathomradio/fathom/issues/7) | Verify passive station access, delayed imports, disk-full handling and backup restoration on a spare machine. |
-| [6 · Unify station configuration, discovery and diagnostics](https://github.com/fathomradio/fathom/issues/11) | Show per-position rig, audio, clock and replication health. Keep manual logging available during outages. |
-| [7 · Make multi-operator logging durable across computers](https://github.com/fathomradio/fathom/issues/12) | Deliver personal and club identities, operator handoffs, durable local saves, offline bundles and verified multi-computer sync. |
-| [8 · Deliver POTA Field Mode and disaster recovery](https://github.com/fathomradio/fathom/issues/13) | Own the activation planner, shared dashboard, export review, backup recovery and end-of-day report. |
-| [9 · Coordinate voice, contests and multiple transmitters](https://github.com/fathomradio/fathom/issues/14) | Own contest entry, voice profiles, recorded exchanges, band occupancy and SO2R coordination through the station owner. |
-| [10 · Ship remote access, mobile operation and unified releases](https://github.com/fathomradio/fathom/issues/15) | Provide a scoped mobile log view, audit history and explicit permissions for remote edits. Verify recovery after version rollback. |
+Local phases describe product development. The suite roadmap describes integration across apps. Start identity work in Phase 1 and handoff in Phase 2. Use the [multi-operator acceptance tests](#multi-operator-pota-and-club-stations) for logging on several computers and for field use.
 
 ### Field and remote access
 
