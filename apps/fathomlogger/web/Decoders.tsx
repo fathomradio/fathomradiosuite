@@ -7,7 +7,15 @@ import { ageText, doing, dtText, sessionTotals, type Heard, type Session } from 
 import { formatFrequency, utcClock } from "./entry.ts"
 
 /** Each decoder program and what it does now. One can be left out of the list. */
-export function DecoderStrip({ decoders, off, onOff }: { decoders: Decoder[]; off: string[]; onOff: (off: string[]) => void }) {
+export function DecoderStrip({ decoders, off, onOff, followed, follow, onFollow }: {
+  decoders: Decoder[]
+  off: string[]
+  onOff: (off: string[]) => void
+  /** The program whose dial is used now, or null. */
+  followed: string | null
+  follow: boolean
+  onFollow: (on: boolean) => void
+}) {
   if (!decoders.length) return null
   return (
     <ul aria-label="Decoders" className="border-b border-line px-2 py-1 text-xs">
@@ -19,8 +27,15 @@ export function DecoderStrip({ decoders, off, onOff }: { decoders: Decoder[]; of
           </label>
           <span className="font-mono text-muted">{d.dialHz > 0 && formatFrequency(d.dialHz)} {d.mode}</span>
           <span className={d.transmitting ? "min-w-0 truncate font-medium text-amber" : "min-w-0 truncate"}>{doing(d)}</span>
+          {d.program === followed && <span className="ml-auto shrink-0 text-muted">followed</span>}
         </li>
       ))}
+      <li>
+        <label className="flex items-center gap-1" title="With no radio open, the entry line takes its frequency and mode, and working a spot asks it first">
+          <input type="checkbox" checked={follow} onChange={(e) => onFollow(e.target.checked)} />
+          Follow the one that transmits
+        </label>
+      </li>
     </ul>
   )
 }

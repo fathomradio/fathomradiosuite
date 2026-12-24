@@ -461,6 +461,10 @@ Under the spot controls, a line says what `Ctrl+Enter` does with the picked spot
 4. Otherwise it copies the spot to the entry line, and the line says why each of the
    others could not be used.
 
+With several decoder programs, **Follow the one that transmits** under their names puts
+that one first. While no radio is open, the entry line takes its frequency and mode. The
+last one that transmitted stays until another does. It is off until you turn it on.
+
 **Fill in at** the decoder is also in a spot's menu when the radio is here.
 
 ## Log files and backup

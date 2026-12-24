@@ -105,6 +105,8 @@ export type BusView = {
   holder?: Holder | null
   /** The radio as that program tells it. */
   heldRig?: RigView | null
+  /** The dial of the decoder program that is followed. */
+  decoderRig?: RigView | null
   /** The station can fill in a decoder program (API 1.12). */
   fills?: boolean
   clusterSession: number
@@ -182,9 +184,24 @@ export function dotLabel(label: string, state: DotState): string {
 export function rigDial(view: BusView): { freqHz: number; mode: string } | null {
   const own = view.connected ? view.rig : null
   // The station's own radio, even one gone quiet, is never replaced by another.
-  const rig = own ?? view.contestRig ?? view.heldRig
+  const rig = own ?? view.contestRig ?? view.heldRig ?? view.decoderRig
   if (!rig || rig.stale || rig.freqHz <= 0) return null
   return { freqHz: rig.freqHz, mode: rig.mode.trim().toUpperCase() }
+}
+
+/** The decoder program to follow: the one that transmits, then the last one that did while it runs. */
+export function followedDecoder(decoders: Decoder[], was: string | null): string | null {
+  const last = decoders.find((d) => d.program === was)
+  if (last?.transmitting) return was
+  return decoders.find((d) => d.transmitting)?.program ?? last?.program ?? null
+}
+
+/** The bus with a followed decoder first in its list, and its dial for when no radio is open. */
+export function following(view: BusView, program: string | null): BusView {
+  const d = view.decoders?.find((d) => d.program === program)
+  if (!d || !view.decoders) return view
+  const decoders = [d, ...view.decoders.filter((o) => o !== d)]
+  return { ...view, decoders, decoderRig: d.dialHz > 0 ? { freqHz: d.dialHz, mode: d.mode, stale: false } : null }
 }
 
 const PHONE = ["PHONE", "SSB", "USB", "LSB", "AM", "FM", "WFM", "DIGITALVOICE"]

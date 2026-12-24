@@ -157,7 +157,7 @@ import { readScreens, saveScreens, SCREENS_EVERY, screensLine, wantsMap, type Sc
 import { ScreensPanel } from "./ScreensPanel.tsx"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
 import { parkSpotFor, placeGrid, plannedNow, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
-import { type Decode, modeGroup, dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
+import { type Decode, followedDecoder, following, modeGroup, dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
 import { parseLocator } from "@fathom/map/geo"
 import {
   formatFrequency,
@@ -210,6 +210,7 @@ const PARKS_KEY = "fathomlogger.spots.parks"
 const KEEP_HEARD_KEY = "fathomlogger.spots.history"
 const LOCAL_TIME_KEY = "fathomlogger.pinned.times"
 const SPOT_FOLLOW_KEY = "fathomlogger.spots.follow"
+const DECODER_FOLLOW_KEY = "fathomlogger.decoders.follow"
 const MODE_GROUPS = ["CW", "Phone", "Digital"]
 const FIELD = "h-8 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink placeholder:text-muted"
 
@@ -243,7 +244,12 @@ export function App({ backend }: { backend: Backend }) {
   const zoom = useZoom(windowZoom)
   useWindowPicture("fathomlogger", canPicture() ? { take: backend.windowPicture, save: backend.saveWindowPicture } : null, (text) => setStatus(text))
   const [units, setUnits] = useState(keptUnits)
-  const [bus, setBus] = useState<BusView>(NO_BUS)
+  const [heardBus, setBus] = useState<BusView>(NO_BUS)
+  const [followDecoder, setFollowDecoder] = useState(() => localStorage.getItem(DECODER_FOLLOW_KEY) === "on")
+  const [transmitter, setTransmitter] = useState<string | null>(null)
+  const followed = followDecoder ? followedDecoder(heardBus.decoders ?? [], transmitter) : null
+  if (followed !== transmitter) setTransmitter(followed)
+  const bus = useMemo(() => following(heardBus, followed), [heardBus, followed])
   const [mapOpen, setMapOpen] = useState(false)
   const [selectedSpot, selectSpot] = useState<string | null>(null)
   const [useGrid, setUseGrid] = useState(false)
@@ -2083,7 +2089,10 @@ export function App({ backend }: { backend: Backend }) {
               }} />
               {view.bars && <ActivityBars counts={counts} band={chosenBand} onBand={(b) => (b || !bandMap) && setSpotBand(b)}
                 around={view.around} onAround={(around) => setView({ around })} grid={info?.profile?.grid ?? ""} fits={fitsMode} offline={offline} backend={backend} />}
-              <DecoderStrip decoders={bus.decoders ?? []} off={offPrograms} onOff={setOffPrograms} />
+              <DecoderStrip decoders={heardBus.decoders ?? []} off={offPrograms} onOff={setOffPrograms} followed={followed} follow={followDecoder} onFollow={(on) => {
+                localStorage.setItem(DECODER_FOLLOW_KEY, on ? "on" : "off")
+                setFollowDecoder(on)
+              }} />
               <div className="flex min-h-0 flex-1 flex-col" onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>
               {bandMap
                 ? <BandMap spots={spots} markOf={markOf} band={mapBand} dialHz={rigDial(bus)?.freqHz ?? null} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} tuned={tuned} onMenu={openMenu} />

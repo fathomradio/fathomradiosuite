@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, rigDial, type BusView } from "./bus.ts"
+import { dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, rigDial, followedDecoder, following, type BusView, type Decoder } from "./bus.ts"
 
 const live: BusView = {
   ...NO_BUS,
@@ -68,4 +68,25 @@ test("a GPS square is offered only when the profile has another one or none", ()
   assert.equal(newGrid("FN31pr", "FN31ab"), "FN31pr")
   assert.equal(newGrid("FN31pr", " "), "FN31pr")
   assert.equal(newGrid(null, "FN31"), null)
+})
+
+test("the decoder that transmits is followed, and stays until another one does", () => {
+  const d = (program: string, transmitting: boolean, dialHz = 7_074_000): Decoder => ({ program, dialHz, mode: "FT8", myCall: "", dxCall: "", txEnabled: transmitting, transmitting, txMessage: "", periodS: 15 })
+  assert.equal(followedDecoder([d("one", false), d("two", false)], null), null)
+  assert.equal(followedDecoder([d("one", false), d("two", true)], null), "two")
+  assert.equal(followedDecoder([d("one", false), d("two", false)], "two"), "two")
+  assert.equal(followedDecoder([d("one", true), d("two", true)], "two"), "two")
+  assert.equal(followedDecoder([d("one", true), d("two", false)], "two"), "one")
+  assert.equal(followedDecoder([d("one", false)], "two"), null)
+
+  const bus: BusView = { ...NO_BUS, connected: true, decoders: [d("one", false), d("two", true, 14_074_000)] }
+  assert.equal(rigDial(bus), null)
+  const now = following(bus, "two")
+  assert.deepEqual(rigDial(now), { freqHz: 14_074_000, mode: "FT8" })
+  assert.deepEqual(now.decoders?.map((o) => o.program), ["two", "one"])
+  // The radio comes first, also when it has gone quiet.
+  const rig = { freqHz: 14_025_000, mode: "CW", stale: false }
+  assert.equal(rigDial(following({ ...bus, rig }, "two"))?.freqHz, 14_025_000)
+  assert.equal(rigDial(following({ ...bus, rig: { ...rig, stale: true } }, "two")), null)
+  assert.equal(following(bus, null), bus)
 })
