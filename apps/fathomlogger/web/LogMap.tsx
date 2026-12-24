@@ -1,13 +1,15 @@
-import { CellCard, clampView, DisplayPanel, fitView, inspectCell, lunarLook, MapView, parseLocator, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, WHOLE_MAP, type StationRow } from "@fathom/map"
+import { CellCard, clampView, DisplayPanel, fitView, inspectCell, lunarLook, MapView, parseLocator, placeAt, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, WHOLE_MAP, type StationRow } from "@fathom/map"
 import { Button } from "@fathom/ui"
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react"
-import type { Row, QslSource } from "./api.ts"
+import type { AwardSlots, Row, QslSource } from "./api.ts"
 import { activationNote } from "./activations.ts"
+import { BANDS } from "./bandmap.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
 import type { SortBy } from "./columns.ts"
 import type { RosterRow } from "./rules.ts"
 import { logMap } from "./map.ts"
 import { cellsOf, projectionFor, readDisplay, readProjection, readViews, saveDisplay, saveProjection, saveViews } from "./mapview.ts"
+import { readRegions, REGION_AWARDS, REGION_STATES, regionCounts, regionRows, regionTitle, saveRegions, type RegionAward, type RegionChoice, type RegionState } from "./regions.ts"
 
 type Props = {
   contacts: Row[]
@@ -25,11 +27,17 @@ type Props = {
   onSpot: (key: string | null) => void
   onDraft: (spot: SpotRow) => void
   onContact: (id: number) => void
+  /** Each part of an award with its bands, from the whole log. */
+  slots: (award: RegionAward, mode: RegionChoice["mode"]) => Promise<AwardSlots>
+  report: (problem: string) => void
 }
 
 const layers = { worked: "Worked only", confirmed: "Confirmed", spots: "Spots" }
 
 const FIELD = "bg-transparent border border-line rounded px-1 py-0.5"
+
+/** Needed has a color of its own, so that a state never worked stands out from the sea. */
+const NEEDED = "#f97316"
 
 /** Where the moon stands from home, with a warning when it cannot be used. */
 function moonText(home: { lat: number; lon: number }, utc: Date): string {
@@ -38,7 +46,7 @@ function moonText(home: { lat: number; lon: number }, utc: Date): string {
   return look.belowHorizon ? `${at}, below the horizon` : look.low ? `${at}, low` : at
 }
 
-export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, onMenu, selectedSpot, center, onSpot, onDraft, onContact }: Props) {
+export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, onMenu, selectedSpot, center, onSpot, onDraft, onContact, slots, report }: Props) {
   const [hidden, setHidden] = useState(new Set<string>())
   const [contact, setContact] = useState<string | null>(null)
   const minute = Math.floor(Date.now() / 60000)
@@ -64,6 +72,26 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
   const [over, setOver] = useState<string>()
   /** Cards kept beside the map while others are looked at. */
   const [kept, setKept] = useState<string[]>([])
+  const [regions, setRegions] = useState(readRegions)
+  const [list, setList] = useState<AwardSlots | null>(null)
+  useEffect(() => {
+    if (!regions.award) return setList(null)
+    let live = true
+    slots(regions.award, regions.mode).then((l) => live && setList(l), (e) => live && report(String(e)))
+    return () => { live = false }
+    // Counted again when the log changes.
+  }, [regions.award, regions.mode, contacts])
+  const colored = useMemo(() => regionRows(regions, list), [regions, list])
+  const regionColor: Record<RegionState, string> = { needed: NEEDED, worked: display.cells.colors.worked, confirmed: display.cells.colors.confirmed }
+  const painted = useMemo(() => colored.map((r) => ({ region: r.region, title: regionTitle(r), color: regionColor[r.state], opacity: 0.3 })), [colored, display])
+  const chooseRegions = (part: Partial<RegionChoice>) => {
+    const next = { ...regions, ...part }
+    // The list of another award is not this one's.
+    if (part.award !== undefined || part.mode !== undefined) setList(null)
+    setRegions(next)
+    saveRegions(next)
+  }
+  const counts = regionCounts(colored)
   const [days, setDays] = useState(1)
   const projection = useMemo(() => projectionFor(chosen, data.home), [chosen, data.home?.lat, data.home?.lon])
   const cells = useMemo(() => cellsOf(rows, display, data.home, Date.now()), [data, hidden, display])
@@ -116,8 +144,16 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
       <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_32rem]">
         <div className="relative min-h-60 overflow-auto">
           {/* Over the map, so that nothing moves as the mouse does. */}
-          {hovered && <div className="pointer-events-none absolute left-2 top-2 z-10 max-h-44 max-w-72 overflow-hidden rounded border border-line bg-panel p-2 opacity-95" aria-hidden><CellCard inspection={hovered} /></div>}
-          <MapView className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
+          {hovered && <div className="pointer-events-none absolute left-2 top-2 z-10 max-h-44 max-w-72 overflow-hidden rounded border border-line bg-panel p-2 opacity-95" aria-hidden><CellCard inspection={hovered} now={utc} /></div>}
+          <MapView className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} regions={painted} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
+          {regions.award && list && (
+            <p className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
+              <span className="text-muted">{[REGION_AWARDS[regions.award], regions.band, regions.mode].filter(Boolean).join(", ")}:</span>
+              {(Object.keys(REGION_STATES) as RegionState[]).map((state) => (
+                <span key={state} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: regionColor[state] }} />{REGION_STATES[state]} {counts[state]}</span>
+              ))}
+            </p>
+          )}
           {display.moon && <p className="text-center text-xs tabular-nums text-muted">{data.home ? moonText(data.home, utc) : "Set a profile grid to see where the moon stands"}</p>}
         </div>
         <div className="flex min-h-48 min-w-0 flex-col gap-2">
@@ -133,6 +169,27 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
                 setDisplay(d)
                 saveDisplay(d)
               }} />
+              <fieldset className="flex flex-col gap-1 text-sm">
+                <legend className="font-semibold">Color by award</legend>
+                <div className="flex flex-wrap gap-2">
+                  <select aria-label="Award to color" className={FIELD} value={regions.award} onChange={(e) => chooseRegions({ award: e.target.value as RegionChoice["award"] })}>
+                    <option value="">Nothing</option>
+                    {(Object.keys(REGION_AWARDS) as RegionAward[]).map((a) => <option key={a} value={a}>{REGION_AWARDS[a]}</option>)}
+                  </select>
+                  {regions.award && (
+                    <>
+                      <select aria-label="Band of the award" className={FIELD} value={regions.band} onChange={(e) => chooseRegions({ band: e.target.value })}>
+                        <option value="">All bands</option>
+                        {Object.keys(BANDS).map((b) => <option key={b}>{b}</option>)}
+                      </select>
+                      <select aria-label="Mode of the award" className={FIELD} value={regions.mode} onChange={(e) => chooseRegions({ mode: e.target.value as RegionChoice["mode"] })}>
+                        <option value="">All modes</option>
+                        {["CW", "Phone", "Digital"].map((m) => <option key={m}>{m}</option>)}
+                      </select>
+                    </>
+                  )}
+                </div>
+              </fieldset>
               <fieldset className="flex flex-col gap-1 text-sm">
                 <legend className="font-semibold">Kept views</legend>
                 {views.map((v, i) => (
@@ -154,10 +211,15 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
           )}
           {inspected && middleOf && (
             <div className="flex max-h-[45vh] shrink-0 flex-col gap-2 overflow-auto rounded border border-line p-3">
-              <CellCard inspection={inspected} onLookup={onLookup} onDetach={kept.includes(cell!) ? undefined : () => {
+              <CellCard inspection={inspected} now={utc} onLookup={onLookup} onDetach={kept.includes(cell!) ? undefined : () => {
                 setKept([...kept, cell!].slice(-6))
                 setCell(null)
               }} onClose={() => setCell(null)} />
+              {(() => {
+                const code = placeAt(middleOf)?.state?.code
+                const row = colored.find((r) => r.region.code === code)
+                return row && <p className="text-xs">{regionTitle(row)}</p>
+              })()}
               <SunCard position={middleOf} utc={utc} home={data.home} days={days} label="Sun" />
               {data.home && (
                 <label className="text-xs text-muted">Greyline for the next{" "}
@@ -170,7 +232,7 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
             <div className="flex max-h-[40vh] shrink-0 flex-col gap-3 overflow-auto rounded border border-line p-3" role="group" aria-label="Kept grids">
               {kept.map((locator) => {
                 const inspection = look(locator)
-                return inspection && <CellCard key={locator} inspection={inspection} onLookup={onLookup} onClose={() => setKept(kept.filter((k) => k !== locator))} />
+                return inspection && <CellCard key={locator} inspection={inspection} now={utc} onLookup={onLookup} onClose={() => setKept(kept.filter((k) => k !== locator))} />
               })}
             </div>
           )}

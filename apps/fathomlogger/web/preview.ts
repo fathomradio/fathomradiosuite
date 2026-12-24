@@ -424,7 +424,12 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     info: async () => ({ path: "preview (not saved)", profile, seat }),
     // The preview's contacts carry no entity, state or zone, so only parks count.
     // The preview has no entities, states or zones.
-    awardSlots: async () => ({ bands: [], slots: [], complete: true }),
+    awardSlots: async (award) => {
+      if (award !== "was") return { bands: [], slots: [], complete: true }
+      const cells: Record<string, (boolean | null)[]> = { CT: [true, false], MA: [null, true], TX: [false, null], CA: [null, false], ME: [null, null] }
+      const slots = Object.entries(cells).map(([key, cells]) => ({ name: key, key, worked: cells.some((c) => c !== null), confirmed: cells.includes(true), granted: false, cells }))
+      return { bands: ["40M", "20M"], slots, complete: false }
+    },
     awards: async (): Promise<AwardBoard> => {
       const parks = new Set(rows.flatMap((r) => (r.theirRef ? r.theirRef.split(",") : [])))
       const row = (name: string, total: number | null = null): AwardRow => ({ name, worked: 0, confirmed: 0, granted: null, total })

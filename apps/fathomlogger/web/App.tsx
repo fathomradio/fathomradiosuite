@@ -1883,7 +1883,8 @@ export function App({ backend }: { backend: Backend }) {
               setSearching(true)
               setQuery(`call:${call}`)
             }} sources={readQslSources()}
-              selectedSpot={selectedSpot} onSpot={selectSpot} onDraft={draftSpot} onContact={setContactId} />
+              selectedSpot={selectedSpot} onSpot={selectSpot} onDraft={draftSpot} onContact={setContactId}
+              slots={(award, mode) => backend.awardSlots(award, readQslSources(), mode)} report={setStatus} />
           ) : !spotsOnly && <LogTable rows={rows} sort={logSort} onSort={setLogSort} onOpen={setContactId} />}
           {!mapOpen && (bus.spotsOn || bus.cluster || bus.parksOn) && (
             <div className={cn("flex min-h-0 flex-col", spotsOnly ? "min-w-0 flex-1" : "w-[38rem] max-w-[60%] shrink-0 ml-auto border-l border-line")}>

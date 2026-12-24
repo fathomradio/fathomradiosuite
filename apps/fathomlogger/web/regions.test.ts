@@ -1,0 +1,33 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import type { AwardSlots } from "./api.ts"
+import { readRegions, regionCounts, regionRows, regionTitle, saveRegions, type RegionChoice } from "./regions.ts"
+
+const slot = (key: string, cells: (boolean | null)[], granted = false) => ({ key, name: key, worked: cells.some((c) => c !== null), confirmed: cells.includes(true), granted, cells })
+const list: AwardSlots = { bands: ["40M", "20M"], complete: true, slots: [slot("CT", [false, true]), slot("MA", [false, null]), slot("ME", [null, null], true), slot("RI", [null, null])] }
+const all: RegionChoice = { award: "was", band: "", mode: "" }
+const states = (choice: RegionChoice) => Object.fromEntries(regionRows(choice, list).map((r) => [r.region.code, r.state]))
+
+test("states take the status of the award on a band, in a mode or over all", () => {
+  assert.deepEqual(states(all), { "US-CT": "confirmed", "US-MA": "worked", "US-ME": "confirmed", "US-RI": "needed" })
+  assert.deepEqual(states({ ...all, band: "20M" }), { "US-CT": "confirmed", "US-MA": "needed", "US-ME": "needed", "US-RI": "needed" })
+  assert.deepEqual(states({ ...all, band: "40M" })["US-CT"], "worked")
+  // Not worked on that band yet, so the list has no column for it.
+  assert.deepEqual(new Set(Object.values(states({ ...all, band: "6M" }))), new Set(["needed"]))
+  assert.equal(states({ ...all, mode: "CW" })["US-ME"], "needed")
+  assert.deepEqual(regionCounts(regionRows(all, list)), { needed: 1, worked: 1, confirmed: 2 })
+  assert.equal(regionTitle(regionRows(all, list)[0]!), "Connecticut: confirmed (40M, 20M*)")
+})
+
+test("nothing is colored without an award or before its list is here", () => {
+  assert.deepEqual([regionRows({ ...all, award: "" }, list), regionRows(all, null)], [[], []])
+})
+
+test("the choice is kept, and nonsense is none", () => {
+  let kept = ""
+  saveRegions({ award: "provinces", band: "20M", mode: "Phone" }, { setItem: (_, v) => void (kept = v) })
+  assert.deepEqual(readRegions({ getItem: () => kept }), { award: "provinces", band: "20M", mode: "Phone" })
+  for (const bad of [null, "", "7", '{"award":"toString"}', '{"award":"dxcc"}']) assert.equal(readRegions({ getItem: () => bad }).award, "")
+  assert.deepEqual(readRegions({ getItem: () => '{"award":"was","band":3,"mode":"x"}' }), all)
+})

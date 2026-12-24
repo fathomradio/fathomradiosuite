@@ -1549,6 +1549,8 @@ mod tests {
                 tx_stopped: false,
                 pointing: None,
                 forwards: Vec::new(),
+                decoders: Vec::new(),
+                events: Vec::new(),
             }),
         }
     }

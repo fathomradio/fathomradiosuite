@@ -546,7 +546,11 @@ Select a grid or list row to review it. **Open contact** opens a saved entry.
 Click any grid square to see who is in it, its distance and bearing, sunrise, sunset
 and twilight there, and when both ends are in the greyline over the next 1 to 30 days. **Detach** keeps
 that card beside the map while you look at other squares, up to six of them. Rest the
-mouse on a square for a short look at the same. **Fit to spots** shows all spots that
+mouse on a square for a short look at the same. The card also gives the country, in the
+United States, Canada and Australia the state or province, and the local date and time
+there. The time is that of the city it names, so near the border of a time zone it can be
+an hour off, and at sea it is ship's time. Borders are coarse, and a country is not a DXCC
+entity. All of it is on this computer. **Fit to spots** shows all spots that
 have a place as close as they allow.
 
 Spots of one entity that lie on each other show as one with their number. Choose the
@@ -558,7 +562,7 @@ have worked already.
 
 - **Projection**: Mercator, Mercator centered on home, or the round map from home, where
   a straight line from the middle is the beam heading.
-- **Lines**: coastlines, meridians, tropics, grid squares with their names, and range
+- **Lines**: coastlines, borders of countries and of states, meridians, tropics, grid squares with their names, and range
   rings from home, each with its color, strength and width.
 - **Paths** of decoded messages: stations that call you, stations that call each other
   and stations heard here. Each is solid, dashed or dotted, and its dashes can move from
@@ -572,6 +576,10 @@ have worked already.
 - **Grid cells**: worked and confirmed grids, and stations a decoder hears now. A grid
   with both is split. Live ones fade out after the minutes you choose. Cluster spots
   are not colored, since they do not say whom a station is calling.
+- **Color by award**: US states or Canadian provinces that are needed, worked or
+  confirmed, on one band or mode or on all. It counts the whole log, not only the search
+  results. Click a state for the bands it was worked on, and see **Awards** for the same
+  as a list.
 - **Kept views**: six places on the map to return to.
 
 It is kept on this computer. **Back to the usual map** undoes it, except the kept views.
