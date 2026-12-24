@@ -235,7 +235,7 @@ function Recording({ open, doing }: { open: Open; doing: RefObject<{ receivers: 
           <span className="text-sm text-muted">{summary}</span>
         </div>
         <Waterfall workspace={workspace} data={data} info={info} total={total} view={view} centerHz={center} sample={sample}
-          receivers={receivers} selected={selected} stations={stations} onPick={pick} />
+          receivers={receivers} selected={selected} stations={stations} onPick={pick} onTune={to => { if (chosen) change(chosen.id, to) }} />
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <Button size="sm" onClick={() => (playing ? stop() : start(sample))} disabled={!playing && receivers.length === 0}>{playing ? "Stop" : "Play"}</Button>
           <Button size="sm" variant="outline" onClick={() => seek((player.current?.position() ?? sample) - 5 * info.rate)}>Back 5 s</Button>

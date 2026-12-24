@@ -135,7 +135,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 [[package]]
 name = "fathom-audio"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=a20ca09a70052ba14b35a8afaf5c32587bfef7a1#a20ca09a70052ba14b35a8afaf5c32587bfef7a1"
+source = "git+https://github.com/fathomradio/fathom?rev=af6b2967267d30a9fedbdee5abdf9e53eb96bee8#af6b2967267d30a9fedbdee5abdf9e53eb96bee8"
 dependencies = [
  "cpal",
  "thiserror 2.0.21",
@@ -144,7 +144,7 @@ dependencies = [
 [[package]]
 name = "fathom-dsp"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=a20ca09a70052ba14b35a8afaf5c32587bfef7a1#a20ca09a70052ba14b35a8afaf5c32587bfef7a1"
+source = "git+https://github.com/fathomradio/fathom?rev=af6b2967267d30a9fedbdee5abdf9e53eb96bee8#af6b2967267d30a9fedbdee5abdf9e53eb96bee8"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -152,7 +152,7 @@ dependencies = [
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=a20ca09a70052ba14b35a8afaf5c32587bfef7a1#a20ca09a70052ba14b35a8afaf5c32587bfef7a1"
+source = "git+https://github.com/fathomradio/fathom?rev=af6b2967267d30a9fedbdee5abdf9e53eb96bee8#af6b2967267d30a9fedbdee5abdf9e53eb96bee8"
 dependencies = [
  "serde",
  "serde_json",
@@ -162,7 +162,7 @@ dependencies = [
 [[package]]
 name = "fathom-stream"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=a20ca09a70052ba14b35a8afaf5c32587bfef7a1#a20ca09a70052ba14b35a8afaf5c32587bfef7a1"
+source = "git+https://github.com/fathomradio/fathom?rev=af6b2967267d30a9fedbdee5abdf9e53eb96bee8#af6b2967267d30a9fedbdee5abdf9e53eb96bee8"
 dependencies = [
  "serde",
  "serde_json",

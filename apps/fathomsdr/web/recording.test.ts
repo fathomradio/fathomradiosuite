@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
-  COLUMNS, elapsed, fftSize, kHz, levels, lineSamples, LINES, overloadSamples, pairFiles, parseKHz, passband, runs, segmentAt, ticks, timePage, utcAt,
+  COLUMNS, dragged, elapsed, fftSize, gripAt, keyTuned, kHz, levels, lineSamples, LINES, overloadSamples, pairFiles, parseKHz, passband, runs, segmentAt, ticks, timePage, utcAt,
   zoomed, type Info,
 } from "./recording.ts"
 
@@ -84,4 +84,26 @@ test("a recording needs both of its files", () => {
   for (const bad of [[], [f("a.sigmf-meta")], [f("a.sigmf-data")], [f("a.sigmf-meta"), f("b.sigmf-data")], [f("a.sigmf-meta"), f("b.sigmf-meta")]]) {
     assert.ok("error" in pairFiles(bad))
   }
+})
+
+test("the passband of the chosen receiver is taken by its edges and its middle", () => {
+  const usb = { dialHz: 7_200_000, widthHz: 2700, mode: "usb" as const }
+  const am = { dialHz: 7_200_000, widthHz: 6000, mode: "am" as const }
+  assert.deepEqual([7_199_000, 7_200_010, 7_201_500, 7_202_680, 7_204_000].map(hz => gripAt(usb, hz, 50)), [null, "dial", "dial", "high", null])
+  assert.deepEqual([7_197_000, 7_199_000, 7_203_020].map(hz => gripAt(am, hz, 50)), ["low", "dial", "high"])
+  // Broadcast FM has one width.
+  assert.equal(gripAt({ dialHz: 98_000_000, widthHz: 200_000, mode: "wfm" }, 98_100_000, 500), "dial")
+  assert.deepEqual(dragged(usb, "high", 7_202_700, 7_202_400), { dialHz: 7_200_000, widthHz: 2400 })
+  assert.deepEqual(dragged(am, "low", 7_197_000, 7_196_000), { dialHz: 7_200_000, widthHz: 8000 })
+  assert.deepEqual(dragged({ ...usb, mode: "lsb" }, "low", 7_197_300, 7_197_000), { dialHz: 7_200_000, widthHz: 3000 })
+  assert.equal(dragged(am, "high", 7_203_000, 7_100_000).widthHz, 100)
+  assert.deepEqual(dragged(usb, "dial", 7_201_000, 7_203_503), { dialHz: 7_202_500, widthHz: 2700 })
+})
+
+test("keys tune in steps that suit the mode", () => {
+  const cw = { dialHz: 7_030_004, widthHz: 500, mode: "cw" as const }
+  assert.equal(keyTuned(cw, "ArrowRight", false), 7_030_010)
+  assert.equal(keyTuned(cw, "ArrowDown", true), 7_029_910)
+  assert.equal(keyTuned({ dialHz: 98_100_000, widthHz: 200_000, mode: "wfm" }, "ArrowUp", false), 98_200_000)
+  assert.equal(keyTuned(cw, "a", false), null)
 })

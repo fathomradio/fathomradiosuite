@@ -2,6 +2,7 @@ import { BUILT_IN_PALETTES, findPalette, paletteWords } from "@fathom/waterfall"
 import { useEffect, useRef, useState } from "react"
 import { COLUMNS, elapsed, fftSize, kHz, levels, LINES, lineSamples, overloadSamples, passband, runs, segmentAt, ticks, type Info, type Receiver, type View } from "./recording.ts"
 import { stationName, type Station } from "./stations.ts"
+import { Tuner } from "./Tuner.tsx"
 import type { Workspace } from "./pkg/fathomsdr_web.js"
 
 type Props = {
@@ -16,10 +17,12 @@ type Props = {
   selected: number | null
   stations: Station[]
   onPick: (offsetHz: number, sample: number) => void
+  /** The selected receiver was dragged or tuned by key. */
+  onTune: (to: Pick<Receiver, "dialHz" | "widthHz">) => void
 }
 
 /** Time runs down the picture, from the start of the part shown. */
-export function Waterfall({ workspace, data, info, total, view, centerHz, sample, receivers, selected, stations, onPick }: Props) {
+export function Waterfall({ workspace, data, info, total, view, centerHz, sample, receivers, selected, stations, onPick, onTune }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const lines = useRef<(Float32Array | undefined)[]>([])
   const [palette, setPalette] = useState("ocean")
@@ -123,12 +126,8 @@ export function Waterfall({ workspace, data, info, total, view, centerHz, sample
         ))}
       </div>
       <div className="relative">
-        <canvas ref={canvas} width={COLUMNS} height={LINES} role="img" className="block h-[56vh] w-full cursor-crosshair rounded-md bg-black"
-          aria-label={`Waterfall from ${kHz(centerHz + view.low)} to ${kHz(centerHz + view.high)} kHz. Set receivers in the list to tune by keyboard.`}
-          onClick={e => {
-            const box = e.currentTarget.getBoundingClientRect()
-            onPick(view.low + ((e.clientX - box.left) / box.width) * (view.high - view.low), view.from + ((e.clientY - box.top) / box.height) * (view.to - view.from))
-          }} />
+        <canvas ref={canvas} width={COLUMNS} height={LINES} role="img" className="block h-[56vh] w-full rounded-md bg-black"
+          aria-label={`Waterfall from ${kHz(centerHz + view.low)} to ${kHz(centerHz + view.high)} kHz`} />
         <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
           {receivers.map(r => {
             const [low, high] = passband(r)
@@ -161,6 +160,7 @@ export function Waterfall({ workspace, data, info, total, view, centerHz, sample
             {segmentAt(info, s.start).centerHz === null ? "New capture" : `Retuned to ${kHz(s.centerHz!)} kHz`}{s.lost ? ", samples missing before it" : ""}
           </span>
         ))}
+        <Tuner view={view} centerHz={centerHz} chosen={receivers.find(r => r.id === selected)} onPick={onPick} onTune={onTune} />
       </div>
     </section>
   )

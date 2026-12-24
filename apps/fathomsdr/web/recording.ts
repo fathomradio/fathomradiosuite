@@ -111,6 +111,46 @@ export function passband(r: Pick<Receiver, "dialHz" | "widthHz" | "mode">): [num
   return [r.dialHz - r.widthHz / 2, r.dialHz + r.widthHz / 2]
 }
 
+export type Grip = "low" | "high" | "dial"
+type Tuned = Pick<Receiver, "dialHz" | "widthHz" | "mode">
+
+/** What the mouse takes hold of at `hz`: an edge of the passband, the receiver itself, or nothing. */
+export function gripAt(r: Tuned, hz: number, nearHz: number): Grip | null {
+  const [low, high] = passband(r)
+  // Broadcast FM has one width, and the edge at the dial of a sideband is the dial.
+  const edges: [Grip, number][] = r.mode === "wfm" ? [] : [["low", low], ["high", high]]
+  const [edge] = edges.filter(([, at]) => at !== r.dialHz && Math.abs(hz - at) <= nearHz).sort((a, b) => Math.abs(hz - a[1]) - Math.abs(hz - b[1]))
+  if (edge) return edge[0]
+  return hz >= low - nearHz && hz <= high + nearHz ? "dial" : null
+}
+
+/** How far one step tunes: whole channels where there are channels, and fine for the rest. */
+export const TUNE_STEP: Record<Mode, number> = { am: 1000, fm: 1000, wfm: 100_000, usb: 10, lsb: 10, cw: 10 }
+const MIN_WIDTH = 100
+
+/** The receiver while it is dragged by `grip` from `fromHz` to `toHz`. */
+export function dragged(r: Tuned, grip: Grip, fromHz: number, toHz: number): Pick<Receiver, "dialHz" | "widthHz"> {
+  const { dialHz, widthHz } = r
+  if (grip === "dial") {
+    const step = r.mode === "wfm" ? TUNE_STEP.wfm : 10
+    return { dialHz: Math.round((dialHz + toHz - fromHz) / step) * step, widthHz }
+  }
+  const out = grip === "high" ? toHz - fromHz : fromHz - toHz
+  // One side moves alone for a sideband. The others stay even around the dial.
+  const width = widthHz + (r.mode === "usb" || r.mode === "lsb" ? out : 2 * out)
+  return { dialHz, widthHz: Math.max(MIN_WIDTH, Math.round(width / 50) * 50) }
+}
+
+/** The dial after a key, or null when the key does not tune. */
+export function keyTuned(r: Tuned, key: string, fast: boolean): number | null {
+  const by = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 }[key]
+  if (!by) return null
+  const step = TUNE_STEP[r.mode]
+  // From between two steps, the first one goes to the next of them.
+  const from = by > 0 ? Math.floor(r.dialHz / step) : Math.ceil(r.dialHz / step)
+  return (from + by * (fast ? 10 : 1)) * step
+}
+
 /** Round, evenly spaced frequencies for the scale. */
 export function ticks(lowHz: number, highHz: number, about = 8): number[] {
   const rough = (highHz - lowHz) / about
