@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
-  COLUMNS, elapsed, fftSize, kHz, levels, lineSamples, LINES, pairFiles, parseKHz, passband, segmentAt, ticks, timePage, utcAt,
+  COLUMNS, elapsed, fftSize, kHz, levels, lineSamples, LINES, overloadSamples, pairFiles, parseKHz, passband, runs, segmentAt, ticks, timePage, utcAt,
   zoomed, type Info,
 } from "./recording.ts"
 
@@ -46,6 +46,15 @@ test("lines use enough samples for the zoom and stay in the recording", () => {
   assert.deepEqual(lineSamples({ ...all, to: 48000 }, 1, 1024, 48000), [120, 1144])
   assert.deepEqual(lineSamples({ ...all, to: 500 }, 9, 1024, 500), [0, 500])
   assert.deepEqual(lineSamples({ ...all, to: 48000 }, LINES - 1, 4096, 48000), [43904, 48000])
+})
+
+test("overload is looked for in every sample when there are not too many", () => {
+  const all = { low: 0, high: 1, from: 0, to: 960000 }
+  assert.deepEqual(overloadSamples(all, 0, 960000), [0, 2400, true])
+  assert.deepEqual(overloadSamples(all, LINES - 1, 960000), [957600, 960000, true])
+  assert.deepEqual(overloadSamples({ ...all, to: 4e8 }, 1, 4e8), [1e6, 1e6 + 65536, false])
+  assert.deepEqual(runs([true, true, false, false, true]), [[0, 2], [4, 5]])
+  assert.deepEqual(runs([false]), [])
 })
 
 test("levels sit around the noise and reach a strong signal", () => {

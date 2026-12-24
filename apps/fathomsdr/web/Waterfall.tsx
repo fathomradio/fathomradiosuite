@@ -1,6 +1,6 @@
 import { BUILT_IN_PALETTES, findPalette, paletteWords } from "@fathom/waterfall"
 import { useEffect, useRef, useState } from "react"
-import { COLUMNS, elapsed, fftSize, kHz, levels, LINES, lineSamples, passband, segmentAt, ticks, type Info, type Receiver, type View } from "./recording.ts"
+import { COLUMNS, elapsed, fftSize, kHz, levels, LINES, lineSamples, overloadSamples, passband, runs, segmentAt, ticks, type Info, type Receiver, type View } from "./recording.ts"
 import { stationName, type Station } from "./stations.ts"
 import type { Workspace } from "./pkg/fathomsdr_web.js"
 
@@ -26,6 +26,8 @@ export function Waterfall({ workspace, data, info, total, view, centerHz, sample
   const [contrast, setContrast] = useState(0)
   const [drawn, setDrawn] = useState(0)
   const [failed, setFailed] = useState("")
+  /** Lines in which the receiver was overloaded, and whether every sample was looked at. */
+  const [overload, setOverload] = useState<{ lines: boolean[]; all: boolean } | null>(null)
 
   // Compute lines from coarse to fine, so the whole picture shows early.
   useEffect(() => {
@@ -33,6 +35,7 @@ export function Waterfall({ workspace, data, info, total, view, centerHz, sample
     lines.current = Array.from({ length: LINES })
     setDrawn(0)
     setFailed("")
+    setOverload(null)
     const size = fftSize(info.rate, view)
     const run = async () => {
       let count = 0
@@ -54,6 +57,22 @@ export function Waterfall({ workspace, data, info, total, view, centerHz, sample
         }
       }
       setDrawn(count)
+      // It does not depend on the frequencies shown, but the picture comes first.
+      const over: boolean[] = []
+      let whole = true
+      for (let line = 0; line < LINES; line += 1) {
+        const [from, to, all] = overloadSamples(view, line, total)
+        const bytes = new Uint8Array(await data.slice(from * info.sampleBytes, to * info.sampleBytes).arrayBuffer())
+        if (stopped) return
+        over.push(workspace.clipped(bytes) > 0)
+        whole &&= all
+        if (performance.now() - shown > 50) {
+          await new Promise(done => setTimeout(done))
+          if (stopped) return
+          shown = performance.now()
+        }
+      }
+      setOverload({ lines: over, all: whole })
     }
     run().catch((e: unknown) => { if (!stopped) setFailed(`The file could not be read: ${e instanceof Error ? e.message : String(e)}`) })
     return () => { stopped = true }
@@ -80,6 +99,7 @@ export function Waterfall({ workspace, data, info, total, view, centerHz, sample
   }, [drawn, palette, contrast])
 
   const x = (offset: number) => ((offset - view.low) / (view.high - view.low)) * 100
+  const overloaded = overload ? runs(overload.lines) : []
   const y = (at: number) => ((at - view.from) / (view.to - view.from)) * 100
   return (
     <section aria-label="Waterfall" className="flex min-w-0 flex-col gap-1">
@@ -93,6 +113,9 @@ export function Waterfall({ workspace, data, info, total, view, centerHz, sample
           <input type="range" min={-30} max={50} value={contrast} onChange={e => setContrast(e.target.valueAsNumber)} />
         </label>
         <span className="text-muted">{failed || (drawn < LINES ? `Drawing, ${Math.round((drawn / LINES) * 100)}%` : `${elapsed(view.from, info.rate)} to ${elapsed(view.to, info.rate)}`)}</span>
+        {overload && (overloaded.length > 0
+          ? <span className="text-amber">Overloaded in {(() => { const part = (100 * overload.lines.filter(Boolean).length) / LINES; return part < 1 ? "less than 1" : Math.round(part) })()}% of this part, marked at the left. Less gain would help{overload.all ? "" : ". Only a part of the samples was looked at"}</span>
+          : !overload.all && <span className="text-muted">No overload in the samples looked at, which are not all</span>)}
       </div>
       <div className="relative h-5 overflow-hidden text-xs text-muted" aria-hidden>
         {ticks(centerHz + view.low, centerHz + view.high).map(f => (
@@ -119,6 +142,9 @@ export function Waterfall({ workspace, data, info, total, view, centerHz, sample
           })}
           {info.segments.filter(s => s.start > view.from && s.start < view.to).map(s => (
             <path key={s.start} d={`M0 ${y(s.start)}H100`} stroke="white" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
+          ))}
+          {overloaded.map(([from, after]) => (
+            <rect key={from} y={(100 * from) / LINES} width={0.8} height={Math.max(0.4, (100 * (after - from)) / LINES)} fill="#ff3b30" />
           ))}
           {sample >= view.from && sample <= view.to && <path d={`M0 ${y(sample)}H100`} stroke="white" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
         </svg>

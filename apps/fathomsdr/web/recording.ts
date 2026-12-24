@@ -72,6 +72,28 @@ export function lineSamples(view: View, line: number, size: number, total: numbe
   return [from, Math.min(total, from + Math.max(size, Math.min(4 * size, Math.ceil(step))))]
 }
 
+/** At most this many samples of each line are looked at for overload. */
+const LOOKED = 65_536
+/** The samples of a line that are looked at for overload, and whether that is all of them. */
+export function overloadSamples(view: View, line: number, total: number): [from: number, to: number, all: boolean] {
+  const step = (view.to - view.from) / LINES
+  const from = Math.floor(view.from + line * step)
+  const to = Math.min(total, Math.floor(view.from + (line + 1) * step))
+  return [from, Math.min(to, from + LOOKED), to - from <= LOOKED]
+}
+
+/** Runs of marked lines, as `[first, after]`. */
+export function runs(marked: readonly boolean[]): [number, number][] {
+  const all: [number, number][] = []
+  marked.forEach((on, line) => {
+    const last = all.at(-1)
+    if (!on) return
+    if (last && last[1] === line) last[1] = line + 1
+    else all.push([line, line + 1])
+  })
+  return all
+}
+
 /** Levels to colour between: just under the noise to a strong signal. */
 export function levels(lines: Iterable<Float32Array>): [number, number] {
   const sample: number[] = []

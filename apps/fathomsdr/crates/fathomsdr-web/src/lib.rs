@@ -289,6 +289,12 @@ impl Workspace {
             .collect()
     }
 
+    /// How many of these samples the receiver could not hold, so that it was
+    /// overloaded.
+    pub fn clipped(&self, bytes: &[u8]) -> usize {
+        decode(self.recording.datatype, bytes).1
+    }
+
     /// Add or change receiver `id`. `mode` is `am`, `fm`, `usb`, `lsb` or
     /// `cw`. Refused when the settings are not usable at `center_hz`.
     #[allow(clippy::too_many_arguments)]
@@ -594,6 +600,14 @@ mod tests {
         assert!(w.line(&[], 1024, -1.0, 1.0, 10).is_empty());
         assert!(w.line(bytes, 1000, -1.0, 1.0, 10).is_empty());
         assert!(w.line(bytes, 1024, 1.0, 1.0, 10).is_empty());
+    }
+
+    #[test]
+    fn samples_at_full_scale_are_counted() {
+        // The second capture of this example has three.
+        let w = Workspace::new(MOVED).unwrap();
+        assert_eq!(w.clipped(MOVED_DATA), 3);
+        assert_eq!(w.clipped(&MOVED_DATA[..2 * 64]), 0);
     }
 
     #[test]
