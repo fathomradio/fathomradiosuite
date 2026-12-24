@@ -203,6 +203,8 @@ export interface Backend {
   savePicture(path: string, png: string): Promise<void>
   /** Write a PNG, in base64, into a folder, under this name or one with a number. Gives the file. */
   keepPicture(folder: string, name: string, png: string): Promise<string>
+  /** Show a file that was saved in the system's own file window. */
+  showFile(path: string): Promise<void>
   /** Open a contact in FathomLogger, for review there. `utcMs` is when it was. */
   draft(contact: Contact): Promise<void>
   /** Keys the radio. Only the Send button calls it. */
@@ -251,6 +253,7 @@ export async function connect(): Promise<Backend> {
     saveText: (path, text) => invoke("save_text", { path, text }),
     savePicture: (path, png) => invoke("save_picture", { path, png }),
     keepPicture: (folder, name, png) => invoke("keep_picture", { folder, name, png }),
+    showFile: (path) => invoke("show_file", { path }),
     draft: (contact) => invoke("draft", { contact }),
     send: (order) => invoke("send", { order }),
     stopSending: () => invoke("stop_sending"),

@@ -139,6 +139,7 @@ export function preview(): Backend {
     async saveText() {},
     async savePicture() {},
     async draft() {},
+    async showFile() { throw new Error("The preview saves nothing") },
     keepPicture: async (folder, name) => `${folder}/${name}`,
     async record(path) {
       if (!path) {

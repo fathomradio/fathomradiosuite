@@ -4,7 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -205,6 +205,31 @@ fn keep_picture(folder: PathBuf, name: String, png: String) -> Result<PathBuf, S
     fathomdigital_server::pictures::keep(&folder, &name, &picture(&png)?)
 }
 
+/// Show a file this window saved in the system's own file window. It does not
+/// open the file.
+#[tauri::command(async)]
+fn show_file(app: tauri::AppHandle, path: PathBuf) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let path = saved(&path)?;
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(|e| e.to_string())
+}
+
+/// `path` when it is a file of a kind that is saved here.
+fn saved(path: &Path) -> Result<&Path, String> {
+    let known = path
+        .extension()
+        .is_some_and(|kind| ["png", "txt", "wav"].iter().any(|k| kind == *k));
+    if !known {
+        return Err("only a saved picture, text or recording is shown".into());
+    }
+    if !path.is_file() {
+        return Err(format!("{} is no longer there", path.display()));
+    }
+    Ok(path)
+}
+
 /// Open a contact in the logger, for the operator to review there.
 #[tauri::command(async)]
 fn draft(contact: fathomdigital_server::draft::Contact) -> Result<(), String> {
@@ -347,6 +372,7 @@ fn transfers(files: State<'_, Transfers>, ask: Ask) -> Result<(), String> {
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(Ears::default())
         .manage(Sharing::default())
@@ -407,6 +433,7 @@ fn main() {
             save_text,
             save_picture,
             keep_picture,
+            show_file,
             draft,
             share,
             follow_radio,
@@ -422,4 +449,24 @@ fn main() {
                 *mouth.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_saved_file_that_is_there_is_shown() {
+        let folder =
+            std::env::temp_dir().join(format!("fathomdigital-show-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (picture, program) = (folder.join("a.png"), folder.join("a.sh"));
+        std::fs::write(&picture, "").unwrap();
+        std::fs::write(&program, "").unwrap();
+        assert_eq!(saved(&picture), Ok(picture.as_path()));
+        assert!(saved(&program).unwrap_err().contains("only a saved"));
+        assert!(saved(&folder).is_err());
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(saved(&picture).unwrap_err().contains("no longer there"));
+    }
 }

@@ -130,7 +130,7 @@ export function App({ backend }: { backend: Backend }) {
     const keep = async (name: string, rgba: Shot["rgba"], width: number, height: number) => {
       try {
         const path = await backend.keepPicture(folder, name, await toBase64(await toPng(rgba, width, height)))
-        setNote(`Saved ${fileName(path)}`)
+        setNote({ text: `Saved ${fileName(path)}`, path })
       } catch (e) {
         setProblem(`The picture was not saved to the folder: ${String(e)}`)
       }
@@ -170,7 +170,8 @@ export function App({ backend }: { backend: Backend }) {
   const [recording, setRecording] = useState<{ seconds: number; room_s: number | null } | null>(null)
   /** Why the station does not get messages. */
   const [unshared, setUnshared] = useState<string | null>("looking for the station")
-  const [note, setNote] = useState<string | null>(null)
+  /** What was done, and the file it left. */
+  const [note, setNote] = useState<{ text: string; path?: string } | null>(null)
   /** What this computer's clock lacks, by the signals. */
   const [clockMs, setClockMs] = useState(0)
   const feed = useRef<Feed | null>(null)
@@ -217,7 +218,8 @@ export function App({ backend }: { backend: Backend }) {
         if (heard.type === "recording") return setRecording(heard)
         if (heard.type === "recorded") {
           setRecording(null)
-          return setNote(`${heard.why ? `The recording ended: ${heard.why}. ` : ""}${heard.why?.includes("not recorded") ? "" : `Saved ${fileName(heard.path)}`}`.trim())
+          const kept = !heard.why?.includes("not recorded")
+          return setNote({ text: `${heard.why ? `The recording ended: ${heard.why}. ` : ""}${kept ? `Saved ${fileName(heard.path)}` : ""}`.trim(), ...(kept && { path: heard.path }) })
         }
         if (heard.type === "playing") return setPlayed(heard)
         // Back to the usual source.
@@ -399,7 +401,7 @@ export function App({ backend }: { backend: Backend }) {
       const path = await backend.pickSave(textName(Date.now(), title))
       if (!path) return
       await backend.saveText(path, `${text.trimEnd()}\n`)
-      setNote(`Saved ${fileName(path)}`)
+      setNote({ text: `Saved ${fileName(path)}`, path })
     } catch (e) {
       setProblem(String(e))
     }
@@ -410,7 +412,7 @@ export function App({ backend }: { backend: Backend }) {
       const path = await backend.pickSave(name)
       if (!path) return
       await backend.savePicture(path, await toBase64(png))
-      setNote(`Saved ${fileName(path)}`)
+      setNote({ text: `Saved ${fileName(path)}`, path })
     } catch (e) {
       setProblem(String(e))
     }
@@ -522,8 +524,11 @@ export function App({ backend }: { backend: Backend }) {
       )}
       {note && (
         <p role="status" className="flex items-center justify-between border-b border-line bg-panel px-4 py-1 text-sm">
-          {note}
-          <Button size="sm" variant="ghost" onClick={() => setNote(null)}>Dismiss</Button>
+          {note.text}
+          <span className="flex items-center gap-2">
+            {note.path && <Button size="sm" variant="ghost" onClick={() => backend.showFile(note.path!).catch((e) => setProblem(String(e)))}>Show in its folder</Button>}
+            <Button size="sm" variant="ghost" onClick={() => setNote(null)}>Dismiss</Button>
+          </span>
         </p>
       )}
       <main className="flex min-h-0 flex-1 flex-col min-[960px]:flex-row">

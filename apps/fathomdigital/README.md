@@ -150,7 +150,7 @@ cargo run -p fathomdigital-cli -- picture test.wav --mode robot-36
 
 In the window, choose **SSTV**. A picture is painted as it comes, and the newest twelve are kept. Lightness, contrast, sharpness, specks and inversion change only what is shown, saved and copied. The picture that came stays as it was, and **Undo** takes back one change at a time.
 
-Turn on **Save received pictures and charts** in Settings to have each one written to a folder of your choice when it is over, as it came and named with its time. No file is written over. Test signals are left out.
+Turn on **Save received pictures and charts** in Settings to have each one written to a folder of your choice when it is over, as it came and named with its time. No file is written over. Test signals are left out. **Show in its folder** beside the word that something was saved opens the folder with the file marked.
 
 **Log…** opens a contact in FathomLogger with the picture's own time and the frequency the radio was on. You check and save it there. It needs a Fathom Station with FathomLogger connected.
 
