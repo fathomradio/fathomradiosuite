@@ -3,6 +3,7 @@ import { Button } from "@fathom/ui"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import example from "../examples/iss-2008.tle?raw"
 import { Help } from "./Help.tsx"
+import { own, satelliteReport } from "./report.ts"
 import { Arrange } from "./Arrange.tsx"
 import { FollowBar, FollowPass, LogContact } from "./FollowPass.tsx"
 import { Announcements } from "./Announcements.tsx"
@@ -342,7 +343,10 @@ export function App() {
           <div>{clock(now, local)}</div>
           <div className="font-sans text-xs text-muted">{from === null ? "This device's clock" : "Planning time, standing still"}</div>
         </div>
-        <Help />
+        <Help known={own(settings)} report={version => satelliteReport({
+          version, settings, sources: sources.length, satellites: satellites.length, passes: found?.passes.length ?? null, example: exampleOn, lost: remote.lost, status: remote.status,
+          problems: [message, ...problems, ...(found?.warnings ?? [])].filter(Boolean).slice(0, 20),
+        }, Date.now(), navigator.userAgent)} />
       </header>
 
       <div role="status" className="px-4 text-sm">

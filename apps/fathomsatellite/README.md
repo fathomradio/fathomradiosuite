@@ -258,6 +258,8 @@ Enter your grid, then ask for elements under **Downloads** or open a file of TLE
 
 **Help** shows this manual inside the page, with a search. It opens again where you stopped reading and works without a network.
 
+**Report for support**, below it, says how the planner is set and what went wrong. Your call, grid, partners, own sources, addresses and files are left out. Read it, add what happened, and save or copy it: nothing is sent.
+
 **Downloads** asks for the lists above when you press **Refresh all now**, or once a day after you turn that on. It is off at first. Each list shows how many records it holds, how old they are, how many are used, and what went wrong. Everything downloaded is kept, so the page works without a network. **Add an address** adds a list of your own from an `https` address, with a name and password or a token if it needs one. The login is kept in a file that only your account can read, is sent only to that address, and is never shown again. Start `app` with `--watch my.tle` to use a file on this computer and read it again whenever it changes.
 
 **Work offline**, beside it, keeps the app off the internet: no list is asked for, not even once a day, and no announcement goes to a phone. `fathomsatellite fetch` refuses too while it is on. It is kept for the next start, and your other choices come back when you turn it off. Predictions, kept lists, watched files, the station and the other apps on this computer go on.
