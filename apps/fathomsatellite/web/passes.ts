@@ -1,5 +1,6 @@
 // What the pass view works out from predictions. No DOM and no clock here:
 // times are UTC Unix seconds and the caller supplies "now".
+import { distanceText, type Units } from "@fathom/ui/units"
 import { solarPosition } from "@fathom/map/geo"
 import type { MapObservation } from "@fathom/map/stations"
 
@@ -125,13 +126,13 @@ const EARTH_KM = 6371
  * Where satellites at this height are in the Earth's shadow: a circle around
  * the point opposite the sun. The edge is some kilometres wide in truth.
  */
-export function shadow(altitudeKm: number, utc: number): MapObservation {
+export function shadow(altitudeKm: number, utc: number, units: Units = "metric"): MapObservation {
   const { subsolar } = solarPosition(new Date(utc * 1000))
   return {
     sourceId: "shadow",
     observedAt: utc * 1000,
     layer: "satellite",
-    label: `Earth's shadow, ${Math.round(altitudeKm)} km up`,
+    label: `Earth's shadow, ${distanceText(altitudeKm, units)} up`,
     position: { lat: -subsolar.lat, lon: subsolar.lon > 0 ? subsolar.lon - 180 : subsolar.lon + 180 },
     footprintKm: Math.asin(EARTH_KM / (EARTH_KM + Math.max(0, altitudeKm))) * EARTH_KM,
     predicted: true,

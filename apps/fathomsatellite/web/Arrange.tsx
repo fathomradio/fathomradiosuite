@@ -1,4 +1,5 @@
-import { Button } from "@fathom/ui"
+import { isThemeName, THEME_GROUPS, themeLabel } from "@fathom/theme/names"
+import { Button, readUnits } from "@fathom/ui"
 import { COLORS, DASHES, DEFAULT_LINES, LINES, MAX_TRACK, MAX_WIDTH, type Color, type Dash, type Line, type LineId } from "./lines.ts"
 import { DEFAULTS, type Settings } from "./settings.ts"
 import { DEFAULT_PANELS, DEFAULT_ROWS, LOOKS, moveRow, PANELS, rowName, type Look, type Panels, type Row } from "./layout.ts"
@@ -25,6 +26,21 @@ export function Arrange({ settings, field, onChange }: {
   return (
     <details className="max-h-80 shrink-0 overflow-y-auto text-sm">
       <summary>What to show</summary>
+      <div className="flex flex-wrap gap-2 py-1">
+        <label className="flex flex-col gap-1 text-xs text-muted">Theme
+          <select className={field} value={settings.theme} onChange={e => { if (isThemeName(e.target.value)) onChange({ theme: e.target.value }) }}>
+            {THEME_GROUPS.map(g => (
+              <optgroup key={g.label} label={g.label}>{g.themes.map(t => <option key={t} value={t}>{themeLabel(t)}</option>)}</optgroup>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-xs text-muted">Distances
+          <select className={field} value={settings.units} onChange={e => onChange({ units: readUnits(e.target.value) })}>
+            <option value="metric">Kilometres</option>
+            <option value="imperial">Miles</option>
+          </select>
+        </label>
+      </div>
       <fieldset className="py-1">
         <legend className="text-xs text-muted">Charts</legend>
         {PANELS.map(([id, name]) => (

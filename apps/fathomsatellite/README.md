@@ -258,7 +258,7 @@ cargo run --locked -q -p fathomsatellite-cli -- app      # http://127.0.0.1:4312
 
 Enter your grid, or take over the callsign, grid and height kept on the station panel with one button. Then ask for elements under **Downloads** or open a file of TLE text, OMM JSON or OMM CSV. The page keeps your grid and your own files in the browser on this device. The page is not allowed to connect anywhere but to `fathomsatellite app`, which does the downloading. `npm run preview` shows the page without it, and then there are no downloads. **Show an example** uses the 2008 elements and does not touch what you saved. Mark favourites under the list to see only those, and set a minimum peak to drop low passes. The list, times and directions work by keyboard and screen reader without the map.
 
-**Help** shows this manual inside the page, with a search. It opens again where you stopped reading and works without a network.
+**Help** shows this manual inside the page, with a search. It opens again where you stopped reading and works without a network. Below it is what the page can ask on the internet, whom, and what it tells them.
 
 **Report for support**, below it, says how the planner is set and what went wrong. Your call, grid, partners, own sources, addresses and files are left out. Read it, add what happened, and save or copy it: nothing is sent.
 
@@ -284,7 +284,7 @@ The map shows where the selected satellite was, where it goes, and the time at e
 
 **Seen by eye** marks the passes in which the satellite is in sunlight while your sky is dark, and from when to when. You choose how far below the horizon the sun must be, and can show only those passes. Many satellites are too faint to see, and the page knows nothing of the weather.
 
-**What to show** switches the timeline, the map and each chart on or off, sets the color, style, width and opacity of each line on the map and how many minutes of track to draw, and arranges the readings of the satellite: which ones, in what order, and which stand out. A horizon chart shows the pass as you see it looking that way. The Earth's shadow can be drawn on the map for the selected satellite's height, and a satellite inside it says so.
+**What to show** has 30 themes and shows distances, heights and speeds in kilometres or miles. It switches the timeline, the map and each chart on or off, sets the color, style, width and opacity of each line on the map and how many minutes of track to draw, and arranges the readings of the satellite: which ones, in what order, and which stand out. A horizon chart shows the pass as you see it looking that way. The Earth's shadow can be drawn on the map for the selected satellite's height, and a satellite inside it says so.
 
 **Calendar** saves the coming passes in the list as an `.ics` file. Set how early to be reminded and how high a pass must peak to remind you. The file does not hold your location. Predictions drift as elements age, so save a new file after you open newer elements. Its times move a little, so remove the older events first.
 

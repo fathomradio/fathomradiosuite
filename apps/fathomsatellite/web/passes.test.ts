@@ -10,12 +10,12 @@ const pass = (over: Partial<Pass> = {}): Pass => ({
 })
 
 test("settings survive a round trip and bad ones fall back", () => {
-  const mine = { ...DEFAULTS, grid: "FN31pr", hours: 12, favourites: [25544], localTime: true, downlinks: { 25544: 145_800_000 }, remindMin: 5,
+  const mine = { ...DEFAULTS, grid: "FN31pr", hours: 12, favourites: [25544], localTime: true, units: "imperial" as const, theme: "paper" as const, downlinks: { 25544: 145_800_000 }, remindMin: 5,
     call: "N0CALL", partners: [{ call: "K1ABC", grid: "FN31aa", heightM: 10, minElevation: 5, notes: "FM", active: false }], minShared: 2, pick: "only" as const, stay: true, twilight: 12, onlyByEye: true,
     rows: [...DEFAULTS.rows].reverse(), panels: { ...DEFAULTS.panels, map: false } }
   assert.deepEqual(parseSettings(JSON.stringify(mine)), mine)
   for (const bad of [null, "", "nonsense", "[]", "null", "7"]) assert.deepEqual(parseSettings(bad), DEFAULTS)
-  const odd = parseSettings('{"hours":1e9,"minPeak":"high","maskDeg":-5,"favourites":[1,"2",null],"onlyFavourites":1,"downlinks":{"1":5,"x":145800000,"2":"3"},"remindMin":999,"partners":[{"call":"x"}],"pick":"best"}')
+  const odd = parseSettings('{"hours":1e9,"minPeak":"high","maskDeg":-5,"favourites":[1,"2",null],"onlyFavourites":1,"units":"miles","theme":"neon","downlinks":{"1":5,"x":145800000,"2":"3"},"remindMin":999,"partners":[{"call":"x"}],"pick":"best"}')
   assert.deepEqual(odd, { ...DEFAULTS, favourites: [1] })
 })
 

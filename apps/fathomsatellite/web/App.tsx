@@ -1,5 +1,6 @@
 import { buildStationList, MapView, nextIndex, parseLocator, projectionChoiceId, projectionChoices, ProjectionSwitch, WHOLE_MAP } from "@fathom/map"
-import { Button, StationOffer } from "@fathom/ui"
+import { applyTheme } from "@fathom/theme"
+import { Button, distanceText, orbitSpeedText, StationOffer, type Units } from "@fathom/ui"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import example from "../examples/iss-2008.tle?raw"
 import { Help } from "./Help.tsx"
@@ -64,16 +65,16 @@ const age = (seconds: number) => {
 const LOOK_STYLE: Record<Look, string> = { plain: "", large: "text-lg font-medium", amber: "text-lg font-medium text-amber", foam: "text-lg font-medium text-foam" }
 const shift = (hz: number) => `${hz < 0 ? "−" : "+"}${(Math.abs(hz) / 1000).toFixed(2)} kHz`
 
-const readings = (live: Position): Record<RowId, string> => ({
+const readings = (live: Position, units: Units): Record<RowId, string> => ({
   azimuth: `${live.azimuth.toFixed(1)}° ${compass(live.azimuth)}`,
   elevation: `${live.elevation.toFixed(1)}°${live.elevation < 0 ? ", below the horizon" : ""}`,
-  range: `${Math.round(live.rangeKm)} km, ${live.rangeRateKmS < 0 ? "approaching" : "receding"} at ${Math.abs(live.rangeRateKmS).toFixed(2)} km/s`,
-  ground: `${Math.round(live.groundKm)} km to the point below it`,
-  altitude: `${Math.round(live.altitudeKm)} km`,
-  speed: `${live.speedKmS.toFixed(2)} km/s, heading ${Math.round(live.heading)}° ${compass(live.heading)}`,
+  range: `${distanceText(live.rangeKm, units)}, ${live.rangeRateKmS < 0 ? "approaching" : "receding"} at ${orbitSpeedText(Math.abs(live.rangeRateKmS), units)}`,
+  ground: `${distanceText(live.groundKm, units)} to the point below it`,
+  altitude: distanceText(live.altitudeKm, units),
+  speed: `${orbitSpeedText(live.speedKmS, units)}, heading ${Math.round(live.heading)}° ${compass(live.heading)}`,
   sunlight: { full: "In sunlight", partial: "Partly shaded by the Earth", eclipse: "In the Earth's shadow" }[live.sunlight],
   sky: `${daylight(live.sunElevation)}, sun at ${live.sunElevation.toFixed(1)}°`,
-  coverage: `${Math.round(live.footprintKm)} km around the point below it`,
+  coverage: `${distanceText(live.footprintKm, units)} around the point below it`,
 })
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -109,6 +110,8 @@ export function App() {
     const timer = setInterval(() => setDevice(deviceNow()), 1000)
     return () => clearInterval(timer)
   }, [])
+
+  useEffect(() => { applyTheme(settings.theme) }, [settings.theme])
 
   const set = (change: Partial<Settings>) => setSettings(old => {
     const next = { ...old, ...change }
@@ -215,8 +218,8 @@ export function App() {
       satellites: positions, circled, pass: selected, windows, partners: active, lines: settings.lines, now, local,
       // The line goes through the satellite itself, which is between two minutes.
       track: live ? [...track.filter(p => p.utc < now), { utc: now, lat: live.lat, lon: live.lon }, ...track.filter(p => p.utc > now)] : track,
-    }), ...(shadowKm === null ? [] : [shadow(shadowKm, minute * 60)])], { home, now: now * 1000 }),
-    [selected, shownId, positions, circled, track, windows, active, settings.lines, local, lat, lon, now, shadowKm, minute],
+    }), ...(shadowKm === null ? [] : [shadow(shadowKm, minute * 60, settings.units)])], { home, now: now * 1000 }),
+    [selected, shownId, positions, circled, track, windows, active, settings.lines, local, lat, lon, now, shadowKm, minute, settings.units],
   )
   // A planning time stands still, so it has nothing to announce.
   const current = from === null ? events((found?.passes ?? []).filter(p => p.peakElevation >= settings.minPeak), now, settings.announce, local, sharedIn) : []
@@ -470,7 +473,7 @@ export function App() {
           <section aria-label="Map" className="min-w-0 lg:min-h-0 lg:overflow-auto">
             {settings.panels.timeline && <Timeline passes={passes} selected={selected} now={now} hours={settings.hours} local={local} isShared={isShared} onSelect={setChosen} />}
             {settings.panels.map && <><div className="relative">
-            {under && <SatelliteCard name={under.name} at={under.at} list={sent.get(under.id) ?? []} />}
+            {under && <SatelliteCard units={settings.units} name={under.name} at={under.at} list={sent.get(under.id) ?? []} />}
             <MapView className="mx-auto max-w-[78vh]" rows={rows} projection={projection} view={view} onViewChange={setView}
               utc={new Date(Math.floor(now / 60) * 60000)} home={home} selectedKey={rows.find(r => r.observation.sourceId === `now:${shownId}`)?.key} label="Satellite ground track and coverage"
               onSelect={row => {
@@ -540,7 +543,7 @@ export function App() {
                     <h3 className="text-sm font-medium">{from === null ? "Now" : "At the planning time"}</h3>
                     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
                       {settings.rows.filter(r => r.shown).map(({ id, look }) => (
-                        <div key={id} className="contents"><dt className="text-muted">{rowName(id)}</dt><dd className={LOOK_STYLE[look]}>{readings(live)[id]}</dd></div>
+                        <div key={id} className="contents"><dt className="text-muted">{rowName(id)}</dt><dd className={LOOK_STYLE[look]}>{readings(live, settings.units)[id]}</dd></div>
                       ))}
                     </dl>
                     <div className="flex flex-wrap items-end gap-3 text-sm">

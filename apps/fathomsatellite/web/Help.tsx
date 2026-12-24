@@ -1,4 +1,4 @@
-import { Button, Manual, SupportReport } from "@fathom/ui"
+import { Button, InternetList, Manual, SupportReport } from "@fathom/ui"
 import { articles } from "@fathom/ui/manual"
 import { useRef } from "react"
 
@@ -23,6 +23,10 @@ export function Help({ report, known }: { report: (version: string) => string; k
         </div>
         <div className="flex flex-col gap-6">
           <Manual articles={MANUAL} storageKey="fathomsatellite.help.place" />
+          <section>
+            <h3 className="mb-2 font-medium">What uses the internet</h3>
+            <InternetList app="FathomSatellite" />
+          </section>
           <SupportReport make={() => report(VERSION)} known={known} name="fathomsatellite-report" />
         </div>
       </dialog>
