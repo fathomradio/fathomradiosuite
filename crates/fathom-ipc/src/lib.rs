@@ -24,6 +24,7 @@ pub mod event;
 pub mod frame;
 mod health;
 pub mod hub;
+mod identity;
 pub mod link;
 pub mod tracking;
 mod voice;
@@ -44,6 +45,7 @@ pub use hub::{
     AudioDirection, AudioMeta, Bus, DraftRequest, MapNotice, MessageKind, MessageRequest,
     MessageStop, PointRequest, QsoNotice, QsyRequest, RigHub, RigSnapshot, SpotNotice,
 };
+pub use identity::StationIdentity;
 pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink};
 pub use tracking::{
     ActivityNotice, Band, DialStep, PointStep, PointingReport, RotatorLimits, RotatorState,
@@ -486,6 +488,14 @@ pub enum SuiteEvent {
         /// The receiver has a fix now. Without one, this is the last square
         /// that was known.
         fixed: bool,
+    },
+    /// Whose station this is, as the operator wrote it on the panel. Sent to
+    /// 1.28 clients on this computer after the welcome when something is
+    /// kept, and on a change. An app offers it, and must not pass it on
+    /// without the operator's consent. API 1.28.
+    StationIdentity {
+        /// Empty when the operator took it back.
+        identity: StationIdentity,
     },
     /// Ask a decoder program to fill in a station to work. The station passes
     /// it to that program only, and never while it transmits. Nothing is

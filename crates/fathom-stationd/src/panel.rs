@@ -23,14 +23,14 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use fathom_ipc::StationReport;
+use fathom_ipc::{StationIdentity, StationReport};
 
 use crate::clock::ClockState;
 use crate::place::Exact;
 use crate::pointing::Wish;
 use crate::radios::{RadiosBoard, RadiosChange};
 use crate::tracking::Answer;
-use crate::{setups, signal};
+use crate::{owner, setups, signal};
 
 /// How often the station hands over a new report.
 pub(crate) const REFRESH: Duration = Duration::from_millis(500);
@@ -61,6 +61,8 @@ pub(crate) struct Board {
     radios: OnceLock<RadiosBoard>,
     /// The operator's saved setups.
     setups: OnceLock<PathBuf>,
+    /// Where the operator's callsign, grid and height are kept.
+    identity: OnceLock<PathBuf>,
     /// The operator wants the radio's two dials exchanged.
     swap: AtomicBool,
     /// The operator pressed Follow again, or Pause.
@@ -168,6 +170,14 @@ enum Exchanging {
     Swap,
 }
 
+/// What the operator wrote about the station, or nothing to only read it. It
+/// is asked for apart from the report, as the position is.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Whose {
+    keep: Option<StationIdentity>,
+}
+
 /// Stop this station.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -186,6 +196,11 @@ impl Board {
     /// Let the page start stations from these setups.
     pub(crate) fn follow_setups(&self, file: PathBuf) {
         let _ = self.setups.set(file);
+    }
+
+    /// Let the page show and change whose station this is.
+    pub(crate) fn follow_identity(&self, file: PathBuf) {
+        let _ = self.identity.set(file);
     }
 
     /// Let the page change the list of radios.
@@ -415,6 +430,22 @@ fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Repl
             Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
         };
     }
+    if path == "/identity" {
+        return match serde_json::from_str::<Whose>(body) {
+            Ok(whose) => {
+                let file = shared.identity.get().ok_or("nothing is kept".to_string());
+                let done = file.and_then(|file| match whose.keep {
+                    Some(new) => owner::write(file, &new),
+                    None => Ok(owner::read(file)),
+                });
+                match done {
+                    Ok(identity) => json(Some(identity), ""),
+                    Err(why) => ("409 Conflict", text, why, ""),
+                }
+            }
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
+    }
     if path == "/start" {
         return match serde_json::from_str::<Start>(body) {
             Ok(start) => {
@@ -495,7 +526,7 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
         Some(host),
         "POST",
         "/tracking" | "/transmit" | "/point" | "/position" | "/radios" | "/follow" | "/start"
-        | "/quit" | "/second",
+        | "/quit" | "/second" | "/identity",
     ) = (host, method, path)
     {
         take(head, path, sent, host, shared)

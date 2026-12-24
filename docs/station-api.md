@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.27`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.28`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -41,6 +41,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.25 | `radios` in the diagnostics report; see [Several radios](#several-radios) |
 | 1.26 | `set_second` and `swap_dials`, and `second` in the diagnostics report; see [The second dial](#the-second-dial) |
 | 1.27 | `by_hand` and `talk` in `vox_arm`, and `by_hand` and `takes_hand` in `voice_state`; see [Voice sending](#voice-sending) |
+| 1.28 | `station_identity`, the operator's callsign, grid and height; see [Station identity](#station-identity) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, and with 1.26 `second: None`.
 
@@ -429,6 +430,20 @@ With `--gps DEVICE --gps-grid` the station tells the apps on this computer which
 - **Show position** on the station panel shows the latitude, longitude, altitude and square of the receiver, with or without `--gps-grid`. It is hidden again whenever the page is opened. The page asks for it apart from the report, and a website or a device on the network cannot. Another program on this computer could pretend to be the page, as it could read the receiver itself.
 
 An app must say where its grid comes from, let the operator use another one, and not send it to anyone without the operator's consent.
+
+## Station identity
+
+The operator can write a callsign, a grid square and the height above sea level once, under **Your station** on the [station panel](#station-panel). It is kept in `station.json` beside the saved setups, and every station of this computer reads the same file. From 1.28 an app gets this after the welcome when something is kept, and on each change:
+
+```json
+{"type": "station_identity", "identity": {"call": "N0CALL", "grid": "FN31pr", "height_m": 120.0}}
+```
+
+- An empty text, or no `height_m`, was not given. An identity with nothing in it takes back what was said.
+- The callsign has capital letters. The grid has four or six characters.
+- An app offers it, for example at the first start. It does not overwrite what the operator chose in the app, and says where a value comes from. Without the station the app goes on with its own values.
+- A [grid from a GPS receiver](#station-grid) is newer than the one written here. An app that uses the receiver goes back to its own or this one when the fix is lost.
+- The report, the gateway and the log file do not hold it. The page asks for it apart from the report. An app does not send it to anyone without the operator's consent.
 
 ## Sample client
 

@@ -29,6 +29,7 @@ use crate::clock::{self, ClockState};
 use crate::follow::Follow;
 use crate::forward::Forwarder;
 use crate::journal::Journal;
+use crate::owner;
 use crate::panel::{self, Panel};
 use crate::pointing::{Pointing, Wish};
 use crate::radio::{self, Radio, RadioPtt};
@@ -187,6 +188,9 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     if let (Some(shown), Some(setups)) = (&shown, &config.setups) {
         shown.follow_setups(setups.clone());
     }
+    if let (Some(shown), Some(file)) = (&shown, &config.identity) {
+        shown.follow_identity(file.clone());
+    }
     if let (Some(shown), Some(radios)) = (&shown, &radios) {
         shown.follow_radios(radios.board());
     }
@@ -280,6 +284,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 cat,
                 clock,
                 grid_told: None,
+                owner: config.identity.clone().map(owner::Watch::new),
                 shown,
                 shown_at: None,
                 tracking,
@@ -368,6 +373,8 @@ struct World {
     clock: Option<Arc<Mutex<ClockState>>>,
     /// The grid square and whether there is a fix, as last sent.
     grid_told: Option<(String, bool)>,
+    /// Whose station this is.
+    owner: Option<owner::Watch>,
     /// Where the panel reads the report, when there is one.
     shown: Option<panel::Shared>,
     shown_at: Option<Instant>,
@@ -587,6 +594,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
         follow(&mut world);
         publish_cat(&mut clients, &mut world);
         publish_grid(&mut clients, &mut world);
+        publish_owner(&mut clients, &mut world);
         watch_tracking(&mut clients, &mut world);
         watch_pointing(&mut world);
         show(&clients, &mut world);
@@ -777,6 +785,12 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
             if api.supports(ApiVersion::GRID) {
                 if let Some((grid, fixed)) = world.grid_told.clone() {
                     send_one(clients, index, &SuiteEvent::StationGrid { grid, fixed });
+                }
+            }
+            if api.supports(ApiVersion::IDENTITY) {
+                let owner = world.owner.as_ref().map(|o| o.now().clone());
+                if let Some(identity) = owner.filter(|o| !o.is_empty()) {
+                    send_one(clients, index, &SuiteEvent::StationIdentity { identity });
                 }
             }
             for audio in world.audio.clone() {
@@ -1364,6 +1378,15 @@ fn report(clients: &[Client], world: &World) -> StationReport {
                 .map(|age| age.saturating_add(millis(now.saturating_duration_since(told)))),
             ..second
         }),
+    }
+}
+
+/// Tell the apps whose station this is when that changed.
+fn publish_owner(clients: &mut [Client], world: &mut World) {
+    let changed = world.owner.as_mut().and_then(|o| o.changed(Instant::now()));
+    if let Some(identity) = changed.cloned() {
+        let event = SuiteEvent::StationIdentity { identity };
+        broadcast_since(clients, &event, ApiVersion::IDENTITY);
     }
 }
 

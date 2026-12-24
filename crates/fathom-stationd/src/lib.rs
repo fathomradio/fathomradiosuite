@@ -22,6 +22,7 @@ pub mod clock;
 mod follow;
 mod forward;
 mod journal;
+pub mod owner;
 mod panel;
 pub mod place;
 mod pointing;
@@ -108,6 +109,8 @@ pub struct Config {
     pub radios: Option<RadiosConfig>,
     /// The saved setups that the panel can start stations from.
     pub setups: Option<std::path::PathBuf>,
+    /// Where the operator's callsign, grid and height are kept.
+    pub identity: Option<std::path::PathBuf>,
 }
 
 /// Where the station's clock reference comes from.
@@ -158,6 +161,7 @@ impl Default for Config {
             gateway: None,
             radios: None,
             setups: None,
+            identity: None,
         }
     }
 }

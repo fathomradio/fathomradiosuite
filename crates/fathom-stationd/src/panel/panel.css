@@ -50,6 +50,11 @@ td { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 :is(#radios, #setups) button { padding: 8px 12px; }
 #setups { grid-template-columns: 1fr auto; }
 #setups:empty { display: none; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 8px 16px; }
+.fields label { display: grid; gap: 4px; color: var(--muted); }
+.fields input { min-width: 0; width: 100%; min-height: 44px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: Canvas; color: CanvasText; font: inherit; }
+#owner-why { margin: 0 0 8px; color: var(--muted); }
+#owner-said:empty { margin: 0; }
 #second-more { margin: 0 0 8px; color: var(--muted); }
 #second-problem:empty { margin: 0; }
 @media (max-width: 40rem) {

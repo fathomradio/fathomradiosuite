@@ -43,6 +43,7 @@ fn main() -> ExitCode {
     let config = expand(args).and_then(parse).and_then(|config| {
         Ok(match config {
             Some(config) => Some(Config {
+                identity: owner_file(&file),
                 setups: file?,
                 ..config
             }),
@@ -92,6 +93,12 @@ fn nearby(args: Vec<String>) -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+/// The operator's callsign and grid are beside the setups.
+fn owner_file(setups: &Result<Option<std::path::PathBuf>, String>) -> Option<std::path::PathBuf> {
+    let file = setups.as_ref().ok()?.as_ref()?;
+    Some(file.with_file_name("station.json"))
 }
 
 /// Where setups are kept: the file named, or the user's own.

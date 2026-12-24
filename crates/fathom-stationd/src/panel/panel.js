@@ -543,6 +543,40 @@ $("place-show").addEventListener("click", () => {
   void place();
 });
 
+/** Whose station this is. Asked for once, and never part of the report. */
+async function owner(keep, said) {
+  try {
+    const got = await fetch("identity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ keep }),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!got.ok) {
+      $("owner-said").textContent = got.status === 409 ? `Not saved: ${await got.text()}.` : "The station did not take that. Try again.";
+      return;
+    }
+    const kept = await got.json();
+    $("owner-call").value = kept.call;
+    $("owner-grid").value = kept.grid;
+    $("owner-height").value = kept.height_m ?? "";
+    $("owner-said").textContent = said;
+  } catch {
+    $("owner-said").textContent = "The station is not answering.";
+  }
+}
+$("owner-save").addEventListener("click", () => {
+  const height = $("owner-height");
+  if (!height.validity.valid) {
+    $("owner-said").textContent = "Not saved: the height is between -450 and 9000 meters.";
+    return;
+  }
+  const height_m = height.value === "" ? null : Number(height.value);
+  void owner({ call: $("owner-call").value, grid: $("owner-grid").value, height_m }, "Saved. The apps hear of it now.");
+});
+$("owner-forget").addEventListener("click", () => void owner({}, "Forgotten here. The apps keep what they took."));
+void owner(null, "");
+
 async function refresh() {
   try {
     const got = await fetch("status.json", { signal: AbortSignal.timeout(3000) });

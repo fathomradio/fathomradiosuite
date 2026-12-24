@@ -51,6 +51,20 @@
         </p>
         <p id="stations-problem" role="alert"></p>
       </section>
+      <section aria-labelledby="owner-title">
+        <h2 id="owner-title">Your station</h2>
+        <p id="owner-why">Kept on this computer and offered to the Fathom apps here, so that you write it once. It goes nowhere else.</p>
+        <div class="fields">
+          <label>Callsign <input id="owner-call" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" /></label>
+          <label>Grid square <input id="owner-grid" autocomplete="off" spellcheck="false" maxlength="6" placeholder="FN31pr" /></label>
+          <label>Height above sea level, m <input id="owner-height" type="number" min="-450" max="9000" step="any" /></label>
+        </div>
+        <p class="buttons">
+          <button id="owner-save" type="button">Save</button>
+          <button id="owner-forget" type="button">Forget all</button>
+        </p>
+        <p id="owner-said" role="status"></p>
+      </section>
       <section id="setup-box" aria-labelledby="setup-title" hidden>
         <h2 id="setup-title">Setup</h2>
         <dl id="setup"></dl>

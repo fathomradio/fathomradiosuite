@@ -72,9 +72,11 @@ impl ApiVersion {
     /// [`SuiteEvent::SwapDials`](crate::SuiteEvent::SwapDials).
     /// 1.27 adds [`VoxArm::by_hand`](crate::VoxArm::by_hand) and
     /// [`VoiceState::takes_hand`](crate::VoiceState::takes_hand).
+    /// 1.28 adds
+    /// [`SuiteEvent::StationIdentity`](crate::SuiteEvent::StationIdentity).
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 27,
+        minor: 28,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -120,6 +122,12 @@ impl ApiVersion {
     pub const DECODER_WANTED: Self = Self {
         major: 1,
         minor: 22,
+    };
+
+    /// The first version that says whose station this is.
+    pub const IDENTITY: Self = Self {
+        major: 1,
+        minor: 28,
     };
 
     /// First version with [`SuiteEvent::RadioKeyed`](crate::SuiteEvent::RadioKeyed).
@@ -828,7 +836,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.27");
+        assert_eq!(current.to_string(), "1.28");
     }
 
     #[test]
