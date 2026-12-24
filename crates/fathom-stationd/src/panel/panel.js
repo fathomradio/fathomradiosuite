@@ -374,6 +374,18 @@ function radios({ radios: list = [] }) {
   if (focus) [...$("radios").querySelectorAll("button")].find((b) => b.dataset.radio === focus)?.focus();
 }
 
+/** The other dial of the radio, when its VFO was named. */
+function second({ second: s, lease }) {
+  $("second-box").hidden = !s;
+  if (!s) return;
+  $("second").textContent = s.freq_hz ? `${dial(s.freq_hz)} ${s.mode ?? ""}`.trim() : "—";
+  const old = s.age_ms != null && s.age_ms > 10000 ? `read ${span(s.age_ms)} ago` : "";
+  $("second-more").textContent = [`Second dial, ${s.vfo}`, s.selected ? "selected on the radio now" : old].filter(Boolean).join(", ");
+  $("swap").disabled = !!lease || !s.freq_hz || !!s.selected;
+  $("second-problem").textContent = s.problem ?? "";
+}
+$("swap").addEventListener("click", () => post("second", { do: "swap" }, "second-problem"));
+
 let setups = [];
 let setupsShown = "";
 
@@ -537,7 +549,7 @@ async function refresh() {
     if (!got.ok) throw new Error(String(got.status));
     const { age_ms, report } = await got.json();
     void place();
-    [tracking, pointing, radios, stations, radio, transmit, rotator, decoders, forwards, events, setup, audio, clock, health, apps].forEach((show) => show(report));
+    [tracking, pointing, radios, stations, radio, second, transmit, rotator, decoders, forwards, events, setup, audio, clock, health, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;
     $("panel").hidden = false;
     if (age_ms > OLD_MS) say("The station has stopped updating. These values are old.", true);

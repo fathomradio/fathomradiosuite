@@ -39,8 +39,9 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.23 | Peer `plugin`, for programs that are not part of the suite; see [Plugins](plugins.md) |
 | 1.24 | `radio_keyed`; see [Tracking lease](#tracking-lease) |
 | 1.25 | `radios` in the diagnostics report; see [Several radios](#several-radios) |
+| 1.26 | `set_second` and `swap_dials`, and `second` in the diagnostics report; see [The second dial](#the-second-dial) |
 
-When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`.
+When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, and with 1.26 `second: None`.
 
 ## Event identity
 
@@ -508,6 +509,22 @@ A station does not start under a name that is in use, or with a radio control ad
 **What this cannot do.** It knows of keys that apps ask a station for on this computer, by this user. A microphone, a foot switch, a straight key, a program that keys by itself and a station on another computer go past it. It does not see a split that was set on the radio itself. Two transmitters near each other can damage a receiver or an amplifier: use a hardware interlock and band filters as well.
 
 From 1.25 the diagnostics report has `radios`, one for each: `name`, `this` for the radio of the station that reports, `state` (`off`, `quiet`, `receives`, `transmits` or `unsure`), the dial and mode, `armed`, `together`, `shares`, `follows`, `paused` with the reason, `decoders`, `decoded_ms`, and the loopback addresses `station` and `panel`. The report for support leaves out names and addresses. The files are in `radios` in the user's Fathom data folder, or in `--radios-dir DIR`; another program should read the report and not the files.
+
+## The second dial
+
+`--second-vfo VFOB` (or `VFOA`, `Main`, `Sub`) also reads the other dial of the radio, such as VFO B or a sub receiver. The panel shows it and can swap the two. It is off unless named.
+
+rigctld works on the VFO that is selected. To read the other one the station selects it, and on some radios that moves the transmitter too. Therefore
+
+- it asks the radio first whether it transmits, and leaves it alone then. Only an armed station may ask, so this needs `--arm-tx`. Keying from an app waits until the first VFO is selected again, which takes a few commands;
+- it does not look while an app holds the transmitter or a tracking lease. Otherwise it looks every three seconds, and `age_ms` says how old the reading is;
+- it selects the first VFO again whatever happened. If the radio refuses that, the station neither tunes nor keys until it worked.
+
+A station that is killed in the middle of a look leaves the other VFO selected. Look at the radio after such an end. A hand key pressed in the middle of a look can go out on the other VFO on a radio that couples them. Do not use this option with such a radio while you key by hand.
+
+`FathomRig` profiles that can read VFO B without selecting it do so in passive receive as well.
+
+From 1.26 an app sends `{"type": "set_second", "freq_hz": 7030000, "mode": "CW"}` to move it, with `mode` null to leave the mode, and `{"type": "swap_dials"}` to exchange the two. Swapping uses the radio's own command, `XCHG`, and the station checks that the dials moved. A `fault` says why not. The diagnostics report has `second` with `vfo`, `freq_hz`, `mode`, `selected` when the operator selected it on the radio, `age_ms` and `problem`. Plugins cannot do either.
 
 ## Devices on your network
 

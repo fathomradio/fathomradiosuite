@@ -779,6 +779,11 @@ pub mod fake {
         pub tx_mode: String,
         /// `V` has selected `VFOB`, so `f` and `F` are about the transmit side.
         pub on_b: bool,
+        /// Mode of the other VFO, for `m` and `M` while `on_b`. Empty reads
+        /// as `FM`.
+        pub mode_b: String,
+        /// Refuse this command, such as `V VFOA`.
+        pub refuse: Option<String>,
         /// CTCSS tone of each VFO in tenths of a hertz, and whether it is on.
         pub tones: [(u32, bool); 2],
         /// The radio is keyed by hand.
@@ -885,7 +890,31 @@ pub mod fake {
                     continue;
                 }
                 let mut words = line.split_whitespace();
+                let refused = state.refuse.as_deref() == Some(line.as_str());
                 match (words.next(), words.next()) {
+                    _ if refused => "RPRT -9\n".to_string(),
+                    (Some("G"), Some("XCHG")) => {
+                        let state = &mut *state;
+                        std::mem::swap(&mut state.frequency, &mut state.tx_frequency);
+                        std::mem::swap(&mut state.mode, &mut state.mode_b);
+                        "RPRT 0\n".to_string()
+                    }
+                    (Some("m"), None) if state.on_b => format!(
+                        "{}\n2400\n",
+                        if state.mode_b.is_empty() {
+                            "FM"
+                        } else {
+                            &state.mode_b
+                        }
+                    ),
+                    (Some("M"), Some(mode)) if state.on_b => {
+                        state.mode_b = mode.to_string();
+                        "RPRT 0\n".to_string()
+                    }
+                    (Some("F"), Some(value)) if state.on_b => {
+                        state.tx_frequency = value.parse().unwrap_or(0);
+                        "RPRT 0\n".to_string()
+                    }
                     (Some("T"), Some(value)) => match state.refuse_ptt {
                         Some(code) => format!("RPRT {code}\n"),
                         None => {

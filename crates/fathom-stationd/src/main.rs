@@ -448,6 +448,12 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                 }
                 config.uplink_vfo = vfo;
             }
+            "--second-vfo" => {
+                config.second_vfo = value(&args, &mut index, arg)?;
+                if !["VFOA", "VFOB", "Main", "Sub"].contains(&config.second_vfo.as_str()) {
+                    return Err("--second-vfo is VFOA, VFOB, Main or Sub".into());
+                }
+            }
             "--gateway" => gateway = Some(parse_addr(&value(&args, &mut index, arg)?)?),
             "--gateway-announce" => gateway_announce = true,
             "--gateway-dir" => gateway_dir = Some(value(&args, &mut index, arg)?),
@@ -720,6 +726,10 @@ PTT is not sent, and the rigctl t command is not sent.
   --uplink-vfo VFO     What an app you allow may set to transmit: VFOA, VFOB,
                        Main or Sub. Default VFOB. Needs --arm-tx and a
                        rigctld radio. The app never keys
+  --second-vfo VFO     Read the radio's other dial too, and let you swap the
+                       two: VFOA, VFOB, Main or Sub. Through rigctld it needs
+                       --arm-tx, since the station asks the radio first
+                       whether it transmits. It is never read then
   --gateway ADDR       Let devices you accept see the station from one private
                        address of this computer, such as 192.168.1.20:7320.
                        Off unless this flag is set. Devices never key

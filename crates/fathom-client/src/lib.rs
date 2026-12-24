@@ -31,8 +31,8 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 pub use fathom_ipc::{
-    ApiVersion, CatHealth, ClientReport, DecodeNotice, DecoderState, LeaseReport, Session,
-    StationLink, StationReport, SuiteEvent, SuitePeer,
+    ApiVersion, CatHealth, ChosenRadio, ClientReport, DecodeNotice, DecoderState, LeaseReport,
+    RadioChoices, Session, StationAt, StationLink, StationReport, SuiteEvent, SuitePeer,
 };
 use fathom_rig::Ptt;
 
@@ -81,14 +81,19 @@ impl Identity {
     }
 }
 
-/// Open a session to the station at `addr`.
+/// Open a session to the station at `addr`, which is an address or the radio
+/// that the operator chose ([`StationAt`]).
 ///
 /// # Errors
 ///
-/// `addr` is not loopback. A station that is not running is
+/// `addr` is not loopback. A station that is not running, or is not the one
+/// of the chosen radio, is
 /// [`StationLink::Standalone`], not an error.
-pub fn connect(addr: SocketAddr, who: &Identity) -> io::Result<StationLink> {
-    fathom_ipc::open(&who.options(addr, who.client.clone()))
+pub fn connect(addr: impl Into<StationAt>, who: &Identity) -> io::Result<StationLink> {
+    match addr.into().now() {
+        Ok(addr) => fathom_ipc::open(&who.options(addr, who.client.clone())),
+        Err(reason) => Ok(StationLink::Standalone { reason }),
+    }
 }
 
 /// A transmit lease held from the station.
@@ -108,14 +113,24 @@ impl LeasePtt {
     ///
     /// `addr` is not loopback, the station is not running, it is in
     /// passive receive, another client holds the lease, or it did not answer.
-    pub fn request(addr: SocketAddr, who: &Identity, hold: Duration) -> io::Result<Self> {
+    /// A station of another radio than the chosen one is never asked.
+    pub fn request(at: impl Into<StationAt>, who: &Identity, hold: Duration) -> io::Result<Self> {
         let client = format!("{}-tx", who.client);
+        let not = |reason| io::Error::new(io::ErrorKind::NotConnected, reason);
+        let at = at.into();
+        let addr = at.now().map_err(not)?;
         let mut session = match fathom_ipc::open(&who.options(addr, client.clone()))? {
             StationLink::Live(session) => session,
-            StationLink::Standalone { reason } => {
-                return Err(io::Error::new(io::ErrorKind::NotConnected, reason));
-            }
+            StationLink::Standalone { reason } => return Err(not(reason)),
         };
+        // Asked on the connection that keys: another station may have come to
+        // this address in between.
+        if at.name().is_some() {
+            let report = session.report(ANSWER_TIMEOUT)?;
+            if let Some(problem) = at.problem(&report) {
+                return Err(not(problem));
+            }
+        }
         let (lease, granted) = grant(&mut session, &client, hold)?;
         Ok(Self {
             session,

@@ -303,6 +303,7 @@ mod tests {
             decoders: Vec::new(),
             events: Vec::new(),
             radios: Vec::new(),
+            second: None,
         };
         let shown = view(&report, None);
         assert_eq!((shown.dial_hz, shown.by), (14_025_000, Some("FathomCW")));

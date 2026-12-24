@@ -9,13 +9,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use fathom_ipc::RigSnapshot;
-use fathom_ipc::{SuitePeer, UplinkStep};
+use fathom_ipc::{SecondDial, SuitePeer, UplinkStep};
 use fathom_rig::ptt::Ptt;
 use fathom_rig::rigctld::{Client as RigctldClient, Managed, PttSource};
 use fathom_rig::{
     open as open_rig, qsy_radio, Backend, DynamicHamlib, Kenwood, Link, QsyRadio, XmlRpcCat,
 };
 
+use crate::second::Second;
 use crate::uplink::Uplink;
 use crate::Config;
 
@@ -26,6 +27,7 @@ pub struct Radio {
     snap: RigSnapshot,
     reason: String,
     uplink: Uplink,
+    second: Second,
 }
 
 enum Kind {
@@ -52,8 +54,12 @@ impl Radio {
     pub fn open(config: &Config) -> io::Result<Self> {
         check_vfo(&config.uplink_vfo)
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+        if let Some(why) = no_second(config) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, why));
+        }
         let mut radio = Self::open_kind(config)?;
         radio.uplink = Uplink::new(&config.uplink_vfo);
+        radio.second = Second::new(&config.second_vfo);
         Ok(radio)
     }
 
@@ -114,6 +120,7 @@ impl Radio {
             },
             reason: reason.to_string(),
             uplink: Uplink::default(),
+            second: Second::default(),
         }
     }
 
@@ -128,6 +135,7 @@ impl Radio {
             },
             reason: name.into(),
             uplink: Uplink::default(),
+            second: Second::default(),
         }
     }
 
@@ -145,6 +153,8 @@ impl Radio {
 
     /// Read the dial and the mode. Does not send PTT or the rigctl `t` command.
     pub fn poll(&mut self) -> Option<RigSnapshot> {
+        // What is selected now may be the other dial.
+        self.come_home().ok()?;
         match &mut self.kind {
             Kind::Shadow => Some(self.snap.clone()),
             Kind::Rigctld { client, managed } => {
@@ -209,6 +219,7 @@ impl Radio {
         if let Some(mode) = mode {
             check_mode(mode)?;
         }
+        self.come_home()?;
         match &mut self.kind {
             Kind::Shadow => {
                 self.snap.freq_hz = freq_hz;
@@ -340,6 +351,7 @@ impl Radio {
         if let Some(hz) = tx_freq_hz {
             check_freq(hz)?;
         }
+        self.come_home()?;
         match &mut self.kind {
             Kind::Shadow => {
                 apply_split(&mut self.snap, enabled, tx_freq_hz);
@@ -396,6 +408,7 @@ impl Radio {
         if let Some(why) = self.no_uplink() {
             return Err(why.into());
         }
+        self.come_home()?;
         let Kind::Rigctld { client, .. } = &mut self.kind else {
             return Err("no radio".into());
         };
@@ -409,6 +422,88 @@ impl Radio {
             Kind::Rigctld { client, .. } if !self.passive => client.ptt().ok(),
             _ => None,
         }
+    }
+
+    /// Select the first VFO again, when a look at the other one left it.
+    fn come_home(&mut self) -> Result<(), String> {
+        match &mut self.kind {
+            Kind::Rigctld { client, .. } if self.second.is_astray() => {
+                self.second.bring_home(client)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// The other dial as it was last read. None when no VFO was named.
+    #[must_use]
+    pub fn second(&self) -> Option<SecondDial> {
+        self.second.report()
+    }
+
+    /// Read the other dial when it is time. Whether it was.
+    pub(crate) fn look_second(&mut self) -> bool {
+        let due = self.second.is_due() && !self.uplink.is_set();
+        if due {
+            match &mut self.kind {
+                // Kept for the report.
+                Kind::Rigctld { client, .. } => drop(self.second.look(client)),
+                Kind::Native(radio) => self
+                    .second
+                    .noted(radio.second_dial(None).map_err(|err| err.to_string())),
+                _ => self
+                    .second
+                    .noted(Err("no radio with a second dial is open".into())),
+            }
+        }
+        due
+    }
+
+    /// Set the other dial.
+    ///
+    /// # Errors
+    ///
+    /// None was named, the radio transmits, or it refused.
+    pub(crate) fn set_second(
+        &mut self,
+        hz: u64,
+        mode: Option<&str>,
+    ) -> Result<RigSnapshot, String> {
+        check_freq(hz)?;
+        self.check_second()?;
+        match &mut self.kind {
+            Kind::Rigctld { client, .. } => self.second.set(client, hz, mode)?,
+            Kind::Native(radio) if mode.is_none() => {
+                let hz = radio.second_dial(Some(hz)).map_err(|err| err.to_string())?;
+                self.second.noted(Ok(hz));
+            }
+            _ => return Err("this radio's other dial takes no mode".into()),
+        }
+        Ok(self.snap.clone())
+    }
+
+    /// Exchange the two dials.
+    ///
+    /// # Errors
+    ///
+    /// None was named, the radio transmits, or it cannot.
+    pub(crate) fn swap_dials(&mut self) -> Result<RigSnapshot, String> {
+        self.check_second()?;
+        let Kind::Rigctld { client, .. } = &mut self.kind else {
+            return Err("this radio has no command that swaps its dials".into());
+        };
+        self.second.swap(client)?;
+        self.poll()
+            .ok_or_else(|| "the radio did not answer after the swap".into())
+    }
+
+    fn check_second(&self) -> Result<(), String> {
+        if !self.second.is_on() {
+            return Err("the station was not told about a second dial (--second-vfo)".into());
+        }
+        if self.uplink.is_set() {
+            return Err("the radio's transmit side is lent to an app".into());
+        }
+        Ok(())
     }
 
     /// Whether an uplink still has to be put back.
@@ -447,6 +542,10 @@ impl Radio {
             return Err(io::Error::other(
                 "passive receive does not send PTT or the rigctl t command",
             ));
+        }
+        if on {
+            // It would transmit where the other dial is.
+            self.come_home().map_err(io::Error::other)?;
         }
         match &mut self.kind {
             Kind::Shadow => Ok(()),
@@ -569,16 +668,42 @@ fn check_freq(hz: u64) -> Result<(), String> {
     }
 }
 
+/// Why the second dial in `config` cannot be used.
+pub(crate) fn no_second(config: &Config) -> Option<String> {
+    if config.second_vfo.is_empty() {
+        return None;
+    }
+    if let Err(err) = check_vfo(&config.second_vfo) {
+        return Some(err);
+    }
+    let rigctld = matches!(
+        config.rig.backend,
+        Backend::Rigctld { .. } | Backend::ManagedRigctld(_)
+    );
+    if config.native.is_some() {
+        (config.second_vfo != "VFOB").then(|| "a FathomRig profile reads VFOB only".into())
+    } else if !rigctld {
+        Some("a second dial needs a radio connected through rigctld or a FathomRig profile".into())
+    } else if config.passive_rx {
+        Some(
+            "a second dial needs --arm-tx: rigctld selects the other VFO to read it, so the station has to ask first whether the radio transmits, which passive receive never does"
+                .into(),
+        )
+    } else {
+        None
+    }
+}
+
 /// The VFOs that rigctld knows by name.
 pub(crate) fn check_vfo(vfo: &str) -> Result<(), String> {
     if ["VFOA", "VFOB", "Main", "Sub"].contains(&vfo) {
         Ok(())
     } else {
-        Err(format!("uplink VFO '{vfo}' is not VFOA, VFOB, Main or Sub"))
+        Err(format!("VFO '{vfo}' is not VFOA, VFOB, Main or Sub"))
     }
 }
 
-fn check_mode(mode: &str) -> Result<(), String> {
+pub(crate) fn check_mode(mode: &str) -> Result<(), String> {
     if !mode.is_empty() && mode.chars().all(|ch| ch.is_ascii_alphanumeric()) {
         Ok(())
     } else {
@@ -586,7 +711,7 @@ fn check_mode(mode: &str) -> Result<(), String> {
     }
 }
 
-fn hz_from_f64(freq: f64) -> Option<u64> {
+pub(crate) fn hz_from_f64(freq: f64) -> Option<u64> {
     if freq.is_finite() && freq > 0.0 {
         Some(freq.round() as u64)
     } else {

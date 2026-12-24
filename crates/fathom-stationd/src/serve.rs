@@ -18,8 +18,8 @@ use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms};
 use fathom_ipc::{
     ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, DecodeNotice, DecoderReport,
     DecoderSetup, DecoderState, EventKind, HealthItem, LeaseReport, QsoNotice, QsyRequest,
-    ReleaseReason, RigHub, RigSnapshot, RotatorState, Server, Session, SetupReport, SpotNotice,
-    StationReport, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest,
+    ReleaseReason, RigHub, RigSnapshot, RotatorState, SecondDial, Server, Session, SetupReport,
+    SpotNotice, StationReport, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest,
     TrackingStep, VERSION,
 };
 use fathom_rig::ptt::Ptt;
@@ -194,6 +194,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     let reason = radio.reason().to_string();
     let first_snap = radio.snapshot();
     let no_uplink = radio.no_uplink();
+    let second = radio.second().map(|second| (Instant::now(), second));
     let radio_reason = reason.clone();
     let cat = CatTrack::new(&first_snap.radio);
     let radio = Arc::new(Mutex::new(radio));
@@ -292,6 +293,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 radios,
                 follow,
                 decoded_at: None,
+                second,
             };
             run(server, stop_thread, world);
         })?;
@@ -389,6 +391,8 @@ struct World {
     follow: Option<Follow>,
     /// When a decoder last read a message, by both clocks.
     decoded_at: Option<(Instant, i64)>,
+    /// The radio's other dial, and when it was told.
+    second: Option<(Instant, SecondDial)>,
 }
 
 /// Start following the configured clock reference. A GPS receiver that
@@ -546,6 +550,8 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
             }
         }
         world.tracking.gate.set_keyed(world.view.is_keyed());
+        let busy = world.arbiter.holder().is_some();
+        world.tracking.gate.set_busy(busy);
         for done in world.worker.drain() {
             match done {
                 Done::PollFailed => world.cat.answering = false,
@@ -554,6 +560,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
                     let on = on && world.tracking.gate.lease() != 0;
                     tell_keyed(&mut clients, &mut world, on);
                 }
+                Done::Second(second) => world.second = second.map(|s| (Instant::now(), s)),
                 Done::Polled(snap) => {
                     world.cat.answering = true;
                     world.cat.last_ok = Some(Instant::now());
@@ -567,6 +574,13 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
                 Done::Tracked(outcome) => on_tracked(&mut clients, &mut world, outcome),
                 Done::Restored(outcome) => on_restored(&mut clients, &mut world, outcome),
                 Done::Tuned(outcome) => apply_tune(&mut clients, &mut world, outcome),
+            }
+        }
+        if world.shown.as_ref().is_some_and(|s| s.take_swap()) {
+            if let Err(text) = swap(&mut clients, &mut world) {
+                if let Some((_, second)) = &mut world.second {
+                    second.problem = Some(text);
+                }
             }
         }
         tell_radios(&mut world);
@@ -847,6 +861,18 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                 enabled,
                 tx_freq_hz,
             });
+        }
+        SuiteEvent::SetSecond { freq_hz, mode } => {
+            if let Err(text) = second_is_free(world, freq_hz) {
+                send_one(clients, index, &SuiteEvent::Fault { text });
+                return;
+            }
+            world.worker.send(Job::SetSecond { freq_hz, mode });
+        }
+        SuiteEvent::SwapDials => {
+            if let Err(text) = swap(clients, world) {
+                send_one(clients, index, &SuiteEvent::Fault { text });
+            }
         }
         SuiteEvent::PttRequest { client, hold_ms } => {
             if client.is_empty() || client != clients[index].id {
@@ -1332,6 +1358,12 @@ fn report(clients: &[Client], world: &World) -> StationReport {
             .collect(),
         events: world.journal.newest(now),
         radios: world.radios.as_ref().map(Radios::seen).unwrap_or_default(),
+        second: world.second.clone().map(|(told, second)| SecondDial {
+            age_ms: second
+                .age_ms
+                .map(|age| age.saturating_add(millis(now.saturating_duration_since(told)))),
+            ..second
+        }),
     }
 }
 
@@ -1410,6 +1442,36 @@ fn refuse_move(index: usize, clients: &mut [Client], world: &World, hz: u64) -> 
     };
     send_one(clients, index, &SuiteEvent::Fault { text });
     true
+}
+
+/// Whether the radio's other dial may be moved to `hz` now.
+fn second_is_free(world: &World, hz: u64) -> Result<(), String> {
+    if world.second.is_none() {
+        return Err("the station was not told about a second dial (--second-vfo)".into());
+    }
+    if world.arbiter.holder().is_some() || world.view.is_keyed() {
+        return Err("the transmitter is in use".into());
+    }
+    if world.tracking.loan().is_some_and(|l| l.granted) || world.restoring {
+        return Err("the radio is lent to an app that follows a satellite".into());
+    }
+    // With split it may be where the radio transmits.
+    match &world.radios {
+        Some(radios) => radios.moving(hz),
+        None => Ok(()),
+    }
+}
+
+/// Exchange the two dials, for an app or from the panel.
+fn swap(clients: &mut [Client], world: &mut World) -> Result<(), String> {
+    let to = world.second.as_ref().map_or(0, |(_, s)| s.freq_hz);
+    if world.second.is_some() && to == 0 {
+        return Err("the second dial has not been read yet".into());
+    }
+    second_is_free(world, to)?;
+    taken_over(clients, world);
+    world.worker.send(Job::Swap);
+    Ok(())
 }
 
 /// Let the other radios know what this one does.

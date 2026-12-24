@@ -9,11 +9,12 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
 
+use fathom_client::{Identity, LeasePtt};
 use fathom_ipc::{
     open, ChosenRadio, ConnectOptions, RadioReport, RadioState, ReleaseReason, Session,
     StationLink, SuiteEvent, SuitePeer,
 };
-use fathom_rig::ptt::FakePtt;
+use fathom_rig::ptt::{FakePtt, Ptt};
 use fathom_rig::rigctld::fake::FakeRigctld;
 use fathom_rig::{Backend, RigOptions};
 use fathom_stationd::radios::{change_radio, list_radios, RadiosChange};
@@ -525,6 +526,20 @@ fn an_app_keeps_to_the_radio_that_was_chosen() {
     let second = Radio::start(&folder.0, "Second", 7_030_000, |_| ());
     until("it is found", || app.station() == Ok(second.station.addr()));
     assert_eq!(open().addr(), second.station.addr());
+
+    // Keying goes to the chosen one, or nowhere.
+    let app = Arc::new(app);
+    let who = Identity::new(SuitePeer::FathomCw, "cw", "0.1.0");
+    let lease = || LeasePtt::request(Arc::clone(&app), &who, Duration::from_secs(5));
+    let mut key = lease().unwrap();
+    key.set(true).unwrap();
+    until("the second one is keyed", || second.ptt.is_keyed());
+    assert!(!main.ptt.is_keyed() && !third.ptt.is_keyed());
+    drop(key);
+    until("it is unkeyed", || !second.ptt.is_keyed());
+    drop(second);
+    assert!(lease().is_err());
+    assert!(!main.ptt.is_keyed() && !third.ptt.is_keyed());
 
     app.choose(None).unwrap();
     assert_eq!(app.station(), Ok(usual));

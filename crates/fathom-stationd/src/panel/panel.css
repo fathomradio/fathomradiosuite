@@ -23,6 +23,7 @@ main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 2
 main[hidden] { display: none; }
 section { padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .wide { grid-column: 1 / -1; overflow-x: auto; }
+.dial.after { margin-top: 16px; font-size: 1.25rem; }
 .dial { margin: 0 0 8px; font: 600 1.75rem/1.2 "IBM Plex Mono", ui-monospace, monospace; overflow-wrap: anywhere; }
 .old { color: var(--muted); }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
@@ -49,6 +50,8 @@ td { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 :is(#radios, #setups) button { padding: 8px 12px; }
 #setups { grid-template-columns: 1fr auto; }
 #setups:empty { display: none; }
+#second-more { margin: 0 0 8px; color: var(--muted); }
+#second-problem:empty { margin: 0; }
 @media (max-width: 40rem) {
   :is(#radios, #setups), :is(#radios, #setups) li { grid-template-columns: 1fr; }
   :is(#radios, #setups) .buttons { justify-content: flex-start; }

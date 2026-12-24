@@ -9,7 +9,9 @@
 //! lease and refuses every new one until the operator allows them again.
 //! It can start another station from a saved setup, never armed, and stop this
 //! one, which unkeys first.
-//! Nothing here can key the radio, tune it or open an audio device. It binds to loopback and answers only a request addressed to loopback, so a
+//! It can exchange the radio's two dials when the operator named the second.
+//! Nothing else here tunes, and nothing can key the radio or open an audio
+//! device. It binds to loopback and answers only a request addressed to loopback, so a
 //! website that points its own name at this computer gets nothing, and an
 //! answer must come from this page itself.
 
@@ -59,6 +61,8 @@ pub(crate) struct Board {
     radios: OnceLock<RadiosBoard>,
     /// The operator's saved setups.
     setups: OnceLock<PathBuf>,
+    /// The operator wants the radio's two dials exchanged.
+    swap: AtomicBool,
     /// The operator pressed Follow again, or Pause.
     follow: Mutex<Option<bool>>,
 }
@@ -150,6 +154,20 @@ struct Start {
     setup: String,
 }
 
+/// Exchange the radio's two dials.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Exchange {
+    #[serde(rename = "do")]
+    _wants: Exchanging,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Exchanging {
+    Swap,
+}
+
 /// Stop this station.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -173,6 +191,11 @@ impl Board {
     /// Let the page change the list of radios.
     pub(crate) fn follow_radios(&self, radios: RadiosBoard) {
         let _ = self.radios.set(radios);
+    }
+
+    /// Whether Swap was pressed.
+    pub(crate) fn take_swap(&self) -> bool {
+        self.swap.swap(false, Ordering::SeqCst)
     }
 
     /// Whether the operator wants to follow, when that was pressed.
@@ -426,6 +449,15 @@ fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Repl
             Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
         };
     }
+    if path == "/second" {
+        return match serde_json::from_str::<Exchange>(body) {
+            Ok(_) => {
+                shared.swap.store(true, Ordering::SeqCst);
+                ("204 No Content", text, String::new(), "")
+            }
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
+    }
     if path == "/follow" {
         return match serde_json::from_str::<Link>(body) {
             Ok(link) => {
@@ -463,7 +495,7 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
         Some(host),
         "POST",
         "/tracking" | "/transmit" | "/point" | "/position" | "/radios" | "/follow" | "/start"
-        | "/quit",
+        | "/quit" | "/second",
     ) = (host, method, path)
     {
         take(head, path, sent, host, shared)

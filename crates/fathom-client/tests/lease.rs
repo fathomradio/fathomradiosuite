@@ -56,7 +56,7 @@ fn a_missing_station_is_standalone_and_grants_nothing() {
 #[test]
 fn a_public_address_is_refused() {
     let me = who(SuitePeer::FathomDigital, "digital");
-    let public = "192.0.2.1:7311".parse().unwrap();
+    let public: std::net::SocketAddr = "192.0.2.1:7311".parse().unwrap();
     assert!(connect(public, &me).is_err());
     assert!(LeasePtt::request(public, &me, Duration::from_secs(5)).is_err());
 }

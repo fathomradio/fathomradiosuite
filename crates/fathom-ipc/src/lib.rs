@@ -30,11 +30,12 @@ mod voice;
 mod wanted;
 pub mod wsjtx;
 
-pub use choice::{report_of, ChosenRadio, RadioChoice, RadioChoices};
+pub use choice::{report_of, ChosenRadio, RadioChoice, RadioChoices, StationAt};
 pub use decode::{DecodeNotice, DecoderSetup, DecoderState};
 pub use diag::{
     ApiVersion, CatHealth, ClientReport, ClockReport, ClockSource, DecoderReport, EventKind,
-    ForwardReport, LeaseReport, RadioReport, RadioState, SetupReport, StationEvent, StationReport,
+    ForwardReport, LeaseReport, RadioReport, RadioState, SecondDial, SetupReport, StationEvent,
+    StationReport,
 };
 pub use event::{derived_event_id, new_event_id, utc_now_ms};
 pub use frame::{decode_frame, encode_frame, Decoder, FRAME_HEADER};
@@ -435,6 +436,16 @@ pub enum SuiteEvent {
         /// What happened.
         activity: ActivityNotice,
     },
+    /// Set the radio's other dial, which the station was told about with
+    /// `--second-vfo`. The first one stays selected. API 1.26.
+    SetSecond {
+        /// Hertz.
+        freq_hz: u64,
+        /// Mode token. None leaves it.
+        mode: Option<String>,
+    },
+    /// Exchange the radio's two dials. API 1.26.
+    SwapDials,
     /// Whether the radio says that it transmits, whoever keyed it. Only while
     /// a tracking lease lasts on an armed station, and at most half a second
     /// late. API 1.24.

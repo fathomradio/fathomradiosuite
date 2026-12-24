@@ -67,9 +67,12 @@ impl ApiVersion {
     /// 1.23 adds the peer [`SuitePeer::Plugin`].
     /// 1.24 adds [`SuiteEvent::RadioKeyed`](crate::SuiteEvent::RadioKeyed).
     /// 1.25 adds [`StationReport::radios`].
+    /// 1.26 adds [`StationReport::second`],
+    /// [`SuiteEvent::SetSecond`](crate::SuiteEvent::SetSecond) and
+    /// [`SuiteEvent::SwapDials`](crate::SuiteEvent::SwapDials).
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 25,
+        minor: 26,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -169,6 +172,12 @@ impl ApiVersion {
     pub const GRID: Self = Self {
         major: 1,
         minor: 18,
+    };
+
+    /// The first version with the radio's second dial.
+    pub const SECOND: Self = Self {
+        major: 1,
+        minor: 26,
     };
 
     /// `major.minor`.
@@ -330,6 +339,33 @@ pub struct StationReport {
     /// joined none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub radios: Vec<RadioReport>,
+    /// The radio's other dial. Absent before 1.26 and when the station was
+    /// not told about one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second: Option<SecondDial>,
+}
+
+/// The other dial of the radio (station API 1.26), such as VFO B or the sub
+/// receiver.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecondDial {
+    /// Its VFO, as the operator named it.
+    pub vfo: String,
+    /// Zero until it was read.
+    pub freq_hz: u64,
+    /// Empty when the radio does not tell it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mode: String,
+    /// The operator selected it on the radio, so the first dial is this one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub selected: bool,
+    /// How long ago it was read, in milliseconds. It is not read while the
+    /// radio transmits or an app holds the transmitter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub age_ms: Option<u64>,
+    /// Why it cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// What one of several radios does (station API 1.25).
@@ -774,6 +810,11 @@ mod tests {
                 panel: Some("127.0.0.1:7319".parse().unwrap()),
                 ..RadioReport::default()
             }],
+            second: Some(SecondDial {
+                vfo: "VFOB".into(),
+                freq_hz: 7_030_000,
+                ..SecondDial::default()
+            }),
         }
     }
 
@@ -785,7 +826,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.25");
+        assert_eq!(current.to_string(), "1.26");
     }
 
     #[test]

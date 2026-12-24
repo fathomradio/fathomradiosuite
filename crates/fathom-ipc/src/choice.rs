@@ -10,7 +10,7 @@
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -55,6 +55,11 @@ pub struct ChosenRadio {
 
 fn same(a: &str, b: &str) -> bool {
     a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+/// Whether the station that gave this list is the one of `name`.
+fn is_this(radios: &[RadioReport], name: &str) -> bool {
+    radios.iter().any(|r| r.this && same(&r.name, name))
 }
 
 /// Ask the station at `addr` for its report. None when nothing answers, or it
@@ -124,6 +129,12 @@ impl ChosenRadio {
             .clone()
     }
 
+    /// The name of the chosen radio. None is the usual station.
+    #[must_use]
+    pub fn name(&self) -> Option<String> {
+        self.choice().map(|c| c.name)
+    }
+
     /// Where the chosen radio's station was last, without asking it.
     #[must_use]
     pub fn addr(&self) -> SocketAddr {
@@ -152,7 +163,7 @@ impl ChosenRadio {
             None if choice.station == self.usual => return Err(gone()),
             None => is_it(self.usual).ok_or_else(gone)?,
         };
-        if radios.iter().any(|r| r.this && same(&r.name, &choice.name)) {
+        if is_this(&radios, &choice.name) {
             return Ok(choice.station);
         }
         // Another one answers. It knows where the chosen one is now.
@@ -162,8 +173,7 @@ impl ChosenRadio {
             .and_then(|r| r.station)
             .filter(|at| *at != choice.station && at.ip().is_loopback())
             .ok_or_else(gone)?;
-        let is_there = is_it(now)
-            .is_some_and(|radios| radios.iter().any(|r| r.this && same(&r.name, &choice.name)));
+        let is_there = is_it(now).is_some_and(|radios| is_this(&radios, &choice.name));
         if !is_there {
             return Err(gone());
         }
@@ -244,5 +254,57 @@ impl ChosenRadio {
         }
         *now = choice;
         Ok(())
+    }
+}
+
+/// Which station a part of an app talks to: always the one at an address, or
+/// the one of the radio that the operator chose, as it is at that moment.
+#[derive(Clone, Debug)]
+pub enum StationAt {
+    /// Always this one.
+    Fixed(SocketAddr),
+    /// The one of the chosen radio.
+    Chosen(Arc<ChosenRadio>),
+}
+
+impl From<SocketAddr> for StationAt {
+    fn from(addr: SocketAddr) -> Self {
+        Self::Fixed(addr)
+    }
+}
+
+impl From<Arc<ChosenRadio>> for StationAt {
+    fn from(radio: Arc<ChosenRadio>) -> Self {
+        Self::Chosen(radio)
+    }
+}
+
+impl StationAt {
+    /// Where to connect now. Ask again for each connection.
+    ///
+    /// # Errors
+    ///
+    /// See [`ChosenRadio::station`].
+    pub fn now(&self) -> Result<SocketAddr, String> {
+        match self {
+            Self::Fixed(addr) => Ok(*addr),
+            Self::Chosen(radio) => radio.station(),
+        }
+    }
+
+    /// The chosen radio. A session that was opened for another one ends.
+    #[must_use]
+    pub fn name(&self) -> Option<String> {
+        match self {
+            Self::Fixed(_) => None,
+            Self::Chosen(radio) => radio.name(),
+        }
+    }
+
+    /// Why the station that sent `report` is not the one of the chosen radio.
+    #[must_use]
+    pub fn problem(&self, report: &StationReport) -> Option<String> {
+        let name = self.name()?;
+        (!is_this(&report.radios, &name)).then(|| format!("this is not the station of {name}"))
     }
 }

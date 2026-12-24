@@ -24,6 +24,8 @@ pub(crate) struct Gate {
     turn: AtomicU64,
     /// The transmitter is keyed, or is about to be.
     keyed: AtomicBool,
+    /// An app holds the transmitter or a lease.
+    busy: AtomicBool,
 }
 
 impl Gate {
@@ -43,6 +45,15 @@ impl Gate {
     /// Whether this lease may tune now.
     pub(crate) fn may_tune(&self, lease: u64) -> bool {
         self.lent_to(lease) && !self.keyed.load(Ordering::SeqCst)
+    }
+
+    /// Whether the radio's other dial has to wait.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.busy.load(Ordering::SeqCst) || self.is_keyed() || self.lease() != 0
+    }
+
+    pub(crate) fn set_busy(&self, busy: bool) {
+        self.busy.store(busy, Ordering::SeqCst);
     }
 
     pub(crate) fn is_keyed(&self) -> bool {

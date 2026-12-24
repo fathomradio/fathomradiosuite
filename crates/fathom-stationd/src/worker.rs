@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fathom_ipc::{DialStep, RigSnapshot, TrackingStep, UplinkStep};
+use fathom_ipc::{DialStep, RigSnapshot, SecondDial, TrackingStep, UplinkStep};
 use fathom_rig::BAND_MEMORY_SETTLE;
 
 use crate::radio::Radio;
@@ -48,6 +48,15 @@ pub enum Job {
         /// Where the radio is to transmit.
         uplink: Option<UplinkStep>,
     },
+    /// Set the radio's other dial.
+    SetSecond {
+        /// Hertz.
+        freq_hz: u64,
+        /// Mode token.
+        mode: Option<String>,
+    },
+    /// Exchange the two dials.
+    Swap,
     /// The lease is over: put back what the radio had for transmitting.
     RestoreUplink,
     /// Turn split on or off.
@@ -76,6 +85,8 @@ pub enum Done {
     /// The transmit side is as it was before the lease, or could not be put
     /// back.
     Restored(Result<RigSnapshot, String>),
+    /// The other dial was read or set.
+    Second(Option<SecondDial>),
     /// A tuning request finished.
     Tuned(Result<RigSnapshot, String>),
 }
@@ -161,9 +172,13 @@ fn run(
                 }
             }
             Ok(job) => {
-                let outcome = {
+                let (outcome, second) = {
                     let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
-                    match job {
+                    let outcome = match job {
+                        Job::SetSecond { freq_hz, mode } => {
+                            radio.set_second(freq_hz, mode.as_deref())
+                        }
+                        Job::Swap => radio.swap_dials(),
                         Job::SetDial {
                             freq_hz,
                             mode,
@@ -177,9 +192,12 @@ fn run(
                             tx_freq_hz,
                         } => radio.set_split(enabled, tx_freq_hz),
                         Job::Track { .. } | Job::RestoreUplink => unreachable!("handled above"),
-                    }
+                    };
+                    (outcome, radio.second())
                 };
-                if done.send(Done::Tuned(outcome)).is_err() {
+                if done.send(Done::Second(second)).is_err()
+                    || done.send(Done::Tuned(outcome)).is_err()
+                {
                     return;
                 }
             }
@@ -217,17 +235,17 @@ fn run(
             }
         }
         if Instant::now() >= next_poll {
-            let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
-            let polled = radio.poll();
+            let mut held = radio.lock().unwrap_or_else(PoisonError::into_inner);
+            let polled = held.poll();
             let lease = gate.lease();
             if polled.is_some() && lease != 0 && lease != silent_lease {
-                match radio.transmits() {
+                match held.transmits() {
                     Some(on) if done.send(Done::Transmits(on)).is_err() => return,
                     Some(_) => {}
                     None => silent_lease = lease,
                 }
             }
-            drop(radio);
+            drop(held);
             let sent = match polled {
                 Some(snap) => done.send(Done::Polled(snap)),
                 None => done.send(Done::PollFailed),
@@ -236,6 +254,12 @@ fn run(
                 return;
             }
             next_poll = Instant::now() + every;
+            if !gate.is_busy() && restoring.is_none() {
+                let mut held = radio.lock().unwrap_or_else(PoisonError::into_inner);
+                if held.look_second() && done.send(Done::Second(held.second())).is_err() {
+                    return;
+                }
+            }
         }
     }
 }

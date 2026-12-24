@@ -28,6 +28,7 @@ mod pointing;
 mod radio;
 pub mod radios;
 mod rotator;
+mod second;
 mod serve;
 pub mod setups;
 mod signal;
@@ -95,6 +96,10 @@ pub struct Config {
     /// The VFO that an app may set for the uplink, as Hamlib names it. It
     /// must not be the one that receives.
     pub uplink_vfo: String,
+    /// The VFO of the radio's other dial, which is read as well. Empty for
+    /// none. A radio on rigctld needs an armed station for it, because the
+    /// station has to ask first whether the radio transmits.
+    pub second_vfo: String,
     /// Let paired devices on a private network see the station, and tune it
     /// when the operator allows one. `None` opens nothing.
     pub gateway: Option<fathom_gateway::Options>,
@@ -149,6 +154,7 @@ impl Default for Config {
             panel: None,
             rotator: None,
             uplink_vfo: "VFOB".into(),
+            second_vfo: String::new(),
             gateway: None,
             radios: None,
             setups: None,

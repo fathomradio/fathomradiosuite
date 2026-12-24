@@ -224,13 +224,13 @@ fn write_tone(client: &mut Client, tone: Tone) -> Result<(), String> {
     set(client, &format!("U TONE {}", u8::from(tone.on)))
 }
 
-fn vfo(client: &mut Client) -> Result<String, String> {
+pub(crate) fn vfo(client: &mut Client) -> Result<String, String> {
     let line = client.command("v", 1).map_err(text)?;
     Ok(line[0].trim().to_string())
 }
 
 /// Hamlib has two names for each side.
-fn same_vfo(a: &str, b: &str) -> bool {
+pub(crate) fn same_vfo(a: &str, b: &str) -> bool {
     let side = |vfo: &str| match vfo {
         "Main" | "MainA" | "VFOA" => "a",
         "Sub" | "SubA" | "VFOB" => "b",
@@ -239,11 +239,11 @@ fn same_vfo(a: &str, b: &str) -> bool {
     a == b || (!side(a).is_empty() && side(a) == side(b))
 }
 
-fn set(client: &mut Client, command: &str) -> Result<(), String> {
+pub(crate) fn set(client: &mut Client, command: &str) -> Result<(), String> {
     client.command(command, 1).map(|_| ()).map_err(text)
 }
 
 #[allow(clippy::needless_pass_by_value)]
-fn text(err: std::io::Error) -> String {
+pub(crate) fn text(err: std::io::Error) -> String {
     err.to_string()
 }

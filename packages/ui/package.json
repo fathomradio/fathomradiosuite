@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./manual": "./src/manual.ts",
+    "./radios": "./src/radios.ts",
     "./support": "./src/support.ts"
   },
   "scripts": {
