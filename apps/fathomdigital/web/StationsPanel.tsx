@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
 import { Button, cn } from "@fathom/ui"
-import { buildStationList, clampView, DEFAULT_DISPLAY, describeLocalTime, DisplayPanel, fitView, formatAge, formatBearing, formatDistance, inspectCell, MapView, parseDisplay, placeAt, project, projectionChoiceId, projectionChoices, ProjectionSwitch, toLocator, WHOLE_MAP, type LatLon, type MapDisplay, type StationRow } from "@fathom/map"
+import { buildStationList, clampView, DEFAULT_DISPLAY, describeLocalTime, DisplayPanel, fitView, formatAge, formatBearing, formatDistance, inspectCell, MapControls, MapView, parseDisplay, placeAt, project, projectionChoiceId, projectionChoices, ProjectionSwitch, toLocator, WHOLE_MAP, type LatLon, type MapDisplay, type StationRow } from "@fathom/map"
 
 import { FIELD } from "./Layer.tsx"
 import { Picture } from "./pictures.tsx"
@@ -33,6 +33,8 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
   const [view, setView] = useState(WHOLE_MAP)
   const projection = projectionChoices(home).find((c) => c.id === settings.mapProjection)?.projection ?? { kind: "mercator" as const }
   const [display, setDisplay] = useState(readDisplay)
+  /** The controls lie over the map and let it show through. */
+  const [overMap, setOverMap] = useState(false)
   const wanted = find.trim().toUpperCase()
   const shown = useMemo(
     () => recent(stations, settings.mapMinutes, now).filter(([, s]) => !wanted || `${s.name} ${s.reported_by ?? ""} ${summary(s)}`.toUpperCase().includes(wanted)).reverse(),
@@ -75,6 +77,18 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
       </dl>
     </div>
   )
+  const controls = (
+    <>
+      <ProjectionSwitch projection={projection} home={home} onChange={(p) => {
+        onSettings({ mapProjection: projectionChoiceId(p) })
+        setView(WHOLE_MAP)
+      }} />
+      <DisplayPanel display={display} home={!!home} distanceUnit={unit} layers={{ aprs: "Stations" }} onChange={(d) => {
+        setDisplay(d)
+        localStorage.setItem(DISPLAY_KEY, JSON.stringify(d))
+      }} />
+    </>
+  )
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -91,25 +105,22 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
         <span role="status" className="ml-auto text-xs text-muted">{shown.length} of {stations.size}</span>
       </div>
       <div className="grid gap-4 min-[900px]:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0">
+        <div className={cn("relative min-w-0", overMap && "min-h-96")}>
+          {overMap && <MapControls onClose={() => setOverMap(false)}>{controls}</MapControls>}
           <MapView
             className="mx-auto w-full max-w-[70vh]" label="Map of packet stations" rows={rows} projection={projection} home={home} distanceUnit={unit} picture={(row) => <Picture name={stations.get(row.observation.sourceId)?.place?.symbol_name ?? null} />} display={display} utc={new Date(now)} view={view} onViewChange={setView}
             onInspectCell={setSquare} cellPrecision={precision}
             selectedKey={selected === undefined ? undefined : byKey.get(selected)?.key} onSelect={(row) => setSelected(row.observation.sourceId)}
           />
-          <details className="text-sm">
-            <summary className="cursor-pointer text-muted">Display</summary>
-            <div className="flex flex-col gap-3 pt-2">
-              <ProjectionSwitch projection={projection} home={home} onChange={(p) => {
-                onSettings({ mapProjection: projectionChoiceId(p) })
-                setView(WHOLE_MAP)
-              }} />
-              <DisplayPanel display={display} home={!!home} distanceUnit={unit} layers={{ aprs: "Stations" }} onChange={(d) => {
-                setDisplay(d)
-                localStorage.setItem(DISPLAY_KEY, JSON.stringify(d))
-              }} />
-            </div>
-          </details>
+          {!overMap && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-muted">Display</summary>
+              <div className="flex flex-col gap-3 pt-2">
+                <Button size="sm" variant="ghost" className="self-start" onClick={() => setOverMap(true)}>Put over the map</Button>
+                {controls}
+              </div>
+            </details>
+          )}
           {!home && <p className="pt-2 text-xs text-muted">Set your grid under Messages to see range and bearing.</p>}
         </div>
         <div className="flex min-w-0 flex-col gap-3">

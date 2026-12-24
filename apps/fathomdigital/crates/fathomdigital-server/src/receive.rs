@@ -1099,6 +1099,12 @@ pub struct Receiver {
     thread: Option<JoinHandle<()>>,
 }
 
+/// Audio that waits while a finder looks closely at a new signal. On a busy
+/// computer that can take a second (see the `load` example).
+const HELD_MS: u32 = 4_000;
+/// The same for the station's stream, in its blocks.
+const HELD_BLOCKS: usize = 256;
+
 impl Receiver {
     /// Open `source` and pass what is heard to `sink`, ending with
     /// [`Heard::Ended`].
@@ -1387,7 +1393,7 @@ impl Run {
     }
 
     fn device(&mut self, name: Option<&str>, ear: &mut Ear, sink: Sink<'_>) -> Result<(), String> {
-        let ring = Arc::new(SpscRing::new(samples_for(SampleRate::HZ_48K, 1_000)));
+        let ring = Arc::new(SpscRing::new(samples_for(SampleRate::HZ_48K, HELD_MS)));
         let stream = open_input(name, Arc::clone(&ring)).map_err(|e| e.to_string())?;
         let rate =
             SampleRate::new(stream.format().sample_rate_hz).ok_or("the device has no rate")?;
@@ -1423,7 +1429,8 @@ impl Run {
         if !addr.ip().is_loopback() {
             return Err(format!("{addr} is not on this computer"));
         }
-        let request = StreamRequest::new("FathomDigital", Payload::Audio);
+        let mut request = StreamRequest::new("FathomDigital", Payload::Audio);
+        request.queue_blocks = HELD_BLOCKS;
         let mut client = StreamClient::connect(addr, &request, CONNECT_TIMEOUT)
             .map_err(|e| format!("no receive stream at {addr}: {e}"))?;
         let rate =
@@ -1555,6 +1562,18 @@ fn test_mode(reading: &Reading) -> String {
         Reading::Fax { .. } => "wefax",
     };
     mode.into()
+}
+
+/// The made-up signals that **Test signals** plays for `reading`, once, and
+/// their rate.
+///
+/// # Errors
+///
+/// The mode has no encoder.
+pub fn test_signal(reading: &Reading) -> Result<(Vec<f32>, SampleRate), ModeError> {
+    let mode = test_mode(reading);
+    let rate = test_rate(&mode);
+    Ok((test_audio(&mode, rate)?, rate))
 }
 
 /// Made-up signals to be played over and over.

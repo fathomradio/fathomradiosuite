@@ -154,6 +154,20 @@ In simulated white noise half of the messages are read at âˆ’21.3 dB (FT8) and â
 
 `ax25_fcs` is the ISO-HDLC CRC used by AX.25, little-endian on the wire. A frame that already carries its FCS checks as `0x0F47`.
 
+## Cost of listening
+
+`cargo run --release -p fathomdigital-server --example load -- 60` gives each mode its own test signals, heavy noise and silence in the blocks of 50 ms that the app uses, and prints processor time, the longest block and memory. A second number adds busy threads. On one x86_64 cloud core at 2.3 GHz, for 60 s of audio each:
+
+| Mode | Of one core, at most | Longest block | The same beside 4 busy threads on 4 cores |
+| --- | ---: | ---: | ---: |
+| Every PSK signal, with three signals | 3.5% | 138 ms | 227 ms |
+| Every RTTY signal, with three signals | 12.6% | 364 ms | 513 ms |
+| SSTV, in noise | 1.9% | 11 ms | 26 ms |
+| Packet 9600, at 48 kHz | 0.9% | 1 ms | 5 ms |
+| All others | under 0.6% | under 5 ms | under 5 ms |
+
+The process stayed under 15 MB. The finders read the last seconds again whenever they look for new signals, so one block can take longer than it lasts. During the first measurement, beside a compiler, one took 968 ms. The buffer for a sound card therefore holds 4 s, and the station is asked for its longest queue. This adds no delay, since a reader that keeps up empties it at once. FT8 and FT4 are measured above. Raspberry Pi 5 is not tested.
+
 Nominal bandwidths in the catalog are waterfall placeholders. The roadmap says when a real tone table replaces them.
 
 ## Packet receive
