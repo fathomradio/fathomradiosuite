@@ -316,7 +316,24 @@ fn the_page_lists_decoders_and_what_happened() {
         timeout: Duration::from_secs(2),
     });
     wait(addr, "/status.json", |body| body.contains("app_joined"));
-    drop(link);
+    let Ok(StationLink::Live(mut session)) = link else {
+        panic!("not connected")
+    };
+    let activity = fathom_ipc::ActivityNotice {
+        event_id: "upload-1".into(),
+        kind: "upload".into(),
+        state: "failed".into(),
+        text: "K1ABD was not taken".into(),
+        utc_ms: 1,
+        source: "fathomcw".into(),
+        ..fathom_ipc::ActivityNotice::default()
+    };
+    session.send(&SuiteEvent::Activity { activity }).unwrap();
+    let seen = wait(addr, "/status.json", |body| {
+        body.contains("activity_failed")
+    });
+    assert!(seen.contains("K1ABD was not taken"), "{seen}");
+    drop(session);
     let seen = wait(addr, "/status.json", |body| body.contains("app_left"));
     assert!(
         seen.find("app_left") < seen.find("app_joined"),
@@ -329,7 +346,7 @@ fn the_page_lists_decoders_and_what_happened() {
     // A report for support has the kinds and no names.
     let (_, red) = get(addr, "/report.json");
     assert!(
-        red.contains("decoder_gone") && !red.contains("K1ABC"),
+        red.contains("decoder_gone") && !red.contains("K1AB"),
         "{red}"
     );
 }

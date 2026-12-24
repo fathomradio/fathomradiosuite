@@ -8,16 +8,26 @@
 use std::collections::VecDeque;
 use std::time::Instant;
 
-use fathom_ipc::{EventKind, StationEvent, StationReport, SuitePeer};
+use fathom_ipc::{ActivityNotice, EventKind, StationEvent, StationReport, SuitePeer};
 
 /// Changes that are kept.
 const KEEP: usize = 100;
+/// How many of them may be lines of apps, so that these leave room for what
+/// the station itself has to say.
+const KEEP_LINES: usize = 50;
 
 #[derive(Default)]
 pub(crate) struct Journal {
     last: Option<StationReport>,
     /// Newest first.
-    events: VecDeque<(Instant, StationEvent)>,
+    events: VecDeque<Entry>,
+}
+
+struct Entry {
+    at: Instant,
+    /// The app and `event_id` of a line that an app sent.
+    line: Option<String>,
+    what: StationEvent,
 }
 
 impl Journal {
@@ -25,10 +35,10 @@ impl Journal {
     pub(crate) fn newest(&self, now: Instant) -> Vec<StationEvent> {
         self.events
             .iter()
-            .map(|(at, event)| StationEvent {
-                ago_ms: u64::try_from(now.saturating_duration_since(*at).as_millis())
+            .map(|e| StationEvent {
+                ago_ms: u64::try_from(now.saturating_duration_since(e.at).as_millis())
                     .unwrap_or(u64::MAX),
-                ..event.clone()
+                ..e.what.clone()
             })
             .collect()
     }
@@ -147,6 +157,35 @@ impl Journal {
         }
     }
 
+    /// Note the line of an app. A later one with the same `event_id` takes
+    /// the place of the earlier one, and the same one again is no news.
+    pub(crate) fn line(&mut self, at: Instant, peer: SuitePeer, notice: &ActivityNotice) {
+        let id = format!("{} {}", peer.as_str(), notice.event_id);
+        let kind = match notice.state.as_str() {
+            "failed" | "problem" => EventKind::ActivityFailed,
+            _ => EventKind::Activity,
+        };
+        let there = self
+            .events
+            .iter()
+            .position(|e| e.line.as_ref() == Some(&id));
+        if there.is_some_and(|n| {
+            self.events[n].what.kind == kind && self.events[n].what.name == notice.text
+        }) {
+            return;
+        }
+        let lines = self.events.iter().filter(|e| e.line.is_some()).count();
+        let gone = there.or_else(|| {
+            let oldest = self.events.iter().rposition(|e| e.line.is_some());
+            oldest.filter(|_| lines >= KEEP_LINES)
+        });
+        if let Some(n) = gone {
+            self.events.remove(n);
+        }
+        self.note(at, kind, Some(peer), &notice.text);
+        self.events[0].line = Some(id);
+    }
+
     pub(crate) fn note(
         &mut self,
         at: Instant,
@@ -155,15 +194,16 @@ impl Journal {
         name: &str,
     ) {
         self.events.truncate(KEEP - 1);
-        self.events.push_front((
+        self.events.push_front(Entry {
             at,
-            StationEvent {
+            line: None,
+            what: StationEvent {
                 kind,
                 ago_ms: 0,
                 peer,
                 name: name.to_string(),
             },
-        ));
+        });
     }
 }
 
@@ -174,4 +214,63 @@ fn stale(report: &StationReport) -> bool {
 fn peer_of(report: &StationReport, client: &str) -> Option<SuitePeer> {
     let known = report.clients.iter().find(|c| c.client == client);
     known.map(|c| c.peer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(id: &str, state: &str, text: &str) -> ActivityNotice {
+        ActivityNotice {
+            event_id: id.into(),
+            kind: "upload".into(),
+            state: state.into(),
+            text: text.into(),
+            utc_ms: 1,
+            source: "fathomlogger".into(),
+            ..ActivityNotice::default()
+        }
+    }
+
+    #[test]
+    fn a_later_line_takes_the_place_of_the_earlier_one() {
+        let (mut journal, now) = (Journal::default(), Instant::now());
+        let logger = SuitePeer::FathomLogger;
+        journal.line(now, logger, &line("a", "started", "Sending 3 contacts"));
+        journal.line(now, logger, &line("b", "alert", "K1ABC is on 20 m"));
+        journal.line(now, logger, &line("a", "failed", "No answer"));
+        journal.line(now, logger, &line("a", "failed", "No answer"));
+        // Another app can use the same ID for something of its own.
+        journal.line(now, SuitePeer::FathomDigital, &line("a", "done", "Saved"));
+        let seen: Vec<_> = journal
+            .newest(now)
+            .into_iter()
+            .map(|e| (e.kind, e.name))
+            .collect();
+        let (good, bad) = (EventKind::Activity, EventKind::ActivityFailed);
+        assert_eq!(
+            seen,
+            [
+                (good, "Saved".to_string()),
+                (bad, "No answer".into()),
+                (good, "K1ABC is on 20 m".into())
+            ]
+        );
+    }
+
+    #[test]
+    fn many_lines_leave_what_the_station_says() {
+        let (mut journal, now) = (Journal::default(), Instant::now());
+        journal.note(now, EventKind::RadioLost, None, "");
+        for n in 0..200 {
+            let id = n.to_string();
+            journal.line(now, SuitePeer::FathomLogger, &line(&id, "alert", &id));
+        }
+        let all = journal.newest(now);
+        assert_eq!(all.len(), KEEP_LINES + 1);
+        assert_eq!(
+            (all[0].name.as_str(), all[KEEP_LINES].kind),
+            ("199", EventKind::RadioLost)
+        );
+    }
 }

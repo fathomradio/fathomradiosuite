@@ -271,10 +271,12 @@ const EVENTS = {
   radio_in_the_way: (_, why) => `Did not transmit: ${why}`,
   antenna_turns: () => "The antenna turns",
   antenna_stopped: () => "The antenna stopped",
+  activity: (who, line) => `${who}: ${line}`,
+  activity_failed: (who, line) => `${who}: ${line}`,
 };
-const BAD = ["radio_in_the_way", "radio_lost", "watchdog", "transmit_stopped", "audio_fault", "clock_lost", "copies_failed"];
+const BAD = ["radio_in_the_way", "radio_lost", "watchdog", "transmit_stopped", "audio_fault", "clock_lost", "copies_failed", "activity_failed"];
 /** What takes back each of these. Stopping the transmitter is the operator's own doing. */
-const MENDS = { radio_lost: "radio_back", clock_lost: "clock_back", watchdog: null, audio_fault: null, copies_failed: null };
+const MENDS = { radio_lost: "radio_back", clock_lost: "clock_back", watchdog: null, audio_fault: null, copies_failed: null, activity_failed: null };
 let told = "";
 /** Problems up to this moment were seen, or were there before the page was opened. */
 let seenAt = Date.now();

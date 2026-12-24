@@ -66,6 +66,28 @@ export const states = (): readonly Region[] => inner().regions
 /** Every border once, as lines: those of the countries, or of the states and provinces. */
 export const borders = (of: "countries" | "states"): readonly LatLon[][] => (of === "countries" ? land() : inner()).arcs
 
+/**
+ * The edge around regions taken together, without the borders between them.
+ * The cut that the date line makes through one is no edge.
+ */
+export function edgeAround(regions: readonly Region[]): LatLon[][] {
+  const key = (p: LatLon) => `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`
+  const both = (a: LatLon, b: LatLon) => [key(a), key(b)].sort().join(" ")
+  const sides = new Map<string, number>()
+  const pairs = regions.flatMap(({ rings }) => rings.map((ring) => ring.map((b, i) => [ring.at(i - 1)!, b] as const)))
+  for (const [a, b] of pairs.flat()) sides.set(both(a, b), (sides.get(both(a, b)) ?? 0) + 1)
+  const lines: LatLon[][] = []
+  for (const ring of pairs) {
+    let line: LatLon[] | undefined
+    for (const [a, b] of ring) {
+      if (sides.get(both(a, b)) !== 1 || (Math.abs(a.lon) === 180 && a.lon === b.lon)) line = undefined
+      else if (line) line.push(b)
+      else lines.push((line = [a, b]))
+    }
+  }
+  return lines
+}
+
 /** Whether a position is inside a region. */
 export function isInside({ rings }: Region, { lat, lon }: LatLon): boolean {
   let inside = false

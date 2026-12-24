@@ -74,10 +74,11 @@ impl ApiVersion {
     /// [`VoiceState::takes_hand`](crate::VoiceState::takes_hand).
     /// 1.28 adds
     /// [`SuiteEvent::StationIdentity`](crate::SuiteEvent::StationIdentity).
-    /// 1.29 adds [`StationReport::extras`].
+    /// 1.29 adds [`StationReport::extras`]. 1.30 adds
+    /// [`EventKind::Activity`] and [`EventKind::ActivityFailed`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 29,
+        minor: 30,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -536,6 +537,11 @@ pub enum EventKind {
     AntennaTurns,
     /// It stopped.
     AntennaStopped,
+    /// An app sent an `activity` line, such as an upload or an alert (API
+    /// 1.30). The line is in `name`.
+    Activity,
+    /// The same for something that failed (API 1.30).
+    ActivityFailed,
     /// Something a newer station knows.
     #[default]
     #[serde(other)]
@@ -552,7 +558,8 @@ pub struct StationEvent {
     /// The app, when it is about one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub peer: Option<SuitePeer>,
-    /// The decoder program or destination, when it is about one.
+    /// The decoder program or destination, when it is about one, or the line
+    /// of an app.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
 }
@@ -874,7 +881,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.29");
+        assert_eq!(current.to_string(), "1.30");
     }
 
     #[test]

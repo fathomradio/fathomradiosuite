@@ -172,5 +172,16 @@ show("COUNTRIES", *build(land, 0, 0))
 show("STATES", *build(inner, 6, 400))
 print("/** Standard time in 2012, in minutes from UTC, in North America. */")
 show("OFFSETS", *build(old, 6, 400))
+SHORT = {"Africa": "AF", "Antarctica": "AN", "Asia": "AS", "Europe": "EU", "North America": "NA", "Oceania": "OC", "South America": "SA"}
+parts = {}
+for f in json.load(open(countries))["features"]:
+    p = f["properties"]
+    if p["CONTINENT"] in SHORT:
+        parts.setdefault(SHORT[p["CONTINENT"]], []).append(code_of(p) or p["NAME_LONG"])
+print("/** The countries of each continent by their code, or by their name when they have none. */")
+print("export const CONTINENTS: Readonly<Record<string, readonly string[]>> = {")
+for name in sorted(parts):
+    print(f"  {name}: {json.dumps(sorted(parts[name]), ensure_ascii=False)},")
+print("}")
 print("/** Zone, latitude, longitude and countries of its principal place. */")
 print("export const ZONES =\n  " + json.dumps(";".join(rows)))

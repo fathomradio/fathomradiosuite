@@ -35,6 +35,14 @@ const GROUP_PX = 14
 /** Decimals of those units, fine enough for the closest view. */
 const DIGITS = 4
 
+/** An area to outline, such as whom a CQ is for. */
+export interface OutlinedArea {
+  title: string
+  edge: readonly (readonly LatLon[])[]
+  /** CSS colour. */
+  color: string
+}
+
 /** One region and how to paint it. */
 export interface PaintedRegion {
   region: Region
@@ -72,6 +80,8 @@ export interface MapViewProps {
    * say the status there too. Keep the array between renders.
    */
   regions?: readonly PaintedRegion[]
+  /** Areas drawn as an outline only, over the cells and under the stations. */
+  areas?: readonly OutlinedArea[]
   /** Maidenhead cells from `buildCells`, drawn under the pins. */
   cells?: readonly CellState[]
   /** Cell colours, fill opacity and grid-line opacity, each set on its own. */
@@ -124,6 +134,7 @@ interface Cursor {
 }
 
 const NO_REGIONS: readonly PaintedRegion[] = []
+const NO_AREAS: readonly OutlinedArea[] = []
 
 /**
  * Offline SVG map: bundled coastlines, graticule, Maidenhead fields, twilight shading, range
@@ -144,6 +155,7 @@ export function MapView({
   display,
   moon: plainMoon = false,
   regions = NO_REGIONS,
+  areas = NO_AREAS,
   cells = [],
   cellStyle: plainCells = DEFAULT_CELL_STYLE,
   onInspectCell,
@@ -213,6 +225,11 @@ export function MapView({
           .join(""),
       })),
     [projection, regions],
+  )
+
+  const outlined = useMemo(
+    () => areas.map(({ edge, ...area }) => ({ ...area, d: edge.map((line) => toPathData(projectLine(projection, line), S, DIGITS)).join("") })),
+    [projection, areas],
   )
 
   const shade = useMemo(() => {
@@ -433,6 +450,13 @@ export function MapView({
             const cell = parseLocator(toLocator(row.location.position, ((display?.cells.precision ?? 4) / 2) as 1 | 2 | 3))
             return cell ? <path key={`square:${row.key}`} vectorEffect="non-scaling-stroke" d={line(boxOutline(cell.bounds, 0.5)) + "Z"} stroke={pinColor(row.observation, pins)} strokeOpacity={0.6} fill={pinColor(row.observation, pins)} fillOpacity={0.08} pointerEvents="none" /> : null
           }) : null}
+          {outlined.map((a) => (
+            <g key={`area:${a.title}`} data-area={a.title} stroke={a.color} pointerEvents="none">
+              <title>{a.title}</title>
+              <path vectorEffect="non-scaling-stroke" d={a.d} strokeWidth={6} strokeOpacity={0.25} />
+              <path vectorEffect="non-scaling-stroke" d={a.d} strokeWidth={1.5} />
+            </g>
+          ))}
           {traffic.map(({ key, kind, estimated, title, runs }) => {
             const { dash, moving } = display!.lines[kind]
             const head = arrowHead(runs.at(-1) ?? [], (8 * px) / S)

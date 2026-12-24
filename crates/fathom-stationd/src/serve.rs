@@ -1267,7 +1267,12 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
             ),
         },
         SuiteEvent::Activity { ref activity } => match activity.problem() {
-            None => broadcast_since(clients, &event, ApiVersion::ACTIVITY),
+            None => {
+                if let Some(peer) = clients[index].peer {
+                    world.journal.line(Instant::now(), peer, activity);
+                }
+                broadcast_since(clients, &event, ApiVersion::ACTIVITY);
+            }
             Some(text) => send_one(
                 clients,
                 index,

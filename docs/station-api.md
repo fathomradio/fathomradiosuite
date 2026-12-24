@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.29`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.30`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -43,6 +43,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.27 | `by_hand` and `talk` in `vox_arm`, and `by_hand` and `takes_hand` in `voice_state`; see [Voice sending](#voice-sending) |
 | 1.28 | `station_identity`, the operator's callsign, grid and height; see [Station identity](#station-identity) |
 | 1.29 | `extras` in the diagnostics report; see [More of the radio](#more-of-the-radio) |
+| 1.30 | `activity` and `activity_failed` among the `events` of the diagnostics report; see [Activity](#activity) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, and with 1.29 `extras: None`.
 
@@ -288,12 +289,12 @@ This never keys the radio. The station needs `--arm-tx`, because it asks the rad
 
 ## Activity
 
-From 1.10 an app can add a line to the station's history with `{"type": "activity", "activity": {...}}`, such as a file that arrived or a recording that was made. The station relays it to 1.10 clients and keeps nothing. FathomLogger keeps the history.
+From 1.10 an app can add a line to the station's history with `{"type": "activity", "activity": {...}}`, such as a file that arrived or a recording that was made. The station relays it to 1.10 clients. From 1.30 it also shows the last 50 among the changes on its panel, with the app that sent each, until it stops. A `state` of `failed` or `problem` marks one as a problem. FathomLogger keeps the history.
 
 | Field | Meaning |
 | --- | --- |
 | `event_id` | Identity, required. A later notice with the same id replaces the earlier one |
-| `kind` | `transfer`, `message`, `recording`, `radio` or another short lowercase word |
+| `kind` | `transfer`, `message`, `recording`, `radio`, `upload`, `alert` or another short lowercase word |
 | `state` | How it stands, such as `started`, `verified` or `stopped` |
 | `text` | A short line for the operator, at most 200 characters. Never the contents of a message or file |
 | `call` | The other station. Absent when there is none |
