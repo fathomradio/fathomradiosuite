@@ -6,6 +6,27 @@ Add input coverage in stage 2, demodulation and scans in stage 3, and routed aud
 
 These are acceptance requirements. Check a row only after all listed behaviors and its applicable compatibility cases in the suite tracker pass. Record a test, supported platforms and any remaining limits in the tracking issue. A simulation alone cannot establish live service or hardware support.
 
+## Where the open rows stand
+
+Sorted on 2026-12-24. The rows below have the details.
+
+| State | Rows | Count |
+| --- | --- | ---: |
+| Done | none | 0 |
+| Built, waits for a check with real equipment or services ([#31](https://github.com/fathomradio/fathomsdr/issues/31)) | R005, R006, R008, R009, R010, R013 | 6 |
+| To build | R004 | 1 |
+| Waits for a document, data, a license or a decision | R002, R003, R011, R012, R001, R007 | 6 |
+
+**To build**
+
+- R004: one program for several radios, and overload marks on a live scope.
+
+**Waits for a document**
+
+- R002, R003, R011, R012: real receivers, which need either the Boost license (on hold since 2026-12-24) or an independent description of `rtl_tcp`.
+- R001: descriptions of raw tuner streams and network receivers.
+- R007: a description of C-QUAM AM stereo.
+
 ## Radio inputs and control
 
 - [ ] **R001** Connect network I/Q servers, receiver control endpoints and raw tuner streams. Configure source, host, port, device, rate and reconnect status and detect occupied or missing devices. Progress: I/Q comes in from a sound input chosen by name, at a rate it offers, with losses and an unplugged device told. Its centre can follow the dial of the station's radio. Open: a real radio (#31), network servers, and raw tuner streams, which wait for a published description.

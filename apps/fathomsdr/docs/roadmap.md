@@ -2,6 +2,16 @@
 
 [Suite planning](https://github.com/fathomradio/fathom/issues/26) · [FathomMap](https://github.com/fathomradio/fathom/issues/27) · [Architecture](architecture.md)
 
+## Where things stand
+
+On 2026-12-24.
+
+- **To build:** one program for several radios, and overload marks on a live scope (R004).
+- **On hold:** real receivers through SoapySDR, because the Boost license is not allowed. The other way, `rtl_tcp`, waits for an independent description ([#2](https://github.com/fathomradio/fathomsdr/issues/2)).
+- **Waits for a published description:** C-QUAM AM stereo, and network receivers.
+- **Decided against:** tagged artist and title in RDS (RadioText+).
+- **Needs receivers and stations:** [#31](https://github.com/fathomradio/fathomsdr/issues/31).
+
 ## 1. Offline foundation
 
 [Workspace and contracts](https://github.com/fathomradio/fathomsdr/issues/1) provide a pure receiver planner and an offline CLI. Check exact edge fits, guards, signed offsets and rejection of a whole plan when one channel is invalid. Keep these checks independent of hardware and network access.
