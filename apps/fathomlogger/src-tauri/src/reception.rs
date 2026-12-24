@@ -165,6 +165,43 @@ fn report(has: &HashMap<String, String>, now_ms: i64) -> Option<Heard> {
     })
 }
 
+/// Who heard the operator, and where.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeardWhere {
+    pub reporter: String,
+    pub grid: String,
+    pub db: Option<i32>,
+    pub freq_hz: u64,
+    pub band: String,
+    pub mode: String,
+    pub at_ms: i64,
+}
+
+/// Read back from what [`report`] wrote. A report from another source has no
+/// place, and one without a place is no use on a map.
+pub fn heard_where(heard: &Heard) -> Option<HeardWhere> {
+    if heard.source != SOURCE {
+        return None;
+    }
+    let parts = || heard.comment.split(", ");
+    let grid = parts().find_map(|p| p.strip_prefix("heard in "))?;
+    Some(HeardWhere {
+        reporter: heard.reporter.clone(),
+        grid: Grid::parse(grid).ok()?.as_str().to_string(),
+        db: parts().find_map(|p| p.strip_suffix(" dB")?.parse().ok()),
+        freq_hz: heard.freq_hz,
+        band: heard
+            .band()
+            .map_or_else(String::new, |b| b.as_adif().into()),
+        mode: heard
+            .mode
+            .as_ref()
+            .map_or_else(String::new, |m| m.as_adif().into()),
+        at_ms: heard.last_ms,
+    })
+}
+
 /// `name="value"` pairs, by name in lower case. The page also shows values
 /// without quotes.
 fn attributes(tag: &str) -> HashMap<String, String> {
@@ -224,6 +261,17 @@ mod tests {
             (14_075_211, "heard in FN31")
         );
         assert_eq!(found[0].mode, Some(Mode::parse("FT8")));
+        let at = heard_where(&found[0]).unwrap();
+        assert_eq!(
+            (at.grid.as_str(), at.db, at.mode.as_str()),
+            ("FN31PR", Some(-12), "FT8")
+        );
+        assert_eq!(heard_where(&found[1]).unwrap().db, None);
+        let elsewhere = Heard {
+            source: "cluster".into(),
+            ..found[0].clone()
+        };
+        assert_eq!(heard_where(&elsewhere), None);
         let text = answer();
         assert!(read(&text[..text.len() - 40], NOW)
             .unwrap_err()

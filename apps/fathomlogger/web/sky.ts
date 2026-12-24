@@ -6,7 +6,17 @@ import type { Aurora, SkyScales, SpaceWeather } from "./api.ts"
 
 type PaintedRegion = NonNullable<MapViewProps["regions"]>[number]
 
-export type SkyChoice = { weather: boolean; aurora: boolean }
+export type SkyChoice = {
+  weather: boolean
+  aurora: boolean
+  /** How strongly the aurora is drawn. 1 is the usual. */
+  strength: number
+  sun: boolean
+  sunView: string
+}
+/** The wavelengths of the solar telescope, in ångströms. */
+export const SUN_VIEWS = ["094", "131", "171", "195", "284", "304"]
+export const STRENGTHS = { min: 0.25, max: 2, step: 0.25 }
 export const SKY_EVERY_MS = 30 * 60_000
 
 const KEY = "fathomlogger.sky"
@@ -20,10 +30,10 @@ const read = (store: Store, key: string): Record<string, unknown> | null => {
     return null
   }
 }
-/** Both are off until the operator turns them on. */
+/** All are off until the operator turns them on. */
 export function readSky(store: Store = localStorage): SkyChoice {
   const v = read(store, KEY)
-  return { weather: v?.weather === true, aurora: v?.aurora === true }
+  return { weather: v?.weather === true, aurora: v?.aurora === true, strength: typeof v?.strength === "number" ? Math.min(STRENGTHS.max, Math.max(STRENGTHS.min, v.strength)) : 1, sun: v?.sun === true, sunView: SUN_VIEWS.find((s) => s === v?.sunView) ?? "195" }
 }
 export const saveSky = (choice: SkyChoice, store: Store = localStorage) => store.setItem(KEY, JSON.stringify(choice))
 
@@ -89,7 +99,7 @@ const band = (n: number) => (AURORA[n + 1] ? `${AURORA[n]!.from} to ${AURORA[n +
 export const AURORA_OLD_MS = 2 * 3_600_000
 
 /** The aurora as areas for the map. */
-export function auroraRegions(a: Aurora | null, now: number): PaintedRegion[] {
+export function auroraRegions(a: Aurora | null, now: number, strength = 1): PaintedRegion[] {
   if (!a || now - Date.parse(a.at) > AURORA_OLD_MS) return []
   return AURORA.flatMap(({ color, opacity }, level) => {
     const rings = a.strips.filter(([l]) => l === level).flatMap(([, lat, west, east]) => {
@@ -99,7 +109,7 @@ export function auroraRegions(a: Aurora | null, now: number): PaintedRegion[] {
       for (let at = west - 0.5; at < east + 0.5; at += 15) parts.push(boxOutline({ ...box, west: Math.max(-180, at), east: Math.min(180, east + 0.5, at + 15) }, 3))
       return parts
     })
-    return rings.length ? [{ region: { code: `aurora-${level}`, name: "Aurora", rings }, title: `Aurora overhead: ${band(level)} likely`, color, opacity }] : []
+    return rings.length ? [{ region: { code: `aurora-${level}`, name: "Aurora", rings }, title: `Aurora overhead: ${band(level)} likely`, color, opacity: opacity * strength }] : []
   })
 }
 export const auroraLegend = AURORA.map((a, n) => ({ color: a.color, text: band(n) }))

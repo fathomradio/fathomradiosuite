@@ -472,6 +472,18 @@ pub(crate) fn read_up_to(
     sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
     most: u64,
 ) -> Result<Answer, String> {
+    let (status, bytes) = bytes_up_to(sent, most)?;
+    Ok(Answer {
+        status,
+        text: String::from_utf8_lossy(&bytes).into_owned(),
+    })
+}
+
+/// The code of the answer and what it holds, as it came.
+pub(crate) fn bytes_up_to(
+    sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    most: u64,
+) -> Result<(u16, Vec<u8>), String> {
     let answer = sent.map_err(not_reached)?;
     let status = answer.status().as_u16();
     let mut bytes = Vec::new();
@@ -481,10 +493,7 @@ pub(crate) fn read_up_to(
         .take(most)
         .read_to_end(&mut bytes)
         .map_err(|e| format!("stopped answering: {e}"))?;
-    Ok(Answer {
-        status,
-        text: String::from_utf8_lossy(&bytes).into_owned(),
-    })
+    Ok((status, bytes))
 }
 
 /// A service's words, short enough and safe to show.

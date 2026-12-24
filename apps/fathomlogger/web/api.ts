@@ -719,6 +719,9 @@ export type SpaceWeather = {
   fetchedMs: number
 }
 /** Strips of level 0 to 2: level, latitude, first and last longitude. */
+export type HeardWhere = { reporter: string; grid: string; db: number | null; freqHz: number; band: string; mode: string; atMs: number }
+/** The picture is a data address, and says itself when it was taken. */
+export type Sun = { view: string; picture: string; fetchedMs: number }
 export type Aurora = { at: string; strips: [level: number, lat: number, west: number, east: number][]; fetchedMs: number }
 
 export interface Backend {
@@ -918,8 +921,12 @@ export interface Backend {
   /** Ask NOAA, or give its last answer while that is new. */
   spaceWeather(): Promise<SpaceWeather>
   aurora(): Promise<Aurora>
+  /** The newest picture of the sun at one of the wavelengths of `SUN_VIEWS`. */
+  sun(view: string): Promise<Sun>
   /** Who heard `call` in the last hour, each with the band, from the kept reports. */
   heardMe(call: string): Promise<[string, string][]>
+  /** Who heard `call` in the last minutes and where, newest first, from the kept reports. */
+  heardWhere(call: string, minutes: number): Promise<HeardWhere[]>
   phones(): Promise<PhoneView[]>
   /** Stations at parks from the park site, on or off. */
   setParks(on: boolean): Promise<void>
@@ -1193,7 +1200,9 @@ async function tauriBackend(): Promise<Backend> {
     fetchReception: (call, side) => invoke("fetch_reception", { call, side }),
     spaceWeather: () => invoke("space_weather"),
     aurora: () => invoke("aurora"),
+    sun: (view) => invoke("sun", { view }),
     heardMe: (call) => invoke("heard_me", { call }),
+    heardWhere: (call, minutes) => invoke("heard_where", { call, minutes }),
     phones: () => invoke("phones"),
     setParks: (on) => invoke("set_parks", { on }),
     parksFeed: () => invoke("parks_feed"),

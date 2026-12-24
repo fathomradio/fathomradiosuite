@@ -998,6 +998,18 @@ fn heard_me(
     desk.heard_me(&call, desk::now_ms() - 3_600_000)
 }
 
+/// Who heard `call` in the last so many minutes, a day at most, from the kept
+/// reports.
+#[tauri::command(async)]
+fn heard_where(
+    desk: State<'_, Arc<Desk>>,
+    call: String,
+    minutes: u32,
+) -> Result<Vec<reception::HeardWhere>, String> {
+    let since = desk::now_ms() - i64::from(minutes.min(1_440)) * 60_000;
+    desk.heard_where(&call, since)
+}
+
 /// The names the operator's own lists have for parks and summits.
 #[tauri::command(async)]
 fn place_names(
@@ -1294,6 +1306,11 @@ fn space_weather(sky: State<'_, sky::Sky>) -> Result<sky::Weather, String> {
 #[tauri::command(async)]
 fn aurora(sky: State<'_, sky::Sky>) -> Result<sky::Aurora, String> {
     sky.aurora()
+}
+
+#[tauri::command(async)]
+fn sun(sky: State<'_, sky::Sky>, view: String) -> Result<sky::Sun, String> {
+    sky.sun(&view)
 }
 
 #[tauri::command]
@@ -2063,7 +2080,9 @@ fn main() {
             set_offline,
             space_weather,
             aurora,
+            sun,
             heard_me,
+            heard_where,
             place_names,
             lists,
             phones,

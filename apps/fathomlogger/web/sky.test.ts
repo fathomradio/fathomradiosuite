@@ -7,6 +7,7 @@ const quiet: SpaceWeather = {
   flux: 151, sunspots: null, day: "2026-01-02", aIndex: 48, issued: null, kp: [{ from: "2026-01-02T21:00:00Z", kp: 4.33 }],
   now: { day: "2026-01-03", r: 0, s: 0, g: 0 }, next: [{ day: "2026-01-04", r: null, s: null, g: 0 }], problems: [], fetchedMs: Date.parse("2026-01-03T00:30:00Z"),
 }
+const OFF = { weather: false, aurora: false, strength: 1, sun: false, sunView: "195" }
 const NOW = quiet.fetchedMs + 60_000
 const store = () => {
   const all = new Map<string, string>()
@@ -32,12 +33,12 @@ test("a storm is one from Kp 5 or on NOAA's scale", () => {
 
 test("both are off at first, and the last answer stays for later", () => {
   const s = store()
-  assert.deepEqual([readSky(s), lastWeather(s)], [{ weather: false, aurora: false }, null])
-  saveSky({ weather: true, aurora: false }, s)
+  assert.deepEqual([readSky(s), lastWeather(s)], [OFF, null])
+  saveSky({ ...OFF, weather: true, strength: 1.5, sunView: "304" }, s)
   keepWeather(quiet, s)
-  assert.deepEqual([readSky(s).weather, lastWeather(s)], [true, quiet])
-  for (const bad of ["{", "7", "null", "[]", '{"weather":"yes"}']) {
-    assert.deepEqual(readSky({ ...s, getItem: () => bad }), { weather: false, aurora: false })
+  assert.deepEqual([readSky(s), lastWeather(s)], [{ ...OFF, weather: true, strength: 1.5, sunView: "304" }, quiet])
+  for (const bad of ["{", "7", "null", "[]", '{"weather":"yes","strength":"2","sunView":"../1"}']) {
+    assert.deepEqual(readSky({ ...s, getItem: () => bad }), OFF)
     assert.equal(lastWeather({ ...s, getItem: () => bad }), null)
   }
 })

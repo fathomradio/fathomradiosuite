@@ -14,7 +14,7 @@ export const FROM_PLACE = "grid of the park or summit"
 /** A summit goes over a park, and a park over any other spot. */
 const rankOf = (spot: Pick<SpotRow, "activations">) => (spot.activations.some((a) => a.program === "SOTA") ? 3 : spot.activations.length ? 2 : 1)
 
-export function logMap(contacts: Row[], spots: SpotRow[], sources: QslSource[], grid: string | null | undefined, now: number, own?: string | null, tuned: (spot: SpotRow) => boolean = () => false) {
+export function logMap(contacts: Row[], spots: SpotRow[], sources: QslSource[], grid: string | null | undefined, now: number, own?: string | null, tuned: (spot: SpotRow) => boolean = () => false, more: MapObservation[] = []) {
   const home = grid ? parseLocator(grid)?.center : undefined
   const observations: MapObservation[] = contacts.map(row => {
     const confirmed = row.confirmations?.some(source => sources.includes(source))
@@ -41,5 +41,6 @@ export function logMap(contacts: Row[], spots: SpotRow[], sources: QslSource[], 
       source: [spot.reporter, ...(place ? [FROM_PLACE] : !spot.grid && spot.logGrid ? [FROM_LOG] : []), ...spot.activations.map((a) => a.reference ?? a.program)].join(", "),
     })
   }
+  observations.push(...more)
   return { home, rows: buildStationList(observations, { home, now, freshSeconds: 1800 }) }
 }

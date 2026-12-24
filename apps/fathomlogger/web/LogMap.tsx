@@ -1,7 +1,7 @@
 import { CellCard, clampView, DisplayPanel, fitView, inspectCell, lunarLook, MapControls, MapView, parseLocator, placeAt, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, WHOLE_MAP, type StationRow } from "@fathom/map"
 import { Button } from "@fathom/ui"
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react"
-import type { Aurora, AwardSlots, Backend, Row, QslSource } from "./api.ts"
+import type { Aurora, AwardSlots, Backend, Row, HeardWhere, QslSource, Sun } from "./api.ts"
 import { activationNote } from "./activations.ts"
 import { BANDS } from "./bandmap.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
@@ -11,7 +11,9 @@ import { logMap } from "./map.ts"
 import { cellsOf, projectionFor, readDisplay, readProjection, readViews, saveDisplay, saveProjection, saveViews } from "./mapview.ts"
 import { readRegions, REGION_AWARDS, REGION_STATES, regionCounts, regionRows, regionTitle, saveRegions, type RegionAward, type RegionChoice, type RegionState } from "./regions.ts"
 
-import { ageText, auroraLegend, auroraRegions, keepWeather, lastWeather, outlook, readSky, saveSky, SKY_EVERY_MS, skyFacts, warning, type SkyChoice } from "./sky.ts"
+import { giftRegions, giftsAt, giftText, inSeason, readGifts, saveGifts } from "./gifts.ts"
+import { heardHeat, heardMarks, heardText, HORIZONS, onBand, readHeard, saveHeard, type HeardChoice } from "./heardme.ts"
+import { ageText, auroraLegend, auroraRegions, keepWeather, lastWeather, outlook, readSky, saveSky, SKY_EVERY_MS, skyFacts, STRENGTHS, SUN_VIEWS, warning, type SkyChoice } from "./sky.ts"
 
 type Props = {
   contacts: Row[]
@@ -32,13 +34,13 @@ type Props = {
   /** Each part of an award with its bands, from the whole log. */
   slots: (award: RegionAward, mode: RegionChoice["mode"]) => Promise<AwardSlots>
   /** Asked only while its choice under Display is on. */
-  sky: Pick<Backend, "spaceWeather" | "aurora">
+  sky: Pick<Backend, "spaceWeather" | "aurora" | "sun" | "heardWhere">
   /** Nothing is asked while this is true. */
   offline: boolean
   report: (problem: string) => void
 }
 
-const layers = { worked: "Worked only", confirmed: "Confirmed", spots: "Spots" }
+const layers = { worked: "Worked only", confirmed: "Confirmed", spots: "Spots", heardme: "Heard you" }
 
 const FIELD = "bg-transparent border border-line rounded px-1 py-0.5"
 
@@ -58,7 +60,23 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
   const minute = Math.floor(Date.now() / 60000)
   const utc = useMemo(() => new Date(minute * 60000), [minute])
   const policy = sources.join(",")
-  const data = useMemo(() => logMap(contacts, spots, sources, home, Date.now(), own, (s) => tuned(s as RosterRow)), [contacts, spots, policy, home, own, minute, tuned])
+  const [heardOn, setHeardOn] = useState(readHeard)
+  const [reports, setReports] = useState<HeardWhere[]>([])
+  useEffect(() => {
+    if (!heardOn.show || !own) return setReports([])
+    let live = true
+    sky.heardWhere(own, heardOn.minutes).then((all) => live && setReports(all), (e) => live && report(String(e)))
+    return () => { live = false }
+  }, [!heardOn.show, heardOn.minutes, own, minute, sky])
+  const heardMe = useMemo(() => onBand(reports, heardOn.band), [reports, heardOn.band])
+  const marks = useMemo(() => (heardOn.show === "stations" ? heardMarks(heardMe) : []), [heardOn.show, heardMe])
+  const heat = useMemo(() => (heardOn.show === "heat" ? heardHeat(heardMe) : []), [heardOn.show, heardMe])
+  const chooseHeard = (part: Partial<HeardChoice>) => {
+    const next = { ...heardOn, ...part }
+    setHeardOn(next)
+    saveHeard(next)
+  }
+  const data = useMemo(() => logMap(contacts, spots, sources, home, Date.now(), own, (s) => tuned(s as RosterRow), marks), [contacts, spots, policy, home, own, minute, tuned, marks])
   // Only spots of one entity are joined. A log contact has its grid cell.
   const entities = useMemo(() => new Map(spots.map((s) => [spotKey(s), s.entity ?? undefined])), [spots])
   const entityOf = useCallback(({ observation: o }: StationRow) => (o.layer === "spots" ? entities.get(o.sourceId) : undefined), [entities])
@@ -89,14 +107,28 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
     return () => { live = false }
     // Counted again when the log changes.
   }, [regions.award, regions.mode, contacts])
+  const [giftsOn, setGiftsOn] = useState(readGifts)
+  const season = inSeason(minute * 60_000)
+  // Every ten seconds, while it is shown.
+  const [tick, setTick] = useState(Date.now)
+  useEffect(() => {
+    if (!giftsOn || !season) return
+    setTick(Date.now())
+    const every = setInterval(() => setTick(Date.now()), 10_000)
+    return () => clearInterval(every)
+  }, [giftsOn, season])
+  const gifts = useMemo(() => (giftsOn && season ? giftsAt(tick) : null), [giftsOn, season, tick])
+  const sleigh = useMemo(() => (gifts ? giftRegions(gifts) : []), [gifts])
   const [skyOn, setSkyOn] = useState(readSky)
   const [weather, setWeather] = useState(lastWeather)
   const [aurora, setAurora] = useState<Aurora | null>(null)
-  const [skyProblem, setSkyProblem] = useState({ weather: "", aurora: "" })
+  const [skyProblem, setSkyProblem] = useState({ weather: "", aurora: "", sun: "" })
+  const [sun, setSun] = useState<Sun | null>(null)
+  const [sunBig, setSunBig] = useState(false)
   useEffect(() => {
-    if (offline || (!skyOn.weather && !skyOn.aurora)) return
+    if (offline || (!skyOn.weather && !skyOn.aurora && !skyOn.sun)) return
     let live = true
-    const ask = <T,>(part: keyof SkyChoice, of: () => Promise<T>, take: (got: T) => void) => {
+    const ask = <T,>(part: "weather" | "aurora" | "sun", of: () => Promise<T>, take: (got: T) => void) => {
       if (!skyOn[part]) return
       const said = (text: string) => live && setSkyProblem((p) => ({ ...p, [part]: text }))
       of().then((got) => { if (live) { take(got); said("") } }, (e) => said(String(e)))
@@ -104,22 +136,24 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
     const both = () => {
       ask("weather", sky.spaceWeather, (w) => { setWeather(w); keepWeather(w) })
       ask("aurora", sky.aurora, setAurora)
+      ask("sun", () => sky.sun(skyOn.sunView), setSun)
     }
     both()
     const every = setInterval(both, SKY_EVERY_MS)
     return () => { live = false; clearInterval(every) }
-  }, [skyOn, sky, offline])
+    // The strength is no reason to ask.
+  }, [skyOn.weather, skyOn.aurora, skyOn.sun, skyOn.sunView, sky, offline])
   const chooseSky = (part: Partial<SkyChoice>) => {
     const next = { ...skyOn, ...part }
     setSkyOn(next)
     saveSky(next)
   }
-  const lights = useMemo(() => auroraRegions(skyOn.aurora ? aurora : null, minute * 60_000), [skyOn.aurora, aurora, minute])
+  const lights = useMemo(() => auroraRegions(skyOn.aurora ? aurora : null, minute * 60_000, skyOn.strength), [skyOn.aurora, skyOn.strength, aurora, minute])
   const colored = useMemo(() => regionRows(regions, list), [regions, list])
   const regionColor: Record<RegionState, string> = { needed: NEEDED, worked: display.cells.colors.worked, confirmed: display.cells.colors.confirmed }
   const painted = useMemo(() => colored.map((r) => ({ region: r.region, title: regionTitle(r), color: regionColor[r.state], opacity: 0.3 })), [colored, display])
   // The award is over the aurora, so that its names stay in reach.
-  const drawn = useMemo(() => [...lights, ...painted], [lights, painted])
+  const drawn = useMemo(() => [...lights, ...painted, ...heat, ...sleigh], [lights, painted, heat, sleigh])
   const chooseRegions = (part: Partial<RegionChoice>) => {
     const next = { ...regions, ...part }
     // The list of another award is not this one's.
@@ -196,8 +230,49 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
         <legend className="font-semibold">From NOAA, over the internet</legend>
         <label className="flex items-center gap-2"><input type="checkbox" checked={skyOn.weather} onChange={(e) => chooseSky({ weather: e.target.checked })} />Space weather</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={skyOn.aurora} onChange={(e) => chooseSky({ aurora: e.target.checked })} />Aurora</label>
+        {skyOn.aurora && (
+          <label className="flex items-center gap-2 pl-6">Strength
+            <input type="range" {...STRENGTHS} value={skyOn.strength} onChange={(e) => chooseSky({ strength: Number(e.target.value) })} />
+          </label>
+        )}
+        <label className="flex items-center gap-2"><input type="checkbox" checked={skyOn.sun} onChange={(e) => chooseSky({ sun: e.target.checked })} />Picture of the sun</label>
+        {skyOn.sun && (
+          <label className="flex items-center gap-2 pl-6">Wavelength
+            <select className={FIELD} value={skyOn.sunView} onChange={(e) => chooseSky({ sunView: e.target.value })}>
+              {SUN_VIEWS.map((v) => <option key={v} value={v}>{Number(v)} Å</option>)}
+            </select>
+          </label>
+        )}
         <p className="text-xs text-muted">Asked every 30 minutes while the map is open. Nothing about you is sent.</p>
       </fieldset>
+      <fieldset className="flex flex-col gap-1 text-sm">
+        <legend className="font-semibold">Who heard you</legend>
+        <div className="flex flex-wrap gap-2">
+          <select aria-label="Who heard you" className={FIELD} value={heardOn.show} onChange={(e) => chooseHeard({ show: e.target.value as HeardChoice["show"] })}>
+            <option value="">Off</option>
+            <option value="stations">Stations</option>
+            <option value="heat">Heat map</option>
+          </select>
+          {heardOn.show && (
+            <>
+              <select aria-label="How far back" className={FIELD} value={heardOn.minutes} onChange={(e) => chooseHeard({ minutes: Number(e.target.value) })}>
+                {Object.entries(HORIZONS).map(([m, name]) => <option key={m} value={m}>{name}</option>)}
+              </select>
+              <select aria-label="Band heard on" className={FIELD} value={heardOn.band} onChange={(e) => chooseHeard({ band: e.target.value })}>
+                <option value="">All bands</option>
+                {Object.keys(BANDS).map((b) => <option key={b}>{b}</option>)}
+              </select>
+            </>
+          )}
+        </div>
+        <p className="text-xs text-muted">From the reports of PSK Reporter that are kept here. Activity asks for new ones.</p>
+      </fieldset>
+      {season && (
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={giftsOn} onChange={(e) => {
+          setGiftsOn(e.target.checked)
+          saveGifts(e.target.checked)
+        }} />Gift route of 24 December</label>
+      )}
       <fieldset className="flex flex-col gap-1 text-sm">
         <legend className="font-semibold">Kept views</legend>
         {views.map((v, i) => (
@@ -221,7 +296,7 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
     <section data-log-map aria-label="Offline log map" className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-auto p-3">
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <h2 className="font-medium">Offline map</h2>
-        {Object.entries(layers).map(([id, name]) => (
+        {Object.entries(layers).filter(([id]) => id !== "heardme" || heardOn.show === "stations").map(([id, name]) => (
           <label key={id} className="flex items-center gap-1">
             <input type="checkbox" checked={!hidden.has(id)} onChange={e => {
               const next = new Set(hidden)
@@ -249,12 +324,35 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
               ))}
             </p>
           )}
+          {heardOn.show && <p role="status" className="text-center text-xs tabular-nums">{own ? heardText(heardMe, heardOn) : "Set the callsign of your profile to see who heard you"}</p>}
+          {gifts && (
+            <p role="group" aria-label="Gift route" className="flex flex-wrap items-center justify-center gap-x-3 text-xs tabular-nums">
+              <span>{giftText(gifts, tick)}</span>
+              {(gifts.at ?? gifts.next?.at) && <Button size="sm" variant="ghost" onClick={() => {
+                const at = project(projection, (gifts.at ?? gifts.next!.at))
+                if (at) setView((now) => clampView({ center: at, zoom: Math.max(now.zoom, 3) }))
+              }}>{gifts.at ? "Find the sleigh" : "Show the first stop"}</Button>}
+            </p>
+          )}
           {skyOn.aurora && (
             <p className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
               <span className="text-muted">{aurora && lights.length ? `Aurora overhead at ${aurora.at.slice(11, 16)} UTC:` : aurora ? "No aurora forecast for now" : skyProblem.aurora ? "" : offline ? "No aurora forecast while offline" : "Asking for the aurora…"}</span>
               {lights.length > 0 && auroraLegend.map((l) => <span key={l.text} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: l.color }} />{l.text}</span>)}
               {skyProblem.aurora && <span className="text-amber">{skyProblem.aurora}</span>}
             </p>
+          )}
+          {skyOn.sun && (
+            <div role="group" aria-label="The sun" className="flex flex-col items-center gap-1 text-xs">
+              {sun?.view === skyOn.sunView ? (
+                <>
+                  <button type="button" aria-pressed={sunBig} title={sunBig ? "Make it small" : "Make it large"} className={sunBig ? "w-full max-w-[640px]" : "w-40"} onClick={() => setSunBig(!sunBig)}>
+                    <img src={sun.picture} alt={`The sun at ${Number(sun.view)} ångströms. The time it was taken is written in the picture.`} className="block w-full" />
+                  </button>
+                  <span className="text-muted">NOAA, asked {ageText(sun.fetchedMs, Date.now())}</span>
+                </>
+              ) : !skyProblem.sun && <span className="text-muted">{offline ? "No picture of the sun while offline" : "Asking for the picture of the sun…"}</span>}
+              {skyProblem.sun && <span className="text-amber">{skyProblem.sun}</span>}
+            </div>
           )}
           {skyOn.weather && (
             <div role="group" aria-label="Space weather" className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
@@ -331,7 +429,7 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
                 {spot && tuned(spot) && <span className="text-amber">Tuned</span>}
                 {spot ? <><Button size="sm" onClick={() => onDraft(spot)}>Draft</Button>
                   <Button size="sm" variant="ghost" aria-haspopup="menu" onClick={(e) => onMenu(e, spots.indexOf(spot), "call")}>Actions…</Button></>
-                  : contact && <Button size="sm" onClick={() => onContact(Number(contact))}>Open contact</Button>}
+                  : contact && selected.observation.layer !== "heardme" && <Button size="sm" onClick={() => onContact(Number(contact))}>Open contact</Button>}
               </>
             ) : "Select a grid or station to review it."}
             {calling.length > 0 && <Button size="sm" variant="ghost" onClick={() => setView(fitView(projection, calling, 16) ?? WHOLE_MAP)}>Fit to spots</Button>}

@@ -3670,6 +3670,28 @@ impl Desk {
             .collect())
     }
 
+    /// The kept reports of `call` since then that say where it was heard,
+    /// newest first.
+    pub fn heard_where(
+        &self,
+        call: &str,
+        since_ms: i64,
+    ) -> Result<Vec<crate::reception::HeardWhere>, String> {
+        let call = Callsign::parse(call.trim()).map_err(err)?;
+        let kept = self
+            .logbook
+            .heard(&format!("call:{}", call.as_str()), 5_000)
+            .map_err(err)?;
+        let mut all: Vec<_> = kept
+            .iter()
+            // A search finds more than the one call.
+            .filter(|h| h.call == call && h.last_ms >= since_ms)
+            .filter_map(crate::reception::heard_where)
+            .collect();
+        all.sort_by_key(|h| std::cmp::Reverse(h.at_ms));
+        Ok(all)
+    }
+
     /// The names of parks and summits, from the operator's own lists or the
     /// ones fetched, with the grid where a list gives a position.
     pub fn place_names(

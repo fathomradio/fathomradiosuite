@@ -8,11 +8,12 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
+use base64::prelude::{Engine as _, BASE64_STANDARD};
 use serde::Serialize;
 use serde_json::Value;
 use ureq::Agent;
 
-use crate::services::{agent, read_up_to};
+use crate::services::{agent, bytes_up_to};
 
 const FROM: &str = "https://services.swpc.noaa.gov";
 const SOURCE: &str = "NOAA";
@@ -78,12 +79,30 @@ pub struct Aurora {
 /// Percent from which each level starts.
 pub const LEVELS: [u8; 3] = [10, 30, 50];
 
+/// The wavelengths, in ångströms, of the pictures that the solar telescope
+/// of the GOES satellites takes.
+const VIEWS: [&str; 6] = ["094", "131", "171", "195", "284", "304"];
+/// A picture has 1280 by 1280 points today.
+const WIDEST: u32 = 2_048;
+
+/// The newest picture of the sun. It says itself when it was taken.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sun {
+    pub view: String,
+    /// `data:image/png;base64,…`
+    pub picture: String,
+    pub fetched_ms: i64,
+}
+
 type Kept<T> = Mutex<(i64, Option<T>)>;
 
 #[derive(Default)]
 pub struct Sky {
     weather: Kept<Weather>,
     aurora: Kept<Aurora>,
+    /// Of the view that was asked for last.
+    sun: Mutex<(String, Kept<Sun>)>,
 }
 
 impl Sky {
@@ -95,10 +114,50 @@ impl Sky {
 
     pub fn aurora(&self) -> Result<Aurora, String> {
         kept(&self.aurora, crate::desk::now_ms(), |now| {
-            let text = get(agent(), &format!("{FROM}/json/ovation_aurora_latest.json"))?;
+            let text = text(agent(), &format!("{FROM}/json/ovation_aurora_latest.json"))?;
             aurora(&text, now)
         })
     }
+
+    pub fn sun(&self, view: &str) -> Result<Sun, String> {
+        let mut held = self.sun.lock().unwrap_or_else(|p| p.into_inner());
+        if held.0 != view {
+            *held = (view.to_owned(), Kept::default());
+        }
+        kept(&held.1, crate::desk::now_ms(), |now| {
+            sun(agent(), FROM, view, now)
+        })
+    }
+}
+
+fn sun(agent: &Agent, from: &str, view: &str, now: i64) -> Result<Sun, String> {
+    if !VIEWS.contains(&view) {
+        return Err("there is no such picture of the sun".into());
+    }
+    let at = format!("{from}/images/animations/suvi/primary/{view}/latest.png");
+    let bytes = get(agent, &at)?;
+    if !is_picture(&bytes) {
+        return Err(format!("{SOURCE} gave a picture this app does not know"));
+    }
+    Ok(Sun {
+        view: view.to_owned(),
+        picture: format!("data:image/png;base64,{}", BASE64_STANDARD.encode(bytes)),
+        fetched_ms: now,
+    })
+}
+
+/// A whole PNG of a usual size: its signature, the width and height in the
+/// first chunk, and the last chunk.
+fn is_picture(bytes: &[u8]) -> bool {
+    let side = |at: usize| {
+        let four = bytes.get(at..at + 4)?.try_into().ok()?;
+        Some(u32::from_be_bytes(four)).filter(|n| (1..=WIDEST).contains(n))
+    };
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        && bytes.get(12..16) == Some(b"IHDR")
+        && side(16).is_some()
+        && side(20).is_some()
+        && bytes.ends_with(b"IEND\xaeB`\x82")
 }
 
 /// The last answer while it is new, or another. Nobody is asked twice at once.
@@ -122,16 +181,20 @@ fn kept<T: Clone>(
     got
 }
 
-fn get(agent: &Agent, at: &str) -> Result<String, String> {
+fn text(agent: &Agent, at: &str) -> Result<String, String> {
+    get(agent, at).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn get(agent: &Agent, at: &str) -> Result<Vec<u8>, String> {
     let sent = agent
         .get(at)
         .config()
         .timeout_global(Some(LONGEST))
         .build()
         .call();
-    let answer = read_up_to(sent, LARGEST).map_err(|why| format!("{SOURCE} {why}"))?;
-    match answer.status {
-        200 => Ok(answer.text),
+    let (status, bytes) = bytes_up_to(sent, LARGEST).map_err(|why| format!("{SOURCE} {why}"))?;
+    match status {
+        200 => Ok(bytes),
         code => Err(format!("{SOURCE} answered with code {code}")),
     }
 }
@@ -142,7 +205,7 @@ fn weather(agent: &Agent, from: &str, now: i64) -> Result<Weather, String> {
         ..Weather::default()
     };
     let mut take = |file: &str, what: &str, read: fn(&str, &mut Weather) -> Option<()>| {
-        let problem = match get(agent, &format!("{from}/{file}")) {
+        let problem = match text(agent, &format!("{from}/{file}")) {
             Ok(text) => read(&text, &mut all)
                 .is_none()
                 .then(|| format!("{what}: not in a form this app knows")),
@@ -428,6 +491,32 @@ The estimated planetary K-index at 0000 UTC on 03 January was 5.67.
     }
 
     #[test]
+    fn only_a_whole_picture_of_a_known_view_is_shown() {
+        let png = |wide: u32| {
+            let mut all = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+            all.extend(wide.to_be_bytes());
+            all.extend(1_280u32.to_be_bytes());
+            all.extend(b"\x08\x02\0\0\0 made up \0\0\0\0IEND\xaeB`\x82");
+            all
+        };
+        assert!(is_picture(&png(1_280)));
+        assert!(!is_picture(&png(0)) && !is_picture(&png(90_000)));
+        let whole = png(1_280);
+        assert!((0..whole.len()).all(|n| !is_picture(&whole[..n])));
+
+        let (at, thread) = serve(2, |path| {
+            (path == "/images/animations/suvi/primary/171/latest.png").then(|| "<html>".into())
+        });
+        let agent = crate::services::build(false);
+        let ask = |view: &str| sun(&agent, &at, view, 7).unwrap_err();
+        assert!(ask("171").contains("does not know"));
+        assert!(ask("304").contains("404"));
+        // No other address can be made of it.
+        assert!(ask("../../json").contains("no such picture"));
+        thread.join().unwrap();
+    }
+
+    #[test]
     fn nothing_at_all_is_a_failure() {
         let (at, thread) = serve(4, |_| None);
         assert!(weather(&crate::services::build(false), &at, 7).is_err());
@@ -490,6 +579,10 @@ The estimated planetary K-index at 0000 UTC on 03 January was 5.67.
         k_index(&text("noaa-planetary-k-index.json"), &mut to).unwrap();
         scales(&text("noaa-scales.json"), &mut to).unwrap();
         println!("{to:?}");
+        for view in VIEWS {
+            let bytes = std::fs::read(dir.join(format!("{view}.png"))).unwrap();
+            assert!(is_picture(&bytes), "{view}");
+        }
         let lights = aurora(&text("ovation_aurora_latest.json"), 0).unwrap();
         println!("{} strips for {}", lights.strips.len(), lights.at);
         assert!(!lights.strips.is_empty());

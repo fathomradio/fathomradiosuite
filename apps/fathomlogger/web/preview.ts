@@ -40,8 +40,7 @@ import type {
   SyncTarget,
   TargetView,
   Seat,
-  ShiftRow,
-} from "./api.ts"
+  ShiftRow, HeardWhere } from "./api.ts"
 import { parseLocator, path } from "@fathom/map/geo"
 import { ratesOf } from "./contest.ts"
 import { queuedNote, SERVICES, SYNC_TARGETS } from "./sync.ts"
@@ -992,11 +991,20 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       }
       return { at: now().toISOString(), strips, fetchedMs: now().getTime() }
     },
+    async sun(view) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128"/><circle cx="64" cy="60" r="40" fill="#c8701e"/><circle cx="50" cy="52" r="4" fill="#fff2c0"/><text x="64" y="122" font-size="7" fill="#fff" text-anchor="middle">Made up, ${Number(view)} angstroms</text></svg>`
+      return { view, picture: `data:image/svg+xml,${encodeURIComponent(svg)}`, fetchedMs: now().getTime() }
+    },
     async fetchReception(call, side) {
       const at = new Date().toISOString().slice(0, 16).replace("T", " ").replace(/:(?=\d\d$)/, "")
       const [sender, receiver] = side === "by" ? ["K1ABD", call] : [call, "K1ABD"]
       heard.push({ contact: null, happened: null, at, since: null, call: sender, mhz: "14.07521", band: "20M", mode: "FT8", heardBy: `${receiver} · PSK Reporter`, comment: "-12 dB, heard in FN31" })
       return { reports: 1, oldestMs: Date.now() - 3_000_000 }
+    },
+    heardWhere: async () => {
+      const at = now().getTime()
+      const one = (n: number, reporter: string, grid: string, band = "20M", db = -12): HeardWhere => ({ reporter, grid, db, freqHz: band === "20M" ? 14_075_210 : 7_075_000, band, mode: "FT8", atMs: at - n * 60_000 })
+      return [one(2, "K1ABD", "FN31PR"), one(4, "K1ABD", "FN31PR", "40M", -3), one(5, "W1AMXT", "FN42"), one(9, "W1AMXY", "IO91", "20M", -20), one(12, "K1ABD", "FN31PR", "20M", -15)]
     },
     heardMe: async (call) => heard.filter((r) => r.call === call).map((r) => [r.heardBy.split(" ")[0]!, r.band]),
     setParks: async (on) => {
