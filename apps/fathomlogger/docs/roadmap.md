@@ -6,9 +6,18 @@ The [desktop shell](shared-ui-spec.md) in `src-tauri/` and `web/` calls the logb
 
 The [multi-operator roadmap](#multi-operator-pota-and-club-stations) starts with offline club logging and builds toward live multi-computer activations.
 
+## Where things stand
+
+On 2026-12-24.
+
+- **To build:** nothing that can be built now.
+- **Waits for data:** the status of QSL bureaus, for which no public list was found (L016).
+- **Decided against for now:** a live SOTA feed, and roles in a shared club log.
+- **Needs real accounts, programs or equipment:** [#144](https://github.com/fathomradio/fathomlogger/issues/144).
+
 ## FathomVoice and station history
 
-Follow [the implementation issue](https://github.com/fathomradio/fathomlogger/issues/19), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite integration plan](https://github.com/fathomradio/fathom/issues/26). These features are planned.
+Follow [the implementation issue](https://github.com/fathomradio/fathomlogger/issues/19), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite integration plan](https://github.com/fathomradio/fathom/issues/26). They are built and tested with simulated radios.
 
 1. **Make the log usable offline.** Deliver the keyboard-first desktop entry line and interactive frequency band map. Link FathomMap selections to a reviewable draft. Show dupe, contest multiplier, DXCC, worked grid and QSL confirmation state separately. Let the operator correct an entry before saving. Queue optional online updates with visible failures and retries.
 2. **Build the activity timeline.** Search by callsign, UTC, band, station or activation. Connect observations, frequency changes, messages, files, equipment events and optional recording references to saved contacts. Deduplicate by source and event ID. A spot is evidence of reception only. Explain each suggestion with its source and age, including a needed state, grid, DXCC entity, multiplier, returning station, band opening or nearby activation. Allow per-rule muting and deletion of history without deleting contacts. **Built:** **Activity** searches contacts, kept spots, messages, where the radio stayed, equipment events, file transfers and recordings together, or one kind by itself, with deletion. **Worth a look** names band openings, near activations and returning stations with source and age, each kind with its own switch. Open: a run with a real station, and rows for messages that FathomDigital's own mail sends.
@@ -21,7 +30,7 @@ Follow [the implementation issue](https://github.com/fathomradio/fathomlogger/is
 
 Track the [logging and hunting acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 69 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.
 
-The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. These are planned outcomes. Each wave links to its acceptance checklist.
+The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. Waves 4 and 6 are finished. Each wave links to its acceptance checklist.
 
 Local phases describe product development. Suite waves describe integration across apps. Start identity work in Phase 1 and handoff in Phase 2. Use the [multi-operator acceptance tests](#multi-operator-pota-and-club-stations) for Waves 7 and 8.
 
@@ -75,7 +84,7 @@ The window from [shared-ui-spec.md](shared-ui-spec.md).
 
 - Tauri v2, React 19, TypeScript, Vite 8, Tailwind CSS v4, Radix UI, Lucide, oxlint.
 - Default window 1280×820, resizable, size and position restored.
-- IBM Plex Sans and IBM Plex Mono. Themes System, Deep, Night, and Daylight, using the shared `@fathom/theme` tokens.
+- IBM Plex Sans and IBM Plex Mono. The shared `@fathom/theme` themes, 30 of them, or the system's choice.
 - Keyboard-first entry: call focused, Enter logs, the call field returns, dupe and multiplier state visible before the keystroke commits.
 - The entry line sends commands to `spawn_logbook`. It does not open SQLite.
 
@@ -108,7 +117,7 @@ Listeners, still off until enabled, feeding `Aggregator`.
 
 - Telnet DX cluster.
 - RBN.
-- POTA and SOTA activity APIs.
+- POTA activity API. The SOTA feed is left out, because its terms do not allow it (2026-12-24).
 - PSK Reporter.
 - De-duplication across sources, needed-entity highlighting from `AwardTracker::worked_set`, and one-click QSY through the rig hub rather than a second COM port.
 
@@ -150,7 +159,7 @@ Acceptance: a decoded WSJT-X Logged ADIF datagram becomes a QSO in the log, and 
 
 ## Multi-operator POTA and club stations
 
-**Planned.** Two operators should be able to arrive at a park with two laptops and two radios, trade seats, lose connectivity and leave with one reviewed club log. A solo operator can still open a local file and log immediately. No account service, club or network is required for solo use.
+**Built, except for the club roles.** What is left is a test with two real laptops ([#144](https://github.com/fathomradio/fathomlogger/issues/144)). Two operators should be able to arrive at a park with two laptops and two radios, trade seats, lose connectivity and leave with one reviewed club log. A solo operator can still open a local file and log immediately. No account service, club or network is required for solo use.
 
 Build the identity model in Phase 1 and the handoff in Phase 2. Deliver a complete offline club export before building live collaboration. Phase 5 handles external uploads. Phase 6 supplies local radio state. Phase 7 connects computers.
 
@@ -169,6 +178,8 @@ Decided on 2026-12-24: a shared log has no roles for now. Everyone who joined ca
 | Contact and revision | Who made the contact, who entered or amended it, and what was the original exchange? |
 
 Use stable IDs independent of callsigns and device names. Snapshot the station call, operator call, location and park references on each QSO. Changing a roster, profile or shift must never rewrite past contacts. Keep imported fields intact. Migrate existing files into a personal logbook without guessing missing operators.
+
+Roles are not built. The plan for them was:
 
 - Officers invite or remove members and assign activation leads. Leads prepare a field roster, approve corrections and manage the club export.
 - Assigned operators log and correct their own contacts. A designated assistant can enter contacts for a named operator. Record the assistant separately in the audit history. A viewer has read access only.

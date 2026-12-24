@@ -6,6 +6,25 @@ Phases 1–2 cover entry and history, 3–4 awards, rosters and activation hunti
 
 These are acceptance requirements. Check a row only after all listed behaviors and its applicable compatibility cases in the suite tracker pass. Record a test, supported platforms and any remaining limits in the tracking issue. A simulation alone cannot establish live service or hardware support.
 
+## Where the open rows stand
+
+Sorted on 2026-12-24. The rows below have the details.
+
+| State | Rows | Count |
+| --- | --- | ---: |
+| Done | L001, L002, L010, L011, L012, L013, L014, L021, L024, L028, L031, L034, L036, L043, L045, L050, L056, L060, L064, L066, L069 | 21 |
+| Built, waits for a check with real equipment or services ([#144](https://github.com/fathomradio/fathomlogger/issues/144)) | L003, L004, L005, L006, L007, L008, L009, L015, L017, L018, L019, L020, L022, L023, L025, L026, L027, L029, L030, L032, L033, L035, L037, L038, L039, L040, L041, L042, L044, L047, L048, L049, L051, L052, L053, L054, L055, L057, L058, L059, L061, L062, L063, L065, L067, L068 | 46 |
+| Waits for a document, data, a license or a decision | L016 | 1 |
+| Decided against for now | L046 | 1 |
+
+**Waits for a document**
+
+- L016: a public list of the status of QSL bureaus.
+
+**Decided against for now**
+
+- L046: a live summit feed, because the service's terms do not allow it.
+
 ## Log sources and delivery
 
 - [x] **L001** Discover decoder logs for each named instance, add local ADIF sources and manage individual startup, manual reload, toolbar, connection and outbound policies. Done: Settings, **Log files and backup**, finds the WSJT-X and JTDX logs of each named instance, and takes any other ADIF file. Each file has its own choice to load at start, load when an app connects, follow while loaded, have a button in the top bar, add what is missing to the log, and queue that for uploads. Limits: checked with made-up files, not with a running decoder. Logs in folders set by hand are chosen by hand. A file larger than 200 MB, or not in UTF-8, is refused.
