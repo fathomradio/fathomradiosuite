@@ -34,6 +34,15 @@ enum Ask {
     ChooseRadio { name: Option<String> },
 }
 
+/// What the page can ask about newer versions.
+#[derive(Deserialize)]
+#[serde(tag = "do", rename_all = "camelCase", deny_unknown_fields)]
+enum AskVersions {
+    Check,
+    Set { on: bool, test: bool },
+    Skip { version: String },
+}
+
 /// The pass that the operator chose on the page, and what to follow it with.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -238,6 +247,7 @@ impl Site for Pages {
             ("GET" | "HEAD", "/data/status") => self.status(),
             ("GET" | "HEAD", "/data/inputs") => self.inputs(),
             ("GET" | "HEAD", "/data/radios") => Reply::json(&json!(self.follower.radios())),
+            ("GET" | "HEAD", "/data/versions") => Reply::json(&json!(self.keeper.versions())),
             ("GET" | "HEAD", path) => match path.strip_prefix("/data/file/") {
                 Some(id) => self.data(id),
                 None => self.file(path),
@@ -246,6 +256,12 @@ impl Site for Pages {
             ("POST", "/data/do") if request.json && request.origin.is_some() => {
                 match serde_json::from_slice(&request.body) {
                     Ok(ask) => self.act(ask),
+                    Err(_) => Reply::say("400 Bad Request", "This was not understood"),
+                }
+            }
+            ("POST", "/data/versions") if request.json && request.origin.is_some() => {
+                match serde_json::from_slice(&request.body) {
+                    Ok(ask) => self.versions(ask),
                     Err(_) => Reply::say("400 Bad Request", "This was not understood"),
                 }
             }
@@ -292,6 +308,7 @@ impl Pages {
             "offline": self.keeper.offline(),
             "push": { "site": site, "sent": sent },
             "feeds": self.keeper.view(),
+            "newer": self.keeper.versions().newer.map(|r| r.version),
             "follow": self.follower.view(),
         }))
     }
@@ -301,6 +318,23 @@ impl Pages {
             Ok(Some(text)) => Reply::file("text/plain; charset=utf-8", &text),
             Ok(None) => missing(),
             Err(e) => Reply::say("404 Not Found", &e),
+        }
+    }
+
+    fn versions(&self, ask: AskVersions) -> Reply {
+        let keeper = &self.keeper;
+        let done = match ask {
+            AskVersions::Check => keeper.ask_versions(),
+            AskVersions::Set { on, test } => {
+                keeper.watch_versions(on, test).map(|()| keeper.versions())
+            }
+            AskVersions::Skip { version } => {
+                keeper.skip_version(&version).map(|()| keeper.versions())
+            }
+        };
+        match done {
+            Ok(view) => Reply::json(&json!(view)),
+            Err(e) => Reply::say("409 Conflict", &e),
         }
     }
 

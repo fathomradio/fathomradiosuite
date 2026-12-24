@@ -1,7 +1,7 @@
-import { Button } from "@fathom/ui"
+import { Button, UpdatePanel } from "@fathom/ui"
 import { useEffect, useRef, useState } from "react"
 import { active } from "./follow.ts"
-import { ask, files, standing, status, type Ask, type Feed, type Kept, type Login, type Status } from "./remote.ts"
+import { ask, files, standing, status, type Ask, type Feed, type Kept, type Login, type Status, versions } from "./remote.ts"
 import type { SourceReport } from "./sources.ts"
 
 const NO_FILES: ReadonlyMap<string, Kept> = new Map()
@@ -158,7 +158,7 @@ export function Downloads({ remote, reports, names, now, field, open }: {
   }
   return (
     <details className="max-h-96 shrink-0 overflow-y-auto text-sm" open={open || undefined}>
-      <summary>Downloads ({s.offline ? "offline" : s.daily ? "once a day" : "only when you ask"})</summary>
+      <summary>Downloads ({s.offline ? "offline" : s.daily ? "once a day" : "only when you ask"}){s.newer && `, version ${s.newer} is out`}</summary>
       {lost && <p role="alert" className="py-1 text-amber">The local app does not answer. What was downloaded is still used.</p>}
       <div className="flex flex-wrap items-center gap-3 py-1">
         <Button size="sm" variant="outline" disabled={!ready} onClick={() => void send({ do: "refresh", id: null })}>Refresh all now</Button>
@@ -170,6 +170,8 @@ export function Downloads({ remote, reports, names, now, field, open }: {
       <ul>{feeds.map(row)}</ul>
       {locals.length > 0 && <><p className="pt-1 text-xs text-muted">Watched files, read again when they change</p><ul>{locals.map(row)}</ul></>}
       <AddAddress field={field} send={remote.send} />
+      <h3 className="pt-2 font-medium">New versions</h3>
+      <UpdatePanel key={s.newer} {...versions} className="py-1" />
       <p className="py-1 text-xs text-muted">A request names only the file. Your location stays on this computer. No site is asked more than once in 2 hours. Elements you open or paste yourself can be put first under Elements.</p>
     </details>
   )

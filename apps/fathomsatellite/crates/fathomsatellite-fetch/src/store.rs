@@ -280,6 +280,11 @@ impl Store {
         self.dir.join(format!("{id}.txt"))
     }
 
+    /// Where the choices about new versions are kept.
+    pub(crate) fn updates(&self) -> PathBuf {
+        self.dir.join("updates.json")
+    }
+
     /// The kept file. None before the first download.
     ///
     /// # Errors

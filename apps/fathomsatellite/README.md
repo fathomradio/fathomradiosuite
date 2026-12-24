@@ -266,6 +266,8 @@ Enter your grid, then ask for elements under **Downloads** or open a file of TLE
 
 **Work offline**, beside it, keeps the app off the internet: no list is asked for, not even once a day, and no announcement goes to a phone. `fathomsatellite fetch` refuses too while it is on. It is kept for the next start, and your other choices come back when you turn it off. Predictions, kept lists, watched files, the station and the other apps on this computer go on.
 
+**Look for a new version once a day**, under **New versions** there, is off at first. With it on, the app asks github.com for the list of versions and shows a newer one. A button opens its page in the browser. Nothing is downloaded or installed, and older versions are listed for going back. **Work offline** holds it back too.
+
 **Transmitters** beside the selected pass lists what the satellite is published to send and hear. Under each frequency is the one to listen or send on right now, corrected for Doppler. **Listen** fills in the downlink, at the middle of a passband, and the page keeps it for that satellite. Until you choose, it uses a confirmed transmitter that your radio covers. The uplinks are for reading only. **What it offers** keeps only satellites with an FM, linear, digital or SSTV transmitter, with an uplink, or with frequencies that your radio covers.
 
 **Within reach soon** lists the satellites that rise within the hour or stay up for five minutes more. It parts those you can work from those you can only hear, using the ranges you typed under **What it offers**, and says when it is missing a range or a published frequency. Tick one, or all of a group, to keep it on the map with its coverage.

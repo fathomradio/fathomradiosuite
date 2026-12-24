@@ -1,6 +1,6 @@
 // Downloads made by the local app, `fathomsatellite app`. The page itself
 // never asks another site. No DOM here.
-import type { RadioChoices } from "@fathom/ui"
+import type { RadioChoices, UpdateView } from "@fathom/ui"
 import type { Contact, Follow, WantedPass } from "./follow.ts"
 import type { Source } from "./sources.ts"
 import type { Transmitter } from "./transmitters.ts"
@@ -33,6 +33,8 @@ export interface Status {
   feeds: Feed[]
   /** Where announcements are also sent, and how the last one went. */
   push: { site: string | null; sent: { good: number | null; error: string | null } }
+  /** A newer version of this app that is out, if one is known. */
+  newer: string | null
   /** The pass that the station's equipment follows. */
   follow: Follow
 }
@@ -63,6 +65,18 @@ export const inputs = async (get: typeof fetch = fetch) => await answered(await 
 /** The radios of this computer, and the one in use. */
 export const radios = async (get: typeof fetch = fetch) => await answered(await get("data/radios")) as RadioChoices
 export const chooseRadio = async (name: string | null) => { await ask({ do: "chooseRadio", name }) }
+
+type AskVersions = { do: "check" } | { do: "set"; on: boolean; test: boolean } | { do: "skip"; version: string }
+const askVersions = async (what: AskVersions) => await answered(await fetch("data/versions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(what) })) as UpdateView
+
+/** Newer versions of this app. The local app asks for them, not the page. */
+export const versions = {
+  look: async () => await answered(await fetch("data/versions")) as UpdateView,
+  check: () => askVersions({ do: "check" }),
+  set: (on: boolean, test: boolean) => askVersions({ do: "set", on, test }),
+  skip: (version: string) => askVersions({ do: "skip", version }),
+  open: async (page: string) => { window.open(page, "_blank", "noopener,noreferrer") },
+}
 
 /** A kept file, and which one it is. */
 export interface Kept { version: number; good: number; text: string }

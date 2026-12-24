@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 base64 = "0.22"
 fathom-pairing = { workspace = true }
+fathom-update = { workspace = true }
 fathomsatellite-core = { path = "../fathomsatellite-core" }
 fathomsatellite-station = { path = "../fathomsatellite-station" }
 # Certificates come from the system, not from a list built into the program.

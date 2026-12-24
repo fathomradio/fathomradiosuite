@@ -7,12 +7,13 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use fathom_update::{Updates, MAX_ANSWER};
 use serde::Serialize;
 
 use crate::feed::{Feed, Holds, NewFeed};
 use crate::push::Pusher;
 use crate::store::count;
-use crate::{Get, Push, Sent, Standing, Store};
+use crate::{Get, Push, Sent, Standing, Store, Want};
 
 /// How often local files are looked at, and whether a feed is due.
 const LOOK: Duration = Duration::from_secs(2);
@@ -71,6 +72,8 @@ struct Shared {
     wake: Condvar,
     get: Arc<dyn Get>,
     clock: Clock,
+    /// Whether a newer version is out. Off until the operator turns it on.
+    updates: Updates,
 }
 
 /// The downloads of a running program. Drop waits for a request under way.
@@ -83,6 +86,28 @@ pub struct Keeper {
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn now_ms(&self) -> i64 {
+        (self.clock)().saturating_mul(1000)
+    }
+
+    /// Ask GitHub which versions there are.
+    fn ask_versions(&self) -> fathom_update::View {
+        self.updates.check(self.now_ms(), &|address| {
+            let want = Want {
+                url: address.into(),
+                ..Want::default()
+            };
+            let answer = self.get.get(&want).map_err(|f| f.why)?;
+            if answer.status != 200 {
+                return Err(format!("GitHub answered with code {}", answer.status));
+            }
+            if answer.body.len() > MAX_ANSWER {
+                return Err("GitHub's answer is too long".into());
+            }
+            String::from_utf8(answer.body).map_err(|e| e.to_string())
+        })
     }
 }
 
@@ -113,6 +138,11 @@ impl Keeper {
         };
         let clock = clock.unwrap_or(system_clock);
         look_at_files(&mut state, clock());
+        let app = fathom_update::App {
+            repo: "fathomsatellite",
+            version: env!("CARGO_PKG_VERSION"),
+        };
+        let updates = Updates::open(app, Some(state.store.updates()));
         let get: Arc<dyn Get> = Arc::new(get);
         let pusher = Pusher::start(Arc::clone(&get), clock)?;
         let shared = Arc::new(Shared {
@@ -120,6 +150,7 @@ impl Keeper {
             wake: Condvar::new(),
             get,
             clock,
+            updates,
         });
         let work = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
@@ -131,6 +162,41 @@ impl Keeper {
             thread: Some(thread),
             pusher,
         })
+    }
+
+    /// What is known about newer versions. Nobody is asked.
+    pub fn versions(&self) -> fathom_update::View {
+        self.shared.updates.view()
+    }
+
+    /// Ask now which versions there are, and wait for the answer.
+    ///
+    /// # Errors
+    ///
+    /// The operator keeps this program off the internet.
+    pub fn ask_versions(&self) -> Result<fathom_update::View, String> {
+        self.shared.lock().store.online()?;
+        Ok(self.shared.ask_versions())
+    }
+
+    /// Ask once a day, or never. `test` counts the versions made for testing.
+    ///
+    /// # Errors
+    ///
+    /// The choice could not be kept.
+    pub fn watch_versions(&self, on: bool, test: bool) -> Result<(), String> {
+        self.shared.updates.set(on, test)?;
+        self.shared.wake.notify_all();
+        Ok(())
+    }
+
+    /// Say no more about this version.
+    ///
+    /// # Errors
+    ///
+    /// The choice could not be kept.
+    pub fn skip_version(&self, version: &str) -> Result<(), String> {
+        self.shared.updates.skip(version)
     }
 
     /// The site that announcements go to, and how the last one went.
@@ -360,6 +426,12 @@ fn run(shared: &Shared) {
             state.queue = state.store.due(now).into();
         }
         let Some(id) = state.queue.pop_front() else {
+            if state.store.online().is_ok() && shared.updates.due(shared.now_ms()) {
+                drop(state);
+                shared.ask_versions();
+                state = shared.lock();
+                continue;
+            }
             state = shared
                 .wake
                 .wait_timeout(state, LOOK)

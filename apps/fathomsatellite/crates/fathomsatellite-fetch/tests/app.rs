@@ -124,6 +124,21 @@ fn only_the_page_of_this_app_gets_answers() {
     assert!(ask(r#"{"do":"tune"}"#).starts_with("HTTP/1.1 400"));
     assert!(ask(r#"{"do":"switch","id":"x","on":true}"#).starts_with("HTTP/1.1 409"));
 
+    // Newer versions are asked for only when the operator says so.
+    let versions = |body: &str| send(at, "POST /data/versions", &ours, body);
+    assert!(get("/data/versions").contains(r#""on":false"#));
+    let bare = send(at, "POST /data/versions", &host, r#"{"do":"check"}"#);
+    assert!(bare.starts_with("HTTP/1.1 405"), "{bare}");
+    let said = versions(r#"{"do":"check"}"#);
+    assert!(said.contains("could not be read"), "{said}");
+    assert!(ask(r#"{"do":"offline","on":true}"#).starts_with("HTTP/1.1 200"));
+    let said = versions(r#"{"do":"check"}"#);
+    assert!(said.starts_with("HTTP/1.1 409"), "{said}");
+    let said = versions(r#"{"do":"set","on":true,"test":false}"#);
+    assert!(said.contains(r#""on":true"#), "{said}");
+    assert!(versions(r#"{"do":"set","on":false,"test":false}"#).contains(r#""on":false"#));
+    assert!(ask(r#"{"do":"offline","on":false}"#).starts_with("HTTP/1.1 200"));
+
     // Announcements go nowhere until an address is set up, and the page is
     // shown only the site, not the topic or the login.
     let say = r#"{"do":"say","text":"up","again":false}"#;
