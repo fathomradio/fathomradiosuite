@@ -13,6 +13,7 @@ fathom-gateway = { workspace = true }
 fathom-ipc = { workspace = true }
 fathom-pairing = { workspace = true }
 fathom-rig = { workspace = true, features = ["native"] }
+fathom-stream = { workspace = true }
 libc = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -22,6 +23,5 @@ serial2 = "0.2.41"
 fathom-client = { path = "../fathom-client" }
 fathom-ipc = { workspace = true }
 fathom-rig = { workspace = true }
-fathom-stream = { workspace = true }
 # The gateway's test client also tries the older TLS that must be refused.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

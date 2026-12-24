@@ -117,6 +117,15 @@ impl StreamServer {
         self.addr
     }
 
+    /// The rate `payload` is offered at.
+    #[must_use]
+    pub fn offered(&self, payload: Payload) -> Option<u32> {
+        let mut offers = self.shared.offers.iter();
+        offers
+            .find(|offer| offer.payload == payload)
+            .map(|offer| offer.sample_rate)
+    }
+
     /// Clients receiving a stream now.
     #[must_use]
     pub fn clients(&self) -> Vec<ClientStatus> {

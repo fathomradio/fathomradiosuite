@@ -333,3 +333,30 @@ fn the_page_lists_decoders_and_what_happened() {
         "{red}"
     );
 }
+
+#[test]
+fn the_page_lists_the_streams_with_a_name() {
+    use fathom_stream::{name_stream, Payload, StreamOffer, StreamServer};
+    let dir = std::env::temp_dir().join(format!("fathom-panel-streams-{}", std::process::id()));
+    let station = start(Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        panel: Some("127.0.0.1:0".parse().unwrap()),
+        open_audio: false,
+        streams: Some(dir.clone()),
+        ..Config::default()
+    })
+    .unwrap();
+    let addr = station.panel_addr().unwrap();
+    wait(addr, "/status.json", |body| body.contains("\"streams\":[]"));
+    let offer = vec![StreamOffer::new(Payload::Audio, 48_000)];
+    let server = StreamServer::bind("127.0.0.1:0".parse().unwrap(), offer).unwrap();
+    let kept = name_stream(&dir, "Receiver one", "test", &server).unwrap();
+    wait(addr, "/status.json", |body| {
+        body.contains("\"name\":\"Receiver one\"") && body.contains("\"audio\":48000")
+    });
+    let (_, report) = get(addr, "/report.json");
+    assert!(!report.contains("Receiver one"), "{report}");
+    drop(kept);
+    wait(addr, "/status.json", |body| body.contains("\"streams\":[]"));
+    let _ = std::fs::remove_dir_all(dir);
+}

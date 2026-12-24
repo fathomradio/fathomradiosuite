@@ -26,6 +26,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{StationIdentity, StationReport};
+use fathom_stream::Named;
 
 use crate::clock::ClockState;
 use crate::correct::{Corrections, Shown};
@@ -78,6 +79,8 @@ pub(crate) struct Board {
     orders: Mutex<Vec<Order>>,
     beside: Mutex<Beside>,
     corrections: Corrections,
+    /// Where the streams of this computer are listed.
+    streams: OnceLock<PathBuf>,
     /// When the page last asked for the report.
     looked: Mutex<Option<Instant>>,
 }
@@ -278,6 +281,11 @@ impl Board {
     /// Let the page keep frequencies here.
     pub(crate) fn follow_memories(&self, file: PathBuf) {
         let _ = self.memories.set(file);
+    }
+
+    /// Let the page list the streams of this computer.
+    pub(crate) fn follow_streams(&self, dir: PathBuf) {
+        let _ = self.streams.set(dir);
     }
 
     pub(crate) fn take_orders(&self) -> Vec<Order> {
@@ -795,6 +803,7 @@ fn json(value: Option<impl serde::Serialize>, extra: &'static str) -> Reply {
 struct Status {
     age_ms: u64,
     correct: Shown,
+    streams: Vec<Named>,
     report: StationReport,
     beside: Beside,
 }
@@ -803,6 +812,10 @@ fn status(shared: &Shared) -> Option<Status> {
     newest(shared).map(|(at, report)| Status {
         age_ms: u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX),
         correct: shared.corrections.shown(&report),
+        // A folder that cannot be read lists nothing. The streams do not need it.
+        streams: shared.streams.get().map_or_else(Vec::new, |dir| {
+            fathom_stream::named_streams(dir).unwrap_or_default()
+        }),
         report,
         beside: shared
             .beside

@@ -241,6 +241,15 @@ function decoders({ decoders: list = [] }) {
   }));
 }
 
+/** What other programs of this computer offer to listen to. */
+function streams(list) {
+  $("streams-box").hidden = !list.length;
+  rows($("streams"), list.map((s) => [
+    s.name,
+    [s.audio && `audio at ${s.audio} Hz`, s.iq && `I/Q at ${s.iq} Hz`, `from ${s.from}`].filter(Boolean).join(", "),
+  ]));
+}
+
 const EVENTS = {
   app_joined: (who) => `${who} connected`,
   app_left: (who) => `${who} went away`,
@@ -739,7 +748,8 @@ async function refresh() {
   try {
     const got = await fetch("status.json", { signal: AbortSignal.timeout(3000) });
     if (!got.ok) throw new Error(String(got.status));
-    const { age_ms, report, beside: more, correct } = await got.json();
+    const { age_ms, report, beside: more, correct, streams: named } = await got.json();
+    streams(named);
     correction(correct, report);
     beside(more);
     void place();

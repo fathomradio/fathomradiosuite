@@ -13,17 +13,24 @@
 //! nothing, and the protocol has no message that tunes, keys or controls
 //! anything. A server drops a client that keeps talking.
 //!
+//! A source can have a name, and [`named_streams`] lists those that run.
+//!
 //! The source never waits. Each client has its own bounded queue; one that
 //! falls behind loses its own oldest blocks and is told how many with
 //! [`Event::Gap`].
 
 mod client;
 mod frame;
+mod named;
 mod negotiate;
 mod server;
 
 pub use client::{StreamClient, StreamError};
 pub use frame::{Block, Event, FrameError, MAX_BLOCK_VALUES, MAX_FRAME_BYTES};
+pub use named::{
+    find_stream, is_stream_name, name_stream, named_streams, streams_dir, Listing, Named,
+    MOST_NAMED,
+};
 pub use negotiate::{
     negotiate, Agreement, Continuity, NegotiationError, Payload, Step, StreamOffer, StreamRequest,
     MAX_QUEUE_BLOCKS, STREAM_VERSIONS,

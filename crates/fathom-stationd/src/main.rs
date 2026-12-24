@@ -50,6 +50,7 @@ fn main() -> ExitCode {
             Some(config) => Some(Config {
                 identity: beside(&file, "station.json"),
                 memories: beside(&file, "memories.json"),
+                streams: fathom_stream::streams_dir(),
                 setups: file?,
                 ..config
             }),

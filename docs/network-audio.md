@@ -67,6 +67,18 @@ fathom-netaudio tcp-receive --wait --at 192.168.1.30:4711 --rate 48000 --channel
 
 The firewall must then let that TCP port in.
 
+## Several at once
+
+Run the program once for each stream and give each a name:
+
+```
+fathom-netaudio receive --own 192.168.1.30:5004 --rate 48000 --as "Receiver one"
+fathom-netaudio receive --own 192.168.1.30:5006 --rate 48000 --as "Receiver two"
+fathom-netaudio streams
+```
+
+The apps and the station panel list the names, so nobody has to remember ports. `send` and `tcp-send` take a name too: `--stream "Receiver two"`. See [receive streams](receive-streams.md#names).
+
 ## Standards
 
 RTP is written from RFC 3550 and its audio profile RFC 3551, 24-bit audio from RFC 3190, descriptions from RFC 8866, announcements from RFC 2974 and the groups from RFC 2365. For IPv6 the addresses are from RFC 4291, RFC 4193 and RFC 7346. Four things differ or are left out on purpose:

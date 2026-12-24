@@ -116,6 +116,8 @@ pub struct Config {
     pub identity: Option<std::path::PathBuf>,
     /// Where the operator's frequencies are kept.
     pub memories: Option<std::path::PathBuf>,
+    /// Where the streams of this computer are listed, for the panel to show.
+    pub streams: Option<std::path::PathBuf>,
     /// The radio's antenna sockets that the panel can choose from.
     pub antennas: Vec<extras::Socket>,
 }
@@ -172,6 +174,7 @@ impl Default for Config {
             setups: None,
             identity: None,
             memories: None,
+            streams: None,
             antennas: Vec::new(),
         }
     }

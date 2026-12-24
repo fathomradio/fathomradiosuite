@@ -29,6 +29,15 @@ The source answers with one line. It agrees on the highest version both have, or
 
 A source serves 16 clients at most.
 
+## Names
+
+A source can have a name, so that several run at the same time and programs find them. The source then writes one small file into `fathom/streams` in the user's data folder: the name, the program, the loopback address, and the sample rate of `iq` and `audio`. It holds a lock beside it as long as it runs. The system lets go of the lock however the program ends, so a crashed source is not listed.
+
+- `named_streams` lists what runs, at most 32, without connecting to anything. `find_stream` finds one by name. Capital letters do not matter.
+- A name has 1 to 32 letters, digits, spaces, `-`, `_` and `.`, and can be used by one stream at a time.
+- A file that names an address outside this computer is not used.
+- Nothing starts or stops a stream through this list.
+
 ## Version 1 frames
 
 Frames follow the answer, from the source only. All numbers are little-endian. A frame is a `u32` length, a kind byte, and the body. The length counts the kind byte and the body, and is at most 524,330.

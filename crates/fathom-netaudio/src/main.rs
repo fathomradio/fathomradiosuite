@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::net::{IpAddr, SocketAddr};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
@@ -15,6 +16,7 @@ use fathom_netaudio::run::{
 };
 use fathom_netaudio::sdp::{plain, Session};
 use fathom_netaudio::{Coding, Format};
+use fathom_stream::{find_stream, named_streams, streams_dir, Listing};
 
 const HELP: &str = "\
 fathom-netaudio carries receive audio over a private network. It cannot key or
@@ -29,6 +31,8 @@ can listen or send in its place, so use it only on a network you trust.
   fathom-netaudio send --own ADDRESS --to ADDRESS:PORT [--name TEXT]
       [--coding NAME] [--description FILE] [--announce]
       Send a receive stream as RTP to one computer, or to a group.
+  fathom-netaudio streams
+      List the receive streams on this computer that have a name.
   fathom-netaudio sessions --own ADDRESS
       List the audio that others announce. This can take some minutes.
   fathom-netaudio tcp-receive --at ADDRESS:PORT --rate HZ --channels N
@@ -39,7 +43,10 @@ can listen or send in its place, so use it only on a network you trust.
 
   --own ADDRESS      this computer's address on the network to use. With IPv6,
                      %2 after it names the network, for groups and fe80
-  --stream ADDRESS   the receive stream here (127.0.0.1:7312)
+  --stream ADDRESS   the receive stream here (127.0.0.1:7312). To read one, its
+                     name works too
+  --as NAME          the name of the stream that is offered to the apps. Each
+                     needs its own, and then the port is chosen by itself
   --coding NAME      L8, L16 or L24, for samples of 8, 16 or 24 bits (L16)
   --channel N        the channel to take, from 1 (1)
   --type N           the RTP payload type of the audio (96)
@@ -47,6 +54,10 @@ can listen or send in its place, so use it only on a network you trust.
 
 /// The options that stand alone.
 const SWITCHES: [&str; 3] = ["announce", "big-endian", "wait"];
+
+fn folder() -> Result<PathBuf, String> {
+    streams_dir().ok_or_else(|| "this user has no data folder".into())
+}
 
 struct Options(HashMap<String, String>);
 
@@ -97,8 +108,35 @@ impl Options {
             Ok(None)
         }
     }
+    /// The stream to read, by address or by name.
     fn stream(&self) -> Result<SocketAddr, String> {
-        self.number("stream", Some(fathom_stream::default_addr()))
+        let Some(text) = self.0.get("stream") else {
+            return Ok(fathom_stream::default_addr());
+        };
+        if let Ok(addr) = text.parse() {
+            return Ok(addr);
+        }
+        find_stream(&folder()?, text)
+            .map(|one| one.addr)
+            .map_err(|e| e.to_string())
+    }
+    /// Where to offer a stream. One with a name needs no fixed port.
+    fn offered(&self) -> Result<SocketAddr, String> {
+        let mut usual = fathom_stream::default_addr();
+        if self.has("as") {
+            usual.set_port(0);
+        }
+        self.number("stream", Some(usual))
+    }
+    /// List what is offered under its name, when it was given one.
+    fn listed(
+        &self,
+        name_it: impl FnOnce(&Path, &str) -> Result<Listing, String>,
+    ) -> Result<Option<Listing>, String> {
+        match self.0.get("as") {
+            Some(name) => name_it(&folder()?, name).map(Some),
+            None => Ok(None),
+        }
     }
     fn coding(&self) -> Result<Coding, String> {
         self.number("coding", Some(Coding::L16))
@@ -135,6 +173,7 @@ fn main() -> ExitCode {
                 "from",
                 "description",
                 "stream",
+                "as",
             ],
         )
         .and_then(|o| receive(&o)),
@@ -151,6 +190,7 @@ fn main() -> ExitCode {
             ],
         )
         .and_then(|o| send(&o)),
+        "streams" => Options::read(args, &[]).and_then(|_| streams()),
         "sessions" => Options::read(args, &["own"]).and_then(|o| list(&o)),
         "tcp-receive" => Options::read(
             args,
@@ -162,6 +202,7 @@ fn main() -> ExitCode {
                 "big-endian",
                 "wait",
                 "stream",
+                "as",
             ],
         )
         .and_then(|o| tcp_in(&o)),
@@ -224,7 +265,7 @@ fn receive(o: &Options) -> Result<(), String> {
             payload_type: session.payload_type,
             format: session.format,
             channel: o.channel(session.format)?,
-            stream: o.stream()?,
+            stream: o.offered()?,
         }
     } else {
         let (own, port) = place(o.text("own")?)?;
@@ -245,12 +286,13 @@ fn receive(o: &Options) -> Result<(), String> {
             payload_type,
             format,
             channel: o.channel(format)?,
-            stream: o.stream()?,
+            stream: o.offered()?,
         }
     };
     let format = want.format;
     let at = want.group.unwrap_or(want.own.ip);
     let mut receiver = Receiver::bind(want)?;
+    let _listing = o.listed(|dir, name| receiver.name(dir, name))?;
     trust();
     say(format!(
         "Waiting at {at} port {} for {} at {} Hz, {} channel(s)",
@@ -308,6 +350,26 @@ fn session_text(s: &Session) -> String {
     )
 }
 
+fn streams() -> Result<(), String> {
+    let all = named_streams(&folder()?).map_err(|e| e.to_string())?;
+    if all.is_empty() {
+        say("No stream with a name runs on this computer".into());
+    }
+    for one in all {
+        let audio = one.audio.map(|rate| format!("audio at {rate} Hz"));
+        let iq = one.iq.map(|rate| format!("I/Q at {rate} Hz"));
+        let what: Vec<_> = [audio, iq].into_iter().flatten().collect();
+        println!(
+            "{}: {} from {}, {}",
+            one.name,
+            what.join(" and "),
+            one.from,
+            one.addr
+        );
+    }
+    Ok(())
+}
+
 fn list(o: &Options) -> Result<(), String> {
     let own: Own = o.text("own")?.parse()?;
     say("Waiting for announcements. Each comes about every 5 minutes".into());
@@ -331,14 +393,14 @@ fn list(o: &Options) -> Result<(), String> {
     })
 }
 
-fn tcp(o: &Options) -> Result<Tcp, String> {
+fn tcp(o: &Options, stream: SocketAddr) -> Result<Tcp, String> {
     let (at, port) = place(o.text("at")?)?;
     at.check(None)?;
     Ok(Tcp {
         at: at.at(at.ip, port),
         waits: o.has("wait"),
         big: o.has("big-endian"),
-        stream: o.stream()?,
+        stream,
     })
 }
 
@@ -348,7 +410,8 @@ fn tcp_in(o: &Options) -> Result<(), String> {
         o.number("rate", None)?,
         o.number("channels", None)?,
     )?;
-    let mut receiver = TcpReceiver::bind(tcp(o)?, format, o.channel(format)?)?;
+    let mut receiver = TcpReceiver::bind(tcp(o, o.offered()?)?, format, o.channel(format)?)?;
+    let _listing = o.listed(|dir, name| receiver.name(dir, name))?;
     trust();
     if let Some(own) = receiver.own() {
         say(format!("A sound server can connect to {own}"));
@@ -362,7 +425,7 @@ fn tcp_in(o: &Options) -> Result<(), String> {
 }
 
 fn tcp_out(o: &Options) -> Result<(), String> {
-    let want = tcp(o)?;
+    let want = tcp(o, o.stream()?)?;
     trust();
     if want.waits {
         say(format!("A sound server can connect to {}", want.at));

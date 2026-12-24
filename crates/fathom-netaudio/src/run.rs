@@ -5,12 +5,14 @@
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_stream::{
-    Block, Event, Payload, StreamClient, StreamOffer, StreamRequest, StreamServer,
+    name_stream, Block, Event, Listing, Payload, StreamClient, StreamOffer, StreamRequest,
+    StreamServer,
 };
 
 use crate::assemble::{Assembler, Counts, Piece};
@@ -57,6 +59,10 @@ impl Output {
             fresh: true,
             held: Vec::new(),
         })
+    }
+
+    fn name(&self, dir: &Path, name: &str) -> Result<Listing, String> {
+        name_stream(dir, name, "fathom-netaudio", &self.server).map_err(|e| e.to_string())
     }
 
     fn put(&mut self, piece: Piece) {
@@ -147,6 +153,11 @@ impl Receiver {
     #[must_use]
     pub fn stream(&self) -> SocketAddr {
         self.output.server.local_addr()
+    }
+
+    /// List the stream under `name` for as long as the result is kept.
+    pub fn name(&self, dir: &Path, name: &str) -> Result<Listing, String> {
+        self.output.name(dir, name)
     }
 
     /// The port the audio is expected at.
@@ -696,6 +707,11 @@ impl TcpReceiver {
     #[must_use]
     pub fn stream(&self) -> SocketAddr {
         self.output.server.local_addr()
+    }
+
+    /// List the stream under `name` for as long as the result is kept.
+    pub fn name(&self, dir: &Path, name: &str) -> Result<Listing, String> {
+        self.output.name(dir, name)
     }
 
     /// Where a sound server may connect, when this waits for one.
