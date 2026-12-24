@@ -7,7 +7,8 @@
     ".": "./src/index.ts",
     "./manual": "./src/manual.ts",
     "./radios": "./src/radios.ts",
-    "./support": "./src/support.ts"
+    "./support": "./src/support.ts",
+    "./updates": "./src/updates.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",

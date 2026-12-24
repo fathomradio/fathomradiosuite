@@ -559,6 +559,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-update"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fathom-voice"
 version = "0.1.0"
 dependencies = [

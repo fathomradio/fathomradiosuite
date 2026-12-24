@@ -16,6 +16,7 @@ members = [
     "crates/fathom-gateway",
     "crates/fathom-pairing",
     "crates/fathom-netaudio",
+    "crates/fathom-update",
     "crates/fathom-suitecheck",
 ]
 

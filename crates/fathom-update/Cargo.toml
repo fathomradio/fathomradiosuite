@@ -1,0 +1,13 @@
+[package]
+name = "fathom-update"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Tells the operator that a newer version of an app can be downloaded. Off unless turned on, and it installs nothing."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+

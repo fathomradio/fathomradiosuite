@@ -40,6 +40,7 @@ A cross-suite improvement lands here. CW stays in `fathomcw`. Modem transport st
 | `fathom-pairing` | Accepts devices with a one-time code and talks to them over TLS on a private network. Knows nothing of the radio. Used by the gateway and for club log sync. |
 | `fathom-client` | The application side of `fathom-stationd`: a session that falls back to standalone, the transmit lease as a `Ptt` to wrap in a `PttSwitch`, and the station report. The [station API](docs/station-api.md) is versioned; `station-watch` is a read-only sample client. [Plugins](docs/plugins.md) says how other programs join. |
 | `fathom-voice` | Plays an operator's recorded messages to the radio when an app asks, and keys by voice (VOX) while an app keeps it armed, under the station's transmit lease. Starts only with `--send`; see [Voice sending](docs/station-api.md#voice-sending) |
+| `fathom-update` | Tells the operator that a newer version of an app is out. Off by default; then one question a day to GitHub, holding nothing about the operator. Test versions on request, older ones for going back. It downloads and installs nothing. `UpdatePanel` in `@fathom/ui` shows it. |
 | `fathom-stream` | Receive-only I/Q and audio streams between programs on one computer: a versioned handshake, blocks that carry their tuning and UTC, a loopback server with a bounded queue for each client, and the client. See [receive streams](docs/receive-streams.md). |
 | `fathom-netaudio` | A program that brings receive audio from a private network to the apps here and sends a receive stream to others: RTP with descriptions and announcements, and plain samples over TCP. It keeps the length of what was lost. See [docs/network-audio.md](docs/network-audio.md). |
 | `fathom-suitecheck` | Runs `fathom-stationd` and the suite apps against a fake rigctld and reports what reached the radio. See [docs/compatibility.md](docs/compatibility.md#suite-check). |
@@ -75,6 +76,10 @@ npm run build
 ```
 
 The audio crate links the system sound library (`libasound` on Linux). Install `pkg-config` and `libasound2-dev` before building there.
+
+## Linux packages
+
+`scripts/package.sh` builds the station as Debian packages and portable archives for x86-64, ARM64 and ARMv7, and writes them with their checksums to `target/packages`. They need glibc 2.31 or newer: Debian 11, Ubuntu 20.04 and Raspberry Pi OS 11 onwards. A Raspberry Pi 1 or Zero (ARMv6) is not supported. [The package's own text](packaging/README.md) says how to install, start, update and go back. Installing starts nothing.
 
 ## Verification
 

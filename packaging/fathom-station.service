@@ -1,0 +1,27 @@
+# The Fathom station as a service of your own user. Off until you say so:
+#
+#   systemctl --user enable --now fathom-station
+#
+# It starts without a radio and only receives. To name a radio, or to allow
+# transmitting, write your own command line:
+#
+#   systemctl --user edit fathom-station
+#
+#   [Service]
+#   ExecStart=
+#   ExecStart=/usr/bin/fathom-stationd --panel --rigctld 127.0.0.1:4532
+[Unit]
+Description=Fathom station
+Documentation=file:///usr/share/doc/fathom-station/README.md
+
+[Service]
+ExecStart=/usr/bin/fathom-stationd
+# Stopping unkeys the radio first.
+KillSignal=SIGTERM
+TimeoutStopSec=10
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
