@@ -44,6 +44,7 @@ fn args(given: &[String]) -> Result<Option<Args>, String> {
         output: String::new(),
         mic: None,
         most_s: 60,
+        monitor: None,
     };
     let (mut station, mut send) = (fathom_client::default_addr(), false);
     let mut given = given.iter();
@@ -58,6 +59,7 @@ fn args(given: &[String]) -> Result<Option<Args>, String> {
             "--messages" => setup.messages = value()?.into(),
             "--output" => setup.output = value()?,
             "--mic" => setup.mic = Some(value()?),
+            "--monitor" => setup.monitor = Some(value()?),
             "--max-seconds" => {
                 setup.most_s = value()?
                     .parse()
@@ -83,6 +85,9 @@ fn args(given: &[String]) -> Result<Option<Args>, String> {
     }
     if setup.mic.as_ref() == Some(&setup.output) {
         return Err("the microphone cannot be the card that feeds the radio".into());
+    }
+    if setup.monitor.as_ref() == Some(&setup.output) {
+        return Err("the monitor cannot be the card that feeds the radio".into());
     }
     if !send {
         return Err("this sends on the air when an app asks. Add --send to allow it".into());
@@ -234,11 +239,15 @@ Play an operator's recorded messages to the radio when an app asks, under the
 station's transmit lease.
 
   fathom-voice --messages DIR --output CARD --send [--mic CARD]
+               [--monitor CARD]
 
   --messages DIR     Recorded messages: DIR/cq.wav, or DIR/N0CALL/cq.wav for an
                      operator's own. One channel, 16 bits, 8 to 48 kHz
   --output CARD      The sound card that feeds the radio, as --devices names it
-  --mic CARD         A microphone, so an app can arm voice keying (VOX)
+  --mic CARD         A microphone, so an app can arm voice keying (VOX), or
+                     talking while a key or a pedal is held
+  --monitor CARD     Headphones that play a recorded message while it is sent.
+                     Your live voice is left out, since it would come late
   --send             Allow sending. Without it nothing starts
   --max-seconds N    The longest message, 1 to 90. The default is 60
   --station ADDR     The station. The default is 127.0.0.1:7311
@@ -265,6 +274,8 @@ mod tests {
         assert!(why("--messages m --output rig").contains("--send"));
         assert!(why("--send --messages m").contains("--output"));
         assert!(why("--messages m --output rig --mic rig --send").contains("feeds the radio"));
+        assert!(why(&format!("{whole} --monitor rig")).contains("feeds the radio"));
+        assert!(parse(&format!("{whole} --monitor ears")).is_ok());
         assert!(why(&format!("{whole} --station 192.0.2.1:7311")).contains("this computer"));
         assert!(why(&format!("{whole} --max-seconds 900")).contains("90"));
     }

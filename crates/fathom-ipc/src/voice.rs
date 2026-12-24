@@ -32,6 +32,13 @@ pub struct VoiceState {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub request_id: String,
     pub vox: VoxState,
+    /// It is armed for holding a key, not for speaking (API 1.27).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_hand: bool,
+    /// It knows [`VoxArm::by_hand`]. Without this an app must not ask for it:
+    /// an older sender or station would take it for keying by voice.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub takes_hand: bool,
     /// It has a microphone, so voice keying can be armed.
     #[serde(default)]
     pub microphone: bool,
@@ -74,6 +81,16 @@ pub struct VoxArm {
     pub hang_ms: u32,
     /// Gain on the microphone.
     pub gain_db: f32,
+    /// The operator holds a key or a pedal to talk. The microphone is on the
+    /// air while [`VoxArm::talk`] is renewed, however loud it is. Only for a
+    /// sender whose state says [`VoiceState::takes_hand`] (API 1.27).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub by_hand: bool,
+    /// The key is held now. Say so again several times a second, and send a
+    /// renewal without it as soon as it is let go. The sender unkeys one
+    /// second after the last.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub talk: bool,
     /// The asking client's id, set by the station.
     pub client: String,
 }
@@ -86,6 +103,8 @@ impl Default for VoxArm {
             threshold_db: -30.0,
             hang_ms: 600,
             gain_db: 0.0,
+            by_hand: false,
+            talk: false,
             client: String::new(),
         }
     }

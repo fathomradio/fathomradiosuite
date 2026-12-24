@@ -161,7 +161,7 @@ Arbitrate transmit resources and route audio, antenna, amplifier and rotator req
 
 The station owner executes authorized SSB playback and handles the local stop control. Logger associates optional recordings with the correct QSO and keeps speech recognition local. Test simultaneous voice, CW and digital requests against a shared antenna.
 
-`fathom-voice` plays an operator's recorded messages and keys by voice while an app keeps it armed, under the station's transmit lease. It was tested with a simulated radio and simulated sound cards. A first test into a dummy load, with a real sound card and microphone, is open.
+`fathom-voice` plays an operator's recorded messages and keys by voice, or while a key or a pedal is held, while an app keeps it armed, under the station's transmit lease. It can play a message on the operator's headphones as it is sent. It was tested with a simulated radio and simulated sound cards. A first test into a dummy load, with a real sound card and microphone, is open.
 
 The operator can stop every app's transmitting from the station panel. Tests with a simulated transmitter cover a link that fades while keyed, a stuck key, six apps that ask at once, an app that goes away, and commands that waited: none of them keys later. See `crates/fathom-stationd/tests/safety.rs`.
 

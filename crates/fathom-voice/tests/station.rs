@@ -85,6 +85,7 @@ fn the_stations_lease_watchdog_and_passive_receive_rule_it() {
             output: "rig".into(),
             mic: None,
             most_s: 60,
+            monitor: None,
         };
         let mut voice = Voice::new(setup, Stuck, Station(station.addr(), who));
         voice.hear(

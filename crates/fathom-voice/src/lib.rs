@@ -6,13 +6,15 @@
 //!
 //! It plays a recorded message when an app asks for one with a
 //! [`MessageRequest`](fathom_ipc::MessageRequest) of the voice kind, and it
-//! can key by voice (VOX) while an app keeps it armed. Either way it takes
+//! can send the microphone while an app keeps it armed: keyed by voice (VOX),
+//! or while the operator holds a key or a pedal. Either way it takes
 //! the station's transmit lease, so the station's key guard, watchdog,
 //! passive receive and the other senders' leases all apply.
 //!
 //! What it sends is a file in the operator's folder of messages, or the
-//! microphone named on the command line while VOX is armed. It has no way to
-//! send received or replayed sound.
+//! microphone named on the command line while it is armed. It has no way to
+//! send received or replayed sound. A second card can play the recorded
+//! message to the operator while it is sent.
 //!
 //! It stops and unkeys at once on a stop request, when the lease ends, the
 //! station goes away, a sound card fails, or the radio leaves its band or its
@@ -44,6 +46,9 @@ const AHEAD_MS: usize = 60;
 const BEFORE_MS: usize = 200;
 /// An armed VOX that is not renewed ends after this.
 pub const ARMED_FOR: Duration = Duration::from_secs(15);
+/// How long a held key counts without being told again. An app that hangs
+/// must not leave the radio keyed.
+pub const HELD_FOR: Duration = Duration::from_secs(1);
 /// One over may not last longer. The microphone may be open by mistake.
 pub const LONGEST_OVER: Duration = Duration::from_secs(90);
 /// Room between the sound card and this program.
@@ -115,6 +120,8 @@ pub struct Setup {
     pub mic: Option<String>,
     /// The longest message, in seconds.
     pub most_s: u32,
+    /// Where the operator hears a message while it is sent.
+    pub monitor: Option<String>,
 }
 
 /// What the station said.
@@ -167,8 +174,19 @@ struct Mic {
     speaking: bool,
 }
 
+/// A card that plays the message to the operator.
+struct Monitor {
+    ring: Arc<SpscRing<f32>>,
+    convert: Convert,
+    open: Box<dyn Open>,
+}
+
 struct Armed {
     client: String,
+    /// The operator holds a key to talk.
+    by_hand: bool,
+    /// When the app last said that it is held.
+    held: Option<Instant>,
     band: u8,
     gain: f32,
     limits: Limits,
@@ -195,6 +213,7 @@ pub struct Voice<S, L> {
     source: L,
     rig: Option<u8>,
     card: Option<Card>,
+    monitor: Option<Monitor>,
     mic: Option<Mic>,
     armed: Option<Armed>,
     over: Option<Over>,
@@ -211,6 +230,7 @@ impl<S: Sound, L: Source> Voice<S, L> {
             source,
             rig: None,
             card: None,
+            monitor: None,
             mic: None,
             armed: None,
             over: None,
@@ -234,6 +254,8 @@ impl<S: Sound, L: Source> Voice<S, L> {
                 (Some(_), Some(o)) if o.request.is_none() => VoxState::Open,
                 _ => VoxState::Armed,
             },
+            by_hand: self.armed.as_ref().is_some_and(|a| a.by_hand),
+            takes_hand: true,
             microphone: self.setup.mic.is_some(),
             output: self.setup.output.clone(),
             problem: self.problem.clone(),
@@ -309,8 +331,13 @@ impl<S: Sound, L: Source> Voice<S, L> {
         };
         let gain = 10_f32.powf(arm.gain_db.clamp(-20.0, 20.0) / 20.0);
         if let Some(armed) = &mut self.armed {
-            if armed.client == arm.client && armed.limits == limits && armed.gain == gain {
+            if armed.client == arm.client
+                && armed.by_hand == arm.by_hand
+                && armed.limits == limits
+                && armed.gain == gain
+            {
                 armed.renewed = now;
+                armed.held = (arm.by_hand && arm.talk).then_some(now);
                 return;
             }
             if armed.client != arm.client {
@@ -337,6 +364,9 @@ impl<S: Sound, L: Source> Voice<S, L> {
                 self.mic = Some(mic);
                 self.armed = Some(Armed {
                     client: arm.client.clone(),
+                    by_hand: arm.by_hand,
+                    // Arming is one act, talking the next.
+                    held: None,
                     band,
                     gain,
                     limits,
@@ -400,7 +430,26 @@ impl<S: Sound, L: Source> Voice<S, L> {
         let rate = self.open_card()?;
         let mut queue = Vec::new();
         Convert::new(from, rate)?.add(&samples, &mut queue);
-        self.begin(Some((client, id)), name, queue.into(), now)
+        self.begin(Some((client, id)), name, queue.into(), now)?;
+        // The message goes out whether or not the operator can hear it.
+        match self.open_monitor(rate) {
+            Ok(monitor) => self.monitor = monitor,
+            Err(why) => self.problem = format!("you cannot hear the message: {why}"),
+        }
+        Ok(())
+    }
+
+    fn open_monitor(&self, from: u32) -> Result<Option<Monitor>, String> {
+        let Some(name) = &self.setup.monitor else {
+            return Ok(None);
+        };
+        let ring = Arc::new(SpscRing::new(RING));
+        let (rate, open) = self.sound.output(name, ring.clone())?;
+        Ok(Some(Monitor {
+            ring,
+            convert: Convert::new(from, rate)?,
+            open,
+        }))
     }
 
     /// Take the lease and key.
@@ -444,6 +493,7 @@ impl<S: Sound, L: Source> Voice<S, L> {
             let unkeyed = over.switch.release();
             // What the card still has must not go out later.
             self.card = None;
+            self.monitor = None;
             drop(over);
             if let Err(e) = unkeyed {
                 self.problem = format!("the radio may still be keyed: {e}");
@@ -466,6 +516,10 @@ impl<S: Sound, L: Source> Voice<S, L> {
             self.disarm("");
             self.card = None;
             self.problem = format!("the sound card failed: {why}");
+        }
+        if let Some(why) = self.monitor.as_ref().and_then(|m| m.open.fault()) {
+            self.monitor = None;
+            self.problem = format!("you cannot hear the message: {why}");
         }
         if self
             .armed
@@ -494,7 +548,13 @@ impl<S: Sound, L: Source> Voice<S, L> {
         for s in &mut heard {
             *s = (*s * armed.gain).clamp(-1.0, 1.0);
         }
-        mic.speaking = mic.gate.hear(&heard);
+        mic.speaking = if armed.by_hand {
+            armed
+                .held
+                .is_some_and(|at| now.saturating_duration_since(at) < HELD_FOR)
+        } else {
+            mic.gate.hear(&heard)
+        };
         mic.before.extend(heard);
         match &mut self.over {
             // While a message goes out, the microphone does not.
@@ -510,7 +570,9 @@ impl<S: Sound, L: Source> Voice<S, L> {
         }
         // What comes after the last word stays here, so the over can end.
         let rate = self.card.as_ref().map_or(48_000, |c| c.rate) as usize;
-        let old = mic.before.len().saturating_sub(rate * BEFORE_MS / 1_000);
+        // Nobody meant what came before the key was held.
+        let keep = if armed.by_hand { 0 } else { BEFORE_MS };
+        let old = mic.before.len().saturating_sub(rate * keep / 1_000);
         mic.before.drain(..old);
         if !mic.speaking {
             return;
@@ -556,6 +618,11 @@ impl<S: Sound, L: Source> Voice<S, L> {
         if room > 0 {
             let piece: Vec<f32> = over.queue.drain(..room).collect();
             let _ = card.ring.push_slice(&piece);
+            if let Some(monitor) = &mut self.monitor {
+                let mut copy = Vec::new();
+                monitor.convert.add(&piece, &mut copy);
+                let _ = monitor.ring.push_slice(&copy);
+            }
             over.ends = None;
         }
         let speaking = over.request.is_none() && self.mic.as_ref().is_some_and(|m| m.speaking);
@@ -717,6 +784,7 @@ mod tests {
             output: "rig".into(),
             mic: Some("mic".into()),
             most_s: 60,
+            monitor: None,
         };
         let mut voice = Voice::new(setup, cards.clone(), Lease(ptt.clone(), Arc::clone(&busy)));
         let now = Instant::now();
@@ -807,6 +875,7 @@ mod tests {
                 && b.voice.state()
                     == VoiceState {
                         microphone: true,
+                        takes_hand: true,
                         output: "rig".into(),
                         ..VoiceState::default()
                     }
@@ -933,6 +1002,117 @@ mod tests {
         b.run(500, 0.9);
         assert!(!b.ptt.is_keyed() && b.cards.ring("mic").is_none());
         std::fs::remove_dir_all(b.folder).unwrap();
+    }
+
+    fn hand(renew: bool, talk: bool) -> Heard {
+        Heard::Vox(VoxArm {
+            on: true,
+            by_hand: true,
+            renew,
+            talk,
+            client: "logger".into(),
+            ..VoxArm::default()
+        })
+    }
+
+    #[test]
+    fn a_held_key_sends_the_microphone_and_letting_go_unkeys() {
+        let mut b = bench("hand");
+        b.hear(hand(true, true));
+        b.run(100, 0.4);
+        assert_eq!(b.voice.state().vox, VoxState::Off, "it was not armed");
+        // Arming says nothing on the air, even when a key is held already.
+        b.hear(hand(false, true));
+        b.run(500, 0.9);
+        let state = b.voice.state();
+        assert!(state.vox == VoxState::Armed && state.by_hand && !b.ptt.is_keyed());
+        // However quiet, and only what is said while it is held.
+        b.hear(hand(true, true));
+        b.run(500, 0.01);
+        assert!(b.ptt.is_keyed() && b.voice.state().vox == VoxState::Open);
+        b.hear(hand(true, true));
+        b.run(500, 0.01);
+        b.hear(hand(true, false));
+        b.run(300, 0.9);
+        assert!(!b.ptt.is_keyed() && b.voice.state().vox == VoxState::Armed);
+        assert_eq!(b.unkeyed, 0);
+        assert!(
+            b.sent.iter().all(|s| *s < 0.02),
+            "nothing from before or after"
+        );
+        assert!((b.sent.len() as i32 - 48_000).abs() < 2_000);
+        std::fs::remove_dir_all(b.folder).unwrap();
+    }
+
+    #[test]
+    fn a_held_key_that_is_not_told_again_lets_go_after_a_second() {
+        let mut b = bench("dead-man");
+        b.hear(hand(false, false));
+        b.hear(hand(true, true));
+        b.run(900, 0.4);
+        assert!(b.ptt.is_keyed());
+        b.run(300, 0.4);
+        assert!(!b.ptt.is_keyed());
+        // It is still armed. A change of band ends that while it is held too.
+        b.hear(hand(true, true));
+        b.run(100, 0.4);
+        assert!(b.ptt.is_keyed());
+        b.hear(rig(7_200_000, "LSB"));
+        b.hear(hand(true, true));
+        b.run(200, 0.4);
+        assert!(!b.ptt.is_keyed() && b.voice.state().vox == VoxState::Off);
+        // Keying by voice does not take over from holding, nor the reverse.
+        b.hear(hand(false, false));
+        b.hear(arm(true, true));
+        b.run(500, 0.9);
+        let state = b.voice.state();
+        assert!(!b.ptt.is_keyed() && state.vox == VoxState::Armed && state.by_hand);
+        std::fs::remove_dir_all(b.folder).unwrap();
+    }
+
+    #[test]
+    fn the_operator_hears_the_message_and_a_broken_monitor_stops_nothing() {
+        let mut b = bench("monitor");
+        b.voice.setup.monitor = Some("ears".into());
+        let listen = |b: &mut Bench, ms: u64| {
+            let mut heard = Vec::new();
+            for _ in 0..ms / 5 {
+                b.run(5, 0.0);
+                if let Some(ring) = b.cards.ring("ears") {
+                    let mut out = [0.0; 4_800];
+                    let n = ring.pop_slice(&mut out);
+                    heard.extend_from_slice(&out[..n]);
+                }
+            }
+            heard
+        };
+        b.hear(cq("1"));
+        let heard = listen(&mut b, 1_500);
+        assert!((heard.len() as i32 - 48_000).abs() < 10);
+        assert!((heard[24_000] - 0.5).abs() < 0.01);
+        assert!(b.cards.ring("ears").is_none(), "closed afterwards");
+        // The operator's live voice would come too late to be of use.
+        b.hear(hand(false, false));
+        b.hear(hand(true, true));
+        assert!(listen(&mut b, 300).is_empty() && b.ptt.is_keyed());
+        b.hear(arm(false, false));
+        // It is unplugged in the middle.
+        b.sent.clear();
+        b.hear(cq("2"));
+        b.run(300, 0.0);
+        b.voice.monitor.as_mut().unwrap().open = Box::new(Unplugged);
+        b.run(100, 0.0);
+        assert!(b.ptt.is_keyed() && b.problem().contains("cannot hear"));
+        b.run(1_200, 0.0);
+        assert!((b.sent.len() as i32 - 48_000).abs() < 10 && !b.ptt.is_keyed());
+        std::fs::remove_dir_all(b.folder).unwrap();
+    }
+
+    struct Unplugged;
+    impl Open for Unplugged {
+        fn fault(&self) -> Option<String> {
+            Some("unplugged".into())
+        }
     }
 
     #[test]
