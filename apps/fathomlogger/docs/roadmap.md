@@ -156,6 +156,8 @@ Build the identity model in Phase 1 and the handoff in Phase 2. Deliver a comple
 
 Keep each person signed in as themselves. One person can belong to several clubs. The club owns its logbook and assigns roles to members. Joining a club never shares a personal log, credentials or upload settings.
 
+Decided on 2026-12-24: a shared log has no roles for now. Everyone who joined can correct any contact, and all versions are kept.
+
 | Record | What it answers |
 | --- | --- |
 | Person and callsign history | Who was at the microphone or key? Which call did they use that day? |

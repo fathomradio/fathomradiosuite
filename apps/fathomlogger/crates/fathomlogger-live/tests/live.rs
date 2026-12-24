@@ -306,7 +306,12 @@ fn two_laptops_pass_the_release_test() {
     assert!(a.notes().contains(&"changed on A".into()));
     assert!(b.notes().contains(&"changed on B".into()));
     together(&second, 50);
-    assert_eq!((lead.view().conflicts, lead.view().verified), (1, false));
+    assert!(!lead.view().verified);
+    // The other side's change reaches the lead a moment after the first.
+    until("the conflict at the lead", || {
+        (lead.view().conflicts == 1).then_some(())
+    });
+    assert!(!lead.view().verified);
 
     let kept = review.conflicts[0]
         .choices
