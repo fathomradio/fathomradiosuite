@@ -22,7 +22,21 @@ export function Manual({ articles, storageKey }: { articles: readonly Article[];
   const hits = useMemo(() => findIn(articles, query), [articles, query])
   const article = articles.find((a) => a.id === place.article)
   const text: RefObject<HTMLDivElement | null> = useRef(null)
-  useEffect(() => { if (text.current) text.current.scrollTop = place.top }, [article])
+  const top = useRef(place.top)
+  top.current = place.top
+  // A dialog may show the text only later, and what is hidden cannot scroll.
+  useEffect(() => {
+    const el = text.current
+    if (!el) return
+    let seen = false
+    const watch = new ResizeObserver(() => {
+      const shown = el.clientHeight > 0
+      if (shown && !seen) el.scrollTop = top.current
+      seen = shown
+    })
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [article])
   if (article) {
     return (
       <div className="flex flex-col gap-3 text-sm">
@@ -30,7 +44,10 @@ export function Manual({ articles, storageKey }: { articles: readonly Article[];
           <Button size="sm" variant="ghost" onClick={() => setPlace({ article: null, top: 0 })}>All articles</Button>
           <h3 className="font-medium">{article.title}</h3>
         </div>
-        <div ref={text} tabIndex={0} role="region" aria-label={article.title} className="flex max-h-[60vh] flex-col gap-3 overflow-y-auto pr-2 leading-relaxed" onScroll={(e) => setPlace({ article: article.id, top: Math.round(e.currentTarget.scrollTop) })}>
+        <div ref={text} tabIndex={0} role="region" aria-label={article.title} className="flex max-h-[60vh] flex-col gap-3 overflow-y-auto *:shrink-0 pr-2 leading-relaxed" onScroll={(e) => {
+          // Closing the dialog scrolls to the start, which is not the reader's doing.
+          if (e.currentTarget.clientHeight) setPlace({ article: article.id, top: Math.round(e.currentTarget.scrollTop) })
+        }}>
           {article.blocks.map((b, i) => <Shown key={i} block={b} />)}
         </div>
       </div>
