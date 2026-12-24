@@ -38,6 +38,12 @@ export function FrequencyPanel({ backend, radio, plan, onPlan, settings, onSetti
       <RadioPicker className="text-sm" field={FIELD} look={backend.radios} choose={backend.chooseRadio} />
       {settings.radio && (
         <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={settings.followDial} onChange={(e) => onSettings({ followDial: e.target.checked })} />
+          Change the mode when the radio is tuned to a frequency of the list below
+        </label>
+      )}
+      {settings.radio && (
+        <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={settings.followPass} onChange={(e) => onSettings({ followPass: e.target.checked })} />
           Listen in the right mode while FathomSatellite follows a pass, and go back afterwards
         </label>

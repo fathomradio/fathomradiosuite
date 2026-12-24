@@ -150,6 +150,7 @@ export function preview(): Backend {
       } else taping = { path, from: Date.now() }
     },
     async inputGain() {},
+    async waterfallDetail() {},
     async listen(from, as) {
       clearInterval(timer)
       const start = Date.now()

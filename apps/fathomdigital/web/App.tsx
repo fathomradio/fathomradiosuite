@@ -3,13 +3,13 @@ import { Button, cn, UpdatePanel, useZoom, ZoomControl, type Zoom } from "@fatho
 import { applyTheme, THEME_GROUPS, themeLabel } from "@fathom/theme"
 import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "@fathom/waterfall"
 
-import type { Backend, Depth, Mail, Order, RadioView, Transfers } from "./api.ts"
+import type { Backend, Depth, Detail, Mail, Order, RadioView, Transfers } from "./api.ts"
 import { Composer, type Progress } from "./Composer.tsx"
 import { clockOff, EMPTY, hear, frameAbout, howText, isCq, khz, rawHex, rowLine, sent, signed, slotsAt, slotsText, utcTime, withoutOld, type Decodes, type Row, type Signal } from "./decodes.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { topsOf, isBpsk, widthOf, DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
+import { topsOf, isBpsk, widthOf, DEPTHS, DETAILS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { HelpPanel } from "./HelpPanel.tsx"
 import { digitalReport } from "./report.ts"
@@ -17,7 +17,7 @@ import { MailPanel } from "./MailPanel.tsx"
 import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
 import { StationsPanel } from "./StationsPanel.tsx"
 import { FrequencyPanel } from "./FrequencyPanel.tsx"
-import { dialText, placeAt, placesFor, planMode, PLAN_MODES, readPlan, rigMode, savePlan } from "./plan.ts"
+import { modeFor, dialText, placeAt, placesFor, planMode, PLAN_MODES, readPlan, rigMode, savePlan } from "./plan.ts"
 import { TimePanel } from "./TimePanel.tsx"
 import type { TimeSecond } from "./timesignal.ts"
 import { ChartPanel } from "./ChartPanel.tsx"
@@ -29,7 +29,7 @@ import { PicturePanel } from "./PicturePanel.tsx"
 import { isOpen, readShots, saveShots, shotName, takePicture, type Shot } from "./shots.ts"
 import { windowZoom } from "./zoom.ts"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
-import { dialFor, GUIDES_S, sideOf, SPEEDS } from "./raster.ts"
+import { dialFor, GUIDES_S, LOWS_HZ, sideOf, SPEEDS } from "./raster.ts"
 
 const reduce = (state: Decodes, act: Parameters<typeof hear>[1] | { type: "clear" } | { type: "old"; periodMs: number | null } | { type: "sent"; order: Order; text: string }) => {
   if (act.type === "clear") return { ...state, rows: [] }
@@ -287,10 +287,16 @@ export function App({ backend }: { backend: Backend }) {
     gain.current = settings.gainDb
     backend.inputGain(settings.gainDb).catch(() => {})
   }, [backend, settings.gainDb])
+  const detail = useRef(settings.detail)
+  useEffect(() => {
+    if (detail.current === settings.detail) return
+    detail.current = settings.detail
+    backend.waterfallDetail(settings.detail).catch(() => {})
+  }, [backend, settings.detail])
   useEffect(() => {
     if (!ready || !(settings.running || file !== null)) return
     setProblem(null)
-    backend.listen(JSON.parse(source), JSON.parse(wanted.current), gain.current).catch((e) => setProblem(String(e)))
+    backend.listen(JSON.parse(source), JSON.parse(wanted.current), gain.current, detail.current).catch((e) => setProblem(String(e)))
     return () => {
       backend.stopListening().catch(() => {})
     }
@@ -320,6 +326,22 @@ export function App({ backend }: { backend: Backend }) {
     change(JSON.parse(turning))
     setMoved(false)
   }, [turning])
+  // The dial came to rest at a place of the plan. Where it stood at the start changes nothing.
+  const rested = useRef<number | null>(null)
+  const tunedTo = settings.followDial && !settings.before && !pass && file === null && !progress && settings.source !== "test" ? dial.current : null
+  const { mode: modeNow, region: regionNow } = settings
+  useEffect(() => {
+    if (tunedTo === null) return
+    const timer = setTimeout(() => {
+      const before = rested.current
+      rested.current = tunedTo
+      const mode = before === null || before === tunedTo ? null : modeFor(plan, regionNow, tunedTo, modeNow)
+      if (!mode) return
+      change({ mode })
+      setMoved(false)
+    }, 1000)
+    return () => clearTimeout(timer)
+  }, [tunedTo, plan, modeNow, regionNow])
   // Another mode in the same audio does not close the sound device.
   useEffect(() => {
     if (wanted.current === reading) return
@@ -928,6 +950,19 @@ function SettingsPanel({ backend, settings, onSettings, zoom }: { backend: Backe
         <select className={cn(FIELD, "w-56")} value={settings.topHz} onChange={(e) => onSettings({ topHz: Number(e.target.value) })}>
           {topsOf(settings.mode).map((hz) => <option key={hz} value={hz}>{hz} Hz</option>)}
         </select>
+      </label>
+      <label className={row}>Begin at
+        <select className={cn(FIELD, "w-56")} value={settings.lowHz} onChange={(e) => onSettings({ lowHz: Number(e.target.value) })}>
+          {LOWS_HZ.map((hz) => <option key={hz} value={hz}>{hz} Hz</option>)}
+        </select>
+      </label>
+      <label className={row}>Waterfall shows best
+        <select className={cn(FIELD, "w-56")} value={settings.detail} onChange={(e) => onSettings({ detail: e.target.value as Detail })}>
+          {DETAILS.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={settings.dim} onChange={(e) => onSettings({ dim: e.target.checked })} />Darken the waterfall beside the signal that is read
       </label>
       <label className={row}>Waterfall colors
         <select className={cn(FIELD, "w-56")} value={settings.palette} onChange={(e) => onSettings({ palette: e.target.value })}>

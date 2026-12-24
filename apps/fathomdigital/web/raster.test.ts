@@ -75,3 +75,13 @@ test("a time line is where a new step began", () => {
   assert.deepEqual(guides([t + 10_010, null, t - 50], 10), [])
   assert.deepEqual(guides([t - 50, t + 10], 10), [])
 })
+
+test("the waterfall can begin above 0 Hz", () => {
+  const levels = Array.from({ length: 300 }, (_, n) => (n === 123 ? 200 : 5))
+  // 1230 Hz stands in the middle of 230 to 2230.
+  assert.deepEqual([...columns(line(levels), 2230, 200, 230).entries()].filter(([, v]) => v === 200).map(([x]) => x), [100])
+  const soft = smoothColumns(line(levels), 1330, 200, 1130)
+  assert.equal(soft.indexOf(Math.max(...soft)), 104)
+  assert.deepEqual(ticks(3000, 900, 1000), [1200, 1400, 1600, 1800, 2000, 2200, 2400, 2600, 2800])
+  assert.deepEqual(airTicks({ dialHz: 14_070_150, side: 1 }, 3000, 300, 1000), airTicks({ dialHz: 14_070_150, side: 1 }, 3000, 300).filter((m) => m.hz > 1000))
+})

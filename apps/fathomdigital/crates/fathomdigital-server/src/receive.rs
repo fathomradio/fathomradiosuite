@@ -475,6 +475,8 @@ pub struct Ear {
     spectrum: Option<Lines>,
     /// How far up the lines go.
     top_hz: f32,
+    /// How close they look.
+    detail: Detail,
     peak: f32,
     /// What the decoders hear is this much louder than what came in.
     gain: f32,
@@ -502,6 +504,7 @@ impl Ear {
             test: test_mode(reading),
             spectrum: None,
             top_hz: shown_of(reading),
+            detail: Detail::Usual,
             peak: 0.0,
             gain: 1.0,
             until_level: 0,
@@ -782,12 +785,10 @@ impl Ear {
             self.peak = 0.0;
             self.until_level = rate.hz() as usize / 4;
         }
-        if self
-            .spectrum
-            .as_ref()
-            .is_none_or(|lines| lines.rate != rate || lines.top_hz != self.top_hz)
-        {
-            self.spectrum = Lines::new(rate, self.top_hz);
+        if self.spectrum.as_ref().is_none_or(|lines| {
+            (lines.rate, lines.top_hz, lines.detail) != (rate, self.top_hz, self.detail)
+        }) {
+            self.spectrum = Lines::new(rate, self.top_hz, self.detail);
         }
         if let Some(lines) = &mut self.spectrum {
             lines.push(samples, &mut self.out);
@@ -813,10 +814,34 @@ fn shown_of(reading: &Reading) -> f32 {
     }
 }
 
+/// What the lines tell apart. A longer look tells closer frequencies apart
+/// and blurs what changes fast.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Detail {
+    /// About 12 Hz, from a twelfth of a second.
+    Time,
+    /// About 3 Hz, from a third of a second.
+    #[default]
+    Usual,
+    /// Under 1 Hz, from more than a second.
+    Frequency,
+}
+
+impl Detail {
+    fn from_number(n: u32) -> Self {
+        [Self::Time, Self::Usual, Self::Frequency]
+            .into_iter()
+            .find(|d| *d as u32 == n)
+            .unwrap_or_default()
+    }
+}
+
 /// The spectrum of the last few tenths of a second, several times a second.
 struct Lines {
     rate: SampleRate,
     top_hz: f32,
+    detail: Detail,
     plan: Spectrum,
     window: Vec<f32>,
     fresh: usize,
@@ -826,15 +851,21 @@ struct Lines {
 }
 
 impl Lines {
-    fn new(rate: SampleRate, top_hz: f32) -> Option<Self> {
+    fn new(rate: SampleRate, top_hz: f32, detail: Detail) -> Option<Self> {
         // About 3 Hz a bin, enough to tell two PSK31 signals apart.
-        let len = (rate.hz() as usize / 4).next_power_of_two();
+        let usual = (rate.hz() as usize / 4).next_power_of_two();
+        let len = match detail {
+            Detail::Time => usual / 4,
+            Detail::Usual => usual,
+            Detail::Frequency => usual * 4,
+        };
         let plan = Spectrum::new(len).ok()?;
         let bins = plan.bin_count();
         let shown = (top_hz * len as f32 / rate.hz() as f32) as usize;
         Some(Self {
             rate,
             top_hz,
+            detail,
             plan,
             window: Vec::with_capacity(2 * len),
             fresh: 0,
@@ -1197,6 +1228,7 @@ pub struct Receiver {
     wanted: Arc<Mutex<Option<Reading>>>,
     tape: Arc<Mutex<Option<Tape>>>,
     gain: Arc<AtomicU32>,
+    detail: Arc<AtomicU32>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -1223,11 +1255,13 @@ impl Receiver {
         let wanted = Arc::new(Mutex::new(None));
         let tape = Arc::new(Mutex::new(None));
         let gain = Arc::new(AtomicU32::new(1.0_f32.to_bits()));
+        let detail = Arc::new(AtomicU32::new(Detail::default() as u32));
         let mut run = Run {
             stop: Arc::clone(&stop),
             wanted: Arc::clone(&wanted),
             tape: Arc::clone(&tape),
             gain: Arc::clone(&gain),
+            detail: Arc::clone(&detail),
             recorder: None,
         };
         let thread = thread::spawn(move || {
@@ -1257,6 +1291,7 @@ impl Receiver {
             wanted,
             tape,
             gain,
+            detail,
             thread: Some(thread),
         })
     }
@@ -1289,6 +1324,12 @@ impl Receiver {
         self.gain.store(gain.to_bits(), Ordering::Relaxed);
     }
 
+    /// What the spectrum lines tell apart from now on. The decoders do not
+    /// go by them.
+    pub fn detail(&self, detail: Detail) {
+        self.detail.store(detail as u32, Ordering::Relaxed);
+    }
+
     /// End the recording, if there is one.
     pub fn stop_recording(&self) {
         self.tape(Tape::Stop);
@@ -1313,6 +1354,7 @@ struct Run {
     wanted: Arc<Mutex<Option<Reading>>>,
     tape: Arc<Mutex<Option<Tape>>>,
     gain: Arc<AtomicU32>,
+    detail: Arc<AtomicU32>,
     recorder: Option<Taping>,
 }
 
@@ -1369,6 +1411,7 @@ impl Run {
         }
         drop(wanted);
         ear.gain = f32::from_bits(self.gain.load(Ordering::Relaxed));
+        ear.detail = Detail::from_number(self.detail.load(Ordering::Relaxed));
         ear.push(samples, rate).map_err(|e| e.to_string())?;
         ear.take().into_iter().for_each(&mut *sink);
         self.record(ear, samples, rate, sink);
@@ -2281,6 +2324,45 @@ mod tests {
             };
             assert_eq!(ear.change(&there).is_ok(), ok, "{center_hz}");
         }
+    }
+
+    #[test]
+    fn the_lines_tell_close_tones_or_short_ones_apart() {
+        let rate = SampleRate::new(48_000).unwrap();
+        // Two tones 4 Hz apart, and what lies between them.
+        let audio: Vec<f32> = (0..3 * 48_000)
+            .map(|n| {
+                let turn = std::f32::consts::TAU * n as f32 / 48_000.0;
+                1.0e-4 * ((turn * 1_000.0).sin() + (turn * 1_004.0).sin())
+            })
+            .collect();
+        let mut dips = Vec::new();
+        for (number, detail) in [Detail::Time, Detail::Usual, Detail::Frequency]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(Detail::from_number(number as u32), detail);
+            let mut ear = Ear::new(&Reading::FindPsk).unwrap();
+            ear.detail = detail;
+            ear.push(&audio, rate).unwrap();
+            let (levels, hz_per_bin) = ear
+                .take()
+                .into_iter()
+                .rev()
+                .find_map(|h| match h {
+                    Heard::Line {
+                        levels, hz_per_bin, ..
+                    } => Some((levels, hz_per_bin)),
+                    _ => None,
+                })
+                .unwrap();
+            let at = |hz: f32| levels[(hz / hz_per_bin).round() as usize];
+            dips.push(at(1_000.0).min(at(1_004.0)) > at(1_002.0));
+            assert!(levels.len() as f32 * hz_per_bin > 3_900.0);
+        }
+        // The usual look has a bin or two between them.
+        assert!(!dips[0] && dips[2], "{dips:?}");
+        assert_eq!(Detail::from_number(9), Detail::Usual);
     }
 
     #[test]

@@ -258,6 +258,8 @@ Turn on **Give FT8 and FT4 messages to the station** in Settings to see them in 
 
 Settings has the waterfall's speed (0.1× to 4×), its darkest level, how many decibels lie between dark and bright, soft edges, and lines that mark the UTC time every 10, 15, 30 or 60 seconds. At a slow speed each line keeps the strongest of those it stands for, so short signals still show. The time is this computer's, and a recording that plays has no time lines.
 
+**Begin at** leaves out the bottom of the waterfall, **Waterfall shows best** chooses between short signals and signals close together, and **Darken the waterfall beside the signal that is read** dims the rest. None of them changes what the decoders hear.
+
 Turn on **Frequencies on the air above the waterfall** in Settings to read the scale in kHz on the air instead of the tones in the audio. It needs the station's radio under **Frequency**, in upper or lower sideband. In modes with one chosen place, right-click the waterfall for **Tune the radio to bring this to the chosen place**, which moves the dial and not the place. It is not offered while **Lock** is on or something is sent.
 
 `--depth fast` suits a slow computer and misses some of the weakest signals. `deep` takes two to three times as long as `normal` and reads a little more of the weakest FT8. A call in `<brackets>` was sent as a short code. It reads `<...>` until the whole call has been heard.
@@ -375,6 +377,8 @@ Add `--publish` to send each APRS position, including those of Mic-E, objects an
 ### Packet mail
 
 **Frequency** in the desktop window lists where each mode is usually found, by band. You can add, change and remove entries, choose one to come first on each band, and go back to the usual ones. Turn on **Show and tune the radio of this computer's station** to see the dial and to tune by band, by step or by typing a frequency. It is off by default and needs `fathom-stationd` with a radio. After you change the mode, a button offers the frequency for it. Nothing tunes without a press, and tuning is refused while a message is being sent. When the station has several radios, a list lets you choose the one FathomDigital uses, for the dial and for sending. Another radio is never keyed in place of one that is not running, nor a `rigctld` of your own. The entries are places stations use by habit: check your license and band plan before you send.
+
+Turn on **Change the mode when the radio is tuned to a frequency of the list below** under **Frequency** to have the mode follow the dial. It waits until the dial has rested for a second. Where two modes share a frequency, and away from the list, the mode stays. The place in the audio, the radio's own mode and sending are not changed. It is off by default.
 
 While FathomSatellite follows a pass, it says which mode reads the satellite, and a button above the waterfall offers that mode. Turn on **Listen in the right mode while FathomSatellite follows a pass** under **Frequency** to have it done for you: the mode changes when the satellite rises, listening starts, and both go back afterwards. A mode that you choose meanwhile stays. It waits while you send or play a recording, and it never sends anything. It is off by default and needs a `fathom-stationd` with API 1.22.
 

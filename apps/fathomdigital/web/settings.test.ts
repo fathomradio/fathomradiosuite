@@ -151,3 +151,10 @@ test("only FT8 and FT4 go above 4000 Hz, and are read as far as they are shown",
   assert.equal(parseSettings('{"topHz":9000}').topHz, 9000)
   assert.equal(parseSettings('{"topHz":12000}').topHz, 3000)
 })
+
+test("how the waterfall is drawn is kept, and odd choices are the usual ones", () => {
+  const own = { ...DEFAULTS, lowHz: 300, detail: "frequency" as const, dim: true }
+  assert.deepEqual(parseSettings(JSON.stringify(own)), own)
+  const { lowHz, detail, dim } = parseSettings('{"lowHz":7,"detail":"all","dim":"yes"}')
+  assert.deepEqual([lowHz, detail, dim], [0, "usual", false])
+})

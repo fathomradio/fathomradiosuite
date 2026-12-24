@@ -134,6 +134,20 @@ export function placeAt(places: Place[], hz: number): { here: Place | null; go: 
   return { here: null, go: inBand.find((p) => p.main) ?? near(inBand) ?? near(places) }
 }
 
+/** What reads the entries of each kind. */
+const READS: Record<PlanMode, string> = { ft8: "ft8", ft4: "ft4", psk: "find_psk", rtty: "find_rtty", packet: "packet-1200", hf: "packet-300", navtex: "navtex" }
+
+/**
+ * The mode to read when the radio's dial has come to `hz`. Null away from the
+ * plan, when `mode` belongs there already, and where several kinds share a place.
+ */
+export function modeFor(plan: Plan, region: Region, hz: number, mode: string): string | null {
+  const kinds = new Set(plan.filter((p) => Math.abs(p.hz - hz) <= 5 && (!p.region || !region || p.region === region)).map((p) => p.mode))
+  const now = planMode(mode)
+  if (kinds.size !== 1 || (now && kinds.has(now))) return null
+  return READS[[...kinds][0]!]
+}
+
 /**
  * What to tell the radio about its mode. Nothing when it already is on that
  * sideband or in FM, since `PKTUSB` or `USB-D` is `USB` with the data input.

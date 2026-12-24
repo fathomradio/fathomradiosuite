@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { modeChange } from "./settings.ts"
-import { bandsOf, dialText, drop, placeAt, placesFor, planMode, put, readPlan, rigMode, savePlan, USUAL, whyNot, type Place } from "./plan.ts"
+import { bandsOf, dialText, drop, modeFor, placeAt, placesFor, planMode, put, readPlan, rigMode, savePlan, USUAL, whyNot, type Place } from "./plan.ts"
 
 const place: Place = { id: "x", mode: "ft8", hz: 14_090_000, rig: "USB", region: "", note: "test", main: false }
 
@@ -69,4 +69,17 @@ test("the dial reads as radios show it", () => {
   assert.equal(dialText(14_074_000), "14.074.000")
   assert.equal(dialText(517_000), "0.517.000")
   assert.equal(dialText(1_296_200_000), "1296.200.000")
+})
+
+test("the dial says which mode is read, unless it says nothing or two things", () => {
+  assert.equal(modeFor(USUAL, "", 14_074_000, "find_psk"), "ft8")
+  assert.equal(modeFor(USUAL, "", 14_080_003, "ft8"), null)
+  assert.equal(modeFor(USUAL, "", 14_070_000, "ft8"), "find_psk")
+  // One that belongs there already stays.
+  assert.equal(modeFor(USUAL, "", 14_070_000, "qpsk63"), null)
+  assert.equal(modeFor(USUAL, "", 14_100_000, "ft8"), null)
+  // FT8 and PSK share this one.
+  assert.equal(modeFor(USUAL, "", 18_100_000, "sstv"), null)
+  assert.equal(modeFor(USUAL, "2", 144_800_000, "ft8"), null)
+  assert.equal(modeFor(USUAL, "1", 144_800_000, "ft8"), "packet-1200")
 })

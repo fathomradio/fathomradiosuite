@@ -20,7 +20,9 @@ use fathomdigital_modes::ft::exchange::{Contest, Reply, Station};
 use fathomdigital_server::compose::{Order, Sender};
 use fathomdigital_server::mail;
 use fathomdigital_server::radio::Radio;
-use fathomdigital_server::receive::{audio_streams, AudioStream, Heard, Reading, Receiver, Source};
+use fathomdigital_server::receive::{
+    audio_streams, AudioStream, Detail, Heard, Reading, Receiver, Source,
+};
 use fathomdigital_server::share::Sharer;
 use fathomdigital_server::{
     chosen_radio, identity_of, ChosenRadio, RadioChoices, StationAt, StationIdentity, SuitePeer,
@@ -86,6 +88,13 @@ fn sound_devices() -> Result<Devices, String> {
     })
 }
 
+/// How the input is taken, apart from what is read in it.
+#[derive(serde::Deserialize)]
+struct Look {
+    gain_db: f32,
+    detail: Detail,
+}
+
 /// Receive from `source`. The one before is closed first.
 #[tauri::command(async)]
 fn listen(
@@ -95,7 +104,7 @@ fn listen(
     hidden: State<'_, Hidden>,
     source: Source,
     reading: Reading,
-    gain_db: f32,
+    look: Look,
 ) -> Result<(), String> {
     let reading = with_own_call(reading);
     let mut ears = ears.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -132,7 +141,8 @@ fn listen(
         hidden.listening.store(false, Ordering::SeqCst);
     }
     let receiver = started?;
-    receiver.gain(gain_db);
+    receiver.gain(look.gain_db);
+    receiver.detail(look.detail);
     *ears = Some(receiver);
     Ok(())
 }
@@ -143,6 +153,15 @@ fn input_gain(ears: State<'_, Ears>, db: f32) {
     let ears = ears.0.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(ear) = &*ears {
         ear.gain(db);
+    }
+}
+
+/// What the lines of the waterfall tell apart.
+#[tauri::command(async)]
+fn waterfall_detail(ears: State<'_, Ears>, detail: Detail) {
+    let ears = ears.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(ear) = &*ears {
+        ear.detail(detail);
     }
 }
 
@@ -604,6 +623,7 @@ fn main() {
             mail,
             listen,
             input_gain,
+            waterfall_detail,
             read_as,
             stop_listening,
             keep_listening,

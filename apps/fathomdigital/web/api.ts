@@ -7,6 +7,7 @@ import type { Station } from "./stations.ts"
 export interface AudioStream { name: string; from: string; rate_hz: number }
 export type Source = { kind: "device"; name: string | null } | { kind: "stream"; addr: string } | { kind: "named"; name: string } | { kind: "test" } | { kind: "file"; path: string }
 
+export type Detail = "time" | "usual" | "frequency"
 export type Reading =
   | { kind: "find_psk" }
   | { kind: "find_rtty" }
@@ -204,9 +205,11 @@ export interface Backend {
   preview: boolean
   /** The streams are those of other programs that have a name and audio. */
   soundDevices(): Promise<{ inputs: Device[]; outputs: Device[]; streams: AudioStream[] }>
-  listen(source: Source, reading: Reading, gainDb: number): Promise<void>
+  listen(source: Source, reading: Reading, gainDb: number, detail: Detail): Promise<void>
   /** Louder or quieter for the decoders. The level shown is that of the input. */
   inputGain(db: number): Promise<void>
+  /** What the lines of the waterfall tell apart. The decoders do not go by them. */
+  waterfallDetail(detail: Detail): Promise<void>
   readAs(reading: Reading): Promise<void>
   stopListening(): Promise<void>
   /** Go on listening after the window is closed. Nothing is sent meanwhile. */
@@ -273,8 +276,9 @@ export async function connect(): Promise<Backend> {
   return {
     preview: false,
     soundDevices: () => invoke("sound_devices"),
-    listen: (source, reading, gainDb) => invoke("listen", { source, reading, gainDb }),
+    listen: (source, reading, gainDb, detail) => invoke("listen", { source, reading, look: { gain_db: gainDb, detail } }),
     inputGain: (db) => invoke("input_gain", { db }),
+    waterfallDetail: (detail) => invoke("waterfall_detail", { detail }),
     readAs: (reading) => invoke("read_as", { reading }),
     stopListening: () => invoke("stop_listening"),
     keepListening: (on) => invoke("keep_listening", { on }),

@@ -511,10 +511,11 @@ mod tests {
         let early = starts_ms - now_ms();
         assert!((-1_700..=120).contains(&early), "{early}");
         assert!((4.2..5.4).contains(&seconds), "{seconds}");
-        let Sending::Ended { outcome, .. } = next(&news) else {
+        let ended = next(&news);
+        let Sending::Ended { outcome, .. } = &ended else {
             panic!("not ended");
         };
-        assert_eq!(outcome, Ending::Sent);
+        assert_eq!(*outcome, Ending::Sent, "{ended:?}");
         assert!(!fake.is_keyed());
         assert_eq!(keys(&fake), 1);
         // The next period is not used without another order.

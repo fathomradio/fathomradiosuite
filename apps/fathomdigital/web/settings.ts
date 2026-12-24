@@ -1,7 +1,7 @@
 // What the page keeps between visits, on this device only.
 
-import { GUIDES_S, SPEEDS } from "./raster.ts"
-import type { Contest, Depth, Order, Reading, Source, Turn } from "./api.ts"
+import { GUIDES_S, LOWS_HZ, SPEEDS } from "./raster.ts"
+import type { Contest, Depth, Detail, Order, Reading, Source, Turn } from "./api.ts"
 import { isChart } from "./faxplan.ts"
 import { REGIONS, type Region } from "./plan.ts"
 import { AGES_MIN, type Units } from "./stations.ts"
@@ -57,6 +57,12 @@ export type Settings = {
   /** Darkest level above the usual one, and decibels from dark to bright. */
   floorDb: number
   spanDb: number
+  /** Where the waterfall begins. */
+  lowHz: number
+  /** What its lines tell apart. */
+  detail: Detail
+  /** Darker beside the signal that is read. */
+  dim: boolean
   /** Soft edges between the bins. */
   smooth: boolean
   /** The waterfall's scale shows frequencies on the air when the dial is known. */
@@ -79,6 +85,8 @@ export type Settings = {
   faxPicks: string[]
   /** Show and tune the radio of this computer's station. */
   radio: boolean
+  /** Change the mode when the dial comes to a place of the frequency plan. */
+  followDial: boolean
   /** Read what another app follows, such as a satellite pass, in the mode it names. */
   followPass: boolean
   /** What to go back to after it. */
@@ -108,9 +116,9 @@ export const DEFAULTS: Settings = {
   own: {}, sounds: {}, gainDb: 0,
   source: "device", device: null, stream: "127.0.0.1:7312", streamName: null, mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", contest: null, reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
-  theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, airScale: false, guideS: 0, stepHz: 1,
+  theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, lowHz: 0, detail: "usual", dim: false, airScale: false, guideS: 0, stepHz: 1,
   pictureFolder: null,
-  recordMin: 60, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followPass: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
+  recordMin: 60, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
   mapMinutes: 60, mapProjection: "mercator", units: "metric",
 }
@@ -131,6 +139,13 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
   { label: "Paging", modes: [{ id: "pocsag", name: "POCSAG" }] },
   { label: "Pictures", modes: [{ id: "sstv", name: "SSTV" }, { id: "wefax", name: "Weather fax" }] },
   { label: "Time", modes: [{ id: "wwv", name: "WWV and WWVH" }] },
+]
+
+/** What the waterfall tells apart best. */
+export const DETAILS: { id: Detail; name: string }[] = [
+  { id: "time", name: "Short signals, 12 Hz apart" },
+  { id: "usual", name: "Both, 3 Hz apart" },
+  { id: "frequency", name: "Close signals, 1 Hz apart" },
 ]
 
 export const DEPTHS: { id: Depth; name: string }[] = [
@@ -219,7 +234,7 @@ export function parseSettings(raw: string | null): Settings {
     if (read && typeof read === "object") v = read
   } catch { /* unreadable settings are the defaults */ }
   const text = (key: "theme" | "palette" | "mailCall" | "mailPath" | "mapProjection", other: string) => (typeof v[key] === "string" ? (v[key] as string).slice(0, 64) : other)
-  const among = (key: "speed" | "guideS" | "stepHz" | "mapMinutes", all: number[]) => (all.includes(v[key] as number) ? (v[key] as number) : DEFAULTS[key])
+  const among = (key: "speed" | "lowHz" | "guideS" | "stepHz" | "mapMinutes", all: number[]) => (all.includes(v[key] as number) ? (v[key] as number) : DEFAULTS[key])
   const addr = (key: "stream" | "modem" | "tnc") => (typeof v[key] === "string" && isLocal(v[key] as string) ? (v[key] as string) : DEFAULTS[key])
   /** What modes share or keep for themselves. */
   const ownOf = (o: Partial<Record<keyof Own, unknown>>): Own => ({
@@ -248,6 +263,9 @@ export function parseSettings(raw: string | null): Settings {
     palette: text("palette", DEFAULTS.palette),
     speed: among("speed", SPEEDS),
     smooth: v.smooth === true,
+    lowHz: among("lowHz", LOWS_HZ),
+    detail: DETAILS.some((d) => d.id === v.detail) ? (v.detail as Detail) : DEFAULTS.detail,
+    dim: v.dim === true,
     airScale: v.airScale === true,
     guideS: among("guideS", GUIDES_S),
     stepHz: among("stepHz", STEPS_HZ),
@@ -258,6 +276,7 @@ export function parseSettings(raw: string | null): Settings {
     cropCharts: v.cropCharts === true,
     faxPicks: Array.isArray(v.faxPicks) ? [...new Set(v.faxPicks)].filter(isChart) : [],
     radio: v.radio === true,
+    followDial: v.followDial === true,
     followPass: v.followPass === true,
     before: beforeOf(v.before),
     region: typeof v.region === "string" && v.region in REGIONS ? (v.region as Region) : "",

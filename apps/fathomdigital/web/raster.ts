@@ -2,13 +2,14 @@
 
 import type { Line } from "./api.ts"
 
-/** The strongest bin under each of `width` columns that span 0 to `topHz`. */
-export function columns(line: Line, topHz: number, width: number): Uint8Array {
+/** The strongest bin under each of `width` columns that span `lowHz` to `topHz`. */
+export function columns(line: Line, topHz: number, width: number, lowHz = 0): Uint8Array {
   const out = new Uint8Array(width)
-  const binsPerColumn = topHz / line.hz_per_bin / width
+  const binsPerColumn = (topHz - lowHz) / line.hz_per_bin / width
+  const first = lowHz / line.hz_per_bin
   for (let x = 0; x < width; x++) {
-    const from = Math.floor(x * binsPerColumn)
-    const to = Math.max(from + 1, Math.floor((x + 1) * binsPerColumn))
+    const from = Math.floor(first + x * binsPerColumn)
+    const to = Math.max(from + 1, Math.floor(first + (x + 1) * binsPerColumn))
     let top = 0
     for (let bin = from; bin < to; bin++) top = Math.max(top, line.levels[bin] ?? 0)
     out[x] = top
@@ -17,9 +18,9 @@ export function columns(line: Line, topHz: number, width: number): Uint8Array {
 }
 
 /** Even steps for the scale, about one for every 90 pixels. */
-export function ticks(topHz: number, width: number): number[] {
-  const step = [100, 200, 500, 1000].find((s) => (s / topHz) * width >= 60) ?? 2000
-  return Array.from({ length: Math.ceil(topHz / step) - 1 }, (_, n) => (n + 1) * step)
+export function ticks(topHz: number, width: number, lowHz = 0): number[] {
+  const step = [100, 200, 500, 1000].find((s) => (s / (topHz - lowHz)) * width >= 60) ?? 2000
+  return Array.from({ length: Math.ceil(topHz / step) - 1 }, (_, n) => (n + 1) * step).filter((hz) => hz > lowHz)
 }
 
 /** Which way the tones count from the dial. Null in modes where the dial does not say it, such as FM. */
@@ -39,9 +40,9 @@ export function airText(hz: number, digits = 2): string {
 }
 
 /** Marks at round frequencies on the air. The place counts from the dial. */
-export function airTicks(air: Air, topHz: number, width: number): { hz: number; text: string }[] {
-  const step = [100, 200, 500, 1000].find((s) => (s / topHz) * width >= 80) ?? 2000
-  const [low, high] = [onAir(air, 0), onAir(air, topHz)].sort((a, b) => a - b) as [number, number]
+export function airTicks(air: Air, topHz: number, width: number, lowHz = 0): { hz: number; text: string }[] {
+  const step = [100, 200, 500, 1000].find((s) => (s / (topHz - lowHz)) * width >= 80) ?? 2000
+  const [low, high] = [onAir(air, lowHz), onAir(air, topHz)].sort((a, b) => a - b) as [number, number]
   const marks = []
   for (let at = Math.ceil((low + 1) / step) * step; at < high; at += step) marks.push({ hz: air.side * (at - air.dialHz), text: airText(at, step < 1000 ? 1 : 0) })
   return marks
@@ -82,13 +83,13 @@ export class Pace {
 }
 
 /** Between the bins when a bin is wider than a column, so a signal has soft edges. */
-export function smoothColumns(line: Line, topHz: number, width: number): Uint8Array {
-  const binsPerColumn = topHz / line.hz_per_bin / width
-  if (binsPerColumn >= 1) return columns(line, topHz, width)
+export function smoothColumns(line: Line, topHz: number, width: number, lowHz = 0): Uint8Array {
+  const binsPerColumn = (topHz - lowHz) / line.hz_per_bin / width
+  if (binsPerColumn >= 1) return columns(line, topHz, width, lowHz)
   const out = new Uint8Array(width)
   for (let x = 0; x < width; x++) {
     // A bin's level belongs to its middle.
-    const at = Math.max(0, (x + 0.5) * binsPerColumn - 0.5)
+    const at = Math.max(0, lowHz / line.hz_per_bin + (x + 0.5) * binsPerColumn - 0.5)
     const bin = Math.floor(at)
     const low = line.levels[bin] ?? 0
     out[x] = Math.round(low + (at - bin) * ((line.levels[bin + 1] ?? 0) - low))
@@ -106,6 +107,9 @@ export function limited(words: Uint32Array, floorDb: number, spanDb: number): Ui
     return words[Math.round(255 * Math.min(1, Math.max(0, part)))]!
   })
 }
+
+/** Where the waterfall can begin. Radios pass little under 200 Hz. */
+export const LOWS_HZ = [0, 100, 200, 300, 500, 1000]
 
 /** Seconds between time lines. 0 is none. */
 export const GUIDES_S = [0, 10, 15, 30, 60]

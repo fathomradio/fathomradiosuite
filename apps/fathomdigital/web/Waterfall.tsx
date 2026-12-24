@@ -58,12 +58,12 @@ function cpu(canvas: HTMLCanvasElement): Body | null {
 }
 
 /** How the lines are drawn. */
-export type Look = { palette: Palette; topHz: number; speed: number; floorDb: number; spanDb: number; smooth: boolean; guideS: number }
+export type Look = { palette: Palette; topHz: number; speed: number; floorDb: number; spanDb: number; smooth: boolean; guideS: number; lowHz: number; dim: boolean }
 
 /** The page hands each new line over here, without a render of React. */
 export type Feed = { push(line: Line, atMs: number | null): void }
 
-export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb, smooth, guideS }, signals, tones, chosen, pinned, passband, locked, air, onTune, onSignal, onPlace, onHover }: {
+export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb, smooth, guideS, lowHz, dim }, signals, tones, chosen, pinned, passband, locked, air, onTune, onSignal, onPlace, onHover }: {
   feed: RefObject<Feed | null>
   look: Look
   signals: Signal[]
@@ -93,7 +93,7 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
   /** Where the menu is open, in hertz of the audio. */
   const [menu, setMenu] = useState<number | null>(null)
   const kept = useRef<{ line: Line; atMs: number | null }[]>([])
-  const look = useRef<Look>({ palette, topHz, speed, floorDb, spanDb, smooth, guideS })
+  const look = useRef<Look>({ palette, topHz, speed, floorDb, spanDb, smooth, guideS, lowHz, dim })
   const again = useRef(() => {})
 
   useEffect(() => {
@@ -135,7 +135,7 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
     const put = (line: Line) => {
       if (!rows) return
       head = (head + rows - 1) % rows
-      body.put(head, (look.current.smooth ? smoothColumns : columns)(line, look.current.topHz, element.width), [line.db_min, line.db_max])
+      body.put(head, (look.current.smooth ? smoothColumns : columns)(line, look.current.topHz, element.width, look.current.lowHz), [line.db_min, line.db_max])
     }
     const rebuild = () => {
       const scale = window.devicePixelRatio || 1
@@ -175,15 +175,20 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
   }, [feed])
 
   useEffect(() => {
-    look.current = { palette, topHz, speed, floorDb, spanDb, smooth, guideS }
+    look.current = { palette, topHz, speed, floorDb, spanDb, smooth, guideS, lowHz, dim }
     again.current()
-  }, [palette, topHz, speed, floorDb, spanDb, smooth, guideS])
+  }, [palette, topHz, speed, floorDb, spanDb, smooth, guideS, lowHz])
 
-  const x = (hz: number) => `${(100 * hz) / topHz}%`
+  const x = (hz: number) => `${(100 * (hz - lowHz)) / (topHz - lowHz)}%`
+  const wide = (hz: number) => `${(100 * hz) / (topHz - lowHz)}%`
+  const heardAt = (e: { clientX: number; currentTarget: Element }) => {
+    const box = e.currentTarget.getBoundingClientRect()
+    return Math.round(lowHz + ((e.clientX - box.left) / box.width) * (topHz - lowHz))
+  }
   return (
     <section aria-label="Waterfall" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="relative h-6 shrink-0 border-b border-line font-mono text-xs text-muted" aria-hidden>
-        {(air ? airTicks(air, topHz, width || 900) : ticks(topHz, width || 900).map((hz) => ({ hz, text: String(hz) }))).map((mark) => (
+        {(air ? airTicks(air, topHz, width || 900, lowHz) : ticks(topHz, width || 900, lowHz).map((hz) => ({ hz, text: String(hz) }))).map((mark) => (
           <span key={mark.text} className="absolute top-1 -translate-x-1/2 whitespace-nowrap" style={{ left: `clamp(4ch, ${x(mark.hz)}, calc(100% - 4ch))` }}>{mark.text}</span>
         ))}
         {at !== null && <span className="absolute inset-y-0 -translate-x-1/2 bg-panel px-1 pt-1 whitespace-nowrap text-ink" style={{ left: `clamp(${air ? 6 : 3}ch, ${x(at)}, calc(100% - ${air ? 6 : 3}ch))` }}>{air ? airText(onAir(air, at)) : at}</span>}
@@ -192,25 +197,28 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
         ref={box}
         className={`relative min-h-0 flex-1 overflow-hidden ${locked ? "cursor-default" : "cursor-crosshair"}`}
         onPointerMove={(e) => {
-          const box = e.currentTarget.getBoundingClientRect()
-          setAt(Math.round(((e.clientX - box.left) / box.width) * topHz))
+          setAt(heardAt(e))
         }}
         onPointerLeave={() => setAt(null)}
         onContextMenu={(e) => {
           if (!onTune) return
           e.preventDefault()
-          const box = e.currentTarget.getBoundingClientRect()
-          setMenu(Math.round(((e.clientX - box.left) / box.width) * topHz))
+          setMenu(heardAt(e))
         }}
         onClick={(e) => {
           // The click that closes the menu moves nothing.
           if (menu !== null) return setMenu(null)
-          const box = e.currentTarget.getBoundingClientRect()
-          if (!locked) onPlace(Math.round(((e.clientX - box.left) / box.width) * topHz))
+          if (!locked) onPlace(heardAt(e))
         }}
       >
         <canvas ref={canvas} className="absolute inset-0 h-full w-full" />
         <canvas ref={marks} className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden />
+        {dim && passband && (
+          <>
+            <div className="pointer-events-none absolute inset-y-0 left-0 bg-black/60" style={{ width: `max(0%, ${x(passband.lowHz)})` }} />
+            <div className="pointer-events-none absolute inset-y-0 right-0 bg-black/60" style={{ left: `max(0%, ${x(passband.highHz)})` }} />
+          </>
+        )}
         {at !== null && <div className="pointer-events-none absolute inset-y-0 border-l border-white/50" style={{ left: x(at) }} />}
         {tones.map((t) => (
           <div key={t.name} className="pointer-events-none absolute inset-y-0 border-l border-dashed border-amber" style={{ left: x(t.hz) }}>
@@ -218,16 +226,16 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
           </div>
         ))}
         {passband && (
-          <div className="pointer-events-none absolute inset-y-0 border-x border-amber bg-amber/30" style={{ left: x(passband.lowHz), width: x(passband.highHz - passband.lowHz) }} />
+          <div className="pointer-events-none absolute inset-y-0 border-x border-amber bg-amber/30" style={{ left: x(passband.lowHz), width: wide(passband.highHz - passband.lowHz) }} />
         )}
-        {signals.filter((s) => s.centerHz < topHz).map((s) => (
+        {signals.filter((s) => s.centerHz > lowHz && s.centerHz < topHz).map((s) => (
           <button
             key={s.id}
             type="button"
             aria-label={`${s.mode} at ${Math.round(s.centerHz)} hertz`}
             aria-pressed={pinned === s.id}
             className={`absolute top-0 h-5 min-w-2 -translate-x-1/2 border-x border-t-4 border-foam ${chosen === s.id || pinned === s.id ? "bg-foam/40" : ""}`}
-            style={{ left: x(s.centerHz), width: x(s.widthHz) }}
+            style={{ left: x(s.centerHz), width: wide(s.widthHz) }}
             onPointerEnter={() => onHover(s.id)}
             onPointerLeave={() => onHover(null)}
             onClick={(e) => {
