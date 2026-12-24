@@ -402,6 +402,15 @@ impl Radio {
         self.uplink.step(client, &mut self.snap, step)
     }
 
+    /// Whether the radio transmits, whoever keyed it. None when it does not
+    /// say, and always for a passive station, which never asks.
+    pub(crate) fn transmits(&mut self) -> Option<bool> {
+        match &mut self.kind {
+            Kind::Rigctld { client, .. } if !self.passive => client.ptt().ok(),
+            _ => None,
+        }
+    }
+
     /// Whether an uplink still has to be put back.
     pub(crate) fn uplink_is_set(&self) -> bool {
         self.uplink.is_set()

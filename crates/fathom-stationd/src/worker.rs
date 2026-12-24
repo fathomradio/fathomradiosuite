@@ -66,6 +66,9 @@ pub enum Done {
     Polled(RigSnapshot),
     /// The radio did not answer a poll.
     PollFailed,
+    /// Whether the radio says that it transmits. Asked only while a tracking
+    /// lease lasts.
+    Transmits(bool),
     /// A tracking step finished. `None` when it was not taken: the lease is
     /// over or the transmitter is keyed. The dial is the one the radio has
     /// now, moved by the step or by the operator.
@@ -135,6 +138,8 @@ fn run(
     // Since when the radio has refused to have its uplink put back.
     let mut restoring: Option<Option<Instant>> = None;
     let mut next_restore = Instant::now();
+    // A radio that does not say whether it transmits is asked once a lease.
+    let mut silent_lease = 0;
     while !stop.load(Ordering::SeqCst) {
         let wait = next_poll
             .saturating_duration_since(Instant::now())
@@ -212,7 +217,17 @@ fn run(
             }
         }
         if Instant::now() >= next_poll {
-            let polled = radio.lock().unwrap_or_else(PoisonError::into_inner).poll();
+            let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
+            let polled = radio.poll();
+            let lease = gate.lease();
+            if polled.is_some() && lease != 0 && lease != silent_lease {
+                match radio.transmits() {
+                    Some(on) if done.send(Done::Transmits(on)).is_err() => return,
+                    Some(_) => {}
+                    None => silent_lease = lease,
+                }
+            }
+            drop(radio);
             let sent = match polled {
                 Some(snap) => done.send(Done::Polled(snap)),
                 None => done.send(Done::PollFailed),

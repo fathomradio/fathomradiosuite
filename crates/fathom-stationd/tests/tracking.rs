@@ -723,6 +723,53 @@ fn nothing_about_the_uplink_changes_while_the_radio_transmits() {
 }
 
 #[test]
+fn a_key_pressed_at_the_radio_is_told_while_something_is_lent() {
+    let asked = |shack: &Shack| {
+        let state = shack.radio.state();
+        state.commands.iter().filter(|c| *c == "t").count()
+    };
+    let keyed = |event: &SuiteEvent| match event {
+        SuiteEvent::RadioKeyed { on } => Some(*on),
+        _ => None,
+    };
+    let shack = shack(true);
+    let mut app = join(&shack, "satellite");
+    // Two polls and more, with nothing lent.
+    std::thread::sleep(Duration::from_millis(1_200));
+    assert_eq!(asked(&shack), 0);
+    let grant = lend(&shack, &mut app, request());
+    until(|| asked(&shack) > 1);
+    shack.radio.state().hand_keyed = true;
+    assert!(hear(&mut app, keyed));
+    shack.radio.state().hand_keyed = false;
+    assert!(!hear(&mut app, keyed));
+    shack.radio.state().hand_keyed = true;
+    assert!(hear(&mut app, keyed));
+    // Nobody knows after the lease, so it does not stay on.
+    click(&shack, "stop", grant.lease);
+    let mut last = true;
+    hear(&mut app, |event| {
+        last = keyed(event).unwrap_or(last);
+        matches!(event, SuiteEvent::TrackingEnd { .. }).then_some(())
+    });
+    assert!(!last);
+    std::thread::sleep(Duration::from_millis(100));
+    let before = asked(&shack);
+    std::thread::sleep(Duration::from_millis(1_200));
+    assert_eq!(asked(&shack), before);
+}
+
+#[test]
+fn a_passive_station_never_asks_whether_the_radio_transmits() {
+    let shack = shack(false);
+    let mut app = join(&shack, "satellite");
+    lend(&shack, &mut app, request());
+    shack.radio.state().hand_keyed = true;
+    std::thread::sleep(Duration::from_millis(1_200));
+    assert!(!shack.radio.state().commands.iter().any(|c| c == "t"));
+}
+
+#[test]
 fn a_lost_app_and_a_stopping_station_put_the_uplink_back() {
     for lose_app in [true, false] {
         let shack = shack(true);

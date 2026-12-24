@@ -433,6 +433,13 @@ pub enum SuiteEvent {
         /// What happened.
         activity: ActivityNotice,
     },
+    /// Whether the radio says that it transmits, whoever keyed it. Only while
+    /// a tracking lease lasts on an armed station, and at most half a second
+    /// late. API 1.24.
+    RadioKeyed {
+        /// It transmits.
+        on: bool,
+    },
     /// Which mode reads a signal that an app follows. Relayed to the other 1.22
     /// clients. API 1.22.
     DecoderWanted {

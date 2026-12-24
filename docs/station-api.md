@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.23`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.24`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -37,6 +37,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.21 | `decoders` and `events` in the diagnostics report; see [Station panel](#station-panel) |
 | 1.22 | `decoder_wanted`; see [Which mode reads a signal](#which-mode-reads-a-signal) |
 | 1.23 | Peer `plugin`, for programs that are not part of the suite; see [Plugins](plugins.md) |
+| 1.24 | `radio_keyed`; see [Tracking lease](#tracking-lease) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`.
 
@@ -258,6 +259,8 @@ It never comes back by itself. The app needs a new request and a new answer. One
 `fathom-stationd --rotctld 127.0.0.1:4533` uses a rotctld that already runs on this computer. `--rotator-limits 0-450,0-90` sets the azimuth and elevation it may use, `0-360,0-90` by default. The station turns the rotator only under a lease or after **Turn** for a [pointing request](#pointing-requests), and sends `rotator_state` with `azimuth_deg`, `elevation_deg` and `stale` to 1.10 clients when it moves.
 
 Without `--panel` nobody can answer, so every request is refused.
+
+From 1.24 the station also says when the radio transmits, whoever keyed it, with `{"type": "radio_keyed", "on": true}`, and `false` when it ends or the lease does. A recorder can then leave out the operator's own voice. The station asks the radio every half second, so the news can be that late. It asks only while a tracking lease lasts, only through rigctld, and never when it is passive. A radio that does not answer is not asked again in that lease, so no news is no promise that it receives.
 
 ### Uplink
 

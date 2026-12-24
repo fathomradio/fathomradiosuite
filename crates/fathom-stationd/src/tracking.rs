@@ -35,6 +35,11 @@ impl Gate {
                 .any(|n| n.load(Ordering::SeqCst) == lease)
     }
 
+    /// The tracking lease in force. Zero is none.
+    pub(crate) fn lease(&self) -> u64 {
+        self.lease.load(Ordering::SeqCst)
+    }
+
     /// Whether this lease may tune now.
     pub(crate) fn may_tune(&self, lease: u64) -> bool {
         self.lent_to(lease) && !self.keyed.load(Ordering::SeqCst)

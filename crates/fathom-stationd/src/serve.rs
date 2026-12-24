@@ -250,6 +250,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 tracking,
                 rotator,
                 rotator_told: None,
+                keyed_told: false,
                 pointing: Pointing::default(),
                 no_uplink,
                 restoring: false,
@@ -335,6 +336,8 @@ struct World {
     rotator: Option<Rotator>,
     /// What the clients last heard of the rotator.
     rotator_told: Option<RotatorState>,
+    /// The apps know that the radio transmits.
+    keyed_told: bool,
     /// A pointing request for the operator, or the turn it became.
     pointing: Pointing,
     /// Why no app can set the uplink here.
@@ -502,6 +505,11 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
         for done in world.worker.drain() {
             match done {
                 Done::PollFailed => world.cat.answering = false,
+                Done::Transmits(on) => {
+                    // An answer that was on its way when the lease ended.
+                    let on = on && world.tracking.gate.lease() != 0;
+                    tell_keyed(&mut clients, &mut world, on);
+                }
                 Done::Polled(snap) => {
                     world.cat.answering = true;
                     world.cat.last_ok = Some(Instant::now());
@@ -1581,6 +1589,7 @@ fn end_tracking(clients: &mut [Client], world: &mut World, reason: &str) {
         return;
     };
     world.shown_at = None;
+    tell_keyed(clients, world, false);
     if let Some(rotator) = world.rotator.as_ref().filter(|_| loan.request.rotator) {
         rotator.stop();
     }
@@ -1614,6 +1623,18 @@ fn on_restored(clients: &mut [Client], world: &mut World, outcome: Result<RigSna
                 ),
             },
         ),
+    }
+}
+
+/// Tell 1.24 clients when the radio begins and ends to transmit.
+fn tell_keyed(clients: &mut [Client], world: &mut World, on: bool) {
+    if world.keyed_told != on {
+        world.keyed_told = on;
+        broadcast_since(
+            clients,
+            &SuiteEvent::RadioKeyed { on },
+            ApiVersion::RADIO_KEYED,
+        );
     }
 }
 
