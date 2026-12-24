@@ -6,6 +6,45 @@ Extend the station, shared UI and gateway. Keep low-latency polling outside the 
 
 These are acceptance requirements. Check a row only after all listed behaviors and its applicable compatibility cases in the suite tracker pass. Record a test, supported platforms and any remaining limits in the tracking issue. A simulation alone cannot establish live service or hardware support.
 
+## Where the open rows stand
+
+Sorted on 2026-12-24. The rows below have the details.
+
+| State | Rows | Count |
+| --- | --- | ---: |
+| Done | F050 | 1 |
+| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F009, F011, F040 | 17 |
+| To build | F002, F005, F012, F004, F006, F007, F048, F008, F013, F014, F016, F021, F022, F026, F039, F031, F032, F036, F044 | 19 |
+| Waits for a document, data, a license or a decision | F001, F042, F015, F017, F027, F033, F034, F018, F019, F024, F025, F038, F041, F043 | 14 |
+
+**Built**
+
+- F009, F011, F040: nothing is listed as open. Review them for a tick.
+
+**To build**
+
+- F002, F005, F012: set up a decoder step by step, totals that link to their lists, and choice of sound output, volume and sounds.
+- F004, F006, F007, F048: panels that can be moved or detached, and one workspace with decodes, map, log and alerts.
+- F008: a hint where a setting needs a restart.
+- F013: a manual for FathomModem.
+- F014: separate ports for named instances.
+- F016: finding a screen from FathomLogger.
+- F021, F022, F026, F039: settings for each radio: data sideband by band, connection details, data mode and keying method.
+- F031: time from broadcast signals.
+- F032, F036: choosing named streams in each app, and sound towards a network radio under the transmit lease.
+- F044: an output for alerts, and spoken alerts in the other apps.
+
+**Waits for a document**
+
+- F001, F042: Windows and macOS computers, signing certificates, and more package kinds.
+- F015: a signing key, for updates that install themselves.
+- F017, F027, F033, F034: descriptions of the display protocols, GS-232 and SPID rotators, VBAN and G.711.
+- F018, F019: a video encoder whose license fits.
+- F024, F025: Icom's CI-V documents.
+- F038: a separate safety review of transmitting with a PlutoSDR.
+- F041: a decision about translations that nobody has checked.
+- F043: a description of the other programs' settings files.
+
 ## Workspace and local operation
 
 - [ ] **F001** Provide first-run and upgrade instructions, Windows x86 and x64 installation, universal macOS images and archives, Linux desktop and ARM packages and portable startup. Record unsupported legacy systems explicitly. Progress: Debian packages and portable archives of the station for x86-64, ARM64 and ARMv7 from [one script](../scripts/package.sh), with install and upgrade instructions. Unsupported: systems with a glibc before 2.31, ARMv6 (Raspberry Pi 1 and Zero), 32-bit x86. FathomDigital and FathomLogger build `.deb` and `.rpm` packages of their desktop apps for x86-64, tried on Ubuntu 24.04. Open: Windows, macOS, the desktop apps on ARM, a real Raspberry Pi.

@@ -4,6 +4,35 @@
 
 Waves 4–10 are integration milestones following the shared crates, UI and station bus. Work can overlap. Close a wave only after the linked tracker contains tested versions, reproducible results and outstanding limitations. A roadmap PR does not complete a wave.
 
+## Where things stand
+
+On 2026-12-24.
+
+| Wave | State |
+| --- | --- |
+| 4 · Shared foundation | Finished |
+| 5 · Hardware evidence | Only checks with equipment are left: [#7](https://github.com/fathomradio/fathom/issues/7) |
+| 6 · Station panel and pairing | Finished |
+| 7 · Logging on several computers | Built. A test with two laptops is left: [#7](https://github.com/fathomradio/fathom/issues/7) |
+| 8 · Field mode and recovery | To build: recovery media. Band conditions wait for a public domain source: [#13](https://github.com/fathomradio/fathom/issues/13) |
+| 9 · Voice, contests, several radios | To build: hardware interlocks and radios on several computers: [#14](https://github.com/fathomradio/fathom/issues/14) |
+| 10 · Remote access and releases | Windows and macOS packages, signing and self-installing updates wait for certificates and keys: [#15](https://github.com/fathomradio/fathom/issues/15) |
+
+The seven checklists have 246 rows:
+
+| Checklist | Done | Built, waits for a check | To build | Waits for something | Decided against |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Map](map-coverage.md) | 11 | 5 | 8 | 6 | 0 |
+| [Station](station-coverage.md) | 1 | 17 | 19 | 14 | 0 |
+| [Logger](https://github.com/fathomradio/fathomlogger/blob/main/docs/operating-coverage.md) | 21 | 46 | 0 | 1 | 1 |
+| [Digital](https://github.com/fathomradio/fathomdigital/blob/main/docs/operating-coverage.md) | 2 | 33 | 10 | 9 | 2 |
+| [CW](https://github.com/fathomradio/fathomcw/blob/main/docs/operating-coverage.md) | 1 | 2 | 2 | 0 | 0 |
+| [SDR](https://github.com/fathomradio/fathomsdr/blob/main/docs/operating-coverage.md) | 0 | 6 | 1 | 6 | 0 |
+| [Satellite](https://github.com/fathomradio/fathomsatellite/blob/main/docs/operating-coverage.md) | 15 | 7 | 0 | 0 | 0 |
+| **All** | **51** | **116** | **40** | **36** | **3** |
+
+Each checklist starts with the rows of each state and what they need.
+
 ## Ownership
 
 Fathom owns shared infrastructure. Station management extends fathom-stationd. Each app retains a standalone path. The original four apps share the Wave 4 adoption milestone. FathomSDR and FathomSatellite join through separate compatibility checks.
@@ -12,8 +41,8 @@ Fathom owns shared infrastructure. Station management extends fathom-stationd. E
 - [FathomDigital](https://github.com/fathomradio/fathomdigital/blob/main/docs/roadmap.md) — Digital modes, messaging and exchange completion.
 - [FathomModem](https://github.com/fathomradio/fathommodem/blob/main/docs/roadmap.md) — HF transport and host protocols.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger/blob/main/docs/roadmap.md) — Authoritative logs, clubs, awards and contest workflows.
-- [FathomSDR](https://github.com/fathomradio/fathomsdr/issues/1) — Receive hardware, channelization and the receiver workspace.
-- [FathomSatellite](https://github.com/fathomradio/fathomsatellite/issues/1) — Pass prediction, ground tracks and supervised tracking.
+- [FathomSDR](https://github.com/fathomradio/fathomsdr/blob/main/docs/roadmap.md) — Receive hardware, channelization and the receiver workspace.
+- [FathomSatellite](https://github.com/fathomradio/fathomsatellite/blob/main/docs/roadmap.md) — Pass prediction, ground tracks and supervised tracking.
 
 ## Shared features and delivery order
 
@@ -22,12 +51,12 @@ Fathom owns shared infrastructure. Station management extends fathom-stationd. E
 | Where the operator works | Responsibility | First useful result |
 | --- | --- | --- |
 | [FathomMap](https://github.com/fathomradio/fathom/issues/27) in Fathom | Shared geography, rendering, layer controls and accessible results | Locate a station by grid without internet access |
-| [FathomLogger](https://github.com/fathomradio/fathomlogger/issues/19) | Offline log, band map, history, recommendations and FathomVoice | Review a spot and save a contact locally |
-| [FathomCW](https://github.com/fathomradio/fathomcw/issues/144) | CW signal tracking, practice, replay and keying | Recover a missed callsign while reception continues |
+| [FathomLogger](https://github.com/fathomradio/fathomlogger/blob/main/docs/roadmap.md) | Offline log, band map, history, recommendations and FathomVoice | Review a spot and save a contact locally |
+| [FathomCW](https://github.com/fathomradio/fathomcw/blob/main/docs/ROADMAP.md) | CW signal tracking, practice, replay and keying | Recover a missed callsign while reception continues |
 | [FathomDigital](https://github.com/fathomradio/fathomdigital/issues/16) | Digital exchanges, FathomPacket, messaging and file transfer controls | Show a decoded position and the age of its report |
-| [FathomModem](https://github.com/fathomradio/fathommodem/issues/37) | Transport, progress, resume and link measurements | Recover a transfer after a disconnect |
-| [FathomSDR](https://github.com/fathomradio/fathomsdr/issues/1) | RF capture, channel planning and independent receivers | Validate a pair of channels against one sampled passband |
-| [FathomSatellite](https://github.com/fathomradio/fathomsatellite/issues/1) | Pass prediction, rise and set alerts, Doppler calculations, full duplex and rotator tracking | Preview a supplied pass and downlink correction offline |
+| [FathomModem](https://github.com/fathomradio/fathommodem/blob/main/docs/roadmap.md) | Transport, progress, resume and link measurements | Recover a transfer after a disconnect |
+| [FathomSDR](https://github.com/fathomradio/fathomsdr/blob/main/docs/roadmap.md) | RF capture, channel planning and independent receivers | Validate a pair of channels against one sampled passband |
+| [FathomSatellite](https://github.com/fathomradio/fathomsatellite/blob/main/docs/roadmap.md) | Pass prediction, rise and set alerts, Doppler calculations, full duplex and rotator tracking | Preview a supplied pass and downlink correction offline |
 
 ### FathomMap
 
@@ -72,7 +101,7 @@ The [suite tracker](https://github.com/fathomradio/fathom/issues/46) follows the
 4. **Field, voice and remote access (Waves 7–10).** Prove offline backup and restore before sharing logs. Exercise competing voice, CW, packet and digital requests with simulated loads. Satellite owns predictions and pass automation in FathomSatellite. Fathom owns reusable time, position, map, radio and rotator interfaces, limit enforcement and local overrides. Logger owns satellite QSO records. Existing releases must work without Satellite.
 5. **Companion datagrams.** Done in [#66](https://github.com/fathomradio/fathom/issues/66). `fathom-ipc` reads and writes the messages companion programs send to a decoder: Reply, Replay, Free Text, Location, Highlight Callsign, Switch Configuration and Configure. The station relays a Reply as a spot for the operator to review and ignores the rest. No datagram keys the radio. The socket stays on `127.0.0.1`. See [decoder datagrams](station-api.md#decoder-datagrams-on-the-stations-udp-socket).
 
-The [shared-foundation audit](https://github.com/fathomradio/fathom/issues/64) confirmed that work already planned here remains incomplete: [Wave 5](https://github.com/fathomradio/fathom/issues/7), [Wave 6](https://github.com/fathomradio/fathom/issues/11), [Wave 7](https://github.com/fathomradio/fathom/issues/12), [Wave 8](https://github.com/fathomradio/fathom/issues/13), [Wave 9](https://github.com/fathomradio/fathom/issues/14), [Wave 10](https://github.com/fathomradio/fathom/issues/15), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite checklist](https://github.com/fathomradio/fathom/issues/46). Those sections stay the plan of record. Implementation of the new gaps waits for priority.
+The [shared-foundation audit](https://github.com/fathomradio/fathom/issues/64) listed what was missing. What is left of it is in [Wave 5](https://github.com/fathomradio/fathom/issues/7), [Wave 8](https://github.com/fathomradio/fathom/issues/13), [Wave 9](https://github.com/fathomradio/fathom/issues/14), [Wave 10](https://github.com/fathomradio/fathom/issues/15), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite checklist](https://github.com/fathomradio/fathom/issues/46).
 
 ### Release and usability checks
 
@@ -135,7 +164,7 @@ Decided on 2026-12-22: the operator chooses how a log is shared. With a coordina
 
 Decided on 2026-12-24: a shared club log has no roles. Everyone who joined can correct any contact, all versions are kept, and every change can be traced and taken back. The club roles in the list above are not built unless this is asked again.
 
-Done: the [coordinator](https://github.com/fathomradio/fathomlogger/blob/main/docs/field-sync.md#share-over-a-private-network), with one-time codes, a check of the fingerprint, a list of computers and how far behind each is. Also done: [every laptop with every other](https://github.com/fathomradio/fathomlogger/blob/main/docs/field-sync.md#every-computer-with-every-other), where one operator's yes or no counts for all. The tests of both pass on one computer. Every operator who joined may correct any contact, and all versions are kept. Still open: club roles, and the test with two laptops.
+Done: the [coordinator](https://github.com/fathomradio/fathomlogger/blob/main/docs/field-sync.md#share-over-a-private-network), with one-time codes, a check of the fingerprint, a list of computers and how far behind each is. Also done: [every laptop with every other](https://github.com/fathomradio/fathomlogger/blob/main/docs/field-sync.md#every-computer-with-every-other), where one operator's yes or no counts for all. The tests of both pass on one computer. Every operator who joined may correct any contact, and all versions are kept. Still open: the test with two laptops.
 
 Run the [Logger field tests](https://github.com/fathomradio/fathomlogger/blob/main/docs/roadmap.md#required-fault-injection-tests) with two independent laptops. Display the operator, club call and logging assistant separately. A second machine must commit a revision before it counts as a replica. Reconcile actual records even when counts agree. Never mount the live SQLite file on a shared drive.
 

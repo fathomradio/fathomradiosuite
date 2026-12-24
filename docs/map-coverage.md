@@ -8,6 +8,32 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 Decided on 2026-12-24: layers use public domain data only, such as the US Census Bureau and NOAA. A layer without such a source stays out.
 
+## Where the open rows stand
+
+Sorted on 2026-12-24. The rows below have the details.
+
+| State | Rows | Count |
+| --- | --- | ---: |
+| Done | M002, M006, M007, M009, M010, M012, M021, M022, M025, M029, M030 | 11 |
+| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | M017, M018, M020, M024, M028 | 5 |
+| To build | M001, M005, M023, M004, M015, M016, M019, M027 | 8 |
+| Waits for a document, data, a license or a decision | M003, M011, M014, M026, M008, M013 | 6 |
+
+**To build**
+
+- M001, M005, M023: the same views in the other apps. M023 also needs marks for beacons, for which the NCDXF/IARU list is published.
+- M004: positions from a callsign lookup.
+- M015: a heat map in place of the cells.
+- M016: US counties, from the Census Bureau. CQ and ITU zones have no public domain outlines.
+- M019: a picture for every APRS symbol.
+- M027: merging reciprocal reports, with a clear mark for shared, observed and inferred positions.
+
+**Waits for a document**
+
+- M003, M011, M014, M026: outlines of entities and time zones, propagation layers and band conditions from a public domain source.
+- M008: street, terrain and imagery maps whose license allows this use.
+- M013: access to the NOAA weather radar.
+
 ## Geography and map navigation
 
 - [ ] **M001** Show historical contacts, live traffic and a combined map. Distinguish home, CQ, directed CQ, DX calls, other conversations, own traffic, worked and confirmed cells. Progress: the map package colors cells by the log, by live traffic or by both, with home, own traffic, directed CQ, CQ, DX calls, conversations, worked and confirmed told apart in color and in words. FathomLogger offers the three. Open: the other apps.
