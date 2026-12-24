@@ -16,6 +16,7 @@ mod native_audio;
 mod sending;
 mod spots;
 mod theme;
+mod updates;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -643,6 +644,8 @@ fn main() {
         // Used only from the shell (the rigctld program picker); the page has
         // no dialog permission.
         .plugin(tauri_plugin_dialog::init())
+        // The same: it opens only the page of a version.
+        .plugin(tauri_plugin_opener::init())
         .manage(ShellRadio { watch })
         .manage(managed.clone())
         .manage(desk)
@@ -657,15 +660,17 @@ fn main() {
             }
         })
         .setup(|app| {
+            use tauri::Manager;
+            app.manage(updates::start(
+                app.handle().clone(),
+                Some(config_dir().join("updates.json")),
+            ));
             #[cfg(target_os = "linux")]
             {
-                use tauri::Manager;
                 if let Some(window) = app.get_webview_window("main") {
                     window.with_webview(|webview| allow_linux_microphone(&webview.inner()))?;
                 }
             }
-            #[cfg(not(target_os = "linux"))]
-            let _ = app;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -686,6 +691,7 @@ fn main() {
             send_pick,
             sending::radios_look,
             sending::radios_choose,
+            sending::station_identity,
             spot_click,
             report_decode_stats,
             diagnostics,
@@ -708,7 +714,12 @@ fn main() {
             sending::send_text,
             sending::send_stop,
             sending::send_speed,
-            sending::send_status
+            sending::send_status,
+            updates::updates_look,
+            updates::updates_check,
+            updates::updates_set,
+            updates::updates_skip,
+            updates::updates_open
         ])
         .build(tauri::generate_context!())
         .expect("error while building FathomCW");
@@ -725,6 +736,26 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A command that no permission names is refused in the app, and nowhere
+    /// else.
+    #[test]
+    fn the_window_may_use_every_command() {
+        let source = include_str!("main.rs");
+        let list = source.split("generate_handler![").nth(1).unwrap();
+        let list = list.split(']').next().unwrap();
+        let allowed = include_str!("../permissions/fathom.toml");
+        for command in list.split(',').map(str::trim).filter(|c| !c.is_empty()) {
+            let name = command.rsplit("::").next().unwrap();
+            assert!(allowed.contains(&format!("\"{name}\"")), "{name}");
+        }
+        let window = include_str!("../capabilities/default.json");
+        for line in allowed.lines() {
+            if let Some(id) = line.strip_prefix("identifier = ") {
+                assert!(window.contains(id), "{id}");
+            }
+        }
+    }
 
     #[test]
     fn only_the_app_page_gets_the_microphone() {

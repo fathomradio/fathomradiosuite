@@ -38,3 +38,13 @@ commands.allow = ["rig_models", "rigctld_find", "rigctld_choose_program", "rigct
 identifier = "allow-sending"
 description = "Send CW through the station owner on this computer. It starts unarmed, and unarmed it transmits nothing."
 commands.allow = ["send_outputs", "send_open", "send_close", "send_arm", "send_text", "send_stop", "send_speed", "send_status"]
+
+[[permission]]
+identifier = "allow-station"
+description = "Choose which radio's station on this computer to use, and read the callsign and grid that the operator wrote on its panel."
+commands.allow = ["radios_look", "radios_choose", "station_identity"]
+
+[[permission]]
+identifier = "allow-updates"
+description = "Ask GitHub for the list of versions, and open the page of one in the browser. Nothing is downloaded or installed."
+commands.allow = ["updates_look", "updates_check", "updates_set", "updates_skip", "updates_open"]

@@ -135,7 +135,7 @@ jobs:
           sudo apt-get install -y libhamlib-dev pkg-config libasound2-dev libudev-dev \
             libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
             librsvg2-dev libayatana-appindicator3-dev libpipewire-0.3-dev libjack-jackd2-dev libclang-dev \
-            patchelf file
+            libssl-dev patchelf file
       - name: Hamlib (macOS)
         if: runner.os == 'macOS'
         run: |

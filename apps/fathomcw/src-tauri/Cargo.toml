@@ -16,6 +16,7 @@ fathom-telnet = { path = "../crates/fathom-telnet" }
 fathomcw-keyer = { path = "../crates/fathomcw-keyer" }
 fathomcw-pskreporter = { path = "../crates/fathomcw-pskreporter" }
 fathomcw-station = { path = "../crates/fathomcw-station" }
+fathom-update = { git = "https://github.com/fathomradio/fathom", rev = "211c598d274ab6fe68747f2a1d25890b7909587a" }
 log = "0.4"
 parking_lot = "0.12"
 serde = { version = "1", features = ["derive"] }
@@ -23,25 +24,28 @@ serde_json = "1"
 tauri = { version = "2", features = [] }
 tauri-plugin-window-state = "2"
 tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+# Asks for new versions with the system's own TLS.
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 tokio = { version = "1", features = ["sync", "time"] }
 
 [dev-dependencies]
-fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "8503b4d279746fd3bd33d9d191bc0907cc7187ea" }
-fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "8503b4d279746fd3bd33d9d191bc0907cc7187ea" }
-fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "8503b4d279746fd3bd33d9d191bc0907cc7187ea" }
+fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "211c598d274ab6fe68747f2a1d25890b7909587a" }
+fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "211c598d274ab6fe68747f2a1d25890b7909587a" }
+fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "211c598d274ab6fe68747f2a1d25890b7909587a" }
 
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 
 [target.'cfg(not(target_os = "linux"))'.dependencies]
-fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "8503b4d279746fd3bd33d9d191bc0907cc7187ea" }
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "211c598d274ab6fe68747f2a1d25890b7909587a" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Linux sound servers: PipeWire first, else PulseAudio (pure-Rust client) and
 # JACK (libjack loaded at run time, so it is not a hard dependency). Cards are
 # also read directly through ALSA.
-fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "8503b4d279746fd3bd33d9d191bc0907cc7187ea", features = ["pipewire", "pulseaudio", "jack", "alsa-direct"] }
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "211c598d274ab6fe68747f2a1d25890b7909587a", features = ["pipewire", "pulseaudio", "jack", "alsa-direct"] }
 # Names the window's application so Wayland desktops find FathomCW.desktop and its icon.
 glib = "0.22"
 webkit2gtk = "=3.1.0"

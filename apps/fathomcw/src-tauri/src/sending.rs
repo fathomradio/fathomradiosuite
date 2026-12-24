@@ -5,7 +5,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use fathom_client::{ChosenRadio, RadioChoices, StationAt};
+use fathom_client::{
+    identity_of, ChosenRadio, RadioChoices, StationAt, StationIdentity, SuitePeer,
+};
 use fathom_core::SendSpeed;
 use fathomcw_keyer::{
     install_tx_release, open_card, outputs, Keyer, KeyerConfig, Message, SendStatus, Sending,
@@ -103,6 +105,13 @@ pub async fn send_close(state: State<'_, Sending>) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn radios_look(radio: State<'_, Arc<ChosenRadio>>) -> RadioChoices {
     radio.look()
+}
+
+/// The callsign and grid that the operator wrote on the station panel. None
+/// without a station.
+#[tauri::command(async)]
+pub fn station_identity(radio: State<'_, Arc<ChosenRadio>>) -> Option<StationIdentity> {
+    identity_of(radio.station().ok()?, SuitePeer::FathomCw).ok()?
 }
 
 /// Send to this radio from now on, or to the usual station.

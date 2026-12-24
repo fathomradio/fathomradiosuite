@@ -6,11 +6,13 @@ import { savedSettings, savedWaterfall, savedInputFormat, INPUT_FORMAT_KEY, save
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
 import { useSyncRef } from "./latest-ref"
 import { CircleHelp, GraduationCap, Pause, Play, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
-import { Button } from "@fathom/ui"
+import { Button, StationOffer, UpdatePanel } from "@fathom/ui"
 import { DecodeCancelled, decodeFile, isRawName, startDecoder, type DecodeUpdate } from "./decoder"
 import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
 import type { Analysis, Mode, Spot } from "./types"
 import { RadioSetup } from "./radio"
+import { stationIdentity } from "./radios"
+import { onNewer, updates } from "./updates"
 import { hasTauri, readRig, rigLabel, type RigSnapshot } from "./rig-client"
 import { apiToken, publishTune, recordingIsIq, rfHz, setListenerLink, spotKhz, tuneDial, tuneRadio, type TuneSettings } from "./tune"
 import { frequencyTicks, noiseLevel, paintPassband, rendererStamp, rendererStatus, type RendererStatus } from "./waterfall"
@@ -315,6 +317,9 @@ export default function App() {
   const [copyNarrowOpen, setCopyNarrowOpen] = useState(false)
   const [spotTtlMin, setSpotTtlMin] = useState(30)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  /** A newer version that the desktop app found. */
+  const [newer, setNewer] = useState<string | null>(null)
+  useEffect(() => onNewer(setNewer), [])
   /** The station being followed, by RF so it survives a retune. */
   const [selectedRf, setSelectedRf] = useState<number | null>(null)
   const [occupied, setOccupied] = useState<{ lowHz: number; highHz: number } | null>(null)
@@ -2358,9 +2363,9 @@ export default function App() {
     void readListenerTelnet(apiToken()).then((telnet) => telnet && setListenerTelnet(telnet))
   }, [listener, settingsOpen])
 
-  async function applySpotCall() {
+  async function applySpotCall(call = spotCall) {
     try {
-      const status = await saveSpotCall(spotCall)
+      const status = await saveSpotCall(call)
       setSpotFeed(status)
       setSpotCall(status.call)
       setSpotCallError("")
@@ -4047,6 +4052,19 @@ export default function App() {
               Send CW
             </Button>
           ) : null}
+          {newer ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setNewer(null)
+                setSettingsTab("diagnostics")
+                setSettingsOpen(true)
+              }}
+            >
+              Version {newer} is out
+            </Button>
+          ) : null}
           <Button variant={settingsOpen ? "default" : "outline"} size="sm" aria-label="Settings" title="Settings (S)" onClick={() => setSettingsOpen((open) => !open)}>
             <SettingsIcon size={15} />
             <span className="hidden sm:inline">Settings</span>
@@ -4375,6 +4393,18 @@ export default function App() {
       <Drawer open={settingsOpen} title="Settings" tabs={settingsTabs} tab={settingsTab} onTab={setSettingsTab} onClose={closeSettings}>
         {settingsTab === "station" ? (
           <>
+            {shell ? (
+              <StationOffer
+                className="mb-3"
+                ask={stationIdentity}
+                // The grid stays while spots are uploaded with it.
+                own={{ call: spotFeed?.call ?? "", ...(pskSettings.enabled ? {} : { grid: pskSettings.grid }) }}
+                onUse={({ call, grid }) => {
+                  if (call !== undefined) void applySpotCall(call)
+                  if (grid !== undefined) setPskSettings((old) => (old.enabled ? old : { ...old, grid }))
+                }}
+              />
+            ) : null}
             <Group title="Spot port for loggers (telnet)">
               {shell ? (
                 <div role="group" aria-label="Logger spot feed">
@@ -5315,6 +5345,11 @@ export default function App() {
               />
             </div>
             {backupNote ? <p className="mt-3 text-xs text-ink">{backupNote}</p> : null}
+          </Group>
+        ) : null}
+        {settingsTab === "diagnostics" && hasTauri() ? (
+          <Group title="New versions">
+            <UpdatePanel {...updates} />
           </Group>
         ) : null}
         {settingsTab === "diagnostics" ? (
