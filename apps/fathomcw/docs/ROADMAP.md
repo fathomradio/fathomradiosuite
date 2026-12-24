@@ -1,6 +1,6 @@
 # Roadmap
 
-The suite waves sequence integration work. Decoder and radio improvements can proceed independently.
+The suite roadmap orders the work between apps. Decoder and radio improvements can proceed independently.
 
 ## Where things stand
 
@@ -24,21 +24,11 @@ Follow [the implementation issue](https://github.com/fathomradio/fathomcw/issues
 
 **Acceptance.** Recover a missed call across a retune while another carrier remains live. Verify one live spot, no replay duplicates and one operator-confirmed contact. Compare CPU, memory and dropped samples on Pi 5 with replay enabled and disabled. During simulated keying, disconnect the client and verify release with no automatic restart.
 
-## Suite milestones
+## Suite
 
-The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. Waves 4 and 6 are finished. Each wave links to its acceptance checklist.
+The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) has the state of each area and links to its issue.
 
 Track [foundation adoption](https://github.com/fathomradio/fathomcw/issues/114) and keep the decoder and radio plans below.
-
-| Wave | FathomCW deliverable |
-| --- | --- |
-| [4 · Adopt the shared foundation across all four apps](https://github.com/fathomradio/fathom/issues/10) | Compare local and shared waterfall behavior. Promote missing features upstream before migration. Keep decoding and keying here. |
-| [5 · Validate station ownership, passive receive and Pi 5 performance](https://github.com/fathomradio/fathom/issues/7) | Check FT DX10 band changes, live copy, false spots, GPU fallback, telnet clients and Pi CPU cost. |
-| [6 · Unify station configuration, discovery and diagnostics](https://github.com/fathomradio/fathom/issues/11) | Select a station profile and display the active receiver, clock quality and stale CAT state. |
-| [7 · Make multi-operator logging durable across computers](https://github.com/fathomradio/fathom/issues/12) | Send explicitly confirmed contacts with stable IDs and station context. Never turn a decoded spot into a logged QSO automatically. |
-| [8 · Deliver POTA Field Mode and disaster recovery](https://github.com/fathomradio/fathom/issues/13) | Support passive park monitoring without internet. Expire old spots and retain local decoder operation. |
-| [9 · Coordinate voice, contests and multiple transmitters](https://github.com/fathomradio/fathom/issues/14) | Respect transmit leases and band interlocks for CW contest messages. Stop keying on revoked ownership. |
-| [10 · Ship remote access, mobile operation and unified releases](https://github.com/fathomradio/fathom/issues/15) | Expose receive status to authorized clients and test headless Pi installation and rollback. |
 
 ### Field and remote access
 
