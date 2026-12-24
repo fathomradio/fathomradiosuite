@@ -29,7 +29,7 @@ The decoder is a single Rust crate. The browser runs it as WebAssembly, and the 
 
 ## Operating
 
-Everything you set is kept between runs. **Settings** (or `S`) opens one drawer with tabs for Station, Radio, Decoder, Spots & alerts, Contest, Waterfall, Bookmarks, Display, and Backup. `?` shows every key.
+Everything you set is kept between runs. **Settings** (or `S`) opens one drawer with tabs for Station, Radio, Decoder, Spots & alerts, Contest, Waterfall, Bookmarks, Display, and Backup. `?` shows every key, and **Manual** beside it this text with a search. It opens where you stopped reading. While Help is open, no key moves the radio.
 
 | Key | Action |
 | --- | --- |

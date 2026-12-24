@@ -2557,8 +2557,9 @@ export default function App() {
   }
 
   const handleKey = (event: KeyboardEvent) => {
-    // Practice has its own keys, and none of them may move the radio.
-    if (practiceOpen || recentOpen) return
+    // Practice has its own keys, and none of them may move the radio. Neither
+    // may the arrows and Enter that someone reads the manual with.
+    if (practiceOpen || recentOpen || helpOpen) return
     const tag = (event.target as HTMLElement | null)?.tagName
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return
     if (event.ctrlKey && !event.metaKey && !event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {

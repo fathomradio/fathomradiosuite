@@ -1,6 +1,9 @@
-import { useEffect, useRef } from "react"
+import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { useDialogFocus } from "./use-dialog-focus"
 import { X } from "lucide-react"
+
+/** The whole README, so it is only fetched when it is opened. */
+const HelpManual = lazy(() => import("./HelpManual"))
 
 const SHORTCUTS: [string, string][] = [
   ["↑ / ↓", "Next station up or down the band. Tunes the radio too when single clicks tune (Settings → Spots)"],
@@ -44,11 +47,13 @@ export function HelpOverlay({
 }) {
   const dialogRef = useRef<HTMLElement>(null)
   const pressedBackdrop = useRef(false)
+  const [manual, setManual] = useState(false)
   useDialogFocus(open, dialogRef)
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" || event.key === "?") {
+      const typing = event.target instanceof HTMLInputElement
+      if (event.key === "Escape" || (event.key === "?" && !typing)) {
         event.stopPropagation()
         event.preventDefault()
         onClose()
@@ -71,11 +76,17 @@ export function HelpOverlay({
     >
       <section ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Help" className="max-h-full w-full max-w-2xl overflow-auto rounded-lg border border-line bg-abyss p-5 shadow-2xl">
         <div className="mb-3 flex items-center">
-          <h2 className="text-sm font-semibold tracking-[0.16em]">QUICK START</h2>
+          <div role="group" aria-label="Help" className="flex gap-1">
+            {([[false, "Start and keys"], [true, "Manual"]] as const).map(([which, name]) => (
+              <button key={name} type="button" aria-pressed={manual === which} className={`rounded-md border px-3 py-1 text-sm ${manual === which ? "border-line text-ink" : "border-transparent text-muted hover:text-ink"}`} onClick={() => setManual(which)}>{name}</button>
+            ))}
+          </div>
           <button type="button" className="ml-auto rounded-md p-1 text-muted hover:text-ink" aria-label="Close help" onClick={onClose}>
             <X size={18} />
           </button>
         </div>
+        {manual ? <Suspense fallback={<p className="text-sm text-muted">Opening the manual…</p>}><HelpManual /></Suspense> : <>
+        <h2 className="mb-2 text-sm font-semibold tracking-[0.16em]">QUICK START</h2>
         <ol className="mb-5 list-decimal space-y-1 pl-5 text-sm text-ink/90">
           <li>Settings → Radio: pick your radio so the dial follows it and clicks can tune it.</li>
           <li>
@@ -104,6 +115,7 @@ export function HelpOverlay({
           </tbody>
         </table>
         <p className="mt-4 text-xs text-muted">Keys are ignored while you type in a box.</p>
+        </>}
       </section>
     </div>
   )
