@@ -46,7 +46,7 @@ function unpack(arcText: string, packed: Packed): Outlines {
     text.split(",").flatMap((word) => {
       const n = Number(word)
       // The end of one arc is the start of the next.
-      return (n < 0 ? arcs[~n].toReversed() : arcs[n]).slice(1)
+      return (n < 0 ? [...arcs[~n]].reverse() : arcs[n]).slice(1)
     })
   return { arcs, regions: packed.map(([code, name, rings]) => ({ code, name, rings: rings.split(";").map(ring) })) }
 }
