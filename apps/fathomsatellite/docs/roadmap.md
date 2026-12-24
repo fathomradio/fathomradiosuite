@@ -47,9 +47,7 @@ Each group of acceptance rows in [operating-coverage.md](operating-coverage.md) 
 
 ### Low priority
 
-- Simulated time control. Every CLI command already takes an explicit start time.
-- Alpha-5 catalog numbers above 99,999. First check whether the `sgp4` crate already parses them.
-- Sun and Moon pointing checks, as a calibration aid for the station owner.
+All three are done: the page can plan at another time that stands still or runs, catalog numbers above 99,999 are read in their Alpha-5 form, and the page shows where the sun and the moon stand to check an antenna against.
 
 ## Release evidence
 

@@ -5,6 +5,8 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import example from "../examples/iss-2008.tle?raw"
 import { Help } from "./Help.tsx"
 import { own, satelliteReport } from "./report.ts"
+import { fromInput, plannedNow, searchFrom, SPEEDS, standing, toInput, withSpeed, type Planned } from "./clock.ts"
+import { PointingCheck } from "./PointingCheck.tsx"
 import { Arrange } from "./Arrange.tsx"
 import { FollowBar, FollowPass, LogContact } from "./FollowPass.tsx"
 import { Announcements } from "./Announcements.tsx"
@@ -90,7 +92,7 @@ export function App() {
   /** Raised when the page, not the operator, fills in the downlink. */
   const [filled, setFilled] = useState(0)
   /** A chosen planning time, or null to follow the device's clock. */
-  const [from, setFrom] = useState<number | null>(null)
+  const [planned, setPlanned] = useState<Planned | null>(null)
   const [device, setDevice] = useState(deviceNow)
   const [exampleOn, setExampleOn] = useState(false)
   const [found, setFound] = useState<Found | null>(null)
@@ -119,7 +121,7 @@ export function App() {
     return next
   })
 
-  const now = from ?? device
+  const now = planned ? plannedNow(planned, device) : device
   const local = settings.localTime
   const cell = parseLocator(settings.grid.trim())
   const home = cell?.center
@@ -144,7 +146,7 @@ export function App() {
 
   // Search from two hours back, so a pass under way is seen from its rise,
   // and again every half hour.
-  const slot = from ?? Math.floor(device / 1800) * 1800
+  const slot = searchFrom(planned, device)
   const lat = home?.lat
   const lon = home?.lon
   useEffect(() => {
@@ -221,8 +223,8 @@ export function App() {
     }), ...(shadowKm === null ? [] : [shadow(shadowKm, minute * 60, settings.units)])], { home, now: now * 1000 }),
     [selected, shownId, positions, circled, track, windows, active, settings.lines, local, lat, lon, now, shadowKm, minute, settings.units],
   )
-  // A planning time stands still, so it has nothing to announce.
-  const current = from === null ? events((found?.passes ?? []).filter(p => p.peakElevation >= settings.minPeak), now, settings.announce, local, sharedIn) : []
+  // What happens at a planning time is not happening.
+  const current = planned === null ? events((found?.passes ?? []).filter(p => p.peakElevation >= settings.minPeak), now, settings.announce, local, sharedIn) : []
   const said = current.map(e => e.text).join(". ")
   useEffect(() => {
     const fresh = unsaid(current, spoken.current)
@@ -254,7 +256,7 @@ export function App() {
     if (old.length >= MAX_SOURCES && !old.some(s => s.name === name)) return `Remove a source first. ${MAX_SOURCES} is the most.`
     if (exampleOn) setSettings(parseSettings(stored(SETTINGS)))
     setExampleOn(false)
-    setFrom(null)
+    setPlanned(null)
     setMessage(keepSources(withSource(exampleOn ? old : sources, { name, text, imported }, first)) ? "" : `${name} is too large to keep. Open it again next time.`)
     return ""
   }
@@ -266,14 +268,14 @@ export function App() {
   const showExample = () => {
     setExampleOn(true)
     setSources(withSource([], { name: EXAMPLE.name, text: EXAMPLE.text, imported: EXAMPLE.from }))
-    setFrom(EXAMPLE.from)
+    setPlanned(standing(EXAMPLE.from))
     setSettings(old => ({ ...old, grid: EXAMPLE.grid, onlyFavourites: false }))
     setMessage("")
   }
   const closeExample = () => {
     setExampleOn(false)
     setSources(savedSources())
-    setFrom(null)
+    setPlanned(null)
     setSettings(parseSettings(stored(SETTINGS)))
   }
   const saveCalendar = () => {
@@ -351,8 +353,24 @@ export function App() {
         </label>
         <div className="ml-auto text-right font-mono text-sm">
           <div>{clock(now, local)}</div>
-          <div className="font-sans text-xs text-muted">{from === null ? "This device's clock" : "Planning time, standing still"}</div>
+          <div className={`font-sans text-xs ${planned ? "text-amber" : "text-muted"}`}>{planned ? `Planning time, ${SPEEDS.find(([s]) => s === planned.speed)?.[1].toLowerCase()}` : "This device's clock"}</div>
         </div>
+        <details className="relative text-sm">
+          <summary>Another time</summary>
+          <div className="absolute right-0 z-20 flex w-64 flex-col gap-2 rounded-md border border-line bg-panel p-3">
+            <Field label="Date and time, UTC">
+              <input key={planned ? `${planned.at} ${planned.speed}` : "now"} type="datetime-local" step={1} className={FIELD} defaultValue={toInput(now)}
+                onBlur={e => { const to = fromInput(e.target.value); if (to !== null && to !== now) setPlanned({ at: to, since: device, speed: planned?.speed ?? 0 }) }} />
+            </Field>
+            <Field label="Time there">
+              <select className={FIELD} value={planned?.speed ?? 0} onChange={e => setPlanned(withSpeed(planned ?? standing(now), Number(e.target.value), device))}>
+                {SPEEDS.map(([speed, name]) => <option key={speed} value={speed}>{name}</option>)}
+              </select>
+            </Field>
+            {planned && <Button size="sm" variant="outline" onClick={() => setPlanned(exampleOn ? standing(EXAMPLE.from) : null)}>{exampleOn ? "Back to the time of the example" : "Back to now"}</Button>}
+            <p className="text-xs text-muted">For planning. Nothing is announced, followed or logged at another time, and elements are only good within some days of their own.</p>
+          </div>
+        </details>
         <Help known={own(settings)} report={version => satelliteReport({
           version, settings, sources: sources.length, satellites: satellites.length, passes: found?.passes.length ?? null, example: exampleOn, lost: remote.lost, status: remote.status,
           problems: [message, ...problems, ...(found?.warnings ?? [])].filter(Boolean).slice(0, 20),
@@ -452,6 +470,7 @@ export function App() {
               <p className="text-xs text-muted">The satellite is in sunlight while your sky is dark. Many satellites are too faint to see, and the weather is not known here. 6° is the end of civil twilight.</p>
             </details>
             <Announcements value={settings.announce} field={FIELD} log={log} push={status && <PushTo push={status.push} offline={status.offline} now={device} field={FIELD} send={remote.send} />} onChange={announce => set({ announce })} onTest={testAnnouncement} />
+            <PointingCheck home={home} now={now} field={FIELD} />
             <Arrange settings={settings} field={FIELD} onChange={set} />
             <details className="text-sm">
               <summary>Calendar</summary>
@@ -540,7 +559,7 @@ export function App() {
                 )}
                 {live && (
                   <>
-                    <h3 className="text-sm font-medium">{from === null ? "Now" : "At the planning time"}</h3>
+                    <h3 className="text-sm font-medium">{planned === null ? "Now" : "At the planning time"}</h3>
                     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
                       {settings.rows.filter(r => r.shown).map(({ id, look }) => (
                         <div key={id} className="contents"><dt className="text-muted">{rowName(id)}</dt><dd className={LOOK_STYLE[look]}>{readings(live, settings.units)[id]}</dd></div>
@@ -561,11 +580,11 @@ export function App() {
                   <Transmitters list={offered} rate={live?.rangeRateKmS} listening={downlink} credit={status?.feeds.find(f => f.holds === "transmitters")?.credit ?? ""}
                     onListen={hz => { setDownlink(shownId, String(hz / 1e6)); setFilled(n => n + 1) }} />
                 )}
-                {status && selected && catalog && observer && (
+                {status && !planned && selected && catalog && observer && (
                   <FollowPass key={`follow ${passKey(selected)}`} pass={selected} follow={status.follow} elements={() => catalog.record(selected.satellite)} home={observer} downlink={downlink}
                     list={offered} clockS={settings.clockS} now={device} field={FIELD} onClock={clockS => set({ clockS })} send={remote.send} />
                 )}
-                {status && (
+                {status && !planned && (
                   <LogContact key={`log ${shownId}`} id={shownId} name={shownName} call={settings.call} grid={settings.grid} downlink={downlink} list={offered} now={device} field={FIELD}
                     onCall={call => set({ call })} send={remote.send} />
                 )}
