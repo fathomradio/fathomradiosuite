@@ -2,21 +2,22 @@
 
 **A contact must survive a network outage, a coordinator crash or the loss of another application.** Save locally first. Show when only one copy exists. Require evidence from stored records before declaring a log synchronized.
 
-Waves 4–10 are integration milestones following the shared crates, UI and station bus. Work can overlap. Close a wave only after the linked tracker contains tested versions, reproducible results and outstanding limitations. A roadmap PR does not complete a wave.
+Work is sorted by area, and areas can move at the same time. Close an issue only when it contains tested versions, reproducible results and what is still limited. A change to this page does not complete anything.
 
 ## Where things stand
 
 On 2026-12-24.
 
-| Wave | State |
+| Area | State |
 | --- | --- |
-| 4 · Shared foundation | Finished |
-| 5 · Hardware evidence | Only checks with equipment are left: [#7](https://github.com/fathomradio/fathom/issues/7) |
-| 6 · Station panel and pairing | Finished |
-| 7 · Logging on several computers | Built. A test with two laptops is left: [#7](https://github.com/fathomradio/fathom/issues/7) |
-| 8 · Field mode and recovery | To build: recovery media. Band conditions wait for a public domain source: [#13](https://github.com/fathomradio/fathom/issues/13) |
-| 9 · Voice, contests, several radios | To build: hardware interlocks and radios on several computers: [#14](https://github.com/fathomradio/fathom/issues/14) |
-| 10 · Remote access and releases | Windows and macOS packages, signing and self-installing updates wait for certificates and keys: [#15](https://github.com/fathomradio/fathom/issues/15) |
+| Shared foundation, station panel and pairing | Finished |
+| Logging on several computers | Built. A test with two laptops is left: [#7](https://github.com/fathomradio/fathom/issues/7) |
+| Map | To build: [#27](https://github.com/fathomradio/fathom/issues/27) |
+| Station, workspace and radio control | To build: [#46](https://github.com/fathomradio/fathom/issues/46) |
+| Field use and recovery | To build: recovery media. Band conditions wait for a public domain source: [#13](https://github.com/fathomradio/fathom/issues/13) |
+| Voice, contests, several transmitters | To build: hardware interlocks and radios on several computers: [#14](https://github.com/fathomradio/fathom/issues/14) |
+| Remote access and releases | Windows and macOS packages, signing and self-installing updates wait for certificates and keys: [#15](https://github.com/fathomradio/fathom/issues/15) |
+| Checks with equipment | [#7](https://github.com/fathomradio/fathom/issues/7) |
 
 The seven checklists have 246 rows:
 
@@ -35,7 +36,7 @@ Each checklist starts with the rows of each state and what they need.
 
 ## Ownership
 
-Fathom owns shared infrastructure. Station management extends fathom-stationd. Each app retains a standalone path. The original four apps share the Wave 4 adoption milestone. FathomSDR and FathomSatellite join through separate compatibility checks.
+Fathom owns shared infrastructure. Station management extends fathom-stationd. Each app retains a standalone path. The original four apps use the shared foundation. FathomSDR and FathomSatellite join through separate compatibility checks.
 
 - [FathomCW](https://github.com/fathomradio/fathomcw/blob/main/docs/ROADMAP.md) — CW decoding, skimming and keying.
 - [FathomDigital](https://github.com/fathomradio/fathomdigital/blob/main/docs/roadmap.md) — Digital modes, messaging and exchange completion.
@@ -46,7 +47,7 @@ Fathom owns shared infrastructure. Station management extends fathom-stationd. E
 
 ## Shared features and delivery order
 
-[Suite tracker #26](https://github.com/fathomradio/fathom/issues/26) coordinates these plans. Keep the wave acceptance checks below. Each app can upgrade to a tested foundation revision independently.
+[Suite tracker #26](https://github.com/fathomradio/fathom/issues/26) coordinates these plans. Keep the acceptance checks below. Each app can upgrade to a tested foundation revision independently.
 
 | Where the operator works | Responsibility | First useful result |
 | --- | --- | --- |
@@ -93,21 +94,23 @@ The [suite tracker](https://github.com/fathomradio/fathom/issues/46) follows the
 
 [Station and workspace requirements](station-coverage.md) cover radio, audio, location, displays and lifecycle management.
 
-[FathomRig](fathomrig.md#parity-and-rollout) tracks native CAT coverage, controller interoperability and the per-model checks required before changing defaults. Remaining native model coverage, meters, memories, scope, split and XIT, network radios, rotator control, spectrum, IF routing and PTT methods stay in [#44](https://github.com/fathomradio/fathom/issues/44). `fathom-rig` now has one passive read and tune API for every transport (`Link::read`, `Link::tune`) and `CatWatch`, a background poller with reconnect backoff, a change feed and `QsyRadio`. Link strings (`fathom_rig::link`, `fathom-stationd --cat`) and Kenwood CAT on a serial port (feature `serial`) are in as well. `RigctldManager` supervises an opt-in loopback `rigctld`: it restarts it with backoff, explains failures from its log, and uses one that already runs without stopping it. That completes [#41](https://github.com/fathomradio/fathom/issues/41) on the foundation side; FathomCW moves to these with a pin update.
+[FathomRig](fathomrig.md#parity-and-rollout) tracks native CAT coverage, controller interoperability and the per-model checks required before changing defaults. Remaining native model coverage, meters, memories, scope, split and XIT, network radios, rotator control, spectrum, IF routing and PTT methods stay in [#46](https://github.com/fathomradio/fathom/issues/46). `fathom-rig` now has one passive read and tune API for every transport (`Link::read`, `Link::tune`) and `CatWatch`, a background poller with reconnect backoff, a change feed and `QsyRadio`. Link strings (`fathom_rig::link`, `fathom-stationd --cat`) and Kenwood CAT on a serial port (feature `serial`) are in as well. `RigctldManager` supervises an opt-in loopback `rigctld`: it restarts it with backoff, explains failures from its log, and uses one that already runs without stopping it. That completes [#41](https://github.com/fathomradio/fathom/issues/41) on the foundation side; FathomCW moves to these with a pin update.
 
-1. **Station setup and recovery (Waves 5–6).** Add first-run setup and an app launcher to the station panel. Share home, portable and club profiles for radio, CAT, audio routing, antenna, amplifier and rotator. Expose input meters, clipping, clock accuracy, device changes, owner, transmit status, reconnect state and local emergency stop. Profile changes must disarm pending transmissions. `fathom-audio` labels sound-server devices, refuses a rate a sound server would resample, waits for a busy device and has separate first-audio and between-callback stall limits. The `alsa-direct` feature reads a card through `plughw` without resampling ([#40](https://github.com/fathomradio/fathom/issues/40)).
-2. **SDR and replay (Waves 5–6).** FathomSDR owns receiver drivers, channelization, demodulation, memories, scanning, detection, signal classification and its multi-receiver UI. Start with RTL-SDR and recorded input. Add Airspy, SDRplay and receive-only HackRF adapters. Monitor AM, FM, SSB and CW audio. Fathom owns reusable DSP, bounded replay buffers, device ownership, stream metadata and routing contracts. Route selected streams to CW and Digital over the [receive stream contract](receive-streams.md) in `fathom-stream` ([#82](https://github.com/fathomradio/fathom/issues/82)). Measure dropped samples and Pi 5 load before increasing bandwidth. Replay preserves original UTC, tuning and sample rate and cannot enter a transmit path.
-3. **Activity and practice (Waves 6–8).** Extend the [station API](station-api.md) with negotiated events for tuning, spots, decodes, messages, transfers, recordings and equipment state. Include an event ID, source, station, UTC, optional call and contact reference. Logger owns searchable history. Keep private payloads and audio local with explicit retention controls. Extend the suite simulator with synthetic stations, fading, interference, practice contests and file transfers. Use a separate practice log, a persistent simulation indicator and no physical output or external reporting.
-4. **Field, voice and remote access (Waves 7–10).** Prove offline backup and restore before sharing logs. Exercise competing voice, CW, packet and digital requests with simulated loads. Satellite owns predictions and pass automation in FathomSatellite. Fathom owns reusable time, position, map, radio and rotator interfaces, limit enforcement and local overrides. Logger owns satellite QSO records. Existing releases must work without Satellite.
+1. **Station setup and recovery.** Add first-run setup and an app launcher to the station panel. Share home, portable and club profiles for radio, CAT, audio routing, antenna, amplifier and rotator. Expose input meters, clipping, clock accuracy, device changes, owner, transmit status, reconnect state and local emergency stop. Profile changes must disarm pending transmissions. `fathom-audio` labels sound-server devices, refuses a rate a sound server would resample, waits for a busy device and has separate first-audio and between-callback stall limits. The `alsa-direct` feature reads a card through `plughw` without resampling ([#40](https://github.com/fathomradio/fathom/issues/40)).
+2. **SDR and replay.** FathomSDR owns receiver drivers, channelization, demodulation, memories, scanning, detection, signal classification and its multi-receiver UI. Start with RTL-SDR and recorded input. Add Airspy, SDRplay and receive-only HackRF adapters. Monitor AM, FM, SSB and CW audio. Fathom owns reusable DSP, bounded replay buffers, device ownership, stream metadata and routing contracts. Route selected streams to CW and Digital over the [receive stream contract](receive-streams.md) in `fathom-stream` ([#82](https://github.com/fathomradio/fathom/issues/82)). Measure dropped samples and Pi 5 load before increasing bandwidth. Replay preserves original UTC, tuning and sample rate and cannot enter a transmit path.
+3. **Activity and practice.** Extend the [station API](station-api.md) with negotiated events for tuning, spots, decodes, messages, transfers, recordings and equipment state. Include an event ID, source, station, UTC, optional call and contact reference. Logger owns searchable history. Keep private payloads and audio local with explicit retention controls. Extend the suite simulator with synthetic stations, fading, interference, practice contests and file transfers. Use a separate practice log, a persistent simulation indicator and no physical output or external reporting.
+4. **Field, voice and remote access.** Prove offline backup and restore before sharing logs. Exercise competing voice, CW, packet and digital requests with simulated loads. Satellite owns predictions and pass automation in FathomSatellite. Fathom owns reusable time, position, map, radio and rotator interfaces, limit enforcement and local overrides. Logger owns satellite QSO records. Existing releases must work without Satellite.
 5. **Companion datagrams.** Done in [#66](https://github.com/fathomradio/fathom/issues/66). `fathom-ipc` reads and writes the messages companion programs send to a decoder: Reply, Replay, Free Text, Location, Highlight Callsign, Switch Configuration and Configure. The station relays a Reply as a spot for the operator to review and ignores the rest. No datagram keys the radio. The socket stays on `127.0.0.1`. See [decoder datagrams](station-api.md#decoder-datagrams-on-the-stations-udp-socket).
 
-The [shared-foundation audit](https://github.com/fathomradio/fathom/issues/64) listed what was missing. What is left of it is in [Wave 5](https://github.com/fathomradio/fathom/issues/7), [Wave 8](https://github.com/fathomradio/fathom/issues/13), [Wave 9](https://github.com/fathomradio/fathom/issues/14), [Wave 10](https://github.com/fathomradio/fathom/issues/15), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite checklist](https://github.com/fathomradio/fathom/issues/46).
+The [shared-foundation audit](https://github.com/fathomradio/fathom/issues/64) listed what was missing. What is left of it is in [checks with equipment](https://github.com/fathomradio/fathom/issues/7), [field use and recovery](https://github.com/fathomradio/fathom/issues/13), [voice, contests and several transmitters](https://github.com/fathomradio/fathom/issues/14), [remote access and releases](https://github.com/fathomradio/fathom/issues/15), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite checklist](https://github.com/fathomradio/fathom/issues/46).
 
 ### Release and usability checks
 
 Use the shared UI for remappable shortcuts, keyboard navigation, screen reader labels, localized strings and offline contextual help. Test each theme without relying on color alone. Provide portable settings export without secrets, safe mode after crashes and a redacted support bundle. Exercise installer selection, compatibility checks, signed updates, rollback, log restoration and the hardware matrix below. Require no account for local use. Keep telemetry off by default and online services optional.
 
-## [Wave 4 · Adopt the shared foundation across all four apps](https://github.com/fathomradio/fathom/issues/10)
+## Shared foundation
+
+[Issue #10](https://github.com/fathomradio/fathom/issues/10)
 
 Own shared crates, station daemon and UI contracts. Publish a tested revision and compatibility table. The current pin and results are in [compatibility.md](compatibility.md).
 
@@ -117,7 +120,9 @@ Own shared crates, station daemon and UI contracts. Publish a tested revision an
 
 Follow the [CW](https://github.com/fathomradio/fathomcw/issues/114), [Digital](https://github.com/fathomradio/fathomdigital/issues/5), [Modem](https://github.com/fathomradio/fathommodem/issues/22) and [Logger](https://github.com/fathomradio/fathomlogger/pull/8) migrations. Verify [private dependency access](https://github.com/fathomradio/fathom/issues/8) without embedding credentials.
 
-## [Wave 5 · Validate station ownership, passive receive and Pi 5 performance](https://github.com/fathomradio/fathom/issues/7)
+## Checks with equipment
+
+[Issue #7](https://github.com/fathomradio/fathom/issues/7)
 
 Maintain the simulator, hardware evidence and per-platform performance budgets.
 
@@ -127,7 +132,9 @@ Maintain the simulator, hardware evidence and per-platform performance budgets.
 
 Run passive tests with reporting disabled. Inspect command traces for zero PTT commands and no rigctl `t` queries. Test keying separately with fake loads. Record OS, driver, firmware, antenna path and software revisions. Include a power cut during a log commit.
 
-## [Wave 6 · Unify station configuration, discovery and diagnostics](https://github.com/fathomradio/fathom/issues/11)
+## Station panel, pairing and discovery
+
+[Issue #11](https://github.com/fathomradio/fathom/issues/11)
 
 Own the control panel, device registry, clock health, pairing and versioned API.
 
@@ -152,7 +159,9 @@ Done: `fathom-stationd --panel` serves a [page](station-api.md#station-panel) on
 
 In one panel, select a rig and see audio routing, active clients, pending QSOs and last backup. Unplug CAT and verify that stale values stop filling entries. A support bundle must omit tokens, private logs and precise locations by default.
 
-## [Wave 7 · Make multi-operator logging durable across computers](https://github.com/fathomradio/fathom/issues/12)
+## Logging on several computers
+
+[Issue #12](https://github.com/fathomradio/fathom/issues/12)
 
 Provide authenticated transport and stable device identities. Leave log persistence with Logger.
 
@@ -168,7 +177,9 @@ Done: the [coordinator](https://github.com/fathomradio/fathomlogger/blob/main/do
 
 Run the [Logger field tests](https://github.com/fathomradio/fathomlogger/blob/main/docs/roadmap.md#required-fault-injection-tests) with two independent laptops. Display the operator, club call and logging assistant separately. A second machine must commit a revision before it counts as a replica. Reconcile actual records even when counts agree. Never mount the live SQLite file on a shared drive.
 
-## [Wave 8 · Deliver POTA Field Mode and disaster recovery](https://github.com/fathomradio/fathom/issues/13)
+## Field use and recovery
+
+[Issue #13](https://github.com/fathomradio/fathom/issues/13)
 
 Expose field readiness, GPS health and disconnected station status.
 
@@ -180,7 +191,9 @@ Done in FathomLogger: a check of what this computer has and lacks before a trip 
 
 Before departure, download maps and catalogs and test the spare machine. In the field, join by QR and show per-operator totals, park-to-park contacts and outstanding devices. At teardown, flag missing logs, validate club and operator calls, and show the backup location. Allow partial recovery exports even when verification fails.
 
-## [Wave 9 · Coordinate voice, contests and multiple transmitters](https://github.com/fathomradio/fathom/issues/14)
+## Voice, contests and several transmitters
+
+[Issue #14](https://github.com/fathomradio/fathom/issues/14)
 
 Arbitrate transmit resources and route audio, antenna, amplifier and rotator requests.
 
@@ -194,7 +207,9 @@ The station owner executes authorized SSB playback and handles the local stop co
 
 The operator can stop every app's transmitting from the station panel. Tests with a simulated transmitter cover a link that fades while keyed, a stuck key, six apps that ask at once, an app that goes away, and commands that waited: none of them keys later. See `crates/fathom-stationd/tests/safety.rs`.
 
-## [Wave 10 · Ship remote access, mobile operation and unified releases](https://github.com/fathomradio/fathom/issues/15)
+## Remote access and releases
+
+[Issue #15](https://github.com/fathomradio/fathom/issues/15)
 
 Own signed packages, remote access policy, plugin API and shared device interfaces for FathomSatellite.
 
@@ -206,11 +221,11 @@ Begin with read-only mobile status. Preserve local authority on loss of the remo
 
 ### Field networks and remote stations
 
-**Field Network (Waves 7–8).** Pair laptops on a local Wi-Fi or Ethernet network at a park or contest. No internet, VPN or account service is required. Scope replication to the activation. A lost coordinator must leave local logging available. On reconnect, reconcile stored records before declaring the log verified. Joining the log confers no radio privileges.
+**Field Network.** Pair laptops on a local Wi-Fi or Ethernet network at a park or contest. No internet, VPN or account service is required. Scope replication to the activation. A lost coordinator must leave local logging available. On reconnect, reconcile stored records before declaring the log verified. Joining the log confers no radio privileges.
 
-**Remote Station (Wave 10).** The operator provides connectivity to the shack. Document NetBird and Tailscale as examples, alongside WireGuard, ZeroTier or an existing private routed network. Fathom does not configure the VPN or require a specific provider, public port forwarding, Fathom relay, subscription or cloud account. Support a saved private address or hostname without relying on broadcast discovery.
+**Remote Station.** The operator provides connectivity to the shack. Document NetBird and Tailscale as examples, alongside WireGuard, ZeroTier or an existing private routed network. Fathom does not configure the VPN or require a specific provider, public port forwarding, Fathom relay, subscription or cloud account. Support a saved private address or hostname without relying on broadcast discovery.
 
-Both modes use the Wave 6 device registry, authenticated encrypted sessions and versioned application messages. Keep network access off by default. Only the optional gateway may listen on an explicitly selected private interface and address after design review. If that interface disappears, stop serving it and never fall back to a wildcard address. Keep the station's own API, raw CAT and PTT, rigctld, modem host ports and internal IPC local.
+Both modes use the station's device registry, authenticated encrypted sessions and versioned application messages. Keep network access off by default. Only the optional gateway may listen on an explicitly selected private interface and address after design review. If that interface disappears, stop serving it and never fall back to a wildcard address. Keep the station's own API, raw CAT and PTT, rigctld, modem host ports and internal IPC local.
 
 1. **Pair.** The local operator approves an expiring invitation, verifies the device fingerprint and grants a named user access to specific stations. Network membership alone grants nothing. Audit grants, commands and revocation. Reject revoked devices even after reconnect.
 2. **Observe.** Start with a read-only browser and mobile dashboard. Show station health, latency, audio freshness and connection state. Authorize receive audio, spectrum and waterfall streams separately from log access.

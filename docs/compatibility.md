@@ -137,5 +137,5 @@ Run on Linux x86_64 on 2026-12-23 with FathomLogger `7b5bb9e`, FathomCW `fc3c352
 
 - Hosted CI. The local runs did not verify the private checkout with `FATHOM_READ_TOKEN` ([#8](https://github.com/fathomradio/fathom/issues/8)).
 - macOS and Windows runs. Modem's non-Linux audio was cross-checked for `x86_64-pc-windows-gnu` only.
-- Real radios, sound cards, and the Raspberry Pi 5. Those belong to [Wave 5](https://github.com/fathomradio/fathom/issues/7).
+- Real radios, sound cards, and the Raspberry Pi 5. Those belong to [the checks with equipment](https://github.com/fathomradio/fathom/issues/7).
 - The CW desktop shell uses the same spot publisher as the listener. The suite check exercises only the `fathom serve` path.
