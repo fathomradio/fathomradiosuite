@@ -8,6 +8,7 @@ import {
   spokenText, WORDS, type Alert,
   type AlertChoice, type AlertKind, type AlertProfile, type AlertSettings, type AlertWhere, type Fired, type Notice,
 } from "./alerts.ts"
+import { PITCHES, RATES, SPELLINGS, voiceNames, type Speech } from "./speech.ts"
 import { HEIGHTS, HOW_MANY, keysOf, soundName, TUNES, VOICES, type Sound } from "./sounds.ts"
 import { BANDS } from "./bandmap.ts"
 import { utcClock } from "./entry.ts"
@@ -41,13 +42,14 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
 }) {
   const [said, setSaid] = useState("")
   const [voice, setVoice] = useState(canSpeak)
+  const [voices, setVoices] = useState(ownVoices)
   const [sounds, setSounds] = useState(() => Object.fromEntries(ALERT_KINDS.map(([kind]) => [kind, ownSound(localStorage, kind)?.name ?? ""])))
   const [choosing, setChoosing] = useState<AlertKind | null>(null)
   const [stations, setStations] = useState(() => firedList(fired))
   useEffect(() => {
     if (typeof speechSynthesis === "undefined") return
     // Some systems list their voices only after a moment.
-    const look = () => setVoice(canSpeak())
+    const look = () => { setVoice(canSpeak()); setVoices(ownVoices()) }
     speechSynthesis.addEventListener?.("voiceschanged", look)
     return () => speechSynthesis.removeEventListener?.("voiceschanged", look)
   }, [])
@@ -127,16 +129,17 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
         </label>
         <label className="flex items-center gap-2">
           <input type="checkbox" checked={settings.speak} disabled={!voice && !settings.speak} onChange={(e) => {
-            if (e.target.checked) speakAlert("Alerts will be spoken", settings.volume)
+            if (e.target.checked) speakAlert("Alerts will be spoken", settings.speech)
             onChange({ ...settings, speak: e.target.checked })
           }} />
           Speech
         </label>
         <label className="flex items-center gap-2">
-          Volume
+          Volume of sounds
           <input type="range" min={0} max={100} value={Math.round(settings.volume * 100)} onChange={(e) => onChange({ ...settings, volume: Number(e.target.value) / 100 })} />
         </label>
       </div>
+      {voice && <SpeechChoice speech={settings.speech} voices={voices} field={field} onChange={(speech) => onChange({ ...settings, speech })} />}
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={settings.center} onChange={(e) => onChange({ ...settings, center: e.target.checked })} />
         Center the open map on the station
@@ -145,7 +148,7 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
         <label className="flex items-center gap-2">
           Say
           <input className={`${field} flex-1`} maxLength={200} placeholder="{call} on {band}, {why}" value={settings.words} onChange={(e) => onChange({ ...settings, words: e.target.value })} />
-          <Button size="sm" variant="ghost" disabled={!voice} onClick={() => speakAlert(spokenText([EXAMPLE], settings.words), settings.volume)}>Speak</Button>
+          <Button size="sm" variant="ghost" disabled={!voice} onClick={() => speakAlert(spokenText([EXAMPLE], settings.words, settings.speech.spelling), settings.speech)}>Speak</Button>
         </label>
         <p className="text-xs text-muted">For one station. Leave it empty for the usual words. It can take in {WORDS.map((w) => `{${w}}`).join(" ")}.</p>
         <p className="text-xs">Example: <output aria-label="Example alert">{alertText([EXAMPLE], settings.words)}</output></p>
@@ -215,6 +218,40 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
       {last && <p>Last alert <span className="font-mono">{last.at}</span> UTC: {last.text}</p>}
       <p className="text-xs text-muted">A highlighted spot has a bar beside it in the list and band map, also while alerts are off. Alerts do not depend on what the spot list shows. With no radio reading, every band counts. Ignored stations, stations already worked and your own call never alert. A station counts apart on each band and mode.</p>
     </div>
+  )
+}
+
+const ownVoices = () => (typeof speechSynthesis === "undefined" ? [] : voiceNames(speechSynthesis.getVoices()))
+
+/** How alerts are read aloud. */
+function SpeechChoice({ speech, voices, field, onChange }: { speech: Speech; voices: string[]; field: string; onChange: (next: Speech) => void }) {
+  const slider = (label: string, key: "rate" | "pitch" | "volume", [low, high]: readonly [number, number]) => (
+    <label className="flex items-center gap-2">
+      {label}
+      <input type="range" min={low * 100} max={high * 100} step={5} value={Math.round(speech[key] * 100)} aria-valuetext={`${Math.round(speech[key] * 100)} percent`} onChange={(e) => onChange({ ...speech, [key]: Number(e.target.value) / 100 })} />
+      <span className="w-10 text-right font-mono text-xs">{Math.round(speech[key] * 100)}%</span>
+    </label>
+  )
+  return (
+    <fieldset className="rounded border border-line px-2 py-1">
+      <legend className="text-xs">Speech</legend>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <label className="flex min-w-0 items-center gap-2">Voice
+          <select className={`${field} min-w-0 max-w-56`} value={voices.includes(speech.voice) ? speech.voice : ""} onChange={(e) => onChange({ ...speech, voice: e.target.value })}>
+            <option value="">The computer's usual one</option>
+            {voices.map((name) => <option key={name}>{name}</option>)}
+          </select>
+        </label>
+        <label className="flex items-center gap-2">Calls and grids
+          <select className={field} value={speech.spelling} onChange={(e) => onChange({ ...speech, spelling: e.target.value as Speech["spelling"] })}>
+            {SPELLINGS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+        {slider("Speed", "rate", RATES)}
+        {slider("Pitch", "pitch", PITCHES)}
+        {slider("Volume of speech", "volume", [0, 1])}
+      </div>
+    </fieldset>
   )
 }
 

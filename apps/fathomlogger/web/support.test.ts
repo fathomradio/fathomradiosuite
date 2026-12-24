@@ -1,20 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { about, redact, supportReport } from "./support.ts"
-
-test("nothing in a problem tells who, where or which computer", () => {
-  const said = (text: string) => redact(text, ["N0CALL", "FN31", "Alex Example", "/home/alex/log.db"])
-  assert.equal(said("K1ABC/P was refused for n0call at FN31"), "[call] was refused for [own] at [own]")
-  assert.equal(said("no answer from https://example.org/x?user=alex and 192.168.1.20:7320 or [fe80::1]:99"), "no answer from [address] and [address] or [address]")
-  assert.equal(said("cannot open /home/alex/log.db"), "cannot open [own]")
-  assert.equal(said("cannot open /var/lib/some/file.adi: missing"), "cannot open [file] missing")
-  assert.equal(said("C:\\Users\\Alex\\log.db"), "[file]")
-  assert.equal(said("write to alex@example.org, EM12ab"), "write to [mail] [grid]")
-  assert.equal(said("Signed by Alex Example"), "Signed by [own]")
-  // What helps stays.
-  assert.equal(said("TQSL ended with code 9 after 30 s, HTTP 403"), "TQSL ended with code 9 after 30 s, HTTP 403")
-})
+import { about, supportReport } from "./support.ts"
 
 test("the report says how the app stands", () => {
   const text = supportReport({

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
+import { USUAL_SPEECH } from "./speech.ts"
 import { ALERT_KINDS, hushAlerts, playAlert, speakAlert } from "./alerts.ts"
 import { clipLine, clipsOf, heardIn, levelWords, meter, operatorKey, recordingFor, secondsSince, senderWords, type Clip } from "./voice.ts"
 
@@ -56,10 +57,10 @@ test("the voice sender says what is on the air first", () => {
 
 test("no alert makes a sound while voice keying is armed", async () => {
   // Without a sound system both answer false, so true means they were held back.
-  assert.equal(speakAlert("K1ABC", 1), false)
+  assert.equal(speakAlert("K1ABC", USUAL_SPEECH), false)
   hushAlerts(true)
-  assert.equal(speakAlert("K1ABC", 1), true)
+  assert.equal(speakAlert("K1ABC", USUAL_SPEECH), true)
   assert.equal(await playAlert(ALERT_KINDS[0][0], 1, undefined, { getItem: () => null }), true)
   hushAlerts(false)
-  assert.equal(speakAlert("K1ABC", 1), false)
+  assert.equal(speakAlert("K1ABC", USUAL_SPEECH), false)
 })

@@ -1,12 +1,13 @@
-import { Button, cn, Manual } from "@fathom/ui"
+import { Button, cn, Manual, SupportReport } from "@fathom/ui"
 import { articles } from "@fathom/ui/manual"
+import type { Part } from "@fathom/ui/support"
 import { useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 
 import README from "../README.md?raw"
 import type { Backend } from "./api.ts"
 import type { BusView } from "./bus.ts"
-import { redact, supportReport, type AppFacts, type Part } from "./support.ts"
+import { supportReport, type AppFacts } from "./support.ts"
 
 /** Parts for people who build the app rather than use it stay out. */
 const MANUAL = articles(README, ["What the engine does", "Layout", "Building", "License"])
@@ -62,7 +63,6 @@ function Keys({ keys }: { keys: readonly [string, string][] }) {
 
 function ThisApp({ backend, bus, offline, known }: { backend: Backend; bus: BusView; offline: boolean; known: readonly (string | null | undefined)[] }) {
   const [facts, setFacts] = useState<AppFacts | null>(null)
-  const [report, setReport] = useState<string | null>(null)
   const [said, setSaid] = useState("")
   useEffect(() => { backend.facts().then(setFacts, (e) => setSaid(String(e))) }, [backend])
   const own = [...known, facts?.path]
@@ -77,11 +77,11 @@ function ThisApp({ backend, bus, offline, known }: { backend: Backend; bus: BusV
       parts("Backup", backend.backupProblem().then((problem) => [{ name: "Backup", problem }])),
     ])
     const rig = bus.rig
-    setReport(supportReport({
+    return supportReport({
       now: Date.now(), facts: facts!, engine: navigator.userAgent, offline, station: bus.connected,
       radio: !rig ? "none" : rig.stale ? "does not answer" : "answers", known: own,
       parts: [...all.flat(), { name: "DX cluster", on: bus.cluster !== null }, { name: "Heard stations", on: bus.historyOn, problem: bus.historyProblem }],
-    }))
+    })
   }
   const attempt = (work: Promise<string | null | void>, done: string) => work.then((r) => r !== null && setSaid(done), (e) => setSaid(String(e)))
   return (
@@ -95,19 +95,7 @@ function ThisApp({ backend, bus, offline, known }: { backend: Backend; bus: BusV
             {facts.path && <Button size="sm" variant="outline" onClick={() => attempt(backend.showLogFile(), "")}>Show the file</Button>}</dd>
         </dl>
       )}
-      <h3 className="font-medium">Report for support</h3>
-      <p className="text-muted">Says how this app is set and what went wrong. Calls, names, grids, addresses, files and accounts are left out. Read it before you give it to someone: nothing is sent by the app.</p>
-      <div><Button size="sm" variant="outline" disabled={!facts} onClick={() => void make()}>{report === null ? "Make a report" : "Make it again"}</Button></div>
-      {report !== null && (
-        <>
-          <textarea aria-label="Report" rows={14} spellCheck={false} className="w-full rounded-md border border-line bg-panel p-2 font-mono text-xs" value={report} onChange={(e) => setReport(e.target.value)} />
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => attempt(backend.saveReport(report), "Saved")}>Save…</Button>
-            <Button size="sm" variant="outline" onClick={() => attempt(navigator.clipboard.writeText(report), "Copied")}>Copy</Button>
-            <Button size="sm" variant="ghost" onClick={() => setReport(redact(report, own))}>Clean what I wrote</Button>
-          </div>
-        </>
-      )}
+      <SupportReport make={make} known={own} save={(text) => backend.saveReport(text)} name="fathomlogger-report" disabled={!facts} />
       {said && <p role="status" className="text-xs text-muted">{said}</p>}
     </div>
   )

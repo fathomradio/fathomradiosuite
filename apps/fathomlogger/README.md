@@ -198,6 +198,10 @@ Alerts are off until you turn them on.
   kinds. It also works with alerts off, and a band or mode can have its own.
 - A notice in the corner gives the time, station and reason. Speech is
   there where the computer has a voice of its own. Online voices are never used.
+  Choose the voice, its speed, pitch and volume, and whether calls and grids are
+  read letter by letter or as Alfa, Bravo, Charlie. **Speak** plays an example.
+- When a sound output of the computer comes or goes, a notice says so, because
+  alerts could then play into the radio.
 - **Own sound…** uses a sound file of yours, up to 400 kB, kept on this
   computer. **Library…** has 270 sounds the app makes itself, from a tune, a voice
   and a height. **Say** sets your own words, such as `{call} on {band}`.

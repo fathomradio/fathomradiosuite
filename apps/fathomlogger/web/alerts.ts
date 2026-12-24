@@ -2,6 +2,7 @@
 // spot list shows, so an ignored station never alerts. An alert changes
 // nothing: it does not select, draft, tune or log.
 
+import { gridsSpelled, localVoice, readSpeech, spelled, USUAL_SPEECH, type Speech, type Spelling } from "./speech.ts"
 import { playWaves, readTone, waves, type Sound } from "./sounds.ts"
 import { BANDS } from "./bandmap.ts"
 import { modeGroup } from "./bus.ts"
@@ -50,8 +51,9 @@ export type AlertSettings = {
   tones: Partial<Record<AlertKind, Sound>>
   /** Bring the station of an alert to the middle of the map while the map is open. */
   center: boolean
-  /** 0 to 1. */
+  /** 0 to 1, for the sounds. */
   volume: number
+  speech: Speech
   /** Minutes before a station that is still spotted alerts again. 0 for once. */
   again: number
   /** The operator's own words for one station, or empty for the usual ones. See `WORDS`. */
@@ -62,7 +64,7 @@ export type AlertSettings = {
 /** The value of `again` for an alert on every decode. Three seconds is shorter than most periods. */
 export const EACH_TIME = 0.05
 
-export const NO_ALERTS: AlertSettings = { on: false, kinds: ["callers", "watched", "ever"], marks: [], where: "all", sound: true, speak: false, tones: {}, center: false, volume: 0.5, again: 0, words: "", profiles: [] }
+export const NO_ALERTS: AlertSettings = { on: false, kinds: ["callers", "watched", "ever"], marks: [], where: "all", sound: true, speak: false, tones: {}, center: false, volume: 0.5, speech: USUAL_SPEECH, again: 0, words: "", profiles: [] }
 
 /** The choice for a band and mode. Both named beats a band, which beats a mode, which beats a feed. */
 export function choiceFor(settings: AlertSettings, band: string | null, mode: string, sources: string[] = []): AlertChoice {
@@ -95,6 +97,7 @@ export function readAlerts(store: Pick<Storage, "getItem">): AlertSettings {
     const saved = JSON.parse(store.getItem(ALERTS_KEY) ?? "{}") as Partial<AlertSettings> | null
     const number = (value: unknown, low: number, high: number, other: number) =>
       typeof value === "number" && value >= low && value <= high ? value : other
+    const volume = number(saved?.volume, 0, 1, NO_ALERTS.volume)
     return {
       on: saved?.on === true,
       kinds: kindsOf(saved?.kinds, NO_ALERTS.kinds),
@@ -107,7 +110,8 @@ export function readAlerts(store: Pick<Storage, "getItem">): AlertSettings {
         return tone ? [[k, tone]] : []
       })),
       center: saved?.center === true,
-      volume: number(saved?.volume, 0, 1, NO_ALERTS.volume),
+      volume,
+      speech: readSpeech(saved?.speech, volume),
       again: number(saved?.again, 0, 240, 0),
       words: typeof saved?.words === "string" ? saved.words.slice(0, 200) : "",
       profiles: profilesOf(saved?.profiles),
@@ -221,12 +225,13 @@ export function alertText(alerts: Alert[], words = ""): string {
 export const phoneLines = (alerts: Alert[], words = "") =>
   alerts.map((a) => ({ text: alertText([a], words), ...feedsOf(a.sources) }))
 
-/** The same for a voice, which reads a call letter by letter. */
-export function spokenText(alerts: Alert[], words = ""): string {
+/** The same for a voice, which spells a call and any grid. */
+export function spokenText(alerts: Alert[], words = "", how: Spelling = "letters"): string {
   const [first] = alerts
-  const spelled = first.call.replace(/\//g, " stroke ").split(" ").map((w) => (w === "stroke" ? w : [...w].join(" "))).join(" ")
+  const call = spelled(first.call, how)
   const band = first.band.replace(/CM$/, " centimeters").replace(/M$/, " meters")
-  const one = words.trim() ? fill(words, { ...first, call: spelled, band }) : `${spelled}, ${band}, ${first.why}`
+  const why = gridsSpelled(first.why, how)
+  const one = words.trim() ? fill(words, { ...first, call, band, why, comment: gridsSpelled(first.comment, how) }) : `${call}, ${band}, ${why}`
   return alerts.length === 1 ? one : `${alerts.length} stations. ${one}`
 }
 
@@ -327,29 +332,18 @@ export async function playAlert(kind: AlertKind, volume: number, tone: Sound | u
   return true
 }
 
-/**
- * The voice to use, or undefined. Some systems also list voices that send the
- * words to a service, and those are never used.
- */
-export function localVoice<V extends { localService: boolean; default: boolean }>(voices: readonly V[]): V | undefined {
-  const local = voices.filter((v) => v.localService)
-  return local.find((v) => v.default) ?? local[0]
-}
-
-const voice = () => (typeof speechSynthesis === "undefined" ? undefined : localVoice(speechSynthesis.getVoices()))
+const voice = (name = "") => (typeof speechSynthesis === "undefined" ? undefined : localVoice(speechSynthesis.getVoices(), name))
 
 export const canSpeak = (): boolean => voice() !== undefined
 
-export function speakAlert(text: string, volume: number): boolean {
+export function speakAlert(text: string, speech: Speech): boolean {
   if (hushed) return true
-  const chosen = voice()
+  const chosen = voice(speech.voice)
   if (!chosen) return false
   // A newer alert replaces one still waiting to be read.
   speechSynthesis.cancel()
   const said = new SpeechSynthesisUtterance(text)
-  said.voice = chosen
-  said.lang = chosen.lang
-  said.volume = volume
+  Object.assign(said, { voice: chosen, lang: chosen.lang, volume: speech.volume, rate: speech.rate, pitch: speech.pitch })
   speechSynthesis.speak(said)
   return true
 }

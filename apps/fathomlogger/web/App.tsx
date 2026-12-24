@@ -138,6 +138,7 @@ import {
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, seatLabel, shiftTimes, type OperatorTotal, type ParkedDraft } from "./operator.ts"
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { AlertsPanel } from "./AlertsPanel.tsx"
+import { outputsChanged } from "./speech.ts"
 import { phoneLines, alertText, choiceFor, hushAlerts, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { ScopedRules } from "./ScopedRules.tsx"
 import { applyRules, heardBy, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow, addIgnore, addWatch, ownFor, type RuleSet } from "./rules.ts"
@@ -875,8 +876,25 @@ export function App({ backend }: { backend: Backend }) {
     const scripted = forScript(due, script)
     if (scripted.length) backend.runScript(rosterFor(roster.rows, scripted, new Date(now)), false).catch((e) => setStatus(String(e)))
     const spoken = wants("speak")
-    if (spoken.length && !speakAlert(spokenText(spoken, alerts.words), alerts.volume)) setStatus("This computer has no voice of its own for alerts")
+    if (spoken.length && !speakAlert(spokenText(spoken, alerts.words, alerts.speech.spelling), alerts.speech)) setStatus("This computer has no voice of its own for alerts")
   }, [backend, script, roster, alerts, line.call, dialBand, dialMode, mapOpen])
+
+  useEffect(() => {
+    const devices = navigator.mediaDevices
+    if (!alerts.on || !devices?.enumerateDevices) return
+    let before: string[] | null = null
+    let live = true
+    const look = () => devices.enumerateDevices().then((all) => {
+      if (!live) return
+      const now = all.filter((d) => d.kind === "audiooutput").map((d) => d.label)
+      const text = before && outputsChanged(before, now)
+      before = now
+      if (text) setNotices((shown) => [{ id: Date.now(), at: utcClock(new Date()), text }, ...shown].slice(0, 3))
+    }, () => {})
+    void look()
+    devices.addEventListener("devicechange", look)
+    return () => { live = false; devices.removeEventListener("devicechange", look) }
+  }, [alerts.on])
 
   const onScript = (what: Parameters<Parameters<typeof AlertsPanel>[0]["onScript"]>[0]) => {
     const show = (work: Promise<ScriptView>) => work.then(setScript, (e) => setStatus(String(e)))
