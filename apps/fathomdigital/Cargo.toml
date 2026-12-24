@@ -28,14 +28,14 @@ fathomdigital-files = { path = "crates/fathomdigital-files" }
 fathomdigital-rig = { path = "crates/fathomdigital-rig" }
 fathomdigital-modes = { path = "crates/fathomdigital-modes" }
 fathomdigital-server = { path = "crates/fathomdigital-server" }
-fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "54437b0b43aa0e6b0234c87687ce21956f6d757a" }
-fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "54437b0b43aa0e6b0234c87687ce21956f6d757a" }
-fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "54437b0b43aa0e6b0234c87687ce21956f6d757a" }
-fathom-fec = { git = "https://github.com/fathomradio/fathom", rev = "54437b0b43aa0e6b0234c87687ce21956f6d757a" }
-fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "54437b0b43aa0e6b0234c87687ce21956f6d757a" }
-fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "54437b0b43aa0e6b0234c87687ce21956f6d757a" }
-fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "54437b0b43aa0e6b0234c87687ce21956f6d757a" }
-fathom-stream = { git = "https://github.com/fathomradio/fathom", rev = "54437b0b43aa0e6b0234c87687ce21956f6d757a" }
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "527947cb47f793688e4fb577b3b9ed405fdfc2e4" }
+fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "527947cb47f793688e4fb577b3b9ed405fdfc2e4" }
+fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "527947cb47f793688e4fb577b3b9ed405fdfc2e4" }
+fathom-fec = { git = "https://github.com/fathomradio/fathom", rev = "527947cb47f793688e4fb577b3b9ed405fdfc2e4" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "527947cb47f793688e4fb577b3b9ed405fdfc2e4" }
+fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "527947cb47f793688e4fb577b3b9ed405fdfc2e4" }
+fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "527947cb47f793688e4fb577b3b9ed405fdfc2e4" }
+fathom-stream = { git = "https://github.com/fathomradio/fathom", rev = "527947cb47f793688e4fb577b3b9ed405fdfc2e4" }
 hound = "3.5"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"

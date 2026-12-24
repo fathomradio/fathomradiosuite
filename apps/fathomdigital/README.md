@@ -245,6 +245,10 @@ Settings has the waterfall's speed (0.1× to 4×), its darkest level, how many d
 
 `--depth fast` suits a slow computer and misses some of the weakest signals. `deep` takes two to three times as long as `normal` and reads a little more of the weakest FT8. A call in `<brackets>` was sent as a short code. It reads `<...>` until the whole call has been heard.
 
+### Help inside the app
+
+**Help** in the window shows these parts of the manual, one for each mode and task, with a search over all of them. It opens again where you stopped reading, works without a network and always matches the version you run.
+
 ### Live text and sending
 
 `listen` prints live text and takes the same options. It opens no radio, so it cannot transmit.

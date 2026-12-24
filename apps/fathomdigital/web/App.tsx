@@ -11,6 +11,7 @@ import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
 import { isBpsk, widthOf, DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
+import { HelpPanel } from "./HelpPanel.tsx"
 import { MailPanel } from "./MailPanel.tsx"
 import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
 import { StationsPanel } from "./StationsPanel.tsx"
@@ -60,7 +61,7 @@ export function App({ backend }: { backend: Backend }) {
   const [problem, setProblem] = useState<string | null>(null)
   const [files, setFiles] = useState<Transfers>({ call: null, entries: [], problem: null })
   const [mail, setMail] = useState<Mail>({ call: null, inbox: [], outbox: [], problem: null })
-  const [open, setOpen] = useState<"frequency" | "files" | "mail" | "stations" | "settings" | null>(null)
+  const [open, setOpen] = useState<"frequency" | "files" | "mail" | "stations" | "settings" | "help" | null>(null)
   const [stations, setStations] = useState<Stations>(() => (backend.preview ? NONE : readStations(Date.now())))
   // Written a moment after the last packet, not with each one.
   useEffect(() => {
@@ -493,6 +494,7 @@ export function App({ backend }: { backend: Backend }) {
           Files{transferring?.size ? ` ${Math.floor((100 * transferring.done) / transferring.size)}%` : ""}
         </Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen("settings")}>Settings</Button>
+        <Button size="sm" variant="ghost" onClick={() => setOpen("help")}>Help</Button>
       </header>
       {problem && (
         <p role="alert" className="flex items-center justify-between border-b border-line bg-panel px-4 py-1 text-sm text-amber">
@@ -573,6 +575,11 @@ export function App({ backend }: { backend: Backend }) {
               setOpen("mail")
             }}
           />
+        </Layer>
+      )}
+      {open === "help" && (
+        <Layer title="Help" onClose={() => setOpen(null)}>
+          <HelpPanel />
         </Layer>
       )}
       {open === "settings" && (
