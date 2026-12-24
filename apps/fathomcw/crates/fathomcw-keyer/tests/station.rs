@@ -7,12 +7,14 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fathom_client::{connect, Identity, Session, StationLink, SuiteEvent, SuitePeer};
+use fathom_client::{
+    connect, ChosenRadio, Identity, Session, StationAt, StationLink, SuiteEvent, SuitePeer,
+};
 use fathom_core::{score_practice, SendSpeed};
 use fathom_ipc::{MessageKind, MessageRequest, MessageStop};
 use fathom_rig::ptt::FakePtt;
 use fathom_rig::Ptt;
-use fathom_stationd::{start_with, Config, Running};
+use fathom_stationd::{start_with, Config, RadiosConfig, Running};
 use fathomcw_keyer::{Event, Keyer, KeyerConfig, Message, Requests, StationSource, ToneOut};
 
 const RATE: u32 = 8_000;
@@ -100,16 +102,16 @@ impl Bench {
     }
 
     /// `way` gives the address the keyer uses for the station's.
-    fn through(
+    fn through<A: Into<StationAt>>(
         name: &str,
         change: impl FnOnce(&mut Config),
         dead_card: bool,
-        way: impl FnOnce(SocketAddr) -> SocketAddr,
+        way: impl FnOnce(SocketAddr) -> A,
     ) -> Self {
         let ptt = FakePtt::new();
         let station = station("127.0.0.1:0".parse().unwrap(), &ptt, change);
         let real = station.addr();
-        let addr = way(real);
+        let at = way(real).into();
         let who = Identity::new(SuitePeer::FathomCw, format!("keyer-{name}"), "0.1.0");
         let (events, heard) = (Arc::default(), Arc::default());
         let (log, card) = (Arc::clone(&events), Arc::clone(&heard));
@@ -122,7 +124,7 @@ impl Bench {
             ..KeyerConfig::default()
         };
         let source = StationSource {
-            addr,
+            at: at.clone(),
             who: who.clone(),
         };
         let keyer = Keyer::start(
@@ -141,7 +143,7 @@ impl Bench {
         .unwrap();
         let up = Arc::new(Mutex::new(false));
         let told = Arc::clone(&up);
-        let requests = Requests::start(addr, who, &keyer, true, move |_| {
+        let requests = Requests::start(at, who, &keyer, true, move |_| {
             *told.lock().unwrap() = true;
         })
         .unwrap();
@@ -512,4 +514,55 @@ fn the_end_of_a_stopped_message_is_not_heard_in_the_next() {
         .max()
         .unwrap();
     assert!(left <= keyed, "{:?} left", left - keyed);
+}
+
+#[test]
+fn another_radio_stops_the_message_and_only_it_is_keyed_afterwards() {
+    let dir = std::env::temp_dir().join(format!("fathomcw-radios-{}", std::process::id()));
+    let named = |name: &'static str| {
+        let dir = dir.clone();
+        move |c: &mut Config| c.radios = Some(RadiosConfig::new(&dir, name))
+    };
+    let second = FakePtt::new();
+    let other = station("127.0.0.1:0".parse().unwrap(), &second, named("Second"));
+    let mut radio = None;
+    let mut b = Bench::through("radios", named("Main"), false, |addr| {
+        let chosen = ChosenRadio::open(Some(dir.join("radio.json")), SuitePeer::FathomCw);
+        Arc::clone(radio.insert(Arc::new(chosen.usual(addr))))
+    });
+    let radio = radio.unwrap();
+    until("both are listed", || radio.look().radios.len() == 2);
+    b.keyer().arm(true);
+    b.wait(|e| *e == Event::Armed);
+    b.ask("1", LONG);
+    b.wait_sending("1");
+
+    radio.choose(Some("Second")).unwrap();
+    b.stopped("1");
+    until("unkey", || !b.ptt.is_keyed());
+    b.wait(|e| matches!(e, Event::Disarmed));
+    assert!(!second.is_keyed());
+
+    b.events.lock().unwrap().clear();
+    b.keyer().arm(true);
+    b.wait(|e| *e == Event::Armed);
+    let mut logger = app(other.addr(), "logger-2");
+    let request = MessageRequest {
+        request_id: "2".into(),
+        kind: MessageKind::Cw,
+        text: "K1ABC".into(),
+        wpm: None,
+        label: "F2".into(),
+        client: String::new(),
+    };
+    until("the keyer to listen at the second radio", || {
+        logger
+            .send(&SuiteEvent::MessageRequest {
+                request: request.clone(),
+            })
+            .unwrap();
+        second.is_keyed()
+    });
+    assert_eq!(b.keys(), 1);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

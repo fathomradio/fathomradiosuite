@@ -18,7 +18,9 @@ mod spots;
 mod theme;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use fathom_client::{ChosenRadio, SuitePeer};
 use fathom_core::round_spot_khz;
 use fathomcw_rig::{
     cat_presets as preset_list, choose_cat_link, read_cat_setting, serial_ports, write_cat_setting,
@@ -358,12 +360,14 @@ fn publish_spots(desk: State<'_, SpotDesk>, spots: Vec<fathom_core::Spot>) -> us
 
 /// Ask FathomLogger to open a station the operator picked. Logs nothing.
 #[tauri::command]
-async fn send_pick(pick: fathomcw_station::Pick) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        fathomcw_station::send_pick(fathomcw_station::default_addr(), &pick)
-    })
-    .await
-    .map_err(|err| err.to_string())?
+async fn send_pick(
+    radio: tauri::State<'_, Arc<ChosenRadio>>,
+    pick: fathomcw_station::Pick,
+) -> Result<(), String> {
+    let radio = Arc::clone(&radio);
+    tauri::async_runtime::spawn_blocking(move || fathomcw_station::send_pick(radio, &pick))
+        .await
+        .map_err(|err| err.to_string())?
 }
 
 /// The page's live decode counters, for `SKIMMER/SETT` and diagnostics.
@@ -621,7 +625,15 @@ fn main() {
     );
     let watch = CatWatch::start(link);
     log_cat_changes(watch.clone());
-    let desk = SpotDesk::start(config_dir().join("spots.toml"), watch.clone());
+    let radio = Arc::new(ChosenRadio::open(
+        Some(config_dir().join("radio.json")),
+        SuitePeer::FathomCw,
+    ));
+    let desk = SpotDesk::start(
+        config_dir().join("spots.toml"),
+        watch.clone(),
+        Arc::clone(&radio),
+    );
     let managed = managed_rig::ManagedRig::new(config_dir().join("rigctld.json"));
     managed.resume_saved();
     let sending = fathomcw_keyer::Sending::default();
@@ -637,6 +649,7 @@ fn main() {
         .manage(contact_log::ContactLog::default())
         .manage(native_audio::NativeCapture::default())
         .manage(sending.clone())
+        .manage(radio)
         // A page that reloads has lost its Stop button.
         .on_page_load(move |_, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Started {
@@ -671,6 +684,8 @@ fn main() {
             spot_set_tune,
             publish_spots,
             send_pick,
+            sending::radios_look,
+            sending::radios_choose,
             spot_click,
             report_decode_stats,
             diagnostics,

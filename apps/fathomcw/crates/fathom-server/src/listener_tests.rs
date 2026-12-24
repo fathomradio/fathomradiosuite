@@ -303,7 +303,10 @@ fn test_state_with(
         live_queue: Mutex::new(None),
         keep_minutes: 2,
         psk: fathomcw_pskreporter::PskReporter::start_to("Fathom test", "127.0.0.1:9".into()),
-        station: fathom_server::station::StationSpots::start("127.0.0.1:9".parse().unwrap()),
+        station: fathom_server::station::StationSpots::start(std::net::SocketAddr::from((
+            [127, 0, 0, 1],
+            9,
+        ))),
         psk_grid: Mutex::new(String::new()),
         psk_antenna: Mutex::new(String::new()),
         cat_generation: AtomicU64::new(0),

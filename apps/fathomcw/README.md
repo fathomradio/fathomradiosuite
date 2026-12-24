@@ -104,7 +104,7 @@ To practice sending, record your key's sidetone and score the recording: `fathom
 
 ## Sending CW
 
-In the desktop app, **Send CW** opens a panel under the header. Press **Arm**, type, and press Enter. F1 to F6 send saved texts, in which `{CALL}` is the station you follow and `{MYCALL}` your call. While it is armed, it also sends the CW messages other suite apps ask for. **Set up** chooses the sound output, level, tone and time limit. The panel always opens unarmed, and unarmed nothing is transmitted. Esc or **Stop** ends a message at once; so does closing the panel or the app. A listener's web page has the same panel, but only for a device you [let in and allow to send](#sending-from-a-listeners-page).
+In the desktop app, **Send CW** opens a panel under the header. Press **Arm**, type, and press Enter. F1 to F6 send saved texts, in which `{CALL}` is the station you follow and `{MYCALL}` your call. While it is armed, it also sends the CW messages other suite apps ask for. **Set up** chooses the sound output, level, tone and time limit. When the station has several radios it also lists them: sending, spots and picked contacts use the one you choose, and another one is never keyed in its place. It cannot be changed while the panel is armed. The panel always opens unarmed, and unarmed nothing is transmitted. Esc or **Stop** ends a message at once; so does closing the panel or the app. A listener's web page has the same panel, but only for a device you [let in and allow to send](#sending-from-a-listeners-page).
 
 It follows the same rules as the command line, and needs the same station service and radio setup:
 

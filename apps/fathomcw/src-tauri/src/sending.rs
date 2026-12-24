@@ -2,9 +2,10 @@
 //! closing the panel, reloading the page or leaving FathomCW stops at once
 //! and unkeys. Sending goes only through the station owner on this computer.
 
-use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
 use std::time::Duration;
 
+use fathom_client::{ChosenRadio, RadioChoices, StationAt};
 use fathom_core::SendSpeed;
 use fathomcw_keyer::{
     install_tx_release, open_card, outputs, Keyer, KeyerConfig, Message, SendStatus, Sending,
@@ -13,8 +14,6 @@ use fathomcw_keyer::{
 use serde::Deserialize;
 use tauri::State;
 
-/// Where the station owner listens unless it was told otherwise.
-const STATION_PORT: u16 = 7311;
 /// Longest key-down the panel can ask for, seconds.
 const MAX_KEY_S: u64 = 600;
 
@@ -55,12 +54,12 @@ impl SendSettings {
 fn open(
     sending: &Sending,
     settings: &SendSettings,
-    addr: SocketAddr,
+    at: impl Into<StationAt>,
     card: impl FnMut() -> Result<Box<dyn ToneOut>, String> + Send + 'static,
 ) -> Result<(), String> {
     // A crash or a kill unkeys before the process ends.
     install_tx_release();
-    sending.open(settings.config()?, addr, true, card, |line| {
+    sending.open(settings.config()?, at, true, card, |line| {
         log::info!("CW sending: {line}");
     })
 }
@@ -75,12 +74,16 @@ pub async fn send_outputs() -> Result<Vec<String>, String> {
 
 /// Start the keyer unarmed, with these settings.
 #[tauri::command]
-pub async fn send_open(state: State<'_, Sending>, settings: SendSettings) -> Result<(), String> {
+pub async fn send_open(
+    state: State<'_, Sending>,
+    radio: State<'_, Arc<ChosenRadio>>,
+    settings: SendSettings,
+) -> Result<(), String> {
     let sending = state.inner().clone();
+    let radio = Arc::clone(&radio);
     tauri::async_runtime::spawn_blocking(move || {
         let device = settings.output.clone().filter(|name| !name.is_empty());
-        let addr = (Ipv4Addr::LOCALHOST, STATION_PORT).into();
-        open(&sending, &settings, addr, move || {
+        open(&sending, &settings, radio, move || {
             open_card(device.as_deref())
         })
     })
@@ -94,6 +97,25 @@ pub async fn send_close(state: State<'_, Sending>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || sending.close())
         .await
         .map_err(|err| err.to_string())
+}
+
+/// Which radios this computer has, and the one that FathomCW uses.
+#[tauri::command(async)]
+pub fn radios_look(radio: State<'_, Arc<ChosenRadio>>) -> RadioChoices {
+    radio.look()
+}
+
+/// Send to this radio from now on, or to the usual station.
+#[tauri::command(async)]
+pub fn radios_choose(
+    radio: State<'_, Arc<ChosenRadio>>,
+    state: State<'_, Sending>,
+    name: Option<String>,
+) -> Result<(), String> {
+    if state.status().armed {
+        return Err("Sending is armed. Disarm it before you change the radio".into());
+    }
+    radio.choose(name.as_deref())
 }
 
 #[tauri::command]
@@ -137,6 +159,8 @@ pub fn send_status(state: State<'_, Sending>) -> SendStatus {
 
 #[cfg(test)]
 mod tests {
+    use std::net::{Ipv4Addr, SocketAddr};
+
     use super::*;
     use std::io;
     use std::time::Instant;
@@ -263,7 +287,7 @@ mod tests {
     #[test]
     fn bad_settings_start_nothing() {
         let sending = Sending::default();
-        let nowhere = (Ipv4Addr::LOCALHOST, 9).into();
+        let nowhere = SocketAddr::from((Ipv4Addr::LOCALHOST, 9));
         for bad in [
             SendSettings {
                 max_key_s: 0,

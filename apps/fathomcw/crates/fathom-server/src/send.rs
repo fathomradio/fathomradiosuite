@@ -92,7 +92,7 @@ pub fn run(args: &SendArgs) -> Result<(), String> {
     fathom_rig::install_tx_release();
     let who = fathomcw_keyer::identity();
     let source = StationSource {
-        addr: args.station,
+        at: args.station.into(),
         who: who.clone(),
     };
     let device = args.audio_out.clone();
@@ -109,7 +109,7 @@ pub fn run(args: &SendArgs) -> Result<(), String> {
     } else {
         println!("not armed: messages are shown and nothing is sent");
     }
-    let requests = Requests::start(args.station, who, &keyer, true, |said| {
+    let requests = Requests::start(args.station.into(), who, &keyer, true, |said| {
         println!("station: {said}");
     })
     .map_err(|err| err.to_string())?;

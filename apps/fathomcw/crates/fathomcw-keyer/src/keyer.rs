@@ -198,6 +198,12 @@ impl Link {
     pub(crate) fn station_lost(&self) {
         let _ = self.0.send(Command::StopAll("the station went away"));
     }
+
+    /// Arming was for the radio before.
+    pub(crate) fn radio_changed(&self) {
+        let _ = self.0.send(Command::StopAll("another radio was chosen"));
+        let _ = self.0.send(Command::Arm(false));
+    }
 }
 
 /// Sends CW while armed. Dropping it stops at once and unkeys.

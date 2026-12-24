@@ -1,9 +1,9 @@
 //! One keyer for a panel: open it unarmed, watch what it does, close it.
 
 use std::collections::VecDeque;
-use std::net::SocketAddr;
 use std::sync::Arc;
 
+use fathom_client::StationAt;
 use parking_lot::Mutex;
 use serde::Serialize;
 
@@ -74,26 +74,27 @@ pub struct Sending {
 }
 
 impl Sending {
-    /// Start a keyer unarmed on the station at `addr`, after closing the one
+    /// Start a keyer unarmed on the station `at` an address or of the chosen radio, after closing the one
     /// before. `others` lets other suite apps ask it for messages. `log` hears
     /// every line the panel gets.
     ///
     /// # Errors
     ///
-    /// A setting is out of range, `addr` is not loopback, or a thread could
+    /// A setting is out of range, `at` is not loopback, or a thread could
     /// not start.
     pub fn open(
         &self,
         config: KeyerConfig,
-        addr: SocketAddr,
+        at: impl Into<StationAt>,
         others: bool,
         card: impl FnMut() -> Result<Box<dyn ToneOut>, String> + Send + 'static,
         log: impl Fn(&str) + Clone + Send + 'static,
     ) -> Result<(), String> {
         self.close();
         let who = identity();
+        let at = at.into();
         let source = StationSource {
-            addr,
+            at: at.clone(),
             who: who.clone(),
         };
         let mut running = self.running.lock();
@@ -116,7 +117,7 @@ impl Sending {
             }
         })?;
         let said = Arc::clone(&status);
-        let requests = Requests::start(addr, who, &keyer, others, move |what| {
+        let requests = Requests::start(at, who, &keyer, others, move |what| {
             let line = format!("station: {what}");
             log(&line);
             let mut status = said.lock();

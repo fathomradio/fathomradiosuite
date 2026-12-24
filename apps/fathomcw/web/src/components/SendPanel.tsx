@@ -1,9 +1,10 @@
-import { Button } from "@fathom/ui"
+import { Button, RadioPicker } from "@fathom/ui"
 import { X } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSyncRef } from "../latest-ref"
 import { sendFromPage } from "../page-send"
 import { tauriInvoke } from "../rig-client"
+import { chooseRadio, lookAtRadios } from "../radios"
 import { fillMemory, modeProblem, readSend, SEND_KEY, SEND_LIMITS, type SendSettings, type SendStatus } from "../send"
 import { Field, inputClass } from "./Drawer"
 import { NumberInput } from "./NumberInput"
@@ -161,6 +162,7 @@ export function SendPanel({ onPage, call, myCall, rigMode, onClose }: { /** Serv
         <div className="max-w-2xl border-t border-line pt-2">
           {onPage ? <p className="text-xs text-muted">The sound output, its level and the time limit are set at the listener. Closing this page, or losing contact with the listener for 3 seconds, stops at once and disarms.</p> : <>
           <p className="text-xs text-muted">Sending needs the Fathom station service running with transmit allowed, and a radio on USB fed by the sound card. Try it into a dummy load first. Changing a setting below disarms.</p>
+          <RadioPicker className="my-2" field={`${inputClass} max-w-full`} look={lookAtRadios} choose={chooseRadio} disabled={status?.armed} />
           <Field label="Sound output">
             <select className={`${inputClass} max-w-full`} aria-label="Sound output" value={output} onChange={(e) => setSettings((old) => ({ ...old, output: e.target.value }))}>
               <option value="">System default</option>

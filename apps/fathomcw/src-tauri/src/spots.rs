@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use fathom_client::StationAt;
 use fathom_core::{format_cluster_spot_now, is_plausible_callsign, Spot, Tune};
 use fathom_telnet::{SpotGate, SpotHistory, TelnetIdentity};
 use fathomcw_rig::CatWatch;
@@ -113,7 +114,7 @@ pub struct SpotStatus {
 
 impl SpotDesk {
     /// Opens the port on the Tauri runtime and starts the CAT bridge thread.
-    pub fn start(file: PathBuf, watch: CatWatch) -> Self {
+    pub fn start(file: PathBuf, watch: CatWatch, station: impl Into<StationAt>) -> Self {
         let saved = read_settings(&file);
         let env = std::env::var("FATHOM_TELNET")
             .ok()
@@ -160,8 +161,11 @@ impl SpotDesk {
             file,
             tune: Arc::new(Mutex::new(TuneChoice::default())),
             map: Arc::new(Mutex::new(DialMap::default())),
-            psk: fathomcw_pskreporter::PskReporter::start(concat!("Fathom ", env!("CARGO_PKG_VERSION"))),
-            station: fathomcw_station::StationSpots::start(fathomcw_station::default_addr()),
+            psk: fathomcw_pskreporter::PskReporter::start(concat!(
+                "Fathom ",
+                env!("CARGO_PKG_VERSION")
+            )),
+            station: fathomcw_station::StationSpots::start(station),
             logger,
         };
         let bridge_tune = Arc::clone(&desk.tune);
@@ -225,11 +229,14 @@ impl SpotDesk {
         let current = self.password.lock().clone().unwrap_or_default();
         let password = password.map_or(current.as_str(), str::trim).to_string();
         if !self.env_addr {
-            address
-                .parse::<std::net::SocketAddr>()
-                .map_err(|_| format!("{address} is not an address and port, like 127.0.0.1:7300"))?;
+            address.parse::<std::net::SocketAddr>().map_err(|_| {
+                format!("{address} is not an address and port, like 127.0.0.1:7300")
+            })?;
         }
-        if password.chars().any(|ch| ch == '"' || ch == '\\' || ch.is_control()) {
+        if password
+            .chars()
+            .any(|ch| ch == '"' || ch == '\\' || ch.is_control())
+        {
             return Err("The password can't contain quotes, backslashes or line breaks".into());
         }
         let mut saved = read_settings(&self.file);
@@ -656,20 +663,42 @@ mod tests {
             let radio = FakeRadio::new(&[Some(mode), Some(mode)]);
             qsy_radio(&radio, c, hz, Duration::ZERO).unwrap().dial_hz
         };
-        assert_eq!(qsy(&choice(600.0, "cw", "carrier"), "CW", 14_025_000.0), 14_025_000.0);
-        assert_eq!(qsy(&choice(600.0, "usb", "suppressed"), "USB", 14_025_000.0), 14_024_400.0);
-        assert_eq!(qsy(&choice(700.0, "lsb", "suppressed"), "LSB", 7_025_000.0), 7_025_700.0);
+        assert_eq!(
+            qsy(&choice(600.0, "cw", "carrier"), "CW", 14_025_000.0),
+            14_025_000.0
+        );
+        assert_eq!(
+            qsy(&choice(600.0, "usb", "suppressed"), "USB", 14_025_000.0),
+            14_024_400.0
+        );
+        assert_eq!(
+            qsy(&choice(700.0, "lsb", "suppressed"), "LSB", 7_025_000.0),
+            7_025_700.0
+        );
         // Sideband fixed to CW with the dial on auto is a carrier dial, even
         // with the radio in LSB.
-        assert_eq!(qsy(&choice(600.0, "cw", "auto"), "LSB", 7_020_000.0), 7_020_000.0);
+        assert_eq!(
+            qsy(&choice(600.0, "cw", "auto"), "LSB", 7_020_000.0),
+            7_020_000.0
+        );
         // Both on auto follow the radio's mode.
-        assert_eq!(qsy(&choice(600.0, "auto", "auto"), "LSB", 7_020_000.0), 7_020_600.0);
-        assert_eq!(qsy(&choice(600.0, "auto", "auto"), "CW", 7_020_000.0), 7_020_000.0);
+        assert_eq!(
+            qsy(&choice(600.0, "auto", "auto"), "LSB", 7_020_000.0),
+            7_020_600.0
+        );
+        assert_eq!(
+            qsy(&choice(600.0, "auto", "auto"), "CW", 7_020_000.0),
+            7_020_000.0
+        );
     }
 
     #[test]
     fn sett_lists_the_spot_and_decode_counters() {
-        let mut counters = SpotCounters { sent: 0, repeats: 1, decode: None };
+        let mut counters = SpotCounters {
+            sent: 0,
+            repeats: 1,
+            decode: None,
+        };
         assert_eq!(counters.sett_lines().len(), 2);
         counters.decode = Some(DecodeStats {
             heard: 18,
@@ -691,7 +720,13 @@ mod tests {
         // On 40 m in USB; the 20 m band memory is the CW dial 14053.615.
         let radio = FakeRadio::new(&[Some("USB"), Some("CW")]);
         let target = QsyTarget::Dial(14_053_615.0);
-        let done = qsy_to(&radio, &choice(700.0, "auto", "auto"), target, Duration::ZERO).unwrap();
+        let done = qsy_to(
+            &radio,
+            &choice(700.0, "auto", "auto"),
+            target,
+            Duration::ZERO,
+        )
+        .unwrap();
         assert_eq!(*radio.dials.borrow(), vec![14_053_615.0]);
         assert_eq!(done.dial_hz, 14_053_615.0);
         assert_eq!(done.note().as_deref(), Some("radio in CW"));
@@ -701,13 +736,25 @@ mod tests {
     fn a_band_memory_mode_change_resets_the_dial_and_is_reported() {
         // CW on 20 m; the radio's 40 m memory is LSB.
         let radio = FakeRadio::new(&[Some("CW"), Some("LSB")]);
-        let done = qsy_radio(&radio, &choice(600.0, "auto", "auto"), 7_030_000.0, Duration::ZERO).unwrap();
+        let done = qsy_radio(
+            &radio,
+            &choice(600.0, "auto", "auto"),
+            7_030_000.0,
+            Duration::ZERO,
+        )
+        .unwrap();
         assert_eq!(*radio.dials.borrow(), vec![7_030_000.0, 7_030_600.0]);
         assert_eq!(done.dial_hz, 7_030_600.0);
         assert_eq!(done.note().as_deref(), Some("radio in LSB"));
         // With the sideband fixed to CW the dial rule is the same: one set only.
         let radio = FakeRadio::new(&[Some("CW"), Some("LSB")]);
-        let done = qsy_radio(&radio, &choice(600.0, "cw", "auto"), 7_030_000.0, Duration::ZERO).unwrap();
+        let done = qsy_radio(
+            &radio,
+            &choice(600.0, "cw", "auto"),
+            7_030_000.0,
+            Duration::ZERO,
+        )
+        .unwrap();
         assert_eq!(*radio.dials.borrow(), vec![7_030_000.0]);
         assert_eq!(done.note().as_deref(), Some("radio in LSB"));
         // No mode at all: one set and no note.
@@ -736,6 +783,10 @@ mod tests {
         }
     }
 
+    fn nowhere() -> std::net::SocketAddr {
+        "127.0.0.1:9".parse().unwrap()
+    }
+
     /// A logger logs in, gets one line per station, and can read SKIMMER/SETT.
     #[test]
     fn logger_gets_each_confirmed_station_once() {
@@ -744,7 +795,7 @@ mod tests {
 
         let dir = std::env::temp_dir().join(format!("fathom-desk-{}", std::process::id()));
         std::env::set_var("FATHOM_TELNET", "127.0.0.1:57391");
-        let desk = SpotDesk::start(dir.join("spots.toml"), CatWatch::start(None));
+        let desk = SpotDesk::start(dir.join("spots.toml"), CatWatch::start(None), nowhere());
         desk.set_call("k1abc").unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while !desk.status().listening {
@@ -797,14 +848,20 @@ mod tests {
         let wait_open = |desk: &SpotDesk| {
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
             while !desk.status().listening {
-                assert!(std::time::Instant::now() < deadline, "{:?}", desk.status().error);
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{:?}",
+                    desk.status().error
+                );
                 std::thread::sleep(Duration::from_millis(20));
             }
         };
         wait_open(&desk);
         let login = |port: u16, password: Option<&str>| -> String {
             let mut socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
-            socket.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
             let mut reader = BufReader::new(socket.try_clone().unwrap());
             // The prompts end without a line break, so send the answers together.
             let answers = match password {
@@ -819,13 +876,16 @@ mod tests {
         // Without it, the page moves the port and the old one closes.
         std::env::remove_var("FATHOM_TELNET");
         let other = dir.join("other.toml");
-        let moved = SpotDesk::start(other.clone(), CatWatch::start(None));
+        let moved = SpotDesk::start(other.clone(), CatWatch::start(None), nowhere());
         wait_open(&moved);
         assert_eq!(moved.status().address, DEFAULT_ADDR);
         moved.set_port("127.0.0.1:57393", None).unwrap();
         wait_open(&moved);
         assert!(login(57393, None).contains("W1AMXY de FATHOM"));
-        assert_eq!(read_settings(&other).address.as_deref(), Some("127.0.0.1:57393"));
+        assert_eq!(
+            read_settings(&other).address.as_deref(),
+            Some("127.0.0.1:57393")
+        );
         assert!(moved.set_port("not an address", None).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }

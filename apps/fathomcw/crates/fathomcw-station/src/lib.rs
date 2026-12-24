@@ -13,7 +13,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fathom_client::{Identity, Session, StationLink, SuiteEvent, SuitePeer};
+use fathom_client::{Identity, Session, StationAt, StationLink, SuiteEvent, SuitePeer};
 use fathom_core::{SkimQuality, Spot};
 use fathom_ipc::{new_event_id, utc_now_ms, ApiVersion, DraftRequest, SpotNotice};
 
@@ -86,11 +86,12 @@ impl StationSpots {
     /// Start the publisher for the station at `addr`, which must be
     /// loopback. Nothing is opened until the first spot.
     #[must_use]
-    pub fn start(addr: SocketAddr) -> Self {
+    pub fn start(at: impl Into<StationAt>) -> Self {
+        let at = at.into();
         let (tx, rx) = mpsc::sync_channel(QUEUE);
         let _ = thread::Builder::new()
             .name("station-spots".into())
-            .spawn(move || run(addr, &rx));
+            .spawn(move || run(&at, &rx));
         Self { tx }
     }
 
@@ -135,7 +136,7 @@ const ANSWER: Duration = Duration::from_secs(2);
 ///
 /// Words for the operator: no station or logger is running, either is too
 /// old, or the pick cannot be logged.
-pub fn send_pick(addr: SocketAddr, pick: &Pick) -> Result<(), String> {
+pub fn send_pick(at: impl Into<StationAt>, pick: &Pick) -> Result<(), String> {
     let hz = pick.rf_hz.round();
     if !hz.is_finite() || hz < 1.0 {
         return Err("That station has no frequency.".into());
@@ -163,7 +164,7 @@ pub fn send_pick(addr: SocketAddr, pick: &Pick) -> Result<(), String> {
         return Err(format!("That cannot go to the logger: {problem}."));
     }
     let lost = |err: std::io::Error| format!("The station service did not answer: {err}.");
-    let mut session = match fathom_client::connect(addr, &identity()).map_err(lost)? {
+    let mut session = match fathom_client::connect(at, &identity()).map_err(lost)? {
         StationLink::Live(session) => session,
         StationLink::Standalone { .. } => {
             return Err(
@@ -206,9 +207,10 @@ pub fn send_pick(addr: SocketAddr, pick: &Pick) -> Result<(), String> {
     Err("The station service did not confirm it. Check the logger.".into())
 }
 
-fn run(addr: SocketAddr, rx: &Receiver<SpotNotice>) {
+fn run(at: &StationAt, rx: &Receiver<SpotNotice>) {
     let who = identity();
     let mut session: Option<Session> = None;
+    let mut radio = at.name();
     let mut retry_at = Instant::now();
     loop {
         let spot = match rx.recv_timeout(TICK) {
@@ -216,6 +218,11 @@ fn run(addr: SocketAddr, rx: &Receiver<SpotNotice>) {
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return,
         };
+        if at.name() != radio {
+            radio = at.name();
+            session = None;
+            retry_at = Instant::now();
+        }
         if let Some(live) = session.as_mut() {
             if read_all(live).is_err() {
                 session = None;
@@ -224,9 +231,9 @@ fn run(addr: SocketAddr, rx: &Receiver<SpotNotice>) {
         }
         let Some(spot) = spot else { continue };
         if session.is_none() && Instant::now() >= retry_at {
-            match fathom_client::connect(addr, &who) {
+            match fathom_client::connect(at.clone(), &who) {
                 Ok(StationLink::Live(live)) => {
-                    log::info!("station bus: publishing spots to {addr}");
+                    log::info!("station bus: publishing spots");
                     session = Some(live);
                 }
                 Ok(StationLink::Standalone { reason }) => {

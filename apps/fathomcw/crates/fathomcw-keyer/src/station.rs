@@ -1,13 +1,12 @@
 //! The station owner: its transmit lease, and the messages other apps ask for.
 
 use std::io;
-use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use fathom_client::{Identity, LeasePtt, Session, StationLink, SuiteEvent};
+use fathom_client::{Identity, LeasePtt, Session, StationAt, StationLink, SuiteEvent};
 use fathom_ipc::MessageKind;
 use fathom_rig::PttSwitch;
 
@@ -18,15 +17,16 @@ const RETRY: Duration = Duration::from_secs(5);
 /// How often the listening thread looks up from the session.
 const TICK: Duration = Duration::from_millis(20);
 
-/// Takes the transmit lease from the station at `addr`.
+/// Takes the transmit lease from the station `at` an address or of the chosen
+/// radio. Each time the station is asked whose it is.
 pub struct StationSource {
-    pub addr: SocketAddr,
+    pub at: StationAt,
     pub who: Identity,
 }
 
 impl Source for StationSource {
     fn take(&mut self, max_key: Duration) -> io::Result<Taken> {
-        let lease = LeasePtt::request(self.addr, &self.who, max_key)?;
+        let lease = LeasePtt::request(self.at.clone(), &self.who, max_key)?;
         let (number, hold) = (lease.lease(), lease.hold());
         Ok(Taken {
             switch: PttSwitch::new(Box::new(lease), max_key)?,
@@ -49,15 +49,15 @@ impl Requests {
     ///
     /// # Errors
     ///
-    /// `addr` is not loopback, or the thread could not start.
+    /// `at` is not loopback, or the thread could not start.
     pub fn start(
-        addr: SocketAddr,
+        at: StationAt,
         who: Identity,
         keyer: &Keyer,
         take: bool,
         said: impl Fn(&str) + Send + 'static,
     ) -> io::Result<Self> {
-        if !addr.ip().is_loopback() {
+        if matches!(at, StationAt::Fixed(addr) if !addr.ip().is_loopback()) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "the station must be on this computer",
@@ -72,11 +72,17 @@ impl Requests {
                 let lease_client = format!("{}-tx", who.client);
                 let mut told = false;
                 while !ended.load(Ordering::Relaxed) {
-                    match fathom_client::connect(addr, &who) {
+                    let radio = at.name();
+                    match fathom_client::connect(at.clone(), &who) {
                         Ok(StationLink::Live(mut session)) => {
                             said("connected to the station");
                             told = false;
                             while !ended.load(Ordering::Relaxed) {
+                                if at.name() != radio {
+                                    keyer.radio_changed();
+                                    said("another radio was chosen");
+                                    break;
+                                }
                                 if hear(&mut session, &lease_client, &keyer, take).is_err() {
                                     keyer.station_lost();
                                     said("the station went away");
@@ -98,7 +104,10 @@ impl Requests {
                         }
                     }
                     let again = Instant::now() + RETRY;
-                    while Instant::now() < again && !ended.load(Ordering::Relaxed) {
+                    while Instant::now() < again
+                        && !ended.load(Ordering::Relaxed)
+                        && at.name() == radio
+                    {
                         thread::sleep(TICK);
                     }
                 }
