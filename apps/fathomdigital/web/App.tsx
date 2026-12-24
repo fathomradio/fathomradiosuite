@@ -949,7 +949,7 @@ function SettingsPanel({ backend, settings, onSettings, zoom }: { backend: Backe
         </select>
       </label>
       <label className={row}>
-        <span className="flex items-center gap-2"><input type="checkbox" checked={settings.share} onChange={(e) => onSettings({ share: e.target.checked })} />Give FT8 and FT4 messages and packet positions to the station, for the logger and the map</span>
+        <span className="flex items-center gap-2"><input type="checkbox" checked={settings.share} onChange={(e) => onSettings({ share: e.target.checked })} />Give FT8 and FT4 messages, calls in PSK and RTTY, and packet positions to the station, for the logger and the map</span>
       </label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.keepOpen} onChange={(e) => onSettings({ keepOpen: e.target.checked })} />Keep listening when I close the window</label>
       <p className="text-xs text-muted">Decoding and a recording go on, and nothing is sent. Start Fathom Digital again to bring the window back. To end it, press Stop listening first.</p>

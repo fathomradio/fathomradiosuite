@@ -246,7 +246,9 @@ In the desktop window, choose FT8 or FT4 under **Mode**. Messages are listed per
 
 When you cannot set the clock, press **follow the signals** in that warning, or move the periods with the arrows beside the period bar. This counts for receiving and for the period you send in. It does not change the system clock, and it ends when the receiver is retuned or the window closes. Under the bar, a line says whether the place you send at was clear in the last even and odd periods.
 
-Turn on **Give FT8 and FT4 messages to the station** in Settings to see them in FathomLogger's lists, map and alerts. They go to the station on this computer with the radio's frequency. Frequencies are left out when the radio does not answer or was tuned during the period. Test signals and recordings are never given.
+Turn on **Give FT8 and FT4 messages, calls in PSK and RTTY…** in Settings to see them in FathomLogger's lists, map and alerts. They go to the station on this computer with the radio's frequency. Frequencies are left out when the radio does not answer or was tuned during the period. Test signals and recordings are never given.
+
+In PSK and RTTY a station is given when it sends its own call twice in a row, the same both times, in a CQ or after `DE` in an answer: `CQ CQ DE N0CALL N0CALL`. Its frequency is above the dial, or below it when the radio is in lower sideband. The same call is not given again within a minute. Other text stays in the window.
 
 **Record…** writes what is received to a 16-bit WAV file, up to the longest time chosen in Settings. The file keeps the UTC time of its start, so **Play…** reads it again with the times it had, FT8 and FT4 periods included. Other mono or stereo WAV files play too, and their times count from 00:00. Sending is off while a file plays, and the live audio comes back at its end. The window warns when the disk has less room than the recording may take, and ends it with 100 MB left. POCSAG pages are never recorded.
 

@@ -1,5 +1,5 @@
-//! Gives the FT8 and FT4 messages and the packet positions read here to the
-//! station of this computer, which passes them to the logger and the map. Off unless the operator turns it on.
+//! Gives the FT8 and FT4 messages, the stations that name themselves in PSK
+//! and RTTY, and the packet positions read here to the station of this computer, which passes them to the logger and the map. Off unless the operator turns it on.
 //!
 //! It only tells. It never tunes, asks for the lease or keys, and messages
 //! read while no station was there are not sent later.
@@ -15,11 +15,14 @@ use fathom_client::{
 use fathom_ipc::{new_event_id, wsjtx, MapNotice};
 use fathomdigital_modes::ft::FtMode;
 
+use crate::named::{Named, Names};
 use crate::receive::{now_ms, Heard, Message};
 
 /// Try a station that is not there again after this long.
 const RETRY: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(50);
+/// The dial must have been still for this long before a call was read.
+const CALLING_MS: i64 = 10_000;
 
 /// What the sharer is told.
 enum News {
@@ -32,6 +35,8 @@ enum News {
         messages: Vec<Message>,
     },
     Place(Box<MapNotice>),
+    /// Something of a signal with text.
+    Text(Heard),
 }
 
 /// Shares until it is dropped.
@@ -87,6 +92,10 @@ impl Sharer {
                         .collect(),
                 }
             }
+            Heard::Started { .. }
+            | Heard::Signal { .. }
+            | Heard::Text { .. }
+            | Heard::Lost { .. } => News::Text(heard.clone()),
             _ => return,
         };
         let _ = self.news.send(news);
@@ -115,10 +124,15 @@ struct Radio {
     /// When it came to be there.
     since_ms: i64,
     stale: bool,
+    /// What is heard lies below the dial, when the station says so.
+    lower: bool,
 }
 
 impl Radio {
     fn hear(&mut self, event: &SuiteEvent) {
+        if let SuiteEvent::RigState { snapshot } = event {
+            self.lower = snapshot.mode.to_uppercase().contains("LSB");
+        }
         match event {
             SuiteEvent::RigState { snapshot } if snapshot.freq_hz != self.hz => {
                 // The first dial has been there for longer than this.
@@ -150,6 +164,7 @@ fn run(at: &StationAt, news: &Receiver<News>, mut say: impl FnMut(Option<String>
     let mut own: Option<Option<f64>> = None;
     let mut told: Option<DecoderState> = None;
     let mut chosen = at.name();
+    let mut names = Names::default();
     loop {
         if at.name() != chosen {
             chosen = at.name();
@@ -176,6 +191,11 @@ fn run(at: &StationAt, news: &Receiver<News>, mut say: impl FnMut(Option<String>
             Ok(heard) => Some(heard),
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return,
+        };
+        // Read without a station too, so that a CQ it comes in the middle of is whole.
+        let named = match &heard {
+            Some(News::Text(heard)) => names.hear(heard),
+            _ => None,
         };
         let Some(live) = &mut session else {
             // Still told where the dial is, for when the station comes.
@@ -209,23 +229,26 @@ fn run(at: &StationAt, news: &Receiver<News>, mut say: impl FnMut(Option<String>
                     Some(hz) => hz.map_or(0, |hz| hz.round() as u64),
                     None => radio.dial(start_ms),
                 };
-                let state = DecoderState {
-                    program: fathomdigital_core::instance()
-                        .title(SuitePeer::FathomDigital.as_str()),
-                    dial_hz,
-                    mode: mode.id().to_uppercase(),
-                    period_s: mode.period_ms().div_ceil(1_000),
-                    ..DecoderState::default()
-                };
-                let mut events = Vec::new();
-                if told.as_ref() != Some(&state) {
-                    told = Some(state.clone());
-                    events.push(SuiteEvent::DecoderState { state });
-                }
+                let period_s = mode.period_ms().div_ceil(1_000);
+                let state = state(dial_hz, mode.id().to_uppercase(), period_s);
+                let mut events = Vec::from_iter(news_of(&mut told, state));
                 let decodes = messages.iter().map(|m| SuiteEvent::Decode {
                     decode: notice(m, mode, start_ms, dial_hz),
                 });
                 events.extend(decodes);
+                lost = events.iter().any(|event| live.send(event).is_err());
+            }
+            Some(News::Text(_)) if !lost && named.is_some() => {
+                let Some(named) = named else { continue };
+                // The words began a while before the last of them.
+                let (dial_hz, lower) = match own {
+                    Some(hz) => (hz.map_or(0, |hz| hz.round() as u64), false),
+                    None => (radio.dial(named.at_ms - CALLING_MS), radio.lower),
+                };
+                let state = state(dial_hz, named.mode.clone(), 0);
+                let mut events = Vec::from_iter(news_of(&mut told, state));
+                let decode = keyed(named, dial_hz, lower);
+                events.push(SuiteEvent::Decode { decode });
                 lost = events.iter().any(|event| live.send(event).is_err());
             }
             Some(News::Place(observation)) if !lost => {
@@ -243,6 +266,46 @@ fn run(at: &StationAt, news: &Receiver<News>, mut say: impl FnMut(Option<String>
             say(why.clone());
             said = Some(why);
         }
+    }
+}
+
+fn state(dial_hz: u64, mode: String, period_s: u32) -> DecoderState {
+    DecoderState {
+        program: fathomdigital_core::instance().title(SuitePeer::FathomDigital.as_str()),
+        dial_hz,
+        mode,
+        period_s,
+        ..DecoderState::default()
+    }
+}
+
+/// `state`, when the station has not been told it.
+fn news_of(told: &mut Option<DecoderState>, state: DecoderState) -> Option<SuiteEvent> {
+    if told.as_ref() == Some(&state) {
+        return None;
+    }
+    *told = Some(state.clone());
+    Some(SuiteEvent::DecoderState { state })
+}
+
+fn keyed(named: Named, dial_hz: u64, lower: bool) -> DecodeNotice {
+    let above = named.center_hz.max(0.0).round() as u64;
+    DecodeNotice {
+        event_id: new_event_id(),
+        utc_ms: named.at_ms,
+        program: fathomdigital_core::instance().title(SuitePeer::FathomDigital.as_str()),
+        message: named.text,
+        mode: named.mode,
+        freq_hz: match dial_hz {
+            0 => 0,
+            dial if lower => dial.saturating_sub(above),
+            dial => dial + above,
+        },
+        dial_hz,
+        snr: named.snr_db.unwrap_or(0.0).round() as i32,
+        call: named.call,
+        to: named.to,
+        ..DecodeNotice::default()
     }
 }
 
@@ -371,6 +434,44 @@ mod tests {
             (first.mode.as_str(), first.program.as_str()),
             ("FT8", "fathomdigital")
         );
+        // A station that calls in RTTY, below the dial in lower sideband.
+        fake.state().mode = "LSB".into();
+        thread::sleep(Duration::from_millis(1_500));
+        sharer.hear(&Heard::Signal {
+            id: 1,
+            mode: "rtty-45".into(),
+            center_hz: 2_210.0,
+            width_hz: 215.0,
+            snr_db: None,
+            reversed: false,
+        });
+        for text in [
+            "CQ CQ DE K1A",
+            "BC K1ABC K\r\n",
+            "CQ CQ DE K1ABC K1ABC K\r\n",
+        ] {
+            sharer.hear(&Heard::Text {
+                id: 1,
+                text: text.into(),
+                at_ms: now_ms(),
+            });
+        }
+        let (mut calls, mut modes) = (Vec::new(), Vec::new());
+        let end = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < end {
+            match logger.recv_timeout(POLL).unwrap() {
+                Some(SuiteEvent::Decode { decode }) => calls.push(decode),
+                Some(SuiteEvent::DecoderState { state }) => modes.push(state.mode),
+                _ => {}
+            }
+        }
+        assert_eq!((calls.len(), modes), (1, vec!["RTTY".to_string()]));
+        assert_eq!(
+            (calls[0].message.as_str(), calls[0].call.as_str()),
+            ("CQ CQ DE K1ABC K1ABC", "K1ABC")
+        );
+        assert_eq!((calls[0].freq_hz, calls[0].dt_ms), (dial - 2_210, 0));
+
         // A position goes to the map, once.
         let frame = Frame::ui("K1ABC", "APZ001", &[], b"!4130.00N/07300.00W>").unwrap();
         let (mut frames, mut stations) = (Receiver::new(), Stations::new());
