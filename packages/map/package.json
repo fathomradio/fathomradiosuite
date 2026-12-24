@@ -14,6 +14,7 @@
     "./overlays": "./src/overlays.ts",
     "./paths": "./src/paths.ts",
     "./pins": "./src/pins.ts",
+    "./places": "./src/places.ts",
     "./pointing": "./src/pointing.ts",
     "./projection": "./src/projection.ts",
     "./stations": "./src/stations.ts",

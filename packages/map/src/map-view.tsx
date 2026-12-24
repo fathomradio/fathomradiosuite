@@ -7,6 +7,7 @@ import { arrowHead, dashes, observationShapes } from "./overlays.ts"
 import { trafficPaths, type TrafficKind } from "./paths.ts"
 import { byRank, groupMarkers } from "./groups.ts"
 import { DEFAULT_PINS, pinColor } from "./pins.ts"
+import { borders, type Region } from "./places.ts"
 import { DEFAULT_DISPLAY, gridLabels, nightLayers, ringDistances, SQUARES_ZOOM, viewBounds, type LineKind, type MapDisplay } from "./display.ts"
 import { greatCirclePath, parseLocator, solarPosition, toLocator, type LatLon } from "./geo.ts"
 import {
@@ -34,6 +35,16 @@ const GROUP_PX = 14
 /** Decimals of those units, fine enough for the closest view. */
 const DIGITS = 4
 
+/** One region and how to paint it. */
+export interface PaintedRegion {
+  region: Region
+  title: string
+  /** CSS colour. */
+  color: string
+  /** 0 to 1. */
+  opacity: number
+}
+
 export interface MapViewProps {
   projection: Projection
   rows: readonly StationRow[]
@@ -55,6 +66,12 @@ export interface MapViewProps {
   display?: MapDisplay
   /** Mark where the Moon is overhead at `utc`; its title gives azimuth and elevation from home. */
   moon?: boolean
+  /**
+   * Regions to color, such as states by what is still needed, from `states()`
+   * or `countries()`. Drawn under the cells. The title is their spoken name, so
+   * say the status there too. Keep the array between renders.
+   */
+  regions?: readonly PaintedRegion[]
   /** Maidenhead cells from `buildCells`, drawn under the pins. */
   cells?: readonly CellState[]
   /** Cell colours, fill opacity and grid-line opacity, each set on its own. */
@@ -106,6 +123,8 @@ interface Cursor {
   bearing?: number
 }
 
+const NO_REGIONS: readonly PaintedRegion[] = []
+
 /**
  * Offline SVG map: bundled coastlines, graticule, Maidenhead fields, twilight shading, range
  * rings, station pins and locator cells, and the great-circle path to the
@@ -124,6 +143,7 @@ export function MapView({
   rangeRingsKm: plainRings = [],
   display,
   moon: plainMoon = false,
+  regions = NO_REGIONS,
   cells = [],
   cellStyle: plainCells = DEFAULT_CELL_STYLE,
   onInspectCell,
@@ -142,6 +162,8 @@ export function MapView({
   className,
 }: MapViewProps) {
   const coastline = display ? display.lines.coast.on : plainCoast
+  const showCountries = display?.lines.countries.on ?? false
+  const showStates = display?.lines.states.on ?? false
   const maidenhead = display ? display.lines.grid.on : plainGrid
   const graticuleDeg = display ? (display.lines.meridians.on ? display.spacingDeg : 0) : plainSpacing
   const showParallels = display ? display.lines.parallels.on : plainParallels
@@ -170,11 +192,28 @@ export function MapView({
     const ln = (points: readonly LatLon[]) => toPathData(projectLine(projection, points), S, DIGITS)
     return {
       coast: coastline ? coastlines().map(ln).join("") : "",
+      countries: showCountries ? borders("countries").map(ln).join("") : "",
+      states: showStates ? borders("states").map(ln).join("") : "",
       graticule: graticuleDeg > 0 ? graticule(graticuleDeg).map(ln).join("") : "",
       fields: maidenhead ? maidenheadLines(1).map(ln).join("") : "",
       parallels: showParallels ? majorParallels().map((p) => ln(p.line)).join("") : "",
     }
-  }, [projection, coastline, graticuleDeg, maidenhead, showParallels])
+  }, [projection, coastline, showCountries, showStates, graticuleDeg, maidenhead, showParallels])
+
+  const painted = useMemo(
+    () =>
+      regions.map(({ region, ...paint }) => ({
+        ...paint,
+        code: region.code || region.name,
+        // An outline that is cut by the edge of the map has no inside to fill.
+        d: region.rings
+          .map((ring) => projectLine(projection, [...ring, ring[0]]))
+          .filter((runs) => runs.length === 1)
+          .map((runs) => `${toPathData(runs, S, DIGITS)}Z`)
+          .join(""),
+      })),
+    [projection, regions],
+  )
 
   const shade = useMemo(() => {
     if (utcMs === undefined) return []
@@ -349,6 +388,11 @@ export function MapView({
           {shade.map((s, i) => (
             <path key={i} vectorEffect="non-scaling-stroke" d={s.d} fillRule="evenodd" fill="black" stroke="none" opacity={s.opacity} />
           ))}
+          {painted.map((r) => (
+            <path key={`region:${r.code}`} data-region={r.code} d={r.d} fillRule="evenodd" fill={r.color} fillOpacity={r.opacity} stroke="none">
+              <title>{r.title}</title>
+            </path>
+          ))}
           {cells.map((cell) => {
             const paint = cellPaint(cell, cellStyle)
             const outline = line(boxOutline(cell.bounds, 0.5)) + "Z"
@@ -373,6 +417,8 @@ export function MapView({
           })}
           <path vectorEffect="non-scaling-stroke" d={base.graticule} {...drawn("meridians")} />
           <path vectorEffect="non-scaling-stroke" d={base.parallels} {...drawn("parallels")} strokeDasharray="6 4" />
+          <path vectorEffect="non-scaling-stroke" d={base.states} {...drawn("states")} />
+          <path vectorEffect="non-scaling-stroke" d={base.countries} {...drawn("countries")} />
           <path vectorEffect="non-scaling-stroke" d={base.coast} {...drawn("coast")} />
           <path vectorEffect="non-scaling-stroke" d={base.fields} {...drawn("grid")} />
           {squares ? <path vectorEffect="non-scaling-stroke" d={squares} {...drawn("grid")} strokeWidth={drawn("grid").strokeWidth / 2} /> : null}

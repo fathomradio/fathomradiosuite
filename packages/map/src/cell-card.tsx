@@ -1,10 +1,13 @@
 import { CELL_LABELS, describePrecision, type CellInspection } from "./cells.ts"
+import { describeLocalTime, placeAt } from "./places.ts"
 import { formatAge, formatBearing, formatDistance } from "./stations.ts"
 
 export interface CellCardProps {
   /** From `inspectCell`: a populated or an empty cell. */
   inspection: CellInspection
   distanceUnit?: "km" | "mi"
+  /** Show the country, the state and the local time at the centre, at this time. */
+  now?: Date
   /**
    * Look up a station by its label, such as a callsign. The app decides
    * where; the card fetches nothing. Omit to show labels as plain text.
@@ -22,13 +25,14 @@ export interface CellCardProps {
  * precision, centre, range and bearing from home, log and live status, and
  * every station that counts in it. An empty cell shows the same geography.
  */
-export function CellCard({ inspection, distanceUnit = "km", onLookup, onDetach, onClose, className }: CellCardProps) {
+export function CellCard({ inspection, distanceUnit = "km", now, onLookup, onDetach, onClose, className }: CellCardProps) {
   const { cell } = inspection
   const status = [
     cell?.home ? CELL_LABELS.home : undefined,
     cell?.log ? CELL_LABELS[cell.log] : undefined,
     cell?.live ? CELL_LABELS[cell.live] : undefined,
   ].filter(Boolean)
+  const place = now && placeAt(inspection.center)
   const coarser = cell && cell.locator !== inspection.locator
   return (
     <section
@@ -63,6 +67,18 @@ export function CellCard({ inspection, distanceUnit = "km", onLookup, onDetach, 
               {formatDistance(inspection.distanceKm, distanceUnit)} ·{" "}
               {formatBearing(inspection.bearing, inspection.bearingUndefined)}
             </dd>
+          </>
+        ) : null}
+        {place ? (
+          <>
+            {place.country ? (
+              <>
+                <dt className="text-muted">Country</dt>
+                <dd>{place.state ? `${place.state.name}, ${place.country.name}` : place.country.name}</dd>
+              </>
+            ) : null}
+            <dt className="text-muted">Local time</dt>
+            <dd>{describeLocalTime(place.zone, now)}</dd>
           </>
         ) : null}
         <dt className="text-muted">Status</dt>

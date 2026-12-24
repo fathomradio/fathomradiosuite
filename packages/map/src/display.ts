@@ -13,6 +13,8 @@ import type { ViewState } from "./view.ts"
 /** The kinds of line that are styled each on their own. */
 export const LINE_LABELS = {
   coast: "Coastlines",
+  countries: "Borders of countries",
+  states: "Borders of states and provinces",
   meridians: "Meridians and parallels",
   parallels: "Equator, tropics and polar circles",
   grid: "Grid squares",
@@ -79,6 +81,8 @@ export const RINGS_KM = [500, 1000, 2000, 2500, 5000] as const
 export const DEFAULT_DISPLAY: MapDisplay = {
   lines: {
     coast: { on: true, color: "currentColor", opacity: 0.8, width: 1 },
+    countries: { on: false, color: "currentColor", opacity: 0.5, width: 0.8 },
+    states: { on: false, color: "currentColor", opacity: 0.4, width: 0.6 },
     meridians: { on: true, color: "var(--color-line)", opacity: 1, width: 0.6 },
     parallels: { on: false, color: "var(--color-line)", opacity: 1, width: 1 },
     grid: { on: true, color: "var(--color-muted)", opacity: 0.6, width: 0.8 },

@@ -89,6 +89,8 @@ export function DisplayPanel({ display, onChange, home = false, layers = {}, dis
       <fieldset className="flex flex-col gap-1">
         <legend className="font-semibold">Lines</legend>
         {line("coast")}
+        {line("countries")}
+        {line("states")}
         {line("meridians", (
           <select aria-label="Degrees between lines" className={box} value={display.spacingDeg} onChange={(e) => set({ spacingDeg: Number(e.currentTarget.value) })}>
             {SPACINGS_DEG.map((d) => <option key={d} value={d}>{d}°</option>)}
