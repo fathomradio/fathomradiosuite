@@ -89,12 +89,20 @@
           <tbody></tbody>
         </table>
       </section>
-      <section class="wide" aria-labelledby="events-title">
+      <section id="events-box" class="wide" aria-labelledby="events-title">
         <h2 id="events-title">What happened</h2>
+        <p class="choices">
+          <label><input id="events-bad" type="checkbox" /> Only problems</label>
+          <label><input id="events-float" type="checkbox" /> Keep in view while scrolling</label>
+        </p>
         <p id="no-events">Nothing has changed since the station started.</p>
         <ol id="events" tabindex="0" aria-labelledby="events-title"></ol>
       </section>
     </main>
+    <aside id="notice" aria-label="Newest problem" hidden>
+      <p id="notice-what" role="alert"></p>
+      <button id="notice-close" type="button">Got it</button>
+    </aside>
     <footer>
       <span id="about"></span>
       <a href="report.json" download>Save a report for support</a>

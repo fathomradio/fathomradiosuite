@@ -222,21 +222,71 @@ const EVENTS = {
   antenna_stopped: () => "The antenna stopped",
 };
 const BAD = ["radio_lost", "watchdog", "transmit_stopped", "audio_fault", "clock_lost", "copies_failed"];
+/** What takes back each of these. Stopping the transmitter is the operator's own doing. */
+const MENDS = { radio_lost: "radio_back", clock_lost: "clock_back", watchdog: null, audio_fault: null, copies_failed: null };
 let told = "";
+/** Problems up to this moment were seen, or were there before the page was opened. */
+let seenAt = Date.now();
+const words = (e) => (EVENTS[e.kind] ?? (() => "Something changed"))(APPS[e.peer ?? e.name] ?? (e.name || "An app"));
+const clockTime = (e) => new Date(Date.now() - e.ago_ms).toISOString().slice(11, 19);
+
+/** Puts the newest problem over the page until it is seen or over. */
+function notice(list) {
+  const at = list.findIndex((e, n) => e.kind in MENDS && Date.now() - e.ago_ms > seenAt && !list.slice(0, n).some((later) => later.kind === MENDS[e.kind]));
+  $("notice").hidden = at < 0;
+  const what = at < 0 ? "" : `${clockTime(list[at])} ${words(list[at])}`;
+  // The second may round either way, and only a new problem is announced.
+  if ($("notice-what").textContent.slice(9) !== what.slice(9)) $("notice-what").textContent = what;
+}
+$("notice-close").addEventListener("click", () => {
+  seenAt = Date.now();
+  $("notice").hidden = true;
+  $("notice-what").textContent = "";
+});
+
+const keep = (key, on) => {
+  try {
+    localStorage.setItem(key, on ? "on" : "");
+  } catch {
+    // Without storage the choice lasts as long as the page.
+  }
+};
+const kept = (key) => {
+  try {
+    return localStorage.getItem(key) === "on";
+  } catch {
+    return false;
+  }
+};
+$("events-bad").checked = kept("station.events.bad");
+$("events-float").checked = kept("station.events.float");
+$("events-box").classList.toggle("floating", $("events-float").checked);
+$("events-bad").addEventListener("change", (e) => {
+  keep("station.events.bad", e.target.checked);
+  told = "";
+});
+$("events-float").addEventListener("change", (e) => {
+  keep("station.events.float", e.target.checked);
+  $("events-box").classList.toggle("floating", e.target.checked);
+});
 
 /** What changed lately, newest first, by this computer's clock in UTC. */
-function events({ events: list = [] }) {
+function events({ events: all = [] }) {
+  notice(all);
+  const only = $("events-bad").checked;
+  const list = only ? all.filter((e) => BAD.includes(e.kind)) : all;
   $("no-events").hidden = list.length > 0;
+  $("no-events").textContent = only && all.length ? "No problems among the last changes." : "Nothing has changed since the station started.";
   // Rebuilt only when there is something new, so that it can be read and copied.
-  const mark = JSON.stringify(list.map((e) => [e.kind, e.name, e.peer]));
+  const mark = JSON.stringify([only, list.map((e) => [e.kind, e.name, e.peer])]);
   if (mark === told) return;
   told = mark;
   $("events").replaceChildren(
     ...list.map((e) => {
       const item = document.createElement("li");
       const time = document.createElement("time");
-      time.textContent = new Date(Date.now() - e.ago_ms).toISOString().slice(11, 19);
-      item.append(time, ` ${(EVENTS[e.kind] ?? (() => "Something changed"))(APPS[e.peer ?? e.name] ?? (e.name || "An app"))}`);
+      time.textContent = clockTime(e);
+      item.append(time, ` ${words(e)}`);
       if (BAD.includes(e.kind)) item.className = "warn";
       return item;
     }),

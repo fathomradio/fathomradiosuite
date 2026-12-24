@@ -37,6 +37,13 @@ td { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 #events { margin: 0; padding: 0; max-height: 16rem; overflow-y: auto; list-style: none; }
 #events time { margin-right: 8px; color: var(--muted); font-family: "IBM Plex Mono", ui-monospace, monospace; }
 #no-events { margin: 0; }
+.choices { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0 0 8px; }
+.choices label { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; }
+#events-box.floating { position: fixed; z-index: 1; right: 16px; bottom: 16px; width: min(26rem, calc(100vw - 32px)); max-height: 45vh; overflow-y: auto; box-shadow: 0 4px 24px rgb(0 0 0 / 35%); }
+#events-box.floating #events { max-height: 26vh; }
+body:has(#events-box.floating) { padding-bottom: 48vh; }
+#notice { position: fixed; z-index: 2; top: 16px; left: 50%; translate: -50%; display: flex; align-items: center; gap: 16px; width: max-content; max-width: calc(100vw - 32px); padding: 8px 8px 8px 16px; border: 1px solid var(--mark); border-left-width: 4px; border-radius: 8px; background: Canvas; box-shadow: 0 4px 24px rgb(0 0 0 / 35%); }
+#notice p { margin: 0; font-weight: 600; }
 footer { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: 0.875rem; }
 #tracking { border-color: var(--mark); }
 #tracking-what { margin: 0 0 8px; font-size: 1.125rem; font-weight: 600; }
