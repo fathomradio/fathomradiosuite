@@ -121,6 +121,11 @@ Select a spot first to watch or ignore it with one click. Rules stay on this
 computer and never change the log. **Follow radio** above the list keeps it to
 the radio's band and kind of mode.
 
+**Band activity** above the list shows a bar for each band with how many stations are
+spotted on it now, with those that your own Fathom apps heard apart from the other feeds.
+The mode, feed and rules count, and the band filter does not. Press a bar to see only that
+band, and again for all.
+
 ## The entry line
 
 **Settings**, then **Entry line**, shows, hides, orders and sizes the boxes. Tab

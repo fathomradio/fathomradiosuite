@@ -141,6 +141,8 @@ import { AlertsPanel } from "./AlertsPanel.tsx"
 import { phoneLines, alertText, choiceFor, hushAlerts, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { ScopedRules } from "./ScopedRules.tsx"
 import { applyRules, heardBy, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow, addIgnore, addWatch, ownFor, type RuleSet } from "./rules.ts"
+import { ActivityBars } from "./ActivityBars.tsx"
+import { bandCounts } from "./activitybars.ts"
 import { DecoderStrip, SessionPanel } from "./Decoders.tsx"
 import { decoderProblem, destinationOf, destinationText } from "./destination.ts"
 import { exchangeOf, hear, reportsTo, type Session } from "./decodes.ts"
@@ -419,6 +421,8 @@ export function App({ backend }: { backend: Backend }) {
     // Stepping through spots follows the order on the screen.
     return bandMap && !mapOpen ? onBand(shown, mapBand) : inOrder(shown, layout.sort, home)
   }, [listedNow, spotFeed, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand, layout.sort, home])
+  // All bands with the other filters, whichever band is shown.
+  const counts = useMemo(() => (view.bars ? bandCounts(listedNow.rows.filter((s) => (!spotFeed || s.sources.includes(spotFeed)) && (!spotMode || s.mode === spotMode || modeGroup(s.mode) === spotMode) && shows(spotShow, s))) : []), [view.bars, listedNow, spotFeed, spotMode, spotShow])
   const tuned = useCallback((s: RosterRow) => onRadio(s, bus.rig), [bus.rig])
   const openMenu = (e: { preventDefault(): void; clientX: number; clientY: number; currentTarget: Element }, i: number, cell: SortBy) => {
     e.preventDefault()
@@ -1954,6 +1958,7 @@ export function App({ backend }: { backend: Backend }) {
                   </label>
                 )}
                 <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={view.onTop} onChange={(e) => setView({ onTop: e.target.checked })} />Keep on top</label>
+                <label className="flex items-center gap-1 text-xs text-muted" title="How many stations are on each band"><input type="checkbox" checked={view.bars} onChange={(e) => setView({ bars: e.target.checked })} />Band activity</label>
                 <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={view.clearOnBand} onChange={(e) => setView({ clearOnBand: e.target.checked })} />Clear on a new band</label>
                 <label className="flex items-center gap-1 text-xs text-muted" title="New spots and those that end wait until the pointer leaves"><input type="checkbox" checked={view.hold} onChange={(e) => setView({ hold: e.target.checked })} />Hold still under the pointer</label>
                 <Button variant="ghost" size="sm" onClick={() => backend.clearSpots()}>Clear</Button>
@@ -1983,6 +1988,7 @@ export function App({ backend }: { backend: Backend }) {
                 setMutedHints(next)
                 saveMuted(localStorage, next)
               }} />
+              {view.bars && <ActivityBars counts={counts} band={chosenBand} onBand={(b) => (b || !bandMap) && setSpotBand(b)} />}
               <DecoderStrip decoders={bus.decoders ?? []} off={offPrograms} onOff={setOffPrograms} />
               <div className="flex min-h-0 flex-1 flex-col" onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>
               {bandMap
