@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { useDialogFocus } from "./use-dialog-focus"
 import { X } from "lucide-react"
+import { InternetList, KeyList, ZOOM_KEYS } from "@fathom/ui"
+import { windowZoom } from "../zoom"
 
 /** The whole README, so it is only fetched when it is opened. */
 const HelpManual = lazy(() => import("./HelpManual"))
@@ -103,18 +105,10 @@ export function HelpOverlay({
                 : "Settings → Station: a watch list for alerts. The logger feed runs in the desktop app and on the Linux listener."}
           </li>
         </ol>
-        <h2 className="mb-2 text-sm font-semibold tracking-[0.16em]">KEYS</h2>
-        <table className="w-full text-sm">
-          <tbody>
-            {shortcutsFor(listener).map(([key, what]) => (
-              <tr key={key} className="border-t border-line/60">
-                <td className="w-28 py-1.5 pr-3 font-mono text-amber">{key}</td>
-                <td className="py-1.5 text-ink/90">{what}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <p className="mt-4 text-xs text-muted">Keys are ignored while you type in a box.</p>
+        <KeyList app="FathomCW" groups={[{ title: "Keys", keys: shortcutsFor(listener) }, ...(windowZoom ? [{ title: "Window", keys: ZOOM_KEYS }] : [])]} />
+        <p className="mt-2 mb-5 text-xs text-muted">Keys are ignored while you type in a box.</p>
+        <h2 className="mb-2 text-sm font-medium">What uses the internet</h2>
+        <InternetList app="FathomCW" />
         </>}
       </section>
     </div>

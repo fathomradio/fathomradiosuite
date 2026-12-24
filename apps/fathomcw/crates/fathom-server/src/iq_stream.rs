@@ -8,7 +8,7 @@
 use std::fmt;
 use std::net::SocketAddr;
 
-use fathom_stream::{Block, Continuity, Step};
+use fathom_stream::{find_stream, is_stream_name, streams_dir, Block, Continuity, Step};
 
 use crate::radio_iq::{RadioAddr, SCHEME};
 use crate::rtl::IqDecimator;
@@ -23,10 +23,12 @@ const SLICE_KHZ: f64 = 24.0;
 pub const MAX_BANDS: usize = 8;
 
 /// Where the I/Q of a band comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
     /// A program on this computer.
     Stream(SocketAddr),
+    /// The same, by the name of its stream.
+    Named(String),
     /// A radio that speaks TCI, written as `tci://ADDRESS` or
     /// `tci://ADDRESS/RECEIVER`.
     Radio(RadioAddr),
@@ -36,12 +38,23 @@ impl fmt::Display for Source {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Stream(addr) => addr.fmt(f),
+            Self::Named(name) => name.fmt(f),
             Self::Radio(radio) => radio.fmt(f),
         }
     }
 }
 
-/// One band to copy: `ADDRESS`, `ADDRESS@KHZ` or `ADDRESS@KHZ/WIDTH`.
+/// Where the stream with this name is now. It can be at another port each time
+/// it starts.
+pub fn address_of(name: &str) -> Result<SocketAddr, String> {
+    let dir = streams_dir().ok_or("this user has no data folder")?;
+    find_stream(&dir, name)
+        .map(|one| one.addr)
+        .map_err(|err| err.to_string())
+}
+
+/// One band to copy: `ADDRESS`, `ADDRESS@KHZ` or `ADDRESS@KHZ/WIDTH`. The name
+/// of a stream can stand in place of its address.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BandSpec {
     pub source: Source,
@@ -59,10 +72,12 @@ impl BandSpec {
         };
         let source = if let Some(radio) = addr.strip_prefix(SCHEME) {
             Source::Radio(RadioAddr::parse(radio).map_err(bad)?)
+        } else if is_stream_name(addr) && addr.chars().any(char::is_alphabetic) {
+            Source::Named(addr.to_owned())
         } else {
             let addr: SocketAddr = addr
                 .parse()
-                .map_err(|_| bad("use an address such as 127.0.0.1:7312"))?;
+                .map_err(|_| bad("use an address such as 127.0.0.1:7312, or a stream's name"))?;
             if !addr.ip().is_loopback() {
                 return Err(bad("streams are read from this computer only"));
             }
@@ -290,6 +305,8 @@ mod tests {
         for bad in [
             "",
             "7312",
+            "127.0.0.1",
+            "localhost:7312",
             "192.0.2.1:7312",
             "0.0.0.0:7312",
             "127.0.0.1:7312@",
@@ -306,6 +323,9 @@ mod tests {
         let radio = BandSpec::parse("tci://10.0.0.5:40001/1@7030/48").unwrap();
         assert_eq!(radio.source.to_string(), "tci://10.0.0.5:40001/1");
         assert_eq!(radio.slice_khz, Some((7_030.0, 48.0)));
+        let named = BandSpec::parse("Receiver one@7030").unwrap();
+        assert_eq!(named.source, Source::Named("Receiver one".into()));
+        assert_eq!(named.slice_khz, Some((7_030.0, 24.0)));
         let twice = [
             "127.0.0.1:7312@7030".into(),
             "127.0.0.1:7312@7030/24".into(),

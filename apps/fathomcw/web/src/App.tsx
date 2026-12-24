@@ -6,7 +6,8 @@ import { savedSettings, savedWaterfall, savedInputFormat, INPUT_FORMAT_KEY, save
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
 import { useSyncRef } from "./latest-ref"
 import { CircleHelp, GraduationCap, Pause, Play, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
-import { Button, StationOffer, UpdatePanel } from "@fathom/ui"
+import { Button, StationOffer, UpdatePanel, useZoom, ZoomControl } from "@fathom/ui"
+import { THEME_GROUPS, themeLabel } from "@fathom/theme/names"
 import { DecodeCancelled, decodeFile, isRawName, startDecoder, type DecodeUpdate } from "./decoder"
 import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
 import type { Analysis, Mode, Spot } from "./types"
@@ -137,6 +138,7 @@ import {
   type Contact,
   type SpotStatus,
 } from "./contest"
+import { windowZoom } from "./zoom"
 
 const LOG_KEY = "fathom.log"
 const CTY_KEY = "fathom.cty"
@@ -179,6 +181,7 @@ const STATUS_CLASS: Record<SpotStatus, string> = {
 export default function App() {
   const [initialSettings] = useState(savedSettings)
   const [prefs, setPrefs] = useState(savedPrefs)
+  const zoom = useZoom(windowZoom)
   const setPref = useCallback(<K extends keyof Prefs>(key: K, value: Prefs[K]) => setPrefs((old) => ({ ...old, [key]: value })), [])
   const [ctyText, setCtyText] = useState(() => savedText(CTY_KEY) ?? "")
   const cty = useMemo(() => (ctyText ? parseCty(ctyText) : null), [ctyText])
@@ -5257,15 +5260,21 @@ export default function App() {
             <Group title="Look">
               <Field
                 label="Theme"
-                hint={prefs.theme === "system" ? describeSystemTheme(systemTheme) : "Night keeps everything red for a dark shack."}
+                hint={prefs.theme === "system" ? describeSystemTheme(systemTheme) : prefs.theme === "night" ? "Night keeps everything red for a dark shack." : undefined}
               >
                 <select className={sel} aria-label="Theme" value={prefs.theme} onChange={(event) => setPref("theme", event.target.value as Prefs["theme"])}>
-                  <option value="system">System (follow OS light/dark)</option>
-                  <option value="deep">Deep (dark)</option>
-                  <option value="night">Night (red)</option>
-                  <option value="daylight">Daylight (light)</option>
+                  {THEME_GROUPS.map((g) => (
+                    <optgroup key={g.label} label={g.label}>
+                      {g.themes.map((t) => <option key={t} value={t}>{themeLabel(t)}</option>)}
+                    </optgroup>
+                  ))}
                 </select>
               </Field>
+              {zoom ? (
+                <Field label="Size of the contents" hint="Ctrl with +, - and 0 does the same.">
+                  <ZoomControl zoom={zoom} />
+                </Field>
+              ) : null}
               <Field label="Text size">
                 <select className={sel} aria-label="Text size" value={prefs.textScale} onChange={(event) => setPref("textScale", Number(event.target.value))}>
                   <option value="0.9">Small</option>

@@ -1,5 +1,5 @@
 use super::*;
-use fathom_server::iq_stream::{Band, BandSpec, Heard as Cut, Source};
+use fathom_server::iq_stream::{address_of, Band, BandSpec, Heard as Cut, Source};
 use fathom_server::radio_iq::{RadioClient, Shown};
 use fathom_stream::{Block, Event, Payload, StreamClient, StreamRequest};
 use std::collections::VecDeque;
@@ -48,14 +48,17 @@ enum Reader {
 impl Reader {
     fn open(source: &Source) -> Result<Self, String> {
         match source {
-            Source::Stream(addr) => {
-                let request = StreamRequest::new("FathomCW", Payload::Iq);
-                StreamClient::connect(*addr, &request, Duration::from_secs(2))
-                    .map(Self::Stream)
-                    .map_err(|err| err.to_string())
-            }
+            Source::Stream(addr) => Self::stream(*addr),
+            Source::Named(name) => Self::stream(address_of(name)?),
             Source::Radio(radio) => RadioClient::connect(radio).map(Box::new).map(Self::Radio),
         }
+    }
+
+    fn stream(addr: std::net::SocketAddr) -> Result<Self, String> {
+        let request = StreamRequest::new("FathomCW", Payload::Iq);
+        StreamClient::connect(addr, &request, Duration::from_secs(2))
+            .map(Self::Stream)
+            .map_err(|err| err.to_string())
     }
 
     fn sample_rate(&self) -> u32 {

@@ -1,13 +1,15 @@
 // How the operator likes the screen: theme, sizes, layout, alerts, filters.
 // Everything here is cosmetic or a filter; decoder settings live in ui-settings.
 
+import { THEMES, type ThemeName } from "@fathom/theme/names"
+
 import { DEFAULT_REGION, readBookmarks, type Bookmark, type PlanRegion } from "./bandplan.ts"
 import type { DupeRule, MultRule } from "./contest.ts"
 import { DEFAULT_SQUELCH_DB } from "./squelch.ts"
 
 export const PREFS_KEY = "fathom.prefs"
 
-export type Theme = "system" | "deep" | "night" | "daylight"
+export type Theme = ThemeName
 export type SpotsSide = "right" | "left"
 export type PaneWidth = "narrow" | "normal" | "wide"
 export type ClickAction = "tune" | "follow"
@@ -140,7 +142,7 @@ export function readPrefs(raw: string | null, desktop = false): Prefs {
     }
   }
   return {
-    theme: pick(parsed.theme, ["system", "deep", "night", "daylight"] as const, d.theme),
+    theme: pick(parsed.theme, THEMES, d.theme),
     textScale: num(parsed.textScale, 0.85, 1.4, d.textScale),
     copyPx: num(parsed.copyPx, 11, 24, d.copyPx),
     spotsSide: pick(parsed.spotsSide, ["right", "left"] as const, d.spotsSide),
