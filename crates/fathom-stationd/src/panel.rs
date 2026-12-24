@@ -4,6 +4,7 @@
 //!
 //! It shows the station's own diagnostics report. The operator answers a
 //! tracking lease here, lets the antenna turn for a pointing request, and can
+//! see the exact position of a GPS receiver after a press, and can
 //! stop transmitting: that ends the transmit
 //! lease and refuses every new one until the operator allows them again.
 //! Nothing here can key the radio, tune it or open an audio device. It binds to loopback and answers only a request addressed to loopback, so a
@@ -13,12 +14,14 @@
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use fathom_ipc::StationReport;
 
+use crate::clock::ClockState;
+use crate::place::Exact;
 use crate::pointing::Wish;
 use crate::tracking::Answer;
 
@@ -45,6 +48,31 @@ pub(crate) struct Board {
     wishes: Mutex<Vec<Press>>,
     /// The operator stopped transmitting.
     tx_stopped: AtomicBool,
+    /// Where the receiver's position is read from, only when it is asked for.
+    clock: OnceLock<Arc<Mutex<ClockState>>>,
+}
+
+/// The position on the page. It is in no report.
+#[derive(serde::Serialize)]
+struct Position {
+    #[serde(flatten)]
+    exact: Exact,
+    grid: String,
+    age_ms: u64,
+}
+
+/// The page asks for the position, as the operator pressed Show.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Look {
+    #[serde(rename = "do")]
+    _wants: Showing,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Showing {
+    Show,
 }
 
 /// What the operator answered, and to which request.
@@ -84,6 +112,22 @@ impl Board {
     /// Whether the operator stopped transmitting.
     pub(crate) fn tx_stopped(&self) -> bool {
         self.tx_stopped.load(Ordering::SeqCst)
+    }
+
+    /// Give the page a receiver to ask for the position.
+    pub(crate) fn follow_clock(&self, clock: Arc<Mutex<ClockState>>) {
+        let _ = self.clock.set(clock);
+    }
+
+    fn position(&self) -> Option<Position> {
+        let clock = self.clock.get()?;
+        let clock = clock.lock().unwrap_or_else(PoisonError::into_inner);
+        let (exact, age) = clock.exact(Instant::now())?;
+        Some(Position {
+            exact,
+            grid: exact.grid(),
+            age_ms: u64::try_from(age.as_millis()).unwrap_or(u64::MAX),
+        })
     }
 
     pub(crate) fn show(&self, report: StationReport) {
@@ -249,8 +293,8 @@ fn field<'a>(head: &'a str, name: &str) -> Option<&'a str> {
 fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Reply {
     let text = "text/plain; charset=utf-8";
     let own = field(head, "origin").is_some_and(|o| o == format!("http://{host}"));
-    let json = field(head, "content-type").is_some_and(|t| t == "application/json");
-    if !own || !json {
+    let is_json = field(head, "content-type").is_some_and(|t| t == "application/json");
+    if !own || !is_json {
         let why = "Answer on the panel itself.\n";
         return ("403 Forbidden", text, why.into(), "");
     }
@@ -262,6 +306,15 @@ fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Repl
                     .store(t.wants == Wants::Stop, Ordering::SeqCst);
                 ("204 No Content", text, String::new(), "")
             }
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
+    }
+    if path == "/position" {
+        return match serde_json::from_str::<Look>(body) {
+            Ok(_) => match shared.position() {
+                Some(position) => json(Some(position), ""),
+                None => ("404 Not Found", text, "No position now.\n".into(), ""),
+            },
             Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
         };
     }
@@ -289,7 +342,9 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
     let head_only = method == "HEAD";
     let text = "text/plain; charset=utf-8";
     let (status, kind, body, extra) =
-        if let (Some(host), "POST", "/tracking" | "/transmit" | "/point") = (host, method, path) {
+        if let (Some(host), "POST", "/tracking" | "/transmit" | "/point" | "/position") =
+            (host, method, path)
+        {
             take(head, path, sent, host, shared)
         } else if host.is_none() {
             (

@@ -392,7 +392,8 @@ With `--gps DEVICE --gps-grid` the station tells the apps on this computer which
 - `fixed` is false when the receiver has lost its position. `grid` is then the last square that was known.
 - The position comes from the `GGA` sentence, only while the receiver has a real fix. An estimate, a position that was typed in and a simulator do not count.
 - Another square counts after ten seconds in it, at least 50 m past the edge, so the noise at an edge does not switch back and forth.
-- The coordinates stay inside the station. The diagnostics report, the station panel, the gateway and the log file hold neither them nor the grid.
+- The coordinates stay inside the station. The diagnostics report, the gateway and the log file hold neither them nor the grid.
+- **Show position** on the station panel shows the latitude, longitude, altitude and square of the receiver, with or without `--gps-grid`. It is hidden again whenever the page is opened. The page asks for it apart from the report, and a website or a device on the network cannot. Another program on this computer could pretend to be the page, as it could read the receiver itself.
 
 An app must say where its grid comes from, let the operator use another one, and not send it to anyone without the operator's consent.
 

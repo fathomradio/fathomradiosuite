@@ -6,7 +6,10 @@
 //! Latitude and longitude come from the NMEA 0183 `GGA` sentence and are
 //! turned into a six-character Maidenhead locator, an area of about 5 by
 //! 9 km. The coordinates themselves are kept only here, to tell a real move
-//! from the noise at the edge of a square, and never leave this module.
+//! from the noise at the edge of a square.
+//!
+//! The newest exact position is kept apart, in memory only, for the one
+//! place that shows it: the station panel, when the operator presses Show.
 
 use std::time::{Duration, Instant};
 
@@ -25,6 +28,48 @@ pub enum Fix {
     At(f64, f64),
     /// The receiver answers but does not know where it is.
     None,
+}
+
+/// Where the receiver is, for the operator's own eyes. Never put it into a
+/// report, an event or a log.
+#[derive(Clone, Copy, PartialEq, serde::Serialize)]
+pub struct Exact {
+    pub lat: f64,
+    pub lon: f64,
+    /// Meters above mean sea level, when the receiver says.
+    pub altitude_m: Option<f64>,
+}
+
+impl std::fmt::Debug for Exact {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Exact(hidden)")
+    }
+}
+
+impl Exact {
+    /// From the fields of a `GGA` sentence. `None` without a real fix.
+    #[must_use]
+    pub fn read(fields: &[&str]) -> Option<Self> {
+        let Fix::At(lat, lon) = gga(fields)? else {
+            return None;
+        };
+        let altitude_m = fields
+            .get(9)
+            .filter(|_| fields.get(10) == Some(&"M"))
+            .and_then(|text| text.parse::<f64>().ok())
+            .filter(|m| m.is_finite());
+        Some(Self {
+            lat,
+            lon,
+            altitude_m,
+        })
+    }
+
+    /// The six-character square it is in.
+    #[must_use]
+    pub fn grid(&self) -> String {
+        name(square(self.lat, self.lon))
+    }
 }
 
 /// The position in the fields of a `GGA` sentence whose checksum was right.
@@ -147,6 +192,22 @@ fn near((x, y): (u32, u32), lat: f64, lon: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_exact_position_has_an_altitude_when_given_and_hides_itself() {
+        let read = |text: &str| Exact::read(&text.split(',').collect::<Vec<_>>());
+        let at = read("GPGGA,140307,0000.500,S,00030.000,W,1,07,1.0,-12.5,M,0.0,M,,").unwrap();
+        assert!((at.lat + 0.5 / 60.0).abs() < 1e-9 && (at.lon + 0.5).abs() < 1e-9);
+        assert_eq!((at.altitude_m, at.grid().as_str()), (Some(-12.5), "II99sx"));
+        assert_eq!(format!("{at:?}"), "Exact(hidden)");
+        let at = read("GPGGA,140307,0000.500,N,00000.500,E,1,07,1.0,,,,,,").unwrap();
+        assert_eq!(at.altitude_m, None);
+        // No fix, and a position that was typed in.
+        for quality in [0, 7] {
+            let line = format!("GPGGA,140307,0000.500,N,00000.500,E,{quality},07,1.0,1.0,M,,,,");
+            assert_eq!(read(&line), None);
+        }
+    }
 
     const S: Duration = Duration::from_secs(1);
 

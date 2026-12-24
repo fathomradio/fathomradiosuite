@@ -85,6 +85,7 @@ function audio({ audio, audio_fault }) {
 }
 
 function clock({ clock }) {
+  $("place-box").hidden = clock?.source !== "gps";
   if (!clock) return rows($("clock"), [["Reference", "None. Uses this computer's clock"]]);
   const off = clock.offset_ms;
   const late = off > 0 ? "behind" : "ahead";
@@ -307,11 +308,54 @@ function say(text, bad) {
   $("panel").classList.toggle("old", bad);
 }
 
+/** Off again whenever the page is opened, and only this page asks for it. */
+let placeShown = false;
+let placeTurn = 0;
+
+function where({ lat, lon, altitude_m, grid, age_ms }) {
+  const side = (value, plus, minus) => `${Math.abs(value).toFixed(5)}° ${value < 0 ? minus : plus}`;
+  rows($("place"), [
+    ["Latitude", side(lat, "N", "S")],
+    ["Longitude", side(lon, "E", "W")],
+    ["Altitude", altitude_m === null ? "Not given" : `${Math.round(altitude_m)} m`],
+    ["Grid square", grid],
+    age_ms > 5000 && ["Last heard", `${span(age_ms)} ago`, true],
+  ]);
+}
+
+async function place() {
+  if (!placeShown) return;
+  const turn = ++placeTurn;
+  const show = (what) => placeShown && turn === placeTurn && what();
+  try {
+    const got = await fetch("position", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ do: "show" }),
+      signal: AbortSignal.timeout(3000),
+    });
+    const at = got.ok ? await got.json() : null;
+    show(() => (at ? where(at) : rows($("place"), [["Position", "The receiver has no position now", true]])));
+  } catch {
+    show(() => rows($("place"), [["Position", "The station is not answering", true]]));
+  }
+}
+
+$("place-show").addEventListener("click", () => {
+  placeShown = !placeShown;
+  $("place").replaceChildren();
+  $("place").hidden = !placeShown;
+  $("place-show").setAttribute("aria-expanded", String(placeShown));
+  $("place-show").textContent = placeShown ? "Hide position" : "Show position";
+  void place();
+});
+
 async function refresh() {
   try {
     const got = await fetch("status.json", { signal: AbortSignal.timeout(3000) });
     if (!got.ok) throw new Error(String(got.status));
     const { age_ms, report } = await got.json();
+    void place();
     [tracking, pointing, radio, transmit, rotator, decoders, forwards, events, setup, audio, clock, health, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;
     $("panel").hidden = false;

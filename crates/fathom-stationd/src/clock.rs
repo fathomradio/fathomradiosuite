@@ -5,9 +5,9 @@
 //!
 //! A GPS receiver sends NMEA 0183 lines. Only time and fix quality are read:
 //! `RMC` and `ZDA` for the UTC time, `GGA` for the fix and the satellite
-//! count. Latitude and longitude are read only after
-//! [`ClockState::with_place`], for the grid square. A line with a bad checksum
-//! is ignored.
+//! count. The newest position stays here for [`ClockState::exact`], which only
+//! the station panel asks. It becomes a grid square for the apps only after
+//! [`ClockState::with_place`]. A line with a bad checksum is ignored.
 //!
 //! Without a pulse-per-second line, an NMEA time is the start of a second
 //! and the sentence arrives some time after it, so the offset is good to
@@ -21,7 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fathom_ipc::{ClockReport, ClockSource};
 
-use crate::place::{self, Place};
+use crate::place::{self, Exact, Place};
 
 /// Offsets kept for the median.
 const KEEP: usize = 9;
@@ -173,6 +173,7 @@ pub struct ClockState {
     note: Option<String>,
     stale_after: Duration,
     place: Option<Place>,
+    exact: Option<(Exact, Instant)>,
 }
 
 impl ClockState {
@@ -188,6 +189,7 @@ impl ClockState {
             note: Some("waiting for GPS time".into()),
             stale_after: STALE_AFTER,
             place: None,
+            exact: None,
         }
     }
 
@@ -223,17 +225,25 @@ impl ClockState {
         self.place.as_ref()?.grid(now, self.stale_after)
     }
 
+    /// Where the receiver is and how long ago it said so. Only for the
+    /// operator, on the panel. `None` when it has no fix or went quiet.
+    #[must_use]
+    pub fn exact(&self, now: Instant) -> Option<(Exact, Duration)> {
+        let (exact, at) = self.exact?;
+        let age = now.saturating_duration_since(at);
+        (age <= self.stale_after).then_some((exact, age))
+    }
+
     /// Take one NMEA line that arrived when the computer's clock read
     /// `local_ms` and the monotonic clock read `now`.
     pub fn observe(&mut self, line: &str, local_ms: i64, now: Instant) {
         let Some(fields) = fields(line) else {
             return;
         };
-        if let Some(place) = self.place.as_mut() {
-            if fields[0].get(2..) == Some("GGA") {
-                if let Some(fix) = place::gga(&fields) {
-                    place.observe(fix, now);
-                }
+        if fields[0].get(2..) == Some("GGA") {
+            self.exact = Exact::read(&fields).map(|exact| (exact, now));
+            if let (Some(place), Some(fix)) = (self.place.as_mut(), place::gga(&fields)) {
+                place.observe(fix, now);
             }
         }
         match sentence(&fields) {

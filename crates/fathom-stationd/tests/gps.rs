@@ -120,3 +120,68 @@ fn nothing_is_told_unless_the_operator_turned_it_on() {
     receiver.write_all(gga("0000.500", 1).as_bytes()).unwrap();
     assert_eq!(grids(&mut now, Duration::from_millis(500)), []);
 }
+
+fn ask(addr: SocketAddr, method: &str, path: &str, origin: &str, body: &str) -> String {
+    let mut stream = TcpStream::connect(addr).unwrap();
+    let length = body.len();
+    write!(
+        stream,
+        "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nOrigin: http://{origin}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n\r\n{body}"
+    )
+    .unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).unwrap();
+    reply
+}
+
+#[test]
+fn only_the_panel_shows_the_position_and_only_when_asked() {
+    let (mut receiver, device) = terminal();
+    let station = start(Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        open_audio: false,
+        panel: Some("127.0.0.1:0".parse().unwrap()),
+        clock: ClockConfig::Gps {
+            device,
+            baud: 9600,
+            // The square is not for the apps here.
+            grid: false,
+        },
+        ..Config::default()
+    })
+    .unwrap();
+    let panel = station.panel_addr().unwrap();
+    let own = panel.to_string();
+    let show = || ask(panel, "POST", "/position", &own, r#"{"do":"show"}"#);
+    assert!(show().starts_with("HTTP/1.1 404"), "nothing heard yet");
+    receiver.write_all(gga("0000.500", 1).as_bytes()).unwrap();
+    std::thread::sleep(Duration::from_millis(700));
+    let shown = show();
+    assert!(shown.starts_with("HTTP/1.1 200"), "{shown}");
+    assert!(shown.contains("no-store"));
+    let body: serde_json::Value =
+        serde_json::from_str(shown.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert!((body["lat"].as_f64().unwrap() - 0.5 / 60.0).abs() < 1e-9);
+    assert_eq!(
+        (&body["altitude_m"], &body["grid"]),
+        (&0.0.into(), &"JJ00aa".into())
+    );
+
+    // Another page, a plain request and another question get nothing.
+    let look = r#"{"do":"show"}"#;
+    assert!(ask(panel, "POST", "/position", "evil.example", look).starts_with("HTTP/1.1 403"));
+    assert!(ask(panel, "GET", "/position", &own, "").starts_with("HTTP/1.1 404"));
+    assert!(ask(panel, "POST", "/position", &own, "{}").starts_with("HTTP/1.1 400"));
+    // And no report has it.
+    for path in ["/status.json", "/report.json"] {
+        let report = ask(panel, "GET", path, &own, "");
+        assert!(report.starts_with("HTTP/1.1 200"), "{report}");
+        for word in ["0.00833", "altitude", "JJ00"] {
+            assert!(!report.contains(word), "{path} has {word}");
+        }
+    }
+    // Gone with the fix.
+    receiver.write_all(gga("0000.500", 0).as_bytes()).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(show().starts_with("HTTP/1.1 404"));
+}

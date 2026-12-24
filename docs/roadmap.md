@@ -108,7 +108,7 @@ Own the control panel, device registry, clock health, pairing and versioned API.
 
 Decided on 2026-12-24:
 
-- **Exact position.** The station panel may show the coordinates and altitude of a GPS receiver on this computer, only after the operator presses **Show**. Apps, other devices, reports and the log file never get them. Planned, not built yet.
+- **Exact position.** The station panel may show the coordinates and altitude of a GPS receiver on this computer, only after the operator presses **Show**. Apps, other devices, reports and the log file never get them. Done.
 - **Map data.** Zone, county, time-zone, radar, solar and propagation layers may use public domain sources only, such as the US Census Bureau and NOAA. A layer without such a source stays out.
 - **Waiting for a published document.** GS-232 and SPID rotators, VBAN audio and remote web receivers stay planned until their protocol can be read.
 

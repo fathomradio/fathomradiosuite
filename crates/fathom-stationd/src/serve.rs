@@ -204,6 +204,9 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     let wsjtx_addr = wsjtx.as_ref().map(UdpSocket::local_addr).transpose()?;
     let forwarder = Forwarder::new(&config.forward, wsjtx_addr)?;
     let clock = start_clock(&config.clock);
+    if let (Some(shown), Some(clock)) = (&shown, &clock) {
+        shown.follow_clock(Arc::clone(clock));
+    }
     let audio_config = config.clone();
     let stop = Arc::new(AtomicBool::new(false));
     let done = Arc::new(AtomicBool::new(false));
