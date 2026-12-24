@@ -73,7 +73,7 @@ A station built before 1.2 drops both fields when it relays an event.
 
 ### Copies for other programs
 
-`--wsjtx-forward NAME=ADDR:PORT` sends copies of what the decoders report to a clock, a dashboard or another station. Repeat it for up to eight destinations. Each is a numeric address on this computer or a private network. Internet, group and broadcast addresses are refused, and so is the address the station itself listens on.
+`--wsjtx-forward NAME=ADDR:PORT` sends copies of what the decoders report to a clock, a dashboard or another station. Repeat it for up to eight destinations. Each is an address on this computer or a private network, or the name of a computer that has one, such as `clock.local:2237`. A name is looked up while the station runs, again every minute, and never holds the station up. Internet, group and broadcast addresses are refused, and so is the address the station itself listens on.
 
 - Heartbeat, Status, Decode, WSPR Decode, Clear and Close are passed on byte for byte. A Reply is not, because the program that gets it may answer the station it names. The other requests to a decoder and both contact types are not passed on either. The logger is the one that sends contacts to other programs.
 - The copies leave from a socket of their own that is never read, so a destination cannot control a decoder or the station through it.

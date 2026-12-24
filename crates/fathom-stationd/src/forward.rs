@@ -11,7 +11,8 @@
 use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, ErrorKind};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use fathom_ipc::wsjtx::WsjtxMessage;
@@ -21,6 +22,8 @@ use fathom_ipc::ForwardReport;
 const SAME_WITHIN: Duration = Duration::from_secs(2);
 /// Datagrams remembered for that.
 const REMEMBERED: usize = 1_024;
+/// Look a host up again after this long, as its address may have changed.
+const LOOK_AGAIN: Duration = Duration::from_secs(60);
 /// Most destinations.
 pub const MOST: usize = 8;
 
@@ -29,31 +32,68 @@ pub const MOST: usize = 8;
 pub struct ForwardTo {
     /// What the panel calls it.
     pub name: String,
-    pub addr: SocketAddr,
+    pub place: Place,
+}
+
+/// An address, or the name of a computer that has one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    Addr(SocketAddr),
+    Host { host: String, port: u16 },
+}
+
+impl std::fmt::Display for Place {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Addr(addr) => addr.fmt(f),
+            Self::Host { host, port } => write!(f, "{host}:{port}"),
+        }
+    }
+}
+
+impl Place {
+    fn parse(text: &str) -> Option<Self> {
+        if let Ok(addr) = text.parse() {
+            return Some(Self::Addr(addr));
+        }
+        let (host, port) = text.rsplit_once(':')?;
+        let port = port.parse().ok().filter(|port| *port != 0)?;
+        // A name, and never a mistyped address.
+        let ok = host.len() <= 253
+            && host.contains(|c: char| c.is_ascii_alphabetic())
+            && host.split('.').all(|part| {
+                (1..=63).contains(&part.len())
+                    && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            });
+        ok.then(|| Self::Host {
+            host: host.into(),
+            port,
+        })
+    }
 }
 
 impl ForwardTo {
-    /// `ADDR:PORT` or `NAME=ADDR:PORT`.
+    /// `ADDR:PORT` or `NAME=ADDR:PORT`. The address can be the name of a computer.
     ///
     /// # Errors
     ///
     /// It is not an address on this computer or a private network.
     pub fn parse(text: &str) -> Result<Self, String> {
         let (name, addr) = text.split_once('=').unwrap_or(("", text));
-        let addr: SocketAddr = addr
-            .parse()
-            .map_err(|_| format!("{addr} is not an address and port, such as 192.168.1.30:2237"))?;
-        if !near(addr.ip()) || addr.port() == 0 {
-            return Err(format!(
-                "{addr} is not on this computer or a private network, so nothing is sent there"
-            ));
+        let place = Place::parse(addr).ok_or_else(|| {
+            format!("{addr} is not an address and port, such as 192.168.1.30:2237 or clock:2237")
+        })?;
+        if let Place::Addr(addr) = place {
+            if !near(addr.ip()) || addr.port() == 0 {
+                return Err(far(addr));
+            }
         }
         let name = if name.trim().is_empty() {
-            addr.to_string()
+            place.to_string()
         } else {
             name.trim().chars().take(40).collect()
         };
-        Ok(Self { name, addr })
+        Ok(Self { name, place })
     }
 }
 
@@ -66,8 +106,47 @@ fn near(ip: IpAddr) -> bool {
     }
 }
 
+fn far(addr: impl std::fmt::Display) -> String {
+    format!("{addr} is not on this computer or a private network, so nothing is sent there")
+}
+
+/// Where a host is, when copies may go there.
+fn choose(
+    host: &str,
+    found: io::Result<Vec<SocketAddr>>,
+    own: SocketAddr,
+) -> Result<SocketAddr, String> {
+    let found = found.map_err(|_| format!("{host} was not found on the network"))?;
+    let addr = found
+        .iter()
+        .filter(|addr| near(addr.ip()))
+        // Few displays listen on the newer kind as well.
+        .min_by_key(|addr| addr.is_ipv6())
+        .ok_or_else(|| far(host))?;
+    if is_own(*addr, own) {
+        return Err(format!("{addr} is where the station itself listens"));
+    }
+    Ok(*addr)
+}
+
+fn is_own(addr: SocketAddr, own: SocketAddr) -> bool {
+    addr.port() == own.port() && addr.ip().is_loopback()
+}
+
+/// The last answer about a host.
+#[derive(Default)]
+struct Lookup {
+    /// An answer that is on its way. Asking can take seconds, so it is not
+    /// done where the station works.
+    coming: Option<Receiver<io::Result<Vec<SocketAddr>>>>,
+    asked: Option<Instant>,
+}
+
 struct Destination {
     to: ForwardTo,
+    /// Where that is, once known.
+    addr: Option<SocketAddr>,
+    lookup: Lookup,
     /// Opened for the first copy, as the network may come up later. It is not
     /// the socket that decoders send to, so an answer has no way in.
     socket: Option<UdpSocket>,
@@ -77,20 +156,60 @@ struct Destination {
 }
 
 impl Destination {
+    /// Learn where a host is, now and then. Nothing here waits.
+    fn look(&mut self, own: SocketAddr, now: Instant) {
+        let Place::Host { host, port } = &self.to.place else {
+            return;
+        };
+        if let Some(coming) = &self.lookup.coming {
+            let found = match coming.try_recv() {
+                Ok(found) => found,
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => Err(ErrorKind::Other.into()),
+            };
+            self.lookup.coming = None;
+            match choose(host, found, own) {
+                Ok(addr) if self.addr == Some(addr) => {}
+                Ok(addr) => {
+                    self.addr = Some(addr);
+                    self.socket = None;
+                    self.problem = None;
+                }
+                Err(problem) => {
+                    self.addr = None;
+                    self.socket = None;
+                    self.problem = Some(problem);
+                }
+            }
+        }
+        let due = |at: Instant| now.saturating_duration_since(at) >= LOOK_AGAIN;
+        if self.lookup.asked.is_none_or(due) {
+            self.lookup.asked = Some(now);
+            let (tell, coming) = channel();
+            let ask = (host.clone(), *port);
+            let started = std::thread::Builder::new()
+                .name("fathom-lookup".into())
+                .spawn(move || {
+                    let _ = tell.send(ask.to_socket_addrs().map(Iterator::collect));
+                });
+            self.lookup.coming = started.is_ok().then_some(coming);
+        }
+    }
+
     /// False when this computer or the other one said that nothing took the
     /// copy before this one.
-    fn send(&mut self, bytes: &[u8]) -> io::Result<bool> {
+    fn send(&mut self, addr: SocketAddr, bytes: &[u8]) -> io::Result<bool> {
         let socket = match &self.socket {
             Some(socket) => socket,
             None => {
-                let any: IpAddr = if self.to.addr.is_ipv6() {
+                let any: IpAddr = if addr.is_ipv6() {
                     Ipv6Addr::UNSPECIFIED.into()
                 } else {
                     Ipv4Addr::UNSPECIFIED.into()
                 };
                 let socket = UdpSocket::bind((any, 0))?;
                 socket.set_nonblocking(true)?;
-                socket.connect(self.to.addr)?;
+                socket.connect(addr)?;
                 self.socket.insert(socket)
             }
         };
@@ -105,6 +224,7 @@ impl Destination {
 pub(crate) struct Forwarder {
     destinations: Vec<Destination>,
     recent: VecDeque<(u64, Instant)>,
+    own: SocketAddr,
 }
 
 impl Forwarder {
@@ -118,11 +238,11 @@ impl Forwarder {
             return refuse(format!("at most {MOST} destinations"));
         }
         for (n, one) in to.iter().enumerate() {
-            if one.addr.port() == own.port() && one.addr.ip().is_loopback() {
-                return refuse(format!("{} is where the station itself listens", one.addr));
+            if matches!(one.place, Place::Addr(addr) if is_own(addr, own)) {
+                return refuse(format!("{} is where the station itself listens", one.place));
             }
-            if to[..n].iter().any(|other| other.addr == one.addr) {
-                return refuse(format!("{} is there twice", one.addr));
+            if to[..n].iter().any(|other| other.place == one.place) {
+                return refuse(format!("{} is there twice", one.place));
             }
         }
         Ok(Self {
@@ -130,6 +250,11 @@ impl Forwarder {
                 .iter()
                 .map(|to| Destination {
                     to: to.clone(),
+                    addr: match to.place {
+                        Place::Addr(addr) => Some(addr),
+                        Place::Host { .. } => None,
+                    },
+                    lookup: Lookup::default(),
                     socket: None,
                     sent: 0,
                     last: None,
@@ -137,7 +262,15 @@ impl Forwarder {
                 })
                 .collect(),
             recent: VecDeque::new(),
+            own,
         })
+    }
+
+    /// Look after the destinations that are given by name.
+    pub(crate) fn poll(&mut self, now: Instant) {
+        for one in &mut self.destinations {
+            one.look(self.own, now);
+        }
     }
 
     /// Pass `bytes` on as they came, when they are a decoder's report that was
@@ -147,7 +280,10 @@ impl Forwarder {
             return;
         }
         for one in &mut self.destinations {
-            match one.send(bytes) {
+            let Some(addr) = one.addr else {
+                continue;
+            };
+            match one.send(addr, bytes) {
                 Ok(heard) => {
                     one.sent += 1;
                     one.last = Some(now);
@@ -186,7 +322,7 @@ impl Forwarder {
             .iter()
             .map(|one| ForwardReport {
                 name: one.to.name.clone(),
-                addr: one.to.addr.to_string(),
+                addr: one.to.place.to_string(),
                 sent: one.sent,
                 last_ms: one.last.map(|at| {
                     u64::try_from(now.saturating_duration_since(at).as_millis()).unwrap_or(u64::MAX)
@@ -217,7 +353,10 @@ mod tests {
     #[test]
     fn a_destination_is_near_and_has_a_name() {
         let to = ForwardTo::parse("Shack clock=192.168.1.30:2237").unwrap();
-        assert_eq!((to.name.as_str(), to.addr.port()), ("Shack clock", 2237));
+        assert_eq!(to.name, "Shack clock");
+        assert_eq!(to.place.to_string(), "192.168.1.30:2237");
+        let to = ForwardTo::parse("clock.local:2237").unwrap();
+        assert_eq!(to.name, "clock.local:2237");
         assert_eq!(
             ForwardTo::parse("127.0.0.1:2240").unwrap().name,
             "127.0.0.1:2240"
@@ -231,10 +370,56 @@ mod tests {
             "[2001:db8::1]:2237",
             "192.168.1.30:0",
             "192.168.1.30",
-            "clock.example:2237",
+            "clock.local",
+            "clock.local:0",
+            "192.168.1.300:2237",
+            "http://clock:2237",
+            ":2237",
         ] {
             assert!(ForwardTo::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_name_is_looked_up_and_only_a_near_address_counts() {
+        let own = "127.0.0.1:2237".parse().unwrap();
+        let addrs = |all: &[&str]| Ok(all.iter().map(|a| a.parse().unwrap()).collect());
+        assert_eq!(
+            choose(
+                "clock",
+                addrs(&["8.8.8.8:2240", "[fd00::5]:2240", "10.0.0.5:2240"]),
+                own
+            ),
+            Ok("10.0.0.5:2240".parse().unwrap())
+        );
+        assert!(choose("clock", addrs(&["8.8.8.8:2240"]), own).is_err());
+        assert!(choose("clock", addrs(&["127.0.0.1:2237"]), own).is_err());
+        assert!(choose("clock", addrs(&[]), own).is_err());
+        assert!(choose("clock", Err(ErrorKind::Other.into()), own).is_err());
+
+        let clock = UdpSocket::bind("127.0.0.1:0").unwrap();
+        clock
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let port = clock.local_addr().unwrap().port();
+        let to = [ForwardTo::parse(&format!("Clock=localhost:{port}")).unwrap()];
+        let mut forwarder = Forwarder::new(&to, Some(own)).unwrap();
+        let now = Instant::now();
+        while forwarder.destinations[0].addr.is_none() {
+            assert!(now.elapsed() < Duration::from_secs(10));
+            forwarder.poll(now);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let message = WsjtxMessage::Close { id: "one".into() };
+        let bytes = fathom_ipc::wsjtx::encode(&message);
+        forwarder.pass(&bytes, &message, now);
+        let mut buf = [0; 100];
+        assert_eq!(clock.recv(&mut buf).unwrap(), bytes.len());
+        // Asked once a minute, and not each time.
+        forwarder.poll(now + Duration::from_secs(1));
+        assert!(forwarder.destinations[0].lookup.coming.is_none());
+        forwarder.poll(now + LOOK_AGAIN);
+        assert!(forwarder.destinations[0].lookup.coming.is_some());
     }
 
     #[test]

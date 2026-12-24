@@ -1697,6 +1697,7 @@ fn release_ptt(world: &World) {
 }
 
 fn read_udp(world: &mut World, clients: &mut [Client]) {
+    world.forwarder.poll(Instant::now());
     let mut packets = Vec::new();
     if let Some(socket) = world.wsjtx.as_ref() {
         let mut buf = [0u8; 65_536];

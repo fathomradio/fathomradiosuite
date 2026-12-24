@@ -53,7 +53,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 - [ ] **F034** Support RTP audio with explicit format and multicast or unicast configuration, session discovery and optional announcements.
 - [ ] **F035** Provide configurable simple TCP audio sources and sinks for compatible sound servers. Warn about unauthenticated transport and require trusted endpoints.
 - [ ] **F036** Route network radio audio in both directions, compensate clock drift, flag gaps, recover from missing packets and explain firewall requirements.
-- [ ] **F037** Forward decoder datagrams to multiple named or numeric destinations, including companion clocks, dashboards and other instances. Prevent loops and expose last activity. Progress: the station sends copies of decoder reports to up to eight numeric addresses on this computer or a private network, stops loops and shows the last activity (API 1.20). Open: destinations by host name.
+- [ ] **F037** Forward decoder datagrams to multiple named or numeric destinations, including companion clocks, dashboards and other instances. Prevent loops and expose last activity. Progress: the station sends copies of decoder reports to up to eight addresses or computer names on this computer or a private network, stops loops and shows the last activity (API 1.20). Open: a real clock or dashboard program (#7).
 
 ## Supervised transmit hardware
 

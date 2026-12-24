@@ -611,6 +611,7 @@ PTT is not sent, and the rigctl t command is not sent.
   --wsjtx-udp [ADDR]   Listen for WSJT-X UDP. Default 127.0.0.1:2237
                        Off unless this flag is set. Datagrams never key
   --wsjtx-forward [NAME=]ADDR:PORT
+                       The address can be the name of a computer.
                        Send copies of what the decoders report to a clock or
                        display on this computer or a private network. Repeat it
                        for more. Contacts and requests are not passed on
