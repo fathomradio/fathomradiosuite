@@ -1,6 +1,7 @@
 // A made-up station, so the page can be tried in a browser. Nothing here
 // listens or sends.
 
+import type { UpdateView } from "@fathom/ui"
 import type { Backend, Heard, Macros, Mail, RadioView, Reading, Sending, Transfers } from "./api.ts"
 import { PERIOD } from "./settings.ts"
 import type { Place, Station } from "./stations.ts"
@@ -61,6 +62,7 @@ function colors(first: number, rows: number, picture: number): string {
 }
 
 export function preview(): Backend {
+  let version: UpdateView = { on: false, test: false, current: "0.1.0", newer: null, older: [], checked_ms: null, problem: null }
   let hear: (heard: Heard) => void = () => {}
   let show: (view: Transfers) => void = () => {}
   let tell: (news: Sending) => void = () => {}
@@ -279,6 +281,14 @@ export function preview(): Backend {
     share: async (on) => {
       if (on) sharing(null)
     },
+    updates: {
+      look: async () => version,
+      check: async () => (version = { ...version, checked_ms: Date.now() }),
+      set: async (on, test) => (version = { ...version, on, test }),
+      skip: async () => version,
+      open: async () => {},
+    },
+    onUpdates: async () => () => {},
     onSharing: async (to) => {
       sharing = to
       return () => {}

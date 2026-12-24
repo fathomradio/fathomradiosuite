@@ -14,6 +14,7 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+fathom-update = { git = "https://github.com/fathomradio/fathom", rev = "215c44dbeb6f8c90b2ddaa02149b3aac83b74f62" }
 fathomdigital-audio = { path = "../crates/fathomdigital-audio" }
 fathomdigital-core = { path = "../crates/fathomdigital-core" }
 fathomdigital-files = { path = "../crates/fathomdigital-files" }
@@ -25,6 +26,8 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-window-state = "2"
+# The same way to ask the internet as FathomLogger: the system's own TLS.
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 
 [features]
 default = ["custom-protocol"]

@@ -1,7 +1,7 @@
 // The page's requests, and where they go: the desktop shell, or a made-up
 // station when the page is opened in a browser.
 
-import type { RadioChoices } from "@fathom/ui"
+import type { RadioChoices, UpdateView } from "@fathom/ui"
 import type { Station } from "./stations.ts"
 
 export type Source = { kind: "device"; name: string | null } | { kind: "stream"; addr: string } | { kind: "test" } | { kind: "file"; path: string }
@@ -20,6 +20,14 @@ export type Reading =
   | { kind: "time"; dial_hz: number | null }
   | { kind: "periods"; mode: string; depth: Depth; clock_ms: number; /** Lowest tone of the signals to look closer at. */ focus_hz: number; /** How far up to look, for a wide receiver. */ top_hz: number | null; /** Whom a message there is expected to name. The desktop app adds the operator's own call. */ expect: { other: string | null; contest: Contest | null } }
   | { kind: "broadcast"; mode: string; center_hz: number | null; reverse: boolean }
+
+export type Updates = {
+  look(): Promise<UpdateView>
+  check(): Promise<UpdateView>
+  set(on: boolean, test: boolean): Promise<UpdateView>
+  skip(version: string): Promise<UpdateView>
+  open(page: string): Promise<void>
+}
 
 /** What is exchanged in place of a report in FT8 and FT4. */
 export type Contest = "grid" | "field_day" | "roundup"
@@ -235,6 +243,10 @@ export interface Backend {
   /** Give FT8 and FT4 messages to the station of this computer, or stop. */
   share(on: boolean): Promise<void>
   /** Why messages cannot be given, or null when they can. */
+  /** Newer versions. Off until the operator turns it on, and nothing is installed. */
+  updates: Updates
+  /** What the daily question brought. */
+  onUpdates(show: (view: UpdateView) => void): Promise<() => void>
   onSharing(hear: (why: string | null) => void): Promise<() => void>
   followRadio(on: boolean): Promise<void>
   /** The radios of this computer, and the one in use. */
@@ -289,6 +301,14 @@ export async function connect(): Promise<Backend> {
     },
     onHeard: (hear) => listen<Heard>("heard", (e) => hear(e.payload)),
     share: (on) => invoke("share", { on }),
+    updates: {
+      look: () => invoke("updates_look"),
+      check: () => invoke("updates_check"),
+      set: (on, test) => invoke("updates_set", { on, test }),
+      skip: (version) => invoke("updates_skip", { version }),
+      open: (page) => invoke("updates_open", { page }),
+    },
+    onUpdates: (show) => listen<UpdateView>("updates", (e) => show(e.payload)),
     onSharing: (hear) => listen<string | null>("sharing", (e) => hear(e.payload)),
     followRadio: (on) => invoke("follow_radio", { on }),
     radios: () => invoke("radios_look"),

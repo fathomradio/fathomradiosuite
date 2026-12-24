@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react"
-import { Button, cn } from "@fathom/ui"
+import { Button, cn, UpdatePanel } from "@fathom/ui"
 import { applyTheme, THEMES } from "@fathom/theme"
 import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "@fathom/waterfall"
 
@@ -245,6 +245,7 @@ export function App({ backend }: { backend: Backend }) {
       backend.onMail((view) => !gone && setMail(view)),
       backend.onTransfers((view) => !gone && setFiles(view)),
       backend.onSharing((why) => !gone && setUnshared(why)),
+      backend.onUpdates((view) => !gone && view.newer && setNote({ text: `Version ${view.newer.version} is out. See Settings` })),
       backend.onHidden((now) => !gone && setHidden(now)),
       backend.onRadio((view) => !gone && setRadio(view)),
       backend.onSending((news) => {
@@ -912,6 +913,7 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
         <label className="flex shrink-0 items-center gap-2"><input type="checkbox" checked={settings.pictureFolder !== null} onChange={(e) => (e.target.checked ? void pickFolder() : onSettings({ pictureFolder: null }))} />Save received pictures and charts</label>
         {settings.pictureFolder !== null && <Button size="sm" variant="outline" className="min-w-0" title={settings.pictureFolder} onClick={() => void pickFolder()}><span className="truncate">{fileName(settings.pictureFolder)}…</span></Button>}
       </div>
+      <div className="border-t border-line pt-4"><UpdatePanel {...backend.updates} /></div>
       <label className={row}>Show up to
         <select className={cn(FIELD, "w-56")} value={settings.topHz} onChange={(e) => onSettings({ topHz: Number(e.target.value) })}>
           {topsOf(settings.mode).map((hz) => <option key={hz} value={hz}>{hz} Hz</option>)}

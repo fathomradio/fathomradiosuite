@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod hidden;
+mod updates;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -534,6 +535,10 @@ fn main() {
                 fathomdigital_core::data_dir().map(|dir| dir.join("radio.json")),
             ));
             app.manage(Arc::clone(&radio));
+            app.manage(updates::start(
+                app.handle().clone(),
+                fathomdigital_core::data_dir().map(|dir| dir.join("updates.json")),
+            ));
             let handle = app.handle().clone();
             // The same folder as `fathomdigital files`.
             let worker = fathomdigital_core::data_dir()
@@ -596,7 +601,12 @@ fn main() {
             share,
             follow_radio,
             tune,
-            transfers
+            transfers,
+            updates::updates_look,
+            updates::updates_check,
+            updates::updates_set,
+            updates::updates_skip,
+            updates::updates_open
         ])
         .build(tauri::generate_context!())
         .expect("the FathomDigital window could not start")
