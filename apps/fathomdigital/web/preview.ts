@@ -181,6 +181,12 @@ export function preview(): Backend {
           const [state, repeat] = over ? ["complete" as const, message % 3 === 0] : ["receiving" as const, false]
           hear({ type: "navtex", message, title: `${about} | ${state}${repeat ? " | repeat" : ""}`, text: over ? WARNING : WARNING.split("\n")[0]!, state, repeat, started_ms: began + message * 10_000 })
         }
+        if (reading.kind === "time" && at % 12 === 0) {
+          const second = Math.floor(Date.now() / 1000)
+          const known = at > 72
+          const strong = { 2.5: 0, 5: 14, 10: 22, 15: 17, 20: 9, 25: 0 }[(reading.dial_hz ?? 10e6) / 1e6] ?? 0
+          if (strong && at > 24) hear({ type: "time_second", station: "WWV", tick_db: strong, other_db: strong > 20 ? 9 : null, second: at > 48 ? second % 60 : null, utc_ms: known ? 1000 * second : null, held: false, ahead_ms: known ? 84 : null, ut1_tenths: known ? 1 : null, summer: known ? false : null, leap: known ? false : null })
+        }
         if (reading.kind === "pictures") {
           // 192 rows of colors, a few at a time.
           const row = (at - 1) % 128

@@ -532,6 +532,14 @@ const CATALOG: &[ModeInfo] = &[
         0.0,
         "ITU-R M.584",
     ),
+    m(
+        "wwv",
+        ModeFamily::Utility,
+        "WWV and WWVH",
+        ModeStatus::InTree,
+        2_400.0,
+        "NIST SP 250-67",
+    ),
 ];
 
 /// Open the decoder for a catalog mode with its usual parameters, or say why
@@ -608,6 +616,13 @@ fn sitor_id(id: &str) -> Option<&'static str> {
     ["sitor-b", "navtex"].into_iter().find(|known| *known == id)
 }
 
+/// Whether a mode carries text. Pictures and time signals have receivers of
+/// their own.
+#[must_use]
+pub fn has_text(info: &ModeInfo) -> bool {
+    info.family != ModeFamily::Image && info.id != "wwv"
+}
+
 /// Speed of a packet audio row.
 #[must_use]
 pub fn packet_speed(id: &str) -> Option<PacketSpeed> {
@@ -620,8 +635,8 @@ fn no_codec(id: &str) -> ModeError {
         Some(info) => match info.status {
             ModeStatus::ExternalTnc => ModeError::ExternalOnly(id.to_string()),
             ModeStatus::FathomModem => ModeError::ModemOnly(id.to_string()),
-            ModeStatus::InTree if info.family == ModeFamily::Image => {
-                ModeError::Message(format!("{id} has pictures and no text"))
+            ModeStatus::InTree if !has_text(info) => {
+                ModeError::Message(format!("{id} does not carry text"))
             }
             ModeStatus::Planned | ModeStatus::InTree => ModeError::NotImplemented(id.to_string()),
         },

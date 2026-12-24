@@ -127,6 +127,7 @@ A Winlink session is connect, transfer, disconnect over whichever path the opera
 | ALE 2G | MIL-STD-188-141, 8-FSK | `ale-2g` |
 | WEFAX | WMO HF facsimile, IOC 576, 120 lines per minute, APT tones | `wefax` |
 | POCSAG | ITU-R M.584-2, radio paging code No. 1. 512, 1200 and 2400 baud, BCH(31,21), from a discriminator baseband. In tree: `pocsag.rs`. Receive only | `pocsag` |
+| WWV and WWVH | NIST Special Publication 250-67, chapter 2. Ticks at 1000 and 1200 Hz and the 100 Hz time code. In tree: `wwv.rs`. Receive only | `wwv` |
 
 HF WEFAX is in scope. NOAA weather-satellite APT is a related public facsimile format and waits until HF WEFAX is in tree; it is not a separate catalog row yet.
 

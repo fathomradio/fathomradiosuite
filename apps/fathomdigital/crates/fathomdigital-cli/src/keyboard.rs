@@ -3,6 +3,7 @@
 
 use std::io::Write;
 
+use crate::clock::ClockReader;
 use crate::ft::{FtOptions, FtReader};
 use crate::listen::Listener;
 use crate::navtex::{self, NavtexReader};
@@ -29,7 +30,8 @@ pub(crate) const MODE_USAGE: &str =
               --mode sitor-b [--center 1700] [--reverse], to receive only
               --mode navtex [--center 1700] [--reverse] [--messages FOLDER], to receive only
               --mode pocsag [--as numeric|text], to receive only
-              --mode sstv [--pictures FOLDER], to receive only\n";
+              --mode sstv [--pictures FOLDER], to receive only
+              --mode wwv, for the time signals of WWV and WWVH\n";
 
 /// Rate of a file `encode` writes.
 const ENCODE_RATE: SampleRate = SampleRate::HZ_8K;
@@ -113,6 +115,7 @@ pub(crate) enum Reader {
     Navtex(Box<NavtexReader>),
     Pocsag(PocsagReader),
     Sstv(Box<SstvReader>),
+    Clock(Box<ClockReader>),
 }
 
 /// What `--find` looks for.
@@ -226,6 +229,9 @@ impl Reader {
         if let Some((reader, rest)) = SstvReader::take(args, live)? {
             return Ok((Self::Sstv(Box::new(reader)), rest));
         }
+        if let Some((reader, rest)) = ClockReader::take(args, live)? {
+            return Ok((Self::Clock(Box::new(reader)), rest));
+        }
         let Some(at) = args.iter().position(|arg| arg == "--find") else {
             let (mode, rest) = ModeOptions::take(args)?;
             return Ok((Self::One(mode.decoder()), rest));
@@ -269,6 +275,7 @@ impl Listener for Reader {
             Self::Navtex(reader) => reader.push(samples, rate, out),
             Self::Pocsag(reader) => reader.push(samples, rate, out),
             Self::Sstv(reader) => reader.push(samples, rate, out),
+            Self::Clock(reader) => reader.push(samples, rate, out),
         }
     }
 
@@ -283,6 +290,7 @@ impl Listener for Reader {
             Self::Navtex(reader) => reader.reset(out),
             Self::Pocsag(reader) => reader.reset(out),
             Self::Sstv(reader) => reader.reset(out),
+            Self::Clock(reader) => reader.reset(out),
         }
     }
 
@@ -297,6 +305,7 @@ impl Listener for Reader {
             Self::Navtex(reader) => reader.finish(out),
             Self::Pocsag(reader) => reader.finish(out),
             Self::Sstv(reader) => reader.finish(out),
+            Self::Clock(reader) => reader.finish(out),
         }
     }
 }

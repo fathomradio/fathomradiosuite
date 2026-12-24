@@ -28,6 +28,7 @@ use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed}
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
 use fathomdigital_modes::sitor::{SitorConfig, SitorDecoder};
 use fathomdigital_modes::sstv::{self, PictureEvent, SstvMode, SstvReceiver};
+use fathomdigital_modes::wwv::{self, Lock, Notes, Second, Station, TimeEvent, TimeReceiver};
 use fathomdigital_modes::{ft_mode, open_encoder, packet_speed, psk_config, rtty_speed};
 use serde::{Deserialize, Serialize};
 
@@ -104,6 +105,12 @@ pub enum Reading {
     Pages,
     /// Slow-scan pictures in every format.
     Pictures,
+    /// The time signals of WWV and WWVH.
+    Time {
+        /// Where the radio is tuned. Another place starts over.
+        #[serde(default)]
+        dial_hz: Option<u64>,
+    },
     /// The messages of `navtex`, or the text of `sitor-b`. These are safety
     /// broadcasts, so there is no way to send them.
     Broadcast {
@@ -251,6 +258,32 @@ pub enum Heard {
         off_hz: f64,
         rgb: String,
     },
+    /// A second of a time signal.
+    TimeSecond {
+        /// `WWV` or `WWVH`, whichever is stronger.
+        station: &'static str,
+        /// How far the ticks are above the noise.
+        tick_db: f64,
+        /// The same for the other station, when it is heard too.
+        other_db: Option<f64>,
+        /// Its number in the minute, once the minute is found.
+        second: Option<u8>,
+        /// When it began, once the code is read.
+        utc_ms: Option<i64>,
+        /// The time is counted on, since the code is not clear now.
+        held: bool,
+        /// How far this computer's clock is ahead, with the delay of the
+        /// signal and the sound card.
+        ahead_ms: Option<f64>,
+        /// UT1 less UTC, in tenths of a second.
+        ut1_tenths: Option<i8>,
+        /// Daylight saving time in the United States.
+        summer: Option<bool>,
+        /// A leap second comes at the end of the month.
+        leap: Option<bool>,
+    },
+    /// No ticks of a time signal are heard, or no longer.
+    NoTicks,
     /// It was no picture.
     PictureDropped {
         picture: u32,
@@ -306,6 +339,7 @@ enum Reader {
     Navtex(Box<NavtexReceiver>),
     Pages(PocsagReceiver),
     Pictures(Box<SstvReceiver>),
+    Time(Box<TimeReceiver>),
 }
 
 /// Turns audio into spectrum lines and text.
@@ -448,6 +482,11 @@ impl Ear {
                 sstv.push(samples, rate, &mut events)?;
                 out.extend(events.into_iter().map(|event| picture_news(event, at_ms)));
             }
+            Reader::Time(time) => {
+                let mut events = Vec::new();
+                time.push(samples, rate, &mut events)?;
+                out.extend(events.into_iter().map(|event| time_news(event, at_ms)));
+            }
             Reader::Periods(mode, clock_ms, _, periods) => {
                 periods.push(samples, rate, at_ms + *clock_ms);
                 for read in periods.take() {
@@ -525,6 +564,7 @@ impl Ear {
                 pocsag.reset(&mut pages);
                 out.extend(pages.iter().map(|page| page_of(page, at_ms)));
             }
+            Reader::Time(time) => time.reset(),
             Reader::Pictures(sstv) => {
                 let mut events = Vec::new();
                 sstv.reset(&mut events);
@@ -640,6 +680,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
         Reading::FindRtty => Reader::Rtty(Box::default()),
         Reading::Pages => Reader::Pages(PocsagReceiver::new()),
         Reading::Pictures => Reader::Pictures(Box::default()),
+        Reading::Time { .. } => Reader::Time(Box::default()),
         Reading::Packet { mode } => {
             let speed = packet_speed(mode).ok_or_else(|| format!("{mode} is not a packet mode"))?;
             Reader::Packet(
@@ -720,6 +761,40 @@ fn page_of(page: &pocsag::Page, at_ms: i64) -> Heard {
         title: page.title(),
         text: page.text(),
         at_ms,
+    }
+}
+
+fn time_news(event: TimeEvent, at_ms: i64) -> Heard {
+    let TimeEvent::Second(Second {
+        station,
+        tick_db,
+        other_db,
+        lock,
+        notes,
+        ago_s,
+    }) = event
+    else {
+        return Heard::NoTicks;
+    };
+    let (utc_ms, held) = match lock {
+        Lock::Time { utc_ms, held } => (Some(utc_ms), held),
+        _ => (None, false),
+    };
+    Heard::TimeSecond {
+        station: station.name(),
+        tick_db,
+        other_db,
+        second: match lock {
+            Lock::Seconds => None,
+            Lock::Minute { second } => Some(second),
+            Lock::Time { utc_ms, .. } => Some((utc_ms / 1_000).rem_euclid(60) as u8),
+        },
+        utc_ms,
+        held,
+        ahead_ms: utc_ms.map(|utc| (at_ms - utc) as f64 - 1_000.0 * ago_s),
+        ut1_tenths: notes.map(|n| n.ut1_tenths),
+        summer: notes.map(|n| n.summer),
+        leap: notes.map(|n| n.leap),
     }
 }
 
@@ -1241,17 +1316,31 @@ impl Run {
         let step = Duration::from_millis(50);
         let count = rate.hz() as usize / 20;
         let (mut mode, mut audio, mut at) = (String::new(), Vec::new(), 0);
+        let mut minute_ms = None;
         while !self.stopped() {
             if audio.is_empty() || mode != ear.test {
                 mode.clone_from(&ear.test);
                 audio = test_audio(&mode, rate).map_err(|e| e.to_string())?;
                 at = 0;
+                minute_ms = None;
             }
             // Periods have to lie on the clock.
             if ft_mode(&mode).is_some() {
                 let started_ms = now_ms() - started.elapsed().as_millis() as i64;
                 let from = started_ms + played.as_millis() as i64 - step.as_millis() as i64;
                 at = (from * i64::from(rate.hz()) / 1_000).rem_euclid(audio.len() as i64) as usize;
+            }
+            // The time of the clock, and after a minute the next one.
+            if mode == "wwv" && at == 0 {
+                let begins_ms = match minute_ms {
+                    Some(ms) => ms + 60_000,
+                    None => now_ms() - step.as_millis() as i64,
+                };
+                audio = test_time(begins_ms.div_euclid(1_000), rate);
+                if minute_ms.is_none() {
+                    at = begins_ms.rem_euclid(1_000) as usize / 50 * count;
+                }
+                minute_ms = Some(begins_ms);
             }
             let block: Vec<f32> = (at..at + count).map(|n| audio[n % audio.len()]).collect();
             at = (at + count) % audio.len();
@@ -1274,6 +1363,7 @@ fn test_mode(reading: &Reading) -> String {
         | Reading::Broadcast { mode, .. } => mode,
         Reading::Pages => "pocsag",
         Reading::Pictures => "sstv",
+        Reading::Time { .. } => "wwv",
     };
     mode.into()
 }
@@ -1287,6 +1377,7 @@ fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
         "" => return Ok(test_signals()?.0),
         "pocsag" => return test_pages(rate),
         "sstv" => return test_pictures(rate),
+        "wwv" => return Ok(test_time(now_ms() / 1_000, rate)),
         "navtex" => "ZCZC XA07\nTEST ONLY. NOT A REAL WARNING.\nLIGHT BUOY 4 UNLIT.\nNNNN\n\n",
         "sitor-b" => "TEST ONLY. NOT A REAL BROADCAST.\nRYRYRY 0123456789\n\n",
         _ if packet_speed(mode).is_some() => {
@@ -1354,6 +1445,18 @@ fn test_signals() -> Result<(Vec<f32>, SampleRate), ModeError> {
         *sample += 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
     }
     Ok((mixed, rate))
+}
+
+/// A minute of a time signal from `utc_s` on, in noise.
+fn test_time(utc_s: i64, rate: SampleRate) -> Vec<f32> {
+    let mut pcm = Vec::new();
+    wwv::simulate(Station::Wwv, utc_s, 60, Notes::default(), rate, &mut pcm);
+    let mut x = 1u32;
+    for sample in &mut pcm {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *sample = 0.5 * *sample + 0.05 * (x as f32 / u32::MAX as f32 - 0.5);
+    }
+    pcm
 }
 
 /// Two made-up pictures with pauses after them, in noise.
@@ -1757,6 +1860,51 @@ mod tests {
             }
             assert!(said.to_uppercase().contains("TEST"), "{reading:?}: {said}");
         }
+    }
+
+    #[test]
+    fn a_time_signal_says_how_far_the_clock_is_off() {
+        let rate = SampleRate::HZ_12K;
+        let reading = r#"{"kind":"time","dial_hz":10000000}"#;
+        let mut ear = Ear::new(&serde_json::from_str(reading).unwrap()).unwrap();
+        let utc = 1_800_000_000;
+        let audio = [test_time(utc, rate), test_time(utc + 60, rate)].concat();
+        // This clock is 300 ms ahead.
+        let mut at_ms = 1_000 * utc + 300;
+        let mut last = None;
+        for block in audio.chunks(600) {
+            at_ms += 50;
+            ear.push_at(block, rate, at_ms).unwrap();
+            last = ear
+                .take()
+                .into_iter()
+                .rfind(|h| matches!(h, Heard::TimeSecond { .. }))
+                .or(last);
+        }
+        let Some(Heard::TimeSecond {
+            station,
+            utc_ms,
+            ahead_ms,
+            second,
+            held,
+            ..
+        }) = last
+        else {
+            panic!("no seconds")
+        };
+        assert_eq!((station, second, held), ("WWV", Some(59), false));
+        assert_eq!(utc_ms, Some(1_000 * (utc + 119)));
+        assert!((ahead_ms.unwrap() - 300.0).abs() < 4.0, "{ahead_ms:?}");
+        // Another place starts over.
+        ear.change(&Reading::Time {
+            dial_hz: Some(5_000_000),
+        })
+        .unwrap();
+        ear.push_at(&audio[..36_000], rate, at_ms).unwrap();
+        assert!(!ear
+            .take()
+            .iter()
+            .any(|h| matches!(h, Heard::TimeSecond { .. })));
     }
 
     #[test]

@@ -17,6 +17,8 @@ import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } 
 import { StationsPanel } from "./StationsPanel.tsx"
 import { FrequencyPanel } from "./FrequencyPanel.tsx"
 import { dialText, placeAt, placesFor, planMode, PLAN_MODES, readPlan, rigMode, savePlan } from "./plan.ts"
+import { TimePanel } from "./TimePanel.tsx"
+import type { TimeSecond } from "./timesignal.ts"
 import { PicturePanel } from "./PicturePanel.tsx"
 import { isOpen, readShots, saveShots, takePicture, type Shot } from "./shots.ts"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
@@ -61,6 +63,8 @@ export function App({ backend }: { backend: Backend }) {
   }, [backend, stations])
   const [shots, setShots] = useState<Shot[]>([])
   const pictures = settings.mode === "sstv"
+  const time = settings.mode === "wwv"
+  const [second, setSecond] = useState<TimeSecond | null>(null)
   // Those of the last time, under what came since.
   useEffect(() => {
     if (backend.preview) return
@@ -136,6 +140,8 @@ export function App({ backend }: { backend: Backend }) {
         if (heard.type.startsWith("picture") || heard.type === "started" || heard.type === "ended") {
           setShots((all) => takePicture(all, heard, playing.current || testing.current ? null : dial.current, testing.current && !playing.current))
         }
+        if (heard.type === "time_second") return setSecond(heard)
+        if (heard.type === "no_ticks" || heard.type === "started" || heard.type === "ended") setSecond(null)
         if (heard.type === "station") return setStations((all) => hearStation(all, heard, playing.current || testing.current))
         if (heard.type === "recording") return setRecording(heard)
         if (heard.type === "recorded") {
@@ -189,7 +195,7 @@ export function App({ backend }: { backend: Backend }) {
   }, [backend])
 
   const source = JSON.stringify(file === null ? sourceOf(settings) : { kind: "file", path: file })
-  const reading = JSON.stringify(readingOf(settings, clockMs))
+  const reading = JSON.stringify(readingOf(settings, clockMs, time ? dial.current : null))
   const wanted = useRef(reading)
   useEffect(() => {
     if (!ready || !(settings.running || file !== null)) return
@@ -213,6 +219,7 @@ export function App({ backend }: { backend: Backend }) {
   useEffect(() => {
     if (wanted.current === reading) return
     wanted.current = reading
+    setSecond(null)
     if (ready) backend.readAs(JSON.parse(reading)).catch((e) => setProblem(String(e)))
   }, [backend, ready, reading])
   useEffect(() => {
@@ -419,7 +426,8 @@ export function App({ backend }: { backend: Backend }) {
           onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
         />
         {pictures && <PicturePanel shots={shots} onSave={savePicture} onDelete={(key) => setShots((all) => all.filter((s) => s.key !== key))} />}
-        {!pictures && <DecodeColumn decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
+        {time && <TimePanel second={second} live={file === null && settings.source !== "test"} clockMs={clockMs} onClock={moveClock} radio={settings.radio && radio?.connected && !radio.stale ? radio : null} running={settings.running || file !== null} backend={backend} onForget={() => setSecond(null)} />}
+        {!pictures && !time && <DecodeColumn decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
       </main>
       <Composer
         backend={sender} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}

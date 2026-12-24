@@ -150,6 +150,17 @@ cargo run -p fathomdigital-cli -- picture test.wav --mode robot-36
 
 In the window, choose **SSTV**. A picture is painted as it comes, and the newest twelve are kept. Lightness, contrast, sharpness, specks and inversion change only what is shown, saved and copied. The picture that came stays as it was.
 
+### WWV and WWVH
+
+`decode` and `listen` take `--mode wwv` for the time signals of NIST on 2.5, 5, 10, 15, 20 and 25 MHz. It is written from NIST Special Publication 250-67. Receive in AM, since the time code is a 100 Hz tone that a filter for speech takes away.
+
+```bash
+cargo run -p fathomdigital-cli -- listen --mode wwv
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/wwv.wav --mode wwv
+```
+
+It finds the ticks first, then the minute, and gives a time only when no other time explains the code nearly as well. That takes one to two minutes with a good signal. In the window, **Find the best frequency** tunes the station's radio to each place and stays on the strongest. The dial goes back when nothing is heard. The difference to this computer's clock can be used for FT8 and FT4. It includes the delay of the signal and of the sound card. FathomDigital never sets the computer's clock.
+
 ### POCSAG
 
 `decode` and `listen` take `--mode pocsag`, for amateur paging and other networks that you may receive. It is written from ITU-R Recommendation M.584-2. The speed, 512, 1200 or 2400 baud, and the polarity are found without a setting. FathomDigital only receives pages, and it keeps none.

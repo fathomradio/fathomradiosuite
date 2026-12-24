@@ -12,6 +12,8 @@ export type Reading =
   | { kind: "packet"; mode: string }
   | { kind: "pages" }
   | { kind: "pictures" }
+  /** Another place of the dial starts over. */
+  | { kind: "time"; dial_hz: number | null }
   | { kind: "periods"; mode: string; depth: Depth; clock_ms: number; /** Lowest tone of the signals to look closer at. */ focus_hz: number }
   | { kind: "broadcast"; mode: string; center_hz: number | null; reverse: boolean }
 
@@ -45,6 +47,12 @@ export type Heard =
   /** All of it once more, put straight. */
   | { type: "picture_done"; picture: number; rows: number; clock_ppm: number; off_hz: number; rgb: string }
   | { type: "picture_dropped"; picture: number }
+  /** A second of a time signal. Null is what is not known yet. */
+  | {
+      type: "time_second"; station: string; tick_db: number; /** The other station, when it is heard too. */ other_db: number | null; second: number | null; utc_ms: number | null
+      /** Counted on, since the code is not clear now. */ held: boolean; /** How far this computer's clock is ahead. */ ahead_ms: number | null; ut1_tenths: number | null; summer: boolean | null; leap: boolean | null
+    }
+  | { type: "no_ticks" }
   | { type: "gap"; samples: number }
   | { type: "retuned" }
   | { type: "dial"; hz: number | null }

@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 mod capture;
+mod clock;
 pub mod files;
 pub mod form;
 mod ft;
