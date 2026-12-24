@@ -12,7 +12,7 @@ use fathomdigital_core::forms::GeneralMessage;
 use fathomdigital_core::macros::Macros;
 use fathomdigital_core::store::Store;
 use fathomdigital_files::{Ask, Worker};
-use fathomdigital_modes::ft::exchange::{Reply, Station};
+use fathomdigital_modes::ft::exchange::{Contest, Reply, Station};
 use fathomdigital_server::compose::{Order, Sender};
 use fathomdigital_server::mail;
 use fathomdigital_server::radio::Radio;
@@ -86,6 +86,7 @@ fn listen(
     reading: Reading,
     gain_db: f32,
 ) -> Result<(), String> {
+    let reading = with_own_call(reading);
     let mut ears = ears.0.lock().unwrap_or_else(PoisonError::into_inner);
     *ears = None;
     if let Some(sharer) = &*sharing.0.lock().unwrap_or_else(PoisonError::into_inner) {
@@ -169,9 +170,18 @@ fn tune(
     }
 }
 
+/// `reading`, told whom an answer would name. Without a saved call it goes on
+/// as it is.
+fn with_own_call(reading: Reading) -> Reading {
+    let macros = macro_store().and_then(|store| store.read().map_err(|e| e.to_string()));
+    let station = macros.map(|macros| macros.station).unwrap_or_default();
+    reading.for_call(station.get("mycall").map(String::as_str))
+}
+
 /// Read something else in the same audio.
 #[tauri::command(async)]
 fn read_as(ears: State<'_, Ears>, reading: Reading) -> Result<(), String> {
+    let reading = with_own_call(reading);
     match &*ears.0.lock().unwrap_or_else(PoisonError::into_inner) {
         Some(receiver) => receiver.read(reading),
         None => Ok(()),
@@ -355,10 +365,15 @@ fn fill_macro(name: &str, given: BTreeMap<String, String>) -> Result<String, Str
 /// The FT8 or FT4 message that usually comes next: the answer to `heard`, or a
 /// CQ. This only makes text.
 #[tauri::command(async)]
-fn period_text(heard: Option<String>, snr_db: Option<f32>) -> Result<Reply, String> {
+fn period_text(
+    heard: Option<String>,
+    snr_db: Option<f32>,
+    contest: Option<Contest>,
+) -> Result<Reply, String> {
     let macros = macro_store()?.read()?;
     let mine = |field: &str| macros.station.get(field).map_or("", String::as_str);
-    let station = Station::new(mine("mycall"), mine("mygrid"))?;
+    let station =
+        Station::new(mine("mycall"), mine("mygrid"))?.in_contest(contest, mine("myexchange"));
     match heard {
         Some(heard) => station.reply(&heard, snr_db.unwrap_or(0.0)),
         None => station.cq().map(|text| Reply {

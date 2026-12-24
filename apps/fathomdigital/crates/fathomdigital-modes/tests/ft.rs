@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use fathomdigital_core::{ModeDecoder, ModeEncoder, SampleRate};
 use fathomdigital_modes::ft::decode::{Decode, Depth, PeriodDecoder};
+use fathomdigital_modes::ft::known::Expected;
 use fathomdigital_modes::ft::message::{pack, CallBook};
 use fathomdigital_modes::ft::{tones, waveform, FtDecoder, FtEncoder, FtMode, USUAL_HZ};
 
@@ -387,4 +388,80 @@ fn the_closer_look_reads_weaker_signals_at_the_chosen_place() {
         close += with.len();
     }
     assert!(close >= wide + 2, "{close} of 8, and {wide} without");
+}
+
+/// The texts read at the chosen place with `expected`, and whether each was
+/// assumed in part and read from two periods.
+fn near(decoder: &mut PeriodDecoder, audio: &[f32], start_s: i64) -> Vec<(String, bool, bool)> {
+    decoder.set_focus(Some(1_500.0));
+    decoder.set_start(Some(start_s * 1_000));
+    let found = decoder.decode(audio, RATE, &mut CallBook::default());
+    let found = found.into_iter().map(|d| (d.text, d.assumed, d.combined));
+    found.collect()
+}
+
+fn expecting(mine: &str, other: &str) -> PeriodDecoder {
+    let mut decoder = PeriodDecoder::new(FtMode::Ft8);
+    decoder.set_depth(Depth::Fast);
+    decoder.expect(&Expected {
+        mine: Some(mine.into()),
+        other: Some(other.into()),
+        contest: None,
+    });
+    decoder
+}
+
+#[test]
+fn what_is_known_of_a_contact_reads_weaker_answers_and_no_others() {
+    let mut read = [0, 0];
+    let mut assumed = 0;
+    for seed in 1..=6 {
+        for (text, snr) in [("K1ABC K1ABD FN42", -23.0), ("K1ABC K1ABD RR73", -23.0)] {
+            let audio = period(
+                FtMode::Ft8,
+                RATE,
+                1_700 + seed,
+                &[signal(text, snr, 1_500.0, 0.6)],
+            );
+            let mut plain = PeriodDecoder::new(FtMode::Ft8);
+            plain.set_depth(Depth::Fast);
+            for (n, decoder) in [plain, expecting("K1ABC", "K1ABD")].iter_mut().enumerate() {
+                for (found, known, _) in near(decoder, &audio, 0) {
+                    assert_eq!(found, text);
+                    assert!(n == 1 || !known);
+                    read[n] += 1;
+                    assumed += u32::from(known);
+                }
+            }
+            // Nothing of what these two expect is there.
+            for (mine, other) in [("W9XYZ", "K1ABD"), ("W9XYZ", "K1ABC")] {
+                for (found, known, _) in near(&mut expecting(mine, other), &audio, 0) {
+                    assert!(found == text && !known, "{mine} {other}: {found}");
+                }
+            }
+        }
+    }
+    assert!(read[1] >= read[0] + 3 && assumed >= 3, "{read:?} {assumed}");
+}
+
+#[test]
+fn a_message_sent_twice_is_read_from_both_periods() {
+    let (mut alone, mut both) = (0, 0);
+    for seed in 1..=8 {
+        let text = "K1ABD K1ABC FN31";
+        let sent = [signal(text, -22.0, 1_500.0, 0.6)];
+        let audio = [0, 1].map(|n| period(FtMode::Ft8, RATE, 2_100 + 50 * n + seed, &sent));
+        // At 0 s and 30 s the same station sends, and at 45 s it does not.
+        for (second, count) in [(30, &mut both), (45, &mut alone)] {
+            let mut decoder = PeriodDecoder::new(FtMode::Ft8);
+            decoder.set_depth(Depth::Fast);
+            near(&mut decoder, &audio[0], 0);
+            for (found, _, combined) in near(&mut decoder, &audio[1], second) {
+                assert_eq!(found, text);
+                assert!(second == 30 || !combined);
+                *count += 1;
+            }
+        }
+    }
+    assert!(both >= alone + 2, "{both} against {alone}");
 }

@@ -1,7 +1,7 @@
 // What the page keeps between visits, on this device only.
 
 import { GUIDES_S, SPEEDS } from "./raster.ts"
-import type { Depth, Order, Reading, Source, Turn } from "./api.ts"
+import type { Contest, Depth, Order, Reading, Source, Turn } from "./api.ts"
 import { isChart } from "./faxplan.ts"
 import { REGIONS, type Region } from "./plan.ts"
 import { AGES_MIN, type Units } from "./stations.ts"
@@ -38,6 +38,8 @@ export type Settings = {
   depth: Depth
   /** The periods to send in. */
   turn: Turn
+  /** What FT8 and FT4 exchange in place of a report. */
+  contest: Contest | null
   reverse: boolean
   running: boolean
   /** Null until the operator picks what feeds the radio. */
@@ -100,7 +102,7 @@ export type Before = { id: string; set: string; mode: string; running: boolean }
 
 export const DEFAULTS: Settings = {
   own: {}, sounds: {}, gainDb: 0,
-  source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", reverse: false, running: false,
+  source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", contest: null, reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, airScale: false, guideS: 0, stepHz: 1,
   pictureFolder: null,
@@ -129,6 +131,10 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
 
 export const DEPTHS: { id: Depth; name: string }[] = [
   { id: "fast", name: "Fast, for a slow computer" }, { id: "normal", name: "Normal" }, { id: "deep", name: "Deep, for the weakest FT8" },
+]
+
+export const CONTESTS: { id: Contest; name: string }[] = [
+  { id: "grid", name: "Grid contest" }, { id: "field_day", name: "Field Day" }, { id: "roundup", name: "Roundup" },
 ]
 
 /** Darkest and span choices for the waterfall, in decibels. */
@@ -228,6 +234,7 @@ export function parseSettings(raw: string | null): Settings {
     stream: addr("stream"),
     mode: isMode(v.mode) ? (v.mode as string) : DEFAULTS.mode,
     depth: DEPTHS.some((d) => d.id === v.depth) ? (v.depth as Depth) : DEFAULTS.depth,
+    contest: CONTESTS.some((c) => c.id === v.contest) ? (v.contest as Contest) : null,
     turn: v.turn === "even" || v.turn === "odd" ? v.turn : "next",
     running: v.running === true,
     rigctld: typeof v.rigctld === "string" && isLocal(v.rigctld) ? v.rigctld : null,
@@ -337,10 +344,10 @@ export function periodAt(mode: string, now: number, clockMs: number): { turn: "e
 export type FaxOrder = { order: number; start: { ioc: number; lpm: number } | null }
 export const NO_ORDER: FaxOrder = { order: 0, start: null }
 
-/** `clockMs` is not kept: a clock is set sooner or later. */
-export function readingOf(s: Settings, clockMs = 0, dialHz: number | null = null, fax: FaxOrder = NO_ORDER): Reading {
+/** `clockMs` is not kept: a clock is set sooner or later. `other` is the station the operator is answering. */
+export function readingOf(s: Settings, clockMs = 0, dialHz: number | null = null, fax: FaxOrder = NO_ORDER, other: string | null = null): Reading {
   if (s.mode === "find_psk" || s.mode === "find_rtty") return { kind: s.mode }
-  if (isPeriods(s.mode)) return { kind: "periods", mode: s.mode, depth: s.depth, clock_ms: clockMs, focus_hz: s.centerHz - PERIOD[s.mode]!.widthHz / 2, top_hz: s.topHz > 4000 ? s.topHz : null }
+  if (isPeriods(s.mode)) return { kind: "periods", mode: s.mode, depth: s.depth, clock_ms: clockMs, focus_hz: s.centerHz - PERIOD[s.mode]!.widthHz / 2, top_hz: s.topHz > 4000 ? s.topHz : null, expect: { other, contest: s.contest } }
   if (isBroadcast(s.mode)) return { kind: "broadcast", mode: s.mode, center_hz: Math.min(3800, Math.max(200, s.centerHz)), reverse: s.reverse }
   if (s.mode === "pocsag") return { kind: "pages" }
   if (s.mode === "sstv") return { kind: "pictures" }

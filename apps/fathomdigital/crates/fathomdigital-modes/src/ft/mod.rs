@@ -18,6 +18,7 @@ use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, ModeError, ModeI
 mod code;
 pub mod decode;
 pub mod exchange;
+pub mod known;
 pub mod message;
 pub mod periods;
 mod tables;

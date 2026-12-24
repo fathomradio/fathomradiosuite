@@ -122,7 +122,7 @@ function periodOf(state: Decodes, heard: Extract<Heard, { type: "period" }>): De
   const late = messages.map((m) => m.dt_s).sort((a, b) => a - b)
   const row = (m: Message, key: number): Row => ({
     key, signal: m.id, atMs, hz: m.freq_hz, snrDb: m.snr_db, dtS: m.dt_s, mode, text: m.text, kind: "text", open: false,
-    how: { quality: m.quality, early: m.early, subtracted: m.subtracted, guessed: m.guessed, focused: m.focused },
+    how: { quality: m.quality, early: m.early, subtracted: m.subtracted, guessed: m.guessed, focused: m.focused, assumed: m.assumed, combined: m.combined },
   })
   // What was told early stays where it is. The rest goes under it, above what was sent since.
   const ofPeriod = (r: Row) => r.atMs === atMs && r.dtS !== undefined
@@ -159,6 +159,8 @@ export function howText(how: How): { marks: string; words: string } {
     [how.early, "E", "Told before the period was over"],
     [how.subtracted, "S", "Read after stronger signals were taken out"],
     [how.focused, "F", "Read only by the closer look at the chosen place"],
+    [how.combined, "C", "Read by adding an earlier period with the same message"],
+    [how.assumed, "K", "Read with what is known of the contact, so part of it was assumed"],
     [how.guessed, "G", "The least certain bits were tried out, so compare it with what you expect"],
   ]
   const said = all.filter(([is]) => is)

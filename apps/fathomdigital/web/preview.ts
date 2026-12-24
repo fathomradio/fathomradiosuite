@@ -168,7 +168,7 @@ export function preview(): Backend {
           const before = Math.floor((Date.now() + reading.clock_ms) / length) - 1
           if (period !== before) {
             period = before
-            const messages = PERIODS[before % 2]!.map(([text, freq_hz, snr_db], n) => ({ id: id + n, text, freq_hz, snr_db, dt_s: 0.9 + 0.1 * n + (reading.kind === "periods" ? reading.clock_ms : 0) / 1000, quality: 0.9 - 0.25 * n, early: length === 15000 && n === 0, subtracted: n === 1, guessed: n === 2, focused: false }))
+            const messages = PERIODS[before % 2]!.map(([text, freq_hz, snr_db], n) => ({ id: id + n, text, freq_hz, snr_db, dt_s: 0.9 + 0.1 * n + (reading.kind === "periods" ? reading.clock_ms : 0) / 1000, quality: 0.9 - 0.25 * n, early: length === 15000 && n === 0, subtracted: n === 1, guessed: n === 2, focused: false, assumed: false, combined: false }))
             id += messages.length
             const all = { type: "period", mode: reading.mode, start_ms: before * length, width_hz: reading.mode === "ft8" ? 50 : 83, messages, left_out: false, early: false } as const
             if (reading.mode === "ft8") {
@@ -245,8 +245,8 @@ export function preview(): Backend {
       clearInterval(timer)
       hear({ type: "ended", why: null })
     },
-    async periodText(heard) {
-      if (!heard) return { to: "", text: "CQ N0CALL" }
+    async periodText(heard, contest) {
+      if (!heard) return { to: "", text: `CQ ${contest ? `${{ grid: "TEST", field_day: "FD", roundup: "RU" }[contest]} ` : ""}N0CALL` }
       const to = heard.text.replace("CQ TEST", "CQ").split(" ")[1]!
       return { to, text: `${to} N0CALL` }
     },

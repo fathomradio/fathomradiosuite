@@ -1,14 +1,17 @@
 //! How weak a signal is still read, how often noise is read as a message, and
 //! how long a period takes.
 //!
-//! `cargo run --release -p fathomdigital-modes --example ft_report -- [ft8|ft4] [fast|normal|deep] [periods] [weakest dB] [focus]`
+//! `cargo run --release -p fathomdigital-modes --example ft_report -- [ft8|ft4] [fast|normal|deep] [periods] [weakest dB] [focus|mine|both|twice|all]`
 //!
-//! `focus` counts one signal of the twelve, at the chosen place.
+//! Those after the last count one signal of the twelve, at the chosen place.
+//! `mine` knows the operator's call, `both` the other one as well, `twice` has
+//! heard the period before with the same signals, and `all` is the last two.
 
 use std::time::Instant;
 
 use fathomdigital_core::SampleRate;
 use fathomdigital_modes::ft::decode::{Depth, PeriodDecoder};
+use fathomdigital_modes::ft::known::Expected;
 use fathomdigital_modes::ft::message::{pack, CallBook};
 use fathomdigital_modes::ft::{tones, waveform, FtMode};
 
@@ -36,17 +39,17 @@ fn height(snr: f64) -> f64 {
     (2.0 * 10f64.powf(snr / 10.0) * 2_500.0 / (RATE / 2.0)).sqrt()
 }
 
-/// The audio, and the lowest tone of the sixth signal.
-fn period(mode: FtMode, noise: &mut Noise, signals: &[(String, f64)]) -> (Vec<f32>, f64) {
-    let mut chosen = 1_500.0;
+/// The audio of one period.
+fn period(
+    mode: FtMode,
+    noise: &mut Noise,
+    signals: &[(String, f64)],
+    places: &[(f64, f64)],
+) -> Vec<f32> {
     let len = f64::from(mode.period_ms()) / 1_000.0 * RATE;
     let mut audio: Vec<f64> = (0..len as usize).map(|_| noise.next()).collect();
-    for (n, (text, snr)) in signals.iter().enumerate() {
-        let base = 250.0 + (2_600.0 * n as f64 / signals.len() as f64) + 20.0 * noise.flat();
-        if n == 5 {
-            chosen = base;
-        }
-        let start = ((0.5 + 0.8 * (noise.flat() - 0.5)) * RATE) as usize;
+    for ((text, snr), &(base, start_s)) in signals.iter().zip(places) {
+        let start = (start_s * RATE) as usize;
         let sent = tones(mode, pack(text).unwrap());
         for (slot, s) in audio[start..]
             .iter_mut()
@@ -55,8 +58,16 @@ fn period(mode: FtMode, noise: &mut Noise, signals: &[(String, f64)]) -> (Vec<f3
             *slot += height(*snr) * f64::from(s);
         }
     }
-    let audio = audio.iter().map(|s| (s * 0.05) as f32).collect();
-    (audio, chosen)
+    audio.iter().map(|s| (s * 0.05) as f32).collect()
+}
+
+/// The lowest tone and the start of `count` signals.
+fn places(noise: &mut Noise, count: usize) -> Vec<(f64, f64)> {
+    let mut place = |n: usize| {
+        let base = 250.0 + (2_600.0 * n as f64 / count as f64) + 20.0 * noise.flat();
+        (base, 0.5 + 0.8 * (noise.flat() - 0.5))
+    };
+    (0..count).map(&mut place).collect()
 }
 
 fn main() {
@@ -74,12 +85,21 @@ fn main() {
     };
     let periods: usize = args.next().and_then(|n| n.parse().ok()).unwrap_or(10);
     let from: Option<i32> = args.next().and_then(|n| n.parse().ok());
-    let focus = args.next().is_some();
+    let chosen = args.next().unwrap_or_default();
+    let focus = !chosen.is_empty();
+    let call = |call: &str, when: &[&str]| when.contains(&chosen.as_str()).then(|| call.into());
+    let expected = Expected {
+        mine: call("K1ABC", &["mine", "both", "all"]),
+        other: call("K1ABD", &["both", "all"]),
+        contest: None,
+    };
+    let twice = matches!(chosen.as_str(), "twice" | "all");
     for mode in modes {
         println!("{}", mode.id());
         for &depth in &depths {
             let mut decoder = PeriodDecoder::new(mode);
             decoder.set_depth(depth);
+            decoder.expect(&expected);
             let mut noise = Noise(0x1234_5678_9abc_def1);
             let usual = if mode == FtMode::Ft8 { -23 } else { -20 };
             let weakest = from.unwrap_or(usual);
@@ -87,6 +107,9 @@ fn main() {
             let mut wrong = 0;
             let started = Instant::now();
             let mut done = 0;
+            // Every pair of periods is far from the one before.
+            let mut number = 0;
+            let length = i64::from(mode.period_ms());
             for snr in weakest..weakest + 6 {
                 let (mut read, mut sent, mut off) = (0, 0, 0.0);
                 for _ in 0..periods {
@@ -94,10 +117,18 @@ fn main() {
                     let signals: Vec<(String, f64)> = (0..12)
                         .map(|n| (format!("K1ABC K1ABD FN{n:02}"), f64::from(snr)))
                         .collect();
-                    let (audio, chosen) = period(mode, &mut noise, &signals);
+                    let places = places(&mut noise, signals.len());
                     // Not quite the place, as a hand would choose it.
-                    let near = chosen + 30.0 * (noise.flat() - 0.5);
+                    let near = places[5].0 + 30.0 * (noise.flat() - 0.5);
                     decoder.set_focus(focus.then_some(near));
+                    number += 100;
+                    if twice {
+                        let audio = period(mode, &mut noise, &signals, &places);
+                        decoder.set_start(Some((number - 2) * length));
+                        decoder.decode(&audio, SampleRate::HZ_12K, &mut CallBook::default());
+                    }
+                    let audio = period(mode, &mut noise, &signals, &places);
+                    decoder.set_start(twice.then_some(number * length));
                     let found =
                         decoder.decode(&audio, SampleRate::HZ_12K, &mut CallBook::default());
                     done += 1;
@@ -122,12 +153,16 @@ fn main() {
             }
             let each = started.elapsed().as_secs_f64() * 1_000.0 / f64::from(done);
             println!("\n    {wrong} wrong in {done} periods, {each:.0} ms each");
+            decoder.set_focus(focus.then_some(1_500.0));
             let noisy = Instant::now();
             let mut false_reads = Vec::new();
             for _ in 0..periods * 4 {
-                let (audio, _) = period(mode, &mut noise, &[]);
+                let audio = period(mode, &mut noise, &[], &[]);
+                number += 2;
+                decoder.set_start(twice.then_some(number * length));
                 for f in decoder.decode(&audio, SampleRate::HZ_12K, &mut CallBook::default()) {
-                    false_reads.push((f.text, f.quality));
+                    let how = (f.assumed, f.combined, f.guessed);
+                    false_reads.push((f.text, f.quality, how));
                 }
             }
             let each = noisy.elapsed().as_secs_f64() * 1_000.0 / (periods * 4) as f64;

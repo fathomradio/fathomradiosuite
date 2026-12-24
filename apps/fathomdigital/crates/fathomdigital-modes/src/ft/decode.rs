@@ -11,7 +11,8 @@ use fathomdigital_core::SampleRate;
 use fathomdigital_dsp::{map_parallel, Complex32, Transform, Transforms};
 
 use super::code::{Decoder, CODE_BITS};
-use super::message::{calls_in, unpack, CallBook};
+use super::known::{Expected, Known};
+use super::message::{calls_in, unpack, CallBook, MESSAGE_BITS};
 use super::wave::{shape, tones, FtMode, GROUP};
 
 /// Rate everything is worked out at. The samples are complex, so this holds
@@ -77,6 +78,7 @@ impl Depth {
             least_score: LEAST_SCORE,
             least_known: least_known(mode),
             flips: self.flips(mode),
+            closer: false,
         }
     }
 
@@ -114,6 +116,10 @@ pub struct Decode {
     pub guessed: bool,
     /// Read only by the closer look at the chosen place.
     pub focused: bool,
+    /// Part of it was assumed, from what is known of the contact.
+    pub assumed: bool,
+    /// Read only by adding an earlier period to this one.
+    pub combined: bool,
 }
 
 /// One search, and what it is content with.
@@ -127,6 +133,8 @@ struct Look {
     least_score: f32,
     least_known: f32,
     flips: Option<usize>,
+    /// At the chosen place: also try what is known and earlier periods.
+    closer: bool,
 }
 
 /// A place where a signal may be.
@@ -144,6 +152,26 @@ struct Read {
     start_s: f64,
     quality: f32,
     guessed: bool,
+    assumed: bool,
+    combined: bool,
+}
+
+/// A candidate that was not read, kept for the next period.
+#[derive(Clone, Debug)]
+struct Unread {
+    base_hz: f64,
+    start_s: f64,
+    /// How much its known tones stand out.
+    known: f32,
+    soft: Vec<[f32; CODE_BITS]>,
+}
+
+/// What was not read at the chosen place in one period.
+#[derive(Clone, Debug)]
+struct Earlier {
+    /// Number of the period since 1970.
+    period: i64,
+    unread: Vec<Unread>,
 }
 
 /// Reads whole periods of one mode.
@@ -153,6 +181,10 @@ pub struct PeriodDecoder {
     from_hz: f64,
     to_hz: f64,
     focus_hz: Option<f64>,
+    known: Vec<Known>,
+    /// The period that is read, by number since 1970.
+    period: Option<i64>,
+    earlier: Vec<Earlier>,
     plans: Transforms,
     code: Decoder,
 }
@@ -166,6 +198,9 @@ impl PeriodDecoder {
             from_hz: USUAL_HZ.0,
             to_hz: USUAL_HZ.1,
             focus_hz: None,
+            known: Vec::new(),
+            period: None,
+            earlier: Vec::new(),
             plans: Transforms::default(),
             code: Decoder::default(),
         }
@@ -197,6 +232,17 @@ impl PeriodDecoder {
         self.focus_hz = hz.filter(|hz| (0.0..=11_000.0).contains(hz));
     }
 
+    /// What a message at the chosen place is expected to hold.
+    pub fn expect(&mut self, expected: &Expected) {
+        self.known = expected.known();
+    }
+
+    /// When the period that is read next started, in milliseconds since 1970.
+    /// Without it no earlier period is added to it.
+    pub fn set_start(&mut self, start_ms: Option<i64>) {
+        self.period = start_ms.map(|ms| ms.div_euclid(i64::from(self.mode.period_ms())));
+    }
+
     /// Samples at [`RATE`] in the piece of audio that is worked on. It is a
     /// little longer than a period.
     fn len(&self) -> usize {
@@ -220,6 +266,7 @@ impl PeriodDecoder {
         let looks = self.depth.looks();
         let whole = self.depth.look(self.mode, self.from_hz, self.to_hz);
         let focus = self.focus_hz.map(|hz| self.focus(hz));
+        let mut unread = Vec::new();
         let mut enough = false;
         for number in 0..looks + 2 {
             // The last two are for the chosen place, the second of them after
@@ -236,11 +283,21 @@ impl PeriodDecoder {
             let slow = self.plans.plan(self.len() * SLOW / self.symbol(), true);
             let (shared, slow) = (&*self, &slow);
             let mut items = candidates;
-            let reads = map_parallel(&mut items, |c| shared.read(&spectrum, slow, *c, look));
+            let tried = map_parallel(&mut items, |c| shared.read(&spectrum, slow, *c, look));
             // A signal is often read from several places near it. The clearest
             // is the closest.
-            let mut reads: Vec<Read> = reads.into_iter().flatten().collect();
+            let mut reads = Vec::new();
+            for tried in tried {
+                match tried {
+                    Tried::Read(read) => reads.push(read),
+                    Tried::Unread(place) => unread.push(place),
+                    Tried::Nothing => {}
+                }
+            }
             reads.sort_by(|a, b| b.quality.total_cmp(&a.quality));
+            // One station sends one message a period, so one guess is enough.
+            let mut guess = found.iter().any(|(read, ..)| read.assumed);
+            reads.retain(|read| !read.assumed || !std::mem::replace(&mut guess, true));
             let before = found.len();
             for read in reads {
                 let known = |(old, ..): &(Read, f32, usize)| old.message == read.message;
@@ -264,6 +321,7 @@ impl PeriodDecoder {
             }
             enough = found.len() == before && number > 0;
         }
+        self.remember(unread);
         // Calls first, so that the order does not matter for the codes.
         let empty = CallBook::default();
         for (read, ..) in &found {
@@ -284,6 +342,8 @@ impl PeriodDecoder {
                     subtracted: (1..looks).contains(&number),
                     guessed: read.guessed,
                     focused: number >= looks,
+                    assumed: read.assumed,
+                    combined: read.combined,
                 })
             })
             .collect();
@@ -300,6 +360,7 @@ impl PeriodDecoder {
             least_score: 1.5,
             least_known: 0.7 * least_known(self.mode),
             flips: Depth::Deep.flips(self.mode),
+            closer: true,
         }
     }
 
@@ -447,13 +508,7 @@ impl PeriodDecoder {
     }
 
     /// Line a candidate up and try to read it.
-    fn read(
-        &self,
-        spectrum: &[Complex32],
-        slow: &Transform,
-        c: Candidate,
-        look: Look,
-    ) -> Option<Read> {
+    fn read(&self, spectrum: &[Complex32], slow: &Transform, c: Candidate, look: Look) -> Tried {
         let mode = self.mode;
         let piece = Piece::new(mode, spectrum, slow, c.base_hz);
         let (start, shift_hz) = piece.line_up(mode, (c.start_s * piece.rate).round() as i64);
@@ -462,37 +517,139 @@ impl PeriodDecoder {
             .sync()
             .iter()
             .flat_map(|&(at, known)| heard[at..].iter().zip(known));
-        if standing_out(mode, known) < look.least_known {
-            return None;
+        let known = standing_out(mode, known);
+        if known < look.least_known {
+            return Tried::Nothing;
         }
         let soft = soft_bits(mode, &heard);
         let read = |message: u128, least: f32, guessed: bool| {
             let quality = standing_out(mode, heard.iter().zip(&tones(mode, message)));
-            (quality >= least && unpack(message, &CallBook::default()).is_some()).then_some(Read {
+            let sound = quality >= least && unpack(message, &CallBook::default()).is_some();
+            sound.then_some(Read {
                 message,
                 base_hz: piece.base_hz + shift_hz,
                 start_s: start as f64 / piece.rate,
                 quality,
                 guessed,
+                assumed: false,
+                combined: false,
             })
         };
         let mut beliefs = Vec::with_capacity(soft.len());
         for soft in &soft {
             let (found, belief) = self.code.propagate(soft);
             if let Some(found) = found {
-                return read(mode.whiten(found.message), LEAST_CORRECTED, false);
+                return match read(mode.whiten(found.message), LEAST_CORRECTED, false) {
+                    Some(read) => Tried::Read(read),
+                    None => Tried::Nothing,
+                };
             }
             beliefs.push(belief);
         }
-        let flips = look.flips?;
+        let Some(flips) = look.flips else {
+            return Tried::Nothing;
+        };
         for soft in soft.iter().chain(&beliefs) {
             if let Some(found) = self.code.closest(soft, flips) {
                 if let Some(read) = read(mode.whiten(found.message), least_guessed(mode), true) {
-                    return Some(read);
+                    return Tried::Read(read);
                 }
             }
         }
-        None
+        if !look.closer {
+            return Tried::Nothing;
+        }
+        let here = Unread {
+            base_hz: piece.base_hz + shift_hz,
+            start_s: start as f64 / piece.rate,
+            known,
+            soft,
+        };
+        let mut best: Option<(f32, Read)> = None;
+        for known in &self.known {
+            for soft in &here.soft {
+                let Some(bits) = self.with_known(known, soft) else {
+                    continue;
+                };
+                let sent = tones(mode, bits);
+                // The tones of what was assumed speak for any message from
+                // that station, so only the others say whether it is this one.
+                let own = known.open_symbols(mode);
+                let own = own.iter().map(|&at| (&heard[at], &sent[at]));
+                let clear = standing_out(mode, own);
+                if clear < least_assumed(mode, known) || best.is_some_and(|(b, _)| b >= clear) {
+                    continue;
+                }
+                best = read(bits, 0.0, true).map(|read| (clear, read)).or(best);
+            }
+        }
+        if let Some((_, read)) = best {
+            return Tried::Read(Read {
+                assumed: true,
+                ..read
+            });
+        }
+        for old in self.same_turn().filter(|old| here.is_near(old)) {
+            for (now, old) in here.soft.iter().zip(&old.soft) {
+                let both = std::array::from_fn(|bit| now[bit] + old[bit]);
+                let found = self.code.propagate(&both).0;
+                let found = found.or_else(|| self.code.closest(&both, 1));
+                let read = found.and_then(|found| {
+                    read(
+                        mode.whiten(found.message),
+                        least_combined(mode),
+                        found.guessed,
+                    )
+                });
+                if let Some(read) = read {
+                    return Tried::Read(Read {
+                        combined: true,
+                        ..read
+                    });
+                }
+            }
+        }
+        Tried::Unread(here)
+    }
+
+    /// The message if `known` is right, before anything speaks for it.
+    fn with_known(&self, known: &Known, soft: &[f32; CODE_BITS]) -> Option<u128> {
+        let mode = self.mode;
+        if known.is_whole() {
+            return Some(known.bits);
+        }
+        let sure = 2.0 * soft.iter().fold(0.0f32, |top, s| top.max(s.abs()));
+        let sent = mode.whiten(known.bits);
+        let mut soft = *soft;
+        for (at, slot) in soft.iter_mut().take(MESSAGE_BITS as usize).enumerate() {
+            let place = MESSAGE_BITS as usize - 1 - at;
+            if known.mask >> place & 1 == 1 {
+                *slot = if sent >> place & 1 == 1 { sure } else { -sure };
+            }
+        }
+        let found = self.code.propagate(&soft).0;
+        let found = found.or_else(|| self.code.closest(&soft, 2))?;
+        let bits = mode.whiten(found.message);
+        ((bits ^ known.bits) & known.mask == 0).then_some(bits)
+    }
+
+    /// What was not read in the last periods in which the same station sent.
+    fn same_turn(&self) -> impl Iterator<Item = &Unread> {
+        let now = self.period.unwrap_or(i64::MIN);
+        let same = move |e: &&Earlier| matches!(now.checked_sub(e.period), Some(2 | 4));
+        self.earlier.iter().filter(same).flat_map(|e| &e.unread)
+    }
+
+    fn remember(&mut self, mut unread: Vec<Unread>) {
+        let Some(period) = self.period else {
+            self.earlier.clear();
+            return;
+        };
+        self.earlier
+            .retain(|e| (1..4).contains(&(period - e.period)));
+        unread.sort_by(|a, b| b.known.total_cmp(&a.known));
+        unread.truncate(KEPT_UNREAD);
+        self.earlier.push(Earlier { period, unread });
     }
 
     /// Take a signal that was read out of the audio. Gives its place more
@@ -601,6 +758,50 @@ impl PeriodDecoder {
             ..read
         };
         (read, mean)
+    }
+}
+
+/// What became of a candidate.
+enum Tried {
+    Read(Read),
+    Unread(Unread),
+    Nothing,
+}
+
+impl Unread {
+    /// The same signal may be at both places: a transmitter and a clock hold
+    /// that well from one minute to the next.
+    fn is_near(&self, other: &Self) -> bool {
+        (self.base_hz - other.base_hz).abs() < 2.0 && (self.start_s - other.start_s).abs() < 0.06
+    }
+}
+
+/// Candidates kept of a period, the clearest first.
+const KEPT_UNREAD: usize = 40;
+
+/// Least of [`standing_out`] for the part of a message that was not assumed.
+/// The more is known, the fewer messages noise has to choose from. A closing
+/// word has no check sum of its own left, so two calls that differ from the
+/// expected ones by one letter can still pass for them.
+fn least_assumed(mode: FtMode, known: &Known) -> f32 {
+    let of_ft8 = match known.mask.count_ones() {
+        MESSAGE_BITS => 0.12,
+        56.. => 0.14,
+        _ => 0.15,
+    };
+    of_ft8 * chance(mode)
+}
+
+/// Least for all of a message that was read from two periods.
+fn least_combined(mode: FtMode) -> f32 {
+    0.12 * chance(mode)
+}
+
+/// FT4 has half the tones, so noise looks half as much again like a message.
+fn chance(mode: FtMode) -> f32 {
+    match mode {
+        FtMode::Ft8 => 1.0,
+        FtMode::Ft4 => 1.5,
     }
 }
 

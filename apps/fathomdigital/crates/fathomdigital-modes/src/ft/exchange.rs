@@ -3,10 +3,41 @@
 //! This only suggests a text. The operator chooses the message it answers and
 //! sends each one, so nothing here makes a contact.
 
-use super::message::{pack, unpack, CallBook};
+use super::message::{is_grid, pack, unpack, CallBook};
 
-/// Words after CQ that ask for a contest exchange.
-const CONTESTS: [&str; 4] = ["TEST", "FD", "RU", "WW"];
+/// What is exchanged in place of a report. Tables 1 and 2 of the QEX article
+/// give these their own forms. Numbers with a six character grid, the form for
+/// European VHF contests, are left to be written by hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Contest {
+    /// The four character grid.
+    Grid,
+    /// Transmitters with their class, and the section: `2A CT`.
+    FieldDay,
+    /// A report, and the state, province or a number: `CT` or `0012`.
+    Roundup,
+}
+
+impl Contest {
+    /// The contest a CQ asks for.
+    fn of_cq(word: &str) -> Option<Self> {
+        match word {
+            "TEST" | "WW" => Some(Self::Grid),
+            "FD" => Some(Self::FieldDay),
+            "RU" => Some(Self::Roundup),
+            _ => None,
+        }
+    }
+
+    fn cq_word(self) -> &'static str {
+        match self {
+            Self::Grid => "TEST",
+            Self::FieldDay => "FD",
+            Self::Roundup => "RU",
+        }
+    }
+}
 
 /// An answer to a message.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -22,6 +53,10 @@ pub struct Station {
     call: String,
     /// The first four characters.
     grid: Option<String>,
+    /// The contest that is on, for a CQ and for what follows it.
+    contest: Option<Contest>,
+    /// What this station sends in it.
+    exchange: Option<String>,
 }
 
 impl Station {
@@ -37,9 +72,21 @@ impl Station {
         let station = Self {
             call,
             grid: (grid.len() == 4).then_some(grid),
+            contest: None,
+            exchange: None,
         };
         station.cq()?;
         Ok(station)
+    }
+
+    /// Take part in `contest`, if there is one, and send `exchange` in those
+    /// that ask for more than the grid.
+    #[must_use]
+    pub fn in_contest(mut self, contest: Option<Contest>, exchange: &str) -> Self {
+        let words: Vec<String> = exchange.split_whitespace().map(str::to_uppercase).collect();
+        self.contest = contest;
+        self.exchange = (!words.is_empty()).then(|| words.join(" "));
+        self
     }
 
     /// A call to anyone.
@@ -49,11 +96,37 @@ impl Station {
     /// The call cannot be sent.
     pub fn cq(&self) -> Result<String, String> {
         let grid = self.grid.as_deref().unwrap_or("");
+        let cq = match self.contest {
+            Some(contest) => format!("CQ {}", contest.cq_word()),
+            None => "CQ".into(),
+        };
         fits(&[
-            format!("CQ {} {grid}", self.call),
+            format!("{cq} {} {grid}", self.call),
+            format!("{cq} {}", self.call),
             format!("CQ {}", self.call),
         ])
         .ok_or_else(|| format!("{} is not a callsign these modes can send", self.call))
+    }
+
+    /// What this station sends in `contest` to one it hears at `snr_db`.
+    fn sends(&self, contest: Contest, snr_db: f32) -> Result<String, String> {
+        let own = self.exchange.as_deref();
+        match contest {
+            Contest::Grid => {
+                let grid = self.grid.clone();
+                grid.ok_or_else(|| "this contest needs your grid, so set it first".into())
+            }
+            Contest::FieldDay => own
+                .map(str::to_string)
+                .ok_or_else(|| "set your exchange first, such as 1D CT".into()),
+            Contest::Roundup => {
+                let own = own.ok_or("set your exchange first, such as CT or 0012")?;
+                // The form has 529 to 599. A step of 4 dB from -24 dB on
+                // spreads them over what these modes hear.
+                let strength = 2.0 + ((snr_db + 24.0) / 4.0).clamp(0.0, 7.0).round();
+                Ok(format!("5{strength}9 {own}"))
+            }
+        }
     }
 
     /// The usual answer to `heard`, which came in at `snr_db`.
@@ -76,15 +149,28 @@ impl Station {
                     && word.bytes().any(|b| b.is_ascii_digit())
                     && word.bytes().any(|b| b.is_ascii_uppercase())
             };
-            if words.get(1).is_some_and(|word| CONTESTS.contains(word)) {
-                return Err("this station wants a contest exchange, so write the answer".into());
-            }
             let first = words[1..].iter().find(|word| call(word));
             let to = plain(first.ok_or("this CQ has no callsign")?);
-            let grid = self.grid.as_deref().unwrap_or("");
-            return self.answer(to, &[grid, ""]);
+            let asked = words.get(1).and_then(|word| Contest::of_cq(word));
+            return match asked.or(self.contest) {
+                Some(contest) => self.answer(to, &[&self.sends(contest, snr_db)?]),
+                None => self.answer(to, &[self.grid.as_deref().unwrap_or(""), ""]),
+            };
         }
-        let [us, to, rest @ ..] = words.as_slice() else {
+        // Two stations at once: the contact with the first is over, and the
+        // second gets its report.
+        if let [first, "RR73;", second, from, _] = words.as_slice() {
+            return if plain(first) == self.call {
+                Err("this contact is complete".into())
+            } else if plain(second) == self.call {
+                self.answer(plain(from), &[&format!("R{report}")])
+            } else {
+                Err(format!("this message is not for {}", self.call))
+            };
+        }
+        // Thanks to the station before, and a new contact.
+        let words = words.strip_prefix(&["TU;"]).unwrap_or(&words);
+        let [us, to, rest @ ..] = words else {
             return Err("this is no message between two stations".into());
         };
         if plain(us) != self.call {
@@ -94,16 +180,29 @@ impl Station {
             let digits = word.strip_prefix(['+', '-']);
             digits.is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
         };
+        let to = plain(to);
         let next = match rest {
-            [] => report,
+            [] => match self.contest {
+                Some(contest) => self.sends(contest, snr_db)?,
+                None => report,
+            },
             ["RR73" | "RRR"] => "73".into(),
             ["73"] => return Err("this contact is complete".into()),
             [word] if number(word) => format!("R{report}"),
             [word] if word.strip_prefix('R').is_some_and(number) => "RR73".into(),
-            [grid] if grid.len() == 4 => report,
-            _ => return Err("this is no ordinary message, so write the answer".into()),
+            ["R", grid] if is_grid(grid, 4) => "RR73".into(),
+            [grid] if is_grid(grid, 4) => match self.contest {
+                Some(Contest::Grid) => format!("R {}", self.sends(Contest::Grid, snr_db)?),
+                Some(contest) => self.sends(contest, snr_db)?,
+                None => report,
+            },
+            rest => match form_of(&to, &self.call, rest) {
+                Some((_, true)) => "RR73".into(),
+                Some((contest, false)) => format!("R {}", self.sends(contest, snr_db)?),
+                None => return Err("this is no ordinary message, so write the answer".into()),
+            },
         };
-        self.answer(plain(to), &[&next])
+        self.answer(to, &[&next])
     }
 
     /// `to`, this call and the first of `ends` that can be sent. A call that
@@ -122,9 +221,25 @@ impl Station {
             .collect();
         match fits(&tries) {
             Some(text) => Ok(Reply { to, text }),
+            // An exchange that has no form is the likelier reason.
+            None if ends.iter().any(|end| end.contains(' ')) => Err(format!(
+                "{} is not an exchange these modes can send",
+                ends.join(" ")
+            )),
             None => Err(format!("{to} and {me} do not fit in one message")),
         }
     }
+}
+
+/// The contest whose form `rest` has, and whether it confirms an exchange.
+fn form_of(to: &str, from: &str, rest: &[&str]) -> Option<(Contest, bool)> {
+    let bits = pack(&format!("{to} {from} {}", rest.join(" "))).ok()?;
+    let contest = match (bits & 0b111, bits >> 3 & 0b111) {
+        (0, 3 | 4) => Contest::FieldDay,
+        (3, _) => Contest::Roundup,
+        _ => return None,
+    };
+    Some((contest, rest.first() == Some(&"R")))
 }
 
 /// The first text that has a form of its own and comes back as it is.
@@ -210,9 +325,13 @@ mod tests {
         let me = Station::new("K1ABC", "FN31").unwrap();
         for (heard, why) in [
             ("K1ABD N0CALL -10", "not for K1ABC"),
-            ("CQ TEST K1ABD FN42", "contest"),
+            ("CQ FD K1ABD FN42", "set your exchange"),
+            ("CQ RU K1ABD FN42", "set your exchange"),
+            ("K1ABC RR73; K1ABD <N0CALL> -08", "complete"),
+            ("K1ABD RR73; K1ABD <N0CALL> -08", "not for K1ABC"),
             ("K1ABC <...> -10", "in full"),
-            ("K1ABC K1ABD R 17B EMA", "write the answer"),
+            ("K1ABC K1ABD HELLO", "write the answer"),
+            ("K1ABC K1ABD 17B EMA", "set your exchange"),
             ("HELLO", "between two"),
             ("CQ", "no callsign"),
             ("", "between two"),
@@ -222,5 +341,89 @@ mod tests {
         }
         assert!(Station::new(" ", "").unwrap_err().contains("set your"));
         assert!(Station::new("HELLO", "").is_err());
+    }
+
+    /// Two stations in turn, from the CQ of the first to its last word.
+    fn contact(one: &Station, other: &Station) -> Vec<String> {
+        let mut said = vec![one.cq().unwrap()];
+        for from in [other, one, other, one, other] {
+            match from.reply(said.last().unwrap(), -4.0) {
+                Ok(reply) => said.push(reply.text),
+                Err(_) => break,
+            }
+        }
+        said
+    }
+
+    #[test]
+    fn a_contest_contact_uses_the_form_of_the_contest() {
+        let one = Station::new("K1ABC", "FN31").unwrap();
+        let other = Station::new("K1ABD", "FN42").unwrap();
+        for (contest, mine, theirs, expected) in [
+            (
+                Contest::Grid,
+                "",
+                "",
+                [
+                    "CQ TEST K1ABC FN31",
+                    "K1ABC K1ABD FN42",
+                    "K1ABD K1ABC R FN31",
+                    "K1ABC K1ABD RR73",
+                ],
+            ),
+            (
+                Contest::FieldDay,
+                "2a ct",
+                "17B EMA",
+                [
+                    "CQ FD K1ABC FN31",
+                    "K1ABC K1ABD 17B EMA",
+                    "K1ABD K1ABC R 2A CT",
+                    "K1ABC K1ABD RR73",
+                ],
+            ),
+            (
+                Contest::Roundup,
+                "CT",
+                "0012",
+                [
+                    "CQ RU K1ABC FN31",
+                    "K1ABC K1ABD 579 0012",
+                    "K1ABD K1ABC R 579 CT",
+                    "K1ABC K1ABD RR73",
+                ],
+            ),
+        ] {
+            let one = one.clone().in_contest(Some(contest), mine);
+            // The one that answers follows the CQ, whatever is set there.
+            let said = contact(&one, &other.clone().in_contest(None, theirs));
+            assert_eq!(said[..4], expected, "{contest:?}");
+        }
+    }
+
+    #[test]
+    fn a_contest_exchange_that_has_no_form_is_refused() {
+        let me = Station::new("K1ABC", "").unwrap();
+        for (contest, own, why) in [
+            (Contest::Grid, "", "your grid"),
+            (Contest::FieldDay, "2A NOWHERE", "not an exchange"),
+            (Contest::Roundup, "CONNECTICUT", "not an exchange"),
+        ] {
+            let got = me.clone().in_contest(Some(contest), own);
+            let got = got.reply("CQ K1ABD FN42", 0.0).unwrap_err();
+            assert!(got.contains(why), "{contest:?}: {got}");
+        }
+        let thanks = me.in_contest(None, "CT");
+        let reply = thanks.reply("TU; K1ABC K1ABD 559 0007", 20.0).unwrap();
+        assert_eq!(reply.text, "K1ABD K1ABC R 599 CT");
+    }
+
+    #[test]
+    fn the_second_call_of_an_expedition_message_gets_its_answer() {
+        let me = Station::new("K1ABD", "FN42").unwrap();
+        let reply = me.reply("K1ABC RR73; K1ABD <PJ4/N0CALL> -08", -12.0);
+        let reply = reply.unwrap();
+        assert_eq!(reply.to, "PJ4/N0CALL");
+        assert_eq!(reply.text, "<PJ4/N0CALL> K1ABD R-12");
     }
 }

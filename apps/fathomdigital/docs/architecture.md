@@ -149,8 +149,22 @@ FT8 and FT4 are read a period at a time. `Periods` cuts live audio on the UTC cl
 4. Refuse a message that passes the check sum but whose tones do not stand out. One word in 16,000 passes by chance.
 5. Take each signal out of the audio, following its fading, and look again, up to three times.
 6. Look once more within 25 Hz of the chosen place with more candidates and the settings of `deep`. In simulated noise this lifts `fast` from 27 to 68 % of the FT8 messages read at −21 dB there, and from 70 to 92 % at −20 dB. It adds about 0.15 s to a period. `normal` and `deep` gain little.
+7. There, try what is known as well (`Expected`). The operator's own call and the kind of message are 32 bits of 77, and with the station being answered 61. The closing words `RR73`, `73` and `RRR` are then known in full. In a contest the exchange has its own form. The tones of what was assumed say nothing about the rest, so only the other tones count, and one such message is accepted in a period.
+8. There, add the soft bits of a signal to those of the same place one or two turns before, for a message that is sent again. The check sum and the tones have to be right as usual.
 
-In simulated white noise half of the messages are read at −21.3 dB (FT8) and −17.5 dB (FT4), against −20.8 and −17.5 dB in the article. A period with 12 weak signals takes about 0.4 s for FT8 and 0.3 s for FT4 on four x86_64 cores. `cargo run --release -p fathomdigital-modes --example ft_report` measures this. `fast` needs about 0.7 dB more. FT8 may start up to 2.4 s late in a file, and FT4 1 s. Only our own encoder has been used, so another program, off-air signals and Raspberry Pi 5 are not tested.
+In simulated white noise half of the messages are read at −21.3 dB (FT8) and −17.5 dB (FT4), against −20.8 and −17.5 dB in the article. A period with 12 weak signals takes about 0.4 s for FT8 and 0.3 s for FT4 on four x86_64 cores. `cargo run --release -p fathomdigital-modes --example ft_report` measures this.
+
+What is known helps at the chosen place, in simulated white noise with `normal`:
+
+| Half are read at | FT8 | FT4 |
+| --- | ---: | ---: |
+| Nothing known | −21.4 dB | −17.6 dB |
+| Own call known | −21.9 dB | −18.0 dB |
+| Both calls known | −23.1 dB | −19.0 dB |
+| The same message a turn before | −22.2 dB | −18.5 dB |
+| Both calls, and a turn before | −23.4 dB | −19.3 dB |
+
+Each number comes from 16 to 40 periods at each level, so it can be off by a few tenths. Wrong messages stay rare: with all of it known, 2 in 240 FT8 periods with a signal and none in 160 of noise, and for FT4 2 in 96 and none in 64. A closing word has no check sum of its own left, so a station whose call differs by one letter can still pass for the one expected. `fast` needs about 0.7 dB more. FT8 may start up to 2.4 s late in a file, and FT4 1 s. Only our own encoder has been used, so signals of another program, off-air signals and Raspberry Pi 5 are not tested.
 
 `ax25_fcs` is the ISO-HDLC CRC used by AX.25, little-endian on the wire. A frame that already carries its FCS checks as `0x0F47`.
 

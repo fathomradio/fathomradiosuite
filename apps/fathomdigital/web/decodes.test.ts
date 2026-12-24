@@ -8,7 +8,7 @@ const signal = (id: number, center_hz: number): Heard => ({ type: "signal", id, 
 const text = (id: number, value: string, at_ms = 0): Heard => ({ type: "text", id, text: value, at_ms })
 const all = (heard: Heard[], from: Decodes = EMPTY) => heard.reduce((s, h) => hear(s, h, 5), from)
 
-const HOW = { quality: 0.5, early: false, subtracted: false, guessed: false, focused: false }
+const HOW = { quality: 0.5, early: false, subtracted: false, guessed: false, focused: false, assumed: false, combined: false }
 
 test("signals that talk at the same time keep their own lines", () => {
   const s = all([signal(1, 820), signal(2, 1240), text(1, "CQ de "), text(2, "hello"), text(1, "N0CALL\r\n\r\nFN31"), text(2, " there")])

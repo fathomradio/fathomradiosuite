@@ -13,7 +13,7 @@ use crate::packet::now_ms;
 
 pub const USAGE: &str = "\
 usage: fathomdigital macro list
-       fathomdigital macro set mycall|mygrid|myname VALUE
+       fathomdigital macro set mycall|mygrid|myname|myexchange VALUE
        fathomdigital macro save NAME TEXT
        fathomdigital macro remove NAME
        fathomdigital macro show NAME [--with FIELD=VALUE]...

@@ -209,7 +209,7 @@ fn bracketed(word: &str) -> Option<&str> {
     looks_like_call(call).then_some(call)
 }
 
-fn is_grid(word: &str, len: usize) -> bool {
+pub(super) fn is_grid(word: &str, len: usize) -> bool {
     let class = |(at, c): (usize, u8)| match at {
         0 | 1 => (b'A'..=b'R').contains(&c),
         2 | 3 => c.is_ascii_digit(),

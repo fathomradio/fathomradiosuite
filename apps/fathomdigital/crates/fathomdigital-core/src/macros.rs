@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// Fields that stay the same from contact to contact, and can be saved.
-pub const STATION_FIELDS: [&str; 3] = ["mycall", "mygrid", "myname"];
+pub const STATION_FIELDS: [&str; 4] = ["mycall", "mygrid", "myname", "myexchange"];
 /// Fields that belong to one contact. They are never saved, so one contact's
 /// details cannot be sent to the next.
 pub const CONTACT_FIELDS: [&str; 4] = ["call", "grid", "name", "report"];
@@ -22,10 +22,10 @@ pub enum MacroError {
     #[error("there is no macro {0}")]
     Unknown(String),
     #[error(
-        "{{{0}}} is not a field; use mycall, mygrid, myname, call, grid, name, report or time"
+        "{{{0}}} is not a field; use mycall, mygrid, myname, myexchange, call, grid, name, report or time"
     )]
     Field(String),
-    #[error("{0} is not a saved station field; use mycall, mygrid or myname")]
+    #[error("{0} is not a saved station field; use mycall, mygrid, myname or myexchange")]
     Station(String),
     #[error("a {{ has no matching }}")]
     Brace,

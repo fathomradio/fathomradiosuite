@@ -18,13 +18,16 @@ export type Reading =
   | { kind: "fax"; order: number; start: { ioc: number; lpm: number } | null }
   /** Another place of the dial starts over. */
   | { kind: "time"; dial_hz: number | null }
-  | { kind: "periods"; mode: string; depth: Depth; clock_ms: number; /** Lowest tone of the signals to look closer at. */ focus_hz: number; /** How far up to look, for a wide receiver. */ top_hz: number | null }
+  | { kind: "periods"; mode: string; depth: Depth; clock_ms: number; /** Lowest tone of the signals to look closer at. */ focus_hz: number; /** How far up to look, for a wide receiver. */ top_hz: number | null; /** Whom a message there is expected to name. The desktop app adds the operator's own call. */ expect: { other: string | null; contest: Contest | null } }
   | { kind: "broadcast"; mode: string; center_hz: number | null; reverse: boolean }
+
+/** What is exchanged in place of a report in FT8 and FT4. */
+export type Contest = "grid" | "field_day" | "roundup"
 
 export type Depth = "fast" | "normal" | "deep"
 
 /** How a message was read. `quality` is how clearly its tones stand out, from 0 to 1. */
-export type How = { quality: number; early: boolean; subtracted: boolean; guessed: boolean; focused: boolean }
+export type How = { quality: number; early: boolean; subtracted: boolean; guessed: boolean; focused: boolean; assumed: boolean; combined: boolean }
 /** One message of a period. `dt_s` is how much later than usual it started. */
 export type Message = How & { id: number; text: string; snr_db: number; dt_s: number; freq_hz: number }
 
@@ -214,7 +217,7 @@ export interface Backend {
   macros(change: MacroChange | null): Promise<Macros>
   fillMacro(name: string, given: Record<string, string>): Promise<string>
   /** The usual FT8 or FT4 answer to a message, or a CQ. Only text. */
-  periodText(heard: { text: string; snrDb: number } | null): Promise<{ to: string; text: string }>
+  periodText(heard: { text: string; snrDb: number } | null, contest: Contest | null): Promise<{ to: string; text: string }>
   /** What a receiver makes of a picture through noise. Nothing is sent. */
   rehearse(mode: string, rgb: string): Promise<string>
   /** An ICS 213 general message as text. */
@@ -264,7 +267,7 @@ export async function connect(): Promise<Backend> {
     stopSending: () => invoke("stop_sending"),
     macros: (change) => invoke("macros", { change }),
     fillMacro: (name, given) => invoke("fill_macro", { name, given }),
-    periodText: (heard) => invoke("period_text", { heard: heard?.text ?? null, snrDb: heard?.snrDb ?? null }),
+    periodText: (heard, contest) => invoke("period_text", { heard: heard?.text ?? null, snrDb: heard?.snrDb ?? null, contest }),
     rehearse: (mode, rgb) => invoke("rehearse", { mode, rgb }),
     formText: (fields) => invoke("form_text", { fields }),
     mail: (ask) => invoke("mail", { ask }),

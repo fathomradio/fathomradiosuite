@@ -271,7 +271,9 @@ export function App({ backend }: { backend: Backend }) {
   }, [backend])
 
   const source = JSON.stringify(file === null ? sourceOf(settings) : { kind: "file", path: file })
-  const reading = JSON.stringify(readingOf(settings, clockMs, time ? dial.current : null, order))
+  // The text that was made for the box, and whom it is for.
+  const [draft, setDraft] = useState<{ to: string; text: string } | null>(null)
+  const reading = JSON.stringify(readingOf(settings, clockMs, time ? dial.current : null, order, draft?.to || null))
   const wanted = useRef(reading)
   const gain = useRef(settings.gainDb)
   useEffect(() => {
@@ -348,10 +350,9 @@ export function App({ backend }: { backend: Backend }) {
   }, [pinned, decodes.signals])
   const moveClock = (ms: number) => setClockMs(Math.round(Math.max(-MAX_CLOCK_MS, Math.min(MAX_CLOCK_MS, ms))))
   // The answer to a message, in the other station's silent periods.
-  const [draft, setDraft] = useState<{ to: string; text: string } | null>(null)
   const answer = async (row: Row | null) => {
     try {
-      const reply = await backend.periodText(row && { text: row.text, snrDb: row.snrDb ?? 0 })
+      const reply = await backend.periodText(row && { text: row.text, snrDb: row.snrDb ?? 0 }, settings.contest)
       setDraft(reply)
       setProblem(null)
       if (row) change({ turn: otherTurn(row.mode, row.atMs) })
@@ -565,7 +566,7 @@ export function App({ backend }: { backend: Backend }) {
       </main>
       <Composer
         backend={sender} pictures={pictures} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
-        periods={periods ? { turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
+        periods={periods ? { contest: settings.contest, onContest: (contest) => change({ contest }), turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
         progress={progress} now={now} onProblem={setProblem}
       />
       {open === "frequency" && (

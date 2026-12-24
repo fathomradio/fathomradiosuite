@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react"
 import { Button, cn } from "@fathom/ui"
 
-import type { Backend, MacroChange, Macros, Order, Turn } from "./api.ts"
+import type { Backend, Contest, MacroChange, Macros, Order, Turn } from "./api.ts"
 import { FIELD, Layer } from "./Layer.tsx"
+import { CONTESTS } from "./settings.ts"
 
 export type Progress = { seconds: number; endsAt: number; through: string } | { startsAt: number } | "asking" | null
 
 const CONTACT = [["call", "Call"], ["report", "Report"], ["name", "Name"], ["grid", "Grid"]] as const
-const STATION = [["mycall", "My callsign"], ["mygrid", "My grid"], ["myname", "My name"]] as const
+const STATION = [["mycall", "My callsign"], ["mygrid", "My grid"], ["myname", "My name"], ["myexchange", "My contest exchange"]] as const
 
 /** The row at the bottom. Its Send button is the only thing in the window that sends text. */
 export function Composer({ backend, pictures, whyNot, orderOf, periods, progress, now, onProblem }: {
@@ -17,7 +18,7 @@ export function Composer({ backend, pictures, whyNot, orderOf, periods, progress
   whyNot: (text: string) => string | null
   orderOf: (text: string) => Order | null
   /** For FT8 and FT4: the periods to send in, and a message to start from. */
-  periods: { turn: Turn; onTurn: (turn: Turn) => void; draft: { to: string; text: string } | null; onCq: () => void } | null
+  periods: { contest: Contest | null; onContest: (contest: Contest | null) => void; turn: Turn; onTurn: (turn: Turn) => void; draft: { to: string; text: string } | null; onCq: () => void } | null
   progress: Progress
   now: number
   onProblem: (why: string) => void
@@ -81,6 +82,13 @@ export function Composer({ backend, pictures, whyNot, orderOf, periods, progress
             <option value="next">Next period</option>
             <option value="even">Even periods</option>
             <option value="odd">Odd periods</option>
+          </select>
+          <select
+            aria-label="Exchange" title="For your own CQ and the answers to it. The answer to another station's contest CQ follows that CQ." className={cn(FIELD, "w-36")}
+            value={periods.contest ?? ""} onChange={(e) => periods.onContest((e.target.value || null) as Contest | null)}
+          >
+            <option value="">Usual exchange</option>
+            {CONTESTS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </>
       ) : (
@@ -162,6 +170,7 @@ function MessagesPanel({ macros, onChange }: { macros: Macros; onChange: (change
             />
           </label>
         ))}
+        <p className="text-xs text-muted">The contest exchange is for FT8 and FT4: 2A CT for Field Day, CT or 0012 for a roundup. Change a number after each contact.</p>
       </section>
       <form
         className="flex flex-col gap-2 border-t border-line pt-4 text-sm"
@@ -176,7 +185,7 @@ function MessagesPanel({ macros, onChange }: { macros: Macros; onChange: (change
         <h3 className="font-medium">{name.trim() in macros.texts ? `Change ${name.trim()}` : "New message"}</h3>
         <input aria-label="Message name" placeholder="Name" maxLength={32} className={FIELD} value={name} onChange={(e) => setName(e.target.value)} />
         <textarea aria-label="Message text" placeholder="CQ CQ de {mycall} {mycall} k" rows={3} maxLength={1000} spellCheck={false} className={cn(FIELD, "h-auto py-2 font-mono")} value={text} onChange={(e) => setText(e.target.value)} />
-        <p className="text-xs text-muted">Fields: {"{mycall} {mygrid} {myname} {call} {grid} {name} {report} {time}"}. A message goes into the text box. Nothing is sent until you press Send.</p>
+        <p className="text-xs text-muted">Fields: {"{mycall} {mygrid} {myname} {myexchange} {call} {grid} {name} {report} {time}"}. A message goes into the text box. Nothing is sent until you press Send.</p>
         <Button type="submit" size="sm" className="self-start" disabled={!name.trim() || !text.trim()}>Save</Button>
         {problem && <p role="alert" className="text-amber">{problem}</p>}
       </form>

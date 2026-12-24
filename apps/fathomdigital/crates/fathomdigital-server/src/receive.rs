@@ -15,6 +15,7 @@ use fathomdigital_audio::{open_input, samples_for, SpscRing};
 use fathomdigital_core::{quantize_db, ModeDecoder, ModeEncoder, ModeError, SampleRate};
 use fathomdigital_dsp::{power_db, Spectrum};
 use fathomdigital_modes::ft::decode::Depth;
+use fathomdigital_modes::ft::known::Expected;
 use fathomdigital_modes::ft::{FtEncoder, FtMode};
 use fathomdigital_modes::navtex::{self, NavtexReceiver};
 use fathomdigital_modes::packet::audio::PacketDemodulator;
@@ -120,6 +121,9 @@ pub enum Reading {
         /// How far up to look, for a receiver wider than the usual 4 kHz.
         #[serde(default)]
         top_hz: Option<f64>,
+        /// Whom a message at that place is expected to name.
+        #[serde(default)]
+        expect: Expected,
     },
     /// POCSAG pages at any speed. There is no way to send them.
     Pages,
@@ -150,6 +154,17 @@ pub enum Reading {
     },
 }
 
+impl Reading {
+    /// The operator's own call, for messages that are expected to name it.
+    #[must_use]
+    pub fn for_call(mut self, call: Option<&str>) -> Self {
+        if let Self::Periods { expect, .. } = &mut self {
+            expect.mine = call.map(str::to_string);
+        }
+        self
+    }
+}
+
 /// A message told early is the same one when it is this near.
 const SAME_PLACE_HZ: f32 = 10.0;
 
@@ -175,6 +190,10 @@ pub struct Message {
     pub guessed: bool,
     /// Read only by the closer look at the chosen place.
     pub focused: bool,
+    /// Part of it was assumed, from what is known of the contact.
+    pub assumed: bool,
+    /// Read only by adding an earlier period to this one.
+    pub combined: bool,
 }
 
 /// What the receiver has to say.
@@ -468,6 +487,7 @@ impl Ear {
                 clock_ms,
                 focus_hz,
                 top_hz,
+                expect,
             },
         ) = (&mut self.reader, reading)
         {
@@ -475,6 +495,7 @@ impl Ear {
             if ft.id() == mode && clock == clock_ms && Depth::named(depth) == Some(*looks) {
                 self.top_hz = top_of(*top_hz)?;
                 periods.set_focus(*focus_hz);
+                periods.expect(expect.clone());
                 periods.set_top(top_hz.unwrap_or(0.0));
                 return Ok(());
             }
@@ -636,6 +657,8 @@ impl Ear {
                             subtracted: decode.subtracted,
                             guessed: decode.guessed,
                             focused: decode.focused,
+                            assumed: decode.assumed,
+                            combined: decode.combined,
                         });
                     }
                     // What was told stays told.
@@ -845,6 +868,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
             clock_ms,
             focus_hz,
             top_hz,
+            expect,
         } => {
             let ft = ft_mode(mode).ok_or_else(|| format!("{mode} has no periods"))?;
             let depth = Depth::named(depth).ok_or("the depth is fast, normal or deep")?;
@@ -854,6 +878,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
             let mut periods = PeriodReader::new(ft, depth, true);
             periods.set_early(true);
             periods.set_focus(*focus_hz);
+            periods.expect(expect.clone());
             top_of(*top_hz)?;
             periods.set_top(top_hz.unwrap_or(0.0));
             Reader::Periods(ft, *clock_ms, depth, periods)
@@ -2018,6 +2043,7 @@ mod tests {
             clock_ms: 0,
             focus_hz: None,
             top_hz: None,
+            expect: Expected::default(),
         };
         let (_receiver, news) = start(Source::File { path: path.clone() }, &reading);
         let all = until(&news, |h| matches!(h, Heard::Ended { .. }));
@@ -2350,6 +2376,7 @@ mod tests {
                 clock_ms,
                 focus_hz: Some(1_000.0),
                 top_hz: None,
+                expect: Expected::default(),
             };
             assert!(Ear::new(&reading(60_000)).is_err());
             let mut ear = Ear::new(&reading(clock_ms)).unwrap();
@@ -2398,9 +2425,15 @@ mod tests {
                 ids.push(messages.iter().map(|m| m.id).collect::<Vec<_>>());
             }
             assert_eq!(ids, [[1, 2, 3], [4, 5, 6]]);
-            // Another place to look closer at changes nothing else.
-            let mut near = reading(clock_ms);
-            if let Reading::Periods { focus_hz, .. } = &mut near {
+            // Another place to look closer at, or another station there,
+            // changes nothing else.
+            let mut near = reading(clock_ms).for_call(Some("K1ABC"));
+            if let Reading::Periods {
+                focus_hz, expect, ..
+            } = &mut near
+            {
+                assert_eq!(expect.mine.as_deref(), Some("K1ABC"));
+                expect.other = Some("K1ABD".into());
                 *focus_hz = Some(2_000.0);
             }
             ear.change(&near).unwrap();
@@ -2412,6 +2445,7 @@ mod tests {
                 clock_ms,
                 focus_hz: None,
                 top_hz: Some(hz),
+                expect: Expected::default(),
             };
             ear.change(&up_to(9_000.0)).unwrap();
             assert!(ear.take().is_empty());

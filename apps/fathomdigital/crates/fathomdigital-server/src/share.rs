@@ -289,6 +289,8 @@ mod tests {
             subtracted: false,
             guessed: false,
             focused: false,
+            assumed: false,
+            combined: false,
         };
         Heard::Period {
             mode: "ft8".into(),

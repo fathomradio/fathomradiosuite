@@ -229,7 +229,11 @@ cargo run -p fathomdigital-cli -- send "K1ABC K1ABD -07" --mode ft8 --turn odd -
 
 A contact needs an operator. The program writes the usual answer when you click a message, and picks the periods in which the other station listens. It sends only when you press Send, once for each press. It never answers, repeats or goes on by itself.
 
-In the desktop window, choose FT8 or FT4 under **Mode**. Messages are listed period by period, and the last period's are marked on the waterfall. Click the waterfall to choose where you send. Your callsign and grid come from **Messages**. FT8 is read twice: strong messages show about two seconds before the period ends, and the rest follows below them. Once everything is read, the window looks closer within 25 Hz of the place you chose, whatever the search is set to. Letters after a message tell how it was read, and pointing at them explains them: **E** told early, **S** read after stronger signals were taken out, **F** found only by the closer look, **G** the least certain bits were tried out. Compare a message marked G with what you expect before you trust it. Text of older periods is dimmed, and the last two stand out. The window warns when signals start late or early enough to suggest a wrong clock.
+The answer to a contest call uses the form of the contest: the grid after `CQ TEST` or `CQ WW`, `2A CT` after `CQ FD`, and a report with a state or a number after `CQ RU`. Set your exchange under **Messages**. Choose a contest beside the periods to call CQ in it yourself. A number does not count up by itself, so change it after each contact. The longer exchange of European VHF contests has to be written by hand. When an expedition answers two stations in one message, the second gets the usual answer. Sending several signals at once is not possible.
+
+At the place you chose, weak messages for you are also tried with your callsign, the station you are answering and the usual closing words taken as known. A message that is sent again is added to the one before.
+
+In the desktop window, choose FT8 or FT4 under **Mode**. Messages are listed period by period, and the last period's are marked on the waterfall. Click the waterfall to choose where you send. Your callsign and grid come from **Messages**. FT8 is read twice: strong messages show about two seconds before the period ends, and the rest follows below them. Once everything is read, the window looks closer within 25 Hz of the place you chose, whatever the search is set to. Letters after a message tell how it was read, and pointing at them explains them: **E** told early, **S** read after stronger signals were taken out, **F** found only by the closer look, **C** read by adding an earlier period with the same message, **K** read with what is known of the contact, **G** the least certain bits were tried out. Compare a message marked K or G with what you expect before you trust it. Text of older periods is dimmed, and the last two stand out. The window warns when signals start late or early enough to suggest a wrong clock.
 
 When you cannot set the clock, press **follow the signals** in that warning, or move the periods with the arrows beside the period bar. This counts for receiving and for the period you send in. It does not change the system clock, and it ends when the receiver is retuned or the window closes. Under the bar, a line says whether the place you send at was clear in the last even and odd periods.
 
@@ -277,7 +281,7 @@ cargo run -p fathomdigital-cli -- send "CQ CQ DE N0CALL N0CALL K" --output defau
 - `--output` takes a name from `devices`, `default`, or `none` to key without sound for a check.
 - Ctrl-C unkeys at once. A watchdog unkeys two seconds after the planned end. `--max-tx-s` (60) refuses longer messages, and so does a station whose own limit is too short.
 
-A macro is a saved message with fields to fill in: `{mycall}`, `{mygrid}`, `{myname}`, `{call}`, `{grid}`, `{name}`, `{report}` and `{time}` (UTC).
+A macro is a saved message with fields to fill in: `{mycall}`, `{mygrid}`, `{myname}`, `{myexchange}`, `{call}`, `{grid}`, `{name}`, `{report}` and `{time}` (UTC).
 
 ```bash
 cargo run -p fathomdigital-cli -- macro set mycall N0CALL
