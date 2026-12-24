@@ -173,6 +173,11 @@ Decided on 2026-12-22. Planned:
 - **Split operation.** Done: `split` asks the station owner. Not tried on a radio.
 - **FT contest messages and Fox/Hound.** Contest messages are read already. They can be sent as text, without a suggested answer. Contest exchanges and Fox/Hound come next.
 
+Decided on 2026-12-24:
+
+- **Slow-scan repeats and beacons.** Not for now. One press sends one picture.
+- **Waiting for a document.** Olivia, Contestia, WSPR, MFSK, DominoEX, Thor, MT63, Hell and SSDV stay planned until their specification can be read. NAVTEX keeps to the published ITU texts, without the IMO manual.
+
 FathomLogger sends completed contacts to outside loggers. This app hands its contacts to FathomLogger and sends no logging datagrams of its own.
 
 Not planned: EME Doppler tracking, Throb and ThrobX, and SSTV FSKID callsign identification.
