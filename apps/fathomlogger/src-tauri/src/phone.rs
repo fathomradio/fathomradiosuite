@@ -271,6 +271,10 @@ impl Phone {
 
     /// Send what waits and may go out now.
     pub fn flush(&self, now_ms: i64) {
+        // Old lines are dropped when it asks again.
+        if crate::net::is_off() {
+            return;
+        }
         self.flush_with(now_ms, |service, text| {
             let account = account(service).map_err(Trouble::Refused)?;
             send(agent(), PUSHOVER, service, &account, text)

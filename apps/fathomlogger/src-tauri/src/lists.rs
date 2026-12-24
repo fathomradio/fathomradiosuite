@@ -731,7 +731,7 @@ fn download(at: &str) -> Result<Vec<u8>, String> {
         .timeout_global(Some(LONGEST))
         .build()
         .call();
-    let answer = sent.map_err(|e| format!("could not be reached: {e}"))?;
+    let answer = sent.map_err(crate::services::not_reached)?;
     if answer.status().as_u16() != 200 {
         return Err(format!(
             "the site answered with code {}",

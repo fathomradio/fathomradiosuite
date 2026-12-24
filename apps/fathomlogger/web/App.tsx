@@ -947,9 +947,22 @@ export function App({ backend }: { backend: Backend }) {
     }
   }, [backend, refresh, tellBackup])
 
+  const [offline, setOffline] = useState(false)
+  useEffect(() => {
+    let live = true
+    let stop = () => {}
+    backend.onOffline((off) => live && setOffline(off)).then(async (end) => {
+      if (!live) return end()
+      stop = end
+      const off = await backend.isOffline()
+      if (live) setOffline(off)
+    }).catch((e) => live && setStatus(String(e)))
+    return () => { live = false; stop() }
+  }, [backend])
+
   const [reception, setReception] = useState(() => localStorage.getItem(RECEPTION_KEY) ?? "")
   useEffect(() => {
-    if (!reception) return
+    if (!reception || offline) return
     // A failure is not worth a notice: the next one asks again, and Activity shows it when pressed.
     const ask = () => {
       for (const side of ["by", "of"] as const) backend.fetchReception(reception, side).catch(() => {})
@@ -957,7 +970,7 @@ export function App({ backend }: { backend: Backend }) {
     ask()
     const every = setInterval(ask, RECEPTION_EVERY_MS)
     return () => clearInterval(every)
-  }, [backend, reception])
+  }, [backend, reception, offline])
 
   // With a radio open, frequency and mode come from it, not the entry line.
   // Through a satellite that reading may be the downlink, so it stays out.
@@ -1593,6 +1606,7 @@ export function App({ backend }: { backend: Backend }) {
             <Button variant="ghost" size="sm" onClick={() => setCorrecting(true)}>
               Correct
             </Button>
+            {offline && <Button variant="outline" size="sm" title="This app asks nothing on the internet. Change it under Settings." onClick={() => setDrawer(true)}>Offline</Button>}
             <Button variant="ghost" size="sm" onClick={() => setQslOpen(true)}>
               QSL
             </Button>
@@ -1889,7 +1903,7 @@ export function App({ backend }: { backend: Backend }) {
               setQuery(`call:${call}`)
             }} sources={readQslSources()}
               selectedSpot={selectedSpot} onSpot={selectSpot} onDraft={draftSpot} onContact={setContactId}
-              slots={(award, mode) => backend.awardSlots(award, readQslSources(), mode)} sky={backend} report={setStatus} />
+              slots={(award, mode) => backend.awardSlots(award, readQslSources(), mode)} sky={backend} offline={offline} report={setStatus} />
           ) : !spotsOnly && <LogTable rows={rows} sort={logSort} onSort={setLogSort} onOpen={setContactId} />}
           {!mapOpen && (bus.spotsOn || bus.cluster || bus.parksOn) && (
             <div className={cn("flex min-h-0 flex-col", spotsOnly ? "min-w-0 flex-1" : "w-[38rem] max-w-[60%] shrink-0 ml-auto border-l border-line")}>
@@ -2352,6 +2366,13 @@ export function App({ backend }: { backend: Backend }) {
             <ClusterSettings backend={backend} cluster={bus.cluster} />
             <section aria-label="Going offline" className="mb-6">
               <h3 className="mb-2 text-sm font-medium">Going offline</h3>
+              <label className="mb-3 flex items-start gap-2 text-sm">
+                <input type="checkbox" role="switch" className="mt-1" aria-checked={offline} checked={offline} onChange={(e) => backend.setOffline(e.target.checked).catch((error) => setStatus(String(error)))} />
+                <span>Keep off the internet
+                  <span className="block text-xs text-muted">Pauses sending to and fetching from logging services, callsign lookup, the DX cluster, park spots, PSK Reporter, list downloads, phone alerts and NOAA. What is on stays chosen, and contacts wait in the log.</span>
+                  <span className="block text-xs text-muted">The log, the map, awards, contests, the station, your radio and a log shared on your own network go on.</span>
+                </span>
+              </label>
               <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setRulesOpen("ready") }}>Check this computer…</Button>
               <p className="mt-1 text-xs text-muted">Before a park or a field day: what is on this computer, and what is not.</p>
             </section>

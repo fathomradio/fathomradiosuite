@@ -13,6 +13,7 @@ mod lists;
 mod live;
 mod logfiles;
 mod lookup;
+mod net;
 mod parks;
 mod phone;
 mod reception;
@@ -1009,6 +1010,9 @@ fn place_names(
 
 /// Ask the park site, and show what it has.
 fn fetch_parks(app: &tauri::AppHandle) {
+    if net::is_off() {
+        return;
+    }
     let now = desk::now_ms();
     let Some(update) = app.state::<Arc<parks::Parks>>().fetch(now) else {
         return;
@@ -1216,6 +1220,34 @@ fn fetch_reception(
     side: reception::Side,
 ) -> Result<reception::Fetched, String> {
     reception.fetch(&desk, &call, side)
+}
+
+#[tauri::command]
+fn is_offline() -> bool {
+    net::is_off()
+}
+
+/// Keep off the internet, or go back to it. Every window hears of it.
+#[tauri::command(async)]
+fn set_offline(
+    app: tauri::AppHandle,
+    switch: State<'_, net::Switch>,
+    link: State<'_, Link>,
+    cluster: State<'_, cluster::Cluster>,
+    parks: State<'_, Arc<parks::Parks>>,
+    off: bool,
+) -> Result<(), String> {
+    let done = switch.set(off);
+    if net::is_off() {
+        cluster.disconnect(&link.bus, |b| {
+            let _ = app.emit("bus", b.view());
+        });
+    } else if parks.is_on() {
+        let app = app.clone();
+        thread::spawn(move || fetch_parks(&app));
+    }
+    let _ = app.emit("offline", net::is_off());
+    done
 }
 
 #[tauri::command(async)]
@@ -1730,6 +1762,7 @@ fn main() {
         .manage(Arc::new(parks::Parks::default()))
         .manage(reception::Reception::default())
         .manage(sky::Sky::default())
+        .manage(net::Switch::open(&path))
         .manage(cluster::Cluster::default())
         .manage(live::Live::default())
         .setup(move |app| {
@@ -1762,6 +1795,9 @@ fn main() {
                 let mut auto = sending::Auto::default();
                 loop {
                     thread::sleep(std::time::Duration::from_secs(30));
+                    if net::is_off() {
+                        continue;
+                    }
                     let (desk, uploads) = (
                         sender.state::<Arc<Desk>>(),
                         sender.state::<uploads::Uploads>(),
@@ -1984,6 +2020,8 @@ fn main() {
             set_history,
             activity,
             fetch_reception,
+            is_offline,
+            set_offline,
             space_weather,
             aurora,
             heard_me,

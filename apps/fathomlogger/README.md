@@ -599,7 +599,16 @@ and NOAA has no part in this app.
 
 ## Before you go offline
 
-**Settings** → **Check this computer…** lists what is here for a day without a
+**Settings** → **Keep off the internet** pauses everything that asks another computer on
+the internet: sending to and fetching from the logging services, callsign lookup, the DX
+cluster, park spots, PSK Reporter, list downloads, phone alerts and space weather. The
+header says **Offline** as long as it is on, and the choice is kept for the next start.
+What was on stays chosen and goes on when you switch back, except the DX cluster, which
+you connect again. Contacts wait in the log meanwhile and are sent once. Phone alerts older
+than ten minutes are dropped. The log, map, awards, station, radio, and a log
+shared on your own network work as before.
+
+**Check this computer…** lists what is here for a day without a
 network: your station call, grid and operator, the backup, the clock, the radio, the
 shared log, the park, summit and call lists with their age, the country file and
 contacts that still wait for a service. What you would miss comes first. At a park the

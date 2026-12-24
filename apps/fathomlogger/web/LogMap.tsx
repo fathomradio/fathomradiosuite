@@ -33,6 +33,8 @@ type Props = {
   slots: (award: RegionAward, mode: RegionChoice["mode"]) => Promise<AwardSlots>
   /** Asked only while its choice under Display is on. */
   sky: Pick<Backend, "spaceWeather" | "aurora">
+  /** Nothing is asked while this is true. */
+  offline: boolean
   report: (problem: string) => void
 }
 
@@ -50,7 +52,7 @@ function moonText(home: { lat: number; lon: number }, utc: Date): string {
   return look.belowHorizon ? `${at}, below the horizon` : look.low ? `${at}, low` : at
 }
 
-export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, onMenu, selectedSpot, center, onSpot, onDraft, onContact, slots, sky, report }: Props) {
+export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, onMenu, selectedSpot, center, onSpot, onDraft, onContact, slots, sky, offline, report }: Props) {
   const [hidden, setHidden] = useState(new Set<string>())
   const [contact, setContact] = useState<string | null>(null)
   const minute = Math.floor(Date.now() / 60000)
@@ -90,7 +92,7 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
   const [aurora, setAurora] = useState<Aurora | null>(null)
   const [skyProblem, setSkyProblem] = useState({ weather: "", aurora: "" })
   useEffect(() => {
-    if (!skyOn.weather && !skyOn.aurora) return
+    if (offline || (!skyOn.weather && !skyOn.aurora)) return
     let live = true
     const ask = <T,>(part: keyof SkyChoice, of: () => Promise<T>, take: (got: T) => void) => {
       if (!skyOn[part]) return
@@ -104,7 +106,7 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
     both()
     const every = setInterval(both, SKY_EVERY_MS)
     return () => { live = false; clearInterval(every) }
-  }, [skyOn, sky])
+  }, [skyOn, sky, offline])
   const chooseSky = (part: Partial<SkyChoice>) => {
     const next = { ...skyOn, ...part }
     setSkyOn(next)
@@ -188,7 +190,7 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
           )}
           {skyOn.aurora && (
             <p className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
-              <span className="text-muted">{aurora && lights.length ? `Aurora overhead at ${aurora.at.slice(11, 16)} UTC:` : aurora ? "No aurora forecast for now" : skyProblem.aurora ? "" : "Asking for the aurora…"}</span>
+              <span className="text-muted">{aurora && lights.length ? `Aurora overhead at ${aurora.at.slice(11, 16)} UTC:` : aurora ? "No aurora forecast for now" : skyProblem.aurora ? "" : offline ? "No aurora forecast while offline" : "Asking for the aurora…"}</span>
               {lights.length > 0 && auroraLegend.map((l) => <span key={l.text} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: l.color }} />{l.text}</span>)}
               {skyProblem.aurora && <span className="text-amber">{skyProblem.aurora}</span>}
             </p>
@@ -202,7 +204,7 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
                   {outlook(weather, Date.now()) && <span>{outlook(weather, Date.now())}</span>}
                   <span className="text-muted">NOAA, asked {ageText(weather.fetchedMs, Date.now())}</span>
                 </>
-              ) : !skyProblem.weather && <span className="text-muted">Asking for the space weather…</span>}
+              ) : !skyProblem.weather && <span className="text-muted">{offline ? "No space weather was kept for offline use" : "Asking for the space weather…"}</span>}
               {[skyProblem.weather, ...(weather?.problems ?? [])].filter(Boolean).map((p) => <span key={p} className="text-amber">{p}</span>)}
             </div>
           )}

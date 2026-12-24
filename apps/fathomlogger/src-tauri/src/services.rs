@@ -75,16 +75,24 @@ pub fn check(target: SyncTarget, login: &Login) -> Result<String, String> {
 
 pub(crate) fn agent() -> &'static Agent {
     static AGENT: OnceLock<Agent> = OnceLock::new();
-    AGENT.get_or_init(|| build(true))
+    AGENT.get_or_init(|| build_behind(true, crate::net::Gate::of_app()))
 }
 
+/// One that no switch holds back, for the tests of each service.
+#[cfg(test)]
 pub(crate) fn build(https_only: bool) -> Agent {
+    static NEVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    build_behind(https_only, crate::net::Gate(&NEVER))
+}
+
+pub(crate) fn build_behind(https_only: bool, gate: crate::net::Gate) -> Agent {
     let tls = TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
         .root_certs(RootCerts::PlatformVerifier)
         .build();
     Agent::config_builder()
         .https_only(https_only)
+        .middleware(gate)
         .max_redirects(0)
         .max_redirects_will_error(false)
         .http_status_as_error(false)
@@ -451,12 +459,20 @@ pub(crate) fn read(
     read_up_to(sent, MAX_ANSWER)
 }
 
+/// The library's own words can hold an address, never what was sent.
+pub(crate) fn not_reached(e: ureq::Error) -> String {
+    match e {
+        // Only the switch gives this one.
+        ureq::Error::Other(why) => format!("was not asked: {why}"),
+        e => format!("could not be reached: {e}"),
+    }
+}
+
 pub(crate) fn read_up_to(
     sent: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
     most: u64,
 ) -> Result<Answer, String> {
-    // The library's own words can hold an address, never what was sent.
-    let answer = sent.map_err(|e| format!("could not be reached: {e}"))?;
+    let answer = sent.map_err(not_reached)?;
     let status = answer.status().as_u16();
     let mut bytes = Vec::new();
     answer

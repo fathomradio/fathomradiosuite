@@ -98,6 +98,7 @@ impl Cluster {
         bus: Arc<Mutex<Bus>>,
         show: impl Fn(&mut Bus) + Send + 'static,
     ) -> Result<(), String> {
+        crate::net::allowed()?;
         let login = Callsign::parse(login).map_err(|e| e.to_string())?;
         let address = endpoint
             .trim()
@@ -114,6 +115,8 @@ impl Cluster {
         if current.is_some() {
             return Err("Disconnect the current cluster first".into());
         }
+        // It may have been switched while the connection was made.
+        crate::net::allowed()?;
         write!(stream, "{login}\r\n").map_err(|e| e.to_string())?;
         let socket = Arc::new(stream);
         *current = Some(socket.clone());

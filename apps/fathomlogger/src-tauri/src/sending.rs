@@ -23,6 +23,8 @@ const LOTW_EVERY_MS: i64 = 30 * 60_000;
 
 /// Send what waits for `target` and was queued by `until_ms`.
 fn send(desk: &Desk, uploads: &Uploads, target: SyncTarget, until_ms: i64) -> Result<Ran, String> {
+    // LoTW's own program would not know of the switch.
+    crate::net::allowed()?;
     if target == SyncTarget::Lotw {
         let view = uploads.lotw();
         if view.lotw.location.is_empty() || view.lotw.call.is_empty() {

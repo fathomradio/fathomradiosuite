@@ -424,6 +424,12 @@ impl Lookups {
         again: bool,
         now_ms: i64,
     ) -> Result<Found, String> {
+        if crate::net::is_off() {
+            // What was kept is as good as it gets, and no source is to blame.
+            return self
+                .known(call, log)
+                .ok_or_else(|| crate::net::OFFLINE.into());
+        }
         self.look_up_by(call, log, again, now_ms, |source, home| {
             self.ask(agent(), source, home)
         })

@@ -880,6 +880,10 @@ export interface Backend {
   /** The latest ones, for a page that has just opened. */
   recentDecodes(): Promise<Decode[]>
   onLogged(listen: (said: string) => void): Promise<() => void>
+  /** Whether the app keeps off the internet. The shell keeps the choice. */
+  isOffline(): Promise<boolean>
+  setOffline(off: boolean): Promise<void>
+  onOffline(listen: (off: boolean) => void): Promise<() => void>
   /** Show spots from the bus, or stop. Off by default. */
   connectCluster(endpoint: string, login: string): Promise<void>
   disconnectCluster(): Promise<void>
@@ -1154,6 +1158,9 @@ async function tauriBackend(): Promise<Backend> {
     onBus: (handler) => listen<BusView>("bus", (e) => handler(e.payload)),
     onDecodes: (handler) => listen<Decode[]>("decodes", (e) => handler(e.payload)),
     recentDecodes: () => invoke("recent_decodes"),
+    isOffline: () => invoke("is_offline"),
+    setOffline: (off) => invoke("set_offline", { off }),
+    onOffline: (handler) => listen<boolean>("offline", (e) => handler(e.payload)),
     onLogged: (handler) => listen<string>("logged", (e) => handler(e.payload)),
     connectCluster: (endpoint, login) => invoke("connect_cluster", { endpoint, login }),
     disconnectCluster: () => invoke("disconnect_cluster"),

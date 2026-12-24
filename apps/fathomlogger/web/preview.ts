@@ -419,6 +419,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     found: ["WSJT-X", "WSJT-X - portable"].map((name) => ({ path: `/home/op/.local/share/${name}/wsjtx_log.adi`, name, atStart: true, onConnect: false, onChange: true, toolbar: false, add: false, send: false })),
     backup: "/home/op/fathomlogger-backup.adi", backupProblem: null, said: "",
   }
+  let offline = false
+  let tellOffline = (_: boolean) => {}
   const backend: Backend = {
     preview: true,
     info: async () => ({ path: "preview (not saved)", profile, seat }),
@@ -906,6 +908,15 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return () => busListeners.delete(listen)
     },
     onLogged: async () => () => {},
+    isOffline: async () => offline,
+    setOffline: async (off) => {
+      offline = off
+      tellOffline(off)
+    },
+    onOffline: async (listen) => {
+      tellOffline = listen
+      return () => {}
+    },
     async onDecodes(listen) {
       decodeListeners.add(listen)
       return () => decodeListeners.delete(listen)
