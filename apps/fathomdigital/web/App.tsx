@@ -12,6 +12,7 @@ import { FIELD, Layer } from "./Layer.tsx"
 import { topsOf, isBpsk, widthOf, DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { HelpPanel } from "./HelpPanel.tsx"
+import { digitalReport } from "./report.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
 import { StationsPanel } from "./StationsPanel.tsx"
@@ -54,6 +55,8 @@ const tonesOf = (shots: Shot[]) => {
 
 export function App({ backend }: { backend: Backend }) {
   const [settings, setSettings] = useState(readSettings)
+  /** The operator's call, grid and name, to keep them out of a report. */
+  const [own, setOwn] = useState<string[]>([])
   const [decodes, dispatch] = useReducer(reduce, EMPTY)
   const [now, setNow] = useState(() => Date.now())
   const [live, setLive] = useState<{ source: string; rateHz: number } | null>(null)
@@ -137,6 +140,9 @@ export function App({ backend }: { backend: Backend }) {
   }, [backend, folder, shots, charts])
   const [mailTo, setMailTo] = useState("")
   const [radio, setRadio] = useState<RadioView | null>(null)
+  useEffect(() => {
+    if (open === "help") backend.macros(null).then(({ station: s }) => setOwn([s.mycall, s.mygrid, s.myname, settings.mailCall]), () => {})
+  }, [open])
   const dial = useRef<number | null>(null)
   /** From the dial to the middle of the chosen signal. */
   const tones = useRef(0)
@@ -588,7 +594,14 @@ export function App({ backend }: { backend: Backend }) {
       )}
       {open === "help" && (
         <Layer title="Help" onClose={() => setOpen(null)}>
-          <HelpPanel />
+          <HelpPanel report={{
+            known: own,
+            make: () => digitalReport({ settings, rateHz: live?.rateHz ?? null, radio, problem, files: files.problem, mail: mail.problem, unshared, known: own }, Date.now(), navigator.userAgent),
+            save: async (text) => {
+              const path = await backend.pickSave(textName(Date.now(), "Report"))
+              return path && backend.saveText(path, text)
+            },
+          }} />
         </Layer>
       )}
       {open === "settings" && (

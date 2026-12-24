@@ -253,6 +253,8 @@ A receiver that passes more than the usual 3 kHz can be read further up. `--up-t
 
 **Help** in the window shows these parts of the manual, one for each mode and task, with a search over all of them. It opens again where you stopped reading, works without a network and always matches the version you run.
 
+**Report for support**, below it, says how the app is set and what went wrong. Calls, names, grids, addresses and files are left out. Read it, add what happened, and save or copy it: nothing is sent.
+
 ### Live text and sending
 
 `listen` prints live text and takes the same options. It opens no radio, so it cannot transmit.
