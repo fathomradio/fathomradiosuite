@@ -2,6 +2,7 @@ import { buildStationList, MapView, nextIndex, parseLocator, projectionChoiceId,
 import { Button } from "@fathom/ui"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import example from "../examples/iss-2008.tle?raw"
+import { Help } from "./Help.tsx"
 import { Arrange } from "./Arrange.tsx"
 import { FollowBar, FollowPass, LogContact } from "./FollowPass.tsx"
 import { Announcements } from "./Announcements.tsx"
@@ -341,6 +342,7 @@ export function App() {
           <div>{clock(now, local)}</div>
           <div className="font-sans text-xs text-muted">{from === null ? "This device's clock" : "Planning time, standing still"}</div>
         </div>
+        <Help />
       </header>
 
       <div role="status" className="px-4 text-sm">
