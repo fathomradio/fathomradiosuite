@@ -243,6 +243,8 @@ Turn on **Give FT8 and FT4 messages to the station** in Settings to see them in 
 
 Settings has the waterfall's speed (0.1× to 4×), its darkest level, how many decibels lie between dark and bright, soft edges, and lines that mark the UTC time every 10, 15, 30 or 60 seconds. At a slow speed each line keeps the strongest of those it stands for, so short signals still show. The time is this computer's, and a recording that plays has no time lines.
 
+Turn on **Frequencies on the air above the waterfall** in Settings to read the scale in kHz on the air instead of the tones in the audio. It needs the station's radio under **Frequency**, in upper or lower sideband. In modes with one chosen place, right-click the waterfall for **Tune the radio to bring this to the chosen place**, which moves the dial and not the place. It is not offered while **Lock** is on or something is sent.
+
 `--depth fast` suits a slow computer and misses some of the weakest signals. `deep` takes two to three times as long as `normal` and reads a little more of the weakest FT8. A call in `<brackets>` was sent as a short code. It reads `<...>` until the whole call has been heard.
 
 ### Help inside the app
@@ -340,6 +342,8 @@ cargo run -p fathomdigital-cli -- packet --audio --stream
 ```
 
 Add `--detail` for a second line under each frame with the time in UTC, the modulation and speed, and every byte in hexadecimal. A recording does not say when it was made, and a TNC does not say what it received, so those lines leave that out.
+
+In the window, **Raw frame** under a packet opens the same: the date and time in UTC, the kind and speed, the bytes, and the satellite when another app follows one that this mode reads. That is the satellite that was followed, not proof of who sent the frame. **Copy** takes all of it with you.
 
 Against a KISS TNC on loopback, such as FathomModem's port, run `cargo run -p fathomdigital-cli -- packet --kiss 127.0.0.1:8302`. A non-loopback address is refused.
 

@@ -22,6 +22,34 @@ export function ticks(topHz: number, width: number): number[] {
   return Array.from({ length: Math.ceil(topHz / step) - 1 }, (_, n) => (n + 1) * step)
 }
 
+/** Which way the tones count from the dial. Null in modes where the dial does not say it, such as FM. */
+export function sideOf(mode: string): 1 | -1 | null {
+  const name = mode.toUpperCase()
+  return name.includes("USB") ? 1 : name.includes("LSB") ? -1 : null
+}
+
+/** Where on the air a tone is, and back again. */
+export type Air = { dialHz: number; side: 1 | -1 }
+export const onAir = (air: Air, hz: number) => air.dialHz + air.side * hz
+
+/** `14 071.50`, in kHz. */
+export function airText(hz: number, digits = 2): string {
+  const [whole, part] = (hz / 1000).toFixed(digits).split(".")
+  return whole!.replace(/\B(?=(\d{3})+$)/g, " ") + (part ? `.${part}` : "")
+}
+
+/** Marks at round frequencies on the air. The place counts from the dial. */
+export function airTicks(air: Air, topHz: number, width: number): { hz: number; text: string }[] {
+  const step = [100, 200, 500, 1000].find((s) => (s / topHz) * width >= 80) ?? 2000
+  const [low, high] = [onAir(air, 0), onAir(air, topHz)].sort((a, b) => a - b) as [number, number]
+  const marks = []
+  for (let at = Math.ceil((low + 1) / step) * step; at < high; at += step) marks.push({ hz: air.side * (at - air.dialHz), text: airText(at, step < 1000 ? 1 : 0) })
+  return marks
+}
+
+/** The dial that brings what is at `hz` to `toHz`. */
+export const dialFor = (air: Air, hz: number, toHz: number) => air.dialHz + air.side * (hz - toHz)
+
 /** Lines on the screen for each line heard, from a slow look back to a fast close look. */
 export const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 3, 4]
 

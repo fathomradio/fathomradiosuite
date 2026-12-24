@@ -18,6 +18,12 @@ export type Row = {
   open: boolean
   /** The frame as it came. */
   octets?: number[]
+  /** The kind and speed that read the frame. */
+  read?: string
+  /** The satellite that was followed then. */
+  from?: string
+  /** Read from a recording, which does not say when it was made. */
+  played?: boolean
   /** How much later than usual a message of a period started, in seconds. */
   dtS?: number
   /** How a message of a period was read. */
@@ -54,7 +60,9 @@ const note = (state: Decodes, atMs: number, text: string) =>
 const close = (rows: Row[], signal?: number) =>
   rows.map((r) => (r.open && (signal === undefined || r.signal === signal) ? { ...r, open: false } : r))
 
-export function hear(state: Decodes, heard: Heard | Navtex, now = Date.now()): Decodes {
+type Packet = Extract<Heard, { type: "packet" }> & Pick<Row, "read" | "from" | "played">
+
+export function hear(state: Decodes, heard: Heard | Navtex | Packet, now = Date.now()): Decodes {
   switch (heard.type) {
     case "started":
       return { ...state, signals: [], rows: close(state.rows), period: null, heard: [] }
@@ -74,6 +82,7 @@ export function hear(state: Decodes, heard: Heard | Navtex, now = Date.now()): D
       return add(state, {
         signal: null, atMs: heard.at_ms, hz: null, snrDb: null, mode: "packet", text: heard.text,
         kind: heard.duplicate ? "repeat" : "packet", open: false, octets: heard.octets,
+        ...("read" in heard && { read: heard.read, from: heard.from, played: heard.played }),
       })
     case "navtex":
       return messageOf(state, heard)
@@ -228,6 +237,13 @@ export const khz = (hz: number) => `${(hz / 1000).toFixed(1)} kHz`
 export function rowLine(row: Row): string {
   const about = [utcTime(row.atMs), row.radioHz === undefined ? "" : khz(row.radioHz), row.hz === null ? "" : `${Math.round(row.hz)} Hz`, row.snrDb === null ? "" : `${Math.round(row.snrDb)} dB`, row.dtS === undefined ? "" : `${row.dtS.toFixed(1)} s`, row.kind === "sent" ? `${row.mode} sent` : row.mode]
   return [...about.filter(Boolean), row.title ? `${row.title}\n${row.text}` : row.text].join("  ")
+}
+
+/** What is known about a frame: `2026-04-04 12:00:00 UTC, FSK 9600, 88 bytes, while N0CALL-1 was followed` */
+export function frameAbout(row: Row): string {
+  const when = new Date(row.atMs).toISOString()
+  const size = row.octets?.length ?? 0
+  return [row.played ? "From a recording" : `${when.slice(0, 10)} ${when.slice(11, 19)} UTC`, row.read, size === 1 ? "1 byte" : `${size} bytes`, row.from && `while ${row.from} was followed`].filter(Boolean).join(", ")
 }
 
 export const rawHex = (octets: number[]) => octets.map((o) => o.toString(16).padStart(2, "0")).join(" ")

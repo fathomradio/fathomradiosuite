@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { aheadText, lockText, search, type Found, type Search, type TimeSecond } from "./timesignal.ts"
+import { aheadText, lately, lockText, search, steadyText, type Found, type Search, type TimeSecond } from "./timesignal.ts"
 
 const second = (tick_db: number, more: Partial<TimeSecond> = {}): TimeSecond => ({ type: "time_second", station: "WWV", tick_db, other_db: null, second: null, utc_ms: null, held: false, ahead_ms: null, ut1_tenths: null, summer: null, leap: null, ...more })
 
@@ -60,4 +60,13 @@ test("texts", () => {
   assert.deepEqual([aheadText(123.4), aheadText(-1530), aheadText(0.2)], ["123 ms ahead", "1.5 s behind", "right"])
   assert.match(lockText(second(9, { second: 4 })), /^Minute found/)
   assert.match(lockText(null), /^Listening/)
+})
+
+test("the spread of the last readings is shown once there are enough", () => {
+  const readings = Array.from({ length: 40 }, (_, n) => 120 + (n % 5)).reduce(lately, [] as number[])
+  assert.deepEqual([readings.length, steadyText(readings)], [30, "\u00b12 ms in 30 s"])
+  assert.equal(steadyText(readings.slice(0, 9)), null)
+  // The clock was set, or the time was lost.
+  assert.deepEqual(lately(readings, -900), [-900])
+  assert.deepEqual(lately(readings, null), [])
 })

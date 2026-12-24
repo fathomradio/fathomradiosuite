@@ -51,6 +51,8 @@ export type Settings = {
   spanDb: number
   /** Soft edges between the bins. */
   smooth: boolean
+  /** The waterfall's scale shows frequencies on the air when the dial is known. */
+  airScale: boolean
   /** Seconds between the times on the waterfall, or 0. */
   guideS: number
   /** How far one step moves the chosen place, in hertz. */
@@ -96,7 +98,7 @@ export const DEFAULTS: Settings = {
   own: {}, sounds: {}, gainDb: 0,
   source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
-  theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, guideS: 0, stepHz: 1,
+  theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, airScale: false, guideS: 0, stepHz: 1,
   pictureFolder: null,
   recordMin: 60, share: false, cropCharts: false, faxPicks: [], radio: false, followPass: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
@@ -230,6 +232,7 @@ export function parseSettings(raw: string | null): Settings {
     palette: text("palette", DEFAULTS.palette),
     speed: among("speed", SPEEDS),
     smooth: v.smooth === true,
+    airScale: v.airScale === true,
     guideS: among("guideS", GUIDES_S),
     stepHz: among("stepHz", STEPS_HZ),
     recordMin: RECORD_MIN.includes(v.recordMin as number) ? (v.recordMin as number) : DEFAULTS.recordMin,

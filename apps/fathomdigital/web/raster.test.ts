@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { columns, guides, limited, Pace, smoothColumns, SPEEDS, ticks } from "./raster.ts"
+import { columns, airText, airTicks, dialFor, guides, limited, onAir, Pace, sideOf, smoothColumns, SPEEDS, ticks } from "./raster.ts"
 
 const line = (levels: number[]) => ({ levels, hz_per_bin: 10, db_min: 0, db_max: 60 })
 
@@ -19,6 +19,18 @@ test("what the audio does not reach is dark", () => {
 test("the scale stays readable at any width", () => {
   assert.deepEqual(ticks(3000, 900), [200, 400, 600, 800, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2400, 2600, 2800])
   assert.deepEqual(ticks(3000, 300), [1000, 2000])
+})
+
+test("the scale on the air counts up in upper and down in lower sideband", () => {
+  const usb = { dialHz: 14_070_150, side: 1 } as const
+  assert.deepEqual(airTicks(usb, 3000, 300), [{ hz: 850, text: "14 071" }, { hz: 1850, text: "14 072" }, { hz: 2850, text: "14 073" }])
+  const lsb = { dialHz: 3_580_000, side: -1 } as const
+  assert.deepEqual(airTicks(lsb, 3000, 300).map((m) => [m.hz, m.text]), [[2000, "3 578"], [1000, "3 579"]])
+  assert.equal(airTicks(usb, 3000, 900)[0]!.text, "14 070.5")
+  assert.equal(airText(onAir(lsb, 1500)), "3 578.50")
+  assert.deepEqual(["USB", "PKTLSB", "CW", "FM", ""].map(sideOf), [1, -1, null, null, null])
+  // What was at 2000 Hz is at 1000 Hz with the new dial.
+  for (const air of [usb, lsb]) assert.equal(onAir({ ...air, dialHz: dialFor(air, 2000, 1000) }, 1000), onAir(air, 2000))
 })
 
 test("each speed shows as many lines as it says, and keeps short signals", () => {

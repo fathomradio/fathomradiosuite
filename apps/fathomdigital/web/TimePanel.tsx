@@ -3,7 +3,7 @@ import { Button, cn } from "@fathom/ui"
 
 import type { Backend, RadioView } from "./api.ts"
 import { MAX_CLOCK_MS } from "./settings.ts"
-import { aheadText, lockText, mhz, search, type Found, type TimeSecond } from "./timesignal.ts"
+import { aheadText, lately, lockText, mhz, search, steadyText, type Found, type TimeSecond } from "./timesignal.ts"
 import { utcMinute } from "./shots.ts"
 
 /** What the time signals say, and the search for the best of their frequencies. */
@@ -55,6 +55,9 @@ export function TimePanel({ second, live, clockMs, onClock, radio, running, back
   }
   const utc = second?.utc_ms ?? null
   const ahead = live ? second?.ahead_ms ?? null : null
+  const [readings, setReadings] = useState<number[]>([])
+  useEffect(() => setReadings((old) => lately(old, ahead)), [second, ahead])
+  const steady = steadyText(readings)
   const fact = (name: string, value: string) => (
     <div className="flex justify-between gap-2"><dt className="text-muted">{name}</dt><dd>{value}</dd></div>
   )
@@ -71,6 +74,7 @@ export function TimePanel({ second, live, clockMs, onClock, radio, running, back
           {fact("Ticks above the noise", `${Math.round(second.tick_db)} dB${second.other_db === null ? "" : ` and ${Math.round(second.other_db)} dB`}`)}
           {second.second !== null && fact("Second", String(second.second))}
           {ahead !== null && fact("This computer’s clock", aheadText(ahead))}
+          {steady && fact("Readings agree within", steady)}
           {second.ut1_tenths !== null && fact("UT1 less UTC", `${second.ut1_tenths < 0 ? "−" : "+"}${Math.abs(second.ut1_tenths) / 10} s`)}
           {second.summer !== null && fact("United States", second.summer ? "daylight saving time" : "standard time")}
           {second.leap && fact("Leap second", "at the end of this month")}
@@ -79,7 +83,7 @@ export function TimePanel({ second, live, clockMs, onClock, radio, running, back
       {ahead !== null && (
         <div className="flex flex-col gap-1">
           <Button size="sm" variant="outline" disabled={Math.abs(ahead) > MAX_CLOCK_MS || Math.abs(clockMs + ahead) < 20} onClick={() => onClock(-ahead)}>Use this for FT8 and FT4</Button>
-          <p className="text-xs text-muted">{Math.abs(clockMs + ahead) < 20 ? "FT8 and FT4 use this now, until the program ends." : "It holds the delay of the signal and of the sound card. The computer’s own clock is not set."}</p>
+          <p className="text-xs text-muted">{Math.abs(clockMs + ahead) < 20 ? "FT8 and FT4 use this now, until the program ends." : "It holds the delay of the signal and of the sound card, which makes the clock look ahead. No reading shows how much that is. The computer’s own clock is not set."}</p>
         </div>
       )}
       <div className="flex flex-col gap-2 border-t border-line pt-3">

@@ -100,6 +100,24 @@ export function aheadText(ms: number): string {
   return Math.round(size) === 0 ? "right" : `${text} ${ms > 0 ? "ahead" : "behind"}`
 }
 
+/** This many readings, one a second, say how steady the clock's offset is. */
+const LATELY = 30
+const ENOUGH = 10
+
+/** The newest readings of the offset. They start over when there is none, and when the clock was set. */
+export function lately(before: number[], ahead: number | null): number[] {
+  if (ahead === null) return []
+  const last = before.at(-1)
+  return last !== undefined && Math.abs(ahead - last) > 500 ? [ahead] : [...before, ahead].slice(-LATELY)
+}
+
+/** How far the last readings lie apart. The delay of the signal and the sound card is in all of them alike. */
+export function steadyText(readings: number[]): string | null {
+  if (readings.length < ENOUGH) return null
+  const half = (Math.max(...readings) - Math.min(...readings)) / 2
+  return `\u00b1${Math.max(1, Math.ceil(half))} ms in ${readings.length} s`
+}
+
 /** How far the receiver has come, for people. */
 export function lockText(second: TimeSecond | null): string {
   if (!second) return "Listening for ticks"

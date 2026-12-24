@@ -3,7 +3,7 @@ import { GlBody, isSoftwareRenderer, paletteWords, probeGpu, type Palette } from
 
 import type { Line } from "./api.ts"
 import type { Signal } from "./decodes.ts"
-import { columns, guides, limited, Pace, smoothColumns, ticks } from "./raster.ts"
+import { columns, guides, limited, Pace, smoothColumns, ticks, airText, airTicks, onAir, type Air } from "./raster.ts"
 
 /** Lines kept, so a new size or span can be drawn again. */
 const KEEP = 1024
@@ -63,7 +63,7 @@ export type Look = { palette: Palette; topHz: number; speed: number; floorDb: nu
 /** The page hands each new line over here, without a render of React. */
 export type Feed = { push(line: Line, atMs: number | null): void }
 
-export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb, smooth, guideS }, signals, tones, chosen, pinned, passband, locked, onSignal, onPlace, onHover }: {
+export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb, smooth, guideS }, signals, tones, chosen, pinned, passband, locked, air, onTune, onSignal, onPlace, onHover }: {
   feed: RefObject<Feed | null>
   look: Look
   signals: Signal[]
@@ -75,6 +75,10 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
   pinned: number | null
   /** A click moves nothing. */
   locked: boolean
+  /** The scale shows where on the air it is. Null for the scale of the audio. */
+  air: Air | null
+  /** Moves the radio so that this place comes to the chosen one. Null when nothing can. */
+  onTune: ((hz: number) => void) | null
   /** Where the one signal being read is. */
   passband: { lowHz: number; highHz: number } | null
   onSignal: (signal: Signal) => void
@@ -86,6 +90,8 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
   const marks = useRef<HTMLCanvasElement>(null)
   const [width, setWidth] = useState(0)
   const [at, setAt] = useState<number | null>(null)
+  /** Where the menu is open, in hertz of the audio. */
+  const [menu, setMenu] = useState<number | null>(null)
   const kept = useRef<{ line: Line; atMs: number | null }[]>([])
   const look = useRef<Look>({ palette, topHz, speed, floorDb, spanDb, smooth, guideS })
   const again = useRef(() => {})
@@ -177,10 +183,10 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
   return (
     <section aria-label="Waterfall" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="relative h-6 shrink-0 border-b border-line font-mono text-xs text-muted" aria-hidden>
-        {ticks(topHz, width || 900).map((hz) => (
-          <span key={hz} className="absolute top-1 -translate-x-1/2" style={{ left: x(hz) }}>{hz}</span>
+        {(air ? airTicks(air, topHz, width || 900) : ticks(topHz, width || 900).map((hz) => ({ hz, text: String(hz) }))).map((mark) => (
+          <span key={mark.text} className="absolute top-1 -translate-x-1/2 whitespace-nowrap" style={{ left: `clamp(4ch, ${x(mark.hz)}, calc(100% - 4ch))` }}>{mark.text}</span>
         ))}
-        {at !== null && <span className="absolute inset-y-0 -translate-x-1/2 bg-panel px-1 pt-1 text-ink" style={{ left: `clamp(3ch, ${x(at)}, calc(100% - 3ch))` }}>{at}</span>}
+        {at !== null && <span className="absolute inset-y-0 -translate-x-1/2 bg-panel px-1 pt-1 whitespace-nowrap text-ink" style={{ left: `clamp(${air ? 6 : 3}ch, ${x(at)}, calc(100% - ${air ? 6 : 3}ch))` }}>{air ? airText(onAir(air, at)) : at}</span>}
       </div>
       <div
         ref={box}
@@ -190,7 +196,15 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
           setAt(Math.round(((e.clientX - box.left) / box.width) * topHz))
         }}
         onPointerLeave={() => setAt(null)}
+        onContextMenu={(e) => {
+          if (!onTune) return
+          e.preventDefault()
+          const box = e.currentTarget.getBoundingClientRect()
+          setMenu(Math.round(((e.clientX - box.left) / box.width) * topHz))
+        }}
         onClick={(e) => {
+          // The click that closes the menu moves nothing.
+          if (menu !== null) return setMenu(null)
           const box = e.currentTarget.getBoundingClientRect()
           if (!locked) onPlace(Math.round(((e.clientX - box.left) / box.width) * topHz))
         }}
@@ -222,6 +236,14 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
             }}
           />
         ))}
+        {menu !== null && onTune && (
+          <div role="menu" aria-label="Waterfall" className="absolute top-8 -translate-x-1/2 border border-line bg-panel text-sm shadow-lg" style={{ left: `clamp(8rem, ${x(menu)}, calc(100% - 8rem))` }} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === "Escape" && setMenu(null)}>
+            <button type="button" role="menuitem" autoFocus className="w-64 px-3 py-2 text-left hover:bg-wash" onClick={() => {
+              setMenu(null)
+              onTune(menu)
+            }}>Tune the radio to bring this to the chosen place</button>
+          </div>
+        )}
       </div>
     </section>
   )

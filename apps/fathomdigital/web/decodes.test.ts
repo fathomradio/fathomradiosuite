@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { Heard } from "./api.ts"
-import { clockOff, EMPTY, hear, howText, isCq, rawHex, rowLine, sent, slotsAt, slotsText, withoutOld, type Decodes } from "./decodes.ts"
+import { clockOff, EMPTY, hear, howText, isCq, rawHex, frameAbout, rowLine, sent, slotsAt, slotsText, withoutOld, type Decodes } from "./decodes.ts"
 
 const signal = (id: number, center_hz: number): Heard => ({ type: "signal", id, mode: "psk31", center_hz, width_hz: 62, snr_db: 9.6, reversed: false })
 const text = (id: number, value: string, at_ms = 0): Heard => ({ type: "text", id, text: value, at_ms })
@@ -43,6 +43,11 @@ test("packets show repeats and their bytes, and the list has an end", () => {
   const s = all([packet(false), packet(true)])
   assert.deepEqual(s.rows.map((r) => r.kind), ["packet", "repeat"])
   assert.equal(rawHex(s.rows[0]!.octets!), "82 00")
+  assert.equal(frameAbout(s.rows[0]!), "1970-01-01 00:00:00 UTC, 2 bytes")
+  const known = hear(EMPTY, { type: "packet", text: "", octets: [1], duplicate: false, at_ms: 1_775_304_000_000, read: "FSK 9600", from: "N0CALL-1" })
+  assert.equal(frameAbout(known.rows[0]!), "2026-04-04 12:00:00 UTC, FSK 9600, 1 byte, while N0CALL-1 was followed")
+  const played = hear(EMPTY, { type: "packet", text: "", octets: [1, 2], duplicate: false, at_ms: 1, read: "Packet 1200", played: true })
+  assert.equal(frameAbout(played.rows[0]!), "From a recording, Packet 1200, 2 bytes")
   assert.equal(all(Array.from({ length: 600 }, () => packet(false))).rows.length, 500)
 })
 

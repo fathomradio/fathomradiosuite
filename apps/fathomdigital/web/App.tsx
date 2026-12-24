@@ -5,7 +5,7 @@ import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "
 
 import type { Backend, Depth, Device, Mail, Order, RadioView, Transfers } from "./api.ts"
 import { Composer, type Progress } from "./Composer.tsx"
-import { clockOff, EMPTY, hear, howText, isCq, khz, rawHex, rowLine, sent, signed, slotsAt, slotsText, utcTime, withoutOld, type Decodes, type Row, type Signal } from "./decodes.ts"
+import { clockOff, EMPTY, hear, frameAbout, howText, isCq, khz, rawHex, rowLine, sent, signed, slotsAt, slotsText, utcTime, withoutOld, type Decodes, type Row, type Signal } from "./decodes.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
@@ -27,7 +27,7 @@ import { CardPanel } from "./CardPanel.tsx"
 import { PicturePanel } from "./PicturePanel.tsx"
 import { isOpen, readShots, saveShots, shotName, takePicture, type Shot } from "./shots.ts"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
-import { GUIDES_S, SPEEDS } from "./raster.ts"
+import { dialFor, GUIDES_S, sideOf, SPEEDS } from "./raster.ts"
 
 const reduce = (state: Decodes, act: Parameters<typeof hear>[1] | { type: "clear" } | { type: "old"; periodMs: number | null } | { type: "sent"; order: Order; text: string }) => {
   if (act.type === "clear") return { ...state, rows: [] }
@@ -228,6 +228,7 @@ export function App({ backend }: { backend: Backend }) {
         }
         // Another band may bring stations whose clocks are right.
         if (heard.type === "retuned") setClockMs(0)
+        if (heard.type === "packet") return dispatch({ ...heard, ...reader.current })
         // The place of the tones counts from the dial, down from it in lower sideband.
         dispatch(heard.type === "navtex" && dial.current !== null && !playing.current && !testing.current ? { ...heard, radioHz: dial.current + tones.current } : heard)
       }),
@@ -288,8 +289,14 @@ export function App({ backend }: { backend: Backend }) {
     setRadio(null)
     backend.followRadio(settings.radio).catch((e) => setProblem(String(e)))
   }, [backend, ready, settings.radio])
+  const side = sideOf(radio?.mode ?? "")
+  // A recording and the test signals were not received where the dial is.
+  const air = dial.current !== null && side !== null && file === null && settings.source !== "test" ? { dialHz: dial.current, side } : null
   // A pass that another app follows. A transmission or a recording that is played ends first.
   const pass = radio?.wanted ?? null
+  // Told with each frame. A recording and the test signals are not of the satellite that is up.
+  const reader = useRef<Pick<Row, "read" | "from" | "played">>({})
+  reader.current = { read: modeName(settings.mode) ?? settings.mode, played: file !== null, ...(pass?.mode === settings.mode && file === null && settings.source !== "test" && { from: pass.target }) }
   const turn = file === null && !progress ? passChange(settings, pass) : null
   const turning = JSON.stringify(turn)
   useEffect(() => {
@@ -516,6 +523,8 @@ export function App({ backend }: { backend: Backend }) {
       <main className="flex min-h-0 flex-1 flex-col min-[960px]:flex-row">
         <Waterfall
           feed={feed} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} tones={pictures ? tonesOf(shots) : fax ? FAX_TONES : NO_TONES} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
+          air={settings.airScale ? air : null}
+          onTune={air && (one || periods) && !settings.locked && !progress && settings.running ? (hz) => backend.tune(Math.round(dialFor(air, hz, settings.centerHz)), null).catch((e) => setProblem(String(e))) : null}
           onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
         />
         {pictures && !cards && <PicturePanel shots={shots} onSave={savePicture} onLog={backend.draft} onDelete={(key) => setShots((all) => all.filter((s) => s.key !== key))} onCards={() => setCards(true)} />}
@@ -762,6 +771,10 @@ function DecodeRow({ onSave, row, first, old, signal, marked, pinned, onHover, o
       {row.octets && (
         <details className="text-xs text-muted">
           <summary className="cursor-pointer font-sans">Raw frame, {row.octets.length} bytes</summary>
+          <span className="flex justify-between gap-2">
+            <span>{frameAbout(row)}</span>
+            <button type="button" className="shrink-0 font-sans hover:text-ink" onClick={() => navigator.clipboard.writeText(`${frameAbout(row)}\n${row.text}\n${rawHex(row.octets!)}`).catch(() => {})}>Copy</button>
+          </span>
           <span className="break-words select-text">{rawHex(row.octets)}</span>
         </details>
       )}
@@ -905,6 +918,9 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
       </label>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={settings.smooth} onChange={(e) => onSettings({ smooth: e.target.checked })} />Soft edges on the waterfall
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={settings.airScale} onChange={(e) => onSettings({ airScale: e.target.checked })} />Frequencies on the air above the waterfall, when the radio's dial is known
       </label>
       <label className={row}>Theme
         <select className={cn(FIELD, "w-56")} value={settings.theme} onChange={(e) => onSettings({ theme: e.target.value })}>
