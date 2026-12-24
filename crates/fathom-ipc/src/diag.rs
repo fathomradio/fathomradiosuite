@@ -74,9 +74,10 @@ impl ApiVersion {
     /// [`VoiceState::takes_hand`](crate::VoiceState::takes_hand).
     /// 1.28 adds
     /// [`SuiteEvent::StationIdentity`](crate::SuiteEvent::StationIdentity).
+    /// 1.29 adds [`StationReport::extras`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 28,
+        minor: 29,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -353,6 +354,30 @@ pub struct StationReport {
     /// not told about one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub second: Option<SecondDial>,
+    /// The meter, the clarifier and the antenna. Absent before 1.29, and
+    /// when nothing was read for some seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extras: Option<RadioExtras>,
+}
+
+/// More of what the radio shows (station API 1.29). It is read only while
+/// somebody looks at the station panel or the station steps through
+/// frequencies.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RadioExtras {
+    /// Decibels over S9. Below it, the number is negative.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signal_db: Option<i32>,
+    /// How far the receiver is off the dial, in hertz. Zero is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rit_hz: Option<i32>,
+    /// The antenna in use, by the operator's name for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub antenna: Option<String>,
+    /// The antennas that can be chosen.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub antennas: Vec<String>,
 }
 
 /// The other dial of the radio (station API 1.26), such as VFO B or the sub
@@ -660,7 +685,14 @@ impl StationReport {
                 ..a.clone()
             })
             .collect();
+        // The antennas have the names that the operator gave them.
+        let extras = self.extras.as_ref().map(|x| RadioExtras {
+            antenna: x.antenna.as_ref().map(|_| "(redacted)".into()),
+            antennas: Vec::new(),
+            ..x.clone()
+        });
         Self {
+            extras,
             radio_reason: self.cat.radio.clone(),
             audio_fault: self.audio_fault.as_ref().map(|_| "(redacted)".into()),
             // The note can name the receiver's device path.
@@ -820,6 +852,12 @@ mod tests {
                 panel: Some("127.0.0.1:7319".parse().unwrap()),
                 ..RadioReport::default()
             }],
+            extras: Some(RadioExtras {
+                signal_db: Some(-12),
+                rit_hz: Some(50),
+                antenna: Some("Hill beam".into()),
+                antennas: vec!["Hill beam".into(), "Vertical".into()],
+            }),
             second: Some(SecondDial {
                 vfo: "VFOB".into(),
                 freq_hz: 7_030_000,
@@ -836,7 +874,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.28");
+        assert_eq!(current.to_string(), "1.29");
     }
 
     #[test]
@@ -854,6 +892,7 @@ mod tests {
             "RS-44",
             "Hall display",
             "192.168.1.30",
+            "Hill beam",
         ] {
             assert!(!json.contains(secret), "{secret} in {json}");
         }
@@ -866,6 +905,7 @@ mod tests {
         assert_eq!(red.cat, full.cat);
         assert_eq!(red.clients[1].version, "0.2.0");
         assert_eq!(red.audio[0].sample_rate_hz, 48_000);
+        assert_eq!(red.extras.unwrap().signal_db, Some(-12));
     }
 
     #[test]

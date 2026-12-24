@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fathom_ipc::{DialStep, RigSnapshot, SecondDial, TrackingStep, UplinkStep};
+use fathom_ipc::{DialStep, RadioExtras, RigSnapshot, SecondDial, TrackingStep, UplinkStep};
 use fathom_rig::BAND_MEMORY_SETTLE;
 
 use crate::radio::Radio;
@@ -57,6 +57,17 @@ pub enum Job {
     },
     /// Exchange the two dials.
     Swap,
+    /// Step to the next of the operator's frequencies.
+    Step {
+        /// Hertz.
+        freq_hz: u64,
+        /// Mode token.
+        mode: Option<String>,
+    },
+    /// Set the clarifier, in hertz.
+    SetRit(i32),
+    /// Choose the antenna of this name.
+    SetAntenna(String),
     /// The lease is over: put back what the radio had for transmitting.
     RestoreUplink,
     /// Turn split on or off.
@@ -85,6 +96,12 @@ pub enum Done {
     /// The transmit side is as it was before the lease, or could not be put
     /// back.
     Restored(Result<RigSnapshot, String>),
+    /// The meter, the clarifier and the antenna were read.
+    Extras(RadioExtras),
+    /// The clarifier or the antenna was set.
+    ExtraSet(Result<RadioExtras, String>),
+    /// A step finished.
+    Stepped(Result<RigSnapshot, String>),
     /// The other dial was read or set.
     Second(Option<SecondDial>),
     /// A tuning request finished.
@@ -171,6 +188,40 @@ fn run(
                     return;
                 }
             }
+            Ok(Job::Step { freq_hz, mode }) => {
+                let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
+                let outcome = if gate.is_busy() {
+                    Err("the radio is wanted for something else".into())
+                } else {
+                    radio.set_dial(freq_hz, mode.as_deref(), None)
+                };
+                if done.send(Done::Stepped(outcome)).is_err() {
+                    return;
+                }
+            }
+            Ok(Job::SetRit(hz)) => {
+                let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
+                let outcome = if gate.is_keyed() {
+                    Err("the radio transmits".into())
+                } else {
+                    radio.set_rit(hz)
+                };
+                if done.send(Done::ExtraSet(outcome)).is_err() {
+                    return;
+                }
+            }
+            Ok(Job::SetAntenna(name)) => {
+                // Keying waits for the lock this thread holds.
+                let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
+                let outcome = if gate.is_busy() {
+                    Err("the transmitter is in use".into())
+                } else {
+                    radio.set_antenna(&name)
+                };
+                if done.send(Done::ExtraSet(outcome)).is_err() {
+                    return;
+                }
+            }
             Ok(job) => {
                 let (outcome, second) = {
                     let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
@@ -191,7 +242,11 @@ fn run(
                             enabled,
                             tx_freq_hz,
                         } => radio.set_split(enabled, tx_freq_hz),
-                        Job::Track { .. } | Job::RestoreUplink => unreachable!("handled above"),
+                        Job::Track { .. }
+                        | Job::RestoreUplink
+                        | Job::Step { .. }
+                        | Job::SetRit(_)
+                        | Job::SetAntenna(_) => unreachable!("handled above"),
                     };
                     (outcome, radio.second())
                 };
@@ -237,6 +292,18 @@ fn run(
         if Instant::now() >= next_poll {
             let mut held = radio.lock().unwrap_or_else(PoisonError::into_inner);
             let polled = held.poll();
+            let extras = if polled.is_some() && gate.is_busy() {
+                // Nothing may hold up the keying.
+                None
+            } else if polled.is_some() {
+                held.look_extras(gate.looks())
+            } else {
+                held.forget_extras();
+                None
+            };
+            if extras.is_some_and(|e| done.send(Done::Extras(e)).is_err()) {
+                return;
+            }
             let lease = gate.lease();
             if polled.is_some() && lease != 0 && lease != silent_lease {
                 match held.transmits() {

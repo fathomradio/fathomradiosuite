@@ -26,6 +26,8 @@ pub(crate) struct Gate {
     keyed: AtomicBool,
     /// An app holds the transmitter or a lease.
     busy: AtomicBool,
+    /// How often the meter is read, in milliseconds. Zero is not at all.
+    looks: AtomicU64,
 }
 
 impl Gate {
@@ -54,6 +56,14 @@ impl Gate {
 
     pub(crate) fn set_busy(&self, busy: bool) {
         self.busy.store(busy, Ordering::SeqCst);
+    }
+
+    pub(crate) fn looks(&self) -> u64 {
+        self.looks.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn set_looks(&self, every_ms: u64) {
+        self.looks.store(every_ms, Ordering::SeqCst);
     }
 
     pub(crate) fn is_keyed(&self) -> bool {

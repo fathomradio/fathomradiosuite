@@ -19,9 +19,11 @@
 
 mod arbiter;
 pub mod clock;
+pub mod extras;
 mod follow;
 mod forward;
 mod journal;
+pub mod memories;
 pub mod owner;
 mod panel;
 pub mod place;
@@ -111,6 +113,10 @@ pub struct Config {
     pub setups: Option<std::path::PathBuf>,
     /// Where the operator's callsign, grid and height are kept.
     pub identity: Option<std::path::PathBuf>,
+    /// Where the operator's frequencies are kept.
+    pub memories: Option<std::path::PathBuf>,
+    /// The radio's antenna sockets that the panel can choose from.
+    pub antennas: Vec<extras::Socket>,
 }
 
 /// Where the station's clock reference comes from.
@@ -162,6 +168,8 @@ impl Default for Config {
             radios: None,
             setups: None,
             identity: None,
+            memories: None,
+            antennas: Vec::new(),
         }
     }
 }

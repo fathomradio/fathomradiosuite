@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::wsjtx::require_loopback;
 use crate::{
-    open, ConnectOptions, RadioReport, StationLink, StationReport, SuiteEvent, SuitePeer,
-    DEFAULT_PORT,
+    open, ConnectOptions, RadioReport, StationIdentity, StationLink, StationReport, SuiteEvent,
+    SuitePeer, DEFAULT_PORT,
 };
 
 /// How long a station may take to say which radios there are.
@@ -69,6 +69,24 @@ fn is_this(radios: &[RadioReport], name: &str) -> bool {
 ///
 /// The address is not loopback.
 pub fn report_of(addr: SocketAddr, peer: SuitePeer) -> io::Result<Option<StationReport>> {
+    Ok(ask(addr, peer)?.map(|(report, _)| report))
+}
+
+/// Ask the station at `addr` for the callsign, grid and height that the
+/// operator wrote there (station API 1.28). None when nothing answers or
+/// nothing was written. An app offers them and keeps what it has until the
+/// operator takes them.
+///
+/// # Errors
+///
+/// The address is not loopback.
+pub fn identity_of(addr: SocketAddr, peer: SuitePeer) -> io::Result<Option<StationIdentity>> {
+    Ok(ask(addr, peer)?.and_then(|(_, identity)| identity))
+}
+
+type Answer = (StationReport, Option<StationIdentity>);
+
+fn ask(addr: SocketAddr, peer: SuitePeer) -> io::Result<Option<Answer>> {
     let options = ConnectOptions {
         addr,
         peer,
@@ -82,17 +100,22 @@ pub fn report_of(addr: SocketAddr, peer: SuitePeer) -> io::Result<Option<Station
         client: "radios".into(),
     };
     let until = Instant::now() + PATIENCE;
+    // It comes with the welcome, so it is here before the report is.
+    let mut identity = None;
     let mut report = None;
     if session.send(&ask).is_ok() {
         while report.is_none() && Instant::now() < until {
             match session.recv_timeout(Duration::from_millis(100)) {
                 Ok(Some(SuiteEvent::Diagnostics { report: got })) => report = Some(*got),
+                Ok(Some(SuiteEvent::StationIdentity { identity: got })) => {
+                    identity = got.checked().ok().filter(|i| !i.is_empty());
+                }
                 Ok(_) => {}
                 Err(_) => break,
             }
         }
     }
-    Ok(report)
+    Ok(report.map(|report| (report, identity)))
 }
 
 impl ChosenRadio {

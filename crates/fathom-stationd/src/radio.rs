@@ -9,13 +9,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use fathom_ipc::RigSnapshot;
-use fathom_ipc::{SecondDial, SuitePeer, UplinkStep};
+use fathom_ipc::{RadioExtras, SecondDial, SuitePeer, UplinkStep};
 use fathom_rig::ptt::Ptt;
 use fathom_rig::rigctld::{Client as RigctldClient, Managed, PttSource};
 use fathom_rig::{
     open as open_rig, qsy_radio, Backend, DynamicHamlib, Kenwood, Link, QsyRadio, XmlRpcCat,
 };
 
+use crate::extras::Extras;
 use crate::second::Second;
 use crate::uplink::Uplink;
 use crate::Config;
@@ -28,6 +29,7 @@ pub struct Radio {
     reason: String,
     uplink: Uplink,
     second: Second,
+    extras: Extras,
 }
 
 enum Kind {
@@ -60,6 +62,7 @@ impl Radio {
         let mut radio = Self::open_kind(config)?;
         radio.uplink = Uplink::new(&config.uplink_vfo);
         radio.second = Second::new(&config.second_vfo);
+        radio.extras = Extras::new(config.antennas.clone());
         Ok(radio)
     }
 
@@ -121,6 +124,7 @@ impl Radio {
             reason: reason.to_string(),
             uplink: Uplink::default(),
             second: Second::default(),
+            extras: Extras::default(),
         }
     }
 
@@ -136,6 +140,7 @@ impl Radio {
             reason: name.into(),
             uplink: Uplink::default(),
             second: Second::default(),
+            extras: Extras::default(),
         }
     }
 
@@ -504,6 +509,52 @@ impl Radio {
             return Err("the radio's transmit side is lent to an app".into());
         }
         Ok(())
+    }
+
+    /// Read the meter, the clarifier and the antenna when it is time. None
+    /// when it is not, or the radio is not connected through `rigctld`.
+    pub(crate) fn look_extras(&mut self, every_ms: u64) -> Option<RadioExtras> {
+        let Kind::Rigctld { client, .. } = &mut self.kind else {
+            return None;
+        };
+        let read = self.extras.look(client, every_ms);
+        read.then(|| self.extras.now())
+    }
+
+    /// The radio does not answer: ask anew what it has.
+    pub(crate) fn forget_extras(&mut self) {
+        self.extras.forget();
+    }
+
+    /// Set the clarifier.
+    ///
+    /// # Errors
+    ///
+    /// It is too wide, or the radio refused.
+    pub(crate) fn set_rit(&mut self, hz: i32) -> Result<RadioExtras, String> {
+        self.come_home()?;
+        let Kind::Rigctld { client, .. } = &mut self.kind else {
+            return Err("the clarifier needs a radio connected through rigctld".into());
+        };
+        self.extras.set_rit(client, hz)?;
+        Ok(self.extras.now())
+    }
+
+    /// Choose an antenna. Never while the radio says that it transmits.
+    ///
+    /// # Errors
+    ///
+    /// There is none of that name, the radio transmits, or it refused.
+    pub(crate) fn set_antenna(&mut self, name: &str) -> Result<RadioExtras, String> {
+        let asks = !self.passive;
+        let Kind::Rigctld { client, .. } = &mut self.kind else {
+            return Err("choosing an antenna needs a radio connected through rigctld".into());
+        };
+        if asks && client.ptt().map_err(|err| err.to_string())? {
+            return Err("the radio transmits".into());
+        }
+        self.extras.set_antenna(client, name)?;
+        Ok(self.extras.now())
     }
 
     /// Whether an uplink still has to be put back.

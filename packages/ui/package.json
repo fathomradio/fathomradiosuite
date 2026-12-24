@@ -8,6 +8,7 @@
     "./manual": "./src/manual.ts",
     "./radios": "./src/radios.ts",
     "./support": "./src/support.ts",
+    "./identity": "./src/identity.ts",
     "./updates": "./src/updates.ts"
   },
   "scripts": {

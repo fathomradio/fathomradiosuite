@@ -782,6 +782,13 @@ pub mod fake {
         /// Mode of the other VFO, for `m` and `M` while `on_b`. Empty reads
         /// as `FM`.
         pub mode_b: String,
+        /// The signal meter in decibels over S9. None has no meter.
+        pub strength: Option<i32>,
+        /// The clarifier in hertz. None has none.
+        pub rit: Option<i32>,
+        /// The antenna socket in use, 1 first. Zero does not say which, and
+        /// None cannot switch.
+        pub antenna: Option<u8>,
         /// Refuse this command, such as `V VFOA`.
         pub refuse: Option<String>,
         /// CTCSS tone of each VFO in tenths of a hertz, and whether it is on.
@@ -913,6 +920,27 @@ pub mod fake {
                     }
                     (Some("F"), Some(value)) if state.on_b => {
                         state.tx_frequency = value.parse().unwrap_or(0);
+                        "RPRT 0\n".to_string()
+                    }
+                    (Some("l"), Some("STRENGTH")) if state.strength.is_some() => {
+                        format!("{}\n", state.strength.unwrap_or(0))
+                    }
+                    (Some("j"), None) if state.rit.is_some() => {
+                        format!("{}\n", state.rit.unwrap_or(0))
+                    }
+                    (Some("J"), Some(hz)) if state.rit.is_some() => {
+                        state.rit = hz.parse().ok();
+                        "RPRT 0\n".to_string()
+                    }
+                    (Some("y"), Some("0")) if state.antenna == Some(0) => {
+                        "ANT_NONE\n0\nANT_UNKNOWN \nANT_UNKNOWN \n".to_string()
+                    }
+                    (Some("y"), Some("0")) if state.antenna.is_some() => format!(
+                        "ANT{} \n0\nANT_UNKNOWN \nANT_UNKNOWN \n",
+                        state.antenna.unwrap_or(0)
+                    ),
+                    (Some("Y"), Some(socket)) if state.antenna.is_some() => {
+                        state.antenna = socket.parse().ok();
                         "RPRT 0\n".to_string()
                     }
                     (Some("T"), Some(value)) => match state.refuse_ptt {

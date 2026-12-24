@@ -6,7 +6,9 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
-use fathom_ipc::{encode_frame, ApiVersion, Decoder, StationIdentity, SuiteEvent, SuitePeer};
+use fathom_ipc::{
+    encode_frame, identity_of, ApiVersion, Decoder, StationIdentity, SuiteEvent, SuitePeer,
+};
 use fathom_stationd::{start, Config, Running};
 
 fn station(file: &std::path::Path) -> Running {
@@ -80,6 +82,7 @@ fn what_the_operator_writes_reaches_the_apps_of_every_station() {
     let mut here = app(one.addr(), 28);
     let mut there = app(two.addr(), 28);
     assert_eq!(here.hears(short), None, "nothing is kept yet");
+    assert_eq!(identity_of(one.addr(), SuitePeer::FathomCw).unwrap(), None);
 
     let mine = r#"{"keep":{"call":"n0call","grid":"FN31PR","height_m":120}}"#;
     assert!(ask(page, "example.org", mine).starts_with("HTTP/1.1 403"));
@@ -92,6 +95,8 @@ fn what_the_operator_writes_reaches_the_apps_of_every_station() {
         height_m: Some(120.0),
     };
     assert_eq!(here.hears(long).as_ref(), Some(&want));
+    let asked = identity_of(two.addr(), SuitePeer::FathomCw).unwrap();
+    assert_eq!(asked.as_ref(), Some(&want), "an app that only asks");
     assert_eq!(there.hears(long).as_ref(), Some(&want));
     assert_eq!(app(two.addr(), 28).hears(long).as_ref(), Some(&want));
     assert_eq!(old.hears(short), None, "an app of 1.27 knows no such event");

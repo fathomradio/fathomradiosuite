@@ -14,6 +14,7 @@ use fathom_ipc::RotatorLimits;
 use fathom_pairing::nearby::{find, Service};
 use fathom_rig::native::{Model, Options, Port, PROFILES};
 use fathom_rig::{Backend, RigOptions, RigctldConfig};
+use fathom_stationd::extras::sockets;
 use fathom_stationd::radios::{change_radio, is_name, list_radios, RadiosChange};
 use fathom_stationd::{
     setups, start, ClockConfig, Config, ForwardTo, RadiosConfig, RotatorConfig, DEFAULT_PANEL_PORT,
@@ -43,7 +44,8 @@ fn main() -> ExitCode {
     let config = expand(args).and_then(parse).and_then(|config| {
         Ok(match config {
             Some(config) => Some(Config {
-                identity: owner_file(&file),
+                identity: beside(&file, "station.json"),
+                memories: beside(&file, "memories.json"),
                 setups: file?,
                 ..config
             }),
@@ -95,10 +97,13 @@ fn nearby(args: Vec<String>) -> ExitCode {
     }
 }
 
-/// The operator's callsign and grid are beside the setups.
-fn owner_file(setups: &Result<Option<std::path::PathBuf>, String>) -> Option<std::path::PathBuf> {
+/// The operator's callsign and frequencies are beside the setups.
+fn beside(
+    setups: &Result<Option<std::path::PathBuf>, String>,
+    name: &str,
+) -> Option<std::path::PathBuf> {
     let file = setups.as_ref().ok()?.as_ref()?;
-    Some(file.with_file_name("station.json"))
+    Some(file.with_file_name(name))
 }
 
 /// Where setups are kept: the file named, or the user's own.
@@ -455,6 +460,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                 }
                 config.uplink_vfo = vfo;
             }
+            "--antennas" => {
+                config.antennas = sockets(&value(&args, &mut index, arg)?)?;
+            }
             "--second-vfo" => {
                 config.second_vfo = value(&args, &mut index, arg)?;
                 if !["VFOA", "VFOB", "Main", "Sub"].contains(&config.second_vfo.as_str()) {
@@ -733,6 +741,8 @@ PTT is not sent, and the rigctl t command is not sent.
   --uplink-vfo VFO     What an app you allow may set to transmit: VFOA, VFOB,
                        Main or Sub. Default VFOB. Needs --arm-tx and a
                        rigctld radio. The app never keys
+  --antennas LIST      Let the panel choose the radio's antenna, for example
+                       1=Vertical,2=Beam. Needs a radio through rigctld
   --second-vfo VFO     Read the radio's other dial too, and let you swap the
                        two: VFOA, VFOB, Main or Sub. Through rigctld it needs
                        --arm-tx, since the station asks the radio first

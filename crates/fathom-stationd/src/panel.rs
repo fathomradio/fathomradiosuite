@@ -9,8 +9,9 @@
 //! lease and refuses every new one until the operator allows them again.
 //! It can start another station from a saved setup, never armed, and stop this
 //! one, which unkeys first.
-//! It can exchange the radio's two dials when the operator named the second.
-//! Nothing else here tunes, and nothing can key the radio or open an audio
+//! It can exchange the radio's two dials when the operator named the second,
+//! tune to a kept frequency, step through them, set the clarifier and choose
+//! an antenna. Nothing else here tunes, and nothing can key the radio or open an audio
 //! device. It binds to loopback and answers only a request addressed to loopback, so a
 //! website that points its own name at this computer gets nothing, and an
 //! answer must come from this page itself.
@@ -26,6 +27,7 @@ use std::time::{Duration, Instant};
 use fathom_ipc::{StationIdentity, StationReport};
 
 use crate::clock::ClockState;
+use crate::memories::{self, Memory, Scan};
 use crate::place::Exact;
 use crate::pointing::Wish;
 use crate::radios::{RadiosBoard, RadiosChange};
@@ -41,6 +43,8 @@ const MAX_BODY: usize = 256;
 /// Answers that may wait for the station's loop.
 const MAX_ANSWERS: usize = 8;
 const MAX_CONNECTIONS: usize = 8;
+/// The page asks once a second. A hidden one may ask less often.
+const WATCHED: Duration = Duration::from_secs(5);
 
 const PAGE: &str = include_str!("panel/index.html");
 const SCRIPT: &str = include_str!("panel/panel.js");
@@ -67,6 +71,12 @@ pub(crate) struct Board {
     swap: AtomicBool,
     /// The operator pressed Follow again, or Pause.
     follow: Mutex<Option<bool>>,
+    /// Where the operator's frequencies are kept.
+    memories: OnceLock<PathBuf>,
+    orders: Mutex<Vec<Order>>,
+    beside: Mutex<Beside>,
+    /// When the page last asked for the report.
+    looked: Mutex<Option<Instant>>,
 }
 
 /// The position on the page. It is in no report.
@@ -156,6 +166,51 @@ struct Start {
     setup: String,
 }
 
+/// What the operator wants of the radio.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, tag = "do", rename_all = "snake_case")]
+enum Control {
+    Rit { hz: i32 },
+    Antenna { name: String },
+    Go { name: String },
+    Scan { dwell_s: u8, above_db: Option<i32> },
+    StopScan,
+}
+
+/// The same with the kept frequencies looked up, for the station's loop.
+pub(crate) enum Order {
+    Rit(i32),
+    Antenna(String),
+    Go(Memory),
+    Scan(Scan),
+    StopScan,
+}
+
+/// Change the kept frequencies, or only read them. Each answer is the list.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, tag = "do", rename_all = "snake_case")]
+enum Keeping {
+    List,
+    /// Where the radio is now.
+    Keep {
+        name: String,
+    },
+    Remove {
+        name: String,
+    },
+}
+
+/// What the page shows of the station's stepping. It is in no report.
+#[derive(Clone, Default, serde::Serialize)]
+pub(crate) struct Beside {
+    /// The name of the frequency that it is at.
+    pub(crate) scan: Option<String>,
+    /// A signal holds it there.
+    pub(crate) held: bool,
+    /// Why the last thing was not done, or why the stepping ended.
+    pub(crate) said: String,
+}
+
 /// Exchange the radio's two dials.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -201,6 +256,61 @@ impl Board {
     /// Let the page show and change whose station this is.
     pub(crate) fn follow_identity(&self, file: PathBuf) {
         let _ = self.identity.set(file);
+    }
+
+    /// Let the page keep frequencies here.
+    pub(crate) fn follow_memories(&self, file: PathBuf) {
+        let _ = self.memories.set(file);
+    }
+
+    pub(crate) fn take_orders(&self) -> Vec<Order> {
+        std::mem::take(&mut *self.orders.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    pub(crate) fn show_beside(&self, beside: Beside) {
+        *self.beside.lock().unwrap_or_else(PoisonError::into_inner) = beside;
+    }
+
+    /// Whether somebody has the page open.
+    pub(crate) fn is_watched(&self) -> bool {
+        let looked = *self.looked.lock().unwrap_or_else(PoisonError::into_inner);
+        looked.is_some_and(|at| at.elapsed() < WATCHED)
+    }
+
+    fn order(&self, control: Control) -> Result<Order, String> {
+        let file = || self.memories.get().ok_or("nothing is kept".to_string());
+        Ok(match control {
+            Control::Rit { hz } => Order::Rit(hz),
+            Control::Antenna { name } => Order::Antenna(name),
+            Control::Go { name } => Order::Go(memories::find(file()?, &name)?),
+            Control::Scan { dwell_s, above_db } => {
+                Order::Scan(Scan::new(memories::read(file()?)?, dwell_s, above_db)?)
+            }
+            Control::StopScan => Order::StopScan,
+        })
+    }
+
+    fn keeping(&self, wants: Keeping) -> Result<Vec<Memory>, String> {
+        let file = self.memories.get().ok_or("nothing is kept")?;
+        match wants {
+            Keeping::List => {}
+            Keeping::Keep { name } => {
+                let report = self.report.lock().unwrap_or_else(PoisonError::into_inner);
+                let rig = report.as_ref().map(|(_, r)| r.rig.clone());
+                drop(report);
+                let rig = rig.ok_or("the station has not reported yet")?;
+                memories::keep(
+                    file,
+                    Memory {
+                        name,
+                        freq_hz: rig.freq_hz,
+                        mode: rig.mode,
+                    },
+                )?;
+            }
+            Keeping::Remove { name } => memories::remove(file, &name)?,
+        }
+        memories::read(file)
     }
 
     /// Let the page change the list of radios.
@@ -446,6 +556,30 @@ fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Repl
             Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
         };
     }
+    if path == "/memories" {
+        return match serde_json::from_str::<Keeping>(body) {
+            Ok(wants) => match shared.keeping(wants) {
+                Ok(list) => json(Some(list), ""),
+                Err(why) => ("409 Conflict", text, why, ""),
+            },
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
+    }
+    if path == "/radio" {
+        return match serde_json::from_str::<Control>(body) {
+            Ok(control) => match shared.order(control) {
+                Ok(order) => {
+                    if leave(&shared.orders, order) {
+                        ("204 No Content", text, String::new(), "")
+                    } else {
+                        ("503 Service Unavailable", text, "Try again.\n".into(), "")
+                    }
+                }
+                Err(why) => ("409 Conflict", text, why, ""),
+            },
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
+    }
     if path == "/start" {
         return match serde_json::from_str::<Start>(body) {
             Ok(start) => {
@@ -526,7 +660,7 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
         Some(host),
         "POST",
         "/tracking" | "/transmit" | "/point" | "/position" | "/radios" | "/follow" | "/start"
-        | "/quit" | "/second" | "/identity",
+        | "/quit" | "/second" | "/identity" | "/memories" | "/radio",
     ) = (host, method, path)
     {
         take(head, path, sent, host, shared)
@@ -554,7 +688,11 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
                 "",
             ),
             "/panel.css" => ("200 OK", "text/css; charset=utf-8", STYLE.into(), ""),
-            "/status.json" => json(status(shared), ""),
+            "/status.json" => {
+                *shared.looked.lock().unwrap_or_else(PoisonError::into_inner) =
+                    Some(Instant::now());
+                json(status(shared), "")
+            }
             "/setups.json" => json(
                 Some(
                     shared
@@ -617,12 +755,18 @@ fn json(value: Option<impl serde::Serialize>, extra: &'static str) -> Reply {
 struct Status {
     age_ms: u64,
     report: StationReport,
+    beside: Beside,
 }
 
 fn status(shared: &Shared) -> Option<Status> {
     newest(shared).map(|(at, report)| Status {
         age_ms: u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX),
         report,
+        beside: shared
+            .beside
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone(),
     })
 }
 

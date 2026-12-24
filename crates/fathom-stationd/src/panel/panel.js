@@ -386,6 +386,125 @@ function second({ second: s, lease }) {
 }
 $("swap").addEventListener("click", () => post("second", { do: "swap" }, "second-problem"));
 
+/** S9 is 0 dB and one S unit is 6 dB. */
+function strength(db) {
+  if (db > 0) return `S9 +${db} dB`;
+  return `S${Math.max(0, 9 + Math.ceil(db / 6))}`;
+}
+
+/** Why the station did not do something, from the page or from the station. */
+let radioSaid = "";
+let antennasShown = "";
+
+/** The meter, the clarifier and the antenna, where the radio has them. */
+function extras({ extras: x = {}, lease }) {
+  $("signal-box").hidden = x.signal_db == null;
+  if (x.signal_db != null) {
+    $("signal").value = x.signal_db;
+    $("signal-says").textContent = strength(x.signal_db);
+  }
+  $("rit-box").hidden = x.rit_hz == null;
+  $("rit").textContent = x.rit_hz ? `${x.rit_hz > 0 ? "+" : "−"}${Math.abs(x.rit_hz)} Hz` : "off";
+  $("rit").dataset.hz = String(x.rit_hz ?? 0);
+  const names = x.antennas ?? [];
+  $("antenna-box").hidden = names.length === 0;
+  const mark = JSON.stringify(names);
+  if (mark !== antennasShown) {
+    antennasShown = mark;
+    $("antennas").replaceChildren(
+      ...names.map((name) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = name;
+        b.addEventListener("click", () => post("radio", { do: "antenna", name }, "radio-problem"));
+        return b;
+      }),
+    );
+  }
+  for (const b of $("antennas").children) {
+    b.setAttribute("aria-pressed", String(b.textContent === x.antenna));
+    b.disabled = !!lease;
+  }
+}
+for (const b of document.querySelectorAll("[data-rit]")) {
+  b.addEventListener("click", () => {
+    const by = Number(b.dataset.rit);
+    void post("radio", { do: "rit", hz: by === 0 ? 0 : Number($("rit").dataset.hz) + by }, "radio-problem");
+  });
+}
+
+/** What the station does beside its report. Its words are only shown when they are new. */
+function beside({ scan, held, said }) {
+  $("scan").textContent = scan ? "Stop" : "Step through them";
+  $("scan").dataset.on = scan ? "1" : "";
+  const at = scan ? (held ? `Waits at ${scan}, where a signal is` : `At ${scan}`) : "";
+  if ($("scan-at").textContent !== at) $("scan-at").textContent = at;
+  if (said !== radioSaid) {
+    radioSaid = said;
+    const scans = said.startsWith("The scan");
+    $("memories-problem").textContent = scans ? `${said}.` : "";
+    $("radio-problem").textContent = said && !scans ? `Not done: ${said}.` : "";
+  }
+}
+$("scan").addEventListener("click", () => {
+  if ($("scan").dataset.on) return void post("radio", { do: "stop_scan" }, "memories-problem");
+  const above = $("scan-above").value;
+  void post("radio", { do: "scan", dwell_s: Number($("scan-dwell").value), above_db: above === "" ? null : Number(above) }, "memories-problem");
+});
+
+/** The operator's frequencies. Each answer is the whole list. */
+async function memories(wants) {
+  let list;
+  try {
+    const got = await fetch("memories", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(wants),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!got.ok) {
+      $("memories-problem").textContent = got.status === 409 ? `Not done: ${await got.text()}.` : "The station did not take that. Try again.";
+      return false;
+    }
+    list = await got.json();
+  } catch {
+    $("memories-problem").textContent = "The station is not answering.";
+    return false;
+  }
+  $("memories-problem").textContent = "";
+  $("scan-box").hidden = list.length < 2;
+  $("memories").replaceChildren(
+    ...list.map(({ name, freq_hz, mode }) => {
+      const item = document.createElement("li");
+      const what = document.createElement("p");
+      what.className = "name";
+      what.textContent = name;
+      const small = document.createElement("small");
+      small.textContent = `${dial(freq_hz)} ${mode ?? ""}`.trim();
+      what.append(small);
+      const buttons = document.createElement("p");
+      buttons.className = "buttons";
+      const button = (text, click) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = text;
+        b.setAttribute("aria-label", `${text} ${name}`);
+        b.addEventListener("click", click);
+        buttons.append(b);
+      };
+      button("Tune to", () => post("radio", { do: "go", name }, "memories-problem"));
+      button("Remove", () => memories({ do: "remove", name }));
+      item.append(what, buttons);
+      return item;
+    }),
+  );
+  return true;
+}
+$("memory-keep").addEventListener("click", async () => {
+  if (await memories({ do: "keep", name: $("memory-name").value })) $("memory-name").value = "";
+});
+void memories({ do: "list" });
+
 let setups = [];
 let setupsShown = "";
 
@@ -581,9 +700,10 @@ async function refresh() {
   try {
     const got = await fetch("status.json", { signal: AbortSignal.timeout(3000) });
     if (!got.ok) throw new Error(String(got.status));
-    const { age_ms, report } = await got.json();
+    const { age_ms, report, beside: more } = await got.json();
+    beside(more);
     void place();
-    [tracking, pointing, radios, stations, radio, second, transmit, rotator, decoders, forwards, events, setup, audio, clock, health, apps].forEach((show) => show(report));
+    [tracking, pointing, radios, stations, radio, extras, second, transmit, rotator, decoders, forwards, events, setup, audio, clock, health, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;
     $("panel").hidden = false;
     if (age_ms > OLD_MS) say("The station has stopped updating. These values are old.", true);

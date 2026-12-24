@@ -18,9 +18,9 @@ use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms};
 use fathom_ipc::{
     ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, DecodeNotice, DecoderReport,
     DecoderSetup, DecoderState, EventKind, HealthItem, LeaseReport, QsoNotice, QsyRequest,
-    ReleaseReason, RigHub, RigSnapshot, RotatorState, SecondDial, Server, Session, SetupReport,
-    SpotNotice, StationReport, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest,
-    TrackingStep, VERSION,
+    RadioExtras, ReleaseReason, RigHub, RigSnapshot, RotatorState, SecondDial, Server, Session,
+    SetupReport, SpotNotice, StationReport, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant,
+    TrackingRequest, TrackingStep, VERSION,
 };
 use fathom_rig::ptt::Ptt;
 
@@ -29,8 +29,9 @@ use crate::clock::{self, ClockState};
 use crate::follow::Follow;
 use crate::forward::Forwarder;
 use crate::journal::Journal;
+use crate::memories::{Memory, Next, Scan, Seen};
 use crate::owner;
-use crate::panel::{self, Panel};
+use crate::panel::{self, Beside, Order, Panel};
 use crate::pointing::{Pointing, Wish};
 use crate::radio::{self, Radio, RadioPtt};
 use crate::radios::{Now, Radios};
@@ -51,6 +52,12 @@ const DECODER_GONE: Duration = Duration::from_secs(60);
 /// The dial is stale once the radio has not answered for this long: four
 /// missed polls.
 const STALE_AFTER: Duration = Duration::from_secs(2);
+/// Older than this, the meter is not shown any more.
+const EXTRAS_OLD: Duration = Duration::from_secs(5);
+/// How often the meter is read, in milliseconds. The radio is asked for its
+/// dial every half second, and the meter with it.
+const LOOK_WATCHED_MS: u64 = 900;
+const LOOK_SCANNING_MS: u64 = 400;
 
 /// A running station. Drop stops the accept loop and unkeys.
 #[must_use]
@@ -191,6 +198,9 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     if let (Some(shown), Some(file)) = (&shown, &config.identity) {
         shown.follow_identity(file.clone());
     }
+    if let (Some(shown), Some(file)) = (&shown, &config.memories) {
+        shown.follow_memories(file.clone());
+    }
     if let (Some(shown), Some(radios)) = (&shown, &radios) {
         shown.follow_radios(radios.board());
     }
@@ -299,6 +309,10 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 follow,
                 decoded_at: None,
                 second,
+                extras: None,
+                scan: None,
+                stepping: false,
+                said: String::new(),
             };
             run(server, stop_thread, world);
         })?;
@@ -400,6 +414,14 @@ struct World {
     decoded_at: Option<(Instant, i64)>,
     /// The radio's other dial, and when it was told.
     second: Option<(Instant, SecondDial)>,
+    /// The meter, the clarifier and the antenna, and when they were read.
+    extras: Option<(Instant, RadioExtras)>,
+    /// Stepping through the operator's frequencies.
+    scan: Option<Scan>,
+    /// A step is under way.
+    stepping: bool,
+    /// Why something asked for on the panel was not done.
+    said: String,
 }
 
 /// Start following the configured clock reference. A GPS receiver that
@@ -567,6 +589,13 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
                     let on = on && world.tracking.gate.lease() != 0;
                     tell_keyed(&mut clients, &mut world, on);
                 }
+                Done::Extras(extras) => world.extras = Some((Instant::now(), extras)),
+                Done::ExtraSet(Ok(extras)) => {
+                    world.said.clear();
+                    world.extras = Some((Instant::now(), extras));
+                }
+                Done::ExtraSet(Err(text)) => world.said = text,
+                Done::Stepped(outcome) => on_stepped(&mut clients, &mut world, outcome),
                 Done::Second(second) => world.second = second.map(|s| (Instant::now(), s)),
                 Done::Polled(snap) => {
                     world.cat.answering = true;
@@ -592,6 +621,8 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
         }
         tell_radios(&mut world);
         follow(&mut world);
+        obey(&mut clients, &mut world);
+        scan(&mut world);
         publish_cat(&mut clients, &mut world);
         publish_grid(&mut clients, &mut world);
         publish_owner(&mut clients, &mut world);
@@ -1372,6 +1403,11 @@ fn report(clients: &[Client], world: &World) -> StationReport {
             .collect(),
         events: world.journal.newest(now),
         radios: world.radios.as_ref().map(Radios::seen).unwrap_or_default(),
+        extras: world
+            .extras
+            .as_ref()
+            .filter(|(at, _)| now.saturating_duration_since(*at) < EXTRAS_OLD)
+            .map(|(_, extras)| extras.clone()),
         second: world.second.clone().map(|(told, second)| SecondDial {
             age_ms: second
                 .age_ms
@@ -1497,6 +1533,132 @@ fn swap(clients: &mut [Client], world: &mut World) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the station may tune the radio by itself now.
+fn is_free(world: &World) -> bool {
+    world.arbiter.holder().is_none()
+        && !world.view.is_keyed()
+        && !world.restoring
+        && !world.tracking.loan().is_some_and(|l| l.granted)
+}
+
+/// Do what was pressed under the radio on the panel.
+fn obey(clients: &mut [Client], world: &mut World) {
+    let orders = world.shown.as_ref().map(|s| s.take_orders());
+    for order in orders.unwrap_or_default() {
+        world.said.clear();
+        let done = match order {
+            Order::Rit(hz) => {
+                world.worker.send(Job::SetRit(hz));
+                Ok(())
+            }
+            Order::Antenna(name) => {
+                world.worker.send(Job::SetAntenna(name));
+                Ok(())
+            }
+            Order::Go(to) => go(clients, world, to),
+            Order::Scan(_) if !is_free(world) => Err("the radio is in use".into()),
+            Order::Scan(_) if world.follow.as_ref().is_some_and(|f| f.paused().is_none()) => {
+                Err("this radio follows another one. Pause that first".into())
+            }
+            Order::Scan(scan) => {
+                world.scan = Some(scan);
+                Ok(())
+            }
+            Order::StopScan => {
+                world.scan = None;
+                Ok(())
+            }
+        };
+        if let Err(text) = done {
+            world.said = text;
+        }
+    }
+}
+
+/// Tune to a kept frequency.
+fn go(clients: &mut [Client], world: &mut World, to: Memory) -> Result<(), String> {
+    if world.arbiter.holder().is_some() || world.view.is_keyed() {
+        return Err("the transmitter is in use".into());
+    }
+    if let Some(radios) = &world.radios {
+        radios.moving(to.freq_hz)?;
+    }
+    taken_over(clients, world);
+    let mode = Some(to.mode).filter(|m| !m.is_empty());
+    tune(clients, world, to.freq_hz, mode.as_deref(), None);
+    Ok(())
+}
+
+/// Step through the operator's frequencies. Whatever else wants the radio
+/// ends it.
+fn scan(world: &mut World) {
+    let free = is_free(world);
+    // The meter is read while somebody looks at it.
+    let watched = world.shown.as_ref().is_some_and(|s| s.is_watched());
+    let looks = if world.scan.is_some() {
+        LOOK_SCANNING_MS
+    } else if watched {
+        LOOK_WATCHED_MS
+    } else {
+        0
+    };
+    world.tracking.gate.set_looks(looks);
+    if let Some(scan) = &mut world.scan {
+        let seen = Seen {
+            freq_hz: world.snap.freq_hz,
+            moving: world.stepping,
+            signal: world
+                .extras
+                .as_ref()
+                .and_then(|(at, e)| Some((e.signal_db?, *at))),
+        };
+        let next = if free {
+            scan.next(seen, Instant::now())
+        } else {
+            Next::End("the radio is wanted for something else")
+        };
+        let ends = match next {
+            Next::Stay => None,
+            Next::End(why) => Some(why.to_string()),
+            Next::Tune(freq_hz, mode) => {
+                let moves = world.radios.as_ref().map_or(Ok(()), |r| r.moving(freq_hz));
+                if moves.is_ok() {
+                    world.stepping = true;
+                    world.worker.send(Job::Step { freq_hz, mode });
+                }
+                moves.err()
+            }
+        };
+        if let Some(why) = ends {
+            world.scan = None;
+            world.said = format!("The scan ended: {why}");
+        }
+    }
+    if let Some(shown) = &world.shown {
+        let at = world.scan.as_ref().map(Scan::at);
+        shown.show_beside(Beside {
+            scan: at.map(|(name, _)| name.to_string()),
+            held: at.is_some_and(|(_, held)| held),
+            said: world.said.clone(),
+        });
+    }
+}
+
+fn on_stepped(clients: &mut [Client], world: &mut World, outcome: Result<RigSnapshot, String>) {
+    world.stepping = false;
+    match outcome {
+        Ok(snap) => apply_tune(clients, world, Ok(snap)),
+        Err(why) => {
+            if let Some(radios) = &world.radios {
+                radios.arrived();
+            }
+            if world.scan.take().is_some() {
+                world.said = format!("The scan ended: {why}");
+            }
+        }
+    }
+}
+
 /// Let the other radios know what this one does.
 fn tell_radios(world: &mut World) {
     let Some(radios) = &world.radios else {
@@ -1530,7 +1692,10 @@ fn follow(world: &mut World) {
         return;
     };
     match world.shown.as_ref().and_then(|s| s.take_follow()) {
-        Some(true) => follow.resume(),
+        Some(true) => {
+            world.scan = None;
+            follow.resume();
+        }
         Some(false) => follow.pause("you paused it"),
         None => {}
     }
@@ -1803,6 +1968,9 @@ fn grant_tracking(clients: &mut [Client], world: &mut World) {
 /// Somebody else tunes the radio. That is the operator's choice, so the
 /// lease gives way.
 fn taken_over(clients: &mut [Client], world: &mut World) {
+    if world.scan.take().is_some() {
+        world.said = "The scan ended: the radio was tuned".into();
+    }
     if world
         .tracking
         .loan()

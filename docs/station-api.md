@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.28`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.29`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -42,8 +42,9 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.26 | `set_second` and `swap_dials`, and `second` in the diagnostics report; see [The second dial](#the-second-dial) |
 | 1.27 | `by_hand` and `talk` in `vox_arm`, and `by_hand` and `takes_hand` in `voice_state`; see [Voice sending](#voice-sending) |
 | 1.28 | `station_identity`, the operator's callsign, grid and height; see [Station identity](#station-identity) |
+| 1.29 | `extras` in the diagnostics report; see [More of the radio](#more-of-the-radio) |
 
-When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, and with 1.26 `second: None`.
+When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, and with 1.29 `extras: None`.
 
 ## Event identity
 
@@ -445,6 +446,8 @@ The operator can write a callsign, a grid square and the height above sea level 
 - A [grid from a GPS receiver](#station-grid) is newer than the one written here. An app that uses the receiver goes back to its own or this one when the fix is lost.
 - The report, the gateway and the log file do not hold it. The page asks for it apart from the report. An app does not send it to anyone without the operator's consent.
 
+An app that only wants to know it once asks with `fathom_ipc::identity_of`. `StationOffer` of `@fathom/ui` shows the offer with one button.
+
 ## Sample client
 
 `station-watch` is a read-only client. It prints the station's API and report, then rig state and CAT health as they change. It never asks for the lease and never tunes.
@@ -548,6 +551,24 @@ A station that is killed in the middle of a look leaves the other VFO selected. 
 `FathomRig` profiles that can read VFO B without selecting it do so in passive receive as well.
 
 From 1.26 an app sends `{"type": "set_second", "freq_hz": 7030000, "mode": "CW"}` to move it, with `mode` null to leave the mode, and `{"type": "swap_dials"}` to exchange the two. Swapping uses the radio's own command, `XCHG`, and the station checks that the dials moved. A `fault` says why not. The diagnostics report has `second` with `vfo`, `freq_hz`, `mode`, `selected` when the operator selected it on the radio, `age_ms` and `problem`. Plugins cannot do either.
+
+## More of the radio
+
+For a radio connected through `rigctld`, the [station panel](#station-panel) also shows:
+
+- **Signal**: the radio's meter in S units, as Hamlib gives it. It is read only while the page is open or the station steps through frequencies, and not while an app holds the transmitter.
+- **Clarifier** (RIT): how far the receiver is off the dial, up to 9999 Hz. The buttons move it; **Reset** sets it to zero. It never moves the transmitter.
+- **Antenna**: the sockets that you named with `--antennas "1=Vertical,2=Beam"`. One press switches. The station refuses that while an app holds the transmitter or the radio says that it transmits. A receive only station never asks the radio whether it transmits, so do not switch there while you transmit by hand.
+
+What the radio refuses three times is not shown and not asked for again until the link has been away.
+
+`extras` in the diagnostics report (1.29) has `signal_db` in decibels over S9, `rit_hz`, `antenna` and `antennas`. Each is left out when the radio does not have it, and the whole of it when nothing was read for five seconds. A redacted report leaves out the antenna names. Apps cannot set any of them.
+
+### Kept frequencies
+
+Every station of this computer shows the same **Kept frequencies**, up to 200, from `memories.json` beside the saved setups. They are not written into the radio. **Keep it** stores where the radio is now with its mode, over an earlier one of the same name. **Tune to** goes back to one, unless the transmitter is in use.
+
+**Step through them** tunes to each in turn, for 2 to 30 seconds. It can wait where the meter shows a signal over a chosen strength, and goes on three seconds after the signal has gone. It only receives. It ends when you turn the dial, when an app tunes the radio, asks for the transmitter or follows a satellite, and when the radio does not go where it was sent. It never starts again by itself.
 
 ## Devices on your network
 

@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: MIT
+
+//! The radio's signal meter, clarifier (RIT) and antenna switch, through
+//! `rigctld`.
+//!
+//! They are read only while somebody looks, so a slow serial line has its
+//! time for the dial. What the radio does not have is soon not asked for any more.
+//! Passive receive reads and sets them, too: none of them transmits, and
+//! nothing here asks whether the radio does unless the station may transmit.
+//!
+//! The commands and their answers are those of the `rigctl(1)` manual page,
+//! tried with the dummy radio of Hamlib 4.5.
+
+use std::io;
+use std::time::Instant;
+
+use fathom_ipc::RadioExtras;
+use fathom_rig::rigctld::Client;
+
+/// The widest clarifier that is set, in hertz.
+const RIT_MOST: i32 = 9_999;
+
+/// An antenna socket that the operator gave a name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Socket {
+    /// 1 is the first.
+    pub number: u8,
+    pub name: String,
+}
+
+/// `1=Vertical,2=Beam`.
+///
+/// # Errors
+///
+/// It is written another way.
+pub fn sockets(text: &str) -> Result<Vec<Socket>, String> {
+    let bad = || "--antennas looks like 1=Vertical,2=Beam".to_string();
+    let mut found: Vec<Socket> = Vec::new();
+    for one in text.split(',') {
+        let (number, name) = one.split_once('=').ok_or_else(bad)?;
+        let number: u8 = number.trim().parse().map_err(|_| bad())?;
+        let name = name.trim();
+        let fits = (1..=8).contains(&number)
+            && (1..=24).contains(&name.chars().count())
+            && !name.chars().any(char::is_control)
+            && !found.iter().any(|s| s.number == number || s.name == name);
+        if !fits {
+            return Err(bad());
+        }
+        found.push(Socket {
+            number,
+            name: name.into(),
+        });
+    }
+    Ok(found)
+}
+
+/// Whether the radio has one of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Has {
+    /// It refused this many times in a row. One time may be a busy radio.
+    Maybe(u8),
+    No,
+}
+
+const REFUSALS: u8 = 3;
+
+impl Default for Has {
+    fn default() -> Self {
+        Self::Maybe(0)
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Extras {
+    sockets: Vec<Socket>,
+    now: RadioExtras,
+    signal: Has,
+    rit: Has,
+    antenna: Has,
+    read: Option<Instant>,
+}
+
+impl Extras {
+    pub(crate) fn new(sockets: Vec<Socket>) -> Self {
+        Self {
+            sockets,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn now(&self) -> RadioExtras {
+        self.now.clone()
+    }
+
+    /// Read them when the last time is `every_ms` ago. Whether it was.
+    pub(crate) fn look(&mut self, client: &mut Client, every_ms: u64) -> bool {
+        let early = |at: Instant| at.elapsed().as_millis() < u128::from(every_ms);
+        if every_ms == 0 || self.read.is_some_and(early) {
+            return false;
+        }
+        self.read = Some(Instant::now());
+        self.now.signal_db = ask(&mut self.signal, || {
+            let line = one(client, "l STRENGTH")?;
+            line.parse().map_err(io::Error::other)
+        });
+        self.now.rit_hz = ask(&mut self.rit, || {
+            one(client, "j")?.parse().map_err(io::Error::other)
+        });
+        if !self.sockets.is_empty() {
+            let number = ask(&mut self.antenna, || antenna(client));
+            self.name_antenna(number);
+        }
+        true
+    }
+
+    fn name_antenna(&mut self, number: Option<u8>) {
+        let known = self.sockets.iter().find(|s| Some(s.number) == number);
+        self.now.antenna = known.map(|s| s.name.clone());
+        self.now.antennas = match self.antenna {
+            Has::No => Vec::new(),
+            Has::Maybe(_) => self.sockets.iter().map(|s| s.name.clone()).collect(),
+        };
+    }
+
+    /// Set the clarifier. Zero switches its effect off.
+    pub(crate) fn set_rit(&mut self, client: &mut Client, hz: i32) -> Result<(), String> {
+        if hz.abs() > RIT_MOST {
+            return Err(format!("the clarifier goes to {RIT_MOST} Hz"));
+        }
+        let text = |e: io::Error| e.to_string();
+        client.command(&format!("J {hz}"), 1).map_err(text)?;
+        let got = one(client, "j").map_err(text)?;
+        self.now.rit_hz = got.parse().ok();
+        // Some radios move in steps of 10 Hz.
+        match self.now.rit_hz {
+            Some(now) if (now - hz).abs() <= 10 => Ok(()),
+            _ => Err("the radio did not take the clarifier".into()),
+        }
+    }
+
+    /// Choose an antenna by the name the operator gave it.
+    pub(crate) fn set_antenna(&mut self, client: &mut Client, name: &str) -> Result<(), String> {
+        let socket = self.sockets.iter().find(|s| s.name == name);
+        let number = socket.ok_or("there is no antenna of that name")?.number;
+        let text = |e: io::Error| e.to_string();
+        client.command(&format!("Y {number} 0"), 1).map_err(text)?;
+        let got = antenna(client).map_err(text)?;
+        self.name_antenna(Some(got));
+        if got == number || got == 0 {
+            Ok(())
+        } else {
+            Err("the radio did not switch the antenna".into())
+        }
+    }
+
+    /// The radio went away. Another one may come back.
+    pub(crate) fn forget(&mut self) {
+        *self = Self::new(std::mem::take(&mut self.sockets));
+    }
+}
+
+/// `read`, unless the radio said before that it has no such thing.
+fn ask<T>(has: &mut Has, read: impl FnOnce() -> io::Result<T>) -> Option<T> {
+    let Has::Maybe(refused) = *has else {
+        return None;
+    };
+    match read() {
+        Ok(value) => {
+            *has = Has::default();
+            Some(value)
+        }
+        // `Other` is an answer that says no. The rest are breaks of the line.
+        Err(e) if e.kind() == io::ErrorKind::Other => {
+            *has = if refused + 1 < REFUSALS {
+                Has::Maybe(refused + 1)
+            } else {
+                Has::No
+            };
+            None
+        }
+        Err(_) => None,
+    }
+}
+
+fn one(client: &mut Client, command: &str) -> io::Result<String> {
+    Ok(client.command(command, 1)?.swap_remove(0))
+}
+
+/// The answer has four lines: the antenna, its option, and those for
+/// transmitting and receiving. Zero is a radio that can switch and does not
+/// say where it is.
+fn antenna(client: &mut Client) -> io::Result<u8> {
+    let lines = client.command("y 0", 4)?;
+    let number = lines[0].strip_prefix("ANT");
+    let number = number.map(|n| n.parse().unwrap_or(0));
+    number.ok_or_else(|| io::Error::other("the radio does not say which antenna it uses"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sockets_have_a_number_and_a_name() {
+        let two = sockets("1=Vertical, 2 = Beam 20").unwrap();
+        assert_eq!((two[1].number, two[1].name.as_str()), (2, "Beam 20"));
+        for bad in [
+            "", "1", "0=a", "9=a", "x=a", "1=", "1=a,1=b", "1=a,2=a", "1=a,",
+        ] {
+            assert!(sockets(bad).is_err(), "{bad}");
+        }
+    }
+}

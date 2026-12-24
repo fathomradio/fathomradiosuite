@@ -31,8 +31,9 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 pub use fathom_ipc::{
-    ApiVersion, CatHealth, ChosenRadio, ClientReport, DecodeNotice, DecoderState, LeaseReport,
-    RadioChoices, Session, StationAt, StationLink, StationReport, SuiteEvent, SuitePeer,
+    identity_of, ApiVersion, CatHealth, ChosenRadio, ClientReport, DecodeNotice, DecoderState,
+    LeaseReport, RadioChoices, Session, StationAt, StationIdentity, StationLink, StationReport,
+    SuiteEvent, SuitePeer,
 };
 use fathom_rig::Ptt;
 

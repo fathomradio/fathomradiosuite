@@ -73,12 +73,51 @@
         <h2 id="radio-title">Radio</h2>
         <p class="dial"><span id="freq"></span> <span id="mode"></span></p>
         <dl id="radio"></dl>
+        <div id="signal-box" hidden>
+          <p class="line"><label for="signal">Signal</label> <meter id="signal" min="-54" max="60"></meter> <span id="signal-says"></span></p>
+        </div>
+        <div id="rit-box" hidden>
+          <p class="line" id="rit-title">Clarifier <span id="rit"></span></p>
+          <p class="buttons" role="group" aria-labelledby="rit-title">
+            <button type="button" data-rit="-100" aria-label="100 hertz lower">−100</button>
+            <button type="button" data-rit="-10" aria-label="10 hertz lower">−10</button>
+            <button type="button" data-rit="0">Reset</button>
+            <button type="button" data-rit="10" aria-label="10 hertz higher">+10</button>
+            <button type="button" data-rit="100" aria-label="100 hertz higher">+100</button>
+          </p>
+        </div>
+        <div id="antenna-box" hidden>
+          <p class="line" id="antenna-title">Antenna</p>
+          <p id="antennas" class="buttons" role="group" aria-labelledby="antenna-title"></p>
+        </div>
+        <p id="radio-problem" role="alert"></p>
         <div id="second-box" hidden>
           <p class="dial after" id="second"></p>
           <p id="second-more"></p>
           <p class="buttons"><button id="swap" type="button">Swap the dials</button></p>
           <p id="second-problem" role="alert"></p>
         </div>
+      </section>
+      <section aria-labelledby="memories-title">
+        <h2 id="memories-title">Kept frequencies</h2>
+        <ul id="memories"></ul>
+        <div class="fields">
+          <label>Name for the frequency now <input id="memory-name" autocomplete="off" maxlength="32" /></label>
+        </div>
+        <p class="buttons"><button id="memory-keep" type="button">Keep it</button></p>
+        <div id="scan-box" hidden>
+          <div class="fields">
+            <label>Stay on each for
+              <select id="scan-dwell"><option value="2">2 s</option><option value="5" selected>5 s</option><option value="10">10 s</option><option value="30">30 s</option></select>
+            </label>
+            <label>Wait where a signal is
+              <select id="scan-above"><option value="">Never</option><option value="-36">over S3</option><option value="-24">over S5</option><option value="-12">over S7</option><option value="0">over S9</option></select>
+            </label>
+          </div>
+          <p class="buttons"><button id="scan" type="button">Step through them</button></p>
+        </div>
+        <p id="scan-at" role="status"></p>
+        <p id="memories-problem" role="alert"></p>
       </section>
       <section aria-labelledby="transmit-title">
         <h2 id="transmit-title">Transmit</h2>
