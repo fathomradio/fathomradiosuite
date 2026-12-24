@@ -31,7 +31,7 @@ import { ColumnsPanel, SpotPane } from "./SpotPane.tsx"
 import { BandMap } from "./BandMap.tsx"
 import { BANDS, bandOf, onBand } from "./bandmap.ts"
 import { LogMap } from "./LogMap.tsx"
-import { fetchedText, RECEPTION_EVERY_MS, RECEPTION_KEY, kindOf, stayText, withClips } from "./activity.ts"
+import { fetchedText, RECEPTION_EVERY_MS, RECEPTION_KEY, isKind, KINDS, kindOf, stayText, withClips } from "./activity.ts"
 import { historySearch } from "./history.ts"
 import { useCallback, useEffect, useMemo, useRef, useState, type InputHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { createPortal } from "react-dom"
@@ -2400,7 +2400,7 @@ export function App({ backend }: { backend: Backend }) {
                   backend.setHistory(e.target.checked)
                 }}
               />
-              Keep spotted stations and file transfers for 90 days, on this computer only
+              Keep spotted stations, messages, frequencies, equipment events and file transfers for 90 days, on this computer only
             </label>
             <label className="mb-6 flex items-start gap-2 text-sm">
               <input
@@ -5336,7 +5336,8 @@ function ActivityPanel({
   const [rows, setRows] = useState<ActivityRow[]>([])
   const [armed, setArmed] = useState(false)
   const [said, setSaid] = useState("")
-  const load = useMemo(() => historySearch(backend.activity, setRows, setSaid), [backend])
+  const [kind, setKind] = useState("")
+  const load = useMemo(() => historySearch((q) => backend.activity(q, kind), setRows, setSaid), [backend, kind])
   useEffect(() => {
     setArmed(false)
     load(query)
@@ -5346,7 +5347,7 @@ function ActivityPanel({
     backend.voiceClips().then(setClips, () => {})
   }, [backend])
   const heard = rows.filter((r) => r.contact === null).length
-  const shown = useMemo(() => withClips(rows, clips, query), [rows, clips, query])
+  const shown = useMemo(() => withClips(rows, clips, query).filter((r) => isKind(r, kind)), [rows, clips, query, kind])
   const [mine, setMine] = useState(station)
   const [asking, setAsking] = useState(false)
   const fetchDay = async (side: "by" | "of") => {
@@ -5363,16 +5364,23 @@ function ActivityPanel({
   }
   return (
     <section className="flex flex-col gap-3">
-      <input
-        aria-label="Search activity"
-        className={cn(FIELD, "w-full font-sans")}
-        placeholder="call:K1ABC band:20m date:2026-12-17 utc:19:44"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+      <div className="flex gap-2">
+        <input
+          aria-label="Search activity"
+          className={cn(FIELD, "min-w-0 flex-1 font-sans")}
+          placeholder="call:K1ABC band:20m date:2026-12-17 utc:19:44"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <select aria-label="Show" className={cn(FIELD, "font-sans")} value={kind} onChange={(e) => setKind(e.target.value)}>
+          {KINDS.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
+        </select>
+      </div>
       <p className="text-xs text-muted">
-        {keeping ? "Spotted stations and file transfers are kept for 90 days." : "Spotted stations and file transfers are not being kept. Turn that on in Settings under Spots."} They are
-        reports, not contacts.
+        {keeping
+          ? "Spotted stations, messages to and from you, where the radio stayed, equipment events and file transfers are kept for 90 days."
+          : "Spotted stations, messages, frequencies, equipment events and file transfers are not being kept. Turn that on in Settings under Spots."}{" "}
+        They are reports, not contacts.
       </p>
       <div role="group" aria-label="PSK Reporter" className="flex flex-wrap items-center gap-2 text-xs text-muted">
         <label className="flex items-center gap-2">PSK Reporter, for
@@ -5424,7 +5432,7 @@ function ActivityPanel({
             if (!armed) return setArmed(true)
             setArmed(false)
             try {
-              const gone = await backend.forgetHeard(query)
+              const gone = await backend.forgetHeard(query, kind)
               setSaid(`Deleted ${gone} ${gone === 1 ? "report" : "reports"}. The log is unchanged.`)
               await load(query)
             } catch (error) {
@@ -5432,7 +5440,7 @@ function ActivityPanel({
             }
           }}
         >
-          {armed ? "Press again to delete" : query.trim() ? "Delete reports in this search" : "Delete all reports"}
+          {armed ? "Press again to delete" : query.trim() || kind ? "Delete the reports shown by this search" : "Delete all reports"}
         </Button>
         <span role="status" className="text-xs text-muted">{said}</span>
       </div>

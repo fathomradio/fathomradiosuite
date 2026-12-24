@@ -8,6 +8,7 @@ mod bus;
 mod cluster;
 mod contestlog;
 mod desk;
+mod diary;
 mod holder;
 mod lists;
 mod live;
@@ -742,18 +743,22 @@ fn drop_draft(app: tauri::AppHandle, link: State<'_, Link>, id: String) {
 #[tauri::command]
 fn set_history(app: tauri::AppHandle, link: State<'_, Link>, on: bool) {
     let mut bus = link.bus();
-    bus.set_history(on);
+    bus.set_history(on, desk::now_ms());
     let _ = app.emit("bus", bus.view());
 }
 
 #[tauri::command]
-fn activity(desk: State<'_, Arc<Desk>>, query: String) -> Result<Vec<ActivityRow>, String> {
-    desk.activity(&query, RECENT)
+fn activity(
+    desk: State<'_, Arc<Desk>>,
+    query: String,
+    kind: String,
+) -> Result<Vec<ActivityRow>, String> {
+    desk.activity(&query, &kind, RECENT)
 }
 
 #[tauri::command]
-fn forget_heard(desk: State<'_, Arc<Desk>>, query: String) -> Result<usize, String> {
-    desk.forget_heard(&query)
+fn forget_heard(desk: State<'_, Arc<Desk>>, query: String, kind: String) -> Result<usize, String> {
+    desk.forget_heard(&query, &kind)
 }
 
 /// Ctrl+Enter on a spot. Asks the station to tune when a radio is open;

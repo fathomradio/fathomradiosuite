@@ -16,10 +16,10 @@ pub use fathom_ipc::diag::{ClockReport, ClockSource};
 pub use fathom_ipc::{
     derived_event_id, new_event_id, wsjtx, ActivityNotice, ApiVersion, AudioDirection, AudioMeta,
     Bus, CatHealth, ChosenRadio, ClientReport, DecodeNotice, DecoderSetup, DecoderState,
-    DraftRequest, HealthItem, MapNotice, MessageKind, MessageRequest, MessageStop, PointRequest,
-    QsoNotice, RadioChoices, RadioReport, RadioState, RigHub, RigSnapshot, Server, Session,
-    SpotNotice, StationLink, StationReport, SuiteEvent, SuitePeer, VoiceState, VoxArm, VoxState,
-    VERSION,
+    DraftRequest, EventKind, HealthItem, MapNotice, MessageKind, MessageRequest, MessageStop,
+    PointRequest, QsoNotice, RadioChoices, RadioReport, RadioState, RigHub, RigSnapshot, Server,
+    Session, SpotNotice, StationEvent, StationLink, StationReport, SuiteEvent, SuitePeer,
+    VoiceState, VoxArm, VoxState, VERSION,
 };
 
 pub fn station() -> std::io::Result<StationLink> {
@@ -62,6 +62,7 @@ pub fn happened(notice: &ActivityNotice, now_ms: i64) -> Option<Happened> {
         state: notice.state.clone(),
         call: Callsign::parse(&notice.call).ok(),
         freq_hz: notice.freq_hz.filter(|hz| *hz > 0),
+        mode: None,
         comment: notice.text.trim().into(),
         first_ms: at,
         last_ms: at,

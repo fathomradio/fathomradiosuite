@@ -954,7 +954,7 @@ export interface Backend {
   /** Keep heard stations beside the log, or stop. What was kept stays. */
   setHistory(on: boolean): Promise<void>
   /** Contacts and heard stations for a log search, newest first. */
-  activity(query: string): Promise<ActivityRow[]>
+  activity(query: string, kind?: string): Promise<ActivityRow[]>
   /** Keep up to 24 hours from PSK Reporter: what `call` heard (`by`), or who heard it (`of`). */
   fetchReception(call: string, side: "by" | "of"): Promise<Fetched>
   /** What receivers in the square of `grid` heard in the last 15 minutes, from PSK Reporter. Nothing of it is kept. */
@@ -991,7 +991,7 @@ export interface Backend {
   /** The names the operator's own lists have for parks and summits. */
   placeNames(references: string[]): Promise<Record<string, string>>
   /** Delete the heard stations a search finds, never contacts. Resolves to how many went. */
-  forgetHeard(query: string): Promise<number>
+  forgetHeard(query: string, kind?: string): Promise<number>
   /**
    * Ctrl+Enter on a spot. `sent`: the station tunes the radio. `copied`: no
    * radio to tune, so the page copies the frequency into the entry line.
@@ -1248,7 +1248,7 @@ async function tauriBackend(): Promise<Backend> {
     setHunt: (hunt, own, sources) => invoke("set_hunt", { hunt, own, sources }),
     setBusSpots: (on) => invoke("set_bus_spots", { on }),
     setHistory: (on) => invoke("set_history", { on }),
-    activity: (query) => invoke("activity", { query }),
+    activity: (query, kind = "") => invoke("activity", { query, kind }),
     fetchReception: (call, side) => invoke("fetch_reception", { call, side }),
     heardAround: (grid) => invoke("heard_around", { grid }),
     spaceWeather: () => invoke("space_weather"),
@@ -1273,7 +1273,7 @@ async function tauriBackend(): Promise<Backend> {
     place: (reference) => invoke("place", { reference }),
     askForCard: (call) => invoke("ask_for_card", { call }),
     placeNames: (references) => invoke("place_names", { references }),
-    forgetHeard: (query) => invoke("forget_heard", { query }),
+    forgetHeard: (query, kind = "") => invoke("forget_heard", { query, kind }),
     qsy: (spot, target) => invoke("qsy", { freqHz: spot.freqHz, mode: spot.mode || null, call: spot.call, target }),
     logFiles: () => invoke("log_files"),
     fetchLogbook: (service) => invoke("fetch_logbook", { service }),

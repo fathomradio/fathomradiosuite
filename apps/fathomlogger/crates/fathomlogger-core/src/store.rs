@@ -137,14 +137,21 @@ pub trait LogbookStore: Send {
     fn keep_happened(&mut self, _happened: &[Happened], _now_ms: i64) -> Result<(), StoreError> {
         Err(StoreError::Storage("this log keeps no reports".into()))
     }
-    /// What happened, for a log search, newest first.
-    fn happened(&self, _query: &str, _limit: usize) -> Result<Vec<Happened>, StoreError> {
+    /// What happened, for a log search, newest first. `kind` is a kind of
+    /// report, or empty for all.
+    fn happened(
+        &self,
+        _query: &str,
+        _kind: &str,
+        _limit: usize,
+    ) -> Result<Vec<Happened>, StoreError> {
         Ok(Vec::new())
     }
     /// The contact stored under `key`, also when it was deleted since.
     fn find_source(&self, key: &SourceKey) -> Result<Option<QsoId>, StoreError>;
     /// Delete the heard stations and reports a search finds. Contacts stay.
-    fn forget_heard(&mut self, _query: &str) -> Result<usize, StoreError> {
+    /// `kind` is `heard`, a kind of report, or empty for all of them.
+    fn forget_heard(&mut self, _query: &str, _kind: &str) -> Result<usize, StoreError> {
         Ok(0)
     }
 }
@@ -585,6 +592,7 @@ enum Job {
     },
     Happened {
         query: String,
+        kind: String,
         limit: usize,
         ack: Sender<Result<Vec<Happened>, StoreError>>,
     },
@@ -599,6 +607,7 @@ enum Job {
     },
     ForgetHeard {
         query: String,
+        kind: String,
         ack: Sender<Result<usize, StoreError>>,
     },
     Shutdown,
@@ -899,10 +908,16 @@ impl LogbookHandle {
     }
 
     /// See [`LogbookStore::happened`].
-    pub fn happened(&self, query: &str, limit: usize) -> Result<Vec<Happened>, StoreError> {
+    pub fn happened(
+        &self,
+        query: &str,
+        kind: &str,
+        limit: usize,
+    ) -> Result<Vec<Happened>, StoreError> {
         let (ack, rx) = mpsc::channel();
         self.send(Job::Happened {
             query: query.into(),
+            kind: kind.into(),
             limit,
             ack,
         })?;
@@ -920,10 +935,11 @@ impl LogbookHandle {
     }
 
     /// See [`LogbookStore::forget_heard`].
-    pub fn forget_heard(&self, query: &str) -> Result<usize, StoreError> {
+    pub fn forget_heard(&self, query: &str, kind: &str) -> Result<usize, StoreError> {
         let (ack, rx) = mpsc::channel();
         self.send(Job::ForgetHeard {
             query: query.into(),
+            kind: kind.into(),
             ack,
         })?;
         recv(rx)
@@ -1040,8 +1056,13 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             } => {
                 let _ = ack.send(store.keep_happened(&happened, now_ms));
             }
-            Job::Happened { query, limit, ack } => {
-                let _ = ack.send(store.happened(&query, limit));
+            Job::Happened {
+                query,
+                kind,
+                limit,
+                ack,
+            } => {
+                let _ = ack.send(store.happened(&query, &kind, limit));
             }
             Job::KeepHeard { heard, now_ms, ack } => {
                 let _ = ack.send(store.keep_heard(&heard, now_ms));
@@ -1052,8 +1073,8 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             Job::FindSource { key, ack } => {
                 let _ = ack.send(store.find_source(&key));
             }
-            Job::ForgetHeard { query, ack } => {
-                let _ = ack.send(store.forget_heard(&query));
+            Job::ForgetHeard { query, kind, ack } => {
+                let _ = ack.send(store.forget_heard(&query, &kind));
             }
             Job::FieldReview { key, ack } => {
                 let _ = ack.send(store.field_review(&key));

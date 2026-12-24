@@ -40,6 +40,7 @@ pub struct Happened {
     /// The other station, when there is one.
     pub call: Option<Callsign>,
     pub freq_hz: Option<u64>,
+    pub mode: Option<Mode>,
     pub comment: String,
     pub first_ms: i64,
     pub last_ms: i64,

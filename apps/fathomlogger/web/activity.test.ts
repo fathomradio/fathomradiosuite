@@ -23,11 +23,15 @@ test("the preview keeps heard stations only when asked, and forgetting them leav
   const line = { call: "K1ABC", freqHz: 14_025_000, mode: "CW", rstSent: "599", rstRcvd: "599", exchangeSent: "", exchangeRcvd: "", comment: "", theirRef: "", myRef: "" }
   await backend.log(line, true)
   const kinds = async (query: string) => (await backend.activity(query)).map((r) => kindOf(r)).sort()
-  assert.deepEqual(await kinds(""), ["Contact", "Heard", "Heard", "Heard", "Heard", "Heard", "Heard", "Transfer"])
+  assert.deepEqual(await kinds(""), ["Contact", "Equipment", "Frequency", "Heard", "Heard", "Heard", "Heard", "Heard", "Heard", "Message", "Transfer"])
   assert.deepEqual(await kinds("call:K1ABC"), ["Contact", "Heard"])
   assert.deepEqual(await kinds("call:"), [])
   assert.equal(await backend.forgetHeard("call:K1ABC"), 1)
-  assert.deepEqual(await kinds(""), ["Contact", "Heard", "Heard", "Heard", "Heard", "Heard", "Transfer"])
+  assert.deepEqual(await kinds(""), ["Contact", "Equipment", "Frequency", "Heard", "Heard", "Heard", "Heard", "Heard", "Message", "Transfer"])
+  // One kind by itself.
+  assert.deepEqual((await backend.activity("", "frequency")).map(kindOf), ["Frequency"])
+  assert.equal(await backend.forgetHeard("", "heard"), 5)
+  assert.deepEqual(await kinds(""), ["Contact", "Equipment", "Frequency", "Message", "Transfer"])
 })
 
 test("reception reports are told as reports, not contacts", () => {

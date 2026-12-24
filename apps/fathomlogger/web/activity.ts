@@ -12,6 +12,22 @@ export function fetchedText(call: string, side: "by" | "of", got: { reports: num
 export const kindOf = (r: { contact: number | null; happened: string | null }) =>
   r.contact !== null ? "Contact" : r.happened ? r.happened[0]!.toUpperCase() + r.happened.slice(1).replaceAll("_", " ") : "Heard"
 
+/** The kinds of row that can be looked at by themselves. Empty is all of them. */
+export const KINDS: readonly { id: string; name: string }[] = [
+  { id: "", name: "Everything" },
+  { id: "contact", name: "Contacts" },
+  { id: "heard", name: "Heard stations" },
+  { id: "message", name: "Messages" },
+  { id: "frequency", name: "Frequencies" },
+  { id: "equipment", name: "Equipment" },
+  { id: "transfer", name: "Files" },
+  { id: "recording", name: "Recordings" },
+]
+
+/** Whether a row is of the kind asked for. */
+export const isKind = (r: { contact: number | null; happened: string | null }, kind: string) =>
+  !kind || (r.contact !== null ? kind === "contact" : (r.happened ?? "heard") === kind)
+
 /** When a station was there, as `2026-12-17 1944–1952`. The day is repeated only when it changed. */
 export function stayText(since: string | null, at: string): string {
   if (!since) return at

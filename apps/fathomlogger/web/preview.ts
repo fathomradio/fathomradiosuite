@@ -3,6 +3,7 @@
 // "Preview" while it is in use. The rules are a rough copy of the logbook's;
 // the logbook in the window is the authority.
 
+import { isKind } from "./activity.ts"
 import { type Clip, operatorKey, type VoiceMessage, type VoiceView } from "./voice.ts"
 import type {
   AutoSend,
@@ -307,6 +308,10 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       contact: null, happened: "transfer", at: heard[0]?.at ?? "2026-12-17 1944", since: null,
       call: "K1ABD", mhz: "", band: "", mode: "", heardBy: "fathomdigital", comment: "net.txt from K1ABD, 40 bytes: whole and checked",
     })
+    const own = (happened: string, call: string, since: string | null, comment: string): ActivityRow => ({
+      contact: null, happened, at: "2026-12-17 1952", since, call, mhz: happened === "equipment" ? "" : "14.0750", band: happened === "equipment" ? "" : "20M", mode: happened === "equipment" ? "" : "FT8", heardBy: happened === "message" ? "decoder" : "fathomlogger", comment,
+    })
+    heard.push(own("message", "K1ABD", null, "Heard: N0CALL K1ABD -09"), own("frequency", "", "2026-12-17 1931", "The radio stayed here"), own("equipment", "", null, "The radio stopped answering"))
   }
   const heardFor = (query: string) => heard.filter((r) => finds(query, { ...r, date: r.at.slice(0, 10), time: r.at.slice(11) }))
   let bus: BusView = { ...NO_BUS, connected: true, peers: ["fathomcw"], messages: true, gpsGrid: "FN31pr" }
@@ -970,11 +975,11 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       hear()
       showBus()
     },
-    async activity(query) {
+    async activity(query, kind = "") {
       const contacts = (await backend.search(query)).map((r): ActivityRow => ({
         contact: r.id, happened: null, at: `${r.date} ${r.time}`, since: null, call: r.call, mhz: r.mhz, band: r.band, mode: r.mode, heardBy: "", comment: r.comment,
       }))
-      return [...contacts, ...heardFor(query)].sort((a, b) => b.at.localeCompare(a.at))
+      return [...contacts, ...heardFor(query)].filter((r) => isKind(r, kind)).sort((a, b) => b.at.localeCompare(a.at))
     },
     async spaceWeather() {
       const at = now().getTime()
@@ -1041,8 +1046,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     askForCard: async () => { throw Error("The preview opens no pages") },
     place: async (reference) => (reference === "W1/AA-001" ? { reference, name: "Example Peak", area: "Example Hills, Example", grid: "FN31SM", altM: 500, points: 4, bonus: 3, activations: 7, closed: false } : reference.startsWith("US-999") ? { reference, name: "Example Park", area: "US-CT", grid: "FN31SL", altM: null, points: null, bonus: null, activations: null, closed: false } : null),
     placeNames: async (references) => Object.fromEntries(references.filter((r) => r.startsWith("US-999")).map((r) => [r, "Example Park"])),
-    async forgetHeard(query) {
-      const gone = heardFor(query)
+    async forgetHeard(query, kind = "") {
+      const gone = heardFor(query).filter((r) => isKind(r, kind))
       heard = heard.filter((r) => !gone.includes(r))
       return gone.length
     },

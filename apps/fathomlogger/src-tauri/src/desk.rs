@@ -1120,7 +1120,7 @@ impl ActivityRow {
                 .and_then(Band::from_hz)
                 .map_or("", |b| b.as_adif())
                 .into(),
-            mode: String::new(),
+            mode: happened.mode.as_ref().map_or("", |m| m.as_adif()).into(),
             heard_by: happened.reporter.clone(),
             comment: happened.comment.clone(),
         })
@@ -3507,29 +3507,48 @@ impl Desk {
         Ok(())
     }
 
+    /// The calls in the station profile, for messages that call the operator.
+    pub fn own_calls(&self) -> Vec<String> {
+        let profile = self.logbook.default_profile().ok().flatten();
+        profile.map_or(Vec::new(), |p| {
+            let calls = std::iter::once(p.call).chain(p.operator);
+            calls.map(|c| c.as_str().to_string()).collect()
+        })
+    }
+
     /// Contacts, heard stations and reports for one log search, newest first.
-    pub fn activity(&self, query: &str, limit: usize) -> Result<Vec<ActivityRow>, String> {
-        let mut rows: Vec<ActivityRow> = self
-            .logbook
-            .heard(query, limit)
-            .map_err(err)?
-            .iter()
-            .map(ActivityRow::heard)
-            .collect::<Result<_, _>>()?;
-        for happened in self.logbook.happened(query, limit).map_err(err)? {
-            rows.push(ActivityRow::happened(&happened)?);
+    /// `kind` is `contact`, `heard`, a kind of report, or empty for all.
+    pub fn activity(
+        &self,
+        query: &str,
+        kind: &str,
+        limit: usize,
+    ) -> Result<Vec<ActivityRow>, String> {
+        let mut rows = Vec::new();
+        if ["", "heard"].contains(&kind) {
+            for heard in self.logbook.heard(query, limit).map_err(err)? {
+                rows.push(ActivityRow::heard(&heard)?);
+            }
         }
-        for qso in self.logbook.search(query, limit).map_err(err)? {
-            rows.push(ActivityRow::contact(&qso));
+        if !["contact", "heard"].contains(&kind) {
+            for happened in self.logbook.happened(query, kind, limit).map_err(err)? {
+                rows.push(ActivityRow::happened(&happened)?);
+            }
+        }
+        if ["", "contact"].contains(&kind) {
+            for qso in self.logbook.search(query, limit).map_err(err)? {
+                rows.push(ActivityRow::contact(&qso));
+            }
         }
         rows.sort_by(|a, b| b.at.cmp(&a.at));
         rows.truncate(limit);
         Ok(rows)
     }
 
-    /// Delete the heard stations and reports `query` finds. Contacts stay.
-    pub fn forget_heard(&self, query: &str) -> Result<usize, String> {
-        self.logbook.forget_heard(query).map_err(err)
+    /// Delete the heard stations and reports `query` finds, of `kind` or all.
+    /// Contacts stay.
+    pub fn forget_heard(&self, query: &str, kind: &str) -> Result<usize, String> {
+        self.logbook.forget_heard(query, kind).map_err(err)
     }
 
     /// Store another program's contact, credited to who sat here when it
@@ -4527,14 +4546,14 @@ mod tests {
         };
         // Nothing is kept until the operator asks.
         hear(&mut bus, "K1ABC", now - 9 * minute);
-        assert_eq!(desk.activity("", 9).unwrap().len(), 1);
-        bus.set_history(true);
+        assert_eq!(desk.activity("", "", 9).unwrap().len(), 1);
+        bus.set_history(true, now - 10 * minute);
         hear(&mut bus, "K1ABC", now - 8 * minute);
         hear(&mut bus, "K1ABC", now - 5 * minute);
         hear(&mut bus, "W1AMXY", now);
         assert_eq!(bus.view().history_problem, None);
 
-        let rows = desk.activity("", 9).unwrap();
+        let rows = desk.activity("", "", 9).unwrap();
         let shown: Vec<_> = rows
             .iter()
             .map(|r| (r.call.as_str(), r.contact.is_some(), r.since.is_some()))
@@ -4548,8 +4567,8 @@ mod tests {
             ]
         );
         assert_eq!(rows[0].heard_by, "fathomcw · suite");
-        assert_eq!(desk.activity("call:K1ABC", 9).unwrap().len(), 2);
-        assert_eq!(desk.activity("", 1).unwrap(), rows[..1]);
+        assert_eq!(desk.activity("call:K1ABC", "", 9).unwrap().len(), 2);
+        assert_eq!(desk.activity("", "", 1).unwrap(), rows[..1]);
 
         // A file that came through is one row, from its start to its end.
         let mut transfer = |state: &str, ms: i64| {
@@ -4568,23 +4587,23 @@ mod tests {
         };
         transfer("started", now - 20 * minute);
         transfer("verified", now - 15 * minute);
-        let found = desk.activity("call:K1ABD", 9).unwrap();
+        let found = desk.activity("call:K1ABD", "", 9).unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].happened.as_deref(), Some("transfer"));
         assert_eq!(found[0].comment, "net.txt from K1ABD: verified");
         assert!(found[0].since.is_some());
-        assert_eq!(desk.forget_heard("call:K1ABD").unwrap(), 1);
+        assert_eq!(desk.forget_heard("call:K1ABD", "").unwrap(), 1);
 
         // Kept across a restart, and left out of the exported log.
         drop(desk);
         let desk = Desk::open(&file).unwrap();
-        assert_eq!(desk.activity("", 9).unwrap(), rows);
+        assert_eq!(desk.activity("", "", 9).unwrap(), rows);
         let adif = scratch("activity-export");
         desk.export(&adif).unwrap();
         assert!(!std::fs::read_to_string(&adif).unwrap().contains("W1AMXY"));
 
-        assert_eq!(desk.forget_heard("").unwrap(), 2);
-        assert_eq!(desk.activity("", 9).unwrap().len(), 1);
+        assert_eq!(desk.forget_heard("", "").unwrap(), 2);
+        assert_eq!(desk.activity("", "", 9).unwrap().len(), 1);
         drop(desk);
         for path in [file, adif] {
             let _ = std::fs::remove_file(path);

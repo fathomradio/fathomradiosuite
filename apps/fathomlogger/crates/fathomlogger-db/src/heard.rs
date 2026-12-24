@@ -202,16 +202,35 @@ pub(crate) fn search(
     Ok(found)
 }
 
-/// Delete what `query` finds. Returns how many stays went.
-pub(crate) fn forget(conn: &Connection, query: &str) -> Result<usize, StoreError> {
+/// The search, for one kind of report. Empty is all of them.
+fn of_kind(clause: String, mut values: Vec<String>, kind: &str) -> (String, Vec<String>) {
+    if kind.is_empty() {
+        return (clause, values);
+    }
+    values.push(kind.into());
+    (format!("{clause} AND kind = ?"), values)
+}
+
+/// Delete what `query` finds of `kind`: `heard`, a kind of report, or empty
+/// for all. Returns how many rows went.
+pub(crate) fn forget(conn: &Connection, query: &str, kind: &str) -> Result<usize, StoreError> {
     let Some((clause, values)) = filter(query) else {
         return Ok(0);
     };
     let mut gone = 0;
-    for table in ["heard", "happened"] {
+    if kind.is_empty() || kind == "heard" {
         gone += conn
             .execute(
-                &format!("DELETE FROM {table} WHERE {clause}"),
+                &format!("DELETE FROM heard WHERE {clause}"),
+                params_from_iter(&values),
+            )
+            .map_err(sql)?;
+    }
+    if kind != "heard" {
+        let (clause, values) = of_kind(clause, values, kind);
+        gone += conn
+            .execute(
+                &format!("DELETE FROM happened WHERE {clause}"),
                 params_from_iter(&values),
             )
             .map_err(sql)?;
@@ -230,13 +249,15 @@ pub(crate) fn keep_happened(
     for h in happened {
         tx.execute(
             "INSERT INTO happened (event_id, reporter, kind, state, callsign, freq_hz, band,
-                 comment, first_ms, last_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                 comment, first_ms, last_ms, mode)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT (reporter, event_id) DO UPDATE SET
                  kind = iif(excluded.last_ms >= last_ms, excluded.kind, kind),
                  state = iif(excluded.last_ms >= last_ms, excluded.state, state),
                  callsign = iif(excluded.last_ms >= last_ms, excluded.callsign, callsign),
                  freq_hz = iif(excluded.last_ms >= last_ms, excluded.freq_hz, freq_hz),
                  band = iif(excluded.last_ms >= last_ms, excluded.band, band),
+                 mode = iif(excluded.last_ms >= last_ms, excluded.mode, mode),
                  comment = iif(excluded.last_ms >= last_ms, excluded.comment, comment),
                  first_ms = min(first_ms, excluded.first_ms),
                  last_ms = max(last_ms, excluded.last_ms)",
@@ -250,7 +271,8 @@ pub(crate) fn keep_happened(
                 h.freq_hz.and_then(Band::from_hz).map(|b| b.as_adif()),
                 h.comment,
                 h.first_ms,
-                h.last_ms
+                h.last_ms,
+                h.mode.as_ref().map(Mode::as_adif)
             ],
         )
         .map_err(sql)?;
@@ -266,16 +288,18 @@ pub(crate) fn keep_happened(
 pub(crate) fn happened(
     conn: &Connection,
     query: &str,
+    kind: &str,
     limit: usize,
 ) -> Result<Vec<Happened>, StoreError> {
-    let Some((clause, mut values)) = filter(query) else {
+    let Some((clause, values)) = filter(query) else {
         return Ok(Vec::new());
     };
+    let (clause, mut values) = of_kind(clause, values, kind);
     values.push(limit.to_string());
     let mut stmt = conn
         .prepare(&format!(
-            "SELECT event_id, reporter, kind, state, callsign, freq_hz, comment, first_ms, last_ms
-             FROM happened WHERE {clause} ORDER BY last_ms DESC, id DESC LIMIT ?"
+            "SELECT event_id, reporter, kind, state, callsign, freq_hz, comment, first_ms, last_ms,
+                 mode FROM happened WHERE {clause} ORDER BY last_ms DESC, id DESC LIMIT ?"
         ))
         .map_err(sql)?;
     let rows = stmt
@@ -290,6 +314,7 @@ pub(crate) fn happened(
                 comment: row.get(6)?,
                 first_ms: row.get(7)?,
                 last_ms: row.get(8)?,
+                mode: row.get::<_, Option<String>>(9)?.map(|m| Mode::parse(&m)),
             })
         })
         .map_err(sql)?;
@@ -421,8 +446,8 @@ mod tests {
         )
         .unwrap();
         // A half-typed search deletes nothing.
-        assert_eq!(db.forget_heard("call:").unwrap(), 0);
-        assert_eq!(db.forget_heard("call:K1ABC").unwrap(), 1);
+        assert_eq!(db.forget_heard("call:", "").unwrap(), 0);
+        assert_eq!(db.forget_heard("call:K1ABC", "").unwrap(), 1);
         assert_eq!(db.heard("", 9).unwrap().len(), 1);
         db.keep_heard(&[], START + HEARD_KEEP_MS).unwrap();
         assert_eq!(db.heard("", 9).unwrap().len(), 1);
@@ -441,6 +466,7 @@ mod tests {
             state: state.into(),
             call: Callsign::parse(call).ok(),
             freq_hz: Some(14_100_000),
+            mode: None,
             comment: format!("net.txt: {state}"),
             first_ms: START + at * MINUTE,
             last_ms: START + at * MINUTE,
@@ -457,11 +483,11 @@ mod tests {
         // The start arrives again, late.
         db.keep_happened(&[says("1", "K1ABC", "started", 0)], START)
             .unwrap();
-        let all = db.happened("", 9).unwrap();
+        let all = db.happened("", "", 9).unwrap();
         assert_eq!((all.len(), all[0].call.as_ref()), (2, None));
         assert_eq!(all[1].state, "verified");
         assert_eq!(all[1].last_ms - all[1].first_ms, 5 * MINUTE);
-        let count = |db: &SqliteLogbook, query: &str| db.happened(query, 9).unwrap().len();
+        let count = |db: &SqliteLogbook, query: &str| db.happened(query, "", 9).unwrap().len();
         assert_eq!(
             [
                 count(&db, "call:K1ABC"),
@@ -474,9 +500,36 @@ mod tests {
             [count(&db, "band:40m"), count(&db, "station:K1ABC")],
             [0, 0]
         );
-        assert_eq!(db.forget_heard("call:K1ABC").unwrap(), 1);
+        assert_eq!(db.forget_heard("call:K1ABC", "").unwrap(), 1);
         db.keep_happened(&[], START + HEARD_KEEP_MS + 8 * MINUTE)
             .unwrap();
         assert_eq!(count(&db, ""), 0);
+    }
+
+    #[test]
+    fn one_kind_is_shown_and_deleted_by_itself() {
+        let mut db = SqliteLogbook::open_in_memory().unwrap();
+        let says = |kind: &str| Happened {
+            event_id: kind.into(),
+            reporter: "fathomlogger".into(),
+            kind: kind.into(),
+            state: String::new(),
+            call: None,
+            freq_hz: Some(14_025_000),
+            mode: Some(Mode::Cw),
+            comment: String::new(),
+            first_ms: START,
+            last_ms: START,
+        };
+        db.keep_happened(&[says("frequency"), says("equipment")], START)
+            .unwrap();
+        db.keep_heard(&[heard("K1ABC", 14_025_000, START)], START)
+            .unwrap();
+        let found = db.happened("band:20m mode:cw", "frequency", 9).unwrap();
+        assert_eq!(found, [says("frequency")]);
+        assert_eq!(db.forget_heard("", "frequency").unwrap(), 1);
+        assert_eq!(db.forget_heard("", "heard").unwrap(), 1);
+        assert_eq!(db.happened("", "", 9).unwrap(), [says("equipment")]);
+        assert_eq!(db.forget_heard("", "").unwrap(), 1);
     }
 }

@@ -895,8 +895,8 @@ impl LogbookStore for SqliteLogbook {
         heard::keep_happened(&mut self.conn, happened, now_ms)
     }
 
-    fn happened(&self, query: &str, limit: usize) -> Result<Vec<Happened>, StoreError> {
-        heard::happened(&self.conn, query, limit)
+    fn happened(&self, query: &str, kind: &str, limit: usize) -> Result<Vec<Happened>, StoreError> {
+        heard::happened(&self.conn, query, kind, limit)
     }
 
     fn find_source(&self, key: &SourceKey) -> Result<Option<QsoId>, StoreError> {
@@ -910,8 +910,8 @@ impl LogbookStore for SqliteLogbook {
             .map_err(sql)
     }
 
-    fn forget_heard(&mut self, query: &str) -> Result<usize, StoreError> {
-        heard::forget(&self.conn, query)
+    fn forget_heard(&mut self, query: &str, kind: &str) -> Result<usize, StoreError> {
+        heard::forget(&self.conn, query, kind)
     }
 
     fn sync_jobs(&self) -> Result<Vec<SyncJob>, StoreError> {

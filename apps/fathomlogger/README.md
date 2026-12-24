@@ -68,10 +68,18 @@ satellite marking and changes nothing else.
 
 ## Activity
 
-Turn on **Keep spotted stations and file transfers** in Settings → Spots to
-remember for 90 days what your enabled spot feeds report and which files
-FathomDigital sent or received. **Activity** then shows them together with your
-contacts. It uses the log's search words, such as `call:K1ABC
+Turn on **Keep spotted stations, messages, frequencies, equipment events and file
+transfers** in Settings → Spots to remember for 90 days:
+
+- what your enabled spot feeds report;
+- messages that call you, and what a decoder program or a voice key sent;
+- where the radio stayed for 10 seconds or more, and for how long;
+- when the radio, the station, its audio or its clock went away and came back,
+  when the time limit or a stop ended transmitting, and when the antenna turned;
+- which files FathomDigital sent or received.
+
+This is noted while the Logger is open. **Activity** shows it together with your
+contacts, or one kind by itself. It uses the log's search words, such as `call:K1ABC
 date:2026-12-17`. The history stays in your logbook file and is never exported,
 uploaded or shared. You can delete it without changing a contact. A contact's recordings can be
 heard from its row, and a recording without a contact has a row of its own.

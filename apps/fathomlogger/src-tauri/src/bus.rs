@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::diary::Diary;
 use fathomlogger_core::{
     mhz_string, utc_from_ms, wpx_prefix, Activation, Band, Callsign, Countries, Grid, Happened,
     Heard, Mode, UtcDate,
@@ -412,6 +413,10 @@ pub struct Bus {
     heard: Vec<Heard>,
     /// What other apps said has happened, not yet kept either.
     happened: Vec<Happened>,
+    /// What this window saw happen, while history is on.
+    diary: Option<Diary>,
+    /// The calls the operator uses, for messages that call them.
+    mine: Vec<String>,
     /// Names of the parks and summits spotted so far.
     names: BTreeMap<String, (String, Option<String>)>,
     /// The UTC day the activations were last judged for.
@@ -442,6 +447,8 @@ impl Bus {
             cat_stale: false,
             heard: Vec::new(),
             happened: Vec::new(),
+            diary: None,
+            mine: Vec::new(),
             names: BTreeMap::new(),
             day: None,
             seen_drafts: VecDeque::new(),
@@ -456,11 +463,48 @@ impl Bus {
     }
 
     /// Keep what the feeds report from now on, or stop. What was kept stays.
-    pub fn set_history(&mut self, on: bool) {
+    pub fn set_history(&mut self, on: bool, now_ms: i64) {
+        if on != self.view.history_on {
+            self.diary = on.then(|| {
+                let mut diary = Diary::new(now_ms);
+                diary.connected(self.view.connected, now_ms);
+                // The station tells the dial only when it changes.
+                if let Some(rig) = &self.view.rig {
+                    diary.dial(Some((rig.freq_hz, &rig.mode)), now_ms);
+                }
+                diary
+            });
+        }
         self.view.history_on = on;
         self.view.history_problem = None;
         self.heard.clear();
         self.happened.clear();
+    }
+
+    /// The calls the operator uses here.
+    pub fn set_mine(&mut self, mine: Vec<String>) {
+        self.mine = mine;
+    }
+
+    /// Note a stay of the radio that is long enough by now.
+    pub fn tick(&mut self, now_ms: i64) {
+        let stay = self.diary.as_mut().and_then(|d| d.tick(now_ms));
+        self.happened.extend(stay);
+    }
+
+    /// Note a message that calls the operator, by the calls set here or in
+    /// the program that heard it.
+    fn note_call(&mut self, decode: &DecodeNotice) {
+        if !self.view.history_on {
+            return;
+        }
+        let theirs = self.view.decoders.iter();
+        let mine: Vec<&str> = theirs
+            .filter(|d| d.program == decode.program)
+            .map(|d| d.my_call.as_str())
+            .chain(self.mine.iter().map(String::as_str))
+            .collect();
+        self.happened.extend(Diary::called(decode, &mine));
     }
 
     /// Show a report in the spot list, and note it down when history is on.
@@ -602,7 +646,10 @@ impl Bus {
 
     /// The station answered, or went away. Going away forgets who was there
     /// and the dial, but keeps the spots until they age out.
-    pub fn set_connected(&mut self, connected: bool) {
+    pub fn set_connected(&mut self, connected: bool, now_ms: i64) {
+        if let Some(diary) = &mut self.diary {
+            self.happened.extend(diary.connected(connected, now_ms));
+        }
         self.view.connected = connected;
         if !connected {
             self.view.peers.clear();
@@ -694,6 +741,12 @@ impl Bus {
     /// Spots come back with `dupe` false; [`Bus::mark_dupes`] fills it.
     pub fn apply(&mut self, event: &SuiteEvent, now_ms: i64) -> bool {
         let before = self.view.clone();
+        if let Some(diary) = &mut self.diary {
+            self.happened.extend(diary.apply(event, now_ms));
+        }
+        if let SuiteEvent::Decode { decode } = event {
+            self.note_call(decode);
+        }
         match event {
             SuiteEvent::Audio { audio } => {
                 let playback = audio.direction == fathomlogger_ipc::AudioDirection::Playback;
@@ -1459,7 +1512,7 @@ pub fn run(
             let mut others = Others::default();
             {
                 let mut b = lock(&bus);
-                b.set_connected(true);
+                b.set_connected(true, desk::now_ms());
                 b.set_messages(session.peer_api().supports(ApiVersion::MESSAGES));
                 b.view.fills = session.peer_api().supports(ApiVersion::DECODER_SETUP);
                 show(&mut b);
@@ -1506,6 +1559,8 @@ pub fn run(
                     Ok(Some(event)) => event,
                     Ok(None) => {
                         let mut b = lock(&bus);
+                        b.tick(desk::now_ms());
+                        keep_heard(&mut b, &desk);
                         let waiting = burst.take().is_some();
                         if b.expire(desk::now_ms()) || waiting {
                             mark_dupes(&mut b, &desk);
@@ -1517,6 +1572,8 @@ pub fn run(
                 };
                 if let SuiteEvent::Diagnostics { report } = &event {
                     others.follow(last, &report.radios);
+                    let mine = desk.own_calls();
+                    lock(&bus).set_mine(mine);
                 }
                 if let Some(said) = desk.ingest(&event) {
                     notify(Note::Logged(said));
@@ -1527,6 +1584,7 @@ pub fn run(
                 let now = desk::now_ms();
                 let renewed = hunted.is_some_and(|h| b.set_hunted(h, now));
                 let changed = b.apply(&event, now);
+                b.tick(now);
                 keep_heard(&mut b, &desk);
                 if changed || renewed {
                     if matches!(event, SuiteEvent::Spot { .. } | SuiteEvent::Decode { .. })
@@ -1541,7 +1599,8 @@ pub fn run(
                 }
             }
             let mut b = lock(&bus);
-            b.set_connected(false);
+            b.set_connected(false, desk::now_ms());
+            keep_heard(&mut b, &desk);
             show(&mut b);
         }
         {
@@ -1557,6 +1616,15 @@ pub fn run(
             thread::sleep(TICK);
         }
     }
+}
+
+/// A report that says nothing, for tests.
+#[cfg(test)]
+pub fn empty_report() -> fathomlogger_ipc::StationReport {
+    let SuiteEvent::Diagnostics { report } = tests::report(&[]) else {
+        unreachable!("it is a report");
+    };
+    *report
 }
 
 #[cfg(test)]
@@ -1585,7 +1653,59 @@ mod tests {
         }
     }
 
-    fn report(peers: &[SuitePeer]) -> SuiteEvent {
+    #[test]
+    fn what_this_window_sees_is_kept_only_while_history_is_on() {
+        let decode = |to: &str, id: &str| SuiteEvent::Decode {
+            decode: DecodeNotice {
+                event_id: id.into(),
+                utc_ms: 5_000,
+                program: "decoder".into(),
+                message: format!("{to} K1ABC FN31"),
+                mode: "FT8".into(),
+                freq_hz: 14_075_000,
+                call: "K1ABC".into(),
+                to: to.into(),
+                ..DecodeNotice::default()
+            },
+        };
+        let rig = SuiteEvent::RigState {
+            snapshot: RigSnapshot {
+                freq_hz: 14_074_000,
+                mode: "USB".into(),
+                radio: "sim".into(),
+                ..RigSnapshot::default()
+            },
+        };
+        let mut bus = Bus::new(false);
+        bus.set_mine(vec!["N0CALL".into()]);
+        bus.set_connected(true, 0);
+        bus.apply(&rig, 0);
+        bus.apply(&decode("N0CALL", "1"), 5_000);
+        bus.tick(60_000);
+        assert!(bus.happened.is_empty());
+
+        // The radio is where it was before history was turned on.
+        bus.set_history(true, 60_000);
+        bus.apply(&decode("N0CALL", "2"), 65_000);
+        bus.apply(&decode("K1ABD", "3"), 65_000);
+        bus.tick(70_000);
+        let kinds = |bus: &Bus| -> Vec<String> {
+            let rows = bus.happened.iter();
+            rows.map(|h| format!("{} {}", h.kind, h.comment)).collect()
+        };
+        assert_eq!(
+            kinds(&bus),
+            [
+                "message Heard: N0CALL K1ABC FN31",
+                "frequency The radio stayed here"
+            ]
+        );
+        bus.set_history(false, 80_000);
+        bus.set_connected(false, 90_000);
+        assert!(bus.happened.is_empty());
+    }
+
+    pub(super) fn report(peers: &[SuitePeer]) -> SuiteEvent {
         let client = |peer: &SuitePeer| ClientReport {
             client: peer.as_str().into(),
             peer: *peer,
@@ -1746,7 +1866,7 @@ mod tests {
     #[test]
     fn a_decoder_is_filled_in_only_when_it_is_there_and_not_set_to_transmit() {
         let mut bus = Bus::new(true);
-        bus.set_connected(true);
+        bus.set_connected(true, 0);
         let mut state = fathomlogger_ipc::DecoderState {
             program: "WSJT-X".into(),
             dial_hz: 14_074_000,
@@ -1771,7 +1891,7 @@ mod tests {
     #[test]
     fn the_cards_the_station_plays_on_are_known_while_it_is_there() {
         let mut bus = Bus::new(true);
-        bus.set_connected(true);
+        bus.set_connected(true, 0);
         let mut tell = |device: &str, direction| {
             let audio = fathomlogger_ipc::AudioMeta {
                 device: device.into(),
@@ -1787,7 +1907,7 @@ mod tests {
         tell("rig out", Playback);
         tell("rig in", Capture);
         assert_eq!(bus.station_out(), ["rig out"]);
-        bus.set_connected(false);
+        bus.set_connected(false, 0);
         assert!(bus.station_out().is_empty());
     }
 
@@ -1889,7 +2009,7 @@ mod tests {
     #[test]
     fn peers_rig_and_spots_follow_the_events() {
         let mut bus = Bus::new(false);
-        bus.set_connected(true);
+        bus.set_connected(true, 0);
         assert!(bus.apply(
             &report(&[
                 SuitePeer::FathomLogger,
@@ -1963,7 +2083,7 @@ mod tests {
         assert!(bus.expire(1_000 + SPOT_WINDOW_MS + 1_500));
         assert_eq!(bus.view().spots.len(), 1);
 
-        bus.set_connected(false);
+        bus.set_connected(false, 0);
         assert!(bus.view().peers.is_empty() && bus.view().rig.is_none());
         assert!(!bus.can_qsy());
         bus.set_spots(false);
@@ -2217,7 +2337,7 @@ mod tests {
         let mut bus = Bus::new(false);
         let ask = |bus: &Bus, azimuth| bus.point_request("p1".into(), " K1ABC ", azimuth, false);
         assert!(ask(&bus, 45.0).is_err());
-        bus.set_connected(true);
+        bus.set_connected(true, 0);
         assert!(ask(&bus, 45.0).is_err(), "too old to pass it on");
         bus.set_messages(true);
         assert_eq!(ask(&bus, 45.0).unwrap().target, "K1ABC");
@@ -2232,7 +2352,7 @@ mod tests {
             bus.message_request("m1".into(), MessageKind::Cw, text, "F2", Some(28))
         };
         assert_eq!(ask(&bus, "K1ABC 5NN MA"), Err(MessageSent::NoStation));
-        bus.set_connected(true);
+        bus.set_connected(true, 0);
         assert_eq!(ask(&bus, "K1ABC 5NN MA"), Err(MessageSent::OldStation));
         bus.set_messages(true);
         assert!(bus.can_message());
@@ -2246,15 +2366,15 @@ mod tests {
             Err(MessageSent::Refused { .. })
         ));
         // Losing the station forgets that it relayed messages.
-        bus.set_connected(false);
-        bus.set_connected(true);
+        bus.set_connected(false, 0);
+        bus.set_connected(true, 0);
         assert!(!bus.can_message());
     }
 
     #[test]
     fn voice_keying_is_armed_by_the_operator_and_forgotten_with_the_sender() {
         let mut bus = Bus::new(false);
-        bus.set_connected(true);
+        bus.set_connected(true, 0);
         let arm = VoxArm {
             on: true,
             hang_ms: 900,

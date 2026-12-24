@@ -432,7 +432,7 @@ mod tests {
             }
         );
         // Two reports of one stay are one row, and none is a contact.
-        let rows = desk.activity("", 9).unwrap();
+        let rows = desk.activity("", "", 9).unwrap();
         assert_eq!(
             (rows.len(), rows[0].call.as_str(), rows[0].contact),
             (1, "K1ABC", None)
