@@ -369,6 +369,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     let mut gateway = None;
     let mut gateway_dir = None;
     let mut gateway_announce = false;
+    let mut gateway_receive = None;
     let mut gateway_controls = None;
     let mut radio = None;
     let mut radios_dir = None;
@@ -507,6 +508,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             }
             "--gateway" => gateway = Some(parse_addr(&value(&args, &mut index, arg)?)?),
             "--gateway-announce" => gateway_announce = true,
+            "--gateway-receive" => {
+                gateway_receive = Some(parse_addr(&value(&args, &mut index, arg)?)?);
+            }
             "--gateway-dir" => gateway_dir = Some(value(&args, &mut index, arg)?),
             "--gateway-controls" => {
                 gateway_controls = Some(parse_addr(&value(&args, &mut index, arg)?)?);
@@ -560,13 +564,18 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
         Some(listen) => {
             let mut options = fathom_gateway::Options::at(listen, gateway_dir.map(Into::into))?;
             options.announce = gateway_announce;
+            options.receive = gateway_receive;
             options.controls = gateway_controls.unwrap_or(options.controls);
             if let Some(text) = options.problem() {
                 return Err(text);
             }
             Some(options)
         }
-        None if gateway_dir.is_some() || gateway_controls.is_some() || gateway_announce => {
+        None if gateway_dir.is_some()
+            || gateway_controls.is_some()
+            || gateway_receive.is_some()
+            || gateway_announce =>
+        {
             return Err("gateway options require --gateway ADDR".into());
         }
         None => None,
@@ -799,6 +808,9 @@ PTT is not sent, and the rigctl t command is not sent.
                        Default 127.0.0.1:7321
   --gateway-announce   Let computers on that network find the gateway. It gives
                        its address and port, and no name or callsign
+  --gateway-receive A  Let devices you choose hear a receiver and see its
+                       waterfall. A is its receive stream on this computer,
+                       such as 127.0.0.1:7312 for FathomSDR
   --gateway-dir DIR    Where paired devices are kept
   gateway-link         First argument. Print the link to those controls
   nearby ADDRESS       First argument. List the gateways that answer on the

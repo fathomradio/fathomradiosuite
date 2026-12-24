@@ -85,6 +85,7 @@ function show(s) {
 
   $("none").hidden = s.devices.length > 0;
   $("devices").hidden = !s.devices.length;
+  $("hear").hidden = $("about").hidden = !s.receive;
   fill($("devices").tBodies[0], s.devices, (d) => {
     const tr = make("tr");
     const tune = make("input");
@@ -92,7 +93,13 @@ function show(s) {
     tune.checked = d.tune;
     tune.setAttribute("aria-label", `${d.name} may tune`);
     tune.addEventListener("change", () => post("grant", { id: d.id, yes: tune.checked }));
-    const cells = [d.name, d.tuning ? "Tuning" : d.here ? "Viewing" : "Away", clock(d.seen), tune,
+    const listen = make("input");
+    listen.type = "checkbox";
+    listen.checked = d.listen;
+    listen.setAttribute("aria-label", `${d.name} may listen`);
+    listen.addEventListener("change", () => post("listener", { id: d.id, yes: listen.checked }));
+    const now = [d.tuning && "Tuning", d.listening && "Listening"].filter(Boolean).join(", ");
+    const cells = [d.name, now || (d.here ? "Viewing" : "Away"), clock(d.seen), tune, ...(s.receive ? [listen] : []),
       button("Remove", `Remove ${d.name}`, () => post("remove", { id: d.id }))];
     for (const cell of cells) {
       const td = make("td");

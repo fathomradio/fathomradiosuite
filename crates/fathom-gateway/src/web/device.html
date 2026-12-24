@@ -42,6 +42,19 @@
         <p id="state"></p>
         <p id="split" class="muted"></p>
       </section>
+      <section id="receiver" hidden>
+        <h2>Receiver</h2>
+        <div class="row">
+          <button id="listen" type="button" aria-pressed="false">Listen</button>
+          <button id="watchband" type="button" aria-pressed="false">Waterfall</button>
+        </div>
+        <label id="loud" hidden>Volume <input id="volume" type="range" min="0" max="100" value="70" /></label>
+        <p id="hears" class="muted" role="status"></p>
+        <figure id="band" hidden>
+          <canvas id="fall" width="1024" height="240" role="img" aria-label="Waterfall, newest line at the top"></canvas>
+          <figcaption><span id="low"></span><span id="mid"></span><span id="high"></span></figcaption>
+        </figure>
+      </section>
       <section id="tuner" hidden>
         <h2>Tune</h2>
         <button id="on" type="button">Turn on tuning</button>

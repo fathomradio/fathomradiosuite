@@ -53,9 +53,19 @@ async function post(path, body) {
 function show(status) {
   last = status;
   for (const id of ["out", "waiting", "in"]) $(id).hidden = status.state !== id;
+  if (status.state !== "in") {
+    stopListening();
+    stopWatching();
+  }
   if (status.state !== "in") return link(status.state === "waiting" ? "Waiting" : "Not joined");
   const s = status.station;
   link(!s ? "The station is not answering" : !s.radio ? "The radio is not answering" : "Connected", !s?.radio || s.stale);
+  $("receiver").hidden = !status.may_listen;
+  if (!status.may_listen) {
+    stopListening();
+    stopWatching();
+  }
+  $("hears").textContent = (audio || watching) && !status.receiver ? "Waiting for the receiver on the station computer" : "";
   $("tuner").hidden = !status.may_tune;
   $("on").hidden = status.tuning;
   $("set").hidden = !status.tuning;
@@ -91,6 +101,148 @@ async function tune(make) {
   const order = make(last.station);
   if (order && (await post("tune", { ...order, stamp: last.stamp }))) setTimeout(refresh, 300);
 }
+
+// ------------------------------------------------------------- receiver
+
+const RATE = 8000;
+/** Seconds of audio held back, so a slow moment on the network is not heard. */
+const AHEAD = 0.6;
+let audio = null;
+let watching = null;
+
+/** The bytes of `audio` or `lines` from a number on. */
+async function receive(what, from) {
+  const got = await fetch(`${what}/${from ?? "new"}`, { signal: AbortSignal.timeout(5000) });
+  if (got.status === 403) {
+    say((await got.json()).error);
+    return null;
+  }
+  if (!got.ok) throw new Error(String(got.status));
+  return new DataView(await got.arrayBuffer());
+}
+
+async function startListening() {
+  const context = new AudioContext();
+  const gain = context.createGain();
+  gain.gain.value = loudness();
+  gain.connect(context.destination);
+  const own = (audio = { context, gain });
+  $("listen").setAttribute("aria-pressed", "true");
+  $("loud").hidden = false;
+  let from = null;
+  let next = 0;
+  while (audio === own) {
+    try {
+      const data = await receive("audio", from);
+      if (audio !== own) return;
+      if (!data) return stopListening();
+      const first = Number(data.getBigUint64(0, true));
+      const count = (data.byteLength - 8) >> 1;
+      from = first + count;
+      if (count) {
+        const buffer = context.createBuffer(1, count, RATE);
+        const samples = buffer.getChannelData(0);
+        for (let k = 0; k < count; k++) samples[k] = data.getInt16(8 + 2 * k, true) / 32768;
+        const now = context.currentTime;
+        // Ran dry, or fell too far behind: hold some back again.
+        if (next < now || next > now + 4 * AHEAD) next = now + AHEAD;
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(gain);
+        source.start(next);
+        next += count / RATE;
+      }
+    } catch {
+      from = null;
+    }
+    await new Promise((done) => setTimeout(done, 200));
+  }
+}
+
+function stopListening() {
+  audio?.context.close();
+  audio = null;
+  $("listen").setAttribute("aria-pressed", "false");
+  $("loud").hidden = true;
+}
+
+const loudness = () => (Number($("volume").value) / 100) ** 2;
+
+/** Dark blue to yellow to white, for 0 to 1. */
+const COLOURS = new Uint8ClampedArray(256 * 3);
+for (let k = 0; k < 256; k++) {
+  const x = k / 255;
+  COLOURS.set([(x - 0.35) * 500, (x - 0.3) * 380, x < 0.5 ? 20 + x * 300 : 170 - (x - 0.5) * 330 + Math.max(0, x - 0.8) * 1250], k * 3);
+}
+
+function paint(canvas, levels, width) {
+  const pen = canvas.getContext("2d");
+  if (canvas.width !== width) canvas.width = width;
+  const lines = levels.length / width;
+  pen.drawImage(canvas, 0, lines);
+  const image = pen.createImageData(width, lines);
+  for (let line = 0; line < lines; line++) {
+    const row = levels.subarray(line * width, (line + 1) * width);
+    // The noise is in the middle of the levels. Half a dB a step.
+    const noise = Uint8Array.from(row).sort()[width >> 1];
+    const out = (lines - 1 - line) * width * 4;
+    for (let k = 0; k < width; k++) {
+      const at = Math.max(0, Math.min(255, Math.round((row[k] - noise + 6) * 3.2))) * 3;
+      image.data[out + 4 * k] = COLOURS[at];
+      image.data[out + 4 * k + 1] = COLOURS[at + 1];
+      image.data[out + 4 * k + 2] = COLOURS[at + 2];
+      image.data[out + 4 * k + 3] = 255;
+    }
+  }
+  pen.putImageData(image, 0, 0);
+}
+
+async function startWatching() {
+  const own = (watching = {});
+  $("watchband").setAttribute("aria-pressed", "true");
+  $("band").hidden = false;
+  const canvas = $("fall");
+  let from = null;
+  let place = "";
+  while (watching === own) {
+    try {
+      // A page that is not shown needs no waterfall.
+      const data = document.hidden ? undefined : await receive("lines", from);
+      if (watching !== own) return;
+      if (data === null) return stopWatching();
+      if (data) from = Number(data.getBigUint64(0, true));
+      if (data?.byteLength > 32) {
+        const [low, span] = [data.getFloat64(8, true), data.getFloat64(16, true)];
+        const sound = data.getUint32(24, true) === 1;
+        const width = data.getUint32(28, true);
+        const levels = new Uint8Array(data.buffer, 32);
+        from += levels.length / width;
+        if (place !== `${low} ${span} ${sound}`) {
+          place = `${low} ${span} ${sound}`;
+          canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
+          const name = (hz) => (sound ? `${hz} Hz` : dial(Math.round(hz)));
+          $("low").textContent = name(low);
+          $("mid").textContent = name(low + span / 2);
+          $("high").textContent = name(low + span);
+        }
+        paint(canvas, levels, width);
+      }
+    } catch {
+      from = null;
+    }
+    await new Promise((done) => setTimeout(done, 250));
+  }
+}
+
+function stopWatching() {
+  watching = null;
+  $("watchband").setAttribute("aria-pressed", "false");
+  $("band").hidden = true;
+}
+
+$("listen").addEventListener("click", () => (audio ? stopListening() : startListening()));
+$("watchband").addEventListener("click", () => (watching ? stopWatching() : startWatching()));
+$("volume").addEventListener("input", () => audio && (audio.gain.gain.value = loudness()));
 
 $("join").addEventListener("submit", async (e) => {
   e.preventDefault();

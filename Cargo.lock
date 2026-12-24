@@ -466,8 +466,10 @@ name = "fathom-gateway"
 version = "0.1.0"
 dependencies = [
  "argon2",
+ "fathom-dsp",
  "fathom-ipc",
  "fathom-pairing",
+ "fathom-stream",
  "qrcode",
  "serde",
  "serde_json",

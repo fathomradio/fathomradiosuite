@@ -18,6 +18,7 @@ use fathom_rig::ptt::FakePtt;
 use fathom_rig::rigctld::fake::FakeRigctld;
 use fathom_rig::{Backend, RigOptions};
 use fathom_stationd::{start, start_with, Config, Running};
+use fathom_stream::{Block, Payload, StreamOffer, StreamServer};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned};
@@ -52,6 +53,10 @@ fn free() -> SocketAddr {
 }
 
 fn bench(name: &str) -> Bench {
+    bench_with(name, None)
+}
+
+fn bench_with(name: &str, receive: Option<SocketAddr>) -> Bench {
     let dir = std::env::temp_dir().join(format!("fathom-gw-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let (rig, ptt, lan) = (FakeRigctld::start(), FakePtt::new(), free());
@@ -66,6 +71,7 @@ fn bench(name: &str) -> Bench {
             listen: lan,
             controls: "127.0.0.1:0".parse().unwrap(),
             announce: false,
+            receive,
             dir: dir.clone(),
         }),
         ..Config::default()
@@ -146,6 +152,7 @@ struct Answer {
     status: u16,
     head: String,
     body: String,
+    bytes: Vec<u8>,
 }
 
 impl Answer {
@@ -183,7 +190,8 @@ fn answer(stream: &mut impl Read) -> io::Result<Answer> {
     Ok(Answer {
         status: head[9..12].parse().unwrap(),
         head,
-        body: String::from_utf8(body).unwrap(),
+        body: String::from_utf8_lossy(&body).into_owned(),
+        bytes: body,
     })
 }
 
@@ -515,6 +523,9 @@ fn what_is_not_on_the_list_is_refused() {
         "remove",
         "callsign",
         "listen",
+        "listener",
+        "audio/new",
+        "lines/new",
     ] {
         let path = format!("/{name}");
         let post = bench.lan(&path, &phone, Some(json!({ "on": true, "type": name })));
@@ -560,6 +571,84 @@ fn what_is_not_on_the_list_is_refused() {
         let answer = bench.lan_raw(&good.replace(from, to)).unwrap();
         assert_eq!(answer.status, status, "{to}");
     }
+    bench.never_keyed();
+}
+
+#[test]
+fn only_a_device_that_may_listen_hears_the_receiver() {
+    let offers = vec![
+        StreamOffer::new(Payload::Audio, 8_000),
+        StreamOffer::new(Payload::Iq, 48_000),
+    ];
+    let source = StreamServer::bind("127.0.0.1:0".parse().unwrap(), offers).unwrap();
+    let bench = bench_with("listens", Some(source.local_addr()));
+    let operator = bench.operator();
+    let (phone, id) = bench.device(&operator);
+    let guess = json!({ "password": "correct horse battery" });
+    bench.controls("/password", &operator, Some(guess.clone()));
+    let visitor = bench.lan("/password", "", Some(guess)).cookie();
+    assert_eq!(bench.status(&visitor)["state"], "in");
+    let get = |cookie: &str, path: &str| bench.lan(path, cookie, None);
+    let allow = |yes: bool| {
+        let body = json!({ "id": id, "yes": yes });
+        assert_eq!(
+            bench.controls("/listener", &operator, Some(body)).status,
+            200
+        );
+    };
+    // A page from the network cannot allow it.
+    let own = json!({ "id": id, "yes": true });
+    assert_eq!(bench.lan("/listener", &phone, Some(own)).status, 404);
+    for cookie in ["", &visitor, &phone] {
+        assert_eq!(bench.status(cookie)["may_listen"], false);
+        for path in ["/audio/new", "/lines/new"] {
+            assert_eq!(get(cookie, path).status, 403, "{path}");
+        }
+    }
+    assert!(source.clients().is_empty(), "nobody may listen yet");
+
+    allow(true);
+    assert_eq!(bench.status(&phone)["may_listen"], true);
+    assert_eq!(bench.state(&operator)["devices"][0]["listen"], true);
+    let mut sent = 0;
+    let (mut audio, mut lines) = (Vec::new(), Vec::new());
+    wait("audio and lines", || {
+        for (payload, values) in [(Payload::Audio, 800), (Payload::Iq, 9_600)] {
+            if source.wanted(payload) {
+                let block = Block {
+                    epoch: 1,
+                    start_sample: sent,
+                    center_hz: Some(7_030_000.0),
+                    utc_ns: None,
+                    gain_db: None,
+                    clipped: 0,
+                    discontinuity: false,
+                    payload,
+                    values: vec![0.25; values],
+                };
+                source.publish(block).unwrap();
+                sent += 1;
+            }
+        }
+        audio = get(&phone, "/audio/new").bytes;
+        lines = get(&phone, "/lines/new").bytes;
+        audio.len() > 1_000 && lines.len() > 32 && lines[24] == 0
+    });
+    // A quarter of full scale, once the filter has filled.
+    let last = i16::from_le_bytes([audio[audio.len() - 2], audio[audio.len() - 1]]);
+    assert!((8_000..8_400).contains(&last), "{last}");
+    let low = f64::from_le_bytes(lines[8..16].try_into().unwrap());
+    assert!((low - 7_006_000.0).abs() < 1.0, "{low}");
+    assert_eq!((lines.len() - 32) % 1_024, 0);
+    assert_eq!(bench.state(&operator)["devices"][0]["listening"], true);
+    for path in ["/audio/-1", "/audio/", "/audio/x", "/files/1", "/audio/1/2"] {
+        assert_eq!(get(&phone, path).status, 404, "{path}");
+    }
+    assert_eq!(get(&visitor, "/audio/new").status, 403);
+
+    allow(false);
+    assert_eq!(get(&phone, "/audio/new").status, 403);
+    assert_eq!(bench.status(&phone)["may_listen"], false);
     bench.never_keyed();
 }
 
@@ -674,6 +763,7 @@ fn a_bad_address_stops_the_start_and_a_missing_one_does_not() {
             listen: listen.parse().unwrap(),
             controls: controls.parse().unwrap(),
             announce: false,
+            receive: None,
             dir: dir.clone(),
         }),
         ..Config::default()

@@ -20,7 +20,7 @@ The gateway is an option of `fathom-stationd`. It is off until the operator name
 fathom-stationd --gateway 192.168.1.20:7320
 ```
 
-- It reaches the station only as an ordinary client on loopback, over the [station API](station-api.md). It is given no handle to the radio, the transmit lease or audio. The station, CAT, PTT, `rigctld` and modem ports stay on loopback and do not change.
+- It reaches the station only as an ordinary client on loopback, over the [station API](station-api.md). It is given no handle to the radio, the transmit lease or the sound cards. The station, CAT, PTT, `rigctld` and modem ports stay on loopback and do not change.
 - It accepts one address, on an interface this computer has now. It refuses `0.0.0.0`, `::` and public addresses. Private ranges are `10/8`, `172.16/12`, `192.168/16`, `100.64/10` (used by private network tools), `169.254/16` and `fc00::/7`, and this computer itself. `fe80::/10` is left out because a browser cannot open such an address.
 - It looks at the interface every second. When the address is gone it closes the listener and every connection, and says so. It never moves to another address. The operator turns it on again from the controls. The station itself carries on throughout.
 - It opens no port on a router and contacts nothing on the internet.
@@ -40,10 +40,21 @@ The operator chose this over a separate program because there is one thing to ru
 |---|---|---|
 | View | Any paired device, or anyone with the shared password | The redacted station report, dial, mode, split and who is transmitting |
 | Tune | A code-paired device the operator granted | View, and set the dial and mode |
+| Listen | A code-paired device the operator allowed, up to 4 at once, and only with `--gateway-receive` | View, and get receive audio and a waterfall |
 
-The gateway passes on only these. There is no message for PTT, the transmit lease, split, raw CAT, audio, files or settings, so a fault in checking a role cannot key the radio. Sending CW from a web page stays with the CW app, with its own approval and arming.
+The gateway passes on only these. There is no message for PTT, the transmit lease, split, raw CAT, sending audio, files or settings, so a fault in checking a role cannot key the radio. Sending CW from a web page stays with the CW app, with its own approval and arming.
 
 A tuning request is checked again by the station, as from any other client. Every status carries a time from the station, and a request repeats the newest one. The gateway drops a request more than 2 seconds behind it, one made while the radio transmits, and one the station could not take in 2 seconds. It accepts at most 10 a second from a device. When a device has not been heard for 5 seconds it can only view, and nothing it sent earlier is used. It tunes again after its operator presses a button on it, or not at all if the grant was taken back.
+
+## Receive audio and waterfall
+
+`--gateway-receive 127.0.0.1:7312` names a [receive stream](receive-streams.md) on this computer. Without it there is nothing to listen to, and the controls do not offer it.
+
+- **May listen** is a permission of its own, off for every new device. A password session never has it.
+- The gateway is an ordinary client of that stream, which only receives. It connects when a device asks, and leaves 5 seconds after the last one stops.
+- Audio is 8 kHz mono in 16 bits, up to 3.4 kHz. The waterfall is 1,024 levels across the I/Q of the source, 6 lines a second. A source without I/Q gives a waterfall of its audio, 0 to 4 kHz.
+- A device asks for what comes after the number it has, `GET /audio/N` or `GET /lines/N`, and `new` to begin. It can say nothing else. The last 4 seconds of audio and 64 lines are kept in memory, and never on disk.
+- Taking the permission back works at the next request, a fraction of a second later.
 
 ## Joining with a code
 
@@ -106,7 +117,7 @@ All of these run with `cargo test`. The transmitter is a fake that is allowed to
 - A wildcard, public or missing address is refused, and taking the address away closes everything.
 - A code is refused when used twice, after 10 minutes, after 5 wrong tries, and without the operator's approval.
 - A removed device is cut off during a request. A password session cannot tune, and it is never looked up in the registry file.
-- The network side has six requests: join, password, turn on tuning, tune, leave and status. Every other path is refused, also when it has the name of a station message.
+- The network side has eight requests: join, password, turn on tuning, tune, leave, status, audio and lines. Every other path is refused, also when it has the name of a station message.
 - With a fake transmitter, no request from the network ever produces a PTT command.
 - Oversized, slow and malformed requests, another `Host` or `Origin`, and a downgrade to an older TLS version are refused.
 - A restart keeps devices and drops the open code.
@@ -136,7 +147,7 @@ CI cannot do these. Run them with the radio's transmitter off or on a dummy load
 
 ## Left for later
 
-Receive audio, waterfall, and club log sync, which will use this registry with its own role. A log invitation gives no radio control.
+Club log sync, which will use this registry with its own role. A log invitation gives no radio control.
 
 ## Answers from the review
 

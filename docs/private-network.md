@@ -41,7 +41,18 @@ Start the private network tool first. If its address goes away later, the gatewa
 | Frequency, mode, split and whether the radio transmits | Yes |
 | Tune | Only a device you allowed, with tuning turned on |
 | Key the radio | Never |
-| Waterfall and audio | Not through the gateway |
+| Hear the receiver and see its waterfall | Only a device you allowed, and only when you started the gateway with it. See below |
+
+## Listen from elsewhere
+
+This needs a receiver that offers a [receive stream](receive-streams.md) on the station computer, such as FathomSDR.
+
+1. Start the receiver, for example `fathomsdr serve live:sound 7030000:500:cw --center 7050000 --rate-in 96000`. Its address is `127.0.0.1:7312`.
+2. Start the station with `--gateway-receive 127.0.0.1:7312` beside `--gateway`.
+3. Tick **May listen** for the device in the controls.
+4. On the device, press **Listen** or **Waterfall**.
+
+Listening uses about 130 kbit/s for each device, on the upload side of your home connection. The waterfall uses about 50. Up to 4 devices can listen at once. Sound arrives about a second late. Phones often stop it when the screen locks.
 
 ## When something is wrong
 

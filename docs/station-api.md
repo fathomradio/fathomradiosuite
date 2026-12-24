@@ -586,7 +586,8 @@ Every station of this computer shows the same **Kept frequencies**, up to 200, f
 3. The device warns about the certificate. Compare its SHA-256 fingerprint with the one on the controls before you accept it. If they differ, stop.
 4. Accept the device on the controls. It can view.
 5. Tick **May tune** to let it set the dial and mode. Its operator also has to turn tuning on, and again whenever the device has been silent for 5 seconds.
+6. To let a device hear a receiver and see its waterfall, start the station with `--gateway-receive 127.0.0.1:7312` as well, and tick **May listen**. The address is that of a [receive stream](receive-streams.md) on this computer, such as the one of FathomSDR.
 
-A shared password lets people watch without a code. It is off until you set one, and it never allows tuning. Viewers see the frequency, mode, split and whether the radio transmits. Your callsign is shown only if you type one in the controls.
+A shared password lets people watch without a code. It is off until you set one, and it never allows tuning or listening. Viewers see the frequency, mode, split and whether the radio transmits. Your callsign is shown only if you type one in the controls.
 
 `--gateway-dir DIR` chooses where devices and the key are kept, and `gateway-link` takes the same option. The default is `fathom/gateway` in your data folder. `--gateway-controls ADDR` moves the controls to another loopback address. If the address goes away, the gateway closes and stays closed until you turn it on in the controls. The station carries on without it.

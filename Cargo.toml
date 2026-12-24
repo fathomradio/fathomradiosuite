@@ -31,6 +31,7 @@ publish = false
 fathom-audio = { path = "crates/fathom-audio" }
 fathom-callsign = { path = "crates/fathom-callsign" }
 fathom-client = { path = "crates/fathom-client" }
+fathom-dsp = { path = "crates/fathom-dsp" }
 fathom-gateway = { path = "crates/fathom-gateway" }
 fathom-ipc = { path = "crates/fathom-ipc" }
 fathom-pairing = { path = "crates/fathom-pairing" }

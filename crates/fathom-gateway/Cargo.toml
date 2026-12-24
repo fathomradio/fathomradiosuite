@@ -9,10 +9,13 @@ description = "Optional access to the station from paired devices on a private n
 
 # No fathom-rig, fathom-audio or fathom-stationd here. The gateway reaches the
 # station only as a client on loopback, so it has nothing to key a radio with.
+# fathom-stream only receives.
 [dependencies]
 argon2 = "0.5.3"
+fathom-dsp = { workspace = true }
 fathom-ipc = { workspace = true }
 fathom-pairing = { workspace = true }
+fathom-stream = { workspace = true }
 qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

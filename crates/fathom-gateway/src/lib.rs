@@ -10,11 +10,13 @@
 //!
 //! The gateway reaches the station as a client on loopback, like any app. A
 //! device can see the dial and, when the operator allows it, set the dial and
-//! mode. There is no message for keying, so no fault here can ask for it.
+//! mode, or hear a receiver of this computer and see its waterfall. There is no
+//! message for keying, so no fault here can ask for it.
 
 mod access;
 mod pages;
 mod password;
+mod receive;
 mod station;
 
 pub use fathom_pairing::address;
@@ -34,6 +36,7 @@ use fathom_pairing::nearby::{Announce, Service};
 use fathom_pairing::registry::Registry;
 use fathom_pairing::{identity, secret};
 use pages::{Controls, Devices, Lan, SharedAccess, SharedStation};
+use receive::Receive;
 use station::Station;
 
 /// The file that holds the link to the operator's page.
@@ -53,6 +56,9 @@ pub struct Options {
     /// Answer programs on that network that look for a station. Off unless
     /// the operator asks.
     pub announce: bool,
+    /// The receive stream on this computer that devices can be let hear. Off
+    /// unless the operator names one.
+    pub receive: Option<SocketAddr>,
 }
 
 impl Options {
@@ -70,6 +76,7 @@ impl Options {
                 .or_else(default_dir)
                 .ok_or("this user has no data folder; name one with --gateway-dir")?,
             announce: false,
+            receive: None,
         })
     }
 
@@ -80,6 +87,11 @@ impl Options {
             return Some(format!(
                 "the gateway's controls stay on this computer, not {}",
                 self.controls
+            ));
+        }
+        if let Some(addr) = self.receive.filter(|addr| !addr.ip().is_loopback()) {
+            return Some(format!(
+                "a receive stream is on this computer, not at {addr}"
             ));
         }
         address::problem(self.listen)
@@ -120,6 +132,7 @@ pub(crate) struct Shared {
     announce: bool,
     pub(crate) access: SharedAccess,
     pub(crate) station: SharedStation,
+    pub(crate) receive: Option<Receive>,
     pub(crate) lan: Mutex<Lan>,
     /// Whether this computer has an address. Tests take one away.
     present: fn(IpAddr) -> bool,
@@ -164,6 +177,7 @@ impl Gateway {
             announce: options.announce,
             access: Arc::new(Mutex::new(Access::new(devices))),
             station: Station::start(station)?,
+            receive: options.receive.map(Receive::start).transpose()?,
             lan: Mutex::new(Lan {
                 wanted: true,
                 ..Lan::default()
@@ -265,6 +279,9 @@ type Open = (Listener, Option<Announce>);
 fn watch(shared: &Arc<Shared>, mut lan: Option<Open>, stop: &AtomicBool) {
     let mut next = Instant::now() + pages::LOOK;
     while !stop.load(Ordering::SeqCst) {
+        if let Some(receive) = &shared.receive {
+            receive.tidy();
+        }
         // A press of the button should not wait a whole second.
         let changed = {
             let state = lock(&shared.lan);
@@ -365,6 +382,7 @@ mod tests {
             listen,
             controls: "127.0.0.1:0".parse().unwrap(),
             announce: false,
+            receive: None,
             dir: dir.clone(),
         };
         // Nothing answers as the station, which the gateway must survive too.

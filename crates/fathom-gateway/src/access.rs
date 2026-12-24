@@ -4,7 +4,7 @@
 //!
 //! Times are passed in, so the rules can be tested without waiting.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
@@ -22,6 +22,8 @@ const FREE_TRIES: u32 = 5;
 const HOUR: Duration = Duration::from_secs(60 * 60);
 const TRIES_AN_HOUR: usize = 60;
 const TUNES_A_SECOND: usize = 10;
+/// Audio takes 16 kB a second for each, from the home's own line.
+const MAX_LISTENING: usize = 4;
 
 /// Who a request comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,6 +40,8 @@ struct Heard {
     at: Instant,
     tuning: bool,
     tunes: VecDeque<Instant>,
+    /// When it last asked for audio or the waterfall.
+    listened: Option<Instant>,
 }
 
 /// Wrong passwords, by address and in all.
@@ -56,6 +60,9 @@ pub(crate) struct Extra {
     /// Shown to viewers when set.
     #[serde(default)]
     callsign: Option<String>,
+    /// Devices that may hear the receiver and see its waterfall.
+    #[serde(default)]
+    listen: BTreeSet<String>,
 }
 
 pub(crate) struct Access {
@@ -85,10 +92,12 @@ struct DeviceView {
     id: String,
     name: String,
     tune: bool,
+    listen: bool,
     added: String,
     seen: Option<String>,
     here: bool,
     tuning: bool,
+    listening: bool,
 }
 
 impl Access {
@@ -135,8 +144,58 @@ impl Access {
         true
     }
 
+    /// Let a device hear the receiver and see its waterfall, or take that back.
+    pub(crate) fn grant_listen(&mut self, id: &str, on: bool) -> bool {
+        if self.devices.device(id).is_none() {
+            return false;
+        }
+        let listen = &mut self.devices.extra_mut().listen;
+        if on {
+            listen.insert(id.into());
+        } else {
+            listen.remove(id);
+        }
+        self.devices.save();
+        let name = self.name(id);
+        let what = if on {
+            "listening allowed"
+        } else {
+            "listening taken back"
+        };
+        self.devices.log(what, &name, None);
+        true
+    }
+
+    pub(crate) fn may_listen(&self, id: &str) -> bool {
+        self.devices.device(id).is_some() && self.devices.extra().listen.contains(id)
+    }
+
+    /// Note that a device asks for audio or the waterfall.
+    pub(crate) fn listens(&mut self, id: &str, now: Instant) -> Result<(), &'static str> {
+        if !self.may_listen(id) {
+            return Err("This device may not listen");
+        }
+        let lately = |h: &Heard| {
+            h.listened
+                .is_some_and(|at| now.saturating_duration_since(at) <= QUIET)
+        };
+        let others = self
+            .heard
+            .iter()
+            .filter(|(other, h)| *other != id && lately(h));
+        if others.count() >= MAX_LISTENING {
+            return Err("Too many devices are listening");
+        }
+        self.heard(id, now);
+        if let Some(heard) = self.heard.get_mut(id) {
+            heard.listened = Some(now);
+        }
+        Ok(())
+    }
+
     pub(crate) fn remove(&mut self, id: &str) -> bool {
         self.heard.remove(id);
+        self.devices.extra_mut().listen.remove(id);
         self.devices.remove(id)
     }
 
@@ -222,6 +281,7 @@ impl Access {
             at: now,
             tuning: false,
             tunes: VecDeque::new(),
+            listened: None,
         });
         if now.saturating_duration_since(heard.at) > QUIET {
             heard.tuning = false;
@@ -281,6 +341,7 @@ impl Access {
                     id: d.id.clone(),
                     name: d.name.clone(),
                     tune: d.granted,
+                    listen: self.may_listen(&d.id),
                     added: d.added.clone(),
                     seen: d.seen.clone(),
                     here: self
@@ -288,6 +349,11 @@ impl Access {
                         .get(&d.id)
                         .is_some_and(|h| now.saturating_duration_since(h.at) <= QUIET),
                     tuning: self.is_tuning(&d.id, now),
+                    listening: self
+                        .heard
+                        .get(&d.id)
+                        .and_then(|h| h.listened)
+                        .is_some_and(|at| now.saturating_duration_since(at) <= QUIET),
                 })
                 .collect(),
             password: self.devices.extra().password.is_some(),

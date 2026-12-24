@@ -105,6 +105,9 @@ struct Status {
     name: Option<String>,
     may_tune: bool,
     tuning: bool,
+    may_listen: bool,
+    /// The receiver answers. It is asked only while someone listens.
+    receiver: bool,
     stamp: u64,
     station: Option<View>,
 }
@@ -130,6 +133,8 @@ impl Devices {
             name: None,
             may_tune: false,
             tuning: false,
+            may_listen: false,
+            receiver: false,
             stamp: self.stamp(),
             station: None,
         };
@@ -147,6 +152,10 @@ impl Devices {
                 status.name = Some(name);
                 status.may_tune = access.may_tune(&id);
                 status.tuning = access.is_tuning(&id, now);
+                if let Some(receive) = &self.shared.receive {
+                    status.may_listen = access.may_listen(&id);
+                    status.receiver = status.may_listen && receive.live();
+                }
             }
         }
         let callsign = access.callsign();
@@ -239,6 +248,32 @@ impl Devices {
         Ok(Reply::done())
     }
 
+    /// Audio or lines of the waterfall from the number `from` on, or the
+    /// newest for `new`. A password session never gets here.
+    fn receive(&self, request: &Request, what: &str, from: &str) -> Result<Reply, Reply> {
+        let not_found = || Reply::say(NOT_FOUND, "Not found");
+        let from = match from {
+            "new" => None,
+            number => Some(number.parse().map_err(|_| not_found())?),
+        };
+        let receive = self.shared.receive.as_ref().ok_or_else(not_found)?;
+        let Some(Guest::Device { id, .. }) = self.guest(request) else {
+            return Err(Reply::say(FORBIDDEN, "This device may not listen"));
+        };
+        lock(&self.shared.access)
+            .listens(&id, Instant::now())
+            .map_err(|text| Reply::say(FORBIDDEN, text))?;
+        let body = match what {
+            "audio" => receive.audio(from),
+            "lines" => receive.lines(from),
+            _ => return Err(not_found()),
+        };
+        Ok(Reply {
+            body,
+            ..Reply::file("application/octet-stream", "")
+        })
+    }
+
     fn leave(&self, request: &Request) -> Reply {
         if let Some(Guest::Device { id, .. }) = self.guest(request) {
             lock(&self.shared.access).remove(&id);
@@ -268,6 +303,10 @@ impl Site for Devices {
             (true, "/tuning") => self.tuning(request),
             (true, "/tune") => self.tune(request),
             (true, "/leave") => Ok(self.leave(request)),
+            (false, path) => match path.trim_start_matches('/').split_once('/') {
+                Some((what, from)) => self.receive(request, what, from),
+                None => Err(Reply::say(NOT_FOUND, "Not found")),
+            },
             _ => Err(Reply::say(NOT_FOUND, "Not found")),
         };
         done.unwrap_or_else(|reply| reply)
@@ -326,6 +365,8 @@ struct State {
     /// Why it is off, when the operator did not turn it off.
     problem: Option<String>,
     fingerprint: Option<String>,
+    /// There is a receiver that devices can be let hear.
+    receive: bool,
     #[serde(flatten)]
     access: crate::access::Overview,
 }
@@ -374,6 +415,7 @@ impl Controls {
             on: lan.on,
             problem: lan.problem.clone(),
             fingerprint: lan.fingerprint.clone(),
+            receive: self.shared.receive.is_some(),
             access: lock(&self.shared.access).overview(Instant::now()),
         };
         Reply::json(&state)
@@ -434,6 +476,10 @@ impl Controls {
             "/grant" => {
                 let answer: Answer = body(request)?;
                 gone(lock(&shared.access).grant(&answer.id, answer.yes))
+            }
+            "/listener" => {
+                let answer: Answer = body(request)?;
+                gone(lock(&shared.access).grant_listen(&answer.id, answer.yes))
             }
             "/remove" => {
                 let remove: Remove = body(request)?;
