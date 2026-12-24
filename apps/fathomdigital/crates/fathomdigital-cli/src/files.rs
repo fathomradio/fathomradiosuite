@@ -133,7 +133,7 @@ fn follow(
     out: &mut dyn Write,
 ) -> Result<(), String> {
     let started = Instant::now();
-    let mut teller = Teller::start(fathomdigital_server::compose::station_addr());
+    let mut teller = Teller::start(fathomdigital_rig::default_addr());
     // What was there before is no news, except the transfer this command began.
     let old: Vec<Entry> = files
         .entries()

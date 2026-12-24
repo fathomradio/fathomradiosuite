@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fathomdigital_core::forms::GeneralMessage;
@@ -18,6 +18,7 @@ use fathomdigital_server::mail;
 use fathomdigital_server::radio::Radio;
 use fathomdigital_server::receive::{Heard, Reading, Receiver, Source};
 use fathomdigital_server::share::Sharer;
+use fathomdigital_server::{chosen_radio, ChosenRadio, RadioChoices, StationAt};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
 
@@ -118,8 +119,13 @@ fn input_gain(ears: State<'_, Ears>, db: f32) {
 
 /// Give the messages of FT8 and FT4 to the station of this computer, or stop.
 #[tauri::command(async)]
-fn share(app: tauri::AppHandle, sharing: State<'_, Sharing>, on: bool) {
-    let addr = fathomdigital_server::compose::station_addr();
+fn share(
+    app: tauri::AppHandle,
+    sharing: State<'_, Sharing>,
+    chosen: State<'_, Arc<ChosenRadio>>,
+    on: bool,
+) {
+    let addr = Arc::clone(&chosen);
     let sharer = on.then(|| {
         Sharer::start(addr, move |why| {
             let _ = app.emit("sharing", why);
@@ -130,8 +136,13 @@ fn share(app: tauri::AppHandle, sharing: State<'_, Sharing>, on: bool) {
 
 /// Follow the radio of this computer's station, or stop.
 #[tauri::command(async)]
-fn follow_radio(app: tauri::AppHandle, dial: State<'_, Dial>, on: bool) {
-    let addr = fathomdigital_server::compose::station_addr();
+fn follow_radio(
+    app: tauri::AppHandle,
+    dial: State<'_, Dial>,
+    chosen: State<'_, Arc<ChosenRadio>>,
+    on: bool,
+) {
+    let addr = Arc::clone(&chosen);
     let radio = on.then(|| {
         Radio::start(addr, move |view| {
             let _ = app.emit("radio", view);
@@ -232,8 +243,11 @@ fn saved(path: &Path) -> Result<&Path, String> {
 
 /// Open a contact in the logger, for the operator to review there.
 #[tauri::command(async)]
-fn draft(contact: fathomdigital_server::draft::Contact) -> Result<(), String> {
-    fathomdigital_server::draft::offer(fathomdigital_server::compose::station_addr(), contact)
+fn draft(
+    chosen: State<'_, Arc<ChosenRadio>>,
+    contact: fathomdigital_server::draft::Contact,
+) -> Result<(), String> {
+    fathomdigital_server::draft::offer(Arc::clone(&chosen), contact)
 }
 
 fn picture(png: &str) -> Result<Vec<u8>, String> {
@@ -249,19 +263,40 @@ fn stop_listening(ears: State<'_, Ears>) {
 
 /// Send one message, once. This is the only command here that keys a radio.
 #[tauri::command(async)]
-fn send(app: tauri::AppHandle, mouth: State<'_, Mouth>, order: Order) -> Result<(), String> {
+fn send(
+    app: tauri::AppHandle,
+    mouth: State<'_, Mouth>,
+    chosen: State<'_, Arc<ChosenRadio>>,
+    order: Order,
+) -> Result<(), String> {
     let mut mouth = mouth.0.lock().unwrap_or_else(PoisonError::into_inner);
     if mouth.as_ref().is_some_and(|sender| !sender.is_over()) {
         return Err("a message is being sent".into());
     }
-    *mouth = Some(Sender::start(
-        order,
-        fathomdigital_server::compose::station_addr(),
-        move |news| {
-            let _ = app.emit("sending", news);
-        },
-    ));
+    *mouth = Some(Sender::start(order, Arc::clone(&chosen), move |news| {
+        let _ = app.emit("sending", news);
+    }));
     Ok(())
+}
+
+/// Which radios this computer has, and the one FathomDigital uses.
+#[tauri::command(async)]
+fn radios_look(chosen: State<'_, Arc<ChosenRadio>>) -> RadioChoices {
+    chosen.look()
+}
+
+/// Use this radio from now on, or the usual station. Never while sending.
+#[tauri::command(async)]
+fn radios_choose(
+    mouth: State<'_, Mouth>,
+    chosen: State<'_, Arc<ChosenRadio>>,
+    name: Option<String>,
+) -> Result<(), String> {
+    let mouth = mouth.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if mouth.as_ref().is_some_and(|sender| !sender.is_over()) {
+        return Err("a message is being sent".into());
+    }
+    chosen.choose(name.as_deref())
 }
 
 #[tauri::command(async)]
@@ -379,12 +414,16 @@ fn main() {
         .manage(Mouth::default())
         .manage(Dial::default())
         .setup(|app| {
+            let radio = Arc::new(chosen_radio(
+                fathomdigital_core::data_dir().map(|dir| dir.join("radio.json")),
+            ));
+            app.manage(Arc::clone(&radio));
             let handle = app.handle().clone();
             // The same folder as `fathomdigital files`.
             let worker = fathomdigital_core::data_dir()
                 .ok_or_else(|| "no home directory for the transfers".to_string())
                 .and_then(|dir| {
-                    let station = fathomdigital_server::compose::station_addr();
+                    let station = StationAt::from(Arc::clone(&radio));
                     Worker::start(dir.join("files"), Some(station), move |view| {
                         let _ = handle.emit("transfers", view);
                     })
@@ -419,6 +458,8 @@ fn main() {
             sound_devices,
             send,
             stop_sending,
+            radios_look,
+            radios_choose,
             macros,
             fill_macro,
             period_text,

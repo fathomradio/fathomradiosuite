@@ -4,13 +4,12 @@
 //! station. Never what the file contains, and never a position.
 
 use std::collections::{HashMap, VecDeque};
-use std::net::SocketAddr;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use fathom_ipc::{
-    open, ActivityNotice, ApiVersion, ConnectOptions, StationLink, SuiteEvent, SuitePeer,
+    open, ActivityNotice, ApiVersion, ConnectOptions, StationAt, StationLink, SuiteEvent, SuitePeer,
 };
 
 use crate::{Direction, Entry, State};
@@ -78,14 +77,16 @@ pub struct Teller {
 }
 
 impl Teller {
-    /// `station` is a loopback address. It does not have to run yet.
+    /// `station` is a loopback address or the chosen radio. It does not have
+    /// to run yet.
     #[must_use]
-    pub fn start(station: SocketAddr) -> Self {
+    pub fn start(station: impl Into<StationAt>) -> Self {
+        let station = station.into();
         let (notices, waiting) = channel();
         Self {
             told: None,
             notices: Some(notices),
-            thread: Some(thread::spawn(move || run(station, &waiting))),
+            thread: Some(thread::spawn(move || run(&station, &waiting))),
         }
     }
 
@@ -115,7 +116,7 @@ impl Drop for Teller {
     }
 }
 
-fn run(station: SocketAddr, waiting: &Receiver<ActivityNotice>) {
+fn run(station: &StationAt, waiting: &Receiver<ActivityNotice>) {
     let mut queue = VecDeque::new();
     loop {
         let next = if queue.is_empty() {
@@ -139,9 +140,13 @@ fn run(station: SocketAddr, waiting: &Receiver<ActivityNotice>) {
 }
 
 /// False when they have to be sent again. A repeated one changes nothing.
-fn pass_on(station: SocketAddr, queue: &VecDeque<ActivityNotice>) -> bool {
+fn pass_on(station: &StationAt, queue: &VecDeque<ActivityNotice>) -> bool {
+    // The chosen radio is off: try again later.
+    let Ok(addr) = station.now() else {
+        return false;
+    };
     let options = ConnectOptions {
-        addr: station,
+        addr,
         peer: SuitePeer::FathomDigital,
         version: env!("CARGO_PKG_VERSION").into(),
         client: "fathomdigital-files".into(),

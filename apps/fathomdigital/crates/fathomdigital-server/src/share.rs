@@ -4,13 +4,13 @@
 //! It only tells. It never tunes, asks for the lease or keys, and messages
 //! read while no station was there are not sent later.
 
-use std::net::SocketAddr;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_client::{
-    ApiVersion, DecodeNotice, DecoderState, Identity, Session, StationLink, SuiteEvent, SuitePeer,
+    ApiVersion, DecodeNotice, DecoderState, Identity, Session, StationAt, StationLink, SuiteEvent,
+    SuitePeer,
 };
 use fathom_ipc::{new_event_id, wsjtx, MapNotice};
 use fathomdigital_modes::ft::FtMode;
@@ -40,11 +40,15 @@ pub struct Sharer {
 }
 
 impl Sharer {
-    /// Share with the station at `addr`. `say` hears why it cannot, or `None`
+    /// Share with the station at an address, or the one of the chosen radio. `say` hears why it cannot, or `None`
     /// once it can.
-    pub fn start(addr: SocketAddr, say: impl FnMut(Option<String>) + Send + 'static) -> Self {
+    pub fn start(
+        at: impl Into<StationAt>,
+        say: impl FnMut(Option<String>) + Send + 'static,
+    ) -> Self {
         let (tell, news) = channel();
-        thread::spawn(move || run(addr, &news, say));
+        let at = at.into();
+        thread::spawn(move || run(&at, &news, say));
         Self { news: tell }
     }
 
@@ -89,13 +93,13 @@ impl Sharer {
     }
 }
 
-fn connect(addr: SocketAddr) -> Result<Session, String> {
+fn connect(at: impl Into<StationAt>) -> Result<Session, String> {
     let who = Identity::new(
         SuitePeer::FathomDigital,
         "fathomdigital-decodes",
         env!("CARGO_PKG_VERSION"),
     );
-    match fathom_client::connect(addr, &who).map_err(|e| e.to_string())? {
+    match fathom_client::connect(at, &who).map_err(|e| e.to_string())? {
         StationLink::Live(session) if session.peer_api().supports(ApiVersion::APP_DECODES) => {
             Ok(session)
         }
@@ -137,7 +141,7 @@ impl Radio {
     }
 }
 
-fn run(addr: SocketAddr, news: &Receiver<News>, mut say: impl FnMut(Option<String>)) {
+fn run(at: &StationAt, news: &Receiver<News>, mut say: impl FnMut(Option<String>)) {
     let mut session: Option<Session> = None;
     let mut retry_at = Instant::now();
     let mut said: Option<Option<String>> = None;
@@ -145,9 +149,14 @@ fn run(addr: SocketAddr, news: &Receiver<News>, mut say: impl FnMut(Option<Strin
     // The dial of a receive stream, which is not the station's.
     let mut own: Option<Option<f64>> = None;
     let mut told: Option<DecoderState> = None;
+    let mut chosen = at.name();
     loop {
+        if at.name() != chosen {
+            chosen = at.name();
+            (session, retry_at) = (None, Instant::now());
+        }
         if session.is_none() && Instant::now() >= retry_at {
-            let now = match connect(addr) {
+            let now = match connect(at.clone()) {
                 Ok(live) => {
                     session = Some(live);
                     (radio, told) = (Radio::default(), None);

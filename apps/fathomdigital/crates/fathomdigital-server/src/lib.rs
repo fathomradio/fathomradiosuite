@@ -31,6 +31,7 @@ pub mod transmit;
 pub mod turn;
 
 pub use bind::{BindAddr, BindError};
+pub use fathom_client::{ChosenRadio, RadioChoices, StationAt};
 pub use messages::{ClientMessage, ServerMessage};
 pub use session::Session;
 
@@ -66,6 +67,13 @@ where
             2
         }
     }
+}
+
+/// The radio that FathomDigital uses, kept in `file`. Without a choice it is
+/// the usual station.
+#[must_use]
+pub fn chosen_radio(file: Option<std::path::PathBuf>) -> ChosenRadio {
+    ChosenRadio::open(file, fathom_client::SuitePeer::FathomDigital)
 }
 
 /// Binary entry. Reads process arguments and exits with [`cli`]'s status.

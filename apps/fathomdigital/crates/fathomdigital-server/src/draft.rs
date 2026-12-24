@@ -1,11 +1,11 @@
 //! Open a contact in the logger for review. Nothing is saved until the
 //! operator does it there, and nothing is kept for a logger that is not there.
 
-use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{
-    new_event_id, ApiVersion, ConnectOptions, DraftRequest, StationLink, SuiteEvent, SuitePeer,
+    new_event_id, ApiVersion, ConnectOptions, DraftRequest, StationAt, StationLink, SuiteEvent,
+    SuitePeer,
 };
 use serde::Deserialize;
 
@@ -25,13 +25,14 @@ pub struct Contact {
     pub note: String,
 }
 
-/// Hand it to the logger through the station at `addr`.
+/// Hand it to the logger through the station at an address, or the
+/// one of the chosen radio.
 ///
 /// # Errors
 ///
 /// Something is missing in the contact, or no logger that takes drafts is
 /// connected to the station.
-pub fn offer(addr: SocketAddr, contact: Contact) -> Result<(), String> {
+pub fn offer(at: impl Into<StationAt>, contact: Contact) -> Result<(), String> {
     let request = DraftRequest {
         request_id: new_event_id(),
         call: contact.call.trim().to_ascii_uppercase(),
@@ -45,7 +46,7 @@ pub fn offer(addr: SocketAddr, contact: Contact) -> Result<(), String> {
         return Err(problem.into());
     }
     let link = fathom_ipc::open(&ConnectOptions {
-        addr,
+        addr: at.into().now()?,
         peer: SuitePeer::FathomDigital,
         version: env!("CARGO_PKG_VERSION").into(),
         client: "fathomdigital-draft".into(),
@@ -98,7 +99,12 @@ mod tests {
     }
 
     /// A station with one program connected. Gives what it was sent.
-    fn station(peer: &str) -> (SocketAddr, std::thread::JoinHandle<Vec<SuiteEvent>>) {
+    fn station(
+        peer: &str,
+    ) -> (
+        std::net::SocketAddr,
+        std::thread::JoinHandle<Vec<SuiteEvent>>,
+    ) {
         let server = Server::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let addr = server.local_addr().unwrap();
         let report = serde_json::json!({

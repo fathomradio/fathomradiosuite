@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use fathom_ipc::StationAt;
+
 use crate::{Entry, Files, Teller};
 
 /// Try a modem that is not there again after this long.
@@ -74,7 +76,7 @@ impl Worker {
     /// The folder cannot be used, or another program has it.
     pub fn start(
         dir: PathBuf,
-        station: Option<SocketAddr>,
+        station: Option<StationAt>,
         show: impl FnMut(View) + Send + 'static,
     ) -> Result<Self, String> {
         let files = Files::open(&dir)?;

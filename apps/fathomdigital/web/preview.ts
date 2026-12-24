@@ -284,6 +284,8 @@ export function preview(): Backend {
     followRadio: async (on) => {
       if (on) setTimeout(() => showRadio(radio))
     },
+    radios: async () => ({ chosen: null, radios: [], problem: null }),
+    chooseRadio: async () => {},
     tune: async (hz, mode) => {
       radio = { ...radio, hz, mode: mode ?? radio.mode }
       showRadio(radio)

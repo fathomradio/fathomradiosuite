@@ -17,7 +17,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use fathom_client::{Identity, LeasePtt, StationLink, SuitePeer};
+use fathom_client::{Identity, LeasePtt, StationAt, StationLink, SuitePeer};
 use fathom_rig::ptt::RigctldPtt;
 use fathom_rig::rigctld::PttSource;
 use fathom_rig::{Link, PttSwitch};
@@ -49,8 +49,9 @@ pub fn station(addr: SocketAddr) -> io::Result<StationLink> {
 /// A transmitter switch for one transmission path.
 ///
 /// `station` is where `fathom-stationd` listens (normally
-/// [`fathom_client::default_addr`]). `rigctld` is the loopback `rigctld` to
-/// key when no station is running; `None` means this app has no transmitter
+/// [`fathom_client::default_addr`]), or the radio that the operator chose.
+/// `rigctld` is the loopback `rigctld` to key when no station is running and
+/// no radio was chosen; `None` means this app has no transmitter
 /// of its own. `max_key` is the longest single key before the watchdog
 /// unkeys.
 ///
@@ -59,10 +60,12 @@ pub fn station(addr: SocketAddr) -> io::Result<StationLink> {
 /// The station refused the lease or grants less than `max_key`, which would
 /// end the transmission early. No station is running and there is no `rigctld`, an address is not loopback, or the switch could not start.
 pub fn transmit_switch(
-    station: SocketAddr,
+    station: impl Into<StationAt>,
     rigctld: Option<SocketAddr>,
     max_key: Duration,
 ) -> Result<PttSwitch, RigError> {
+    let station = station.into();
+    let chosen = station.name().is_some();
     let ptt: Box<dyn fathom_rig::Ptt> = match LeasePtt::request(station, &identity(), max_key) {
         Ok(lease) if lease.hold() < max_key => {
             return Err(RigError::Denied(format!(
@@ -72,6 +75,10 @@ pub fn transmit_switch(
             )));
         }
         Ok(lease) => Box::new(lease),
+        // Another transmitter is never keyed in place of the chosen one.
+        Err(err) if chosen && err.kind() == io::ErrorKind::NotConnected => {
+            return Err(RigError::Denied(err.to_string()));
+        }
         Err(err) if err.kind() == io::ErrorKind::NotConnected => match rigctld {
             Some(addr) => {
                 fathom_rig::require_loopback(addr)
@@ -423,6 +430,23 @@ mod tests {
             assert!(fake.state().ptt);
         }
         assert!(!fake.state().ptt);
+    }
+
+    #[test]
+    fn a_chosen_radio_that_is_off_is_not_replaced() {
+        let file = std::env::temp_dir().join(format!("fathomdigital-radio-{}", std::process::id()));
+        let at = free_port();
+        std::fs::write(&file, format!(r#"{{"name":"Home HF","station":"{at}"}}"#)).unwrap();
+        let radio = fathom_client::ChosenRadio::open(Some(file.clone()), SuitePeer::FathomDigital);
+        let radio = std::sync::Arc::new(radio.usual(at));
+        std::fs::remove_file(&file).unwrap();
+        let fake = FakeRigctld::start();
+        let result = transmit_switch(radio, Some(fake.addr()), Duration::from_secs(5));
+        let Err(RigError::Denied(why)) = result else {
+            panic!("not refused");
+        };
+        assert!(why.contains("Home HF"), "{why}");
+        assert!(fake.state().commands.is_empty());
     }
 
     #[test]

@@ -5,12 +5,11 @@
 //! no station is refused and not kept for later. It also shows which mode reads
 //! a signal that another app follows, such as a satellite pass.
 
-use std::net::SocketAddr;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fathom_client::{Identity, Session, StationLink, SuiteEvent, SuitePeer};
+use fathom_client::{Identity, Session, StationAt, StationLink, SuiteEvent, SuitePeer};
 use fathom_ipc::DecoderWanted;
 use serde::Serialize;
 
@@ -84,10 +83,11 @@ pub struct Radio {
 }
 
 impl Radio {
-    /// Follow the station at `addr`. `show` gets the radio on each change.
-    pub fn start(addr: SocketAddr, show: impl FnMut(RadioView) + Send + 'static) -> Self {
+    /// Follow the station at an address, or the radio that is chosen. `show` gets the radio on each change.
+    pub fn start(at: impl Into<StationAt>, show: impl FnMut(RadioView) + Send + 'static) -> Self {
         let (orders, inbox) = channel();
-        thread::spawn(move || run(addr, &inbox, show));
+        let at = at.into();
+        thread::spawn(move || run(&at, &inbox, show));
         Self { orders }
     }
 
@@ -113,28 +113,36 @@ impl Radio {
     }
 }
 
-fn connect(addr: SocketAddr) -> Result<Session, String> {
+fn connect(at: impl Into<StationAt>) -> Result<Session, String> {
     let who = Identity::new(
         SuitePeer::FathomDigital,
         "fathomdigital-dial",
         env!("CARGO_PKG_VERSION"),
     );
-    match fathom_client::connect(addr, &who).map_err(|e| e.to_string())? {
+    match fathom_client::connect(at, &who).map_err(|e| e.to_string())? {
         StationLink::Live(session) => Ok(session),
         StationLink::Standalone { reason } => Err(reason),
     }
 }
 
-fn run(addr: SocketAddr, inbox: &Receiver<Order>, mut show: impl FnMut(RadioView)) {
+fn run(at: &StationAt, inbox: &Receiver<Order>, mut show: impl FnMut(RadioView)) {
     let mut session: Option<Session> = None;
     let mut retry_at = Instant::now();
     let mut view = RadioView::default();
     let mut shown: Option<RadioView> = None;
     let mut asked: Option<Instant> = None;
     let mut heard = Instant::now();
+    let mut chosen = at.name();
     loop {
+        if at.name() != chosen {
+            // An order for the radio before is not for this one.
+            while inbox.try_recv().is_ok() {}
+            chosen = at.name();
+            (session, retry_at) = (None, Instant::now());
+            view = RadioView::default();
+        }
         if session.is_none() && Instant::now() >= retry_at {
-            match connect(addr) {
+            match connect(at.clone()) {
                 Ok(live) => {
                     session = Some(live);
                     view = RadioView::default();
@@ -219,14 +227,16 @@ fn hear(view: &mut RadioView, event: &SuiteEvent, asked: &mut Option<Instant>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fathom_client::ChosenRadio;
     use fathom_rig::rigctld::fake::FakeRigctld;
     use fathom_rig::{Backend, RigOptions};
     use fathom_stationd::Config;
     use std::sync::mpsc::Receiver;
+    use std::sync::Arc;
 
     const WAIT: Duration = Duration::from_secs(5);
 
-    fn follow(addr: SocketAddr) -> (Radio, Receiver<RadioView>) {
+    fn follow(addr: std::net::SocketAddr) -> (Radio, Receiver<RadioView>) {
         let (tell, views) = channel();
         let radio = Radio::start(addr, move |view| {
             let _ = tell.send(view);
@@ -283,6 +293,43 @@ mod tests {
         until(&views, |v| v.wanted.as_ref().is_some_and(|w| w.id == "p2"));
         say("p2", false);
         until(&views, |v| v.wanted.is_none());
+    }
+
+    #[test]
+    fn another_radio_is_followed_as_soon_as_it_is_chosen() {
+        let dir = std::env::temp_dir().join(format!("fathomdigital-radios-{}", std::process::id()));
+        let start = |name: &str, hz: u64| {
+            let rig = FakeRigctld::start();
+            rig.state().frequency = hz;
+            let running = fathom_stationd::start(Config {
+                listen: "127.0.0.1:0".parse().unwrap(),
+                rig: RigOptions {
+                    passive_rx: true,
+                    backend: Backend::Rigctld { addr: rig.addr() },
+                },
+                radios: Some(fathom_stationd::RadiosConfig::new(&dir, name)),
+                ..Config::default()
+            })
+            .unwrap();
+            (rig, running)
+        };
+        let (_a, main) = start("Main", 14_070_000);
+        let (_b, _second) = start("Second", 7_040_000);
+        let chosen = ChosenRadio::open(Some(dir.join("radio.json")), SuitePeer::FathomDigital);
+        let chosen = Arc::new(chosen.usual(main.addr()));
+        let (tell, views) = channel();
+        let _radio = Radio::start(Arc::clone(&chosen), move |view| {
+            let _ = tell.send(view);
+        });
+        until(&views, |v| v.hz == 14_070_000);
+        let end = Instant::now() + WAIT;
+        while chosen.look().radios.len() < 2 {
+            assert!(Instant::now() < end, "both are listed");
+            thread::sleep(POLL);
+        }
+        chosen.choose(Some("Second")).unwrap();
+        until(&views, |v| v.hz == 7_040_000);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

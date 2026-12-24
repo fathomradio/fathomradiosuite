@@ -11,14 +11,13 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use fathom_client::StationAt;
 use fathomdigital_core::{ModeEncoder, SampleRate};
 use fathomdigital_modes::ft::{FtEncoder, FtMode};
 use fathomdigital_modes::ft_mode;
 use fathomdigital_modes::psk::PskEncoder;
 use fathomdigital_modes::rtty::RttyEncoder;
 use fathomdigital_modes::sstv::SstvMode;
-/// Where the station of this computer listens.
-pub use fathomdigital_rig::default_addr as station_addr;
 use fathomdigital_rig::{install_tx_release, transmit_switch, Link, RigLink};
 use serde::{Deserialize, Serialize};
 
@@ -166,7 +165,7 @@ fn tone(rate: SampleRate) -> Vec<f32> {
 /// Why it was not sent, or not to its end. The radio is unkeyed.
 pub fn send(
     order: &Order,
-    station: SocketAddr,
+    station: impl Into<StationAt>,
     timing: Timing,
     stop: &AtomicBool,
     news: &mut dyn FnMut(Sending),
@@ -243,11 +242,12 @@ impl Sender {
     #[must_use]
     pub fn start(
         order: Order,
-        station: SocketAddr,
+        station: impl Into<StationAt>,
         mut sink: impl FnMut(Sending) + Send + 'static,
     ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
+        let station = station.into();
         let thread = thread::spawn(move || {
             let mut keyed = false;
             let timing = Timing::default();

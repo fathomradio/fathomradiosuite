@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Button, cn } from "@fathom/ui"
+import { Button, cn, RadioPicker } from "@fathom/ui"
 import type { Backend, RadioView } from "./api.ts"
 import { FIELD } from "./Layer.tsx"
 import { bandOf, bandsOf, dialText, drop, PLAN_MODES, placeAt, placesFor, planMode, put, REGIONS, rigMode, USUAL, whyNot, type Place, type Plan, type PlanMode, type Region } from "./plan.ts"
@@ -11,7 +11,7 @@ const mhzText = (hz: number) => String(hz / 1e6)
 
 /** Tune the station's radio, and edit where each mode is usually found. */
 export function FrequencyPanel({ backend, radio, plan, onPlan, settings, onSettings, onProblem }: {
-  backend: Pick<Backend, "tune">
+  backend: Pick<Backend, "tune" | "radios" | "chooseRadio">
   radio: RadioView | null
   plan: Plan
   onPlan: (plan: Plan) => void
@@ -35,6 +35,7 @@ export function FrequencyPanel({ backend, radio, plan, onPlan, settings, onSetti
         <input type="checkbox" checked={settings.radio} onChange={(e) => onSettings({ radio: e.target.checked })} />
         Show and tune the radio of this computer’s station
       </label>
+      <RadioPicker className="text-sm" field={FIELD} look={backend.radios} choose={backend.chooseRadio} />
       {settings.radio && (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={settings.followPass} onChange={(e) => onSettings({ followPass: e.target.checked })} />

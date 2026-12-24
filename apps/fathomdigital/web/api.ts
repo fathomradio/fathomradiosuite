@@ -1,6 +1,7 @@
 // The page's requests, and where they go: the desktop shell, or a made-up
 // station when the page is opened in a browser.
 
+import type { RadioChoices } from "@fathom/ui"
 import type { Station } from "./stations.ts"
 
 export type Source = { kind: "device"; name: string | null } | { kind: "stream"; addr: string } | { kind: "test" } | { kind: "file"; path: string }
@@ -229,6 +230,10 @@ export interface Backend {
   /** Why messages cannot be given, or null when they can. */
   onSharing(hear: (why: string | null) => void): Promise<() => void>
   followRadio(on: boolean): Promise<void>
+  /** The radios of this computer, and the one in use. */
+  radios(): Promise<RadioChoices>
+  /** Use this radio from now on. Null is the usual station. */
+  chooseRadio(name: string | null): Promise<void>
   /** Move the radio's dial. Only a press of the operator calls it. */
   tune(hz: number, mode: string | null): Promise<void>
   onRadio(show: (view: RadioView) => void): Promise<() => void>
@@ -277,6 +282,8 @@ export async function connect(): Promise<Backend> {
     share: (on) => invoke("share", { on }),
     onSharing: (hear) => listen<string | null>("sharing", (e) => hear(e.payload)),
     followRadio: (on) => invoke("follow_radio", { on }),
+    radios: () => invoke("radios_look"),
+    chooseRadio: (name) => invoke("radios_choose", { name }),
     tune: (hz, mode) => invoke("tune", { hz, mode }),
     onRadio: (show) => listen<RadioView>("radio", (e) => show(e.payload)),
     onSending: (hear) => listen<Sending>("sending", (e) => hear(e.payload)),

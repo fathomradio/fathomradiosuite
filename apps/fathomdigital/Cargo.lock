@@ -358,7 +358,7 @@ dependencies = [
 [[package]]
 name = "fathom-audio"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=bac771275336ebd25a113f6fed307444edf41474#bac771275336ebd25a113f6fed307444edf41474"
+source = "git+https://github.com/fathomradio/fathom?rev=8503b4d279746fd3bd33d9d191bc0907cc7187ea#8503b4d279746fd3bd33d9d191bc0907cc7187ea"
 dependencies = [
  "cpal",
  "thiserror 2.0.21",
@@ -367,7 +367,7 @@ dependencies = [
 [[package]]
 name = "fathom-client"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=bac771275336ebd25a113f6fed307444edf41474#bac771275336ebd25a113f6fed307444edf41474"
+source = "git+https://github.com/fathomradio/fathom?rev=8503b4d279746fd3bd33d9d191bc0907cc7187ea#8503b4d279746fd3bd33d9d191bc0907cc7187ea"
 dependencies = [
  "fathom-ipc",
  "fathom-rig",
@@ -376,7 +376,7 @@ dependencies = [
 [[package]]
 name = "fathom-dsp"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=bac771275336ebd25a113f6fed307444edf41474#bac771275336ebd25a113f6fed307444edf41474"
+source = "git+https://github.com/fathomradio/fathom?rev=8503b4d279746fd3bd33d9d191bc0907cc7187ea#8503b4d279746fd3bd33d9d191bc0907cc7187ea"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -384,12 +384,12 @@ dependencies = [
 [[package]]
 name = "fathom-fec"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=bac771275336ebd25a113f6fed307444edf41474#bac771275336ebd25a113f6fed307444edf41474"
+source = "git+https://github.com/fathomradio/fathom?rev=8503b4d279746fd3bd33d9d191bc0907cc7187ea#8503b4d279746fd3bd33d9d191bc0907cc7187ea"
 
 [[package]]
 name = "fathom-gateway"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=bac771275336ebd25a113f6fed307444edf41474#bac771275336ebd25a113f6fed307444edf41474"
+source = "git+https://github.com/fathomradio/fathom?rev=8503b4d279746fd3bd33d9d191bc0907cc7187ea#8503b4d279746fd3bd33d9d191bc0907cc7187ea"
 dependencies = [
  "argon2",
  "fathom-ipc",
@@ -402,7 +402,7 @@ dependencies = [
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=bac771275336ebd25a113f6fed307444edf41474#bac771275336ebd25a113f6fed307444edf41474"
+source = "git+https://github.com/fathomradio/fathom?rev=8503b4d279746fd3bd33d9d191bc0907cc7187ea#8503b4d279746fd3bd33d9d191bc0907cc7187ea"
 dependencies = [
  "serde",
  "serde_json",
@@ -412,7 +412,7 @@ dependencies = [
 [[package]]
 name = "fathom-pairing"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=bac771275336ebd25a113f6fed307444edf41474#bac771275336ebd25a113f6fed307444edf41474"
+source = "git+https://github.com/fathomradio/fathom?rev=8503b4d279746fd3bd33d9d191bc0907cc7187ea#8503b4d279746fd3bd33d9d191bc0907cc7187ea"
 dependencies = [
  "rcgen",
  "ring",
@@ -426,7 +426,7 @@ dependencies = [
 [[package]]
 name = "fathom-rig"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=bac771275336ebd25a113f6fed307444edf41474#bac771275336ebd25a113f6fed307444edf41474"
+source = "git+https://github.com/fathomradio/fathom?rev=8503b4d279746fd3bd33d9d191bc0907cc7187ea#8503b4d279746fd3bd33d9d191bc0907cc7187ea"
 dependencies = [
  "libc",
  "libloading",
@@ -437,7 +437,7 @@ dependencies = [
 [[package]]
 name = "fathom-stationd"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=bac771275336ebd25a113f6fed307444edf41474#bac771275336ebd25a113f6fed307444edf41474"
+source = "git+https://github.com/fathomradio/fathom?rev=8503b4d279746fd3bd33d9d191bc0907cc7187ea#8503b4d279746fd3bd33d9d191bc0907cc7187ea"
 dependencies = [
  "fathom-audio",
  "fathom-gateway",
@@ -453,7 +453,7 @@ dependencies = [
 [[package]]
 name = "fathom-stream"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=bac771275336ebd25a113f6fed307444edf41474#bac771275336ebd25a113f6fed307444edf41474"
+source = "git+https://github.com/fathomradio/fathom?rev=8503b4d279746fd3bd33d9d191bc0907cc7187ea#8503b4d279746fd3bd33d9d191bc0907cc7187ea"
 dependencies = [
  "serde",
  "serde_json",
