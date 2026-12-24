@@ -97,8 +97,13 @@ pub enum Reading {
         #[serde(default)]
         reverse: bool,
     },
-    /// Packet at `packet-300` or `packet-1200`.
-    Packet { mode: String },
+    /// Packet at `packet-300`, `packet-9600`, `bpsk-1200` or another speed.
+    Packet {
+        mode: String,
+        /// Where the carrier of BPSK is, or the usual place.
+        #[serde(default)]
+        center_hz: Option<f64>,
+    },
     /// Every signal of `ft8` or `ft4`, period by period.
     Periods {
         mode: String,
@@ -336,6 +341,11 @@ pub enum Heard {
     PictureDropped {
         picture: u32,
     },
+    /// The source has too few samples a second for this mode.
+    TooSlow {
+        rate_hz: u32,
+        least_hz: u32,
+    },
     /// Audio went missing.
     Gap {
         samples: u64,
@@ -402,6 +412,8 @@ pub struct Ear {
     /// What the decoders hear is this much louder than what came in.
     gain: f32,
     until_level: usize,
+    /// It was said that this rate is too low for the mode.
+    too_slow: Option<SampleRate>,
     /// Messages so far, and those of the last period.
     messages: u32,
     marked: std::ops::Range<u32>,
@@ -425,6 +437,7 @@ impl Ear {
             peak: 0.0,
             gain: 1.0,
             until_level: 0,
+            too_slow: None,
             messages: 1,
             marked: 0..0,
             early: (0, Vec::new()),
@@ -483,6 +496,7 @@ impl Ear {
         let marked = std::mem::take(&mut self.marked);
         self.out.extend(marked.map(|id| Heard::Lost { id }));
         self.reader = reader;
+        self.too_slow = None;
         self.test = test_mode(reading);
         self.out.extend(first);
         Ok(())
@@ -526,6 +540,16 @@ impl Ear {
                 let text: String = events.into_iter().map(|e| e.text).collect();
                 if !text.is_empty() {
                     out.push(Heard::Text { id: 0, text, at_ms });
+                }
+            }
+            Reader::Packet(audio, ..) if rate.hz() < audio.speed().least_rate_hz() => {
+                // Another mode or source may be chosen, so this is no fault.
+                if self.too_slow != Some(rate) {
+                    self.too_slow = Some(rate);
+                    out.push(Heard::TooSlow {
+                        rate_hz: rate.hz(),
+                        least_hz: audio.speed().least_rate_hz(),
+                    });
                 }
             }
             Reader::Packet(audio, frames, heard) => {
@@ -772,13 +796,16 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
         Reading::Pictures => Reader::Pictures(Box::default()),
         Reading::Time { .. } => Reader::Time(Box::default()),
         Reading::Fax { order, .. } => Reader::Fax(Box::default(), *order),
-        Reading::Packet { mode } => {
+        Reading::Packet { mode, center_hz } => {
             let speed = packet_speed(mode).ok_or_else(|| format!("{mode} is not a packet mode"))?;
-            Reader::Packet(
-                Box::new(PacketDemodulator::new(speed)),
-                packet::Receiver::new(),
-                Box::default(),
-            )
+            let mut audio = PacketDemodulator::new(speed);
+            if let Some(center_hz) = *center_hz {
+                if !(200.0..=3_900.0).contains(&center_hz) {
+                    return Err("the signal is outside the audio".into());
+                }
+                audio = audio.at(center_hz);
+            }
+            Reader::Packet(Box::new(audio), packet::Receiver::new(), Box::default())
         }
         Reading::Periods {
             mode,
@@ -1454,19 +1481,25 @@ impl Run {
     }
 
     fn test(&mut self, ear: &mut Ear, sink: Sink<'_>) -> Result<(), String> {
-        let rate = SampleRate::HZ_12K;
-        sink(Heard::Started {
+        let mut rate = test_rate(&ear.test);
+        let started_at = |rate: SampleRate| Heard::Started {
             source: "test signals".into(),
             rate_hz: rate.hz(),
-        });
+        };
+        sink(started_at(rate));
         let (started, mut played) = (Instant::now(), Duration::ZERO);
         let step = Duration::from_millis(50);
-        let count = rate.hz() as usize / 20;
+        let mut count = rate.hz() as usize / 20;
         let (mut mode, mut audio, mut at) = (String::new(), Vec::new(), 0);
         let mut minute_ms = None;
         while !self.stopped() {
             if audio.is_empty() || mode != ear.test {
                 mode.clone_from(&ear.test);
+                if test_rate(&mode) != rate {
+                    rate = test_rate(&mode);
+                    count = rate.hz() as usize / 20;
+                    sink(started_at(rate));
+                }
                 audio = test_audio(&mode, rate).map_err(|e| e.to_string())?;
                 at = 0;
                 minute_ms = None;
@@ -1499,13 +1532,21 @@ impl Run {
     }
 }
 
+/// The fastest kinds of packet need more than the others.
+fn test_rate(mode: &str) -> SampleRate {
+    match packet_speed(mode) {
+        Some(speed) if speed.least_rate_hz() > 12_000 => SampleRate::HZ_48K,
+        _ => SampleRate::HZ_12K,
+    }
+}
+
 /// The mode of the test signals for `reading`. Empty is a mixture.
 fn test_mode(reading: &Reading) -> String {
     let mode = match reading {
         Reading::FindPsk | Reading::FindRtty => "",
         Reading::One { mode, .. } if mode == "psk31" || mode == "rtty-45" => "",
         Reading::One { mode, .. }
-        | Reading::Packet { mode }
+        | Reading::Packet { mode, .. }
         | Reading::Periods { mode, .. }
         | Reading::Broadcast { mode, .. } => mode,
         Reading::Pages => "pocsag",
@@ -1998,10 +2039,15 @@ mod tests {
             shift_hz: None,
             reverse: false,
         };
-        let packet = |mode: &str| Reading::Packet { mode: mode.into() };
+        let packet = |mode: &str| Reading::Packet {
+            mode: mode.into(),
+            center_hz: None,
+        };
         let mut all = vec![
             packet("packet-1200"),
             packet("packet-300"),
+            packet("fsk-1200"),
+            packet("bpsk-1200"),
             Reading::Broadcast {
                 mode: "sitor-b".into(),
                 center_hz: Some(1_700.0),
@@ -2071,6 +2117,45 @@ mod tests {
             .take()
             .iter()
             .any(|h| matches!(h, Heard::TimeSecond { .. })));
+    }
+
+    #[test]
+    fn fast_packet_says_when_the_source_is_too_slow() {
+        let reading = Reading::Packet {
+            mode: "packet-9600".into(),
+            center_hz: None,
+        };
+        let mut ear = Ear::new(&reading).unwrap();
+        let slow = SampleRate::HZ_12K;
+        for _ in 0..3 {
+            ear.push(&[0.0; 1_200], slow).unwrap();
+        }
+        let news = ear.take();
+        let told = |h: &&Heard| {
+            matches!(
+                h,
+                Heard::TooSlow {
+                    rate_hz: 12_000,
+                    least_hz: 19_200
+                }
+            )
+        };
+        assert_eq!(news.iter().filter(told).count(), 1);
+        let rate = test_rate("packet-9600");
+        ear.push(&test_audio("packet-9600", rate).unwrap(), rate)
+            .unwrap();
+        let packets = ear.take();
+        let packets = packets.iter().filter(|h| matches!(h, Heard::Packet { .. }));
+        assert_eq!(packets.count(), 2);
+
+        // A carrier can be somewhere else, but not outside the audio.
+        for (center_hz, ok) in [(2_000.0, true), (9_000.0, false), (f64::NAN, false)] {
+            let there = Reading::Packet {
+                mode: "bpsk-1200".into(),
+                center_hz: Some(center_hz),
+            };
+            assert_eq!(ear.change(&there).is_ok(), ok, "{center_hz}");
+        }
     }
 
     #[test]

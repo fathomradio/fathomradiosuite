@@ -9,7 +9,8 @@ export type Reading =
   | { kind: "find_psk" }
   | { kind: "find_rtty" }
   | { kind: "one"; mode: string; center_hz: number | null; shift_hz: number | null; reverse: boolean }
-  | { kind: "packet"; mode: string }
+  /** `center_hz` is where the carrier of BPSK is. */
+  | { kind: "packet"; mode: string; center_hz: number | null }
   | { kind: "pages" }
   | { kind: "pictures" }
   /** Weather charts. A new `order` starts one that is being sent already, or without `start` ends the one under way. */
@@ -62,6 +63,8 @@ export type Heard =
       /** Counted on, since the code is not clear now. */ held: boolean; /** How far this computer's clock is ahead. */ ahead_ms: number | null; ut1_tenths: number | null; summer: boolean | null; leap: boolean | null
     }
   | { type: "no_ticks" }
+  /** The source has too few samples a second for this mode. */
+  | { type: "too_slow"; rate_hz: number; least_hz: number }
   | { type: "gap"; samples: number }
   | { type: "retuned" }
   | { type: "dial"; hz: number | null }

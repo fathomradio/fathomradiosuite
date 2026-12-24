@@ -98,7 +98,8 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
       ["rtty-45", "RTTY 45"], ["rtty-50", "RTTY 50"], ["rtty-75", "RTTY 75"]].map(([id, name]) => ({ id: id!, name: name! })),
   },
   { label: "Whole periods", modes: [{ id: "ft8", name: "FT8" }, { id: "ft4", name: "FT4" }] },
-  { label: "Packet", modes: [{ id: "packet-1200", name: "Packet 1200" }, { id: "packet-300", name: "Packet 300 (HF)" }] },
+  { label: "Packet", modes: [{ id: "packet-1200", name: "Packet 1200" }, { id: "packet-300", name: "Packet 300 (HF)" }, { id: "packet-9600", name: "Packet 9600" }, { id: "packet-19200", name: "Packet 19200" }] },
+  { label: "Satellite packet", modes: [["bpsk-1200", "BPSK 1200"], ["bpsk-2400", "BPSK 2400"], ["fsk-1200", "FSK 1200"], ["fsk-2400", "FSK 2400"], ["fsk-4800", "FSK 4800"]].map(([id, name]) => ({ id: id!, name: name! })) },
   { label: "Safety broadcasts", modes: [{ id: "navtex", name: "NAVTEX" }, { id: "sitor-b", name: "SITOR-B" }] },
   { label: "Paging", modes: [{ id: "pocsag", name: "POCSAG" }] },
   { label: "Pictures", modes: [{ id: "sstv", name: "SSTV" }, { id: "wefax", name: "Weather fax" }] },
@@ -226,10 +227,20 @@ export function sourceOf(s: Settings): Source {
 export const isOne = (mode: string) => MODES[1]!.modes.some((m) => m.id === mode)
 
 /** Received only. Nothing here can send them. */
-export const isBroadcast = (mode: string) => MODES[4]!.modes.some((m) => m.id === mode)
+export const isBroadcast = (mode: string) => MODES.find((f) => f.label === "Safety broadcasts")!.modes.some((m) => m.id === mode)
+
+const PACKET = ["Packet", "Satellite packet"].flatMap((label) => MODES.find((f) => f.label === label)!.modes.map((m) => m.id))
+export const isPacket = (mode: string) => PACKET.includes(mode)
+
+/** BPSK has a carrier in the audio, at this place unless another is chosen, and is so wide. */
+const BPSK: Record<string, { centerHz: number; widthHz: number }> = { "bpsk-1200": { centerHz: 1500, widthHz: 2100 }, "bpsk-2400": { centerHz: 1800, widthHz: 4200 } }
+export const isBpsk = (mode: string) => mode in BPSK
+
+/** The width of a signal in the modes with a known one. */
+export const widthOf = (mode: string) => PERIOD[mode]?.widthHz ?? BPSK[mode]?.widthHz
 
 /** What changes with the mode: broadcasts have a usual place. */
-export const modeChange = (mode: string): Partial<Settings> => (isBroadcast(mode) ? { mode, centerHz: 1700 } : { mode })
+export const modeChange = (mode: string): Partial<Settings> => (isBroadcast(mode) ? { mode, centerHz: 1700 } : isBpsk(mode) ? { mode, centerHz: BPSK[mode]!.centerHz } : { mode })
 
 /**
  * `next` on top of `old`. Another mode comes with what it had last time, except
@@ -286,7 +297,7 @@ export function readingOf(s: Settings, clockMs = 0, dialHz: number | null = null
   if (s.mode === "sstv") return { kind: "pictures" }
   if (s.mode === "wefax") return { kind: "fax", ...fax }
   if (s.mode === "wwv") return { kind: "time", dial_hz: dialHz }
-  if (s.mode.startsWith("packet")) return { kind: "packet", mode: s.mode }
+  if (isPacket(s.mode)) return { kind: "packet", mode: s.mode, center_hz: isBpsk(s.mode) ? s.centerHz : null }
   return { kind: "one", mode: s.mode, center_hz: s.centerHz, shift_hz: null, reverse: s.reverse }
 }
 
@@ -297,6 +308,7 @@ export function whyNotSend(s: Settings, text: string): string | null {
   if (s.mode === "wwv") return "Time signals are only received"
   if (s.mode === "wefax") return "Weather charts are only received"
   if (s.mode === "sstv") return "Pictures are only received so far"
+  if (isPacket(s.mode)) return "Packets are only received here. Messages are sent under Mail"
   if (!isOne(s.mode) && !isPeriods(s.mode)) return "To send, choose one mode or pick a signal"
   if (s.running && s.source === "test") return "Test signals are on, so sending is off"
   if (!s.output) return "To send, choose a sound output in Settings"

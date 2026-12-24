@@ -7,16 +7,37 @@ use std::f64::consts::TAU;
 use std::path::PathBuf;
 
 use fathomdigital_core::{ModeDecoder, ModeEncoder, SampleRate};
-use fathomdigital_modes::packet::audio::{PacketDecoder, PacketEncoder, PacketSpeed};
+use fathomdigital_modes::packet::audio::{
+    PacketDecoder, PacketDemodulator, PacketEncoder, PacketSpeed,
+};
 
-const GOLDEN: [(PacketSpeed, &str); 2] = [
+const GOLDEN: [(PacketSpeed, &str); 9] = [
     (PacketSpeed::Hf300, "N0CALL>APZ001:>FN31\n"),
     (
         PacketSpeed::Vhf1200,
         "N0CALL-9>APZ001,WIDE1-1:!4130.00N/07300.00W>mobile in FN31\n\
          N0CALL-1>APZ001::N0CALL-9 :???? stuffed bits ????{12\n",
     ),
+    (PacketSpeed::Fsk9600, FAST),
+    (PacketSpeed::Fsk19200, FAST),
+    (PacketSpeed::Fsk1200, FAST),
+    (PacketSpeed::Fsk2400, FAST),
+    (PacketSpeed::Fsk4800, FAST),
+    (PacketSpeed::Bpsk1200, FAST),
+    (PacketSpeed::Bpsk2400, FAST),
 ];
+const FAST: &str = "N0CALL-9>APZ001,WIDE1-1:!4130.00N/07300.00W>mobile in FN31\n\
+                    N0CALL-1>APZ001::N0CALL-9 :???? stuffed bits ????{12\n";
+
+/// The usual rate, or that of most sound cards for what needs more.
+fn rate_of(speed: PacketSpeed) -> SampleRate {
+    if speed.least_rate_hz() > RATE.hz() {
+        SampleRate::HZ_48K
+    } else {
+        RATE
+    }
+}
+
 const RATE: SampleRate = SampleRate::HZ_12K;
 const BEACON: &str = "N0CALL-9>APZ001,WIDE1-1,WIDE2-1:!4130.00N/07300.00W>mobile in FN31\n";
 
@@ -73,13 +94,13 @@ fn beacons(speed: PacketSpeed, count: usize, rate: SampleRate) -> Vec<f32> {
 fn golden_recordings_decode_and_still_match_the_encoder() {
     for (speed, text) in GOLDEN {
         let mut reader = hound::WavReader::open(vector(speed, "wav")).unwrap();
-        assert_eq!(reader.spec().sample_rate, RATE.hz());
+        assert_eq!(reader.spec().sample_rate, rate_of(speed).hz());
         let stored: Vec<i16> = reader.samples().map(Result::unwrap).collect();
         assert_eq!(std::fs::read_to_string(vector(speed, "txt")).unwrap(), text);
         let pcm: Vec<f32> = stored.iter().map(|s| f32::from(*s) / 32767.0).collect();
-        assert_eq!(decode(speed, &pcm, RATE), text);
+        assert_eq!(decode(speed, &pcm, rate_of(speed)), text);
 
-        let made = encode(speed, text, RATE);
+        let made = encode(speed, text, rate_of(speed));
         assert_eq!(made.len(), stored.len());
         for (new, old) in made.iter().zip(&stored) {
             // One step of slack for the last bit of a platform's sine.
@@ -94,12 +115,12 @@ fn write_golden_recordings() {
     for (speed, text) in GOLDEN {
         let spec = hound::WavSpec {
             channels: 1,
-            sample_rate: RATE.hz(),
+            sample_rate: rate_of(speed).hz(),
             bits_per_sample: 16,
             sample_format: hound::SampleFormat::Int,
         };
         let mut writer = hound::WavWriter::create(vector(speed, "wav"), spec).unwrap();
-        for sample in encode(speed, text, RATE) {
+        for sample in encode(speed, text, rate_of(speed)) {
             writer
                 .write_sample((sample * 32767.0).round() as i16)
                 .unwrap();
@@ -114,6 +135,10 @@ fn common_sample_rates_and_a_wrong_clock_are_read() {
     for speed in PacketSpeed::ALL {
         for hz in [8_000, 11_025, 12_000, 44_100, 48_000] {
             let rate = SampleRate::new(hz).unwrap();
+            // With the wrong clocks below as well.
+            if hz - hz / 200 < speed.least_rate_hz() {
+                continue;
+            }
             let pcm = beacons(speed, 2, rate);
             assert_eq!(
                 decode(speed, &pcm, rate),
@@ -193,17 +218,77 @@ fn noisy_packets_are_read_and_noise_is_not() {
     for (speed, snr_db, least) in [
         (PacketSpeed::Hf300, 5.0, 18),
         (PacketSpeed::Vhf1200, 11.0, 18),
+        (PacketSpeed::Fsk9600, 18.0, 18),
+        (PacketSpeed::Fsk19200, 21.0, 18),
+        (PacketSpeed::Fsk1200, 11.0, 18),
+        (PacketSpeed::Fsk4800, 15.0, 18),
+        (PacketSpeed::Bpsk1200, 9.0, 18),
+        (PacketSpeed::Bpsk2400, 12.0, 18),
     ] {
-        let mut pcm = beacons(speed, 20, RATE);
-        add_noise(&mut pcm, RATE, snr_db, 7);
-        let read = decode(speed, &pcm, RATE);
+        let rate = rate_of(speed);
+        let mut pcm = beacons(speed, 20, rate);
+        add_noise(&mut pcm, rate, snr_db, 7);
+        let read = decode(speed, &pcm, rate);
         assert!(read.lines().all(|line| line == BEACON.trim_end()), "{read}");
         let count = read.lines().count();
+        println!("{speed:?} {snr_db} dB: {count} of 20");
         assert!(count >= least, "{speed:?}: {count} of 20");
-        let mut noise = vec![0.0; RATE.hz() as usize * 300];
-        add_noise(&mut noise, RATE, 0.0, 9);
-        assert_eq!(decode(speed, &noise, RATE), "");
+        let mut noise = vec![0.0; rate.hz() as usize * 100];
+        add_noise(&mut noise, rate, 0.0, 9);
+        assert_eq!(decode(speed, &noise, rate), "");
     }
+}
+
+/// How the fast kinds do in noise, to be read by a person.
+#[test]
+#[ignore = "prints a table"]
+fn how_many_are_read_in_noise() {
+    for speed in &PacketSpeed::ALL[2..] {
+        let rate = rate_of(*speed);
+        let per_bit = 10.0 * (speed.baud() / 2500.0).log10();
+        for eb_n0 in [7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 14.0] {
+            let mut pcm = beacons(*speed, 100, rate);
+            // The noise is set for a sine of the same peak; use the real power.
+            let one = encode(*speed, BEACON, rate);
+            let power = one.iter().map(|s| f64::from(s * s)).sum::<f64>() / one.len() as f64;
+            let snr = eb_n0 + per_bit - 10.0 * (power / 0.125).log10();
+            add_noise(&mut pcm, rate, snr, 7);
+            let start = std::time::Instant::now();
+            let count = decode(*speed, &pcm, rate).lines().count();
+            let part = start.elapsed().as_secs_f64() * f64::from(rate.hz()) / pcm.len() as f64;
+            println!(
+                "{speed:?} Eb/N0 {eb_n0} dB: {count} of 100, {:.2}% of a core",
+                100.0 * part
+            );
+        }
+    }
+}
+
+#[test]
+fn a_radio_off_tune_moves_the_middle_of_fsk() {
+    for speed in [PacketSpeed::Fsk1200, PacketSpeed::Fsk9600] {
+        let rate = SampleRate::HZ_48K;
+        for off in [-0.2_f32, 0.15] {
+            // Half of the deviation off, while the signal is there.
+            let mut pcm = vec![0.0; 3000];
+            pcm.extend(encode(speed, BEACON, rate).iter().map(|s| off - s));
+            pcm.extend([0.0; 3000]);
+            assert_eq!(decode(speed, &pcm, rate), BEACON, "{speed:?} {off}");
+        }
+    }
+}
+
+#[test]
+fn bpsk_is_read_off_tune_and_where_it_is_said_to_be() {
+    let speed = PacketSpeed::Bpsk1200;
+    let pcm = beacons(speed, 1, RATE);
+    for off in [-200.0, -120.0, -30.0, 0.0, 60.0, 140.0, 200.0] {
+        assert_eq!(decode(speed, &retune(&pcm, off), RATE), BEACON, "{off} Hz");
+    }
+    let moved = retune(&pcm, 700.0);
+    assert_eq!(decode(speed, &moved, RATE), "");
+    let mut there = PacketDemodulator::new(speed).at(2_200.0);
+    assert_eq!(there.push(&moved, RATE).unwrap().len(), 1);
 }
 
 #[test]

@@ -77,6 +77,8 @@ export function hear(state: Decodes, heard: Heard, now = Date.now()): Decodes {
       return messageOf(state, heard)
     case "page":
       return add(state, { signal: null, atMs: heard.at_ms, hz: null, snrDb: null, mode: "pocsag", text: heard.text, title: heard.title, kind: "text", open: false })
+    case "too_slow":
+      return note(state, now, `This mode needs at least ${heard.least_hz} samples a second, and the source has ${heard.rate_hz}. Most sound cards can do 48000`)
     case "gap":
       return note({ ...state, rows: close(state.rows) }, now, `${heard.samples} samples of audio lost`)
     case "retuned":

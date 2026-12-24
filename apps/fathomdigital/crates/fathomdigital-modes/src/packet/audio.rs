@@ -1,5 +1,5 @@
 //! Packet audio: AX.25 frames as two keyed tones, 1200 baud for VHF FM and
-//! 300 baud for HF.
+//! 300 baud for HF. The faster kinds are in [`super::baseband`].
 //!
 //! Written from the AX.25 2.2 specification (flags, bit stuffing, bit order
 //! and frame check sequence), the Bell 202 tones (1200 and 2200 Hz at 1200
@@ -15,6 +15,7 @@ use std::f64::consts::TAU;
 
 use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, ModeError, ModeInfo, SampleRate};
 
+use super::baseband::{scramble, shape, FastReceiver};
 use super::Frame;
 use crate::ax25_fcs;
 use crate::rtty::ToneFilter;
@@ -30,34 +31,91 @@ const TAIL_FLAGS: usize = 3;
 const AMPLITUDE: f64 = 0.5;
 const RAMP_SECONDS: f64 = 0.002;
 
-/// Speed of a packet signal, one per catalog row.
+/// How the bits of a packet signal are sent.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Keying {
+    /// As two tones, the lower one first.
+    Tones(f64, f64),
+    /// As the frequency of the FM signal itself, scrambled or not.
+    Fsk { scrambled: bool },
+    /// As the phase of a carrier, which is usually here.
+    Bpsk { centre_hz: f64 },
+}
+
+/// Speed and kind of a packet signal, one per catalog row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PacketSpeed {
     /// 300 baud, 1600 and 1800 Hz.
     Hf300,
     /// 1200 baud, 1200 and 2200 Hz.
     Vhf1200,
+    /// 9600 baud FSK, scrambled.
+    Fsk9600,
+    /// 19200 baud FSK, scrambled.
+    Fsk19200,
+    /// 1200 baud FSK.
+    Fsk1200,
+    /// 2400 baud FSK.
+    Fsk2400,
+    /// 4800 baud FSK, scrambled.
+    Fsk4800,
+    /// 1200 baud BPSK.
+    Bpsk1200,
+    /// 2400 baud BPSK.
+    Bpsk2400,
 }
 
 impl PacketSpeed {
-    pub const ALL: [Self; 2] = [Self::Hf300, Self::Vhf1200];
+    pub const ALL: [Self; 9] = [
+        Self::Hf300,
+        Self::Vhf1200,
+        Self::Fsk9600,
+        Self::Fsk19200,
+        Self::Fsk1200,
+        Self::Fsk2400,
+        Self::Fsk4800,
+        Self::Bpsk1200,
+        Self::Bpsk2400,
+    ];
 
     /// Bits a second.
     #[must_use]
     pub fn baud(self) -> f64 {
         match self {
             Self::Hf300 => 300.0,
-            Self::Vhf1200 => 1200.0,
+            Self::Vhf1200 | Self::Fsk1200 | Self::Bpsk1200 => 1200.0,
+            Self::Fsk2400 | Self::Bpsk2400 => 2400.0,
+            Self::Fsk4800 => 4800.0,
+            Self::Fsk9600 => 9600.0,
+            Self::Fsk19200 => 19_200.0,
         }
     }
 
-    /// The two tones in hertz.
-    #[must_use]
-    pub fn tones(self) -> (f64, f64) {
+    fn keying(self) -> Keying {
         match self {
-            Self::Hf300 => (1600.0, 1800.0),
-            Self::Vhf1200 => (1200.0, 2200.0),
+            Self::Hf300 => Keying::Tones(1600.0, 1800.0),
+            Self::Vhf1200 => Keying::Tones(1200.0, 2200.0),
+            Self::Fsk1200 | Self::Fsk2400 => Keying::Fsk { scrambled: false },
+            Self::Fsk4800 | Self::Fsk9600 | Self::Fsk19200 => Keying::Fsk { scrambled: true },
+            Self::Bpsk1200 => Keying::Bpsk { centre_hz: 1500.0 },
+            Self::Bpsk2400 => Keying::Bpsk { centre_hz: 1800.0 },
         }
+    }
+
+    /// Where the carrier of a BPSK signal is looked for, unless it is said.
+    #[must_use]
+    pub fn centre_hz(self) -> Option<f64> {
+        match self.keying() {
+            Keying::Bpsk { centre_hz } => Some(centre_hz),
+            _ => None,
+        }
+    }
+
+    /// The bits are the frequency of the FM signal, so the audio has to come
+    /// from the discriminator, without the filters for speech.
+    #[must_use]
+    pub fn is_fsk(self) -> bool {
+        matches!(self.keying(), Keying::Fsk { .. })
     }
 
     /// Catalog id.
@@ -66,6 +124,13 @@ impl PacketSpeed {
         match self {
             Self::Hf300 => "packet-300",
             Self::Vhf1200 => "packet-1200",
+            Self::Fsk9600 => "packet-9600",
+            Self::Fsk19200 => "packet-19200",
+            Self::Fsk1200 => "fsk-1200",
+            Self::Fsk2400 => "fsk-2400",
+            Self::Fsk4800 => "fsk-4800",
+            Self::Bpsk1200 => "bpsk-1200",
+            Self::Bpsk2400 => "bpsk-2400",
         }
     }
 
@@ -77,7 +142,7 @@ impl PacketSpeed {
     fn offsets(self) -> &'static [f64] {
         match self {
             Self::Hf300 => &[-90.0, -45.0, 0.0, 45.0, 90.0],
-            Self::Vhf1200 => &[0.0],
+            _ => &[0.0],
         }
     }
 
@@ -85,15 +150,31 @@ impl PacketSpeed {
     fn weights(self) -> &'static [f64] {
         match self {
             Self::Hf300 => &[1.0],
-            Self::Vhf1200 => &[0.05, 0.25, 1.0, 4.0, 20.0],
+            _ => &[0.05, 0.25, 1.0, 4.0, 20.0],
         }
     }
 
+    /// The lowest sample rate that holds the signal, in hertz.
+    #[must_use]
+    pub fn least_rate_hz(self) -> u32 {
+        let least = match self.keying() {
+            Keying::Tones(..) => 6.0 * self.baud(),
+            // Its spectrum ends at 11/16 of the bit rate.
+            Keying::Fsk { .. } => 2.0 * self.baud(),
+            Keying::Bpsk { centre_hz } => 2.0 * (centre_hz + self.baud()),
+        };
+        least.max(6_000.0) as u32
+    }
+
     fn check(self, rate: SampleRate) -> Result<(), ModeError> {
-        if f64::from(rate.hz()) < 6.0 * self.baud() || rate.hz() < 6_000 {
-            return Err(ModeError::Invalid("the sample rate is too low for packet"));
+        if rate.hz() >= self.least_rate_hz() {
+            return Ok(());
         }
-        Ok(())
+        Err(ModeError::Invalid(match self {
+            Self::Fsk19200 => "19200 baud needs audio of at least 38400 samples a second",
+            Self::Fsk9600 => "9600 baud needs audio of at least 19200 samples a second",
+            _ => "the sample rate is too low for packet",
+        }))
     }
 }
 
@@ -128,10 +209,32 @@ pub fn modulate(
     bits.extend(flag.cycle().take(8 * TAIL_FLAGS));
 
     let hz = f64::from(rate.hz());
+    let (low, high) = match speed.keying() {
+        Keying::Tones(low, high) => (low, high),
+        Keying::Fsk { scrambled } => {
+            let mut levels = levels(&bits);
+            if scrambled {
+                scramble(&mut levels);
+            }
+            // Room for where the shaped bits add up to more than one.
+            out.extend(
+                shape(&levels, speed.baud(), hz, true).map(|v| (0.6 * AMPLITUDE * v) as f32),
+            );
+            return Ok(());
+        }
+        Keying::Bpsk { centre_hz } => {
+            let turn = TAU * centre_hz / hz;
+            let shaped = shape(&levels(&bits), speed.baud(), hz, false)
+                .enumerate()
+                .map(|(n, v)| (AMPLITUDE * v * (turn * n as f64).sin()) as f32)
+                .collect::<Vec<_>>();
+            out.extend(shaped);
+            return Ok(());
+        }
+    };
     let bit_samples = hz / speed.baud();
     let total = (bits.len() as f64 * bit_samples).round();
     let ramp = RAMP_SECONDS * hz;
-    let (low, high) = speed.tones();
     let (mut n, mut phase, mut is_low) = (0.0, 0.0_f64, true);
     for (at, bit) in bits.into_iter().enumerate() {
         if !bit {
@@ -149,9 +252,20 @@ pub fn modulate(
     Ok(())
 }
 
+/// A 0 changes the level and a 1 keeps it.
+fn levels(bits: &[bool]) -> Vec<bool> {
+    let mut level = false;
+    bits.iter()
+        .map(|bit| {
+            level ^= !bit;
+            level
+        })
+        .collect()
+}
+
 /// Finds frames in a stream of bits, least significant bit first.
 #[derive(Clone, Debug, Default)]
-struct Deframer {
+pub(super) struct Deframer {
     /// Last eight bits, newest highest.
     recent: u8,
     ones: u32,
@@ -163,7 +277,7 @@ struct Deframer {
 
 impl Deframer {
     /// Take a bit. A frame whose check sequence is right comes back without it.
-    fn push(&mut self, bit: bool) -> Option<Vec<u8>> {
+    pub(super) fn push(&mut self, bit: bool) -> Option<Vec<u8>> {
         self.recent = self.recent >> 1 | u8::from(bit) << 7;
         if self.recent == FLAG {
             // Seven bits of the flag are already in the partial octet.
@@ -194,6 +308,11 @@ impl Deframer {
             self.inside = self.octets.len() <= LONGEST;
         }
         None
+    }
+
+    /// No frame has begun, or only just.
+    pub(super) fn is_early(&self) -> bool {
+        !self.inside || self.octets.len() <= 2
     }
 
     fn checked(&self) -> Option<Vec<u8>> {
@@ -272,13 +391,16 @@ struct Pair {
     slicers: Vec<Slicer>,
 }
 
-/// Receives packet audio. Any sample rate of six samples a bit works. A
-/// change of rate starts over.
+/// Receives packet audio at any sample rate from
+/// [`PacketSpeed::least_rate_hz`]. A change of rate starts over.
 #[derive(Clone, Debug)]
 pub struct PacketDemodulator {
     speed: PacketSpeed,
     rate: Option<SampleRate>,
+    /// Where a carrier is looked for, when it is not the usual place.
+    centre_hz: Option<f64>,
     pairs: Vec<Pair>,
+    fast: Option<FastReceiver>,
     slot: usize,
     length: usize,
     now: u64,
@@ -292,12 +414,28 @@ impl PacketDemodulator {
         Self {
             speed,
             rate: None,
+            centre_hz: None,
             pairs: Vec::new(),
+            fast: None,
             slot: 0,
             length: 1,
             now: 0,
             recent: Vec::new(),
         }
+    }
+
+    /// Look for the carrier of a BPSK signal at `centre_hz`. The other kinds
+    /// have no carrier.
+    #[must_use]
+    pub fn at(mut self, centre_hz: f64) -> Self {
+        self.centre_hz = Some(centre_hz);
+        self
+    }
+
+    /// What it listens for.
+    #[must_use]
+    pub fn speed(&self) -> PacketSpeed {
+        self.speed
     }
 
     /// Read `samples` and return the frames that ended in them, without their
@@ -320,20 +458,24 @@ impl PacketDemodulator {
             } else {
                 0.0
             };
+            let mut ended = Vec::new();
             for pair in &mut self.pairs {
                 let low = pair.low.push(sample, self.slot);
                 let high = pair.high.push(sample, self.slot);
-                for slicer in &mut pair.slicers {
-                    if let Some(frame) = slicer.push(low, high, step) {
-                        // Two frames cannot end this close together.
-                        let bits = SHORTEST as f64 * 8.0;
-                        let window = (bits / step) as u64;
-                        self.recent.retain(|(at, _)| self.now - at < window);
-                        if !self.recent.iter().any(|(_, heard)| *heard == frame) {
-                            self.recent.push((self.now, frame.clone()));
-                            frames.push(frame);
-                        }
-                    }
+                let slicers = pair.slicers.iter_mut();
+                ended.extend(slicers.filter_map(|slicer| slicer.push(low, high, step)));
+            }
+            if let Some(fast) = &mut self.fast {
+                fast.push(sample, &mut |frame| ended.push(frame));
+            }
+            for frame in ended {
+                // Two frames cannot end this close together.
+                let bits = SHORTEST as f64 * 8.0;
+                let window = (bits / step) as u64;
+                self.recent.retain(|(at, _)| self.now - at < window);
+                if !self.recent.iter().any(|(_, heard)| *heard == frame) {
+                    self.recent.push((self.now, frame.clone()));
+                    frames.push(frame);
                 }
             }
             self.slot = (self.slot + 1) % self.length;
@@ -343,10 +485,15 @@ impl PacketDemodulator {
     }
 
     fn start(&mut self, rate: SampleRate) {
-        *self = Self::new(self.speed);
+        self.reset();
+        self.rate = Some(rate);
         let hz = f64::from(rate.hz());
         let length = (hz / self.speed.baud()).round() as usize;
-        let (low, high) = self.speed.tones();
+        let Keying::Tones(low, high) = self.speed.keying() else {
+            let centre_hz = (self.speed.centre_hz()).map(|usual| self.centre_hz.unwrap_or(usual));
+            self.fast = Some(FastReceiver::new(self.speed.baud(), centre_hz, hz));
+            return;
+        };
         let slicers: Vec<Slicer> = self
             .speed
             .weights()
@@ -362,12 +509,13 @@ impl PacketDemodulator {
             })
             .collect();
         self.length = length;
-        self.rate = Some(rate);
     }
 
     /// Forget what was half received.
     pub fn reset(&mut self) {
+        let centre_hz = self.centre_hz;
         *self = Self::new(self.speed);
+        self.centre_hz = centre_hz;
     }
 }
 

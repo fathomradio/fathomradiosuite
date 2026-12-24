@@ -236,8 +236,8 @@ fn packet_audio_on_a_stream_is_read() {
         printed.starts_with(&format!("{BEACON}\nframes 1")),
         "{printed}"
     );
-    let bad = digital(&["packet", "--audio", "--baud", "9600"]);
-    assert!(String::from_utf8_lossy(&bad.stderr).contains("300 or 1200"));
+    let bad = digital(&["packet", "--audio", "--baud", "45"]);
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("300, 1200"));
     assert!(!digital(&["packet", FIXTURE, "--baud", "300"])
         .status
         .success());

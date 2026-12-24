@@ -21,7 +21,8 @@ test("a choice becomes what the receiver is asked for", () => {
   assert.deepEqual(sourceOf({ ...DEFAULTS, source: "stream", stream: "localhost:7312" }), { kind: "stream", addr: "127.0.0.1:7312" })
   assert.deepEqual(sourceOf(DEFAULTS), { kind: "device", name: null })
   assert.deepEqual(readingOf(DEFAULTS), { kind: "find_psk" })
-  assert.deepEqual(readingOf({ ...DEFAULTS, mode: "packet-300" }), { kind: "packet", mode: "packet-300" })
+  assert.deepEqual(readingOf({ ...DEFAULTS, mode: "packet-300" }), { kind: "packet", mode: "packet-300", center_hz: null })
+  assert.deepEqual(readingOf(changed(DEFAULTS, { mode: "bpsk-1200" })), { kind: "packet", mode: "bpsk-1200", center_hz: 1500 })
   assert.deepEqual(readingOf({ ...DEFAULTS, mode: "ft4", depth: "fast" }), { kind: "periods", mode: "ft4", depth: "fast", clock_ms: 0, focus_hz: DEFAULTS.centerHz - (4 * 12000) / 576 / 2 })
   assert.deepEqual(readingOf({ ...DEFAULTS, mode: "rtty-45", centerHz: 2210 }), { kind: "one", mode: "rtty-45", center_hz: 2210, shift_hz: null, reverse: false })
 })
@@ -30,7 +31,7 @@ test("nothing is sent until a mode, a place and an output are chosen", () => {
   const ready = { ...DEFAULTS, mode: "psk31", output: { kind: "default" as const } }
   assert.equal(whyNotSend(ready, "CQ"), null)
   assert.match(whyNotSend(DEFAULTS, "CQ")!, /one mode/)
-  assert.match(whyNotSend({ ...ready, mode: "packet-1200" }, "CQ")!, /one mode/)
+  assert.match(whyNotSend({ ...ready, mode: "packet-1200" }, "CQ")!, /under Mail/)
   assert.equal(whyNotSend({ ...ready, mode: "ft8" }, "CQ K1ABC FN31"), null)
   assert.match(whyNotSend({ ...ready, mode: "ft8", source: "test", running: true }, "CQ")!, /Test signals/)
   assert.equal(orderOf({ ...ready, mode: "ft4", turn: "odd" }, "CQ")!.turn, "odd")

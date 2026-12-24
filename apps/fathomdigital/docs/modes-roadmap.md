@@ -112,7 +112,7 @@ The message format is B2F, from the published Winlink B2F description. The wavef
 | AX.25 2.2 | `ax25` | Link layer. Receive over KISS, with APRS decoding, is in `packet`. FCS is `ax25_fcs` |
 | 1200 baud packet | `packet-1200` | Bell 202 AFSK, 1200 and 2200 Hz. In tree: `packet/audio.rs` |
 | 300 baud packet | `packet-300` | HF, 200 Hz shift, 1600 and 1800 Hz. In tree: `packet/audio.rs` |
-| 9600 baud packet | `packet-9600` | G3RUH FSK, from the published description |
+| Fast packet | `packet-9600`, `packet-19200`, `fsk-1200`, `fsk-2400`, `fsk-4800`, `bpsk-1200`, `bpsk-2400` | James Miller, G3RUH: 9600 Baud Packet Radio Modem Design (1988) and The Shape of Bits to Come (1991). In tree: `packet/baseband.rs`. Receive, and audio files |
 | ARDOP | `ardop` | FathomModem |
 | VARA, PACTOR, CLOVER, G-TOR | `*-bridge` | External TNC. KISS and AGWPE are the open transports (`TncKind`) |
 

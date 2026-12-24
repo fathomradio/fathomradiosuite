@@ -178,7 +178,7 @@ fn is_wav(file: &str) -> bool {
     !file.starts_with("--") && file.to_ascii_lowercase().ends_with(".wav")
 }
 
-/// Take `--baud N` out of `args`.
+/// Take `--baud N` out of `args`: a speed, or the name of another kind.
 fn baud_flag(args: &[String]) -> Result<(Option<PacketSpeed>, Vec<String>), String> {
     let mut args = args.to_vec();
     let Some(at) = args.iter().position(|a| a == "--baud") else {
@@ -186,8 +186,8 @@ fn baud_flag(args: &[String]) -> Result<(Option<PacketSpeed>, Vec<String>), Stri
     };
     let speed = args
         .get(at + 1)
-        .and_then(|baud| packet_speed(&format!("packet-{baud}")))
-        .ok_or("--baud takes 300 or 1200")?;
+        .and_then(|baud| packet_speed(baud).or_else(|| packet_speed(&format!("packet-{baud}"))))
+        .ok_or("--baud takes 300, 1200, 9600, 19200, fsk-1200, fsk-2400, fsk-4800, bpsk-1200 or bpsk-2400")?;
     args.drain(at..at + 2);
     Ok((Some(speed), args))
 }
@@ -205,8 +205,13 @@ impl Heard {
     fn new(speed: PacketSpeed, mut monitor: Monitor) -> Self {
         if let Some(detail) = &mut monitor.detail {
             *detail = match speed {
-                PacketSpeed::Hf300 => "300 baud AFSK".into(),
-                PacketSpeed::Vhf1200 => "1200 baud AFSK".into(),
+                PacketSpeed::Hf300 | PacketSpeed::Vhf1200 => {
+                    format!("{} baud AFSK", speed.baud())
+                }
+                PacketSpeed::Bpsk1200 | PacketSpeed::Bpsk2400 => {
+                    format!("{} baud BPSK", speed.baud())
+                }
+                _ => format!("{} baud FSK", speed.baud()),
             };
         }
         Self {

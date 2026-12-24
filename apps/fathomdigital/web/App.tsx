@@ -10,7 +10,7 @@ import type { Heard } from "./api.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, hasOwnSound, ownSound, whyNotSend, type Settings } from "./settings.ts"
+import { isBpsk, widthOf, DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, hasOwnSound, ownSound, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
@@ -272,10 +272,10 @@ export function App({ backend }: { backend: Backend }) {
 
   const palette = findPalette(settings.palette, readUserPalettes(localStorage.getItem(PALETTES_KEY)))
   // One signal at a chosen place, whether or not it can be answered.
-  const one = isOne(settings.mode) || isBroadcast(settings.mode)
+  const one = isOne(settings.mode) || isBroadcast(settings.mode) || isBpsk(settings.mode)
   const periods = isPeriods(settings.mode)
   const here = decodes.signals[0]
-  const width = PERIOD[settings.mode]?.widthHz
+  const width = widthOf(settings.mode)
   const passband = width ? { lowHz: settings.centerHz - width / 2, highHz: settings.centerHz + width / 2 } : one && here ? { lowHz: here.centerHz - here.widthHz / 2, highHz: here.centerHz + here.widthHz / 2 } : null
   const pick = (signal: Signal) => {
     // The mark goes away with the choice, so the pointer never leaves it.

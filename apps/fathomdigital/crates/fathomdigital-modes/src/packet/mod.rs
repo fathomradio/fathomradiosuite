@@ -18,6 +18,7 @@
 pub mod aprs;
 pub mod audio;
 pub mod ax25;
+mod baseband;
 mod describe;
 mod extra;
 pub mod kiss;
