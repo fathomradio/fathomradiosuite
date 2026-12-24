@@ -11,11 +11,15 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use fathom_ipc::wsjtx::DEFAULT_UDP_PORT;
+use fathom_ipc::RadioState;
 use fathom_ipc::RotatorLimits;
 use fathom_pairing::nearby::{find, Service};
 use fathom_rig::native::{Model, Options, Port, PROFILES};
 use fathom_rig::{Backend, RigOptions, RigctldConfig};
-use fathom_stationd::{start, ClockConfig, Config, ForwardTo, RotatorConfig, DEFAULT_PANEL_PORT};
+use fathom_stationd::radios::{change_radio, is_name, list_radios, RadiosChange};
+use fathom_stationd::{
+    start, ClockConfig, Config, ForwardTo, RadiosConfig, RotatorConfig, DEFAULT_PANEL_PORT,
+};
 
 fn main() -> ExitCode {
     let mut args = env::args().skip(1).peekable();
@@ -27,6 +31,9 @@ fn main() -> ExitCode {
     }
     if args.next_if(|a| a == "setup").is_some() {
         return setup(args.collect());
+    }
+    if args.next_if(|a| a == "radios").is_some() {
+        return radios(args.collect());
     }
     let action = if args.next_if(|a| a == "check-native").is_some() {
         check_native
@@ -149,6 +156,59 @@ Add --setups FILE after setup to keep them in another file.";
     }
 }
 
+/// `fathom-stationd radios list|clear|forget`.
+fn radios(mut args: Vec<String>) -> ExitCode {
+    let mut dir = RadiosConfig::default_dir();
+    if args.first().is_some_and(|a| a == "--radios-dir") && args.len() > 1 {
+        dir = Some(args.remove(1).into());
+        args.remove(0);
+    }
+    let Some(dir) = dir else {
+        eprintln!("fathom-stationd: this user has no data folder");
+        return ExitCode::from(1);
+    };
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let done = match args.as_slice() {
+        ["list"] => list_radios(&dir)
+            .map(|all| {
+                for radio in all {
+                    let state = match radio.state {
+                        RadioState::Off => "not running",
+                        RadioState::Quiet => "radio does not answer",
+                        RadioState::Receives => "receives",
+                        RadioState::Transmits => "transmits",
+                        RadioState::Unsure => "may still transmit",
+                        RadioState::Other => "unknown",
+                    };
+                    let at = radio.station.map(|at| at.to_string()).unwrap_or_default();
+                    println!(
+                        "{}\t{state}\t{}\t{}\t{at}",
+                        radio.name, radio.freq_hz, radio.mode
+                    );
+                }
+            })
+            .map_err(|e| format!("{}: {e}", dir.display())),
+        ["clear", name] => change_radio(&dir, name, RadiosChange::Clear),
+        ["forget", name] => change_radio(&dir, name, RadiosChange::Forget),
+        _ => {
+            eprintln!(
+                "usage: fathom-stationd radios list
+       fathom-stationd radios clear NAME    you looked: it does not transmit
+       fathom-stationd radios forget NAME
+Add --radios-dir DIR after radios when they are kept in another folder."
+            );
+            return ExitCode::from(2);
+        }
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("fathom-stationd: {err}");
+            ExitCode::from(1)
+        }
+    }
+}
+
 /// Print the link that opens the gateway's controls.
 fn gateway_link(args: Vec<String>) -> ExitCode {
     let dir = match args.as_slice() {
@@ -258,6 +318,12 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     let mut gateway_dir = None;
     let mut gateway_announce = false;
     let mut gateway_controls = None;
+    let mut radio = None;
+    let mut radios_dir = None;
+    let mut shares = Vec::new();
+    let mut together = false;
+    let mut follow = None;
+    let mut rigctld_port = None;
     let mut index = 0;
     while index < args.len() {
         let arg = args[index].as_str();
@@ -374,6 +440,20 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             "--gateway-controls" => {
                 gateway_controls = Some(parse_addr(&value(&args, &mut index, arg)?)?);
             }
+            "--radio" => radio = Some(radio_name(&args, &mut index, arg)?),
+            "--radios-dir" => radios_dir = Some(value(&args, &mut index, arg)?.into()),
+            "--shares" => shares.push(radio_name(&args, &mut index, arg)?),
+            "--tx-together" => together = true,
+            "--follow" => follow = Some(radio_name(&args, &mut index, arg)?),
+            "--rigctld-port" => {
+                rigctld_port = Some(
+                    value(&args, &mut index, arg)?
+                        .parse::<u16>()
+                        .ok()
+                        .filter(|port| *port > 0)
+                        .ok_or("rigctld-port is not a port")?,
+                );
+            }
             "--audio" => config.open_audio = true,
             "--audio-input" => {
                 config.audio_input = Some(value(&args, &mut index, arg)?);
@@ -420,6 +500,32 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
         }
         None => None,
     };
+    let wants = follow.is_some() || together || !shares.is_empty();
+    if wants && radio.is_none() {
+        return Err("--shares, --tx-together and --follow need --radio NAME".into());
+    }
+    if rigctld_port.is_some() && !manage {
+        return Err("--rigctld-port requires --manage-rigctld".into());
+    }
+    // One that may transmit takes part unasked, so that no other radio on
+    // this computer transmits without knowing of it.
+    if radio.is_some() || !config.passive_rx {
+        let dir = match radios_dir.or_else(RadiosConfig::default_dir) {
+            Some(dir) => dir,
+            None => return Err("this user has no data folder. Name one with --radios-dir".into()),
+        };
+        let name = radio
+            .or_else(|| Some(config.setup.name.clone()).filter(|name| is_name(name)))
+            .unwrap_or_else(|| "Radio".into());
+        config.radios = Some(RadiosConfig {
+            shares,
+            together,
+            follow,
+            ..RadiosConfig::new(dir, &name)
+        });
+    } else if radios_dir.is_some() {
+        return Err("--radios-dir needs --radio NAME".into());
+    }
     if gps_grid {
         match &mut config.clock {
             ClockConfig::Gps { grid, .. } => *grid = true,
@@ -473,6 +579,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             backend: Backend::ManagedRigctld(RigctldConfig {
                 model: model.unwrap_or(1),
                 device: device.unwrap_or_default(),
+                port: rigctld_port.unwrap_or(RigctldConfig::default().port),
                 ..RigctldConfig::default()
             }),
         };
@@ -501,6 +608,19 @@ fn label(args: &[String], index: &mut usize, flag: &str) -> Result<String, Strin
         return Err(format!("{flag} is 1 to 60 letters"));
     }
     Ok(text.into())
+}
+
+/// The name of a radio, or of something that radios share.
+fn radio_name(args: &[String], index: &mut usize, flag: &str) -> Result<String, String> {
+    let name = value(args, index, flag)?;
+    let name = name.trim();
+    if is_name(name) {
+        Ok(name.into())
+    } else {
+        Err(format!(
+            "{flag} is 1 to 32 letters, digits, spaces, - _ or ."
+        ))
+    }
 }
 
 fn value(args: &[String], index: &mut usize, flag: &str) -> Result<String, String> {
@@ -597,6 +717,20 @@ PTT is not sent, and the rigctl t command is not sent.
   gateway-link         First argument. Print the link to those controls
   nearby ADDRESS       First argument. List the gateways that answer on the
                        network of this computer's ADDRESS
+  --radio NAME         Take part in the radios of this computer under this
+                       name. Each radio has a station of its own, with its own
+                       --listen address. Only one transmits at a time. A
+                       station with --arm-tx always takes part
+  --shares NAME        An antenna, amplifier or other thing that this radio
+                       shares. Repeat it for more
+  --tx-together        This radio may transmit while another one does that has
+                       this flag too, on another band and with nothing shared.
+                       It is never saved in a setup
+  --follow NAME        Set this radio to the dial and mode of that one, until
+                       you tune this one yourself
+  --radios-dir DIR     Where the radios find each other
+  --rigctld-port N     The port of the rigctld that --manage-rigctld starts
+  radios               First argument. list, clear NAME or forget NAME
   --audio              Open the default capture and playback devices
   --audio-input NAME   Open this capture device instead
   --audio-output NAME  Open this playback device instead
@@ -637,6 +771,41 @@ mod tests {
         for port in [fathom_ipc::DEFAULT_PORT, fathom_stream::DEFAULT_PORT] {
             assert_ne!(fathom_stationd::DEFAULT_PANEL_PORT, port);
         }
+    }
+
+    #[test]
+    fn a_radio_that_may_transmit_takes_part_unasked() {
+        assert_eq!(args("--audio").unwrap().radios, None);
+        let radios = |text: &str| args(text).unwrap().radios.unwrap();
+        assert_eq!(radios("--arm-tx --radios-dir /r").name, "Radio");
+        assert_eq!(
+            radios("--arm-tx --radios-dir /r --name Shack").name,
+            "Shack"
+        );
+        assert_eq!(
+            radios("--arm-tx --radios-dir /r --name Bj:rn").name,
+            "Radio"
+        );
+        let all =
+            radios("--radio Second --radios-dir /r --shares Tower --shares Amp --follow Main");
+        assert_eq!(all.shares, ["Tower", "Amp"]);
+        assert_eq!(all.follow.as_deref(), Some("Main"));
+        assert!(!all.together);
+        for bad in [
+            "--shares Tower",
+            "--follow Main",
+            "--tx-together",
+            "--radio a/b --radios-dir /r",
+            "--radios-dir /r",
+            "--radio A --radios-dir /r --rigctld-port 4534",
+        ] {
+            assert!(args(bad).is_err(), "{bad}");
+        }
+        let managed = args("--manage-rigctld --rigctld-port 4534").unwrap();
+        assert!(matches!(
+            managed.rig.backend,
+            Backend::ManagedRigctld(RigctldConfig { port: 4534, .. })
+        ));
     }
 
     #[test]

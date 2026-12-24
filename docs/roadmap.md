@@ -156,7 +156,7 @@ Before departure, download maps and catalogs and test the spare machine. In the 
 Arbitrate transmit resources and route audio, antenna, amplifier and rotator requests.
 
 - FathomVoice in Logger provides operator voice profiles, recorded exchanges, footswitch and keyboard or Stream Deck control, monitoring and contest macros. Make recording and local transcription optional with consent and retention controls.
-- Model independent radios, band occupancy, SO2R, shared antennas, amplifiers, rotators and hardware interlocks. Require explicit local authorization and fail closed on stale ownership.
+- Model independent radios, band occupancy, SO2R, shared antennas, amplifiers, rotators and hardware interlocks. Require explicit local authorization and fail closed on stale ownership. Built for one computer in [several radios](station-api.md#several-radios): turns, bands, shared antennas and amplifiers, and a lost station that blocks the others. Hardware interlocks and several computers are open.
 - Use simulated loads to test conflicting requests, stuck input, app crash and lease expiry. Verify each independent transmit path and physical interlock before field use.
 
 The station owner executes authorized SSB playback and handles the local stop control. Logger associates optional recordings with the correct QSO and keeps speech recognition local. Test simultaneous voice, CW and digital requests against a shared antenna.

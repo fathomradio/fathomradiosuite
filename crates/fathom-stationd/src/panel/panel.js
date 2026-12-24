@@ -139,7 +139,8 @@ async function post(path, body, problem) {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(3000),
     });
-    $(problem).textContent = got.ok ? "" : "The station did not take that. Try again.";
+    // 409 comes with the reason.
+    $(problem).textContent = got.ok ? "" : got.status === 409 ? `Not done: ${await got.text()}.` : "The station did not take that. Try again.";
   } catch {
     $(problem).textContent = "The station is not answering.";
   }
@@ -219,16 +220,17 @@ const EVENTS = {
   copies_failed: (who) => `Copies for ${who} cannot be sent`,
   tracking_began: (who) => `${who} follows a target`,
   tracking_ended: (who) => `${who} stopped following`,
+  radio_in_the_way: (_, why) => `Did not transmit: ${why}`,
   antenna_turns: () => "The antenna turns",
   antenna_stopped: () => "The antenna stopped",
 };
-const BAD = ["radio_lost", "watchdog", "transmit_stopped", "audio_fault", "clock_lost", "copies_failed"];
+const BAD = ["radio_in_the_way", "radio_lost", "watchdog", "transmit_stopped", "audio_fault", "clock_lost", "copies_failed"];
 /** What takes back each of these. Stopping the transmitter is the operator's own doing. */
 const MENDS = { radio_lost: "radio_back", clock_lost: "clock_back", watchdog: null, audio_fault: null, copies_failed: null };
 let told = "";
 /** Problems up to this moment were seen, or were there before the page was opened. */
 let seenAt = Date.now();
-const words = (e) => (EVENTS[e.kind] ?? (() => "Something changed"))(APPS[e.peer ?? e.name] ?? (e.name || "An app"));
+const words = (e) => (EVENTS[e.kind] ?? (() => "Something changed"))(APPS[e.peer ?? e.name] ?? (e.name || "An app"), e.name);
 const clockTime = (e) => new Date(Date.now() - e.ago_ms).toISOString().slice(11, 19);
 
 /** Puts the newest problem over the page until it is seen or over. */
@@ -302,6 +304,74 @@ function forwards({ forwards: list = [] }) {
     f.problem ? `Not sent: ${f.problem}` : f.last_ms == null ? "Nothing to send yet" : `${f.sent} sent, last ${span(f.last_ms)} ago`,
     !!f.problem,
   ]));
+}
+
+const DOES = {
+  off: "Not running",
+  quiet: "Radio does not answer",
+  receives: "Receives",
+  transmits: "Transmitting",
+  unsure: "May still transmit. Its station ended while it did, so no other radio may transmit",
+};
+let radiosShown = "";
+
+/** The radios that take turns to transmit. Text only: names are the operator's. */
+function radios({ radios: list = [] }) {
+  $("radios-box").hidden = !list.length;
+  // Rebuilt only when something is new, so that a button keeps the focus.
+  const mark = JSON.stringify(list, (key, value) => (key === "decoded_ms" && value != null ? Math.floor(value / 5000) : value));
+  if (mark === radiosShown) return;
+  radiosShown = mark;
+  const make = (tag, text, name) => {
+    const el = document.createElement(tag);
+    if (text) el.textContent = text;
+    if (name) el.className = name;
+    return el;
+  };
+  const focus = document.activeElement?.dataset?.radio;
+  $("radios").replaceChildren(
+    ...list.map((r, at) => {
+      const item = make("li");
+      const name = make("p", "", "name");
+      if (r.panel && !r.this) {
+        const link = make("a", r.name);
+        link.href = `http://${r.panel}/`;
+        name.append(link);
+      } else name.append(r.name);
+      if (r.this) name.append(make("small", "This station"));
+      const does = make("p", "", r.state === "unsure" || r.state === "transmits" ? "warn" : "");
+      does.append([r.freq_hz && dial(r.freq_hz), r.mode, DOES[r.state] ?? "Unknown"].filter(Boolean).join(", "));
+      const more = [
+        r.state !== "off" && !r.armed && r.state !== "unsure" && "Receive only",
+        r.together && "May transmit beside another radio",
+        r.shares?.length && `Shares ${r.shares.join(", ")}`,
+        r.follows && (r.paused ? `Does not follow ${r.follows}: ${r.paused}` : `Follows ${r.follows}`),
+        r.decoders > 0 && (r.decoded_ms == null ? "Decoder: no message yet" : `Decoder: last message ${span(r.decoded_ms)} ago`),
+      ].filter(Boolean);
+      if (more.length) does.append(make("small", more.join(". ")));
+      const buttons = make("p", "", "buttons");
+      const button = (text, label, path, body) => {
+        const b = make("button", text);
+        b.type = "button";
+        b.setAttribute("aria-label", label);
+        b.dataset.radio = `${body.do} ${r.name}`;
+        b.addEventListener("click", () => post(path, body, "radios-problem"));
+        buttons.append(b);
+      };
+      const of = (what) => ({ do: what, name: r.name });
+      if (r.state === "unsure") button("I looked: it does not transmit", `I looked: ${r.name} does not transmit`, "radios", of("clear"));
+      if (r.this && r.follows) {
+        if (r.paused) button("Follow", `Follow ${r.follows}`, "follow", { do: "follow" });
+        else button("Pause", `Stop following ${r.follows}`, "follow", { do: "pause" });
+      }
+      if (at > 0) button("↑", `Move ${r.name} up`, "radios", of("up"));
+      if (at < list.length - 1) button("↓", `Move ${r.name} down`, "radios", of("down"));
+      if (r.state === "off") button("Remove", `Remove ${r.name}`, "radios", of("forget"));
+      item.append(name, does, buttons);
+      return item;
+    }),
+  );
+  if (focus) [...$("radios").querySelectorAll("button")].find((b) => b.dataset.radio === focus)?.focus();
 }
 
 function setup({ setup: s }) {
@@ -407,7 +477,7 @@ async function refresh() {
     if (!got.ok) throw new Error(String(got.status));
     const { age_ms, report } = await got.json();
     void place();
-    [tracking, pointing, radio, transmit, rotator, decoders, forwards, events, setup, audio, clock, health, apps].forEach((show) => show(report));
+    [tracking, pointing, radios, radio, transmit, rotator, decoders, forwards, events, setup, audio, clock, health, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;
     $("panel").hidden = false;
     if (age_ms > OLD_MS) say("The station has stopped updating. These values are old.", true);

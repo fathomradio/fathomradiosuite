@@ -1,0 +1,533 @@
+// SPDX-License-Identifier: MIT
+
+//! Several radios on one computer: simulated ones, each with its own station.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Barrier};
+use std::time::{Duration, Instant};
+
+use fathom_ipc::{
+    open, ConnectOptions, RadioReport, RadioState, ReleaseReason, Session, StationLink, SuiteEvent,
+    SuitePeer,
+};
+use fathom_rig::ptt::FakePtt;
+use fathom_rig::rigctld::fake::FakeRigctld;
+use fathom_rig::{Backend, RigOptions};
+use fathom_stationd::radios::{change_radio, list_radios, RadiosChange};
+use fathom_stationd::{start_with, Config, RadiosConfig, Running};
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("fathom-radios-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        Self(dir)
+    }
+
+    fn one(&self, name: &str) -> RadioReport {
+        let all = list_radios(&self.0).unwrap();
+        all.into_iter().find(|r| r.name == name).unwrap()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn until(what: &str, mut is: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(8);
+    while !is() {
+        assert!(Instant::now() < end, "never: {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A simulated radio with a station of its own.
+struct Radio {
+    rig: FakeRigctld,
+    ptt: FakePtt,
+    station: Running,
+    panel: SocketAddr,
+}
+
+impl Radio {
+    fn config(dir: &Path, name: &str, rig: &FakeRigctld) -> Config {
+        Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            panel: Some("127.0.0.1:0".parse().unwrap()),
+            rig: RigOptions {
+                passive_rx: false,
+                backend: Backend::Rigctld { addr: rig.addr() },
+            },
+            passive_rx: false,
+            radios: Some(RadiosConfig::new(dir, name)),
+            ..Config::default()
+        }
+    }
+
+    fn start(dir: &Path, name: &str, hz: u64, change: impl FnOnce(&mut Config)) -> Self {
+        let rig = FakeRigctld::start();
+        rig.state().frequency = hz;
+        let mut config = Self::config(dir, name, &rig);
+        change(&mut config);
+        let ptt = FakePtt::new();
+        let station = start_with(config, Some(Box::new(ptt.clone()))).unwrap();
+        let panel = station.panel_addr().unwrap();
+        let radio = Self {
+            rig,
+            ptt,
+            station,
+            panel,
+        };
+        until("the dial is written down", || {
+            let all = list_radios(dir).unwrap();
+            all.iter().any(|r| r.name == name && r.freq_hz == hz)
+        });
+        radio
+    }
+
+    fn app(&self) -> App {
+        App::new(self.station.addr())
+    }
+
+    fn post(&self, path: &str, body: &str) -> String {
+        let at = self.panel;
+        let mut stream = TcpStream::connect(at).unwrap();
+        let request = format!(
+            "POST {path} HTTP/1.1\r\nHost: {at}\r\nOrigin: http://{at}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        reply
+    }
+}
+
+fn together(config: &mut Config) {
+    config.radios.as_mut().unwrap().together = true;
+}
+
+struct App {
+    session: Session,
+    lease: u64,
+}
+
+impl App {
+    fn new(addr: SocketAddr) -> Self {
+        let options = ConnectOptions {
+            addr,
+            peer: SuitePeer::FathomCw,
+            version: "0.1.0".into(),
+            client: "cw".into(),
+            timeout: Duration::from_secs(2),
+        };
+        let StationLink::Live(session) = open(&options).unwrap() else {
+            panic!("the station did not answer");
+        };
+        Self { session, lease: 0 }
+    }
+
+    fn hear<T>(&mut self, what: impl Fn(&SuiteEvent) -> Option<T>) -> T {
+        let end = Instant::now() + Duration::from_secs(8);
+        loop {
+            assert!(Instant::now() < end, "the station did not say it");
+            let event = self
+                .session
+                .recv_timeout(Duration::from_millis(50))
+                .unwrap();
+            if let Some(found) = event.as_ref().and_then(&what) {
+                return found;
+            }
+        }
+    }
+
+    /// Ask for the transmitter for `hold_ms` and key it.
+    fn key_for(&mut self, hold_ms: u64) -> Result<(), String> {
+        let client = "cw".to_string();
+        self.session
+            .send(&SuiteEvent::PttRequest {
+                client: client.clone(),
+                hold_ms,
+            })
+            .unwrap();
+        self.lease = self.hear(|e| match e {
+            SuiteEvent::PttGrant { lease, .. } => Some(*lease),
+            _ => None,
+        });
+        let lease = self.lease;
+        self.session
+            .send(&SuiteEvent::PttKey { client, lease })
+            .unwrap();
+        self.hear(|e| match e {
+            SuiteEvent::PttState { keyed: true, .. } => Some(Ok(())),
+            SuiteEvent::Fault { text } => Some(Err(text.clone())),
+            _ => None,
+        })
+    }
+
+    fn key(&mut self) -> Result<(), String> {
+        self.key_for(60_000)
+    }
+
+    fn release(&mut self) {
+        let lease = self.lease;
+        self.session
+            .send(&SuiteEvent::PttRelease {
+                client: "cw".into(),
+                lease,
+            })
+            .unwrap();
+        self.hear(|e| matches!(e, SuiteEvent::PttReleased { .. }).then_some(()));
+    }
+}
+
+#[test]
+fn one_radio_transmits_at_a_time_however_the_first_one_ends() {
+    let folder = Folder::new("turns");
+    let short = |config: &mut Config| config.max_key = Duration::from_millis(900);
+    let a = Radio::start(&folder.0, "Main", 14_025_000, short);
+    let b = Radio::start(&folder.0, "Second", 7_025_000, |_| {});
+    let mut second = b.app();
+    let refused = |second: &mut App| {
+        let why = second.key().unwrap_err();
+        assert!(why.contains("Main transmits"), "{why}");
+        assert!(!b.ptt.log().iter().any(|(on, _)| *on), "never told to key");
+        second.release();
+    };
+    // The app gives it back.
+    let mut first = a.app();
+    first.key().unwrap();
+    assert!(a.ptt.is_keyed());
+    assert_eq!(folder.one("Main").state, RadioState::Transmits);
+    refused(&mut second);
+    first.release();
+    // The app goes away while it transmits.
+    first.key().unwrap();
+    refused(&mut second);
+    drop(first);
+    until("unkeyed", || !a.ptt.is_keyed());
+    // Its lease runs out.
+    let mut first = a.app();
+    first.key_for(400).unwrap();
+    refused(&mut second);
+    first.hear(|e| {
+        matches!(
+            e,
+            SuiteEvent::PttReleased {
+                reason: ReleaseReason::Timeout,
+                ..
+            }
+        )
+        .then_some(())
+    });
+    // Its key sticks, and the time limit ends it.
+    first.key().unwrap();
+    refused(&mut second);
+    until("the time limit", || a.station.watchdog_trips() > 0);
+    until("the mark is gone", || {
+        folder.one("Main").state == RadioState::Receives
+    });
+    second.key().unwrap();
+    assert!(b.ptt.is_keyed() && !a.ptt.is_keyed());
+    let why = a.app().key().unwrap_err();
+    assert!(why.contains("Second transmits"), "{why}");
+}
+
+#[test]
+fn two_that_ask_at_the_same_moment_do_not_both_get_it() {
+    let folder = Folder::new("race");
+    let a = Radio::start(&folder.0, "Main", 14_025_000, |_| {});
+    let b = Radio::start(&folder.0, "Second", 7_025_000, |_| {});
+    let (mut one, mut two) = (a.app(), b.app());
+    for _ in 0..12 {
+        let gate = Arc::new(Barrier::new(2));
+        let got = std::thread::scope(|s| {
+            let runs = [&mut one, &mut two].map(|app| {
+                let gate = Arc::clone(&gate);
+                s.spawn(move || {
+                    gate.wait();
+                    app.key().is_ok()
+                })
+            });
+            runs.map(|run| run.join().unwrap())
+        });
+        assert_eq!(got.iter().filter(|ok| **ok).count(), 1, "{got:?}");
+        assert!(a.ptt.is_keyed() != b.ptt.is_keyed());
+        one.release();
+        two.release();
+    }
+}
+
+#[test]
+fn two_transmit_together_only_when_both_may_and_nothing_is_shared() {
+    let folder = Folder::new("together");
+    let a = Radio::start(&folder.0, "Main", 14_025_000, |c| {
+        together(c);
+        c.radios.as_mut().unwrap().shares = vec!["Tower".into()];
+    });
+    let b = Radio::start(&folder.0, "Second", 7_025_000, together);
+    let c = Radio::start(&folder.0, "Third", 21_025_000, |c| {
+        together(c);
+        c.radios.as_mut().unwrap().shares = vec!["Amp".into(), "tower".into()];
+    });
+    let d = Radio::start(&folder.0, "Fourth", 28_025_000, |_| {});
+    let mut first = a.app();
+    first.key().unwrap();
+    let mut second = b.app();
+    second.key().unwrap();
+    assert!(a.ptt.is_keyed() && b.ptt.is_keyed());
+    let why = c.app().key().unwrap_err();
+    assert!(
+        why.contains("both use Amp") || why.contains("both use tower"),
+        "{why}"
+    );
+    let why = d.app().key().unwrap_err();
+    assert!(why.ends_with("transmits"), "{why}");
+
+    // An app does not take a transmitting radio to another band.
+    second
+        .session
+        .send(&SuiteEvent::SetDial {
+            freq_hz: 14_030_000,
+            mode: None,
+            passband_hz: None,
+        })
+        .unwrap();
+    let why = second.hear(|e| match e {
+        SuiteEvent::Fault { text } => Some(text.clone()),
+        _ => None,
+    });
+    assert!(why.contains("stays on its band"), "{why}");
+    assert_eq!(b.rig.state().frequency, 7_025_000);
+
+    // Somebody at the knob does. The one that moved gives way.
+    b.rig.state().frequency = 14_030_000;
+    let why = second.hear(|e| match e {
+        SuiteEvent::Fault { text } => Some(text.clone()),
+        _ => None,
+    });
+    assert!(why.contains("Main transmits on this band"), "{why}");
+    until("Second is quiet", || !b.ptt.is_keyed());
+    assert!(a.ptt.is_keyed());
+    until("the mark is gone", || {
+        folder.one("Second").state == RadioState::Receives
+    });
+    let why = second.key().unwrap_err();
+    assert!(why.contains("on this band"), "{why}");
+    second.release();
+    // A dial in no amateur band could be anywhere.
+    b.rig.state().frequency = 9_500_000;
+    until("the dial is known", || {
+        folder.one("Second").freq_hz == 9_500_000
+    });
+    let why = second.key().unwrap_err();
+    assert!(why.contains("not known"), "{why}");
+}
+
+#[test]
+fn a_name_and_a_port_belong_to_one_station() {
+    let folder = Folder::new("names");
+    let a = Radio::start(&folder.0, "Main", 14_025_000, |_| {});
+    let other = FakeRigctld::start();
+    let fails = |config: Config| {
+        let done = start_with(config, Some(Box::new(FakePtt::new())));
+        done.err().expect("it must not start").to_string()
+    };
+    let why = fails(Radio::config(&folder.0, "MAIN", &other));
+    assert!(why.contains("already runs"), "{why}");
+    let why = fails(Radio::config(&folder.0, "Second", &a.rig));
+    assert!(
+        why.contains("Main already uses the radio control at"),
+        "{why}"
+    );
+    let mut config = Radio::config(&folder.0, "Second", &other);
+    config.radios.as_mut().unwrap().follow = Some("second".into());
+    assert!(fails(config).contains("follow itself"));
+    // Neither of them took a place or touched the radio of the other.
+    assert_eq!(list_radios(&folder.0).unwrap().len(), 1);
+    assert!(other.state().commands.is_empty());
+
+    // At most eight are remembered, running or not.
+    let quiet = |name: &str| Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        radios: Some(RadiosConfig::new(&folder.0, name)),
+        ..Config::default()
+    };
+    for n in 2..=8 {
+        drop(start_with(quiet(&format!("R{n}")), None).unwrap());
+    }
+    assert!(fails(quiet("R9")).contains("8 radios"));
+    let names = || {
+        let all = list_radios(&folder.0).unwrap();
+        all.into_iter().map(|r| r.name).collect::<Vec<_>>()
+    };
+    assert_eq!(names()[..3], ["Main", "R2", "R3"]);
+    assert_eq!(folder.one("R2").state, RadioState::Off);
+    assert!(a
+        .post("/radios", r#"{"do":"up","name":"R3"}"#)
+        .contains("204"));
+    assert!(a
+        .post("/radios", r#"{"do":"forget","name":"R2"}"#)
+        .contains("204"));
+    let own = a.post("/radios", r#"{"do":"forget","name":"Main"}"#);
+    assert!(
+        own.contains("409") && own.contains("Stop it first"),
+        "{own}"
+    );
+    assert_eq!(names()[..3], ["Main", "R3", "R4"]);
+    drop(start_with(quiet("R9"), None).unwrap());
+    assert_eq!(names().last().unwrap(), "R9");
+}
+
+#[test]
+fn what_cannot_be_read_blocks() {
+    let folder = Folder::new("broken");
+    let a = Radio::start(&folder.0, "Main", 14_025_000, |_| {});
+    let file = folder.0.join("radio-0000000000000000.json");
+    std::fs::write(&file, "{").unwrap();
+    let mut app = a.app();
+    let why = app.key().unwrap_err();
+    assert!(why.contains("cannot be read"), "{why}");
+    assert!(!a.ptt.is_keyed());
+    app.release();
+    change_radio(&folder.0, "radio-0000000000000000", RadiosChange::Clear).unwrap();
+    app.key().unwrap();
+}
+
+#[test]
+fn a_radio_follows_another_until_it_is_tuned_itself() {
+    let folder = Folder::new("follow");
+    let a = Radio::start(&folder.0, "Main", 14_025_000, |_| {});
+    let b = Radio::start(&folder.0, "Second", 14_025_000, |c| {
+        c.radios.as_mut().unwrap().follow = Some("main".into());
+    });
+    a.rig.state().frequency = 14_040_000;
+    until("it followed", || b.rig.state().frequency == 14_040_000);
+    assert_eq!(folder.one("Second").follows.as_deref(), Some("main"));
+    // Not under a transmission of its own.
+    let mut app = b.app();
+    app.key().unwrap();
+    a.rig.state().frequency = 7_010_000;
+    until("the news is there", || {
+        folder.one("Main").freq_hz == 7_010_000
+    });
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(b.rig.state().frequency, 14_040_000);
+    app.release();
+    until("it caught up", || b.rig.state().frequency == 7_010_000);
+    until("it knows", || folder.one("Second").freq_hz == 7_010_000);
+    // The operator takes the knob.
+    b.rig.state().frequency = 7_030_000;
+    until("it stopped following", || {
+        folder.one("Second").paused.is_some()
+    });
+    a.rig.state().frequency = 7_015_000;
+    std::thread::sleep(Duration::from_millis(1200));
+    assert_eq!(b.rig.state().frequency, 7_030_000);
+    assert!(b.post("/follow", r#"{"do":"follow"}"#).contains("204"));
+    until("it follows again", || b.rig.state().frequency == 7_015_000);
+    assert!(a
+        .rig
+        .state()
+        .commands
+        .iter()
+        .all(|c| !c.starts_with(['F', 'M', 'T', 't'])));
+}
+
+/// The station as its own process, so that it can be killed.
+struct Process(Child, SocketAddr);
+
+impl Process {
+    fn start(folder: &Folder, name: &str, rig: &str, arm: bool) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_fathom-stationd"));
+        command
+            .args(["--listen", "127.0.0.1:0", "--rigctld", rig])
+            .args(["--radio", name, "--radios-dir"])
+            .arg(&folder.0)
+            .stderr(Stdio::piped());
+        if arm {
+            command.arg("--arm-tx");
+        }
+        let mut child = command.spawn().unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stderr.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let addr = line.split("listening on ").nth(1).expect(&line);
+        let addr = addr.split(' ').next().unwrap().parse().unwrap();
+        Self(child, addr)
+    }
+
+    fn kill(mut self) {
+        self.0.kill().unwrap();
+        self.0.wait().unwrap();
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn a_station_that_dies_while_it_transmits_blocks_the_others() {
+    let folder = Folder::new("dies");
+    let rig = FakeRigctld::start();
+    let at = rig.addr().to_string();
+    let b = Radio::start(&folder.0, "Second", 7_025_000, |_| {});
+    let mut second = b.app();
+    let kept = |name: &str, second: &mut App| {
+        let why = second.key().unwrap_err();
+        assert!(why.contains(&format!("{name} may still transmit")), "{why}");
+        second.release();
+        assert_eq!(folder.one(name).state, RadioState::Unsure);
+    };
+    // The app has to live as long as the key is wanted.
+    let first = Process::start(&folder, "Main", &at, true);
+    let mut app = App::new(first.1);
+    app.key().unwrap();
+    assert!(rig.state().ptt);
+    first.kill();
+    assert!(rig.state().ptt, "nobody unkeyed the radio");
+    kept("Main", &mut second);
+    let no = b.post("/radios", r#"{"do":"forget","name":"Main"}"#);
+    assert!(
+        no.contains("409") && no.contains("may still transmit"),
+        "{no}"
+    );
+
+    // A station that only receives never unkeys, so it settles nothing. Nor
+    // does one that does not reach the radio.
+    let passive = Process::start(&folder, "Main", &at, false);
+    kept("Main", &mut second);
+    assert!(rig.state().ptt);
+    passive.kill();
+    let nowhere = Process::start(&folder, "Main", "127.0.0.1:1", true);
+    kept("Main", &mut second);
+    nowhere.kill();
+
+    // One that may transmit unkeys its radio first. That settles it.
+    let again = Process::start(&folder, "Main", &at, true);
+    until("the radio is unkeyed", || !rig.state().ptt);
+    second.key().unwrap();
+    second.release();
+
+    // Or the operator looks.
+    let mut app = App::new(again.1);
+    app.key().unwrap();
+    again.kill();
+    kept("Main", &mut second);
+    assert!(b
+        .post("/radios", r#"{"do":"clear","name":"Main"}"#)
+        .contains("204"));
+    second.key().unwrap();
+}

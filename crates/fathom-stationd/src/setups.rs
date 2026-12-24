@@ -78,10 +78,12 @@ pub fn save(
     check: impl Fn(&[String]) -> Result<(), String>,
 ) -> Result<(), String> {
     let name = named(name)?;
-    for no in ["--arm-tx", "--setup", "--setups"] {
+    for no in ["--arm-tx", "--tx-together", "--setup", "--setups"] {
         if options.iter().any(|o| o == no) {
             return Err(match no {
-                "--arm-tx" => "a setup cannot hold --arm-tx. Give it at each start".into(),
+                "--arm-tx" | "--tx-together" => {
+                    format!("a setup cannot hold {no}. Give it at each start")
+                }
                 _ => format!("a setup cannot hold {no}"),
             });
         }

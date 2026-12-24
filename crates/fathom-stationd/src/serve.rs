@@ -17,19 +17,22 @@ use fathom_ipc::wsjtx::{self, WsjtxMessage};
 use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms};
 use fathom_ipc::{
     ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, DecodeNotice, DecoderReport,
-    DecoderSetup, DecoderState, HealthItem, LeaseReport, QsoNotice, QsyRequest, ReleaseReason,
-    RigHub, RigSnapshot, RotatorState, Server, Session, SetupReport, SpotNotice, StationReport,
-    SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest, TrackingStep, VERSION,
+    DecoderSetup, DecoderState, EventKind, HealthItem, LeaseReport, QsoNotice, QsyRequest,
+    ReleaseReason, RigHub, RigSnapshot, RotatorState, Server, Session, SetupReport, SpotNotice,
+    StationReport, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest,
+    TrackingStep, VERSION,
 };
 use fathom_rig::ptt::Ptt;
 
 use crate::arbiter::{Arbiter, AuthError};
 use crate::clock::{self, ClockState};
+use crate::follow::Follow;
 use crate::forward::Forwarder;
 use crate::journal::Journal;
 use crate::panel::{self, Panel};
 use crate::pointing::{Pointing, Wish};
-use crate::radio::{Radio, RadioPtt};
+use crate::radio::{self, Radio, RadioPtt};
+use crate::radios::{Now, Radios};
 use crate::rotator::Rotator;
 use crate::signal;
 use crate::tracking::{Answer, Tracking};
@@ -166,6 +169,24 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     // Before the radio: an address it cannot have must not touch the rig.
     let panel = config.panel.map(Panel::start).transpose()?;
     let shown = panel.as_ref().map(Panel::shared);
+    // Before the radio as well: another station may own the port.
+    let radios = config
+        .radios
+        .as_ref()
+        .map(|radios| {
+            let panel = panel.as_ref().map(Panel::addr);
+            Radios::join(
+                radios,
+                radio::uses(&config),
+                !config.passive_rx,
+                addr,
+                panel,
+            )
+        })
+        .transpose()?;
+    if let (Some(shown), Some(radios)) = (&shown, &radios) {
+        shown.follow_radios(radios.board());
+    }
     let radio = Radio::open(&config)?;
     let reason = radio.reason().to_string();
     let first_snap = radio.snapshot();
@@ -183,11 +204,16 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     let (tx, view) = if config.passive_rx {
         (None, KeyView::detached())
     } else {
+        let real = ptt.is_some() || first_snap.radio != "none";
         let ptt = match ptt {
             Some(ptt) => ptt,
             None => Box::new(RadioPtt {
                 radio: Arc::clone(&radio),
             }) as Box<dyn Ptt>,
+        };
+        let ptt = match &radios {
+            Some(radios) => radios.guard(ptt, real),
+            None => ptt,
         };
         let tx = Tx::start(ptt, config.max_key)?;
         let view = tx.view();
@@ -216,6 +242,11 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     let max_lease = config.max_lease;
     let max_key = config.max_key;
     let setup = Some(config.setup.clone()).filter(|s| *s != SetupReport::default());
+    let follow = config
+        .radios
+        .as_ref()
+        .and_then(|r| r.follow.as_deref())
+        .map(Follow::new);
     let view_thread = view.clone();
     let join = thread::Builder::new()
         .name("fathom-stationd".into())
@@ -255,6 +286,9 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 no_uplink,
                 restoring: false,
                 connections: 0,
+                radios,
+                follow,
+                decoded_at: None,
             };
             run(server, stop_thread, world);
         })?;
@@ -346,6 +380,12 @@ struct World {
     restoring: bool,
     /// Connections so far, to number the next one.
     connections: u64,
+    /// The other radios of this computer, when this one takes part.
+    radios: Option<Radios>,
+    /// The radio whose dial this one follows.
+    follow: Option<Follow>,
+    /// When a decoder last read a message, by both clocks.
+    decoded_at: Option<(Instant, i64)>,
 }
 
 /// Start following the configured clock reference. A GPS receiver that
@@ -463,6 +503,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
         }
         release_dead(&mut clients, &mut world);
         stop_transmit(&mut clients, &mut world);
+        make_way(&mut clients, &mut world);
         if let Some((client, lease)) = world.arbiter.expire(Instant::now()) {
             release_ptt(&world);
             let reason = if world.view.trips() > world.trips_at_grant {
@@ -525,6 +566,8 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
                 Done::Tuned(outcome) => apply_tune(&mut clients, &mut world, outcome),
             }
         }
+        tell_radios(&mut world);
+        follow(&mut world);
         publish_cat(&mut clients, &mut world);
         publish_grid(&mut clients, &mut world);
         watch_tracking(&mut clients, &mut world);
@@ -755,6 +798,9 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
             mode,
             call,
         } => {
+            if refuse_move(index, clients, world, freq_hz) {
+                return;
+            }
             taken_over(clients, world);
             world.hub.queue_qsy(QsyRequest {
                 freq_hz,
@@ -779,6 +825,9 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
             mode,
             passband_hz,
         } => {
+            if refuse_move(index, clients, world, freq_hz) {
+                return;
+            }
             taken_over(clients, world);
             tune(clients, world, freq_hz, mode.as_deref(), passband_hz);
         }
@@ -786,6 +835,10 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
             enabled,
             tx_freq_hz,
         } => {
+            let to = tx_freq_hz.filter(|_| enabled).unwrap_or(world.snap.freq_hz);
+            if refuse_move(index, clients, world, to) {
+                return;
+            }
             taken_over(clients, world);
             world.worker.send(Job::SetSplit {
                 enabled,
@@ -901,13 +954,19 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                                 keyed: true,
                             },
                         ),
-                        Some(err) => send_one(
-                            clients,
-                            index,
-                            &SuiteEvent::Fault {
-                                text: err.to_string(),
-                            },
-                        ),
+                        Some(err) => {
+                            let text = err.to_string();
+                            if err.kind() == ErrorKind::ResourceBusy {
+                                let peer = clients[index].peer;
+                                world.journal.note(
+                                    Instant::now(),
+                                    EventKind::RadioInTheWay,
+                                    peer,
+                                    &text,
+                                );
+                            }
+                            send_one(clients, index, &SuiteEvent::Fault { text });
+                        }
                     }
                 }
                 Err(AuthError::Busy(holder)) => {
@@ -1269,6 +1328,7 @@ fn report(clients: &[Client], world: &World) -> StationReport {
             })
             .collect(),
         events: world.journal.newest(now),
+        radios: world.radios.as_ref().map(Radios::seen).unwrap_or_default(),
     }
 }
 
@@ -1298,9 +1358,13 @@ fn tx_stopped(world: &World) -> bool {
 /// End the transmit lease when the operator stopped transmitting. Clients are
 /// told that the station ended it, which every version knows.
 fn stop_transmit(clients: &mut [Client], world: &mut World) {
-    if !tx_stopped(world) {
-        return;
+    if tx_stopped(world) {
+        end_lease(clients, world);
     }
+}
+
+/// Unkey and end the lease by the station's own decision.
+fn end_lease(clients: &mut [Client], world: &mut World) {
     let Some((client, lease)) = world.arbiter.take() else {
         return;
     };
@@ -1321,6 +1385,83 @@ fn stop_transmit(clients: &mut [Client], world: &mut World) {
             keyed: false,
         },
     );
+}
+
+/// Stop transmitting when this radio got in the way of another one.
+fn make_way(clients: &mut [Client], world: &mut World) {
+    let Some(why) = world.radios.as_ref().and_then(Radios::clash) else {
+        return;
+    };
+    let kind = EventKind::RadioInTheWay;
+    world.journal.note(Instant::now(), kind, None, &why);
+    end_lease(clients, world);
+    let text = format!("stopped transmitting: {why}");
+    broadcast(clients, &SuiteEvent::Fault { text });
+}
+
+/// Note that the radio is about to move, and refuse it when it transmits
+/// beside another radio and would leave its band.
+fn refuse_move(index: usize, clients: &mut [Client], world: &World, hz: u64) -> bool {
+    let Some(Err(text)) = world.radios.as_ref().map(|r| r.moving(hz)) else {
+        return false;
+    };
+    send_one(clients, index, &SuiteEvent::Fault { text });
+    true
+}
+
+/// Let the other radios know what this one does.
+fn tell_radios(world: &mut World) {
+    let Some(radios) = &world.radios else {
+        return;
+    };
+    let newest = world.decoders.values().filter_map(|p| p.decoded).max();
+    // Worked out once for each message, or it would change by itself.
+    if newest != world.decoded_at.map(|(at, _)| at) {
+        world.decoded_at = newest.map(|at| {
+            let ago = i64::try_from(at.elapsed().as_millis()).unwrap_or(i64::MAX);
+            (at, utc_now_ms() - ago)
+        });
+    }
+    let snap = &world.snap;
+    let split = snap.split && snap.tx_freq_hz != 0;
+    radios.tell(Now {
+        freq_hz: snap.freq_hz,
+        tx_hz: if split { snap.tx_freq_hz } else { snap.freq_hz },
+        mode: snap.mode.clone(),
+        answering: world.cat.health(Instant::now()).answering,
+        armed: !world.passive,
+        paused: world.follow.as_ref().and_then(Follow::paused),
+        decoders: world.decoders.len(),
+        decoded: world.decoded_at.map(|(_, utc)| utc),
+    });
+}
+
+/// Take the dial to where the followed radio is.
+fn follow(world: &mut World) {
+    let (Some(follow), Some(radios)) = (&mut world.follow, &world.radios) else {
+        return;
+    };
+    match world.shown.as_ref().and_then(|s| s.take_follow()) {
+        Some(true) => follow.resume(),
+        Some(false) => follow.pause("you paused it"),
+        None => {}
+    }
+    let free = world.arbiter.holder().is_none()
+        && !world.view.is_keyed()
+        && !world.restoring
+        && !world.tracking.loan().is_some_and(|l| l.granted)
+        && world.cat.health(Instant::now()).answering;
+    let at = (world.snap.freq_hz, world.snap.mode.as_str());
+    if let Some((freq_hz, mode)) = follow.next(&radios.seen(), at, free) {
+        match radios.moving(freq_hz) {
+            Ok(()) => world.worker.send(Job::SetDial {
+                freq_hz,
+                mode,
+                passband_hz: None,
+            }),
+            Err(why) => follow.arrived(Err(&why)),
+        }
+    }
 }
 
 /// An app asks to borrow the receiver or the rotator. The operator answers on
@@ -1716,6 +1857,16 @@ fn tune(
 }
 
 fn apply_tune(clients: &mut [Client], world: &mut World, outcome: Result<RigSnapshot, String>) {
+    if let Some(follow) = world.follow.as_mut().filter(|f| f.is_moving()) {
+        follow.arrived(outcome.as_ref().map(|_| ()).map_err(String::as_str));
+    }
+    if let Ok(snap) = &outcome {
+        world.snap = snap.clone();
+    }
+    tell_radios(world);
+    if let Some(radios) = &world.radios {
+        radios.arrived();
+    }
     match outcome {
         Ok(snap) => {
             world.snap = snap.clone();

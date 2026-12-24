@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.24`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.25`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -38,8 +38,9 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.22 | `decoder_wanted`; see [Which mode reads a signal](#which-mode-reads-a-signal) |
 | 1.23 | Peer `plugin`, for programs that are not part of the suite; see [Plugins](plugins.md) |
 | 1.24 | `radio_keyed`; see [Tracking lease](#tracking-lease) |
+| 1.25 | `radios` in the diagnostics report; see [Several radios](#several-radios) |
 
-When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`.
+When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`.
 
 ## Event identity
 
@@ -438,6 +439,8 @@ The page shows the [diagnostics](#versions) report once a second: the radio and 
 
 **Stop transmitting** ends the transmit lease at once, whichever app holds it, and refuses every new one until the operator presses **Let apps transmit again**. That button never keys: the operator has to send again from the app. The button is there only on a station that may transmit. The app hears `ptt_released` with the reason `shutdown`, and a refused request names the operator. The stop is not kept when the station restarts, and neither is any lease.
 
+With [several radios](#several-radios) the page lists them all. It can change their order, take one that does not run off the list, pause or resume following another dial, and take the operator's word that a radio does not transmit.
+
 Nothing else on the page changes the station.
 
 | Path | Answer |
@@ -446,6 +449,8 @@ Nothing else on the page changes the station.
 | `POST /tracking` | Takes the operator's answer: `{"do": "allow", "lease": 3}`, or `refuse` or `stop`. The browser must say that it comes from this page |
 | `POST /point` | Takes `{"do": "turn", "id": 4}`, or `ignore` or `stop`, from this page only |
 | `POST /transmit` | Takes `{"do": "stop"}` or `{"do": "allow"}`, from this page only |
+| `POST /radios` | Takes `{"do": "up", "name": "Second"}`, or `down`, `forget` or `clear`, from this page only. `409` says why not |
+| `POST /follow` | Takes `{"do": "follow"}` or `{"do": "pause"}`, from this page only |
 | `/report.json` | The redacted report for a support request, without device names, addresses or client ids |
 
 The listener answers only a `Host` of `localhost` or its own address, with its port, so a website that points its name at this computer is refused. Apart from the answers it takes `GET` and `HEAD` only, and it sends no cross-origin headers. Any program on this computer can read it. Other devices cannot. They use the gateway.
@@ -466,6 +471,41 @@ fathom-stationd setup remove Shack
 ```
 
 A setup is checked before it is saved, and saving the same name replaces it. It never holds `--arm-tx`, so transmitting is allowed anew at each start. `--name`, `--antenna` and `--amplifier` are only shown on the panel; the station does not switch either one. Setups are in `setups.json` in the user's Fathom data folder, or in the file given with `--setups FILE`.
+
+## Several radios
+
+Each radio has a station process of its own, so one that fails takes no other with it. Give each a name, its own addresses and its own radio:
+
+```
+fathom-stationd --radio Main --rigctld 127.0.0.1:4532 --panel --arm-tx
+fathom-stationd --radio Second --rigctld 127.0.0.1:4534 --listen 127.0.0.1:7331 --panel 127.0.0.1:7330 --arm-tx --follow Main
+```
+
+An app reaches a radio through the `--listen` address of its station. Every panel lists all the radios: what each one does, its dial, and a link to its panel. `fathom-stationd radios list` prints the same. Up to eight are remembered.
+
+**Only one transmits at a time.** A station asks for every key, and the first one gets it. The other app hears a `fault` that names the radio in the way, and the panel notes it. A station with `--arm-tx` always takes part, as `Radio` or under its `--name` when it has no `--radio`, so that none transmits without the others knowing.
+
+With `--tx-together` on both, two radios may transmit at once when
+
+- they are in different amateur bands, and both dials are known;
+- they have no `--shares NAME` in common, such as an antenna or an amplifier.
+
+A radio that transmits beside another one is not tuned to another band by an app. When somebody turns its knob into the band of the other one, the one that moved stops and its lease ends. The station reads the dial every half second, so that can take most of a second. `--tx-together` is not saved in a setup.
+
+**A station that is lost while it transmits blocks the others.** Nobody knows then whether its radio still does. The others may transmit again when
+
+- that station starts again with `--arm-tx` and its radio accepts the unkey; or
+- the operator looks at the radio and presses **I looked: it does not transmit** on a panel, or runs `fathom-stationd radios clear NAME`.
+
+The same goes for a radio whose file cannot be read. When the folder cannot be written, nothing is keyed.
+
+**Linked dials.** `--follow NAME` sets this radio to the dial and mode of that one. It never keys. It waits while this radio transmits or an app holds its transmitter, and stops as soon as this radio is tuned by itself, until **Follow** is pressed on its panel. A radio that follows cannot be followed.
+
+A station does not start under a name that is in use, or with a radio control address, serial port or rotator that the station of another radio uses. `--rigctld-port N` gives a second `--manage-rigctld` its own port.
+
+**What this cannot do.** It knows of keys that apps ask a station for on this computer, by this user. A microphone, a foot switch, a straight key, a program that keys by itself and a station on another computer go past it. It does not see a split that was set on the radio itself. Two transmitters near each other can damage a receiver or an amplifier: use a hardware interlock and band filters as well.
+
+From 1.25 the diagnostics report has `radios`, one for each: `name`, `this` for the radio of the station that reports, `state` (`off`, `quiet`, `receives`, `transmits` or `unsure`), the dial and mode, `armed`, `together`, `shares`, `follows`, `paused` with the reason, `decoders`, `decoded_ms`, and the loopback addresses `station` and `panel`. The report for support leaves out names and addresses. The files are in `radios` in the user's Fathom data folder, or in `--radios-dir DIR`; another program should read the report and not the files.
 
 ## Devices on your network
 

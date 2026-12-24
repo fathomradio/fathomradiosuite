@@ -147,7 +147,13 @@ impl Journal {
         }
     }
 
-    fn note(&mut self, at: Instant, kind: EventKind, peer: Option<SuitePeer>, name: &str) {
+    pub(crate) fn note(
+        &mut self,
+        at: Instant,
+        kind: EventKind,
+        peer: Option<SuitePeer>,
+        name: &str,
+    ) {
         self.events.truncate(KEEP - 1);
         self.events.push_front((
             at,

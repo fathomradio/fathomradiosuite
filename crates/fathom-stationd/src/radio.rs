@@ -459,6 +459,44 @@ impl Radio {
     }
 }
 
+/// The addresses and devices of the radio and the rotator in `config`. No two
+/// stations may use one of them at a time.
+pub(crate) fn uses(config: &Config) -> Vec<String> {
+    use fathom_rig::native::Port;
+    let tcp = |addr: &std::net::SocketAddr| Some(format!("the radio control at {addr}"));
+    let device = |path: &str| {
+        // One device can have several names.
+        let real = std::fs::canonicalize(path)
+            .map_or_else(|_| path.to_string(), |p| p.display().to_string());
+        (!path.is_empty()).then(|| format!("the port {real}"))
+    };
+    let mut uses: Vec<Option<String>> = match &config.rig.backend {
+        Backend::None => Vec::new(),
+        Backend::Rigctld { addr } | Backend::Kenwood { addr } | Backend::XmlRpc { addr } => {
+            vec![tcp(addr)]
+        }
+        Backend::ManagedRigctld(rigctld) => vec![
+            tcp(&std::net::SocketAddr::from((
+                std::net::Ipv4Addr::LOCALHOST,
+                rigctld.port,
+            ))),
+            device(&rigctld.device),
+            device(&rigctld.ptt_device),
+        ],
+        Backend::KenwoodSerial { path, .. } => vec![device(path)],
+        Backend::Hamlib(hamlib) => vec![device(&hamlib.port)],
+    };
+    match config.native.as_ref().map(|n| &n.port) {
+        Some(Port::Serial { path, .. }) => uses.push(device(&path.to_string_lossy())),
+        Some(Port::Bridge(addr)) => uses.push(tcp(addr)),
+        None => {}
+    }
+    if let Some(rotator) = &config.rotator {
+        uses.push(Some(format!("the rotator at {}", rotator.addr)));
+    }
+    uses.into_iter().flatten().collect()
+}
+
 /// [`Ptt`] adapter over the station radio. Used only when transmit is armed.
 pub struct RadioPtt {
     /// Shared with the server loop.

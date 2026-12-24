@@ -23,6 +23,7 @@ use fathom_ipc::StationReport;
 use crate::clock::ClockState;
 use crate::place::Exact;
 use crate::pointing::Wish;
+use crate::radios::{RadiosBoard, RadiosChange};
 use crate::tracking::Answer;
 
 /// How often the station hands over a new report.
@@ -50,6 +51,10 @@ pub(crate) struct Board {
     tx_stopped: AtomicBool,
     /// Where the receiver's position is read from, only when it is asked for.
     clock: OnceLock<Arc<Mutex<ClockState>>>,
+    /// The other radios of this computer.
+    radios: OnceLock<RadiosBoard>,
+    /// The operator pressed Follow again, or Pause.
+    follow: Mutex<Option<bool>>,
 }
 
 /// The position on the page. It is in no report.
@@ -108,7 +113,44 @@ enum Wants {
     Allow,
 }
 
+/// What the operator wants of one of the radios.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OfRadio {
+    #[serde(rename = "do")]
+    what: RadiosChange,
+    name: String,
+}
+
+/// What the operator wants of following another radio's dial.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Link {
+    #[serde(rename = "do")]
+    wants: Linked,
+}
+
+#[derive(PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Linked {
+    Follow,
+    Pause,
+}
+
 impl Board {
+    /// Let the page change the list of radios.
+    pub(crate) fn follow_radios(&self, radios: RadiosBoard) {
+        let _ = self.radios.set(radios);
+    }
+
+    /// Whether the operator wants to follow, when that was pressed.
+    pub(crate) fn take_follow(&self) -> Option<bool> {
+        self.follow
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
     /// Whether the operator stopped transmitting.
     pub(crate) fn tx_stopped(&self) -> bool {
         self.tx_stopped.load(Ordering::SeqCst)
@@ -318,6 +360,28 @@ fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Repl
             Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
         };
     }
+    if path == "/radios" {
+        return match serde_json::from_str::<OfRadio>(body) {
+            Ok(of) => {
+                let radios = shared.radios.get().ok_or("no other radios".to_string());
+                match radios.and_then(|r| r.change(&of.name, of.what)) {
+                    Ok(()) => ("204 No Content", text, String::new(), ""),
+                    Err(why) => ("409 Conflict", text, why, ""),
+                }
+            }
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
+    }
+    if path == "/follow" {
+        return match serde_json::from_str::<Link>(body) {
+            Ok(link) => {
+                *shared.follow.lock().unwrap_or_else(PoisonError::into_inner) =
+                    Some(link.wants == Linked::Follow);
+                ("204 No Content", text, String::new(), "")
+            }
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
+    }
     let left = if path == "/point" {
         serde_json::from_str(body).map(|press| leave(&shared.wishes, press))
     } else {
@@ -341,44 +405,46 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
     let host = field(head, "host").filter(|host| here(host, addr));
     let head_only = method == "HEAD";
     let text = "text/plain; charset=utf-8";
-    let (status, kind, body, extra) =
-        if let (Some(host), "POST", "/tracking" | "/transmit" | "/point" | "/position") =
-            (host, method, path)
-        {
-            take(head, path, sent, host, shared)
-        } else if host.is_none() {
-            (
-                "421 Misdirected Request",
-                text,
-                "Open the panel at its own address on this computer.\n".to_string(),
+    let (status, kind, body, extra) = if let (
+        Some(host),
+        "POST",
+        "/tracking" | "/transmit" | "/point" | "/position" | "/radios" | "/follow",
+    ) = (host, method, path)
+    {
+        take(head, path, sent, host, shared)
+    } else if host.is_none() {
+        (
+            "421 Misdirected Request",
+            text,
+            "Open the panel at its own address on this computer.\n".to_string(),
+            "",
+        )
+    } else if method != "GET" && !head_only {
+        (
+            "405 Method Not Allowed",
+            text,
+            "The panel only shows the station.\n".to_string(),
+            "Allow: GET, HEAD\r\n",
+        )
+    } else {
+        match path.split('?').next().unwrap_or_default() {
+            "/" => ("200 OK", "text/html; charset=utf-8", PAGE.into(), ""),
+            "/panel.js" => (
+                "200 OK",
+                "text/javascript; charset=utf-8",
+                SCRIPT.into(),
                 "",
-            )
-        } else if method != "GET" && !head_only {
-            (
-                "405 Method Not Allowed",
-                text,
-                "The panel only shows the station.\n".to_string(),
-                "Allow: GET, HEAD\r\n",
-            )
-        } else {
-            match path.split('?').next().unwrap_or_default() {
-                "/" => ("200 OK", "text/html; charset=utf-8", PAGE.into(), ""),
-                "/panel.js" => (
-                    "200 OK",
-                    "text/javascript; charset=utf-8",
-                    SCRIPT.into(),
-                    "",
-                ),
-                "/panel.css" => ("200 OK", "text/css; charset=utf-8", STYLE.into(), ""),
-                "/status.json" => json(status(shared), ""),
-                // For a support request: no device names, addresses or client ids.
-                "/report.json" => json(
-                    newest(shared).map(|(_, report)| report.redacted()),
-                    "Content-Disposition: attachment; filename=\"fathom-station-report.json\"\r\n",
-                ),
-                _ => ("404 Not Found", text, "Not found\n".to_string(), ""),
-            }
-        };
+            ),
+            "/panel.css" => ("200 OK", "text/css; charset=utf-8", STYLE.into(), ""),
+            "/status.json" => json(status(shared), ""),
+            // For a support request: no device names, addresses or client ids.
+            "/report.json" => json(
+                newest(shared).map(|(_, report)| report.redacted()),
+                "Content-Disposition: attachment; filename=\"fathom-station-report.json\"\r\n",
+            ),
+            _ => ("404 Not Found", text, "Not found\n".to_string(), ""),
+        }
+    };
     let head = format!(
         "HTTP/1.1 {status}\r\n\
          Content-Type: {kind}\r\n\

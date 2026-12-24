@@ -19,12 +19,14 @@
 
 mod arbiter;
 pub mod clock;
+mod follow;
 mod forward;
 mod journal;
 mod panel;
 pub mod place;
 mod pointing;
 mod radio;
+pub mod radios;
 mod rotator;
 mod serve;
 mod signal;
@@ -34,6 +36,7 @@ mod uplink;
 mod worker;
 
 pub use forward::ForwardTo;
+pub use radios::RadiosConfig;
 pub use rotator::RotatorConfig;
 pub use serve::{start, start_with, Running};
 
@@ -94,6 +97,9 @@ pub struct Config {
     /// Let paired devices on a private network see the station, and tune it
     /// when the operator allows one. `None` opens nothing.
     pub gateway: Option<fathom_gateway::Options>,
+    /// Take part in the radios of this computer, which do not transmit at the
+    /// same time unless the operator allows it. `None` knows no other radio.
+    pub radios: Option<RadiosConfig>,
 }
 
 /// Where the station's clock reference comes from.
@@ -141,6 +147,7 @@ impl Default for Config {
             rotator: None,
             uplink_vfo: "VFOB".into(),
             gateway: None,
+            radios: None,
         }
     }
 }

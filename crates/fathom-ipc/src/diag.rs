@@ -66,9 +66,10 @@ impl ApiVersion {
     /// 1.22 adds [`SuiteEvent::DecoderWanted`](crate::SuiteEvent::DecoderWanted).
     /// 1.23 adds the peer [`SuitePeer::Plugin`].
     /// 1.24 adds [`SuiteEvent::RadioKeyed`](crate::SuiteEvent::RadioKeyed).
+    /// 1.25 adds [`StationReport::radios`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 24,
+        minor: 25,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -324,6 +325,77 @@ pub struct StationReport {
     /// What changed lately, newest first. Absent before 1.21.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<StationEvent>,
+    /// The radios on this computer that share one operator, in the order
+    /// that the operator chose. Absent before 1.25 and when this station
+    /// joined none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub radios: Vec<RadioReport>,
+}
+
+/// What one of several radios does (station API 1.25).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RadioState {
+    /// Its station does not run.
+    #[default]
+    Off,
+    /// Its station runs. The radio does not answer.
+    Quiet,
+    /// It receives.
+    Receives,
+    /// It transmits for an app.
+    Transmits,
+    /// Its station ended while it transmitted. Nobody knows whether it still
+    /// does, so no other radio may transmit until the operator has looked.
+    Unsure,
+    /// Something a newer station knows.
+    #[serde(other)]
+    Other,
+}
+
+/// One of several radios on this computer (station API 1.25).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RadioReport {
+    /// What the operator calls it.
+    pub name: String,
+    /// It is the radio of the station that reports.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub this: bool,
+    /// What it does.
+    pub state: RadioState,
+    /// The dial. Zero when it is not known.
+    #[serde(default)]
+    pub freq_hz: u64,
+    /// The mode.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mode: String,
+    /// Its station may key it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub armed: bool,
+    /// It may transmit beside another one that may as well.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub together: bool,
+    /// The antennas, amplifiers and other things that it shares.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shares: Vec<String>,
+    /// The radio whose dial it follows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<String>,
+    /// Following waits, and why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paused: Option<String>,
+    /// How many decoders it has.
+    #[serde(default)]
+    pub decoders: usize,
+    /// How long ago one of them last read a message, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decoded_ms: Option<u64>,
+    /// Where apps reach its station. Loopback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub station: Option<std::net::SocketAddr>,
+    /// Where its panel is. Loopback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel: Option<std::net::SocketAddr>,
 }
 
 /// One decoder program or app that decodes (station API 1.21).
@@ -387,6 +459,8 @@ pub enum EventKind {
     TrackingBegan,
     /// It ended.
     TrackingEnded,
+    /// A key was refused or ended because of another radio.
+    RadioInTheWay,
     /// The antenna turns because the operator asked.
     AntennaTurns,
     /// It stopped.
@@ -578,6 +652,20 @@ impl StationReport {
                     ..e.clone()
                 })
                 .collect(),
+            radios: self
+                .radios
+                .iter()
+                .enumerate()
+                .map(|(n, r)| RadioReport {
+                    name: format!("radio-{}", n + 1),
+                    shares: r.shares.iter().map(|_| "(redacted)".into()).collect(),
+                    follows: r.follows.as_ref().map(|_| "(redacted)".into()),
+                    paused: r.paused.as_ref().map(|_| "(redacted)".into()),
+                    station: None,
+                    panel: None,
+                    ..r.clone()
+                })
+                .collect(),
             audio,
             setup: None,
             tx_stopped: false,
@@ -679,6 +767,13 @@ mod tests {
                 name: "n0call shack".into(),
                 ..SetupReport::default()
             }),
+            radios: vec![RadioReport {
+                name: "n0call second".into(),
+                shares: vec!["n0call tower".into()],
+                follows: Some("n0call main".into()),
+                panel: Some("127.0.0.1:7319".parse().unwrap()),
+                ..RadioReport::default()
+            }],
         }
     }
 
@@ -690,7 +785,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.24");
+        assert_eq!(current.to_string(), "1.25");
     }
 
     #[test]
