@@ -26,10 +26,10 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## Casting and secondary displays
 
-- [ ] **F016** Cast either the map or the roster to multiple displays. Discover, rescan, pair, select individually, stop all and optionally reconnect remembered targets.
-- [ ] **F017** Provide authenticated or explicitly trusted local display adapters for Cast, Roku, AirPlay and DLNA. Distinguish unsupported players and report preparation, connection errors, viewers and disconnects.
-- [ ] **F018** Publish optional HLS and MPEG-TS streams through the approved local gateway. Copy URLs, open playback, configure name, port and announcements, and stop publication on shutdown.
-- [ ] **F019** Preserve and restore window dimensions, support fixed 16:9 output, hardware or software encoding, 1–30 fps and software resolutions from 480p to 4K.
+- [ ] **F016** Cast either the map or the roster to multiple displays. Discover, rescan, pair, select individually, stop all and optionally reconnect remembered targets. Progress: FathomLogger shows the map, the spot list, both or nothing on each accepted screen, through the web browser of a TV, tablet or second monitor. One switch stops all, and remembered screens return by themselves. Open: finding a screen from the logger instead of opening the page there, real TVs.
+- [ ] **F017** Provide authenticated or explicitly trusted local display adapters for Cast, Roku, AirPlay and DLNA. Distinguish unsupported players and report preparation, connection errors, viewers and disconnects. Open: every adapter. Each needs a published protocol description, and a player to try it on.
+- [ ] **F018** Publish optional HLS and MPEG-TS streams through the approved local gateway. Copy URLs, open playback, configure name, port and announcements, and stop publication on shutdown. Open: all of it. It needs a video encoder with a license the suite can take.
+- [ ] **F019** Preserve and restore window dimensions, support fixed 16:9 output, hardware or software encoding, 1–30 fps and software resolutions from 480p to 4K. Progress: the page in FathomLogger fits itself to a screen from 480p to 4K and draws the map without pixels. Open: video.
 
 ## Station, radio and motion
 
