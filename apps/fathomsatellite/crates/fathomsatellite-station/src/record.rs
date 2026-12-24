@@ -6,6 +6,7 @@
 //! station transmits the file gets silence, so its times stay right and the
 //! operator's own voice stays out.
 
+use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::net::SocketAddr;
@@ -26,6 +27,10 @@ use crate::stamp;
 const SAFE_EVERY_S: u64 = 2;
 /// A longer hole than this is not filled: the source was away.
 const LONGEST_HOLE_S: u64 = 600;
+/// Sound is written this much later than it is heard, seconds. The station
+/// asks the radio only every half second whether it transmits, so what is
+/// held can still be silenced when the answer comes.
+const HELD_S: f64 = 1.5;
 /// What a source may run at, samples each second.
 const RATES: std::ops::RangeInclusive<u32> = 4_000..=192_000;
 
@@ -93,6 +98,8 @@ pub(crate) struct Notes {
 struct Shared {
     stop: AtomicBool,
     keyed: AtomicBool,
+    /// The radio says that it transmits, whoever keyed it.
+    radio_keyed: AtomicBool,
     stands: Mutex<Recorded>,
     /// Ends a read that waits for a quiet stream.
     closer: Mutex<Option<Box<dyn Fn() + Send>>>,
@@ -129,6 +136,10 @@ impl Recorder {
 
     pub(crate) fn keyed(&self, keyed: bool) {
         self.shared.keyed.store(keyed, Ordering::SeqCst);
+    }
+
+    pub(crate) fn radio_keyed(&self, keyed: bool) {
+        self.shared.radio_keyed.store(keyed, Ordering::SeqCst);
     }
 
     pub(crate) fn stands(&self) -> Recorded {
@@ -280,6 +291,8 @@ struct Tape<'a> {
     /// Only an FM receiver gives steady noise without a signal.
     listener: Option<Listener>,
     aside: bool,
+    /// What waits to be written, and whether it is to be silence.
+    held: VecDeque<(f32, bool)>,
     shared: &'a Shared,
     muted: u64,
     lost: u64,
@@ -317,6 +330,7 @@ impl<'a> Tape<'a> {
                 .then(|| Listener::new(notes.sample_rate))
                 .flatten(),
             aside: wanted.noise_aside,
+            held: VecDeque::new(),
             notes,
             mute: wanted.mute_keyed,
             shared,
@@ -329,16 +343,55 @@ impl<'a> Tape<'a> {
     }
 
     fn sound(&mut self, values: &[f32]) -> Result<(), String> {
-        if self.mute && self.shared.keyed.load(Ordering::SeqCst) {
-            self.muted += values.len() as u64;
-            self.skip();
-            self.put(std::iter::repeat_n(0.0, values.len()))
-        } else {
-            if let Some(listener) = &mut self.listener {
-                listener.hear(values);
-            }
-            self.put(values.iter().copied())
+        let by_hand = self.mute && self.shared.radio_keyed.load(Ordering::SeqCst);
+        if by_hand {
+            // It began before the answer came.
+            self.held.iter_mut().for_each(|(_, silent)| *silent = true);
         }
+        let silent = by_hand || self.mute && self.shared.keyed.load(Ordering::SeqCst);
+        self.held.extend(values.iter().map(|v| (*v, silent)));
+        let keep = if self.mute {
+            (HELD_S * f64::from(self.notes.sample_rate)) as usize
+        } else {
+            0
+        };
+        self.write(keep)?;
+        self.tell();
+        Ok(())
+    }
+
+    /// How long it is by now, with what still waits.
+    fn tell(&self) {
+        let rate = f64::from(self.notes.sample_rate);
+        let silent = self.held.iter().filter(|(_, silent)| *silent).count();
+        let mut stands = lock(&self.shared.stands);
+        stands.seconds = (self.wav.samples + self.held.len() as u64) as f64 / rate;
+        stands.muted_s = (self.muted + silent as u64) as f64 / rate;
+        stands.lost_s = self.lost as f64 / rate;
+    }
+
+    /// Write all but the newest `keep` samples that wait.
+    fn write(&mut self, keep: usize) -> Result<(), String> {
+        while self.held.len() > keep {
+            let silent = self.held[0].1;
+            let n = self.held.len() - keep;
+            let n = self
+                .held
+                .iter()
+                .take(n)
+                .take_while(|(_, s)| *s == silent)
+                .count();
+            let mut run: Vec<f32> = self.held.drain(..n).map(|(v, _)| v).collect();
+            if silent {
+                self.muted += n as u64;
+                self.skip();
+                run.fill(0.0);
+            } else if let Some(listener) = &mut self.listener {
+                listener.hear(&run);
+            }
+            self.put(run.into_iter())?;
+        }
+        Ok(())
     }
 
     fn skip(&mut self) {
@@ -351,6 +404,7 @@ impl<'a> Tape<'a> {
         if samples == 0 {
             return Ok(());
         }
+        self.write(0)?;
         self.skip();
         let n = samples.min(LONGEST_HOLE_S * u64::from(self.notes.sample_rate));
         self.lost += n;
@@ -365,11 +419,7 @@ impl<'a> Tape<'a> {
             self.saved = Instant::now();
             self.wav.save().map_err(full)?;
         }
-        let rate = f64::from(self.notes.sample_rate);
-        let mut stands = lock(&self.shared.stands);
-        stands.seconds = self.wav.samples as f64 / rate;
-        stands.muted_s = self.muted as f64 / rate;
-        stands.lost_s = self.lost as f64 / rate;
+        self.tell();
         Ok(())
     }
 
@@ -378,6 +428,7 @@ impl<'a> Tape<'a> {
     }
 
     fn end(mut self) -> Result<(), String> {
+        self.write(0)?;
         self.wav
             .save()
             .map_err(|e| format!("The end of the recording could not be written: {e}."))?;
@@ -623,6 +674,57 @@ mod tests {
         assert_eq!(done.file, "ISS-ZARYA-20080921T230000Z-2.wav");
         assert!(done.error.contains("the radio is off"), "{}", done.error);
         assert_eq!(samples(&dir.join(&done.file)).len(), 800);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_key_at_the_radio_is_silenced_although_the_news_is_late() {
+        let dir = folder("late");
+        let shared = Shared::default();
+        let mut wanted = Recording {
+            folder: dir.clone(),
+            source: Source::Input(None),
+            mute_keyed: true,
+            decoder: String::new(),
+            noise_aside: false,
+        };
+        let notes = || Notes {
+            sample_rate: 8_000,
+            ..notes()
+        };
+        let second = [0.5; 8_000];
+        let keyed = |on| shared.radio_keyed.store(on, Ordering::SeqCst);
+        let loud = |file: &str| {
+            let sound = samples(&dir.join(file));
+            let loud = sound.iter().filter(|s| **s != 0).count();
+            (sound.len(), sound.iter().position(|s| *s == 0), loud)
+        };
+        let mut tape = Tape::begin(&wanted, notes(), 0.0, &shared).unwrap();
+        for _ in 0..3 {
+            tape.sound(&second).unwrap();
+        }
+        // The operator began to speak in the third second.
+        keyed(true);
+        tape.sound(&second).unwrap();
+        keyed(false);
+        tape.sound(&second).unwrap();
+        // What waits is in the length, although it is not in the file yet.
+        let stands = lock(&shared.stands).clone();
+        assert_eq!((stands.seconds, stands.muted_s), (5.0, 2.5));
+        tape.end().unwrap();
+        let stands = lock(&shared.stands).clone();
+        assert_eq!((stands.seconds, stands.muted_s), (5.0, 2.5));
+        assert_eq!(loud(&stands.file), (40_000, Some(12_000), 20_000));
+
+        // Someone who wants to keep it has nothing held back.
+        wanted.mute_keyed = false;
+        keyed(true);
+        let mut tape = Tape::begin(&wanted, notes(), 60.0, &shared).unwrap();
+        tape.sound(&second).unwrap();
+        assert!(tape.held.is_empty());
+        tape.end().unwrap();
+        let file = lock(&shared.stands).file.clone();
+        assert_eq!(loud(&file), (8_000, None, 8_000));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

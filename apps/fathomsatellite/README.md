@@ -224,7 +224,7 @@ An uplink is offered only for a confirmed transmitter of the amateur service. Th
 
 **Record what is received** writes a WAV file from the rise until following ends. The sound comes from the input that carries your receiver, or from FathomSDR's receive stream (`--stream` names another address than `127.0.0.1:7312`). It never opens an output, and a recording that fails does not stop the pass.
 
-- While the station transmits, the file gets silence. A key that you press at the radio itself is not seen, so a receiver that plays your own voice then is recorded.
+- While the station transmits, the file gets silence. A key that you press at the radio itself counts too when the station is started with `--arm-tx` and reaches the radio through `rigctld`. It asks the radio every half second, so the file gets silence from up to 1.5 seconds before. A station that only receives never asks, and then a receiver that plays your own voice is recorded.
 - Sound that never arrived is silence too, so the times in the file stay right.
 - A small JSON file beside it says which satellite it was, when it began, the frequency, the mode, what reads the signal, and how much is silent. It holds no location or callsign.
 - After a pass in FM the app says when the recording holds nothing but the receiver's steady noise, and the JSON file says so too. It can put such a recording into `noise-only` beside the others if you choose that. Nothing is deleted. A weak signal, a squelch or a change of volume counts as something, so a doubtful recording stays where it is. This was tried with made-up noise and signals only, so listen before you delete one.

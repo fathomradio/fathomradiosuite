@@ -281,6 +281,7 @@ impl Follower {
             }),
             stale: true,
             keyed: false,
+            radio_keyed: false,
             tape: None,
             told: None,
             plan,
@@ -328,6 +329,8 @@ struct Run {
     stale: bool,
     /// The station transmits.
     keyed: bool,
+    /// The radio says that it transmits, whoever keyed it.
+    radio_keyed: bool,
     tape: Option<Recorder>,
     /// When FathomDigital was last told which mode reads this.
     told: Option<Instant>,
@@ -640,6 +643,13 @@ impl Run {
             }
             SuiteEvent::PttState { keyed, .. } => self.key(keyed),
             SuiteEvent::PttReleased { .. } => self.key(false),
+            SuiteEvent::RadioKeyed { on } => {
+                self.radio_keyed = on;
+                if let Some(tape) = &self.tape {
+                    tape.radio_keyed(on);
+                }
+                Said::Nothing
+            }
             SuiteEvent::RigState { snapshot } if self.request.receive.is_some() => {
                 self.hear_uplink(&snapshot);
                 let turned = self.dial.seen(snapshot.freq_hz);
@@ -686,6 +696,7 @@ impl Run {
         };
         let tape = Recorder::start(wanted, notes, utc);
         tape.keyed(self.keyed);
+        tape.radio_keyed(self.radio_keyed);
         self.tape = Some(tape);
         self.tell(session, "started", utc, "Recording");
     }

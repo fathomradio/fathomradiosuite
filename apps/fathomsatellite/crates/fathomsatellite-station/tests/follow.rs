@@ -694,3 +694,65 @@ fn a_pass_is_recorded_from_its_rise_and_the_history_is_told() {
     assert_eq!(told[1].0, "stopped");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_key_pressed_at_the_radio_silences_the_recording() {
+    let dir = std::env::temp_dir().join(format!("fsat-hand-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let offer = StreamOffer::new(Payload::Audio, 8_000);
+    let sound = StreamServer::bind("127.0.0.1:0".parse().unwrap(), vec![offer]).unwrap();
+    let shack = shack_that(-1.0, true);
+    let record = Some(Recording {
+        folder: dir.clone(),
+        source: Source::Stream(sound.local_addr()),
+        mute_keyed: true,
+        decoder: "voice".into(),
+        noise_aside: false,
+    });
+    shack.follower.follow(Plan { record, ..plan() }).unwrap();
+    answer(&shack, "allow");
+    assert!(sound.wait_for_clients(1, Duration::from_secs(10)));
+    let mut sent = 0;
+    let mut hear = |what: &str, done: &dyn Fn(f64, f64) -> bool| {
+        until(what, || {
+            sound
+                .publish(Block {
+                    epoch: 1,
+                    start_sample: sent,
+                    center_hz: None,
+                    utc_ns: None,
+                    gain_db: None,
+                    clipped: 0,
+                    discontinuity: false,
+                    payload: Payload::Audio,
+                    values: vec![0.25; 400],
+                })
+                .unwrap();
+            sent += 400;
+            std::thread::sleep(Duration::from_millis(40));
+            let recording = shack.follower.view().recording.unwrap_or_default();
+            done(recording.seconds, recording.muted_s)
+        });
+        shack.follower.view().recording.unwrap().muted_s
+    };
+    assert_eq!(hear("it is recorded", &|s, _| s > 2.5), 0.0);
+    shack.radio.state().hand_keyed = true;
+    hear("the key is seen", &|_, muted| muted > 1.0);
+    shack.radio.state().hand_keyed = false;
+    // Loud again: a second passes in which no more silence is added.
+    let since = std::cell::Cell::new((0.0, -1.0));
+    let last = hear("the key is up", &|s, muted| {
+        if since.get().1 != muted {
+            since.set((s, muted));
+        }
+        s - since.get().0 > 1.0
+    });
+    shack.follower.stop();
+    over(&shack);
+    let done = shack.follower.view().recording.unwrap();
+    assert!((done.muted_s - last).abs() < 0.01, "{done:?}");
+    // One second is left from before the key and one from after it.
+    assert!(done.error.is_empty() && done.seconds > done.muted_s + 1.9);
+    assert!(done.muted_s > 1.5, "{done:?}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
