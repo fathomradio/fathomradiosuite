@@ -118,6 +118,7 @@ export function preview(): Backend {
       tell({ type: "started", text: order.text, seconds: 4, through: "nothing, this is a preview" })
       sending = setTimeout(() => tell({ type: "ended", outcome: "sent", why: null, keyed: true }), 4000)
     },
+    rehearse: async (_mode, rgb) => rgb,
     async stopSending() {
       clearTimeout(sending)
       tell({ type: "ended", outcome: "stopped", why: null, keyed: true })

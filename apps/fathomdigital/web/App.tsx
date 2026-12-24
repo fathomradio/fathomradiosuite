@@ -10,7 +10,7 @@ import type { Heard } from "./api.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { isBpsk, widthOf, DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, hasOwnSound, ownSound, whyNotSend, type Settings } from "./settings.ts"
+import { isBpsk, widthOf, DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
@@ -22,6 +22,7 @@ import type { TimeSecond } from "./timesignal.ts"
 import { ChartPanel } from "./ChartPanel.tsx"
 import { FaxPlan } from "./FaxPlan.tsx"
 import { isOpen as isComing, readCharts, saveCharts, takeChart, type Chart } from "./charts.ts"
+import { CardPanel } from "./CardPanel.tsx"
 import { PicturePanel } from "./PicturePanel.tsx"
 import { isOpen, readShots, saveShots, takePicture, type Shot } from "./shots.ts"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
@@ -38,6 +39,8 @@ const reduce = (state: Decodes, act: Heard | { type: "clear" } | { type: "old"; 
     ? sent(state, Math.floor((Date.now() + act.order.clock_ms) / period.ms) * period.ms, center_hz - period.widthHz / 2, mode, act.text)
     : sent(state, Date.now(), center_hz, mode, act.text)
 }
+
+const isPicture = (order: Order | null) => order !== null && (order.picture !== undefined || order.mode === "tune")
 
 const NO_TONES: { hz: number; name: string }[] = []
 const FAX_TONES = [{ hz: 1500, name: "Black" }, { hz: 2300, name: "White" }]
@@ -143,6 +146,8 @@ export function App({ backend }: { backend: Backend }) {
   const feed = useRef<Feed | null>(null)
   const [progress, setProgress] = useState<Progress>(null)
   const ordered = useRef<Order | null>(null)
+  /** Pictures are being written, not looked at. */
+  const [cards, setCards] = useState(false)
 
   const change = (next: Partial<Settings>) => setSettings((old) => {
     const all = changed(old, next)
@@ -210,10 +215,11 @@ export function App({ backend }: { backend: Backend }) {
         if (news.type === "waiting") return setProgress({ startsAt: news.starts_ms })
         if (news.type === "started") {
           setProgress({ seconds: news.seconds, endsAt: Date.now() + 1000 * news.seconds, through: news.through })
-          if (ordered.current) dispatch({ type: "sent", order: ordered.current, text: news.text })
+          if (ordered.current && !isPicture(ordered.current)) dispatch({ type: "sent", order: ordered.current, text: news.text })
           return
         }
         setProgress(null)
+        ordered.current = null
         const why = { sent: null, stopped: news.keyed ? "Sending was stopped before the end" : null, station: "The station ended the transmission", watchdog: "The watchdog ended the transmission", failed: `Not sent: ${news.why}` }[news.outcome]
         if (why) setProblem(news.outcome === "failed" && news.keyed ? `Sending failed: ${news.why}` : why)
       }),
@@ -319,6 +325,16 @@ export function App({ backend }: { backend: Backend }) {
       }
     },
   }))
+  const sendPicture = (order: Order | null) => {
+    if (order && !progress && file === null && !whyNotPicture(settings, 0)) sender.send(order).catch((e) => setProblem(String(e)))
+  }
+  // A picture or a tone belongs to the mode it was sent from.
+  useEffect(() => {
+    if (!pictures) return
+    return () => {
+      if (isPicture(ordered.current)) backend.stopSending().catch(() => {})
+    }
+  }, [backend, pictures])
   const record = async () => {
     setNote(null)
     try {
@@ -467,7 +483,14 @@ export function App({ backend }: { backend: Backend }) {
           feed={feed} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} tones={pictures ? tonesOf(shots) : fax ? FAX_TONES : NO_TONES} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
           onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
         />
-        {pictures && <PicturePanel shots={shots} onSave={savePicture} onDelete={(key) => setShots((all) => all.filter((s) => s.key !== key))} />}
+        {pictures && !cards && <PicturePanel shots={shots} onSave={savePicture} onDelete={(key) => setShots((all) => all.filter((s) => s.key !== key))} onCards={() => setCards(true)} />}
+        {pictures && cards && (
+          <CardPanel
+            backend={backend} shots={shots} dialHz={radio?.connected && !radio.stale ? radio.hz : null} progress={progress} now={now} onBack={() => setCards(false)}
+            whyNot={(seconds) => (file === null ? whyNotPicture(settings, seconds) : "A recording is playing, so sending is off")}
+            onSend={(format, rgb, words) => sendPicture(pictureOrder(settings, format, words, rgb))} onTune={() => sendPicture(pictureOrder(settings, "tune", "Tune tone"))}
+          />
+        )}
         {time && <TimePanel second={second} live={file === null && settings.source !== "test"} clockMs={clockMs} onClock={moveClock} radio={settings.radio && radio?.connected && !radio.stale ? radio : null} running={settings.running || file !== null} backend={backend} onForget={() => setSecond(null)} />}
         {fax && (
           <ChartPanel
@@ -485,7 +508,7 @@ export function App({ backend }: { backend: Backend }) {
         {!pictures && !time && !fax && <DecodeColumn decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
       </main>
       <Composer
-        backend={sender} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
+        backend={sender} pictures={pictures} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
         periods={periods ? { turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
         progress={progress} now={now} onProblem={setProblem}
       />

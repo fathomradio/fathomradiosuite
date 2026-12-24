@@ -16,14 +16,22 @@ use fathomdigital_modes::ft::{FtEncoder, FtMode};
 use fathomdigital_modes::ft_mode;
 use fathomdigital_modes::psk::PskEncoder;
 use fathomdigital_modes::rtty::RttyEncoder;
+use fathomdigital_modes::sstv::SstvMode;
 /// Where the station of this computer listens.
 pub use fathomdigital_rig::default_addr as station_addr;
 use fathomdigital_rig::{install_tx_release, transmit_switch, Link, RigLink};
 use serde::{Deserialize, Serialize};
 
+use crate::pictures;
 use crate::receive::{now_ms, Keyboard, MAX_CLOCK_MS};
 use crate::transmit::{transmit, Card, Outcome, Playback, Silent, Timing};
 use crate::turn::{self, Turn};
+
+/// The mode of an [`Order`] that is only a tone, to set the level or the tuner by.
+pub const TUNE: &str = "tune";
+const TUNE_HZ: f64 = 1_900.0;
+/// With the time to key and unkey it stays below 30 seconds.
+const TUNE_S: f64 = 29.0;
 
 /// Longest transmission that can be asked for.
 pub const MAX_TX_S: u64 = 600;
@@ -61,6 +69,10 @@ pub struct Order {
     pub output: Output,
     /// Keyed only when no station runs.
     pub rigctld: Option<SocketAddr>,
+    /// For a picture mode: red, green and blue of every pixel in base64, in
+    /// the size of the mode. `text` then only says what is on it.
+    #[serde(default)]
+    pub picture: Option<String>,
     /// A longer message is refused, not cut.
     pub max_tx_s: u64,
 }
@@ -106,6 +118,13 @@ fn encode(order: &Order, rate: SampleRate) -> Result<Vec<f32>, String> {
     if order.text.trim().is_empty() {
         return Err("there is nothing to send".into());
     }
+    if order.mode == TUNE {
+        return Ok(tone(rate));
+    }
+    if let Some(mode) = SstvMode::named(&order.mode) {
+        let rgb = order.picture.as_deref().ok_or("there is no picture")?;
+        return pictures::audio(mode, rgb, rate);
+    }
     if let Some(mode) = ft_mode(&order.mode) {
         let center = order.center_hz.unwrap_or(1_500.0);
         if !(100.0..=3_900.0).contains(&center) {
@@ -125,6 +144,19 @@ fn encode(order: &Order, rate: SampleRate) -> Result<Vec<f32>, String> {
         .encode(&order.text, rate, &mut pcm)
         .map_err(|e| e.to_string())?;
     Ok(pcm)
+}
+
+fn tone(rate: SampleRate) -> Vec<f32> {
+    let hz = f64::from(rate.hz());
+    let count = (TUNE_S * hz) as usize;
+    // Without a click at either end.
+    let edge = hz / 100.0;
+    (0..count)
+        .map(|n| {
+            let soft = (n.min(count - n) as f64 / edge).min(1.0);
+            (0.8 * soft * (std::f64::consts::TAU * TUNE_HZ * n as f64 / hz).sin()) as f32
+        })
+        .collect()
 }
 
 /// Send `order` and wait for its end. `news` hears how it goes until then.
@@ -323,6 +355,66 @@ mod tests {
         assert_eq!(next(&news), end);
         assert!(!fake.is_keyed());
         assert_eq!(keys(&fake), 1);
+    }
+
+    #[test]
+    fn a_picture_keys_once_and_a_stop_unkeys() {
+        let (station, fake) = station(false);
+        let (w, h) = SstvMode::Robot36.size();
+        let mut order = Order {
+            mode: "robot-36".into(),
+            picture: Some(crate::base64::encode(&vec![90; w * h * 3])),
+            max_tx_s: 60,
+            ..order("Robot 36: CQ N0CALL")
+        };
+        let (sender, news) = ask(order.clone(), &station);
+        let Sending::Started { seconds, .. } = next(&news) else {
+            panic!("not started");
+        };
+        assert!((36.0..39.0).contains(&seconds), "{seconds}");
+        sender.stop();
+        assert!(matches!(
+            next(&news),
+            Sending::Ended {
+                outcome: Ending::Stopped,
+                keyed: true,
+                ..
+            }
+        ));
+        assert!(!fake.is_keyed());
+        assert_eq!(keys(&fake), 1);
+        // Too long, of another size, or none at all: nothing is keyed.
+        for (limit, picture, words) in [
+            (30, order.picture.clone(), "the limit is 30 s"),
+            (60, Some("AAAA".into()), "320 by 240"),
+            (60, Some("?".into()), "not whole"),
+            (60, None, "no picture"),
+        ] {
+            order.max_tx_s = limit;
+            order.picture = picture;
+            let (_sender, news) = ask(order.clone(), &station);
+            let Sending::Ended {
+                outcome: Ending::Failed,
+                why: Some(why),
+                keyed: false,
+            } = next(&news)
+            else {
+                panic!("sent");
+            };
+            assert!(why.contains(words), "{why}");
+        }
+        assert_eq!(keys(&fake), 1);
+    }
+
+    #[test]
+    fn the_tune_tone_is_1900_hz_and_below_30_seconds() {
+        let mut order = order("Tune tone");
+        order.mode = TUNE.into();
+        let rate = SampleRate::HZ_12K;
+        let pcm = encode(&order, rate).unwrap();
+        assert!(Timing::default().keyed(pcm.len(), rate) <= Duration::from_secs(30));
+        let ups = pcm.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+        assert!((ups as f64 / TUNE_S - TUNE_HZ).abs() < 0.2, "{ups}");
     }
 
     #[test]

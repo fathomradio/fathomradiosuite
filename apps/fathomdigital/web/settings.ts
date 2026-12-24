@@ -311,13 +311,24 @@ export function whyNotSend(s: Settings, text: string): string | null {
   if (s.mode === "pocsag") return "Pages are only received"
   if (s.mode === "wwv") return "Time signals are only received"
   if (s.mode === "wefax") return "Weather charts are only received"
-  if (s.mode === "sstv") return "Pictures are only received so far"
+  if (s.mode === "sstv") return "Pictures are sent with Send a picture"
   if (isPacket(s.mode)) return "Packets are only received here. Messages are sent under Mail"
   if (!isOne(s.mode) && !isPeriods(s.mode)) return "To send, choose one mode or pick a signal"
   if (s.running && s.source === "test") return "Test signals are on, so sending is off"
   if (!s.output) return "To send, choose a sound output in Settings"
   return text.trim() ? null : "Nothing to send"
 }
+
+/** Why a picture or a tone of so many seconds cannot be sent now, or null. */
+export function whyNotPicture(s: Settings, seconds: number): string | null {
+  if (s.running && s.source === "test") return "Test signals are on, so sending is off"
+  if (!s.output) return "To send, choose a sound output in Settings"
+  return seconds > s.maxTxS ? `This takes ${Math.round(seconds)} s, and the longest message in Settings is ${s.maxTxS} s` : null
+}
+
+/** A picture with what is on it, or the tone for tuning. */
+export const pictureOrder = (s: Settings, mode: string, text: string, picture?: string): Order | null =>
+  s.output && { text, mode, ...(picture !== undefined && { picture }), center_hz: 1900, reverse: false, turn: "next", clock_ms: 0, output: s.output, rigctld: s.rigctld?.replace("localhost", "127.0.0.1") ?? null, max_tx_s: s.maxTxS }
 
 export const orderOf = (s: Settings, text: string, clockMs = 0): Order | null =>
   whyNotSend(s, text) || !s.output

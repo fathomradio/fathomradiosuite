@@ -185,6 +185,7 @@ fn send_period(
             name => compose::Output::Device { name: name.into() },
         },
         rigctld: options.rigctld,
+        picture: None,
         max_tx_s: options.max_tx.as_secs(),
     };
     let capture = file.map(|file| Capture::open(&file, "tx")).transpose()?;

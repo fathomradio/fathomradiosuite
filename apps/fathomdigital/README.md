@@ -150,6 +150,10 @@ cargo run -p fathomdigital-cli -- picture test.wav --mode robot-36
 
 In the window, choose **SSTV**. A picture is painted as it comes, and the newest twelve are kept. Lightness, contrast, sharpness, specks and inversion change only what is shown, saved and copied. The picture that came stays as it was.
 
+**Send a picture** opens cards for a CQ, a reply, a report and a 73. A card has a colour or an image behind it, and text, images and the newest received picture on it. Fields such as `{call}` and `{report}` are filled in, and empty ones are left out. **Try it** shows how the picture comes out of a weak signal, without sending. **Send picture** keys the radio once, for this one picture, and **Stop sending** or Escape ends it at once. **Tune tone** sends 1900 Hz for less than 30 seconds.
+
+Nothing repeats and nothing sends by itself. Most formats take longer than the 60 seconds that a transmission may last at first, so raise **Longest message** in Settings. A station also has a limit of its own, usually 120 seconds, and refuses a longer picture before keying.
+
 ### Weather fax
 
 `decode` and `listen` take `--mode wefax` for the weather charts that meteorological services send on HF. It is written from the WMO Manual on the Global Telecommunication System, No. 386, part III. A chart starts by itself at its start tone or its phasing lines, and ends at its stop tone. Tune in upper sideband 1.9 kHz below the published frequency.

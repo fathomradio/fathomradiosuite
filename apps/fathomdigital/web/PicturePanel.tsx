@@ -23,11 +23,12 @@ async function png(shot: Shot, rgba: Shot["rgba"]): Promise<Blob> {
 }
 
 /** The picture that is coming in, or one of the newest that did. */
-export function PicturePanel({ shots, onSave, onDelete }: {
+export function PicturePanel({ shots, onSave, onDelete, onCards }: {
   /** Oldest first. */
   shots: Shot[]
   onSave: (name: string, png: Blob) => void
   onDelete: (key: number) => void
+  onCards: () => void
 }) {
   /** Null follows the newest. */
   const [picked, setPicked] = useState<number | null>(null)
@@ -50,6 +51,7 @@ export function PicturePanel({ shots, onSave, onDelete }: {
         <p className="text-ink">No pictures yet.</p>
         <p>Any slow-scan picture shows here as it comes: Martin, Scottie, Robot, PD, Pasokon and SC2-180. Tune so that the lowest tone, the sync pulse, is at the first mark on the waterfall. A picture up to 1 kHz off is found too.</p>
         <p>One whose beginning you missed is found after a few seconds.</p>
+        <Button size="sm" variant="outline" className="self-start" onClick={onCards}>Send a picture</Button>
       </section>
     )
   }
@@ -90,6 +92,7 @@ export function PicturePanel({ shots, onSave, onDelete }: {
           setPicked(null)
           onDelete(shown.key)
         }}>Delete</Button>
+        <Button size="sm" variant="ghost" onClick={onCards}>Send a picture</Button>
         <span role="status" className="text-muted">{said}</span>
         {picked !== null && shots.at(-1) !== shown && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setPicked(null)}>{isOpen(shots.at(-1)!) ? "Show the one coming in" : "Show the newest"}</Button>}
       </div>

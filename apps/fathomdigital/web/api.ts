@@ -110,6 +110,8 @@ export type Order = {
   clock_ms: number
   output: { kind: "default" } | { kind: "device"; name: string }
   rigctld: string | null
+  /** For slow-scan pictures: red, green and blue in base64. */
+  picture?: string
   max_tx_s: number
 }
 
@@ -196,6 +198,8 @@ export interface Backend {
   fillMacro(name: string, given: Record<string, string>): Promise<string>
   /** The usual FT8 or FT4 answer to a message, or a CQ. Only text. */
   periodText(heard: { text: string; snrDb: number } | null): Promise<{ to: string; text: string }>
+  /** What a receiver makes of a picture through noise. Nothing is sent. */
+  rehearse(mode: string, rgb: string): Promise<string>
   /** An ICS 213 general message as text. */
   formText(fields: Record<string, string>): Promise<string>
   mail(ask: MailAsk): Promise<void>
@@ -236,6 +240,7 @@ export async function connect(): Promise<Backend> {
     macros: (change) => invoke("macros", { change }),
     fillMacro: (name, given) => invoke("fill_macro", { name, given }),
     periodText: (heard) => invoke("period_text", { heard: heard?.text ?? null, snrDb: heard?.snrDb ?? null }),
+    rehearse: (mode, rgb) => invoke("rehearse", { mode, rgb }),
     formText: (fields) => invoke("form_text", { fields }),
     mail: (ask) => invoke("mail", { ask }),
     transfers: (ask) => invoke("transfers", { ask }),

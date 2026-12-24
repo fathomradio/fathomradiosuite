@@ -10,8 +10,10 @@ const CONTACT = [["call", "Call"], ["report", "Report"], ["name", "Name"], ["gri
 const STATION = [["mycall", "My callsign"], ["mygrid", "My grid"], ["myname", "My name"]] as const
 
 /** The row at the bottom. Its Send button is the only thing in the window that sends text. */
-export function Composer({ backend, whyNot, orderOf, periods, progress, now, onProblem }: {
+export function Composer({ backend, pictures, whyNot, orderOf, periods, progress, now, onProblem }: {
   backend: Backend
+  /** Pictures have their own panel, so only the saved texts are here. */
+  pictures: boolean
   whyNot: (text: string) => string | null
   orderOf: (text: string) => Order | null
   /** For FT8 and FT4: the periods to send in, and a message to start from. */
@@ -72,7 +74,7 @@ export function Composer({ backend, whyNot, orderOf, periods, progress, now, onP
   const through = progress && progress !== "asking" && "through" in progress ? progress.through : undefined
   return (
     <section aria-label="Send" className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-4 py-1">
-      {periods ? (
+      {pictures ? null : periods ? (
         <>
           <Button size="sm" variant="ghost" title="Write a CQ" onClick={periods.onCq}>CQ</Button>
           <select aria-label="Periods to send in" className={cn(FIELD, "w-36")} value={periods.turn} onChange={(e) => periods.onTurn(e.target.value as Turn)}>
@@ -97,8 +99,8 @@ export function Composer({ backend, whyNot, orderOf, periods, progress, now, onP
       </>
       )}
       <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Messages</Button>
-      {!periods && <Button size="sm" variant="ghost" title="ICS 213 general message" onClick={() => setForm(true)}>Form</Button>}
-      <div className="flex min-w-80 flex-1 items-center gap-2">
+      {!periods && !pictures && <Button size="sm" variant="ghost" title="ICS 213 general message" onClick={() => setForm(true)}>Form</Button>}
+      {pictures ? <p className="text-xs text-muted">Your callsign and grid for the cards are here.</p> : <div className="flex min-w-80 flex-1 items-center gap-2">
       <textarea
         ref={box} rows={1} aria-label="Text to send" placeholder={periods ? "Click a message to answer it" : "Text to send"} maxLength={2000} spellCheck={false}
         className={cn(FIELD, "min-w-0 flex-1 resize-none py-2 font-mono", text.includes("\n") ? "h-28" : "h-10")} value={text}
@@ -118,7 +120,7 @@ export function Composer({ backend, whyNot, orderOf, periods, progress, now, onP
       ) : (
         <Button disabled={why !== null} title={why ?? (periods ? "Ctrl+Enter. Keys the radio once, in the next period that suits." : "Ctrl+Enter. Keys the radio.")} onClick={send}>Send</Button>
       )}
-      </div>
+      </div>}
       {form && (
         <Layer title="General message, ICS 213" onClose={() => setForm(false)}>
           <FormPanel backend={backend} from={macros.station.mycall ?? ""} onText={(filled) => { setText(filled); setForm(false) }} />

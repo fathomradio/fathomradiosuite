@@ -292,6 +292,12 @@ fn period_text(heard: Option<String>, snr_db: Option<f32>) -> Result<Reply, Stri
     }
 }
 
+/// What a receiver makes of a picture through noise. Nothing is sent.
+#[tauri::command(async)]
+fn rehearse(mode: String, rgb: String) -> Result<String, String> {
+    fathomdigital_server::pictures::rehearse(&mode, &rgb)
+}
+
 /// An ICS 213 general message as text, from its fields and `message`.
 #[tauri::command(async)]
 fn form_text(fields: BTreeMap<String, String>) -> Result<String, String> {
@@ -375,6 +381,7 @@ fn main() {
             fill_macro,
             period_text,
             form_text,
+            rehearse,
             mail,
             listen,
             input_gain,
