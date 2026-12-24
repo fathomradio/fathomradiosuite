@@ -174,6 +174,8 @@ export type RadioView = {
   stale: boolean
   /** Why there is no radio, or why the last order was not carried out. */
   why: string | null
+  /** What another app follows now, and the mode that reads it. */
+  wanted: { id: string; mode: string; target: string } | null
 }
 
 export interface Contact {

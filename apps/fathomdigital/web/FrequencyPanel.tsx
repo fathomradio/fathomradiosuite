@@ -36,6 +36,12 @@ export function FrequencyPanel({ backend, radio, plan, onPlan, settings, onSetti
         Show and tune the radio of this computer’s station
       </label>
       {settings.radio && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={settings.followPass} onChange={(e) => onSettings({ followPass: e.target.checked })} />
+          Listen in the right mode while FathomSatellite follows a pass, and go back afterwards
+        </label>
+      )}
+      {settings.radio && (
         <section aria-label="Radio" className="flex flex-col gap-3 rounded border border-line p-3">
           <p className="flex flex-wrap items-baseline gap-3" role="status">
             <span className="font-mono text-xl">{radio?.hz ? dialText(radio.hz) : "–"}</span>

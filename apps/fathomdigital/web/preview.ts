@@ -76,7 +76,7 @@ export function preview(): Backend {
   let timer: ReturnType<typeof setInterval> | undefined
   let reading: Reading = { kind: "find_psk" }
   let at = 0
-  let radio: RadioView = { connected: true, hz: 14_020_000, mode: "CW", stale: false, why: null }
+  let radio: RadioView = { connected: true, hz: 14_020_000, mode: "CW", stale: false, why: null, wanted: null }
   let showRadio: (view: RadioView) => void = () => {}
   let sharing: (why: string | null) => void = () => {}
   let taping: { path: string; from: number } | null = null

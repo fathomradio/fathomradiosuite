@@ -9,7 +9,7 @@ import { clockOff, EMPTY, hear, howText, isCq, khz, rawHex, rowLine, sent, signe
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { isBpsk, widthOf, DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
+import { isBpsk, widthOf, DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
@@ -287,6 +287,15 @@ export function App({ backend }: { backend: Backend }) {
     setRadio(null)
     backend.followRadio(settings.radio).catch((e) => setProblem(String(e)))
   }, [backend, ready, settings.radio])
+  // A pass that another app follows. A transmission or a recording that is played ends first.
+  const pass = radio?.wanted ?? null
+  const turn = file === null && !progress ? passChange(settings, pass) : null
+  const turning = JSON.stringify(turn)
+  useEffect(() => {
+    if (turning === "null") return
+    change(JSON.parse(turning))
+    setMoved(false)
+  }, [turning])
   // Another mode in the same audio does not close the sound device.
   useEffect(() => {
     if (wanted.current === reading) return
@@ -450,6 +459,9 @@ export function App({ backend }: { backend: Backend }) {
             backend.tune(offer.hz, rigMode(offer.rig, radio!.mode)).catch((e) => setProblem(String(e)))
           }}>Tune to {dialText(offer.hz)}</Button>
         )}
+        {pass && (settings.mode === pass.mode ? <span className="text-xs text-muted">{pass.target} is up</span> : modeName(pass.mode) ? (
+          <Button size="sm" variant="outline" disabled={!!progress} title="Another app follows it and says which mode reads it" onClick={() => change({ mode: pass.mode })}>{pass.target} is up: {modeName(pass.mode)}</Button>
+        ) : <span className="text-xs text-muted">{pass.target} is up. This version has no {pass.mode}.</span>)}
         <Button size="sm" variant={settings.running ? "outline" : "default"} onClick={() => change({ running: !settings.running })}>
           {settings.running ? "Stop listening" : "Listen"}
         </Button>

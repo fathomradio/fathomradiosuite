@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, sourceOf, whyNotSend } from "./settings.ts"
+import { changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, passChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, sourceOf, whyNotSend, type Settings } from "./settings.ts"
 
 test("stored settings come back, and anything odd is the default", () => {
   assert.deepEqual(parseSettings(null), DEFAULTS)
@@ -106,4 +106,30 @@ test("a mode can have its own sound, and the others keep the shared one", () => 
   assert.deepEqual([s.device, s.gainDb, s.output, hasOwnSound(s)], ["Other", 0, radio, false])
   assert.equal(parseSettings(JSON.stringify({ gainDb: 99, sounds: { jt65: {}, ft8: 3 } })).gainDb, 0)
   assert.deepEqual(parseSettings(JSON.stringify({ sounds: { jt65: {}, ft8: 3 } })).sounds, {})
+})
+
+test("a followed pass changes the mode and gives it back", () => {
+  const s: Settings = { ...DEFAULTS, mode: "ft8", followPass: true }
+  const pass = { id: "p1", mode: "packet-1200" }
+  assert.equal(passChange({ ...s, followPass: false }, pass), null)
+  assert.equal(passChange({ ...s, source: "test" }, pass), null)
+  assert.equal(passChange(s, { id: "p1", mode: "other" }), null)
+  assert.equal(passChange(s, null), null)
+  const up = { ...s, ...passChange(s, pass) }
+  assert.deepEqual([up.mode, up.running], ["packet-1200", true])
+  assert.equal(passChange(up, pass), null)
+  const down = { ...up, ...passChange(up, null) }
+  assert.deepEqual([down.mode, down.running, down.before], ["ft8", false, null])
+  // Turned off meanwhile.
+  assert.equal(passChange({ ...up, followPass: false }, pass)?.mode, "ft8")
+  // Kept over a restart.
+  assert.deepEqual(parseSettings(JSON.stringify(up)).before, up.before)
+  assert.equal(parseSettings('{"before":{"id":"x","set":"no","mode":"ft8"}}').before, null)
+  // What the operator chose stays.
+  const chosen = { ...up, mode: "sstv" }
+  assert.equal(passChange(chosen, pass), null)
+  assert.deepEqual(passChange(chosen, null), { before: null })
+  assert.equal(passChange({ ...up, running: false }, null)?.running, false)
+  // The next pass begins before the last one was told to be over.
+  assert.equal(passChange(up, { id: "p2", mode: "sstv" })?.mode, "ft8")
 })

@@ -67,6 +67,10 @@ export type Settings = {
   faxPicks: string[]
   /** Show and tune the radio of this computer's station. */
   radio: boolean
+  /** Read what another app follows, such as a satellite pass, in the mode it names. */
+  followPass: boolean
+  /** What to go back to after it. */
+  before: Before | null
   /** For the frequencies that differ. Empty shows those of all regions. */
   region: Region
   /** Clicks on the waterfall do not move the chosen place. */
@@ -85,13 +89,16 @@ export type Settings = {
   units: Units
 }
 
+/** A signal that is followed, and what was set before it. */
+export type Before = { id: string; set: string; mode: string; running: boolean }
+
 export const DEFAULTS: Settings = {
   own: {}, sounds: {}, gainDb: 0,
   source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, guideS: 0, stepHz: 1,
   pictureFolder: null,
-  recordMin: 60, share: false, cropCharts: false, faxPicks: [], radio: false, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
+  recordMin: 60, share: false, cropCharts: false, faxPicks: [], radio: false, followPass: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
   mapMinutes: 60, mapProjection: "mercator", units: "metric",
 }
@@ -158,6 +165,26 @@ function outputOf(v: unknown): Settings["output"] {
 
 const isMode = (id: unknown) => MODES.some((f) => f.modes.some((m) => m.id === id))
 
+function beforeOf(v: unknown): Before | null {
+  const b = (v && typeof v === "object" ? v : {}) as Partial<Before>
+  return typeof b.id === "string" && isMode(b.set) && isMode(b.mode) ? { id: b.id, set: b.set!, mode: b.mode!, running: b.running === true } : null
+}
+
+export const modeName = (id: string) => MODES.flatMap((f) => f.modes).find((m) => m.id === id)?.name ?? null
+
+/**
+ * What changes when another app follows a signal, or when that is over. A mode
+ * that the operator chose meanwhile stays, and so does a receiver they stopped.
+ */
+export function passChange(s: Settings, wanted: { id: string; mode: string } | null): Partial<Settings> | null {
+  if (s.before && (!s.followPass || wanted?.id !== s.before.id)) {
+    const back = s.mode === s.before.set
+    return { before: null, ...back && { mode: s.before.mode, running: s.running && s.before.running } }
+  }
+  if (!wanted || s.before || !s.followPass || s.source === "test" || !isMode(wanted.mode)) return null
+  return { mode: wanted.mode, running: true, before: { id: wanted.id, set: wanted.mode, mode: s.mode, running: s.running } }
+}
+
 /** What the gain can be, in decibels. */
 export const GAIN_DB = 40
 
@@ -211,6 +238,8 @@ export function parseSettings(raw: string | null): Settings {
     cropCharts: v.cropCharts === true,
     faxPicks: Array.isArray(v.faxPicks) ? [...new Set(v.faxPicks)].filter(isChart) : [],
     radio: v.radio === true,
+    followPass: v.followPass === true,
+    before: beforeOf(v.before),
     region: typeof v.region === "string" && v.region in REGIONS ? (v.region as Region) : "",
     locked: v.locked === true,
     modem: addr("modem"),

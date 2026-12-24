@@ -2,7 +2,8 @@
 //! for it when the operator asks for one.
 //!
 //! It never keys, asks for the lease or tunes by itself. An order that finds
-//! no station is refused and not kept for later.
+//! no station is refused and not kept for later. It also shows which mode reads
+//! a signal that another app follows, such as a satellite pass.
 
 use std::net::SocketAddr;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -10,6 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_client::{Identity, Session, StationLink, SuiteEvent, SuitePeer};
+use fathom_ipc::DecoderWanted;
 use serde::Serialize;
 
 /// Try a station that is not there again after this long.
@@ -33,6 +35,42 @@ pub struct RadioView {
     pub stale: bool,
     /// Why there is no radio, or why the last order was not carried out.
     pub why: Option<String>,
+    /// What another app follows now, and the mode that reads it.
+    pub wanted: Option<Wanted>,
+}
+
+/// Another app follows a signal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Wanted {
+    /// The same for as long as the signal lasts.
+    pub id: String,
+    pub mode: String,
+    pub target: String,
+}
+
+/// Follow what other apps say about their signals. The latest one counts, and
+/// one that is not said again is over.
+fn hear_wanted(view: &mut RadioView, said: Option<&DecoderWanted>, heard: &mut Instant) {
+    let ours = |view: &RadioView, id: &str| view.wanted.as_ref().is_some_and(|w| w.id == id);
+    match said {
+        Some(w) if w.problem().is_some() => {}
+        Some(w) if w.on => {
+            *heard = Instant::now();
+            if !ours(view, &w.event_id) {
+                view.wanted = Some(Wanted {
+                    id: w.event_id.clone(),
+                    mode: w.mode.clone(),
+                    target: w.target.clone(),
+                });
+            }
+        }
+        Some(w) if ours(view, &w.event_id) => view.wanted = None,
+        Some(_) => {}
+        None if heard.elapsed() > Duration::from_millis(DecoderWanted::OVER_MS) => {
+            view.wanted = None;
+        }
+        None => {}
+    }
 }
 
 struct Order {
@@ -93,6 +131,7 @@ fn run(addr: SocketAddr, inbox: &Receiver<Order>, mut show: impl FnMut(RadioView
     let mut view = RadioView::default();
     let mut shown: Option<RadioView> = None;
     let mut asked: Option<Instant> = None;
+    let mut heard = Instant::now();
     loop {
         if session.is_none() && Instant::now() >= retry_at {
             match connect(addr) {
@@ -115,6 +154,9 @@ fn run(addr: SocketAddr, inbox: &Receiver<Order>, mut show: impl FnMut(RadioView
             let mut lost = false;
             loop {
                 match live.recv_timeout(Duration::from_millis(1)) {
+                    Ok(Some(SuiteEvent::DecoderWanted { wanted })) => {
+                        hear_wanted(&mut view, Some(&wanted), &mut heard);
+                    }
                     Ok(Some(event)) => hear(&mut view, &event, &mut asked),
                     Ok(None) => break,
                     Err(_) => {
@@ -144,6 +186,7 @@ fn run(addr: SocketAddr, inbox: &Receiver<Order>, mut show: impl FnMut(RadioView
                 };
             }
         }
+        hear_wanted(&mut view, None, &mut heard);
         if shown.as_ref() != Some(&view) {
             show(view.clone());
             shown = Some(view.clone());
@@ -203,6 +246,65 @@ mod tests {
             }
         }
         panic!("last seen {last:?}");
+    }
+
+    #[test]
+    fn a_followed_signal_is_shown_until_it_is_over() {
+        let station = fathom_stationd::start(Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            ..Config::default()
+        })
+        .unwrap();
+        let (_radio, views) = follow(station.addr());
+        until(&views, |v| v.why.is_some() && v.wanted.is_none());
+        let mut satellite = connect(station.addr()).unwrap();
+        let mut say = |id: &str, on| {
+            let wanted = DecoderWanted {
+                event_id: id.into(),
+                mode: "packet-1200".into(),
+                target: "TEST-1".into(),
+                on,
+                source: "fathomsatellite".into(),
+            };
+            satellite
+                .send(&SuiteEvent::DecoderWanted { wanted })
+                .unwrap();
+        };
+        say("p1", true);
+        let view = until(&views, |v| v.wanted.is_some());
+        let wanted = view.wanted.unwrap();
+        assert_eq!(
+            (wanted.mode.as_str(), wanted.target.as_str()),
+            ("packet-1200", "TEST-1")
+        );
+        // The end of another one is not the end of this.
+        say("p0", false);
+        say("p2", true);
+        until(&views, |v| v.wanted.as_ref().is_some_and(|w| w.id == "p2"));
+        say("p2", false);
+        until(&views, |v| v.wanted.is_none());
+    }
+
+    #[test]
+    fn a_signal_that_is_not_told_again_is_over() {
+        let mut view = RadioView::default();
+        let mut heard = Instant::now();
+        let wanted = DecoderWanted {
+            event_id: "p1".into(),
+            mode: "sstv".into(),
+            target: "TEST-1".into(),
+            on: true,
+            source: "fathomsatellite".into(),
+        };
+        hear_wanted(&mut view, Some(&wanted), &mut heard);
+        hear_wanted(&mut view, None, &mut heard);
+        assert!(view.wanted.is_some());
+        let Some(long_ago) = heard.checked_sub(Duration::from_secs(31)) else {
+            return;
+        };
+        heard = long_ago;
+        hear_wanted(&mut view, None, &mut heard);
+        assert_eq!(view.wanted, None);
     }
 
     #[test]
