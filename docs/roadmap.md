@@ -106,6 +106,12 @@ Own the control panel, device registry, clock health, pairing and versioned API.
 - Add opt-in discovery and authenticated pairing with expiring codes or QR, fingerprint checks and revocation. Keep existing endpoints loopback-only. Review the separate field transport before enabling it.
 - Expose a versioned client API with compatibility checks and a sample read-only client. Test GPS time offline, stale telemetry, manual entry and redacted diagnostic export.
 
+Decided on 2026-12-24:
+
+- **Exact position.** The station panel may show the coordinates and altitude of a GPS receiver on this computer, only after the operator presses **Show**. Apps, other devices, reports and the log file never get them. Planned, not built yet.
+- **Map data.** Zone, county, time-zone, radar, solar and propagation layers may use public domain sources only, such as the US Census Bureau and NOAA. A layer without such a source stays out.
+- **Waiting for a published document.** GS-232 and SPID rotators, VBAN audio and remote web receivers stay planned until their protocol can be read.
+
 Decided on 2026-12-22:
 
 - **Panel.** The station serves the panel as a page on this computer. Any app can open it, and it works on a Pi without a screen. There is no separate panel app.
@@ -126,6 +132,8 @@ Provide authenticated transport and stable device identities. Leave log persiste
 - Pass all Logger roadmap interruption tests, including restoring an old server with an empty outgoing queue. Two laptops must converge after duplicate replay and interrupted edits.
 
 Decided on 2026-12-22: the operator chooses how a log is shared. With a coordinator, one laptop passes copies to the rest. Without one, every laptop exchanges copies with every other. Both use the same stored IDs, revisions and conflict review, both show which devices are behind, and neither is needed to save a contact. Build the coordinator first.
+
+Decided on 2026-12-24: a shared club log has no roles. Everyone who joined can correct any contact, all versions are kept, and every change can be traced and taken back. The club roles in the list above are not built unless this is asked again.
 
 Done: the [coordinator](https://github.com/fathomradio/fathomlogger/blob/main/docs/field-sync.md#share-over-a-private-network), with one-time codes, a check of the fingerprint, a list of computers and how far behind each is. Also done: [every laptop with every other](https://github.com/fathomradio/fathomlogger/blob/main/docs/field-sync.md#every-computer-with-every-other), where one operator's yes or no counts for all. The tests of both pass on one computer. Every operator who joined may correct any contact, and all versions are kept. Still open: club roles, and the test with two laptops.
 

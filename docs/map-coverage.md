@@ -6,6 +6,8 @@ The existing [map package](../packages/map/README.md) supplies geometry and an a
 
 These are acceptance requirements. Check a row only after all listed behaviors and its applicable compatibility cases in the suite tracker pass. Record a test, supported platforms and any remaining limits in the tracking issue. A simulation alone cannot establish live service or hardware support.
 
+Decided on 2026-12-24: layers use public domain data only, such as the US Census Bureau and NOAA. A layer without such a source stays out.
+
 ## Geography and map navigation
 
 - [ ] **M001** Show historical contacts, live traffic and a combined map. Distinguish home, CQ, directed CQ, DX calls, other conversations, own traffic, worked and confirmed cells.
