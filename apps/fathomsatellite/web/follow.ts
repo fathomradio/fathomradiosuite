@@ -33,6 +33,8 @@ export interface Recorded {
   mutedS: number
   /** Silence for sound that never arrived. */
   lostS: number
+  /** What an FM recording holds once it is over: `noise`, `silence`, `something`, or empty when not judged. */
+  holds: string
   running: boolean
   error: string
 }
@@ -41,6 +43,8 @@ export interface WantedRecording {
   input: string | null
   muteKeyed: boolean
   decoder: string
+  /** Put a recording of nothing but noise into its own folder. */
+  noiseAside: boolean
 }
 /** What the local app asks the station to lend. */
 export interface WantedPass {
@@ -127,7 +131,8 @@ export function recorded(r: Recorded | null): string {
   const quiet = [r.mutedS >= 0.5 ? `${s(r.mutedS)} silent while you sent` : "", r.lostS >= 0.5 ? `${s(r.lostS)} lost` : ""].filter(Boolean).join(", ")
   const long = r.file && `${s(r.seconds)}${quiet && ` (${quiet})`}`
   if (r.running) return r.file ? `Recording: ${long}.` : "The recording begins."
-  return [r.file && `Recorded ${long} in ${r.file}.`, r.error].filter(Boolean).join(" ")
+  const holds = { noise: "It sounds like nothing but noise.", silence: "It is silent. Check the sound input." }[r.holds] ?? ""
+  return [r.file && `Recorded ${long} in ${r.file}.`, holds, r.error].filter(Boolean).join(" ")
 }
 
 /** How it stands, in a sentence or two. */

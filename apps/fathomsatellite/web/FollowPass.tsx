@@ -49,6 +49,7 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
   /** A sound input, or null for the receive stream. */
   const [input, setInput] = useState<string | null>("")
   const [mute, setMute] = useState(true)
+  const [aside, setAside] = useState(false)
   const [reader, setReader] = useState<string | null>(null)
   const [said, setSaid] = useState("")
   useEffect(() => {
@@ -69,7 +70,7 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
         downlinkHz: radio ? downlink ?? null : null, passband: radio ? from?.downlink ?? null : null,
         mode: radio ? down || null : null, listenOffsetHz: radio ? beside : 0, rotator, clockS,
         uplink: sends ? { band: from!.uplink!, inverting: from!.inverting, mode: (upMode ?? uplinkModeFor(from, down)) || null, toneHz, once } : null,
-        record: tape ? { input, muteKeyed: mute, decoder: (reader ?? reads?.name ?? "").trim() } : null,
+        record: tape ? { input, muteKeyed: mute, noiseAside: aside, decoder: (reader ?? reads?.name ?? "").trim() } : null,
         decoder: reads?.mode ?? null,
       },
     }))
@@ -124,6 +125,7 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
               <input className={`${field} w-56`} value={reader ?? reads?.name ?? ""} maxLength={80} placeholder="voice" onChange={e => setReader(e.target.value)} />
             </label>
             <label className="flex items-center gap-1"><input type="checkbox" checked={mute} onChange={e => setMute(e.target.checked)} /> Silence while the station transmits</label>
+            {down.endsWith("FM") && <label className="flex items-center gap-1"><input type="checkbox" checked={aside} onChange={e => setAside(e.target.checked)} /> Put it into <code>noise-only</code> if it holds nothing but noise</label>}
             <p className="w-full text-xs text-muted">It runs from the rise until following ends, and stays on this computer{sound ? <>, in <code className="break-all">{sound.folder}</code></> : ""}. Choose the input that carries your receiver, not your microphone.
               {reads?.mode && " Afterwards it can be played in FathomDigital."}{sound?.error && ` The sound inputs could not be listed: ${sound.error}`}</p>
           </fieldset>

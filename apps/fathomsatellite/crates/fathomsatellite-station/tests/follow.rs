@@ -642,6 +642,7 @@ fn a_pass_is_recorded_from_its_rise_and_the_history_is_told() {
         source: Source::Stream(sound.local_addr()),
         mute_keyed: true,
         decoder: "voice".into(),
+        noise_aside: false,
     });
     shack.follower.follow(Plan { record, ..plan() }).unwrap();
     answer(&shack, "allow");

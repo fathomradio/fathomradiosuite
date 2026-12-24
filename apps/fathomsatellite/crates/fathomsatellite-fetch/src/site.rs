@@ -62,6 +62,8 @@ struct WantedRecording {
     input: Option<String>,
     mute_keyed: bool,
     decoder: String,
+    #[serde(default)]
+    noise_aside: bool,
 }
 
 /// Where recordings go, and the receive stream they may come from.
@@ -122,6 +124,7 @@ impl Wanted {
                     None => Source::Stream(records.stream),
                 },
                 mute_keyed: r.mute_keyed,
+                noise_aside: r.noise_aside,
                 decoder: r
                     .decoder
                     .chars()

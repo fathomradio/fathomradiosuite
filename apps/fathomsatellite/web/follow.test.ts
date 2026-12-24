@@ -62,11 +62,13 @@ test("only an uplink that is sure is offered", () => {
 })
 
 test("the recording says what is missing from it", () => {
-  const r = { file: "TEST-1.wav", seconds: 61.2, mutedS: 0, lostS: 0, running: true, error: "" }
+  const r = { file: "TEST-1.wav", seconds: 61.2, mutedS: 0, lostS: 0, holds: "", running: true, error: "" }
   assert.equal(recorded(null), "")
   assert.equal(recorded(r), "Recording: 61 s.")
   assert.equal(recorded({ ...r, file: "" }), "The recording begins.")
   assert.equal(recorded({ ...r, running: false, mutedS: 12, lostS: 2, error: "The stream ended." }), "Recorded 61 s (12 s silent while you sent, 2 s lost) in TEST-1.wav. The stream ended.")
+  assert.equal(recorded({ ...r, running: false, holds: "noise" }), "Recorded 61 s in TEST-1.wav. It sounds like nothing but noise.")
+  assert.equal(recorded({ ...r, running: false, holds: "something" }), "Recorded 61 s in TEST-1.wav.")
   assert.equal(recorded({ ...r, file: "", running: false, error: "No sound." }), "No sound.")
 })
 

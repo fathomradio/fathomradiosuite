@@ -9,6 +9,7 @@
 mod contact;
 mod dial;
 mod follow;
+mod noise;
 mod record;
 mod uplink;
 

@@ -19,6 +19,7 @@ use fathom_audio::SpscRing;
 use fathom_stream::{Block, Event, Payload, StreamClient, StreamRequest};
 use serde::Serialize;
 
+use crate::noise::{Holds, Listener};
 use crate::stamp;
 
 /// A file that something killed can be read up to this long before, seconds.
@@ -27,6 +28,9 @@ const SAFE_EVERY_S: u64 = 2;
 const LONGEST_HOLE_S: u64 = 600;
 /// What a source may run at, samples each second.
 const RATES: std::ops::RangeInclusive<u32> = 4_000..=192_000;
+
+/// The folder in the recordings folder for those with only noise.
+pub const ASIDE: &str = "noise-only";
 
 /// Where the sound comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,6 +50,8 @@ pub struct Recording {
     pub mute_keyed: bool,
     /// What reads this signal, for the notes beside the file.
     pub decoder: String,
+    /// Put a recording of nothing but noise into [`ASIDE`].
+    pub noise_aside: bool,
 }
 
 /// How the recording stands.
@@ -59,6 +65,9 @@ pub struct Recorded {
     pub muted_s: f64,
     /// Silence put in for sound that never arrived, seconds.
     pub lost_s: f64,
+    /// What it holds, once it is over: `noise`, `silence` or `something`.
+    /// Empty when that is not judged, as in modes other than FM.
+    pub holds: &'static str,
     /// It goes on.
     pub running: bool,
     /// Why it ended early or never began.
@@ -265,9 +274,12 @@ impl Order {
 /// The file, the notes beside it, and what the page is told.
 struct Tape<'a> {
     wav: Wav,
-    beside: PathBuf,
+    path: PathBuf,
     notes: Notes,
     mute: bool,
+    /// Only an FM receiver gives steady noise without a signal.
+    listener: Option<Listener>,
+    aside: bool,
     shared: &'a Shared,
     muted: u64,
     lost: u64,
@@ -300,7 +312,11 @@ impl<'a> Tape<'a> {
             .unwrap_or_default();
         let tape = Self {
             wav,
-            beside: path.with_extension("json"),
+            path,
+            listener: is_fm(&notes)
+                .then(|| Listener::new(notes.sample_rate))
+                .flatten(),
+            aside: wanted.noise_aside,
             notes,
             mute: wanted.mute_keyed,
             shared,
@@ -315,9 +331,19 @@ impl<'a> Tape<'a> {
     fn sound(&mut self, values: &[f32]) -> Result<(), String> {
         if self.mute && self.shared.keyed.load(Ordering::SeqCst) {
             self.muted += values.len() as u64;
+            self.skip();
             self.put(std::iter::repeat_n(0.0, values.len()))
         } else {
+            if let Some(listener) = &mut self.listener {
+                listener.hear(values);
+            }
             self.put(values.iter().copied())
+        }
+    }
+
+    fn skip(&mut self) {
+        if let Some(listener) = &mut self.listener {
+            listener.hole();
         }
     }
 
@@ -325,6 +351,7 @@ impl<'a> Tape<'a> {
         if samples == 0 {
             return Ok(());
         }
+        self.skip();
         let n = samples.min(LONGEST_HOLE_S * u64::from(self.notes.sample_rate));
         self.lost += n;
         self.put(std::iter::repeat_n(0.0, n as usize))
@@ -347,19 +374,69 @@ impl<'a> Tape<'a> {
     }
 
     fn note(&self) -> Result<(), String> {
-        let mut notes = self.notes.clone();
-        notes.recording = lock(&self.shared.stands).clone();
-        let text = serde_json::to_vec_pretty(&notes).map_err(|e| e.to_string())?;
-        std::fs::write(&self.beside, text).map_err(|e| format!("{}: {e}.", self.beside.display()))
+        write_notes(&self.path, &self.notes, self.shared)
     }
 
     fn end(mut self) -> Result<(), String> {
         self.wav
             .save()
             .map_err(|e| format!("The end of the recording could not be written: {e}."))?;
-        lock(&self.shared.stands).running = false;
-        self.note()
+        let holds = self.listener.take().map_or(Holds::Unknown, |l| l.holds());
+        {
+            let mut stands = lock(&self.shared.stands);
+            stands.running = false;
+            stands.holds = holds.word();
+        }
+        self.note()?;
+        if holds != Holds::Noise || !self.aside {
+            return Ok(());
+        }
+        // Closed first, because some systems do not move an open file.
+        let Self {
+            wav,
+            path,
+            notes,
+            shared,
+            ..
+        } = self;
+        drop(wav);
+        let moved = put_aside(&path)
+            .map_err(|e| format!("It holds only noise, but could not be put aside: {e}."))?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        lock(&shared.stands).file = format!("{ASIDE}/{name}");
+        write_notes(&moved, &notes, shared)
     }
+}
+
+/// The notes beside a recording, as it stands.
+fn write_notes(path: &Path, notes: &Notes, shared: &Shared) -> Result<(), String> {
+    let mut notes = notes.clone();
+    notes.recording = lock(&shared.stands).clone();
+    let beside = path.with_extension("json");
+    let text = serde_json::to_vec_pretty(&notes).map_err(|e| e.to_string())?;
+    std::fs::write(&beside, text).map_err(|e| format!("{}: {e}.", beside.display()))
+}
+
+/// Move a recording and its notes. Nothing that is there is replaced.
+fn put_aside(path: &Path) -> std::io::Result<PathBuf> {
+    let folder = path.with_file_name(ASIDE);
+    std::fs::create_dir_all(&folder)?;
+    let to = folder.join(path.file_name().unwrap_or_default());
+    let (notes, notes_to) = (path.with_extension("json"), to.with_extension("json"));
+    if to.exists() || notes_to.exists() {
+        return Err(std::io::ErrorKind::AlreadyExists.into());
+    }
+    std::fs::rename(path, &to)?;
+    // Both or none.
+    if let Err(e) = std::fs::rename(&notes, &notes_to) {
+        std::fs::rename(&to, path)?;
+        return Err(e);
+    }
+    Ok(to)
+}
+
+fn is_fm(notes: &Notes) -> bool {
+    matches!(notes.mode.as_deref(), Some("FM" | "PKTFM"))
 }
 
 /// `TEST-1-20080921T230000Z`, with nothing that a file system could mind.
@@ -505,6 +582,7 @@ mod tests {
             source: Source::Stream(server.local_addr()),
             mute_keyed: true,
             decoder: "SSTV".into(),
+            noise_aside: false,
         };
         let mut tape = Recorder::start(wanted.clone(), notes(), 1_222_038_000.0);
         assert!(server.wait_for_clients(1, Duration::from_secs(3)));
@@ -585,6 +663,7 @@ mod tests {
             source: Source::Stream(at),
             mute_keyed: true,
             decoder: String::new(),
+            noise_aside: false,
         };
         let tape = Recorder::start(wanted, notes(), 0.0);
         wait(|| !tape.stands().running);
@@ -601,6 +680,7 @@ mod tests {
             source: Source::Input(None),
             mute_keyed: false,
             decoder: String::new(),
+            noise_aside: false,
         };
         let at = |rate| Notes {
             sample_rate: rate,
@@ -621,6 +701,72 @@ mod tests {
         );
         assert_eq!(sound.len(), 96);
         assert!((lock(&shared.stands).lost_s - 0.01).abs() < 1e-9);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_noise_is_put_aside_when_that_is_wanted() {
+        let mut seed = 1u64;
+        let mut noise: Vec<f32> = (0..40 * 8_000)
+            .map(|_| {
+                // Twelve flat values make a Gaussian one.
+                (0..12)
+                    .map(|_| {
+                        seed ^= seed << 13;
+                        seed ^= seed >> 7;
+                        seed ^= seed << 17;
+                        (seed >> 40) as f32 / (1u32 << 24) as f32 - 0.5
+                    })
+                    .sum::<f32>()
+                    * 0.1
+            })
+            .collect();
+        let dir = folder("aside");
+        let end = |name: &str, mode: &str, aside: bool, sound: &[f32]| {
+            let shared = Shared::default();
+            let wanted = Recording {
+                folder: dir.clone(),
+                source: Source::Input(None),
+                mute_keyed: true,
+                decoder: String::new(),
+                noise_aside: aside,
+            };
+            let notes = Notes {
+                satellite: name.into(),
+                mode: Some(mode.into()),
+                sample_rate: 8_000,
+                ..notes()
+            };
+            let mut tape = Tape::begin(&wanted, notes, 0.0, &shared).unwrap();
+            tape.sound(sound).unwrap();
+            // What the operator sends is not a signal of the satellite's.
+            shared.keyed.store(true, Ordering::SeqCst);
+            tape.sound(&[0.9; 800]).unwrap();
+            let ended = tape.end();
+            let stands = lock(&shared.stands).clone();
+            let beside = dir.join(&stands.file).with_extension("json");
+            let said: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(beside).unwrap()).unwrap();
+            assert_eq!(said["recording"]["file"], stands.file);
+            assert_eq!(said["recording"]["holds"], stands.holds);
+            assert_eq!(samples(&dir.join(&stands.file)).len(), sound.len() + 800);
+            (stands.file, stands.holds, ended)
+        };
+        let at = "19700101T000000Z.wav";
+        let kept = end("A", "FM", false, &noise);
+        assert_eq!(kept, (format!("A-{at}"), "noise", Ok(())));
+        let moved = end("B", "FM", true, &noise);
+        assert_eq!(moved, (format!("noise-only/B-{at}"), "noise", Ok(())));
+        assert!(!dir.join(format!("B-{at}")).exists());
+        // One of that name is there already, so both stay.
+        let (file, _, ended) = end("B", "FM", true, &noise);
+        assert_eq!(file, format!("B-{at}"));
+        assert!(ended.unwrap_err().contains("could not be put aside"));
+        // In a sideband mode nothing is claimed.
+        assert_eq!(end("C", "USB", true, &noise).1, "");
+        noise[80_000..90_000].iter_mut().for_each(|v| *v *= 0.5);
+        let heard = end("D", "FM", true, &noise);
+        assert_eq!(heard, (format!("D-{at}"), "something", Ok(())));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

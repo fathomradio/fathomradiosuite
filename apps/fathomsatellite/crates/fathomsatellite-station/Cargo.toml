@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 fathom-audio = { workspace = true }
+fathom-dsp = { workspace = true }
 fathom-ipc = { workspace = true }
 fathomsatellite-core = { path = "../fathomsatellite-core" }
 fathom-stream = { workspace = true }

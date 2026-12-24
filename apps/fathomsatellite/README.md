@@ -227,6 +227,7 @@ An uplink is offered only for a confirmed transmitter of the amateur service. Th
 - While the station transmits, the file gets silence. A key that you press at the radio itself is not seen, so a receiver that plays your own voice then is recorded.
 - Sound that never arrived is silence too, so the times in the file stay right.
 - A small JSON file beside it says which satellite it was, when it began, the frequency, the mode, what reads the signal, and how much is silent. It holds no location or callsign.
+- After a pass in FM the app says when the recording holds nothing but the receiver's steady noise, and the JSON file says so too. It can put such a recording into `noise-only` beside the others if you choose that. Nothing is deleted. A weak signal, a squelch or a change of volume counts as something, so a doubtful recording stays where it is. This was tried with made-up noise and signals only, so listen before you delete one.
 - The files go to `recordings` in the app's data folder. `--recordings` names another one. They stay there until you delete them: a full pass of 15 minutes at 48,000 samples a second takes 86 MB.
 
 A connected FathomLogger with its history turned on notes when a recording began and ended.
