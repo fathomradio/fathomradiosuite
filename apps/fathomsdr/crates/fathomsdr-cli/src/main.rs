@@ -6,6 +6,7 @@ use fathomsdr_core::{
 use std::process::ExitCode;
 
 mod broadcast;
+mod draft;
 mod live;
 mod pipe;
 mod serve;
@@ -33,6 +34,8 @@ const USAGE: &str = "Usage:
       [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
   fathomsdr record live:test OUT.sigmf-meta RECEIVER OPTIONS
   fathomsdr simulate modes|fm OUT.sigmf-meta [--seconds N]
+  fathomsdr draft RECORDING.sigmf-meta FREQ_HZ:MODE CALL [--at SECONDS]
+      [--note TEXT] [--station 127.0.0.1:7311]
   fathomsdr memories list FILE [...] [--find TEXT] [--group NAME]
   fathomsdr memories add FILE LABEL FREQ_HZ:WIDTH_HZ:MODE[:GRID] [--group NAME] [--lockout]
   fathomsdr memories import CHIRP.csv FILE
@@ -74,6 +77,9 @@ passband as two channels, I then Q, with FREQ_HZ at 0 Hz.
 serve offers the capture's I/Q, and one receiver's audio when given, to
 Fathom programs on this computer. It waits for N clients (1 unless told),
 then sends the recording in real time or at --speed times that.
+draft opens a contact in FathomLogger for review, through fathom-stationd
+on loopback, with the frequency listened on and the time in the recording.
+Nothing is saved until the operator does it there.
 schedule copies each window in SCHEDULE into its own recording in
 OUT_DIR. Each SCHEDULE line is NAME START SECONDS [every=SECONDS]
 [count=N] [center=HZ]. --check lists the plan without writing.";
@@ -113,6 +119,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, meta, rest @ ..] if cmd == "serve" => serve::serve(meta, rest)?,
         [cmd, what, rest @ ..] if cmd == "simulate" => simulate::simulate(what, rest)?,
         [cmd, from, rest @ ..] if cmd == "record" => live::record(from, rest)?,
+        [cmd, meta, rest @ ..] if cmd == "draft" => draft::draft(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "schedule" => schedule(meta, rest)?,
         _ => return Err(USAGE.into()),
     }

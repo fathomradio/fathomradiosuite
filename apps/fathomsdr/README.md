@@ -206,6 +206,16 @@ ft8-1 | 0 samples | 0 captures | missed: no samples in the window; source tuned 
 
 Each line of [`examples/net.schedule`](examples/net.schedule) is `NAME START SECONDS`, with optional `every=SECONDS` and `count=N` to repeat it and `center=HZ` for the frequency it needs. Every window the source covers is copied, with its original samples, into `out/NAME-N.sigmf-meta` and `.sigmf-data`. A window the source covered only in part is still written and says why. The third beacon falls after the source ends and is not listed. `ft8` needs 14.074 MHz, so it conflicts with `beacon-2` and gets nothing from a capture on 7.1 MHz. Add `--check` to print the plan without writing. The scheduler never starts or retunes a receiver. See [scheduled recordings](docs/architecture.md#scheduled-recordings).
 
+## Log a station
+
+`draft` opens a contact in FathomLogger for a station heard in a recording. It goes through `fathom-stationd` on this computer, and nothing is saved until you do it there:
+
+```sh
+cargo run --locked -q -p fathomsdr-cli -- draft examples/scan-net.sigmf-meta 7106000:am N0CALL --at 2.5
+```
+
+The frequency is the one you listened on, not the centre of the capture. The time comes from the recording. With no logger connected, no draft is sent.
+
 ## App view
 
 The app view shows a recording as a waterfall, with up to eight receivers you can place on it and hear together. It needs Node 24, `wasm-bindgen` 0.2.130 (`cargo install wasm-bindgen-cli --version 0.2.130`) and read access to the Fathom foundation.
@@ -221,6 +231,8 @@ npm run preview      # http://127.0.0.1:43122, this computer only
 Choose a recording's `.sigmf-meta` and `.sigmf-data` files together, or try the made-up signals: **Every mode** has AM, narrow FM, both sidebands and Morse, and **FM stations** has a strong stereo station, a weak one and a mono one. Click one in the list to hear it. They are made on this device, and stations found in them are not kept. Click a signal to put a receiver on it, or type a frequency. Each receiver has its own mode, width, squelch, noise blanker, noise reduction, volume and mute. **Back 5 s** and the slider replay any part. Zoom in frequency, or show 10 s, 1 min or 10 min at a time. A retune is marked with a dashed line, and a receiver that does not fit the new frequency says so.
 
 The file is read a piece at a time on this device and sent nowhere; the built page is not allowed to connect to any other host. It plays recordings only, and nothing in it can tune or key a radio. There is no installer yet.
+
+**Log this station…** on the chosen receiver fills in a contact with its frequency, its mode and the time at that place in the recording, and saves it as an ADIF file for a logger. Made-up signals and FM broadcast stations cannot be logged.
 
 ## Verify
 

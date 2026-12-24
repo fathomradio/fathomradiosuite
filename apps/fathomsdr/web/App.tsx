@@ -4,6 +4,7 @@ import { MadeUp, Workspace } from "./pkg/fathomsdr_web.js"
 import { Player, type Heard } from "./player.ts"
 import { elapsed, kHz, MODES, pairFiles, parseKHz, segmentAt, timePage, utcAt, zoomed, type Info, type Mode, type Receiver, type View } from "./recording.ts"
 import { BANDS, isFm, merge, readStations, saveStations, stationName, type Band, type Station } from "./stations.ts"
+import { adif, canLog, whyNot } from "./draft.ts"
 import { readAbout, title, type About } from "./about.ts"
 import { Waterfall } from "./Waterfall.tsx"
 
@@ -269,10 +270,54 @@ function Recording({ open }: { open: Open }) {
           <ReceiverCard key={r.id} receiver={r} selected={r.id === selected} stereo={playing ? stereo[r.id] : undefined} heard={playing ? heard[r.id] : undefined} about={playing ? about[r.id] : undefined}
             onSelect={() => setSelected(r.id === selected ? null : r.id)} onChange={part => change(r.id, part)} onRemove={() => remove(r.id)} />
         ))}
+        {chosen && canLog(chosen.mode) && open.signals.length === 0 && <LogDraft key={`${chosen.id} ${chosen.dialHz} ${chosen.mode}`} receiver={chosen} utc={utc} from={open.name} />}
         <Stations open={open} center={center} sample={sample} stations={stations} tuned={chosen?.dialHz} onKeep={keep} onListen={listenTo} />
         <p className="text-xs text-muted">Leave noise reduction off for signals you will decode.</p>
       </section>
     </main>
+  )
+}
+
+/** Fill in a contact for a station that was heard, and save it for a logger. */
+function LogDraft({ receiver: r, utc, from }: { receiver: Receiver; utc: string | null; from: string }) {
+  const [shown, setShown] = useState(false)
+  const [call, setCall] = useState("")
+  const [when, setWhen] = useState("")
+  const [report, setReport] = useState("")
+  const [note, setNote] = useState("")
+  const draft = { call: call.trim().toUpperCase(), hz: r.dialHz, mode: r.mode, utc: when.trim(), report, note }
+  const why = whyNot(draft)
+  const begin = () => {
+    // The time at this place in the recording. It stays when playback goes on.
+    setWhen(utc?.slice(0, 16) ?? "")
+    setNote(`Heard in the recording ${from}`.slice(0, 200))
+    setShown(true)
+  }
+  const save = () => {
+    const url = URL.createObjectURL(new Blob([adif(draft)], { type: "text/plain" }))
+    const link = document.createElement("a")
+    link.href = url
+    link.download = `${draft.call.replaceAll("/", "-")}-${draft.utc.replace(/[^0-9]/g, "")}.adi`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  }
+  if (!shown) return <div><Button size="sm" variant="outline" onClick={begin}>Log this station…</Button></div>
+  const input = (label: string, value: string, set: (v: string) => void, most: number, className = "") => (
+    <label className="flex items-center justify-between gap-2">{label}<input className={`${FIELD} min-w-0 w-52 ${className}`} maxLength={most} value={value} onChange={e => set(e.target.value)} /></label>
+  )
+  return (
+    <section aria-label="Log this station" className="flex flex-col gap-2 rounded-md border border-line p-3 text-sm">
+      <p className="font-mono">{kHz(r.dialHz)} kHz {MODES[r.mode].name}</p>
+      {input("Callsign", call, setCall, 20, "font-mono uppercase")}
+      {input("Time in UTC", when, setWhen, 16, "font-mono")}
+      {input("Report", report, setReport, 10, "font-mono")}
+      {input("Note", note, setNote, 200)}
+      <p className="text-muted">{why ?? "The file opens in FathomLogger or another logger. Nothing is logged here."}</p>
+      <div className="flex gap-2">
+        <Button size="sm" disabled={why !== null} onClick={save}>Save as ADIF</Button>
+        <Button size="sm" variant="ghost" onClick={() => setShown(false)}>Close</Button>
+      </div>
+    </section>
   )
 }
 
