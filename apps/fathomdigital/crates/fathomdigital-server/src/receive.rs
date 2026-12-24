@@ -246,6 +246,11 @@ pub enum Heard {
         source: String,
         rate_hz: u32,
     },
+    /// The source was open and went away. It is tried again until it is back,
+    /// which [`Heard::Started`] says, or the receiver is dropped.
+    Away {
+        why: String,
+    },
     /// One spectrum line from 0 Hz up. Level 0 is `db_min` and 255 `db_max`.
     Line {
         levels: Vec<u8>,
@@ -1263,16 +1268,39 @@ impl Receiver {
             gain: Arc::clone(&gain),
             detail: Arc::clone(&detail),
             recorder: None,
+            opened: false,
+            away: false,
         };
         let thread = thread::spawn(move || {
-            let result = match source {
-                Source::Device { name } => run.device(name.as_deref(), &mut ear, &mut sink),
-                Source::Stream { addr } => run.stream(addr, &mut ear, &mut sink),
-                Source::Named { name } => {
-                    named(&name).and_then(|addr| run.stream(addr, &mut ear, &mut sink))
+            let live = matches!(
+                source,
+                Source::Device { .. } | Source::Stream { .. } | Source::Named { .. }
+            );
+            let open = |run: &mut Run, ear: &mut Ear, sink: Sink<'_>| match &source {
+                Source::Device { name } => run.device(name.as_deref(), ear, sink),
+                Source::Stream { addr } => run.stream(*addr, ear, sink),
+                Source::Named { name } => named(name).and_then(|addr| run.stream(addr, ear, sink)),
+                Source::Test => run.test(ear, sink),
+                Source::File { path } => run.file(path, ear, sink),
+            };
+            // A source that was open and went away is tried until it is back.
+            let result = loop {
+                run.opened = false;
+                let result = open(&mut run, &mut ear, &mut sink);
+                let came = run.opened;
+                match result {
+                    Err(why) if live && (came || run.away) && !run.stopped() => {
+                        if came {
+                            run.end_recording(Some("the input went away".into()), &mut sink);
+                            ear.reset();
+                            ear.take().into_iter().for_each(&mut sink);
+                            sink(Heard::Away { why });
+                        }
+                        run.away = true;
+                        run.rest();
+                    }
+                    result => break result,
                 }
-                Source::Test => run.test(&mut ear, &mut sink),
-                Source::File { path } => run.file(&path, &mut ear, &mut sink),
             };
             run.end_recording(None, &mut sink);
             let why = result.err().filter(|_| !run.stopped());
@@ -1356,7 +1384,14 @@ struct Run {
     gain: Arc<AtomicU32>,
     detail: Arc<AtomicU32>,
     recorder: Option<Taping>,
+    /// The source gave audio since it was tried last.
+    opened: bool,
+    /// It went away before.
+    away: bool,
 }
+
+/// How long to wait before a source that went away is tried again.
+const AGAIN: Duration = Duration::from_secs(2);
 
 /// A recording under way.
 struct Taping {
@@ -1396,6 +1431,14 @@ type Sink<'a> = &'a mut dyn FnMut(Heard);
 impl Run {
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::SeqCst)
+    }
+
+    /// Wait before the source is tried again.
+    fn rest(&self) {
+        let until = Instant::now() + AGAIN;
+        while !self.stopped() && Instant::now() < until {
+            thread::sleep(POLL);
+        }
     }
 
     fn hear(
@@ -1544,6 +1587,7 @@ impl Run {
         let stream = open_input(name, Arc::clone(&ring)).map_err(|e| e.to_string())?;
         let rate =
             SampleRate::new(stream.format().sample_rate_hz).ok_or("the device has no rate")?;
+        self.opened = true;
         sink(Heard::Started {
             source: stream.format().device.clone(),
             rate_hz: rate.hz(),
@@ -1582,6 +1626,7 @@ impl Run {
             .map_err(|e| format!("no receive stream at {addr}: {e}"))?;
         let rate =
             SampleRate::new(client.agreement().sample_rate).ok_or("the stream has no rate")?;
+        self.opened = true;
         sink(Heard::Started {
             source: format!("receive stream at {addr}"),
             rate_hz: rate.hz(),
@@ -2226,9 +2271,16 @@ mod tests {
         for speed in ["63", "125", "250", "500"] {
             all.extend(["psk", "qpsk"].map(|kind| one(&format!("{kind}{speed}"))));
         }
-        for reading in all {
-            let mut ear = Ear::new(&reading).unwrap();
-            let audio = test_audio(&test_mode(&reading), rate).unwrap();
+        let rounds = [false, true].into_iter();
+        for (small, reading) in rounds.flat_map(|small| all.iter().map(move |r| (small, r))) {
+            let mut ear = Ear::new(reading).unwrap();
+            let audio = test_audio(&test_mode(reading), rate).unwrap();
+            // As it is, and then after a recording in Opus.
+            let audio = if small {
+                through_opus(&audio, rate)
+            } else {
+                audio
+            };
             let mut said = String::new();
             for block in audio.chunks(600).chain(audio.chunks(600)) {
                 ear.push(block, rate).unwrap();
@@ -2238,8 +2290,22 @@ mod tests {
                     }
                 }
             }
-            assert!(said.to_uppercase().contains("TEST"), "{reading:?}: {said}");
+            let good = said.to_uppercase().contains("TEST");
+            assert!(good, "{reading:?}, Opus {small}: {said}");
         }
+    }
+
+    /// What a recording in Opus leaves of `audio`.
+    fn through_opus(audio: &[f32], rate: SampleRate) -> Vec<f32> {
+        let name = format!("fathomdigital-small-{}.opus", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let mut to = Recorder::start(&path, rate, 0).unwrap();
+        to.push(audio).unwrap();
+        to.finish().unwrap();
+        let read = Recording::open(&path).unwrap().read(audio.len()).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(read.len(), audio.len());
+        read
     }
 
     #[test]
@@ -2684,6 +2750,76 @@ mod tests {
         });
         let first = heard.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(matches!(first, Heard::Ended { why: Some(why) } if why.contains("not on this")));
+    }
+
+    #[test]
+    fn a_stream_that_goes_away_is_picked_up_again_every_time() {
+        let dir = std::env::temp_dir().join(format!("fathom-again-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bind = |addr: SocketAddr| {
+            let until = Instant::now() + Duration::from_secs(10);
+            loop {
+                let offer = StreamOffer::new(Payload::Audio, 12_000);
+                match StreamServer::bind(addr, vec![offer]) {
+                    Ok(server) => return server,
+                    Err(e) => assert!(Instant::now() < until, "{e}"),
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+        };
+        let mut server = bind("127.0.0.1:0".parse().unwrap());
+        let addr = server.local_addr();
+        let (to, heard) = mpsc::channel();
+        let receiver = Receiver::start(Source::Stream { addr }, &Reading::FindPsk, move |h| {
+            let _ = to.send(h);
+        })
+        .unwrap();
+        let next = |wanted: fn(&Heard) -> bool| loop {
+            let one = heard.recv_timeout(Duration::from_secs(20)).unwrap();
+            assert!(!matches!(one, Heard::Ended { .. }), "{one:?}");
+            if wanted(&one) {
+                return one;
+            }
+        };
+        let path = dir.join("one.wav");
+        receiver.record(path.clone(), Duration::from_secs(60));
+        for round in 0..3 {
+            next(|h| matches!(h, Heard::Started { .. }));
+            for n in 0..5 {
+                let block = Block {
+                    epoch: 1,
+                    start_sample: n * 1200,
+                    center_hz: None,
+                    utc_ns: None,
+                    gain_db: None,
+                    clipped: 0,
+                    discontinuity: n == 0,
+                    payload: Payload::Audio,
+                    values: vec![0.0; 1200],
+                };
+                server.publish(block).unwrap();
+            }
+            next(|h| matches!(h, Heard::Line { .. }));
+            drop(server);
+            // The recording is closed once, and none begins by itself.
+            if round == 0 {
+                let end = next(|h| matches!(h, Heard::Recorded { .. } | Heard::Away { .. }));
+                assert!(
+                    matches!(end, Heard::Recorded { why: Some(why), .. } if why.contains("went away"))
+                );
+                assert!(Recording::open(&path).unwrap().seconds() > 0.0);
+            }
+            let away = next(|h| matches!(h, Heard::Away { .. } | Heard::Recorded { .. }));
+            assert!(matches!(away, Heard::Away { .. }), "{away:?}");
+            server = bind(addr);
+        }
+        drop(server);
+        // Waiting does not hold up the end.
+        let asked = Instant::now();
+        drop(receiver);
+        assert!(asked.elapsed() < Duration::from_secs(2));
+        assert_eq!(heard.iter().last(), Some(Heard::Ended { why: None }));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

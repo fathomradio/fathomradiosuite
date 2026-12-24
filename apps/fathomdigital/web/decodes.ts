@@ -94,6 +94,8 @@ export function hear(state: Decodes, heard: Heard | Navtex | Packet, now = Date.
       return note({ ...state, rows: close(state.rows) }, now, `${heard.samples} samples of audio lost`)
     case "retuned":
       return note({ ...state, rows: close(state.rows) }, now, "The receiver was retuned")
+    case "away":
+      return note({ ...state, signals: [], rows: close(state.rows) }, now, `The input went away: ${heard.why}. FathomDigital waits for it`)
     case "ended":
       return heard.why === null ? { ...state, signals: [], rows: close(state.rows) } : note({ ...state, signals: [], rows: close(state.rows) }, now, heard.why)
     default:

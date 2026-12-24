@@ -75,6 +75,8 @@ test("a clock that is wrong moves the periods and only their messages", () => {
 
 test("a recording is named by its time", () => {
   assert.equal(recordingName(Date.UTC(2026, 11, 23, 20, 9, 15, 123)), "digital-20261223T200915Z.wav")
+  assert.match(recordingName(0, true), /\.opus$/)
+  assert.deepEqual([parseSettings("{}").recordSmall, parseSettings('{"recordSmall":true}').recordSmall], [false, true])
   assert.deepEqual([clockText(62.9), clockText(3723)], ["1:02", "1:02:03"])
   assert.deepEqual([fileName("/home/a/b.wav"), fileName("C:\\x\\b.wav"), fileName("b.wav")], ["b.wav", "b.wav", "b.wav"])
   assert.deepEqual([parseSettings('{"recordMin":7}').recordMin, parseSettings('{"recordMin":30}').recordMin], [60, 30])

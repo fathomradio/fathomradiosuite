@@ -128,8 +128,10 @@ fn listen(
                 sharer.hear(&heard);
             }
         }
-        // The operator should know when it stopped by itself.
-        let failed = matches!(&heard, Heard::Ended { why: Some(_) });
+        // The operator should know when it stopped or waits by itself. A window
+        // that is open says so without coming to the front.
+        let failed = matches!(&heard, Heard::Ended { why: Some(_) } | Heard::Away { .. });
+        let failed = failed && app.state::<Hidden>().now();
         if matches!(&heard, Heard::Ended { .. }) {
             let hidden = app.state::<Hidden>();
             hidden.listening.store(false, Ordering::SeqCst);
@@ -290,7 +292,7 @@ fn show_file(app: tauri::AppHandle, path: PathBuf) -> Result<(), String> {
 fn saved(path: &Path) -> Result<&Path, String> {
     let known = path
         .extension()
-        .is_some_and(|kind| ["png", "txt", "wav"].iter().any(|k| kind == *k));
+        .is_some_and(|kind| ["png", "txt", "wav", "opus"].iter().any(|k| kind == *k));
     if !known {
         return Err("only a saved picture, text or recording is shown".into());
     }

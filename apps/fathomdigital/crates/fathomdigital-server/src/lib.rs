@@ -19,6 +19,7 @@ pub mod compose;
 pub mod draft;
 pub mod mail;
 mod messages;
+mod opus;
 pub mod periods;
 pub mod pictures;
 pub mod radio;

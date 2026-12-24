@@ -171,6 +171,8 @@ export function App({ backend }: { backend: Backend }) {
   }, [file, settings.source])
   const [played, setPlayed] = useState<{ seconds: number; of: number } | null>(null)
   /** The recording under way. */
+  /** The input went away and is tried again. */
+  const [away, setAway] = useState(false)
   const [recording, setRecording] = useState<{ seconds: number; room_s: number | null } | null>(null)
   /** Why the station does not get messages. */
   const [unshared, setUnshared] = useState<string | null>("looking for the station")
@@ -208,16 +210,16 @@ export function App({ backend }: { backend: Backend }) {
         if (gone) return
         if (heard.type === "line") return feed.current?.push(heard, playing.current ? null : Date.now())
         if (heard.type === "level") return setLevel(heard)
-        if (heard.type.startsWith("picture") || heard.type === "started" || heard.type === "ended") {
+        if (heard.type.startsWith("picture") || heard.type === "started" || heard.type === "away" || heard.type === "ended") {
           setShots((all) => takePicture(all, heard, playing.current || testing.current ? null : dial.current, testing.current && !playing.current))
         }
         if (heard.type === "chart_waiting") return setWaiting(true)
-        if (heard.type.startsWith("chart") || heard.type === "started" || heard.type === "ended") {
+        if (heard.type.startsWith("chart") || heard.type === "started" || heard.type === "away" || heard.type === "ended") {
           setWaiting(false)
           setCharts((all) => takeChart(all, heard, playing.current || testing.current ? null : dial.current, testing.current && !playing.current, cropping.current))
         }
         if (heard.type === "time_second") return setSecond(heard)
-        if (heard.type === "no_ticks" || heard.type === "started" || heard.type === "ended") setSecond(null)
+        if (heard.type === "no_ticks" || heard.type === "started" || heard.type === "away" || heard.type === "ended") setSecond(null)
         if (heard.type === "station") return setStations((all) => hearStation(all, heard, playing.current || testing.current))
         if (heard.type === "recording") return setRecording(heard)
         if (heard.type === "recorded") {
@@ -228,6 +230,12 @@ export function App({ backend }: { backend: Backend }) {
         if (heard.type === "playing") return setPlayed(heard)
         // Back to the usual source.
         if (heard.type === "played") return setFile(null)
+        if (heard.type === "started" || heard.type === "ended") setAway(false)
+        if (heard.type === "away") {
+          setAway(true)
+          setLive(null)
+          setLevel(null)
+        }
         if (heard.type === "started") setLive({ source: heard.source, rateHz: heard.rate_hz })
         if (heard.type === "ended") {
           setLive(null)
@@ -420,7 +428,7 @@ export function App({ backend }: { backend: Backend }) {
     setNote(null)
     try {
       if (recording !== null) return await backend.record(null, 0)
-      const path = await backend.pickSave(recordingName(Date.now()))
+      const path = await backend.pickSave(recordingName(Date.now(), settings.recordSmall))
       // Exactly the name chosen: the dialog asked before writing over a file.
       if (path) await backend.record(path, 60 * settings.recordMin)
     } catch (e) {
@@ -523,13 +531,13 @@ export function App({ backend }: { backend: Backend }) {
           {settings.running ? "Stop listening" : "Listen"}
         </Button>
         {(recording !== null || (live && file === null && settings.mode !== "pocsag")) && (
-          <Button size="sm" variant="ghost" className={cn(recording !== null && "text-amber")} title={recording === null ? "Keep what is received in a WAV file" : undefined} onClick={record}>
+          <Button size="sm" variant="ghost" className={cn(recording !== null && "text-amber")} title={recording === null ? "Keep what is received in a file" : undefined} onClick={record}>
             {recording === null ? "Record…" : `Stop recording ${clockText(recording.seconds)}`}
           </Button>
         )}
-        <Button size="sm" variant="ghost" title={file === null ? "Read a WAV file in place of the live audio" : "Go back to the live audio"} onClick={play}>{file === null ? "Play…" : "Stop playing"}</Button>
+        <Button size="sm" variant="ghost" title={file === null ? "Read a WAV or Opus file in place of the live audio" : "Go back to the live audio"} onClick={play}>{file === null ? "Play…" : "Stop playing"}</Button>
         <span role="status" className="min-w-0 truncate text-xs text-muted">
-          {live && played ? `Playing ${live.source}, ${clockText(played.seconds)} of ${clockText(played.of)}` : live ? `${live.source}, ${live.rateHz} Hz` : settings.running ? "Not receiving" : "Receive is off"}
+          {live && played ? `Playing ${live.source}, ${clockText(played.seconds)} of ${clockText(played.of)}` : live ? `${live.source}, ${live.rateHz} Hz` : away ? "Waiting for the input to come back" : settings.running ? "Not receiving" : "Receive is off"}
         </span>
         {live && level && (
           <span className={cn("font-mono text-xs", level.clipped ? "text-amber" : "text-muted")} title="Loudest sample, below full scale">
@@ -945,6 +953,12 @@ function SettingsPanel({ backend, settings, onSettings, zoom }: { backend: Backe
       </label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.keepOpen} onChange={(e) => onSettings({ keepOpen: e.target.checked })} />Keep listening when I close the window</label>
       <p className="text-xs text-muted">Decoding and a recording go on, and nothing is sent. Start Fathom Digital again to bring the window back. To end it, press Stop listening first.</p>
+      <label className={row}>Recordings
+        <select className={cn(FIELD, "w-56")} value={settings.recordSmall ? "opus" : "wav"} onChange={(e) => onSettings({ recordSmall: e.target.value === "opus" })}>
+          <option value="wav">WAV, all of the sound</option>
+          <option value="opus">Opus, small files</option>
+        </select>
+      </label>
       <label className={row}>Longest recording
         <select className={cn(FIELD, "w-56")} value={settings.recordMin} onChange={(e) => onSettings({ recordMin: Number(e.target.value) })}>
           {RECORD_MIN.map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : m === 60 ? "1 hour" : `${m / 60} hours`}</option>)}

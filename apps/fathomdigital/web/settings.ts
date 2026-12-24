@@ -73,6 +73,8 @@ export type Settings = {
   stepHz: number
   /** Longest recording, in minutes. */
   recordMin: number
+  /** Record to small Opus files in place of WAV. */
+  recordSmall: boolean
   /** Where received pictures and charts are saved by themselves, or null. */
   pictureFolder: string | null
   /** Give FT8 and FT4 messages and packet positions to the station, which passes them to the logger and the map. */
@@ -118,7 +120,7 @@ export const DEFAULTS: Settings = {
   output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, lowHz: 0, detail: "usual", dim: false, airScale: false, guideS: 0, stepHz: 1,
   pictureFolder: null,
-  recordMin: 60, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
+  recordMin: 60, recordSmall: false, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
   mapMinutes: 60, mapProjection: "mercator", units: "metric",
 }
@@ -174,8 +176,8 @@ const stamp = (now: number) => new Date(now).toISOString().replace(/[-:]|\.\d+/g
 /** What is saved of the decoded text. A message has its own title. */
 export const textName = (now: number, title?: string) => `${title ? title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) : "digital"}-${stamp(now)}.txt`
 
-/** `digital-20261223T200915Z.wav`: the file keeps its exact time itself. */
-export const recordingName = (now: number) => `digital-${stamp(now)}.wav`
+/** `digital-20261223T200915Z.wav`, or `.opus`: the file keeps its exact time itself. */
+export const recordingName = (now: number, small = false) => `digital-${stamp(now)}.${small ? "opus" : "wav"}`
 
 /** `1:02:03`, or `2:03`. */
 export function clockText(seconds: number): string {
@@ -269,6 +271,7 @@ export function parseSettings(raw: string | null): Settings {
     airScale: v.airScale === true,
     guideS: among("guideS", GUIDES_S),
     stepHz: among("stepHz", STEPS_HZ),
+    recordSmall: v.recordSmall === true,
     recordMin: RECORD_MIN.includes(v.recordMin as number) ? (v.recordMin as number) : DEFAULTS.recordMin,
     pictureFolder: typeof v.pictureFolder === "string" && v.pictureFolder ? v.pictureFolder : null,
     share: v.share === true,

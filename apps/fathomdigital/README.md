@@ -250,6 +250,8 @@ Turn on **Give FT8 and FT4 messages to the station** in Settings to see them in 
 
 **Record…** writes what is received to a 16-bit WAV file, up to the longest time chosen in Settings. The file keeps the UTC time of its start, so **Play…** reads it again with the times it had, FT8 and FT4 periods included. Other mono or stereo WAV files play too, and their times count from 00:00. Sending is off while a file plays, and the live audio comes back at its end. The window warns when the disk has less room than the recording may take, and ends it with 100 MB left. POCSAG pages are never recorded.
 
+**Recordings** in Settings chooses between WAV and Opus. An hour in Opus takes about 30 MB in place of 345 MB at 48 000 samples a second. It leaves out some of the sound: in simulated noise FT8 and FT4 lose about 0.1 dB by it, and the test signals of the other modes were still read. Keep WAV for sounds you want to study. Opus takes 8, 12, 16, 24 or 48 thousand samples a second, and other rates need WAV. Both kinds play here and in other programs.
+
 **Keep listening when I close the window**, in Settings, is off at first. With it on, closing the window while the app listens only hides it. Decoding, sharing with the station and a recording go on, and nothing is sent: a message on the air stops, and the transfers and the mail let go of their modem or TNC until the window is back. Start the app again to bring the window back. It also comes back by itself when the sound device fails. To end the app, press **Stop listening** and then close it.
 
 **Save…** above the decoded text writes what is shown to a text file, and the one beside a NAVTEX message writes only that message. Each mode remembers its place, the reversed setting and the waterfall levels.
@@ -265,6 +267,10 @@ Turn on **Frequencies on the air above the waterfall** in Settings to read the s
 `--depth fast` suits a slow computer and misses some of the weakest signals. `deep` takes two to three times as long as `normal` and reads a little more of the weakest FT8. A call in `<brackets>` was sent as a short code. It reads `<...>` until the whole call has been heard.
 
 A receiver that passes more than the usual 3 kHz can be read further up. `--up-to 9000` looks for signals up to 9 kHz above the dial. In the window, choose 6000 or 9000 Hz under **Show up to** in Settings, and the waterfall and the decoder both go that far. The audio must bring it: at 12000 samples a second it ends below 6 kHz. Looking up to 9 kHz takes about three times as long. You still send between 100 and 3900 Hz, so to answer a station further up, tune the radio to bring it to your place first.
+
+### When the input goes away
+
+A sound device that is unplugged, or a receive stream that ends, does not stop **Listen**. The window says that it waits, tries every two seconds, and goes on when the input is back. A recording ends when the input goes away and does not start again by itself. An input that cannot be opened when you press **Listen** is a problem at once, so a wrong choice does not go unseen.
 
 ### Several windows at once
 

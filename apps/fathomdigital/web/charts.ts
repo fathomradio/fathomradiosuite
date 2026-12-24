@@ -46,7 +46,7 @@ const ended = (c: Chart, rows = c.rows, whole = false): Chart => (isOpen(c) ? { 
 
 /** What becomes of the charts, oldest first. Anything else changes nothing. With `crop` each one that is over is shown without its empty edges. */
 export function takeChart(charts: Chart[], heard: Heard, dialHz: number | null, test: boolean, crop = false): Chart[] {
-  if (heard.type === "started" || heard.type === "ended") return charts.map((c) => ended(c))
+  if (heard.type === "started" || heard.type === "away" || heard.type === "ended") return charts.map((c) => ended(c))
   if (heard.type === "chart") {
     const key = Math.max(0, ...charts.map((c) => c.key)) + 1
     const chart: Chart = {

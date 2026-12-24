@@ -35,6 +35,8 @@ test("a stop is quiet and a fault is shown", () => {
   assert.equal(all([{ type: "ended", why: null }], on).rows.length, 1)
   const fault = all([{ type: "ended", why: "the device was unplugged" }], on)
   assert.deepEqual([fault.rows[1]!.kind, fault.rows[1]!.text, fault.signals.length], ["note", "the device was unplugged", 0])
+  const away = all([{ type: "away", why: "the device was unplugged" }, { type: "started", source: "USB", rate_hz: 48000 }], on)
+  assert.ok(away.rows.length === 2 && away.rows[1]!.text.includes("waits for it") && !away.signals.length)
   assert.equal(all([{ type: "gap", samples: 480 }, text(1, "DE")], on).rows.length, 3)
 })
 

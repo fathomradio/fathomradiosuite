@@ -1,6 +1,7 @@
-//! What is received, kept as a WAV file, and such a file read again.
+//! What is received, kept as a WAV or Opus file, and such a file read again.
 //!
-//! The file is ordinary 16-bit mono WAV. The chunk `fath` before the audio
+//! A name that ends in `.opus` makes a small file with some loss, described in
+//! `opus.rs`. Any other is ordinary 16-bit mono WAV. The chunk `fath` before the audio
 //! holds the UTC milliseconds since 1970 of the first sample, so that messages
 //! keep their times and FT8 periods lie where they did. Programs that do not
 //! know the chunk skip it.
@@ -10,6 +11,8 @@ use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use fathomdigital_core::SampleRate;
+
+use crate::opus;
 
 /// Bytes before the first sample.
 const HEAD: u32 = 60;
@@ -22,7 +25,110 @@ const MOST_SILENCE_S: u64 = 600;
 
 /// Writes a recording. The file can be read after a crash, up to the last
 /// second.
-pub struct Recorder {
+pub struct Recorder(Kept);
+
+enum Kept {
+    Wav(Wav),
+    Opus(Box<opus::Writer>),
+}
+
+/// A name that asks for Opus.
+fn is_opus(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("opus"))
+}
+
+impl Recorder {
+    /// Start `path`, whose first sample is heard at `start_ms`.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be written, or Opus does not take this rate.
+    pub fn start(path: &Path, rate: SampleRate, start_ms: i64) -> io::Result<Self> {
+        Ok(Self(if is_opus(path) {
+            Kept::Opus(Box::new(opus::Writer::start(path, rate, start_ms)?))
+        } else {
+            Kept::Wav(Wav::start(path, rate, start_ms)?)
+        }))
+    }
+
+    /// Where it writes now.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        match &self.0 {
+            Kept::Wav(file) => file.path(),
+            Kept::Opus(file) => file.path(),
+        }
+    }
+
+    #[must_use]
+    pub fn seconds(&self) -> f64 {
+        match &self.0 {
+            Kept::Wav(file) => file.seconds(),
+            Kept::Opus(file) => file.seconds(),
+        }
+    }
+
+    /// How many more seconds the disk has room for, leaving some of it free.
+    /// Nothing when it does not say.
+    #[must_use]
+    pub fn room_s(&self) -> Option<f64> {
+        let folder = self.path().parent().filter(|p| !p.as_os_str().is_empty());
+        let free = fs4::available_space(folder.unwrap_or(Path::new("."))).ok()?;
+        let bytes_s = match &self.0 {
+            Kept::Wav(file) => 2 * file.rate.hz(),
+            Kept::Opus(file) => file.bytes_s(),
+        };
+        Some(free.saturating_sub(LEAVE_BYTES) as f64 / f64::from(bytes_s))
+    }
+
+    /// Add audio. A full WAV file is followed by another one beside it.
+    ///
+    /// # Errors
+    ///
+    /// The disk is full, or gone.
+    pub fn push(&mut self, samples: &[f32]) -> io::Result<()> {
+        match &mut self.0 {
+            Kept::Wav(file) => file.push(samples),
+            Kept::Opus(file) => file.push(samples),
+        }
+    }
+
+    /// Silence for `samples` that were lost, so that what follows keeps its
+    /// time.
+    ///
+    /// # Errors
+    ///
+    /// See [`push`](Self::push).
+    pub fn skip(&mut self, samples: u64) -> io::Result<()> {
+        let hz = match &self.0 {
+            Kept::Wav(file) => file.rate.hz(),
+            Kept::Opus(file) => file.rate().hz(),
+        };
+        let mut left = samples.min(MOST_SILENCE_S * u64::from(hz));
+        while left > 0 {
+            let part = left.min(4_096);
+            self.push(&[0.0; 4_096][..part as usize])?;
+            left -= part;
+        }
+        Ok(())
+    }
+
+    /// End the file.
+    ///
+    /// # Errors
+    ///
+    /// See [`push`](Self::push).
+    pub fn finish(self) -> io::Result<()> {
+        match self.0 {
+            Kept::Wav(file) => file.finish(),
+            Kept::Opus(file) => file.finish(),
+        }
+    }
+}
+
+/// Writes WAV files.
+struct Wav {
     first: PathBuf,
     path: PathBuf,
     file: BufWriter<File>,
@@ -37,13 +143,9 @@ pub struct Recorder {
     most: u32,
 }
 
-impl Recorder {
+impl Wav {
     /// Start `path`, whose first sample is heard at `start_ms`.
-    ///
-    /// # Errors
-    ///
-    /// The file cannot be written.
-    pub fn start(path: &Path, rate: SampleRate, start_ms: i64) -> io::Result<Self> {
+    fn start(path: &Path, rate: SampleRate, start_ms: i64) -> io::Result<Self> {
         Self::start_with(path, rate, start_ms, MOST_BYTES)
     }
 
@@ -66,32 +168,16 @@ impl Recorder {
     }
 
     /// Where it writes now.
-    #[must_use]
-    pub fn path(&self) -> &Path {
+    fn path(&self) -> &Path {
         &self.path
     }
 
-    #[must_use]
-    pub fn seconds(&self) -> f64 {
+    fn seconds(&self) -> f64 {
         self.samples as f64 / f64::from(self.rate.hz())
     }
 
-    /// How many more seconds the disk has room for, leaving some of it free.
-    /// Nothing when it does not say.
-    #[must_use]
-    pub fn room_s(&self) -> Option<f64> {
-        let folder = self.path.parent().filter(|p| !p.as_os_str().is_empty());
-        let free = fs4::available_space(folder.unwrap_or(Path::new("."))).ok()?;
-        let room = free.saturating_sub(LEAVE_BYTES);
-        Some(room as f64 / f64::from(2 * self.rate.hz()))
-    }
-
     /// Add audio. A full file is followed by another one beside it.
-    ///
-    /// # Errors
-    ///
-    /// The disk is full, or gone.
-    pub fn push(&mut self, samples: &[f32]) -> io::Result<()> {
+    fn push(&mut self, samples: &[f32]) -> io::Result<()> {
         for &sample in samples {
             if self.bytes + 2 > self.most {
                 self.next()?;
@@ -107,28 +193,8 @@ impl Recorder {
         Ok(())
     }
 
-    /// Silence for `samples` that were lost, so that what follows keeps its
-    /// time.
-    ///
-    /// # Errors
-    ///
-    /// See [`push`](Self::push).
-    pub fn skip(&mut self, samples: u64) -> io::Result<()> {
-        let mut left = samples.min(MOST_SILENCE_S * u64::from(self.rate.hz()));
-        while left > 0 {
-            let part = left.min(4_096);
-            self.push(&[0.0; 4_096][..part as usize])?;
-            left -= part;
-        }
-        Ok(())
-    }
-
     /// End the file.
-    ///
-    /// # Errors
-    ///
-    /// See [`push`](Self::push).
-    pub fn finish(mut self) -> io::Result<()> {
+    fn finish(mut self) -> io::Result<()> {
         self.tell()
     }
 
@@ -192,8 +258,80 @@ enum Kind {
     Float,
 }
 
-/// A WAV file being read. Of several channels the first is taken.
-pub struct Recording {
+/// A recording being read. Of several channels in a WAV file the first is taken.
+pub struct Recording(Played);
+
+enum Played {
+    Wav(WavFile),
+    Opus(Box<opus::Reader>),
+}
+
+impl Recording {
+    /// # Errors
+    ///
+    /// The file cannot be read, or is not a WAV or Opus file of a usual kind.
+    pub fn open(path: &Path) -> Result<Self, String> {
+        let name = path.file_name().unwrap_or(path.as_os_str());
+        let name = name.to_string_lossy().into_owned();
+        // What it holds counts, not its name.
+        let open = || {
+            let mut head = [0; 4];
+            let mut file = File::open(path)?;
+            if !file.metadata()?.is_file() {
+                return Err(io::Error::other("this is not a file"));
+            }
+            file.read_exact(&mut head)?;
+            Ok(if opus::is_ogg(&head) {
+                Played::Opus(Box::new(opus::Reader::open(path)?))
+            } else {
+                Played::Wav(WavFile::read_head(path)?)
+            })
+        };
+        open().map(Self).map_err(|e| match e.kind() {
+            io::ErrorKind::UnexpectedEof => format!("{name} has no audio"),
+            _ => format!("{name}: {e}"),
+        })
+    }
+
+    #[must_use]
+    pub fn rate(&self) -> SampleRate {
+        match &self.0 {
+            Played::Wav(file) => file.rate(),
+            Played::Opus(file) => file.rate(),
+        }
+    }
+
+    /// UTC of the first sample in milliseconds since 1970, when it is known.
+    #[must_use]
+    pub fn start_ms(&self) -> Option<i64> {
+        match &self.0 {
+            Played::Wav(file) => file.start_ms(),
+            Played::Opus(file) => file.start_ms(),
+        }
+    }
+
+    #[must_use]
+    pub fn seconds(&self) -> f64 {
+        match &self.0 {
+            Played::Wav(file) => file.seconds(),
+            Played::Opus(file) => file.seconds(),
+        }
+    }
+
+    /// The next samples, at most `count`. Nothing at the end.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read any more.
+    pub fn read(&mut self, count: usize) -> io::Result<Vec<f32>> {
+        match &mut self.0 {
+            Played::Wav(file) => file.read(count),
+            Played::Opus(file) => file.read(count),
+        }
+    }
+}
+
+struct WavFile {
     file: BufReader<File>,
     rate: SampleRate,
     start_ms: Option<i64>,
@@ -205,19 +343,7 @@ pub struct Recording {
     left: u64,
 }
 
-impl Recording {
-    /// # Errors
-    ///
-    /// The file cannot be read, or is not a WAV file of a usual kind.
-    pub fn open(path: &Path) -> Result<Self, String> {
-        let name = path.file_name().unwrap_or(path.as_os_str());
-        let name = name.to_string_lossy().into_owned();
-        Self::read_head(path).map_err(|e| match e.kind() {
-            io::ErrorKind::UnexpectedEof => format!("{name} has no audio"),
-            _ => format!("{name}: {e}"),
-        })
-    }
-
+impl WavFile {
     fn read_head(path: &Path) -> io::Result<Self> {
         let bad = |text: &str| io::Error::other(text.to_string());
         let file = File::open(path)?;
@@ -229,7 +355,7 @@ impl Recording {
         let mut riff = [0; 12];
         file.read_exact(&mut riff)?;
         if &riff[..4] != b"RIFF" || &riff[8..] != b"WAVE" {
-            return Err(bad("this is not a WAV file"));
+            return Err(bad("this is not a WAV or Opus file"));
         }
         let (mut format, mut start_ms) = (None, None);
         loop {
@@ -297,28 +423,21 @@ impl Recording {
         }
     }
 
-    #[must_use]
-    pub fn rate(&self) -> SampleRate {
+    fn rate(&self) -> SampleRate {
         self.rate
     }
 
     /// UTC of the first sample in milliseconds since 1970, when it is known.
-    #[must_use]
-    pub fn start_ms(&self) -> Option<i64> {
+    fn start_ms(&self) -> Option<i64> {
         self.start_ms
     }
 
-    #[must_use]
-    pub fn seconds(&self) -> f64 {
+    fn seconds(&self) -> f64 {
         self.length as f64 / f64::from(self.rate.hz())
     }
 
     /// The next samples, at most `count`. Nothing at the end.
-    ///
-    /// # Errors
-    ///
-    /// The file cannot be read any more.
-    pub fn read(&mut self, count: usize) -> io::Result<Vec<f32>> {
+    fn read(&mut self, count: usize) -> io::Result<Vec<f32>> {
         let count = self.left.min(count as u64) as usize;
         let mut bytes = vec![0; count * self.step];
         self.file.read_exact(&mut bytes)?;
@@ -392,7 +511,7 @@ mod tests {
         let dir = Dir::new("roll");
         let path = dir.0.join("a.wav");
         let rate = SampleRate::HZ_12K;
-        let mut to = Recorder::start_with(&path, rate, 5_000, 24_000).unwrap();
+        let mut to = Wav::start_with(&path, rate, 5_000, 24_000).unwrap();
         to.push(&vec![0.5; 18_000]).unwrap();
         assert_eq!(to.path(), dir.0.join("a-2.wav"));
         std::fs::write(dir.0.join("a-3.wav"), "mine").unwrap();

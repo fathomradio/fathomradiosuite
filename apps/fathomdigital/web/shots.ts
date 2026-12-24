@@ -49,7 +49,7 @@ function paint(rgba: Uint8ClampedArray, width: number, first: number, text: stri
 
 /** What becomes of the pictures, oldest first. Anything else changes nothing. */
 export function takePicture(shots: Shot[], heard: Heard, dialHz: number | null, test: boolean): Shot[] {
-  if (heard.type === "started" || heard.type === "ended") return shots.map((s) => (isOpen(s) ? { ...s, picture: null } : s))
+  if (heard.type === "started" || heard.type === "away" || heard.type === "ended") return shots.map((s) => (isOpen(s) ? { ...s, picture: null } : s))
   if (heard.type === "picture") {
     const rgba = new Uint8ClampedArray(heard.width * heard.height * 4)
     for (let n = 3; n < rgba.length; n += 4) rgba[n] = 255

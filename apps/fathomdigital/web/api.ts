@@ -86,6 +86,8 @@ export type Heard =
   | { type: "recorded"; path: string; why: string | null }
   | { type: "playing"; seconds: number; of: number }
   | { type: "played" }
+  /** The source went away, and is tried again until "started" says that it is back. */
+  | { type: "away"; why: string }
   | { type: "ended"; why: string | null }
 
 export type Transfer = {
