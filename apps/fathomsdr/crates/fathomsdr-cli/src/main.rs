@@ -6,6 +6,7 @@ use fathomsdr_core::{
 use std::process::ExitCode;
 
 mod broadcast;
+mod dial;
 mod draft;
 mod live;
 mod pipe;
@@ -48,7 +49,10 @@ with RECEIVER OPTIONS: --center HZ --rate-in HZ [--gain DB] [--seconds N]
 [--order iq|qi]. live:test makes signals on this computer. live:sound reads
 I and Q from the left and right channel of a sound input; inputs lists them
 with their rates. --center is where the radio is tuned, and --order qi
-swaps the channels when the band is mirrored.
+swaps the channels when the band is mirrored. --center dial takes it from
+the radio of the station on this computer, also when the dial is turned;
+--offset HZ is how far the middle of the capture is above the dial, and
+--dial-of ADDR names another station than 127.0.0.1:7311.
 
 MODE is am, fm, usb, lsb or cw. FM deviation is a fifth of the width; CW
 is heard at 600 Hz. GRID is the transmitter's known Maidenhead locator.

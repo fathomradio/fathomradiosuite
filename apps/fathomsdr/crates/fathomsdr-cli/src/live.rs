@@ -5,23 +5,37 @@
 
 use std::fs::File;
 use std::io::{BufReader, Write};
+use std::net::{Ipv4Addr, SocketAddr};
 
 use fathomsdr_core::{
     format_utc, Block, BlockReader, Live, LiveSource, Recording, RecordingWriter, TestSource,
     Tuning,
 };
 
-use crate::sound::SoundSource;
+use crate::dial::Dial;
+use crate::sound::{Center, SoundSource};
 use crate::{number, open_recording, split_flags, write_new, Flag, USAGE};
 
 /// Options of a receiver, which each take a value.
-pub const OPTIONS: [&str; 5] = ["--center", "--rate-in", "--gain", "--seconds", "--order"];
+pub const OPTIONS: [&str; 7] = [
+    "--center",
+    "--rate-in",
+    "--gain",
+    "--seconds",
+    "--order",
+    "--offset",
+    "--dial-of",
+];
 
 /// Fastest and slowest a receiver may run.
 const RATES: std::ops::RangeInclusive<f64> = 8_000.0..=20_000_000.0;
 
 pub struct Setup {
-    center_hz: f64,
+    /// None takes it from the dial of the station's radio.
+    center_hz: Option<f64>,
+    /// From that dial up to the centre.
+    offset_hz: Option<f64>,
+    station: Option<SocketAddr>,
     sample_rate: f64,
     gain_db: Option<f64>,
     /// Q comes first.
@@ -69,23 +83,40 @@ impl Input {
         if data.is_some() {
             return Err("a live receiver has no data file".into());
         }
-        let get = |name: &str| {
+        let last = |name: &str| {
             let found = own.iter().rev().find(|(flag, _)| *flag == name);
-            found.map(|(flag, value)| number(flag, *value)).transpose()
+            found.map(|(_, value)| *value)
         };
+        let get = |name: &str| last(name).map(|value| number(name, value)).transpose();
         let need = |name: &str| get(name)?.ok_or_else(|| format!("a live receiver needs {name}"));
         let setup = Setup {
-            center_hz: need("--center")?,
+            center_hz: match last("--center") {
+                Some(Some("dial")) => None,
+                _ => Some(need("--center")?),
+            },
+            offset_hz: get("--offset")?,
+            station: match last("--dial-of") {
+                None => None,
+                Some(value) => Some(
+                    value
+                        .and_then(|v| v.parse::<SocketAddr>().ok())
+                        .filter(|addr| addr.ip().is_loopback())
+                        .ok_or("--dial-of takes a loopback address such as 127.0.0.1:7311")?,
+                ),
+            },
             sample_rate: need("--rate-in")?,
             gain_db: get("--gain")?,
-            swapped: match own.iter().rev().find(|(flag, _)| *flag == "--order") {
-                None | Some((_, Some("iq"))) => false,
-                Some((_, Some("qi"))) => true,
+            swapped: match last("--order") {
+                None | Some(Some("iq")) => false,
+                Some(Some("qi")) => true,
                 _ => return Err("--order is iq or qi".into()),
             },
         };
-        if setup.center_hz < 0.0 {
+        if setup.center_hz.is_some_and(|hz| hz < 0.0) {
             return Err("--center must not be negative".into());
+        }
+        if setup.center_hz.is_some() && (setup.offset_hz.is_some() || setup.station.is_some()) {
+            return Err("--offset and --dial-of go with --center dial".into());
         }
         if !RATES.contains(&setup.sample_rate) || setup.sample_rate.fract() != 0.0 {
             return Err("--rate-in must be a whole number from 8000 to 20000000".into());
@@ -137,18 +168,25 @@ impl Input {
                 seconds,
             } => {
                 let end = seconds.map(|s| (s * source.sample_rate()).ceil() as u64);
+                let mut tuned = (Some(source.center_hz()), source.gain_db());
                 let blocks = Live::start(source)
                     .map(move |block| block.map_err(|err| format!("{name}: {err}")))
                     .take_while(move |block| {
                         let Ok(block) = block else { return true };
                         end.is_none_or(|end| block.start_sample < end)
                     })
-                    .inspect(|block| {
+                    .inspect(move |block| {
                         if let Ok(b) = block {
                             if b.discontinuity && b.start_sample > 0 {
                                 let utc = b.utc_ns.and_then(format_utc).unwrap_or_default();
-                                eprintln!("{utc} | samples were lost before this");
+                                let what = if (b.center_hz, b.gain_db) == tuned {
+                                    "samples were lost before this"
+                                } else {
+                                    "the receiver was changed before this"
+                                };
+                                eprintln!("{utc} | {what}");
                             }
+                            tuned = (b.center_hz, b.gain_db);
                         }
                     });
                 Box::new(blocks)
@@ -164,8 +202,15 @@ fn receiver(name: &str, setup: &Setup) -> Result<Box<dyn LiveSource>, String> {
             None if rest.is_empty() => None,
             _ => return Err("write live:sound or live:sound=NAME".into()),
         };
-        let mut source =
-            SoundSource::open(device, setup.center_hz, setup.sample_rate, setup.swapped)?;
+        let center = match setup.center_hz {
+            Some(hz) => Center::At(hz),
+            None => {
+                let usual = SocketAddr::from((Ipv4Addr::LOCALHOST, fathom_ipc::DEFAULT_PORT));
+                let dial = Dial::follow(setup.station.unwrap_or(usual))?;
+                Center::Above(dial, setup.offset_hz.unwrap_or(0.0))
+            }
+        };
+        let mut source = SoundSource::open(device, center, setup.sample_rate, setup.swapped)?;
         if setup.gain_db.is_some() {
             source.set_gain(setup.gain_db)?;
         }
@@ -179,7 +224,8 @@ fn receiver(name: &str, setup: &Setup) -> Result<Box<dyn LiveSource>, String> {
     if setup.swapped {
         return Err("--order is for live:sound".into());
     }
-    let mut source = TestSource::new(setup.center_hz, setup.sample_rate);
+    let center_hz = setup.center_hz.ok_or("--center dial is for live:sound")?;
+    let mut source = TestSource::new(center_hz, setup.sample_rate);
     source.set_gain(setup.gain_db)?;
     Ok(Box::new(source))
 }

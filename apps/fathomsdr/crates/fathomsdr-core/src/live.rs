@@ -52,7 +52,8 @@ pub trait LiveSource: Send {
     /// Complex samples per second.
     fn sample_rate(&self) -> f64;
 
-    /// RF centre, Hz.
+    /// RF centre, Hz. It may change by itself when a radio is tuned at its
+    /// own dial; that starts a new epoch as [`tune`](Self::tune) does.
     fn center_hz(&self) -> f64;
 
     /// Gain, dB, unless the receiver sets it itself.
@@ -91,7 +92,7 @@ enum Change {
 }
 
 /// What a block says about the receiver.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Tuned {
     center_hz: f64,
     gain_db: Option<f64>,
@@ -353,6 +354,7 @@ fn read(
     let wait = Duration::from_millis(100);
     let mut silent = Duration::ZERO;
     let mut gone = false;
+    let mut last = None;
     while !stop.load(Ordering::SeqCst) && !gone {
         while let Ok(change) = wanted.try_recv() {
             match change {
@@ -368,6 +370,9 @@ fn read(
                     center_hz: source.center_hz(),
                     gain_db: source.gain_db(),
                 };
+                if last.replace(tuned).is_some_and(|was| was != tuned) {
+                    cutter.cut(true);
+                }
                 cutter.push(
                     &buf[..n],
                     now_ns(),
@@ -599,6 +604,8 @@ mod tests {
         steps: VecDeque<Result<LiveRead, String>>,
         clock: Arc<AtomicI64>,
         center_hz: f64,
+        /// The radio is tuned by hand when so many steps are left.
+        turned: usize,
     }
 
     impl LiveSource for Script {
@@ -612,6 +619,9 @@ mod tests {
             None
         }
         fn read(&mut self, buf: &mut [Iq], _: Duration) -> Result<LiveRead, String> {
+            if self.steps.len() == self.turned {
+                self.center_hz += 5_000.0;
+            }
             let step = self.steps.pop_front().unwrap_or(Ok(LiveRead::Nothing));
             if let Ok(LiveRead::Samples(n)) = step {
                 buf[..n].fill([1.0, 0.0]);
@@ -635,12 +645,21 @@ mod tests {
     }
 
     fn script(steps: impl IntoIterator<Item = Result<LiveRead, String>>, waiting: usize) -> Live {
+        turned(steps, waiting, usize::MAX)
+    }
+
+    fn turned(
+        steps: impl IntoIterator<Item = Result<LiveRead, String>>,
+        waiting: usize,
+        turned: usize,
+    ) -> Live {
         let clock = Arc::new(AtomicI64::new(0));
         let time = Arc::clone(&clock);
         let source = Script {
             steps: steps.into_iter().collect(),
             clock,
             center_hz: 7_100_000.0,
+            turned,
         };
         Live::with_clock(Box::new(source), waiting, false, move || {
             i128::from(time.load(Ordering::SeqCst))
@@ -662,6 +681,26 @@ mod tests {
         let all: Vec<_> = script(samples, 100).collect();
         let last = all.last().unwrap().as_ref().unwrap_err().to_string();
         assert!(last.contains("no samples"), "{last}");
+    }
+
+    #[test]
+    fn a_dial_turned_at_the_radio_is_a_new_epoch() {
+        let samples = std::iter::repeat_n(Ok(LiveRead::Samples(960)), 60);
+        let gone = samples.chain([Err("the end".into())]);
+        let mut all: Vec<_> = turned(gone, 100, 30).collect();
+        assert!(all.pop().unwrap().is_err());
+        let all: Vec<Block> = all.into_iter().map(Result::unwrap).collect();
+        let next = all.iter().position(|b| b.epoch == 1).unwrap();
+        assert!(all[next].discontinuity);
+        // 31 reads before it and 29 after, each less 0.15 s, which is 7.5 reads.
+        assert_eq!((next, all.len() - next), (23, 21));
+        for (n, block) in all.iter().enumerate() {
+            let center = 7_100_000.0 + if n < next { 0.0 } else { 5_000.0 };
+            assert_eq!(
+                (block.center_hz, block.epoch),
+                (Some(center), usize::from(n >= next))
+            );
+        }
     }
 
     #[test]

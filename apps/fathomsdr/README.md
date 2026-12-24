@@ -34,7 +34,7 @@ cargo run --locked -q -p fathomsdr-cli -- inputs
 cargo run --locked -q -p fathomsdr-cli -- pipe live:sound=NAME 7030000:500:cw --center 7050000 --rate-in 96000
 ```
 
-`inputs` lists the inputs with two channels and the rates they offer. `--center` is where the radio is tuned, since a sound input does not tell. Tune at the radio and start again to listen elsewhere. When signals are heard on the wrong side of the centre, add `--order qi`. Tried so far only with a made-up card, not with a radio.
+`inputs` lists the inputs with two channels and the rates they offer. `--center` is where the radio is tuned, since a sound input does not tell. With `--center dial` it comes from the radio of a `fathom-stationd` on this computer and follows its dial, and `--offset HZ` says how far the middle of the capture is above the dial. After each turn 0.15 s are left out. The station asks the radio a few times a second, so signals can be labelled with the old frequency for a moment. When signals are heard on the wrong side of the centre, add `--order qi`. Tried so far only with a made-up card and radio.
 
 On Linux, building needs the ALSA headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora).
 

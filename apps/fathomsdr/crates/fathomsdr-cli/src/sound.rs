@@ -1,7 +1,7 @@
 //! I/Q from a sound input: a radio, a receiver or another program that gives
 //! I on the left channel and Q on the right.
 //!
-//! The radio is tuned at the radio. This program only listens to the sound
+//! The radio is tuned at the radio, and the centre can follow its dial. This program only listens to the sound
 //! card and has no way to control what is behind it.
 
 use std::sync::mpsc::{channel, Sender};
@@ -14,6 +14,8 @@ use fathom_audio::{
 };
 use fathomsdr_core::{Datatype, Iq, LiveRead, LiveSource};
 
+use crate::dial::Dial;
+
 /// Audio that waits, in values: over a second at 192 kHz.
 const RING: usize = 1 << 19;
 const POLL: Duration = Duration::from_millis(2);
@@ -25,12 +27,29 @@ struct Tell {
     fault: Box<dyn Fn() -> Option<String> + Send>,
 }
 
+/// What the middle of the capture is, Hz.
+pub enum Center {
+    /// Where the operator says it is.
+    At(f64),
+    /// This far above the dial of the station's radio.
+    Above(Dial, f64),
+}
+
+impl Center {
+    fn hz(&self) -> f64 {
+        match self {
+            Self::At(hz) => *hz,
+            Self::Above(dial, offset) => dial.hz() + offset,
+        }
+    }
+}
+
 pub struct SoundSource {
     ring: Arc<SpscRing<f32>>,
     tell: Tell,
     lost: u64,
     rate: f64,
-    center_hz: f64,
+    center: Center,
     swapped: bool,
     values: Vec<f32>,
     /// Ends the thread that holds the stream, which some systems do not let
@@ -42,7 +61,7 @@ impl SoundSource {
     /// Open the input called `device`, or the usual one, at `rate`.
     pub fn open(
         device: Option<&str>,
-        center_hz: f64,
+        center: Center,
         rate: f64,
         swapped: bool,
     ) -> Result<Self, String> {
@@ -76,18 +95,18 @@ impl SoundSource {
             dropped: Box::new(move || health.dropped()),
             fault: Box::new(move || faults.fault()),
         };
-        let mut source = Self::new(ring, tell, center_hz, rate, swapped);
+        let mut source = Self::new(ring, tell, center, rate, swapped);
         source.end = Some((end, thread));
         Ok(source)
     }
 
-    fn new(ring: Arc<SpscRing<f32>>, tell: Tell, center_hz: f64, rate: f64, swapped: bool) -> Self {
+    fn new(ring: Arc<SpscRing<f32>>, tell: Tell, center: Center, rate: f64, swapped: bool) -> Self {
         Self {
             ring,
             tell,
             lost: 0,
             rate,
-            center_hz,
+            center,
             swapped,
             values: Vec::new(),
             end: None,
@@ -110,7 +129,7 @@ impl LiveSource for SoundSource {
     }
 
     fn center_hz(&self) -> f64 {
-        self.center_hz
+        self.center.hz()
     }
 
     fn gain_db(&self) -> Option<f64> {
@@ -210,7 +229,7 @@ mod tests {
         let mut source = SoundSource::new(
             Arc::clone(&ring),
             tell(&dropped, &gone),
-            7e6,
+            Center::At(7e6),
             48_000.0,
             false,
         );
