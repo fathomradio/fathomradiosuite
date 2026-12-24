@@ -62,3 +62,5 @@ jobs:
         run: npm run test -w @fathom/map
       - name: Interface tests
         run: npm run test -w @fathom/ui
+      - name: Theme tests
+        run: npm run test -w @fathom/theme

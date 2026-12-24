@@ -1,0 +1,312 @@
+/* Colours of each theme, made in OKLCH. themes.test.ts checks every contrast. */
+:root[data-theme="oled"] {
+  color-scheme: dark;
+  --color-abyss: #000000;
+  --color-panel: #070707;
+  --color-line: #333333;
+  --color-ink: #b8bfc3;
+  --color-muted: #6d7b83;
+  --color-amber: #f9ad26;
+  --color-foam: #76f1d3;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="contrast"] {
+  color-scheme: dark;
+  --color-abyss: #000000;
+  --color-panel: #030303;
+  --color-line: #aeaeae;
+  --color-ink: #dcdcdc;
+  --color-muted: #9a9a9a;
+  --color-amber: #fadf27;
+  --color-foam: #3bf4f4;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="contrast-light"] {
+  color-scheme: light;
+  --color-abyss: #ffffff;
+  --color-panel: #f8f8f8;
+  --color-line: #3a3a3a;
+  --color-ink: #202020;
+  --color-muted: #525252;
+  --color-amber: #153bb7;
+  --color-foam: #045122;
+  --color-wash: rgb(0 0 0 / 5%);
+}
+
+:root[data-theme="mono"] {
+  color-scheme: dark;
+  --color-abyss: #0d0d0d;
+  --color-panel: #181818;
+  --color-line: #424242;
+  --color-ink: #bebebe;
+  --color-muted: #828282;
+  --color-amber: #eeeeee;
+  --color-foam: #bebebe;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="mono-light"] {
+  color-scheme: light;
+  --color-abyss: #f5f5f5;
+  --color-panel: #ffffff;
+  --color-line: #bebebe;
+  --color-ink: #424242;
+  --color-muted: #6f6f6f;
+  --color-amber: #161616;
+  --color-foam: #4d4d4d;
+  --color-wash: rgb(0 0 0 / 5%);
+}
+
+:root[data-theme="quiet"] {
+  color-scheme: dark;
+  --color-abyss: #16191b;
+  --color-panel: #1f2224;
+  --color-line: #3a3e41;
+  --color-ink: #c9ced4;
+  --color-muted: #868b91;
+  --color-amber: #c8b494;
+  --color-foam: #99c9c5;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="quiet-light"] {
+  color-scheme: light;
+  --color-abyss: #eceff1;
+  --color-panel: #f8fafd;
+  --color-line: #c1c4c8;
+  --color-ink: #34383d;
+  --color-muted: #666b70;
+  --color-amber: #715534;
+  --color-foam: #315e5b;
+  --color-wash: rgb(0 0 0 / 5%);
+}
+
+:root[data-theme="safe"] {
+  color-scheme: dark;
+  --color-abyss: #0a1018;
+  --color-panel: #151b24;
+  --color-line: #3a4352;
+  --color-ink: #c2c6cc;
+  --color-muted: #7a8597;
+  --color-amber: #faab3f;
+  --color-foam: #55c4fe;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="safe-light"] {
+  color-scheme: light;
+  --color-abyss: #eff2f6;
+  --color-panel: #ffffff;
+  --color-line: #bbbec3;
+  --color-ink: #343b45;
+  --color-muted: #626c7e;
+  --color-amber: #9a490a;
+  --color-foam: #075796;
+  --color-wash: rgb(0 0 0 / 5%);
+}
+
+:root[data-theme="tube-green"] {
+  color-scheme: dark;
+  --color-abyss: #010a03;
+  --color-panel: #061308;
+  --color-line: #2d4331;
+  --color-ink: #6fda75;
+  --color-muted: #488c54;
+  --color-amber: #bafd6a;
+  --color-foam: #4ae6d6;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="tube-amber"] {
+  color-scheme: dark;
+  --color-abyss: #100701;
+  --color-panel: #191005;
+  --color-line: #493a29;
+  --color-ink: #f4b14a;
+  --color-muted: #a37640;
+  --color-amber: #fed252;
+  --color-foam: #fd9b62;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="cassette"] {
+  color-scheme: dark;
+  --color-abyss: #1f192b;
+  --color-panel: #2b2538;
+  --color-line: #514764;
+  --color-ink: #dfd5c0;
+  --color-muted: #9d8ba2;
+  --color-amber: #fe9a6b;
+  --color-foam: #5edada;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="blueprint"] {
+  color-scheme: dark;
+  --color-abyss: #052451;
+  --color-panel: #123260;
+  --color-line: #3162aa;
+  --color-ink: #d9e7f1;
+  --color-muted: #829fb9;
+  --color-amber: #f9dd73;
+  --color-foam: #99e6f9;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="night-green"] {
+  color-scheme: dark;
+  --color-abyss: #000301;
+  --color-panel: #030904;
+  --color-line: #1d2a1f;
+  --color-ink: #8ed09c;
+  --color-muted: #598361;
+  --color-amber: #69bc57;
+  --color-foam: #50b39b;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="night-amber"] {
+  color-scheme: dark;
+  --color-abyss: #050200;
+  --color-panel: #0d0602;
+  --color-line: #312318;
+  --color-ink: #ebb077;
+  --color-muted: #99714f;
+  --color-amber: #e78b30;
+  --color-foam: #c1983a;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="harbour"] {
+  color-scheme: dark;
+  --color-abyss: #081d28;
+  --color-panel: #142935;
+  --color-line: #2f4f61;
+  --color-ink: #cad7db;
+  --color-muted: #7593a2;
+  --color-amber: #fba962;
+  --color-foam: #78e3dc;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="forest"] {
+  color-scheme: dark;
+  --color-abyss: #0a1a10;
+  --color-panel: #16261b;
+  --color-line: #334c3b;
+  --color-ink: #ccd0c2;
+  --color-muted: #7b907b;
+  --color-amber: #e7c952;
+  --color-foam: #7ce0a2;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="plum"] {
+  color-scheme: dark;
+  --color-abyss: #210d22;
+  --color-panel: #2e192f;
+  --color-line: #5b3a5c;
+  --color-ink: #d4c8d2;
+  --color-muted: #9b819c;
+  --color-amber: #fe98ca;
+  --color-foam: #73dee9;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="copper"] {
+  color-scheme: dark;
+  --color-abyss: #1e130e;
+  --color-panel: #2a1f1a;
+  --color-line: #55433b;
+  --color-ink: #d8cbc1;
+  --color-muted: #9f8475;
+  --color-amber: #f49665;
+  --color-foam: #8ed5bc;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="slate"] {
+  color-scheme: dark;
+  --color-abyss: #292e35;
+  --color-panel: #353b42;
+  --color-line: #565e6a;
+  --color-ink: #edf2f8;
+  --color-muted: #9da7b3;
+  --color-amber: #e9c67d;
+  --color-foam: #8ce5d3;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="spring"] {
+  color-scheme: light;
+  --color-abyss: #eff6e8;
+  --color-panel: #f7fff1;
+  --color-line: #bec8b5;
+  --color-ink: #2b412f;
+  --color-muted: #5e725e;
+  --color-amber: #9b2b6a;
+  --color-foam: #09672e;
+  --color-wash: rgb(0 0 0 / 5%);
+}
+
+:root[data-theme="summer"] {
+  color-scheme: light;
+  --color-abyss: #fbf5df;
+  --color-panel: #fffcf0;
+  --color-line: #d0c8a9;
+  --color-ink: #2d3e4a;
+  --color-muted: #577181;
+  --color-amber: #a24019;
+  --color-foam: #085e78;
+  --color-wash: rgb(0 0 0 / 5%);
+}
+
+:root[data-theme="autumn"] {
+  color-scheme: dark;
+  --color-abyss: #291411;
+  --color-panel: #36201c;
+  --color-line: #62403b;
+  --color-ink: #ddd1bd;
+  --color-muted: #a88872;
+  --color-amber: #fd9c55;
+  --color-foam: #c2c564;
+  --color-wash: rgb(255 255 255 / 5%);
+}
+
+:root[data-theme="winter"] {
+  color-scheme: light;
+  --color-abyss: #e7f2f9;
+  --color-panel: #f8fcff;
+  --color-line: #b5c3cd;
+  --color-ink: #2b3a4e;
+  --color-muted: #5a6e83;
+  --color-amber: #0256a9;
+  --color-foam: #066262;
+  --color-wash: rgb(0 0 0 / 5%);
+}
+
+:root[data-theme="paper"] {
+  color-scheme: light;
+  --color-abyss: #f5ecda;
+  --color-panel: #fff6e4;
+  --color-line: #c5b9a2;
+  --color-ink: #443428;
+  --color-muted: #7b6652;
+  --color-amber: #92361f;
+  --color-foam: #015f43;
+  --color-wash: rgb(0 0 0 / 5%);
+}
+
+:root[data-theme="rose"] {
+  color-scheme: light;
+  --color-abyss: #feedef;
+  --color-panel: #fffafb;
+  --color-line: #d4bec0;
+  --color-ink: #4d3144;
+  --color-muted: #846271;
+  --color-amber: #ad274d;
+  --color-foam: #095e62;
+  --color-wash: rgb(0 0 0 / 5%);
+}

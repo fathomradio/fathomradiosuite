@@ -4,6 +4,7 @@
 @import "@fontsource/ibm-plex-sans/600.css";
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/500.css";
+@import "./themes.css";
 
 @theme {
   --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
@@ -53,7 +54,7 @@ select {
   --color-line: #b9c6d1;
   --color-ink: #0b1620;
   --color-muted: #475b6a;
-  --color-amber: #a65f00;
+  --color-amber: #a05a00;
   --color-foam: #005f4e;
   --color-wash: rgb(11 22 32 / 5%);
 }

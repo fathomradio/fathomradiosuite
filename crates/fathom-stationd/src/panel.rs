@@ -41,6 +41,8 @@ use crate::{owner, setups, signal};
 pub(crate) const REFRESH: Duration = Duration::from_millis(500);
 /// A whole request must arrive within this long.
 const PATIENCE: Duration = Duration::from_secs(2);
+/// How long a station that stops waits for answers it has begun.
+const LAST_ANSWERS: Duration = Duration::from_millis(500);
 const MAX_REQUEST: usize = 8 * 1024;
 const MAX_BODY: usize = 256;
 /// Answers that may wait for the station's loop.
@@ -489,6 +491,12 @@ fn serve(listener: &TcpListener, addr: SocketAddr, stop: &AtomicBool, shared: &S
                 let _slot = slot;
                 let _ = answer(stream, addr, &shared);
             });
+    }
+    // The answer to Quit is still on its way when the station stops. Everything
+    // is unkeyed by then.
+    let until = Instant::now() + LAST_ANSWERS;
+    while open.load(Ordering::SeqCst) > 0 && Instant::now() < until {
+        thread::sleep(Duration::from_millis(5));
     }
 }
 

@@ -1,9 +1,7 @@
 import "./theme.css"
+import { THEMES, type ThemeName } from "./names.ts"
 
-/** Theme names. `system` follows the OS. `deep` is the built-in dark palette. */
-export const THEMES = ["system", "deep", "night", "daylight"] as const
-
-export type ThemeName = (typeof THEMES)[number]
+export { THEME_GROUPS, THEMES, themeLabel, type ThemeName } from "./names.ts"
 
 /** The selection apps apply at startup. */
 export const DEFAULT_THEME: ThemeName = "system"
