@@ -39,6 +39,13 @@ pub fn stop_requested() -> bool {
     STOP.load(Ordering::SeqCst)
 }
 
+/// Release every transmitter this process keyed and stop the station, as the
+/// signals do.
+pub(crate) fn stop() {
+    fathom_rig::shutdown();
+    STOP.store(true, Ordering::SeqCst);
+}
+
 /// Arm the panic hook and, on Unix, SIGINT and SIGTERM.
 ///
 /// A second call does nothing. The signal thread releases every transmitter
@@ -79,8 +86,7 @@ fn install_signals() -> io::Result<()> {
                 if n <= 0 {
                     break;
                 }
-                fathom_rig::shutdown();
-                STOP.store(true, Ordering::SeqCst);
+                stop();
             }
         })
         .map_err(io::Error::other)?;

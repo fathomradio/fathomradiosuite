@@ -8,8 +8,14 @@
 use std::collections::BTreeMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
 
 const MOST: usize = 50;
+/// Allowed anew at each start, and never by a click.
+const NEVER: [&str; 2] = ["--arm-tx", "--tx-together"];
+/// A station that cannot start ends within this long.
+const START_WAIT: Duration = Duration::from_millis(1200);
 const LONGEST_NAME: usize = 32;
 
 type Setups = BTreeMap<String, Vec<String>>;
@@ -102,6 +108,85 @@ pub fn remove(file: &Path, name: &str) -> Result<(), String> {
     let mut setups = read(file)?;
     setups.remove(name.trim());
     write(file, &setups)
+}
+
+/// The name of every setup, and the radio it starts, when it names one.
+pub fn names(file: &Path) -> Result<Vec<Saved>, String> {
+    let radio = |options: &[String]| {
+        let at = options.iter().position(|o| o == "--radio")?;
+        options.get(at + 1).cloned()
+    };
+    Ok(read(file)?
+        .into_iter()
+        .map(|(name, options)| Saved {
+            radio: radio(&options),
+            name,
+        })
+        .collect())
+}
+
+/// A setup that the panel can start.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Saved {
+    pub name: String,
+    pub radio: Option<String>,
+}
+
+/// Start another station with a saved setup, without a window of its own. It
+/// goes on when this one ends. What it writes goes to a file beside the
+/// setups. It never starts armed.
+pub fn start(file: &Path, name: &str) -> Result<(), String> {
+    use std::process::{Command, Stdio};
+    let options = options(file, name)?;
+    // Not saved by this program, but the file is the operator's to change.
+    if let Some(no) = options.iter().find(|o| NEVER.contains(&o.as_str())) {
+        return Err(format!("this setup holds {no}. Start it by hand"));
+    }
+    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    let safe: String = name
+        .trim()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '_' })
+        .collect();
+    let log = file.with_file_name(format!("station-{safe}.log"));
+    let out = std::fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
+    let mut command = Command::new(program);
+    command
+        .arg("--setups")
+        .arg(file)
+        .args(["--setup", name.trim()])
+        .stdin(Stdio::null())
+        .stdout(out.try_clone().map_err(|e| e.to_string())?)
+        .stderr(out);
+    // Ctrl+C in this station's terminal is not meant for the other one.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    #[cfg(windows)]
+    {
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::os::windows::process::CommandExt::creation_flags(
+            &mut command,
+            CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW,
+        );
+    }
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    // One that cannot start says so at once.
+    let until = Instant::now() + START_WAIT;
+    while Instant::now() < until {
+        if child.try_wait().map_err(|e| e.to_string())?.is_some() {
+            let text = std::fs::read_to_string(&log).unwrap_or_default();
+            let last = text.lines().rev().find(|l| !l.trim().is_empty());
+            let why = last.unwrap_or("it ended at once");
+            return Err(why.trim_start_matches("fathom-stationd: ").into());
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    // Its end is taken note of, so that no dead process is left behind.
+    let _ = thread::Builder::new()
+        .name("station-started".into())
+        .spawn(move || child.wait());
+    Ok(())
 }
 
 /// Every setup, one to a line.

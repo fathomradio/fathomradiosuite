@@ -374,6 +374,66 @@ function radios({ radios: list = [] }) {
   if (focus) [...$("radios").querySelectorAll("button")].find((b) => b.dataset.radio === focus)?.focus();
 }
 
+let setups = [];
+let setupsShown = "";
+
+/** Saved setups to start another station with. One that runs is not offered. */
+function stations({ radios: list = [], setup: own }) {
+  const runs = (name) => list.some((r) => r.name.toLowerCase() === name.toLowerCase() && !["off", "unsure"].includes(r.state));
+  const offered = setups.filter((s) => s.name !== own?.name && !(s.radio && runs(s.radio)));
+  const mark = JSON.stringify(offered);
+  if (mark === setupsShown) return;
+  setupsShown = mark;
+  $("setups").replaceChildren(
+    ...offered.map((s) => {
+      const item = document.createElement("li");
+      const name = document.createElement("p");
+      name.className = "name";
+      name.textContent = s.name;
+      const small = document.createElement("small");
+      small.textContent = "Starts receive only";
+      name.append(small);
+      const buttons = document.createElement("p");
+      buttons.className = "buttons";
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "Start";
+      b.setAttribute("aria-label", `Start ${s.name}`);
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        await post("start", { setup: s.name }, "stations-problem");
+        b.disabled = false;
+      });
+      buttons.append(b);
+      item.append(name, buttons);
+      return item;
+    }),
+  );
+}
+
+async function readSetups() {
+  try {
+    const got = await fetch("setups.json", { signal: AbortSignal.timeout(3000) });
+    if (got.ok) setups = await got.json();
+  } catch {
+    // The status line says when the station does not answer.
+  }
+  setTimeout(readSetups, 5000);
+}
+void readSetups();
+
+function asking(on) {
+  $("quit").hidden = on;
+  $("quit-yes").hidden = $("quit-no").hidden = !on;
+  $(on ? "quit-no" : "quit").focus();
+}
+$("quit").addEventListener("click", () => asking(true));
+$("quit-no").addEventListener("click", () => asking(false));
+$("quit-yes").addEventListener("click", async () => {
+  await post("quit", { do: "quit" }, "stations-problem");
+  asking(false);
+});
+
 function setup({ setup: s }) {
   $("setup-box").hidden = !s;
   if (!s) return;
@@ -477,7 +537,7 @@ async function refresh() {
     if (!got.ok) throw new Error(String(got.status));
     const { age_ms, report } = await got.json();
     void place();
-    [tracking, pointing, radios, radio, transmit, rotator, decoders, forwards, events, setup, audio, clock, health, apps].forEach((show) => show(report));
+    [tracking, pointing, radios, stations, radio, transmit, rotator, decoders, forwards, events, setup, audio, clock, health, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;
     $("panel").hidden = false;
     if (age_ms > OLD_MS) say("The station has stopped updating. These values are old.", true);

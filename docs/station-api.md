@@ -472,6 +472,8 @@ fathom-stationd setup remove Shack
 
 A setup is checked before it is saved, and saving the same name replaces it. It never holds `--arm-tx`, so transmitting is allowed anew at each start. `--name`, `--antenna` and `--amplifier` are only shown on the panel; the station does not switch either one. Setups are in `setups.json` in the user's Fathom data folder, or in the file given with `--setups FILE`.
 
+The panel starts a saved setup as another station with a press on **Start**. That one receives only, runs without a window, and goes on when the first one ends. Give the setup its own `--radio`, `--listen` and `--panel`, so that the panel shows it and links to it. What it writes is in `station-NAME.log` beside `setups.json`. A setup file that was changed by hand to hold `--arm-tx` or `--tx-together` is not started this way. **Stop this station** on a panel unkeys the radio and ends that station.
+
 ## Several radios
 
 Each radio has a station process of its own, so one that fails takes no other with it. Give each a name, its own addresses and its own radio:
@@ -481,7 +483,7 @@ fathom-stationd --radio Main --rigctld 127.0.0.1:4532 --panel --arm-tx
 fathom-stationd --radio Second --rigctld 127.0.0.1:4534 --listen 127.0.0.1:7331 --panel 127.0.0.1:7330 --arm-tx --follow Main
 ```
 
-An app reaches a radio through the `--listen` address of its station. Every panel lists all the radios: what each one does, its dial, and a link to its panel. `fathom-stationd radios list` prints the same. Up to eight are remembered.
+An app reaches a radio through the `--listen` address of its station. `fathom_ipc::ChosenRadio` keeps the operator's choice in a file of the app and gives the address to connect to. It asks the station for its name first, so an app never talks to another radio that took over the address, and it finds a chosen radio whose station moved. Every panel lists all the radios: what each one does, its dial, and a link to its panel. `fathom-stationd radios list` prints the same. Up to eight are remembered.
 
 **Only one transmits at a time.** A station asks for every key, and the first one gets it. The other app hears a `fault` that names the radio in the way, and the panel notes it. A station with `--arm-tx` always takes part, as `Radio` or under its `--name` when it has no `--radio`, so that none transmits without the others knowing.
 

@@ -37,19 +37,21 @@ td { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 #events { margin: 0; padding: 0; max-height: 16rem; overflow-y: auto; list-style: none; }
 #events time { margin-right: 8px; color: var(--muted); font-family: "IBM Plex Mono", ui-monospace, monospace; }
 #no-events { margin: 0; }
-#radios { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(12rem, 2fr) auto; margin: 0; padding: 0; list-style: none; }
-#radios li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; gap: 4px 16px; padding: 8px 0; border-top: 1px solid var(--line); }
-#radios li:first-child { border-top: 0; }
-#radios p { margin: 0; overflow-wrap: anywhere; }
-#radios .name { font-weight: 600; }
-#radios small { display: block; color: var(--muted); font-weight: 400; }
-#radios .buttons { justify-content: flex-end; }
-#radios-problem { margin: 8px 0 0; }
-#radios-problem:empty { margin: 0; }
-#radios button { padding: 8px 12px; }
+:is(#radios, #setups) { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(12rem, 2fr) auto; margin: 0; padding: 0; list-style: none; }
+:is(#radios, #setups) li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; gap: 4px 16px; padding: 8px 0; border-top: 1px solid var(--line); }
+:is(#radios, #setups) li:first-child { border-top: 0; }
+:is(#radios, #setups) p { margin: 0; overflow-wrap: anywhere; }
+:is(#radios, #setups) .name { font-weight: 600; }
+:is(#radios, #setups) small { display: block; color: var(--muted); font-weight: 400; }
+:is(#radios, #setups) .buttons { justify-content: flex-end; }
+:is(#radios-problem, #stations-problem) { margin: 8px 0 0; }
+:is(#radios-problem, #stations-problem):empty { margin: 0; }
+:is(#radios, #setups) button { padding: 8px 12px; }
+#setups { grid-template-columns: 1fr auto; }
+#setups:empty { display: none; }
 @media (max-width: 40rem) {
-  #radios, #radios li { grid-template-columns: 1fr; }
-  #radios .buttons { justify-content: flex-start; }
+  :is(#radios, #setups), :is(#radios, #setups) li { grid-template-columns: 1fr; }
+  :is(#radios, #setups) .buttons { justify-content: flex-start; }
 }
 .choices { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0 0 8px; }
 .choices label { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; }

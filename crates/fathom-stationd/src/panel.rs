@@ -7,12 +7,15 @@
 //! see the exact position of a GPS receiver after a press, and can
 //! stop transmitting: that ends the transmit
 //! lease and refuses every new one until the operator allows them again.
+//! It can start another station from a saved setup, never armed, and stop this
+//! one, which unkeys first.
 //! Nothing here can key the radio, tune it or open an audio device. It binds to loopback and answers only a request addressed to loopback, so a
 //! website that points its own name at this computer gets nothing, and an
 //! answer must come from this page itself.
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -25,6 +28,7 @@ use crate::place::Exact;
 use crate::pointing::Wish;
 use crate::radios::{RadiosBoard, RadiosChange};
 use crate::tracking::Answer;
+use crate::{setups, signal};
 
 /// How often the station hands over a new report.
 pub(crate) const REFRESH: Duration = Duration::from_millis(500);
@@ -53,6 +57,8 @@ pub(crate) struct Board {
     clock: OnceLock<Arc<Mutex<ClockState>>>,
     /// The other radios of this computer.
     radios: OnceLock<RadiosBoard>,
+    /// The operator's saved setups.
+    setups: OnceLock<PathBuf>,
     /// The operator pressed Follow again, or Pause.
     follow: Mutex<Option<bool>>,
 }
@@ -137,7 +143,33 @@ enum Linked {
     Pause,
 }
 
+/// Start another station from a saved setup.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Start {
+    setup: String,
+}
+
+/// Stop this station.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Quit {
+    #[serde(rename = "do")]
+    _wants: Quitting,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Quitting {
+    Quit,
+}
+
 impl Board {
+    /// Let the page start stations from these setups.
+    pub(crate) fn follow_setups(&self, file: PathBuf) {
+        let _ = self.setups.set(file);
+    }
+
     /// Let the page change the list of radios.
     pub(crate) fn follow_radios(&self, radios: RadiosBoard) {
         let _ = self.radios.set(radios);
@@ -360,6 +392,28 @@ fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Repl
             Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
         };
     }
+    if path == "/start" {
+        return match serde_json::from_str::<Start>(body) {
+            Ok(start) => {
+                let file = shared.setups.get().ok_or("no setups are kept".to_string());
+                match file.and_then(|file| setups::start(file, &start.setup)) {
+                    Ok(()) => ("204 No Content", text, String::new(), ""),
+                    Err(why) => ("409 Conflict", text, why, ""),
+                }
+            }
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
+    }
+    if path == "/quit" {
+        return match serde_json::from_str::<Quit>(body) {
+            Ok(_) => {
+                // Unkeys before the answer is sent.
+                signal::stop();
+                ("204 No Content", text, String::new(), "")
+            }
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
+    }
     if path == "/radios" {
         return match serde_json::from_str::<OfRadio>(body) {
             Ok(of) => {
@@ -408,7 +462,8 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
     let (status, kind, body, extra) = if let (
         Some(host),
         "POST",
-        "/tracking" | "/transmit" | "/point" | "/position" | "/radios" | "/follow",
+        "/tracking" | "/transmit" | "/point" | "/position" | "/radios" | "/follow" | "/start"
+        | "/quit",
     ) = (host, method, path)
     {
         take(head, path, sent, host, shared)
@@ -437,6 +492,15 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
             ),
             "/panel.css" => ("200 OK", "text/css; charset=utf-8", STYLE.into(), ""),
             "/status.json" => json(status(shared), ""),
+            "/setups.json" => json(
+                Some(
+                    shared
+                        .setups
+                        .get()
+                        .map_or_else(Vec::new, |file| setups::names(file).unwrap_or_default()),
+                ),
+                "",
+            ),
             // For a support request: no device names, addresses or client ids.
             "/report.json" => json(
                 newest(shared).map(|(_, report)| report.redacted()),

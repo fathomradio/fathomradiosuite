@@ -17,6 +17,7 @@
 //! WSJT-X UDP port is [`wsjtx::DEFAULT_UDP_PORT`], also on `127.0.0.1`.
 //! `fathom-stationd` is the process that listens.
 
+mod choice;
 pub mod decode;
 pub mod diag;
 pub mod event;
@@ -29,6 +30,7 @@ mod voice;
 mod wanted;
 pub mod wsjtx;
 
+pub use choice::{report_of, ChosenRadio, RadioChoice, RadioChoices};
 pub use decode::{DecodeNotice, DecoderSetup, DecoderState};
 pub use diag::{
     ApiVersion, CatHealth, ClientReport, ClockReport, ClockSource, DecoderReport, EventKind,

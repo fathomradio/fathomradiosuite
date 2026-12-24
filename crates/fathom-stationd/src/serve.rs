@@ -184,6 +184,9 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
             )
         })
         .transpose()?;
+    if let (Some(shown), Some(setups)) = (&shown, &config.setups) {
+        shown.follow_setups(setups.clone());
+    }
     if let (Some(shown), Some(radios)) = (&shown, &radios) {
         shown.follow_radios(radios.board());
     }

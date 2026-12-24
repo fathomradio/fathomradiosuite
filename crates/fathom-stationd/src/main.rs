@@ -2,8 +2,6 @@
 
 //! `fathom-stationd` process. Passive receive, loopback only, managed rigctld off.
 
-mod setups;
-
 use std::env;
 use std::io::IsTerminal;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -18,7 +16,7 @@ use fathom_rig::native::{Model, Options, Port, PROFILES};
 use fathom_rig::{Backend, RigOptions, RigctldConfig};
 use fathom_stationd::radios::{change_radio, is_name, list_radios, RadiosChange};
 use fathom_stationd::{
-    start, ClockConfig, Config, ForwardTo, RadiosConfig, RotatorConfig, DEFAULT_PANEL_PORT,
+    setups, start, ClockConfig, Config, ForwardTo, RadiosConfig, RotatorConfig, DEFAULT_PANEL_PORT,
 };
 
 fn main() -> ExitCode {
@@ -40,7 +38,18 @@ fn main() -> ExitCode {
     } else {
         run
     };
-    match expand(args.collect()).and_then(parse) {
+    let args: Vec<String> = args.collect();
+    let file = setups_file(&args);
+    let config = expand(args).and_then(parse).and_then(|config| {
+        Ok(match config {
+            Some(config) => Some(Config {
+                setups: file?,
+                ..config
+            }),
+            None => None,
+        })
+    });
+    match config {
         Ok(None) => ExitCode::SUCCESS,
         Ok(Some(config)) => match action(config) {
             Ok(()) => ExitCode::SUCCESS,
@@ -85,16 +94,21 @@ fn nearby(args: Vec<String>) -> ExitCode {
     }
 }
 
+/// Where setups are kept: the file named, or the user's own.
+fn setups_file(args: &[String]) -> Result<Option<std::path::PathBuf>, String> {
+    match args.iter().position(|a| a == "--setups") {
+        Some(mut at) => Ok(Some(value(args, &mut at, "--setups")?.into())),
+        None => Ok(setups::default_file()),
+    }
+}
+
 /// Put a saved setup's options where `--setup NAME` is. What follows wins.
 fn expand(args: Vec<String>) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
-    let mut file = setups::default_file();
+    // The file can be named before or after the setup.
+    let file = setups_file(&args)?;
     let mut found = false;
     let mut index = 0;
-    // The file can be named before or after the setup.
-    if let Some(at) = args.iter().position(|a| a == "--setups") {
-        file = Some(value(&args, &mut { at }, "--setups")?.into());
-    }
     while index < args.len() {
         match args[index].as_str() {
             "--setups" => index += 1,

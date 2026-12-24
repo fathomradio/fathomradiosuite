@@ -29,6 +29,7 @@ mod radio;
 pub mod radios;
 mod rotator;
 mod serve;
+pub mod setups;
 mod signal;
 mod tracking;
 mod tx;
@@ -100,6 +101,8 @@ pub struct Config {
     /// Take part in the radios of this computer, which do not transmit at the
     /// same time unless the operator allows it. `None` knows no other radio.
     pub radios: Option<RadiosConfig>,
+    /// The saved setups that the panel can start stations from.
+    pub setups: Option<std::path::PathBuf>,
 }
 
 /// Where the station's clock reference comes from.
@@ -148,6 +151,7 @@ impl Default for Config {
             uplink_vfo: "VFOB".into(),
             gateway: None,
             radios: None,
+            setups: None,
         }
     }
 }

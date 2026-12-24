@@ -10,14 +10,14 @@ use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{
-    open, ConnectOptions, RadioReport, RadioState, ReleaseReason, Session, StationLink, SuiteEvent,
-    SuitePeer,
+    open, ChosenRadio, ConnectOptions, RadioReport, RadioState, ReleaseReason, Session,
+    StationLink, SuiteEvent, SuitePeer,
 };
 use fathom_rig::ptt::FakePtt;
 use fathom_rig::rigctld::fake::FakeRigctld;
 use fathom_rig::{Backend, RigOptions};
 use fathom_stationd::radios::{change_radio, list_radios, RadiosChange};
-use fathom_stationd::{start_with, Config, RadiosConfig, Running};
+use fathom_stationd::{setups, start_with, Config, RadiosConfig, Running};
 
 struct Folder(PathBuf);
 
@@ -97,16 +97,7 @@ impl Radio {
     }
 
     fn post(&self, path: &str, body: &str) -> String {
-        let at = self.panel;
-        let mut stream = TcpStream::connect(at).unwrap();
-        let request = format!(
-            "POST {path} HTTP/1.1\r\nHost: {at}\r\nOrigin: http://{at}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        );
-        stream.write_all(request.as_bytes()).unwrap();
-        let mut reply = String::new();
-        stream.read_to_string(&mut reply).unwrap();
-        reply
+        post(self.panel, path, body)
     }
 }
 
@@ -441,20 +432,126 @@ fn a_radio_follows_another_until_it_is_tuned_itself() {
         .all(|c| !c.starts_with(['F', 'M', 'T', 't'])));
 }
 
+fn post(at: SocketAddr, path: &str, body: &str) -> String {
+    let mut stream = TcpStream::connect(at).unwrap();
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: {at}\r\nOrigin: http://{at}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).unwrap();
+    reply
+}
+
+#[test]
+fn the_panel_starts_a_saved_radio_and_that_one_stops_itself() {
+    let folder = Folder::new("start");
+    let kept = Folder::new("start-setups");
+    let file = kept.0.join("setups.json");
+    let second = FakeRigctld::start();
+    second.state().frequency = 7_030_000;
+    let words = |text: String| -> Vec<String> { text.split(' ').map(String::from).collect() };
+    let fine = |_: &[String]| Ok(());
+    let options = words(format!(
+        "--listen 127.0.0.1:0 --panel 127.0.0.1:0 --rigctld {} --radio Second --radios-dir {}",
+        second.addr(),
+        folder.0.display()
+    ));
+    setups::save(&file, "Second rig", &options, fine).unwrap();
+    // The same name and the same radio: this one cannot start beside it.
+    setups::save(&file, "Again", &options, fine).unwrap();
+    let rig = FakeRigctld::start();
+    rig.state().frequency = 14_025_000;
+    // A process of its own, as it starts its own program again.
+    let _main = Process::with(&folder, "Main", &rig.addr().to_string(), |command| {
+        command
+            .args(["--panel", "127.0.0.1:0", "--setups"])
+            .arg(&file);
+    });
+    let main = folder.one("Main").panel.unwrap();
+    let start = |name: &str| post(main, "/start", &format!(r#"{{"setup":"{name}"}}"#));
+
+    assert!(start("Nothing").starts_with("HTTP/1.1 409"));
+    let reply = start("Second rig");
+    assert!(reply.starts_with("HTTP/1.1 204"), "{reply}");
+    until("it answers", || folder.one("Second").freq_hz == 7_030_000);
+    let one = folder.one("Second");
+    assert_eq!((one.state, one.armed), (RadioState::Receives, false));
+    let reply = start("Again");
+    assert!(reply.starts_with("HTTP/1.1 409"), "{reply}");
+
+    // A hand made file cannot arm one with a click.
+    std::fs::write(&file, r#"{"Armed":["--arm-tx","--radio","Third"]}"#).unwrap();
+    let reply = start("Armed");
+    assert!(reply.contains("by hand"), "{reply}");
+
+    let panel = one.panel.unwrap();
+    assert!(post(panel, "/quit", "{}").starts_with("HTTP/1.1 400"));
+    assert!(post(panel, "/quit", r#"{"do":"quit"}"#).starts_with("HTTP/1.1 204"));
+    until("it stopped", || {
+        folder.one("Second").state == RadioState::Off
+    });
+}
+
+#[test]
+fn an_app_keeps_to_the_radio_that_was_chosen() {
+    let folder = Folder::new("chosen");
+    let kept = Folder::new("chosen-file");
+    let file = kept.0.join("radio.json");
+    let main = Radio::start(&folder.0, "Main", 14_025_000, |_| ());
+    let second = Radio::start(&folder.0, "Second", 7_030_000, |_| ());
+    let usual = main.station.addr();
+    let open = || ChosenRadio::open(Some(file.clone()), SuitePeer::FathomLogger).usual(usual);
+
+    let app = open();
+    assert_eq!(app.station(), Ok(usual));
+    assert!(app.choose(Some("Third")).is_err());
+    until("both are listed", || app.look().radios.len() == 2);
+    app.choose(Some("second")).unwrap();
+    assert_eq!(app.station(), Ok(second.station.addr()));
+
+    // It is kept, and found again where its station is now.
+    let app = open();
+    assert_eq!(app.look().chosen.as_deref(), Some("Second"));
+    let before = second.station.addr();
+    drop(second);
+    let err = app.station().unwrap_err();
+    assert!(err.contains("Second is not running"), "{err}");
+    assert!(app.look().problem.is_some());
+    // Another radio at the old address is not taken for it.
+    let third = Radio::start(&folder.0, "Third", 21_025_000, |c| c.listen = before);
+    assert!(app.station().is_err());
+    let second = Radio::start(&folder.0, "Second", 7_030_000, |_| ());
+    until("it is found", || app.station() == Ok(second.station.addr()));
+    assert_eq!(open().addr(), second.station.addr());
+
+    app.choose(None).unwrap();
+    assert_eq!(app.station(), Ok(usual));
+    assert!(!file.exists());
+    drop(third);
+}
+
 /// The station as its own process, so that it can be killed.
 struct Process(Child, SocketAddr);
 
 impl Process {
     fn start(folder: &Folder, name: &str, rig: &str, arm: bool) -> Self {
+        Self::with(folder, name, rig, |command| {
+            if arm {
+                command.arg("--arm-tx");
+            }
+        })
+    }
+
+    fn with(folder: &Folder, name: &str, rig: &str, more: impl FnOnce(&mut Command)) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_fathom-stationd"));
         command
             .args(["--listen", "127.0.0.1:0", "--rigctld", rig])
             .args(["--radio", name, "--radios-dir"])
             .arg(&folder.0)
             .stderr(Stdio::piped());
-        if arm {
-            command.arg("--arm-tx");
-        }
+        more(&mut command);
         let mut child = command.spawn().unwrap();
         let mut line = String::new();
         BufReader::new(child.stderr.take().unwrap())
