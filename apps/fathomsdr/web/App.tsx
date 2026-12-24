@@ -6,6 +6,7 @@ import { elapsed, kHz, MODES, pairFiles, parseKHz, segmentAt, timePage, utcAt, z
 import { BANDS, isFm, merge, readStations, saveStations, stationName, type Band, type Station } from "./stations.ts"
 import { adif, canLog, whyNot } from "./draft.ts"
 import { readAbout, title, type About } from "./about.ts"
+import { Help } from "./Help.tsx"
 import { Waterfall } from "./Waterfall.tsx"
 
 const FIELD = "h-8 rounded-md border border-line bg-abyss px-2 text-sm"
@@ -71,6 +72,7 @@ export function App() {
           Or try made-up signals
           {Object.entries(MADE).map(([kind, m]) => <Button key={kind} size="sm" variant="outline" disabled={busy} onClick={() => void example(kind as keyof typeof MADE)}>{m.button}</Button>)}
         </span>
+        <Help />
       </header>
       {message && <p role={busy ? "status" : "alert"} className="px-4 py-2">{message}</p>}
       {open ? <Recording key={open.id} open={open} /> : (

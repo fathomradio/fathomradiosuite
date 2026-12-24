@@ -243,6 +243,8 @@ Choose a recording's `.sigmf-meta` and `.sigmf-data` files together, or try the 
 
 The file is read a piece at a time on this device and sent nowhere; the built page is not allowed to connect to any other host. It plays recordings only, and nothing in it can tune or key a radio. There is no installer yet.
 
+**Help** shows this manual inside the page, with a search. It opens again where you stopped reading, and what plays goes on.
+
 **Log this station…** on the chosen receiver fills in a contact with its frequency, its mode and the time at that place in the recording, and saves it as an ADIF file for a logger. Made-up signals and FM broadcast stations cannot be logged.
 
 ## Verify
