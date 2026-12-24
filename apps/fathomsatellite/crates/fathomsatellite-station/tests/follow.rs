@@ -150,6 +150,7 @@ fn plan() -> Plan {
         rotator: true,
         clock_s: Some(0.2),
         record: None,
+        decoder: None,
     }
 }
 
@@ -235,6 +236,47 @@ fn a_pass_is_followed_from_rise_to_set() {
     assert_eq!(shack.rotator.state().commands.len(), points);
     let keyed = |c: &String| c.starts_with(['T', 't']) || c.contains("ptt");
     assert!(!shack.radio.state().commands.iter().any(keyed));
+}
+
+#[test]
+fn the_mode_that_reads_a_pass_is_told_from_its_rise_to_its_end() {
+    let shack = shack(20.0);
+    let addr = shack.station.as_ref().unwrap().addr();
+    let mut digital = match open(&ConnectOptions {
+        addr,
+        peer: SuitePeer::FathomDigital,
+        version: "test".into(),
+        client: "digital".into(),
+        timeout: Duration::from_secs(2),
+    })
+    .unwrap()
+    {
+        StationLink::Live(session) => session,
+        StationLink::Standalone { reason } => panic!("{reason}"),
+    };
+    let mut hear = |on: bool| {
+        let mut got = None;
+        until("the mode is told", || {
+            let event = digital.recv_timeout(Duration::from_millis(50)).unwrap();
+            if let Some(SuiteEvent::DecoderWanted { wanted }) = event {
+                assert_eq!(wanted.on, on);
+                got = Some(wanted);
+            }
+            got.is_some()
+        });
+        got.unwrap()
+    };
+    let decoder = Some("packet-1200".to_owned());
+    shack.follower.follow(Plan { decoder, ..plan() }).unwrap();
+    answer(&shack, "allow");
+    let began = hear(true);
+    assert_eq!(phase(&shack), Phase::Following);
+    assert_eq!(
+        (began.mode.as_str(), began.target.as_str()),
+        ("packet-1200", "ISS (ZARYA)")
+    );
+    shack.follower.stop();
+    assert_eq!(hear(false).event_id, began.event_id);
 }
 
 #[test]

@@ -41,7 +41,7 @@ Each group of acceptance rows in [operating-coverage.md](operating-coverage.md) 
 - S004 to S006: live readout and countdown, sky, timeline and Earth views, and calendar export ([#31](https://github.com/fathomradio/fathomsatellite/issues/31)). Done.
 - S007 and S019: pass announcements ([#32](https://github.com/fathomradio/fathomsatellite/issues/32)). Done.
 - S008 to S010 and S022: sked partners, mutual windows, pass selection and cycling ([#33](https://github.com/fathomradio/fathomsatellite/issues/33)). Done.
-- S011 to S015 and S020: transmitter inspection, duplex tuning, tones, latency and pass recording ([#34](https://github.com/fathomradio/fathomsatellite/issues/34)). Transmitters can be inspected, and a pass can be followed both ways. It can be recorded. Left: starting a decoder by itself, and tests with real equipment.
+- S011 to S015 and S020: transmitter inspection, duplex tuning, tones, latency and pass recording ([#34](https://github.com/fathomradio/fathomsatellite/issues/34)). Transmitters can be inspected, and a pass can be followed both ways. It can be recorded, and FathomDigital can change to the mode that reads it and back. Left: tests with real equipment.
 - S016: satellite fields for Logger ([#35](https://github.com/fathomradio/fathomsatellite/issues/35)). Done.
 - S017 and S021: eclipse and optical visibility ([#36](https://github.com/fathomradio/fathomsatellite/issues/36)). Done.
 

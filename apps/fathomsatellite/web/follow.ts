@@ -57,6 +57,8 @@ export interface WantedPass {
   rotator: boolean
   clockS: number | null
   record: WantedRecording | null
+  /** FathomDigital's name for the mode that reads it. */
+  decoder: string | null
 }
 export interface Contact {
   utc: number

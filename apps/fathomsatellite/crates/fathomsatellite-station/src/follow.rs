@@ -6,8 +6,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{
-    ActivityNotice, Band, ClockSource, DialStep, PointStep, RigSnapshot, RotatorLimits, Session,
-    SuiteEvent, TrackingGrant, TrackingRequest, TrackingStep,
+    ActivityNotice, Band, ClockSource, DecoderWanted, DialStep, PointStep, RigSnapshot,
+    RotatorLimits, Session, SuiteEvent, TrackingGrant, TrackingRequest, TrackingStep,
 };
 use fathomsatellite_core::{
     plan_route, sent_hz, Approval, Conditions, ElementSet, Lease, Limits, Observer, Predictor,
@@ -65,6 +65,8 @@ pub struct Plan {
     pub clock_s: Option<f64>,
     /// Record what is received from the rise on.
     pub record: Option<Recording>,
+    /// FathomDigital's name for the mode that reads this downlink.
+    pub decoder: Option<String>,
 }
 
 impl Plan {
@@ -280,6 +282,7 @@ impl Follower {
             stale: true,
             keyed: false,
             tape: None,
+            told: None,
             plan,
             request,
         };
@@ -326,6 +329,8 @@ struct Run {
     /// The station transmits.
     keyed: bool,
     tape: Option<Recorder>,
+    /// When FathomDigital was last told which mode reads this.
+    told: Option<Instant>,
 }
 
 /// What the station said that matters here.
@@ -358,6 +363,9 @@ impl Run {
         };
         let why = self.pass(&mut session);
         self.stop_recording(&mut session);
+        if self.told.is_some() {
+            self.want_decoder(&mut session, false);
+        }
         let _ = session.send(&SuiteEvent::TrackingRelease {
             request_id: self.request.request_id.clone(),
         });
@@ -570,6 +578,10 @@ impl Run {
             let risen = now.utc >= self.plan.start;
             if risen {
                 self.record(session, now.utc);
+                let again = Duration::from_millis(DecoderWanted::REPEAT_MS);
+                if self.told.is_none_or(|at| at.elapsed() >= again) {
+                    self.want_decoder(session, true);
+                }
             }
             self.show(risen);
             // An empty step says that this app is still there.
@@ -691,6 +703,26 @@ impl Run {
         };
         let what = format!("Recorded {:.0} s of", done.seconds);
         self.tell(session, state, (self.now)().0, &what);
+    }
+
+    /// Say which mode reads the signal, or that it is over. A lost station is
+    /// noticed by the next step.
+    fn want_decoder(&mut self, session: &mut Session, on: bool) {
+        let Some(mode) = self.plan.decoder.clone() else {
+            return;
+        };
+        let wanted = DecoderWanted {
+            event_id: format!("pass-{}", self.request.request_id),
+            mode,
+            target: self.request.target.clone(),
+            on,
+            source: "fathomsatellite".into(),
+        };
+        let api = fathom_ipc::ApiVersion::DECODER_WANTED;
+        if session.peer_api().supports(api) && wanted.problem().is_none() {
+            let _ = session.send(&SuiteEvent::DecoderWanted { wanted });
+        }
+        self.told = Some(Instant::now());
     }
 
     /// A line for the station's history.

@@ -70,6 +70,7 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
         mode: radio ? down || null : null, listenOffsetHz: radio ? beside : 0, rotator, clockS,
         uplink: sends ? { band: from!.uplink!, inverting: from!.inverting, mode: (upMode ?? uplinkModeFor(from, down)) || null, toneHz, once } : null,
         record: tape ? { input, muteKeyed: mute, decoder: (reader ?? reads?.name ?? "").trim() } : null,
+        decoder: reads?.mode ?? null,
       },
     }))
   }
@@ -124,9 +125,10 @@ export function FollowPass({ pass, follow, elements, home, downlink, list, clock
             </label>
             <label className="flex items-center gap-1"><input type="checkbox" checked={mute} onChange={e => setMute(e.target.checked)} /> Silence while the station transmits</label>
             <p className="w-full text-xs text-muted">It runs from the rise until following ends, and stays on this computer{sound ? <>, in <code className="break-all">{sound.folder}</code></> : ""}. Choose the input that carries your receiver, not your microphone.
-              {reads?.mode && <> Afterwards FathomDigital reads the file with <code>--mode {reads.mode}</code>.</>}{sound?.error && ` The sound inputs could not be listed: ${sound.error}`}</p>
+              {reads?.mode && " Afterwards it can be played in FathomDigital."}{sound?.error && ` The sound inputs could not be listed: ${sound.error}`}</p>
           </fieldset>
         )}
+        {reads?.mode && <p className="text-xs text-muted">While the satellite is up, FathomDigital is told that <code>{reads.mode}</code> reads it. It changes to that mode and back only when that is turned on there, under Frequency.</p>}
         <label className="flex flex-col gap-1 text-xs text-muted">This computer's clock is right to within, s
           <input type="number" step="any" min={0} max={60} className={`${field} w-24`} defaultValue={clockS ?? ""} placeholder="0.5"
             onChange={e => { const v = e.target.valueAsNumber; onClock(v >= 0 && v <= 60 ? v : null) }} />

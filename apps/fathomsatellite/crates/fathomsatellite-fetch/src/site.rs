@@ -50,6 +50,7 @@ struct Wanted {
     rotator: bool,
     clock_s: Option<f64>,
     record: Option<WantedRecording>,
+    decoder: Option<String>,
 }
 
 /// What to record the pass from. The page cannot choose the folder.
@@ -112,6 +113,7 @@ impl Wanted {
             }),
             rotator: self.rotator,
             clock_s: self.clock_s,
+            decoder: self.decoder,
             record: self.record.map(|r| Recording {
                 folder: records.folder.clone(),
                 source: match r.input {
