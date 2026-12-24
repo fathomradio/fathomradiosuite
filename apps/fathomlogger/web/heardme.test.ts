@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { HeardWhere } from "./api.ts"
-import { heardHeat, heardMarks, heardText, onBand, readHeard, saveHeard } from "./heardme.ts"
+import { heardHeat, heardMarks, heardText, readHeard, saveHeard } from "./heardme.ts"
 
 const one = (reporter: string, grid: string, band = "20M", db: number | null = -12, atMs = 5): HeardWhere => ({ reporter, grid, db, freqHz: 14_075_000, band, mode: "FT8", atMs })
 const all = [one("K1ABD", "FN31"), one("K1ABD", "FN31", "40M", null), one("W1AMXT", "FN42"), one("W1AMXY", "IO91"), one("K1ABD", "FN31", "20M", -20, 1)]
@@ -10,7 +10,7 @@ const all = [one("K1ABD", "FN31"), one("K1ABD", "FN31", "40M", null), one("W1AMX
 test("each station is one mark on a band, with its newest report", () => {
   const marks = heardMarks(all)
   assert.deepEqual(marks.map((m) => [m.label, m.source]), [["K1ABD", "PSK Reporter, -12 dB, 20M, FT8"], ["K1ABD", "PSK Reporter, 40M, FT8"], ["W1AMXT", "PSK Reporter, -12 dB, 20M, FT8"], ["W1AMXY", "PSK Reporter, -12 dB, 20M, FT8"]])
-  assert.equal(heardMarks(onBand(all, "40M")).length, 1)
+  assert.equal(heardMarks(all.filter((h) => h.band === "40M")).length, 1)
 })
 
 test("squares are stronger with more reports", () => {

@@ -563,6 +563,12 @@ number to see them all beside the map. A summit lies over a park and a park over
 spots. A ring marks the spot the radio is on, and an outline without color one that you
 have worked already.
 
+Above the map, choose a band, the radio's band or all of them, any mix of CW, Phone and
+Digital, and how old contacts may be. The choice is kept, and holds for contacts, spots,
+paths, grid cells, the list, the counts, who heard you and the award colors. An award or
+**Who heard you** can still have a band of its own. An award is counted for one mode or for
+all of them.
+
 **Display** sets what the map draws. **Put over the map** lays these controls over the map
 and lets it show through, so that you see a color as you change it. **Close** or Escape puts
 them back beside it.

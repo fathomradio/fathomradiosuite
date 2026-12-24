@@ -12,13 +12,17 @@ import { cellsOf, projectionFor, readDisplay, readProjection, readViews, saveDis
 import { readRegions, REGION_AWARDS, REGION_STATES, regionCounts, regionRows, regionTitle, saveRegions, type RegionAward, type RegionChoice, type RegionState } from "./regions.ts"
 
 import { giftRegions, giftsAt, giftText, inSeason, readGifts, saveGifts } from "./gifts.ts"
-import { heardHeat, heardMarks, heardText, HORIZONS, onBand, readHeard, saveHeard, type HeardChoice } from "./heardme.ts"
+import { AGES, bandShown, filterText, GROUPS, passes, readFilter, saveFilter, withMode, youngEnough, type MapFilter } from "./mapfilter.ts"
+import { heardHeat, heardMarks, heardText, HORIZONS, readHeard, saveHeard, type HeardChoice } from "./heardme.ts"
 import { ageText, auroraLegend, auroraRegions, keepWeather, lastWeather, outlook, readSky, saveSky, SKY_EVERY_MS, skyFacts, STRENGTHS, SUN_VIEWS, warning, type SkyChoice } from "./sky.ts"
 
 type Props = {
   contacts: Row[]
   spots: RosterRow[]
   tuned: (spot: RosterRow) => boolean
+  /** Where the radio is, when it is known. */
+  radioBand: string | null
+  /** `i` counts in `spots` as they came. */
   onMenu: (e: MouseEvent, i: number, cell: SortBy) => void
   home?: string | null
   /** The operator's call, to tell messages to this station from others. */
@@ -54,11 +58,20 @@ function moonText(home: { lat: number; lon: number }, utc: Date): string {
   return look.belowHorizon ? `${at}, below the horizon` : look.low ? `${at}, low` : at
 }
 
-export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, onMenu, selectedSpot, center, onSpot, onDraft, onContact, slots, sky, offline, report }: Props) {
+export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home, own, onLookup, sources, tuned, onMenu, selectedSpot, center, onSpot, onDraft, onContact, slots, sky, offline, report }: Props) {
   const [hidden, setHidden] = useState(new Set<string>())
   const [contact, setContact] = useState<string | null>(null)
   const minute = Math.floor(Date.now() / 60000)
   const utc = useMemo(() => new Date(minute * 60000), [minute])
+  const [filter, setFilter] = useState(readFilter)
+  const band = bandShown(filter, radioBand)
+  const { modes, days: age } = filter
+  const contacts = useMemo(() => allContacts.filter((c) => passes(modes, band, c) && youngEnough(age, c, minute * 60_000)), [allContacts, modes, band, age, age ? minute : 0])
+  const spots = useMemo(() => allSpots.filter((s) => passes(modes, band, s)), [allSpots, modes, band])
+  const choose = (next: MapFilter) => {
+    setFilter(next)
+    saveFilter(next)
+  }
   const policy = sources.join(",")
   const [heardOn, setHeardOn] = useState(readHeard)
   const [reports, setReports] = useState<HeardWhere[]>([])
@@ -68,7 +81,8 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
     sky.heardWhere(own, heardOn.minutes).then((all) => live && setReports(all), (e) => live && report(String(e)))
     return () => { live = false }
   }, [!heardOn.show, heardOn.minutes, own, minute, sky])
-  const heardMe = useMemo(() => onBand(reports, heardOn.band), [reports, heardOn.band])
+  const heardBand = heardOn.band || band
+  const heardMe = useMemo(() => reports.filter((r) => passes(modes, heardBand, r)), [reports, modes, heardBand])
   const marks = useMemo(() => (heardOn.show === "stations" ? heardMarks(heardMe) : []), [heardOn.show, heardMe])
   const heat = useMemo(() => (heardOn.show === "heat" ? heardHeat(heardMe) : []), [heardOn.show, heardMe])
   const chooseHeard = (part: Partial<HeardChoice>) => {
@@ -100,13 +114,16 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
   const [kept, setKept] = useState<string[]>([])
   const [regions, setRegions] = useState(readRegions)
   const [list, setList] = useState<AwardSlots | null>(null)
+  // Where the award names no band or mode, it goes by the map. It is counted for one mode or for all.
+  const awardBand = regions.band || band
+  const awardMode = regions.mode || (modes.length === 1 ? modes[0]! : "")
   useEffect(() => {
     if (!regions.award) return setList(null)
     let live = true
-    slots(regions.award, regions.mode).then((l) => live && setList(l), (e) => live && report(String(e)))
+    slots(regions.award, awardMode).then((l) => live && setList(l), (e) => live && report(String(e)))
     return () => { live = false }
     // Counted again when the log changes.
-  }, [regions.award, regions.mode, contacts])
+  }, [regions.award, awardMode, allContacts])
   const [giftsOn, setGiftsOn] = useState(readGifts)
   const season = inSeason(minute * 60_000)
   // Every ten seconds, while it is shown.
@@ -149,7 +166,7 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
     saveSky(next)
   }
   const lights = useMemo(() => auroraRegions(skyOn.aurora ? aurora : null, minute * 60_000, skyOn.strength), [skyOn.aurora, skyOn.strength, aurora, minute])
-  const colored = useMemo(() => regionRows(regions, list), [regions, list])
+  const colored = useMemo(() => regionRows({ ...regions, band: awardBand, mode: awardMode }, list), [regions, awardBand, awardMode, list])
   const regionColor: Record<RegionState, string> = { needed: NEEDED, worked: display.cells.colors.worked, confirmed: display.cells.colors.confirmed }
   const painted = useMemo(() => colored.map((r) => ({ region: r.region, title: regionTitle(r), color: regionColor[r.state], opacity: 0.3 })), [colored, display])
   // The award is over the aurora, so that its names stay in reach.
@@ -215,11 +232,11 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
           {regions.award && (
             <>
               <select aria-label="Band of the award" className={FIELD} value={regions.band} onChange={(e) => chooseRegions({ band: e.target.value })}>
-                <option value="">All bands</option>
+                <option value="">Bands as the map</option>
                 {Object.keys(BANDS).map((b) => <option key={b}>{b}</option>)}
               </select>
               <select aria-label="Mode of the award" className={FIELD} value={regions.mode} onChange={(e) => chooseRegions({ mode: e.target.value as RegionChoice["mode"] })}>
-                <option value="">All modes</option>
+                <option value="">Modes as the map</option>
                 {["CW", "Phone", "Digital"].map((m) => <option key={m}>{m}</option>)}
               </select>
             </>
@@ -259,7 +276,7 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
                 {Object.entries(HORIZONS).map(([m, name]) => <option key={m} value={m}>{name}</option>)}
               </select>
               <select aria-label="Band heard on" className={FIELD} value={heardOn.band} onChange={(e) => chooseHeard({ band: e.target.value })}>
-                <option value="">All bands</option>
+                <option value="">Bands as the map</option>
                 {Object.keys(BANDS).map((b) => <option key={b}>{b}</option>)}
               </select>
             </>
@@ -307,6 +324,18 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
             {name} ({data.rows.filter(row => row.observation.layer === id).length})
           </label>
         ))}
+        <span role="group" aria-label="Shown on the map" className="flex flex-wrap items-center gap-2">
+          <select aria-label="Band on the map" className={FIELD} value={filter.band} onChange={(e) => choose({ ...filter, band: e.target.value })}>
+            <option value="">All bands</option>
+            <option value="radio">The radio's band</option>
+            {Object.keys(BANDS).map((b) => <option key={b}>{b}</option>)}
+          </select>
+          {GROUPS.map((g) => <Button key={g} size="sm" variant={filter.modes.includes(g) ? "outline" : "ghost"} aria-pressed={filter.modes.includes(g)} onClick={() => choose(withMode(filter, g))}>{g}</Button>)}
+          <select aria-label="Age of contacts" className={FIELD} value={filter.days} onChange={(e) => choose({ ...filter, days: Number(e.target.value) })}>
+            {Object.entries(AGES).map(([d, name]) => <option key={d} value={d}>{name}</option>)}
+          </select>
+          {filterText(filter, radioBand) && <span className="text-xs text-amber">{filterText(filter, radioBand)}</span>}
+        </span>
         <Button size="sm" variant="ghost" aria-expanded={panel} onClick={() => setPanel(!panel)}>{panel ? "▾ Display" : "▸ Display"}</Button>
         <span className="text-xs text-muted">Current log results (up to 200) and filtered spots · {data.home ? `Home ${home}` : "Set a profile grid for range and bearing"}</span>
       </div>
@@ -318,13 +347,13 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
           <MapView className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} regions={drawn} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
           {regions.award && list && (
             <p className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
-              <span className="text-muted">{[REGION_AWARDS[regions.award], regions.band, regions.mode].filter(Boolean).join(", ")}:</span>
+              <span className="text-muted">{[REGION_AWARDS[regions.award], awardBand, awardMode].filter(Boolean).join(", ")}:</span>
               {(Object.keys(REGION_STATES) as RegionState[]).map((state) => (
                 <span key={state} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: regionColor[state] }} />{REGION_STATES[state]} {counts[state]}</span>
               ))}
             </p>
           )}
-          {heardOn.show && <p role="status" className="text-center text-xs tabular-nums">{own ? heardText(heardMe, heardOn) : "Set the callsign of your profile to see who heard you"}</p>}
+          {heardOn.show && <p role="status" className="text-center text-xs tabular-nums">{own ? heardText(heardMe, { ...heardOn, band: heardBand }) : "Set the callsign of your profile to see who heard you"}</p>}
           {gifts && (
             <p role="group" aria-label="Gift route" className="flex flex-wrap items-center justify-center gap-x-3 text-xs tabular-nums">
               <span>{giftText(gifts, tick)}</span>
@@ -428,7 +457,7 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
                 {selected.location.kind !== "unknown" && <Button size="sm" variant="ghost" onClick={() => middle(selected)}>Center</Button>}
                 {spot && tuned(spot) && <span className="text-amber">Tuned</span>}
                 {spot ? <><Button size="sm" onClick={() => onDraft(spot)}>Draft</Button>
-                  <Button size="sm" variant="ghost" aria-haspopup="menu" onClick={(e) => onMenu(e, spots.indexOf(spot), "call")}>Actions…</Button></>
+                  <Button size="sm" variant="ghost" aria-haspopup="menu" onClick={(e) => onMenu(e, allSpots.indexOf(spot), "call")}>Actions…</Button></>
                   : contact && selected.observation.layer !== "heardme" && <Button size="sm" onClick={() => onContact(Number(contact))}>Open contact</Button>}
               </>
             ) : "Select a grid or station to review it."}

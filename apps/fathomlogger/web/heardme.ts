@@ -29,8 +29,6 @@ export function readHeard(store: Store = localStorage): HeardChoice {
 }
 export const saveHeard = (choice: HeardChoice, store: Store = localStorage) => store.setItem(KEY, JSON.stringify(choice))
 
-export const onBand = (all: HeardWhere[], band: string) => (band ? all.filter((h) => h.band === band) : all)
-
 /** The newest report of each station on each band. */
 export function heardMarks(all: HeardWhere[]): MapObservation[] {
   const seen = new Set<string>()

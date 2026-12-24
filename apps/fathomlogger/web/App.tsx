@@ -1902,7 +1902,7 @@ export function App({ backend }: { backend: Backend }) {
 
         <div className="flex min-h-0 flex-1">
           {mapOpen ? (
-            <LogMap center={center} tuned={tuned} onMenu={openMenu} contacts={rows} spots={spots} home={info?.profile?.grid} own={info?.profile?.call} onLookup={(call) => {
+            <LogMap center={center} radioBand={dialBand} tuned={tuned} onMenu={openMenu} contacts={rows} spots={spots} home={info?.profile?.grid} own={info?.profile?.call} onLookup={(call) => {
               setMapOpen(false)
               setSearching(true)
               setQuery(`call:${call}`)
