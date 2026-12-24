@@ -132,7 +132,7 @@ export function Downloads({ remote, reports, names, now, field, open }: {
   const send = async (what: Ask) => setSaid(await remote.send(what))
   const feeds = s.feeds.filter(f => !f.local)
   const locals = s.feeds.filter(f => f.local)
-  const ready = feeds.some(f => f.on && !f.busy && f.wait <= 0)
+  const ready = !s.offline && feeds.some(f => f.on && !f.busy && f.wait <= 0)
   const row = (f: Feed) => {
     const r = reports.get(names.get(f.id) ?? "")
     return (
@@ -144,7 +144,7 @@ export function Downloads({ remote, reports, names, now, field, open }: {
               <span className="min-w-0 break-words font-medium">{f.name}</span>
             </label>
           )}
-          {!f.local && <Button size="sm" variant="ghost" aria-label={`Refresh ${f.name}`} disabled={f.busy || f.wait > 0} onClick={() => void send({ do: "refresh", id: f.id })}>Refresh</Button>}
+          {!f.local && <Button size="sm" variant="ghost" aria-label={`Refresh ${f.name}`} disabled={s.offline || f.busy || f.wait > 0} onClick={() => void send({ do: "refresh", id: f.id })}>Refresh</Button>}
           {f.own && <Button size="sm" variant="ghost" aria-label={`Remove ${f.name}`} onClick={() => void send({ do: "remove", id: f.id })}>Remove</Button>}
         </div>
         <p className="text-xs text-muted">{standing(f, now)}</p>
@@ -158,12 +158,14 @@ export function Downloads({ remote, reports, names, now, field, open }: {
   }
   return (
     <details className="max-h-96 shrink-0 overflow-y-auto text-sm" open={open || undefined}>
-      <summary>Downloads ({s.daily ? "once a day" : "only when you ask"})</summary>
+      <summary>Downloads ({s.offline ? "offline" : s.daily ? "once a day" : "only when you ask"})</summary>
       {lost && <p role="alert" className="py-1 text-amber">The local app does not answer. What was downloaded is still used.</p>}
       <div className="flex flex-wrap items-center gap-3 py-1">
         <Button size="sm" variant="outline" disabled={!ready} onClick={() => void send({ do: "refresh", id: null })}>Refresh all now</Button>
         <label className="flex items-center gap-1"><input type="checkbox" checked={s.daily} onChange={e => void send({ do: "daily", on: e.target.checked })} /> Refresh once a day</label>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={s.offline} onChange={e => void send({ do: "offline", on: e.target.checked })} /> Work offline</label>
       </div>
+      {s.offline && <p className="py-1 text-xs text-muted">No site is asked and no announcement goes to a phone. Predictions, watched files, the station and the other apps go on. Your choices above come back when you go online.</p>}
       {said && <p role="alert" className="py-1 text-amber">{said}</p>}
       <ul>{feeds.map(row)}</ul>
       {locals.length > 0 && <><p className="pt-1 text-xs text-muted">Watched files, read again when they change</p><ul>{locals.map(row)}</ul></>}

@@ -83,6 +83,10 @@ impl Pusher {
         self.shared.lock().last.clone()
     }
 
+    pub(crate) fn drop_waiting(&self) {
+        self.shared.lock().waiting.clear();
+    }
+
     /// Drop what waits, because the address changed.
     pub(crate) fn forget(&self) {
         let mut state = self.shared.lock();

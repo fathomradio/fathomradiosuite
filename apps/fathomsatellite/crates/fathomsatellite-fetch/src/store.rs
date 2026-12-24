@@ -55,6 +55,7 @@ pub struct Standing {
 #[serde(rename_all = "camelCase", default)]
 struct Saved {
     daily: bool,
+    offline: bool,
     /// Which of the known feeds the operator switched, and to what.
     switched: BTreeMap<String, bool>,
     added: Vec<Feed>,
@@ -178,9 +179,24 @@ impl Store {
         self.saved.daily
     }
 
+    /// Whether the operator keeps this program off the internet.
+    pub fn offline(&self) -> bool {
+        self.saved.offline
+    }
+
+    /// Ask no site for anything, or go back to it. The other settings stay.
+    ///
     /// # Errors
     ///
     /// The settings cannot be saved. The same holds for the calls below.
+    pub fn set_offline(&mut self, off: bool) -> Result<(), String> {
+        self.saved.offline = off;
+        self.save()
+    }
+
+    /// # Errors
+    ///
+    /// See above.
     pub fn set_daily(&mut self, on: bool) -> Result<(), String> {
         self.saved.daily = on;
         self.save()
@@ -303,9 +319,19 @@ impl Store {
             .unwrap_or(now)
     }
 
+    /// # Errors
+    ///
+    /// The operator keeps this program off the internet.
+    pub fn online(&self) -> Result<(), String> {
+        if self.saved.offline {
+            return Err("offline: turn Work offline off under Downloads first".into());
+        }
+        Ok(())
+    }
+
     /// The feeds to ask for now without being told to.
     pub fn due(&self, now: i64) -> Vec<String> {
-        if !self.saved.daily {
+        if !self.saved.daily || self.saved.offline {
             return Vec::new();
         }
         let feeds = self.feeds();
@@ -352,6 +378,7 @@ impl Store {
     /// It is too early, or it cannot be noted. Without the note the next
     /// start could ask again at once.
     pub fn begin(&mut self, id: &str, now: i64) -> Result<Want, String> {
+        self.online()?;
         let feed = self.feed(id)?;
         self.check(id, now)?;
         let kept = self.path(id).exists();

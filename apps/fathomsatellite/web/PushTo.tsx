@@ -5,8 +5,9 @@ import { ago, type Ask, type Login, type Status } from "./remote.ts"
 type How = "none" | "password" | "token"
 
 /** Where announcements are also sent, such as a push service for a phone. */
-export function PushTo({ push, now, field, send }: {
+export function PushTo({ push, offline, now, field, send }: {
   push: Status["push"]
+  offline: boolean
   now: number
   field: string
   /** Returns why it was not done, or an empty string. */
@@ -22,7 +23,7 @@ export function PushTo({ push, now, field, send }: {
     return (
       <div className="border-t border-line py-1">
         <div className="flex items-center justify-between gap-2">
-          <p className="min-w-0 break-words">Also sent to {site}</p>
+          <p className="min-w-0 break-words">Also sent to {site}{offline && ", not while you work offline"}</p>
           <Button size="sm" variant="ghost" onClick={() => void send({ do: "push", to: null }).then(setSaid)}>Stop sending</Button>
         </div>
         <p role="status" className="text-xs text-muted">{sent.good === null ? "Nothing has been sent yet." : `Last taken ${ago(now - sent.good)} ago.`}</p>

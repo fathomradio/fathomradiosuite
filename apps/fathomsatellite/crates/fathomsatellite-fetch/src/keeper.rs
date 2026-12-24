@@ -158,9 +158,18 @@ impl Keeper {
     ///
     /// No address is set up, the text cannot be sent, or too many are waiting.
     pub fn say(&self, text: &str, again: bool) -> Result<(), String> {
-        let to = self.shared.lock().store.push().cloned();
+        let to = {
+            let state = self.shared.lock();
+            state.store.online()?;
+            state.store.push().cloned()
+        };
         let to = to.ok_or("no address for announcements is set up")?;
         self.pusher.say(to, text, again)
+    }
+
+    /// Whether the operator keeps this program off the internet.
+    pub fn offline(&self) -> bool {
+        self.shared.lock().store.offline()
     }
 
     pub fn daily(&self) -> bool {
@@ -241,6 +250,7 @@ impl Keeper {
     /// The one named may not be asked yet, or there is none.
     pub fn refresh(&self, id: Option<&str>) -> Result<usize, String> {
         let mut state = self.shared.lock();
+        state.store.online()?;
         let now = (self.shared.clock)();
         let ids: Vec<String> = match id {
             Some(id) => {
@@ -271,6 +281,28 @@ impl Keeper {
     /// See [`Store`]. The same holds for the calls below.
     pub fn set_daily(&self, on: bool) -> Result<(), String> {
         let done = self.shared.lock().store.set_daily(on);
+        self.shared.wake.notify_all();
+        done
+    }
+
+    /// Ask no site for anything and send no announcement, or go back to it.
+    /// What waits is dropped. Only a request under way is still finished. The
+    /// station and the other apps on this computer are not the internet.
+    ///
+    /// # Errors
+    ///
+    /// See [`Store`].
+    pub fn set_offline(&self, off: bool) -> Result<(), String> {
+        let done = {
+            let mut state = self.shared.lock();
+            if off {
+                state.queue.clear();
+            }
+            state.store.set_offline(off)
+        };
+        if off {
+            self.pusher.drop_waiting();
+        }
         self.shared.wake.notify_all();
         done
     }

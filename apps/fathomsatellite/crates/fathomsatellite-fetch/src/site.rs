@@ -20,6 +20,7 @@ const POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; 
 #[serde(tag = "do", rename_all = "camelCase", deny_unknown_fields)]
 enum Ask {
     Daily { on: bool },
+    Offline { on: bool },
     Switch { id: String, on: bool },
     Refresh { id: Option<String> },
     Add { feed: NewFeed },
@@ -283,6 +284,7 @@ impl Pages {
         let (site, sent) = self.keeper.push();
         Reply::json(&json!({
             "daily": self.keeper.daily(),
+            "offline": self.keeper.offline(),
             "push": { "site": site, "sent": sent },
             "feeds": self.keeper.view(),
             "follow": self.follower.view(),
@@ -301,6 +303,7 @@ impl Pages {
         let keeper = &self.keeper;
         let done = match ask {
             Ask::Daily { on } => keeper.set_daily(on),
+            Ask::Offline { on } => keeper.set_offline(on),
             Ask::Switch { id, on } => keeper.switch(&id, on),
             Ask::Refresh { id } => keeper.refresh(id.as_deref()).map(drop),
             Ask::Add { feed } => keeper.add(feed),

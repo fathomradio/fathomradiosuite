@@ -27,6 +27,8 @@ export interface Feed {
 }
 export interface Status {
   daily: boolean
+  /** The local app asks no site for anything. */
+  offline: boolean
   feeds: Feed[]
   /** Where announcements are also sent, and how the last one went. */
   push: { site: string | null; sent: { good: number | null; error: string | null } }
@@ -37,6 +39,7 @@ export interface Status {
 export type Login = { password: { user: string; password: string } } | { token: { token: string } }
 export type Ask =
   | { do: "daily"; on: boolean }
+  | { do: "offline"; on: boolean }
   | { do: "switch"; id: string; on: boolean }
   | { do: "refresh"; id: string | null }
   | { do: "add"; feed: { name: string; url: string; login: Login | null } }

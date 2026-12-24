@@ -435,7 +435,7 @@ export function App() {
               </label>
               <p className="text-xs text-muted">The satellite is in sunlight while your sky is dark. Many satellites are too faint to see, and the weather is not known here. 6° is the end of civil twilight.</p>
             </details>
-            <Announcements value={settings.announce} field={FIELD} log={log} push={status && <PushTo push={status.push} now={device} field={FIELD} send={remote.send} />} onChange={announce => set({ announce })} onTest={testAnnouncement} />
+            <Announcements value={settings.announce} field={FIELD} log={log} push={status && <PushTo push={status.push} offline={status.offline} now={device} field={FIELD} send={remote.send} />} onChange={announce => set({ announce })} onTest={testAnnouncement} />
             <Arrange settings={settings} field={FIELD} onChange={set} />
             <details className="text-sm">
               <summary>Calendar</summary>

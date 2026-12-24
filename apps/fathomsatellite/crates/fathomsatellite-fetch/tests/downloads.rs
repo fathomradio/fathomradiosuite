@@ -472,3 +472,46 @@ fn an_announcement_is_sent_once_now_or_not_at_all() {
         .unwrap()
         .contains("push.example.org"));
 }
+
+#[test]
+fn offline_no_site_is_asked_and_the_choices_stay() {
+    let dir = Dir::new("kept-offline");
+    let fake = Fake::default();
+    let keeper = Keeper::start(dir.store(), vec![], fake.clone(), Some(|| T0)).unwrap();
+    let push = Push {
+        url: "https://push.example.org/t".into(),
+        login: None,
+    };
+    keeper.set_push(Some(push)).unwrap();
+    keeper.set_offline(true).unwrap();
+    // Everything that would ask a site by itself or on request.
+    keeper.set_daily(true).unwrap();
+    for refused in [
+        keeper.refresh(None).map(drop),
+        keeper.refresh(Some("celestrak")).map(drop),
+        keeper.say("up", true),
+    ] {
+        assert!(refused.unwrap_err().contains("offline"));
+    }
+    keeper.add(club(None)).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    drop(keeper);
+    let mut store = dir.store();
+    assert_eq!((store.offline(), store.daily()), (true, true));
+    assert!(store.push().is_some());
+    assert!(store.due(T0).is_empty());
+    assert!(store.begin("celestrak", T0).is_err());
+    assert_eq!(store.standing("celestrak").tried, None);
+    drop(store);
+    assert!(fake.asked.lock().unwrap().is_empty());
+    assert!(fake.said.lock().unwrap().is_empty());
+    // Online again, the daily refresh goes on by itself.
+    let keeper = Keeper::start(dir.store(), vec![], fake.clone(), Some(|| T0)).unwrap();
+    keeper.set_offline(false).unwrap();
+    wait_for(&keeper, |v| {
+        v.iter()
+            .filter(|f| f.on)
+            .all(|f| f.standing.error.is_some())
+    });
+    assert_eq!(fake.asked.lock().unwrap().len(), 4);
+}
