@@ -1,0 +1,57 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import type { SpaceWeather } from "./api.ts"
+import { ageText, AURORA_OLD_MS, auroraRegions, keepWeather, lastWeather, outlook, readSky, saveSky, skyFacts, storms, warning } from "./sky.ts"
+
+const quiet: SpaceWeather = {
+  flux: 151, sunspots: null, day: "2026-01-02", aIndex: 48, issued: null, kp: [{ from: "2026-01-02T21:00:00Z", kp: 4.33 }],
+  now: { day: "2026-01-03", r: 0, s: 0, g: 0 }, next: [{ day: "2026-01-04", r: null, s: null, g: 0 }], problems: [], fetchedMs: Date.parse("2026-01-03T00:30:00Z"),
+}
+const NOW = quiet.fetchedMs + 60_000
+const store = () => {
+  const all = new Map<string, string>()
+  return { getItem: (k: string) => all.get(k) ?? null, setItem: (k: string, v: string) => void all.set(k, v) }
+}
+
+test("what is known is said, and what is missing is left out", () => {
+  assert.deepEqual(skyFacts(quiet), [["Solar flux", "151"], ["A", "48"], ["Kp", "4.3 at 21–00 UTC"]])
+  assert.deepEqual([warning(quiet, NOW), storms(quiet.now!), outlook(quiet, NOW)], ["", "", ""])
+})
+
+test("a storm is one from Kp 5 or on NOAA's scale", () => {
+  const high = { ...quiet, kp: [{ from: "2026-01-02T21:00:00Z", kp: 5 }] }
+  assert.equal(warning(high, NOW), "Geomagnetic storm")
+  assert.equal(warning(high, NOW + 7 * 3_600_000), "", "an old answer warns of nothing")
+  const now = { day: "2026-01-03", r: 1, s: 0, g: 2 }
+  assert.equal(warning({ ...quiet, now }, NOW), storms(now))
+  assert.equal(storms(now), "Moderate geomagnetic storm (G2), minor radio blackout (R1)")
+  const next = { ...quiet, next: [{ day: "2026-01-04", r: null, s: null, g: 3 }] }
+  assert.equal(outlook(next, NOW), "Forecast: 2026-01-04 strong geomagnetic storm (G3)")
+  assert.equal(outlook(next, NOW + 3 * 86_400_000), "", "a day that is over is no forecast")
+})
+
+test("both are off at first, and the last answer stays for later", () => {
+  const s = store()
+  assert.deepEqual([readSky(s), lastWeather(s)], [{ weather: false, aurora: false }, null])
+  saveSky({ weather: true, aurora: false }, s)
+  keepWeather(quiet, s)
+  assert.deepEqual([readSky(s).weather, lastWeather(s)], [true, quiet])
+  for (const bad of ["{", "7", "null", "[]", '{"weather":"yes"}']) {
+    assert.deepEqual(readSky({ ...s, getItem: () => bad }), { weather: false, aurora: false })
+    assert.equal(lastWeather({ ...s, getItem: () => bad }), null)
+  }
+})
+
+test("the aurora is areas by level that stay on the map, and an old one is not shown", () => {
+  const at = "2026-01-03T00:50:00Z"
+  const aurora = { at, strips: [[0, 65, -180, -161], [2, 90, -180, 179]] as [number, number, number, number][], fetchedMs: 0 }
+  const got = auroraRegions(aurora, Date.parse(at))
+  assert.deepEqual(got.map((r) => [r.title, r.region.rings.length]), [["Aurora overhead: 10 to 29% likely", 2], ["Aurora overhead: 50% or more likely", 24]])
+  for (const p of got.flatMap((r) => r.region.rings.flat())) assert.ok(p.lat <= 90 && p.lon >= -180 && p.lon <= 180)
+  assert.deepEqual(auroraRegions(aurora, Date.parse(at) + AURORA_OLD_MS + 1), [])
+  assert.deepEqual(auroraRegions(null, 0), [])
+})
+
+test("the age is in words", () => {
+  assert.deepEqual([ageText(0, 60_000), ageText(0, 3 * 3_600_000), ageText(0, 80 * 3_600_000)], ["1 min ago", "3 h ago", "3 days ago"])
+})

@@ -959,6 +959,25 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       }))
       return [...contacts, ...heardFor(query)].sort((a, b) => b.at.localeCompare(a.at))
     },
+    async spaceWeather() {
+      const at = now().getTime()
+      const day = (n: number) => new Date(at + n * 86_400_000).toISOString().slice(0, 10)
+      const three = Math.floor(at / 10_800_000) * 10_800_000 - 10_800_000
+      return {
+        flux: 151, sunspots: 90, day: day(-1), aIndex: 48, issued: null, problems: [], fetchedMs: at,
+        kp: [{ from: `${new Date(three).toISOString().slice(0, 19)}Z`, kp: 5.67 }],
+        now: { day: day(0), r: 0, s: 0, g: 2 }, next: [{ day: day(1), r: null, s: null, g: 1 }],
+      }
+    },
+    async aurora() {
+      // An oval around each magnetic pole, made up.
+      const strips: [number, number, number, number][] = []
+      for (const side of [1, -1]) for (let lat = 55; lat < 80; lat++) for (let lon = -180; lon < 180; lon += 5) {
+        const off = Math.abs(lat - 67 + side * 7 * Math.cos(((lon + 70) * Math.PI) / 180))
+        if (off < 6) strips.push([off < 1.5 ? 2 : off < 3.5 ? 1 : 0, side * lat, lon, lon + 4])
+      }
+      return { at: now().toISOString(), strips, fetchedMs: now().getTime() }
+    },
     async fetchReception(call, side) {
       const at = new Date().toISOString().slice(0, 16).replace("T", " ").replace(/:(?=\d\d$)/, "")
       const [sender, receiver] = side === "by" ? ["K1ABD", call] : [call, "K1ABD"]

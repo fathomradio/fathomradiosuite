@@ -580,12 +580,22 @@ have worked already.
   confirmed, on one band or mode or on all. It counts the whole log, not only the search
   results. Click a state for the bands it was worked on, and see **Awards** for the same
   as a list.
+- **From NOAA, over the internet**: both are off until you turn them on.
+  - **Space weather**: solar flux, sunspots, the A index and the latest three-hour Kp below
+    the map, with a warning in a storm and the forecast for storms in the next days.
+  - **Aurora**: where it is likely overhead, from 10, 30 and 50 percent.
 - **Kept views**: six places on the map to return to.
 
 It is kept on this computer. **Back to the usual map** undoes it, except the kept views.
 
 Check **Log reported grid** only after verifying the locator for that call.
 Use **Back to log** to return to the table. No download or account is needed.
+
+With space weather or the aurora on, FathomLogger asks the Space Weather Prediction Center
+of NOAA every 30 minutes while the map is open. Nothing about you is sent. A line says how
+old the space weather is, and the last answer stays for when you are offline. An aurora
+forecast more than two hours past its time is not drawn. The data is in the public domain,
+and NOAA has no part in this app.
 
 ## Before you go offline
 

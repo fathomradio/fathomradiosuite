@@ -1,7 +1,7 @@
 import { CellCard, clampView, DisplayPanel, fitView, inspectCell, lunarLook, MapView, parseLocator, placeAt, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, WHOLE_MAP, type StationRow } from "@fathom/map"
 import { Button } from "@fathom/ui"
 import { useCallback, useEffect, useMemo, useState, type MouseEvent } from "react"
-import type { AwardSlots, Row, QslSource } from "./api.ts"
+import type { Aurora, AwardSlots, Backend, Row, QslSource } from "./api.ts"
 import { activationNote } from "./activations.ts"
 import { BANDS } from "./bandmap.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
@@ -10,6 +10,8 @@ import type { RosterRow } from "./rules.ts"
 import { logMap } from "./map.ts"
 import { cellsOf, projectionFor, readDisplay, readProjection, readViews, saveDisplay, saveProjection, saveViews } from "./mapview.ts"
 import { readRegions, REGION_AWARDS, REGION_STATES, regionCounts, regionRows, regionTitle, saveRegions, type RegionAward, type RegionChoice, type RegionState } from "./regions.ts"
+
+import { ageText, auroraLegend, auroraRegions, keepWeather, lastWeather, outlook, readSky, saveSky, SKY_EVERY_MS, skyFacts, warning, type SkyChoice } from "./sky.ts"
 
 type Props = {
   contacts: Row[]
@@ -29,6 +31,8 @@ type Props = {
   onContact: (id: number) => void
   /** Each part of an award with its bands, from the whole log. */
   slots: (award: RegionAward, mode: RegionChoice["mode"]) => Promise<AwardSlots>
+  /** Asked only while its choice under Display is on. */
+  sky: Pick<Backend, "spaceWeather" | "aurora">
   report: (problem: string) => void
 }
 
@@ -46,7 +50,7 @@ function moonText(home: { lat: number; lon: number }, utc: Date): string {
   return look.belowHorizon ? `${at}, below the horizon` : look.low ? `${at}, low` : at
 }
 
-export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, onMenu, selectedSpot, center, onSpot, onDraft, onContact, slots, report }: Props) {
+export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, onMenu, selectedSpot, center, onSpot, onDraft, onContact, slots, sky, report }: Props) {
   const [hidden, setHidden] = useState(new Set<string>())
   const [contact, setContact] = useState<string | null>(null)
   const minute = Math.floor(Date.now() / 60000)
@@ -81,9 +85,37 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
     return () => { live = false }
     // Counted again when the log changes.
   }, [regions.award, regions.mode, contacts])
+  const [skyOn, setSkyOn] = useState(readSky)
+  const [weather, setWeather] = useState(lastWeather)
+  const [aurora, setAurora] = useState<Aurora | null>(null)
+  const [skyProblem, setSkyProblem] = useState({ weather: "", aurora: "" })
+  useEffect(() => {
+    if (!skyOn.weather && !skyOn.aurora) return
+    let live = true
+    const ask = <T,>(part: keyof SkyChoice, of: () => Promise<T>, take: (got: T) => void) => {
+      if (!skyOn[part]) return
+      const said = (text: string) => live && setSkyProblem((p) => ({ ...p, [part]: text }))
+      of().then((got) => { if (live) { take(got); said("") } }, (e) => said(String(e)))
+    }
+    const both = () => {
+      ask("weather", sky.spaceWeather, (w) => { setWeather(w); keepWeather(w) })
+      ask("aurora", sky.aurora, setAurora)
+    }
+    both()
+    const every = setInterval(both, SKY_EVERY_MS)
+    return () => { live = false; clearInterval(every) }
+  }, [skyOn, sky])
+  const chooseSky = (part: Partial<SkyChoice>) => {
+    const next = { ...skyOn, ...part }
+    setSkyOn(next)
+    saveSky(next)
+  }
+  const lights = useMemo(() => auroraRegions(skyOn.aurora ? aurora : null, minute * 60_000), [skyOn.aurora, aurora, minute])
   const colored = useMemo(() => regionRows(regions, list), [regions, list])
   const regionColor: Record<RegionState, string> = { needed: NEEDED, worked: display.cells.colors.worked, confirmed: display.cells.colors.confirmed }
   const painted = useMemo(() => colored.map((r) => ({ region: r.region, title: regionTitle(r), color: regionColor[r.state], opacity: 0.3 })), [colored, display])
+  // The award is over the aurora, so that its names stay in reach.
+  const drawn = useMemo(() => [...lights, ...painted], [lights, painted])
   const chooseRegions = (part: Partial<RegionChoice>) => {
     const next = { ...regions, ...part }
     // The list of another award is not this one's.
@@ -145,7 +177,7 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
         <div className="relative min-h-60 overflow-auto">
           {/* Over the map, so that nothing moves as the mouse does. */}
           {hovered && <div className="pointer-events-none absolute left-2 top-2 z-10 max-h-44 max-w-72 overflow-hidden rounded border border-line bg-panel p-2 opacity-95" aria-hidden><CellCard inspection={hovered} now={utc} /></div>}
-          <MapView className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} regions={painted} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
+          <MapView className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} regions={drawn} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
           {regions.award && list && (
             <p className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
               <span className="text-muted">{[REGION_AWARDS[regions.award], regions.band, regions.mode].filter(Boolean).join(", ")}:</span>
@@ -153,6 +185,26 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
                 <span key={state} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: regionColor[state] }} />{REGION_STATES[state]} {counts[state]}</span>
               ))}
             </p>
+          )}
+          {skyOn.aurora && (
+            <p className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
+              <span className="text-muted">{aurora && lights.length ? `Aurora overhead at ${aurora.at.slice(11, 16)} UTC:` : aurora ? "No aurora forecast for now" : skyProblem.aurora ? "" : "Asking for the aurora…"}</span>
+              {lights.length > 0 && auroraLegend.map((l) => <span key={l.text} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: l.color }} />{l.text}</span>)}
+              {skyProblem.aurora && <span className="text-amber">{skyProblem.aurora}</span>}
+            </p>
+          )}
+          {skyOn.weather && (
+            <div role="group" aria-label="Space weather" className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
+              {weather ? (
+                <>
+                  {warning(weather, Date.now()) && <strong className="text-amber">{warning(weather, Date.now())}</strong>}
+                  {skyFacts(weather).map(([name, value]) => <span key={name}><span className="text-muted">{name}</span> {value}</span>)}
+                  {outlook(weather, Date.now()) && <span>{outlook(weather, Date.now())}</span>}
+                  <span className="text-muted">NOAA, asked {ageText(weather.fetchedMs, Date.now())}</span>
+                </>
+              ) : !skyProblem.weather && <span className="text-muted">Asking for the space weather…</span>}
+              {[skyProblem.weather, ...(weather?.problems ?? [])].filter(Boolean).map((p) => <span key={p} className="text-amber">{p}</span>)}
+            </div>
           )}
           {display.moon && <p className="text-center text-xs tabular-nums text-muted">{data.home ? moonText(data.home, utc) : "Set a profile grid to see where the moon stands"}</p>}
         </div>
@@ -189,6 +241,12 @@ export function LogMap({ contacts, spots, home, own, onLookup, sources, tuned, o
                     </>
                   )}
                 </div>
+              </fieldset>
+              <fieldset className="flex flex-col gap-1 text-sm">
+                <legend className="font-semibold">From NOAA, over the internet</legend>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={skyOn.weather} onChange={(e) => chooseSky({ weather: e.target.checked })} />Space weather</label>
+                <label className="flex items-center gap-2"><input type="checkbox" checked={skyOn.aurora} onChange={(e) => chooseSky({ aurora: e.target.checked })} />Aurora</label>
+                <p className="text-xs text-muted">Asked every 30 minutes while the map is open. Nothing about you is sent.</p>
               </fieldset>
               <fieldset className="flex flex-col gap-1 text-sm">
                 <legend className="font-semibold">Kept views</legend>

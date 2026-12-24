@@ -1,0 +1,105 @@
+// Space weather and the aurora in words and on the map.
+
+import type { MapViewProps } from "@fathom/map"
+import { boxOutline } from "@fathom/map/projection"
+import type { Aurora, SkyScales, SpaceWeather } from "./api.ts"
+
+type PaintedRegion = NonNullable<MapViewProps["regions"]>[number]
+
+export type SkyChoice = { weather: boolean; aurora: boolean }
+export const SKY_EVERY_MS = 30 * 60_000
+
+const KEY = "fathomlogger.sky"
+const LAST = "fathomlogger.sky.last"
+type Store = Pick<Storage, "getItem" | "setItem">
+const read = (store: Store, key: string): Record<string, unknown> | null => {
+  try {
+    const v: unknown = JSON.parse(store.getItem(key) ?? "null")
+    return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : null
+  } catch {
+    return null
+  }
+}
+/** Both are off until the operator turns them on. */
+export function readSky(store: Store = localStorage): SkyChoice {
+  const v = read(store, KEY)
+  return { weather: v?.weather === true, aurora: v?.aurora === true }
+}
+export const saveSky = (choice: SkyChoice, store: Store = localStorage) => store.setItem(KEY, JSON.stringify(choice))
+
+/** The last answer, for when there is no network. */
+export function lastWeather(store: Store = localStorage): SpaceWeather | null {
+  const v = read(store, LAST) as SpaceWeather | null
+  return v && Number.isFinite(v.fetchedMs) && Array.isArray(v.kp) && Array.isArray(v.next) && Array.isArray(v.problems) ? v : null
+}
+export const keepWeather = (w: SpaceWeather, store: Store = localStorage) => store.setItem(LAST, JSON.stringify(w))
+
+/** NOAA's names for steps 1 to 5 of its three scales. */
+const STEPS = ["none", "minor", "moderate", "strong", "severe", "extreme"]
+const KINDS = { g: "geomagnetic storm", r: "radio blackout", s: "radiation storm" } as const
+
+/** `Minor radio blackout (R1), moderate geomagnetic storm (G2)`, or nothing when all is quiet. */
+export function storms(of: SkyScales): string {
+  const said = (["g", "r", "s"] as const).flatMap((k) => (of[k] ? [`${STEPS[of[k]]} ${KINDS[k]} (${k.toUpperCase()}${of[k]})`] : [])).join(", ")
+  return said && said[0]!.toUpperCase() + said.slice(1)
+}
+
+/** An answer older than this says nothing about now. */
+const NOW_MS = 6 * 3_600_000
+
+/** NOAA counts a storm from Kp 5. */
+export function warning(w: SpaceWeather, now: number): string {
+  if (now - w.fetchedMs > NOW_MS) return ""
+  const k = w.kp.at(-1)
+  const high = k && k.kp >= 5 && now - Date.parse(k.from) <= NOW_MS + 3 * 3_600_000
+  return (w.now && storms(w.now)) || (high ? "Geomagnetic storm" : "")
+}
+
+/** The parts of the line under the map, each with a value. */
+export function skyFacts(w: SpaceWeather): [name: string, value: string][] {
+  const k = w.kp.at(-1)
+  const fact = (name: string, value: number | null): [string, string][] => (value === null ? [] : [[name, String(value)]])
+  return [
+    ...fact("Solar flux", w.flux), ...fact("Sunspots", w.sunspots), ...fact("A", w.aIndex),
+    ...(k ? [["Kp", `${k.kp.toFixed(1)} at ${k.from.slice(11, 13)}–${String((Number(k.from.slice(11, 13)) + 3) % 24).padStart(2, "0")} UTC`] as [string, string]] : []),
+  ]
+}
+
+/** What comes, when it is worth a word: `Forecast: 2026-12-25 minor geomagnetic storm (G1)`. */
+export function outlook(w: SpaceWeather, now: number): string {
+  const today = new Date(now).toISOString().slice(0, 10)
+  const said = w.next.flatMap((s) => (s.day >= today && storms(s) ? [`${s.day} ${storms(s).toLowerCase().replace(/\((.)/g, (_, k: string) => `(${k.toUpperCase()}`)}`] : []))
+  return said.length ? `Forecast: ${said.join("; ")}` : ""
+}
+
+export function ageText(fromMs: number, now: number): string {
+  const m = Math.max(0, Math.round((now - fromMs) / 60_000))
+  return m < 90 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`
+}
+
+/** Percent each level starts at, as the shell sends them, and its color. */
+export const AURORA = [
+  { from: 10, color: "#3fbf6b", opacity: 0.22 },
+  { from: 30, color: "#7ddc3c", opacity: 0.34 },
+  { from: 50, color: "#f0c419", opacity: 0.42 },
+] as const
+const band = (n: number) => (AURORA[n + 1] ? `${AURORA[n]!.from} to ${AURORA[n + 1]!.from - 1}%` : `${AURORA[n]!.from}% or more`)
+
+/** A forecast this old says nothing about now. */
+export const AURORA_OLD_MS = 2 * 3_600_000
+
+/** The aurora as areas for the map. */
+export function auroraRegions(a: Aurora | null, now: number): PaintedRegion[] {
+  if (!a || now - Date.parse(a.at) > AURORA_OLD_MS) return []
+  return AURORA.flatMap(({ color, opacity }, level) => {
+    const rings = a.strips.filter(([l]) => l === level).flatMap(([, lat, west, east]) => {
+      const box = { south: Math.max(-90, lat - 0.5), north: Math.min(90, lat + 0.5) }
+      // Short ones follow the curve of the latitude, and only one is lost at the edge of the map.
+      const parts = []
+      for (let at = west - 0.5; at < east + 0.5; at += 15) parts.push(boxOutline({ ...box, west: Math.max(-180, at), east: Math.min(180, east + 0.5, at + 15) }, 3))
+      return parts
+    })
+    return rings.length ? [{ region: { code: `aurora-${level}`, name: "Aurora", rings }, title: `Aurora overhead: ${band(level)} likely`, color, opacity }] : []
+  })
+}
+export const auroraLegend = AURORA.map((a, n) => ({ color: a.color, text: band(n) }))

@@ -700,6 +700,26 @@ export type FileView = LogFile & {
 export type LogbookService = "qrz" | "club_log"
 export type FilesView = { files: FileView[]; found: LogFile[]; backup: string | null; backupProblem: string | null; said: string }
 
+/** Steps of NOAA's scales, 0 to 5: radio blackouts, radiation storms, geomagnetic storms. */
+export type SkyScales = { day: string; r: number | null; s: number | null; g: number | null }
+/** What NOAA last published. A value it did not have is null. */
+export type SpaceWeather = {
+  /** Solar flux and sunspot number of `day`. */
+  flux: number | null
+  sunspots: number | null
+  day: string | null
+  aIndex: number | null
+  issued: string | null
+  /** For the three hours from each time, oldest first. */
+  kp: { from: string; kp: number }[]
+  now: SkyScales | null
+  next: SkyScales[]
+  problems: string[]
+  fetchedMs: number
+}
+/** Strips of level 0 to 2: level, latitude, first and last longitude. */
+export type Aurora = { at: string; strips: [level: number, lat: number, west: number, east: number][]; fetchedMs: number }
+
 export interface Backend {
   /** True for the in-memory preview, which stores nothing. */
   preview: boolean
@@ -884,6 +904,9 @@ export interface Backend {
   activity(query: string): Promise<ActivityRow[]>
   /** Keep up to 24 hours from PSK Reporter: what `call` heard (`by`), or who heard it (`of`). */
   fetchReception(call: string, side: "by" | "of"): Promise<Fetched>
+  /** Ask NOAA, or give its last answer while that is new. */
+  spaceWeather(): Promise<SpaceWeather>
+  aurora(): Promise<Aurora>
   /** Who heard `call` in the last hour, each with the band, from the kept reports. */
   heardMe(call: string): Promise<[string, string][]>
   phones(): Promise<PhoneView[]>
@@ -1148,6 +1171,8 @@ async function tauriBackend(): Promise<Backend> {
     setHistory: (on) => invoke("set_history", { on }),
     activity: (query) => invoke("activity", { query }),
     fetchReception: (call, side) => invoke("fetch_reception", { call, side }),
+    spaceWeather: () => invoke("space_weather"),
+    aurora: () => invoke("aurora"),
     heardMe: (call) => invoke("heard_me", { call }),
     phones: () => invoke("phones"),
     setParks: (on) => invoke("set_parks", { on }),

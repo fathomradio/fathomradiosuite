@@ -21,6 +21,7 @@ mod script;
 mod sending;
 mod services;
 mod share;
+mod sky;
 mod sound;
 mod uploads;
 mod voice;
@@ -1217,6 +1218,16 @@ fn fetch_reception(
     reception.fetch(&desk, &call, side)
 }
 
+#[tauri::command(async)]
+fn space_weather(sky: State<'_, sky::Sky>) -> Result<sky::Weather, String> {
+    sky.weather()
+}
+
+#[tauri::command(async)]
+fn aurora(sky: State<'_, sky::Sky>) -> Result<sky::Aurora, String> {
+    sky.aurora()
+}
+
 #[tauri::command]
 fn contest_log(log: State<'_, Arc<contestlog::ContestLog>>) -> contestlog::View {
     log.view()
@@ -1718,6 +1729,7 @@ fn main() {
         .manage(Arc::new(phone::Phone::open(&path)))
         .manage(Arc::new(parks::Parks::default()))
         .manage(reception::Reception::default())
+        .manage(sky::Sky::default())
         .manage(cluster::Cluster::default())
         .manage(live::Live::default())
         .setup(move |app| {
@@ -1972,6 +1984,8 @@ fn main() {
             set_history,
             activity,
             fetch_reception,
+            space_weather,
+            aurora,
             heard_me,
             place_names,
             lists,
