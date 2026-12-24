@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -14,10 +14,11 @@ use fathom_stream::{
 };
 
 use crate::assemble::{Assembler, Counts, Piece};
+use crate::net::{self, Own};
 use crate::rtp::Packet;
 use crate::sap::{self, Announcement};
 use crate::sdp::Session;
-use crate::{channel_of, net, random, to_octets, Coding, Format};
+use crate::{channel_of, random, to_octets, Coding, Format};
 
 /// Tells the operator something.
 pub type Say<'a> = &'a mut (dyn FnMut(String) + Send);
@@ -105,11 +106,11 @@ impl Output {
 #[derive(Debug, Clone)]
 pub struct Receive {
     /// This computer's address on the network the audio comes by.
-    pub own: Ipv4Addr,
+    pub own: Own,
     pub port: u16,
-    pub group: Option<Ipv4Addr>,
+    pub group: Option<IpAddr>,
     /// Hear this sender only.
-    pub from: Option<Ipv4Addr>,
+    pub from: Option<IpAddr>,
     pub payload_type: u8,
     pub format: Format,
     /// Counts from 0.
@@ -125,14 +126,12 @@ pub struct Receiver {
 
 impl Receiver {
     pub fn bind(want: Receive) -> Result<Self, String> {
-        net::one(want.own)?;
+        want.own.check(want.group)?;
         if let Some(from) = want.from {
             net::one(from)?;
         }
-        if let Some(group) = want.group.filter(|group| !net::near_group(*group)) {
-            return Err(format!(
-                "{group} is not a group for private use; those begin with 239"
-            ));
+        if let Some(group) = want.group {
+            net::group(group)?;
         }
         let output = Output::bind(want.stream, want.format.rate)?;
         let socket = net::listen(want.own, want.port, want.group.as_slice(), false)
@@ -175,8 +174,8 @@ impl Receiver {
                 .map_err(|e| format!("the network stopped: {e}"))?;
             let now = Instant::now();
             let packet = got.and_then(|(n, from)| {
-                let ours = net::near(*from.ip()) && want.from.is_none_or(|only| only == *from.ip());
-                Some((Packet::read(&buffer[..n]).filter(|_| ours)?, *from.ip()))
+                let ours = net::near(from.ip()) && want.from.is_none_or(|only| only == from.ip());
+                Some((Packet::read(&buffer[..n]).filter(|_| ours)?, from.ip()))
             });
             match packet {
                 Some((packet, from)) if packet.payload_type == want.payload_type => {
@@ -281,8 +280,9 @@ fn counts_text(c: &Counts) -> String {
 #[derive(Debug, Clone)]
 pub struct SendTo {
     /// This computer's address on the network the audio leaves by.
-    pub own: Ipv4Addr,
-    pub to: SocketAddrV4,
+    pub own: Own,
+    pub to: IpAddr,
+    pub port: u16,
     pub name: String,
     /// Tell the network about it. Only for a group.
     pub announce: bool,
@@ -291,6 +291,7 @@ pub struct SendTo {
 }
 
 pub struct Sender {
+    own: Own,
     socket: UdpSocket,
     client: StreamClient,
     session: Session,
@@ -310,9 +311,9 @@ fn open_stream(at: SocketAddr) -> Result<StreamClient, String> {
 
 impl Sender {
     pub fn open(want: SendTo) -> Result<Self, String> {
-        net::one(want.own)?;
-        net::target(*want.to.ip())?;
-        if want.announce && !want.to.ip().is_multicast() {
+        net::target(want.to)?;
+        want.own.check(Some(want.to))?;
+        if want.announce && !want.to.is_multicast() {
             return Err(
                 "only audio for a group is announced; give the description to a single receiver"
                     .into(),
@@ -335,13 +336,14 @@ impl Sender {
                 name: want.name,
                 id,
                 version: 1,
-                origin: want.own,
-                to: *want.to.ip(),
-                port: want.to.port(),
+                origin: want.own.ip,
+                to: want.to,
+                port: want.port,
                 payload_type: PAYLOAD_TYPE,
                 format,
                 packet_ms: (samples * 1_000 == format.rate * ms).then_some(ms),
             },
+            own: want.own,
             announce: want.announce,
             samples: samples as usize,
         })
@@ -356,6 +358,7 @@ impl Sender {
     /// Send until the stream ends or `stop`. The number of packets sent.
     pub fn run(self, stop: &AtomicBool, say: Say<'_>) -> Result<u64, String> {
         let Self {
+            own,
             socket,
             client,
             session,
@@ -365,7 +368,7 @@ impl Sender {
         let over = AtomicBool::new(false);
         let over = &over;
         let announcer = if announce {
-            Some(Announcer::new(&session)?)
+            Some(Announcer::new(own, &session)?)
         } else {
             None
         };
@@ -374,7 +377,15 @@ impl Sender {
             if let Some(announcer) = announcer {
                 scope.spawn(move || announcer.run(stop, over));
             }
-            let sent = send_blocks(&socket, client, &session, samples, stop, say);
+            let sent = send_blocks(
+                &socket,
+                own.at(session.to, session.port),
+                client,
+                &session,
+                samples,
+                stop,
+                say,
+            );
             over.store(true, Ordering::SeqCst);
             sent
         })
@@ -423,13 +434,13 @@ fn next_block(
 
 fn send_blocks(
     socket: &UdpSocket,
+    to: SocketAddr,
     mut client: StreamClient,
     session: &Session,
     samples: usize,
     stop: &AtomicBool,
     say: Say<'_>,
 ) -> Result<u64, String> {
-    let to = SocketAddrV4::new(session.to, session.port);
     let seed = random();
     let ssrc = (seed >> 32) as u32;
     let mut sequence = seed as u16;
@@ -503,21 +514,24 @@ fn send_blocks(
 struct Announcer {
     ears: UdpSocket,
     mouth: UdpSocket,
+    to: SocketAddr,
     bytes: Vec<u8>,
 }
 
 impl Announcer {
-    fn new(session: &Session) -> Result<Self, String> {
+    fn new(own: Own, session: &Session) -> Result<Self, String> {
         let bad = |e| format!("the audio cannot be announced: {e}");
+        let group = sap::group_for(session.to);
         Ok(Self {
-            ears: net::listen(session.origin, sap::PORT, &sap::GROUPS[..1], true).map_err(bad)?,
-            mouth: net::sender(session.origin).map_err(bad)?,
+            ears: net::listen(own, sap::PORT, &[group], true).map_err(bad)?,
+            mouth: net::sender(own).map_err(bad)?,
+            to: own.at(group, sap::PORT),
             bytes: Announcement::new(session.origin, session.write()).write(),
         })
     }
 
     fn run(self, stop: &AtomicBool, over: &AtomicBool) {
-        let mut others: HashMap<(Ipv4Addr, u16), Instant> = HashMap::new();
+        let mut others: HashMap<(IpAddr, u16), Instant> = HashMap::new();
         let mut buffer = vec![0; 65_536];
         let mut last = Instant::now();
         let draw = || (random() >> 11) as f64 / (1u64 << 53) as f64;
@@ -540,7 +554,7 @@ impl Announcer {
             // Once more with what was heard since, so many do not come at once.
             due = last + wait(draw());
             if due <= Instant::now() {
-                let _ = self.mouth.send_to(&self.bytes, (sap::GROUPS[0], sap::PORT));
+                let _ = self.mouth.send_to(&self.bytes, self.to);
                 last = Instant::now();
                 due = last + wait(draw());
             }
@@ -551,21 +565,18 @@ impl Announcer {
 /// A session on the network, or why one cannot be received.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Heard {
-    New { from: Ipv4Addr, session: Session },
-    Unusable { from: Ipv4Addr, why: String },
-    Ended { from: Ipv4Addr },
+    New { from: IpAddr, session: Session },
+    Unusable { from: IpAddr, why: String },
+    Ended { from: IpAddr },
 }
 
 /// Hear the announcements on the network of `own`. Each is told once.
-pub fn sessions(
-    own: Ipv4Addr,
-    stop: &AtomicBool,
-    tell: &mut dyn FnMut(Heard),
-) -> Result<(), String> {
-    net::one(own)?;
-    let socket = net::listen(own, sap::PORT, &sap::GROUPS, true)
+pub fn sessions(own: Own, stop: &AtomicBool, tell: &mut dyn FnMut(Heard)) -> Result<(), String> {
+    let groups = sap::groups(own.ip.is_ipv6());
+    own.check(Some(groups[0]))?;
+    let socket = net::listen(own, sap::PORT, &groups, true)
         .map_err(|e| format!("cannot hear announcements: {e}"))?;
-    let mut known: HashMap<(Ipv4Addr, u16), ()> = HashMap::new();
+    let mut known: HashMap<(IpAddr, u16), ()> = HashMap::new();
     let mut buffer = vec![0; 65_536];
     while !stop.load(Ordering::SeqCst) {
         let Some((n, from)) = net::receive(&socket, &mut buffer, POLL)
@@ -573,7 +584,7 @@ pub fn sessions(
         else {
             continue;
         };
-        let from = *from.ip();
+        let from = from.ip();
         let Some(one) = Announcement::read(&buffer[..n]).filter(|_| net::near(from)) else {
             continue;
         };
@@ -596,7 +607,7 @@ pub fn sessions(
 #[derive(Debug, Clone)]
 pub struct Tcp {
     /// The sound server, or this computer's address when it waits for one.
-    pub at: SocketAddrV4,
+    pub at: SocketAddr,
     /// Wait until the sound server connects, and do not go to it.
     pub waits: bool,
     /// The highest octet of a sample comes first.
@@ -606,13 +617,13 @@ pub struct Tcp {
 
 /// The way to a sound server.
 struct Door {
-    at: SocketAddrV4,
+    at: SocketAddr,
     listener: Option<TcpListener>,
 }
 
 impl Door {
     fn new(want: &Tcp) -> Result<Self, String> {
-        net::one(*want.at.ip())?;
+        net::one(want.at.ip())?;
         let listener = want
             .waits
             .then(|| {
@@ -637,11 +648,11 @@ impl Door {
     /// up to `long`. Looking for one that came takes no time.
     fn open(&self, long: Duration) -> std::io::Result<Option<TcpStream>> {
         let Some(listener) = &self.listener else {
-            return TcpStream::connect_timeout(&self.at.into(), long).map(Some);
+            return TcpStream::connect_timeout(&self.at, long).map(Some);
         };
         loop {
             match listener.accept() {
-                Ok((stream, SocketAddr::V4(from))) if net::near(*from.ip()) => {
+                Ok((stream, from)) if net::near(from.ip()) => {
                     // Some systems hand on the listener's own way of waiting.
                     stream.set_nonblocking(false)?;
                     return Ok(Some(stream));
@@ -655,7 +666,7 @@ impl Door {
     }
 }
 
-fn name_of(stream: &TcpStream, at: SocketAddrV4) -> String {
+fn name_of(stream: &TcpStream, at: SocketAddr) -> String {
     stream
         .peer_addr()
         .map_or_else(|_| at.to_string(), |peer| peer.to_string())
@@ -821,7 +832,7 @@ pub fn tcp_send(
     })
 }
 
-fn tell_once(told: &mut String, why: String, at: SocketAddrV4, say: Say<'_>) {
+fn tell_once(told: &mut String, why: String, at: SocketAddr, say: Say<'_>) {
     if *told != why {
         say(format!("Cannot send to {at}: {why}. Trying again"));
         *told = why;

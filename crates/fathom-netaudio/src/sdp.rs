@@ -2,7 +2,7 @@
 
 //! Session descriptions, RFC 8866, for one run of linear audio.
 
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 
 use crate::{Coding, Format};
 
@@ -15,14 +15,29 @@ pub struct Session {
     /// Rises with each change of the description.
     pub version: u64,
     /// The sender's address.
-    pub origin: Ipv4Addr,
+    pub origin: IpAddr,
     /// Where the audio goes: a multicast group, or one receiver.
-    pub to: Ipv4Addr,
+    pub to: IpAddr,
     pub port: u16,
     pub payload_type: u8,
     pub format: Format,
     /// Milliseconds of audio in a packet, when it is said.
     pub packet_ms: Option<u32>,
+}
+
+/// The address type of section 5.2.
+fn kind(ip: IpAddr) -> &'static str {
+    if ip.is_ipv4() {
+        "IP4"
+    } else {
+        "IP6"
+    }
+}
+
+/// `address` when it is of the kind that is named before it.
+fn of_kind(kind: &str, address: &str) -> Option<IpAddr> {
+    let ip: IpAddr = address.parse().ok()?;
+    (kind == self::kind(ip)).then_some(ip)
 }
 
 /// Longest name kept.
@@ -45,10 +60,16 @@ impl Session {
     pub fn write(&self) -> String {
         let name = plain(&self.name);
         let name = if name.is_empty() { "-" } else { &name };
-        let ttl = if self.to.is_multicast() { "/1" } else { "" };
+        // Only IPv4 has a time to live here.
+        let ttl = if self.to.is_multicast() && self.to.is_ipv4() {
+            "/1"
+        } else {
+            ""
+        };
         let mut out = format!(
-            "v=0\r\n{}\r\ns={name}\r\nc=IN IP4 {}{ttl}\r\nt=0 0\r\nm=audio {} RTP/AVP {}\r\n",
+            "v=0\r\n{}\r\ns={name}\r\nc=IN {} {}{ttl}\r\nt=0 0\r\nm=audio {} RTP/AVP {}\r\n",
             self.origin_line(),
+            kind(self.to),
             self.to,
             self.port,
             self.payload_type
@@ -69,7 +90,13 @@ impl Session {
     /// The `o=` line without its end.
     #[must_use]
     pub fn origin_line(&self) -> String {
-        format!("o=- {} {} IN IP4 {}", self.id, self.version, self.origin)
+        format!(
+            "o=- {} {} IN {} {}",
+            self.id,
+            self.version,
+            kind(self.origin),
+            self.origin
+        )
     }
 
     /// Read a description and take the first audio in it that can be used.
@@ -129,20 +156,20 @@ impl Session {
 }
 
 /// The last of `<username> <sess-id> <sess-version> IN IP4 <address>`.
-fn read_origin(value: &str) -> Result<(u64, u64, Ipv4Addr), String> {
+fn read_origin(value: &str) -> Result<(u64, u64, IpAddr), String> {
     let bad = || "its `o=` line cannot be read".to_string();
     let [_, id, version, "IN", kind, address] = value.split(' ').collect::<Vec<_>>()[..] else {
         return Err(bad());
     };
-    if kind != "IP4" {
+    if !matches!(kind, "IP4" | "IP6") {
         return Err(format!(
-            "its sender has an address of kind {}, and only IP4 is read",
+            "its sender has an address of kind {}, and only IP4 and IP6 are read",
             plain(kind)
         ));
     }
     // A name of a computer is allowed here. It is shown by the address the
     // description came from, so it is not looked up.
-    let address = address.parse().unwrap_or(Ipv4Addr::UNSPECIFIED);
+    let address = of_kind(kind, address).unwrap_or(Ipv4Addr::UNSPECIFIED.into());
     Ok((
         id.parse().map_err(|_| bad())?,
         version.parse().map_err(|_| bad())?,
@@ -171,7 +198,7 @@ impl<'a> Media<'a> {
             .find_map(|a| a.strip_prefix(name)?.strip_prefix(':'))
     }
 
-    fn usable(&self, to_all: Option<&str>) -> Result<(Ipv4Addr, u16, u8, Format), String> {
+    fn usable(&self, to_all: Option<&str>) -> Result<(IpAddr, u16, u8, Format), String> {
         let mut words = self.line.split(' ');
         if words.next() != Some("audio") {
             return Err("it has no audio".into());
@@ -190,10 +217,10 @@ impl<'a> Media<'a> {
             .or(to_all)
             .ok_or("it does not say where the audio goes")?;
         let to = to
-            .strip_prefix("IN IP4 ")
-            .and_then(|to| to.split('/').next())
-            .and_then(|to| to.parse().ok())
-            .ok_or("its audio does not go to an IP4 address")?;
+            .strip_prefix("IN ")
+            .and_then(|to| to.split_once(' '))
+            .and_then(|(kind, to)| of_kind(kind, to.split('/').next()?))
+            .ok_or("its audio does not go to an IP4 or IP6 address")?;
         let mut other = String::new();
         for word in words {
             let Some(kind) = word.parse::<u8>().ok().filter(|kind| *kind < 128) else {
@@ -245,8 +272,8 @@ mod tests {
             name: "Receiver one".into(),
             id: 4_000_000_000,
             version: 2,
-            origin: Ipv4Addr::new(192, 168, 1, 30),
-            to: Ipv4Addr::new(239, 255, 1, 2),
+            origin: [192, 168, 1, 30].into(),
+            to: [239, 255, 1, 2].into(),
             port: 5_004,
             payload_type: 96,
             format: Format::new(Coding::L16, 48_000, 1).unwrap(),
@@ -264,12 +291,31 @@ mod tests {
         );
         assert_eq!(Session::read(&text), Ok(session()));
         let one = Session {
-            to: Ipv4Addr::new(192, 168, 1, 40),
+            to: [192, 168, 1, 40].into(),
             packet_ms: None,
             ..session()
         };
         assert!(one.write().contains("c=IN IP4 192.168.1.40\r\n"));
         assert_eq!(Session::read(&one.write()), Ok(one));
+    }
+
+    #[test]
+    fn an_ipv6_description_has_no_time_to_live() {
+        let six = Session {
+            origin: "fd00::30".parse().unwrap(),
+            to: "ff15::101".parse().unwrap(),
+            ..session()
+        };
+        let text = six.write();
+        assert!(
+            text.contains("o=- 4000000000 2 IN IP6 fd00::30\r\n"),
+            "{text}"
+        );
+        assert!(text.contains("c=IN IP6 ff15::101\r\n"), "{text}");
+        assert_eq!(Session::read(&text), Ok(six.clone()));
+        // Three groups in a row; the first is taken.
+        let many = text.replace("ff15::101", "ff15::101/3");
+        assert_eq!(Session::read(&many), Ok(six));
     }
 
     #[test]
@@ -281,12 +327,12 @@ mod tests {
         let read = Session::read(text).unwrap();
         assert_eq!(
             (read.to, read.port, read.payload_type),
-            (Ipv4Addr::new(239, 1, 1, 2), 5_004, 98)
+            ([239, 1, 1, 2].into(), 5_004, 98)
         );
         assert_eq!(read.format, Format::new(Coding::L16, 16_000, 2).unwrap());
         assert_eq!(
             (read.origin, read.name.as_str()),
-            (Ipv4Addr::UNSPECIFIED, "")
+            (Ipv4Addr::UNSPECIFIED.into(), "")
         );
         let fixed = text.replace(" 0 98 11", " 11");
         assert_eq!(
@@ -328,8 +374,8 @@ mod tests {
             "its audio is payload type 96, and only L8, L16 and L24 are read"
         );
         assert!(why("RTP/AVP", "RTP/SAVP").contains("encrypted"));
-        assert!(why("IP4 239.255.1.2/1", "IP6 ff15::1").contains("IP4"));
-        assert!(why("IP4 192.168.1.30", "IP6 fd00::1").contains("only IP4"));
+        assert!(why("IP4 239.255.1.2/1", "IP4 ff15::1").contains("IP4 or IP6"));
+        assert!(why("IN IP4 192.168.1.30", "IN X25 1").contains("only IP4"));
         assert!(why("audio 5004", "audio 0").contains("port"));
         assert!(why("audio 5004", "text 5004").contains("no audio"));
         assert!(why("o=- 4000000000 2", "o=-").contains("`o=`"));

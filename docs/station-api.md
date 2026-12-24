@@ -414,7 +414,13 @@ From 1.8 the report can carry `clock`, the station's clock against a reference. 
 
 `--clock-offset-ms N` reports an offset the operator measured instead.
 
-The station only reports the offset. It never sets the computer's clock. The redacted report keeps the numbers and replaces the note, which can name a device path.
+The apps only get the offset, and nothing sets the clock by itself. The operator can press **Correct this clock** on the station panel:
+- The system asks for its password (`pkexec`), then the clock moves once by the offset. Nothing repeats it. The panel lists what was done until the station stops.
+- It is not offered while the network keeps the clock right, while an app holds the transmitter or follows a pass, when the reference is stale, when the two are more than a day apart, or when the difference is no larger than `uncertainty_ms`.
+- Only on Linux so far. Elsewhere the panel points to the settings of the system.
+- `fathom-stationd step-clock MS` is the small program behind it. It needs the rights to set the clock and does nothing else.
+
+`--gps-delay-ms N` counts in how long after the second the receiver's times arrive, from 0 to 2000. While the network keeps the clock right, the panel tells this number. With it, `uncertainty_ms` is how far the last nine times scatter, and 100 more. The redacted report keeps the numbers and replaces the note, which can name a device path.
 
 ## Station grid
 

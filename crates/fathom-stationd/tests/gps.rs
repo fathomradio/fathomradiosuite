@@ -82,6 +82,7 @@ fn station(device: String, grid: bool) -> fathom_stationd::Running {
         clock: ClockConfig::Gps {
             device,
             baud: 9600,
+            delay_ms: None,
             grid,
         },
         ..Config::default()
@@ -144,6 +145,7 @@ fn only_the_panel_shows_the_position_and_only_when_asked() {
         clock: ClockConfig::Gps {
             device,
             baud: 9600,
+            delay_ms: None,
             // The square is not for the apps here.
             grid: false,
         },

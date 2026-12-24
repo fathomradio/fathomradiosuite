@@ -9,6 +9,7 @@
 //! lease and refuses every new one until the operator allows them again.
 //! It can start another station from a saved setup, never armed, and stop this
 //! one, which unkeys first.
+//! It can correct this computer's clock, after the system's password prompt.
 //! It can exchange the radio's two dials when the operator named the second,
 //! tune to a kept frequency, step through them, set the clarifier and choose
 //! an antenna. Nothing else here tunes, and nothing can key the radio or open an audio
@@ -27,6 +28,7 @@ use std::time::{Duration, Instant};
 use fathom_ipc::{StationIdentity, StationReport};
 
 use crate::clock::ClockState;
+use crate::correct::{Corrections, Shown};
 use crate::memories::{self, Memory, Scan};
 use crate::place::Exact;
 use crate::pointing::Wish;
@@ -75,6 +77,7 @@ pub(crate) struct Board {
     memories: OnceLock<PathBuf>,
     orders: Mutex<Vec<Order>>,
     beside: Mutex<Beside>,
+    corrections: Corrections,
     /// When the page last asked for the report.
     looked: Mutex<Option<Instant>>,
 }
@@ -209,6 +212,20 @@ pub(crate) struct Beside {
     pub(crate) held: bool,
     /// Why the last thing was not done, or why the stepping ended.
     pub(crate) said: String,
+}
+
+/// Correct this computer's clock once.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Correct {
+    #[serde(rename = "do")]
+    _wants: Correcting,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Correcting {
+    Correct,
 }
 
 /// Exchange the radio's two dials.
@@ -350,6 +367,20 @@ impl Board {
             grid: exact.grid(),
             age_ms: u64::try_from(age.as_millis()).unwrap_or(u64::MAX),
         })
+    }
+
+    fn correct(&self) -> Result<(), String> {
+        let clock = self.clock.get().ok_or("there is no reference")?;
+        let mut report = newest(self).ok_or("the station has not reported yet")?.1;
+        // The report is up to half a second old, and may be from before the
+        // last correction.
+        report.clock = Some(
+            clock
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .report(Instant::now()),
+        );
+        self.corrections.begin(&report, clock)
     }
 
     pub(crate) fn show(&self, report: StationReport) {
@@ -540,6 +571,15 @@ fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Repl
             Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
         };
     }
+    if path == "/clock" {
+        return match serde_json::from_str::<Correct>(body) {
+            Ok(_) => match shared.correct() {
+                Ok(()) => ("204 No Content", text, String::new(), ""),
+                Err(why) => ("409 Conflict", text, why, ""),
+            },
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
+    }
     if path == "/identity" {
         return match serde_json::from_str::<Whose>(body) {
             Ok(whose) => {
@@ -660,7 +700,7 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
         Some(host),
         "POST",
         "/tracking" | "/transmit" | "/point" | "/position" | "/radios" | "/follow" | "/start"
-        | "/quit" | "/second" | "/identity" | "/memories" | "/radio",
+        | "/quit" | "/second" | "/identity" | "/memories" | "/radio" | "/clock",
     ) = (host, method, path)
     {
         take(head, path, sent, host, shared)
@@ -754,6 +794,7 @@ fn json(value: Option<impl serde::Serialize>, extra: &'static str) -> Reply {
 #[derive(serde::Serialize)]
 struct Status {
     age_ms: u64,
+    correct: Shown,
     report: StationReport,
     beside: Beside,
 }
@@ -761,6 +802,7 @@ struct Status {
 fn status(shared: &Shared) -> Option<Status> {
     newest(shared).map(|(at, report)| Status {
         age_ms: u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX),
+        correct: shared.corrections.shown(&report),
         report,
         beside: shared
             .beside
@@ -770,7 +812,7 @@ fn status(shared: &Shared) -> Option<Status> {
     })
 }
 
-fn newest(shared: &Shared) -> Option<(Instant, StationReport)> {
+fn newest(shared: &Board) -> Option<(Instant, StationReport)> {
     shared
         .report
         .lock()

@@ -91,3 +91,7 @@ a { color: inherit; }
   margin-top: 0.5rem;
 }
 #scan-box { margin-top: 24px; }
+
+#correct-box {
+  margin-top: 0.75rem;
+}

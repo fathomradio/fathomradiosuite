@@ -3,12 +3,15 @@
 //! Both ends on this computer: a stream goes over the network and comes back.
 
 use std::io::{Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket};
+use std::net::{
+    IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket,
+};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use fathom_netaudio::net::Own;
 use fathom_netaudio::rtp::Packet;
 use fathom_netaudio::run::{tcp_send, Receive, Receiver, SendTo, Sender, Tcp, TcpReceiver};
 use fathom_netaudio::{to_octets, Coding, Format};
@@ -103,9 +106,9 @@ impl Drop for Running {
     }
 }
 
-fn receiver(coding: Coding, rate: u32, channels: u16) -> Receiver {
+fn receiver(own: Own, coding: Coding, rate: u32, channels: u16) -> Receiver {
     Receiver::bind(Receive {
-        own: HERE,
+        own,
         port: 0,
         group: None,
         from: None,
@@ -119,16 +122,25 @@ fn receiver(coding: Coding, rate: u32, channels: u16) -> Receiver {
 
 #[test]
 fn a_stream_crosses_the_network_whole_and_a_gap_keeps_its_length() {
+    crosses(HERE.into());
+    // Not every computer has IPv6.
+    if UdpSocket::bind((Ipv6Addr::LOCALHOST, 0)).is_ok() {
+        crosses("::1".parse().unwrap());
+    }
+}
+
+fn crosses(own: Own) {
     let source = StreamServer::bind(ANY, vec![StreamOffer::new(Payload::Audio, RATE)]).unwrap();
-    let mut receiver = receiver(Coding::L24, RATE, 1);
+    let mut receiver = receiver(own, Coding::L24, RATE, 1);
     let (port, stream) = (receiver.port(), receiver.stream());
     let mut heard = client(stream);
     let into = Running::start(move |stop, say| {
         receiver.run(stop, say).unwrap();
     });
     let sender = Sender::open(SendTo {
-        own: HERE,
-        to: SocketAddrV4::new(HERE, port),
+        own,
+        to: own.ip,
+        port,
         name: "Test".into(),
         announce: false,
         coding: Coding::L24,
@@ -167,7 +179,7 @@ fn a_stream_crosses_the_network_whole_and_a_gap_keeps_its_length() {
 
 #[test]
 fn the_chosen_channel_is_heard_with_a_lost_packet_and_strangers_left_out() {
-    let mut receiver = receiver(Coding::L16, 8_000, 2);
+    let mut receiver = receiver(HERE.into(), Coding::L16, 8_000, 2);
     let port = receiver.port();
     let mut heard = client(receiver.stream());
     let running = Running::start(move |stop, say| {
@@ -205,9 +217,7 @@ fn the_chosen_channel_is_heard_with_a_lost_packet_and_strangers_left_out() {
 #[test]
 fn plain_tcp_goes_both_ways_and_comes_back_after_a_break() {
     let server = TcpListener::bind((HERE, 0)).unwrap();
-    let SocketAddr::V4(at) = server.local_addr().unwrap() else {
-        unreachable!()
-    };
+    let at = server.local_addr().unwrap();
     let format = Format::new(Coding::L16, 8_000, 2).unwrap();
     let mut receiver = TcpReceiver::bind(
         Tcp {
@@ -269,9 +279,9 @@ fn plain_tcp_goes_both_ways_and_comes_back_after_a_break() {
 
 #[test]
 fn far_addresses_and_open_streams_are_refused() {
-    let far = Ipv4Addr::new(8, 8, 8, 8);
+    let far = IpAddr::from([8, 8, 8, 8]);
     let good = Receive {
-        own: HERE,
+        own: HERE.into(),
         port: 0,
         group: None,
         from: None,
@@ -282,11 +292,14 @@ fn far_addresses_and_open_streams_are_refused() {
     };
     for bad in [
         Receive {
-            own: Ipv4Addr::UNSPECIFIED,
+            own: Ipv4Addr::UNSPECIFIED.into(),
             ..good.clone()
         },
         Receive {
-            own: far,
+            own: Own {
+                ip: far,
+                network: 0,
+            },
             ..good.clone()
         },
         Receive {
@@ -294,7 +307,7 @@ fn far_addresses_and_open_streams_are_refused() {
             ..good.clone()
         },
         Receive {
-            group: Some(Ipv4Addr::new(224, 1, 1, 1)),
+            group: Some([224, 1, 1, 1].into()),
             ..good.clone()
         },
         Receive {
@@ -306,8 +319,9 @@ fn far_addresses_and_open_streams_are_refused() {
     }
     let source = StreamServer::bind(ANY, vec![StreamOffer::new(Payload::Audio, RATE)]).unwrap();
     let to = |ip, announce| SendTo {
-        own: HERE,
-        to: SocketAddrV4::new(ip, 5_004),
+        own: HERE.into(),
+        to: ip,
+        port: 5_004,
         name: String::new(),
         announce,
         coding: Coding::L24,
@@ -315,20 +329,15 @@ fn far_addresses_and_open_streams_are_refused() {
     };
     assert!(Sender::open(to(far, false)).is_err());
     assert!(
-        Sender::open(to(HERE, true)).is_err(),
+        Sender::open(to(HERE.into(), true)).is_err(),
         "one receiver is not announced"
     );
-    assert!(Sender::open(to(Ipv4Addr::new(239, 255, 1, 2), true)).is_ok());
+    assert!(Sender::open(to([239, 255, 1, 2].into(), true)).is_ok());
 }
 
 #[test]
 fn a_sound_server_can_come_to_this_computer() {
-    let free = || {
-        let SocketAddr::V4(at) = TcpListener::bind((HERE, 0)).unwrap().local_addr().unwrap() else {
-            unreachable!()
-        };
-        at
-    };
+    let free = || TcpListener::bind((HERE, 0)).unwrap().local_addr().unwrap();
     let way = |at, stream| Tcp {
         at,
         waits: true,
@@ -336,7 +345,7 @@ fn a_sound_server_can_come_to_this_computer() {
         stream,
     };
     let format = Format::new(Coding::L16, 8_000, 1).unwrap();
-    let mut receiver = TcpReceiver::bind(way(SocketAddrV4::new(HERE, 0), ANY), format, 0).unwrap();
+    let mut receiver = TcpReceiver::bind(way(ANY, ANY), format, 0).unwrap();
     let own = receiver.own().unwrap();
     let mut heard = client(receiver.stream());
     let running = Running::start(move |stop, say| receiver.run(stop, say));

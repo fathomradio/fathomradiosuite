@@ -2,17 +2,41 @@
 
 //! Session announcements, RFC 2974.
 
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+use crate::net::scope;
 use std::time::Duration;
 
 /// Announcements go to this port.
 pub const PORT: u16 = 9_875;
-/// The groups: the highest address of the local scope (RFC 2365), and the one
-/// for sessions of the global scope.
-pub const GROUPS: [Ipv4Addr; 2] = [
-    Ipv4Addr::new(239, 255, 255, 255),
-    Ipv4Addr::new(224, 2, 127, 254),
-];
+/// The highest address of the local scope (RFC 2365).
+const LOCAL: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 255);
+/// For sessions of the global scope.
+const GLOBAL: Ipv4Addr = Ipv4Addr::new(224, 2, 127, 254);
+
+/// Where IPv6 sessions of one scope are announced.
+fn of_scope(scope: u8) -> IpAddr {
+    Ipv6Addr::new(0xFF00 | u16::from(scope), 0, 0, 0, 0, 0, 2, 0x7FFE).into()
+}
+
+/// Where a session that goes to `to` is announced.
+#[must_use]
+pub fn group_for(to: IpAddr) -> IpAddr {
+    match to {
+        IpAddr::V4(_) => LOCAL.into(),
+        IpAddr::V6(to) => of_scope(scope(to)),
+    }
+}
+
+/// Where announcements are heard: IPv6 from one link to a site.
+#[must_use]
+pub fn groups(v6: bool) -> Vec<IpAddr> {
+    if v6 {
+        (2..=5).map(of_scope).collect()
+    } else {
+        vec![LOCAL.into(), GLOBAL.into()]
+    }
+}
 
 const KIND: &[u8] = b"application/sdp\0";
 /// Bits that all announcers of one group share, each second.
@@ -21,7 +45,7 @@ const LIMIT: f64 = 4_000.0;
 /// One announcement, or the end of one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Announcement {
-    pub source: Ipv4Addr,
+    pub source: IpAddr,
     /// With `source`, tells this version of this session from all others.
     pub hash: u16,
     pub ended: bool,
@@ -31,7 +55,7 @@ pub struct Announcement {
 
 impl Announcement {
     #[must_use]
-    pub fn new(source: Ipv4Addr, text: String) -> Self {
+    pub fn new(source: IpAddr, text: String) -> Self {
         // A plain sum of the text, which changes with it. 0 has an old meaning.
         let hash = text.bytes().fold(0x811C_9DC5u32, |sum, b| {
             (sum ^ u32::from(b)).wrapping_mul(0x0100_0193)
@@ -46,25 +70,35 @@ impl Announcement {
 
     #[must_use]
     pub fn write(&self) -> Vec<u8> {
-        let mut out = vec![1 << 5 | u8::from(self.ended) << 2, 0];
+        let six = u8::from(self.source.is_ipv6()) << 4;
+        let mut out = vec![1 << 5 | six | u8::from(self.ended) << 2, 0];
         out.extend(self.hash.to_be_bytes());
-        out.extend(self.source.octets());
+        match self.source {
+            IpAddr::V4(ip) => out.extend(ip.octets()),
+            IpAddr::V6(ip) => out.extend(ip.octets()),
+        }
         out.extend(KIND);
         out.extend(self.text.as_bytes());
         out
     }
 
-    /// Nothing for encrypted and compressed ones, for IPv6 senders, and for
-    /// other kinds of description.
+    /// Nothing for encrypted and compressed ones, and for other kinds of
+    /// description.
     #[must_use]
     pub fn read(bytes: &[u8]) -> Option<Self> {
-        let (head, rest) = bytes.split_at_checked(8)?;
-        // Version 1. Address, encryption and compression bits are clear.
-        if head[0] >> 5 != 1 || head[0] & 0b1_0011 != 0 {
+        let (head, rest) = bytes.split_at_checked(4)?;
+        // Version 1. Encryption and compression bits are clear.
+        if head[0] >> 5 != 1 || head[0] & 0b11 != 0 {
             return None;
         }
         let hash = u16::from_be_bytes([head[2], head[3]]);
-        let source = Ipv4Addr::new(head[4], head[5], head[6], head[7]);
+        let (source, rest) = if head[0] & 0b1_0000 == 0 {
+            let (ip, rest) = rest.split_first_chunk::<4>()?;
+            (IpAddr::from(*ip), rest)
+        } else {
+            let (ip, rest) = rest.split_first_chunk::<16>()?;
+            (IpAddr::from(*ip), rest)
+        };
         if hash == 0 || source.is_unspecified() {
             return None;
         }
@@ -98,7 +132,7 @@ mod tests {
 
     #[test]
     fn an_announcement_has_the_octets_of_the_standard_and_reads_back() {
-        let one = Announcement::new(Ipv4Addr::new(192, 168, 1, 30), "v=0\r\n".into());
+        let one = Announcement::new([192, 168, 1, 30].into(), "v=0\r\n".into());
         let bytes = one.write();
         assert_eq!(bytes[..2], [0x20, 0]);
         assert_eq!(bytes[4..8], [192, 168, 1, 30]);
@@ -119,7 +153,7 @@ mod tests {
 
     #[test]
     fn older_and_signed_ones_are_read_and_the_rest_is_left_alone() {
-        let good = Announcement::new(Ipv4Addr::new(10, 0, 0, 1), "v=0\r\n".into());
+        let good = Announcement::new([10, 0, 0, 1].into(), "v=0\r\n".into());
         let mut short = good.write();
         short.drain(8..24);
         assert_eq!(
@@ -133,7 +167,6 @@ mod tests {
         assert_eq!(Announcement::read(&signed), Some(good.clone()));
         for (at, value, what) in [
             (0, 0x40, "version 2"),
-            (0, 0x30, "IPv6"),
             (0, 0x22, "encrypted"),
             (0, 0x21, "compressed"),
             (1, 200, "cut off"),
@@ -146,6 +179,20 @@ mod tests {
         old[2..4].fill(0);
         assert_eq!(Announcement::read(&old), None, "no number");
         assert_eq!(Announcement::read(&good.write()[..7]), None);
+    }
+
+    #[test]
+    fn an_ipv6_sender_has_sixteen_octets_and_a_group_for_its_scope() {
+        let one = Announcement::new("fd00::1".parse().unwrap(), "v=0\r\n".into());
+        let bytes = one.write();
+        assert_eq!((bytes[0], bytes[4], bytes[19]), (0x30, 0xFD, 1));
+        assert_eq!(&bytes[20..], b"application/sdp\0v=0\r\n");
+        assert_eq!(Announcement::read(&bytes), Some(one));
+        assert_eq!(Announcement::read(&bytes[..19]), None);
+        // The example of section 3.
+        let to = "ff02::1234:5678".parse().unwrap();
+        assert_eq!(group_for(to).to_string(), "ff02::2:7ffe");
+        assert_eq!(groups(true).len(), 4);
     }
 
     #[test]

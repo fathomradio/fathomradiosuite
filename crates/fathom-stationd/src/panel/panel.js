@@ -100,6 +100,45 @@ function clock({ clock }) {
   ]);
 }
 
+/** Moving the clock asks for the system's password. Its answer comes with a later report. */
+let correctSaid = "";
+function correction({ can, why, waiting, late_ms, done }, { clock }) {
+  $("correct-box").hidden = !clock;
+  if (!clock) return;
+  $("correct").disabled = !can;
+  const serial = clock.source === "gps" && can ? ` A receiver's times come late by up to half a second${clock.uncertainty_ms === 500 ? "" : "; its known delay is counted in"}.` : "";
+  const text = waiting
+    ? "Answer the password prompt of this system."
+    : can
+      ? `Moves this computer's clock by ${clock.offset_ms} ms, once, after the system's password prompt.${serial}`
+      : late_ms !== null
+        ? `The network keeps this clock right, so the receiver's times come ${late_ms} ms late. Start the station with --gps-delay-ms ${late_ms} to count that in elsewhere.`
+        : why && `Not offered: ${why}.`;
+  const all = [correctSaid, text].filter(Boolean).join(" ");
+  if ($("correct-why").textContent !== all) $("correct-why").textContent = all;
+  $("correct-done").replaceChildren(
+    ...done.map(({ ago_ms, text: what }) => {
+      const li = document.createElement("li");
+      li.textContent = `${what}, ${span(ago_ms)} ago`;
+      return li;
+    }),
+  );
+}
+$("correct").addEventListener("click", async () => {
+  $("correct").disabled = true;
+  try {
+    const got = await fetch("clock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ do: "correct" }),
+      signal: AbortSignal.timeout(3000),
+    });
+    correctSaid = got.ok ? "" : `Not corrected: ${(await got.text()).trim()}.`;
+  } catch {
+    correctSaid = "The station is not answering.";
+  }
+});
+
 const mhz = (hz) => (hz / 1e6).toFixed(3);
 /** The request or lease on screen. A click answers this one and no other. */
 let shown = null;
@@ -700,7 +739,8 @@ async function refresh() {
   try {
     const got = await fetch("status.json", { signal: AbortSignal.timeout(3000) });
     if (!got.ok) throw new Error(String(got.status));
-    const { age_ms, report, beside: more } = await got.json();
+    const { age_ms, report, beside: more, correct } = await got.json();
+    correction(correct, report);
     beside(more);
     void place();
     [tracking, pointing, radios, stations, radio, extras, second, transmit, rotator, decoders, forwards, events, setup, audio, clock, health, apps].forEach((show) => show(report));

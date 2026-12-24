@@ -432,8 +432,13 @@ fn start_clock(config: &ClockConfig) -> Option<Arc<Mutex<ClockState>>> {
         ClockConfig::Manual { offset_ms } => {
             Some(Arc::new(Mutex::new(ClockState::manual(*offset_ms))))
         }
-        ClockConfig::Gps { device, baud, grid } => {
-            let state = ClockState::gps();
+        ClockConfig::Gps {
+            device,
+            baud,
+            delay_ms,
+            grid,
+        } => {
+            let state = ClockState::gps().delayed(*delay_ms);
             let state = Arc::new(Mutex::new(if *grid { state.with_place() } else { state }));
             match serial2::SerialPort::open(device, *baud) {
                 Ok(mut port) => {

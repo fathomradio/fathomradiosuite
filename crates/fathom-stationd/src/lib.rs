@@ -19,6 +19,7 @@
 
 mod arbiter;
 pub mod clock;
+pub mod correct;
 pub mod extras;
 mod follow;
 mod forward;
@@ -138,6 +139,8 @@ pub enum ClockConfig {
         device: String,
         /// Bits per second. 9600 is the usual default.
         baud: u32,
+        /// How long after the second its times arrive, in milliseconds.
+        delay_ms: Option<u16>,
         /// Tell the apps on this computer the station's grid square.
         grid: bool,
     },

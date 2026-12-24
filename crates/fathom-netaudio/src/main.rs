@@ -5,11 +5,11 @@
 use std::collections::HashMap;
 use std::env;
 use std::fs;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
-use fathom_netaudio::net::place;
+use fathom_netaudio::net::{place, Own};
 use fathom_netaudio::run::{
     sessions, tcp_send, Heard, Receive, Receiver, SendTo, Sender, Tcp, TcpReceiver, PAYLOAD_TYPE,
 };
@@ -37,7 +37,8 @@ can listen or send in its place, so use it only on a network you trust.
       Read from or write to a sound server that takes plain 16-bit samples.
       With --wait the server connects here, and --at is this computer's address.
 
-  --own ADDRESS      this computer's address on the network to use
+  --own ADDRESS      this computer's address on the network to use. With IPv6,
+                     %2 after it names the network, for groups and fe80
   --stream ADDRESS   the receive stream here (127.0.0.1:7312)
   --coding NAME      L8, L16 or L24, for samples of 8, 16 or 24 bits (L16)
   --channel N        the channel to take, from 1 (1)
@@ -89,7 +90,7 @@ impl Options {
             }
         }
     }
-    fn address(&self, name: &str) -> Result<Option<Ipv4Addr>, String> {
+    fn address(&self, name: &str) -> Result<Option<IpAddr>, String> {
         if self.has(name) {
             self.number(name, None).map(Some)
         } else {
@@ -208,8 +209,8 @@ fn receive(o: &Options) -> Result<(), String> {
         let text = fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
         let session =
             Session::read(&text).map_err(|why| format!("{file} cannot be used: {why}"))?;
-        let own: Ipv4Addr = o.number("own", None)?;
-        if !session.to.is_multicast() && session.to != own {
+        let own: Own = o.text("own")?.parse()?;
+        if !session.to.is_multicast() && session.to != own.ip {
             return Err(format!(
                 "that audio goes to {}, and not to {own}",
                 session.to
@@ -226,7 +227,7 @@ fn receive(o: &Options) -> Result<(), String> {
             stream: o.stream()?,
         }
     } else {
-        let own = place(o.text("own")?)?;
+        let (own, port) = place(o.text("own")?)?;
         let format = Format::new(
             o.coding()?,
             o.number("rate", None)?,
@@ -237,8 +238,8 @@ fn receive(o: &Options) -> Result<(), String> {
             return Err("--type is a number from 0 to 127".into());
         }
         Receive {
-            own: *own.ip(),
-            port: own.port(),
+            own,
+            port,
             group: o.address("group")?,
             from,
             payload_type,
@@ -248,7 +249,7 @@ fn receive(o: &Options) -> Result<(), String> {
         }
     };
     let format = want.format;
-    let at = want.group.unwrap_or(want.own);
+    let at = want.group.unwrap_or(want.own.ip);
     let mut receiver = Receiver::bind(want)?;
     trust();
     say(format!(
@@ -266,9 +267,15 @@ fn receive(o: &Options) -> Result<(), String> {
 }
 
 fn send(o: &Options) -> Result<(), String> {
+    let (to, port) = place(o.text("to")?)?;
+    let mut own: Own = o.text("own")?.parse()?;
+    if own.network == 0 {
+        own.network = to.network;
+    }
     let sender = Sender::open(SendTo {
-        own: o.number("own", None)?,
-        to: place(o.text("to")?)?,
+        own,
+        to: to.ip,
+        port,
         name: o.number("name", Some("Receive audio".to_string()))?,
         announce: o.has("announce"),
         coding: o.coding()?,
@@ -302,12 +309,17 @@ fn session_text(s: &Session) -> String {
 }
 
 fn list(o: &Options) -> Result<(), String> {
-    let own: Ipv4Addr = o.number("own", None)?;
+    let own: Own = o.text("own")?.parse()?;
     say("Waiting for announcements. Each comes about every 5 minutes".into());
     sessions(own, &NEVER, &mut |heard| match heard {
         Heard::New { from, session: s } => {
             println!("{from}: {}", session_text(&s));
             if s.to.is_multicast() {
+                let own = if own.ip.is_ipv6() {
+                    format!("[{own}]")
+                } else {
+                    own.to_string()
+                };
                 println!(
                     "  fathom-netaudio receive --own {own}:{} --group {} --type {} --coding {} --rate {} --channels {}",
                     s.port, s.to, s.payload_type, s.format.coding.name(), s.format.rate, s.format.channels
@@ -320,8 +332,10 @@ fn list(o: &Options) -> Result<(), String> {
 }
 
 fn tcp(o: &Options) -> Result<Tcp, String> {
+    let (at, port) = place(o.text("at")?)?;
+    at.check(None)?;
     Ok(Tcp {
-        at: place(o.text("at")?)?,
+        at: at.at(at.ip, port),
         waits: o.has("wait"),
         big: o.has("big-endian"),
         stream: o.stream()?,

@@ -27,6 +27,8 @@ use crate::place::{self, Exact, Place};
 const KEEP: usize = 9;
 /// How sure an NMEA offset is without PPS, in milliseconds either way.
 const NMEA_UNCERTAINTY_MS: u64 = 500;
+/// How sure a measured delay is, on top of how the times scatter.
+const DELAY_UNCERTAINTY_MS: u64 = 100;
 /// Time without a valid sentence before the reference is stale.
 pub const STALE_AFTER: Duration = Duration::from_secs(10);
 
@@ -170,6 +172,7 @@ pub struct ClockState {
     last_valid: Option<Instant>,
     fix: Option<(u8, u8)>,
     manual_ms: Option<i64>,
+    delay_ms: Option<u16>,
     note: Option<String>,
     stale_after: Duration,
     place: Option<Place>,
@@ -186,6 +189,7 @@ impl ClockState {
             last_valid: None,
             fix: None,
             manual_ms: None,
+            delay_ms: None,
             note: Some("waiting for GPS time".into()),
             stale_after: STALE_AFTER,
             place: None,
@@ -210,6 +214,23 @@ impl ClockState {
     pub fn stale_after(mut self, wait: Duration) -> Self {
         self.stale_after = wait;
         self
+    }
+
+    /// Count in how long after the second the receiver's times arrive.
+    #[must_use]
+    pub fn delayed(mut self, delay_ms: Option<u16>) -> Self {
+        self.delay_ms = delay_ms;
+        self
+    }
+
+    /// The computer's clock was moved by `ms`. A receiver is compared anew.
+    pub fn corrected(&mut self, ms: i64) {
+        self.manual_ms = self.manual_ms.map(|offset| offset - ms);
+        if self.source == ClockSource::Gps {
+            self.offsets.clear();
+            self.last_valid = None;
+            self.note = Some("waiting for GPS time".into());
+        }
     }
 
     /// Also find the grid square, which the operator asked for.
@@ -260,7 +281,8 @@ impl ClockState {
                 if self.offsets.len() == KEEP {
                     self.offsets.remove(0);
                 }
-                self.offsets.push(utc_ms - local_ms);
+                self.offsets
+                    .push(utc_ms - local_ms + i64::from(self.delay_ms.unwrap_or(0)));
                 self.last_valid = Some(now);
                 // A receiver that lost count of the weeks is as likely as a
                 // computer that has not learned the date.
@@ -282,6 +304,15 @@ impl ClockState {
         self.note = Some(note.into());
     }
 
+    fn uncertainty(&self) -> Option<u64> {
+        let middle = median(&self.offsets)?;
+        if self.delay_ms.is_none() {
+            return Some(NMEA_UNCERTAINTY_MS);
+        }
+        let scatter = self.offsets.iter().map(|o| o.abs_diff(middle)).max()?;
+        Some(scatter + DELAY_UNCERTAINTY_MS)
+    }
+
     /// The report at `now`.
     #[must_use]
     pub fn report(&self, now: Instant) -> ClockReport {
@@ -300,7 +331,7 @@ impl ClockState {
         ClockReport {
             source: self.source,
             offset_ms: median(&self.offsets),
-            uncertainty_ms: (!self.offsets.is_empty()).then_some(NMEA_UNCERTAINTY_MS),
+            uncertainty_ms: self.uncertainty(),
             age_ms: age.map(|age| u64::try_from(age.as_millis()).unwrap_or(u64::MAX)),
             stale: age.is_none_or(|age| age > self.stale_after),
             satellites: self.fix.map(|(_, satellites)| satellites),
@@ -411,6 +442,26 @@ mod tests {
         state.observe(&line, 0, now);
         assert_eq!(state.grid(now), Some(("JJ00aa".into(), true)));
         assert_eq!(state.report(now).satellites, Some(7));
+    }
+
+    #[test]
+    fn a_known_delay_is_counted_in_and_a_correction_starts_anew() {
+        let line = nmea("GNZDA,140307.5,21,12,2026,00,00");
+        let now = Instant::now();
+        let mut state = ClockState::gps().delayed(Some(240));
+        for late in [200, 240, 270] {
+            state.observe(&line, AT + late, now);
+        }
+        let report = state.report(now);
+        assert_eq!(
+            (report.offset_ms, report.uncertainty_ms),
+            (Some(0), Some(140))
+        );
+        state.corrected(5);
+        assert_eq!(state.report(now).offset_ms, None);
+        let mut by_hand = ClockState::manual(-250);
+        by_hand.corrected(-250);
+        assert_eq!(by_hand.report(now).offset_ms, Some(0));
     }
 
     #[test]

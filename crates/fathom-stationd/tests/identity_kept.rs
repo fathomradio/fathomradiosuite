@@ -95,9 +95,10 @@ fn what_the_operator_writes_reaches_the_apps_of_every_station() {
         height_m: Some(120.0),
     };
     assert_eq!(here.hears(long).as_ref(), Some(&want));
+    // The other station looks at the file now and then.
+    assert_eq!(there.hears(long).as_ref(), Some(&want));
     let asked = identity_of(two.addr(), SuitePeer::FathomCw).unwrap();
     assert_eq!(asked.as_ref(), Some(&want), "an app that only asks");
-    assert_eq!(there.hears(long).as_ref(), Some(&want));
     assert_eq!(app(two.addr(), 28).hears(long).as_ref(), Some(&want));
     assert_eq!(old.hears(short), None, "an app of 1.27 knows no such event");
     assert!(ask(page, &own, r#"{"keep":null}"#).contains("N0CALL"));

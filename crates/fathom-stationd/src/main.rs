@@ -14,6 +14,7 @@ use fathom_ipc::RotatorLimits;
 use fathom_pairing::nearby::{find, Service};
 use fathom_rig::native::{Model, Options, Port, PROFILES};
 use fathom_rig::{Backend, RigOptions, RigctldConfig};
+use fathom_stationd::correct;
 use fathom_stationd::extras::sockets;
 use fathom_stationd::radios::{change_radio, is_name, list_radios, RadiosChange};
 use fathom_stationd::{
@@ -27,6 +28,9 @@ fn main() -> ExitCode {
     }
     if args.next_if(|a| a == "nearby").is_some() {
         return nearby(args.collect());
+    }
+    if args.next_if(|a| a == "step-clock").is_some() {
+        return step_clock(&args.collect::<Vec<_>>());
     }
     if args.next_if(|a| a == "setup").is_some() {
         return setup(args.collect());
@@ -64,6 +68,26 @@ fn main() -> ExitCode {
         Err(err) => {
             eprintln!("fathom-stationd: {err}");
             ExitCode::from(2)
+        }
+    }
+}
+
+/// Move this computer's clock. The panel runs it through the system's password
+/// prompt.
+fn step_clock(args: &[String]) -> ExitCode {
+    let [ms] = args else {
+        eprintln!("usage: fathom-stationd step-clock MS\nMoves this computer's clock by MS milliseconds, and needs the rights to do so.");
+        return ExitCode::from(2);
+    };
+    let done = ms
+        .parse()
+        .map_err(|_| "milliseconds are a whole number".to_string())
+        .and_then(correct::step);
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("fathom-stationd: {err}");
+            ExitCode::from(1)
         }
     }
 }
@@ -330,6 +354,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     let mut config = Config::default();
     let mut native = None;
     let mut gps_grid = false;
+    let mut gps_delay = None;
     let mut bridge = None;
     let mut baud = None;
     let mut civ_address = None;
@@ -413,11 +438,21 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                     ClockConfig::Gps {
                         device,
                         baud,
+                        delay_ms: None,
                         grid: false,
                     },
                 )?;
             }
             "--gps-grid" => gps_grid = true,
+            "--gps-delay-ms" => {
+                gps_delay = Some(
+                    value(&args, &mut index, arg)?
+                        .parse::<u16>()
+                        .ok()
+                        .filter(|ms| *ms <= 2_000)
+                        .ok_or("the GPS delay is 0 to 2000 milliseconds")?,
+                );
+            }
             "--clock-offset-ms" => {
                 let offset_ms = value(&args, &mut index, arg)?
                     .parse::<i64>()
@@ -560,6 +595,12 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
         });
     } else if radios_dir.is_some() {
         return Err("--radios-dir needs --radio NAME".into());
+    }
+    if gps_delay.is_some() {
+        match &mut config.clock {
+            ClockConfig::Gps { delay_ms, .. } => *delay_ms = gps_delay,
+            _ => return Err("--gps-delay-ms needs --gps".into()),
+        }
     }
     if gps_grid {
         match &mut config.clock {
@@ -729,6 +770,9 @@ PTT is not sent, and the rigctl t command is not sent.
                        default. Only time and fix are read, never position
   --gps-grid           Also tell the apps on this computer the six-character
                        grid square. Needs --gps. Coordinates are not passed on
+  --gps-delay-ms N     How long after the second the receiver's times arrive.
+                       The station panel tells it while the network keeps
+                       this computer's clock right
   --clock-offset-ms N  Report an offset entered by hand instead
   --max-key-ms N       PTT watchdog in milliseconds. Default 120000
   --panel [ADDR]       Show the station in a browser on this computer.
@@ -929,6 +973,7 @@ mod tests {
             ClockConfig::Gps {
                 device: "/dev/ttyACM0".into(),
                 baud: 9600,
+                delay_ms: None,
                 grid: false
             }
         );
@@ -937,6 +982,7 @@ mod tests {
             ClockConfig::Gps {
                 device: "/dev/ttyACM0".into(),
                 baud: 4800,
+                delay_ms: None,
                 grid: false
             }
         );
@@ -950,6 +996,15 @@ mod tests {
             ClockConfig::Gps { grid: true, .. }
         ));
         assert!(args("--gps-grid").is_err());
+        assert!(matches!(
+            args("--gps-delay-ms 240 --gps /dev/ttyACM0").unwrap().clock,
+            ClockConfig::Gps {
+                delay_ms: Some(240),
+                ..
+            }
+        ));
+        assert!(args("--gps-delay-ms 240").is_err());
+        assert!(args("--gps-delay-ms 2001 --gps /dev/ttyACM0").is_err());
         assert!(args("--gps-grid --clock-offset-ms 5").is_err());
         assert!(args("--clock-offset-ms 99999999999").is_err());
         assert!(args("--gps /dev/ttyACM0,0").is_err());
