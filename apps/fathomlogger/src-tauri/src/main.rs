@@ -18,6 +18,7 @@ mod parks;
 mod phone;
 mod reception;
 mod relay;
+mod screens;
 mod script;
 mod sending;
 mod services;
@@ -313,6 +314,60 @@ fn live_leave(
     direct: bool,
 ) -> Result<(), String> {
     live.leave(&desk, direct)
+}
+
+#[tauri::command(async)]
+fn screens_start(wall: State<'_, screens::Wall>, address: String) -> Result<(), String> {
+    wall.start(&address)
+}
+
+#[tauri::command(async)]
+fn screens_stop(wall: State<'_, screens::Wall>) {
+    wall.stop();
+}
+
+/// Null while it is off.
+#[tauri::command(async)]
+fn screens_view(wall: State<'_, screens::Wall>) -> Option<fathomlogger_screens::View> {
+    wall.view()
+}
+
+#[tauri::command(async)]
+fn screens_addresses() -> Vec<String> {
+    screens::addresses()
+}
+
+#[tauri::command(async)]
+fn screens_show(
+    wall: State<'_, screens::Wall>,
+    map: Option<String>,
+    spots: Vec<fathomlogger_screens::Line>,
+) -> Result<(), String> {
+    wall.show(map, spots)
+}
+
+#[tauri::command(async)]
+fn screens_invite(wall: State<'_, screens::Wall>, open: bool) -> Result<(), String> {
+    wall.invite(open)
+}
+
+#[tauri::command(async)]
+fn screens_decide(wall: State<'_, screens::Wall>, id: String, accept: bool) -> Result<(), String> {
+    wall.decide(&id, accept)
+}
+
+#[tauri::command(async)]
+fn screens_choose(
+    wall: State<'_, screens::Wall>,
+    id: String,
+    show: fathomlogger_screens::Show,
+) -> Result<(), String> {
+    wall.choose(&id, show)
+}
+
+#[tauri::command(async)]
+fn screens_remove(wall: State<'_, screens::Wall>, id: String) -> Result<(), String> {
+    wall.remove(&id)
 }
 
 #[tauri::command]
@@ -1826,6 +1881,7 @@ fn main() {
         .manage(net::Switch::open(&path))
         .manage(cluster::Cluster::default())
         .manage(live::Live::default())
+        .manage(screens::Wall::open(&path))
         .setup(move |app| {
             let handle = app.handle().clone();
             let link = app.state::<Link>();
@@ -1984,6 +2040,15 @@ fn main() {
             live_look,
             live_join,
             live_leave,
+            screens_start,
+            screens_stop,
+            screens_view,
+            screens_addresses,
+            screens_show,
+            screens_invite,
+            screens_decide,
+            screens_choose,
+            screens_remove,
             deleted_contacts,
             qsl_queue,
             contacts_with,
@@ -2122,6 +2187,7 @@ fn main() {
         if let RunEvent::Exit = event {
             // Say goodbye to the station before the process ends.
             app.state::<live::Live>().stop();
+            app.state::<screens::Wall>().stop();
             let link = app.state::<Link>();
             app.state::<cluster::Cluster>()
                 .disconnect(&link.bus, |_| {});

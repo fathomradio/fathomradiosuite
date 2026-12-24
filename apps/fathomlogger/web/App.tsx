@@ -76,6 +76,7 @@ import {
   type ProfileEdit,
   type Row,
   type LiveView,
+  type ScreensView,
   type SharedLog,
   type ShareView,
   type Member,
@@ -150,6 +151,9 @@ import { exchangeOf, hear, reportsTo, type Session } from "./decodes.ts"
 import { addWaiting, readWaiting, saveWaiting, stillWaiting, USUAL_WAIT, WAIT_MINUTES, waitingNote, type WaitingSpot } from "./waitingspots.ts"
 import { PlannedParks } from "./PlannedParks.tsx"
 import { ReadyPanel } from "./ReadyPanel.tsx"
+import { ScreenFeed } from "./ScreenFeed.tsx"
+import { readScreens, saveScreens, SCREENS_EVERY, screensLine, wantsMap, type ScreensSetup } from "./screens.ts"
+import { ScreensPanel } from "./ScreensPanel.tsx"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
 import { parkSpotFor, placeGrid, plannedNow, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
 import { type Decode, modeGroup, dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
@@ -252,7 +256,31 @@ export function App({ backend }: { backend: Backend }) {
   const [flash, setFlash] = useState("")
   const [menu, setMenu] = useState<{ spot: RosterRow; cell: SortBy; x: number; y: number } | null>(null)
   const [rules, setRules] = useState(() => readRules(localStorage))
-  const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | "columns" | "parks" | "session" | "ready" | null>(null)
+  const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | "columns" | "parks" | "session" | "ready" | "screens" | null>(null)
+  const [screensSetup, setScreensSetup] = useState(() => readScreens(localStorage))
+  const [screens, setScreens] = useState<ScreensView | null>(null)
+  const [screensProblem, setScreensProblem] = useState("")
+  const chooseScreens = (next: ScreensSetup) => {
+    saveScreens(localStorage, next)
+    setScreensSetup(next)
+  }
+  const lookAtScreens = useCallback(() => void backend.screensView().then(setScreens, (e) => setScreensProblem(String(e))), [backend])
+  useEffect(() => {
+    setScreensProblem("")
+    if (!screensSetup.on) {
+      setScreens(null)
+      void backend.screensStop().catch(() => {})
+      return
+    }
+    let live = true
+    let every = 0
+    backend.screensStart(screensSetup.address).then(() => {
+      if (!live) return
+      lookAtScreens()
+      every = window.setInterval(lookAtScreens, SCREENS_EVERY * 1000)
+    }, (e) => live && setScreensProblem(String(e)))
+    return () => { live = false; clearInterval(every) }
+  }, [backend, screensSetup.on, screensSetup.address, lookAtScreens])
   // Old spots go even when no new one arrives.
   const minuteNow = clock.slice(0, 5)
   const [ownEntity, setOwnEntity] = useState("")
@@ -2070,6 +2098,14 @@ export function App({ backend }: { backend: Backend }) {
             <ReadyPanel backend={backend} bus={bus} countries={!!countryFile} />
           </Layer>
         )}
+        {screens && (
+          <ScreenFeed backend={backend} map={wantsMap(screens)} view={screensSetup.view} contacts={rows} spots={spots} markOf={markOf} tuned={tuned} radioBand={dialBand} home={info?.profile?.grid} own={info?.profile?.call} sources={readQslSources} report={setScreensProblem} />
+        )}
+        {rulesOpen === "screens" && (
+          <Layer label="Other screens" wide onClose={() => setRulesOpen(null)}>
+            <ScreensPanel backend={backend} setup={screensSetup} view={screens} problem={screensProblem} field={FIELD} onSetup={chooseScreens} onLook={lookAtScreens} />
+          </Layer>
+        )}
         {rulesOpen === "parks" && (
           <Layer label="Planned park visits" wide onClose={() => setRulesOpen(null)}>
             <PlannedParks backend={backend} />
@@ -2380,6 +2416,11 @@ export function App({ backend }: { backend: Backend }) {
               <span>Stations at parks, from the Parks on the Air site<span className="block text-xs text-muted">Asks the site for its public lists every two minutes. Nothing about you is sent.</span></span>
             </label>
             <ClusterSettings backend={backend} cluster={bus.cluster} />
+            <section aria-label="Other screens" className="mb-6">
+              <h3 className="mb-2 text-sm font-medium">Other screens</h3>
+              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setRulesOpen("screens") }}>TV or second screen…</Button>
+              <p className={cn("mt-1 text-xs", screensProblem ? "text-amber" : "text-muted")}>{screensProblem || screensLine(screens)}</p>
+            </section>
             <section aria-label="Going offline" className="mb-6">
               <h3 className="mb-2 text-sm font-medium">Going offline</h3>
               <label className="mb-3 flex items-start gap-2 text-sm">

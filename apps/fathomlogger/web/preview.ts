@@ -30,6 +30,9 @@ import type {
   HistoryRow,
   LiveSetup,
   LiveView,
+  ScreenLine,
+  ScreenShow,
+  ScreensView,
   Logged,
   Problem,
   Profile,
@@ -637,6 +640,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       computers: [{ name: "Tent 2", behind: 2 }], problems: [],
     }),
     ...previewLive(() => conflicts.length),
+    ...previewScreens(),
     newActivationKey: async () => "preview.key",
     pickFolder: async () => "preview folder",
     sharedContacts: async () => ({ shared: 12, conflicts: [...conflicts] }),
@@ -1137,6 +1141,46 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
 }
 
 /** A pretend network. The first code brings a second computer that asks to join. */
+/** One screen asks a few seconds after the code was opened. What it would show is kept on `window`. */
+function previewScreens() {
+  let view: ScreensView | null = null
+  let looks = 0
+  return {
+    async screensStart(address: string) {
+      const own = address.startsWith("127.")
+      view = { address: `${own ? "http" : "https"}://${address}/`, fingerprint: own ? null : "9F2C 41B7 0D3E 88A1 5C60 F7D2 1E94 B38A", problem: null, invitation: null, asking: [], screens: [] }
+    },
+    async screensStop() {
+      view = null
+    },
+    async screensView() {
+      looks += 1
+      if (view?.invitation && looks > 2) view = { ...view, invitation: null, asking: [{ id: "1", name: "Living room", from: "192.168.1.40" }] }
+      return view
+    },
+    screensAddresses: async () => ["127.0.0.1:7340", "192.168.1.20:7340"],
+    async screensShow(map: string | null, spots: ScreenLine[]) {
+      const kept = window as unknown as { previewScreen?: { map: string; spots: ScreenLine[] } }
+      kept.previewScreen = { map: map ?? kept.previewScreen?.map ?? "", spots }
+    },
+    async screensInvite(open: boolean) {
+      looks = 0
+      if (view) view = { ...view, invitation: open ? { code: "K7MQ4R2X", seconds: 600 } : null }
+    },
+    async screensDecide(id: string, accept: boolean) {
+      if (!view) return
+      const added = view.asking.filter((a) => accept && a.id === id).map((a) => ({ id, name: a.name, show: "both" as const, here: true }))
+      view = { ...view, asking: view.asking.filter((a) => a.id !== id), screens: [...view.screens, ...added] }
+    },
+    async screensChoose(id: string, show: ScreenShow) {
+      if (view) view = { ...view, screens: view.screens.map((s) => (s.id === id ? { ...s, show } : s)) }
+    },
+    async screensRemove(id: string) {
+      if (view) view = { ...view, screens: view.screens.filter((s) => s.id !== id) }
+    },
+  }
+}
+
 function previewLive(conflicts: () => number) {
   const print = "9F2C 41B7 0D3E 88A1 5C60 F7D2 1E94 B38A 6A05 C3EF 7712 04DB E8B9 2F56 A0CD 913B"
   const fresh = (): LiveView => ({

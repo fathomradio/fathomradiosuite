@@ -27,6 +27,7 @@ fathomlogger-core = { path = "../crates/fathomlogger-core" }
 fathomlogger-db = { path = "../crates/fathomlogger-db" }
 fathomlogger-adif = { path = "../crates/fathomlogger-adif" }
 fathomlogger-live = { path = "../crates/fathomlogger-live" }
+fathomlogger-screens = { path = "../crates/fathomlogger-screens" }
 fathomlogger-ipc = { path = "../crates/fathomlogger-ipc" }
 fathomlogger-spots = { path = "../crates/fathomlogger-spots" }
 fathomlogger-awards = { path = "../crates/fathomlogger-awards" }

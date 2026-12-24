@@ -116,6 +116,8 @@ Acceptance: two sources spotting the same call inside the window collapse to one
 
 Status: the desktop accepts a callsign-only DX cluster feed alongside suite spots. It merges matching reports, filters by band and mode, and sends public spots after review. The band map draws one band's spots to scale with the radio's dial. Parks and summits named in a spot's comment show whether they were worked before or today, and follow the activator ([#81](https://github.com/fathomradio/fathomlogger/issues/81)). Verify interoperability with live clusters separately. A selected spot can fill an empty draft without a tuning request. The draft keeps its frequency and mode through retunes until released, saved or cleared. FathomMap displays current contact results and filtered spots offline, with confirmation sources from Awards. Map selection can open a saved contact or start a draft on request. A two-app test with live CW and reconnect remains open. Dedicated RBN, POTA, SOTA and PSK Reporter clients remain open.
 
+The map and the spot list can be shown on a TV, a tablet or a second monitor in its web browser, off by default. Each screen is accepted by the operator and shows the map, the list, both or nothing. Open: real TVs, casting and video streams.
+
 ## Phase 5 — Sync
 
 The queue in `fathomlogger-sync` gains real transports. Each target has its own switch and defaults to off.

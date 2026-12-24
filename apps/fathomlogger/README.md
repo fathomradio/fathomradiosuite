@@ -630,6 +630,32 @@ old the space weather is, and the last answer stays for when you are offline. An
 forecast more than two hours past its time is not drawn. The data is in the public domain,
 and NOAA has no part in this app.
 
+## TV or second screen
+
+**Settings**, **TV or second screen…** shows the map and the spot list on a TV, a tablet or
+a second monitor, in its web browser. It is off until you turn it on.
+
+1. Choose where the screens are: on this computer, for a second monitor, or on your network.
+2. Turn on **Show on other screens**, then choose **Add a screen…**.
+3. Open the page it names on the screen, and type a name and the code there.
+4. Choose **Accept** here.
+
+Each screen shows the map and the spots, one of them, or nothing. You choose that here for
+each one. Turning the switch off, or closing FathomLogger, stops every screen at once. Accepted screens
+are remembered and go on when it is on again. **Remove** makes one ask for a new code.
+
+The map follows what you chose under **Display** and its bands, modes and ages. It shows the
+whole map or one of your kept views, without the award colors, the aurora, the gift route
+and who heard you. The list holds the spots you see here, in the same order, as many as fit.
+The map comes anew every 10 seconds. The page fits itself to the screen and stays sharp at
+any size. It says so when FathomLogger no longer answers.
+
+A screen only looks. No request from it can tune, log or change anything. On a network the
+page is encrypted, at a private address only, and this computer makes the certificate itself.
+The browser warns about that once. Compare the fingerprint first. Some TVs refuse such a
+page or have no browser. Connect a small computer to the TV then, or use a tablet.
+Casting with Chromecast, AirPlay, Roku or DLNA, and video streams, are not built.
+
 ## Help
 
 **Help**, or the `?` key, has this manual, without a network and with a search. It opens where you stopped reading. **Keys** lists every key and prints the list. **This app** shows the version and where the log is.
@@ -729,6 +755,7 @@ crates/fathomlogger-awards   DXCC, WAS, VUCC, WAZ, IOTA, POTA
 crates/fathomlogger-spots    de-duplication, needed entities, QSY
 crates/fathomlogger-sync     offline queue, retry, conflicts
 crates/fathomlogger-live     club log exchange over a private network
+crates/fathomlogger-screens  the map and the spots on other screens
 crates/fathomlogger-ipc      suite bus and the WSJT-X UDP codec
 crates/fathomlogger-cli      profile, parks, summits, import, search, export, check-adif, cabrillo, from-cabrillo, validate
 docs/                        architecture, roadmap, shared UI contract

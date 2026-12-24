@@ -667,6 +667,23 @@ export type LiveView = {
   keyFile: string | null
 }
 
+export type ScreenShow = "both" | "map" | "spots" | "nothing"
+
+/** One spot on another screen, as text. */
+export type ScreenLine = { call: string; mhz: string; mode: string; place: string; why: string; heardMs: number }
+
+/** The page for other screens. */
+export type ScreensView = {
+  /** What to open there. */
+  address: string
+  /** Of the certificate. Null on this computer, where there is none. */
+  fingerprint: string | null
+  problem: string | null
+  invitation: { code: string; seconds: number } | null
+  asking: { id: string; name: string; from: string }[]
+  screens: { id: string; name: string; show: ScreenShow; here: boolean }[]
+}
+
 /** How contacts reach LoTW. TQSL keeps the certificate and its password. */
 export type LotwView = {
   /** The station location in TQSL, and the call it signs for. */
@@ -794,6 +811,19 @@ export interface Backend {
   liveJoin(join: { address: string; fingerprint: string; code: string; label: string; direct: boolean }): Promise<void>
   /** Leave the joined log. The contacts stay. */
   liveLeave(direct: boolean): Promise<void>
+  /** Show the map and the spots on other screens, at this address of this computer. */
+  screensStart(address: string): Promise<void>
+  screensStop(): Promise<void>
+  /** Null while it is off. */
+  screensView(): Promise<ScreensView | null>
+  /** This computer alone first, then its private addresses. */
+  screensAddresses(): Promise<string[]>
+  /** What the screens show from now on. With no `map` the last picture stays. */
+  screensShow(map: string | null, spots: ScreenLine[]): Promise<void>
+  screensInvite(open: boolean): Promise<void>
+  screensDecide(id: string, accept: boolean): Promise<void>
+  screensChoose(id: string, show: ScreenShow): Promise<void>
+  screensRemove(id: string): Promise<void>
   /** Make an activation key where the operator chooses. Null when they cancel. */
   newActivationKey(): Promise<string | null>
   pickFolder(): Promise<string | null>
@@ -1079,6 +1109,15 @@ async function tauriBackend(): Promise<Backend> {
     liveLook: (address) => invoke("live_look", { address }),
     liveJoin: (join) => invoke("live_join", { join }),
     liveLeave: (direct) => invoke("live_leave", { direct }),
+    screensStart: (address) => invoke("screens_start", { address }),
+    screensStop: () => invoke("screens_stop"),
+    screensView: () => invoke("screens_view"),
+    screensAddresses: () => invoke("screens_addresses"),
+    screensShow: (map, spots) => invoke("screens_show", { map, spots }),
+    screensInvite: (open) => invoke("screens_invite", { open }),
+    screensDecide: (id, accept) => invoke("screens_decide", { id, accept }),
+    screensChoose: (id, show) => invoke("screens_choose", { id, show }),
+    screensRemove: (id) => invoke("screens_remove", { id }),
     async newActivationKey() {
       const path = await dialog.save({ defaultPath: "activation.key" })
       if (path) await invoke("new_activation_key", { path })

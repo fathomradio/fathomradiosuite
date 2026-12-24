@@ -577,6 +577,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathomlogger-screens"
+version = "0.1.0"
+dependencies = [
+ "fathom-pairing",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fathomlogger-spots"
 version = "0.1.0"
 dependencies = [

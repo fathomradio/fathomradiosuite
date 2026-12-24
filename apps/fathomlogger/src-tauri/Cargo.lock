@@ -1333,6 +1333,7 @@ dependencies = [
  "fathomlogger-db",
  "fathomlogger-ipc",
  "fathomlogger-live",
+ "fathomlogger-screens",
  "fathomlogger-spots",
  "fathomlogger-sync",
  "flate2",
@@ -1364,6 +1365,15 @@ dependencies = [
  "fathom-pairing",
  "fathomlogger-core",
  "ring",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "fathomlogger-screens"
+version = "0.1.0"
+dependencies = [
+ "fathom-pairing",
  "serde",
  "serde_json",
 ]
