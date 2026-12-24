@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Button, cn } from "@fathom/ui"
+import { Button, cn, StationOffer } from "@fathom/ui"
 
 import type { Backend, Contest, MacroChange, Macros, Order, Turn } from "./api.ts"
 import { FIELD, Layer } from "./Layer.tsx"
@@ -136,14 +136,14 @@ export function Composer({ backend, pictures, whyNot, orderOf, periods, progress
       )}
       {editing && (
         <Layer title="Messages" onClose={() => setEditing(false)}>
-          <MessagesPanel macros={macros} onChange={(change) => backend.macros(change).then(setMacros)} />
+          <MessagesPanel macros={macros} ask={backend.stationIdentity} onChange={(change) => backend.macros(change).then(setMacros)} />
         </Layer>
       )}
     </section>
   )
 }
 
-function MessagesPanel({ macros, onChange }: { macros: Macros; onChange: (change: MacroChange) => Promise<void> }) {
+function MessagesPanel({ macros, ask, onChange }: { macros: Macros; ask: Backend["stationIdentity"]; onChange: (change: MacroChange) => Promise<void> }) {
   const [name, setName] = useState("")
   const [text, setText] = useState("")
   const [problem, setProblem] = useState<string | null>(null)
@@ -170,6 +170,13 @@ function MessagesPanel({ macros, onChange }: { macros: Macros; onChange: (change
             />
           </label>
         ))}
+        <StationOffer
+          ask={ask} own={{ call: macros.station.mycall ?? "", grid: macros.station.mygrid ?? "" }}
+          onUse={async ({ call, grid }) => {
+            if (call && !(await change({ op: "station", field: "mycall", value: call }))) return
+            if (grid) await change({ op: "station", field: "mygrid", value: grid })
+          }}
+        />
         <p className="text-xs text-muted">The contest exchange is for FT8 and FT4: 2A CT for Field Day, CT or 0012 for a roundup. Change a number after each contact.</p>
       </section>
       <form

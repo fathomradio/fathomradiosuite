@@ -296,6 +296,7 @@ export function preview(): Backend {
     followRadio: async (on) => {
       if (on) setTimeout(() => showRadio(radio))
     },
+    stationIdentity: async () => ({ call: "N0CALL", grid: "FN31" }),
     radios: async () => ({ chosen: null, radios: [], problem: null }),
     chooseRadio: async () => {},
     tune: async (hz, mode) => {

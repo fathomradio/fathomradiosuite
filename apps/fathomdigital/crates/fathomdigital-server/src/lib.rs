@@ -31,7 +31,9 @@ pub mod transmit;
 pub mod turn;
 
 pub use bind::{BindAddr, BindError};
-pub use fathom_client::{ChosenRadio, RadioChoices, StationAt};
+pub use fathom_client::{
+    identity_of, ChosenRadio, RadioChoices, StationAt, StationIdentity, SuitePeer,
+};
 pub use messages::{ClientMessage, ServerMessage};
 pub use session::Session;
 

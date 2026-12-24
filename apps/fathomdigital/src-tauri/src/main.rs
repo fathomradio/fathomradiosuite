@@ -22,7 +22,9 @@ use fathomdigital_server::mail;
 use fathomdigital_server::radio::Radio;
 use fathomdigital_server::receive::{Heard, Reading, Receiver, Source};
 use fathomdigital_server::share::Sharer;
-use fathomdigital_server::{chosen_radio, ChosenRadio, RadioChoices, StationAt};
+use fathomdigital_server::{
+    chosen_radio, identity_of, ChosenRadio, RadioChoices, StationAt, StationIdentity, SuitePeer,
+};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
 
@@ -375,6 +377,13 @@ fn radios_look(chosen: State<'_, Arc<ChosenRadio>>) -> RadioChoices {
     chosen.look()
 }
 
+/// The callsign and grid that the operator wrote on the station panel. None
+/// without a station.
+#[tauri::command(async)]
+fn station_identity(chosen: State<'_, Arc<ChosenRadio>>) -> Option<StationIdentity> {
+    identity_of(chosen.station().ok()?, SuitePeer::FathomDigital).ok()?
+}
+
 /// Use this radio from now on, or the usual station. Never while sending.
 #[tauri::command(async)]
 fn radios_choose(
@@ -580,6 +589,7 @@ fn main() {
             send,
             stop_sending,
             radios_look,
+            station_identity,
             radios_choose,
             macros,
             fill_macro,
