@@ -16,6 +16,7 @@
 
 mod capture;
 mod clock;
+mod fax;
 pub mod files;
 pub mod form;
 mod ft;

@@ -10,7 +10,7 @@ import type { Heard } from "./api.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
+import { DEPTHS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
@@ -19,6 +19,8 @@ import { FrequencyPanel } from "./FrequencyPanel.tsx"
 import { dialText, placeAt, placesFor, planMode, PLAN_MODES, readPlan, rigMode, savePlan } from "./plan.ts"
 import { TimePanel } from "./TimePanel.tsx"
 import type { TimeSecond } from "./timesignal.ts"
+import { ChartPanel } from "./ChartPanel.tsx"
+import { isOpen as isComing, readCharts, saveCharts, takeChart, type Chart } from "./charts.ts"
 import { PicturePanel } from "./PicturePanel.tsx"
 import { isOpen, readShots, saveShots, takePicture, type Shot } from "./shots.ts"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
@@ -37,6 +39,7 @@ const reduce = (state: Decodes, act: Heard | { type: "clear" } | { type: "old"; 
 }
 
 const NO_TONES: { hz: number; name: string }[] = []
+const FAX_TONES = [{ hz: 1500, name: "Black" }, { hz: 2300, name: "White" }]
 /** The sync pulse, black and white: where they should be, or where those of the picture coming in are. */
 const tonesOf = (shots: Shot[]) => {
   const now = shots.at(-1)
@@ -64,6 +67,29 @@ export function App({ backend }: { backend: Backend }) {
   const [shots, setShots] = useState<Shot[]>([])
   const pictures = settings.mode === "sstv"
   const time = settings.mode === "wwv"
+  const fax = settings.mode === "wefax"
+  const [charts, setCharts] = useState<Chart[]>([])
+  const [order, setOrder] = useState(NO_ORDER)
+  const [waiting, setWaiting] = useState(false)
+  useEffect(() => {
+    if (backend.preview) return
+    let gone = false
+    void readCharts().then((old) => !gone && setCharts((now) => (now.length ? now : old)))
+    return () => {
+      gone = true
+    }
+  }, [backend])
+  // Each chart once it is over, and again when it was put straight.
+  const kept = JSON.stringify(charts.filter((c) => !isComing(c) && !c.test).map((c) => [c.key, c.fit]))
+  const keptBefore = useRef("[]")
+  useEffect(() => {
+    if (backend.preview || kept === keptBefore.current) return
+    const timer = setTimeout(() => {
+      keptBefore.current = kept
+      void saveCharts(charts)
+    }, 500)
+    return () => clearTimeout(timer)
+  }, [backend, kept])
   const [second, setSecond] = useState<TimeSecond | null>(null)
   // Those of the last time, under what came since.
   useEffect(() => {
@@ -140,6 +166,11 @@ export function App({ backend }: { backend: Backend }) {
         if (heard.type.startsWith("picture") || heard.type === "started" || heard.type === "ended") {
           setShots((all) => takePicture(all, heard, playing.current || testing.current ? null : dial.current, testing.current && !playing.current))
         }
+        if (heard.type === "chart_waiting") return setWaiting(true)
+        if (heard.type.startsWith("chart") || heard.type === "started" || heard.type === "ended") {
+          setWaiting(false)
+          setCharts((all) => takeChart(all, heard, playing.current || testing.current ? null : dial.current, testing.current && !playing.current))
+        }
         if (heard.type === "time_second") return setSecond(heard)
         if (heard.type === "no_ticks" || heard.type === "started" || heard.type === "ended") setSecond(null)
         if (heard.type === "station") return setStations((all) => hearStation(all, heard, playing.current || testing.current))
@@ -195,7 +226,7 @@ export function App({ backend }: { backend: Backend }) {
   }, [backend])
 
   const source = JSON.stringify(file === null ? sourceOf(settings) : { kind: "file", path: file })
-  const reading = JSON.stringify(readingOf(settings, clockMs, time ? dial.current : null))
+  const reading = JSON.stringify(readingOf(settings, clockMs, time ? dial.current : null, order))
   const wanted = useRef(reading)
   useEffect(() => {
     if (!ready || !(settings.running || file !== null)) return
@@ -422,12 +453,18 @@ export function App({ backend }: { backend: Backend }) {
       )}
       <main className="flex min-h-0 flex-1 flex-col min-[960px]:flex-row">
         <Waterfall
-          feed={feed} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} tones={pictures ? tonesOf(shots) : NO_TONES} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
+          feed={feed} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} tones={pictures ? tonesOf(shots) : fax ? FAX_TONES : NO_TONES} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
           onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
         />
         {pictures && <PicturePanel shots={shots} onSave={savePicture} onDelete={(key) => setShots((all) => all.filter((s) => s.key !== key))} />}
         {time && <TimePanel second={second} live={file === null && settings.source !== "test"} clockMs={clockMs} onClock={moveClock} radio={settings.radio && radio?.connected && !radio.stale ? radio : null} running={settings.running || file !== null} backend={backend} onForget={() => setSecond(null)} />}
-        {!pictures && !time && <DecodeColumn decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
+        {fax && (
+          <ChartPanel
+            charts={charts} waiting={waiting} live={live !== null} onSave={savePicture} onOrder={(start) => setOrder((old) => ({ order: old.order + 1, start }))}
+            onFit={(key, fit) => setCharts((all) => all.map((c) => (c.key === key ? { ...c, fit } : c)))} onDelete={(key) => setCharts((all) => all.filter((c) => c.key !== key))}
+          />
+        )}
+        {!pictures && !time && !fax && <DecodeColumn decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
       </main>
       <Composer
         backend={sender} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}

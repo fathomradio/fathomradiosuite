@@ -519,10 +519,10 @@ const CATALOG: &[ModeInfo] = &[
     m(
         "wefax",
         ModeFamily::Utility,
-        "WEFAX",
-        ModeStatus::Planned,
+        "Weather fax",
+        ModeStatus::InTree,
         2600.0,
-        "WMO HF facsimile",
+        "WMO-No. 386",
     ),
     m(
         "pocsag",
@@ -616,11 +616,11 @@ fn sitor_id(id: &str) -> Option<&'static str> {
     ["sitor-b", "navtex"].into_iter().find(|known| *known == id)
 }
 
-/// Whether a mode carries text. Pictures and time signals have receivers of
+/// Whether a mode carries text. Pictures, charts and time signals have receivers of
 /// their own.
 #[must_use]
 pub fn has_text(info: &ModeInfo) -> bool {
-    info.family != ModeFamily::Image && info.id != "wwv"
+    info.family != ModeFamily::Image && !["wwv", "wefax"].contains(&info.id)
 }
 
 /// Speed of a packet audio row.

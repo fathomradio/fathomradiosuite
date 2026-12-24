@@ -114,7 +114,9 @@ impl SstvReader {
                         let stamp: String = time.chars().filter(char::is_ascii_digit).collect();
                         let dash = if stamp.is_empty() { "" } else { "-" };
                         let name = format!("{}{dash}{stamp}", mode.id());
-                        let path = save(&picture, folder, &name)?;
+                        let size = (picture.width, picture.height);
+                        let rgb = (png::ColorType::Rgb, picture.rgb.as_slice());
+                        let path = save_png(size, rgb, folder, &name)?;
                         write!(out, " | {}", path.display()).map_err(io_err)?;
                     }
                     writeln!(out).map_err(io_err)?;
@@ -130,7 +132,12 @@ impl SstvReader {
 }
 
 /// Write a new PNG file. A name that is taken gets a number.
-fn save(picture: &Picture, folder: &Path, name: &str) -> Result<PathBuf, String> {
+pub(crate) fn save_png(
+    (width, height): (usize, usize),
+    (color, data): (png::ColorType, &[u8]),
+    folder: &Path,
+    name: &str,
+) -> Result<PathBuf, String> {
     for n in 1..10_000 {
         let same = if n == 1 {
             String::new()
@@ -141,11 +148,10 @@ fn save(picture: &Picture, folder: &Path, name: &str) -> Result<PathBuf, String>
         match OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(file) => {
                 let why = |e: png::EncodingError| format!("{}: {e}", path.display());
-                let (width, height) = (picture.width as u32, picture.height as u32);
-                let mut png = png::Encoder::new(BufWriter::new(file), width, height);
-                png.set_color(png::ColorType::Rgb);
+                let mut png = png::Encoder::new(BufWriter::new(file), width as u32, height as u32);
+                png.set_color(color);
                 let mut png = png.write_header().map_err(why)?;
-                png.write_image_data(&picture.rgb).map_err(why)?;
+                png.write_image_data(data).map_err(why)?;
                 png.finish().map_err(why)?;
                 return Ok(path);
             }
@@ -311,10 +317,9 @@ mod tests {
         for (x, y) in (0..50).flat_map(|x| (0..40).map(move |y| (x, y))) {
             wide.set(x, y, [240, 20, 20]);
         }
-        let png = save(&wide, &folder, "wide").unwrap();
-        assert!(save(&wide, &folder, "wide")
-            .unwrap()
-            .ends_with("wide-2.png"));
+        let save = || save_png((100, 40), (png::ColorType::Rgb, &wide.rgb), &folder, "wide");
+        let png = save().unwrap();
+        assert!(save().unwrap().ends_with("wide-2.png"));
         let mut said = Vec::new();
         let args = [
             &at("a.wav"),

@@ -150,6 +150,17 @@ cargo run -p fathomdigital-cli -- picture test.wav --mode robot-36
 
 In the window, choose **SSTV**. A picture is painted as it comes, and the newest twelve are kept. Lightness, contrast, sharpness, specks and inversion change only what is shown, saved and copied. The picture that came stays as it was.
 
+### Weather fax
+
+`decode` and `listen` take `--mode wefax` for the weather charts that meteorological services send on HF. It is written from the WMO Manual on the Global Telecommunication System, No. 386, part III. A chart starts by itself at its start tone or its phasing lines, and ends at its stop tone. Tune in upper sideband 1.9 kHz below the published frequency.
+
+```bash
+cargo run -p fathomdigital-cli -- listen --mode wefax --charts charts
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/wefax.wav --mode wefax
+```
+
+`--start 120/576` begins at once, with the lines a minute and the index of cooperation, for a chart that is already being sent. The window has **Start now** for the same. It keeps the newest twelve charts, and can move the left edge, take out a slant, cut off empty edges, save, copy and print. The chart that came stays as it was.
+
 ### WWV and WWVH
 
 `decode` and `listen` take `--mode wwv` for the time signals of NIST on 2.5, 5, 10, 15, 20 and 25 MHz. It is written from NIST Special Publication 250-67. Receive in AM, since the time code is a 100 Hz tone that a filter for speech takes away.

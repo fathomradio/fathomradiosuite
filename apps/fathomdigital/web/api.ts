@@ -12,6 +12,8 @@ export type Reading =
   | { kind: "packet"; mode: string }
   | { kind: "pages" }
   | { kind: "pictures" }
+  /** Weather charts. A new `order` starts one that is being sent already, or without `start` ends the one under way. */
+  | { kind: "fax"; order: number; start: { ioc: number; lpm: number } | null }
   /** Another place of the dial starts over. */
   | { kind: "time"; dial_hz: number | null }
   | { kind: "periods"; mode: string; depth: Depth; clock_ms: number; /** Lowest tone of the signals to look closer at. */ focus_hz: number }
@@ -47,6 +49,13 @@ export type Heard =
   /** All of it once more, put straight. */
   | { type: "picture_done"; picture: number; rows: number; clock_ppm: number; off_hz: number; rgb: string }
   | { type: "picture_dropped"; picture: number }
+  /** The control signals before a weather chart are heard. */
+  | { type: "chart_waiting" }
+  | { type: "chart"; chart: number; ioc: number; lpm: number; width: number; /** Its left edge is known. */ phased: boolean; clock_ppm: number; off_hz: number; started_ms: number }
+  /** `gray` is a byte a point in base64, from black to white. */
+  | { type: "chart_rows"; chart: number; first: number; gray: string }
+  /** Rows after `rows` were none of it. */
+  | { type: "chart_done"; chart: number; rows: number; end: "stop" | "next" | "asked" | "too_long" }
   /** A second of a time signal. Null is what is not known yet. */
   | {
       type: "time_second"; station: string; tick_db: number; /** The other station, when it is heard too. */ other_db: number | null; second: number | null; utc_ms: number | null

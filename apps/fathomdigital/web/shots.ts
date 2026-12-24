@@ -1,6 +1,7 @@
 // Slow-scan pictures: those that are coming in, and the newest ones kept.
 
 import type { Heard } from "./api.ts"
+import { readAll, saveAll } from "./store.ts"
 
 export interface Shot {
   key: number
@@ -96,51 +97,12 @@ export function about(s: Shot): string {
 export const shotName = (s: Shot) => `${s.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${new Date(s.atMs).toISOString().replace(/[-:]|\.\d+/g, "")}.png`
 
 /** The key next to `key` in `shots`, or itself at the end. */
-export function nextTo(shots: Shot[], key: number, step: number): number {
+export function nextTo(shots: { key: number }[], key: number, step: number): number {
   const at = shots.findIndex((s) => s.key === key)
   return shots[Math.min(shots.length - 1, Math.max(0, at + step))]?.key ?? key
 }
 
 const DB = "fathom.digital.pictures"
-
-function open(): Promise<IDBDatabase> {
-  return new Promise((done, fail) => {
-    const ask = indexedDB.open(DB, 1)
-    ask.onupgradeneeded = () => ask.result.createObjectStore("shots", { keyPath: "key" })
-    ask.onsuccess = () => done(ask.result)
-    ask.onerror = () => fail(ask.error ?? Error("no database"))
-  })
-}
-
-/** The pictures of the last time, or none when this browser keeps nothing. */
-export async function readShots(): Promise<Shot[]> {
-  try {
-    const db = await open()
-    const all = await new Promise<Shot[]>((done, fail) => {
-      const ask = db.transaction("shots").objectStore("shots").getAll()
-      ask.onsuccess = () => done(ask.result as Shot[])
-      ask.onerror = () => fail(ask.error ?? Error("not read"))
-    })
-    db.close()
-    return all.filter((s) => s && s.rgba?.length === s.width * s.height * 4 && Number.isFinite(s.key)).slice(-KEEP)
-  } catch {
-    return []
-  }
-}
-
-/** Keep exactly these. Pictures that are still coming in, and test pictures, are left out. */
-export async function saveShots(shots: Shot[]): Promise<void> {
-  try {
-    const db = await open()
-    const write = db.transaction("shots", "readwrite")
-    const store = write.objectStore("shots")
-    store.clear()
-    for (const shot of shots) if (!isOpen(shot) && !shot.test) store.put(shot)
-    await new Promise((done) => {
-      write.oncomplete = write.onabort = write.onerror = done
-    })
-    db.close()
-  } catch {
-    // They stay for as long as the window is open.
-  }
-}
+export const readShots = async () => (await readAll<Shot>(DB)).filter((s) => s.rgba?.length === s.width * s.height * 4).slice(-KEEP)
+/** Pictures that are still coming in, and test pictures, are left out. */
+export const saveShots = (shots: Shot[]) => saveAll(DB, shots.filter((s) => !isOpen(s) && !s.test))

@@ -28,6 +28,7 @@ use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed}
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
 use fathomdigital_modes::sitor::{SitorConfig, SitorDecoder};
 use fathomdigital_modes::sstv::{self, PictureEvent, SstvMode, SstvReceiver};
+use fathomdigital_modes::wefax::{self, Density, End, FaxEvent, FaxReceiver, Sending};
 use fathomdigital_modes::wwv::{self, Lock, Notes, Second, Station, TimeEvent, TimeReceiver};
 use fathomdigital_modes::{ft_mode, open_encoder, packet_speed, psk_config, rtty_speed};
 use serde::{Deserialize, Serialize};
@@ -71,6 +72,15 @@ pub enum Source {
     File { path: PathBuf },
 }
 
+/// How a chart is sent that is started by hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct FaxStart {
+    /// The index of cooperation, 576 or 288.
+    pub ioc: u32,
+    /// Lines a minute.
+    pub lpm: u32,
+}
+
 /// What to read in the audio.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -105,6 +115,15 @@ pub enum Reading {
     Pages,
     /// Slow-scan pictures in every format.
     Pictures,
+    /// Weather charts.
+    Fax {
+        /// A new number is an order: to start a chart that is being sent
+        /// already, or without `start` to end the one under way.
+        #[serde(default)]
+        order: u32,
+        #[serde(default)]
+        start: Option<FaxStart>,
+    },
     /// The time signals of WWV and WWVH.
     Time {
         /// Where the radio is tuned. Another place starts over.
@@ -258,6 +277,35 @@ pub enum Heard {
         off_hz: f64,
         rgb: String,
     },
+    /// The control signals before a chart are heard.
+    ChartWaiting,
+    /// A chart begins. `chart` names it.
+    Chart {
+        chart: u32,
+        ioc: u32,
+        lpm: u32,
+        width: usize,
+        /// It began with its phasing. Otherwise its left edge is not known.
+        phased: bool,
+        clock_ppm: f64,
+        /// How much too high its tones are.
+        off_hz: f64,
+        started_ms: i64,
+    },
+    /// More of it: rows from `first` on, a byte from black to white for each
+    /// point, in base64.
+    ChartRows {
+        chart: u32,
+        first: usize,
+        gray: String,
+    },
+    /// It has so many rows. Any after them were none of it.
+    ChartDone {
+        chart: u32,
+        rows: usize,
+        /// `stop`, `next`, `asked` or `too_long`.
+        end: &'static str,
+    },
     /// A second of a time signal.
     TimeSecond {
         /// `WWV` or `WWVH`, whichever is stronger.
@@ -340,6 +388,8 @@ enum Reader {
     Pages(PocsagReceiver),
     Pictures(Box<SstvReceiver>),
     Time(Box<TimeReceiver>),
+    /// With the newest order.
+    Fax(Box<FaxReceiver>, u32),
 }
 
 /// Turns audio into spectrum lines and text.
@@ -401,6 +451,25 @@ impl Ear {
                 periods.set_focus(*focus_hz);
                 return Ok(());
             }
+        }
+        if let (Reader::Fax(fax, last), Reading::Fax { order, start }) = (&mut self.reader, reading)
+        {
+            let mut events = Vec::new();
+            if std::mem::replace(last, *order) != *order {
+                match start {
+                    Some(FaxStart { ioc, lpm }) => {
+                        let density = Density::of(*ioc).ok_or("no such index of cooperation")?;
+                        if !fax.start(density, *lpm, &mut events) {
+                            return Err("a chart cannot be started before audio arrives".into());
+                        }
+                    }
+                    None => fax.stop(&mut events),
+                }
+            }
+            let at_ms = now_ms() + self.shift_ms;
+            let news = events.into_iter().map(|event| chart_news(event, at_ms));
+            self.out.extend(news);
+            return Ok(());
         }
         let mut first = Vec::new();
         let reader = reader(reading, &mut first)?;
@@ -481,6 +550,11 @@ impl Ear {
                 let mut events = Vec::new();
                 sstv.push(samples, rate, &mut events)?;
                 out.extend(events.into_iter().map(|event| picture_news(event, at_ms)));
+            }
+            Reader::Fax(fax, _) => {
+                let mut events = Vec::new();
+                fax.push(samples, rate, &mut events)?;
+                out.extend(events.into_iter().map(|event| chart_news(event, at_ms)));
             }
             Reader::Time(time) => {
                 let mut events = Vec::new();
@@ -565,6 +639,11 @@ impl Ear {
                 out.extend(pages.iter().map(|page| page_of(page, at_ms)));
             }
             Reader::Time(time) => time.reset(),
+            Reader::Fax(fax, _) => {
+                let mut events = Vec::new();
+                fax.reset(&mut events);
+                out.extend(events.into_iter().map(|event| chart_news(event, at_ms)));
+            }
             Reader::Pictures(sstv) => {
                 let mut events = Vec::new();
                 sstv.reset(&mut events);
@@ -681,6 +760,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
         Reading::Pages => Reader::Pages(PocsagReceiver::new()),
         Reading::Pictures => Reader::Pictures(Box::default()),
         Reading::Time { .. } => Reader::Time(Box::default()),
+        Reading::Fax { order, .. } => Reader::Fax(Box::default(), *order),
         Reading::Packet { mode } => {
             let speed = packet_speed(mode).ok_or_else(|| format!("{mode} is not a packet mode"))?;
             Reader::Packet(
@@ -761,6 +841,45 @@ fn page_of(page: &pocsag::Page, at_ms: i64) -> Heard {
         title: page.title(),
         text: page.text(),
         at_ms,
+    }
+}
+
+fn chart_news(event: FaxEvent, at_ms: i64) -> Heard {
+    match event {
+        FaxEvent::Waiting => Heard::ChartWaiting,
+        FaxEvent::Started {
+            id,
+            density,
+            lpm,
+            phased,
+            clock_ppm,
+            off_hz,
+            ago_s,
+        } => Heard::Chart {
+            chart: id,
+            ioc: density.ioc(),
+            lpm,
+            width: density.width(),
+            phased,
+            clock_ppm,
+            off_hz,
+            started_ms: at_ms - (1_000.0 * ago_s) as i64,
+        },
+        FaxEvent::Rows { id, first, gray } => Heard::ChartRows {
+            chart: id,
+            first,
+            gray: base64::encode(&gray),
+        },
+        FaxEvent::Done { id, rows, end } => Heard::ChartDone {
+            chart: id,
+            rows,
+            end: match end {
+                End::Stop => "stop",
+                End::Next => "next",
+                End::Asked => "asked",
+                End::TooLong => "too_long",
+            },
+        },
     }
 }
 
@@ -972,7 +1091,7 @@ impl Receiver {
             // A message that was coming in is over.
             if matches!(
                 ear.reader,
-                Reader::Navtex(_) | Reader::Pages(_) | Reader::Pictures(_)
+                Reader::Navtex(_) | Reader::Pages(_) | Reader::Pictures(_) | Reader::Fax(..)
             ) {
                 ear.reset();
                 ear.take().into_iter().for_each(&mut sink);
@@ -1364,6 +1483,7 @@ fn test_mode(reading: &Reading) -> String {
         Reading::Pages => "pocsag",
         Reading::Pictures => "sstv",
         Reading::Time { .. } => "wwv",
+        Reading::Fax { .. } => "wefax",
     };
     mode.into()
 }
@@ -1377,6 +1497,7 @@ fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
         "" => return Ok(test_signals()?.0),
         "pocsag" => return test_pages(rate),
         "sstv" => return test_pictures(rate),
+        "wefax" => return Ok(test_fax(rate)),
         "wwv" => return Ok(test_time(now_ms() / 1_000, rate)),
         "navtex" => "ZCZC XA07\nTEST ONLY. NOT A REAL WARNING.\nLIGHT BUOY 4 UNLIT.\nNNNN\n\n",
         "sitor-b" => "TEST ONLY. NOT A REAL BROADCAST.\nRYRYRY 0123456789\n\n",
@@ -1445,6 +1566,23 @@ fn test_signals() -> Result<(Vec<f32>, SampleRate), ModeError> {
         *sample += 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
     }
     Ok((mixed, rate))
+}
+
+/// A made-up chart of about a minute, with its control signals.
+fn test_fax(rate: SampleRate) -> Vec<f32> {
+    let (density, mut pcm) = (Density::Ioc576, Vec::new());
+    let sending = Sending {
+        density,
+        lpm: 120,
+        half: false,
+    };
+    wefax::simulate(&wefax::test_chart(density, 150), sending, rate, &mut pcm);
+    let mut x = 1u32;
+    for sample in &mut pcm {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *sample = 0.3 * *sample + 0.03 * (x as f32 / u32::MAX as f32 - 0.5);
+    }
+    pcm
 }
 
 /// A minute of a time signal from `utc_s` on, in noise.
@@ -1905,6 +2043,42 @@ mod tests {
             .take()
             .iter()
             .any(|h| matches!(h, Heard::TimeSecond { .. })));
+    }
+
+    #[test]
+    fn a_chart_comes_by_itself_and_by_hand() {
+        let rate = SampleRate::HZ_12K;
+        let reading = |text: &str| serde_json::from_str::<Reading>(text).unwrap();
+        let mut ear = Ear::new(&reading(r#"{"kind":"fax"}"#)).unwrap();
+        let by_hand = reading(r#"{"kind":"fax","order":1,"start":{"ioc":288,"lpm":60}}"#);
+        assert!(ear.change(&by_hand).is_err());
+        let audio = test_fax(rate);
+        // 45 of its 75 seconds of rows.
+        for block in audio[..rate.hz() as usize * 80].chunks(600) {
+            ear.push_at(block, rate, 0).unwrap();
+        }
+        let count = |news: &[Heard]| {
+            let rows = |h: &&Heard| matches!(h, Heard::ChartRows { .. });
+            news.iter().filter(rows).count()
+        };
+        let news = ear.take();
+        let started = |ioc: u32, by_itself: bool| move |h: &Heard| matches!(h, Heard::Chart { ioc: i, phased, .. } if *i == ioc && *phased == by_itself);
+        assert!(news.iter().any(started(576, true)));
+        assert!((87..=90).contains(&count(&news)), "{}", count(&news));
+        let by_hand = reading(r#"{"kind":"fax","order":2,"start":{"ioc":288,"lpm":60}}"#);
+        ear.change(&by_hand).unwrap();
+        // Said again, it is no order.
+        ear.change(&by_hand).unwrap();
+        let second = rate.hz() as usize;
+        for block in audio[80 * second..84 * second + 600].chunks(600) {
+            ear.push_at(block, rate, 0).unwrap();
+        }
+        ear.change(&reading(r#"{"kind":"fax","order":3}"#)).unwrap();
+        let news = ear.take();
+        assert!(news.iter().any(started(288, false)));
+        let asked = |h: &&Heard| matches!(h, Heard::ChartDone { end: "asked", .. });
+        assert_eq!(news.iter().filter(asked).count(), 2);
+        assert!(count(&news) >= 1);
     }
 
     #[test]

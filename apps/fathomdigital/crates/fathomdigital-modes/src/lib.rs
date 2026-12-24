@@ -26,6 +26,7 @@ pub mod rtty_find;
 pub mod sitor;
 pub mod sstv;
 mod varicode;
+pub mod wefax;
 pub mod wwv;
 
 pub use catalog::{

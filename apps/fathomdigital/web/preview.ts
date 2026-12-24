@@ -37,6 +37,18 @@ function places(now: number): Extract<Heard, { type: "station" }>[] {
   ]
 }
 
+let [faxOrder, faxChart, faxCount, faxRows] = [0, 0, 0, 0]
+/** A row of a made-up weather chart, 905 wide, as base64. */
+function chartRow(y: number): string {
+  let raw = ""
+  for (let x = 0; x < 905; x++) {
+    const far = Math.hypot(x - 520, (y - 230) * 1.3)
+    const border = x > 45 && y > 10 && (x < 50 || x > 898 || y < 15)
+    raw += String.fromCharCode(x > 45 && (border || far % 60 < 3 || Math.abs(x - 2 * y - 100) < 2) ? 0 : 255)
+  }
+  return btoa(raw)
+}
+
 /** Rows of a made-up picture, 240 wide, as base64. */
 function colors(first: number, rows: number, picture: number): string {
   let raw = ""
@@ -186,6 +198,27 @@ export function preview(): Backend {
           const known = at > 72
           const strong = { 2.5: 0, 5: 14, 10: 22, 15: 17, 20: 9, 25: 0 }[(reading.dial_hz ?? 10e6) / 1e6] ?? 0
           if (strong && at > 24) hear({ type: "time_second", station: "WWV", tick_db: strong, other_db: strong > 20 ? 9 : null, second: at > 48 ? second % 60 : null, utc_ms: known ? 1000 * second : null, held: false, ahead_ms: known ? 84 : null, ut1_tenths: known ? 1 : null, summer: known ? false : null, leap: known ? false : null })
+        }
+        if (reading.kind === "fax") {
+          if (reading.order !== faxOrder) {
+            faxOrder = reading.order
+            if (faxChart) hear({ type: "chart_done", chart: faxChart, rows: faxRows, end: "asked" })
+            faxChart = reading.start ? ++faxCount : 0
+            if (faxChart) hear({ type: "chart", chart: faxChart, ioc: reading.start!.ioc, lpm: reading.start!.lpm, width: 905, phased: false, clock_ppm: 0, off_hz: 0, started_ms: Date.now() })
+            faxRows = 0
+          } else if (!faxChart && at % 20 === 0) {
+            hear({ type: "chart_waiting" })
+            faxChart = ++faxCount
+            faxRows = 0
+            hear({ type: "chart", chart: faxChart, ioc: 288, lpm: 120, width: 905, phased: true, clock_ppm: 3, off_hz: -20, started_ms: Date.now() })
+          }
+          if (faxChart) {
+            for (let n = 0; n < 5; n++) hear({ type: "chart_rows", chart: faxChart, first: faxRows, gray: chartRow(faxRows++) })
+            if (faxRows === 500) {
+              hear({ type: "chart_done", chart: faxChart, rows: 498, end: "stop" })
+              faxChart = 0
+            }
+          }
         }
         if (reading.kind === "pictures") {
           // 192 rows of colors, a few at a time.

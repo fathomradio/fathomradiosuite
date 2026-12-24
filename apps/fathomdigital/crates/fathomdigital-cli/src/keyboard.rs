@@ -4,6 +4,7 @@
 use std::io::Write;
 
 use crate::clock::ClockReader;
+use crate::fax::FaxReader;
 use crate::ft::{FtOptions, FtReader};
 use crate::listen::Listener;
 use crate::navtex::{self, NavtexReader};
@@ -31,6 +32,7 @@ pub(crate) const MODE_USAGE: &str =
               --mode navtex [--center 1700] [--reverse] [--messages FOLDER], to receive only
               --mode pocsag [--as numeric|text], to receive only
               --mode sstv [--pictures FOLDER], to receive only
+              --mode wefax [--charts FOLDER] [--start 120/576], to receive only
               --mode wwv, for the time signals of WWV and WWVH\n";
 
 /// Rate of a file `encode` writes.
@@ -116,6 +118,7 @@ pub(crate) enum Reader {
     Pocsag(PocsagReader),
     Sstv(Box<SstvReader>),
     Clock(Box<ClockReader>),
+    Fax(Box<FaxReader>),
 }
 
 /// What `--find` looks for.
@@ -232,6 +235,9 @@ impl Reader {
         if let Some((reader, rest)) = ClockReader::take(args, live)? {
             return Ok((Self::Clock(Box::new(reader)), rest));
         }
+        if let Some((reader, rest)) = FaxReader::take(args, live)? {
+            return Ok((Self::Fax(Box::new(reader)), rest));
+        }
         let Some(at) = args.iter().position(|arg| arg == "--find") else {
             let (mode, rest) = ModeOptions::take(args)?;
             return Ok((Self::One(mode.decoder()), rest));
@@ -276,6 +282,7 @@ impl Listener for Reader {
             Self::Pocsag(reader) => reader.push(samples, rate, out),
             Self::Sstv(reader) => reader.push(samples, rate, out),
             Self::Clock(reader) => reader.push(samples, rate, out),
+            Self::Fax(reader) => reader.push(samples, rate, out),
         }
     }
 
@@ -291,6 +298,7 @@ impl Listener for Reader {
             Self::Pocsag(reader) => reader.reset(out),
             Self::Sstv(reader) => reader.reset(out),
             Self::Clock(reader) => reader.reset(out),
+            Self::Fax(reader) => reader.reset(out),
         }
     }
 
@@ -306,6 +314,7 @@ impl Listener for Reader {
             Self::Pocsag(reader) => reader.finish(out),
             Self::Sstv(reader) => reader.finish(out),
             Self::Clock(reader) => reader.finish(out),
+            Self::Fax(reader) => reader.finish(out),
         }
     }
 }
