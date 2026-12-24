@@ -62,6 +62,8 @@ export function App({ backend }: { backend: Backend }) {
   const [live, setLive] = useState<{ source: string; rateHz: number } | null>(null)
   const [level, setLevel] = useState<{ peak_db: number; clipped: boolean } | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  // Closed, while it goes on listening. What could send waits until it is back.
+  const [hidden, setHidden] = useState(false)
   const [files, setFiles] = useState<Transfers>({ call: null, entries: [], problem: null })
   const [mail, setMail] = useState<Mail>({ call: null, inbox: [], outbox: [], problem: null })
   const [open, setOpen] = useState<"frequency" | "files" | "mail" | "stations" | "settings" | "help" | null>(null)
@@ -243,6 +245,7 @@ export function App({ backend }: { backend: Backend }) {
       backend.onMail((view) => !gone && setMail(view)),
       backend.onTransfers((view) => !gone && setFiles(view)),
       backend.onSharing((why) => !gone && setUnshared(why)),
+      backend.onHidden((now) => !gone && setHidden(now)),
       backend.onRadio((view) => !gone && setRadio(view)),
       backend.onSending((news) => {
         if (gone) return
@@ -323,14 +326,17 @@ export function App({ backend }: { backend: Backend }) {
   }, [backend, ready, reading])
   useEffect(() => {
     if (!ready) return
-    const addr = settings.files ? settings.modem.replace("localhost", "127.0.0.1") : null
+    const addr = settings.files && !hidden ? settings.modem.replace("localhost", "127.0.0.1") : null
     backend.transfers({ op: "modem", addr }).catch((e) => setFiles((f) => ({ ...f, problem: String(e) })))
-  }, [backend, ready, settings.files, settings.modem])
+  }, [backend, ready, hidden, settings.files, settings.modem])
   useEffect(() => {
     if (!ready) return
-    const addr = settings.mail ? settings.tnc.replace("localhost", "127.0.0.1") : null
+    const addr = settings.mail && !hidden ? settings.tnc.replace("localhost", "127.0.0.1") : null
     backend.mail({ op: "tnc", addr, call: settings.mailCall }).catch((e) => setMail((m) => ({ ...m, problem: String(e) })))
-  }, [backend, ready, settings.mail, settings.tnc, settings.mailCall])
+  }, [backend, ready, hidden, settings.mail, settings.tnc, settings.mailCall])
+  useEffect(() => {
+    if (ready) backend.keepListening(settings.keepOpen).catch((e) => setProblem(String(e)))
+  }, [backend, ready, settings.keepOpen])
 
   const palette = findPalette(settings.palette, readUserPalettes(localStorage.getItem(PALETTES_KEY)))
   // One signal at a chosen place, whether or not it can be answered.
@@ -895,6 +901,8 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
       <label className={row}>
         <span className="flex items-center gap-2"><input type="checkbox" checked={settings.share} onChange={(e) => onSettings({ share: e.target.checked })} />Give FT8 and FT4 messages and packet positions to the station, for the logger and the map</span>
       </label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.keepOpen} onChange={(e) => onSettings({ keepOpen: e.target.checked })} />Keep listening when I close the window</label>
+      <p className="text-xs text-muted">Decoding and a recording go on, and nothing is sent. Start Fathom Digital again to bring the window back. To end it, press Stop listening first.</p>
       <label className={row}>Longest recording
         <select className={cn(FIELD, "w-56")} value={settings.recordMin} onChange={(e) => onSettings({ recordMin: Number(e.target.value) })}>
           {RECORD_MIN.map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : m === 60 ? "1 hour" : `${m / 60} hours`}</option>)}

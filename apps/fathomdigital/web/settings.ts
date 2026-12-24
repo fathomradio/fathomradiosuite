@@ -69,6 +69,8 @@ export type Settings = {
   pictureFolder: string | null
   /** Give FT8 and FT4 messages and packet positions to the station, which passes them to the logger and the map. */
   share: boolean
+  /** Go on listening after the window is closed. */
+  keepOpen: boolean
   /** Show each new weather chart without its empty edges. */
   cropCharts: boolean
   /** The weather charts to tune the radio for, as `NMF 0233`. */
@@ -106,7 +108,7 @@ export const DEFAULTS: Settings = {
   output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, airScale: false, guideS: 0, stepHz: 1,
   pictureFolder: null,
-  recordMin: 60, share: false, cropCharts: false, faxPicks: [], radio: false, followPass: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
+  recordMin: 60, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followPass: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
   mapMinutes: 60, mapProjection: "mercator", units: "metric",
 }
@@ -249,6 +251,7 @@ export function parseSettings(raw: string | null): Settings {
     recordMin: RECORD_MIN.includes(v.recordMin as number) ? (v.recordMin as number) : DEFAULTS.recordMin,
     pictureFolder: typeof v.pictureFolder === "string" && v.pictureFolder ? v.pictureFolder : null,
     share: v.share === true,
+    keepOpen: v.keepOpen === true,
     cropCharts: v.cropCharts === true,
     faxPicks: Array.isArray(v.faxPicks) ? [...new Set(v.faxPicks)].filter(isChart) : [],
     radio: v.radio === true,

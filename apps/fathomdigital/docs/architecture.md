@@ -286,6 +286,7 @@ The Send button is the only control in the window that keys a radio for text. Fi
 - Settings stay in the page's local storage. Receive starts with the window only if it was running when the window closed.
 
 `src-tauri` is its own Cargo workspace, so the crates build without a system webview. The page opened in a browser shows made-up signals and is marked as a preview.
+- An app that goes on listening with its window closed (`hidden`) leaves a file in its data folder. The next start asks there for the window, waits up to 3 seconds and ends, or starts as usual when nobody answers. Commands that send are refused in the shell while the window is hidden.
 
 ## What this scaffold implements
 

@@ -3,8 +3,11 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod hidden;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -21,6 +24,8 @@ use fathomdigital_server::share::Sharer;
 use fathomdigital_server::{chosen_radio, ChosenRadio, RadioChoices, StationAt};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
+
+use hidden::Hidden;
 
 #[derive(Default)]
 struct Ears(Mutex<Option<Receiver>>);
@@ -82,6 +87,7 @@ fn listen(
     app: tauri::AppHandle,
     ears: State<'_, Ears>,
     sharing: State<'_, Sharing>,
+    hidden: State<'_, Hidden>,
     source: Source,
     reading: Reading,
     gain_db: f32,
@@ -94,7 +100,8 @@ fn listen(
     }
     // Test signals and recordings stay in this window.
     let live = matches!(source, Source::Device { .. } | Source::Stream { .. });
-    let receiver = Receiver::start(source, &reading, move |heard| {
+    hidden.listening.store(true, Ordering::SeqCst);
+    let started = Receiver::start(source, &reading, move |heard| {
         if live {
             let sharing = app.state::<Sharing>();
             let sharer = sharing.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -102,8 +109,21 @@ fn listen(
                 sharer.hear(&heard);
             }
         }
+        // The operator should know when it stopped by itself.
+        let failed = matches!(&heard, Heard::Ended { why: Some(_) });
+        if matches!(&heard, Heard::Ended { .. }) {
+            let hidden = app.state::<Hidden>();
+            hidden.listening.store(false, Ordering::SeqCst);
+        }
         let _ = app.emit("heard", heard);
-    })?;
+        if failed {
+            show(&app);
+        }
+    });
+    if started.is_err() {
+        hidden.listening.store(false, Ordering::SeqCst);
+    }
+    let receiver = started?;
     receiver.gain(gain_db);
     *ears = Some(receiver);
     Ok(())
@@ -266,6 +286,63 @@ fn picture(png: &str) -> Result<Vec<u8>, String> {
         .ok_or_else(|| "this is no picture".into())
 }
 
+/// Go on listening after the window is closed, or not.
+#[tauri::command]
+fn keep_listening(hidden: State<'_, Hidden>, on: bool) {
+    hidden.keep.store(on, Ordering::SeqCst);
+}
+
+/// Hide the window instead of ending, when the operator wants that and
+/// something is listened to. What sends ends first, as when the app ends.
+fn hide(window: &tauri::Window) -> bool {
+    let app = window.app_handle().clone();
+    let hidden = app.state::<Hidden>();
+    let Some(folder) = fathomdigital_core::data_dir() else {
+        return false;
+    };
+    if !hidden.should() || window.hide().is_err() {
+        return false;
+    }
+    if !hidden.set(true) {
+        return true;
+    }
+    let _ = app.emit("hidden", true);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        *app.state::<Mouth>()
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        let _ = transfers(app.state(), app.state(), Ask::Modem { addr: None });
+        let none = mail::Ask::Tnc {
+            addr: None,
+            call: String::new(),
+        };
+        let _ = mail(app.state(), app.state(), none);
+        // Without this file no start could bring it back, so it comes back now.
+        if !matches!(
+            hidden::wait(&folder, || !app.state::<Hidden>().now()),
+            Ok(false)
+        ) {
+            show(&app);
+        }
+    });
+    true
+}
+
+/// Bring the window back, if it is hidden.
+fn show(app: &tauri::AppHandle) {
+    if !app.state::<Hidden>().set(false) {
+        return;
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+    let _ = app.emit("hidden", false);
+}
+
 #[tauri::command(async)]
 fn stop_listening(ears: State<'_, Ears>) {
     *ears.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
@@ -277,8 +354,10 @@ fn send(
     app: tauri::AppHandle,
     mouth: State<'_, Mouth>,
     chosen: State<'_, Arc<ChosenRadio>>,
+    hidden: State<'_, Hidden>,
     order: Order,
 ) -> Result<(), String> {
+    hidden.may_send()?;
     let mut mouth = mouth.0.lock().unwrap_or_else(PoisonError::into_inner);
     if mouth.as_ref().is_some_and(|sender| !sender.is_over()) {
         return Err("a message is being sent".into());
@@ -404,7 +483,10 @@ fn form_text(fields: BTreeMap<String, String>) -> Result<String, String> {
 }
 
 #[tauri::command(async)]
-fn mail(mail: State<'_, Mail>, ask: mail::Ask) -> Result<(), String> {
+fn mail(mail: State<'_, Mail>, hidden: State<'_, Hidden>, ask: mail::Ask) -> Result<(), String> {
+    if !matches!(ask, mail::Ask::Tnc { addr: None, .. }) {
+        hidden.may_send()?;
+    }
     match &*mail.0.lock().unwrap_or_else(PoisonError::into_inner) {
         Ok(worker) => worker.ask(ask),
         Err(why) => Err(why.clone()),
@@ -412,7 +494,14 @@ fn mail(mail: State<'_, Mail>, ask: mail::Ask) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
-fn transfers(files: State<'_, Transfers>, ask: Ask) -> Result<(), String> {
+fn transfers(
+    files: State<'_, Transfers>,
+    hidden: State<'_, Hidden>,
+    ask: Ask,
+) -> Result<(), String> {
+    if !matches!(ask, Ask::Modem { addr: None }) {
+        hidden.may_send()?;
+    }
     match &*files.0.lock().unwrap_or_else(PoisonError::into_inner) {
         Ok(worker) => worker.ask(ask),
         Err(why) => Err(why.clone()),
@@ -420,6 +509,10 @@ fn transfers(files: State<'_, Transfers>, ask: Ask) -> Result<(), String> {
 }
 
 fn main() {
+    // An app that listens with its window closed gives it back instead.
+    if fathomdigital_core::data_dir().is_some_and(|folder| hidden::ask(&folder)) {
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -428,6 +521,14 @@ fn main() {
         .manage(Sharing::default())
         .manage(Mouth::default())
         .manage(Dial::default())
+        .manage(Hidden::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if hide(window) {
+                    api.prevent_close();
+                }
+            }
+        })
         .setup(|app| {
             let radio = Arc::new(chosen_radio(
                 fathomdigital_core::data_dir().map(|dir| dir.join("radio.json")),
@@ -485,6 +586,7 @@ fn main() {
             input_gain,
             read_as,
             stop_listening,
+            keep_listening,
             record,
             save_text,
             save_picture,
@@ -499,6 +601,11 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("the FathomDigital window could not start")
         .run(|app, event| {
+            // macOS does not start an app twice. It asks the one that runs.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = &event {
+                show(app);
+            }
             if let tauri::RunEvent::Exit = event {
                 // Unkeys before the process ends.
                 let mouth = app.state::<Mouth>();

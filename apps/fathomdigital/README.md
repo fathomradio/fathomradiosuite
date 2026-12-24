@@ -241,6 +241,8 @@ Turn on **Give FT8 and FT4 messages to the station** in Settings to see them in 
 
 **Record…** writes what is received to a 16-bit WAV file, up to the longest time chosen in Settings. The file keeps the UTC time of its start, so **Play…** reads it again with the times it had, FT8 and FT4 periods included. Other mono or stereo WAV files play too, and their times count from 00:00. Sending is off while a file plays, and the live audio comes back at its end. The window warns when the disk has less room than the recording may take, and ends it with 100 MB left. POCSAG pages are never recorded.
 
+**Keep listening when I close the window**, in Settings, is off at first. With it on, closing the window while the app listens only hides it. Decoding, sharing with the station and a recording go on, and nothing is sent: a message on the air stops, and the transfers and the mail let go of their modem or TNC until the window is back. Start the app again to bring the window back. It also comes back by itself when the sound device fails. To end the app, press **Stop listening** and then close it.
+
 **Save…** above the decoded text writes what is shown to a text file, and the one beside a NAVTEX message writes only that message. Each mode remembers its place, the reversed setting and the waterfall levels.
 
 **Lock** keeps clicks on the waterfall, and the place's arrows, from moving that place. The arrows move it by 1, 10 or 100 Hz. **Pin** beside a line of text shows only that signal while the others are still read.

@@ -241,6 +241,8 @@ export function preview(): Backend {
     async readAs(as) {
       reading = as
     },
+    keepListening: async () => {},
+    onHidden: async () => () => {},
     async stopListening() {
       clearInterval(timer)
       hear({ type: "ended", why: null })

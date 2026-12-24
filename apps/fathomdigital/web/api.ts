@@ -199,6 +199,10 @@ export interface Backend {
   inputGain(db: number): Promise<void>
   readAs(reading: Reading): Promise<void>
   stopListening(): Promise<void>
+  /** Go on listening after the window is closed. Nothing is sent meanwhile. */
+  keepListening(on: boolean): Promise<void>
+  /** The window was closed and the app goes on, or it is back. */
+  onHidden(show: (hidden: boolean) => void): Promise<() => void>
   /** Write what is received to a WAV file from now on, at most this long. Null ends it. */
   record(path: string | null, longestS: number): Promise<void>
   /** Write text to a file named by `pickSave`. */
@@ -257,6 +261,8 @@ export async function connect(): Promise<Backend> {
     inputGain: (db) => invoke("input_gain", { db }),
     readAs: (reading) => invoke("read_as", { reading }),
     stopListening: () => invoke("stop_listening"),
+    keepListening: (on) => invoke("keep_listening", { on }),
+    onHidden: (show) => listen<boolean>("hidden", (e) => show(e.payload)),
     record: (path, longestS) => invoke("record", { path, longestS }),
     saveText: (path, text) => invoke("save_text", { path, text }),
     savePicture: (path, png) => invoke("save_picture", { path, png }),
