@@ -747,6 +747,10 @@ export type Sun = { view: string; picture: string; fetchedMs: number }
 export type Aurora = { at: string; strips: [level: number, lat: number, west: number, east: number][]; fetchedMs: number }
 
 export interface Backend {
+  /** What the window shows, as a PNG. */
+  windowPicture(): Promise<Blob>
+  /** Ask where to save the last picture of the window, and do. */
+  saveWindowPicture(name: string): Promise<boolean>
   /** True for the in-memory preview, which stores nothing. */
   preview: boolean
   info(): Promise<Info>
@@ -1090,6 +1094,8 @@ async function tauriBackend(): Promise<Backend> {
   const adif = [{ name: "ADIF", extensions: ["adi", "adif"] }]
   return {
     preview: false,
+    windowPicture: async () => new Blob([await invoke<ArrayBuffer>("window_picture")], { type: "image/png" }),
+    saveWindowPicture: (name) => invoke("window_picture_save", { name }),
     info: () => invoke("logbook_info"),
     saveProfile: (edit) => invoke("save_profile", { edit }),
     operators: () => invoke("operators"),

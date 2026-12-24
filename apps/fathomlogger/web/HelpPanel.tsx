@@ -1,4 +1,4 @@
-import { Button, InternetList, KeyList, Manual, SupportReport, ZOOM_KEYS } from "@fathom/ui"
+import { Button, canPicture, InternetList, KeyList, Manual, PICTURE_KEYS, SupportReport, ZOOM_KEYS } from "@fathom/ui"
 import { articles } from "@fathom/ui/manual"
 import type { Part } from "@fathom/ui/support"
 import { useEffect, useState } from "react"
@@ -19,6 +19,8 @@ function readTab(): Tab {
   return v === "manual" || v === "app" ? v : "keys"
 }
 
+const MAP_KEYS = [["1 to 4", "Show or hide a layer, as numbered above the map"]] as const
+
 /** The manual, the keys, and what to send when something is wrong. */
 export function HelpPanel({ backend, keys, bus, offline, known }: { backend: Backend; keys: readonly [string, string][]; bus: BusView; offline: boolean; known: readonly (string | null | undefined)[] }) {
   const [tab, setTab] = useState(readTab)
@@ -30,7 +32,7 @@ export function HelpPanel({ backend, keys, bus, offline, known }: { backend: Bac
           <Button key={id} size="sm" variant={tab === id ? "outline" : "ghost"} aria-pressed={tab === id} onClick={() => setTab(id)}>{name}</Button>
         ))}
       </div>
-      {tab === "manual" ? <Manual articles={MANUAL} storageKey={PLACE_KEY} /> : tab === "keys" ? <KeyList app="FathomLogger" groups={[{ title: "Logging", keys }, { title: "Window", keys: ZOOM_KEYS }]} /> : <ThisApp backend={backend} bus={bus} offline={offline} known={known} />}
+      {tab === "manual" ? <Manual articles={MANUAL} storageKey={PLACE_KEY} /> : tab === "keys" ? <KeyList app="FathomLogger" groups={[{ title: "Logging", keys }, { title: "Window", keys: [...ZOOM_KEYS, ...(canPicture() ? PICTURE_KEYS : [])] }, { title: "Map, while it has the focus", keys: MAP_KEYS }]} /> : <ThisApp backend={backend} bus={bus} offline={offline} known={known} />}
     </div>
   )
 }

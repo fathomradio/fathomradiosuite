@@ -431,6 +431,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   let version: UpdateView = { on: false, test: false, current: "0.1.0", newer: null, older: [], checked_ms: null, problem: null }
   let tellOffline = (_: boolean) => {}
   const backend: Backend = {
+    windowPicture: () => Promise.reject(new Error("not in the preview")),
+    saveWindowPicture: async () => false,
     preview: true,
     info: async () => ({ path: "preview (not saved)", profile, seat }),
     // The preview's contacts carry no entity, state or zone, so only parks count.

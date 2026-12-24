@@ -29,6 +29,7 @@ mod sound;
 mod updates;
 mod uploads;
 mod voice;
+mod window;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1889,8 +1890,10 @@ fn read_out_clip(voice: State<'_, Arc<voice::Voice>>, id: String) -> Result<Stri
 }
 
 fn main() {
-    let path = fathomlogger_db::default_logbook_path()
+    window::choose_instance();
+    let usual = fathomlogger_db::default_logbook_path()
         .expect("no config folder for the logbook; set FATHOMLOGGER_DB");
+    let (path, only) = window::logbook(usual);
     let desk = match Desk::open(&path) {
         Ok(desk) => Arc::new(desk),
         Err(err) => {
@@ -1909,8 +1912,14 @@ fn main() {
         thread: Mutex::new(None),
     };
     let newer = path.with_file_name("updates.json");
+    let folder = path.with_file_name("");
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_filename(window::state_file())
+                .build(),
+        )
+        .manage(window::Taken::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(desk.clone())
@@ -1934,6 +1943,7 @@ fn main() {
         .manage(live::Live::default())
         .manage(screens::Wall::open(&path))
         .setup(move |app| {
+            window::open(app, folder, only)?;
             let handle = app.handle().clone();
             let link = app.state::<Link>();
             let (bus, stop) = (link.bus.clone(), link.stop.clone());
@@ -2058,6 +2068,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            window::window_picture,
+            window::window_picture_save,
             logbook_info,
             save_profile,
             operators,

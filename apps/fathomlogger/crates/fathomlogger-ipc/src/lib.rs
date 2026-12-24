@@ -39,10 +39,15 @@ pub fn station_addr() -> SocketAddr {
 
 /// Connect to the station at `addr`, which must be loopback.
 pub fn station_at(addr: SocketAddr) -> std::io::Result<StationLink> {
+    station_as(addr, "fathomlogger")
+}
+
+/// The same for one of several loggers on this computer, under its own name.
+pub fn station_as(addr: SocketAddr, client: &str) -> std::io::Result<StationLink> {
     fathom_ipc::open(&fathom_ipc::ConnectOptions {
         addr,
         peer: SuitePeer::FathomLogger,
-        client: "fathomlogger".into(),
+        client: client.into(),
         version: env!("CARGO_PKG_VERSION").into(),
         ..Default::default()
     })

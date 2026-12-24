@@ -21,9 +21,10 @@ getrandom = "0.4"
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 # The sound cards, for listening and replay. Needs ALSA's headers on Linux.
-fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "af6b2967267d30a9fedbdee5abdf9e53eb96bee8" }
-fathom-update = { git = "https://github.com/fathomradio/fathom", rev = "af6b2967267d30a9fedbdee5abdf9e53eb96bee8" }
-fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "af6b2967267d30a9fedbdee5abdf9e53eb96bee8" }
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "6bd22bfed2db22e8ee36461673be6e8d925849de" }
+fathom-instance = { git = "https://github.com/fathomradio/fathom", rev = "6bd22bfed2db22e8ee36461673be6e8d925849de" }
+fathom-update = { git = "https://github.com/fathomradio/fathom", rev = "6bd22bfed2db22e8ee36461673be6e8d925849de" }
+fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "6bd22bfed2db22e8ee36461673be6e8d925849de" }
 fathomlogger-core = { path = "../crates/fathomlogger-core" }
 fathomlogger-db = { path = "../crates/fathomlogger-db" }
 fathomlogger-adif = { path = "../crates/fathomlogger-adif" }
@@ -42,6 +43,11 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-window-state = "2"
+
+# A picture of the window. The other systems have their own way for it.
+[target.'cfg(target_os = "linux")'.dependencies]
+cairo-rs = { version = "0.22", features = ["png"] }
+webkit2gtk = "3.1"
 
 [features]
 default = ["custom-protocol"]

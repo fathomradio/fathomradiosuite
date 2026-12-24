@@ -1,5 +1,5 @@
 import { applyTheme, readTheme, THEME_GROUPS, themeLabel, type ThemeName } from "@fathom/theme"
-import { Button, cn, RadioPicker, readUnits, StationOffer, UpdatePanel, useZoom, ZoomControl } from "@fathom/ui"
+import { Button, canPicture, cn, RadioPicker, readUnits, StationOffer, UpdatePanel, useWindowPicture, useZoom, ZoomControl } from "@fathom/ui"
 import { ALL_COUNT, countedText, PLACES, readCounted, saveCounted, type PlaceFrom } from "./counted.ts"
 import { inOrder, readLayout, saveLayout, type Layout, type SortBy } from "./columns.ts"
 import { gridTime, noteGrid, readGrids } from "./gridlog.ts"
@@ -241,6 +241,7 @@ export function App({ backend }: { backend: Backend }) {
   const [clock, setClock] = useState(() => utcClock(new Date()))
   const [theme, setTheme] = useState<ThemeName>(() => readTheme())
   const zoom = useZoom(windowZoom)
+  useWindowPicture("fathomlogger", canPicture() ? { take: backend.windowPicture, save: backend.saveWindowPicture } : null, (text) => setStatus(text))
   const [units, setUnits] = useState(keptUnits)
   const [bus, setBus] = useState<BusView>(NO_BUS)
   const [mapOpen, setMapOpen] = useState(false)

@@ -575,6 +575,8 @@ log". It is drawn with a dashed edge and marked `est`, since the station may be 
 profile grid for distance and bearing. The confirmation sources selected in
 Awards separate worked and confirmed contacts.
 
+While the map has the focus, the numbers beside the layers above it turn them on and off.
+
 Select a grid or list row to review it. **Open contact** opens a saved entry.
 **Draft** copies a spot to an empty line for review without tuning or saving.
 Click any grid square to see who is in it, its distance and bearing, sunrise, sunset
@@ -689,6 +691,20 @@ Casting with Chromecast, AirPlay, Roku or DLNA, and video streams, are not built
 **Help**, or the `?` key, has this manual, without a network and with a search. It opens where you stopped reading. **Keys** lists every key and prints the list. **This app** shows the version and where the log is.
 
 **Make a report** there writes how the app is set and what went wrong, for someone who helps you. It leaves out calls, names, grids, addresses, files, accounts and the exact number of contacts. You see all of it first and can add what happened. **Clean what I wrote** takes the same things out of your own words. The app sends it nowhere: save it or copy it yourself. It works by patterns, so read it before you give it away.
+
+## Several logbooks at once
+
+`fathomlogger-desktop --instance contest` opens a second logger beside the first, with
+its own logbook, settings and window. The name has 1 to 24 letters, digits, spaces, `-`
+or `_`. Starting the same name again, or the usual logger again, brings the one that runs
+to the front. Passwords for LoTW, QRZ and the others are shared, since the system keeps
+them by callsign. Two loggers cannot listen on the same port for other programs.
+
+## A picture of the window
+
+**Ctrl+Shift+S** copies a picture of the window and asks where to save it. Nothing else on
+the screen is in it, but your callsign and the contacts shown are. It works on Linux;
+Windows and macOS follow.
 
 ## New versions
 

@@ -225,6 +225,15 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
     // The stations that heard a spot are shown as long as it is selected.
     if (o.layer !== "heardme" || !heardOn.other) onSpot(o.layer === "spots" ? o.sourceId : null)
   }
+  const layerKeys = Object.entries(layers).filter(([id]) => id !== "heardme" || heardOn.show === "stations").map(([id, name]) => ({
+    id,
+    name,
+    toggle: () => setHidden((old) => {
+      const next = new Set(old)
+      if (!next.delete(id)) next.add(id)
+      return next
+    }),
+  }))
   const controls = (
     <>
       <ProjectionSwitch projection={projection} home={data.home} onChange={(p) => {
@@ -332,14 +341,10 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
     <section data-log-map aria-label="Offline log map" className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-auto p-3">
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <h2 className="font-medium">Offline map</h2>
-        {Object.entries(layers).filter(([id]) => id !== "heardme" || heardOn.show === "stations").map(([id, name]) => (
+        {layerKeys.map(({ id, name, toggle }, n) => (
           <label key={id} className="flex items-center gap-1">
-            <input type="checkbox" checked={!hidden.has(id)} onChange={e => {
-              const next = new Set(hidden)
-              if (e.target.checked) next.delete(id)
-              else next.add(id)
-              setHidden(next)
-            }} />
+            <input type="checkbox" checked={!hidden.has(id)} onChange={toggle} />
+            <span aria-hidden title={`Key ${n + 1} on the map`} className="text-xs text-muted">{n + 1}</span>
             {name} ({data.rows.filter(row => row.observation.layer === id).length})
           </label>
         ))}
@@ -363,7 +368,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
           {/* Over the map, so that nothing moves as the mouse does. */}
           {hovered && <div className="pointer-events-none absolute left-2 top-2 z-10 max-h-44 max-w-72 overflow-hidden rounded border border-line bg-panel p-2 opacity-95" aria-hidden><CellCard inspection={hovered} now={utc} /></div>}
           {panel && overMap && <MapControls onClose={() => setOverMap(false)}>{controls}</MapControls>}
-          <MapView className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} regions={drawn} areas={areas} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
+          <MapView layers={layerKeys} className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} regions={drawn} areas={areas} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
           {regions.award && list && (
             <p className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
               <span className="text-muted">{[REGION_AWARDS[regions.award], awardBand, awardMode].filter(Boolean).join(", ")}:</span>

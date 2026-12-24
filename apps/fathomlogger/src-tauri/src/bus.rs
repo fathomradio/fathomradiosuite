@@ -25,7 +25,7 @@ use fathomlogger_core::{
     Heard, Mode, UtcDate,
 };
 use fathomlogger_ipc::{
-    draft_evidence, spot_evidence, station_at, ActivityNotice, ApiVersion, ChosenRadio,
+    draft_evidence, spot_evidence, station_as, ActivityNotice, ApiVersion, ChosenRadio,
     DecodeNotice, DecoderSetup, HealthItem, MapNotice, MessageKind, MessageRequest, MessageStop,
     PointRequest, RadioReport, RadioState, Session, StationLink, SuiteEvent, SuitePeer, VoxArm,
     VoxState,
@@ -1562,7 +1562,9 @@ impl Others {
         self.0.retain(|(at, _)| wanted.contains(at));
         for at in wanted {
             if self.0.iter().all(|(known, _)| *known != at) {
-                if let Ok(StationLink::Live(session)) = station_at(at) {
+                if let Ok(StationLink::Live(session)) =
+                    station_as(at, &crate::window::instance().title("fathomlogger"))
+                {
                     self.0.push((at, session));
                 }
             }
@@ -1621,7 +1623,7 @@ pub fn run(
         }
         let link = at.ok().and_then(|at| {
             last = at;
-            station_at(at).ok()
+            station_as(at, &crate::window::instance().title("fathomlogger")).ok()
         });
         if let Some(StationLink::Live(mut session)) = link {
             let mut others = Others::default();
