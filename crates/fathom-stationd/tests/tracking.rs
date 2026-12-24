@@ -9,9 +9,9 @@ use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{
-    open, ActivityNotice, Band, ConnectOptions, DialStep, PointRequest, PointStep, Session,
-    StationLink, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest, TrackingStep,
-    UplinkStep,
+    open, ActivityNotice, Band, ConnectOptions, DecoderWanted, DialStep, PointRequest, PointStep,
+    Session, StationLink, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest,
+    TrackingStep, UplinkStep,
 };
 use fathom_rig::rigctld::fake::FakeRigctld;
 use fathom_rig::rotctld::fake::FakeRotctld;
@@ -521,6 +521,35 @@ fn activity_is_relayed_and_checked() {
     assert_eq!(got, notice);
     hear(&mut digital, |e| {
         matches!(e, SuiteEvent::Fault { text } if text.contains("control character")).then_some(())
+    });
+}
+
+#[test]
+fn a_wanted_decoder_is_relayed_and_checked() {
+    let shack = shack(false);
+    let mut satellite = join(&shack, "satellite");
+    let mut digital = join(&shack, "digital");
+    let wanted = DecoderWanted {
+        event_id: "p1".into(),
+        mode: "packet-1200".into(),
+        target: "TEST-1".into(),
+        on: true,
+        source: "fathomsatellite".into(),
+    };
+    let mut bad = wanted.clone();
+    bad.mode = "Packet 1200".into();
+    for wanted in [bad, wanted.clone()] {
+        satellite
+            .send(&SuiteEvent::DecoderWanted { wanted })
+            .unwrap();
+    }
+    let got = hear(&mut digital, |e| match e {
+        SuiteEvent::DecoderWanted { wanted } => Some(wanted.clone()),
+        _ => None,
+    });
+    assert_eq!(got, wanted);
+    hear(&mut satellite, |e| {
+        matches!(e, SuiteEvent::Fault { text } if text.contains("lowercase")).then_some(())
     });
 }
 

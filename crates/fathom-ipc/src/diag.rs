@@ -63,9 +63,10 @@ impl ApiVersion {
     /// 1.19 adds [`StationReport::pointing`].
     /// 1.20 adds [`StationReport::forwards`].
     /// 1.21 adds [`StationReport::decoders`] and [`StationReport::events`].
+    /// 1.22 adds [`SuiteEvent::DecoderWanted`](crate::SuiteEvent::DecoderWanted).
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 21,
+        minor: 22,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -105,6 +106,12 @@ impl ApiVersion {
     pub const UPLINK: Self = Self {
         major: 1,
         minor: 14,
+    };
+
+    /// The first version that says which mode reads a signal.
+    pub const DECODER_WANTED: Self = Self {
+        major: 1,
+        minor: 22,
     };
 
     /// The first version with activity notices.
@@ -669,7 +676,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.21");
+        assert_eq!(current.to_string(), "1.22");
     }
 
     #[test]

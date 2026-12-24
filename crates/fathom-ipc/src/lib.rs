@@ -26,6 +26,7 @@ pub mod hub;
 pub mod link;
 pub mod tracking;
 mod voice;
+mod wanted;
 pub mod wsjtx;
 
 pub use decode::{DecodeNotice, DecoderSetup, DecoderState};
@@ -46,6 +47,7 @@ pub use tracking::{
     TrackingEnd, TrackingGrant, TrackingReport, TrackingRequest, TrackingStep, UplinkStep,
 };
 pub use voice::{VoiceState, VoxArm, VoxState};
+pub use wanted::DecoderWanted;
 pub use wsjtx::WsjtxMessage;
 
 use serde::{Deserialize, Serialize};
@@ -401,6 +403,12 @@ pub enum SuiteEvent {
     Activity {
         /// What happened.
         activity: ActivityNotice,
+    },
+    /// Which mode reads a signal that an app follows. Relayed to the other 1.22
+    /// clients. API 1.22.
+    DecoderWanted {
+        /// The mode, and what for.
+        wanted: DecoderWanted,
     },
     /// A message a decoder program read. Sent to 1.11 clients. API 1.11.
     Decode {

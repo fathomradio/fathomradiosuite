@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.20`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.22`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -35,6 +35,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.18 | `station_grid`, the grid square from a GPS receiver; see [Station grid](#station-grid) |
 | 1.19 | `pointing` in the diagnostics report; see [Pointing requests](#pointing-requests) |
 | 1.21 | `decoders` and `events` in the diagnostics report; see [Station panel](#station-panel) |
+| 1.22 | `decoder_wanted`; see [Which mode reads a signal](#which-mode-reads-a-signal) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`.
 
@@ -326,6 +327,22 @@ The station sends that program one Configure (15) datagram, at the loopback addr
 The request gets a `fault` back, and the program hears nothing, when the program is not running, when it transmits or is set to transmit in its next turn, or when a field is not valid. There is no other answer. A program that took it says so in its next `decoder_state`, with the call in `dx_call`. One that is set to refuse requests stays silent.
 
 The gateway for other devices has no such request.
+
+## Which mode reads a signal
+
+From 1.22 an app that follows a signal can say which mode reads it with `{"type": "decoder_wanted", "wanted": {...}}`, such as FathomSatellite during a pass. The station relays it to 1.22 clients and keeps nothing.
+
+| Field | Meaning |
+| --- | --- |
+| `event_id` | Identity, required, the same for as long as the signal lasts |
+| `mode` | The mode, required, by its lowercase name in FathomDigital's list, such as `packet-1200` or `sstv` |
+| `target` | What is followed, required, at most 64 characters. The operator reads it |
+| `on` | `false` when the signal is over |
+| `source` | Publishing app, such as `fathomsatellite` |
+
+Send it when the signal begins, again every 10 seconds, and once with `on` false at the end. An app that hears nothing for 30 seconds takes the signal as over, so a program that joins late or one that fails leaves nobody waiting.
+
+It is a hint about receiving. A decoder changes its mode for it only when the operator turned that on, goes back afterwards, and leaves a mode that the operator chose meanwhile. It never tunes, keys or starts anything that transmits. The gateway for other devices does not pass it on.
 
 ## CAT health
 

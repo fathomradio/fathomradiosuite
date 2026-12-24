@@ -1065,6 +1065,16 @@ fn on_event(index: usize, event: SuiteEvent, clients: &mut [Client], world: &mut
                 send_one(clients, index, &SuiteEvent::Fault { text });
             }
         }
+        SuiteEvent::DecoderWanted { ref wanted } => match wanted.problem() {
+            None => broadcast_since(clients, &event, ApiVersion::DECODER_WANTED),
+            Some(text) => send_one(
+                clients,
+                index,
+                &SuiteEvent::Fault {
+                    text: text.to_string(),
+                },
+            ),
+        },
         SuiteEvent::Activity { ref activity } => match activity.problem() {
             None => broadcast_since(clients, &event, ApiVersion::ACTIVITY),
             Some(text) => send_one(
