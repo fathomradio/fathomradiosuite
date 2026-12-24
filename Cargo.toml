@@ -17,6 +17,7 @@ members = [
     "crates/fathom-pairing",
     "crates/fathom-netaudio",
     "crates/fathom-update",
+    "crates/fathom-instance",
     "crates/fathom-suitecheck",
 ]
 
@@ -33,6 +34,7 @@ fathom-callsign = { path = "crates/fathom-callsign" }
 fathom-client = { path = "crates/fathom-client" }
 fathom-dsp = { path = "crates/fathom-dsp" }
 fathom-gateway = { path = "crates/fathom-gateway" }
+fathom-instance = { path = "crates/fathom-instance" }
 fathom-ipc = { path = "crates/fathom-ipc" }
 fathom-pairing = { path = "crates/fathom-pairing" }
 fathom-rig = { path = "crates/fathom-rig" }

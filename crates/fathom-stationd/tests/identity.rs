@@ -418,3 +418,57 @@ fn an_apps_own_decodes_reach_the_others_under_its_own_name() {
         ]
     );
 }
+
+/// Two windows of one app at once, each with the name of its instance.
+#[test]
+fn instances_of_one_app_are_told_apart() {
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        ..Config::default()
+    };
+    let station = start_with(config, None).unwrap();
+    let mut logger = connect(station.addr());
+    let mut open_one = |client: &str, said: &str, dial_hz| {
+        let link = open(&ConnectOptions {
+            addr: station.addr(),
+            peer: SuitePeer::FathomDigital,
+            version: "0.1.0".into(),
+            client: client.into(),
+            timeout: Duration::from_secs(2),
+        });
+        let StationLink::Live(mut session) = link.unwrap() else {
+            panic!("no station");
+        };
+        let state = DecoderState {
+            program: said.into(),
+            dial_hz,
+            mode: "FT8".into(),
+            period_s: 15,
+            ..DecoderState::default()
+        };
+        session.send(&SuiteEvent::DecoderState { state }).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let program = loop {
+            assert!(Instant::now() < deadline, "the station said nothing");
+            match logger.recv_timeout(Duration::from_millis(50)).unwrap() {
+                Some(SuiteEvent::DecoderState { state }) if state.dial_hz == dial_hz => {
+                    break state.program;
+                }
+                _ => {}
+            }
+        };
+        (session, program)
+    };
+    let (_forty, name) = open_one("a", "fathomdigital 40 m", 7_074_000);
+    assert_eq!(name, "fathomdigital 40 m");
+    let (_twenty, name) = open_one("b", "fathomdigital 20 m", 14_074_000);
+    assert_eq!(name, "fathomdigital 20 m");
+    // Another app's name, and what is no name of an instance.
+    for (n, said) in ["fathomcw 40 m", "fathomdigital  40 m", "fathomdigital a\nb"]
+        .into_iter()
+        .enumerate()
+    {
+        let (_other, name) = open_one(&format!("c{n}"), said, 21_074_000 + n as u64);
+        assert_eq!(name, "fathomdigital", "{said:?}");
+    }
+}

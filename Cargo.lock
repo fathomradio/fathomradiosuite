@@ -476,6 +476,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-instance"
+version = "0.1.0"
+
+[[package]]
 name = "fathom-ipc"
 version = "0.1.0"
 dependencies = [
@@ -531,6 +535,7 @@ dependencies = [
  "fathom-audio",
  "fathom-client",
  "fathom-gateway",
+ "fathom-instance",
  "fathom-ipc",
  "fathom-pairing",
  "fathom-rig",

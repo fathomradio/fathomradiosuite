@@ -324,7 +324,7 @@ From 1.11 the station sends `{"type": "decode", "decode": {...}}` for every mess
 
 From 1.15 an app that decodes by itself, such as FathomDigital, sends the same two messages to the station, which passes them on to 1.11 clients. A 1.14 station ignores them.
 
-- The station sets `program` to the name the app connected with, such as `fathomdigital`.
+- The station sets `program` to the name the app connected with, such as `fathomdigital`. An app that runs as a [named instance](#named-instances) may say `fathomdigital 40 m`, so that two at once are told apart.
 - `event_id`, `utc_ms`, `mode` and `message` are required, and `message` is one line of at most 200 characters. A decode with a field that is not valid gets a `fault` and reaches nobody.
 - The app says who sent it in `call`, `to` and `grid`. The station does not look for calls in the text of an app.
 - A decode with a `call` also goes out as a `spot` from that app, with the same `event_id`, unless it is `repeated` or a `playback`.
@@ -576,6 +576,21 @@ What the radio refuses three times is not shown and not asked for again until th
 Every station of this computer shows the same **Kept frequencies**, up to 200, from `memories.json` beside the saved setups. They are not written into the radio. **Keep it** stores where the radio is now with its mode, over an earlier one of the same name. **Tune to** goes back to one, unless the transmitter is in use.
 
 **Step through them** tunes to each in turn, for 2 to 30 seconds. It can wait where the meter shows a signal over a chosen strength, and goes on three seconds after the signal has gone. It only receives. It ends when you turn the dial, when an app tunes the radio, asks for the transmitter or follows a satellite, and when the radio does not go where it was sent. It never starts again by itself.
+
+## Named instances
+
+A desktop app of the suite can run several times at once, each with settings, logs, media and a window of its own:
+
+```sh
+fathomdigital-desktop --instance "40 m"
+```
+
+- The name has 1 to 24 letters, digits, spaces, `-` or `_`. Without one the app is what it always was.
+- Each has a folder of its own below `instances` in the app's data folder, and its name in the title of the window and at the station.
+- Starting an instance that runs already shows its window. Nothing opens twice on the same files.
+- The station still gives the transmitter to one at a time.
+
+The shared code is `fathom-instance`. The README of an app says whether it can do this.
 
 ## Devices on your network
 

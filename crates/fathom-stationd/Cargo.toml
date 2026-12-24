@@ -10,6 +10,7 @@ description = "Local station daemon. One owner for CAT, PTT, and audio."
 [dependencies]
 fathom-audio = { workspace = true }
 fathom-gateway = { workspace = true }
+fathom-instance = { workspace = true }
 fathom-ipc = { workspace = true }
 fathom-pairing = { workspace = true }
 fathom-rig = { workspace = true, features = ["native"] }

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use fathom_audio::{AudioStream, Direction, SpscRing, StreamFormat};
 use fathom_gateway::Gateway;
+use fathom_instance::Instance;
 use fathom_ipc::wsjtx::{self, WsjtxMessage};
 use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms};
 use fathom_ipc::{
@@ -708,6 +709,21 @@ fn accept(server: &Server, clients: &mut Vec<Client>, connections: &mut u64) {
 /// Longest name of a plugin in what it publishes.
 const NAME_MAX: usize = 32;
 
+/// The same for a decoder program, of which several instances can run. One that
+/// calls itself by its usual name and the name of its instance keeps both.
+fn decoder_name(client: &Client, said: &str) -> String {
+    let own = publisher(client);
+    let instance = said
+        .strip_prefix(&own)
+        .and_then(|rest| rest.strip_prefix(' '))
+        .is_some_and(|name| Instance::named(name).is_ok_and(|i| i.name() == Some(name)));
+    if instance {
+        said.into()
+    } else {
+        own
+    }
+}
+
 /// What a client is called in what it publishes. Plugins share one peer
 /// name, so their own name tells them apart.
 fn publisher(client: &Client) -> String {
@@ -1215,7 +1231,7 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
         SuiteEvent::Decode { mut decode } => match decode.problem() {
             None => {
                 let peer = clients[index].peer.unwrap_or(SuitePeer::Station);
-                decode.program = publisher(&clients[index]);
+                decode.program = decoder_name(&clients[index], &decode.program);
                 world.has_decoded(&decode.program);
                 if !decode.playback {
                     relay_spot(clients, &decode, peer);
@@ -1232,7 +1248,7 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
         },
         SuiteEvent::DecoderState { mut state } => {
             let from = Reach::App(clients[index].serial);
-            state.program = publisher(&clients[index]);
+            state.program = decoder_name(&clients[index], &state.program);
             if state.closed {
                 if let Some(program) = world.decoders.remove(&state.program) {
                     told_closed(clients, program.state);

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEve
 import { cellHalves, cellPaint, describeCell, DEFAULT_CELL_STYLE, type CellPrecision, type CellState, type CellStyle } from "./cells.ts"
 import { BASE_ATTRIBUTION, coastlines } from "./coastline.ts"
 import { lunarLook, lunarPosition, type LunarLook } from "./moon.ts"
+import { layerHelp, layerOf } from "./layer-keys.ts"
 import { arrowHead, dashes, observationShapes } from "./overlays.ts"
 import { trafficPaths, type TrafficKind } from "./paths.ts"
 import { byRank, groupMarkers } from "./groups.ts"
@@ -122,9 +123,20 @@ export interface MapViewProps {
   view?: ViewState
   /** Called when the operator zooms or pans by wheel or keyboard. */
   onViewChange?: (view: ViewState) => void
+  /**
+   * Layers that the keys 1 to 9 turn on and off while the map has the focus,
+   * in this order. Show the numbers beside your own switches.
+   */
+  layers?: readonly MapLayerKey[]
   distanceUnit?: "km" | "mi"
   label?: string
   className?: string
+}
+
+/** A layer of the app's own that has a key on the map. */
+export interface MapLayerKey {
+  name: string
+  toggle: () => void
 }
 
 interface Cursor {
@@ -169,6 +181,7 @@ export function MapView({
   onGroup,
   view: controlledView,
   onViewChange,
+  layers = [],
   distanceUnit = "km",
   label = "Station map",
   className,
@@ -369,6 +382,14 @@ export function MapView({
   }
 
   function onKeyDown(event: KeyboardEvent<SVGSVGElement>) {
+    // A browser's own shortcuts, such as Ctrl and 1, are not for the map.
+    if (event.ctrlKey || event.altKey || event.metaKey) return
+    const layer = layerOf(event.key, layers)
+    if (layer) {
+      event.preventDefault()
+      if (!event.repeat) layer.toggle()
+      return
+    }
     const next = keyMove(view, event.key)
     if (!next) return
     event.preventDefault()
@@ -381,7 +402,7 @@ export function MapView({
         viewBox={viewBox(view, S)}
         role="img"
         tabIndex={0}
-        aria-label={`${label}. ${rows.length} stations; the station list has the same entries. Drag or arrow keys pan; pinch, wheel, plus and minus zoom; 0 shows the whole map.`}
+        aria-label={`${label}. ${rows.length} stations; the station list has the same entries. Drag or arrow keys pan; pinch, wheel, plus and minus zoom; 0 shows the whole map.${layerHelp(layers)}`}
         ref={svgRef}
         onKeyDown={onKeyDown}
         onClick={onClick}
