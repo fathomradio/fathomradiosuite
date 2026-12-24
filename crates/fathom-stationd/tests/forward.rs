@@ -108,3 +108,24 @@ fn two_stations_that_send_to_each_other_fall_silent() {
     wsjtx::send_message(&decoder, a, &beat("one")).unwrap();
     assert_eq!(all(&display).len(), 1);
 }
+
+/// Two stations stand for the station and another program at one group.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_group_is_heard_by_several_programs_on_this_computer() {
+    let free = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    let group: SocketAddr = format!("239.255.77.7:{port}").parse().unwrap();
+    let (clock, display) = (listener(), listener());
+    let _one = station(group, &[clock.local_addr().unwrap()]);
+    let _two = station(group, &[display.local_addr().unwrap()]);
+    let decoder = UdpSocket::bind("0.0.0.0:0").unwrap();
+    socket2::SockRef::from(&decoder)
+        .set_multicast_if_v4(&std::net::Ipv4Addr::LOCALHOST)
+        .unwrap();
+    let bytes = wsjtx::encode(&beat("decoder"));
+    decoder.send_to(&bytes, group).unwrap();
+    let once = [bytes];
+    assert_eq!(all(&clock), once);
+    assert_eq!(all(&display), once);
+}

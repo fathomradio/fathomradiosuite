@@ -20,6 +20,7 @@
 mod arbiter;
 pub mod clock;
 pub mod correct;
+mod datagrams;
 pub mod extras;
 mod follow;
 mod forward;
@@ -81,7 +82,8 @@ pub struct Config {
     /// What the operator calls this station, its antenna and its amplifier.
     /// The panel shows it. Nothing acts on it.
     pub setup: fathom_ipc::SetupReport,
-    /// WSJT-X UDP listen address. `None` does not open a socket.
+    /// WSJT-X UDP listen address: loopback, or a group that programs on this
+    /// computer send to. `None` does not open a socket.
     ///
     /// Datagrams are published on the bus. They do not tune and they do not key.
     pub wsjtx: Option<SocketAddr>,

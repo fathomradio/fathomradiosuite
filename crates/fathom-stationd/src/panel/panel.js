@@ -49,7 +49,7 @@ function rows(list, items) {
 
 function radio({ cat, rig, radio_reason }) {
   const none = cat.radio === "none";
-  $("freq").textContent = none ? "No radio" : dial(rig.freq_hz);
+  turning(none ? null : rig);
   $("mode").textContent = none ? "" : rig.mode;
   $("freq").parentElement.classList.toggle("old", cat.stale);
   rows($("radio"), [
@@ -482,6 +482,140 @@ for (const b of document.querySelectorAll("[data-rit]")) {
     void post("radio", { do: "rit", hz: by === 0 ? 0 : Number($("rit").dataset.hz) + by }, "radio-problem");
   });
 }
+
+/** Digits of the dial, counted from the ones. The marked one is turned. */
+let digit = 2;
+/** Where the operator sent the radio, until its report has caught up. */
+let sent = null;
+let sending = false;
+let rigNow = null;
+let shownDial = "";
+
+/** Amateur bands with the widest edges in use anywhere, in kilohertz. */
+const BANDS = [["160 m", 1800, 2000], ["80 m", 3500, 4000], ["60 m", 5250, 5450], ["40 m", 7000, 7300], ["30 m", 10100, 10150], ["20 m", 14000, 14350], ["17 m", 18068, 18168], ["15 m", 21000, 21450], ["12 m", 24890, 24990], ["10 m", 28000, 29700], ["6 m", 50000, 54000], ["2 m", 144000, 148000], ["70 cm", 420000, 450000], ["23 cm", 1240000, 1300000]];
+/** Where the radio last was on each band while this page was open. */
+const lastOn = {};
+const MODES = ["LSB", "USB", "CW", "CWR", "AM", "FM", "WFM", "RTTY", "RTTYR", "PKTLSB", "PKTUSB"];
+const bandOf = (hz) => BANDS.find(([, low, high]) => hz >= low * 1000 && hz <= high * 1000)?.[0] ?? "";
+const option = (value, text) => Object.assign(document.createElement("option"), { value, textContent: text });
+$("tune-band").append(option("", "Outside them"), ...BANDS.map(([name]) => option(name, name)));
+
+/** The dial with its digits, and what can turn it. */
+function turning(rig) {
+  rigNow = rig;
+  const hz = rig?.freq_hz;
+  $("tune-box").hidden = !hz;
+  $("freq").classList.toggle("turns", !!hz);
+  if (!hz) {
+    sent = null;
+    shownDial = "";
+    $("freq").removeAttribute("tabindex");
+    $("freq").textContent = rig ? dial(0) : "No radio";
+    return;
+  }
+  $("freq").tabIndex = 0;
+  if (sent && (sent.hz === hz || Date.now() > sent.until)) sent = null;
+  const band = bandOf(hz);
+  if (band) lastOn[band] = hz;
+  if (document.activeElement !== $("tune-band")) $("tune-band").value = band;
+  if (document.activeElement !== $("tune-mode")) {
+    const modes = MODES.includes(rig.mode) ? MODES : [rig.mode, ...MODES];
+    if ($("tune-mode").options.length !== modes.length || $("tune-mode").options[0].value !== modes[0]) {
+      $("tune-mode").replaceChildren(...modes.map((m) => option(m, m)));
+    }
+    $("tune-mode").value = rig.mode;
+  }
+  digits();
+}
+
+function digits() {
+  const hz = sent?.hz ?? rigNow.freq_hz;
+  const text = dial(hz);
+  if (shownDial === `${text} ${digit}`) return;
+  shownDial = `${text} ${digit}`;
+  let place = text.replaceAll(".", "").length;
+  $("freq").replaceChildren(
+    ...[...text].map((c) => {
+      if (c === ".") return c;
+      place -= 1;
+      const span = document.createElement("span");
+      span.textContent = c;
+      span.dataset.place = String(place);
+      if (place === digit) span.className = "at";
+      return span;
+    }),
+  );
+  $("freq").setAttribute("aria-valuenow", String(hz));
+  const step = 10 ** digit;
+  const said = step >= 1e6 ? `${step / 1e6} MHz` : step >= 1e3 ? `${step / 1e3} kHz` : `${step} Hz`;
+  $("freq").setAttribute("aria-valuetext", `${text}, turns by ${said}`);
+  $("tune-down").textContent = `− ${said}`;
+  $("tune-up").textContent = `+ ${said}`;
+}
+
+/** Send the radio there. While one answer is awaited, only the last wish is kept. */
+async function goTo(hz, mode) {
+  sent = { hz, mode: mode ?? sent?.mode, until: Date.now() + 4000 };
+  digits();
+  if (sending) return;
+  sending = true;
+  let done;
+  while (sent && done !== sent) {
+    done = sent;
+    const body = { do: "tune", freq_hz: done.hz };
+    if (done.mode) body.mode = done.mode;
+    await post("radio", body, "radio-problem");
+  }
+  sending = false;
+  if (sent) sent.mode = undefined;
+}
+function turn(by) {
+  if (!rigNow?.freq_hz) return;
+  const hz = (sent?.hz ?? rigNow.freq_hz) + by * 10 ** digit;
+  if (hz >= 1000) void goTo(hz);
+}
+/** Mark another digit, up to one more than the frequency has. */
+function mark(place) {
+  if (!rigNow?.freq_hz) return;
+  digit = Math.max(0, Math.min(place, String(rigNow.freq_hz).length - 1));
+  digits();
+}
+$("tune-down").addEventListener("click", () => turn(-1));
+$("tune-up").addEventListener("click", () => turn(1));
+$("freq").addEventListener("click", (e) => e.target.dataset.place && mark(Number(e.target.dataset.place)));
+$("freq").addEventListener("wheel", (e) => {
+  if (!e.target.dataset.place || !e.deltaY) return;
+  e.preventDefault();
+  mark(Number(e.target.dataset.place));
+  turn(e.deltaY < 0 ? 1 : -1);
+}, { passive: false });
+$("freq").addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  const act = { ArrowUp: () => turn(1), ArrowDown: () => turn(-1), PageUp: () => turn(10), PageDown: () => turn(-10), ArrowLeft: () => mark(digit + 1), ArrowRight: () => mark(digit - 1) }[e.key];
+  if (!act) return;
+  e.preventDefault();
+  act();
+});
+$("tune-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = $("tune-to").value.trim().replace(",", ".");
+  // `14.025.300`, as the dial shows it, or megahertz.
+  const mhz = /^\d+(\.\d{3}){2}$/.test(text) ? Number(text.replaceAll(".", "")) / 1e6 : /^\d+(\.\d*)?$/.test(text) ? Number(text) : NaN;
+  const hz = Math.round(mhz * 1e6);
+  if (!(hz >= 1000 && hz <= 3e11)) return void ($("radio-problem").textContent = "Write the frequency in megahertz, such as 14.025.");
+  $("tune-to").value = "";
+  void goTo(hz);
+});
+$("tune-band").addEventListener("change", (e) => {
+  const band = BANDS.find(([name]) => name === e.target.value);
+  e.target.blur();
+  if (band) void goTo(lastOn[band[0]] ?? band[1] * 1000);
+});
+$("tune-mode").addEventListener("change", (e) => {
+  const mode = e.target.value;
+  e.target.blur();
+  if (MODES.includes(mode) && rigNow) void goTo(sent?.hz ?? rigNow.freq_hz, mode);
+});
 
 /** What the station does beside its report. Its words are only shown when they are new. */
 function beside({ scan, held, said }) {

@@ -65,6 +65,8 @@ A receiver that stores events, such as a logger, keys on `event_id` so a replay 
 
 When `--wsjtx-udp` is set, `fathom-stationd` reads datagrams only from loopback senders and acts on them like this. No datagram keys the radio, tunes it, or asks for the PTT lease.
 
+`--wsjtx-udp 239.255.0.1:2237` listens to a multicast group instead of one address, so that other programs on this computer hear the same decoder. The group begins with `224.0.0` or `239`. Set the same group and port as the UDP server in the decoder program, and its outgoing interface to loopback. The station joins the group on the loopback network only. It hears nothing from other computers.
+
 | Type | Station action |
 | --- | --- |
 | Status (1) | `dial` event with `source: wsjt_x`. The radio is not tuned. From 1.11 also `decoder_state`, when it changed. |
@@ -558,6 +560,12 @@ A station that is killed in the middle of a look leaves the other VFO selected. 
 `FathomRig` profiles that can read VFO B without selecting it do so in passive receive as well.
 
 From 1.26 an app sends `{"type": "set_second", "freq_hz": 7030000, "mode": "CW"}` to move it, with `mode` null to leave the mode, and `{"type": "swap_dials"}` to exchange the two. Swapping uses the radio's own command, `XCHG`, and the station checks that the dials moved. A `fault` says why not. The diagnostics report has `second` with `vfo`, `freq_hz`, `mode`, `selected` when the operator selected it on the radio, `age_ms` and `problem`. Plugins cannot do either.
+
+## Tuning from the panel
+
+The **Radio** part of the [station panel](#station-panel) turns the dial while an app is closed or on another screen. Choose a digit of the frequency, then press − or +, turn the wheel over it, or use the arrow keys. **Go to** takes megahertz (`14.025`) or the dial as it is shown (`14.025.300`). **Band** goes back to where the radio last was on that band while the page was open, or to the lower edge. **Mode** sets a mode by its Hamlib name.
+
+It follows the rules of the kept frequencies: it is refused while an app holds the transmitter or another radio needs the band, it ends a scan, and it pauses a dial that follows another radio.
 
 ## More of the radio
 

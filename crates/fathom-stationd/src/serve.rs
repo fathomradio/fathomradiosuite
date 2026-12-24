@@ -243,7 +243,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     };
     let wsjtx = match config.wsjtx {
         Some(udp) => {
-            let socket = wsjtx::bind(udp)?;
+            let socket = crate::datagrams::bind(udp)?;
             socket.set_nonblocking(true)?;
             Some(socket)
         }

@@ -25,6 +25,12 @@ section { padding: 16px; border: 1px solid var(--line); border-radius: 8px; back
 .wide { grid-column: 1 / -1; overflow-x: auto; }
 .dial.after { margin-top: 16px; font-size: 1.25rem; }
 .dial { margin: 0 0 8px; font: 600 1.75rem/1.2 "IBM Plex Mono", ui-monospace, monospace; overflow-wrap: anywhere; }
+#freq span { border-bottom: 3px solid transparent; }
+#freq.turns span { cursor: pointer; }
+#freq.turns span.at { border-color: var(--mark); }
+#freq:focus-visible { outline: 2px solid var(--mark); outline-offset: 4px; }
+#tune-how { margin: 8px 0 0; color: var(--muted); }
+#tune-box .fields { margin-top: 16px; }
 .old { color: var(--muted); }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
 dt { color: var(--muted); }

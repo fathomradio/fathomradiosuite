@@ -545,6 +545,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serial2",
+ "socket2",
 ]
 
 [[package]]

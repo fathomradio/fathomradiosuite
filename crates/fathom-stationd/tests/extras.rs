@@ -286,3 +286,31 @@ fn a_hand_on_the_dial_ends_a_scan() {
     });
     assert_eq!(bench.rig.state().frequency, 7_041_000);
 }
+
+#[test]
+fn the_dial_is_turned_from_the_panel_but_not_under_a_transmission() {
+    let bench = bench("dial", false);
+    until("the dial is read", || {
+        bench.page()["report"]["rig"]["freq_hz"] != 0
+    });
+    let tune =
+        |hz: u64, mode: &str| bench.press(&format!(r#"{{"do":"tune","freq_hz":{hz}{mode}}}"#));
+    let at = |hz: u64| bench.rig.state().frequency == hz;
+    assert_eq!(tune(7_030_100, ""), "204");
+    until("it is tuned", || at(7_030_100));
+    assert_eq!(tune(14_200_000, r#","mode":"USB""#), "204");
+    until("with the mode", || {
+        at(14_200_000) && bench.rig.state().mode == "USB"
+    });
+    assert_eq!(tune(14, ""), "409");
+    assert_eq!(tune(14_200_000, r#","mode":"T 1""#), "409");
+
+    let mut app = bench.app();
+    key(&mut app);
+    until("it transmits", || bench.rig.state().ptt);
+    assert_eq!(tune(14_300_000, ""), "204");
+    until("it is refused", || {
+        bench.page()["beside"]["said"] == "the transmitter is in use"
+    });
+    assert!(at(14_200_000));
+}

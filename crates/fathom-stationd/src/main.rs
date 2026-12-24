@@ -840,7 +840,9 @@ PTT is not sent, and the rigctl t command is not sent.
   --setups FILE        Keep the saved setups in this file
   setup                First argument. list, save NAME OPTIONS or remove NAME.
                        --arm-tx is never saved
-  --wsjtx-udp [ADDR]   Listen for WSJT-X UDP. Default 127.0.0.1:2237
+  --wsjtx-udp [ADDR]   Listen for WSJT-X UDP. Default 127.0.0.1:2237.
+                       A group such as 239.255.0.1:2237 lets other programs on
+                       this computer listen too
                        Off unless this flag is set. Datagrams never key
   --wsjtx-forward [NAME=]ADDR:PORT
                        The address can be the name of a computer.

@@ -174,6 +174,11 @@ struct Start {
     setup: String,
 }
 
+/// The modes that the panel sets, by the names that radios are asked with.
+const MODES: [&str; 11] = [
+    "LSB", "USB", "CW", "CWR", "AM", "FM", "WFM", "RTTY", "RTTYR", "PKTLSB", "PKTUSB",
+];
+
 /// What the operator wants of the radio.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields, tag = "do", rename_all = "snake_case")]
@@ -181,6 +186,7 @@ enum Control {
     Rit { hz: i32 },
     Antenna { name: String },
     Go { name: String },
+    Tune { freq_hz: u64, mode: Option<String> },
     Scan { dwell_s: u8, above_db: Option<i32> },
     StopScan,
 }
@@ -310,6 +316,18 @@ impl Board {
             Control::Rit { hz } => Order::Rit(hz),
             Control::Antenna { name } => Order::Antenna(name),
             Control::Go { name } => Order::Go(memories::find(file()?, &name)?),
+            // The radio refuses what it cannot receive. This keeps out slips.
+            Control::Tune { freq_hz, .. } if !(1_000..=300_000_000_000).contains(&freq_hz) => {
+                return Err("that is not a radio frequency".into());
+            }
+            Control::Tune { mode: Some(m), .. } if !MODES.contains(&m.as_str()) => {
+                return Err(format!("{m} is not a mode"));
+            }
+            Control::Tune { freq_hz, mode } => Order::Go(Memory {
+                name: String::new(),
+                freq_hz,
+                mode: mode.unwrap_or_default(),
+            }),
             Control::Scan { dwell_s, above_db } => {
                 Order::Scan(Scan::new(memories::read(file()?)?, dwell_s, above_db)?)
             }

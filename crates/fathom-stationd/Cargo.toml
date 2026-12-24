@@ -19,6 +19,7 @@ libc = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serial2 = "0.2.41"
+socket2 = { version = "0.6", features = ["all"] }
 
 [dev-dependencies]
 fathom-client = { path = "../fathom-client" }

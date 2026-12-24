@@ -71,8 +71,20 @@
       </section>
       <section aria-labelledby="radio-title">
         <h2 id="radio-title">Radio</h2>
-        <p class="dial"><span id="freq"></span> <span id="mode"></span></p>
+        <p class="dial"><span id="freq" role="spinbutton" aria-label="Frequency"></span> <span id="mode"></span></p>
         <dl id="radio"></dl>
+        <div id="tune-box" hidden>
+          <p class="buttons" role="group" aria-label="Turn the dial">
+            <button id="tune-down" type="button">−</button>
+            <button id="tune-up" type="button">+</button>
+          </p>
+          <p id="tune-how">Choose a digit of the frequency, then press − or +, turn the wheel over it, or use the arrow keys.</p>
+          <form id="tune-form" class="fields">
+            <label>Go to, MHz <input id="tune-to" inputmode="decimal" autocomplete="off" placeholder="14.025" /></label>
+            <label>Band <select id="tune-band"></select></label>
+            <label>Mode <select id="tune-mode"></select></label>
+          </form>
+        </div>
         <div id="signal-box" hidden>
           <p class="line"><label for="signal">Signal</label> <meter id="signal" min="-54" max="60"></meter> <span id="signal-says"></span></p>
         </div>
