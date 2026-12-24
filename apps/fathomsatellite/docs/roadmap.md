@@ -2,6 +2,13 @@
 
 [Suite planning](https://github.com/fathomradio/fathom/issues/26) · [FathomMap](https://github.com/fathomradio/fathom/issues/27) · [Architecture](architecture.md)
 
+## Where things stand
+
+On 2026-12-24.
+
+- **To build:** nothing that can be built now.
+- **Needs a radio, a rotator and real passes:** [#50](https://github.com/fathomradio/fathomsatellite/issues/50).
+
 ## 1. Offline foundation
 
 [Workspace and contracts](https://github.com/fathomradio/fathomsatellite/issues/1) provide a pass selector and an offline CLI. Check visibility boundaries, Doppler sign and invalid measurements. Keep these checks independent of hardware and network access.

@@ -6,6 +6,15 @@ Extend stages 2–4 from offline prediction through display and supervised opera
 
 These are acceptance requirements. Check a row only after all listed behaviors and its applicable compatibility cases in the suite tracker pass. Record a test, supported platforms and any remaining limits in the tracking issue. A simulation alone cannot establish live service or hardware support.
 
+## Where the open rows stand
+
+Sorted on 2026-12-24. The rows below have the details.
+
+| State | Rows | Count |
+| --- | --- | ---: |
+| Done | S001, S002, S003, S004, S005, S006, S007, S008, S009, S010, S016, S017, S019, S021, S022 | 15 |
+| Built, waits for a check with real equipment or services ([#50](https://github.com/fathomradio/fathomsatellite/issues/50)) | S011, S012, S013, S014, S015, S018, S020 | 7 |
+
 ## Catalog and orbit sources
 
 - [x] **S001** Maintain a searchable satellite list by name and catalog number. Filter by FM, linear, digital, SSTV, uplink availability, rig coverage and upcoming rise. Add, remove, clear or edit entries. The coverage is what the operator types, not read from a radio.
