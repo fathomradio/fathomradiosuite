@@ -1,0 +1,25 @@
+# What uses the internet
+
+Everything the suite needs to receive, decode, send, log and show a map is on the computer. Each feature below is off until the operator turns it on, and each says so where it is turned on. A feature that is not listed here asks nothing on the internet. A browser that opens a page of an app gets it from this computer or the station's own network.
+
+| App | Feature | Whom it asks | What it tells them |
+| --- | --- | --- | --- |
+| FathomLogger | Sending contacts and fetching confirmations | LoTW, QRZ, Club Log, eQSL, HRDLOG, each by itself | Your account and the contacts you send |
+| FathomLogger | Callsign lookup | QRZ, HamQTH, Callook | The call you look up, and your account where one is needed |
+| FathomLogger | Lists: users of LoTW, eQSL and Club Log, parks, summits, US and Canadian calls, ZIP code areas | ARRL, eQSL, Club Log, POTA, SOTA, the FCC, the Canadian government, the US Census Bureau | Nothing about you |
+| FathomLogger | Stations at parks | POTA | Nothing about you |
+| FathomLogger | Who heard you | PSK Reporter | The call you ask for |
+| FathomLogger | DX cluster | The cluster you enter | Your call, and the spots you send |
+| FathomLogger | Alerts on a phone | Pushover or ntfy | The words of the alert |
+| FathomLogger | Space weather, aurora and the picture of the sun | NOAA | Nothing about you |
+| FathomSatellite, its local app | Orbital elements and transmitters | CelesTrak, AMSAT, SatNOGS, or an address you add | Your account where one is needed |
+| FathomSatellite, its local app | Announcements on a phone | The address you enter | The words of the announcement |
+| FathomCW | Reports of what was heard | PSK Reporter | Your call and grid, and the stations heard |
+
+FathomDigital, FathomModem, FathomSDR and the station ask nothing on the internet. Audio, decoder copies and other devices are held to this computer and private networks. A [private network tool](private-network.md) that the operator adds may itself use the internet.
+
+## Without it
+
+- FathomLogger has one switch, **Keep off the internet**, under **Settings**, **Going offline**. **Check this computer…** beside it says what is already kept here before a park or a field day. Contacts wait in the log and are sent once when the switch is off again.
+- FathomSatellite has **Work offline** under **Downloads**. Passes are worked out from the elements that are kept.
+- FathomCW goes on as before. Reports to PSK Reporter are its only feature that needs the internet.

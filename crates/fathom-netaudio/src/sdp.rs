@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 
-//! Session descriptions, RFC 8866, for one run of 16-bit linear audio.
+//! Session descriptions, RFC 8866, for one run of linear audio.
 
 use std::net::Ipv4Addr;
 
-use crate::Format;
+use crate::{Coding, Format};
 
 /// What a sender says about its audio.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,8 +54,11 @@ impl Session {
             self.payload_type
         );
         out += &format!(
-            "a=rtpmap:{} L16/{}/{}\r\n",
-            self.payload_type, self.format.rate, self.format.channels
+            "a=rtpmap:{} {}/{}/{}\r\n",
+            self.payload_type,
+            self.format.coding.name(),
+            self.format.rate,
+            self.format.channels
         );
         if let Some(ms) = self.packet_ms {
             out += &format!("a=ptime:{ms}\r\n");
@@ -201,7 +204,9 @@ impl<'a> Media<'a> {
                 Err(name) => other = name,
             }
         }
-        Err(format!("its audio is {other}, and only L16 is read"))
+        Err(format!(
+            "its audio is {other}, and only L8, L16 and L24 are read"
+        ))
     }
 
     /// The format of a payload type, or the name of one that is not read.
@@ -213,28 +218,19 @@ impl<'a> Media<'a> {
         let Some(map) = map else {
             // The two that RFC 3551 table 4 gives a fixed number.
             return match kind {
-                10 => Ok(Format {
-                    rate: 44_100,
-                    channels: 2,
-                }),
-                11 => Ok(Format {
-                    rate: 44_100,
-                    channels: 1,
-                }),
+                10 => Format::new(Coding::L16, 44_100, 2),
+                11 => Format::new(Coding::L16, 44_100, 1),
                 _ => Err(format!("payload type {kind}")),
             };
         };
         let mut parts = map.split('/');
-        if !parts
-            .next()
-            .is_some_and(|name| name.eq_ignore_ascii_case("L16"))
-        {
+        let Some(coding) = parts.next().and_then(|name| name.parse().ok()) else {
             return Err(plain(map));
-        }
+        };
         let rate = parts.next().and_then(|rate| rate.parse().ok());
         let channels = parts.next().map_or(Some(1), |n| n.parse().ok());
         match (rate, channels) {
-            (Some(rate), Some(channels)) => Format::new(rate, channels),
+            (Some(rate), Some(channels)) => Format::new(coding, rate, channels),
             _ => Err(plain(map)),
         }
     }
@@ -253,10 +249,7 @@ mod tests {
             to: Ipv4Addr::new(239, 255, 1, 2),
             port: 5_004,
             payload_type: 96,
-            format: Format {
-                rate: 48_000,
-                channels: 1,
-            },
+            format: Format::new(Coding::L16, 48_000, 1).unwrap(),
             packet_ms: Some(10),
         }
     }
@@ -290,13 +283,7 @@ mod tests {
             (read.to, read.port, read.payload_type),
             (Ipv4Addr::new(239, 1, 1, 2), 5_004, 98)
         );
-        assert_eq!(
-            read.format,
-            Format {
-                rate: 16_000,
-                channels: 2
-            }
-        );
+        assert_eq!(read.format, Format::new(Coding::L16, 16_000, 2).unwrap());
         assert_eq!(
             (read.origin, read.name.as_str()),
             (Ipv4Addr::UNSPECIFIED, "")
@@ -304,10 +291,26 @@ mod tests {
         let fixed = text.replace(" 0 98 11", " 11");
         assert_eq!(
             Session::read(&fixed).unwrap().format,
-            Format {
-                rate: 44_100,
-                channels: 1
-            }
+            Format::new(Coding::L16, 44_100, 1).unwrap()
+        );
+    }
+
+    #[test]
+    fn eight_and_twenty_four_bits_are_named() {
+        for coding in [Coding::L8, Coding::L24] {
+            let one = Session {
+                format: Format::new(coding, 48_000, 2).unwrap(),
+                ..session()
+            };
+            let line = format!("a=rtpmap:96 {}/48000/2\r\n", coding.name());
+            assert!(one.write().contains(&line));
+            assert_eq!(Session::read(&one.write()), Ok(one));
+        }
+        // The example of RFC 3190, which leaves out the one channel.
+        let text = session().write().replace("L16/48000/1", "L24/48000");
+        assert_eq!(
+            Session::read(&text).unwrap().format,
+            Format::new(Coding::L24, 48_000, 1).unwrap()
         );
     }
 
@@ -317,12 +320,12 @@ mod tests {
         let why = |from: &str, to: &str| Session::read(&good.replace(from, to)).unwrap_err();
         assert_eq!(why("v=0", "v=1"), "this is no session description");
         assert_eq!(
-            why("L16/48000/1", "L24/48000/2"),
-            "its audio is L24/48000/2, and only L16 is read"
+            why("L16/48000/1", "L20/48000/2"),
+            "its audio is L20/48000/2, and only L8, L16 and L24 are read"
         );
         assert_eq!(
             why("a=rtpmap:96 L16/48000/1\r\n", ""),
-            "its audio is payload type 96, and only L16 is read"
+            "its audio is payload type 96, and only L8, L16 and L24 are read"
         );
         assert!(why("RTP/AVP", "RTP/SAVP").contains("encrypted"));
         assert!(why("IP4 239.255.1.2/1", "IP6 ff15::1").contains("IP4"));
@@ -330,7 +333,7 @@ mod tests {
         assert!(why("audio 5004", "audio 0").contains("port"));
         assert!(why("audio 5004", "text 5004").contains("no audio"));
         assert!(why("o=- 4000000000 2", "o=-").contains("`o=`"));
-        assert!(why("/48000/", "/0/").contains("only L16"));
+        assert!(why("/48000/", "/0/").contains("only L8"));
     }
 
     #[test]

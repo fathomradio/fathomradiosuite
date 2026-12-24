@@ -22,7 +22,7 @@ fathom-netaudio send --own 192.168.1.30 --to 239.255.1.2:5004 --name "Receiver o
 
 The description is a small text file that tells a receiver everything it must know. Here it is `receive --own ADDRESS --description one.sdp`. With `--announce`, others on the network can find the audio: `fathom-netaudio sessions --own ADDRESS` lists what is announced, and prints the command that receives it. The standard keeps announcements rare, so the first can take 7 minutes. Listing never starts to receive.
 
-The audio is `L16`, 16-bit samples without compression, at any rate from 1000 to 384000 Hz and with up to 8 channels, of which one is taken. A description with another kind of audio says which one it is.
+The audio is `L16`, 16-bit samples without compression, at any rate from 1000 to 384000 Hz and with up to 8 channels, of which one is taken. `--coding L24` receives or sends 24-bit samples, and `--coding L8` 8-bit ones. A description names its coding itself, and one with another kind of audio says which one it is. Compressed kinds such as PCMU and PCMA are not read.
 
 ### Missing packets and clocks
 
@@ -53,10 +53,19 @@ fathom-netaudio tcp-send --at 192.168.1.40:4711
 
 Samples are signed 16-bit numbers with the lowest octet first, or the highest with `--big-endian`. `tcp-send` says which rate the server must expect. A lost connection is made again. What was heard meanwhile is left out.
 
+Some servers connect by themselves. With `--wait`, `--at` is this computer's address, and the program waits there for one server at a time from this computer or a private network:
+
+```sh
+fathom-netaudio tcp-receive --wait --at 192.168.1.30:4711 --rate 48000 --channels 2
+```
+
+The firewall must then let that TCP port in.
+
 ## Standards
 
-RTP is written from RFC 3550 and its audio profile RFC 3551, descriptions from RFC 8866, announcements from RFC 2974 and the groups from RFC 2365. Three things differ or are left out on purpose:
+RTP is written from RFC 3550 and its audio profile RFC 3551, 24-bit audio from RFC 3190, descriptions from RFC 8866, announcements from RFC 2974 and the groups from RFC 2365. Four things differ or are left out on purpose:
 
 - Audio and announcements to a group are sent with a time to live of 1, so no router passes them on. RFC 2974 suggests 255 for announcements.
 - There are no RTCP reports. A sender does not learn who listens.
 - The end of a session is not announced.
+- Treble that a sender raised first (`emphasis`) is not lowered again, so such audio sounds bright.

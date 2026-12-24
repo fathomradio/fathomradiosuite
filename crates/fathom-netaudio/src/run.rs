@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,7 +17,7 @@ use crate::assemble::{Assembler, Counts, Piece};
 use crate::rtp::Packet;
 use crate::sap::{self, Announcement};
 use crate::sdp::Session;
-use crate::{channel_of, net, random, to_16_bit, Format};
+use crate::{channel_of, net, random, to_octets, Coding, Format};
 
 /// Tells the operator something.
 pub type Say<'a> = &'a mut (dyn FnMut(String) + Send);
@@ -29,8 +29,8 @@ const AGAIN: Duration = Duration::from_secs(2);
 /// With nothing heard for this long, say what may be wrong.
 const SILENT: Duration = Duration::from_secs(10);
 const REPORT: Duration = Duration::from_secs(60);
-/// Most samples in one packet: it fits an Ethernet frame unsplit.
-const MOST_SAMPLES: u32 = 700;
+/// Most octets of audio in one packet: it fits an Ethernet frame unsplit.
+const MOST_OCTETS: usize = 1_400;
 /// The first payload type without a fixed meaning.
 pub const PAYLOAD_TYPE: u8 = 96;
 
@@ -286,6 +286,7 @@ pub struct SendTo {
     pub name: String,
     /// Tell the network about it. Only for a group.
     pub announce: bool,
+    pub coding: Coding,
     pub stream: SocketAddr,
 }
 
@@ -318,11 +319,11 @@ impl Sender {
             );
         }
         let client = open_stream(want.stream)?;
-        let format = Format::new(client.agreement().sample_rate, 1)?;
+        let format = Format::new(want.coding, client.agreement().sample_rate, 1)?;
         // The usual 20 ms, or the longest shorter time that fits.
         let ms = [20, 10, 5, 4, 2, 1]
             .into_iter()
-            .find(|ms| format.rate * ms / 1_000 <= MOST_SAMPLES)
+            .find(|ms| (format.rate * ms / 1_000) as usize * format.frame() <= MOST_OCTETS)
             .unwrap_or(1);
         let samples = (format.rate * ms / 1_000).max(1);
         let id = random() >> 1;
@@ -466,7 +467,7 @@ fn send_blocks(
             if i > 0 {
                 thread::sleep(pause);
             }
-            let payload = to_16_bit(&values, true);
+            let payload = to_octets(&values, session.format.coding, true);
             let packet = Packet {
                 payload_type: session.payload_type,
                 marker,
@@ -594,14 +595,74 @@ pub fn sessions(
 /// Plain samples over TCP, without any header.
 #[derive(Debug, Clone)]
 pub struct Tcp {
-    /// The sound server.
+    /// The sound server, or this computer's address when it waits for one.
     pub at: SocketAddrV4,
+    /// Wait until the sound server connects, and do not go to it.
+    pub waits: bool,
     /// The highest octet of a sample comes first.
     pub big: bool,
     pub stream: SocketAddr,
 }
 
+/// The way to a sound server.
+struct Door {
+    at: SocketAddrV4,
+    listener: Option<TcpListener>,
+}
+
+impl Door {
+    fn new(want: &Tcp) -> Result<Self, String> {
+        net::one(*want.at.ip())?;
+        let listener = want
+            .waits
+            .then(|| {
+                let listener = TcpListener::bind(want.at)?;
+                listener.set_nonblocking(true)?;
+                Ok(listener)
+            })
+            .transpose()
+            .map_err(|e: std::io::Error| format!("cannot wait at {}: {e}", want.at))?;
+        Ok(Self {
+            at: want.at,
+            listener,
+        })
+    }
+
+    /// Where a sound server may connect.
+    fn own(&self) -> Option<SocketAddr> {
+        self.listener.as_ref()?.local_addr().ok()
+    }
+
+    /// The connection, or nothing when none came yet. Going to a server takes
+    /// up to `long`. Looking for one that came takes no time.
+    fn open(&self, long: Duration) -> std::io::Result<Option<TcpStream>> {
+        let Some(listener) = &self.listener else {
+            return TcpStream::connect_timeout(&self.at.into(), long).map(Some);
+        };
+        loop {
+            match listener.accept() {
+                Ok((stream, SocketAddr::V4(from))) if net::near(*from.ip()) => {
+                    // Some systems hand on the listener's own way of waiting.
+                    stream.set_nonblocking(false)?;
+                    return Ok(Some(stream));
+                }
+                // Someone from outside a private network is left at the door.
+                Ok(_) => {}
+                Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(None),
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
+fn name_of(stream: &TcpStream, at: SocketAddrV4) -> String {
+    stream
+        .peer_addr()
+        .map_or_else(|_| at.to_string(), |peer| peer.to_string())
+}
+
 pub struct TcpReceiver {
+    door: Door,
     want: Tcp,
     format: Format,
     channel: u16,
@@ -610,9 +671,10 @@ pub struct TcpReceiver {
 
 impl TcpReceiver {
     pub fn bind(want: Tcp, format: Format, channel: u16) -> Result<Self, String> {
-        net::one(*want.at.ip())?;
+        let door = Door::new(&want)?;
         let output = Output::bind(want.stream, format.rate)?;
         Ok(Self {
+            door,
             want,
             format,
             channel,
@@ -625,13 +687,23 @@ impl TcpReceiver {
         self.output.server.local_addr()
     }
 
+    /// Where a sound server may connect, when this waits for one.
+    #[must_use]
+    pub fn own(&self) -> Option<SocketAddr> {
+        self.door.own()
+    }
+
     /// Read until `stop`. A lost connection is made again.
     pub fn run(&mut self, stop: &AtomicBool, say: Say<'_>) {
         let mut told = String::new();
         while !stop.load(Ordering::SeqCst) {
-            let why = match TcpStream::connect_timeout(&self.want.at.into(), CONNECT) {
-                Ok(from) => {
-                    say(format!("Reading {}", self.want.at));
+            let why = match self.door.open(CONNECT) {
+                Ok(None) => {
+                    pause(POLL, stop);
+                    continue;
+                }
+                Ok(Some(from)) => {
+                    say(format!("Reading {}", name_of(&from, self.want.at)));
                     told.clear();
                     self.output.put(Piece::Start);
                     self.read(from, stop)
@@ -643,8 +715,14 @@ impl TcpReceiver {
             }
             if why != told {
                 say(format!(
-                    "No audio from {}: {why}. Trying again",
-                    self.want.at
+                    "No audio {} {}: {why}. {}",
+                    if self.want.waits { "at" } else { "from" },
+                    self.want.at,
+                    if self.want.waits {
+                        "Waiting again"
+                    } else {
+                        "Trying again"
+                    }
                 ));
                 told = why;
             }
@@ -698,7 +776,7 @@ pub fn tcp_send(
     started: impl FnOnce(u32),
     say: Say<'_>,
 ) -> Result<(), String> {
-    net::one(*want.at.ip())?;
+    let door = Door::new(want)?;
     let mut client = open_stream(want.stream)?;
     started(client.agreement().sample_rate);
     let over = AtomicBool::new(false);
@@ -713,12 +791,13 @@ pub fn tcp_send(
                 Ok(None) => break Ok(()),
                 Err(e) => break Err(e),
             };
-            if to.is_none() && tried.is_none_or(|at| at.elapsed() >= AGAIN) {
+            if to.is_none() && (want.waits || tried.is_none_or(|at| at.elapsed() >= AGAIN)) {
                 tried = Some(Instant::now());
-                match TcpStream::connect_timeout(&want.at.into(), Duration::from_secs(1)) {
-                    Ok(new) => {
+                match door.open(Duration::from_secs(1)) {
+                    Ok(None) => {}
+                    Ok(Some(new)) => {
                         let _ = new.set_write_timeout(Some(CONNECT));
-                        say(format!("Sending to {}", want.at));
+                        say(format!("Sending to {}", name_of(&new, want.at)));
                         told.clear();
                         to = Some(new);
                     }
@@ -727,10 +806,14 @@ pub fn tcp_send(
             }
             if let Some(Err(e)) = to
                 .as_mut()
-                .map(|to| to.write_all(&to_16_bit(&block.values, want.big)))
+                .map(|to| to.write_all(&to_octets(&block.values, Coding::L16, want.big)))
             {
                 to = None;
-                tell_once(&mut told, e.to_string(), want.at, say);
+                if want.waits {
+                    say(format!("The sound server left: {e}. Waiting again"));
+                } else {
+                    tell_once(&mut told, e.to_string(), want.at, say);
+                }
             }
         };
         over.store(true, Ordering::SeqCst);
