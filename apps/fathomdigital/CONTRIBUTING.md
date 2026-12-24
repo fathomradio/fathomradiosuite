@@ -105,7 +105,7 @@ cargo test --workspace
 cargo deny check
 ```
 
-The page needs Node 24. The shell in `src-tauri/` is a separate Cargo workspace. On Linux it needs the WebKitGTK headers: `sudo apt-get install libwebkit2gtk-4.1-dev`.
+The page needs Node 24. The shell in `src-tauri/` is a separate Cargo workspace. On Linux it needs the WebKitGTK headers: `sudo apt-get install libwebkit2gtk-4.1-dev libssl-dev`.
 
 ```bash
 npm run foundation   # checks out the pinned shared UI into .foundation
