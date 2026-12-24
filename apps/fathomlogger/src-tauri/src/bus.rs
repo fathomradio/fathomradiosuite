@@ -1753,6 +1753,7 @@ mod tests {
         };
         SuiteEvent::Diagnostics {
             report: Box::new(StationReport {
+                extras: None,
                 api: ApiVersion::CURRENT,
                 version: "0".into(),
                 uptime_ms: 0,

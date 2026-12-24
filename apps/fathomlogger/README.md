@@ -709,7 +709,9 @@ in UTC, and which came from GPS. It stays on this computer.
 
 A station started with `--gps DEVICE --gps-grid` also says which grid square it is in.
 When that is not the one in your profile, FathomLogger asks: **Use FN32ab** puts it in
-the profile, so that new contacts are logged from there, and **Keep** leaves it. Your
+the profile, so that new contacts are logged from there, and **Keep** leaves it. When
+your callsign and grid are kept on the [station](https://github.com/fathomradio/fathom)
+panel, the profile offers them with one button, too. Your
 profile never changes by itself, and the square is sent to nobody until you use it.
 Then it goes with your contacts like any grid in the profile.
 

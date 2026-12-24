@@ -1,5 +1,5 @@
 import { applyTheme, readTheme, THEMES, type ThemeName } from "@fathom/theme"
-import { Button, cn, RadioPicker, UpdatePanel } from "@fathom/ui"
+import { Button, cn, RadioPicker, StationOffer, UpdatePanel } from "@fathom/ui"
 import { ALL_COUNT, countedText, PLACES, readCounted, saveCounted, type PlaceFrom } from "./counted.ts"
 import { inOrder, readLayout, saveLayout, type Layout, type SortBy } from "./columns.ts"
 import { gridTime, noteGrid, readGrids } from "./gridlog.ts"
@@ -4216,6 +4216,7 @@ function ProfileForm({
           <Button size="sm" type="button" variant="ghost" onClick={() => setEdit({ ...edit, grid: gps })}>Fill in</Button>
         </p>
       )}
+      <StationOffer ask={backend.stationIdentity} own={{ call: edit.call ?? "", grid: edit.grid ?? "" }} onUse={({ call, grid }) => setEdit({ ...edit, ...(call && { call }), ...(grid && { grid }) })} />
       <GridRecord grid={profile?.grid ?? ""} />
       <fieldset className="flex flex-wrap items-center gap-3 text-sm">
         <legend className="mb-1 text-xs text-muted">Operating from</legend>

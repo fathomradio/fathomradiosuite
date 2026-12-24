@@ -1166,6 +1166,7 @@ function previewScreens() {
       return { chosen: null, radios: [], problem: null }
     },
     async radiosChoose() {},
+    stationIdentity: async () => ({ call: "N0CALL", grid: "FN31pr", height_m: 120 }),
     async screensStart(address: string) {
       const own = address.startsWith("127.")
       view = { address: `${own ? "http" : "https"}://${address}/`, fingerprint: own ? null : "9F2C 41B7 0D3E 88A1 5C60 F7D2 1E94 B38A", problem: null, invitation: null, asking: [], screens: [] }

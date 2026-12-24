@@ -325,6 +325,19 @@ fn radios_look(radio: State<'_, Arc<ChosenRadio>>) -> fathomlogger_ipc::RadioCho
     radio.look()
 }
 
+/// The callsign and grid that the operator wrote on the station panel. None
+/// without a station.
+#[tauri::command(async)]
+fn station_identity(
+    radio: State<'_, Arc<ChosenRadio>>,
+) -> Option<fathomlogger_ipc::StationIdentity> {
+    fathomlogger_ipc::identity_of(
+        radio.station().ok()?,
+        fathomlogger_ipc::SuitePeer::FathomLogger,
+    )
+    .ok()?
+}
+
 /// Use this radio from now on, or the usual station.
 #[tauri::command(async)]
 fn radios_choose(radio: State<'_, Arc<ChosenRadio>>, name: Option<String>) -> Result<(), String> {
@@ -2073,6 +2086,7 @@ fn main() {
             live_join,
             live_leave,
             radios_look,
+            station_identity,
             radios_choose,
             screens_start,
             screens_stop,
