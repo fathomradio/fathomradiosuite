@@ -6,6 +6,36 @@ Extend the [mode plan](modes-roadmap.md) with operator workflows, test signals, 
 
 These are acceptance requirements. Check a row only after all listed behaviors and its applicable compatibility cases in the suite tracker pass. Record a test, supported platforms and any remaining limits in the tracking issue. A simulation alone cannot establish live service or hardware support.
 
+## Where the open rows stand
+
+Sorted on 2026-12-24. The rows below have the details.
+
+| State | Rows | Count |
+| --- | --- | ---: |
+| Done | D007, D013 | 2 |
+| Built, waits for a check with real equipment or services ([#57](https://github.com/fathomradio/fathomdigital/issues/57)) | D001, D002, D003, D004, D005, D006, D012, D015, D016, D017, D018, D019, D025, D026, D027, D028, D030, D033, D034, D035, D037, D040, D041, D042, D043, D044, D045, D046, D048, D049, D050, D055, D056 | 33 |
+| To build | D009, D036, D051, D010, D011, D014, D029, D031, D052, D054 | 10 |
+| Waits for a document, data, a license or a decision | D008, D020, D021, D022, D023, D024, D032, D047, D053 | 9 |
+| Decided against for now | D038, D039 | 2 |
+
+**To build**
+
+- D009, D036, D051: the hardware gain of a sound card, power and keying method, and a VFO for each mode.
+- D010, D011: a scope of the band.
+- D014: sharing calls found in other text.
+- D029, D031: wide 9600 baud reception and satellite telemetry that is not AX.25. D031 needs its formats looked up first.
+- D052: early and assumed decodes away from the chosen place.
+- D054: callsign lookup for a card, answered by FathomLogger.
+
+**Waits for a document**
+
+- D008, D020, D021, D022, D023, D024, D032: published descriptions of RSID, WSPR, DominoEX, THOR, Hell, MFSK, Olivia, Contestia and SSDV.
+- D047, D053: a decision whether recordings of passes by FathomSatellite are enough.
+
+**Decided against for now**
+
+- D038, D039: slow-scan pictures that repeat by themselves.
+
 ## External decoders and local sessions
 
 - [ ] **D001** Accept multiple named decoder sessions via UDP, including configured multicast through the gateway. Track heartbeat, band, mode, decode status and missing message types per source. Progress: this is the station's work. It takes several named decoder programs on its UDP port, and the logger and the station panel show each with its dial, mode, state and when it was last heard. It can listen to a decoder program's multicast group on this computer. Open: real programs.

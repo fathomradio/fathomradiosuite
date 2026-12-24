@@ -1,8 +1,17 @@
 # FathomDigital roadmap
 
+## Where things stand
+
+On 2026-12-24.
+
+- **To build:** the rows under *To build* in the [checklist](operating-coverage.md#where-the-open-rows-stand), and more modes ([#16](https://github.com/fathomradio/fathomdigital/issues/16)). ALE 2G receiving is begun and not merged.
+- **Waits for a published description:** Olivia, Contestia, WSPR, MFSK, DominoEX, THOR, MT63, Hell, SSDV, RSID, Winlink B2F and the amateur parameters of HamDRM.
+- **Decided against for now:** slow-scan pictures that repeat by themselves.
+- **Needs equipment:** [#57](https://github.com/fathomradio/fathomdigital/issues/57).
+
 ## FathomPacket and digital operation
 
-Follow [the implementation issue](https://github.com/fathomradio/fathomdigital/issues/16), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite integration plan](https://github.com/fathomradio/fathom/issues/26). These features are planned.
+Follow [the implementation issue](https://github.com/fathomradio/fathomdigital/issues/16), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite integration plan](https://github.com/fathomradio/fathom/issues/26). Most of it is built and tested with made-up signals.
 
 1. **Finish a complete contact.** Follow the [mode plan](modes-roadmap.md) for FT8, FT4, PSK31, RTTY, keyboard messaging and SSTV. Start receive-only with recorded signals. Show clock quality and require approval for scheduled exchanges. Cancel stale sends after a retune or reconnect. Send a completed exchange to Logger with a stable ID and retain it locally until acknowledged. Log storage and ADIF stay with the logger repository.
 2. **Build FathomPacket inside Digital.** Start with receive-only AX.25 frames from a compatible KISS TNC. Decode APRS positions, messages and status. Render reports on FathomMap with source, precision and age. Keep unknown positions in the station list. Add an offline inbox and outbox with separate queued, sent, acknowledged, expired and failed states.
@@ -21,7 +30,7 @@ The [modes roadmap](modes-roadmap.md#decided-additions) lists what was decided o
 
 Track the [digital operating acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 56 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.
 
-The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. These are planned outcomes. Each wave links to its acceptance checklist.
+The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. Waves 4 and 6 are finished. Each wave links to its acceptance checklist.
 
 Track [foundation adoption](https://github.com/fathomradio/fathomdigital/issues/5). The [modes roadmap](modes-roadmap.md) retains codec order and golden-vector requirements.
 
