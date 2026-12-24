@@ -26,23 +26,13 @@ Follow [the implementation issue](https://github.com/fathomradio/fathomdigital/i
 
 The [modes roadmap](modes-roadmap.md#decided-additions) lists what was decided on 2026-12-22 and what is done.
 
-## Suite milestones
+## Suite
 
 Track the [digital operating acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 56 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.
 
-The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. Waves 4 and 6 are finished. Each wave links to its acceptance checklist.
+The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) has the state of each area and links to its issue.
 
 Track [foundation adoption](https://github.com/fathomradio/fathomdigital/issues/5). The [modes roadmap](modes-roadmap.md) retains codec order and golden-vector requirements.
-
-| Wave | FathomDigital deliverable |
-| --- | --- |
-| [4 · Adopt the shared foundation across all four apps](https://github.com/fathomradio/fathom/issues/10) | Reuse shared audio, rig, DSP, FEC, callsigns and UI. Preserve hard-bit validation, golden vectors and the modem host interface. |
-| [5 · Validate station ownership, passive receive and Pi 5 performance](https://github.com/fathomradio/fathom/issues/7) | Replay weak signals and audio disconnects. Measure decode latency, CPU and missed cycles on the Pi. |
-| [6 · Unify station configuration, discovery and diagnostics](https://github.com/fathomradio/fathom/issues/11) | Show GPS or system clock offset, source age and selected radio. Warn before time-sensitive operation when clock quality is unknown. |
-| [7 · Make multi-operator logging durable across computers](https://github.com/fathomradio/fathom/issues/12) | Attach a stable contact ID, position and UTC to completed digital exchanges. Test delayed delivery across an operator change. |
-| [8 · Deliver POTA Field Mode and disaster recovery](https://github.com/fathomradio/fathom/issues/13) | Keep local messaging available offline. Distinguish queued messages from acknowledged delivery. |
-| [9 · Coordinate voice, contests and multiple transmitters](https://github.com/fathomradio/fathom/issues/14) | Request transmit leases for timed exchanges. Cancel stale transmissions after a band or operator change. |
-| [10 · Ship remote access, mobile operation and unified releases](https://github.com/fathomradio/fathom/issues/15) | Test permission-scoped remote status, offline installation and compatible modem versions. |
 
 ### Field and remote access
 
