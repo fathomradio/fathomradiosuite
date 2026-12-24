@@ -132,20 +132,7 @@ pub fn bench_rows() -> Vec<BenchRow> {
             false,
             false,
         ),
-        run_calls(
-            "hand",
-            "straight key, 0.22 jitter, +8 dB",
-            rate,
-            seconds,
-            |call: &str, _: usize| {
-                let mut hand = one(&format!("CQ DE {call} K"), 1100.0, 16.0, 8.0, rate);
-                hand[0].fist = Fist::Straight;
-                hand[0].jitter = 0.22;
-                hand
-            },
-            false,
-            false,
-        ),
+        hand_row(rate, 14.0),
         qsb_row(rate, 14.0),
         run_calls(
             "qrn",
@@ -359,6 +346,29 @@ fn run_calls(
         tally.add(&plants(&stations), &analysis, &prior);
     }
     tally.row(name, detail)
+}
+
+/// A straight key over four calls and four hands, so the score does not hang
+/// on one slip of one hand. The clip is long enough for the whole message.
+fn hand_row(rate: u32, seconds: f32) -> BenchRow {
+    let mut tally = Tally::default();
+    for call in CALLS {
+        for hand in 0..4 {
+            let text = format!("CQ DE {call} K");
+            let mut station = machine(&text, 1100.0, 16.0, snr_500(8.0, rate), 3 + 17 * hand);
+            station.fist = Fist::Straight;
+            let stations = [station];
+            let audio = render_audio(&stations, rate, seconds, 0.02, 99 + hand);
+            let opts = AnalyzeOptions {
+                time_utc: Some("1200".into()),
+                dial_khz: 7_000.0,
+                max_channels: 24,
+                ..AnalyzeOptions::default()
+            };
+            tally.add(&plants(&stations), &analyze_audio(&audio, rate, &opts), &[]);
+        }
+    }
+    tally.row("hand", "straight key, 16 WPM, +8 dB; 4 calls x 4 hands")
 }
 
 /// The fading scenario over four calls and four points in the fade cycle,

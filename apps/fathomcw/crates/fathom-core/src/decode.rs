@@ -451,7 +451,8 @@ fn fit_timing(runs: &[(bool, f32)], rate_hz: f32, speed: SpeedRange) -> Option<T
         }
         dit *= 1.07;
     }
-    let mark_split = best_dit * (1.0 + best_ratio) * 0.5;
+    let mark_split =
+        clear_hole(&marks, best_dit, 1.2, 2.6, 1.3).unwrap_or(best_dit * (1.0 + best_ratio) * 0.5);
     // Keep letter gaps out of the element-gap estimate. A straight key's
     // shortest pause between letters can sit near two dits; if that pause is
     // called an element gap, "DE" collapses into one character.
@@ -463,6 +464,8 @@ fn fit_timing(runs: &[(bool, f32)], rate_hz: f32, speed: SpeedRange) -> Option<T
     short_gaps.sort_unstable_by(f32::total_cmp);
     let clusters = gap_clusters(&spaces, best_dit);
     let element_max = if let Some(split) = clusters.map(|c| c.element_max) {
+        split
+    } else if let Some(split) = clear_hole(&spaces, best_dit, 1.2, 2.4, 1.35) {
         split
     } else if short_gaps.len() >= 3 {
         let p90 = short_gaps[(short_gaps.len() * 9) / 10];
@@ -641,8 +644,25 @@ fn letter_gap_limit(spaces: &[f32], dit: f32, element_max: f32) -> f32 {
     } else {
         // No separate word-space cluster. A straight key's longest pause is
         // the word space, so stretching the limit past it glues the words.
-        fallback
+        clear_hole(&gaps, dit, 3.8, 6.3, 1.2).unwrap_or(fallback)
     }
+}
+
+/// The middle of the widest hole between two neighbouring gaps, when it lies
+/// between `low` and `high` dits, the gap above it is at least `ratio` times
+/// the one below, and three gaps are shorter. An uneven hand can stretch one
+/// gap in ten well past the others of its kind, and this keeps it with them.
+fn clear_hole(gaps: &[f32], dit: f32, low: f32, high: f32, ratio: f32) -> Option<f32> {
+    let mut gaps: Vec<f32> = gaps.iter().copied().filter(|g| *g > dit * 0.3).collect();
+    gaps.sort_unstable_by(f32::total_cmp);
+    let holes = gaps
+        .windows(2)
+        .skip(2)
+        .map(|w| ((w[0] * w[1]).sqrt(), w[1] / w[0]));
+    holes
+        .filter(|(at, wide)| *at >= dit * low && *at <= dit * high && *wide >= ratio)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(at, _)| at)
 }
 
 /// How long a character lasts at a sending speed, first key-down to last key-up.
@@ -1996,6 +2016,19 @@ fn fit_levels(bins: &[f32]) -> Option<((f32, f32), (f32, f32))> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stretched_gap_stays_with_its_kind_below_a_clear_hole() {
+        // Element gaps of an uneven hand with one of 1.9 dits, then letters.
+        let gaps = [0.8, 1.5, 3.0, 1.1, 1.9, 0.9, 3.4, 1.2, 2.9, 1.0];
+        let split = clear_hole(&gaps, 1.0, 1.2, 2.4, 1.35).unwrap();
+        assert!(split > 1.9 && split < 2.9, "{split}");
+        // Lengths that run into each other have no clear place.
+        let even: Vec<f32> = (0..12).map(|n| 0.8 * 1.12f32.powi(n)).collect();
+        assert_eq!(clear_hole(&even, 1.0, 1.2, 2.4, 1.35), None);
+        // Neither has a single short gap before the first long one.
+        assert_eq!(clear_hole(&[1.0, 3.0, 3.1], 1.0, 1.2, 2.4, 1.35), None);
+    }
 
     #[test]
     fn the_right_keying_fits_a_fading_signal_best() {

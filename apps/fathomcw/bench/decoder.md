@@ -16,13 +16,13 @@ Run `cargo test --release -p fathom-core --lib live_monitor_accuracy -- --ignore
 | Straight key | 3 dB | 0.00% |
 | Straight key | 10 dB | 0.00% |
 | Straight key | 20 dB | 0.00% |
-| Straight key, letters and words at 0.6 of their spacing | 10 dB | 4.41% |
-| Straight key, letters and words at 0.6 of their spacing | 20 dB | 5.88% |
+| Straight key, letters and words at 0.6 of their spacing | 10 dB | 7.35% |
+| Straight key, letters and words at 0.6 of their spacing | 20 dB | 1.47% |
 | Machine with 0.6 Hz fading at 75% depth | 10 dB | 1.47% |
-| Machine with 0.6 Hz fading at 95% depth | 10 dB | 50.00% |
+| Machine with 0.6 Hz fading at 95% depth | 10 dB | 48.53% |
 | Machine with eight static crashes per second | 10 dB | 0.00% |
 
-The straight key uses the generator's variable spacing model, and `Station::spacing` scales its letter and word gaps. Where the letter gaps are compressed, the reader splits element, letter and word gaps from the sender's own gaps instead of fixed multiples of the dit. Before that, the 0.6 spacing cases measured 17.65% and 20.59%, and 4 of 12 seeds copied the call in one batch read against 7 now. At 95% fading depth the carrier spends about a quarter of each cycle more than 14 dB down, and the letters sent then are mostly lost. Wall time divided by audio duration measures throughput, about 2 to 5% of one core here. Measure process CPU separately on the target hardware.
+The straight key uses the generator's variable spacing model, and `Station::spacing` scales its letter and word gaps. Where the letter gaps are compressed, the reader splits element, letter and word gaps from the sender's own gaps instead of fixed multiples of the dit. Before that, the 0.6 spacing cases measured 17.65% and 20.59%, and 4 of 12 seeds copied the call in one batch read against 7 now. Splitting at a clear hole between the lengths, see below, moved them from 4.41% and 5.88% to the values here: two letters worse at 10 dB, three better at 20 dB. At 95% fading depth the carrier spends about a quarter of each cycle more than 14 dB down, and the letters sent then are mostly lost. Wall time divided by audio duration measures throughput, about 2 to 5% of one core here. Measure process CPU separately on the target hardware.
 
 ### Wider streaming sweep
 
@@ -30,25 +30,35 @@ Run `cargo test --release -p fathom-core --lib live_monitor_wide -- --ignored --
 
 | Case | SNR in 500 Hz | CER |
 | --- | ---: | ---: |
-| Machine, 0.3 Hz fading at 75% depth | 10 dB | 11.0% |
+| Machine, 0.3 Hz fading at 75% depth | 10 dB | 8.0% |
 | Machine, 0.6 Hz fading at 75% depth | 10 dB | 3.5% |
 | Machine, 1.0 Hz fading at 75% depth | 10 dB | 8.0% |
 | Machine, 0.6 Hz fading at 90% depth | 10 dB | 33.5% |
 | Straight key, 0.6 Hz fading at 75% depth | 10 dB | 9.0% |
-| Machine, 0.5 Hz fading at 60% depth | 6 dB | 5.0% |
-| Straight key at 0.6 of its spacing | 15 dB | 2.0% |
-| Straight key at 0.7 of its spacing | 8 dB | 5.5% |
-| Straight key | 3 dB | 3.5% |
-| Machine | 0 dB | 7.5% |
-| **All** | | **8.85%** |
+| Machine, 0.5 Hz fading at 60% depth | 6 dB | 6.0% |
+| Straight key at 0.6 of its spacing | 15 dB | 2.5% |
+| Straight key at 0.7 of its spacing | 8 dB | 1.5% |
+| Straight key | 3 dB | 2.0% |
+| Machine | 0 dB | 6.0% |
+| **All** | | **8.00%** |
 
 When several bandwidth looks read the same call, a look whose whole copy another look spells letter for letter gets a small tiebreak bonus (at most 10 points, from the most confident matching look only). Before that tiebreak the sweep measured 18.50% overall, and 14.5% on the 0 dB row.
 
-On a fading signal the letter reader below is tried too, and its copy is preferred. The whole sweep before and after, with three shifts (the choices were made on the first one):
+An uneven hand can stretch one gap in ten well past the others of its kind. Where the sorted lengths have one clear hole between them, dits and dahs, element gaps and letter gaps, and letter gaps and word gaps are now split there, not at a fixed multiple of the dit. The whole sweep:
 
 | `FATHOM_BENCH_SHIFT` | Before | Now |
 | --- | ---: | ---: |
-| 0, the table above | 16.95% | 8.85% |
+| 0, the table above | 8.85% | 8.00% |
+| 303 | 10.15% | 9.85% |
+| 611 | 8.85% | 8.60% |
+
+Over 100 other messages from a straight key, errors fell from 3.9% to 1.0% at 8 dB and from 5.2% to 1.7% at 25 dB.
+
+On a fading signal the letter reader below is tried too, and its copy is preferred. When it was added, the whole sweep before and after, with three shifts (the choices were made on the first one):
+
+| `FATHOM_BENCH_SHIFT` | Before | Now |
+| --- | ---: | ---: |
+| 0 | 16.95% | 8.85% |
 | 303 | 15.85% | 10.15% |
 | 611 | 15.95% | 8.85% |
 
@@ -108,19 +118,21 @@ One station per run unless stated. Each row is run once per call for four calls 
 | weak-15 | -15 dB in 500 Hz | 100% | 100–100% | 0% | 0% | 0% | 0% | — |
 | speed-10 | 10 WPM, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 10.82 s |
 | speed-50 | 50 WPM, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 3.19 s |
-| hand | straight key, 0.22 jitter, +8 dB | 16% | 10–18% | 25% | 0% | 0% | 75% | 9.91 s |
+| hand | straight key, 16 WPM, +8 dB; 4 calls x 4 hands | 0% | 0–0% | 100% | 0% | 0% | 0% | 10.26 s |
 | qsb | 0.4 Hz fade, depth 0.75, +8 dB; 4 calls x 4 fade phases | 12% | 0–41% | 94% | 0% | 0% | 8% | 8.11 s |
 | qrn | +10 dB plus 8 static crashes/s | 0% | 0–0% | 100% | 0% | 0% | 0% | 8.40 s |
 | qrm-70 | two calls 70 Hz apart, +6 dB | 8% | 6–12% | 100% | 0% | 0% | 0% | 7.23 s |
 | chirp | 45 Hz drift and key clicks, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 5.89 s |
-| pileup | six contest exchanges, -4 to +10 dB | 5% | 3–7% | 83% | 0% | 0% | 13% | 7.04 s |
+| pileup | six contest exchanges, -4 to +10 dB | 5% | 3–7% | 83% | 0% | 0% | 17% | 7.04 s |
 | weak-6 | -6 dB, no call list | 35% | 27–45% | 50% | 0% | 0% | 0% | 7.05 s |
 | weak-6-master | -6 dB, the call in the prior | 32% | 20–45% | 75% | 0% | 0% | 0% | 6.84 s |
-| ghosts | one carrier plus nine key-click images | 41% | 40–41% | 100% | 0% | 0% | 0% | 7.56 s |
+| ghosts | one carrier plus nine key-click images | 39% | 33–41% | 100% | 0% | 0% | 0% | 7.55 s |
 
 The **qsb** row is four calls, each sent twice, at four points in the fade cycle (16 runs), so it does not hang on where one call's letters fall in the fade. The troughs sit near -4 dB in 500 Hz, where most of the remaining errors are elements broken by noise. A one-by-one call that a fade carves out of a longer call earns no agreement between looks and needs an extra copy before it is spotted.
 
 A wider sweep (12 calls, three fists, -2 to -8 dB) puts the current floor at about half the calls copied at -4 dB, a quarter at -6 dB, and almost none at -8 dB. The live spot ledger also needs two independent copies before a call is published.
+
+The `hand` row used to show 16% CER and 25% of the calls. Its clip of 10 seconds ended before the message did, so most of that was missing audio. The row now has 14 seconds and four hands for each call. Measured that way, the decoder before the split at a clear hole had 5% CER (0–36%) and 88% of the calls. The same change raised the pileup's false spots before confirming from 13% to 17%. None of them went live.
 
 ## How the decoder reads a carrier
 
