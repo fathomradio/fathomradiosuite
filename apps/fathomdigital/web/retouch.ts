@@ -20,6 +20,19 @@ export const PLAIN: Touch = { light: 0, contrast: 0, auto: false, equal: false, 
 
 export const isPlain = (t: Touch) => (Object.keys(PLAIN) as (keyof Touch)[]).every((k) => t[k] === PLAIN[k])
 
+/** Steps that can be taken back. */
+const STEPS = 50
+
+/** One step more. Moving the same slider further is still the same step. */
+export function touched(steps: Touch[], part: Partial<Touch>): Touch[] {
+  const next = { ...steps.at(-1)!, ...part }
+  const before = steps.at(-2)
+  const [key] = Object.keys(part) as (keyof Touch)[]
+  const slides = Object.keys(part).length === 1 && typeof next[key!] === "number"
+  const same = slides && before && (Object.keys(PLAIN) as (keyof Touch)[]).every((k) => (k === key ? before[k] !== steps.at(-1)![k] : before[k] === steps.at(-1)![k]))
+  return [...(same ? steps.slice(0, -1) : steps), next].slice(-STEPS)
+}
+
 type Pixels = Uint8ClampedArray<ArrayBuffer>
 
 const brightness = (p: Pixels, at: number) => Math.round(0.299 * p[at]! + 0.587 * p[at + 1]! + 0.114 * p[at + 2]!)

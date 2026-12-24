@@ -21,10 +21,11 @@ import { TimePanel } from "./TimePanel.tsx"
 import type { TimeSecond } from "./timesignal.ts"
 import { ChartPanel } from "./ChartPanel.tsx"
 import { FaxPlan } from "./FaxPlan.tsx"
-import { isOpen as isComing, readCharts, saveCharts, takeChart, type Chart } from "./charts.ts"
+import { justOver, toBase64, toPng, type Coming } from "./keep.ts"
+import { chartName, isOpen as isComing, readCharts, toRgba, saveCharts, takeChart, type Chart } from "./charts.ts"
 import { CardPanel } from "./CardPanel.tsx"
 import { PicturePanel } from "./PicturePanel.tsx"
-import { isOpen, readShots, saveShots, takePicture, type Shot } from "./shots.ts"
+import { isOpen, readShots, saveShots, shotName, takePicture, type Shot } from "./shots.ts"
 import { Waterfall, type Feed } from "./Waterfall.tsx"
 import { GUIDES_S, SPEEDS } from "./raster.ts"
 
@@ -116,6 +117,24 @@ export function App({ backend }: { backend: Backend }) {
     written.current = whole
     void saveShots(shots)
   }, [backend, whole, shots])
+  // Each picture and chart that came in goes to the folder once, as it came.
+  const coming = useRef<Coming>({ shots: [], charts: [] })
+  const folder = settings.pictureFolder
+  useEffect(() => {
+    const over = justOver(coming.current, shots, charts)
+    coming.current = over.coming
+    if (!folder) return
+    const keep = async (name: string, rgba: Shot["rgba"], width: number, height: number) => {
+      try {
+        const path = await backend.keepPicture(folder, name, await toBase64(await toPng(rgba, width, height)))
+        setNote(`Saved ${fileName(path)}`)
+      } catch (e) {
+        setProblem(`The picture was not saved to the folder: ${String(e)}`)
+      }
+    }
+    for (const s of over.shots) void keep(shotName(s), s.rgba, s.width, s.height)
+    for (const c of over.charts) void keep(chartName(c), toRgba(c.gray), c.width, c.rows)
+  }, [backend, folder, shots, charts])
   const [mailTo, setMailTo] = useState("")
   const [radio, setRadio] = useState<RadioView | null>(null)
   const dial = useRef<number | null>(null)
@@ -362,10 +381,7 @@ export function App({ backend }: { backend: Backend }) {
     try {
       const path = await backend.pickSave(name)
       if (!path) return
-      const bytes = new Uint8Array(await png.arrayBuffer())
-      let raw = ""
-      for (let n = 0; n < bytes.length; n += 8192) raw += String.fromCharCode(...bytes.subarray(n, n + 8192))
-      await backend.savePicture(path, btoa(raw))
+      await backend.savePicture(path, await toBase64(png))
       setNote(`Saved ${fileName(path)}`)
     } catch (e) {
       setProblem(String(e))
@@ -483,7 +499,7 @@ export function App({ backend }: { backend: Backend }) {
           feed={feed} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} tones={pictures ? tonesOf(shots) : fax ? FAX_TONES : NO_TONES} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
           onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
         />
-        {pictures && !cards && <PicturePanel shots={shots} onSave={savePicture} onDelete={(key) => setShots((all) => all.filter((s) => s.key !== key))} onCards={() => setCards(true)} />}
+        {pictures && !cards && <PicturePanel shots={shots} onSave={savePicture} onLog={backend.draft} onDelete={(key) => setShots((all) => all.filter((s) => s.key !== key))} onCards={() => setCards(true)} />}
         {pictures && cards && (
           <CardPanel
             backend={backend} shots={shots} dialHz={radio?.connected && !radio.stale ? radio.hz : null} progress={progress} now={now} onBack={() => setCards(false)}
@@ -737,6 +753,14 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
     backend.soundDevices().then(setDevices, (e) => setProblem(String(e)))
   }, [backend])
   const row = "flex items-center justify-between gap-2 text-sm"
+  const pickFolder = async () => {
+    try {
+      const pictureFolder = await backend.pickFolder()
+      if (pictureFolder) onSettings({ pictureFolder })
+    } catch (e) {
+      setProblem(String(e))
+    }
+  }
   return (
     <>
       <fieldset className="flex flex-col gap-2 text-sm">
@@ -818,6 +842,10 @@ function SettingsPanel({ backend, settings, onSettings }: { backend: Backend; se
           {RECORD_MIN.map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : m === 60 ? "1 hour" : `${m / 60} hours`}</option>)}
         </select>
       </label>
+      <div className={row}>
+        <label className="flex shrink-0 items-center gap-2"><input type="checkbox" checked={settings.pictureFolder !== null} onChange={(e) => (e.target.checked ? void pickFolder() : onSettings({ pictureFolder: null }))} />Save received pictures and charts</label>
+        {settings.pictureFolder !== null && <Button size="sm" variant="outline" className="min-w-0" title={settings.pictureFolder} onClick={() => void pickFolder()}><span className="truncate">{fileName(settings.pictureFolder)}…</span></Button>}
+      </div>
       <label className={row}>Show up to
         <select className={cn(FIELD, "w-56")} value={settings.topHz} onChange={(e) => onSettings({ topHz: Number(e.target.value) })}>
           <option value={3000}>3000 Hz</option>

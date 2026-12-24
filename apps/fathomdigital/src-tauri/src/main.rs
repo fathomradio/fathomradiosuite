@@ -195,10 +195,26 @@ fn save_picture(path: PathBuf, png: String) -> Result<(), String> {
     if path.extension() != Some("png".as_ref()) {
         return Err("end the name with .png".into());
     }
-    let png = fathomdigital_server::base64::decode(&png)
+    std::fs::write(&path, picture(&png)?).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Write a picture into the folder for received ones, and say where. It never
+/// writes over a file.
+#[tauri::command(async)]
+fn keep_picture(folder: PathBuf, name: String, png: String) -> Result<PathBuf, String> {
+    fathomdigital_server::pictures::keep(&folder, &name, &picture(&png)?)
+}
+
+/// Open a contact in the logger, for the operator to review there.
+#[tauri::command(async)]
+fn draft(contact: fathomdigital_server::draft::Contact) -> Result<(), String> {
+    fathomdigital_server::draft::offer(fathomdigital_server::compose::station_addr(), contact)
+}
+
+fn picture(png: &str) -> Result<Vec<u8>, String> {
+    fathomdigital_server::base64::decode(png)
         .filter(|png| png.starts_with(b"\x89PNG\r\n\x1a\n"))
-        .ok_or("this is no picture")?;
-    std::fs::write(&path, png).map_err(|e| format!("{}: {e}", path.display()))
+        .ok_or_else(|| "this is no picture".into())
 }
 
 #[tauri::command(async)]
@@ -390,6 +406,8 @@ fn main() {
             record,
             save_text,
             save_picture,
+            keep_picture,
+            draft,
             share,
             follow_radio,
             tune,

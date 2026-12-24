@@ -1,4 +1,7 @@
-//! Pictures the operator sends from a window.
+//! Pictures the operator sends from a window, and received ones kept as files.
+
+use std::io::{ErrorKind, Write};
+use std::path::{Path, PathBuf};
 
 use fathomdigital_core::SampleRate;
 use fathomdigital_modes::sstv::{self, Picture, PictureEvent, SstvMode, SstvReceiver};
@@ -69,9 +72,65 @@ pub fn rehearse(mode: &str, rgb: &str) -> Result<String, String> {
         .ok_or_else(|| "it was not received".into())
 }
 
+/// Write a file into a folder that is there, under `name` or, when that is
+/// taken, `name-2` and so on. Nothing is written over.
+///
+/// # Errors
+///
+/// `name` is more than a plain PNG name, or the file cannot be written.
+pub fn keep(folder: &Path, name: &str, png: &[u8]) -> Result<PathBuf, String> {
+    let stem = name
+        .strip_suffix(".png")
+        .filter(|stem| {
+            !stem.is_empty()
+                && stem
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        })
+        .ok_or("this is no name for a picture")?;
+    for number in 1..1_000 {
+        let path = folder.join(match number {
+            1 => name.to_owned(),
+            n => format!("{stem}-{n}.png"),
+        });
+        let failed = |e: std::io::Error| format!("{}: {e}", path.display());
+        match std::fs::File::create_new(&path) {
+            Ok(mut file) => {
+                if let Err(e) = file.write_all(png) {
+                    // Half a picture is not left behind.
+                    let _ = std::fs::remove_file(&path);
+                    return Err(failed(e));
+                }
+                return Ok(path);
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(failed(e)),
+        }
+    }
+    Err(format!("{} has too many of {name}", folder.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kept_picture_never_replaces_a_file_or_leaves_the_folder() {
+        let dir = std::env::temp_dir().join(format!("fathomdigital-keep-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = keep(&dir, "martin-1.png", b"one").unwrap();
+        let second = keep(&dir, "martin-1.png", b"two").unwrap();
+        assert_eq!(second, dir.join("martin-1-2.png"));
+        assert_eq!(std::fs::read(&first).unwrap(), b"one");
+        assert_eq!(std::fs::read(&second).unwrap(), b"two");
+        for bad in [
+            "../a.png", "a/b.png", ".png", "a.txt", "a\\b.png", "c:a.png",
+        ] {
+            assert!(keep(&dir, bad, b"x").is_err(), "{bad}");
+        }
+        assert!(keep(&dir.join("gone"), "a.png", b"x").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_rehearsal_gives_the_picture_back_with_noise() {

@@ -138,6 +138,8 @@ export function preview(): Backend {
     },
     async saveText() {},
     async savePicture() {},
+    async draft() {},
+    keepPicture: async (folder, name) => `${folder}/${name}`,
     async record(path) {
       if (!path) {
         hear({ type: "recorded", path: taping?.path ?? "", why: null })
@@ -265,6 +267,7 @@ export function preview(): Backend {
       show({ ...view })
     },
     pickFile: async () => "/preview/log.adi",
+    pickFolder: async () => "/preview/pictures",
     pickSave: async (name) => `/preview/${name}`,
     onHeard: async (to) => {
       hear = to

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { Button, cn } from "@fathom/ui"
 
+import type { Contact } from "./api.ts"
 import { FIELD } from "./Layer.tsx"
-import { isPlain, PLAIN, retouch, type Touch } from "./retouch.ts"
-import { about, isOpen, isWhole, KEEP, nextTo, shotName, type Shot } from "./shots.ts"
+import { toPng } from "./keep.ts"
+import { isPlain, PLAIN, retouch, touched, type Touch } from "./retouch.ts"
+import { about, isOpen, isWhole, KEEP, nextTo, shotName, utcMinute, type Shot } from "./shots.ts"
 
 /** A picture on a canvas of its own size. Its style says how large it looks. */
 function Canvas({ shot, rgba, className, label }: { shot: Shot; rgba: Shot["rgba"]; className: string; label: string }) {
@@ -14,33 +16,60 @@ function Canvas({ shot, rgba, className, label }: { shot: Shot; rgba: Shot["rgba
   return <canvas ref={canvas} width={shot.width} height={shot.height} role="img" aria-label={label} className={className} />
 }
 
-async function png(shot: Shot, rgba: Shot["rgba"]): Promise<Blob> {
-  const canvas = document.createElement("canvas")
-  canvas.width = shot.width
-  canvas.height = shot.height
-  canvas.getContext("2d")!.putImageData(new ImageData(rgba, shot.width, shot.height), 0, 0)
-  return new Promise((done, fail) => canvas.toBlob((blob) => (blob ? done(blob) : fail(Error("The picture could not be made"))), "image/png"))
+/** A contact with the time of the picture, not that of the logging. */
+function LogForm({ shot, onLog, onDone }: { shot: Shot; onLog: (contact: Contact) => Promise<void>; onDone: (text: string) => void }) {
+  const [call, setCall] = useState("")
+  const [mhz, setMhz] = useState(shot.dialHz === null ? "" : (shot.dialHz / 1e6).toFixed(3))
+  const [why, setWhy] = useState("")
+  const hz = Math.round(Number(mhz.replace(",", ".")) * 1e6)
+  const send = async () => {
+    try {
+      await onLog({ call, hz, mode: "SSTV", utcMs: shot.atMs, note: `Picture in ${shot.name}` })
+      onDone("Opened in FathomLogger")
+    } catch (e) {
+      setWhy(`Not opened: ${String(e)}`)
+    }
+  }
+  return (
+    <form aria-label="Log this contact" className="flex flex-wrap items-center gap-2 border-t border-line pt-2" onSubmit={(e) => {
+      e.preventDefault()
+      void send()
+    }}>
+      <input autoFocus aria-label="Callsign" placeholder="Call" maxLength={20} className={cn(FIELD, "h-7 w-24 font-mono uppercase")} value={call} onChange={(e) => setCall(e.target.value)} />
+      <label className="flex items-center gap-1"><input aria-label="Frequency in MHz" inputMode="decimal" maxLength={12} className={cn(FIELD, "h-7 w-24 font-mono")} value={mhz} onChange={(e) => setMhz(e.target.value)} />MHz</label>
+      <span>{utcMinute(shot.atMs)} UTC</span>
+      <Button type="submit" size="sm" variant="outline" disabled={!call.trim() || !(hz > 0)}>Open in FathomLogger</Button>
+      <p role="status" className="basis-full text-muted">{why || "You check and save it there."}</p>
+    </form>
+  )
 }
 
 /** The picture that is coming in, or one of the newest that did. */
-export function PicturePanel({ shots, onSave, onDelete, onCards }: {
+export function PicturePanel({ shots, onSave, onLog, onDelete, onCards }: {
   /** Oldest first. */
   shots: Shot[]
   onSave: (name: string, png: Blob) => void
+  /** Open a contact in the logger. Fails with why it could not. */
+  onLog: (contact: Contact) => Promise<void>
   onDelete: (key: number) => void
   onCards: () => void
 }) {
   /** Null follows the newest. */
   const [picked, setPicked] = useState<number | null>(null)
-  const [touch, setTouch] = useState<Touch>(PLAIN)
+  const [touches, setTouches] = useState<Touch[]>([PLAIN])
+  const touch = touches.at(-1)!
   const [original, setOriginal] = useState(false)
   const [said, setSaid] = useState("")
   const shown = shots.find((s) => s.key === picked) ?? shots.at(-1)
   const key = shown?.key
-  useEffect(() => setSaid(""), [key])
+  const [logging, setLogging] = useState(false)
+  useEffect(() => {
+    setSaid("")
+    setLogging(false)
+  }, [key])
   const change = (part: Partial<Touch>) => {
     setOriginal(false)
-    setTouch((old) => ({ ...old, ...part }))
+    setTouches((old) => touched(old, part))
   }
   // A picture that is coming in is shown as it comes: touching it up each time a row is added is too slow for the largest ones.
   const plain = !shown || original || isOpen(shown)
@@ -65,7 +94,7 @@ export function PicturePanel({ shots, onSave, onDelete, onCards }: {
   }
   const copy = async () => {
     try {
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": png(shown, rgba) })])
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": toPng(rgba, shown.width, shown.height) })])
       setSaid("Copied")
     } catch {
       setSaid("Could not copy")
@@ -86,16 +115,21 @@ export function PicturePanel({ shots, onSave, onDelete, onCards }: {
       <Canvas shot={shown} rgba={rgba} label={about(shown)} className="block h-auto w-full bg-black" />
       <p className="flex items-center justify-between gap-2"><span>{about(shown)}</span>{Math.abs(shown.offHz) >= 20 && <span className="shrink-0 text-muted">{Math.round(Math.abs(shown.offHz))} Hz {shown.offHz > 0 ? "high" : "low"}</span>}</p>
       <div className="flex flex-wrap items-center gap-1">
-        <Button size="sm" variant="outline" disabled={isOpen(shown)} onClick={() => png(shown, rgba).then((blob) => onSave(shotName(shown), blob), () => setSaid("Could not save"))}>Save…</Button>
+        <Button size="sm" variant="outline" disabled={isOpen(shown)} onClick={() => toPng(rgba, shown.width, shown.height).then((blob) => onSave(shotName(shown), blob), () => setSaid("Could not save"))}>Save…</Button>
         <Button size="sm" variant="ghost" onClick={copy}>Copy</Button>
         <Button size="sm" variant="ghost" disabled={isOpen(shown)} onClick={() => {
           setPicked(null)
           onDelete(shown.key)
         }}>Delete</Button>
+        <Button size="sm" variant="ghost" disabled={isOpen(shown) || shown.test} aria-expanded={logging} onClick={() => setLogging((old) => !old)}>Log…</Button>
         <Button size="sm" variant="ghost" onClick={onCards}>Send a picture</Button>
         <span role="status" className="text-muted">{said}</span>
         {picked !== null && shots.at(-1) !== shown && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setPicked(null)}>{isOpen(shots.at(-1)!) ? "Show the one coming in" : "Show the newest"}</Button>}
       </div>
+      {logging && <LogForm key={shown.key} shot={shown} onLog={onLog} onDone={(text) => {
+        setLogging(false)
+        setSaid(text)
+      }} />}
       <div role="toolbar" aria-label="Pictures kept" className="grid grid-cols-6 gap-1" onKeyDown={move}>
         {shots.map((s) => (
           <button key={s.key} type="button" data-key={s.key} tabIndex={s === shown ? 0 : -1} aria-pressed={s === shown} aria-label={about(s)} title={about(s)}
@@ -116,10 +150,14 @@ export function PicturePanel({ shots, onSave, onDelete, onCards }: {
           {tick("Remove specks", touch.noise, (noise) => change({ noise }))}
           {tick("Invert", touch.invert, (invert) => change({ invert }))}
         </div>
-        {!isPlain(touch) && (
-          <div className="flex items-center gap-2">
-            <button type="button" aria-pressed={original} className={cn(FIELD, "h-7")} onClick={() => setOriginal((old) => !old)}>{original ? "Showing the original" : "Show the original"}</button>
-            <Button size="sm" variant="ghost" onClick={() => setTouch(PLAIN)}>Reset</Button>
+        {(touches.length > 1 || !isPlain(touch)) && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="ghost" disabled={touches.length < 2} onClick={() => {
+              setOriginal(false)
+              setTouches((old) => old.slice(0, -1))
+            }}>Undo</Button>
+            <button type="button" aria-pressed={original} disabled={isPlain(touch)} className={cn(FIELD, "h-7")} onClick={() => setOriginal((old) => !old)}>{original ? "Showing the original" : "Show the original"}</button>
+            <Button size="sm" variant="ghost" disabled={isPlain(touch)} onClick={() => change(PLAIN)}>Reset</Button>
             <span className="text-muted">Save and Copy take what is shown.</span>
           </div>
         )}

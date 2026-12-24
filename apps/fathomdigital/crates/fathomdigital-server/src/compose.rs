@@ -372,6 +372,10 @@ mod tests {
             panic!("not started");
         };
         assert!((36.0..39.0).contains(&seconds), "{seconds}");
+        // `Started` comes just before the key.
+        while !fake.is_keyed() {
+            thread::sleep(Duration::from_millis(5));
+        }
         sender.stop();
         assert!(matches!(
             next(&news),

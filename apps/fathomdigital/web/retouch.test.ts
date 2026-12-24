@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { isPlain, PLAIN, retouch } from "./retouch.ts"
+import { isPlain, PLAIN, retouch, touched, type Touch } from "./retouch.ts"
 
 const gray = (...values: number[]) => new Uint8ClampedArray(values.flatMap((v) => [v, v, v, 255]))
 const seen = (p: Uint8ClampedArray) => [...p].filter((_, n) => n % 4 === 0)
@@ -37,4 +37,12 @@ test("a speck goes, an edge is softened or sharpened", () => {
   const soft = seen(retouch(edge, 4, 1, 1, { ...PLAIN, sharp: -2 }))
   const hard = seen(retouch(edge, 4, 1, 1, { ...PLAIN, sharp: 1 }))
   assert.ok(soft[1]! > 50 && soft[2]! < 200 && hard[1]! < 50 && hard[2]! > 200)
+})
+
+test("each change is one step back, however far a slider moved", () => {
+  let steps: Touch[] = [PLAIN]
+  for (const part of [{ light: 1 }, { light: 9 }, { light: 20 }, { invert: true }, { light: 25 }, { light: 30 }, PLAIN]) steps = touched(steps, part)
+  assert.deepEqual(steps.map((s) => [s.light, s.invert]), [[0, false], [20, false], [20, true], [30, true], [0, false]])
+  for (let n = 0; n < 200; n++) steps = touched(steps, { invert: n % 2 === 0 })
+  assert.equal(steps.length, 50)
 })

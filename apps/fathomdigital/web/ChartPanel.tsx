@@ -3,6 +3,7 @@ import { Button, cn } from "@fathom/ui"
 
 import { about, AS_IT_CAME, chartName, fitted, isAsItCame, isOpen, KEEP, toRgba, type Chart, type Fit, type Image } from "./charts.ts"
 import { FIELD } from "./Layer.tsx"
+import { toPng } from "./keep.ts"
 import { nextTo } from "./shots.ts"
 
 function draw(canvas: HTMLCanvasElement, image: Image) {
@@ -28,11 +29,7 @@ function Small({ chart }: { chart: Chart }) {
   return <canvas ref={canvas} aria-hidden className="h-full w-full object-cover object-top" />
 }
 
-async function png(image: Image): Promise<Blob> {
-  const canvas = document.createElement("canvas")
-  draw(canvas, image)
-  return new Promise((done, fail) => canvas.toBlob((blob) => (blob ? done(blob) : fail(Error("The chart could not be made"))), "image/png"))
-}
+const png = (image: Image) => toPng(toRgba(image.gray), image.width, image.height)
 
 /** Prints the chart alone, with one line about it. */
 function print(image: Image, text: string) {

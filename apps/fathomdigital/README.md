@@ -148,7 +148,11 @@ cargo run -p fathomdigital-cli -- picture test.wav --mode robot-36
 
 `picture` makes a WAV file of a test picture, or of a PNG named after it. It opens no radio, and FathomDigital cannot send pictures yet.
 
-In the window, choose **SSTV**. A picture is painted as it comes, and the newest twelve are kept. Lightness, contrast, sharpness, specks and inversion change only what is shown, saved and copied. The picture that came stays as it was.
+In the window, choose **SSTV**. A picture is painted as it comes, and the newest twelve are kept. Lightness, contrast, sharpness, specks and inversion change only what is shown, saved and copied. The picture that came stays as it was, and **Undo** takes back one change at a time.
+
+Turn on **Save received pictures and charts** in Settings to have each one written to a folder of your choice when it is over, as it came and named with its time. No file is written over. Test signals are left out.
+
+**Log…** opens a contact in FathomLogger with the picture's own time and the frequency the radio was on. You check and save it there. It needs a Fathom Station with FathomLogger connected.
 
 **Send a picture** opens cards for a CQ, a reply, a report and a 73. A card has a colour or an image behind it, and text, images and the newest received picture on it. Fields such as `{call}` and `{report}` are filled in, and empty ones are left out. **Try it** shows how the picture comes out of a weak signal, without sending. **Send picture** keys the radio once, for this one picture, and **Stop sending** or Escape ends it at once. **Tune tone** sends 1900 Hz for less than 30 seconds.
 

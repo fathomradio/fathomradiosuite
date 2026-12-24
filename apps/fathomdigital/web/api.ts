@@ -176,6 +176,14 @@ export type RadioView = {
   why: string | null
 }
 
+export interface Contact {
+  call: string
+  hz: number
+  mode: string
+  utcMs: number
+  note: string
+}
+
 export interface Backend {
   /** The page runs in a browser, with made-up signals and files. */
   preview: boolean
@@ -191,6 +199,10 @@ export interface Backend {
   saveText(path: string, text: string): Promise<void>
   /** Write a PNG, in base64, to a file named by `pickSave`. */
   savePicture(path: string, png: string): Promise<void>
+  /** Write a PNG, in base64, into a folder, under this name or one with a number. Gives the file. */
+  keepPicture(folder: string, name: string, png: string): Promise<string>
+  /** Open a contact in FathomLogger, for review there. `utcMs` is when it was. */
+  draft(contact: Contact): Promise<void>
   /** Keys the radio. Only the Send button calls it. */
   send(order: Order): Promise<void>
   stopSending(): Promise<void>
@@ -206,6 +218,7 @@ export interface Backend {
   transfers(ask: Ask): Promise<void>
   pickFile(): Promise<string | null>
   pickSave(name: string): Promise<string | null>
+  pickFolder(): Promise<string | null>
   onHeard(hear: (heard: Heard) => void): Promise<() => void>
   /** Give FT8 and FT4 messages to the station of this computer, or stop. */
   share(on: boolean): Promise<void>
@@ -235,6 +248,8 @@ export async function connect(): Promise<Backend> {
     record: (path, longestS) => invoke("record", { path, longestS }),
     saveText: (path, text) => invoke("save_text", { path, text }),
     savePicture: (path, png) => invoke("save_picture", { path, png }),
+    keepPicture: (folder, name, png) => invoke("keep_picture", { folder, name, png }),
+    draft: (contact) => invoke("draft", { contact }),
     send: (order) => invoke("send", { order }),
     stopSending: () => invoke("stop_sending"),
     macros: (change) => invoke("macros", { change }),
@@ -249,6 +264,10 @@ export async function connect(): Promise<Backend> {
       return typeof path === "string" ? path : null
     },
     pickSave: (name) => dialog.save({ defaultPath: name }),
+    async pickFolder() {
+      const path = await dialog.open({ directory: true })
+      return typeof path === "string" ? path : null
+    },
     onHeard: (hear) => listen<Heard>("heard", (e) => hear(e.payload)),
     share: (on) => invoke("share", { on }),
     onSharing: (hear) => listen<string | null>("sharing", (e) => hear(e.payload)),

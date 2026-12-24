@@ -57,6 +57,8 @@ export type Settings = {
   stepHz: number
   /** Longest recording, in minutes. */
   recordMin: number
+  /** Where received pictures and charts are saved by themselves, or null. */
+  pictureFolder: string | null
   /** Give FT8 and FT4 messages and packet positions to the station, which passes them to the logger and the map. */
   share: boolean
   /** The weather charts to tune the radio for, as `NMF 0233`. */
@@ -86,6 +88,7 @@ export const DEFAULTS: Settings = {
   source: "device", device: null, stream: "127.0.0.1:7312", mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, guideS: 0, stepHz: 1,
+  pictureFolder: null,
   recordMin: 60, share: false, faxPicks: [], radio: false, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
   mapMinutes: 60, mapProjection: "mercator", units: "metric",
@@ -201,6 +204,7 @@ export function parseSettings(raw: string | null): Settings {
     guideS: among("guideS", GUIDES_S),
     stepHz: among("stepHz", STEPS_HZ),
     recordMin: RECORD_MIN.includes(v.recordMin as number) ? (v.recordMin as number) : DEFAULTS.recordMin,
+    pictureFolder: typeof v.pictureFolder === "string" && v.pictureFolder ? v.pictureFolder : null,
     share: v.share === true,
     faxPicks: Array.isArray(v.faxPicks) ? [...new Set(v.faxPicks)].filter(isChart) : [],
     radio: v.radio === true,
