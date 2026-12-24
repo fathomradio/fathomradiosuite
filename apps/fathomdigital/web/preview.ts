@@ -139,6 +139,7 @@ export function preview(): Backend {
       })
     },
     async saveText() {},
+    windowPicture: () => Promise.reject(new Error("not in the preview")),
     async savePicture() {},
     async draft() {},
     async showFile() { throw new Error("The preview saves nothing") },

@@ -1,4 +1,4 @@
-import { InternetList, KeyList, Manual, SupportReport, ZOOM_KEYS } from "@fathom/ui"
+import { canPicture, InternetList, KeyList, Manual, PICTURE_KEYS, SupportReport, ZOOM_KEYS } from "@fathom/ui"
 import { articles } from "@fathom/ui/manual"
 import type { ComponentProps } from "react"
 
@@ -19,7 +19,7 @@ export const HelpPanel = ({ report }: { report: Omit<ComponentProps<typeof Suppo
     <Manual articles={MANUAL} storageKey="fathomdigital.help.place" />
     <section>
       <h3 className="mb-2 font-medium">Keys</h3>
-      <KeyList app="FathomDigital" groups={[{ title: "Everywhere", keys: KEYS }, ...(windowZoom ? [{ title: "Window", keys: ZOOM_KEYS }] : [])]} />
+      <KeyList app="FathomDigital" groups={[{ title: "Everywhere", keys: KEYS }, ...(windowZoom ? [{ title: "Window", keys: [...ZOOM_KEYS, ...(canPicture() ? PICTURE_KEYS : [])] }] : [])]} />
     </section>
     <section>
       <h3 className="mb-2 font-medium">What uses the internet</h3>

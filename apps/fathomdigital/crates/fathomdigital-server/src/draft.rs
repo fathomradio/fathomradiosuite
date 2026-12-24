@@ -49,7 +49,7 @@ pub fn offer(at: impl Into<StationAt>, contact: Contact) -> Result<(), String> {
         addr: at.into().now()?,
         peer: SuitePeer::FathomDigital,
         version: env!("CARGO_PKG_VERSION").into(),
-        client: "fathomdigital-draft".into(),
+        client: fathomdigital_core::instance().title("fathomdigital-draft"),
         timeout: ANSWER,
     })
     .map_err(|e| e.to_string())?;
@@ -58,7 +58,7 @@ pub fn offer(at: impl Into<StationAt>, contact: Contact) -> Result<(), String> {
         StationLink::Standalone { reason } => return Err(format!("there is no station: {reason}")),
     };
     let ask = SuiteEvent::DiagnosticsRequest {
-        client: "fathomdigital-draft".into(),
+        client: fathomdigital_core::instance().title("fathomdigital-draft"),
     };
     session.send(&ask).map_err(|e| e.to_string())?;
     let until = Instant::now() + ANSWER;

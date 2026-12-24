@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod hidden;
+mod picture;
 mod updates;
 
 use std::collections::BTreeMap;
@@ -12,6 +13,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use fathom_instance::Instance;
 use fathomdigital_core::forms::GeneralMessage;
 use fathomdigital_core::macros::Macros;
 use fathomdigital_core::store::Store;
@@ -313,6 +315,15 @@ fn picture(png: &str) -> Result<Vec<u8>, String> {
         .ok_or_else(|| "this is no picture".into())
 }
 
+/// What the window shows now, as a PNG. Only this window is in it.
+#[tauri::command]
+async fn window_picture(window: tauri::WebviewWindow) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || picture::of(&window))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(tauri::ipc::Response::new)
+}
+
 /// Go on listening after the window is closed, or not.
 #[tauri::command]
 fn keep_listening(hidden: State<'_, Hidden>, on: bool) {
@@ -324,10 +335,8 @@ fn keep_listening(hidden: State<'_, Hidden>, on: bool) {
 fn hide(window: &tauri::Window) -> bool {
     let app = window.app_handle().clone();
     let hidden = app.state::<Hidden>();
-    let Some(folder) = fathomdigital_core::data_dir() else {
-        return false;
-    };
-    if !hidden.should() || window.hide().is_err() {
+    // Without a claim no other start could bring it back.
+    if !hidden.can_return() || !hidden.should() || window.hide().is_err() {
         return false;
     }
     if !hidden.set(true) {
@@ -346,28 +355,36 @@ fn hide(window: &tauri::Window) -> bool {
             call: String::new(),
         };
         let _ = mail(app.state(), app.state(), none);
-        // Without this file no start could bring it back, so it comes back now.
-        if !matches!(
-            hidden::wait(&folder, || !app.state::<Hidden>().now()),
-            Ok(false)
-        ) {
-            show(&app);
-        }
     });
     true
 }
 
-/// Bring the window back, if it is hidden.
+/// Bring the window to the front, hidden or not.
 fn show(app: &tauri::AppHandle) {
-    if !app.state::<Hidden>().set(false) {
-        return;
-    }
+    let was_hidden = app.state::<Hidden>().set(false);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
-    let _ = app.emit("hidden", false);
+    if was_hidden {
+        let _ = app.emit("hidden", false);
+    }
+}
+
+/// The window that the configuration names. A named instance keeps what its
+/// window stores in its own folder.
+fn open_window(app: &tauri::App) -> tauri::Result<()> {
+    let config = app.config().app.windows[0].clone();
+    let instance = fathomdigital_core::instance();
+    let mut window = tauri::WebviewWindowBuilder::from_config(app, &config)?;
+    if instance.name().is_some() {
+        window = window.title(instance.title(&config.title));
+        if let Some(folder) = fathomdigital_core::data_dir() {
+            window = window.data_directory(folder.join("window"));
+        }
+    }
+    window.build().map(|_| ())
 }
 
 #[tauri::command(async)]
@@ -543,14 +560,37 @@ fn transfers(
 }
 
 fn main() {
-    // An app that listens with its window closed gives it back instead.
-    if fathomdigital_core::data_dir().is_some_and(|folder| hidden::ask(&folder)) {
-        return;
+    let chosen = Instance::from_args(std::env::args().skip(1))
+        .and_then(|(instance, _)| fathomdigital_core::be_instance(instance));
+    if let Err(why) = chosen {
+        eprintln!("fathomdigital: {why}");
+        std::process::exit(2);
     }
+    let instance = fathomdigital_core::instance();
+    // One that runs already shows its window instead.
+    let only = match fathomdigital_core::data_dir()
+        .map(|folder| hidden::first(instance, &folder))
+        .transpose()
+    {
+        Ok(Some(None)) => return,
+        Ok(only) => only.flatten(),
+        Err(why) => {
+            eprintln!("fathomdigital: {why}");
+            None
+        }
+    };
+    let states = match instance.name() {
+        Some(name) => format!(".window-state-{}.json", name.to_lowercase()),
+        None => tauri_plugin_window_state::DEFAULT_FILENAME.into(),
+    };
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_filename(states)
+                .build(),
+        )
         .manage(Ears::default())
         .manage(Sharing::default())
         .manage(Mouth::default())
@@ -564,6 +604,12 @@ fn main() {
             }
         })
         .setup(|app| {
+            open_window(app)?;
+            if let Some(only) = only {
+                app.state::<Hidden>().returns();
+                let app = app.handle().clone();
+                hidden::answer(only, move || show(&app));
+            }
             let radio = Arc::new(chosen_radio(
                 fathomdigital_core::data_dir().map(|dir| dir.join("radio.json")),
             ));
@@ -634,6 +680,7 @@ fn main() {
             show_file,
             draft,
             share,
+            window_picture,
             follow_radio,
             tune,
             transfers,

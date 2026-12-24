@@ -149,7 +149,7 @@ fn pass_on(station: &StationAt, queue: &VecDeque<ActivityNotice>) -> bool {
         addr,
         peer: SuitePeer::FathomDigital,
         version: env!("CARGO_PKG_VERSION").into(),
-        client: "fathomdigital-files".into(),
+        client: fathomdigital_core::instance().title("fathomdigital-files"),
         timeout: ANSWER,
     };
     let Ok(StationLink::Live(mut session)) = open(&options) else {

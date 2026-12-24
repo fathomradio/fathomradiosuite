@@ -96,7 +96,7 @@ impl Sharer {
 fn connect(at: impl Into<StationAt>) -> Result<Session, String> {
     let who = Identity::new(
         SuitePeer::FathomDigital,
-        "fathomdigital-decodes",
+        fathomdigital_core::instance().title("fathomdigital-decodes"),
         env!("CARGO_PKG_VERSION"),
     );
     match fathom_client::connect(at, &who).map_err(|e| e.to_string())? {
@@ -210,7 +210,8 @@ fn run(at: &StationAt, news: &Receiver<News>, mut say: impl FnMut(Option<String>
                     None => radio.dial(start_ms),
                 };
                 let state = DecoderState {
-                    program: SuitePeer::FathomDigital.as_str().into(),
+                    program: fathomdigital_core::instance()
+                        .title(SuitePeer::FathomDigital.as_str()),
                     dial_hz,
                     mode: mode.id().to_uppercase(),
                     period_s: mode.period_ms().div_ceil(1_000),
@@ -250,6 +251,7 @@ fn notice(message: &Message, mode: FtMode, start_ms: i64, dial_hz: u64) -> Decod
     DecodeNotice {
         event_id: new_event_id(),
         utc_ms: start_ms,
+        program: fathomdigital_core::instance().title(SuitePeer::FathomDigital.as_str()),
         message: text.clone(),
         mode: mode.id().to_uppercase(),
         freq_hz: match dial_hz {

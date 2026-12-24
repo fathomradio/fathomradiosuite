@@ -8,6 +8,7 @@ description = "Shared types, mode traits, and waterfall frames for FathomDigital
 readme = "../../README.md"
 
 [dependencies]
+fathom-instance = { workspace = true }
 serde = { workspace = true }
 serde_json = "1"
 thiserror = { workspace = true }

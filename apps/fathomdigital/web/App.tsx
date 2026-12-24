@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react"
-import { Button, cn, UpdatePanel, useZoom, ZoomControl, type Zoom } from "@fathom/ui"
+import { Button, canPicture, cn, UpdatePanel, useWindowPicture, useZoom, ZoomControl, type Zoom } from "@fathom/ui"
 import { applyTheme, THEME_GROUPS, themeLabel } from "@fathom/theme"
 import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "@fathom/waterfall"
 
@@ -449,6 +449,15 @@ export function App({ backend }: { backend: Backend }) {
       setProblem(String(e))
     }
   }
+  const picturePath = useRef<string | null>(null)
+  useWindowPicture("fathomdigital", canPicture() ? {
+    take: backend.windowPicture,
+    save: async (name, png) => {
+      const path = (picturePath.current = await backend.pickSave(name))
+      if (path) await backend.savePicture(path, await toBase64(png))
+      return path !== null
+    },
+  } : null, (text) => setNote({ text, path: picturePath.current ?? undefined }))
   const play = async () => {
     setNote(null)
     if (file !== null) return setFile(null)

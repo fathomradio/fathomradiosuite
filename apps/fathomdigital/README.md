@@ -266,6 +266,16 @@ Turn on **Frequencies on the air above the waterfall** in Settings to read the s
 
 A receiver that passes more than the usual 3 kHz can be read further up. `--up-to 9000` looks for signals up to 9 kHz above the dial. In the window, choose 6000 or 9000 Hz under **Show up to** in Settings, and the waterfall and the decoder both go that far. The audio must bring it: at 12000 samples a second it ends below 6 kHz. Looking up to 9 kHz takes about three times as long. You still send between 100 and 3900 Hz, so to answer a station further up, tune the radio to bring it to your place first.
 
+### Several windows at once
+
+`fathomdigital-desktop --instance "40 m"` opens a second window beside the first, for another receiver or another band. The name has 1 to 24 letters, digits, spaces, `-` or `_`. Each name has its own settings, sound devices, pictures, mail and transfers, and the logger shows its messages under its own name. The station still gives the transmitter to one at a time.
+
+Starting the same name again, or the usual window again, brings the one that runs to the front.
+
+### A picture of the window
+
+**Ctrl+Shift+S** copies a picture of the window and asks where to save it. Nothing else on the screen is in it. It works on Linux; Windows and macOS follow.
+
 ### New versions
 
 **Look for a new version once a day**, in Settings, is off at first. With it on, the app asks github.com for the list of versions and says when a newer one is out. A button opens its page in the browser. Nothing is downloaded or installed, and older versions are listed for going back. This is the only thing in the app that asks the internet.

@@ -116,7 +116,7 @@ impl Radio {
 fn connect(at: impl Into<StationAt>) -> Result<Session, String> {
     let who = Identity::new(
         SuitePeer::FathomDigital,
-        "fathomdigital-dial",
+        fathomdigital_core::instance().title("fathomdigital-dial"),
         env!("CARGO_PKG_VERSION"),
     );
     match fathom_client::connect(at, &who).map_err(|e| e.to_string())? {

@@ -220,6 +220,8 @@ export interface Backend {
   record(path: string | null, longestS: number): Promise<void>
   /** Write text to a file named by `pickSave`. */
   saveText(path: string, text: string): Promise<void>
+  /** What the window shows, as a PNG. */
+  windowPicture(): Promise<Blob>
   /** Write a PNG, in base64, to a file named by `pickSave`. */
   savePicture(path: string, png: string): Promise<void>
   /** Write a PNG, in base64, into a folder, under this name or one with a number. Gives the file. */
@@ -285,6 +287,7 @@ export async function connect(): Promise<Backend> {
     onHidden: (show) => listen<boolean>("hidden", (e) => show(e.payload)),
     record: (path, longestS) => invoke("record", { path, longestS }),
     saveText: (path, text) => invoke("save_text", { path, text }),
+    windowPicture: async () => new Blob([await invoke<ArrayBuffer>("window_picture")], { type: "image/png" }),
     savePicture: (path, png) => invoke("save_picture", { path, png }),
     keepPicture: (folder, name, png) => invoke("keep_picture", { folder, name, png }),
     showFile: (path) => invoke("show_file", { path }),

@@ -16,7 +16,7 @@ mod waterfall;
 
 pub use audio::{AudioRingBuffer, SampleRate};
 pub use error::ModeError;
-pub use folder::data_dir;
+pub use folder::{be_instance, data_dir, instance};
 pub use mode::{
     DecodeEvent, ModeDecoder, ModeEncoder, ModeFamily, ModeInfo, ModeRegistry, ModeStatus,
     ModeSummary,

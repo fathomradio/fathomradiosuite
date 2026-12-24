@@ -8,6 +8,7 @@ description = "File transfers over a running FathomModem"
 readme = "../../README.md"
 
 [dependencies]
+fathomdigital-core = { workspace = true }
 base64 = "0.22"
 fathom-ipc = { workspace = true }
 serde = { workspace = true }

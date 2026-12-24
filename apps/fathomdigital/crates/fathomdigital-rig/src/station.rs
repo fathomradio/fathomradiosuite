@@ -29,7 +29,7 @@ use crate::{Cat, DialHz, Emission, RigError};
 pub fn identity() -> Identity {
     Identity::new(
         SuitePeer::FathomDigital,
-        "fathomdigital",
+        fathomdigital_core::instance().title("fathomdigital"),
         env!("CARGO_PKG_VERSION"),
     )
 }
