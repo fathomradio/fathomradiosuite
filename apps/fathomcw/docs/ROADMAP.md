@@ -2,6 +2,15 @@
 
 The suite waves sequence integration work. Decoder and radio improvements can proceed independently.
 
+## Where things stand
+
+On 2026-12-24.
+
+- **To build:** copy through very deep and very slow fades, and stations on nearly the same frequency ([#124](https://github.com/fathomradio/fathomcw/issues/124)). Following a beacon (C005). A band scope view. A second receiver on the sound card or `rtl_tcp`.
+- **Waits for a published description:** remote web receivers.
+- **On hold:** SoapySDR, because the Boost license is not allowed.
+- **Needs equipment:** [#125](https://github.com/fathomradio/fathomcw/issues/125).
+
 ## Map, replay and CW operation
 
 Track the [cw reception acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 5 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.
@@ -17,7 +26,7 @@ Follow [the implementation issue](https://github.com/fathomradio/fathomcw/issues
 
 ## Suite milestones
 
-The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. These are planned outcomes. Each wave links to its acceptance checklist.
+The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) sets the integration order. Waves 4 and 6 are finished. Each wave links to its acceptance checklist.
 
 Track [foundation adoption](https://github.com/fathomradio/fathomcw/issues/114) and keep the decoder and radio plans below.
 
@@ -46,7 +55,7 @@ Offer authorized read-only CW spots, waterfall and receive audio through the gat
 
 ## Inputs and radios
 
-- SoapySDR support. `rtl_tcp` covers up to 192 kHz with `--rtl-width`; a check with a real dongle is open.
+- SoapySDR support is on hold, because the Boost license is not allowed (2026-12-24). `rtl_tcp` covers up to 192 kHz with `--rtl-width`; a check with a real dongle is open.
 - A second receiver on the sound card or `rtl_tcp`. I/Q streams already cover several.
 
 ## Releases

@@ -6,6 +6,21 @@ Extend the existing skimmer, replay and map work. Keep Morse in the CW core. Dig
 
 These are acceptance requirements. Check a row only after all listed behaviors and its applicable compatibility cases in the suite tracker pass. Record a test, supported platforms and any remaining limits in the tracking issue. A simulation alone cannot establish live service or hardware support.
 
+## Where the open rows stand
+
+Sorted on 2026-12-24. The rows below have the details.
+
+| State | Rows | Count |
+| --- | --- | ---: |
+| Done | C002 | 1 |
+| Built, waits for a check with real equipment or services ([#125](https://github.com/fathomradio/fathomcw/issues/125)) | C001, C004 | 2 |
+| To build | C003, C005 | 2 |
+
+**To build**
+
+- C003: fades of 90% and deeper, very slow fades, and stations on nearly the same frequency ([#124](https://github.com/fathomradio/fathomcw/issues/124)).
+- C005: following a beacon.
+
 ## CW reception
 
 - [ ] **C001** Decode concurrent Morse signals with per-row on-air or audio frequency, relative dB, WPM, corrected text, CQ and callsign emphasis. Allow background operation with a shared device or named receiver. Progress: each row shows the frequency on the air and in the audio, dB, WPM, CQ and the call, with doubtful words faint. A listener runs without a page, from a sound device, rtl_tcp or a named I/Q stream. Open: a run with a real receiver.
