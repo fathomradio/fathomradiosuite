@@ -1,14 +1,16 @@
-import { Button, Manual } from "@fathom/ui"
+import { Button, Manual, SupportReport } from "@fathom/ui"
 import { articles } from "@fathom/ui/manual"
 import { useRef } from "react"
 
+import CARGO from "../Cargo.toml?raw"
 import README from "../README.md?raw"
 
+const VERSION = /^version = "(.+)"/m.exec(CARGO)?.[1] ?? "unknown"
 /** Every task has its own part of the README. */
 const MANUAL = articles(README.replace(/^### /gm, "## "), ["Verify"])
 
 /** The manual, in a window beside the recording. It plays on. */
-export function Help() {
+export function Help({ report, known }: { report: (version: string) => string; known?: readonly string[] }) {
   const dialog = useRef<HTMLDialogElement>(null)
   return (
     <>
@@ -19,7 +21,10 @@ export function Help() {
           <h2 className="font-semibold">Help</h2>
           <Button size="sm" variant="ghost" onClick={() => dialog.current?.close()}>Close</Button>
         </div>
-        <Manual articles={MANUAL} storageKey="fathomsdr.help.place" />
+        <div className="flex flex-col gap-6">
+          <Manual articles={MANUAL} storageKey="fathomsdr.help.place" />
+          <SupportReport make={() => report(VERSION)} known={known} name="fathomsdr-report" />
+        </div>
       </dialog>
     </>
   )

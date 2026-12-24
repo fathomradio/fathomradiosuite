@@ -1,5 +1,5 @@
 import { Button } from "@fathom/ui"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { MadeUp, Workspace } from "./pkg/fathomsdr_web.js"
 import { Player, type Heard } from "./player.ts"
 import { elapsed, kHz, MODES, pairFiles, parseKHz, segmentAt, timePage, utcAt, zoomed, type Info, type Mode, type Receiver, type View } from "./recording.ts"
@@ -7,6 +7,7 @@ import { BANDS, isFm, merge, readStations, saveStations, stationName, type Band,
 import { adif, canLog, whyNot } from "./draft.ts"
 import { readAbout, title, type About } from "./about.ts"
 import { Help } from "./Help.tsx"
+import { sdrReport } from "./report.ts"
 import { Waterfall } from "./Waterfall.tsx"
 
 const FIELD = "h-8 rounded-md border border-line bg-abyss px-2 text-sm"
@@ -35,6 +36,8 @@ const text = (e: unknown) => (e instanceof Error ? e.message : String(e))
 export function App() {
   const [open, setOpen] = useState<Open | null>(null)
   const [message, setMessage] = useState("")
+  /** What the open recording is doing, for a report. */
+  const doing = useRef<{ receivers: Receiver[]; problem: string }>({ receivers: [], problem: "" })
   const choose = async (files: File[]) => {
     const pair = pairFiles(files)
     if ("error" in pair) return setMessage(pair.error)
@@ -72,10 +75,12 @@ export function App() {
           Or try made-up signals
           {Object.entries(MADE).map(([kind, m]) => <Button key={kind} size="sm" variant="outline" disabled={busy} onClick={() => void example(kind as keyof typeof MADE)}>{m.button}</Button>)}
         </span>
-        <Help />
+        <Help report={version => sdrReport({
+          version, open: open && { info: open.info, total: open.total, made: open.signals.length > 0 }, receivers: open ? doing.current.receivers : [], problem: message || (open ? doing.current.problem : ""),
+        }, Date.now(), navigator.userAgent)} />
       </header>
       {message && <p role={busy ? "status" : "alert"} className="px-4 py-2">{message}</p>}
-      {open ? <Recording key={open.id} open={open} /> : (
+      {open ? <Recording key={open.id} open={open} doing={doing} /> : (
         <main className="flex max-w-xl flex-col gap-3 p-6">
           <h2 className="text-lg font-semibold">Look at and listen to an I/Q recording</h2>
           <p>Choose a recording's .sigmf-meta and .sigmf-data files together. They are read on this device and sent nowhere. FathomSDR only receives.</p>
@@ -86,7 +91,7 @@ export function App() {
   )
 }
 
-function Recording({ open }: { open: Open }) {
+function Recording({ open, doing }: { open: Open; doing: RefObject<{ receivers: Receiver[]; problem: string }> }) {
   const { workspace, data, info, total } = open
   const first = info.segments.find(s => s.centerHz !== null)!.centerHz!
   const [receivers, setReceivers] = useState<Receiver[]>([])
@@ -104,6 +109,7 @@ function Recording({ open }: { open: Open }) {
   const player = useRef<Player | null>(null)
   const live = useRef(receivers)
   live.current = receivers
+  doing.current = { receivers, problem }
   const view = timePage(span, info.rate, total, sample, pageS)
   const center = segmentAt(info, sample).centerHz ?? first
 

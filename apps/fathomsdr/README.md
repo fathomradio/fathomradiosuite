@@ -245,6 +245,8 @@ The file is read a piece at a time on this device and sent nowhere; the built pa
 
 **Help** shows this manual inside the page, with a search. It opens again where you stopped reading, and what plays goes on.
 
+**Report for support**, below it, says what is open, how it is heard and what went wrong. The name of the recording, its frequencies and calls are left out. Read it, add what happened, and save or copy it: nothing is sent.
+
 **Log this station…** on the chosen receiver fills in a contact with its frequency, its mode and the time at that place in the recording, and saves it as an ADIF file for a logger. Made-up signals and FM broadcast stations cannot be logged.
 
 ## Verify
