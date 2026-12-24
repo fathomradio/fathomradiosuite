@@ -11,6 +11,7 @@ mod live;
 mod pipe;
 mod serve;
 mod simulate;
+mod sound;
 
 const USAGE: &str = "Usage:
   fathomsdr plan CENTER_HZ SAMPLE_RATE GUARD_HZ CHANNEL_HZ:WIDTH_HZ [...]
@@ -32,7 +33,8 @@ const USAGE: &str = "Usage:
   fathomsdr serve RECORDING.sigmf-meta [RECORDING.sigmf-data] [FREQ_HZ:WIDTH_HZ:MODE]
       [--listen 127.0.0.1:7312] [--clients N] [--speed TIMES]
       [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
-  fathomsdr record live:test OUT.sigmf-meta RECEIVER OPTIONS
+  fathomsdr record live:test|live:sound[=NAME] OUT.sigmf-meta RECEIVER OPTIONS
+  fathomsdr inputs
   fathomsdr simulate modes|fm OUT.sigmf-meta [--seconds N]
   fathomsdr draft RECORDING.sigmf-meta FREQ_HZ:MODE CALL [--at SECONDS]
       [--note TEXT] [--station 127.0.0.1:7311]
@@ -41,9 +43,12 @@ const USAGE: &str = "Usage:
   fathomsdr memories import CHIRP.csv FILE
   fathomsdr memories export FILE CHIRP.csv
 
-pipe and serve also take live:test in place of a recording, with
-RECEIVER OPTIONS: --center HZ --rate-in HZ [--gain DB] [--seconds N]
-It makes signals on this computer. Other receivers are not built yet.
+pipe and serve also take live:test or live:sound in place of a recording,
+with RECEIVER OPTIONS: --center HZ --rate-in HZ [--gain DB] [--seconds N]
+[--order iq|qi]. live:test makes signals on this computer. live:sound reads
+I and Q from the left and right channel of a sound input; inputs lists them
+with their rates. --center is where the radio is tuned, and --order qi
+swaps the channels when the band is mirrored.
 
 MODE is am, fm, usb, lsb or cw. FM deviation is a fifth of the width; CW
 is heard at 600 Hz. GRID is the transmitter's known Maidenhead locator.
@@ -118,6 +123,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, meta, rest @ ..] if cmd == "pipe" => pipe::pipe(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "serve" => serve::serve(meta, rest)?,
         [cmd, what, rest @ ..] if cmd == "simulate" => simulate::simulate(what, rest)?,
+        [cmd] if cmd == "inputs" => sound::list()?,
         [cmd, from, rest @ ..] if cmd == "record" => live::record(from, rest)?,
         [cmd, meta, rest @ ..] if cmd == "draft" => draft::draft(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "schedule" => schedule(meta, rest)?,

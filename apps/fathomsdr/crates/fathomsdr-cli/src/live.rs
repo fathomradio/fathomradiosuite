@@ -1,7 +1,7 @@
 //! Where I/Q comes from: a recording, or a receiver named `live:NAME`.
 //!
 //! `live:test` makes signals on this computer, to try everything without a
-//! receiver.
+//! receiver, and `live:sound` reads I/Q from a sound input.
 
 use std::fs::File;
 use std::io::{BufReader, Write};
@@ -11,10 +11,11 @@ use fathomsdr_core::{
     Tuning,
 };
 
+use crate::sound::SoundSource;
 use crate::{number, open_recording, split_flags, write_new, Flag, USAGE};
 
 /// Options of a receiver, which each take a value.
-pub const OPTIONS: [&str; 4] = ["--center", "--rate-in", "--gain", "--seconds"];
+pub const OPTIONS: [&str; 5] = ["--center", "--rate-in", "--gain", "--seconds", "--order"];
 
 /// Fastest and slowest a receiver may run.
 const RATES: std::ops::RangeInclusive<f64> = 8_000.0..=20_000_000.0;
@@ -23,6 +24,8 @@ pub struct Setup {
     center_hz: f64,
     sample_rate: f64,
     gain_db: Option<f64>,
+    /// Q comes first.
+    swapped: bool,
 }
 
 pub enum Input {
@@ -75,6 +78,11 @@ impl Input {
             center_hz: need("--center")?,
             sample_rate: need("--rate-in")?,
             gain_db: get("--gain")?,
+            swapped: match own.iter().rev().find(|(flag, _)| *flag == "--order") {
+                None | Some((_, Some("iq"))) => false,
+                Some((_, Some("qi"))) => true,
+                _ => return Err("--order is iq or qi".into()),
+            },
         };
         if setup.center_hz < 0.0 {
             return Err("--center must not be negative".into());
@@ -150,10 +158,26 @@ impl Input {
 }
 
 fn receiver(name: &str, setup: &Setup) -> Result<Box<dyn LiveSource>, String> {
+    if let Some(rest) = name.strip_prefix("sound") {
+        let device = match rest.strip_prefix('=') {
+            Some(device) if !device.is_empty() => Some(device),
+            None if rest.is_empty() => None,
+            _ => return Err("write live:sound or live:sound=NAME".into()),
+        };
+        let mut source =
+            SoundSource::open(device, setup.center_hz, setup.sample_rate, setup.swapped)?;
+        if setup.gain_db.is_some() {
+            source.set_gain(setup.gain_db)?;
+        }
+        return Ok(Box::new(source));
+    }
     if name != "test" {
         return Err(format!(
-            "there is no receiver {name}. This version has only live:test"
+            "there is no receiver {name}. This version has live:test and live:sound"
         ));
+    }
+    if setup.swapped {
+        return Err("--order is for live:sound".into());
     }
     let mut source = TestSource::new(setup.center_hz, setup.sample_rate);
     source.set_gain(setup.gain_db)?;

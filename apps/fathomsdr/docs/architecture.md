@@ -47,7 +47,7 @@ Streams to other programs use Fathom's [receive stream contract](https://github.
 - A component of 0.99 or more counts as clipped, because drivers scale full scale to just under 1.
 - A failed read, or three seconds without samples, ends the blocks with the reason.
 
-`TestSource`, named `live:test`, is the only source so far. `fathomsdr record` writes the metadata again at each new epoch, so a recording that is cut off keeps its earlier segments.
+`TestSource`, named `live:test`, makes its signals. `SoundSource`, named `live:sound`, is part of the command line and reads I and Q from two channels of a sound input through `fathom-audio`. It keeps 32-bit floats, since sound cards give 16 to 32 bits. A full buffer counts as a loss, an unplugged device ends the blocks, and tuning or gain is refused because a sound input has neither. The centre is what the operator says it is. The core library and the app view have no sound dependency. `fathomsdr record` writes the metadata again at each new epoch, so a recording that is cut off keeps its earlier segments.
 
 SoapySDR would reach RTL-SDR, Airspy, HackRF and SDRplay through one adapter. Its Rust binding `soapysdr-sys` is under BSL-1.0 alone, which `deny.toml` does not allow, so the adapter waits for a decision on that licence.
 

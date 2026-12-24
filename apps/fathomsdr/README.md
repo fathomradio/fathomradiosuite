@@ -1,6 +1,6 @@
 <h1><img src="brand/wordmark.svg" alt="FathomSDR" height="56"></h1>
 
-Look at and listen to timestamped I/Q recordings with several receivers at once, scan them, and pass their signals to decoders. There is a command line and an [app view](#app-view). Everything runs offline and only receives. Recording and serving from a running source work with a made-up receiver; [real receivers](#receive-live) are not supported yet.
+Look at and listen to timestamped I/Q recordings with several receivers at once, scan them, and pass their signals to decoders. There is a command line and an [app view](#app-view). Everything runs offline and only receives. It can also record and serve I/Q from a [sound input](#receive-live). USB receivers are not supported yet.
 
 Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
 
@@ -25,7 +25,18 @@ The source is centered at 7.1 MHz with 192,000 complex samples per second and a 
 cargo run --locked -q -p fathomsdr-cli -- record live:test night.sigmf-meta --center 7100000 --rate-in 96000 --seconds 10
 ```
 
-`live:test` makes its signals on this computer: a steady tone 10 kHz above the centre and a keyed one 5 kHz below it. It is the only live source so far. `pipe` and `serve` take it in place of a recording, with the same `--center`, `--rate-in`, `--gain` and `--seconds`. A gap in the samples is reported, marked in the recording and followed by the right time.
+`live:test` makes its signals on this computer: a steady tone 10 kHz above the centre and a keyed one 5 kHz below it. `pipe` and `serve` take a live source in place of a recording, with the same `--center`, `--rate-in`, `--gain` and `--seconds`. A gap in the samples is reported, marked in the recording and followed by the right time.
+
+Many radios and receivers give I and Q on a sound input, I on the left channel and Q on the right. `live:sound` reads the usual input and `live:sound=NAME` another one:
+
+```sh
+cargo run --locked -q -p fathomsdr-cli -- inputs
+cargo run --locked -q -p fathomsdr-cli -- pipe live:sound=NAME 7030000:500:cw --center 7050000 --rate-in 96000
+```
+
+`inputs` lists the inputs with two channels and the rates they offer. `--center` is where the radio is tuned, since a sound input does not tell. Tune at the radio and start again to listen elsewhere. When signals are heard on the wrong side of the centre, add `--order qi`. Tried so far only with a made-up card, not with a radio.
+
+On Linux, building needs the ALSA headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora).
 
 ### Make signals to try
 
