@@ -5,6 +5,7 @@ import { inOrder, readLayout, saveLayout, type Layout, type SortBy } from "./col
 import { gridTime, noteGrid, readGrids } from "./gridlog.ts"
 import { goalsFor, listOf, progressOf, readGoals, type Goal } from "./goals.ts"
 import { GoalsPanel } from "./GoalsPanel.tsx"
+import { HelpPanel } from "./HelpPanel.tsx"
 import { forScript, NO_SCRIPT, rosterFor, type ScriptView } from "./roster.ts"
 import { LABELS, readTiles, saveTiles, tilesFor } from "./tiles.ts"
 import { TilesSection } from "./TilesSection.tsx"
@@ -173,7 +174,7 @@ const KEYS: [string, string][] = [
   ["Ctrl+F", "Search the log"],
   ["Alt+L", "Look up who a call belongs to"],
   ["S", "Settings (when not typing in a field)"],
-  ["?", "This key reference"],
+  ["?", "Help: the manual, these keys and a report for support"],
   ["Arrow keys", "Move through the log when it is focused"],
   ["Enter in the log", "Open the selected contact to correct or delete it (or double-click it)"],
   ["Ctrl+Z", "Restore the contact deleted last (when not typing in a field)"],
@@ -1613,8 +1614,8 @@ export function App({ backend }: { backend: Backend }) {
             <Button variant="ghost" size="sm" onClick={() => setSharedOpen(true)}>
               Shared log{badge && <span className={cn("ml-1 text-xs", badgeBad ? "text-amber" : "text-muted")}>({badge})</span>}
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => setKeys(true)} aria-label="Key reference">
-              ?
+            <Button variant="ghost" size="sm" onClick={() => setKeys(true)} title="Manual, keys and a report for support (?)">
+              Help
             </Button>
             <Button variant="ghost" size="sm" onClick={() => setDrawer(true)}>
               Settings
@@ -2125,19 +2126,8 @@ export function App({ backend }: { backend: Backend }) {
           </Layer>
         )}
         {keys && (
-          <Layer label="Key reference" onClose={() => setKeys(false)}>
-            <table className="text-sm">
-              <tbody>
-                {KEYS.map(([key, what]) => (
-                  <tr key={key}>
-                    <th scope="row" className="pr-6 text-left font-mono font-normal text-amber">
-                      {key}
-                    </th>
-                    <td className="py-1">{what}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <Layer label="Help" wide onClose={() => setKeys(false)}>
+            <HelpPanel backend={backend} keys={KEYS} bus={bus} offline={offline} known={[info?.profile?.call, info?.profile?.operator, info?.profile?.grid, info?.seat.helper, info?.seat.position]} />
           </Layer>
         )}
 

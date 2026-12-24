@@ -909,6 +909,9 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     onLogged: async () => () => {},
     isOffline: async () => offline,
+    facts: async () => ({ version: "0.1.0", os: "preview", arch: "browser", contacts: rows.length, path: "" }),
+    showLogFile: async () => { throw new Error("The preview has no file") },
+    saveReport: async () => { throw new Error("The preview saves nothing") },
     setOffline: async (off) => {
       offline = off
       tellOffline(off)

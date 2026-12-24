@@ -2631,6 +2631,11 @@ impl Desk {
         items
     }
 
+    /// How many contacts the log has.
+    pub fn size(&self) -> Result<usize, String> {
+        Ok(self.logbook.contacts().map_err(err)?.len())
+    }
+
     pub fn info(&self) -> Result<Info, String> {
         Ok(Info {
             path: self.path.display().to_string(),

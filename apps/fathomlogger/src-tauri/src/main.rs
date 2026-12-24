@@ -1222,6 +1222,42 @@ fn fetch_reception(
     reception.fetch(&desk, &call, side)
 }
 
+/// What the help page says about this app.
+#[derive(serde::Serialize)]
+struct Facts {
+    version: &'static str,
+    os: &'static str,
+    arch: &'static str,
+    contacts: usize,
+    path: String,
+}
+
+#[tauri::command(async)]
+fn facts(desk: State<'_, Arc<Desk>>) -> Result<Facts, String> {
+    Ok(Facts {
+        version: env!("CARGO_PKG_VERSION"),
+        os: std::env::consts::OS,
+        arch: std::env::consts::ARCH,
+        contacts: desk.size()?,
+        path: desk.info()?.path,
+    })
+}
+
+#[tauri::command(async)]
+fn show_log_file(app: tauri::AppHandle, desk: State<'_, Arc<Desk>>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .reveal_item_in_dir(desk.info()?.path)
+        .map_err(|e| e.to_string())
+}
+
+/// Save the support report that the operator has read, where they chose.
+#[tauri::command(async)]
+fn save_report(text: String, path: PathBuf) -> Result<String, String> {
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path.display().to_string())
+}
+
 #[tauri::command]
 fn is_offline() -> bool {
     net::is_off()
@@ -2020,6 +2056,9 @@ fn main() {
             set_history,
             activity,
             fetch_reception,
+            facts,
+            show_log_file,
+            save_report,
             is_offline,
             set_offline,
             space_weather,

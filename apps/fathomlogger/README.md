@@ -599,6 +599,12 @@ old the space weather is, and the last answer stays for when you are offline. An
 forecast more than two hours past its time is not drawn. The data is in the public domain,
 and NOAA has no part in this app.
 
+## Help
+
+**Help**, or the `?` key, has this manual, without a network and with a search. It opens where you stopped reading. **Keys** lists every key and prints the list. **This app** shows the version and where the log is.
+
+**Make a report** there writes how the app is set and what went wrong, for someone who helps you. It leaves out calls, names, grids, addresses, files, accounts and the exact number of contacts. You see all of it first and can add what happened. **Clean what I wrote** takes the same things out of your own words. The app sends it nowhere: save it or copy it yourself. It works by patterns, so read it before you give it away.
+
 ## Before you go offline
 
 **Settings** → **Keep off the internet** pauses everything that asks another computer on

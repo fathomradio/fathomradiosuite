@@ -114,7 +114,7 @@ The call field is focused when the window opens and after every successful log.
 | `Enter` | Log the QSO if it validates. Return focus to the call field and select its contents |
 | `Esc` | Close the top layer, or clear the uncommitted entry when the entry line is focused |
 | `S` | Settings drawer |
-| `?` | Key reference |
+| `?` | Help, with the key reference |
 | `Ctrl+F` | Log search |
 | `Alt+Up` / `Alt+Down` | Previous and next spot |
 | `Ctrl+Enter` | QSY to the selected spot. This sends a bus request. It does not open a COM port |

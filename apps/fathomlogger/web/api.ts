@@ -5,6 +5,7 @@
 
 import type { Clip, Play, VoiceEdit, VoiceMessage, VoiceProfile, VoiceView } from "./voice.ts"
 import type { Counted } from "./counted.ts"
+import type { AppFacts } from "./support.ts"
 import type { BusView, Decode, SpotRow } from "./bus.ts"
 import type { LogColumn, Sort } from "./sorting.ts"
 import type { ScriptView } from "./roster.ts"
@@ -882,6 +883,12 @@ export interface Backend {
   onLogged(listen: (said: string) => void): Promise<() => void>
   /** Whether the app keeps off the internet. The shell keeps the choice. */
   isOffline(): Promise<boolean>
+  /** What the help page says about this app. */
+  facts(): Promise<AppFacts>
+  /** Show the log's file in the system's file manager. */
+  showLogFile(): Promise<void>
+  /** Null when the operator changed their mind. */
+  saveReport(text: string): Promise<string | null>
   setOffline(off: boolean): Promise<void>
   onOffline(listen: (off: boolean) => void): Promise<() => void>
   /** Show spots from the bus, or stop. Off by default. */
@@ -1159,6 +1166,12 @@ async function tauriBackend(): Promise<Backend> {
     onDecodes: (handler) => listen<Decode[]>("decodes", (e) => handler(e.payload)),
     recentDecodes: () => invoke("recent_decodes"),
     isOffline: () => invoke("is_offline"),
+    facts: () => invoke("facts"),
+    showLogFile: () => invoke("show_log_file"),
+    async saveReport(text) {
+      const path = await dialog.save({ defaultPath: "fathomlogger-report.txt", filters: [{ name: "Text", extensions: ["txt"] }] })
+      return path ? invoke("save_report", { text, path }) : null
+    },
     setOffline: (off) => invoke("set_offline", { off }),
     onOffline: (handler) => listen<boolean>("offline", (e) => handler(e.payload)),
     onLogged: (handler) => listen<string>("logged", (e) => handler(e.payload)),
