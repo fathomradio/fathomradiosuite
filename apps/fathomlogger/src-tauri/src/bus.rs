@@ -25,9 +25,10 @@ use fathomlogger_core::{
     Heard, Mode, UtcDate,
 };
 use fathomlogger_ipc::{
-    draft_evidence, spot_evidence, station_at, ApiVersion, ChosenRadio, DecodeNotice, DecoderSetup,
-    HealthItem, MapNotice, MessageKind, MessageRequest, MessageStop, PointRequest, RadioReport,
-    RadioState, Session, StationLink, SuiteEvent, SuitePeer, VoxArm, VoxState,
+    draft_evidence, spot_evidence, station_at, ActivityNotice, ApiVersion, ChosenRadio,
+    DecodeNotice, DecoderSetup, HealthItem, MapNotice, MessageKind, MessageRequest, MessageStop,
+    PointRequest, RadioReport, RadioState, Session, StationLink, SuiteEvent, SuitePeer, VoxArm,
+    VoxState,
 };
 use fathomlogger_spots::{Aggregator, Home, Hunted, Spot, SpotSource};
 use serde::Serialize;
@@ -368,6 +369,8 @@ pub enum Request {
     },
     /// Stop one message, or with an empty id every one the logger asked for.
     StopMessage { request_id: String },
+    /// A line for the station's list of changes.
+    Tell { activity: ActivityNotice },
 }
 
 /// What became of a function-key message.
@@ -898,7 +901,10 @@ impl Bus {
                     }
                 }
             }
-            SuiteEvent::Activity { activity } if self.view.history_on => {
+            // What this log told the station itself is in the log already.
+            SuiteEvent::Activity { activity }
+                if self.view.history_on && activity.source != CLIENT =>
+            {
                 self.happened
                     .extend(fathomlogger_ipc::happened(activity, now_ms));
                 // Nothing on the page changes until it is asked for.
@@ -1371,6 +1377,15 @@ fn send_requests(session: &mut Session, requests: &Receiver<Request>) -> bool {
                     return false;
                 }
             }
+            Ok(Request::Tell { activity }) => {
+                // An older station would not know what to do with it.
+                if session.peer_api().supports(ApiVersion::ACTIVITY)
+                    && activity.problem().is_none()
+                    && session.send(&SuiteEvent::Activity { activity }).is_err()
+                {
+                    return false;
+                }
+            }
             Ok(Request::StopMessage { request_id }) => {
                 let stop = SuiteEvent::MessageStop {
                     stop: MessageStop {
@@ -1462,6 +1477,73 @@ impl Told {
     }
 }
 
+/// What the station was told about each upload service: how many contacts it
+/// took and how many it refused.
+#[derive(Default)]
+struct Uploaded {
+    looked: Option<Instant>,
+    seen: Option<Vec<(String, usize, usize)>>,
+}
+
+impl Uploaded {
+    /// A line for each service that took or refused contacts since the last
+    /// look. The first look only counts.
+    fn due(&mut self, status: impl Fn() -> Vec<desk::TargetView>) -> Vec<ActivityNotice> {
+        if self.looked.is_some_and(|t| t.elapsed() < Told::LOOK_EVERY) {
+            return Vec::new();
+        }
+        self.looked = Some(Instant::now());
+        self.compare(&status(), desk::now_ms())
+    }
+
+    fn compare(&mut self, status: &[desk::TargetView], now_ms: i64) -> Vec<ActivityNotice> {
+        let now: Vec<_> = status
+            .iter()
+            .map(|t| (t.name.clone(), t.sent, t.failed + t.conflicts))
+            .collect();
+        let Some(before) = self.seen.replace(now.clone()) else {
+            return Vec::new();
+        };
+        let contacts = |n: usize| format!("{n} contact{}", if n == 1 { "" } else { "s" });
+        let mut lines = Vec::new();
+        for (name, sent, refused) in now {
+            let Some((_, old_sent, old_refused)) = before.iter().find(|b| b.0 == name) else {
+                continue;
+            };
+            if sent > *old_sent {
+                let text = format!("{name} took {}", contacts(sent - old_sent));
+                lines.push(line_for_station("upload", "done", &text, now_ms));
+            }
+            if refused > *old_refused {
+                let text = format!("{name} refused {}", contacts(refused - old_refused));
+                lines.push(line_for_station("upload", "failed", &text, now_ms));
+            }
+        }
+        lines
+    }
+}
+
+/// A line for the station's list of changes. It is cut to what fits.
+pub fn line_for_station(kind: &str, state: &str, text: &str, now_ms: i64) -> ActivityNotice {
+    let text: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(ActivityNotice::MAX_TEXT)
+        .collect();
+    ActivityNotice {
+        event_id: format!(
+            "{kind} {state} {now_ms} {}",
+            text.chars().take(20).collect::<String>()
+        ),
+        kind: kind.into(),
+        state: state.into(),
+        text,
+        utc_ms: now_ms,
+        source: CLIENT.into(),
+        ..ActivityNotice::default()
+    }
+}
+
 /// The stations of the radios that the logger does not use. Their apps report
 /// contacts, drafts and spots there, and none of them is to be missed. Nothing
 /// is ever asked of these stations.
@@ -1529,6 +1611,7 @@ pub fn run(
         }
     };
     let mut last = radio.addr();
+    let mut uploaded = Uploaded::default();
     while !stop.load(Ordering::Relaxed) {
         let chosen = radio.name();
         let at = radio.station();
@@ -1556,6 +1639,7 @@ pub fn run(
                 .peer_api()
                 .supports(ApiVersion::APP_HEALTH)
                 .then(Told::default);
+            let tells = session.peer_api().supports(ApiVersion::ACTIVITY);
             // Spots that arrived and are not shown yet, and since when.
             let mut burst: Option<Instant> = None;
             loop {
@@ -1579,6 +1663,15 @@ pub fn run(
                 }
                 if let Some(items) = told.as_mut().and_then(|t| t.due(&health)) {
                     if session.send(&SuiteEvent::AppHealth { items }).is_err() {
+                        break;
+                    }
+                }
+                if tells {
+                    let lines = uploaded.due(|| desk.sync_status().unwrap_or_default());
+                    let told = lines
+                        .into_iter()
+                        .all(|activity| session.send(&SuiteEvent::Activity { activity }).is_ok());
+                    if !told {
                         break;
                     }
                 }
@@ -1689,6 +1782,40 @@ mod tests {
                 utc_ms: Some(utc_ms),
             },
         }
+    }
+
+    #[test]
+    fn each_service_says_what_it_took_and_refused() {
+        let at = |sent, failed| desk::TargetView {
+            target: fathomlogger_core::SyncTarget::Lotw,
+            name: "LoTW".into(),
+            takes: String::new(),
+            on: true,
+            waiting: 0,
+            sent,
+            failed,
+            conflicts: 0,
+            last_error: Some("the password of N0CALL".into()),
+        };
+        let mut uploaded = Uploaded::default();
+        let mut said = |sent, failed| -> Vec<(String, String)> {
+            let lines = uploaded.compare(&[at(sent, failed)], 5);
+            assert!(lines.iter().all(|l| l.problem().is_none()));
+            lines.into_iter().map(|l| (l.state, l.text)).collect()
+        };
+        assert_eq!(said(500, 2), []);
+        assert_eq!(said(500, 2), []);
+        assert_eq!(
+            said(503, 3),
+            [
+                ("done".to_string(), "LoTW took 3 contacts".to_string()),
+                ("failed".into(), "LoTW refused 1 contact".into())
+            ]
+        );
+        // Sent again after a change is not a loss.
+        assert_eq!(said(501, 0), []);
+        let long = line_for_station("alert", "spotted", &"x\n".repeat(300), 5);
+        assert_eq!(long.problem(), None);
     }
 
     #[test]

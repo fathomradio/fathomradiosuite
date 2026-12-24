@@ -22,7 +22,7 @@ test("squares are stronger with more reports", () => {
 })
 
 test("the line says how many and since when", () => {
-  const choice = { show: "heat" as const, minutes: 60, band: "" }
+  const choice = { show: "heat" as const, minutes: 60, band: "", other: false }
   assert.equal(heardText(all, choice), "Heard you in the last hour: 5 reports from 3 stations")
   assert.match(heardText([], { ...choice, minutes: 360, band: "40M" }), /^Nobody is known to have heard you on 40M in the last 6 hours/)
 })
@@ -30,9 +30,9 @@ test("the line says how many and since when", () => {
 test("it is off until asked for", () => {
   let kept: string | null = null
   const store = { getItem: () => kept, setItem: (_: string, v: string) => { kept = v } }
-  const off = { show: "", minutes: 60, band: "" }
+  const off = { show: "", minutes: 60, band: "", other: false }
   assert.deepEqual(readHeard(store), off)
-  saveHeard({ show: "heat", minutes: 360, band: "20M" }, store)
-  assert.deepEqual(readHeard(store), { show: "heat", minutes: 360, band: "20M" })
+  saveHeard({ show: "heat", minutes: 360, band: "20M", other: true }, store)
+  assert.deepEqual(readHeard(store), { show: "heat", minutes: 360, band: "20M", other: true })
   for (kept of ["{", "[]", '{"show":"all","minutes":7}']) assert.deepEqual(readHeard(store), off)
 })

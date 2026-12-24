@@ -111,7 +111,7 @@ function previewSpots(at: number): SpotRow[] {
   return [
     { ...spot("K1ABC", 14_025_000, "20M", "CW", 20, "CQ POTA US-9998"), needs: ["new park"], activations: [{ program: "POTA", reference: "US-9998", name: "Example Ridge", status: "new" }] },
     { ...spot("W1AMXY", 7_030_500, "40M", "CW", 75, "CQ"), grid: "FN31", homeState: "CT", counties: ["CT,Hartford"], needs: ["new grid", "new county, at home"] },
-    { ...spot("K1AMXT", 14_060_000, "20M", "CW", 140, "QRP"), homeState: "MA", counties: ["MA,Hampden", "MA,Hampshire"], needs: ["new county, perhaps"] },
+    { ...spot("K1AMXT", 14_060_000, "20M", "CW", 140, "CQ EU QRP"), homeState: "MA", counties: ["MA,Hampden", "MA,Hampshire"], needs: ["new county, perhaps"] },
     decoded("K1ABD", 1_200, -11, "N0CALL K1ABD -07", "N0CALL", 12),
     decoded("K1AMXY", 640, -4, "W1AMXT K1AMXY IO83", "W1AMXT", 12, "IO83"),
     decoded("W1AMXT", 2_310, -19, "CQ W1AMXT FN32", "", 12),
@@ -436,6 +436,10 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     // The preview's contacts carry no entity, state or zone, so only parks count.
     // The preview has no entities, states or zones.
     awardSlots: async (award) => {
+      if (award === "dxcc") {
+        const of = (key: string, name: string, cells: (boolean | null)[]) => ({ key, name, worked: cells.some((c) => c !== null), confirmed: cells.includes(true), granted: false, cells })
+        return { bands: ["40M", "20M"], complete: false, slots: [of("291", "K United States", [true, false]), of("339", "JA Japan", [null, false]), of("230", "DL Fed. Rep. of Germany", [null, null]), of("54", "UA European Russia", [null, true]), of("5", "OH0 Aland Islands", [null, null])] }
+      }
       if (award !== "was") return { bands: [], slots: [], complete: true }
       const cells: Record<string, (boolean | null)[]> = { CT: [true, false], MA: [null, true], TX: [false, null], CA: [null, false], ME: [null, null] }
       const slots = Object.entries(cells).map(([key, cells]) => ({ name: key, key, worked: cells.some((c) => c !== null), confirmed: cells.includes(true), granted: false, cells }))

@@ -988,7 +988,7 @@ export interface Backend {
   setPhoneAccount(service: PhoneService, account: PhoneAccount): Promise<PhoneView[]>
   forgetPhone(service: PhoneService): Promise<PhoneView[]>
   testPhone(service: PhoneService): Promise<PhoneView[]>
-  alertPhones(lines: ({ text: string } & AlertFeeds)[]): Promise<void>
+  alertPhones(text: string, lines: ({ text: string } & AlertFeeds)[]): Promise<void>
   lists(): Promise<ListView[]>
   fetchList(kind: ListKind): Promise<ListView[]>
   /** The system asks for the file. */
@@ -1284,7 +1284,7 @@ async function tauriBackend(): Promise<Backend> {
     setPhoneAccount: (service, account) => invoke("set_phone_account", { service, account }),
     forgetPhone: (service) => invoke("forget_phone", { service }),
     testPhone: (service) => invoke("test_phone", { service }),
-    alertPhones: (lines) => invoke("alert_phones", { lines }),
+    alertPhones: (text, lines) => invoke("alert_phones", { text, lines }),
     lists: () => invoke("lists"),
     fetchList: (kind) => invoke("fetch_list", { kind }),
     readList: (kind) => invoke("read_list", { kind }),

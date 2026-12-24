@@ -20,6 +20,19 @@ test("states take the status of the award on a band, in a mode or over all", () 
   assert.equal(regionTitle(regionRows(all, list)[0]!), "Connecticut: confirmed (40M, 20M*)")
 })
 
+test("entities, continents and grids have their land, and one without an outline still counts", () => {
+  const named = (key: string, name: string, cells: (boolean | null)[]) => ({ ...slot(key, cells), name })
+  const of = (award: RegionChoice["award"], slots: AwardSlots["slots"]) => regionRows({ ...all, award }, { ...list, slots })
+  const dxcc = of("dxcc", [named("339", "JA Japan", [true, null]), named("5", "OH0 Aland Islands", [null, false]), named("230", "DL Fed. Rep. of Germany", [null, null])])
+  assert.deepEqual(dxcc.map((r) => [r.region.name, r.state, r.region.rings.length > 0]), [["Japan", "confirmed", true], ["Aland Islands", "worked", false], ["Fed. Rep. of Germany", "needed", true]])
+  assert.deepEqual(regionCounts(dxcc), { needed: 1, worked: 1, confirmed: 1 })
+  const [eu] = of("continents", [named("EU", "EU Europe", [false, null])])
+  assert.equal(regionTitle(eu!), "Europe: worked only (40M)")
+  assert.ok(eu!.region.rings.length > 5)
+  const [grid] = of("usgrids", [named("FN31", "FN31", [null, true])])
+  assert.ok(grid!.region.rings[0]!.every((p) => p.lat >= 41 && p.lat <= 42 && p.lon >= -74 && p.lon <= -72))
+})
+
 test("nothing is colored without an award or before its list is here", () => {
   assert.deepEqual([regionRows({ ...all, award: "" }, list), regionRows(all, null)], [[], []])
 })
@@ -28,6 +41,6 @@ test("the choice is kept, and nonsense is none", () => {
   let kept = ""
   saveRegions({ award: "provinces", band: "20M", mode: "Phone" }, { setItem: (_, v) => void (kept = v) })
   assert.deepEqual(readRegions({ getItem: () => kept }), { award: "provinces", band: "20M", mode: "Phone" })
-  for (const bad of [null, "", "7", '{"award":"toString"}', '{"award":"dxcc"}']) assert.equal(readRegions({ getItem: () => bad }).award, "")
+  for (const bad of [null, "", "7", '{"award":"toString"}', '{"award":"waz"}']) assert.equal(readRegions({ getItem: () => bad }).award, "")
   assert.deepEqual(readRegions({ getItem: () => '{"award":"was","band":3,"mode":"x"}' }), all)
 })

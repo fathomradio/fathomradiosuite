@@ -906,7 +906,7 @@ export function App({ backend }: { backend: Backend }) {
         .catch((e) => setStatus(String(e)))
     }
     // The shell leaves out a phone that is off or may not have the feed.
-    backend.alertPhones(phoneLines(due, alerts.words)).catch((e) => setStatus(String(e)))
+    backend.alertPhones(notice.text, phoneLines(due, alerts.words)).catch((e) => setStatus(String(e)))
     const scripted = forScript(due, script)
     if (scripted.length) backend.runScript(rosterFor(roster.rows, scripted, new Date(now)), false).catch((e) => setStatus(String(e)))
     const spoken = wants("speak")

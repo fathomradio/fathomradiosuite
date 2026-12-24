@@ -325,7 +325,7 @@ export const isClosing = (comment: string) => /\b(RR73|73|TU)\b/i.test(comment)
 const NOT_WHOM = ["POTA", "SOTA", "WWFF", "IOTA", "TEST", "WPX", "WW", "QRP", "UP", "DE", "ON", "TNX", "ZONE"]
 
 /** Whom a CQ is for: `DX` in `CQ DX`. Empty for a CQ to anyone. */
-function directedTo(comment: string): string[] {
+export function directedTo(comment: string): string[] {
   const to = /\bCQ\s+([A-Z]{2,4})\b/i.exec(comment)?.[1].toUpperCase()
   return to && !NOT_WHOM.includes(to) ? [to] : []
 }

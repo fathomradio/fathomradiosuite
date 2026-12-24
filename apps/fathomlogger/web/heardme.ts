@@ -1,4 +1,4 @@
-// Who heard the operator, on the map: one mark for each station, or the
+// Who heard the operator or the selected station, on the map: one mark for each station, or the
 // reports counted in squares.
 
 import type { MapViewProps } from "@fathom/map"
@@ -10,7 +10,7 @@ import type { HeardWhere } from "./api.ts"
 type PaintedRegion = NonNullable<MapViewProps["regions"]>[number]
 
 export const HORIZONS = { 15: "15 minutes", 60: "Hour", 360: "6 hours", 1440: "24 hours" } as const
-export type HeardChoice = { show: "" | "stations" | "heat"; minutes: number; band: string }
+export type HeardChoice = { show: "" | "stations" | "heat"; minutes: number; band: string; /** Of the selected spot, not of the operator. */ other: boolean }
 
 const KEY = "fathomlogger.heardme"
 type Store = Pick<Storage, "getItem" | "setItem">
@@ -22,9 +22,10 @@ export function readHeard(store: Store = localStorage): HeardChoice {
       show: v?.show === "stations" || v?.show === "heat" ? v.show : "",
       minutes: v?.minutes !== undefined && v.minutes in HORIZONS ? v.minutes : 60,
       band: typeof v?.band === "string" ? v.band.slice(0, 8) : "",
+      other: v?.other === true,
     }
   } catch {
-    return { show: "", minutes: 60, band: "" }
+    return { show: "", minutes: 60, band: "", other: false }
   }
 }
 export const saveHeard = (choice: HeardChoice, store: Store = localStorage) => store.setItem(KEY, JSON.stringify(choice))
@@ -45,7 +46,7 @@ export function heardMarks(all: HeardWhere[]): MapObservation[] {
 
 /** Squares of 10 by 5 degrees, about as large as a small country. */
 const [WIDE, HIGH] = [10, 5]
-export function heardHeat(all: HeardWhere[]): PaintedRegion[] {
+export function heardHeat(all: HeardWhere[], whom = "you"): PaintedRegion[] {
   const squares = new Map<string, { west: number; south: number; reports: number; stations: Set<string> }>()
   for (const h of all) {
     const at = parseLocator(h.grid)?.center
@@ -59,8 +60,8 @@ export function heardHeat(all: HeardWhere[]): PaintedRegion[] {
   }
   const most = Math.max(1, ...[...squares.values()].map((s) => s.reports))
   return [...squares].map(([key, s]) => ({
-    region: { code: `heard-${key}`, name: "Heard you", rings: [boxOutline({ south: s.south, north: s.south + HIGH, west: s.west, east: s.west + WIDE })] },
-    title: `Heard you here: ${reportsText(s.reports, s.stations.size)}`, color: "#d6409f",
+    region: { code: `heard-${key}`, name: `Heard ${whom}`, rings: [boxOutline({ south: s.south, north: s.south + HIGH, west: s.west, east: s.west + WIDE })] },
+    title: `Heard ${whom} here: ${reportsText(s.reports, s.stations.size)}`, color: "#d6409f",
     // By the logarithm, so that one busy place does not hide the others.
     opacity: 0.2 + 0.5 * (most > 1 ? Math.log(s.reports) / Math.log(most) : 1),
   }))
@@ -70,9 +71,9 @@ const count = (n: number, of: string) => `${n} ${of}${n === 1 ? "" : "s"}`
 export const reportsText = (reports: number, stations: number) => `${count(reports, "report")} from ${count(stations, "station")}`
 
 /** The line under the map. */
-export function heardText(all: HeardWhere[], choice: HeardChoice): string {
+export function heardText(all: HeardWhere[], choice: HeardChoice, whom = "you"): string {
   const when = choice.minutes === 60 ? "in the last hour" : `in the last ${HORIZONS[choice.minutes as keyof typeof HORIZONS].toLowerCase()}`
   const where = choice.band ? ` on ${choice.band}` : ""
-  if (!all.length) return `Nobody is known to have heard you${where} ${when}. Ask PSK Reporter under Activity`
-  return `Heard you${where} ${when}: ${reportsText(all.length, new Set(all.map((h) => h.reporter)).size)}`
+  if (!all.length) return `Nobody is known to have heard ${whom}${where} ${when}. Ask PSK Reporter under Activity`
+  return `Heard ${whom}${where} ${when}: ${reportsText(all.length, new Set(all.map((h) => h.reporter)).size)}`
 }

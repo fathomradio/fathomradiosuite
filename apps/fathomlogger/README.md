@@ -92,6 +92,9 @@ off until you tick it. The reports are kept for 90 days, whether or not you keep
 spotted stations, and never become contacts. PSK Reporter wants five minutes
 between questions, so the app waits that long.
 
+While a station runs, the list of changes on its panel also gets each spot alert of this log,
+and how many contacts an upload service took or refused.
+
 ## Parks and summits
 
 A spot whose comment names a park or summit shows the reference and whether you
@@ -615,9 +618,12 @@ them back beside it.
 - **Grid cells**: worked and confirmed grids, and stations a decoder hears now. A grid
   with both is split. Live ones fade out after the minutes you choose. Cluster spots
   are not colored, since they do not say whom a station is calling.
-- **Color by award**: US states or Canadian provinces that are needed, worked or
+- **Color by award**: DXCC entities, continents, US states, contiguous US grids or Canadian
+  provinces that are needed, worked or
   confirmed, on one band or mode or on all. It counts the whole log, not only the search
-  results. Click a state for the bands it was worked on, and see **Awards** for the same
+  results. The map has no outline of many small islands, nor of England, Scotland and Wales
+  apart. They are counted, and a line says how many there are. DXCC entities that are needed
+  come from the country file. Click a part for the bands it was worked on, and see **Awards** for the same
   as a list.
 - **From NOAA, over the internet**: all are off until you turn them on.
   - **Space weather**: solar flux, sunspots, the A index and the latest three-hour Kp below
@@ -627,10 +633,14 @@ them back beside it.
   - **Picture of the sun**: the newest one from the solar telescope of the GOES satellites, at
     one of six wavelengths. The time it was taken is written in it. Click it to make it large.
     Each is up to about 1.5 MB.
-- **Who heard you**: the stations that reported hearing you, each with its signal, band, mode
+- **Who heard a station**: the stations that reported hearing you, or the station of the
+  selected spot, each with its signal, band, mode
   and time, or a heat map of the reports in squares of 10 by 5 degrees. Choose how far back,
   up to 24 hours, and one band or all. It uses the reports that **Activity** has fetched from
-  PSK Reporter, and asks nobody itself.
+  PSK Reporter, and asks nobody itself. A selected mark offers **Look up in the log**.
+- A selected spot whose CQ names a continent, `USA`, a state or a province gets the outline of
+  that area: whom the CQ is for, not where the station is. A spot without a place gets the
+  outline of the entity that its call stands for, where the map has it, and says so.
 - **Gift route of 24 December**: offered in December and off until you turn it on. A sleigh
   reaches each country at the midnight of the sun there, from the date line westward. A line
   below the map counts down to its start by your clock, then says the stops made and the next

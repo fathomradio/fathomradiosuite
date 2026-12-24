@@ -1208,11 +1208,18 @@ fn test_phone(phone: Phones<'_>, service: phone::Service) -> Result<Vec<phone::P
     Ok(phone.view())
 }
 
-/// Tell the phones about spots that alerted. The page does not wait.
+/// Tell the phones and the station's list of changes about spots that
+/// alerted. The page does not wait.
 #[tauri::command]
-fn alert_phones(phone: Phones<'_>, lines: Vec<phone::Line>) {
+fn alert_phones(phone: Phones<'_>, link: State<'_, Link>, text: String, lines: Vec<phone::Line>) {
     let phone = Arc::clone(&phone);
     let now = desk::now_ms();
+    // Only while there is a station: what waits for one would be old news.
+    if link.bus().view().connected && !text.trim().is_empty() {
+        let activity = bus::line_for_station("alert", "spotted", &text, now);
+        let requests = link.requests.lock().unwrap_or_else(|p| p.into_inner());
+        let _ = requests.send(Request::Tell { activity });
+    }
     phone.alert(&lines, now);
     thread::spawn(move || phone.flush(now));
 }

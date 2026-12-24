@@ -1,13 +1,16 @@
-// States and provinces on the map, colored by an award, and how it is chosen.
+// Parts of the world on the map, colored by an award, and how it is chosen.
 
+import { directedArea, entityLand } from "@fathom/map/directed"
+import { parseLocator } from "@fathom/map/geo"
 import { states, type Region } from "@fathom/map/places"
+import { boxOutline } from "@fathom/map/projection"
 import type { AwardSlot, AwardSlots, SlotAward } from "./api.ts"
 import type { ModeGroup } from "./bus.ts"
 
-export type RegionAward = Extract<SlotAward, "was" | "provinces">
+export type RegionAward = Extract<SlotAward, "was" | "provinces" | "dxcc" | "continents" | "usgrids">
 export type RegionChoice = { award: RegionAward | ""; band: string; mode: ModeGroup | "" }
 
-export const REGION_AWARDS: Record<RegionAward, string> = { was: "US states", provinces: "Canadian provinces" }
+export const REGION_AWARDS: Record<RegionAward, string> = { dxcc: "DXCC entities", continents: "Continents", was: "US states", usgrids: "Contiguous US grids", provinces: "Canadian provinces" }
 const MODES: readonly string[] = ["CW", "Phone", "Digital"]
 const KEY = "fathomlogger.map.regions"
 
@@ -27,7 +30,7 @@ export const saveRegions = (choice: RegionChoice, store: Pick<Storage, "setItem"
 export type RegionState = "needed" | "worked" | "confirmed"
 export const REGION_STATES: Record<RegionState, string> = { needed: "Needed", worked: "Worked only", confirmed: "Confirmed" }
 
-/** One state and where it stands. `bands` are those it was worked on, with `*` where confirmed. */
+/** One part and where it stands. It has no rings when the map has no outline of it. `bands` are those it was worked on, with `*` where confirmed. */
 export type RegionRow = { region: Region; state: RegionState; bands: string[] }
 
 function stateOf(slot: AwardSlot | undefined, at: number | null, mode: string): RegionState {
@@ -40,17 +43,35 @@ function stateOf(slot: AwardSlot | undefined, at: number | null, mode: string): 
   return slot.confirmed || (slot.granted && !mode) ? "confirmed" : slot.worked ? "worked" : "needed"
 }
 
-/** The states of an award with their status. One that the award does not count, such as DC for WAS, is left out. */
+/** The land of one slot of an award other than states and provinces. */
+function landOf(award: RegionAward, slot: AwardSlot): Region {
+  if (award === "usgrids") {
+    const box = parseLocator(slot.key)?.bounds
+    return { code: slot.key, name: slot.key, rings: box ? [boxOutline(box)] : [] }
+  }
+  // Behind the prefix or the letters of the continent.
+  const name = slot.name.replace(/^\S+ /, "")
+  const parts = award === "dxcc" ? entityLand(name) : (directedArea(slot.key)?.regions ?? [])
+  return { code: `${award}-${slot.key}`, name, rings: parts.flatMap((r) => r.rings) }
+}
+
+const bandsOf = (slot: AwardSlot, bands: string[]) => bands.flatMap((b, i) => (slot.cells[i] == null ? [] : [slot.cells[i] ? `${b}*` : b]))
+
+/** The parts of an award with their status. A state that the award does not count, such as DC for WAS, is left out. */
 export function regionRows(choice: RegionChoice, list: AwardSlots | null): RegionRow[] {
   if (!choice.award || !list) return []
-  const country = choice.award === "was" ? "US-" : "CA-"
   const at = choice.band ? list.bands.indexOf(choice.band) : null
+  const { award } = choice
+  if (award !== "was" && award !== "provinces") {
+    return list.slots.map((slot) => ({ region: landOf(award, slot), state: stateOf(slot, at, choice.mode), bands: bandsOf(slot, list.bands) }))
+  }
+  const country = award === "was" ? "US-" : "CA-"
   const slots = new Map(list.slots.map((s) => [s.key, s]))
   return states().flatMap((region) => {
     if (!region.code.startsWith(country)) return []
     const slot = slots.get(region.code.slice(3))
     if (!slot && list.complete) return []
-    return [{ region, state: stateOf(slot, at, choice.mode), bands: slot ? list.bands.flatMap((b, i) => (slot.cells[i] == null ? [] : [slot.cells[i] ? `${b}*` : b])) : [] }]
+    return [{ region, state: stateOf(slot, at, choice.mode), bands: slot ? bandsOf(slot, list.bands) : [] }]
   })
 }
 
@@ -58,7 +79,7 @@ export function regionRows(choice: RegionChoice, list: AwardSlots | null): Regio
 export const regionTitle = ({ region, state, bands }: RegionRow) =>
   `${region.name}: ${REGION_STATES[state].toLowerCase()}${bands.length ? ` (${bands.join(", ")})` : ""}`
 
-/** How many states are in each status. */
+/** How many parts are in each status, also those without an outline. */
 export function regionCounts(rows: readonly RegionRow[]): Record<RegionState, number> {
   const counts = { needed: 0, worked: 0, confirmed: 0 }
   for (const { state } of rows) counts[state]++

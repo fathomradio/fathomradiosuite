@@ -9,11 +9,13 @@ import { spotKey, type SpotRow } from "./bus.ts"
 import type { SortBy } from "./columns.ts"
 import type { RosterRow } from "./rules.ts"
 import { logMap } from "./map.ts"
+import { isInside } from "@fathom/map/places"
 import { cellsOf, projectionFor, readDisplay, readProjection, readViews, saveDisplay, saveProjection, saveViews } from "./mapview.ts"
 import { readRegions, REGION_AWARDS, REGION_STATES, regionCounts, regionRows, regionTitle, saveRegions, type RegionAward, type RegionChoice, type RegionState } from "./regions.ts"
 
 import { giftRegions, giftsAt, giftText, inSeason, readGifts, saveGifts } from "./gifts.ts"
 import { AGES, bandShown, filterText, GROUPS, passes, readFilter, saveFilter, withMode, youngEnough, type MapFilter } from "./mapfilter.ts"
+import { spotAreas } from "./areas.ts"
 import { heardHeat, heardMarks, heardText, HORIZONS, readHeard, saveHeard, type HeardChoice } from "./heardme.ts"
 import { ageText, auroraLegend, auroraRegions, keepWeather, lastWeather, outlook, readSky, saveSky, SKY_EVERY_MS, skyFacts, STRENGTHS, SUN_VIEWS, warning, type SkyChoice } from "./sky.ts"
 
@@ -45,7 +47,7 @@ type Props = {
   report: (problem: string) => void
 }
 
-const layers = { worked: "Worked only", confirmed: "Confirmed", spots: "Spots", heardme: "Heard you" }
+const layers = { worked: "Worked only", confirmed: "Confirmed", spots: "Spots", heardme: "Heard" }
 
 const FIELD = "bg-transparent border border-line rounded px-1 py-0.5"
 
@@ -75,17 +77,20 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
   }
   const policy = sources.join(",")
   const [heardOn, setHeardOn] = useState(readHeard)
-  const [reports, setReports] = useState<HeardWhere[]>([])
+  const [reports, setReports] = useState<{ call: string; all: HeardWhere[] }>({ call: "", all: [] })
+  /** The station whose reports are shown: the operator's, or the selected spot's. */
+  const heardCall = heardOn.other ? allSpots.find((s) => spotKey(s) === selectedSpot)?.call : own
+  const whom = heardOn.other ? (heardCall ?? "") : "you"
   useEffect(() => {
-    if (!heardOn.show || !own) return setReports([])
+    if (!heardOn.show || !heardCall) return
     let live = true
-    sky.heardWhere(own, heardOn.minutes).then((all) => live && setReports(all), (e) => live && report(String(e)))
+    sky.heardWhere(heardCall, heardOn.minutes).then((all) => live && setReports({ call: heardCall, all }), (e) => live && report(String(e)))
     return () => { live = false }
-  }, [!heardOn.show, heardOn.minutes, own, minute, sky])
+  }, [!heardOn.show, heardOn.minutes, heardCall, minute, sky])
   const heardBand = heardOn.band || band
-  const heardMe = useMemo(() => reports.filter((r) => passes(modes, heardBand, r)), [reports, modes, heardBand])
+  const heardMe = useMemo(() => (heardOn.show && reports.call === heardCall ? reports.all.filter((r) => passes(modes, heardBand, r)) : []), [heardOn.show, reports, heardCall, modes, heardBand])
   const marks = useMemo(() => (heardOn.show === "stations" ? heardMarks(heardMe) : []), [heardOn.show, heardMe])
-  const heat = useMemo(() => (heardOn.show === "heat" ? heardHeat(heardMe) : []), [heardOn.show, heardMe])
+  const heat = useMemo(() => (heardOn.show === "heat" ? heardHeat(heardMe, whom) : []), [heardOn.show, heardMe, whom])
   const chooseHeard = (part: Partial<HeardChoice>) => {
     const next = { ...heardOn, ...part }
     setHeardOn(next)
@@ -99,8 +104,14 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
   const [group, setGroup] = useState<string[]>([])
   const members = group.flatMap((key) => data.rows.find((r) => r.key === key) ?? [])
   const rows = data.rows.filter(row => !hidden.has(row.observation.layer))
-  const selected = rows.find(({ observation: o }) => o.sourceId === (o.layer === "spots" ? selectedSpot : contact))
+  const selected = rows.find(({ observation: o }) => (contact ? o.layer !== "spots" && o.sourceId === contact : o.layer === "spots" && o.sourceId === selectedSpot))
   const spot = selected?.observation.layer === "spots" ? spots.find(s => spotKey(s) === selectedSpot) : undefined
+  /** Only the contacts on the map are known here. The search has them all. */
+  const inLog = (call: string) => {
+    const known = allContacts.filter((c) => c.call === call)
+    return known.some((c) => c.confirmations?.some((s) => sources.includes(s))) ? "Confirmed" : known.length ? "In your log" : ""
+  }
+  const areas = useMemo(() => spotAreas(spot, !!selected && selected.location.kind !== "unknown"), [spot, selected?.location.kind])
   const [view, setView] = useState(WHOLE_MAP)
   const [display, setDisplay] = useState(readDisplay)
   const [chosen, setChosen] = useState(readProjection)
@@ -169,7 +180,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
   const lights = useMemo(() => auroraRegions(skyOn.aurora ? aurora : null, minute * 60_000, skyOn.strength), [skyOn.aurora, skyOn.strength, aurora, minute])
   const colored = useMemo(() => regionRows({ ...regions, band: awardBand, mode: awardMode }, list), [regions, awardBand, awardMode, list])
   const regionColor: Record<RegionState, string> = { needed: NEEDED, worked: display.cells.colors.worked, confirmed: display.cells.colors.confirmed }
-  const painted = useMemo(() => colored.map((r) => ({ region: r.region, title: regionTitle(r), color: regionColor[r.state], opacity: 0.3 })), [colored, display])
+  const painted = useMemo(() => colored.filter((r) => r.region.rings.length).map((r) => ({ region: r.region, title: regionTitle(r), color: regionColor[r.state], opacity: 0.3 })), [colored, display])
   // The award is over the aurora, so that its names stay in reach.
   const drawn = useMemo(() => [...lights, ...painted, ...heat, ...sleigh], [lights, painted, heat, sleigh])
   const chooseRegions = (part: Partial<RegionChoice>) => {
@@ -180,6 +191,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
     saveRegions(next)
   }
   const counts = regionCounts(colored)
+  const unseen = colored.length - painted.length
   const [days, setDays] = useState(1)
   const projection = useMemo(() => projectionFor(chosen, data.home), [chosen, data.home?.lat, data.home?.lon])
   const cells = useMemo(() => cellsOf(rows, display, data.home, Date.now()), [data, hidden, display])
@@ -210,7 +222,8 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
   }, [center])
   const select = ({ observation: o }: StationRow) => {
     setContact(o.layer === "spots" ? null : o.sourceId)
-    onSpot(o.layer === "spots" ? o.sourceId : null)
+    // The stations that heard a spot are shown as long as it is selected.
+    if (o.layer !== "heardme" || !heardOn.other) onSpot(o.layer === "spots" ? o.sourceId : null)
   }
   const controls = (
     <>
@@ -265,15 +278,19 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
         <p className="text-xs text-muted">Asked every 30 minutes while the map is open. Nothing about you is sent.</p>
       </fieldset>
       <fieldset className="flex flex-col gap-1 text-sm">
-        <legend className="font-semibold">Who heard you</legend>
+        <legend className="font-semibold">Who heard a station</legend>
         <div className="flex flex-wrap gap-2">
-          <select aria-label="Who heard you" className={FIELD} value={heardOn.show} onChange={(e) => chooseHeard({ show: e.target.value as HeardChoice["show"] })}>
+          <select aria-label="How to show who heard a station" className={FIELD} value={heardOn.show} onChange={(e) => chooseHeard({ show: e.target.value as HeardChoice["show"] })}>
             <option value="">Off</option>
             <option value="stations">Stations</option>
             <option value="heat">Heat map</option>
           </select>
           {heardOn.show && (
             <>
+              <select aria-label="Whom they heard" className={FIELD} value={heardOn.other ? "other" : "you"} onChange={(e) => chooseHeard({ other: e.target.value === "other" })}>
+                <option value="you">You</option>
+                <option value="other">The selected spot</option>
+              </select>
               <select aria-label="How far back" className={FIELD} value={heardOn.minutes} onChange={(e) => chooseHeard({ minutes: Number(e.target.value) })}>
                 {Object.entries(HORIZONS).map(([m, name]) => <option key={m} value={m}>{name}</option>)}
               </select>
@@ -346,16 +363,22 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
           {/* Over the map, so that nothing moves as the mouse does. */}
           {hovered && <div className="pointer-events-none absolute left-2 top-2 z-10 max-h-44 max-w-72 overflow-hidden rounded border border-line bg-panel p-2 opacity-95" aria-hidden><CellCard inspection={hovered} now={utc} /></div>}
           {panel && overMap && <MapControls onClose={() => setOverMap(false)}>{controls}</MapControls>}
-          <MapView className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} regions={drawn} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
+          <MapView className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} regions={drawn} areas={areas} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
           {regions.award && list && (
             <p className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
               <span className="text-muted">{[REGION_AWARDS[regions.award], awardBand, awardMode].filter(Boolean).join(", ")}:</span>
               {(Object.keys(REGION_STATES) as RegionState[]).map((state) => (
                 <span key={state} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: regionColor[state] }} />{REGION_STATES[state]} {counts[state]}</span>
               ))}
+              {unseen > 0 && <span className="text-muted">{unseen} without an outline here</span>}
             </p>
           )}
-          {heardOn.show && <p role="status" className="text-center text-xs tabular-nums">{own ? heardText(heardMe, { ...heardOn, band: heardBand }) : "Set the callsign of your profile to see who heard you"}</p>}
+          {areas.length > 0 && (
+            <p className="flex flex-wrap justify-center gap-x-3 text-xs">
+              {areas.map((a) => <span key={a.title} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2.5 rounded-sm border-2" style={{ borderColor: a.color }} />{a.title}</span>)}
+            </p>
+          )}
+          {heardOn.show && <p role="status" className="text-center text-xs tabular-nums">{heardCall ? heardText(heardMe, { ...heardOn, band: heardBand }, whom) : heardOn.other ? "Select a spot to see who heard it" : "Set the callsign of your profile to see who heard you"}</p>}
           {gifts && (
             <p role="group" aria-label="Gift route" className="flex flex-wrap items-center justify-center gap-x-3 text-xs tabular-nums">
               <span>{giftText(gifts, tick)}</span>
@@ -415,7 +438,8 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
               }} onClose={() => setCell(null)} />
               {(() => {
                 const code = placeAt(middleOf)?.state?.code
-                const row = colored.find((r) => r.region.code === code)
+                const states = regions.award === "was" || regions.award === "provinces"
+                const row = colored.find((r) => (states ? r.region.code === code : isInside(r.region, middleOf)))
                 return row && <p className="text-xs">{regionTitle(row)}</p>
               })()}
               <SunCard position={middleOf} utc={utc} home={data.home} days={days} label="Sun" />
@@ -461,6 +485,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
                 {spot ? <><Button size="sm" onClick={() => onDraft(spot)}>Draft</Button>
                   <Button size="sm" variant="ghost" aria-haspopup="menu" onClick={(e) => onMenu(e, allSpots.indexOf(spot), "call")}>Actions…</Button></>
                   : contact && selected.observation.layer !== "heardme" && <Button size="sm" onClick={() => onContact(Number(contact))}>Open contact</Button>}
+                {selected.observation.layer === "heardme" && <><span className="text-muted">{inLog(selected.observation.label)}</span><Button size="sm" variant="ghost" onClick={() => onLookup(selected.observation.label)}>Look up in the log</Button></>}
               </>
             ) : "Select a grid or station to review it."}
             {calling.length > 0 && <Button size="sm" variant="ghost" onClick={() => setView(fitView(projection, calling, 16) ?? WHOLE_MAP)}>Fit to spots</Button>}
