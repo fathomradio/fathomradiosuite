@@ -124,6 +124,8 @@ export type BusView = {
   spots: SpotRow[]
   /** The station relays function-key messages (API 1.7). */
   messages: boolean
+  /** What became of the message this logger asked for last (API 1.35). */
+  message?: { requestId: string; phase: MessagePhase; note: string } | null
   /** The program that sends the operator's voice, while there is one (API 1.13). */
   voice?: VoiceSender | null
   /** Contacts picked in another app, oldest first, waiting for review. Not in the log. */
@@ -143,13 +145,15 @@ export function newGrid(gps: string | null | undefined, profile: string | null |
   return b && (a.startsWith(b) || b.startsWith(a)) ? null : gps
 }
 
+export type MessagePhase = "sending" | "sent" | "stopped" | "refused"
+
 /** What the voice sender does. `sending` names the message on the air. */
 export type VoiceSender = { sending: string; vox: "off" | "armed" | "open"; microphone: boolean; problem: string; /** Armed for holding a key, not for speaking. */ byHand: boolean; /** It can be armed that way. */ takesHand: boolean }
 
 /** Another logging program whose radio is followed. */
 export type Holder = { name: string; connected: boolean; radio: boolean; tune: boolean }
 
-export type DraftRow = { id: string; spot: SpotRow }
+export type DraftRow = { id: string; spot: SpotRow; /** The contest exchanges, when the other app had them. */ exchangeSent?: string; exchangeRcvd?: string }
 
 /** The drafts this page has not seen before. */
 export function newDrafts(drafts: DraftRow[], seen: Set<string>): DraftRow[] {

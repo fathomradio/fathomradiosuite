@@ -17,6 +17,7 @@ import type { EntryFields } from "./entry.ts"
 import type { OperatorTotal } from "./operator.ts"
 import type { LogTotals } from "./heardlist.ts"
 import type { MessageKind } from "./messages.ts"
+export type { MessagePhase } from "./bus.ts"
 
 export type Problem = { field: string; message: string }
 
@@ -1160,6 +1161,8 @@ export interface Backend {
   armVox(on: boolean, renew: boolean, operator: string, byHand?: boolean, talk?: boolean): Promise<void>
   /** Esc: stop one message, or with null every message the logger asked for. True when the stop reached the station. */
   stopMessages(requestId: string | null): Promise<boolean>
+  /** Tell the other apps which contest this is, or none with an empty id. It keys and tunes nothing. */
+  tellContest(contest: string, exchange: string, unassisted: boolean): Promise<void>
 }
 
 type TauriWindow = { __TAURI_INTERNALS__?: unknown }
@@ -1440,5 +1443,6 @@ async function tauriBackend(): Promise<Backend> {
     sendMessage: (kind, text, label, wpm) => invoke("send_message", { kind, text, label, wpm }),
     armVox: (on, renew, operator, byHand = false, talk = false) => invoke("arm_vox", { on, renew, operator, byHand, talk }),
     stopMessages: (requestId) => invoke("stop_messages", { requestId }),
+    tellContest: (contest, exchange, unassisted) => invoke("tell_contest", { contest, exchange, unassisted }),
   }
 }

@@ -139,6 +139,8 @@ import {
   type MessageKind,
   type Messages,
 } from "./messages.ts"
+import { readUnassisted, turnUnassisted, type Unassisted, unassistedLine } from "./unassisted.ts"
+import { closing, type ContestMode, CqRun, keysOf, nextStep, PAUSE, SAME_SPOT_HZ, stepWords } from "./contest-mode.ts"
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, seatLabel, shiftTimes, type OperatorTotal, type ParkedDraft } from "./operator.ts"
 import { exchangeToSend, nextRunning, NO_CLAIMS, bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { AlertsPanel } from "./AlertsPanel.tsx"
@@ -189,6 +191,8 @@ const KEYS: [string, string][] = [
   ["Type", "Into the call field, unless another field is focused"],
   ["Tab / Shift+Tab", "Call, reports, exchanges, comment, references"],
   ["Enter", "Log the contact, then return to the call field"],
+  ["Enter in contest mode", "Send the next message of the contact, and log at its end. Shift+Enter logs and sends nothing"],
+  ["Alt+R", "In contest mode, change between running and searching"],
   ["Enter on a dupe", "Asks first; Enter again logs it"],
   ["Esc", "Close the top layer; in the entry line, press twice to clear it"],
   ["Ctrl+F", "Search the log"],
@@ -215,6 +219,15 @@ const KEYS: [string, string][] = [
 
 /** How long after a message Esc stops it rather than clearing the line. */
 const STOP_WINDOW_MS = 60_000
+const CQ_PAUSE_KEY = "fathomlogger.cqPause"
+
+/** A message ready for the station. */
+type Outgoing = { key: string; kind: MessageKind; text: string; label: string; wpm: number | null }
+
+function readCqPause(): number {
+  const kept = Number(localStorage.getItem(CQ_PAUSE_KEY) || NaN)
+  return kept >= PAUSE.least && kept <= PAUSE.most ? kept : PAUSE.usual
+}
 
 const THEME_KEY = "fathomlogger.theme"
 /** The most contacts the log lists at once. */
@@ -266,7 +279,13 @@ export function App({ backend }: { backend: Backend }) {
   const [transmitter, setTransmitter] = useState<string | null>(null)
   const followed = followDecoder ? followedDecoder(heardBus.decoders ?? [], transmitter) : null
   if (followed !== transmitter) setTransmitter(followed)
-  const bus = useMemo(() => following(heardBus, followed), [heardBus, followed])
+  const [unassisted, setUnassisted] = useState<Unassisted>(() => readUnassisted(localStorage, contest))
+  const alone = unassisted.on
+  // The one place that every list, map, alert and total takes the spots from.
+  const bus = useMemo(() => {
+    const seen = following(heardBus, followed)
+    return alone ? { ...seen, spots: [] } : seen
+  }, [heardBus, followed, alone])
   const [space, setSpaceNow] = useState(() => readWorkspace(localStorage))
   const setSpace = useCallback((next: typeof space) => {
     saveWorkspace(localStorage, next)
@@ -583,7 +602,17 @@ export function App({ backend }: { backend: Backend }) {
   /** This window keeps voice keying armed. */
   const [voxKept, setVoxKept] = useState(false)
   /** The last message handed to the station, for Esc to stop. */
-  const lastMessage = useRef<{ id: string; at: number } | null>(null)
+  const lastMessage = useRef<{ id: string; at: number; key: string } | null>(null)
+  // Contest mode is off at every start, and so is the repeated CQ.
+  const [contestMode, setContestMode] = useState<ContestMode>("off")
+  const [repeatCq, setRepeatCq] = useState(false)
+  const [cqPause, setCqPause] = useState(readCqPause)
+  /** The call that got the first message of this contact. */
+  const [told, setTold] = useState<string | null>(null)
+  /** The CQs that go on, the message they repeat, and where they began. */
+  const cqs = useRef<{ run: CqRun; out: Outgoing; id: string; freqHz: number | null; mode: string; operator: string } | null>(null)
+  const [cqLine, setCqLine] = useState("")
+  const working = useRef(false)
   const [found, setFound] = useState<FoundStation | null>(null)
   const [looking, setLooking] = useState(false)
   /** The call in the lookup window, or null while it is closed. */
@@ -726,6 +755,22 @@ export function App({ backend }: { backend: Backend }) {
 
   const sending = exchangeToSend(line.exchangeSent, contest, score?.nextSerial)
 
+  /** Asked once whether spots may show again, which ends an unassisted entry. */
+  const [showAgain, setShowAgain] = useState(false)
+  const turnAlone = (on: boolean) => {
+    if (!on && !showAgain) {
+      setShowAgain(true)
+      setStatus("Spots and copied calls would show again, and this entry would be assisted from now on. Press again to do it")
+      return
+    }
+    setShowAgain(false)
+    setUnassisted(turnUnassisted(localStorage, unassisted, on, Date.now()))
+    setStatus(on ? "Unassisted: spots are hidden here, and calls copied from CW in FathomCW" : "Spots show again. This entry is assisted from now on")
+  }
+  useEffect(() => {
+    backend.tellContest(contest?.id ?? "", contest ? sending.trim() : "", alone).catch((e) => setStatus(String(e)))
+  }, [backend, contest, sending, alone])
+
   // The contest score, after each contact, whenever the setup changes, and
   // each minute so the rates stay current.
   const minute = clock.slice(0, 5)
@@ -744,6 +789,8 @@ export function App({ backend }: { backend: Backend }) {
   const runContest = (setup: ContestSetup | null) => {
     saveContest(localStorage, setup)
     setContest(setup)
+    setUnassisted(readUnassisted(localStorage, setup))
+    setShowAgain(false)
     setConfirmDupe(false)
     setStatus(setup ? `Logging into ${setup.id}` : "Contest stopped; contacts log without a contest")
   }
@@ -1169,6 +1216,7 @@ export function App({ backend }: { backend: Backend }) {
   const dropDraft = (id: string) => backend.dropDraft(id).catch((e) => setStatus(String(e)))
   const openDraft = (draft: DraftRow) => {
     if (!draftSpot(draft.spot)) return
+    if (draft.exchangeRcvd || draft.exchangeSent) setLine((old) => ({ ...old, exchangeRcvd: draft.exchangeRcvd ?? "", exchangeSent: draft.exchangeSent ?? "" }))
     setStatus(`${draft.spot.call} from ${draft.spot.reporter}. Review it before logging. The radio has not moved.`)
     dropDraft(draft.id)
   }
@@ -1234,6 +1282,8 @@ export function App({ backend }: { backend: Backend }) {
     const how = await backend.qsy(spot, target)
     // Another program is told the spot's own frequency.
     askedTune.current = how === "sent" ? asked : null
+    // Another station: it has heard nothing yet.
+    setTold(null)
     setLine((old) => ({
       ...old,
       call: spot.call,
@@ -1306,44 +1356,119 @@ export function App({ backend }: { backend: Backend }) {
     backend.setOnTop(view.onTop).catch((e) => setStatus(String(e)))
   }, [backend, view.onTop])
 
-  const sendKey = async (key: string) => {
+  /** What a function key would send now, or null after saying why not. `change` alters the text first. */
+  const compose = async (key: string, change: (text: string) => string = (text) => text): Promise<Outgoing | null> => {
     const kind = messageKindFor(line.mode)
     if (!kind) {
       setStatus(`No function-key messages for ${line.mode || "this mode"}`)
-      return
+      return null
     }
     const set = messages[kind]
-    const message = set.keys.find((k) => k.key === key)
+    const message = keysOf(set, contestMode).find((k) => k.key === key)
     if (!message || !message.text.trim()) {
       setStatus(`${key} has no ${kind === "cw" ? "CW" : "voice"} message`)
-      return
+      return null
     }
     const filled =
       kind === "cw"
-        ? fillMessage(message.text, { myCall: info?.profile?.call ?? "", call: line.call, rst: line.rstSent, exch: sending }, set.cut)
+        ? fillMessage(change(message.text), { myCall: info?.profile?.call ?? "", call: line.call, rst: line.rstSent, exch: sending }, set.cut)
         : { text: recordingFor(message.text.trim(), operator, await backend.voiceMessages(operator).catch(() => [])) }
     if ("problem" in filled) {
       setStatus(`${key}: ${filled.problem}`)
-      return
+      return null
     }
+    return { key, kind, text: filled.text, label: `${key} ${message.label}`, wpm: kind === "cw" ? set.wpm : null }
+  }
+
+  /** Hand a message to the station. Its id, or null after saying why it did not go. */
+  const transmit = async (out: Outgoing, before = ""): Promise<string | null> => {
+    const { key } = out
+    const say = (text: string) => setStatus(`${before}${text}`)
     try {
-      const sent = await backend.sendMessage(kind, filled.text, `${key} ${message.label}`, kind === "cw" ? set.wpm : null)
+      const sent = await backend.sendMessage(out.kind, out.text, out.label, out.wpm)
       if (sent.kind === "sent") {
-        lastMessage.current = { id: sent.requestId, at: Date.now() }
-        setStatus(`${key} to the station: ${filled.text}${kind === "voice" && !bus.voice ? ". No voice sender is running here" : ""}`)
-      } else if (sent.kind === "noStation") setStatus(`No station on this computer; ${key} was not sent`)
-      else if (sent.kind === "oldStation") setStatus(`The station cannot relay messages yet (it needs station API 1.7); ${key} was not sent`)
-      else setStatus(`${key}: ${sent.problem}`)
+        lastMessage.current = { id: sent.requestId, at: Date.now(), key }
+        say(`${key} to the station: ${out.text}${out.kind === "voice" && !bus.voice ? ". No voice sender is running here" : ""}`)
+        return sent.requestId
+      }
+      if (sent.kind === "noStation") say(`No station on this computer; ${key} was not sent`)
+      else if (sent.kind === "oldStation") say(`The station cannot relay messages yet (it needs station API 1.7); ${key} was not sent`)
+      else say(`${key}: ${sent.problem}`)
     } catch (e) {
-      setStatus(String(e))
+      say(String(e))
+    }
+    return null
+  }
+
+  /** The app that sends said that this message ended. */
+  const messageOver = (id: string) => bus.message?.requestId === id && bus.message.phase !== "sending"
+
+  /** CQs go on after message `id`, which a key press sent. */
+  const keepCalling = (out: Outgoing, id: string) => {
+    const run = new CqRun(cqPause)
+    run.start(id, Date.now())
+    cqs.current = { run, out, id, freqHz: line.freqHz, mode: line.mode, operator }
+  }
+  /** No CQ goes out by itself any more. True when some would have. */
+  const endCqs = (why = ""): boolean => {
+    const on = !!cqs.current
+    cqs.current?.run.stop()
+    cqs.current = null
+    setCqLine("")
+    if (on && why) setStatus(`CQ stopped: ${why}`)
+    return on
+  }
+
+  const sendKey = async (key: string) => {
+    endCqs()
+    const out = await compose(key)
+    if (!out) return
+    const id = await transmit(out)
+    if (!id || contestMode === "off") return
+    if (key === "F1" && contestMode === "run" && repeatCq) keepCalling(out, id)
+    // Sent by its own key, so Enter goes on from there.
+    if (key === (contestMode === "run" ? "F2" : "F4") && line.call.trim()) setTold(line.call.trim())
+  }
+
+  /** One press of Enter in contest mode: the next message of the contact, and the log at its end. */
+  const work = async () => {
+    if (contestMode === "off" || working.current) return
+    working.current = true
+    try {
+      const step = nextStep(contestMode, line.call, line.exchangeRcvd, told)
+      if (!step.key) {
+        setStatus("Type the call you hear first")
+        return
+      }
+      // A caller is answered now, not after the rest of the CQ.
+      const last = lastMessage.current
+      const calling = last?.key === "F1" && !messageOver(last.id) ? last.id : null
+      endCqs()
+      const out = await compose(step.key, step.key === "F3" ? (text) => closing(text, line.call, told) : undefined)
+      if (!out) return
+      const cq = step.key === "F3" && repeatCq ? await compose("F1") : null
+      if (step.log && !(await submit())) return
+      if (calling) await backend.stopMessages(calling).catch(() => false)
+      const id = await transmit(out, step.log ? `Logged ${line.call.trim()}. ` : "")
+      if (step.log) setTold(null)
+      else if (id && line.call.trim()) setTold(line.call.trim())
+      if (id && step.key === "F1" && repeatCq) keepCalling(out, id)
+      if (id && cq) keepCalling(cq, id)
+      if (line.call.trim() && !step.log) fieldRefs.current.exchangeRcvd?.focus()
+    } finally {
+      working.current = false
     }
   }
 
   /** Stop the last message if it is recent. True when there was one to stop. */
   const stopMessage = () => {
+    const calling = endCqs()
     const last = lastMessage.current
     const live = !!bus.voice && (bus.voice.sending !== "" || bus.voice.vox === "open")
-    if (!live && (!last || Date.now() - last.at > STOP_WINDOW_MS)) return false
+    if (!live && (!last || messageOver(last.id) || Date.now() - last.at > STOP_WINDOW_MS)) {
+      if (calling) setStatus("CQ stopped")
+      return calling
+    }
     lastMessage.current = null
     backend.stopMessages(null).then(
       (sent) => setStatus(sent ? "Asked the station to stop the message" : "No station to stop the message"),
@@ -1351,6 +1476,58 @@ export function App({ backend }: { backend: Backend }) {
     )
     return true
   }
+  const outOfSight = spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || filesOpen || programsOpen || voiceOpen || rulesOpen !== null || about !== null
+  /** Why no CQ may follow the last one, or null. */
+  const whyNoCq = (): string | null => {
+    const from = cqs.current
+    if (!from) return null
+    if (contestMode !== "run" || !contest || !repeatCq) return "it was switched off"
+    if (!bus.connected) return "the station went away"
+    if (line.call.trim() || capture) return "there is a call in the entry line"
+    if (outOfSight) return "the entry line is out of sight"
+    if (Math.abs((line.freqHz ?? 0) - (from.freqHz ?? 0)) > SAME_SPOT_HZ || line.mode !== from.mode) return "the frequency or mode changed"
+    if (operator !== from.operator) return "the operator changed"
+    return null
+  }
+  const callAgain = async () => {
+    const from = cqs.current
+    if (!from?.run.on || working.current) return
+    const why = whyNoCq()
+    if (why) return void endCqs(why)
+    const next = from.run.step(bus.message, Date.now())
+    if (next === "cq") {
+      const id = await transmit(from.out)
+      // Stopped meanwhile: then this one must not go on either.
+      if (!from.run.on) return void (id && backend.stopMessages(id).catch(() => {}))
+      if (id) {
+        from.id = id
+        from.run.went(id, Date.now())
+      } else endCqs()
+      return
+    }
+    if (next) return void endCqs(next.ended)
+    const left = from.run.left(Date.now())
+    setCqLine(left === null ? "" : `CQ again in ${left} s`)
+  }
+  const callAgainRef = useRef(callAgain)
+  callAgainRef.current = callAgain
+  useEffect(() => {
+    if (contestMode !== "run" || !repeatCq) return
+    const every = setInterval(() => void callAgainRef.current(), 100)
+    return () => {
+      clearInterval(every)
+      // The run ends here too, since nothing looks after it any more.
+      cqs.current?.run.stop()
+      cqs.current = null
+      setCqLine("")
+    }
+  }, [contestMode, repeatCq])
+  useEffect(() => {
+    if (!line.call.trim()) setTold(null)
+  }, [line.call])
+  useEffect(() => {
+    if (!contest) setContestMode("off")
+  }, [contest])
   /** Voice keying stays armed only while this window says so. */
   const armVox = (on: boolean, byHand = false) => {
     setVoxKept(on)
@@ -1416,6 +1593,7 @@ export function App({ backend }: { backend: Backend }) {
   }
 
   const edit = (field: EntryField, value: string) => {
+    endCqs("you are typing")
     if (field === "call") setUseGrid(false)
     setLine((old) => ({ ...old, [field]: normalize(field, value) }))
     setConfirmDupe(false)
@@ -1430,15 +1608,16 @@ export function App({ backend }: { backend: Backend }) {
     if (!next || spotted.current.has(next.key)) return
     backend.placeNames([next.reference]).then((names) => names[next.reference] && setParkSpot(next), () => {})
   }
-  const submit = async () => {
+  /** Log the line. True when it was saved. */
+  const submit = async (): Promise<boolean> => {
     if (stillTuning(askedTune.current, dial, Date.now())) {
       setStatus(`The radio is still on its way to ${askedTune.current!.call}. Press Enter again when the frequency has changed`)
-      return
+      return false
     }
     if (isDataMode(line.mode)) {
       setStatus(`${line.mode} is the radio's setting. Enter the mode of the contact, such as FT8`)
       document.querySelector<HTMLInputElement>("input[name=mode]")?.select()
-      return
+      return false
     }
     const reviewed = useGrid && offeredGrid ? { ...line, grid: offeredGrid } : line
     const result = await backend.log({ ...reviewed, exchangeSent: sending }, confirmDupe, contest)
@@ -1454,6 +1633,7 @@ export function App({ backend }: { backend: Backend }) {
       tellBackup()
       refresh()
       focusCall()
+      return true
     } else if (result.kind === "dupe") {
       setConfirmDupe(true)
       setStatus(
@@ -1466,6 +1646,7 @@ export function App({ backend }: { backend: Backend }) {
       const target = fieldRefs.current[result.problem.field as EntryField]
       if (target) target.focus()
     }
+    return false
   }
 
   const keepParked = (next: ParkedDraft[]) => {
@@ -1552,7 +1733,13 @@ export function App({ backend }: { backend: Backend }) {
     }
     if (e.key === "Enter") {
       e.preventDefault()
-      submit()
+      if (contestMode === "off" || !contest || !messageKindFor(line.mode)) submit()
+      // Held down, it must not run through the contact.
+      else if (e.repeat) return
+      else if (e.shiftKey) {
+        endCqs()
+        submit()
+      } else work()
     } else if (e.key === "Escape" && !keys && !drawer) {
       e.preventDefault()
       e.stopPropagation()
@@ -1596,7 +1783,7 @@ export function App({ backend }: { backend: Backend }) {
         // Browsers give F1 and F5 meanings of their own; here they are message keys.
         e.preventDefault()
         // Nothing goes out for an entry that is out of sight.
-        if (spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
+        if (outOfSight) return
         if (!e.repeat) sendKeyRef.current(e.key)
         return
       }
@@ -1642,6 +1829,11 @@ export function App({ backend }: { backend: Backend }) {
         if (!e.repeat) pinPhoneRef.current()
         return
       }
+      if (e.altKey && e.code === "KeyR" && !e.ctrlKey && !e.metaKey && contestMode !== "off") {
+        e.preventDefault()
+        if (!e.repeat) setContestMode(contestMode === "run" ? "search" : "run")
+        return
+      }
       if (e.altKey && e.code === "KeyL" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
         if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen) return
@@ -1683,7 +1875,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen, programsOpen, voiceOpen, about, space])
+  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen, programsOpen, voiceOpen, about, space, outOfSight, contestMode])
 
   pinPhoneRef.current = pinPhone
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
@@ -1699,7 +1891,7 @@ export function App({ backend }: { backend: Backend }) {
 
   const topButtons: Record<ButtonId, React.ReactNode> = {
     map: <Button variant="ghost" size="sm" aria-pressed={mapShown} onClick={() => showMap(!mapShown)}>{mapOpen ? "Back to log" : "Map"}</Button>,
-    activity: <Button variant="ghost" size="sm" onClick={() => setActivity(true)}>Activity</Button>,
+    activity: <Button variant="ghost" size="sm" onClick={() => (alone ? setStatus("Activity lists stations that were heard, so it stays closed in an unassisted entry") : setActivity(true))}>Activity</Button>,
     contest: <Button variant="ghost" size="sm" onClick={() => setContestOpen(true)} aria-pressed={!!contest}>{contest ? `Contest: ${contest.id}` : "Contest"}</Button>,
     awards: <Button variant="ghost" size="sm" onClick={() => setAwards(true)}>Awards</Button>,
     correct: <Button variant="ghost" size="sm" onClick={() => setCorrecting(true)}>Correct</Button>,
@@ -1828,7 +2020,7 @@ export function App({ backend }: { backend: Backend }) {
     switch (id) {
       case "map": return <div className="flex min-h-0 flex-1">{mapPane}</div>
       case "log": return logPane
-      case "spots": return hasSpots ? spotsPane : note("No spots are asked for. Settings turns them on.")
+      case "spots": return alone ? note("Hidden: this entry is unassisted.") : hasSpots ? spotsPane : note("No spots are asked for. Settings turns them on.")
       case "bands": return bandBars
       case "decodes": return <div className="p-2">{sessionPane}</div>
       case "confirm": return <ConfirmPane backend={backend} sources={readQslSources()} at={totals} />
@@ -2207,17 +2399,56 @@ export function App({ backend }: { backend: Backend }) {
           {!spotsOnly && <ListedLine backend={backend} call={line.call} reference={line.theirRef} renew={drawer} />}
           {!spotsOnly && messageKindFor(line.mode) && (
             <p className="mt-1 font-mono text-xs text-muted" aria-label="Function keys">
-              {keyStrip(messages[messageKindFor(line.mode)!])}
+              {keyStrip(keysOf(messages[messageKindFor(line.mode)!], contestMode))}
               {bus.connected && !bus.messages ? " · the station cannot relay messages yet" : ""}
             </p>
           )}
           {bus.voice && (!spotsOnly || vox !== "off") && (vox !== "off" || bus.voice.sending !== "" || messageKindFor(line.mode) === "voice") && (
             <SenderBar sender={bus.voice} onArm={armVox} talkKey={talkKey} talk={talk} onStop={() => stopMessage()} />
           )}
+          {contest && !spotsOnly && messageKindFor(line.mode) && (
+            <div role="group" aria-label="Contest mode" className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+              <span>Contest mode</span>
+              {(["off", "run", "search"] as const).map((m) => (
+                <Button key={m} size="sm" variant={contestMode === m ? "default" : "outline"} aria-pressed={contestMode === m} onClick={() => {
+                  setContestMode(m)
+                  focusCall()
+                }}>
+                  {m === "off" ? "Off" : m === "run" ? "Run" : "Search"}
+                </Button>
+              ))}
+              {contestMode === "run" && (
+                <>
+                  <label className="flex items-center gap-1">
+                    <input type="checkbox" checked={repeatCq} onChange={(e) => setRepeatCq(e.target.checked)} />
+                    Repeat CQ, listening
+                  </label>
+                  <select aria-label="Seconds between CQs" className={cn(FIELD, "h-7 w-16")} value={cqPause} onChange={(e) => {
+                    endCqs()
+                    localStorage.setItem(CQ_PAUSE_KEY, e.target.value)
+                    setCqPause(Number(e.target.value))
+                  }}>
+                    {[1, 2, 3, 4, 5, 6, 8, 10, 15].map((n) => <option key={n} value={n}>{n} s</option>)}
+                  </select>
+                </>
+              )}
+              {contestMode !== "off" && (
+                <span className="font-mono" aria-label="What Enter does">
+                  {stepWords(nextStep(contestMode, line.call, line.exchangeRcvd, told), messages[messageKindFor(line.mode)!], contestMode, repeatCq)}
+                </span>
+              )}
+              {cqLine && <span className="font-mono text-amber">{cqLine}</span>}
+            </div>
+          )}
           {contest && (
             <p className="mt-1 font-mono text-xs text-muted" aria-label="Contest score">
               {score ? scoreLine(contest.id, score, multiplied(contest)) : `${contest.id} · counting…`}
               {score ? <span className="ml-3">{rateLine(score.rates, score.onLimit)}</span> : null}
+              <label className="ml-3 inline-flex items-center gap-1 font-sans" title="Hide spots in every app, and calls copied from CW. Many contests count both as assistance">
+                <input type="checkbox" checked={alone} onChange={(e) => turnAlone(e.target.checked)} />
+                Unassisted
+              </label>
+              {showAgain && <Button size="sm" variant="ghost" className="ml-2 font-sans" onClick={() => setShowAgain(false)}>Stay unassisted</Button>}
             </p>
           )}
         </section>
@@ -2261,7 +2492,7 @@ export function App({ backend }: { backend: Backend }) {
         {space.on && !spotsOnly ? <WorkspaceView all={space} onChange={setSpace} draw={drawPanel} /> : (
           <div className="flex min-h-0 flex-1">
             {mapOpen ? mapPane : !spotsOnly && logPane}
-            {!mapOpen && hasSpots && spotsPane}
+            {!mapOpen && hasSpots && !alone && spotsPane}
           </div>
         )}
 
@@ -2533,6 +2764,7 @@ export function App({ backend }: { backend: Backend }) {
               backend={backend}
               contest={contest}
               score={score}
+              assistance={contest ? unassistedLine(unassisted) : ""}
               onRun={(setup) => {
                 runContest(setup)
                 setContestOpen(false)
@@ -3189,11 +3421,13 @@ function ContestPanel({
   backend,
   contest,
   score,
+  assistance,
   onRun,
 }: {
   backend: Backend
   contest: ContestSetup | null
   score: ContestView | null
+  assistance: string
   onRun: (setup: ContestSetup | null) => void
 }) {
   const today = new Date().toISOString().slice(0, 10)
@@ -3432,6 +3666,7 @@ function ContestPanel({
               />
             </label>
           )}
+          {assistance && <p className="text-xs text-muted">{assistance}</p>}
           <div className="grid grid-cols-3 gap-2">
             {CABRILLO_PICKS.map(([tag, text, options]) => (
               <label key={tag} className={label}>
@@ -3924,7 +4159,9 @@ function MessagesSection({ messages, onChange }: { messages: Messages; onChange:
   const [kind, setKind] = useState<MessageKind>("cw")
   // Remounts the speed field after a reset, which it does not otherwise follow.
   const [resets, setResets] = useState(0)
+  const [searching, setSearching] = useState(false)
   const set = messages[kind]
+  const which = searching ? "search" : "keys"
   const put = (next: Partial<typeof set>) => onChange({ ...messages, [kind]: { ...set, ...next } })
   return (
     <section aria-label="Messages" className="mb-6">
@@ -3939,22 +4176,26 @@ function MessagesSection({ messages, onChange }: { messages: Messages; onChange:
             {k === "cw" ? "CW" : "Voice"}
           </Button>
         ))}
+        <label className="flex items-center gap-1 text-xs">
+          <input type="checkbox" checked={searching} onChange={(e) => setSearching(e.target.checked)} />
+          For searching, in contest mode
+        </label>
       </div>
       <ul className="mb-2 flex flex-col gap-1">
-        {set.keys.map((k, i) => (
+        {set[which].map((k, i) => (
           <li key={k.key} className="flex items-center gap-2">
             <span className="w-6 font-mono text-xs text-amber">{k.key}</span>
             <input
               aria-label={`${k.key} label`}
               className={cn(FIELD, "w-24 font-sans")}
               value={k.label}
-              onChange={(e) => put({ keys: set.keys.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)) })}
+              onChange={(e) => put({ [which]: set[which].map((x, j) => (j === i ? { ...x, label: e.target.value } : x)) })}
             />
             <input
               aria-label={`${k.key} ${kind === "cw" ? "text" : "recording"}`}
               className={cn(FIELD, "min-w-0 flex-1")}
               value={k.text}
-              onChange={(e) => put({ keys: set.keys.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })}
+              onChange={(e) => put({ [which]: set[which].map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })}
             />
           </li>
         ))}

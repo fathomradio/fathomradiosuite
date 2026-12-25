@@ -597,6 +597,42 @@ transmission into a dummy load.
   since your microphone could send them. A receiver's own speaker could still key the
   radio, so use headphones.
 
+## Contest mode
+
+Start a contest under **Contest** first, with your exchange. Then **Contest mode** under
+the entry line makes Enter work through a contact, one step for each press. It is off
+each time the logger starts.
+
+| | Run: you call CQ | Search: you answer |
+| --- | --- | --- |
+| Call field empty | F1, your CQ | Nothing |
+| A call, nothing sent yet | F2, their call and your exchange | F4, your call |
+| Exchange not copied | F8, asks again. F2 when you corrected the call | F4 again |
+| Exchange typed | Logs, then F3, your TU | Logs, then F2, your exchange |
+
+- The line beside the buttons says what Enter does next. `Alt+R` changes between Run and
+  Search. Each has its own F1 to F8, under Settings → Messages.
+- Nothing is sent when the contact is not saved, such as a dupe or an exchange that the
+  contest cannot read. `Shift+Enter` logs and sends nothing.
+- When you corrected the call after sending the exchange, the TU begins with it.
+- **Repeat CQ** sends the same CQ again after a pause of 1 to 15 seconds, also after each
+  contact. It stops when you type, press Esc or a function key, open another view, or
+  change frequency, mode or operator. It also stops when the station or the sender says
+  no, and after 30 CQs without a key press. Only a key press starts it again.
+- It never picks or answers a station, tunes, or logs without your key press. The rules of
+  these contests do not allow an unattended station, so stay at the radio.
+- CW needs FathomCW with sending armed, and phone needs `fathom-voice`. The repeated CQ
+  needs a station with API 1.35 and a sender that says when a message ended.
+
+**Unassisted**, beside the score, is for entries that may not use spots or a CW decoder.
+While it is on, this window shows no spots and no Activity, and FathomCW hides its spots
+and what it copied. The other apps hear it through the station, from API 1.36. It stays on
+through a restart. Switching it off asks first, and the Contest dialog lists each change
+with its time, so the Cabrillo header can say truthfully whether the entry was assisted.
+It does not cover other programs, a web page or another computer.
+
+A contact that FathomDigital sends to the logger brings its contest exchanges along.
+
 ## Tiles and a small window
 
 **Tiles** shows the spots as small boxes, with the entity as a flag, a name or

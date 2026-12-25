@@ -26,9 +26,9 @@ use fathomlogger_core::{
 };
 use fathomlogger_ipc::{
     draft_evidence, spot_evidence, station_as, ActivityNotice, ApiVersion, ChosenRadio,
-    DecodeNotice, DecoderSetup, HealthItem, MapNotice, MessageKind, MessageRequest, MessageStop,
-    PointRequest, RadioReport, RadioState, Session, StationLink, SuiteEvent, SuitePeer, VoxArm,
-    VoxState,
+    ContestState, DecodeNotice, DecoderSetup, HealthItem, MapNotice, MessageKind, MessagePhase,
+    MessageRequest, MessageStop, PointRequest, RadioReport, RadioState, Session, StationLink,
+    SuiteEvent, SuitePeer, VoxArm, VoxState,
 };
 use fathomlogger_spots::{Aggregator, Home, Hunted, Spot, SpotSource};
 use serde::Serialize;
@@ -70,6 +70,8 @@ const RETRY: Duration = Duration::from_secs(2);
 /// How often to ask the station who is connected.
 const DIAGNOSTICS_EVERY: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(250);
+/// How often the other apps hear which contest this is. Some start late.
+const CONTEST_EVERY: Duration = Duration::from_secs(5);
 
 /// The same while a talk key is armed. Pressing and letting go must not wait.
 const HELD_TICK: Duration = Duration::from_millis(20);
@@ -135,6 +137,8 @@ pub struct BusView {
     pub spots: Vec<SpotRow>,
     /// The station relays message requests (API 1.7).
     pub messages: bool,
+    /// What became of the message this logger asked for last (API 1.35).
+    pub message: Option<MessageView>,
     /// The program that sends the operator's voice, while there is one.
     pub voice: Option<VoiceSender>,
     /// Contacts the operator picked in another app, oldest first. They wait
@@ -201,6 +205,9 @@ pub struct VoiceSender {
 pub struct DraftRow {
     pub id: String,
     pub spot: SpotRow,
+    /// The contest exchanges, when the other app had them.
+    pub exchange_sent: String,
+    pub exchange_rcvd: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -344,6 +351,15 @@ pub struct ActivationRow {
     pub status: &'static str,
 }
 
+/// What became of a message request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageView {
+    pub request_id: String,
+    pub phase: MessagePhase,
+    pub note: String,
+}
+
 /// What the page asks the link to send.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
@@ -414,6 +430,10 @@ pub struct Bus {
     voice_heard: i64,
     /// How voice keying was armed, for its renewals.
     vox: Option<VoxArm>,
+    /// The id of the last message request, or empty.
+    asked: String,
+    /// What the other apps hear about the contest.
+    contest: ContestState,
     /// What the log has worked, for the spots' needs.
     hunted: Arc<Hunted>,
     /// The operator's country file, for the entity and zone of each spot.
@@ -471,6 +491,8 @@ impl Bus {
             station_out: Vec::new(),
             voice_heard: 0,
             vox: None,
+            asked: String::new(),
+            contest: ContestState::default(),
         }
     }
 
@@ -614,6 +636,24 @@ impl Bus {
         Ok(request)
     }
 
+    /// The contest the operator works in, or none with an empty id.
+    ///
+    /// # Errors
+    ///
+    /// A text is too long for the station.
+    pub fn set_contest(&mut self, state: ContestState) -> Result<(), String> {
+        if let Some(problem) = state.problem() {
+            return Err(problem.into());
+        }
+        self.contest = state;
+        Ok(())
+    }
+
+    /// `id` is the message to follow from now on.
+    pub fn asked(&mut self, id: &str) {
+        self.asked = id.into();
+    }
+
     /// The arming, renewal or disarming of voice keying to send. `how` arms
     /// it, and without it what was armed is renewed. `None` when there is
     /// nothing to renew. `talk` says that the talk key is held, when it was
@@ -692,6 +732,8 @@ impl Bus {
             self.view.rig = None;
             self.view.messages = false;
             self.station_out.clear();
+            self.view.message = None;
+            self.asked.clear();
             self.view.voice = None;
             self.vox = None;
             self.view.fills = false;
@@ -801,6 +843,14 @@ impl Bus {
                     takes_hand: state.takes_hand,
                     microphone: state.microphone,
                     problem: state.problem.clone(),
+                });
+            }
+            // Every logger window hears it. Only the last one asked for here counts.
+            SuiteEvent::MessageState { state } if state.request_id == self.asked => {
+                self.view.message = Some(MessageView {
+                    request_id: state.request_id.clone(),
+                    phase: state.phase,
+                    note: state.note.clone(),
                 });
             }
             SuiteEvent::RigState { snapshot } => {
@@ -926,6 +976,8 @@ impl Bus {
                 }
                 self.view.drafts.push(DraftRow {
                     id: format!("{}/{}", request.client, request.request_id),
+                    exchange_sent: request.exchange_sent.trim().to_uppercase(),
+                    exchange_rcvd: request.exchange_rcvd.trim().to_uppercase(),
                     spot: SpotRow {
                         grid: heard.grid.map(|g| g.as_str().to_string()),
                         log_grid: None,
@@ -1650,6 +1702,9 @@ pub fn run(
                 .supports(ApiVersion::APP_HEALTH)
                 .then(Told::default);
             let tells = session.peer_api().supports(ApiVersion::ACTIVITY);
+            let contests = session.peer_api().supports(ApiVersion::CONTEST);
+            // Without a contest there is nothing to say at the start.
+            let mut said = (ContestState::default(), Instant::now());
             // Spots that arrived and are not shown yet, and since when.
             let mut burst: Option<Instant> = None;
             loop {
@@ -1670,6 +1725,14 @@ pub fn run(
                         break;
                     }
                     asked = Some(Instant::now());
+                }
+                let state = lock(&bus).contest.clone();
+                let again = said.1.elapsed() >= CONTEST_EVERY && state != ContestState::default();
+                if contests && (state != said.0 || again) {
+                    said = (state.clone(), Instant::now());
+                    if session.send(&SuiteEvent::ContestState { state }).is_err() {
+                        break;
+                    }
                 }
                 let sent = answers
                     .try_iter()
@@ -2534,8 +2597,16 @@ mod tests {
                 call: "K1ABC".into(),
             })
             .unwrap();
+        let contest = ContestState {
+            contest: "CQ-WW-CW".into(),
+            exchange: "05".into(),
+            unassisted: true,
+            client: String::new(),
+        };
+        lock(&bus).set_contest(contest.clone()).unwrap();
+        let mut contests = Vec::new();
         // Everything the link sends: diagnostics requests, the fresh message,
-        // the stop, the QSY, then a bye. Never a lease or a key.
+        // the stop, the contest, the QSY, then a bye. Never a lease or a key.
         let mut sent_messages = Vec::new();
         let mut stopped = false;
         let mut qsy = false;
@@ -2547,6 +2618,9 @@ mod tests {
                 Ok(Some(SuiteEvent::Qsy { freq_hz, call, .. })) => {
                     assert_eq!((freq_hz, call.as_str()), (14_025_000, "K1ABC"));
                     qsy = true;
+                }
+                Ok(Some(SuiteEvent::ContestState { state })) => {
+                    contests.push(state);
                     stop.store(true, Ordering::Relaxed);
                 }
                 Ok(Some(SuiteEvent::MessageRequest { request })) => {
@@ -2563,6 +2637,7 @@ mod tests {
         }
         link.join().unwrap();
         assert!(qsy && bye && stopped);
+        assert_eq!(contests, [contest]);
         assert_eq!(sent_messages, vec!["fresh".to_string()]);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -2600,8 +2675,27 @@ mod tests {
             ask(&bus, "73 \u{263a}"),
             Err(MessageSent::Refused { .. })
         ));
+        // What became of it, and of nothing another window asked for.
+        bus.asked("m1");
+        let tell = |bus: &mut Bus, id: &str, phase, note: &str| {
+            let state = fathomlogger_ipc::MessageState {
+                request_id: id.into(),
+                phase,
+                note: note.into(),
+                ..fathomlogger_ipc::MessageState::default()
+            };
+            bus.apply(&SuiteEvent::MessageState { state }, 1_000)
+        };
+        assert!(!tell(&mut bus, "m0", MessagePhase::Sent, ""));
+        assert!(tell(&mut bus, "m1", MessagePhase::Refused, "not armed"));
+        let shown = bus.view().message.clone().unwrap();
+        assert_eq!(
+            (shown.phase, shown.note.as_str()),
+            (MessagePhase::Refused, "not armed")
+        );
         // Losing the station forgets that it relayed messages.
         bus.set_connected(false, 0);
+        assert!(bus.view().message.is_none());
         bus.set_connected(true, 0);
         assert!(!bus.can_message());
     }

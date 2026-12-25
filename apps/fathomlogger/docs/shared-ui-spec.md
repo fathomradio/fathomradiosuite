@@ -112,6 +112,8 @@ The call field is focused when the window opens and after every successful log.
 | Type | The call field, unless another field is focused |
 | `Tab` / `Shift+Tab` | Call, sent report, received report, sent exchange, received exchange, comment |
 | `Enter` | Log the QSO if it validates. Return focus to the call field and select its contents |
+| `Enter` in contest mode | Send the next message of the contact; at its end, log and send. `Shift+Enter` logs only |
+| `Alt+R` | In contest mode, change between Run and Search |
 | `Esc` | Close the top layer, or clear the uncommitted entry when the entry line is focused |
 | `S` | Settings drawer |
 | `?` | Help, with the key reference |

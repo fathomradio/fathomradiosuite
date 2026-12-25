@@ -897,6 +897,7 @@ fn send_message(
         Err(why) => return why,
     };
     let request_id = request.request_id.clone();
+    link.bus().asked(&request_id);
     let sent = link
         .requests
         .lock()
@@ -909,6 +910,22 @@ fn send_message(
         Ok(()) => MessageSent::Sent { request_id },
         Err(_) => MessageSent::NoStation,
     }
+}
+
+/// Tell the other apps which contest this is. It keys and tunes nothing.
+#[tauri::command]
+fn tell_contest(
+    link: State<'_, Link>,
+    contest: String,
+    exchange: String,
+    unassisted: bool,
+) -> Result<(), String> {
+    link.bus().set_contest(fathomlogger_ipc::ContestState {
+        contest,
+        exchange,
+        unassisted,
+        client: String::new(),
+    })
 }
 
 /// Arm voice keying at the program that sends the operator's voice, keep it
@@ -2272,6 +2289,7 @@ fn main() {
             tell_again,
             set_on_top,
             stop_messages,
+            tell_contest,
             arm_vox,
             set_sync_target,
             queue_earlier,

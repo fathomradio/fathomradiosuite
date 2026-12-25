@@ -24,7 +24,7 @@ test("the mode picks the message set", () => {
   assert.equal(messageKindFor("cw"), "cw");
   assert.equal(messageKindFor("USB"), "voice");
   assert.equal(messageKindFor("FT8"), null);
-  assert.equal(keyStrip(DEFAULT_MESSAGES.cw).split(" · ")[0], "F1 CQ");
+  assert.equal(keyStrip(DEFAULT_MESSAGES.cw.keys).split(" · ")[0], "F1 CQ");
 });
 
 test("saved sets survive a restart and fill gaps from the defaults", () => {
@@ -37,6 +37,7 @@ test("saved sets survive a restart and fill gaps from the defaults", () => {
   assert.equal(back.cw.wpm, 30);
   assert.equal(back.cw.keys[0].label, "Run");
   assert.equal(back.cw.keys.length, 8);
+  assert.equal(back.cw.search[3].text, "{MYCALL}", "sets saved before contest mode");
   data.set(MESSAGES_KEY, JSON.stringify({ cw: { ...changed.cw, wpm: 99 } }));
   assert.equal(readMessages(store).cw.wpm, null);
   data.set(MESSAGES_KEY, "{broken");

@@ -9,6 +9,8 @@ export type MessageKey = { key: string; label: string; text: string }
 
 export type MessageSet = {
   keys: MessageKey[]
+  /** The same keys while contest mode answers the CQ of others. */
+  search: MessageKey[]
   /** CW speed to ask for, or null to leave the sender's own. */
   wpm: number | null
   /** Send 9 as N and 0 as T in the report and exchange: `5NN`, `T01`. */
@@ -38,12 +40,32 @@ export const DEFAULT_MESSAGES: Messages = {
       ["?", "?"],
       ["AGN", "AGN"],
     ]),
+    search: keys([
+      ["QRL?", "QRL?"],
+      ["Exch", "{RST} {EXCH}"],
+      ["TU", "TU"],
+      ["My call", "{MYCALL}"],
+      ["His call", "{CALL}"],
+      ["Repeat", "{RST} {EXCH} {EXCH}"],
+      ["?", "?"],
+      ["AGN", "AGN"],
+    ]),
   },
   voice: {
     wpm: null,
     cut: false,
     keys: keys([
       ["CQ", "cq"],
+      ["Exch", "exchange"],
+      ["TU", "tu"],
+      ["My call", "mycall"],
+      ["F5", "f5"],
+      ["F6", "f6"],
+      ["Again", "again"],
+      ["AGN", "agn"],
+    ]),
+    search: keys([
+      ["F1", ""],
       ["Exch", "exchange"],
       ["TU", "tu"],
       ["My call", "mycall"],
@@ -68,16 +90,21 @@ type Store = Pick<Storage, "getItem" | "setItem">
 function readSet(saved: unknown, fallback: MessageSet): MessageSet {
   const s = saved as Partial<MessageSet> | null
   if (!s || !Array.isArray(s.keys)) return fallback
-  const byKey = new Map(
-    s.keys
-      .filter((k): k is MessageKey => !!k && typeof k.key === "string" && typeof k.label === "string" && typeof k.text === "string")
-      .map((k) => [k.key, k]),
-  )
+  const over = (saved: unknown, usual: MessageKey[]) => {
+    const byKey = new Map((Array.isArray(saved) ? (saved as unknown[]) : [])
+      .filter((k): k is MessageKey => {
+        const x = k as MessageKey | null
+        return !!x && typeof x.key === "string" && typeof x.label === "string" && typeof x.text === "string"
+      })
+      .map((k) => [k.key, k]))
+    return usual.map((k) => byKey.get(k.key) ?? k)
+  }
   const wpm = Number.isInteger(s.wpm) && s.wpm! >= 5 && s.wpm! <= 60 ? s.wpm! : null
   return {
     wpm,
     cut: typeof s.cut === "boolean" ? s.cut : fallback.cut,
-    keys: fallback.keys.map((k) => byKey.get(k.key) ?? k),
+    keys: over(s.keys, fallback.keys),
+    search: over(s.search, fallback.search),
   }
 }
 
@@ -134,8 +161,8 @@ export function fillMessage(
 }
 
 /** `F1 CQ · F2 Exch · …` for the keys that have a message. */
-export function keyStrip(set: MessageSet): string {
-  return set.keys
+export function keyStrip(keys: MessageKey[]): string {
+  return keys
     .filter((k) => k.text.trim())
     .map((k) => `${k.key} ${k.label}`)
     .join(" · ")
