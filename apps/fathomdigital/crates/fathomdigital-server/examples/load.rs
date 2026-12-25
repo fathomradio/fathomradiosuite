@@ -47,6 +47,7 @@ fn readings() -> Vec<(String, Reading)> {
     all.extend([
         ("pocsag".into(), Reading::Pages),
         ("ale-2g".into(), Reading::Calls),
+        ("funcube".into(), Reading::Telemetry),
         ("sstv".into(), Reading::Pictures),
         (
             "wefax".into(),

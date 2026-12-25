@@ -65,6 +65,14 @@ test("calls between ALE stations are received and never sent", () => {
   assert.equal(orderOf(s, "TEST"), null)
 })
 
+test("telemetry is received and never sent", () => {
+  const s = { ...DEFAULTS, mode: "funcube", output: { kind: "default" as const } }
+  assert.deepEqual(readingOf(s), { kind: "telemetry" })
+  assert.match(whyNotSend(s, "TEST")!, /only received/)
+  assert.equal(orderOf(s, "TEST"), null)
+  assert.equal(passChange({ ...DEFAULTS, followPass: true }, { id: "p", mode: "funcube" })?.mode, "funcube")
+})
+
 test("the station being answered and the contest are what a message there may name", () => {
   const s = { ...DEFAULTS, mode: "ft8", contest: "roundup" as const }
   const reading = readingOf(s, 0, null, undefined, "K1ABD")

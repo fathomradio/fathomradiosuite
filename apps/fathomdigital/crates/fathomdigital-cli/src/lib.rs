@@ -21,6 +21,7 @@ mod fax;
 pub mod files;
 pub mod form;
 mod ft;
+mod funcube;
 pub mod keyboard;
 pub mod listen;
 pub mod macros;

@@ -2,6 +2,7 @@ use fathomdigital_core::{ModeDecoder, ModeEncoder, ModeError, ModeFamily, ModeIn
 
 use crate::ale::{AleDecoder, AleEncoder};
 use crate::ft::{FtDecoder, FtEncoder, FtMode, USUAL_HZ};
+use crate::funcube::{FuncubeDecoder, FuncubeEncoder};
 use crate::packet::audio::{PacketDecoder, PacketEncoder, PacketSpeed};
 use crate::pocsag::{PocsagDecoder, PocsagEncoder, PocsagSpeed};
 use crate::psk::{PskConfig, PskDecoder, PskEncoder, PskSpeed};
@@ -566,6 +567,14 @@ const CATALOG: &[ModeInfo] = &[
         "NTIA Report 96-327",
     ),
     m(
+        "funcube",
+        ModeFamily::Utility,
+        "FUNcube telemetry",
+        ModeStatus::InTree,
+        2000.0,
+        "FUNcube-1 Downlink Data, issue 1.0",
+    ),
+    m(
         "wefax",
         ModeFamily::Utility,
         "Weather fax",
@@ -620,6 +629,9 @@ pub fn open_decoder(id: &str) -> Result<Box<dyn ModeDecoder>, ModeError> {
     if id == "ale-2g" {
         return Ok(Box::new(AleDecoder::default()));
     }
+    if id == "funcube" {
+        return Ok(Box::new(FuncubeDecoder::default()));
+    }
     match packet_speed(id) {
         Some(speed) => Ok(Box::new(PacketDecoder::new(speed))),
         None => Err(no_codec(id)),
@@ -647,6 +659,9 @@ pub fn open_encoder(id: &str) -> Result<Box<dyn ModeEncoder>, ModeError> {
     }
     if id == "ale-2g" {
         return Ok(Box::new(AleEncoder));
+    }
+    if id == "funcube" {
+        return Ok(Box::new(FuncubeEncoder::default()));
     }
     match packet_speed(id) {
         Some(speed) => Ok(Box::new(PacketEncoder::new(speed))),

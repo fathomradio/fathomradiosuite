@@ -2,10 +2,10 @@
 
 ## Where things stand
 
-On 2026-12-24.
+On 2026-12-25.
 
-- **To build:** the rows under *To build* in the [checklist](operating-coverage.md#where-the-open-rows-stand), and more modes ([#16](https://github.com/fathomradio/fathomdigital/issues/16)).
-- **Waits for a published description:** Olivia, Contestia, WSPR, MFSK, DominoEX, THOR, MT63, Hell, SSDV, RSID, Winlink B2F and the amateur parameters of HamDRM.
+- **To build:** nothing for which a description was found. More modes are listed in [#16](https://github.com/fathomradio/fathomdigital/issues/16).
+- **Waits for a published description:** AX.100 and GENESIS telemetry, Olivia, Contestia, WSPR, MFSK, DominoEX, THOR, MT63, Hell, SSDV, RSID, Winlink B2F and the amateur parameters of HamDRM.
 - **Decided against for now:** slow-scan pictures that repeat by themselves.
 - **Needs equipment:** [#57](https://github.com/fathomradio/fathomdigital/issues/57).
 

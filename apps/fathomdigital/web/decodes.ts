@@ -32,7 +32,7 @@ export type Row = {
   message?: number
   /** Where on the air it was read, when the radio's dial is known. */
   radioHz?: number
-  /** What is known about a NAVTEX message, a page or an ALE call. */
+  /** What is known about a NAVTEX message, a page, an ALE call or telemetry. */
   title?: string
 }
 

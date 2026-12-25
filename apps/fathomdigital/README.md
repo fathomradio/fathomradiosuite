@@ -208,6 +208,17 @@ With `--speech`, each over becomes a WAV file in that folder. In the window, cho
 
 The waveform and the networks come from two projects under BSD licenses. [Their notice](crates/fathomdigital-modes/assets/freedv/NOTICE.txt) names them.
 
+### FUNcube telemetry
+
+`decode` and `listen` take `--mode funcube`, for the 1200 bit/s BPSK telemetry of the FUNcube satellites. It is written from "FUNcube-1 Downlink Data", issue 1.0, and Phil Karn's "Proposed Coded AO-40 Telemetry Format", which describes the error correction. FathomDigital only receives it.
+
+```sh
+cargo run -p fathomdigital-cli -- listen --mode funcube
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/funcube.wav --mode funcube
+```
+
+Set the radio to USB, so that the signal is in the middle of the passband. Its centre may be anywhere from 1000 to 2250 Hz and drift by up to 100 Hz a second. A frame comes every five seconds: the values of now, and a part of the whole orbit data, the high resolution data or a message. When all twelve parts of the whole orbit data were heard in a row, they are shown as one table. The document gives no units or scales, so values are shown as they are sent. A satellite with the extended protocol is shown as bytes.
+
 ### ALE 2G
 
 `decode` and `listen` take `--mode ale-2g`, for the calls with which HF stations find each other. It is written from two reports for the US National Telecommunications and Information Administration: Report 96-327 and the HF ALE Simulator report of 1991. FathomDigital only receives them.

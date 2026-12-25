@@ -19,6 +19,7 @@ use fathomdigital_modes::freedv::{self, VoiceEvent, VoiceReceiver, SPEECH_HZ};
 use fathomdigital_modes::ft::decode::Depth;
 use fathomdigital_modes::ft::known::Expected;
 use fathomdigital_modes::ft::{FtEncoder, FtMode};
+use fathomdigital_modes::funcube::{made_up, FuncubeEncoder, FuncubeReceiver, Report};
 use fathomdigital_modes::navtex::{self, NavtexReceiver};
 use fathomdigital_modes::packet::audio::PacketDemodulator;
 use fathomdigital_modes::packet::stations::Stations;
@@ -182,6 +183,8 @@ pub enum Reading {
     /// Calls and short messages between ALE stations. There is no way to send
     /// them.
     Calls,
+    /// Frames of the FUNcube satellites. There is no way to send them.
+    Telemetry,
     /// Slow-scan pictures in every format.
     Pictures,
     /// Weather charts.
@@ -339,7 +342,7 @@ pub enum Heard {
         repeat: bool,
         started_ms: i64,
     },
-    /// A POCSAG page or an ALE call.
+    /// A POCSAG page, an ALE call or a frame of telemetry.
     Page {
         mode: &'static str,
         /// The pager or the stations, and what is wrong with it.
@@ -523,6 +526,7 @@ enum Reader {
     Navtex(Box<NavtexReceiver>),
     Pages(PocsagReceiver),
     Calls(Box<AleReceiver>),
+    Telemetry(Box<FuncubeReceiver>),
     Pictures(Box<SstvReceiver>),
     Time(Box<TimeReceiver>),
     /// With the newest order.
@@ -843,6 +847,14 @@ impl Ear {
                 pocsag.push(samples, rate, &mut pages)?;
                 out.extend(pages.iter().map(|page| page_of(page, at_ms)));
             }
+            Reader::Telemetry(funcube) => {
+                let mut frames = Vec::new();
+                funcube.push(samples, rate, &mut frames)?;
+                for frame in &frames {
+                    let reports = funcube.reports(frame).into_iter();
+                    out.extend(reports.map(|report| report_of(report, at_ms)));
+                }
+            }
             Reader::Calls(ale) => {
                 let mut calls = Vec::new();
                 ale.push(samples, rate, &mut calls)?;
@@ -948,6 +960,7 @@ impl Ear {
                 ale.reset(&mut calls);
                 out.extend(calls.iter().map(|call| call_of(call, at_ms)));
             }
+            Reader::Telemetry(funcube) => funcube.reset(),
             Reader::Time(time) => time.reset(),
             Reader::Voice(voice) => voice.reset(out),
             Reader::Fax(fax, _) => {
@@ -1118,6 +1131,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
         Reading::FindRtty => Reader::Rtty(Box::default()),
         Reading::Pages => Reader::Pages(PocsagReceiver::new()),
         Reading::Calls => Reader::Calls(Box::default()),
+        Reading::Telemetry => Reader::Telemetry(Box::default()),
         Reading::Pictures => Reader::Pictures(Box::default()),
         Reading::Time { .. } => Reader::Time(Box::default()),
         Reading::Fax { order, .. } => Reader::Fax(Box::default(), *order),
@@ -1214,6 +1228,15 @@ fn page_of(page: &pocsag::Page, at_ms: i64) -> Heard {
         mode: "pocsag",
         title: page.title(),
         text: page.text(),
+        at_ms,
+    }
+}
+
+fn report_of(report: Report, at_ms: i64) -> Heard {
+    Heard::Page {
+        mode: "funcube",
+        title: report.title,
+        text: report.text,
         at_ms,
     }
 }
@@ -1963,6 +1986,7 @@ fn test_mode(reading: &Reading) -> String {
         | Reading::Broadcast { mode, .. } => mode,
         Reading::Pages => "pocsag",
         Reading::Calls => "ale-2g",
+        Reading::Telemetry => "funcube",
         Reading::Pictures => "sstv",
         Reading::Time { .. } => "wwv",
         Reading::Fax { .. } => "wefax",
@@ -1992,6 +2016,7 @@ fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
         "" => return Ok(test_signals()?.0),
         "pocsag" => return test_pages(rate),
         "ale-2g" => return test_calls(rate),
+        "funcube" => return test_telemetry(rate),
         "sstv" => return test_pictures(rate),
         "wefax" => return Ok(test_fax(rate)),
         "freedv" => return Ok(test_voice(rate)),
@@ -2138,6 +2163,28 @@ fn test_pages(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
     let mut pcm = Vec::new();
     PocsagEncoder { speed }.pages(&sent, rate, &mut pcm)?;
     pcm.resize(pcm.len() + 3 * rate.hz() as usize, 0.0);
+    let mut x = 1u32;
+    for sample in &mut pcm {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *sample = 0.2 * *sample + 0.05 * (x as f32 / u32::MAX as f32 - 0.5);
+    }
+    Ok(pcm)
+}
+
+/// Two frames of a made-up satellite, in noise.
+fn test_telemetry(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
+    let frames = [
+        made_up(14, 1_000, 100, b"TEST ONLY. NOT FROM A SATELLITE."),
+        made_up(
+            13,
+            1_001,
+            100,
+            &std::array::from_fn::<u8, 200, _>(|n| n as u8),
+        ),
+    ];
+    let mut pcm = Vec::new();
+    FuncubeEncoder::default().frames(&frames, rate, &mut pcm)?;
+    pcm.resize(pcm.len() + 2 * rate.hz() as usize, 0.0);
     let mut x = 1u32;
     for sample in &mut pcm {
         x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -2392,6 +2439,31 @@ mod tests {
         assert_eq!(pages[0].1, "TEST ONLY. N0CALL calling K1ABC");
         assert_eq!(pages[2].0, "2001 | function 1 | 1200 baud | no message");
         assert!(Keyboard::new("pocsag", None, None, false).is_err());
+    }
+
+    #[test]
+    fn telemetry_is_read_and_cannot_be_sent() {
+        let rate = SampleRate::HZ_12K;
+        let mut ear = Ear::new(&Reading::Telemetry).unwrap();
+        for block in test_telemetry(rate).unwrap().chunks(600) {
+            ear.push(block, rate).unwrap();
+        }
+        let titles: Vec<String> = ear
+            .take()
+            .into_iter()
+            .filter_map(|h| match h {
+                Heard::Page { mode, title, .. } => Some(format!("{mode}: {title}")),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "funcube: FUNcube-1 | message 1 | sequence 1000",
+                "funcube: FUNcube-1 | high resolution data 1 of 3 | sequence 1001",
+            ]
+        );
+        assert!(Keyboard::new("funcube", None, None, false).is_err());
     }
 
     #[test]

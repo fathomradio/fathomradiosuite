@@ -14,16 +14,12 @@ Sorted on 2026-12-25. The rows below have the details.
 | --- | --- | ---: |
 | Done | D007, D013 | 2 |
 | Built, waits for a check with real equipment or services ([#57](https://github.com/fathomradio/fathomdigital/issues/57)) | D001, D002, D003, D004, D005, D006, D012, D015, D016, D017, D018, D019, D025, D026, D027, D028, D030, D033, D034, D035, D037, D040, D041, D042, D043, D044, D045, D046, D048, D049, D050, D055, D056, D010, D011, D054, D014, D029, D051, D009, D036, D052 | 42 |
-| To build | D031 | 1 |
-| Waits for a document, data, a license or a decision | D008, D020, D021, D022, D023, D024, D032, D047, D053 | 9 |
+| Waits for a document, data, a license or a decision | D008, D020, D021, D022, D023, D024, D031, D032, D047, D053 | 10 |
 | Decided against for now | D038, D039 | 2 |
-
-**To build**
-
-- D031: satellite telemetry that is not AX.25. Its formats have to be looked up first.
 
 **Waits for a document**
 
+- D031: descriptions of AX.100 modes 5 and 6 and of GENESIS. FUNcube is built.
 - D008, D020, D021, D022, D023, D024, D032: published descriptions of RSID, WSPR, DominoEX, THOR, Hell, MFSK, Olivia, Contestia and SSDV.
 - D047, D053: a decision whether recordings of passes by FathomSatellite are enough.
 
@@ -72,7 +68,7 @@ Sorted on 2026-12-25. The rows below have the details.
 - [ ] **D028** Decode satellite FSK at 1200, 2400, 4800, 9600 and 19200 baud with suitable input rates. Cover BPSK 1200, 2400 and 9600 with and without G3RUH scrambling. Progress: AX.25 frames in all of these are read from made-up audio, scrambled and plain at once, with a radio off tune by up to 200 Hz for BPSK 1200. A source that is too slow for the speed says so. Open: BPSK 9600, which does not fit in the audio of an SSB receiver, telemetry that is not AX.25, and satellites off the air.
 - [ ] **D029** Tolerate residual Doppler, widen the 9600 baud channel from ±5 to ±6.5 kHz for tracked wide inputs, distinguish packet from telemetry and restore the previous decoder after tracking. Progress: in a channel of ±6.5 kHz, 9600 baud is read as well 3 kHz off tune as in the middle, in tests with made-up FM and with FathomSDR as the receiver. Clear data at the chosen speed without a packet is told as such. While FathomSatellite follows a pass, its mode can be chosen by itself, and the mode before comes back afterwards. Open: a real pass.
 - [ ] **D030** Decode APRS positions, symbols, objects, messages, status, motion, weather and telemetry. Publish timestamped observations with original precision to the shared map. Progress: all of these are read, checked against the examples of the APRS reference 1.2 draft. The window lists the stations on an offline map with range, bearing, local time, track, weather and telemetry, from packet audio or a KISS TNC, and gives positions with their time and precision to the station when the operator turns that on. Every symbol is drawn as a picture with its overlay character, and stations of the last 24 hours are kept on the computer. Open: a check on the air (#57).
-- [ ] **D031** Decode FUNcube BPSK 1200 telemetry, AX.100 modes 5 and 6 at 1200–9600 baud and GENESIS 200 and 800 bps telemetry, BBS and picture packets.
+- [ ] **D031** Decode FUNcube BPSK 1200 telemetry, AX.100 modes 5 and 6 at 1200–9600 baud and GENESIS 200 and 800 bps telemetry, BBS and picture packets. Progress: FUNcube telemetry is read, with its error correction, messages, high resolution and whole orbit data, tested with made-up signals. Open: a real pass. AX.100 and GENESIS wait for their descriptions, which were no longer at their published addresses on 2026-12-25.
 - [ ] **D032** Show raw frame bytes, satellite, type, time and baud. Reassemble partial SSDV images with missing counts, copy, JPEG save and delete. Progress: a frame opens to its bytes, time, kind, speed and the satellite that was followed, and is copied as text. Open: SSDV, which waits for its description.
 
 ## Pictures, charts and maritime reception

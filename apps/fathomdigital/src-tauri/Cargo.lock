@@ -1196,6 +1196,7 @@ dependencies = [
 name = "fathomdigital-modes"
 version = "0.1.0"
 dependencies = [
+ "fathom-fec",
  "fathomdigital-core",
  "fathomdigital-dsp",
  "fathomdigital-fec",

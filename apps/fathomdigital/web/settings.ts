@@ -150,6 +150,7 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
   { label: "Whole periods", modes: [{ id: "ft8", name: "FT8" }, { id: "ft4", name: "FT4" }] },
   { label: "Packet", modes: [{ id: "packet-1200", name: "Packet 1200" }, { id: "packet-300", name: "Packet 300 (HF)" }, { id: "packet-9600", name: "Packet 9600" }, { id: "packet-19200", name: "Packet 19200" }] },
   { label: "Satellite packet", modes: [["bpsk-1200", "BPSK 1200"], ["bpsk-2400", "BPSK 2400"], ["fsk-1200", "FSK 1200"], ["fsk-2400", "FSK 2400"], ["fsk-4800", "FSK 4800"]].map(([id, name]) => ({ id: id!, name: name! })) },
+  { label: "Satellite telemetry", modes: [{ id: "funcube", name: "FUNcube" }] },
   { label: "Safety broadcasts", modes: [{ id: "navtex", name: "NAVTEX" }, { id: "sitor-b", name: "SITOR-B" }] },
   { label: "Paging", modes: [{ id: "pocsag", name: "POCSAG" }] },
   { label: "Calls between stations", modes: [{ id: "ale-2g", name: "ALE 2G" }] },
@@ -402,6 +403,7 @@ export function readingOf(s: Settings, clockMs = 0, dialHz: number | null = null
   if (isBroadcast(s.mode)) return { kind: "broadcast", mode: s.mode, center_hz: Math.min(3800, Math.max(200, s.centerHz)), reverse: s.reverse }
   if (s.mode === "pocsag") return { kind: "pages" }
   if (s.mode === "ale-2g") return { kind: "calls" }
+  if (s.mode === "funcube") return { kind: "telemetry" }
   if (s.mode === "sstv") return { kind: "pictures" }
   if (s.mode === "wefax") return { kind: "fax", ...fax }
   if (s.mode === "freedv") return { kind: "voice", speaker: s.speaker, radio: s.output }
@@ -423,6 +425,7 @@ export function percentOf(text: string): number | null {
 export function whyNotSend(s: Settings, text: string): string | null {
   if (isBroadcast(s.mode)) return "Safety broadcasts are only received"
   if (s.mode === "pocsag") return "Pages are only received"
+  if (s.mode === "funcube") return "Telemetry is only received"
   if (s.mode === "ale-2g") return "ALE calls are only received"
   if (s.mode === "freedv") return "Digital voice is only received"
   if (s.mode === "wwv") return "Time signals are only received"

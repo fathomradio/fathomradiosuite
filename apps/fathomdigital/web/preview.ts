@@ -271,6 +271,7 @@ export function preview(): Backend {
         }
         if (reading.kind === "packet" && at === 12) for (const news of places(Date.now())) hear(news)
         if (reading.kind === "pages" && at % 40 === 0) hear({ type: "page", mode: "pocsag", title: "1234567 | function 3 | 1200 baud", text: "TEST ONLY. N0CALL calling K1ABC", at_ms: Date.now() })
+        if (reading.kind === "telemetry" && at % 40 === 0) hear({ type: "page", mode: "funcube", title: "FUNcube-1 | message 1 | sequence 1000", text: "TEST ONLY. NOT FROM A SATELLITE.", at_ms: Date.now() })
         if (reading.kind === "calls" && at % 40 === 0) hear({ type: "page", mode: "ale-2g", title: "TO K1ABC | THIS WAS N0CALL", text: "TEST ONLY. NOT A REAL CALL.", at_ms: Date.now() })
         for (const s of chosen) hear({ type: "text", id: s.id, text: s.text[at % s.text.length]!, at_ms: Date.now() })
       }, 83)
