@@ -6,16 +6,20 @@
 //! station is tried again after [`RETRY`]. The bus is loopback only, so
 //! nothing here leaves the computer.
 //!
+//! [`StationSpots::following`] also hears which contest the logger is in. In an
+//! unassisted entry no spot leaves the program and none may be shown.
+//!
 //! [`send_pick`] asks FathomLogger to open one contact the operator picked.
 
 use std::net::SocketAddr;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_client::{Identity, Session, StationAt, StationLink, SuiteEvent, SuitePeer};
 use fathom_core::{SkimQuality, Spot};
-use fathom_ipc::{new_event_id, utc_now_ms, ApiVersion, DraftRequest, SpotNotice};
+use fathom_ipc::{new_event_id, utc_now_ms, ApiVersion, ContestState, DraftRequest, SpotNotice};
 
 /// The station's default loopback address, `127.0.0.1:7311`.
 #[must_use]
@@ -25,6 +29,12 @@ pub fn default_addr() -> SocketAddr {
 
 /// How long to wait before trying an absent station again.
 pub const RETRY: Duration = Duration::from_secs(30);
+
+/// The same for a program that has to hear the logger's contest soon.
+const FOLLOW_RETRY: Duration = Duration::from_secs(5);
+
+/// The logger repeats its contest every 5 seconds. After this long it is gone.
+const LOGGER_SILENT: Duration = Duration::from_secs(16);
 
 /// Spots held while the station is slow. More are dropped.
 const QUEUE: usize = 256;
@@ -80,6 +90,25 @@ pub fn notice(spot: &Spot) -> Option<SpotNotice> {
 #[derive(Clone)]
 pub struct StationSpots {
     tx: SyncSender<SpotNotice>,
+    contest: Contest,
+}
+
+/// What the logger said last, and when.
+type Contest = Arc<Mutex<Option<(ContestState, Instant)>>>;
+
+fn lock(contest: &Contest) -> MutexGuard<'_, Option<(ContestState, Instant)>> {
+    contest.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The logger's contest, for the page. It is no leave to send.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct ContestView {
+    /// ADIF's name for the contest, or empty.
+    pub contest: String,
+    /// The operator enters without a CW decoder and without spots.
+    pub unassisted: bool,
+    /// The logger has not spoken for a while, so it may have stopped.
+    pub silent: bool,
 }
 
 impl StationSpots {
@@ -87,12 +116,50 @@ impl StationSpots {
     /// loopback. Nothing is opened until the first spot.
     #[must_use]
     pub fn start(at: impl Into<StationAt>) -> Self {
-        let at = at.into();
+        Self::spawn(at.into(), None)
+    }
+
+    /// The same, but connected from the start, to hear the logger's contest.
+    #[must_use]
+    pub fn following(at: impl Into<StationAt>) -> Self {
+        Self::spawn(at.into(), Some(FOLLOW_RETRY))
+    }
+
+    fn spawn(at: StationAt, follow: Option<Duration>) -> Self {
         let (tx, rx) = mpsc::sync_channel(QUEUE);
+        let contest = Contest::default();
+        let heard = Arc::clone(&contest);
         let _ = thread::Builder::new()
             .name("station-spots".into())
-            .spawn(move || run(&at, &rx));
-        Self { tx }
+            .spawn(move || run(&at, &rx, follow, &heard));
+        Self { tx, contest }
+    }
+
+    /// The logger's contest. It stays after the logger went silent, so that a
+    /// crash there does not end an unassisted entry.
+    #[must_use]
+    pub fn contest(&self) -> ContestView {
+        lock(&self.contest)
+            .as_ref()
+            .map_or_else(ContestView::default, |(state, at)| ContestView {
+                contest: state.contest.clone(),
+                unassisted: state.unassisted,
+                silent: at.elapsed() >= LOGGER_SILENT,
+            })
+    }
+
+    /// The operator wants spots again although the logger never said so.
+    ///
+    /// # Errors
+    ///
+    /// The logger is there, so the switch in it decides.
+    pub fn show_again(&self) -> Result<(), String> {
+        if self.contest().silent {
+            *lock(&self.contest) = None;
+            Ok(())
+        } else {
+            Err("Switch Unassisted off in FathomLogger".into())
+        }
     }
 
     /// Queue the spots that may go on the bus. Spots are dropped when the
@@ -100,6 +167,9 @@ impl StationSpots {
     /// id and the time it was offered (station API 1.2); a logger that sees
     /// the same notice again after a reconnect stores it once.
     pub fn offer(&self, spots: &[Spot]) {
+        if self.contest().unassisted {
+            return;
+        }
         for mut spot in spots.iter().filter_map(notice) {
             spot.event_id = new_event_id();
             spot.utc_ms = Some(utc_now_ms());
@@ -207,8 +277,9 @@ pub fn send_pick(at: impl Into<StationAt>, pick: &Pick) -> Result<(), String> {
     Err("The station service did not confirm it. Check the logger.".into())
 }
 
-fn run(at: &StationAt, rx: &Receiver<SpotNotice>) {
+fn run(at: &StationAt, rx: &Receiver<SpotNotice>, follow: Option<Duration>, contest: &Contest) {
     let who = identity();
+    let retry = follow.unwrap_or(RETRY);
     let mut session: Option<Session> = None;
     let mut radio = at.name();
     let mut retry_at = Instant::now();
@@ -224,12 +295,14 @@ fn run(at: &StationAt, rx: &Receiver<SpotNotice>) {
             retry_at = Instant::now();
         }
         if let Some(live) = session.as_mut() {
-            if read_all(live).is_err() {
+            if read_all(live, contest).is_err() {
                 session = None;
-                retry_at = Instant::now() + RETRY;
+                retry_at = Instant::now() + retry;
             }
         }
-        let Some(spot) = spot else { continue };
+        if spot.is_none() && follow.is_none() {
+            continue;
+        }
         if session.is_none() && Instant::now() >= retry_at {
             match fathom_client::connect(at.clone(), &who) {
                 Ok(StationLink::Live(live)) => {
@@ -238,26 +311,30 @@ fn run(at: &StationAt, rx: &Receiver<SpotNotice>) {
                 }
                 Ok(StationLink::Standalone { reason }) => {
                     log::debug!("station bus: {reason}");
-                    retry_at = Instant::now() + RETRY;
+                    retry_at = Instant::now() + retry;
                 }
                 Err(err) => {
                     log::warn!("station bus: {err}");
-                    retry_at = Instant::now() + RETRY;
+                    retry_at = Instant::now() + retry;
                 }
             }
         }
-        if let Some(live) = session.as_mut() {
+        if let (Some(live), Some(spot)) = (session.as_mut(), spot) {
             if live.send(&SuiteEvent::Spot { spot }).is_err() {
                 session = None;
-                retry_at = Instant::now() + RETRY;
+                retry_at = Instant::now() + retry;
             }
         }
     }
 }
 
-/// Read and discard what the station broadcast to us.
-fn read_all(session: &mut Session) -> std::io::Result<()> {
-    while session.recv_timeout(Duration::from_millis(1))?.is_some() {}
+/// Read what the station broadcast to us. Only the logger's contest counts.
+fn read_all(session: &mut Session, contest: &Contest) -> std::io::Result<()> {
+    while let Some(event) = session.recv_timeout(Duration::from_millis(1))? {
+        if let SuiteEvent::ContestState { state } = event {
+            *lock(contest) = Some((state, Instant::now()));
+        }
+    }
     Ok(())
 }
 
@@ -355,6 +432,58 @@ mod tests {
             panic!("no station");
         };
         session
+    }
+
+    #[test]
+    fn an_unassisted_entry_holds_spots_back() {
+        let station = fathom_stationd::start(fathom_stationd::Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            ..fathom_stationd::Config::default()
+        })
+        .unwrap();
+        let spots = StationSpots::following(station.addr());
+        let mut log = logger(station.addr());
+        let mut tell = |unassisted: bool| {
+            let state = ContestState {
+                contest: "CQ-WW-CW".into(),
+                unassisted,
+                ..ContestState::default()
+            };
+            // Nothing of it is kept in the station, so it is said until heard.
+            let until = Instant::now() + Duration::from_secs(8);
+            while spots.contest().unassisted != unassisted || spots.contest().contest.is_empty() {
+                assert!(Instant::now() < until, "the contest was not heard");
+                let state = state.clone();
+                log.send(&SuiteEvent::ContestState { state }).unwrap();
+                thread::sleep(Duration::from_millis(200));
+            }
+            log.recv_timeout(Duration::from_millis(50)).unwrap();
+            spots.offer(&[spot("K1AMXT")]);
+            let until = Instant::now() + Duration::from_millis(1_500);
+            while Instant::now() < until {
+                if let Some(SuiteEvent::Spot { .. }) =
+                    log.recv_timeout(Duration::from_millis(100)).unwrap()
+                {
+                    return true;
+                }
+            }
+            false
+        };
+        assert!(!tell(true), "a spot left the program");
+        assert!(tell(false));
+        assert!(spots.show_again().is_err(), "the logger is there");
+        // A logger that went away does not bring the spots back by itself.
+        let long_ago = Instant::now().checked_sub(LOGGER_SILENT).unwrap();
+        *lock(&spots.contest) = Some((
+            ContestState {
+                unassisted: true,
+                ..ContestState::default()
+            },
+            long_ago,
+        ));
+        assert!(spots.contest().unassisted && spots.contest().silent);
+        spots.show_again().unwrap();
+        assert!(!spots.contest().unassisted);
     }
 
     #[test]

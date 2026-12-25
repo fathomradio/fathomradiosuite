@@ -15,6 +15,7 @@ import { RadioSetup } from "./radio"
 import { stationIdentity } from "./radios"
 import { openFolder } from "./folders"
 import { pausedPsk, readOffline, setOffline } from "./offline"
+import { type ContestView, readContest, sameContest, showAgain, unassistedWords, withoutCopy } from "./unassisted"
 import { onNewer, updates } from "./updates"
 import { hasTauri, readRig, rigLabel, type RigSnapshot } from "./rig-client"
 import { apiToken, publishTune, recordingIsIq, rfHz, setListenerLink, spotKhz, tuneDial, tuneRadio, type TuneSettings } from "./tune"
@@ -250,7 +251,11 @@ export default function App() {
   // Shown beside the button: the page's error line is under the Settings drawer.
   const [masterError, setMasterError] = useState("")
   const [rawRate, setRawRate] = useState(48000)
-  const [analysis, setAnalysis] = useState<Analysis | null>(null)
+  const [heardAnalysis, setAnalysis] = useState<Analysis | null>(null)
+  const [contestView, setContestView] = useState<ContestView | null>(null)
+  /** An unassisted entry. Everything below takes what was read from here, so nothing of it shows. */
+  const hideCopy = contestView?.unassisted === true && mode === "live"
+  const analysis = useMemo(() => (hideCopy ? withoutCopy(heardAnalysis) : heardAnalysis), [heardAnalysis, hideCopy])
   const [statusNote, setStatusNote] = useState({ text: "Drop a recording to copy it offline.", at: 0 })
   const status = statusNote.text
   /** Show a message on the status line. A repeat of the same message shows it again. */
@@ -2355,6 +2360,33 @@ export default function App() {
     }
   }, [shell, settingsOpen])
 
+  // The logger says over the station whether this entry is unassisted.
+  useEffect(() => {
+    if (!shell) return
+    let stopped = false
+    const poll = async () => {
+      const view = await readContest()
+      if (!stopped && view) setContestView((old) => (sameContest(old, view) ? old : view))
+    }
+    void poll()
+    const timer = window.setInterval(() => void poll(), 1000)
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+    }
+  }, [shell])
+  // What was listed before goes as well.
+  const [hidSeen, setHidSeen] = useState(hideCopy)
+  if (hidSeen !== hideCopy) {
+    setHidSeen(hideCopy)
+    if (hideCopy) {
+      setSpotRows([])
+      setCopyRows([])
+      setAlerts([])
+      setRecentOpen(false)
+    }
+  }
+
   // A logger on the spot port can color calls (SKIMMER/STATUS). Poll for them.
   useEffect(() => {
     if (!shell && !listener) return
@@ -3783,7 +3815,7 @@ export default function App() {
             {!listedSpots.length ? (
               <tr>
                 <td className="px-3 py-6 text-sm text-muted" colSpan={5}>
-                  {spotRows.length
+                  {hideCopy ? "Hidden: this entry is unassisted." : spotRows.length
                     ? "No spot matches your filters. Clear the call box, or loosen CQ only and the limits in Settings → Spots."
                     : "No spots yet. A call stays dim until it has been copied enough times near the same frequency."}
                 </td>
@@ -4320,7 +4352,7 @@ export default function App() {
                 >
                   {recording ? `● Stop and save ${formatClock(recordSeconds ?? 0)}` : "Record"}
                 </Button>
-                <Button size="sm" variant="outline" disabled={!live} title={live ? "Decode the last minutes again while Live carries on" : "Start the input first"} onClick={() => setRecentOpen(true)}>
+                <Button size="sm" variant="outline" disabled={!live || hideCopy} title={hideCopy ? "Off in an unassisted entry" : live ? "Decode the last minutes again while Live carries on" : "Start the input first"} onClick={() => setRecentOpen(true)}>
                   Copy again
                 </Button>
                 {hasLastRecording && !recording ? (
@@ -4443,6 +4475,16 @@ export default function App() {
             />
           </label>
         </section>
+      ) : null}
+      {hideCopy && contestView ? (
+        <div className="flex items-center gap-3 border-b border-line px-4 py-2 text-sm" role="status" data-testid="unassisted">
+          {unassistedWords(contestView)}
+          {contestView.silent ? (
+            <Button size="sm" variant="outline" title="The entry is assisted from then on" onClick={() => void showAgain().then(readContest).then(setContestView, (err) => setError(String(err)))}>
+              Show them again
+            </Button>
+          ) : null}
+        </div>
       ) : null}
       {listener && listenerOffline ? (
         <div className="border-b border-amber/40 bg-amber/10 px-4 py-2 text-sm text-amber" role="alert" data-testid="listener-offline">

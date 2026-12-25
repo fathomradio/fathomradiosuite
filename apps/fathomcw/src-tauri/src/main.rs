@@ -364,6 +364,18 @@ fn psk_status(desk: State<'_, SpotDesk>) -> fathomcw_pskreporter::PskStatus {
     desk.psk.status()
 }
 
+/// The logger's contest, and whether spots and copied text have to be hidden.
+#[tauri::command]
+fn contest_view(desk: State<'_, SpotDesk>) -> fathomcw_station::ContestView {
+    desk.station.contest()
+}
+
+/// Show spots again after the logger went away in an unassisted entry.
+#[tauri::command]
+fn contest_show_again(desk: State<'_, SpotDesk>) -> Result<(), String> {
+    desk.station.show_again()
+}
+
 /// The page hands over every spot it has; only new confirmed stations go out.
 #[tauri::command]
 fn publish_spots(desk: State<'_, SpotDesk>, spots: Vec<fathom_core::Spot>) -> usize {
@@ -741,6 +753,8 @@ fn main() {
             spot_set_call,
             spot_set_tune,
             publish_spots,
+            contest_view,
+            contest_show_again,
             send_pick,
             sending::radios_look,
             sending::radios_choose,

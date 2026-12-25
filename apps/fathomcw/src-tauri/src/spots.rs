@@ -55,7 +55,7 @@ pub struct SpotDesk {
     /// PSK Reporter uploads. Off until the operator turns them on.
     pub psk: fathomcw_pskreporter::PskReporter,
     /// Confirmed spots for the suite station bus, when a station runs.
-    station: fathomcw_station::StationSpots,
+    pub station: fathomcw_station::StationSpots,
     /// `SKIMMER/STATUS` colors and `SKIMMER/STOP` from a logger.
     logger: Arc<fathom_telnet::LoggerDesk>,
 }
@@ -165,7 +165,7 @@ impl SpotDesk {
                 "Fathom ",
                 env!("CARGO_PKG_VERSION")
             )),
-            station: fathomcw_station::StationSpots::start(station),
+            station: fathomcw_station::StationSpots::following(station),
             logger,
         };
         let bridge_tune = Arc::clone(&desk.tune);
@@ -313,6 +313,10 @@ impl SpotDesk {
 
     /// Sends what the gate lets through. Returns how many lines went out.
     pub fn publish(&self, spots: &[Spot]) -> usize {
+        // A logger on the spot port must not show them either.
+        if self.station.contest().unassisted {
+            return 0;
+        }
         let now = SystemTime::now();
         let spotter = self.spotter.lock().clone();
         let mut gate = self.gate.lock();

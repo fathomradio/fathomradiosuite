@@ -462,6 +462,8 @@ spot fields, click result and simulated dial response on issue #125.
 
 ### Logger contacts (desktop app)
 
+**Unassisted entry.** Many contests count a CW decoder and spots as assistance. When you switch on **Unassisted** in FathomLogger, the desktop app hears it from the station and hides every spot, all copied text, the labels on the waterfall and the alerts. It sends no spot to the spot port, the station or PSK Reporter. The waterfall, listening and sending stay. When the logger stops, everything stays hidden until you press **Show them again**. A page in a browser and the command line listener do not know of the switch, so do not use them in such an entry.
+
 Settings → Contest → **Logger contacts** listens for the UDP contact broadcasts (`<contactinfo>` packets) that many contest loggers send as they log, so spots are marked as dupes and new multipliers as you work stations. Point the logger's contact broadcast at the address shown (12060 is the usual port). It is off until you turn it on, and it only listens; nothing is sent.
 
 ### Master.scp
