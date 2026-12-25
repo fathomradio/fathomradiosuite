@@ -53,6 +53,10 @@ export type ChaseRow = { row: Row; summit: string; own: string; again: boolean; 
 /** One reviewed line of the chaser file. */
 export type ChaseLine = { id: number; summit: string; own: string; note: string }
 
+/** A listed place near the operator. `days` it was activated and contacts `worked` there, by the log. */
+export type NearRow = Place & { lat: number; lon: number; km: number; days: number; worked: number }
+export type NearView = { rows: NearRow[]; more: boolean }
+
 /** Which activation: a place, a UTC day such as `2026-12-17` and the station call, empty when the contacts name none. */
 export type OutingId = { date: string; reference: string; call: string }
 /** An activation as the log has it. `counted` leaves out repeats on a band and mode. */
@@ -1032,6 +1036,8 @@ export interface Backend {
   /** Contacts with summits in a time given in milliseconds, end not included. */
   summitChases(from: number, to: number): Promise<ChaseRow[]>
   exportChases(lines: ChaseLine[]): Promise<string | null>
+  /** The listed parks and summits within `km` of the middle of a grid, the nearest first. */
+  nearPlaces(grid: string, km: number): Promise<NearView>
   outings(): Promise<Outing[]>
   exportOutings(chosen: OutingId[]): Promise<string | null>
   /** The shared contacts and a list of them. Rejects with who is missing until every computer holds the same. */
@@ -1376,6 +1382,7 @@ async function tauriBackend(): Promise<Backend> {
       return path ? invoke("export_adif", { path }) : null
     },
     summitChases: (from, to) => invoke("summit_chases", { from, to }),
+    nearPlaces: (grid, km) => invoke("near_places", { grid, km }),
     outings: () => invoke("outings"),
     async exportOutings(chosen) {
       const folder = await dialog.open({ multiple: false, directory: true })

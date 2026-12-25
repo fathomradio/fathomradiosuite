@@ -51,7 +51,7 @@ impl Grid {
     }
 
     /// Degrees north and east of the middle of the square or subsquare.
-    fn centre(&self) -> (f64, f64) {
+    pub fn centre(&self) -> (f64, f64) {
         let b = self.0.as_bytes();
         let at = |i: usize, first: u8| f64::from(b[i] - first);
         let mut lon = at(0, b'A') * 20.0 + at(2, b'0') * 2.0 - 180.0;
@@ -68,12 +68,18 @@ impl Grid {
 
     /// The great circle between the middles of two grids, on a round Earth.
     pub fn km_to(&self, other: &Self) -> f64 {
-        let radians = |(lat, lon): (f64, f64)| (lat.to_radians(), lon.to_radians());
-        let ((lat1, lon1), (lat2, lon2)) = (radians(self.centre()), radians(other.centre()));
-        let half = |a: f64, b: f64| ((b - a) / 2.0).sin().powi(2);
-        let h = half(lat1, lat2) + lat1.cos() * lat2.cos() * half(lon1, lon2);
-        2.0 * 6371.0 * h.sqrt().min(1.0).asin()
+        km_between(self.centre(), other.centre())
     }
+}
+
+/// The great circle between two points in degrees north and east, on a round
+/// Earth.
+pub fn km_between(from: (f64, f64), to: (f64, f64)) -> f64 {
+    let radians = |(lat, lon): (f64, f64)| (lat.to_radians(), lon.to_radians());
+    let ((lat1, lon1), (lat2, lon2)) = (radians(from), radians(to));
+    let half = |a: f64, b: f64| ((b - a) / 2.0).sin().powi(2);
+    let h = half(lat1, lat2) + lat1.cos() * lat2.cos() * half(lon1, lon2);
+    2.0 * 6371.0 * h.sqrt().min(1.0).asin()
 }
 
 impl std::fmt::Display for Grid {

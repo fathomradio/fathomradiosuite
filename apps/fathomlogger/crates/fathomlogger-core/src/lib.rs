@@ -71,7 +71,7 @@ pub use field::{
     FieldPass, FieldReview, FieldStanding, FieldTaken,
 };
 pub use freq::{mhz_string, parse_mhz_to_hz};
-pub use grid::Grid;
+pub use grid::{km_between, Grid};
 pub use handoff::{
     draft_from_spot, reconcile, same_contact, utc_from_ms, Draft, DraftNote, FreqSource, Reconcile,
     RigReading, Saved, SourceKey, SpotEvidence, CAT_FRESH_MS, DIAL_TOLERANCE_HZ,

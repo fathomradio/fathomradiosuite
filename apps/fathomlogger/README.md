@@ -500,6 +500,14 @@ records.
 
 Press Enter again to log such a contact as it is. The mode never tunes or sends.
 
+**Near me…** beside it lists the parks and summits around your GPS position, or your
+profile's grid, from the lists you fetched under **Settings**. It works without the
+internet. Tick the ones you are at to fill in **My ref**, with several parks for a visit
+that counts for more than one. While you are at a park and another one is within 10 km, a
+button says so. A list has one point for a park and not its border, so look at the park's
+own map. The offline map shows the listed places around you too: open **Display** there
+and choose a distance. A filled mark is a place in your log.
+
 **Battery** says how long the battery lasts. Type the percent its meter shows. A second
 reading ten minutes later gives the use so far. Until then it goes by a capacity and an
 average current you type. No battery is read by the app, and it can give out sooner.

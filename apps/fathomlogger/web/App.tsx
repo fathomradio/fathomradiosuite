@@ -31,6 +31,7 @@ import { SortHead } from "./SortHead.tsx"
 import { LOG_COLUMNS, qslNames, sortRows, type LogColumn, type Sort } from "./sorting.ts"
 import { FilterBar } from "./FilterBar.tsx"
 import { ChaserPanel } from "./ChaserPanel.tsx"
+import { NearPanel } from "./NearPanel.tsx"
 import { OutingsPanel } from "./OutingsPanel.tsx"
 import { Playback } from "./Playback.tsx"
 import { ColumnsPanel, SpotPane } from "./SpotPane.tsx"
@@ -88,6 +89,7 @@ import {
   type SharedLog,
   type ShareView,
   type Member,
+  type NearRow,
   type Outing,
   type PlannedPark,
   type SyncTarget,
@@ -149,6 +151,7 @@ import { readUnassisted, turnUnassisted, type Unassisted, unassistedLine } from 
 import { askedOf, inContest, slotKey, type SpotStanding } from "./contest-spots.ts"
 import { closing, type ContestMode, CqRun, keysOf, nextStep, PAUSE, SAME_SPOT_HZ, stepWords } from "./contest-mode.ts"
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, seatLabel, shiftTimes, type OperatorTotal, type ParkedDraft } from "./operator.ts"
+import { BESIDE_KM, maybeAlso, withPlace } from "./near.ts"
 import { BatteryNote } from "./BatteryNote.tsx"
 import { FIELD_KEY, FIELD_MODES, fieldGap, huntable, readFieldMode, type FieldMode } from "./fieldmode.ts"
 import { GOAL_KEY, progressLine, readGoal, underway, type OutingGoal } from "./outings.ts"
@@ -270,6 +273,9 @@ export function App({ backend }: { backend: Backend }) {
   const [awards, setAwards] = useState(false)
   const [chaserOpen, setChaserOpen] = useState(false)
   const [outingsOpen, setOutingsOpen] = useState(false)
+  const [nearOpen, setNearOpen] = useState(false)
+  /** The listed places close to the operator, while at a park. */
+  const [beside, setBeside] = useState<NearRow[]>([])
   const [outingGoal, setOutingGoal] = useState<OutingGoal>(() => readGoal(localStorage))
   const [outings, setOutings] = useState<Outing[]>([])
   const [fieldMode, setFieldMode] = useState<FieldMode>(() => readFieldMode(localStorage))
@@ -876,6 +882,21 @@ export function App({ backend }: { backend: Backend }) {
       live = false
     }
   }, [backend, activating, rows])
+
+  const hereGrid = bus.gpsGrid || ownGrid || ""
+  useEffect(() => {
+    // A square of four characters is too large to tell which park this is.
+    if (!activating || hereGrid.length < 6) return setBeside([])
+    let live = true
+    backend.nearPlaces(hereGrid, BESIDE_KM).then(
+      (v) => live && setBeside(v.rows),
+      (e) => live && setStatus(String(e)),
+    )
+    return () => {
+      live = false
+    }
+  }, [backend, activating, hereGrid])
+  const also = maybeAlso(beside, line.myRef)
 
   const runContest = (setup: ContestSetup | null) => {
     saveContest(localStorage, setup)
@@ -1638,7 +1659,7 @@ export function App({ backend }: { backend: Backend }) {
     )
     return true
   }
-  const outOfSight = spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || seatOpen || filesOpen || programsOpen || voiceOpen || rulesOpen !== null || about !== null
+  const outOfSight = spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || seatOpen || filesOpen || programsOpen || voiceOpen || rulesOpen !== null || about !== null
   /** Why no CQ may follow the last one, or null. */
   const whyNoCq = (): string | null => {
     const from = cqs.current
@@ -1970,7 +1991,7 @@ export function App({ backend }: { backend: Backend }) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
         // A browser would open a file.
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || sharedOpen || rulesOpen || about !== null) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || sharedOpen || rulesOpen || about !== null) return
         if (info?.profile) setSeatOpen(true)
         else setStatus("Set the station call in Settings before choosing an operator")
         return
@@ -1997,7 +2018,7 @@ export function App({ backend }: { backend: Backend }) {
       }
       if (e.altKey && e.code === "KeyP" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
         if (!e.repeat) pinPhoneRef.current()
         return
       }
@@ -2008,13 +2029,13 @@ export function App({ backend }: { backend: Backend }) {
       }
       if (e.altKey && e.code === "KeyL" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen) return
         if (!e.repeat) setAbout((now) => now ?? callNow.current.trim().toUpperCase())
         return
       }
       if (e.altKey && e.code === "KeyF" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
         if (!e.repeat) setFilesOpen(true)
         return
       }
@@ -2088,7 +2109,7 @@ export function App({ backend }: { backend: Backend }) {
               setMapOpen(false)
               setSearching(true)
               setQuery(`call:${call}`)
-            }} sources={readQslSources()}
+            }} nearPlaces={backend.nearPlaces} here={hereGrid} onAt={(reference) => setLine((now) => ({ ...now, myRef: withPlace(now.myRef, reference, true) }))} sources={readQslSources()}
               selectedSpot={selectedSpot} onSpot={selectSpot} onDraft={draftSpot} onContact={setContactId}
               slots={(award, mode) => backend.awardSlots(award, readQslSources(), mode)} sky={backend} offline={offline} report={setStatus} />
   )
@@ -2647,8 +2668,14 @@ export function App({ backend }: { backend: Backend }) {
                 <span key={at.reference}>{progressLine(at.reference, at.outing, outingGoal, Date.now())}</span>
               ))}
               {fieldMode === "hunt" && <span>Hunting: only parks and summits not worked today are listed</span>}
+              {also.length > 0 && (
+                <Button size="sm" variant="ghost" className="font-sans" onClick={() => setNearOpen(true)}>
+                  {also.length === 1 ? `${also[0].reference} is close too` : `${also.length} other parks are close`}. Are you in both?
+                </Button>
+              )}
               <BatteryNote field={cn(FIELD, "h-7")} />
               <Button size="sm" variant="ghost" className="font-sans" onClick={() => setOutingsOpen(true)}>Activations…</Button>
+              <Button size="sm" variant="ghost" className="font-sans" onClick={() => setNearOpen(true)}>Near me…</Button>
             </div>
           )}
         </section>
@@ -2994,6 +3021,12 @@ export function App({ backend }: { backend: Backend }) {
           </Layer>
         )}
 
+        {nearOpen && (
+          <Layer label="Parks and summits near me" wide onClose={() => setNearOpen(false)}>
+            <NearPanel backend={backend} field={cn(FIELD, "h-7")} grid={hereGrid} from={bus.gpsGrid ? "Where your GPS is" : "The grid of your profile"} myRef={line.myRef} onMyRef={(myRef) => setLine((now) => ({ ...now, myRef }))} />
+          </Layer>
+        )}
+
         {outingsOpen && (
           <Layer label="Activations" wide onClose={() => setOutingsOpen(false)}>
             <label className="mb-3 flex flex-wrap items-center gap-2 text-sm">
@@ -3276,6 +3309,9 @@ export function App({ backend }: { backend: Backend }) {
               </Button>
               <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setOutingsOpen(true) }}>
                 Activations…
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setNearOpen(true) }}>
+                Parks and summits near me…
               </Button>
             </div>
             <h3 className="mb-2 mt-6 text-sm font-medium">Recently deleted</h3>

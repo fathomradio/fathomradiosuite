@@ -1,10 +1,12 @@
 import { CellCard, clampView, DisplayPanel, fitView, inspectCell, lunarLook, MapControls, MapView, parseLocator, placeAt, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, WHOLE_MAP, type StationRow } from "@fathom/map"
 import { beaconMarks, BEACON_TURN_MS } from "@fathom/map/beacons"
 import { Button } from "@fathom/ui"
+import { distanceText } from "@fathom/ui/units"
 import { useCallback, useContext, useEffect, useMemo, useState, type MouseEvent } from "react"
-import type { Aurora, AwardSlots, Backend, Row, HeardWhere, QslSource, Sun } from "./api.ts"
+import type { Aurora, AwardSlots, Backend, NearRow, Row, HeardWhere, QslSource, Sun } from "./api.ts"
 import { activationNote } from "./activations.ts"
 import { BANDS } from "./bandmap.ts"
+import { placeMarks, RADII, readPlaces, savePlaces } from "./near.ts"
 import { beaconText, readBeacons, saveBeacons } from "./beacons.ts"
 import { UnitsContext } from "./units.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
@@ -42,6 +44,12 @@ type Props = {
   onContact: (id: number) => void
   /** Each part of an award with its bands, from the whole log. */
   slots: (award: RegionAward, mode: RegionChoice["mode"]) => Promise<AwardSlots>
+  /** The listed parks and summits around the operator. */
+  nearPlaces: Backend["nearPlaces"]
+  /** The grid of the GPS, or of the profile. */
+  here: string
+  /** The operator is at this one. */
+  onAt: (reference: string) => void
   /** Asked only while its choice under Display is on. */
   sky: Pick<Backend, "spaceWeather" | "aurora" | "sun" | "heardWhere">
   /** Nothing is asked while this is true. */
@@ -49,7 +57,7 @@ type Props = {
   report: (problem: string) => void
 }
 
-const layers = { worked: "Worked only", confirmed: "Confirmed", spots: "Spots", heardme: "Heard", beacons: "Beacons" }
+const layers = { worked: "Worked only", confirmed: "Confirmed", spots: "Spots", heardme: "Heard", beacons: "Beacons", places: "Listed parks and summits" }
 
 const FIELD = "bg-transparent border border-line rounded px-1 py-0.5"
 
@@ -63,7 +71,7 @@ function moonText(home: { lat: number; lon: number }, utc: Date): string {
   return look.belowHorizon ? `${at}, below the horizon` : look.low ? `${at}, low` : at
 }
 
-export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home, own, onLookup, sources, tuned, onMenu, selectedSpot, center, onSpot, onDraft, onContact, slots, sky, offline, report }: Props) {
+export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home, own, onLookup, sources, tuned, onMenu, selectedSpot, center, onSpot, onDraft, onContact, slots, nearPlaces, here, onAt, sky, offline, report }: Props) {
   const [hidden, setHidden] = useState(new Set<string>())
   const [contact, setContact] = useState<string | null>(null)
   const minute = Math.floor(Date.now() / 60000)
@@ -107,7 +115,16 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
   // They send in CW only.
   const cwShown = passes(modes, "", { band: null, mode: "CW" })
   const beacons = useMemo(() => (beaconsOn && cwShown ? beaconMarks(turn, band) : []), [beaconsOn, turn, band, cwShown])
-  const marks = useMemo(() => [...(heardOn.show === "stations" ? heardMarks(heardMe) : []), ...beacons], [heardOn.show, heardMe, beacons])
+  const [placesKm, setPlacesKm] = useState(readPlaces)
+  const [places, setPlaces] = useState<NearRow[]>([])
+  useEffect(() => {
+    if (!placesKm || !here) return setPlaces([])
+    let live = true
+    nearPlaces(here, placesKm).then((v) => live && setPlaces(v.rows), (e) => live && report(String(e)))
+    return () => { live = false }
+    // The history of each changes with the log.
+  }, [placesKm, here, allContacts, nearPlaces])
+  const marks = useMemo(() => [...placeMarks(places, minute * 60_000), ...(heardOn.show === "stations" ? heardMarks(heardMe) : []), ...beacons], [heardOn.show, heardMe, beacons, places])
   const heat = useMemo(() => (heardOn.show === "heat" ? heardHeat(heardMe, whom) : []), [heardOn.show, heardMe, whom])
   const chooseHeard = (part: Partial<HeardChoice>) => {
     const next = { ...heardOn, ...part }
@@ -258,7 +275,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
     // The stations that heard a spot are shown as long as it is selected.
     if (o.layer !== "heardme" || !heardOn.other) onSpot(o.layer === "spots" ? o.sourceId : null)
   }
-  const layerKeys = Object.entries(layers).filter(([id]) => (id !== "heardme" || heardOn.show === "stations") && (id !== "beacons" || beaconsOn)).map(([id, name]) => ({
+  const layerKeys = Object.entries(layers).filter(([id]) => (id !== "heardme" || heardOn.show === "stations") && (id !== "beacons" || beaconsOn) && (id !== "places" || placesKm > 0)).map(([id, name]) => ({
     id,
     name,
     toggle: () => setHidden((old) => {
@@ -350,6 +367,15 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
         setBeaconsOn(e.target.checked)
         saveBeacons(e.target.checked)
       }} />NCDXF/IARU beacons</label>
+      <label className="flex items-center gap-2 text-sm">Listed parks and summits
+        <select className={FIELD} value={placesKm} onChange={(e) => {
+          setPlacesKm(Number(e.target.value))
+          savePlaces(Number(e.target.value))
+        }}>
+          <option value={0}>Off</option>
+          {RADII.map((r) => <option key={r} value={r}>{distanceText(r, mapUnit === "mi" ? "imperial" : "metric")} from you</option>)}
+        </select>
+      </label>
       {season && (
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={giftsOn} onChange={(e) => {
           setGiftsOn(e.target.checked)
@@ -515,7 +541,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
               <>
                 <span className="font-mono">{selected.observation.label}</span>
                 <span>{layers[selected.observation.layer as keyof typeof layers]} · {selected.observation.source}</span>
-                {selected.observedAt !== undefined && <span>{new Date(selected.observedAt).toISOString().slice(0,16).replace("T"," ")} UTC</span>}
+                {selected.observedAt !== undefined && selected.observation.layer !== "places" && <span>{new Date(selected.observedAt).toISOString().slice(0,16).replace("T"," ")} UTC</span>}
                 {spot && (
                   <span className="text-muted">
                     {[
@@ -529,11 +555,13 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
                 {spot && tuned(spot) && <span className="text-amber">Tuned</span>}
                 {spot ? <><Button size="sm" onClick={() => onDraft(spot)}>Draft</Button>
                   <Button size="sm" variant="ghost" aria-haspopup="menu" onClick={(e) => onMenu(e, allSpots.indexOf(spot), "call")}>Actions…</Button></>
-                  : contact && !["heardme", "beacons"].includes(selected.observation.layer) && <Button size="sm" onClick={() => onContact(Number(contact))}>Open contact</Button>}
+                  : contact && !["heardme", "beacons", "places"].includes(selected.observation.layer) && <Button size="sm" onClick={() => onContact(Number(contact))}>Open contact</Button>}
+                {selected.observation.layer === "places" && <Button size="sm" variant="ghost" onClick={() => onAt(selected.observation.sourceId)}>I am here</Button>}
                 {selected.observation.layer === "heardme" && <><span className="text-muted">{inLog(selected.observation.label)}</span><Button size="sm" variant="ghost" onClick={() => onLookup(selected.observation.label)}>Look up in the log</Button></>}
               </>
             ) : "Select a grid or station to review it."}
             {calling.length > 0 && <Button size="sm" variant="ghost" onClick={() => setView(fitView(projection, calling, 16) ?? WHOLE_MAP)}>Fit to spots</Button>}
+            {places.length > 0 && !hidden.has("places") && <Button size="sm" variant="ghost" onClick={() => setView(fitView(projection, places, 256) ?? WHOLE_MAP)}>Fit to parks and summits</Button>}
             {view.zoom > 1 && <Button size="sm" variant="ghost" onClick={() => setView(WHOLE_MAP)}>Whole map</Button>}
           </div>
           <StationList distanceUnit={mapUnit} rows={rows} selectedKey={selected?.key} onSelect={select} label="Log contacts and spots" className="min-h-0" />

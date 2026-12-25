@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use fathomlogger_core::Grid;
+use fathomlogger_core::{km_between, Grid};
 use serde::{Deserialize, Serialize};
 
 use crate::lookup::Station;
@@ -462,7 +462,72 @@ impl Lists {
     }
 }
 
+/// Where a line of the park or summit list is, in degrees north and east.
+/// The exact point, or the middle of the grid it gives.
+fn point(row: &[&str]) -> Option<(f64, f64)> {
+    let (lat, lon, given) = match row.len() {
+        7 => (row[3], row[4], row[5]),
+        12 => (row[7], row[8], ""),
+        _ => return None,
+    };
+    let exact = lat.parse().ok().zip(lon.parse().ok());
+    exact
+        .filter(|(lat, lon): &(f64, f64)| lat.abs() <= 90.0 && lon.abs() <= 180.0)
+        .or_else(|| Some(Grid::parse(given).ok()?.centre()))
+}
+
+/// A listed park or summit and how far away its point is.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NearPlace {
+    #[serde(flatten)]
+    pub place: Place,
+    pub lat: f64,
+    pub lon: f64,
+    pub km: f64,
+}
+
 impl Lists {
+    /// The parks and summits within `km` of a point, the nearest first, and
+    /// whether there were more than `most`. Places that no longer count on
+    /// `today` are left out.
+    pub fn near(
+        &self,
+        from: (f64, f64),
+        km: f64,
+        today: &str,
+        most: usize,
+    ) -> (Vec<NearPlace>, bool) {
+        // A degree of latitude is 111.2 km. The rest is measured only here.
+        let high = km / 111.0;
+        let mut found = Vec::new();
+        for kind in [Kind::Parks, Kind::Summits] {
+            let table = self.table(kind);
+            for at in &table.lines {
+                let row: Vec<&str> = table.line(*at).split('\t').collect();
+                let Some(there) = point(&row).filter(|p| (p.0 - from.0).abs() <= high) else {
+                    continue;
+                };
+                let away = km_between(from, there);
+                if away <= km {
+                    found.push((away, there, row[0].to_string()));
+                }
+            }
+        }
+        found.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+        let mut near = found.into_iter().filter_map(|(km, (lat, lon), reference)| {
+            let place = self.place(&reference, today).filter(|p| !p.closed)?;
+            Some(NearPlace {
+                place,
+                lat,
+                lon,
+                km,
+            })
+        });
+        let shown = near.by_ref().take(most).collect();
+        (shown, near.next().is_some())
+    }
+
     /// Who holds a US or Canadian call, by the lists, and when the list was
     /// fetched. The place is where the license is mailed.
     pub fn holder(&self, call: &str) -> Option<(i64, Station)> {
@@ -1255,6 +1320,17 @@ mod tests {
             ("US-CT,US-MA", Some("FN31SL"), true)
         );
         assert_eq!(lists.place("XX-0001", "").unwrap().grid, None);
+        // The closed park and the summit out of date are left out.
+        let near = |km, most| {
+            let (found, more) = lists.near((41.6, -72.5), km, "20261217", most);
+            let names: Vec<_> = found.iter().map(|n| n.place.reference.clone()).collect();
+            (names, more)
+        };
+        assert_eq!(near(12.0, 1).0, ["W1/AA-001"]);
+        assert!(near(12.0, 1).1 && near(12.0, 5000).0.len() > 1);
+        assert_eq!(near(11.0, 9), (vec![], false));
+        assert!(!near(12.0, 5000).0.contains(&"W1/AA-002".to_string()));
+        assert!(!near(12.0, 5000).0.contains(&"US-9998".to_string()));
         assert_eq!(
             (lists.place("US-0000", ""), lists.place("", "")),
             (None, None)

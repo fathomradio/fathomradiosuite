@@ -38,10 +38,10 @@ export function trafficOf(spot: Pick<SpotRow, "decode">, own: string | null | un
   return /^([A-Z]{1,4}|\d{3})$/.test(words[1] ?? "") ? "directed-cq" : "cq"
 }
 
-/** Cells for the rows that are shown. Nobody has heard a beacon because its turn has come. */
+/** Cells for the rows that are shown. Nobody has heard a beacon because its turn has come, or a park because it is on a list. */
 export function cellsOf(rows: StationRow[], display: MapDisplay, home: LatLon | undefined, now: number): CellState[] {
   if (!display.cells.on) return []
-  return buildCells(rows.map((r) => r.observation).filter((o) => o.layer !== "beacons"), {
+  return buildCells(rows.map((r) => r.observation).filter((o) => o.layer !== "beacons" && o.layer !== "places"), {
     now, home, mode: display.cells.mode, precision: display.cells.precision,
     liveHorizonSeconds: display.cells.minutes * 60, logLayers: ["worked", "confirmed"],
   })

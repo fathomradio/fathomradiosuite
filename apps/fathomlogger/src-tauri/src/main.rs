@@ -725,6 +725,15 @@ fn export_adif(desk: State<'_, Arc<Desk>>, path: PathBuf) -> Result<String, Stri
 }
 
 #[tauri::command(async)]
+fn near_places(
+    desk: State<'_, Arc<Desk>>,
+    grid: String,
+    km: f64,
+) -> Result<desk::NearView, String> {
+    desk.near_places(&grid, km)
+}
+
+#[tauri::command(async)]
 fn outings(desk: State<'_, Arc<Desk>>) -> Result<Vec<desk::OutingRow>, String> {
     desk.outings()
 }
@@ -2399,6 +2408,7 @@ fn main() {
             fetch_confirmations,
             export_adif,
             export_final,
+            near_places,
             outings,
             export_outings,
             summit_chases,

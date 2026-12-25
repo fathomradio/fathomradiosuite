@@ -958,6 +958,10 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
           return at >= from && at < to
         })
     },
+    async nearPlaces(_grid, km) {
+      const at = (reference: string, name: string, lat: number, lon: number, away: number) => ({ reference, name, area: "US-CT", grid: null, altM: null, points: reference.includes("/") ? 4 : null, bonus: null, activations: null, closed: false, lat, lon, km: away, days: reference === "US-9998" ? 1 : 0, worked: 0 })
+      return { rows: [at("US-9998", "Example Ridge", 41.55, -72.7, 3.1), at("US-9999", "Example Trail", 41.6, -72.65, 6.4), at("W1/AA-001", "Example Peak", 41.8, -72.9, 34)].filter((p) => p.km <= km), more: false }
+    },
     async outings() {
       const found = new Map<string, Row[]>()
       for (const row of rows.map(plain)) {

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::lists::Lists;
+use crate::lists::{self, Lists};
 use crate::logfiles::{self, FilesView, LogFile, LogFiles, Moment};
 use crate::lookup::Lookups;
 use crate::relay::{Origin, Relay};
@@ -25,11 +25,11 @@ use fathomlogger_core::{
     mhz_string, mobile_note, next_load, own_grid, qsl_cards, spawn_logbook, summit_chases,
     utc_from_ms, Band, BulkFix, CallHistory, Callsign, ChangeKind, Changed as Revised, Chase,
     CheckPartial, Claims, Confirmation, ContactEdit, ContestDefinition, ContestRates, ContestRules,
-    ContestSession, Counted, CountedRule, Countries, EntryLine, FieldStanding, Happened, Heard,
-    HistoryHint, HistoryQuery, Home, LogbookHandle, Matcher, ModeFamily, Multiplier, ProfileEdit,
-    QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved, SourceKey,
-    SpotStanding, StationProfile, SummitChase, SummitRef, SyncJob, SyncState, SyncTarget, UtcDate,
-    UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES, PLACE_FIELDS, PLACE_FILTERS,
+    ContestSession, Counted, CountedRule, Countries, EntryLine, FieldStanding, Grid, Happened,
+    Heard, HistoryHint, HistoryQuery, Home, LogbookHandle, Matcher, ModeFamily, Multiplier,
+    ProfileEdit, QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved,
+    SourceKey, SpotStanding, StationProfile, SummitChase, SummitRef, SyncJob, SyncState,
+    SyncTarget, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES, PLACE_FIELDS, PLACE_FILTERS,
 };
 use fathomlogger_core::{
     is_shift_field, position_name, Shift, StoreError, POSITION_FIELD, TRANSMITTER_FIELD,
@@ -4371,6 +4371,43 @@ impl Desk {
         ))
     }
 
+    /// The listed parks and summits within `km` of the middle of `grid`, and
+    /// what the log has from and with each.
+    pub fn near_places(&self, grid: &str, km: f64) -> Result<NearView, String> {
+        let grid = Grid::parse(grid).map_err(err)?;
+        if !(km > 0.0 && km <= MAX_NEAR_KM) {
+            return Err(format!("Choose up to {MAX_NEAR_KM} km"));
+        }
+        let today = now().0.to_adif();
+        let (places, more) = self.lists.near(grid.centre(), km, &today, MAX_NEAR);
+        let log = self.logbook.contacts().map_err(err)?;
+        let mut activated: BTreeMap<String, BTreeSet<UtcDate>> = BTreeMap::new();
+        for outing in outings(&log) {
+            let days = activated.entry(outing.key.reference).or_default();
+            days.insert(outing.key.date);
+        }
+        let mut hunted: BTreeMap<String, usize> = BTreeMap::new();
+        for activity in log.iter().filter_map(|q| q.activity().ok()) {
+            let parks = activity.pota.into_iter().flat_map(|p| p.their_parks);
+            let summit = activity.sota.and_then(|s| s.their_summit);
+            let all = parks.map(|p| p.to_string());
+            for reference in all.chain(summit.map(|s| s.to_string())) {
+                *hunted.entry(reference).or_default() += 1;
+            }
+        }
+        let rows = places.into_iter().map(|near| NearRow {
+            days: activated
+                .get(&near.place.reference)
+                .map_or(0, BTreeSet::len),
+            worked: hunted.get(&near.place.reference).copied().unwrap_or(0),
+            near,
+        });
+        Ok(NearView {
+            rows: rows.collect(),
+            more,
+        })
+    }
+
     /// Every activation in the log, the newest first.
     pub fn outings(&self) -> Result<Vec<OutingRow>, String> {
         let found = outings(&self.logbook.contacts().map_err(err)?);
@@ -4533,6 +4570,27 @@ impl Desk {
         let (added, _) = self.add_missing(&logfiles::read_backup(file)?, false)?;
         Ok(added.len())
     }
+}
+
+/// The farthest and the most places that are listed at once.
+const MAX_NEAR_KM: f64 = 500.0;
+const MAX_NEAR: usize = 500;
+
+/// A place near the operator, the days it was activated by the log and the
+/// contacts with stations there.
+#[derive(Debug, Serialize)]
+pub struct NearRow {
+    #[serde(flatten)]
+    near: lists::NearPlace,
+    days: usize,
+    worked: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NearView {
+    rows: Vec<NearRow>,
+    /// There are more than are listed.
+    more: bool,
 }
 
 /// Which activation, as the window names it.
@@ -4928,6 +4986,10 @@ mod tests {
             (2, "1944", "1945")
         );
         assert_eq!(park.times_ms[1] - park.times_ms[0], 60_000);
+        // Without a list there is nothing near, and no fault.
+        assert!(desk.near_places("FN31", 50.0).unwrap().rows.is_empty());
+        assert!(desk.near_places("FN31", 5000.0).is_err());
+        assert!(desk.near_places("nowhere", 50.0).is_err());
 
         let folder = dir.join("files");
         std::fs::create_dir(&folder).unwrap();
