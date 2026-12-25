@@ -45,6 +45,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.29 | `extras` in the diagnostics report; see [More of the radio](#more-of-the-radio) |
 | 1.30 | `activity` and `activity_failed` among the `events` of the diagnostics report; see [Activity](#activity) |
 | 1.31 | `broadcast` in the clock report; see [Time heard by radio](#time-heard-by-radio) |
+| 1.32 | `lookup_request` and `lookup_answer`; see [Lookups](#lookups) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, and with 1.29 `extras: None`. With 1.31, a `ClockReport` needs `broadcast: None`.
 
@@ -232,6 +233,29 @@ From 1.9 an app can ask the logger to open a contact for review with `{"type": "
 The station relays the request to every client that announced 1.9 or later, including the sender, and logs and tunes nothing. Older clients never receive it. A malformed request gets a `fault` back to the sender and is relayed to no one. The station keeps no queue: with no logger connected, a request is lost, so check the diagnostics report for a `fathom_logger` client at 1.9 or later before offering one.
 
 The logger shows the draft and saves nothing until the operator does. It does not replace a contact the operator is already typing without asking.
+
+## Lookups
+
+From 1.32 an app can ask the logger who a station is with `{"type": "lookup_request", "request": {"request_id": "...", "call": "N0CALL"}}`. Send one only from an explicit operator action, such as a **Look up** button. `fathom_ipc::look_up` does it over a link of its own and waits for the answer.
+
+The station passes it to one FathomLogger at 1.32 or later. The logger looks in the operator's own log and, when the operator turned them on there, asks lookup services. It answers with `{"type": "lookup_answer", "answer": {...}}`:
+
+| Field | Meaning |
+| --- | --- |
+| `request_id`, `call` | Those of the request |
+| `name` | First name, or how the station wants to be called |
+| `place` | Town, state or both, in words |
+| `grid` | Locator, as the source gave it |
+| `source` | Where it comes from, in words |
+| `problem` | Why there is no answer. The fields above are then absent |
+
+Every field but the first two is absent when it was not found.
+
+- The answer is about a person. The station gives it only to the connection that asked, keeps none of it and shows none of it. An app must not pass it on.
+- Only the logger that was asked can answer, once, within a minute.
+- With no such logger the station answers at once with a `problem`. A malformed request gets a `fault`.
+- A plugin cannot ask, and neither can the gateway.
+- An answer fills a field that the operator left empty, and does not replace what was typed. It places nothing on a map.
 
 ## Tracking lease
 

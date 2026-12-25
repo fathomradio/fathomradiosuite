@@ -26,6 +26,7 @@ mod health;
 pub mod hub;
 mod identity;
 pub mod link;
+mod lookup;
 pub mod tracking;
 mod voice;
 mod wanted;
@@ -47,6 +48,7 @@ pub use hub::{
 };
 pub use identity::StationIdentity;
 pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink};
+pub use lookup::{look_up, LookupAnswer, LookupRequest};
 pub use tracking::{
     ActivityNotice, Band, DialStep, PointStep, PointingReport, RotatorLimits, RotatorState,
     TrackingEnd, TrackingGrant, TrackingReport, TrackingRequest, TrackingStep, UplinkStep,
@@ -496,6 +498,18 @@ pub enum SuiteEvent {
     StationIdentity {
         /// Empty when the operator took it back.
         identity: StationIdentity,
+    },
+    /// Ask the logger who a station is, on a press of the operator. The
+    /// station passes it to the logger only. API 1.32.
+    LookupRequest {
+        /// Which station.
+        request: LookupRequest,
+    },
+    /// What the logger knows. The station gives it to the app that asked
+    /// only. API 1.32.
+    LookupAnswer {
+        /// The answer, or why there is none.
+        answer: LookupAnswer,
     },
     /// Ask a decoder program to fill in a station to work. The station passes
     /// it to that program only, and never while it transmits. Nothing is

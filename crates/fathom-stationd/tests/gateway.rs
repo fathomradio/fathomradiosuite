@@ -512,6 +512,7 @@ fn what_is_not_on_the_list_is_refused() {
         "message_stop",
         "point_request",
         "draft_request",
+        "lookup_request",
         "decoder_setup",
         "diagnostics_request",
         "spot",

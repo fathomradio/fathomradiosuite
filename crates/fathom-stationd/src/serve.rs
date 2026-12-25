@@ -18,10 +18,10 @@ use fathom_ipc::wsjtx::{self, WsjtxMessage};
 use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms};
 use fathom_ipc::{
     ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, DecodeNotice, DecoderReport,
-    DecoderSetup, DecoderState, EventKind, HealthItem, LeaseReport, QsoNotice, QsyRequest,
-    RadioExtras, ReleaseReason, RigHub, RigSnapshot, RotatorState, SecondDial, Server, Session,
-    SetupReport, SpotNotice, StationReport, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant,
-    TrackingRequest, TrackingStep, VERSION,
+    DecoderSetup, DecoderState, EventKind, HealthItem, LeaseReport, LookupAnswer, LookupRequest,
+    QsoNotice, QsyRequest, RadioExtras, ReleaseReason, RigHub, RigSnapshot, RotatorState,
+    SecondDial, Server, Session, SetupReport, SpotNotice, StationReport, SuiteEvent, SuitePeer,
+    TrackingEnd, TrackingGrant, TrackingRequest, TrackingStep, VERSION,
 };
 use fathom_rig::ptt::Ptt;
 
@@ -298,6 +298,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
             let _finish = DoneFlag(done_thread);
             let (streams, audio, audio_fault) = open_audio(&audio_config);
             let world = World {
+                lookups: Vec::new(),
                 hub: RigHub::new(),
                 arbiter: Arbiter::new(max_lease),
                 worker,
@@ -405,6 +406,8 @@ struct World {
     decoders: BTreeMap<String, Program>,
     /// What changed lately.
     journal: Journal,
+    /// Questions that a logger works on.
+    lookups: Vec<Lookup>,
     started: Instant,
     max_key: Duration,
     radio_reason: String,
@@ -520,6 +523,10 @@ impl CatTrack {
         }
     }
 }
+
+/// How long an answer is waited for, and how many can wait.
+const LOOKUP_KEPT: Duration = Duration::from_secs(60);
+const MOST_LOOKUPS: usize = 16;
 
 struct Client {
     /// No other connection has this, though it may use the same id.
@@ -1252,6 +1259,21 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                 },
             ),
         },
+        SuiteEvent::LookupRequest { request } => ask_logger(index, request, clients, world),
+        SuiteEvent::LookupAnswer { answer } => {
+            // Only the logger that was asked can answer, and only once.
+            let from = clients[index].serial;
+            let at = world
+                .lookups
+                .iter()
+                .position(|l| l.logger == from && l.request_id == answer.request_id);
+            if let (Some(at), None) = (at, answer.invalid()) {
+                let asker = world.lookups.remove(at).asker;
+                if let Some(to) = clients.iter().position(|c| c.serial == asker) {
+                    send_one(clients, to, &SuiteEvent::LookupAnswer { answer });
+                }
+            }
+        }
         // It fills in the program's own form and never asks it to send.
         // An app that decodes by itself (API 1.15). Its name is the one it
         // connected with.
@@ -2640,6 +2662,44 @@ fn is_report(event: &SuiteEvent) -> bool {
 
 /// Send to clients that announced `since` or later; older clients would not
 /// know the event.
+/// A lookup that a logger works on.
+struct Lookup {
+    request_id: String,
+    asker: u64,
+    logger: u64,
+    at: Instant,
+}
+
+/// Pass a lookup to the logger, or say why it is not.
+fn ask_logger(index: usize, request: LookupRequest, clients: &mut [Client], world: &mut World) {
+    if let Some(text) = request.problem() {
+        let text = text.to_string();
+        return send_one(clients, index, &SuiteEvent::Fault { text });
+    }
+    world.lookups.retain(|l| l.at.elapsed() < LOOKUP_KEPT);
+    let logger = clients.iter().position(|c| {
+        !c.dead
+            && !c.id.is_empty()
+            && c.peer == Some(SuitePeer::FathomLogger)
+            && c.api.supports(ApiVersion::LOOKUPS)
+    });
+    let refused = match logger {
+        _ if world.lookups.len() >= MOST_LOOKUPS => "too many lookups wait",
+        None => "FathomLogger is not open, or it is too old to look up a station",
+        Some(logger) => {
+            world.lookups.push(Lookup {
+                request_id: request.request_id.clone(),
+                asker: clients[index].serial,
+                logger: clients[logger].serial,
+                at: Instant::now(),
+            });
+            return send_one(clients, logger, &SuiteEvent::LookupRequest { request });
+        }
+    };
+    let answer = LookupAnswer::none(&request, refused);
+    send_one(clients, index, &SuiteEvent::LookupAnswer { answer });
+}
+
 fn broadcast_since(clients: &mut [Client], event: &SuiteEvent, since: ApiVersion) {
     for client in clients.iter_mut() {
         if client.dead
