@@ -233,6 +233,13 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
     setViews(next)
     saveViews(next)
   }
+  const showView = (v: (typeof views)[number]) => {
+    if (!v) return
+    const id = projectionChoiceId(v.projection)
+    setChosen(id)
+    saveProjection(id)
+    setView(v.view)
+  }
   const middle = (row: StationRow) => {
     const at = row.location.kind === "unknown" ? undefined : project(projection, row.location.position)
     // Never zoom out, so a view the operator chose stays as close.
@@ -355,13 +362,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
           <div key={i} className="flex items-center gap-1">
             <input aria-label={`Name of view ${i + 1}`} className={`${FIELD} w-24 min-w-0 flex-1`} placeholder={`View ${i + 1}`} defaultValue={v?.name ?? ""} key={v?.name ?? ""}
               onBlur={(e) => { if (v && e.target.value.trim() !== v.name) keepViews(saveView(views, i, { ...v, name: e.target.value })) }} />
-            <Button size="sm" variant="ghost" disabled={!v} onClick={() => {
-              if (!v) return
-              const id = projectionChoiceId(v.projection)
-              setChosen(id)
-              saveProjection(id)
-              setView(v.view)
-            }}>Show</Button>
+            <Button size="sm" variant="ghost" disabled={!v} title={`Alt+${i + 1} on the map`} onClick={() => showView(v)}>Show</Button>
             <Button size="sm" variant="ghost" onClick={() => keepViews(saveView(views, i, { name: v?.name ?? "", projection, view }))}>{v ? "Replace" : "Keep this"}</Button>
           </div>
         ))}
@@ -369,7 +370,14 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
     </>
   )
   return (
-    <section data-log-map aria-label="Offline log map" className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-auto p-3">
+    <section data-log-map aria-label="Offline log map" onKeyDownCapture={(e) => {
+      const at = e.altKey && !e.ctrlKey && !e.metaKey ? /^Digit([1-9])$/.exec(e.code) : null
+      if (!at || Number(at[1]) > views.length) return
+      // Not a layer, which has the same digit without Alt.
+      e.preventDefault()
+      e.stopPropagation()
+      showView(views[Number(at[1]) - 1])
+    }} className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-auto p-3">
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <h2 className="font-medium">Offline map</h2>
         {layerKeys.map(({ id, name, toggle }, n) => (

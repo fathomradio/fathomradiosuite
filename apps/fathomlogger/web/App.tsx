@@ -204,6 +204,8 @@ const KEYS: [string, string][] = [
   ["Alt+M, right click", "What can be done with the selected spot"],
   ["Alt+N", "Mute every sound of this window, or let them be heard again"],
   ["Alt+S", "Switch the alert script off or on, once one is chosen"],
+  ["Alt+F", "Log files and backup: import, load, export and back up"],
+  ["Alt+O", "Keep off the internet. Pressed again, it opens the switch in Settings"],
   ["F1 to F8", "Ask the station to send that key's message: CW for CW, a recording for phone. The logger never keys the radio"],
   ["Esc after a message", "Stop the message or your voice on the air, before clearing the line"],
 ]
@@ -1091,6 +1093,17 @@ export function App({ backend }: { backend: Backend }) {
 
   const [reception, setReception] = useState(() => localStorage.getItem(RECEPTION_KEY) ?? "")
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.code !== "KeyO") return
+      e.preventDefault()
+      // Going online again sends what waits, so that is not left to a key.
+      if (offline) setDrawer(true)
+      else backend.setOffline(true).then(() => setStatus("Off the internet. Go online again under Settings, Going offline"), (error) => setStatus(String(error)))
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [backend, offline])
+  useEffect(() => {
     if (!reception || offline) return
     // A failure is not worth a notice: the next one asks again, and Activity shows it when pressed.
     const ask = () => {
@@ -1619,6 +1632,12 @@ export function App({ backend }: { backend: Backend }) {
         e.preventDefault()
         if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen) return
         if (!e.repeat) setAbout((now) => now ?? callNow.current.trim().toUpperCase())
+        return
+      }
+      if (e.altKey && e.code === "KeyF" && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault()
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
+        if (!e.repeat) setFilesOpen(true)
         return
       }
       if (e.altKey && e.code === "KeyM" && !keys && !drawer && !rulesOpen) {

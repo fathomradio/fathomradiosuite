@@ -713,7 +713,7 @@ them back beside it.
   reaches each country at the midnight of the sun there, from the date line westward. A line
   below the map counts down to its start by your clock, then says the stops made and the next
   one. It is worked out on this computer.
-- **Kept views**: six places on the map to return to.
+- **Kept views**: six places on the map to return to, also with Alt+1 to Alt+6 while the map has the focus.
 
 It is kept on this computer. **Back to the usual map** undoes it, except the kept views.
 
@@ -760,7 +760,7 @@ Casting with Chromecast, AirPlay, Roku or DLNA, and video streams, are not built
 
 ## Help
 
-**Help**, or the `?` key, has this manual, without a network and with a search. It opens where you stopped reading. **Keys** lists every key and prints the list. **This app** shows the version and where the log is.
+**Help**, or the `?` key, has this manual, without a network and with a search. It opens where you stopped reading. **Keys** lists every key and prints the list. Alt+F opens the log files, and Alt+O keeps the app off the internet at once. Going online again is a switch in Settings, because contacts that wait are sent then. **This app** shows the version and where the log is.
 
 **Make a report** there writes how the app is set and what went wrong, for someone who helps you. It leaves out calls, names, grids, addresses, files, accounts and the exact number of contacts. You see all of it first and can add what happened. **Clean what I wrote** takes the same things out of your own words. The app sends it nowhere: save it or copy it yourself. It works by patterns, so read it before you give it away.
 

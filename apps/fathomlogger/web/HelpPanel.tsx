@@ -19,7 +19,7 @@ function readTab(): Tab {
   return v === "manual" || v === "app" ? v : "keys"
 }
 
-const MAP_KEYS = [["1 to 4", "Show or hide a layer, as numbered above the map"]] as const
+const MAP_KEYS = [["1 to 4", "Show or hide a layer, as numbered above the map"], ["Alt+1 to Alt+6", "Go to a kept view"], ["Arrow keys", "Move the map"], ["+ / −", "Zoom in or out"], ["0", "The whole map"]] as const
 
 /** The manual, the keys, and what to send when something is wrong. */
 export function HelpPanel({ backend, keys, bus, offline, known }: { backend: Backend; keys: readonly [string, string][]; bus: BusView; offline: boolean; known: readonly (string | null | undefined)[] }) {
