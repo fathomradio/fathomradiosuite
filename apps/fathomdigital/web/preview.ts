@@ -2,7 +2,7 @@
 // listens or sends.
 
 import type { UpdateView } from "@fathom/ui"
-import type { Backend, Heard, Macros, Mail, RadioView, Reading, Sending, Transfers } from "./api.ts"
+import type { Backend, Heard, Macros, Mail, RadioView, Reading, ScopeSeen, Sending, Transfers } from "./api.ts"
 import { PERIOD } from "./settings.ts"
 import type { Place, Station } from "./stations.ts"
 
@@ -83,6 +83,8 @@ export function preview(): Backend {
     { at_ms: Date.now() - 65_000, kind: "app_joined", peer: "fathom_logger", name: "" },
   ] }
   let showRadio: (view: RadioView) => void = () => {}
+  let showBand: (seen: ScopeSeen) => void = () => {}
+  let band: ReturnType<typeof setInterval> | undefined
   let sharing: (why: string | null) => void = () => {}
   let taping: { path: string; from: number } | null = null
   const began = Date.now()
@@ -109,6 +111,24 @@ export function preview(): Backend {
   }
   return {
     preview: true,
+    bandStreams: async () => [{ name: "Preview receiver", from: "FathomSDR", rate_hz: 192_000 }],
+    scope: async (name) => {
+      clearInterval(band)
+      if (!name) return
+      band = setInterval(() => {
+        // Signals at the usual places of 20 m, over noise.
+        const levels = Array.from({ length: 4096 }, () => 40 + 12 * Math.random())
+        for (const [khz, wide, level] of [[14_014, 1, 130], [14_022.5, 1, 110], [14_071, 8, 105], [14_074.6, 50, 125], [14_080.4, 40, 115], [14_086, 9, 120], [14_120, 55, 118]] as const) {
+          const from = Math.round(((khz - 14_060 + 96) / 192) * 4096)
+          for (let n = 0; n < wide; n++) levels[from + n] = level - 25 * Math.random()
+        }
+        showBand({ type: "line", center_hz: 14_060_000, width_hz: 192_000, levels: btoa(String.fromCharCode(...levels.map(Math.round))), overloaded: false, gap: false })
+      }, 100)
+    },
+    onScope: async (show) => {
+      showBand = show
+      return () => {}
+    },
     soundDevices: async () => ({ inputs: [{ label: "Preview input", default: true }], outputs: [{ label: "Preview output", default: true }], streams: [{ name: "Preview stream", from: "FathomSDR", rate_hz: 12000 }] }),
     async send(order) {
       const period = PERIOD[order.mode]

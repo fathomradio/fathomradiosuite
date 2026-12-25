@@ -23,8 +23,9 @@ use fathomdigital_server::compose::{Order, Sender};
 use fathomdigital_server::mail;
 use fathomdigital_server::radio::Radio;
 use fathomdigital_server::receive::{
-    audio_streams, AudioStream, Detail, Heard, Reading, Receiver, Source,
+    audio_streams, band_streams, AudioStream, Detail, Heard, Reading, Receiver, Source,
 };
+use fathomdigital_server::scope::Scope;
 use fathomdigital_server::share::Sharer;
 use fathomdigital_server::{
     chosen_radio, identity_of, ChosenRadio, RadioChoices, StationAt, StationIdentity, SuitePeer,
@@ -44,6 +45,10 @@ struct Sharing(Mutex<Option<Sharer>>);
 /// The radio of the station, when the operator follows it.
 #[derive(Default)]
 struct Dial(Mutex<Option<Radio>>);
+
+/// The scope of the band, while it is shown.
+#[derive(Default)]
+struct Band(Mutex<Option<Scope>>);
 
 /// The transmission under way, if there is one.
 #[derive(Default)]
@@ -184,6 +189,25 @@ fn share(
         })
     });
     *sharing.0.lock().unwrap_or_else(PoisonError::into_inner) = sharer;
+}
+
+/// The streams that the scope can show.
+#[tauri::command(async)]
+fn scope_streams() -> Vec<AudioStream> {
+    band_streams()
+}
+
+/// Show the band of the stream with this name, or nothing.
+#[tauri::command(async)]
+fn scope(app: tauri::AppHandle, band: State<'_, Band>, name: Option<String>) {
+    let mut band = band.0.lock().unwrap_or_else(PoisonError::into_inner);
+    // The old one ends first.
+    *band = None;
+    *band = name.map(|name| {
+        Scope::start(name, move |seen| {
+            let _ = app.emit("scope", seen);
+        })
+    });
 }
 
 /// Follow the radio of this computer's station, or stop.
@@ -597,6 +621,7 @@ fn main() {
         .manage(Sharing::default())
         .manage(Mouth::default())
         .manage(Dial::default())
+        .manage(Band::default())
         .manage(Hidden::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -684,6 +709,8 @@ fn main() {
             share,
             window_picture,
             follow_radio,
+            scope_streams,
+            scope,
             tune,
             transfers,
             updates::updates_look,

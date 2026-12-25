@@ -18,6 +18,7 @@ import { MailPanel } from "./MailPanel.tsx"
 import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
 import { StationsPanel } from "./StationsPanel.tsx"
 import { FrequencyPanel } from "./FrequencyPanel.tsx"
+import { Scope } from "./Scope.tsx"
 import { modeFor, dialText, placeAt, placesFor, planMode, PLAN_MODES, readPlan, rigMode, savePlan } from "./plan.ts"
 import { TimePanel } from "./TimePanel.tsx"
 import type { TimeSecond } from "./timesignal.ts"
@@ -584,18 +585,27 @@ export function App({ backend }: { backend: Backend }) {
         </p>
       )}
       <main className="flex min-h-0 flex-1 flex-col min-[960px]:flex-row">
-        <Waterfall
-          feed={feed} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} tones={pictures ? tonesOf(shots) : fax ? FAX_TONES : NO_TONES} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
-          air={settings.airScale ? air : null}
-          onTune={air && (one || periods) && !settings.locked && !progress && settings.running ? (hz) => backend.tune(Math.round(dialFor(air, hz, settings.centerHz)), null).catch((e) => setProblem(String(e))) : null}
-          events={settings.radio ? eventsShown(radio?.events ?? [], settings.events, eventsClosed) : []}
-          onEventsClose={() => {
-            // Always goes on with the next problem, so closing it is no surprise later.
-            if (settings.events === "on") change({ events: "problems" })
-            setEventsClosed(Date.now())
-          }}
-          onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
-        />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {settings.scope && (
+            <Scope
+              backend={backend} settings={settings} onSettings={change} palette={palette} plan={plan} region={settings.region} mode={plans ?? null}
+              dialHz={settings.radio && radio?.connected && !radio.stale && radio.hz ? radio.hz : null} audioHz={settings.topHz} side={side} onProblem={setProblem}
+              onTune={settings.radio && radio?.connected && !radio.stale && !settings.locked && !progress ? (hz, rig) => backend.tune(hz, rig && rigMode(rig, radio.mode)).catch((e) => setProblem(String(e))) : null}
+            />
+          )}
+          <Waterfall
+            feed={feed} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} tones={pictures ? tonesOf(shots) : fax ? FAX_TONES : NO_TONES} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
+            air={settings.airScale ? air : null}
+            onTune={air && (one || periods) && !settings.locked && !progress && settings.running ? (hz) => backend.tune(Math.round(dialFor(air, hz, settings.centerHz)), null).catch((e) => setProblem(String(e))) : null}
+            events={settings.radio ? eventsShown(radio?.events ?? [], settings.events, eventsClosed) : []}
+            onEventsClose={() => {
+              // Always goes on with the next problem, so closing it is no surprise later.
+              if (settings.events === "on") change({ events: "problems" })
+              setEventsClosed(Date.now())
+            }}
+            onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
+          />
+        </div>
         {pictures && !cards && <PicturePanel shots={shots} onSave={savePicture} onLog={backend.draft} onDelete={(key) => setShots((all) => all.filter((s) => s.key !== key))} onCards={() => setCards(true)} />}
         {pictures && cards && (
           <CardPanel

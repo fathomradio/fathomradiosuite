@@ -36,6 +36,10 @@ export function FrequencyPanel({ backend, radio, plan, onPlan, settings, onSetti
         <input type="checkbox" checked={settings.radio} onChange={(e) => onSettings({ radio: e.target.checked })} />
         Show and tune the radio of this computer’s station
       </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={settings.scope} onChange={(e) => onSettings({ scope: e.target.checked })} />
+        Show a scope of the band above the waterfall
+      </label>
       <RadioPicker className="text-sm" field={FIELD} look={backend.radios} choose={backend.chooseRadio} />
       {settings.radio && (
         <label className="flex items-center gap-2 text-sm">

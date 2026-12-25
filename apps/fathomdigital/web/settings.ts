@@ -5,6 +5,7 @@ import type { Contest, Depth, Detail, Order, Reading, Source, Turn } from "./api
 import { EVENT_SHOWS, type EventShow } from "./events.ts"
 import { isChart } from "./faxplan.ts"
 import { REGIONS, type Region } from "./plan.ts"
+import { SPANS_HZ } from "./scope.ts"
 import { AGES_MIN, type Units } from "./stations.ts"
 
 /** What a mode keeps for itself: where to listen, and how the waterfall looks. */
@@ -92,6 +93,11 @@ export type Settings = {
   followDial: boolean
   /** Read what another app follows, such as a satellite pass, in the mode it names. */
   followPass: boolean
+  /** The scope of the band above the waterfall, its stream, its width in hertz or 0 for all, and whether it shades the places of all modes. */
+  scope: boolean
+  scopeName: string | null
+  scopeSpanHz: number
+  scopeAll: boolean
   /** When what changed at the station is shown over the waterfall. */
   events: EventShow
   /** What to go back to after it. */
@@ -123,7 +129,7 @@ export const DEFAULTS: Settings = {
   output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, lowHz: 0, detail: "usual", dim: false, airScale: false, guideS: 0, stepHz: 1,
   pictureFolder: null,
-  recordMin: 60, recordSmall: false, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, events: "off", before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
+  recordMin: 60, recordSmall: false, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, events: "off", scope: false, scopeName: null, scopeSpanHz: 0, scopeAll: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
   mapMinutes: 60, mapProjection: "mercator", units: "metric",
 }
@@ -286,6 +292,10 @@ export function parseSettings(raw: string | null): Settings {
     followDial: v.followDial === true,
     followPass: v.followPass === true,
     events: typeof v.events === "string" && Object.hasOwn(EVENT_SHOWS, v.events) ? (v.events as EventShow) : "off",
+    scope: v.scope === true,
+    scopeName: typeof v.scopeName === "string" && v.scopeName ? v.scopeName : null,
+    scopeSpanHz: SPANS_HZ.includes(v.scopeSpanHz as number) ? (v.scopeSpanHz as number) : 0,
+    scopeAll: v.scopeAll === true,
     before: beforeOf(v.before),
     region: typeof v.region === "string" && v.region in REGIONS ? (v.region as Region) : "",
     locked: v.locked === true,

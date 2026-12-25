@@ -26,6 +26,7 @@ pub mod pictures;
 pub mod radio;
 pub mod receive;
 pub mod recording;
+pub mod scope;
 mod session;
 pub mod share;
 pub mod stations;

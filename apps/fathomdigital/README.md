@@ -290,6 +290,15 @@ Turn on **Frequencies on the air above the waterfall** in Settings to read the s
 
 A receiver that passes more than the usual 3 kHz can be read further up. `--up-to 9000` looks for signals up to 9 kHz above the dial. In the window, choose 6000 or 9000 Hz under **Show up to** in Settings, and the waterfall and the decoder both go that far. The audio must bring it: at 12000 samples a second it ends below 6 kHz. Looking up to 9 kHz takes about three times as long. You still send between 100 and 3900 Hz, so to answer a station further up, tune the radio to bring it to your place first.
 
+### A scope of the band
+
+**Show a scope of the band above the waterfall** under **Frequency** draws the I/Q of a receiver on this computer, such as FathomSDR started with `fathomsdr serve --as "20 m"` and its radio. Choose that name above the scope. The waterfall and the decoders do not need it.
+
+- Choose the width, from 20 kHz around the radio's dial to all that the receiver hears.
+- The places of the chosen mode, or of all modes, are shaded by the list under **Frequency**, which you can change. What is in no amateur band is dark. The bands are the widest of any region, so they are no license to send.
+- The pointer shows the frequency, band, mode and level, and where a click would tune. On a shaded place that is the mode's own frequency. Elsewhere the signal comes to the chosen place of the waterfall. A click tunes only with the station's radio shown, and never while **Lock** is on or something is sent.
+- It says when the receiver is overloaded. A receiver wider than about 330 kHz is looked at only part of the time, so a very short signal can be missed.
+
 ### When the input goes away
 
 A sound device that is unplugged, or a receive stream that ends, does not stop **Listen**. The window says that it waits, tries every two seconds, and goes on when the input is back. A recording ends when the input goes away and does not start again by itself. An input that cannot be opened when you press **Listen** is a problem at once, so a wrong choice does not go unseen.

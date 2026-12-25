@@ -181,6 +181,19 @@ export type Ask =
   | { op: "pause" | "resume" | "remove"; number: number }
   | { op: "save"; number: number; path: string }
 
+/** One line of the scope. */
+export type ScopeLine = {
+  type: "line"
+  /** Null while the source does not say where it is tuned. */
+  center_hz: number | null
+  width_hz: number
+  /** Bytes in base64, lowest frequency first: 255 is full scale, and two are a decibel. */
+  levels: string
+  overloaded: boolean
+  gap: boolean
+}
+export type ScopeSeen = ScopeLine | { type: "waiting"; why: string }
+
 /** The radio of this computer's station. */
 export type RadioView = {
   connected: boolean
@@ -212,6 +225,11 @@ export interface Backend {
   preview: boolean
   /** The streams are those of other programs that have a name and audio. */
   soundDevices(): Promise<{ inputs: Device[]; outputs: Device[]; streams: AudioStream[] }>
+  /** The streams of other programs that have a name and I/Q, for the scope. */
+  bandStreams(): Promise<AudioStream[]>
+  /** Show the band of this stream, or nothing. It tells the source nothing. */
+  scope(name: string | null): Promise<void>
+  onScope(show: (seen: ScopeSeen) => void): Promise<() => void>
   listen(source: Source, reading: Reading, gainDb: number, detail: Detail): Promise<void>
   /** Louder or quieter for the decoders. The level shown is that of the input. */
   inputGain(db: number): Promise<void>
@@ -285,6 +303,9 @@ export async function connect(): Promise<Backend> {
   return {
     preview: false,
     soundDevices: () => invoke("sound_devices"),
+    bandStreams: () => invoke("scope_streams"),
+    scope: (name) => invoke("scope", { name }),
+    onScope: (show) => listen<ScopeSeen>("scope", (e) => show(e.payload)),
     listen: (source, reading, gainDb, detail) => invoke("listen", { source, reading, look: { gain_db: gainDb, detail } }),
     inputGain: (db) => invoke("input_gain", { db }),
     waterfallDetail: (detail) => invoke("waterfall_detail", { detail }),

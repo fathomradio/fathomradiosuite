@@ -86,7 +86,7 @@ pub fn named(name: &str) -> Result<SocketAddr, String> {
         .map_err(|e| e.to_string())
 }
 
-/// A receive stream with audio that runs on this computer.
+/// A receive stream that runs on this computer and has a name.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct AudioStream {
     pub name: String,
@@ -99,17 +99,25 @@ pub struct AudioStream {
 #[must_use]
 pub fn audio_streams() -> Vec<AudioStream> {
     fathom_stream::streams_dir()
-        .map(|dir| audio_streams_in(&dir))
+        .map(|dir| streams_in(&dir, Payload::Audio))
         .unwrap_or_default()
 }
 
-fn audio_streams_in(dir: &Path) -> Vec<AudioStream> {
+/// The receive streams with I/Q, for the scope.
+#[must_use]
+pub fn band_streams() -> Vec<AudioStream> {
+    fathom_stream::streams_dir()
+        .map(|dir| streams_in(&dir, Payload::Iq))
+        .unwrap_or_default()
+}
+
+fn streams_in(dir: &Path, payload: Payload) -> Vec<AudioStream> {
     fathom_stream::named_streams(dir)
         .unwrap_or_default()
         .into_iter()
         .filter_map(|one| {
             Some(AudioStream {
-                rate_hz: one.audio?,
+                rate_hz: one.rate(payload)?,
                 name: one.name,
                 from: one.from,
             })
@@ -2755,7 +2763,7 @@ mod tests {
     fn only_streams_with_audio_are_offered() {
         let dir =
             std::env::temp_dir().join(format!("fathomdigital-streams-{}", std::process::id()));
-        assert_eq!(audio_streams_in(&dir), []);
+        assert_eq!(streams_in(&dir, Payload::Audio), []);
         let server = |payload, rate| {
             let offer = StreamOffer::new(payload, rate);
             StreamServer::bind("127.0.0.1:0".parse().unwrap(), vec![offer]).unwrap()
@@ -2769,9 +2777,9 @@ mod tests {
             from: "FathomSDR".into(),
             rate_hz: 12_000,
         };
-        assert_eq!(audio_streams_in(&dir), [offered]);
+        assert_eq!(streams_in(&dir, Payload::Audio), [offered]);
         drop(one);
-        assert_eq!(audio_streams_in(&dir), []);
+        assert_eq!(streams_in(&dir, Payload::Audio), []);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
