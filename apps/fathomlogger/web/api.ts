@@ -15,6 +15,7 @@ import type { ModeGroup } from "./bus.ts"
 import type { Hunt, OwnHunt } from "./rules.ts"
 import type { EntryFields } from "./entry.ts"
 import type { OperatorTotal } from "./operator.ts"
+import type { LogTotals } from "./heardlist.ts"
 import type { MessageKind } from "./messages.ts"
 
 export type Problem = { field: string; message: string }
@@ -757,6 +758,8 @@ export interface Backend {
   /** Change or start the station profile. Rejects with the reason a value was refused. */
   saveProfile(edit: ProfileEdit): Promise<Info>
   /** Who has logged under the station call, busiest today first. */
+  /** The whole log in a few numbers, each what its list holds. */
+  logTotals(): Promise<LogTotals>
   operators(): Promise<OperatorTotal[]>
   /** The same for each radio position. */
   positions(): Promise<OperatorTotal[]>
@@ -1098,6 +1101,7 @@ async function tauriBackend(): Promise<Backend> {
     saveWindowPicture: (name) => invoke("window_picture_save", { name }),
     info: () => invoke("logbook_info"),
     saveProfile: (edit) => invoke("save_profile", { edit }),
+    logTotals: () => invoke("log_totals"),
     operators: () => invoke("operators"),
     positions: () => invoke("positions"),
     shifts: () => invoke("shifts"),

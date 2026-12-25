@@ -492,6 +492,10 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         fromCalls: 0,
       }
     },
+    logTotals: async () => {
+      const today = now().toISOString().slice(0, 10)
+      return { contacts: rows.length, today: rows.filter((r) => r.date === today).length, confirmed: rows.filter((r) => r.confirmations?.length).length, entities: 0, last: rows.at(0) ?? null, lastEntity: null }
+    },
     operators: async () => {
       const today = now().toISOString().slice(0, 10)
       const totals = new Map<string, { today: number; total: number }>()

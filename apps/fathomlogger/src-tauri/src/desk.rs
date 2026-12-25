@@ -886,6 +886,21 @@ pub struct Profile {
     pub rig: Option<String>,
 }
 
+/// The whole log in a few numbers.
+#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LogTotals {
+    pub contacts: usize,
+    pub today: usize,
+    /// As the search `confirmed:yes` finds them.
+    pub confirmed: usize,
+    pub entities: usize,
+    /// The latest contact by its time, whatever the list is sorted by.
+    pub last: Option<Row>,
+    /// Its entity, by the country file.
+    pub last_entity: Option<String>,
+}
+
 /// Contacts one operator made under the station call, or one position's.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -2745,6 +2760,30 @@ impl Desk {
             })?;
         }
         self.info()
+    }
+
+    /// What the totals above the log say. Each is what its list holds.
+    pub fn log_totals(&self, today: UtcDate) -> Result<LogTotals, String> {
+        let confirmed = HistoryQuery::parse("confirmed:yes").ok_or("no such search")?;
+        let mut totals = LogTotals::default();
+        let mut last: Option<Qso> = None;
+        for qso in self.logbook.contacts().map_err(err)? {
+            totals.contacts += 1;
+            totals.today += usize::from(qso.qso_date == today);
+            totals.confirmed += usize::from(confirmed.matches(&qso));
+            let at = |q: &Qso| (q.qso_date, q.time_on);
+            if last.as_ref().is_none_or(|old| at(old) <= at(&qso)) {
+                last = Some(qso);
+            }
+        }
+        // As Awards counts them, with what the country file adds.
+        totals.entities = self.worked()?.dxcc.len();
+        if let Some(qso) = last {
+            let place = self.country_hint(qso.call.as_str())?;
+            totals.last_entity = place.map(|p| p.entity);
+            totals.last = Some(Row::from(&qso));
+        }
+        Ok(totals)
     }
 
     /// Who has logged under the profile's station call, busiest today first.
@@ -4706,6 +4745,41 @@ mod tests {
             again.contains("0 new") && !again.contains("held"),
             "{again}"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn each_total_is_what_its_list_holds() {
+        let dir = scratch("totals");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let today = at("0000").0;
+        assert_eq!(desk.log_totals(today).unwrap(), LogTotals::default());
+        let file = dir.join("in.adi");
+        let record = |call: &str, day: &str, more: &str| {
+            format!(
+                "<CALL:{}>{call}<QSO_DATE:8>{day}<TIME_ON:4>1200<BAND:3>20M<MODE:2>CW{more}<EOR>",
+                call.len()
+            )
+        };
+        let text = [
+            record("K1ABC", "20200101", "<DXCC:3>291<QSL_RCVD:1>Y"),
+            record("K1ABD", "20200102", "<DXCC:3>291"),
+            record("W1AMXY", "20200103", "<DXCC:1>1<LOTW_QSL_RCVD:1>Y"),
+        ]
+        .concat();
+        std::fs::write(&file, text).unwrap();
+        desk.import(&file).unwrap();
+        assert!(matches!(
+            desk.log(&line("N0CALL"), false, at("194400")).unwrap(),
+            Logged::Saved { .. }
+        ));
+        let totals = desk.log_totals(today).unwrap();
+        assert_eq!((totals.contacts, totals.entities), (4, 2));
+        assert_eq!(totals.last.as_ref().unwrap().call, "N0CALL");
+        let listed = |query: &str| desk.search(query, 100).unwrap().len();
+        assert_eq!(totals.contacts, listed(""));
+        assert_eq!((totals.confirmed, listed("confirmed:yes")), (2, 2));
+        assert_eq!(totals.today, 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 

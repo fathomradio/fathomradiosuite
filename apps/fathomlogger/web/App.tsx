@@ -146,6 +146,10 @@ import { applyRules, heardBy, FEEDS, logHunt, ownHunts, readRules, saveRules, ty
 import { ActivityBars } from "./ActivityBars.tsx"
 import { TALK_KEY, talker } from "./talk.ts"
 import { bandCounts } from "./activitybars.ts"
+import type { LogTotals } from "./heardlist.ts"
+import { HeardEntities, Totals } from "./Totals.tsx"
+import { setupSteps, type StepPlace } from "./setup.ts"
+import { SetupPanel } from "./SetupPanel.tsx"
 import { DecoderStrip, SessionPanel } from "./Decoders.tsx"
 import { decoderProblem, destinationOf, destinationText } from "./destination.ts"
 import { exchangeOf, hear, reportsTo, type Session } from "./decodes.ts"
@@ -206,6 +210,8 @@ const STOP_WINDOW_MS = 60_000
 const THEME_KEY = "fathomlogger.theme"
 /** The most contacts the log lists at once. */
 const LOG_SHOWN = 200
+/** `local` shows the time here in place of UTC. Contacts are logged in UTC either way. */
+const CLOCK_KEY = "fathomlogger.clock"
 const BUS_SPOTS_KEY = "fathomlogger.spots.bus"
 const PARKS_KEY = "fathomlogger.spots.parks"
 const KEEP_HEARD_KEY = "fathomlogger.spots.history"
@@ -240,6 +246,7 @@ export function App({ backend }: { backend: Backend }) {
   const [parked, setParked] = useState<ParkedDraft[]>(() => readParked(localStorage))
   const [contest, setContest] = useState<ContestSetup | null>(() => readContest(localStorage))
   const [score, setScore] = useState<ContestView | null>(null)
+  const [clockHere, setClockHere] = useState(() => localStorage.getItem(CLOCK_KEY) === "local")
   const [clock, setClock] = useState(() => utcClock(new Date()))
   const [theme, setTheme] = useState<ThemeName>(() => readTheme())
   const zoom = useZoom(windowZoom)
@@ -269,7 +276,7 @@ export function App({ backend }: { backend: Backend }) {
   const [flash, setFlash] = useState("")
   const [menu, setMenu] = useState<{ spot: RosterRow; cell: SortBy; x: number; y: number } | null>(null)
   const [rules, setRules] = useState(() => readRules(localStorage))
-  const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | "columns" | "parks" | "session" | "ready" | "screens" | null>(null)
+  const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | "columns" | "parks" | "session" | "entities" | "setup" | "ready" | "screens" | null>(null)
   const [screensSetup, setScreensSetup] = useState(() => readScreens(localStorage))
   const [screens, setScreens] = useState<ScreensView | null>(null)
   const [screensProblem, setScreensProblem] = useState("")
@@ -574,6 +581,13 @@ export function App({ backend }: { backend: Backend }) {
     sortNow.current = logSort
     refresh()
   }, [refresh, logSort])
+  const [totals, setTotals] = useState<LogTotals | null>(null)
+  // The list is new after every change of the log.
+  useEffect(() => {
+    let live = true
+    const soon = setTimeout(() => backend.logTotals().then((t) => live && setTotals(t), () => {}), 300)
+    return () => { live = false; clearTimeout(soon) }
+  }, [backend, rows])
 
   useEffect(() => {
     setTheme(applyTheme(localStorage.getItem(THEME_KEY) ?? "system"))
@@ -1606,6 +1620,13 @@ export function App({ backend }: { backend: Backend }) {
   pinPhoneRef.current = pinPhone
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
   const dupe = check?.dupe ?? null
+  const goToStep = (place: StepPlace) => {
+    setRulesOpen(null)
+    if (place === "files") return setFilesOpen(true)
+    setDrawer(true)
+    // Once the drawer is there.
+    setTimeout(() => [...document.querySelectorAll("h3")].find((h) => h.textContent === place)?.scrollIntoView({ block: "start" }), 50)
+  }
   const shownTiles = tilesFor(tiles, line, check?.problems.map((p) => p.field) ?? [], contest !== null, inBox)
 
   return (
@@ -1618,8 +1639,11 @@ export function App({ backend }: { backend: Backend }) {
               Preview
             </span>
           )}
-          <span className="font-mono text-sm" aria-label="UTC time">
-            {clock} UTC
+          <span className="font-mono text-sm" aria-label="Clock">
+            <button type="button" title={clockHere ? "Show UTC. Contacts are always logged in UTC" : "Show the time here"} onClick={() => {
+              localStorage.setItem(CLOCK_KEY, clockHere ? "utc" : "local")
+              setClockHere(!clockHere)
+            }}>{clockHere ? `${new Date().toTimeString().slice(0, 8)} here` : `${clock} UTC`}</button>
           </span>
           <label className="flex items-center gap-2 text-sm text-muted">
             MHz
@@ -2017,6 +2041,25 @@ export function App({ backend }: { backend: Backend }) {
           </div>
         )}
 
+        {!spotsOnly && (
+          <Totals log={totals} spots={bus.spots} query={searching ? query : ""} home={home} units={units} onLast={setContactId}
+            onLog={(find) => {
+              setMapOpen(false)
+              setSearching(find !== "")
+              setQuery(find)
+            }}
+            onAll={() => {
+              setSearching(false)
+              setQuery("")
+            }}
+            onEntities={() => setAwards(true)}
+            onHeard={() => {
+              setMapOpen(false)
+              setSpotBand("")
+              setChoices({})
+            }}
+            onHeardEntities={() => setRulesOpen("entities")} />
+        )}
         <div className="flex min-h-0 flex-1">
           {mapOpen ? (
             <LogMap center={center} radioBand={dialBand} tuned={tuned} onMenu={openMenu} contacts={rows} spots={spots} home={info?.profile?.grid} own={info?.profile?.call} onLookup={(call) => {
@@ -2026,7 +2069,7 @@ export function App({ backend }: { backend: Backend }) {
             }} sources={readQslSources()}
               selectedSpot={selectedSpot} onSpot={selectSpot} onDraft={draftSpot} onContact={setContactId}
               slots={(award, mode) => backend.awardSlots(award, readQslSources(), mode)} sky={backend} offline={offline} report={setStatus} />
-          ) : !spotsOnly && <LogTable rows={rows} sort={logSort} onSort={setLogSort} onOpen={setContactId} />}
+          ) : !spotsOnly && <LogTable whole={!searching || !query.trim()} onSetup={() => setRulesOpen("setup")} rows={rows} sort={logSort} onSort={setLogSort} onOpen={setContactId} />}
           {!mapOpen && (bus.spotsOn || bus.cluster || bus.parksOn) && (
             <div className={cn("flex min-h-0 flex-col", spotsOnly ? "min-w-0 flex-1" : "w-[38rem] max-w-[60%] shrink-0 ml-auto border-l border-line")}>
               <div className="flex flex-wrap items-center gap-2 px-2 py-1 text-sm">
@@ -2157,6 +2200,25 @@ export function App({ backend }: { backend: Backend }) {
               onChooseFolder={() => withFiles(backend.chooseBackup())}
               onRestore={() => withFiles(backend.restoreBackup())}
             />
+          </Layer>
+        )}
+        {rulesOpen === "setup" && (
+          <Layer label="First steps" wide onClose={() => setRulesOpen(null)}>
+            <SetupPanel onGo={goToStep} steps={setupSteps({ profile: info?.profile ?? null, files, bus, countries: !!countryFile, contacts: totals?.contacts ?? 0 })} />
+          </Layer>
+        )}
+        {rulesOpen === "entities" && (
+          <Layer label="Entities heard" wide onClose={() => setRulesOpen(null)}>
+            <HeardEntities spots={bus.spots} onEntity={(entity) => {
+              setRulesOpen(null)
+              setMapOpen(false)
+              setSpotBand("")
+              setChoices({})
+              setFlash(entity)
+              const first = roster.rows.find((s) => s.entity === entity)
+              if (first) selectSpot(spotKey(first))
+              else setStatus(`The rules hide the spots of ${entity}`)
+            }} />
           </Layer>
         )}
         {rulesOpen === "session" && (
@@ -2422,6 +2484,7 @@ export function App({ backend }: { backend: Backend }) {
 
         {drawer && (
           <Layer label="Settings" onClose={() => setDrawer(false)} drawer>
+            <Button size="sm" variant="outline" className="mb-6 self-start" onClick={() => { setDrawer(false); setRulesOpen("setup") }}>First steps…</Button>
             <h3 className="mb-2 text-sm font-medium">Theme</h3>
             <select
               aria-label="Theme"
@@ -2686,7 +2749,7 @@ export function App({ backend }: { backend: Backend }) {
  * The log as a grid. Arrow keys move the selected row while it has focus;
  * Enter or a double click opens it.
  */
-function LogTable({ rows, sort, onSort, onOpen }: { rows: Row[]; sort: Sort<LogColumn>; onSort: (next: Sort<LogColumn>) => void; onOpen: (id: number) => void }) {
+function LogTable({ whole, onSetup, rows, sort, onSort, onOpen }: { /** Nothing is searched for. */ whole: boolean; onSetup: () => void; rows: Row[]; sort: Sort<LogColumn>; onSort: (next: Sort<LogColumn>) => void; onOpen: (id: number) => void }) {
   const [active, setActive] = useState(0)
   const onKey = (e: ReactKeyboardEvent<HTMLTableElement>) => {
     // Enter on a heading sorts. It does not open a contact.
@@ -2706,7 +2769,13 @@ function LogTable({ rows, sort, onSort, onOpen }: { rows: Row[]; sort: Sort<LogC
     }
   }
   if (!rows.length) {
-    return <p className="px-4 py-6 text-sm text-muted">No contacts yet.</p>
+    if (!whole) return <p className="px-4 py-6 text-sm text-muted">No contact matches the search.</p>
+    return (
+      <div className="px-4 py-6 text-sm text-muted">
+        <p className="mb-3">No contacts yet.</p>
+        <Button size="sm" variant="outline" onClick={onSetup}>First steps…</Button>
+      </div>
+    )
   }
   return (
     <div className="min-h-0 flex-1 overflow-auto">

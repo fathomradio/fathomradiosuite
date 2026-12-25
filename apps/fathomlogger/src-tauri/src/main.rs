@@ -105,6 +105,11 @@ fn operators(desk: State<'_, Arc<Desk>>) -> Result<Vec<OperatorTotal>, String> {
 }
 
 #[tauri::command]
+fn log_totals(desk: State<'_, Arc<Desk>>) -> Result<desk::LogTotals, String> {
+    desk.log_totals(desk::now().0)
+}
+
+#[tauri::command]
 fn positions(desk: State<'_, Arc<Desk>>) -> Result<Vec<OperatorTotal>, String> {
     desk.positions(desk::now().0)
 }
@@ -2082,6 +2087,7 @@ fn main() {
             sit,
             awards,
             award_slots,
+            log_totals,
             scorecard,
             contest_score,
             export_cabrillo,

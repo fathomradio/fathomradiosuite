@@ -176,6 +176,28 @@ form has three tabs: the contact, more about the other station, and your own
 station. **Fill in from my profile** fills your empty station fields. Values are
 checked when they change, and fields the form does not show stay as they were.
 
+## First steps
+
+**First steps…**, in an empty log and at the top of **Settings**, lists what makes
+the logger more useful: your call and grid, a radio, decoders, earlier contacts, a
+country file and a backup. Each says whether it is set and works, and has a button
+to where it is done. None is needed to log a contact.
+
+## Totals
+
+The line above the log counts its contacts, those of today (UTC), those confirmed
+by card, LoTW or eQSL, and the entities worked, and beside them the stations and
+entities heard now. Press a number for the list behind it. A press on an entity
+heard points out its spots.
+
+**Last** is the last contact by its time, with the reports sent and received, the
+entity from your country file, and the distance and bearing when both grids are
+known. When a search holds the log back, the line says so, and **Show all** ends it.
+That deletes nothing. Neither does **Clear** above the spots, which forgets only
+what was heard.
+
+Press the clock to see the time here. Contacts are always logged in UTC.
+
 ## The log list
 
 Choose a heading of the log to sort by it, again to turn it around, and once
