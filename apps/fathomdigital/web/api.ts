@@ -232,6 +232,8 @@ export type RadioView = {
   why: string | null
   /** What another app follows now, and the mode that reads it. */
   wanted: { id: string; mode: string; target: string } | null
+  /** The contest the logger is in, and the exchange it sends there. */
+  contest: { id: string; exchange: string } | null
   /** What changed at the station lately, newest first. */
   events: StationEvent[]
 }
@@ -244,6 +246,10 @@ export interface Contact {
   mode: string
   utcMs: number
   note: string
+  grid?: string
+  /** The contest exchanges, without a report. Empty when there was none. */
+  exchangeSent?: string
+  exchangeRcvd?: string
 }
 
 export interface Backend {

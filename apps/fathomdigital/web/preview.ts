@@ -98,7 +98,7 @@ export function preview(): Backend {
   let at = 0
   let onSecond = false
   let [power, gain] = [35, 60]
-  let radio: RadioView = { connected: true, hz: 14_020_000, mode: "CW", stale: false, why: null, wanted: null, second: { vfo: "VFOB", hz: 144_390_000, mode: "FM", problem: null }, events: [
+  let radio: RadioView = { connected: true, hz: 14_020_000, mode: "CW", stale: false, why: null, wanted: null, contest: null, second: { vfo: "VFOB", hz: 144_390_000, mode: "FM", problem: null }, events: [
     { at_ms: Date.now() - 20_000, kind: "activity_failed", peer: "fathom_logger", name: "2 contacts were refused" },
     { at_ms: Date.now() - 65_000, kind: "app_joined", peer: "fathom_logger", name: "" },
   ] }

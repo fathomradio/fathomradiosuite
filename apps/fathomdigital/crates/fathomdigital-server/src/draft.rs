@@ -23,6 +23,13 @@ pub struct Contact {
     pub utc_ms: i64,
     #[serde(default)]
     pub note: String,
+    #[serde(default)]
+    pub grid: String,
+    /// The contest exchanges, without a report.
+    #[serde(default)]
+    pub exchange_sent: String,
+    #[serde(default)]
+    pub exchange_rcvd: String,
 }
 
 /// Hand it to the logger through the station at an address, or the
@@ -40,6 +47,9 @@ pub fn offer(at: impl Into<StationAt>, contact: Contact) -> Result<(), String> {
         mode: contact.mode,
         utc_ms: Some(contact.utc_ms),
         note: contact.note,
+        grid: contact.grid,
+        exchange_sent: contact.exchange_sent,
+        exchange_rcvd: contact.exchange_rcvd,
         ..DraftRequest::default()
     };
     if let Some(problem) = request.problem() {
@@ -95,6 +105,9 @@ mod tests {
             mode: "SSTV".into(),
             utc_ms: 1_767_225_600_000,
             note: "Picture in Martin 1".into(),
+            grid: String::new(),
+            exchange_sent: "1D CT".into(),
+            exchange_rcvd: "2A EMA".into(),
         }
     }
 
@@ -148,6 +161,13 @@ mod tests {
             panic!("{got:?}");
         };
         assert_eq!(request.call, "N0CALL");
+        assert_eq!(
+            (
+                request.exchange_sent.as_str(),
+                request.exchange_rcvd.as_str()
+            ),
+            ("1D CT", "2A EMA")
+        );
         assert_eq!(
             (request.freq_hz, request.mode.as_str()),
             (14_230_000, "SSTV")

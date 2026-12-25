@@ -663,6 +663,7 @@ export function App({ backend }: { backend: Backend }) {
       <Composer
         backend={sender} pictures={pictures} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
         periods={periods ? { contest: settings.contest, onContest: (contest) => change({ contest }), turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
+        log={{ rows: decodes.rows, mode: settings.mode, dialHz: file === null && radio?.connected && !radio.stale && radio.hz ? radio.hz : null, contest: radio?.contest ?? null }}
         progress={progress} now={now} onProblem={setProblem}
       />
       {open === "frequency" && (

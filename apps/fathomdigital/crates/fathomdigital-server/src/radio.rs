@@ -44,8 +44,19 @@ pub struct RadioView {
     pub why: Option<String>,
     /// What another app follows now, and the mode that reads it.
     pub wanted: Option<Wanted>,
+    /// The contest that the logger is in.
+    pub contest: Option<ContestView>,
     /// What changed at the station lately, newest first.
     pub events: Vec<Happened>,
+}
+
+/// The logger's contest. It is no leave to send.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ContestView {
+    /// ADIF's name for it.
+    pub id: String,
+    /// What is sent in it, without a report. May be empty.
+    pub exchange: String,
 }
 
 /// The radio's other dial. The transmitter does not follow it.
@@ -325,6 +336,12 @@ fn hear(view: &mut RadioView, event: &SuiteEvent, asked: &mut Option<Instant>) {
             view.why = (!view.connected).then(|| "the station has no radio open".into());
             *asked = None;
         }
+        SuiteEvent::ContestState { state } => {
+            view.contest = (!state.contest.is_empty()).then(|| ContestView {
+                id: state.contest.clone(),
+                exchange: state.exchange.clone(),
+            });
+        }
         SuiteEvent::CatHealth { health } => view.stale = health.stale,
         SuiteEvent::Fault { text } if asked.is_some_and(|at| at.elapsed() < ANSWER) => {
             view.why = Some(text.clone());
@@ -366,6 +383,26 @@ mod tests {
             }
         }
         panic!("last seen {last:?}");
+    }
+
+    #[test]
+    fn the_loggers_contest_is_shown_until_it_ends() {
+        let mut view = RadioView::default();
+        let mut tell = |contest: &str| {
+            let state = fathom_ipc::ContestState {
+                contest: contest.into(),
+                exchange: "2A CT".into(),
+                ..fathom_ipc::ContestState::default()
+            };
+            hear(&mut view, &SuiteEvent::ContestState { state }, &mut None);
+            view.contest.clone()
+        };
+        let shown = tell("ARRL-FIELD-DAY").unwrap();
+        assert_eq!(
+            (shown.id.as_str(), shown.exchange.as_str()),
+            ("ARRL-FIELD-DAY", "2A CT")
+        );
+        assert_eq!(tell(""), None);
     }
 
     #[test]

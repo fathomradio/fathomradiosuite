@@ -1,0 +1,67 @@
+// What a finished contact is, for the logger. It is read from the messages in
+// the list, never made up: what was not received stays empty.
+
+import type { Row } from "./decodes.ts"
+
+/** One side's message to the other, without the two callsigns. */
+type Said = { rest: string[]; row: Row }
+
+const bare = (word: string) => word.replace(/^<|>$/g, "").toUpperCase()
+const isGrid = (word: string) => /^[A-R]{2}\d{2}$/.test(word) && word !== "RR73"
+const isReport = (word: string) => /^R?[+-]\d{2}$/.test(word)
+
+/** What `from` said to `to`, oldest first. A message for someone else never counts. */
+function said(rows: Row[], to: string, from: string): Said[] {
+  return rows.flatMap((row) => {
+    if (row.kind === "repeat" || row.kind === "note" || row.played) return []
+    const words = row.text.trim().split(/\s+/).map(bare)
+    if (words[0] === "TU;") words.shift()
+    return words[0] === to && words[1] === from ? [{ rest: words.slice(2), row }] : []
+  })
+}
+
+/** The exchange of the newest message that has one, without a report or the R before it. */
+function exchangeOf(list: Said[]): string {
+  for (const { rest } of [...list].reverse()) {
+    const words = rest[0] === "R" ? rest.slice(1) : rest
+    if (words.length === 1 && isGrid(words[0]!)) return words[0]!
+    if (words.length !== 2) continue
+    // A roundup's strength is a report. The logger has its own place for one.
+    return /^5[2-9]9$/.test(words[0]!) ? words[1]! : words.join(" ")
+  }
+  return ""
+}
+
+const reportOf = (list: Said[]) => list.flatMap(({ rest }) => rest.filter(isReport)).at(-1)?.replace(/^R/, "") ?? ""
+
+export type Exchanged = { atMs: number | null; grid: string; sent: string; rcvd: string; note: string }
+
+/** An FT8 or FT4 contact with `call`, from the messages of the last ten minutes. */
+export function exchanged(rows: Row[], own: string, call: string, contest: boolean, now: number): Exchanged {
+  const [me, other] = [bare(own.trim()), bare(call.trim())]
+  if (!me || !other) return { atMs: null, grid: "", sent: "", rcvd: "", note: "" }
+  const recent = rows.filter((row) => now - row.atMs < 600_000)
+  const [theirs, mine] = [said(recent.filter((r) => r.kind !== "sent"), me, other), said(recent.filter((r) => r.kind === "sent"), other, me)]
+  const grid = theirs.flatMap(({ rest }) => rest.filter(isGrid)).at(-1) ?? ""
+  const [out, back] = [reportOf(mine), reportOf(theirs)]
+  return {
+    atMs: [...theirs, ...mine].reduce<number | null>((last, { row }) => Math.max(last ?? 0, row.atMs), null),
+    grid,
+    // Outside a contest a grid is a grid, and no exchange.
+    sent: contest ? exchangeOf(mine) : "",
+    rcvd: contest ? exchangeOf(theirs) : "",
+    note: [out && `Report sent ${out}`, back && `received ${back}`].filter(Boolean).join(", "),
+  }
+}
+
+/** ADIF's name for a mode that contacts are made in, or null for one the operator names in the logger. */
+export function adifMode(id: string): string | null {
+  if (id === "ft8" || id === "ft4") return id.toUpperCase()
+  if (id.startsWith("rtty")) return "RTTY"
+  return /^(q?psk|mfsk)\d+$/.test(id) ? id.toUpperCase() : null
+}
+
+/** Why a mode must not be used in the contest that the logger is in, or null. */
+export function barred(contest: string, mode: string): string | null {
+  return contest === "WFD" && (mode === "ft8" || mode === "ft4") ? "Winter Field Day does not count FT8 and FT4 contacts" : null
+}

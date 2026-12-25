@@ -1,0 +1,43 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import { adifMode, barred, exchanged } from "./contact.ts"
+import type { Row } from "./decodes.ts"
+
+const NOW = 1_767_225_600_000
+const row = (text: string, kind: Row["kind"], ago: number, over: Partial<Row> = {}): Row => ({ key: ago, signal: null, atMs: NOW - ago * 1000, hz: 1000, snrDb: -7, mode: "ft8", text, kind, open: false, ...over })
+
+test("the exchange comes from the messages between the two stations", () => {
+  const rows = [
+    row("CQ FD K1ABC FN42", "text", 75),
+    row("K1ABC N0CALL 1D CT", "sent", 60),
+    row("N0CALL K1ABC R 2A EMA", "text", 45),
+    row("K1ABD K1ABC 3A CT", "text", 40),
+    row("K1ABC N0CALL RR73", "sent", 30),
+  ]
+  assert.deepEqual(exchanged(rows, "n0call", " k1abc", true, NOW), { atMs: NOW - 30_000, grid: "", sent: "1D CT", rcvd: "2A EMA", note: "" })
+  const nobody = exchanged(rows, "N0CALL", "W9XYZ", true, NOW)
+  assert.deepEqual([nobody.atMs, nobody.rcvd], [null, ""], "nothing is made up")
+  assert.equal(exchanged(rows, "", "K1ABC", true, NOW).rcvd, "")
+})
+
+test("a roundup's strength is left out, and a grid is an exchange only in a contest", () => {
+  const roundup = [row("<K1ABC> N0CALL 559 CT", "sent", 60), row("TU; N0CALL K1ABC R 579 0012", "text", 45)]
+  const got = exchanged(roundup, "N0CALL", "K1ABC", true, NOW)
+  assert.deepEqual([got.sent, got.rcvd], ["CT", "0012"])
+  const usual = [row("N0CALL K1ABC FN42", "text", 60), row("K1ABC N0CALL -07", "sent", 45), row("N0CALL K1ABC R-12", "text", 30), row("K1ABC N0CALL RR73", "sent", 15)]
+  assert.deepEqual(exchanged(usual, "N0CALL", "K1ABC", false, NOW), { atMs: NOW - 15_000, grid: "FN42", sent: "", rcvd: "", note: "Report sent -07, received -12" })
+  assert.equal(exchanged(usual, "N0CALL", "K1ABC", true, NOW).rcvd, "FN42")
+})
+
+test("old messages and recordings are no part of a contact", () => {
+  const rows = [row("N0CALL K1ABC 2A EMA", "text", 700), row("N0CALL K1ABC 3A CT", "text", 20, { played: true })]
+  assert.equal(exchanged(rows, "N0CALL", "K1ABC", true, NOW).rcvd, "")
+})
+
+test("modes go by ADIF's names, and Winter Field Day bars two", () => {
+  assert.deepEqual(["ft8", "ft4", "rtty-45", "qpsk31", "hell"].map(adifMode), ["FT8", "FT4", "RTTY", "QPSK31", null])
+  assert.ok(barred("WFD", "ft8"))
+  assert.equal(barred("WFD", "rtty-45"), null)
+  assert.equal(barred("ARRL-FIELD-DAY", "ft8"), null)
+})

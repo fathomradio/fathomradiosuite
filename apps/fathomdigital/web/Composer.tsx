@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react"
 import { Button, cn, StationOffer } from "@fathom/ui"
 
 import type { Backend, Contest, MacroChange, Macros, Order, Turn } from "./api.ts"
+import { adifMode, barred, exchanged } from "./contact.ts"
+import type { Row } from "./decodes.ts"
 import { FIELD, Layer } from "./Layer.tsx"
 import { CONTESTS } from "./settings.ts"
 
@@ -11,7 +13,7 @@ const CONTACT = [["call", "Call"], ["report", "Report"], ["name", "Name"], ["gri
 const STATION = [["mycall", "My callsign"], ["mygrid", "My grid"], ["myname", "My name"], ["myexchange", "My contest exchange"]] as const
 
 /** The row at the bottom. Its Send button is the only thing in the window that sends text. */
-export function Composer({ backend, pictures, whyNot, orderOf, periods, progress, now, onProblem }: {
+export function Composer({ backend, pictures, whyNot, orderOf, periods, log, progress, now, onProblem }: {
   backend: Backend
   /** Pictures have their own panel, so only the saved texts are here. */
   pictures: boolean
@@ -19,6 +21,8 @@ export function Composer({ backend, pictures, whyNot, orderOf, periods, progress
   orderOf: (text: string) => Order | null
   /** For FT8 and FT4: the periods to send in, and a message to start from. */
   periods: { contest: Contest | null; onContest: (contest: Contest | null) => void; turn: Turn; onTurn: (turn: Turn) => void; draft: { to: string; text: string } | null; onCq: () => void } | null
+  /** What a contact is logged from. The dial is null while it is not known. */
+  log: { rows: Row[]; mode: string; dialHz: number | null; contest: { id: string; exchange: string } | null }
   progress: Progress
   now: number
   onProblem: (why: string) => void
@@ -26,6 +30,8 @@ export function Composer({ backend, pictures, whyNot, orderOf, periods, progress
   const [text, setText] = useState("")
   const [contact, setContact] = useState<Record<string, string>>({})
   const [macros, setMacros] = useState<Macros>({ station: {}, texts: {} })
+  const [copied, setCopied] = useState("")
+  const [logged, setLogged] = useState("")
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
@@ -70,6 +76,30 @@ export function Composer({ backend, pictures, whyNot, orderOf, periods, progress
       fail(e)
     }
   }
+  // The logger's exchange counts, so both programs send the same one.
+  const own = macros.station.myexchange ?? ""
+  const other = log.contest?.exchange && log.contest.exchange.toUpperCase() !== own.trim().toUpperCase() ? log.contest.exchange : null
+  const bar = barred(log.contest?.id ?? "", log.mode)
+  const adif = adifMode(log.mode)
+  const partner = (periods ? (draft?.to ?? "") : (contact.call ?? "")).replace(/[<>]/g, "").trim().toUpperCase()
+  const whyNoLog = !partner ? "Choose a station first" : log.dialHz === null ? "The radio's frequency is not known" : null
+  // It only fills in the logger's entry line. The operator saves it there.
+  const logIt = async () => {
+    if (log.dialHz === null || !adif) return
+    const heard = exchanged(log.rows, macros.station.mycall ?? "", partner, periods?.contest != null, Date.now())
+    const typed = copied.trim().toUpperCase()
+    try {
+      await backend.draft({
+        call: partner, hz: log.dialHz, mode: adif, utcMs: heard.atMs ?? Date.now(),
+        grid: periods ? heard.grid : (contact.grid ?? "").trim(), note: periods ? heard.note : "",
+        exchangeSent: periods ? heard.sent : typed ? own.trim().toUpperCase() : "", exchangeRcvd: periods ? heard.rcvd : typed,
+      })
+      setLogged(partner)
+      setTimeout(() => setLogged(""), 5_000)
+    } catch (e) {
+      fail(`Not opened in FathomLogger: ${String(e)}`)
+    }
+  }
   const left = progress && progress !== "asking" && "endsAt" in progress ? Math.max(0, Math.ceil((progress.endsAt - now) / 1000)) : null
   const wait = progress && progress !== "asking" && "startsAt" in progress ? Math.max(0, Math.ceil((progress.startsAt - now) / 1000)) : null
   const through = progress && progress !== "asking" && "through" in progress ? progress.through : undefined
@@ -103,10 +133,14 @@ export function Composer({ backend, pictures, whyNot, orderOf, periods, progress
           onChange={(e) => setContact({ ...contact, [field]: e.target.value })}
         />
       ))}
-      <Button size="sm" variant="ghost" disabled={!Object.values(contact).some(Boolean)} onClick={() => setContact({})}>New contact</Button>
+      <input aria-label="Contact: exchange received" placeholder="Exchange" title="The contest exchange you copied" maxLength={40} className={cn(FIELD, "w-24 font-mono")} value={copied} onChange={(e) => setCopied(e.target.value)} />
+      <Button size="sm" variant="ghost" disabled={!copied && !Object.values(contact).some(Boolean)} onClick={() => { setContact({}); setCopied("") }}>New contact</Button>
       </>
       )}
+      {!pictures && adif && <Button size="sm" variant="ghost" disabled={whyNoLog !== null} title={whyNoLog ?? `Open ${partner} in FathomLogger, with the exchange. You check and save it there.`} onClick={logIt}>{logged ? `${logged} opened` : "Log"}</Button>}
       <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Messages</Button>
+      {!pictures && other && <Button size="sm" variant="ghost" title={`FathomLogger sends this exchange. Yours is ${own.trim() || "empty"}.`} onClick={() => backend.macros({ op: "station", field: "myexchange", value: other }).then(setMacros, fail)}>Use exchange {other}</Button>}
+      {!pictures && bar && <span role="alert" className="text-xs text-amber">{bar}</span>}
       {!periods && !pictures && <Button size="sm" variant="ghost" title="ICS 213 general message" onClick={() => setForm(true)}>Form</Button>}
       {pictures ? <p className="text-xs text-muted">Your callsign and grid for the cards are here.</p> : <div className="flex min-w-80 flex-1 items-center gap-2">
       <textarea
