@@ -14,11 +14,13 @@ use fathom_ipc::RotatorLimits;
 use fathom_pairing::nearby::{find, Service};
 use fathom_rig::native::{Model, Options, Port, PROFILES};
 use fathom_rig::{Backend, RigOptions, RigctldConfig};
+use fathom_stationd::connect::Restart;
 use fathom_stationd::correct;
 use fathom_stationd::extras::sockets;
 use fathom_stationd::radios::{change_radio, is_name, list_radios, RadiosChange};
 use fathom_stationd::{
-    setups, start, ClockConfig, Config, ForwardTo, RadiosConfig, RotatorConfig, DEFAULT_PANEL_PORT,
+    setups, start, ClockConfig, Config, ForwardTo, RadiosConfig, RotatorConfig, Running,
+    DEFAULT_PANEL_PORT,
 };
 
 /// Tell the terminal. Whoever started the station may have stopped reading,
@@ -53,19 +55,7 @@ fn main() -> ExitCode {
         run
     };
     let args: Vec<String> = args.collect();
-    let file = setups_file(&args);
-    let config = expand(args).and_then(parse).and_then(|config| {
-        Ok(match config {
-            Some(config) => Some(Config {
-                identity: beside(&file, "station.json"),
-                memories: beside(&file, "memories.json"),
-                streams: fathom_stream::streams_dir(),
-                setups: file?,
-                ..config
-            }),
-            None => None,
-        })
-    });
+    let config = build(args);
     match config {
         Ok(None) => ExitCode::SUCCESS,
         Ok(Some(config)) => match action(config) {
@@ -80,6 +70,33 @@ fn main() -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// What the options say, with what this user keeps. `Ok(None)` means help was
+/// printed.
+fn build(args: Vec<String>) -> Result<Option<Config>, String> {
+    let file = setups_file(&args);
+    let options = expand(args)?;
+    parse(options.clone()).and_then(|config| {
+        Ok(match config {
+            Some(config) => Some(Config {
+                restart: Some(Restart {
+                    options,
+                    check: |options| match parse(options.to_vec())? {
+                        Some(config) => Ok(config),
+                        None => Err("these options do not start a station".into()),
+                    },
+                    problem: None,
+                }),
+                identity: beside(&file, "station.json"),
+                memories: beside(&file, "memories.json"),
+                streams: fathom_stream::streams_dir(),
+                setups: file?,
+                ..config
+            }),
+            None => None,
+        })
+    })
 }
 
 /// Move this computer's clock. The panel runs it through the system's password
@@ -322,8 +339,48 @@ fn check_native(config: Config) -> std::io::Result<()> {
     Ok(())
 }
 
-fn run(config: Config) -> std::io::Result<()> {
-    let running = start(config)?;
+/// Run the station, and again with each radio that the operator chooses on its
+/// panel. When one of those cannot start, the station goes on as it was.
+fn run(mut config: Config) -> std::io::Result<()> {
+    let mut running = start(config.clone())?;
+    loop {
+        announce(&running);
+        let Some(name) = running.serve()? else {
+            return Ok(());
+        };
+        let setups = config.setups.clone().unwrap_or_default();
+        let args = vec![
+            "--setups".into(),
+            setups.to_string_lossy().into_owned(),
+            "--setup".into(),
+            name.clone(),
+        ];
+        // The ports and the radio are free only after this.
+        drop(running);
+        let next = build(args)
+            .and_then(|next| next.ok_or_else(|| "it starts no station".into()))
+            .and_then(|next| {
+                let station = start(next.clone()).map_err(|e| e.to_string())?;
+                Ok((next, station))
+            });
+        running = match next {
+            Ok((next, station)) => {
+                say!("Started again with the setup {name}, receive only");
+                config = next;
+                station
+            }
+            Err(why) => {
+                say!("The setup {name} did not start: {why}");
+                if let Some(restart) = &mut config.restart {
+                    restart.problem = Some(format!("{name} did not start: {why}"));
+                }
+                start(config.clone())?
+            }
+        };
+    }
+}
+
+fn announce(running: &Running) {
     say!(
         "fathom-stationd listening on {} ({})",
         running.addr(),
@@ -355,7 +412,6 @@ fn run(config: Config) -> std::io::Result<()> {
             }
         }
     }
-    running.serve_until_signal()
 }
 
 /// `Ok(None)` means help was printed.
@@ -432,6 +488,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             "--listen" => config.listen = parse_addr(&value(&args, &mut index, "--listen")?)?,
             "--rigctld" => {
                 rigctld = Some(parse_addr(&value(&args, &mut index, "--rigctld")?)?);
+            }
+            "--rigctld-password-file" => {
+                config.rigctld_password = Some(value(&args, &mut index, arg)?.into());
             }
             "--cat" => cat = Some(fathom_rig::parse_link(&value(&args, &mut index, arg)?)?),
             "--gps" => {
@@ -665,6 +724,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     if bridge.is_some() || (!manage && (baud.is_some() || civ_address.is_some())) {
         return Err("native CAT options require --native".into());
     }
+    if config.rigctld_password.is_some() && rigctld.is_none() {
+        return Err("--rigctld-password-file requires --rigctld ADDR".into());
+    }
     if manage && rigctld.is_some() {
         return Err("choose either --rigctld or --manage-rigctld".into());
     }
@@ -873,6 +935,8 @@ PTT is not sent, and the rigctl t command is not sent.
 
   --listen ADDR        Loopback address. Default 127.0.0.1:7311
   --rigctld ADDR       Use a rigctld that is already running
+  --rigctld-password-file FILE
+                       The first line is the password that this rigctld asks for
   --manage-rigctld     Start rigctld. Off unless this flag is set
   --cat LINK           One radio link: rigctld:HOST:PORT, kenwood:HOST:PORT,
                        kenwood:/dev/ttyUSB0,9600, xmlrpc:HOST:PORT or

@@ -103,6 +103,52 @@
           <p id="antennas" class="buttons" role="group" aria-labelledby="antenna-title"></p>
         </div>
         <p id="radio-problem" role="alert"></p>
+        <p class="buttons"><button id="connect-open" type="button" aria-expanded="false" aria-controls="connect">Choose the radio…</button></p>
+        <form id="connect" hidden>
+          <div class="fields">
+            <label>Radio is
+              <select id="connect-kind">
+                <option value="managed">connected here, by Hamlib</option>
+                <option value="rigctld">on a rigctld that already runs</option>
+                <option value="none">not connected</option>
+              </select>
+            </label>
+          </div>
+          <div id="connect-managed" class="fields">
+            <label>Model <input id="connect-model" list="models" autocomplete="off" placeholder="Type a maker or a model" /></label>
+            <datalist id="models"></datalist>
+            <label>Port <input id="connect-port" list="ports" autocomplete="off" spellcheck="false" placeholder="Serial port, or address:port" /></label>
+            <datalist id="ports"></datalist>
+            <label>Speed
+              <select id="connect-baud"><option value="">Usual</option><option>1200</option><option>2400</option><option>4800</option><option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option></select>
+            </label>
+          </div>
+          <details id="connect-more">
+            <summary>More about the port</summary>
+            <div class="fields">
+              <label>CI-V address <input id="connect-civ" autocomplete="off" spellcheck="false" maxlength="4" placeholder="94" /></label>
+              <label>Data bits <select data-line="data"><option value="">Usual</option><option>7</option><option>8</option></select></label>
+              <label>Stop bits <select data-line="stop"><option value="">Usual</option><option>1</option><option>2</option></select></label>
+              <label>Parity <select data-line="parity"><option value="">Usual</option><option>None</option><option>Odd</option><option>Even</option></select></label>
+              <label>Handshake <select data-line="handshake"><option value="">Usual</option><option>None</option><option>XONXOFF</option><option>Hardware</option></select></label>
+              <label>RTS line <select data-line="rts"><option value="">Usual</option><option value="ON">On</option><option value="OFF">Off</option></select></label>
+              <label>DTR line <select data-line="dtr"><option value="">Usual</option><option value="ON">On</option><option value="OFF">Off</option></select></label>
+            </div>
+          </details>
+          <div id="connect-rigctld" class="fields" hidden>
+            <label>Address on this computer <input id="connect-at" autocomplete="off" spellcheck="false" value="127.0.0.1:4532" /></label>
+            <label>Password, if it asks for one <input id="connect-password" type="password" autocomplete="off" maxlength="128" /></label>
+          </div>
+          <div class="fields">
+            <label>Save as <input id="connect-name" autocomplete="off" maxlength="32" placeholder="Home" /></label>
+          </div>
+          <p>The station stops, unkeys and starts again with this radio, receive only. Its other settings stay. Apps connect again by themselves.</p>
+          <p class="buttons">
+            <button id="connect-save" type="submit">Save and start again</button>
+            <button id="connect-replace" type="submit" hidden>Replace that setup</button>
+          </p>
+        </form>
+        <p id="connect-problem" role="alert"></p>
         <div id="second-box" hidden>
           <p class="dial after" id="second"></p>
           <p id="second-more"></p>

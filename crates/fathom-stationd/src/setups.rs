@@ -62,6 +62,16 @@ fn named(name: &str) -> Result<&str, String> {
     Ok(name)
 }
 
+/// A file beside the setups that belongs to one of them.
+pub(crate) fn beside(file: &Path, what: &str, name: &str, kind: &str) -> PathBuf {
+    let safe: String = name
+        .trim()
+        .chars()
+        .map(|c| if c.is_alphanumeric() { c } else { '_' })
+        .collect();
+    file.with_file_name(format!("{what}-{safe}.{kind}"))
+}
+
 /// The options saved as `name`.
 pub fn options(file: &Path, name: &str) -> Result<Vec<String>, String> {
     let mut setups = read(file)?;
@@ -143,12 +153,7 @@ pub fn start(file: &Path, name: &str) -> Result<(), String> {
         return Err(format!("this setup holds {no}. Start it by hand"));
     }
     let program = std::env::current_exe().map_err(|e| e.to_string())?;
-    let safe: String = name
-        .trim()
-        .chars()
-        .map(|c| if c.is_alphanumeric() { c } else { '_' })
-        .collect();
-    let log = file.with_file_name(format!("station-{safe}.log"));
+    let log = beside(file, "station", name, "log");
     let out = std::fs::File::create(&log).map_err(|e| format!("{}: {e}", log.display()))?;
     let mut command = Command::new(program);
     command

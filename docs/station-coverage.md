@@ -13,8 +13,8 @@ Sorted on 2026-12-24. The rows below have the details.
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | F050 | 1 |
-| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F009, F011, F040, F021, F026, F039 | 20 |
-| To build | F002, F005, F012, F004, F006, F007, F048, F008, F013, F014, F016, F022, F031, F032, F036, F044 | 16 |
+| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F009, F011, F040, F021, F026, F039, F022 | 21 |
+| To build | F002, F005, F012, F004, F006, F007, F048, F008, F013, F014, F016, F031, F032, F036, F044 | 15 |
 | Waits for a document, data, a license or a decision | F001, F042, F015, F017, F027, F033, F034, F018, F019, F024, F025, F038, F041, F043 | 14 |
 
 **Built**
@@ -29,7 +29,6 @@ Sorted on 2026-12-24. The rows below have the details.
 - F013: a manual for FathomModem.
 - F014: separate ports for named instances.
 - F016: finding a screen from FathomLogger.
-- F022: the password that Hamlib 4.5 and newer can ask for, and the connection settings on the station panel in place of options.
 - F031: time from broadcast signals.
 - F032, F036: choosing named streams in each app, and sound towards a network radio under the transmit lease.
 - F044: an output for alerts, and spoken alerts in the other apps.
@@ -74,7 +73,7 @@ Sorted on 2026-12-24. The rows below have the details.
 
 - [ ] **F020** Manage named primary and linked secondary VFOs across multiple radios. Add, reorder, remove, connect and show status while keeping polling independent of redraws. Progress: up to eight named radios, each with its own station; order, remove, status, a dial that follows another radio, and starting and stopping one from the panel, tested with simulated radios. A [second dial](station-api.md#the-second-dial) of one radio is read, set and swapped. Open: real radios.
 - [ ] **F021** Tune by digit, wheel, keyboard or direct entry and choose bands, frequency, mode, data sideband, offsets and forced VFO addressing. Preserve settings per radio. Progress: the panel keeps named frequencies, tunes to them and steps through them, and sets the clarifier and the antenna of a radio through `rigctld` ([more of the radio](station-api.md#more-of-the-radio)); and tunes by digit, wheel, arrow keys, direct entry, band and mode; tested with simulated radios. `DATA` is each radio's own mode for digital signals, by band. The settings are saved for each radio. Open: real radios.
-- [ ] **F022** Support rigctld, XML-RPC, serial CI-V and text CAT plus network radio control. Expose host, credentials, address, baud, explicit line settings and stable serial device identity. Progress: `rigctld`, XML-RPC, Kenwood text CAT and four native CI-V and text CAT profiles for receiving; speed, CI-V address, data and stop bits, parity, handshake and the RTS and DTR lines of a managed `rigctld`. A port can be named by `/dev/serial/by-id`. Open: a password for `rigctld`, these settings on the panel, and real radios.
+- [ ] **F022** Support rigctld, XML-RPC, serial CI-V and text CAT plus network radio control. Expose host, credentials, address, baud, explicit line settings and stable serial device identity. Progress: `rigctld`, XML-RPC, Kenwood text CAT and four native CI-V and text CAT profiles for receiving; speed, CI-V address, data and stop bits, parity, handshake and the RTS and DTR lines of a managed `rigctld`. A port can be named by `/dev/serial/by-id`. `--rigctld-password-file` gives a `rigctld` the password it asks for, tried with Hamlib 4.5.5. The station panel offers the models of the installed Hamlib, the serial ports and these settings, saves them as a setup and starts the station again with it, receive only. Open: real radios (#7).
 - [ ] **F023** Handle dual-band main and sub receivers, band conflicts and safe restoration. Prevent swaps during transmit and restore the previous selection after a supervised operation. Progress: [the second dial](station-api.md#the-second-dial) is read, set and swapped, never during transmit, and the first VFO is selected again or the station does not key; tested with a simulated rigctld. Open: bands that a radio does not allow on both receivers beyond its own refusal, real dual-band radios.
 - [ ] **F024** Request radio spectrum over CI-V or LAN with supported widths, rate checks and specific configuration guidance. Treat missing scope as recoverable.
 - [ ] **F025** Route the IC-9700 12 kHz IF over USB or LAN as a named input. Maintain 10 kHz or 48 kHz processing as appropriate and restore audio on disable, disconnect or exit.

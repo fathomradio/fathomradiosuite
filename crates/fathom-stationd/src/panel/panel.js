@@ -737,6 +737,71 @@ async function readSetups() {
 }
 void readSetups();
 
+let models = [];
+
+/** What there is to choose from. It is asked for when the form opens. */
+async function choices() {
+  try {
+    const got = await fetch("choices.json", { signal: AbortSignal.timeout(10_000) });
+    if (!got.ok) return;
+    const c = await got.json();
+    models = c.models;
+    const options = (names) => names.map((name) => Object.assign(document.createElement("option"), { value: name }));
+    $("models").replaceChildren(...options(models.map(([, name]) => name)));
+    $("ports").replaceChildren(...options(c.ports));
+    $("connect-problem").textContent = c.problem ?? c.no_models ?? "";
+  } catch {
+    $("connect-problem").textContent = "The station is not answering.";
+  }
+}
+
+function kinds() {
+  const kind = $("connect-kind").value;
+  $("connect-managed").hidden = $("connect-more").hidden = kind !== "managed";
+  $("connect-rigctld").hidden = kind !== "rigctld";
+}
+$("connect-kind").addEventListener("change", kinds);
+$("connect-open").addEventListener("click", () => {
+  const open = $("connect").hidden;
+  $("connect").hidden = !open;
+  $("connect-open").setAttribute("aria-expanded", String(open));
+  if (open) void choices();
+});
+$("connect-name").addEventListener("input", () => ($("connect-replace").hidden = true));
+
+/** The radio in the form, or why it is none. */
+function wantedRadio() {
+  const kind = $("connect-kind").value;
+  if (kind === "none") return { kind };
+  if (kind === "rigctld") return { kind, at: $("connect-at").value, password: $("connect-password").value };
+  const typed = $("connect-model").value.trim();
+  const model = models.find(([id, name]) => name === typed || String(id) === typed);
+  if (!model) return "Choose a model from the list";
+  const line = [...document.querySelectorAll("[data-line]")].filter((s) => s.value).map((s) => `${s.dataset.line}=${s.value}`);
+  return { kind, model: model[0], port: $("connect-port").value, baud: Number($("connect-baud").value) || null, civ: $("connect-civ").value, line: line.join(",") };
+}
+
+$("connect").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const radio = wantedRadio();
+  if (typeof radio === "string") return void ($("connect-problem").textContent = `${radio}.`);
+  const replace = event.submitter?.id === "connect-replace";
+  await post("connect", { name: $("connect-name").value, replace, radio }, "connect-problem");
+  const said = $("connect-problem").textContent;
+  $("connect-replace").hidden = !said.includes("there is a setup named");
+  if (said) return;
+  $("connect-password").value = "";
+  $("connect").hidden = true;
+  $("connect-open").setAttribute("aria-expanded", "false");
+  $("connect-open").focus();
+  $("connect-problem").textContent = "Starting again…";
+  // Long enough to unkey, let go of the port and start.
+  setTimeout(() => {
+    $("connect-problem").textContent = "";
+    void choices();
+  }, 4000);
+});
+
 function asking(on) {
   $("quit").hidden = on;
   $("quit-yes").hidden = $("quit-no").hidden = !on;

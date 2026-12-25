@@ -582,6 +582,16 @@ The panel and the apps can ask for the mode `DATA`. The station then sends the r
 
 `--line` and `--key-by` need `--manage-rigctld`, because the program that opens the port sets it up. A line that keys the radio cannot have other work on the same port. `--key-by` does not allow transmitting: that still needs `--arm-tx`. There is no VOX: a radio that keys itself on sound cannot be stopped by the station.
 
+### Choose the radio on the panel
+
+**Choose the radio…** under **Radio** on the [station panel](#station-panel) does the same without options. It lists the radio models of the installed Hamlib and the serial ports, with the settings above. On Linux the lasting names from `/dev/serial/by-id` come first. It can also use a `rigctld` that already runs on this computer.
+
+**Save and start again** keeps the choice as a [setup](#saved-setups) with the other options that the station has now. The station then releases the transmitter, stops, and starts again at the same address with that setup. It starts **receive only**, also when it was started with `--arm-tx`. When it cannot start, such as when another station has that radio, it goes on as it was and says why. The panel cannot choose a program, a file or another computer's `rigctld`, and how the radio is keyed stays an option.
+
+### A rigctld with a password
+
+Hamlib 4.5 and newer can start `rigctld` with a password (`-A`). Give it on the panel, or put it in the first line of a file and add `--rigctld-password-file FILE` to `--rigctld`. The panel keeps it in a file of its own beside the setups that only you can read. It is sent only to that `rigctld`, and only after it refused a command without it. It is in no report and in no message. Hamlib sends it over the connection as an MD5 digest, which protects little, so `rigctld` must still be on this computer.
+
 ## More of the radio
 
 For a radio connected through `rigctld`, the [station panel](#station-panel) also shows:

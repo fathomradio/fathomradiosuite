@@ -10,6 +10,7 @@ description = "CAT transports and PTT safety. Hamlib is loaded dynamically or le
 [dependencies]
 libc.workspace = true
 libloading.workspace = true
+md-5.workspace = true
 serial2 = { version = "0.2.41", optional = true }
 serde = { workspace = true, optional = true }
 

@@ -14,9 +14,11 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use md5::{Digest, Md5};
 
 use crate::{require_loopback, CONNECT_TIMEOUT, IO_TIMEOUT};
 
@@ -40,6 +42,42 @@ impl PttSource {
             Self::Data => 3,
         }
     }
+}
+
+/// The passwords of rigctlds that ask for one, by address.
+static PASSWORDS: Mutex<Vec<(SocketAddr, String)>> = Mutex::new(Vec::new());
+
+/// Hamlib's error for a rigctld that wants its password first.
+const LOCKED: &str = "-19";
+
+/// Give every connection to the rigctld at `addr` this password, also those
+/// that are open. An empty one is forgotten. It is sent only after that
+/// rigctld refused a command for want of it, and is in no error message.
+///
+/// It is the password that rigctld was started with (`-A`), or the 32
+/// characters that a version of Hamlib asks for in its place.
+pub fn use_password(addr: SocketAddr, password: &str) {
+    let mut all = PASSWORDS.lock().unwrap_or_else(PoisonError::into_inner);
+    all.retain(|(at, _)| *at != addr);
+    if !password.is_empty() {
+        all.push((addr, password.to_string()));
+    }
+}
+
+/// What to send for the password of `addr`, the likeliest first. Hamlib
+/// 4.5.5 takes the MD5 of the password as hexadecimal digits. Its manual asks
+/// for a secret of 32 characters.
+fn keys(addr: SocketAddr) -> Vec<String> {
+    let all = PASSWORDS.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some((_, password)) = all.iter().find(|(at, _)| *at == addr) else {
+        return Vec::new();
+    };
+    let digest = Md5::digest(password.as_bytes());
+    let mut keys = vec![digest.iter().map(|b| format!("{b:02x}")).collect()];
+    if password.len() == 32 && password.bytes().all(|b| b.is_ascii_hexdigit()) {
+        keys.insert(0, password.clone());
+    }
+    keys
 }
 
 /// A connection to rigctld. New connections are passive receivers.
@@ -114,7 +152,44 @@ impl Client {
         Ok(self.stream.as_mut().expect("connected"))
     }
 
+    /// Send the password that the operator gave for this rigctld.
+    fn unlock(&mut self) -> io::Result<()> {
+        let keys = keys(self.addr);
+        if keys.is_empty() {
+            return Err(io::Error::other(
+                "rigctld wants a password, and none was given",
+            ));
+        }
+        for key in keys {
+            let stream = self.stream()?;
+            stream
+                .get_mut()
+                .write_all(format!("\\password {key}\n").as_bytes())?;
+            let mut line = String::new();
+            if stream.read_line(&mut line)? == 0 {
+                self.stream = None;
+            } else if line.trim() == "RPRT 0" {
+                return Ok(());
+            }
+        }
+        Err(io::Error::other("rigctld did not take the password"))
+    }
+
+    /// One command and its answer. A rigctld that refused it for want of its
+    /// password did nothing, so the command is sent again after that.
     fn exchange(&mut self, command: &str, lines: usize) -> io::Result<Vec<String>> {
+        match self.ask(command, lines)? {
+            Some(out) => Ok(out),
+            None => {
+                self.unlock()?;
+                let refused = || rigctl_error(command, LOCKED);
+                self.ask(command, lines)?.ok_or_else(refused)
+            }
+        }
+    }
+
+    /// `None` when rigctld wants its password first.
+    fn ask(&mut self, command: &str, lines: usize) -> io::Result<Option<Vec<String>>> {
         let stream = self.stream()?;
         stream
             .get_mut()
@@ -132,13 +207,16 @@ impl Client {
             if let Some(code) = line.strip_prefix("RPRT ") {
                 if code.trim() == "0" && lines == 1 && out.is_empty() {
                     out.push(line);
-                    return Ok(out);
+                    return Ok(Some(out));
+                }
+                if code.trim() == LOCKED {
+                    return Ok(None);
                 }
                 return Err(rigctl_error(command, code.trim()));
             }
             out.push(line);
         }
-        Ok(out)
+        Ok(Some(out))
     }
 
     /// Send `command` and read `lines` lines, or the `RPRT` line of a set.
@@ -803,6 +881,9 @@ pub mod fake {
         /// like a network link that reports the new band's mode late.
         pub band_memory: Option<String>,
         late_mode: Option<String>,
+        /// The digits that `\\password` must bring before anything else is
+        /// answered.
+        pub password: Option<String>,
     }
 
     /// Serves until dropped.
@@ -888,6 +969,7 @@ pub mod fake {
         let Ok(mut out) = stream.try_clone() else {
             return;
         };
+        let mut open = false;
         for line in BufReader::new(stream).lines().map_while(Result::ok) {
             let line = line.trim().to_string();
             let reply = {
@@ -899,6 +981,12 @@ pub mod fake {
                 let mut words = line.split_whitespace();
                 let refused = state.refuse.as_deref() == Some(line.as_str());
                 match (words.next(), words.next()) {
+                    (Some("\\password"), key) => {
+                        let right = key.is_some() && key == state.password.as_deref();
+                        open = right || state.password.is_none();
+                        format!("RPRT {}\n", if open { 0 } else { -1 })
+                    }
+                    _ if state.password.is_some() && !open => "RPRT -19\n".to_string(),
                     _ if refused => "RPRT -9\n".to_string(),
                     (Some("G"), Some("XCHG")) => {
                         let state = &mut *state;
@@ -1066,6 +1154,48 @@ mod tests {
         assert!(commands
             .iter()
             .all(|command| command != "t" && !command.starts_with('T')));
+    }
+
+    #[test]
+    fn a_password_is_sent_only_when_asked_for_and_nothing_is_keyed_without_it() {
+        // MD5 of `test secret`, as Hamlib 4.5.5 takes it.
+        const KEY: &str = "2fa959d2db491f91659a3473ffaaded9";
+        let fake = FakeRigctld::start();
+        fake.state().password = Some(KEY.into());
+        let mut client = Client::connect(fake.addr()).unwrap();
+        let err = client.frequency().unwrap_err().to_string();
+        assert!(err.contains("wants a password"), "{err}");
+
+        use_password(fake.addr(), "not this");
+        let err = client.frequency().unwrap_err().to_string();
+        assert!(err.contains("did not take"), "{err}");
+        client.arm_transmit();
+        assert!(client.set_ptt(true, PttSource::Default).is_err());
+        assert!(!fake.state().ptt);
+
+        use_password(fake.addr(), "test secret");
+        fake.state().commands.clear();
+        assert_eq!(client.frequency().unwrap(), 14_100_000.0);
+        client.set_frequency(7_074_000).unwrap();
+        client.set_ptt(true, PttSource::Default).unwrap();
+        client.set_ptt(false, PttSource::Default).unwrap();
+        let sent = format!("\\password {KEY}");
+        assert_eq!(
+            fake.state().commands,
+            ["f", &sent, "f", "F 7074000", "T 1", "T 0"]
+        );
+
+        // A new connection to a rigctld that started again asks again.
+        fake.disconnect_all();
+        assert_eq!(client.frequency().unwrap(), 7_074_000.0);
+        // The characters that Hamlib shows can be given as they are.
+        use_password(fake.addr(), KEY);
+        assert_eq!(
+            Client::connect(fake.addr()).unwrap().mode().unwrap().1,
+            2400
+        );
+        use_password(fake.addr(), "");
+        assert!(Client::connect(fake.addr()).unwrap().frequency().is_err());
     }
 
     #[test]

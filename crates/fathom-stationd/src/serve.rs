@@ -129,11 +129,26 @@ impl Running {
     ///
     /// The signal pipe could not be created.
     pub fn serve_until_signal(self) -> io::Result<()> {
+        self.serve().map(|_| ())
+    }
+
+    /// The same, and it also returns when the operator chose another radio on
+    /// the panel. Then it gives the name of the setup to start with, and the
+    /// transmitter is released.
+    ///
+    /// # Errors
+    ///
+    /// The signal pipe could not be created.
+    pub fn serve(&self) -> io::Result<Option<String>> {
         signal::install()?;
         while !signal::stop_requested() && !self.done.load(Ordering::SeqCst) {
+            if let Some(name) = self.panel.as_ref().and_then(|p| p.shared().chosen()) {
+                fathom_rig::shutdown();
+                return Ok(Some(name));
+            }
             thread::sleep(Duration::from_millis(50));
         }
-        Ok(())
+        Ok(None)
     }
 }
 
@@ -194,7 +209,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
         })
         .transpose()?;
     if let (Some(shown), Some(setups)) = (&shown, &config.setups) {
-        shown.follow_setups(setups.clone());
+        shown.follow_setups(setups.clone(), config.restart.clone());
     }
     if let (Some(shown), Some(file)) = (&shown, &config.identity) {
         shown.follow_identity(file.clone());
@@ -207,6 +222,13 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     }
     if let (Some(shown), Some(radios)) = (&shown, &radios) {
         shown.follow_radios(radios.board());
+    }
+    if let (Some(file), fathom_rig::Backend::Rigctld { addr }) =
+        (&config.rigctld_password, &config.rig.backend)
+    {
+        let text = std::fs::read_to_string(file)
+            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", file.display())))?;
+        fathom_rig::rigctld::use_password(*addr, text.lines().next().unwrap_or_default());
     }
     let radio = Radio::open(&config)?;
     let reason = radio.reason().to_string();

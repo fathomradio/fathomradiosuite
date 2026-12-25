@@ -19,6 +19,7 @@
 
 mod arbiter;
 pub mod clock;
+pub mod connect;
 pub mod correct;
 mod datagrams;
 pub mod datamode;
@@ -68,6 +69,9 @@ pub struct Config {
     pub native: Option<fathom_rig::native::Options>,
     /// Start `rigctld` only when this is set. The default is off.
     pub manage_rigctld: bool,
+    /// A file whose first line is the password that the rigctld in `rig`
+    /// asks for. `None` has none.
+    pub rigctld_password: Option<std::path::PathBuf>,
     /// Refuse PTT. The default is passive receive.
     pub passive_rx: bool,
     /// Longest a single key may last before the watchdog unkeys.
@@ -115,6 +119,9 @@ pub struct Config {
     pub radios: Option<RadiosConfig>,
     /// The saved setups that the panel can start stations from.
     pub setups: Option<std::path::PathBuf>,
+    /// Lets the panel choose another radio, which starts the station again.
+    /// `None` does not offer it.
+    pub restart: Option<connect::Restart>,
     /// Where the operator's callsign, grid and height are kept.
     pub identity: Option<std::path::PathBuf>,
     /// Where the operator's frequencies are kept.
@@ -160,6 +167,7 @@ impl Default for Config {
             rig: RigOptions::default(),
             native: None,
             manage_rigctld: false,
+            rigctld_password: None,
             passive_rx: true,
             max_key: Duration::from_secs(120),
             max_lease: Duration::from_secs(120),
@@ -177,6 +185,7 @@ impl Default for Config {
             gateway: None,
             radios: None,
             setups: None,
+            restart: None,
             identity: None,
             memories: None,
             streams: None,

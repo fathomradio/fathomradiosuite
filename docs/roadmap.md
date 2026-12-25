@@ -12,7 +12,7 @@ On 2026-12-24.
 | --- | --- |
 | Shared foundation, station panel and pairing | Finished |
 | Logging on several computers | Built. A test with two laptops is left: [#7](https://github.com/fathomradio/fathom/issues/7) |
-| Map | To build: [#27](https://github.com/fathomradio/fathom/issues/27) |
+| Map | Built. Real traffic is left, and layers that wait for public domain data: [#27](https://github.com/fathomradio/fathom/issues/27) |
 | Station, workspace and radio control | To build: [#46](https://github.com/fathomradio/fathom/issues/46) |
 | Field use and recovery | To build: recovery media. Band conditions wait for a public domain source: [#13](https://github.com/fathomradio/fathom/issues/13) |
 | Voice, contests, several transmitters | To build: hardware interlocks and radios on several computers: [#14](https://github.com/fathomradio/fathom/issues/14) |
@@ -23,14 +23,14 @@ The seven checklists have 246 rows:
 
 | Checklist | Done | Built, waits for a check | To build | Waits for something | Decided against |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Map](map-coverage.md) | 11 | 5 | 8 | 6 | 0 |
-| [Station](station-coverage.md) | 1 | 20 | 16 | 14 | 0 |
+| [Map](map-coverage.md) | 11 | 12 | 0 | 7 | 0 |
+| [Station](station-coverage.md) | 1 | 21 | 15 | 14 | 0 |
 | [Logger](https://github.com/fathomradio/fathomlogger/blob/main/docs/operating-coverage.md) | 21 | 46 | 0 | 1 | 1 |
 | [Digital](https://github.com/fathomradio/fathomdigital/blob/main/docs/operating-coverage.md) | 2 | 33 | 10 | 9 | 2 |
 | [CW](https://github.com/fathomradio/fathomcw/blob/main/docs/operating-coverage.md) | 1 | 3 | 1 | 0 | 0 |
 | [SDR](https://github.com/fathomradio/fathomsdr/blob/main/docs/operating-coverage.md) | 0 | 6 | 1 | 6 | 0 |
 | [Satellite](https://github.com/fathomradio/fathomsatellite/blob/main/docs/operating-coverage.md) | 15 | 7 | 0 | 0 | 0 |
-| **All** | **51** | **120** | **36** | **36** | **3** |
+| **All** | **51** | **128** | **27** | **37** | **3** |
 
 Each checklist starts with the rows of each state and what they need.
 

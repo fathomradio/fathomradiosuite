@@ -496,6 +496,85 @@ fn the_panel_starts_a_saved_radio_and_that_one_stops_itself() {
 }
 
 #[test]
+fn the_panel_starts_the_station_again_with_another_radio_or_as_it_was() {
+    let folder = Folder::new("again");
+    let kept = Folder::new("again-setups");
+    let file = kept.0.join("setups.json");
+    let (first, other) = (FakeRigctld::start(), FakeRigctld::start());
+    first.state().frequency = 14_025_000;
+    {
+        // MD5 of `test secret`.
+        let mut other = other.state();
+        other.frequency = 7_030_000;
+        other.password = Some("2fa959d2db491f91659a3473ffaaded9".into());
+    }
+    let free = || {
+        let bound = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        bound.local_addr().unwrap()
+    };
+    // The page stays where it is, so the ports are named.
+    let (panel, listen) = (free(), free());
+    let _station = Process::with(&folder, "Main", &first.addr().to_string(), |command| {
+        command.args(["--panel", &panel.to_string()]);
+        command.args(["--listen", &listen.to_string()]);
+        command.arg("--setups").arg(&file);
+    });
+    until("the first answers", || {
+        folder.one("Main").freq_hz == 14_025_000
+    });
+    let connect = |name: &str, replace: bool, at: SocketAddr, password: &str| {
+        post(
+            panel,
+            "/connect",
+            &format!(
+                r#"{{"name":"{name}","replace":{replace},"radio":{{"kind":"rigctld","at":"{at}","password":"{password}"}}}}"#
+            ),
+        )
+    };
+    // Nowhere but on this computer.
+    let reply = connect("Far", false, "192.0.2.1:4532".parse().unwrap(), "");
+    assert!(reply.starts_with("HTTP/1.1 409"), "{reply}");
+    assert!(!file.exists());
+
+    let reply = connect("Other", false, other.addr(), "test secret");
+    assert!(reply.starts_with("HTTP/1.1 204"), "{reply}");
+    until("the other answers", || {
+        folder.one("Main").freq_hz == 7_030_000
+    });
+    let one = folder.one("Main");
+    assert_eq!((one.station, one.panel), (Some(listen), Some(panel)));
+    assert_eq!((one.state, one.armed), (RadioState::Receives, false));
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(!text.contains("secret") && !text.contains("arm"), "{text}");
+
+    // It is not replaced unasked.
+    let reply = connect("Other", false, first.addr(), "");
+    assert!(reply.contains("there is a setup named Other"), "{reply}");
+    let _second = Radio::start(&folder.0, "Second", 21_025_000, |_| ());
+    let taken = folder.one("Second").station;
+    assert!(taken.is_some());
+    let reply = connect("Other", true, _second.rig.addr(), "");
+    assert!(reply.starts_with("HTTP/1.1 204"), "{reply}");
+    // Another station has that radio, so this one goes on with its own.
+    let choices = || {
+        let mut stream = TcpStream::connect(panel).ok()?;
+        let request = format!("GET /choices.json HTTP/1.1\r\nHost: {panel}\r\n\r\n");
+        stream.write_all(request.as_bytes()).ok()?;
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).ok()?;
+        Some(reply)
+    };
+    until("it says why", || {
+        choices().is_some_and(|c| c.contains("Other did not start"))
+    });
+    until("it goes on", || folder.one("Main").freq_hz == 7_030_000);
+    for rig in [&first, &other] {
+        let sent = rig.state().commands.clone();
+        assert!(!sent.iter().any(|c| c == "t" || c.starts_with("T ")));
+    }
+}
+
+#[test]
 fn an_app_keeps_to_the_radio_that_was_chosen() {
     let folder = Folder::new("chosen");
     let kept = Folder::new("chosen-file");

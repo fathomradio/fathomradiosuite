@@ -9,6 +9,7 @@
 //! lease and refuses every new one until the operator allows them again.
 //! It can start another station from a saved setup, never armed, and stop this
 //! one, which unkeys first.
+//! It can start this station again with another radio, receive only.
 //! It can correct this computer's clock, after the system's password prompt.
 //! It can exchange the radio's two dials when the operator named the second,
 //! tune to a kept frequency, step through them, set the clarifier and choose
@@ -29,6 +30,7 @@ use fathom_ipc::{StationIdentity, StationReport};
 use fathom_stream::Named;
 
 use crate::clock::ClockState;
+use crate::connect::{self, Restart, Wanted};
 use crate::correct::{Corrections, Shown};
 use crate::memories::{self, Memory, Scan};
 use crate::place::Exact;
@@ -44,7 +46,7 @@ const PATIENCE: Duration = Duration::from_secs(2);
 /// How long a station that stops waits for answers it has begun.
 const LAST_ANSWERS: Duration = Duration::from_millis(500);
 const MAX_REQUEST: usize = 8 * 1024;
-const MAX_BODY: usize = 256;
+const MAX_BODY: usize = 1024;
 /// Answers that may wait for the station's loop.
 const MAX_ANSWERS: usize = 8;
 const MAX_CONNECTIONS: usize = 8;
@@ -70,6 +72,10 @@ pub(crate) struct Board {
     radios: OnceLock<RadiosBoard>,
     /// The operator's saved setups.
     setups: OnceLock<PathBuf>,
+    /// How the station can start again with another radio.
+    restart: OnceLock<Restart>,
+    /// The setup it is to start again with.
+    chosen: Mutex<Option<String>>,
     /// Where the operator's callsign, grid and height are kept.
     identity: OnceLock<PathBuf>,
     /// The operator wants the radio's two dials exchanged.
@@ -288,8 +294,28 @@ enum Quitting {
 
 impl Board {
     /// Let the page start stations from these setups.
-    pub(crate) fn follow_setups(&self, file: PathBuf) {
+    pub(crate) fn follow_setups(&self, file: PathBuf, restart: Option<Restart>) {
         let _ = self.setups.set(file);
+        if let Some(restart) = restart {
+            let _ = self.restart.set(restart);
+        }
+    }
+
+    /// The setup that the operator chose for this station, once.
+    pub(crate) fn chosen(&self) -> Option<String> {
+        self.chosen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    fn connect(&self, wanted: &Wanted) -> Result<(), String> {
+        let (Some(file), Some(restart)) = (self.setups.get(), self.restart.get()) else {
+            return Err("this station cannot start again by itself".into());
+        };
+        let name = connect::keep(file, restart, wanted)?;
+        *self.chosen.lock().unwrap_or_else(PoisonError::into_inner) = Some(name);
+        Ok(())
     }
 
     /// Let the page show and change whose station this is.
@@ -677,6 +703,15 @@ fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Repl
             Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
         };
     }
+    if path == "/connect" {
+        return match serde_json::from_str::<Wanted>(body) {
+            Ok(wanted) => match shared.connect(&wanted) {
+                Ok(()) => ("204 No Content", text, String::new(), ""),
+                Err(why) => ("409 Conflict", text, why, ""),
+            },
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
+    }
     if path == "/quit" {
         return match serde_json::from_str::<Quit>(body) {
             Ok(_) => {
@@ -745,7 +780,7 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
         Some(host),
         "POST",
         "/tracking" | "/transmit" | "/point" | "/position" | "/radios" | "/follow" | "/start"
-        | "/quit" | "/second" | "/identity" | "/memories" | "/radio" | "/clock",
+        | "/connect" | "/quit" | "/second" | "/identity" | "/memories" | "/radio" | "/clock",
     ) = (host, method, path)
     {
         take(head, path, sent, host, shared)
@@ -787,6 +822,8 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
                 ),
                 "",
             ),
+            // Asked for when the operator opens the form.
+            "/choices.json" => json(shared.restart.get().map(connect::choices), ""),
             // For a support request: no device names, addresses or client ids.
             "/report.json" => json(
                 newest(shared).map(|(_, report)| report.redacted()),
