@@ -8,18 +8,14 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## Where the open rows stand
 
-Sorted on 2026-12-24. The rows below have the details.
+Sorted on 2026-12-25. The rows below have the details.
 
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | none | 0 |
-| Built, waits for a check with real equipment or services ([#31](https://github.com/fathomradio/fathomsdr/issues/31)) | R005, R006, R008, R009, R010, R013 | 6 |
-| To build | R004 | 1 |
+| Built, waits for a check with real equipment or services ([#31](https://github.com/fathomradio/fathomsdr/issues/31)) | R004, R005, R006, R008, R009, R010, R013 | 7 |
+| To build | none | 0 |
 | Waits for a document, data, a license or a decision | R002, R003, R011, R012, R001, R007 | 6 |
-
-**To build**
-
-- R004: one program for several radios, and overload marks on a live scope.
 
 **Waits for a document**
 
@@ -32,7 +28,7 @@ Sorted on 2026-12-24. The rows below have the details.
 - [ ] **R001** Connect network I/Q servers, receiver control endpoints and raw tuner streams. Configure source, host, port, device, rate and reconnect status and detect occupied or missing devices. Progress: I/Q comes in from a sound input chosen by name, at a rate it offers, with losses and an unplugged device told. Its centre can follow the dial of the station's radio. Open: a real radio (#31), network servers, and raw tuner streams, which wait for a published description.
 - [ ] **R002** Support USB RTL receivers and both wideband and HF receiver families. Select devices by identity. Offer gain, frequency correction, direct sampling, guarded bias supply and platform driver guidance. Progress: live sources with gain, retuning, loss marking and removal, tested with made-up signals, and I/Q from a sound input. Open: every real receiver, choice by identity, frequency correction, direct sampling, bias supply and driver guidance.
 - [ ] **R003** Receive from network and USB transceiver boards. Show model, firmware, tuning limits, saved frequency, gain and automatic gain mode. Keep all transmit controls outside the receiver.
-- [ ] **R004** Expose named I/Q sources per VFO, distinguish true input bandwidth from selected audio span and route wideband data to scope, CW and Digital with discontinuity and overload indications. Progress: `serve` gives the capture to programs on this computer at its true rate, or one receiver's audio, with losses told to each. Each `serve` can have a name that the apps list. The app view marks where a recording was overloaded. Open: one program for several radios, and overload marks on a live scope.
+- [ ] **R004** Expose named I/Q sources per VFO, distinguish true input bandwidth from selected audio span and route wideband data to scope, CW and Digital with discontinuity and overload indications. Progress: `serve` gives the capture to programs on this computer at its true rate, or one receiver's audio, with losses told to each. Each `serve` can have a name that the apps list. The app view marks where a recording was overloaded. `radios` serves several from one program, each under its name, and says when one is overloaded. FathomDigital's band scope and the page of a FathomCW listener show an overload of the stream they read. Open: a check with real receivers.
 - [ ] **R005** Support device-specific span, tuning cursor, passband markings and interactive tuning while protecting receiver streams from expensive UI redraws. Progress: the app view shows a tuning cursor with its frequency and passband. The selected receiver is tuned by a click, by dragging it or by keys, and its width by dragging an edge. The cursor draws neither the waterfall nor the list, and a drag reaches the receiver once, when it ends. Open: the span of a live device.
 
 ## Listening, scanning and broadcast data

@@ -399,8 +399,12 @@ fn read(
     Ok(())
 }
 
+/// Gain of a [`TestSource`] that sets it itself.
+const USUAL_GAIN_DB: f64 = 20.0;
+
 /// Noise, a steady tone 10 kHz above the centre and a Morse-like keyed tone
 /// 5 kHz below it, made on this computer. To try a program without a receiver.
+/// They are louder with more gain, and overload it from 34 dB up.
 pub struct TestSource {
     rate: f64,
     center_hz: f64,
@@ -416,7 +420,7 @@ impl TestSource {
         Self {
             rate,
             center_hz,
-            gain_db: Some(20.0),
+            gain_db: Some(USUAL_GAIN_DB),
             made: 0,
             started: std::time::Instant::now(),
             noise: 0x9e37_79b9_7f4a_7c15,
@@ -444,6 +448,8 @@ impl LiveSource for TestSource {
         if wait > timeout {
             return Ok(LiveRead::Nothing);
         }
+        let gain = 10f64.powf((self.gain_db.unwrap_or(USUAL_GAIN_DB) - USUAL_GAIN_DB) / 20.0);
+        let level = |x: f64| (x * gain).clamp(-1.0, 1.0) as f32;
         for sample in buf.iter_mut() {
             let t = self.made as f64 / self.rate;
             let turn = |hz: f64| (std::f64::consts::TAU * (hz * t).fract()).sin_cos();
@@ -456,8 +462,8 @@ impl LiveSource for TestSource {
                 (self.noise >> 40) as f64 / f64::from(1 << 24) - 0.5
             };
             *sample = [
-                (0.1 * steady.1 + 0.1 * on * keyed.1 + 0.02 * noise()) as f32,
-                (0.1 * steady.0 + 0.1 * on * keyed.0 + 0.02 * noise()) as f32,
+                level(0.1 * steady.1 + 0.1 * on * keyed.1 + 0.02 * noise()),
+                level(0.1 * steady.0 + 0.1 * on * keyed.0 + 0.02 * noise()),
             ];
             self.made += 1;
         }

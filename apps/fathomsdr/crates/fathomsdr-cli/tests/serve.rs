@@ -167,3 +167,72 @@ fn bad_options_fail_before_listening() {
         assert!(out.stdout.is_empty());
     }
 }
+
+/// One program for two radios: each is found by its name, and one that ends
+/// or fails leaves the other running.
+#[test]
+fn several_radios_run_in_one_program() {
+    let dir = std::env::temp_dir().join(format!("fathomsdr-radios-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("radios.txt");
+    let write = |text: &str| std::fs::write(&file, text).unwrap();
+    let start = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_fathomsdr"));
+        command
+            .arg("radios")
+            .arg(&file)
+            .env("XDG_DATA_HOME", &dir)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    };
+    write(&format!(
+        "short = live:test --center 7100000 --rate-in 48000 --seconds 0.5 --gain 60\n\
+         long = \"{}\" --speed 1\n",
+        example()
+    ));
+    let mut child = start().spawn().unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut addrs = Vec::new();
+    for name in ["short", "long"] {
+        let mut line = String::new();
+        out.read_line(&mut line).unwrap();
+        assert!(line.starts_with(&format!("{name}: serving on ")), "{line}");
+        assert!(line.contains(&format!("named {name}")), "{line}");
+        addrs.push(line.split(' ').nth(3).unwrap().parse().unwrap());
+    }
+    let request = StreamRequest::new("test", Payload::Iq);
+    let connect = |addr| StreamClient::connect(addr, &request, Duration::from_secs(5)).unwrap();
+    let (mut long, mut short) = (connect(addrs[1]), connect(addrs[0]));
+    let ended = |client: &mut StreamClient| {
+        let (mut samples, mut clipped) = (0, 0);
+        loop {
+            match client.next_event().unwrap() {
+                Some(Event::Block(block)) => {
+                    samples += block.values.len() / 2;
+                    clipped += block.clipped;
+                }
+                Some(Event::Ended(why)) => return (samples, clipped, why),
+                other => panic!("{other:?}"),
+            }
+        }
+    };
+    let (samples, clipped, why) = ended(&mut short);
+    assert!(samples >= 24_000 && clipped > 0, "{samples} {clipped}");
+    assert!(why.contains("stopped"), "{why}");
+    let (samples, _, why) = ended(&mut long);
+    assert_eq!(samples, 48_000, "{why}");
+    let output = child.wait_with_output().unwrap();
+    let told = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{told}");
+    assert_eq!(told.matches("the receiver is overloaded").count(), 1);
+    assert!(told.starts_with("short: "), "{told}");
+
+    // One that cannot start keeps all from starting, and is named.
+    write("a = live:test --center 7100000 --rate-in 48000\nb = live:nothing\n");
+    let output = start().output().unwrap();
+    let told = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(told.contains("radios.txt: b: "), "{told}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

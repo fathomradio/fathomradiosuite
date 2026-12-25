@@ -34,6 +34,7 @@ const USAGE: &str = "Usage:
   fathomsdr serve RECORDING.sigmf-meta [RECORDING.sigmf-data] [FREQ_HZ:WIDTH_HZ:MODE]
       [--listen 127.0.0.1:7312] [--as NAME] [--clients N] [--speed TIMES]
       [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
+  fathomsdr radios FILE
   fathomsdr record live:test|live:sound[=NAME] OUT.sigmf-meta RECEIVER OPTIONS
   fathomsdr inputs
   fathomsdr simulate modes|fm OUT.sigmf-meta [--seconds N]
@@ -87,6 +88,9 @@ serve offers the capture's I/Q, and one receiver's audio when given, to
 Fathom programs on this computer. It waits for N clients (1 unless told),
 then sends the recording in real time or at --speed times that. --as gives
 the stream a name that the programs list, at any free port.
+radios serves several at once. Each line of FILE is NAME = and what would
+follow serve. None starts unless all can; one that fails later leaves the
+others running.
 draft opens a contact in FathomLogger for review, through fathom-stationd
 on loopback, with the frequency listened on and the time in the recording.
 Nothing is saved until the operator does it there.
@@ -127,6 +131,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, meta, rest @ ..] if cmd == "broadcast" => broadcast::listen(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "pipe" => pipe::pipe(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "serve" => serve::serve(meta, rest)?,
+        [cmd, file] if cmd == "radios" => serve::radios(file)?,
         [cmd, what, rest @ ..] if cmd == "simulate" => simulate::simulate(what, rest)?,
         [cmd] if cmd == "inputs" => sound::list()?,
         [cmd, from, rest @ ..] if cmd == "record" => live::record(from, rest)?,

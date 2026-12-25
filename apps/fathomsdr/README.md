@@ -25,7 +25,7 @@ The source is centered at 7.1 MHz with 192,000 complex samples per second and a 
 cargo run --locked -q -p fathomsdr-cli -- record live:test night.sigmf-meta --center 7100000 --rate-in 96000 --seconds 10
 ```
 
-`live:test` makes its signals on this computer: a steady tone 10 kHz above the centre and a keyed one 5 kHz below it. `pipe` and `serve` take a live source in place of a recording, with the same `--center`, `--rate-in`, `--gain` and `--seconds`. A gap in the samples is reported, marked in the recording and followed by the right time.
+`live:test` makes its signals on this computer: a steady tone 10 kHz above the centre and a keyed one 5 kHz below it. With `--gain 34` or more they overload it. `pipe` and `serve` take a live source in place of a recording, with the same `--center`, `--rate-in`, `--gain` and `--seconds`. A gap in the samples is reported, marked in the recording and followed by the right time.
 
 Many radios and receivers give I and Q on a sound input, I on the left channel and Q on the right. `live:sound` reads the usual input and `live:sound=NAME` another one:
 
@@ -193,6 +193,22 @@ waiting for 2 client(s)
 ```
 
 `serve` offers the recording as a [receive stream](https://github.com/fathomradio/fathom/blob/main/docs/receive-streams.md): the capture's I/Q, and one receiver's audio when you name one. It starts once `--clients` programs have connected (1 unless told) and sends in real time, or at `--speed` times that. Programs can join and leave while it runs. `--as "40 m"` gives the stream a name, which FathomCW, FathomDigital and the station panel show, and picks a free port, so several can run at once. One that falls behind loses its own oldest blocks and is told how many. The squelch and noise options are the same as for `audio` and affect only the audio.
+
+While a live receiver is overloaded, a line on standard error says so, at most every 10 seconds. Each block of the stream also tells it to the program that reads it.
+
+`radios` serves several radios from one program. Write a file with one on each line, a name and what would follow `serve`:
+
+```text
+# shack.txt
+40 m = live:sound="USB Audio, 1" --center dial --rate-in 96000
+Second receiver = live:sound=NAME --center 14050000 --rate-in 192000 --clients 1
+```
+
+```sh
+cargo run --locked -q -p fathomsdr-cli -- radios shack.txt
+```
+
+Each line of output starts with the radio's name. None starts unless all of them can. After that, one that fails or is unplugged leaves the others running, and it is served again only after a new start. FathomCW copies them side by side with one `--iq-stream NAME` each.
 
 It listens on this computer only. Clients choose what they receive and cannot tune or key anything.
 

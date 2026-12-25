@@ -323,7 +323,7 @@ pub fn pipe(meta: &str, args: &[String]) -> Result<(), String> {
         s16le(values, &mut bytes);
         sink.write(&bytes, flush)
     };
-    for block in input.blocks() {
+    for block in input.blocks("") {
         let block = block?;
         values.clear();
         for line in tap

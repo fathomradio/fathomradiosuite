@@ -30,6 +30,9 @@ pub const OPTIONS: [&str; 7] = [
 /// Fastest and slowest a receiver may run.
 const RATES: std::ops::RangeInclusive<f64> = 8_000.0..=20_000_000.0;
 
+/// An overload that goes on is told again after this many seconds.
+const OVERLOAD_AGAIN_S: f64 = 10.0;
+
 pub struct Setup {
     /// None takes it from the dial of the station's radio.
     center_hz: Option<f64>,
@@ -151,8 +154,9 @@ impl Input {
         }
     }
 
-    /// Start. A receiver tells on standard error when samples are missing.
-    pub fn blocks(self) -> Blocks {
+    /// Start. A receiver tells on standard error when samples are missing and
+    /// when it is overloaded, with `label` first.
+    pub fn blocks(self, label: &str) -> Blocks {
         match self {
             Self::Recording {
                 recording,
@@ -169,6 +173,8 @@ impl Input {
             } => {
                 let end = seconds.map(|s| (s * source.sample_rate()).ceil() as u64);
                 let mut tuned = (Some(source.center_hz()), source.gain_db());
+                let label = label.to_owned();
+                let mut overloaded = None;
                 let blocks = Live::start(source)
                     .map(move |block| block.map_err(|err| format!("{name}: {err}")))
                     .take_while(move |block| {
@@ -184,7 +190,15 @@ impl Input {
                                 } else {
                                     "the receiver was changed before this"
                                 };
-                                eprintln!("{utc} | {what}");
+                                eprintln!("{label}{utc} | {what}");
+                            }
+                            let at = b.start_sample as f64 / b.sample_rate;
+                            if b.clipped > 0
+                                && overloaded.is_none_or(|told| at - told >= OVERLOAD_AGAIN_S)
+                            {
+                                overloaded = Some(at);
+                                let utc = b.utc_ns.and_then(format_utc).unwrap_or_default();
+                                eprintln!("{label}{utc} | the receiver is overloaded");
                             }
                             tuned = (b.center_hz, b.gain_db);
                         }
@@ -265,7 +279,7 @@ pub fn record(from: &str, args: &[String]) -> Result<(), String> {
         std::fs::rename(&partial, out).map_err(|err| format!("{out}: {err}"))
     };
     let mut result = Ok(());
-    for block in input.blocks() {
+    for block in input.blocks("") {
         let block = match block {
             Ok(block) => block,
             Err(why) => {

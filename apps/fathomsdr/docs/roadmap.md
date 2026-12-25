@@ -4,9 +4,9 @@
 
 ## Where things stand
 
-On 2026-12-24.
+On 2026-12-25.
 
-- **To build:** one program for several radios, and overload marks on a live scope (R004).
+- **To build:** nothing that does not wait for something below.
 - **On hold:** real receivers through SoapySDR, because the Boost license is not allowed. The other way, `rtl_tcp`, waits for an independent description ([#2](https://github.com/fathomradio/fathomsdr/issues/2)).
 - **Waits for a published description:** C-QUAM AM stereo, and network receivers.
 - **Decided against:** tagged artist and title in RDS (RadioText+).
