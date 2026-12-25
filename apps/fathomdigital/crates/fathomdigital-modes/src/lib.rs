@@ -14,6 +14,7 @@
 
 pub mod ale;
 mod catalog;
+pub mod freedv;
 pub mod ft;
 mod ita2;
 pub mod navtex;
@@ -125,6 +126,7 @@ mod tests {
             "ale-2g",
             "wefax",
             "pocsag",
+            "freedv",
         ];
         for id in required {
             assert!(mode(id).is_some(), "missing {id}");
@@ -137,6 +139,7 @@ mod tests {
             ModeFamily::Image,
             ModeFamily::Winlink,
             ModeFamily::Utility,
+            ModeFamily::Voice,
         ] {
             assert!(families.contains(&family), "missing family {family:?}");
         }

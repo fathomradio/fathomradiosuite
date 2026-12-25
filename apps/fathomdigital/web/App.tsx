@@ -21,6 +21,8 @@ import { FrequencyPanel } from "./FrequencyPanel.tsx"
 import { Scope } from "./Scope.tsx"
 import { heardOn, modeFor, dialText, placeAt, placesFor, planMode, PLAN_MODES, readPlan, rigMode, savePlan } from "./plan.ts"
 import { TimePanel } from "./TimePanel.tsx"
+import { VoicePanel } from "./VoicePanel.tsx"
+import { hearVoice, NO_VOICE } from "./voice.ts"
 import type { TimeSecond } from "./timesignal.ts"
 import { ChartPanel } from "./ChartPanel.tsx"
 import { FaxPlan } from "./FaxPlan.tsx"
@@ -83,6 +85,8 @@ export function App({ backend }: { backend: Backend }) {
   const pictures = settings.mode === "sstv"
   const time = settings.mode === "wwv"
   const fax = settings.mode === "wefax"
+  const speech = settings.mode === "freedv"
+  const [voice, setVoice] = useState(NO_VOICE)
   // The grid is kept with the messages to send.
   useEffect(() => {
     if (fax) backend.macros(null).then((m) => setGrid(m.station.mygrid), () => {})
@@ -224,6 +228,9 @@ export function App({ backend }: { backend: Backend }) {
         if (heard.type.startsWith("chart") || heard.type === "started" || heard.type === "away" || heard.type === "ended") {
           setWaiting(false)
           setCharts((all) => takeChart(all, heard, playing.current || testing.current ? null : dial.current, testing.current && !playing.current, cropping.current))
+        }
+        if (heard.type.startsWith("voice") || heard.type === "speaker" || heard.type === "started" || heard.type === "away" || heard.type === "ended") {
+          setVoice((v) => hearVoice(v, heard, playing.current || testing.current))
         }
         if (heard.type === "time_second") return setSecond(heard)
         if (heard.type === "no_ticks" || heard.type === "started" || heard.type === "away" || heard.type === "ended") setSecond(null)
@@ -388,7 +395,7 @@ export function App({ backend }: { backend: Backend }) {
   const periods = isPeriods(settings.mode)
   const here = decodes.signals[0]
   const width = widthOf(settings.mode)
-  const passband = width ? { lowHz: settings.centerHz - width / 2, highHz: settings.centerHz + width / 2 } : one && here ? { lowHz: here.centerHz - here.widthHz / 2, highHz: here.centerHz + here.widthHz / 2 } : null
+  const passband = speech ? { lowHz: 1030, highHz: 1905 } : width ? { lowHz: settings.centerHz - width / 2, highHz: settings.centerHz + width / 2 } : one && here ? { lowHz: here.centerHz - here.widthHz / 2, highHz: here.centerHz + here.widthHz / 2 } : null
   const pick = (signal: Signal) => {
     // The mark goes away with the choice, so the pointer never leaves it.
     setHover(null)
@@ -622,6 +629,7 @@ export function App({ backend }: { backend: Backend }) {
           />
         )}
         {time && <TimePanel second={second} live={file === null && settings.source !== "test"} clockMs={clockMs} onClock={moveClock} radio={settings.radio && radio?.connected && !radio.stale ? radio : null} running={settings.running || file !== null} backend={backend} onForget={() => setSecond(null)} />}
+        {speech && <VoicePanel voice={voice} settings={settings} onSettings={change} running={live !== null} backend={backend} />}
         {fax && (
           <ChartPanel
             charts={charts} waiting={waiting} live={live !== null}
@@ -636,7 +644,7 @@ export function App({ backend }: { backend: Backend }) {
             onFit={(key, fit) => setCharts((all) => all.map((c) => (c.key === key ? { ...c, fit } : c)))} onDelete={(key) => setCharts((all) => all.filter((c) => c.key !== key))}
           />
         )}
-        {!pictures && !time && !fax && <DecodeColumn decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
+        {!pictures && !time && !fax && !speech && <DecodeColumn decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
       </main>
       <Composer
         backend={sender} pictures={pictures} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}

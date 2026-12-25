@@ -11,6 +11,7 @@ use crate::listen::Listener;
 use crate::navtex::{self, NavtexReader};
 use crate::pocsag::PocsagReader;
 use crate::sstv::SstvReader;
+use crate::voice::VoiceReader;
 use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, ModeError, SampleRate};
 use fathomdigital_modes::psk::{PskConfig, PskDecoder, PskEncoder};
 use fathomdigital_modes::psk_find::{PskFinder, PskSignal};
@@ -35,7 +36,8 @@ pub(crate) const MODE_USAGE: &str =
               --mode ale-2g, for calls between ALE stations, to receive only
               --mode sstv [--pictures FOLDER], to receive only
               --mode wefax [--charts FOLDER] [--start 120/576], to receive only
-              --mode wwv, for the time signals of WWV and WWVH\n";
+              --mode wwv, for the time signals of WWV and WWVH
+              --mode freedv [--speech FOLDER], for digital voice, to receive only\n";
 
 /// Rate of a file `encode` writes.
 const ENCODE_RATE: SampleRate = SampleRate::HZ_8K;
@@ -122,6 +124,7 @@ pub(crate) enum Reader {
     Sstv(Box<SstvReader>),
     Clock(Box<ClockReader>),
     Fax(Box<FaxReader>),
+    Voice(Box<VoiceReader>),
 }
 
 /// What `--find` looks for.
@@ -244,6 +247,9 @@ impl Reader {
         if let Some((reader, rest)) = FaxReader::take(args, live)? {
             return Ok((Self::Fax(Box::new(reader)), rest));
         }
+        if let Some((reader, rest)) = VoiceReader::take(args, live)? {
+            return Ok((Self::Voice(Box::new(reader)), rest));
+        }
         let Some(at) = args.iter().position(|arg| arg == "--find") else {
             let (mode, rest) = ModeOptions::take(args)?;
             return Ok((Self::One(mode.decoder()), rest));
@@ -290,6 +296,7 @@ impl Listener for Reader {
             Self::Sstv(reader) => reader.push(samples, rate, out),
             Self::Clock(reader) => reader.push(samples, rate, out),
             Self::Fax(reader) => reader.push(samples, rate, out),
+            Self::Voice(reader) => reader.push(samples, rate, out),
         }
     }
 
@@ -307,6 +314,7 @@ impl Listener for Reader {
             Self::Sstv(reader) => reader.reset(out),
             Self::Clock(reader) => reader.reset(out),
             Self::Fax(reader) => reader.reset(out),
+            Self::Voice(reader) => reader.reset(out),
         }
     }
 
@@ -324,6 +332,7 @@ impl Listener for Reader {
             Self::Sstv(reader) => reader.finish(out),
             Self::Clock(reader) => reader.finish(out),
             Self::Fax(reader) => reader.finish(out),
+            Self::Voice(reader) => reader.finish(out),
         }
     }
 }

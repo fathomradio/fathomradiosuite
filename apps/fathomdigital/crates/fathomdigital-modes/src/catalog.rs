@@ -589,6 +589,14 @@ const CATALOG: &[ModeInfo] = &[
         2_400.0,
         "NIST SP 250-67",
     ),
+    m(
+        "freedv",
+        ModeFamily::Voice,
+        "FreeDV",
+        ModeStatus::InTree,
+        975.0,
+        "RADE codec, second version, BSD-2-Clause",
+    ),
 ];
 
 /// Open the decoder for a catalog mode with its usual parameters, or say why
@@ -671,11 +679,12 @@ fn sitor_id(id: &str) -> Option<&'static str> {
     ["sitor-b", "navtex"].into_iter().find(|known| *known == id)
 }
 
-/// Whether a mode carries text. Pictures, charts and time signals have receivers of
+/// Whether a mode carries text. Pictures, charts, time signals and speech have receivers of
 /// their own.
 #[must_use]
 pub fn has_text(info: &ModeInfo) -> bool {
-    info.family != ModeFamily::Image && !["wwv", "wefax"].contains(&info.id)
+    ![ModeFamily::Image, ModeFamily::Voice].contains(&info.family)
+        && !["wwv", "wefax"].contains(&info.id)
 }
 
 /// Speed of a packet audio row.

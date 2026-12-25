@@ -32,7 +32,8 @@
     "publisher": "fathomradio",
     "homepage": "https://github.com/fathomradio/fathomdigital",
     "license": "MIT",
-    "longDescription": "Decodes and sends RTTY, PSK, packet, FT8, FT4 and slow-scan pictures, with a waterfall. Sending is off until you set it up.",
+    "resources": { "../crates/fathomdigital-modes/assets/freedv/NOTICE.txt": "NOTICE.txt" },
+    "longDescription": "Decodes and sends RTTY, PSK, packet, FT8, FT4 and slow-scan pictures, with a waterfall. Receives digital voice. Sending is off until you set it up.",
     "shortDescription": "Amateur radio digital modes",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
     "linux": {
@@ -42,12 +43,12 @@
           "libssl3t64 | libssl3"
         ],
         "desktopTemplate": "linux/fathom.desktop",
-        "files": { "/usr/share/doc/fathom-digital/copyright": "../LICENSE" }
+        "files": { "/usr/share/doc/fathom-digital/copyright": "../LICENSE", "/usr/share/doc/fathom-digital/NOTICE.txt": "../crates/fathomdigital-modes/assets/freedv/NOTICE.txt" }
       },
       "rpm": {
         "depends": ["alsa-lib", "openssl-libs"],
         "desktopTemplate": "linux/fathom.desktop",
-        "files": { "/usr/share/doc/fathom-digital/copyright": "../LICENSE" }
+        "files": { "/usr/share/doc/fathom-digital/copyright": "../LICENSE", "/usr/share/doc/fathom-digital/NOTICE.txt": "../crates/fathomdigital-modes/assets/freedv/NOTICE.txt" }
       }
     }
   }

@@ -15,6 +15,7 @@ use fathomdigital_audio::{open_input, samples_for, SpscRing};
 use fathomdigital_core::{quantize_db, ModeDecoder, ModeEncoder, ModeError, SampleRate};
 use fathomdigital_dsp::{power_db, Spectrum};
 use fathomdigital_modes::ale::{AleEncoder, AleReceiver, Call, Kind};
+use fathomdigital_modes::freedv::{self, VoiceEvent, VoiceReceiver, SPEECH_HZ};
 use fathomdigital_modes::ft::decode::Depth;
 use fathomdigital_modes::ft::known::Expected;
 use fathomdigital_modes::ft::{FtEncoder, FtMode};
@@ -38,6 +39,7 @@ use serde::{Deserialize, Serialize};
 use crate::base64;
 use crate::periods::PeriodReader;
 use crate::recording::{Recorder, Recording};
+use crate::speaker::{RadioOutput, Speaker};
 use crate::stations::{self, StationNews};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -196,6 +198,15 @@ pub enum Reading {
         /// Where the radio is tuned. Another place starts over.
         #[serde(default)]
         dial_hz: Option<u64>,
+    },
+    /// FreeDV digital voice. There is no way to send it.
+    Voice {
+        /// The sound output to play the speech on. Without one it is silent.
+        #[serde(default)]
+        speaker: Option<String>,
+        /// The output that feeds the radio, where it is never played.
+        #[serde(default)]
+        radio: Option<RadioOutput>,
     },
     /// The messages of `navtex`, or the text of `sitor-b`. These are safety
     /// broadcasts, so there is no way to send them.
@@ -418,6 +429,32 @@ pub enum Heard {
         /// A leap second comes at the end of the month.
         leap: Option<bool>,
     },
+    /// Speech is coming in. Told a few times a second.
+    Voice {
+        /// In 3000 Hz.
+        snr_db: f32,
+        /// How far the signal is too high, in hertz.
+        off_hz: f32,
+        seconds: f64,
+        started_ms: i64,
+    },
+    /// It is over.
+    VoiceOver {
+        seconds: f64,
+        started_ms: i64,
+        /// The sender said so. Otherwise the signal was lost.
+        finished: bool,
+    },
+    /// A signal is about 62.5 Hz too high (1) or too low (-1) to be received,
+    /// or no longer (0).
+    VoiceOff {
+        way: i8,
+    },
+    /// Speech is played on this output, or not, and why.
+    Speaker {
+        name: String,
+        why: Option<String>,
+    },
     /// No ticks of a time signal are heard, or no longer.
     NoTicks,
     /// It was no picture.
@@ -490,6 +527,118 @@ enum Reader {
     Time(Box<TimeReceiver>),
     /// With the newest order.
     Fax(Box<FaxReceiver>, u32),
+    Voice(Box<VoiceEar>),
+}
+
+/// Hears FreeDV, and plays the speech.
+#[derive(Default)]
+struct VoiceEar {
+    receiver: VoiceReceiver,
+    play: Option<(String, Option<RadioOutput>)>,
+    speaker: Option<Speaker>,
+    /// The output was tried, and could not be used.
+    failed: bool,
+    /// When the over began, and its samples so far.
+    over: Option<(i64, usize)>,
+    until_told: usize,
+    way: i8,
+}
+
+impl VoiceEar {
+    fn play_on(&mut self, name: Option<String>, radio: Option<RadioOutput>) {
+        let play = name.map(|name| (name, radio));
+        if self.play != play {
+            self.play = play;
+            self.speaker = None;
+            self.failed = false;
+        }
+    }
+
+    /// The output is opened with the first speech.
+    fn say(&mut self, speech: &[f32], out: &mut Vec<Heard>) {
+        let Some((name, radio)) = self.play.as_ref().filter(|_| !self.failed) else {
+            return;
+        };
+        let mut opened = false;
+        let said = match &mut self.speaker {
+            Some(speaker) => speaker.say(speech),
+            none => Speaker::open(name, radio.as_ref()).and_then(|speaker| {
+                opened = true;
+                none.insert(speaker).say(speech)
+            }),
+        };
+        self.failed = said.is_err();
+        if opened || self.failed {
+            let name = name.clone();
+            let why = said.err();
+            out.push(Heard::Speaker { name, why });
+        }
+    }
+
+    fn push(
+        &mut self,
+        samples: &[f32],
+        rate: SampleRate,
+        at_ms: i64,
+        out: &mut Vec<Heard>,
+    ) -> Result<(), ModeError> {
+        for event in self.receiver.push(samples, rate)? {
+            self.news(event, at_ms, out);
+        }
+        self.until_told = self.until_told.saturating_sub(samples.len());
+        if let (Some((started_ms, said)), Some(signal), 0) =
+            (self.over, self.receiver.signal(), self.until_told)
+        {
+            self.until_told = rate.hz() as usize / 4;
+            out.push(Heard::Voice {
+                snr_db: signal.snr_db,
+                off_hz: signal.off_hz,
+                seconds: said as f64 / f64::from(SPEECH_HZ),
+                started_ms,
+            });
+        }
+        let way = self.receiver.mistuned().unwrap_or(0);
+        if way != self.way {
+            self.way = way;
+            out.push(Heard::VoiceOff { way });
+        }
+        Ok(())
+    }
+
+    fn news(&mut self, event: VoiceEvent, at_ms: i64, out: &mut Vec<Heard>) {
+        match event {
+            VoiceEvent::Started => {
+                self.over = Some((at_ms, 0));
+                self.until_told = 0;
+            }
+            VoiceEvent::Speech(speech) => {
+                if let Some((_, said)) = &mut self.over {
+                    *said += speech.len();
+                }
+                self.say(&speech, out);
+            }
+            VoiceEvent::Ended { finished } => {
+                if let Some((started_ms, said)) = self.over.take() {
+                    let seconds = said as f64 / f64::from(SPEECH_HZ);
+                    out.push(Heard::VoiceOver {
+                        seconds,
+                        started_ms,
+                        finished,
+                    });
+                }
+            }
+        }
+    }
+
+    fn reset(&mut self, out: &mut Vec<Heard>) {
+        for event in self.receiver.finish() {
+            self.news(event, 0, out);
+        }
+        self.receiver = VoiceReceiver::new();
+        if std::mem::take(&mut self.way) != 0 {
+            out.push(Heard::VoiceOff { way: 0 });
+        }
+    }
 }
 
 /// Turns audio into spectrum lines and text.
@@ -586,6 +735,13 @@ impl Ear {
             let at_ms = now_ms() + self.shift_ms;
             let news = events.into_iter().map(|event| chart_news(event, at_ms));
             self.out.extend(news);
+            return Ok(());
+        }
+        if let (Reader::Voice(voice), Reading::Voice { speaker, radio }) =
+            (&mut self.reader, reading)
+        {
+            // Another output is no reason to lose the over that runs.
+            voice.play_on(speaker.clone(), radio.clone());
             return Ok(());
         }
         let mut first = Vec::new();
@@ -702,6 +858,7 @@ impl Ear {
                 fax.push(samples, rate, &mut events)?;
                 out.extend(events.into_iter().map(|event| chart_news(event, at_ms)));
             }
+            Reader::Voice(voice) => voice.push(samples, rate, at_ms, out)?,
             Reader::Time(time) => {
                 let mut events = Vec::new();
                 time.push(samples, rate, &mut events)?;
@@ -792,6 +949,7 @@ impl Ear {
                 out.extend(calls.iter().map(|call| call_of(call, at_ms)));
             }
             Reader::Time(time) => time.reset(),
+            Reader::Voice(voice) => voice.reset(out),
             Reader::Fax(fax, _) => {
                 let mut events = Vec::new();
                 fax.reset(&mut events);
@@ -963,6 +1121,11 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
         Reading::Pictures => Reader::Pictures(Box::default()),
         Reading::Time { .. } => Reader::Time(Box::default()),
         Reading::Fax { order, .. } => Reader::Fax(Box::default(), *order),
+        Reading::Voice { speaker, radio } => {
+            let mut voice = VoiceEar::default();
+            voice.play_on(speaker.clone(), radio.clone());
+            Reader::Voice(Box::new(voice))
+        }
         Reading::Packet { mode, center_hz } => {
             let speed = packet_speed(mode).ok_or_else(|| format!("{mode} is not a packet mode"))?;
             let mut audio = PacketDemodulator::new(speed);
@@ -1357,6 +1520,7 @@ impl Receiver {
                     | Reader::Calls(_)
                     | Reader::Pictures(_)
                     | Reader::Fax(..)
+                    | Reader::Voice(_)
             ) {
                 ear.reset();
                 ear.take().into_iter().for_each(&mut sink);
@@ -1802,6 +1966,7 @@ fn test_mode(reading: &Reading) -> String {
         Reading::Pictures => "sstv",
         Reading::Time { .. } => "wwv",
         Reading::Fax { .. } => "wefax",
+        Reading::Voice { .. } => "freedv",
     };
     mode.into()
 }
@@ -1829,6 +1994,7 @@ fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
         "ale-2g" => return test_calls(rate),
         "sstv" => return test_pictures(rate),
         "wefax" => return Ok(test_fax(rate)),
+        "freedv" => return Ok(test_voice(rate)),
         "wwv" => return Ok(test_time(now_ms() / 1_000, rate)),
         "navtex" => "ZCZC XA07\nTEST ONLY. NOT A REAL WARNING.\nLIGHT BUOY 4 UNLIT.\nNNNN\n\n",
         "sitor-b" => "TEST ONLY. NOT A REAL BROADCAST.\nRYRYRY 0123456789\n\n",
@@ -1917,6 +2083,19 @@ fn test_fax(rate: SampleRate) -> Vec<f32> {
 }
 
 /// A minute of a time signal from `utc_s` on, in noise.
+/// Vowels in a little noise, and a pause.
+fn test_voice(rate: SampleRate) -> Vec<f32> {
+    let (over, from) = freedv::example();
+    let mut pcm = freedv::Rate::new(from.hz(), rate.hz()).run(&over);
+    pcm.resize(pcm.len() + 2 * rate.hz() as usize, 0.0);
+    let mut x = 1u32;
+    for sample in &mut pcm {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *sample = 0.5 * *sample + 0.02 * (x as f32 / u32::MAX as f32 - 0.5);
+    }
+    pcm
+}
+
 fn test_time(utc_s: i64, rate: SampleRate) -> Vec<f32> {
     let mut pcm = Vec::new();
     wwv::simulate(Station::Wwv, utc_s, 60, Notes::default(), rate, &mut pcm);
@@ -2415,6 +2594,49 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert_eq!(read.len(), audio.len());
         read
+    }
+
+    #[test]
+    fn speech_is_told_from_its_start_to_its_end() {
+        let rate = SampleRate::HZ_12K;
+        let reading: Reading = serde_json::from_str(
+            r#"{"kind":"voice","speaker":"No such card","radio":{"kind":"default"}}"#,
+        )
+        .unwrap();
+        let (audio, at) = test_signal(&reading).unwrap();
+        assert_eq!(at, rate);
+        let mut ear = Ear::new(&reading).unwrap();
+        let mut heard = Vec::new();
+        for block in audio.chunks(600) {
+            ear.push(block, rate).unwrap();
+            heard.extend(ear.take());
+        }
+        // An output that is not there is told once, and does not end anything.
+        let missing = |h: &&Heard| matches!(h, Heard::Speaker { why: Some(_), .. });
+        assert_eq!(heard.iter().filter(missing).count(), 1);
+        let told = heard.iter().filter(|h| matches!(h, Heard::Voice { .. }));
+        assert!((15..40).contains(&told.count()));
+        let over = heard.iter().filter(
+            |h| matches!(h, Heard::VoiceOver { finished: true, seconds, .. } if *seconds > 5.0),
+        );
+        assert_eq!(over.count(), 1);
+        // Another output does not end an over. Another mode does.
+        ear.push(&audio[..36_000], rate).unwrap();
+        ear.take();
+        let silent = Reading::Voice {
+            speaker: None,
+            radio: None,
+        };
+        ear.change(&silent).unwrap();
+        assert_eq!(ear.take(), []);
+        ear.change(&Reading::Pages).unwrap();
+        let ended = Heard::VoiceOver {
+            seconds: 0.0,
+            started_ms: 0,
+            finished: false,
+        };
+        let same = |h: &Heard| std::mem::discriminant(h) == std::mem::discriminant(&ended);
+        assert!(ear.take().iter().any(same));
     }
 
     #[test]

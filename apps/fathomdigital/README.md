@@ -191,6 +191,23 @@ cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vector
 
 It finds the ticks first, then the minute, and gives a time only when no other time explains the code nearly as well. That takes one to two minutes with a good signal. In the window, **Find the best frequency** tunes the station's radio to each place and stays on the strongest. The dial goes back when nothing is heard. The difference to this computer's clock can be used for FT8 and FT4. It includes the delay of the signal and of the sound card. FathomDigital never sets the computer's clock.
 
+### FreeDV
+
+`decode` and `listen` take `--mode freedv` for digital voice on HF: the second version of the RADE signal, 14 carriers from 1062 to 1875 Hz. FathomDigital only receives it. A signal may be up to 25 Hz off. One that is about 62.5 Hz off is told, so that you can tune the radio.
+
+```sh
+cargo run -p fathomdigital-cli -- listen --mode freedv --speech speech
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/freedv.wav --mode freedv
+```
+
+```text
+speech | 5.6 s | +18 dB | +0 Hz | end of over
+```
+
+With `--speech`, each over becomes a WAV file in that folder. In the window, choose **FreeDV** and then the sound output under **Play speech on**. Until you choose one it is silent, and it never plays on the output that feeds the radio. Noise makes the speech less clear instead of breaking it off. The first version of the signal and the older FreeDV modes are not read, and neither is a callsign sent beside the speech, since its format is not in the sources that this program may use.
+
+The waveform and the networks come from two projects under BSD licenses. [Their notice](crates/fathomdigital-modes/assets/freedv/NOTICE.txt) names them.
+
 ### ALE 2G
 
 `decode` and `listen` take `--mode ale-2g`, for the calls with which HF stations find each other. It is written from two reports for the US National Telecommunications and Information Administration: Report 96-327 and the HF ALE Simulator report of 1991. FathomDigital only receives them.

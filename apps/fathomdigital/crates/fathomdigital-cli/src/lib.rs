@@ -31,6 +31,7 @@ mod pocsag;
 pub mod send;
 pub mod split;
 pub mod sstv;
+mod voice;
 
 use std::fmt::Write as _;
 use std::io::Write;

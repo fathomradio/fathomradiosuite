@@ -180,6 +180,24 @@ Each number of the chosen place comes from 16 to 40 periods at each level, so it
 
 `ax25_fcs` is the ISO-HDLC CRC used by AX.25, little-endian on the wire. A frame that already carries its FCS checks as `0x0F47`.
 
+## Digital voice
+
+The FreeDV receiver finds symbols by the part of each that is sent twice. The same shows how far off the carriers are, up to half the 62.5 Hz between them. A signal that is a whole carrier off looks the same there, but then each frame is the opposite of the next, and so it is refused and named. Networks turn the 56 numbers of a frame of 40 ms into four sets of 20 features, and those into speech at 16 kHz. Weights are kept as published, in 8 bits for the large layers. `scripts/pack-freedv.py` packs them and checks that each is within half a step of the weight before rounding.
+
+The measure is the one that the networks were trained with: the difference between the features that were sent and those that came out. The tests make made-up vowels into a signal, with an encoder and weights that are not part of the program. In simulated white noise, at a level in 3000 Hz:
+
+| Signal over noise | Difference | Measured by the receiver |
+| ---: | ---: | ---: |
+| no noise | 0.057 | 16 dB |
+| 10 dB | 0.077 | 12 dB |
+| 5 dB | 0.107 | 7 dB |
+| 0 dB | 0.174 | 2 dB |
+| −2 dB | 0.234 | −1 dB |
+
+At −4 dB nothing useful comes out. The published receiver is to stay below 0.10 for a clean signal of real speech, by its own test. Offsets of 25 Hz and clocks that are 120 parts in a million apart do no harm, a hole of half a second is got over, and a minute of noise starts nothing. Not tested: real voices, signals of another program, fading paths, real sound cards, off-air signals and Raspberry Pi 5.
+
+Speech is played by a device that the operator chose, on a thread of its own. It is refused when it is the output that feeds the radio. When the two sound cards drift apart, a short piece is left out or a short pause comes in.
+
 ## Cost of listening
 
 `cargo run --release -p fathomdigital-server --example load -- 60` gives each mode its own test signals, heavy noise and silence in the blocks of 50 ms that the app uses, and prints processor time, the longest block and memory. A second number adds busy threads. On one x86_64 cloud core at 2.3 GHz, for 60 s of audio each:
@@ -190,9 +208,10 @@ Each number of the chosen place comes from 16 to 40 periods at each level, so it
 | Every RTTY signal, with three signals | 12.6% | 364 ms | 513 ms |
 | SSTV, in noise | 1.9% | 11 ms | 26 ms |
 | Packet 9600, at 48 kHz | 0.9% | 1 ms | 5 ms |
+| FreeDV, while speech comes in | 4.1% | 6 ms | not measured |
 | All others | under 0.6% | under 5 ms | under 5 ms |
 
-The process stayed under 15 MB. The finders read the last seconds again whenever they look for new signals, so one block can take longer than it lasts. During the first measurement, beside a compiler, one took 968 ms. The buffer for a sound card therefore holds 4 s, and the station is asked for its longest queue. This adds no delay, since a reader that keeps up empties it at once. FT8 and FT4 are measured above. Raspberry Pi 5 is not tested.
+The process stayed under 15 MB, and under 20 MB with FreeDV, whose weights are 2.6 MB of the program. The finders read the last seconds again whenever they look for new signals, so one block can take longer than it lasts. During the first measurement, beside a compiler, one took 968 ms. The buffer for a sound card therefore holds 4 s, and the station is asked for its longest queue. This adds no delay, since a reader that keeps up empties it at once. FT8 and FT4 are measured above. Raspberry Pi 5 is not tested.
 
 Nominal bandwidths in the catalog are waterfall placeholders. The roadmap says when a real tone table replaces them.
 

@@ -233,6 +233,13 @@ export function preview(): Backend {
           const strong = { 2.5: 0, 5: 14, 10: 22, 15: 17, 20: 9, 25: 0 }[(reading.dial_hz ?? 10e6) / 1e6] ?? 0
           if (strong && at > 24) hear({ type: "time_second", station: "WWV", tick_db: strong, other_db: strong > 20 ? 9 : null, second: at > 48 ? second % 60 : null, utc_ms: known ? 1000 * second : null, held: false, ahead_ms: known ? 84 : null, ut1_tenths: known ? 1 : null, summer: known ? false : null, leap: known ? false : null })
         }
+        if (reading.kind === "voice") {
+          const step = at % 120
+          const started_ms = began + 83 * (at - step)
+          if (step === 0) hear({ type: "voice_over", seconds: 5.6, started_ms: started_ms - 9_960, finished: at % 360 !== 0 })
+          else if (step < 72 && step % 3 === 0) hear({ type: "voice", snr_db: 9 + 2 * Math.random(), off_hz: 6, seconds: step / 12, started_ms })
+          if (step === 1 && reading.speaker) hear({ type: "speaker", name: reading.speaker, why: null })
+        }
         if (reading.kind === "fax") {
           if (reading.order !== faxOrder) {
             faxOrder = reading.order

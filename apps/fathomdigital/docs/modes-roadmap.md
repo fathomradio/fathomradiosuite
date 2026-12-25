@@ -133,15 +133,15 @@ HF WEFAX is in scope. NOAA weather-satellite APT is a related public facsimile f
 
 ## Digital voice
 
-The contributor guide already assigns digital voice to this repository. Nothing in the compiling catalog or in the phases below has planned it until this inventory row and phase 10.
+The codec may be written only from the BSD-2-Clause RADE codec or from published descriptions. The LGPL GUI and the legacy-mode code are not inputs, not even as a reference while typing. The sources and their versions are in the module docs of `freedv` and in [the notice](../crates/fathomdigital-modes/assets/freedv/NOTICE.txt).
 
-The codec may be written only from the BSD-2-Clause RADE codec or from published descriptions. The LGPL GUI and the legacy-mode code are not inputs, not even as a reference while typing. A later compiling catalog row waits until that public source is named in the mode's module docs. This inventory row is documentation only.
-
-Receive comes first. Transmit waits until receive has a golden vector and an operator-started transmit path exists. Passive receive never keys the radio.
+Receive is in tree and has a golden vector. Transmit waits for an operator-started transmit path for speech. Passive receive never keys the radio.
 
 | Mode | What is public | Catalog id | Status |
 | --- | --- | --- | --- |
-| FreeDV | Digital voice. BSD-2-Clause RADE codec, or a published description of the on-air format | `freedv` | Planned |
+| FreeDV | The second version of the RADE waveform, from the BSD-2-Clause RADE codec, and the voice from the BSD-3-Clause Opus library. In tree: `freedv/`. Receive only | `freedv` | In tree |
+
+Not read: the first version of the waveform, the older modes, and the callsign text that can travel beside the speech. The format of that text is not in either source.
 
 ## Phases
 
@@ -159,7 +159,7 @@ The [operating checklist](operating-coverage.md) supplies the submode, signal an
 | 7 | JS8, JT65, JT9, FST4, FST4W, Q65, MSK144, JT4, Echo | One submode each, then the rest |
 | 8 | HamDRM with an open image codec | OFDM vector from the published parameter set |
 | 9 | Full-passband simultaneous decode at 48 kHz, and a shared waterfall crate if the four apps have the same shader | Bench against phase 2, not a new protocol |
-| 10 | FreeDV digital voice, receive first. Transmit only after a receive vector and an operator-started transmit path | Receive vector first. Encoder WAV and expected sidecar once the encoder exists |
+| 10 | FreeDV digital voice, receive first. Receive is done. Transmit needs an operator-started transmit path for speech | `freedv.wav`, from made-up vowels and an encoder that only the tests have |
 
 A phase can start before the previous one is finished when the traits it needs are already there. It does not skip the golden vector.
 

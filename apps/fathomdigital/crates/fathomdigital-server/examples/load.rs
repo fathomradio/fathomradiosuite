@@ -56,6 +56,13 @@ fn readings() -> Vec<(String, Reading)> {
             },
         ),
         ("wwv".into(), Reading::Time { dial_hz: None }),
+        (
+            "freedv".into(),
+            Reading::Voice {
+                speaker: None,
+                radio: None,
+            },
+        ),
     ]);
     all
 }

@@ -50,6 +50,8 @@ export type Settings = {
   running: boolean
   /** Null until the operator picks what feeds the radio. */
   output: Order["output"] | null
+  /** Where decoded speech is played. Null until the operator picks one. */
+  speaker: string | null
   /** Keyed only when no station runs. Null is never. */
   rigctld: string | null
   maxTxS: number
@@ -128,7 +130,7 @@ export type Before = { id: string; set: string; mode: string; running: boolean }
 export const DEFAULTS: Settings = {
   own: {}, sounds: {}, gainDb: 0, secondDial: false,
   source: "device", device: null, stream: "127.0.0.1:7312", streamName: null, mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", contest: null, reverse: false, running: false,
-  output: null, rigctld: null, maxTxS: 60,
+  output: null, speaker: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, lowHz: 0, detail: "usual", dim: false, airScale: false, guideS: 0, stepHz: 1,
   pictureFolder: null,
   recordMin: 60, recordSmall: false, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, events: "off", scope: false, scopeName: null, scopeSpanHz: 0, scopeAll: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
@@ -152,6 +154,7 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
   { label: "Paging", modes: [{ id: "pocsag", name: "POCSAG" }] },
   { label: "Calls between stations", modes: [{ id: "ale-2g", name: "ALE 2G" }] },
   { label: "Pictures", modes: [{ id: "sstv", name: "SSTV" }, { id: "wefax", name: "Weather fax" }] },
+  { label: "Digital voice", modes: [{ id: "freedv", name: "FreeDV" }] },
   { label: "Time", modes: [{ id: "wwv", name: "WWV and WWVH" }] },
 ]
 
@@ -273,6 +276,7 @@ export function parseSettings(raw: string | null): Settings {
     turn: v.turn === "even" || v.turn === "odd" ? v.turn : "next",
     running: v.running === true,
     rigctld: typeof v.rigctld === "string" && isLocal(v.rigctld) ? v.rigctld : null,
+    speaker: typeof v.speaker === "string" && v.speaker ? v.speaker : null,
     maxTxS: MAX_TX_S.includes(v.maxTxS as number) ? (v.maxTxS as number) : DEFAULTS.maxTxS,
     theme: text("theme", DEFAULTS.theme),
     palette: text("palette", DEFAULTS.palette),
@@ -400,6 +404,7 @@ export function readingOf(s: Settings, clockMs = 0, dialHz: number | null = null
   if (s.mode === "ale-2g") return { kind: "calls" }
   if (s.mode === "sstv") return { kind: "pictures" }
   if (s.mode === "wefax") return { kind: "fax", ...fax }
+  if (s.mode === "freedv") return { kind: "voice", speaker: s.speaker, radio: s.output }
   if (s.mode === "wwv") return { kind: "time", dial_hz: dialHz }
   if (isPacket(s.mode)) return { kind: "packet", mode: s.mode, center_hz: isBpsk(s.mode) ? s.centerHz : null }
   return { kind: "one", mode: s.mode, center_hz: s.centerHz, shift_hz: null, reverse: s.reverse }
@@ -419,6 +424,7 @@ export function whyNotSend(s: Settings, text: string): string | null {
   if (isBroadcast(s.mode)) return "Safety broadcasts are only received"
   if (s.mode === "pocsag") return "Pages are only received"
   if (s.mode === "ale-2g") return "ALE calls are only received"
+  if (s.mode === "freedv") return "Digital voice is only received"
   if (s.mode === "wwv") return "Time signals are only received"
   if (s.mode === "wefax") return "Weather charts are only received"
   if (s.mode === "sstv") return "Pictures are sent with Send a picture"

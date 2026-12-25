@@ -12,6 +12,7 @@ pub enum ModeFamily {
     Image,
     Winlink,
     Utility,
+    Voice,
 }
 
 /// Whether this process can turn samples into text.

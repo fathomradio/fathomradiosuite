@@ -29,6 +29,7 @@ pub mod recording;
 pub mod scope;
 mod session;
 pub mod share;
+pub mod speaker;
 pub mod stations;
 pub mod transmit;
 pub mod turn;

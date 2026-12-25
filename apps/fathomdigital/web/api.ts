@@ -22,6 +22,8 @@ export type Reading =
   | { kind: "fax"; order: number; start: { ioc: number; lpm: number } | null }
   /** Another place of the dial starts over. */
   | { kind: "time"; dial_hz: number | null }
+  /** Speech is played on `speaker`, never on `radio`, which feeds the radio. */
+  | { kind: "voice"; speaker: string | null; radio: Order["output"] | null }
   | { kind: "periods"; mode: string; depth: Depth; clock_ms: number; /** Lowest tone of the signals to look closer at. */ focus_hz: number; /** How far up to look, for a wide receiver. */ top_hz: number | null; /** Whom a message there is expected to name. The desktop app adds the operator's own call. */ expect: { other: string | null; contest: Contest | null } }
   | { kind: "broadcast"; mode: string; center_hz: number | null; reverse: boolean }
 
@@ -79,6 +81,12 @@ export type Heard =
       /** Counted on, since the code is not clear now. */ held: boolean; /** How far this computer's clock is ahead. */ ahead_ms: number | null; ut1_tenths: number | null; summer: boolean | null; leap: boolean | null
     }
   | { type: "no_ticks" }
+  /** Speech of a digital voice signal is coming in, told a few times a second. */
+  | { type: "voice"; snr_db: number; /** How much too high it is. */ off_hz: number; seconds: number; started_ms: number }
+  | { type: "voice_over"; seconds: number; started_ms: number; /** The sender said so. */ finished: boolean }
+  /** A signal is about 62.5 Hz too high (1) or too low (-1), or no longer (0). */
+  | { type: "voice_off"; way: number }
+  | { type: "speaker"; name: string; why: string | null }
   /** The source has too few samples a second for this mode. */
   | { type: "no_packets"; baud: number; at_ms: number }
   | { type: "too_slow"; rate_hz: number; least_hz: number }
