@@ -25,6 +25,13 @@ test("the most important reason wins, and a kind that is off is skipped", () => 
   assert.equal(kind({ needs: ["new grid"], dupe: true }), undefined)
 })
 
+test("another activator alerts only while the operator is at a park too", () => {
+  const kind = (over: Partial<RosterRow>) => alertFor(row(over), ["both"])
+  assert.equal(kind({ activations: park("before"), both: null }), null)
+  assert.equal(kind({ activations: park("before"), both: "park to park" })?.why, "park to park, US-9998")
+  assert.equal(kind({ activations: park("today"), both: "park to park" }), null)
+})
+
 test("a station alerts once for a band and mode until it is reset", () => {
   const fired: Fired = new Map()
   const heard = (over: Partial<RosterRow>, now: number, settings = on()) => newAlerts([row({ watched: ["Friend"], ...over })], settings, fired, now).length

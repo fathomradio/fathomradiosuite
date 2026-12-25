@@ -13,6 +13,7 @@ export const ALERT_KINDS = [
   ["callers", "Stations calling you"],
   ["watched", "Watched stations"],
   ["ever", "Something never worked before"],
+  ["both", "Park to park and summit to summit, while you are at one"],
   ["needed", "Other needed stations"],
   ["activations", "Parks and summits not worked today"],
 ] as const
@@ -70,7 +71,7 @@ export type AlertSettings = {
 /** The value of `again` for an alert on every decode. Three seconds is shorter than most periods. */
 export const EACH_TIME = 0.05
 
-export const NO_ALERTS: AlertSettings = { on: false, kinds: ["callers", "watched", "ever"], marks: [], where: "all", sound: true, speak: false, logged: false, mute: false, tones: {}, center: false, volume: 0.5, output: "", speech: USUAL_SPEECH, again: 0, words: "", profiles: [] }
+export const NO_ALERTS: AlertSettings = { on: false, kinds: ["callers", "watched", "ever", "both"], marks: [], where: "all", sound: true, speak: false, logged: false, mute: false, tones: {}, center: false, volume: 0.5, output: "", speech: USUAL_SPEECH, again: 0, words: "", profiles: [] }
 
 /** The choice for a band and mode. Both named beats a band, which beats a mode, which beats a feed. */
 export function choiceFor(settings: AlertSettings, band: string | null, mode: string, sources: string[] = []): AlertChoice {
@@ -162,6 +163,7 @@ export function alertFor(s: RosterRow, kinds: AlertKind[]): Alert | null {
   const ever = s.needs.filter(everNew)
   const active = s.activations.filter((a) => a.reference && a.status !== "today")
   if (kinds.includes("ever") && ever.length) return make("ever", ever.join(", "))
+  if (kinds.includes("both") && s.both && active.length) return make("both", `${s.both}, ${active.map((a) => a.reference).join(", ")}`)
   if (kinds.includes("watched") && s.watched.length) return make("watched", `watched: ${s.watched.join(", ")}`)
   if (kinds.includes("needed") && s.needs.length) return make("needed", s.needs.join(", "))
   if (kinds.includes("activations") && active.length) return make("activations", active.map((a) => a.reference).join(", "))
@@ -184,7 +186,7 @@ export const firedList = (fired: Fired) => [...fired].map(([key, { at, kind }]) 
 /** An alert on the screen. `at` is the UTC time. */
 export type Notice = { id: number; at: string; text: string; spot?: { call: string; band: string; mode: string } }
 
-const rank = (kind: AlertKind) => ["callers", "ever", "watched", "needed", "activations"].indexOf(kind)
+const rank = (kind: AlertKind) => ["callers", "ever", "both", "watched", "needed", "activations"].indexOf(kind)
 
 /** The radio's band and mode, when they are known. */
 export type Dial = { band: string; mode: string } | null
@@ -248,6 +250,7 @@ export function spokenText(alerts: Alert[], words = "", how: Spelling = "letters
 export const TONES: Record<AlertKind, readonly (readonly [number, number])[]> = {
   callers: [[1175, 0.1], [880, 0.1], [1175, 0.2]],
   ever: [[660, 0.12], [880, 0.12], [1175, 0.2]],
+  both: [[660, 0.1], [660, 0.1], [990, 0.2]],
   watched: [[880, 0.12], [880, 0.12]],
   needed: [[660, 0.18]],
   activations: [[880, 0.1], [660, 0.16]],

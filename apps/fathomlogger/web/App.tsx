@@ -149,6 +149,8 @@ import { readUnassisted, turnUnassisted, type Unassisted, unassistedLine } from 
 import { askedOf, inContest, slotKey, type SpotStanding } from "./contest-spots.ts"
 import { closing, type ContestMode, CqRun, keysOf, nextStep, PAUSE, SAME_SPOT_HZ, stepWords } from "./contest-mode.ts"
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, seatLabel, shiftTimes, type OperatorTotal, type ParkedDraft } from "./operator.ts"
+import { BatteryNote } from "./BatteryNote.tsx"
+import { FIELD_KEY, FIELD_MODES, fieldGap, huntable, readFieldMode, type FieldMode } from "./fieldmode.ts"
 import { GOAL_KEY, progressLine, readGoal, underway, type OutingGoal } from "./outings.ts"
 import { exchangeToSend, planLine, serialOn, nextRunning, NO_CLAIMS, bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { AlertsPanel } from "./AlertsPanel.tsx"
@@ -176,7 +178,7 @@ import { ScreenFeed } from "./ScreenFeed.tsx"
 import { readScreens, saveScreens, SCREENS_EVERY, screensLine, wantsMap, type ScreensSetup } from "./screens.ts"
 import { ScreensPanel } from "./ScreensPanel.tsx"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
-import { parkSpotFor, placeGrid, plannedNow, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
+import { bothActive, parkSpotFor, placeGrid, plannedNow, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
 import { type Decode, followedDecoder, following, modeGroup, dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, PEERS, rigDial, type BusView, type ClusterLink, type DraftRow, type SpotRow } from "./bus.ts"
 import { parseLocator } from "@fathom/map/geo"
 import {
@@ -270,6 +272,9 @@ export function App({ backend }: { backend: Backend }) {
   const [outingsOpen, setOutingsOpen] = useState(false)
   const [outingGoal, setOutingGoal] = useState<OutingGoal>(() => readGoal(localStorage))
   const [outings, setOutings] = useState<Outing[]>([])
+  const [fieldMode, setFieldMode] = useState<FieldMode>(() => readFieldMode(localStorage))
+  /** What was already said to be missing, so Enter again logs it. */
+  const fieldAsked = useRef("")
   const [correcting, setCorrecting] = useState(false)
   const [qslOpen, setQslOpen] = useState(false)
   const [sharedOpen, setSharedOpen] = useState(false)
@@ -468,9 +473,10 @@ export function App({ backend }: { backend: Backend }) {
     () => {
       const now = Date.now()
       const { rows, hidden } = applyRules(rules, listed, line.call, today(), ownCall, now, ownEntity, (s, confirmed) => goalsFor(s, tracked, confirmed), heardOwn)
-      return { rows: judged(rows, listed, ownPlace, ownCall, now), hidden }
+      const both = judged(rows, listed, ownPlace, ownCall, now).map((s) => ({ ...s, both: bothActive(s.activations, line.myRef) }))
+      return { rows: both, hidden }
     },
-    [rules, listed, line.call, ownCall, ownEntity, ownPlace, minuteNow, tracked, heardOwn],
+    [rules, listed, line.call, line.myRef, ownCall, ownEntity, ownPlace, minuteNow, tracked, heardOwn],
   )
   const [alerts, setAlerts] = useState(() => readAlerts(localStorage))
   const changeAlerts = (next: typeof alerts) => {
@@ -538,14 +544,14 @@ export function App({ backend }: { backend: Backend }) {
   else still.current ??= roster
   const listedNow = still.current ?? roster
   const spots = useMemo(() => {
-    const shown = listedNow.rows.filter(s => (!spotFeed || s.sources.includes(spotFeed)) && (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode || modeGroup(s.mode) === spotMode) && shows(spotShow, s))
+    const shown = listedNow.rows.filter(s => (!spotFeed || s.sources.includes(spotFeed)) && (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode || modeGroup(s.mode) === spotMode) && shows(spotShow, s) && (fieldMode !== "hunt" || huntable(s)))
     // Stepping through spots follows the order on the screen.
     return bandMap && !mapOpen ? onBand(shown, mapBand) : view.heardFirst ? heardFirst(inOrder(shown, layout.sort, home), Date.now()) : inOrder(shown, layout.sort, home)
-  }, [listedNow, spotFeed, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand, layout.sort, home, view.heardFirst])
+  }, [listedNow, spotFeed, spotBand, spotMode, spotShow, fieldMode, bandMap, mapOpen, mapBand, layout.sort, home, view.heardFirst])
   // All bands with the other filters, whichever band is shown.
   const fitsMode = useCallback((mode: string) => !spotMode || mode === spotMode || modeGroup(mode) === spotMode, [spotMode])
   const barsShown = view.bars || (space.on && space.panels.some((panel) => panel.id === "bands" && panel.shown))
-  const counts = useMemo(() => (barsShown ? bandCounts(listedNow.rows.filter((s) => (!spotFeed || s.sources.includes(spotFeed)) && (!spotMode || s.mode === spotMode || modeGroup(s.mode) === spotMode) && shows(spotShow, s))) : []), [barsShown, listedNow, spotFeed, spotMode, spotShow])
+  const counts = useMemo(() => (barsShown ? bandCounts(listedNow.rows.filter((s) => (!spotFeed || s.sources.includes(spotFeed)) && (!spotMode || s.mode === spotMode || modeGroup(s.mode) === spotMode) && shows(spotShow, s) && (fieldMode !== "hunt" || huntable(s)))) : []), [barsShown, listedNow, spotFeed, spotMode, spotShow, fieldMode])
   const tuned = useCallback((s: RosterRow) => onRadio(s, bus.rig), [bus.rig])
   const openMenu = (e: { preventDefault(): void; clientX: number; clientY: number; currentTarget: Element }, i: number, cell: SortBy) => {
     e.preventDefault()
@@ -1775,6 +1781,14 @@ export function App({ backend }: { backend: Backend }) {
       document.querySelector<HTMLInputElement>("input[name=mode]")?.select()
       return false
     }
+    const gap = fieldGap(fieldMode, line)
+    const asked = gap ? `${line.call} ${gap.field}` : ""
+    if (gap && fieldAsked.current !== asked) {
+      fieldAsked.current = asked
+      setStatus(`Not logged yet: ${gap.text}. Fill it in, or press Enter again to log it as it is`)
+      fieldRefs.current[gap.field]?.focus()
+      return false
+    }
     const reviewed = useGrid && offeredGrid ? { ...line, grid: offeredGrid } : line
     const result = await backend.log({ ...reviewed, exchangeSent: sending }, confirmDupe, contest)
     if (result.kind === "saved") {
@@ -1783,6 +1797,7 @@ export function App({ backend }: { backend: Backend }) {
       if (voice?.on && voice.withContacts && messageKindFor(line.mode) === "voice") keepHeard(secondsSince(line.startMs, Date.now(), voice.minutes), result.row)
       setCapture(null)
       setClearArmed(false)
+      fieldAsked.current = ""
       setLine(nextLine(line))
       setConfirmDupe(false)
       if (serialSlot) setReserved(({ [serialSlot]: _sent, ...rest }) => rest)
@@ -2626,11 +2641,13 @@ export function App({ backend }: { backend: Backend }) {
               {showAgain && <Button size="sm" variant="ghost" className="ml-2 font-sans" onClick={() => setShowAgain(false)}>Stay unassisted</Button>}
             </p>
           )}
-          {activating && (
+          {(activating || fieldMode) && (
             <div className="mt-1 flex flex-wrap items-baseline gap-x-3 font-mono text-xs text-muted" aria-label="Activation progress">
               {underway(outings, line.myRef, info?.profile?.call ?? "", Date.now()).map((at) => (
                 <span key={at.reference}>{progressLine(at.reference, at.outing, outingGoal, Date.now())}</span>
               ))}
+              {fieldMode === "hunt" && <span>Hunting: only parks and summits not worked today are listed</span>}
+              <BatteryNote field={cn(FIELD, "h-7")} />
               <Button size="sm" variant="ghost" className="font-sans" onClick={() => setOutingsOpen(true)}>Activations…</Button>
             </div>
           )}
@@ -2979,6 +2996,21 @@ export function App({ backend }: { backend: Backend }) {
 
         {outingsOpen && (
           <Layer label="Activations" wide onClose={() => setOutingsOpen(false)}>
+            <label className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+              Field mode
+              <select
+                className={cn(FIELD, "h-7")}
+                value={fieldMode}
+                onChange={(e) => {
+                  const next = e.target.value as FieldMode
+                  localStorage.setItem(FIELD_KEY, next)
+                  setFieldMode(next)
+                }}
+              >
+                {FIELD_MODES.map(([mode, label]) => <option key={mode} value={mode}>{label}</option>)}
+              </select>
+              <span className="text-xs text-muted">{{ "": "", activate: "A contact without My ref is asked about once.", hunt: "Lists only stations at a park or summit not worked today, and asks once about a contact without Their ref." }[fieldMode]}</span>
+            </label>
             <OutingsPanel
               backend={backend}
               field={cn(FIELD, "h-7")}

@@ -310,6 +310,8 @@ Alerts are off until you turn them on.
 
 - Choose watched stations, anything never worked before, other needed stations,
   and parks and summits. Each has its own sound.
+- While **My ref** says you are at a park or summit, another activator gives an alert of
+  its own: park to park or summit to summit.
 - **Highlight** puts a bar beside a spot in the list and band map, for the same
   kinds. It also works with alerts off, and a band or mode can have its own.
 - A notice in the corner gives the time, station and reason. Speech is
@@ -489,6 +491,18 @@ records.
   that park alone as yours, so a contact made from two parks is in both files. It names
   contacts without a band or a mode, and repeats. A file that is there is not replaced.
 - Nothing is uploaded, and the log keeps what it has.
+
+**Field mode** in the same window is for the two ways to work:
+
+- **Activating** asks once when a contact has no **My ref**.
+- **Hunting** lists only stations at a park or summit that you have not worked there
+  today, and asks once when a contact has no **Their ref**, or when **My ref** is filled in.
+
+Press Enter again to log such a contact as it is. The mode never tunes or sends.
+
+**Battery** says how long the battery lasts. Type the percent its meter shows. A second
+reading ten minutes later gives the use so far. Until then it goes by a capacity and an
+average current you type. No battery is read by the app, and it can give out sooner.
 
 ## Lists of users, calls, parks and summits
 
