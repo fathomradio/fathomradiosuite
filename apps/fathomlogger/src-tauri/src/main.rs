@@ -1016,17 +1016,23 @@ async fn connect_cluster(
     app: tauri::AppHandle,
     endpoint: String,
     login: String,
+    kind: cluster::Kind,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let link = app.state::<Link>();
         let desk = app.state::<Arc<Desk>>().inner().clone();
         let handle = app.clone();
-        app.state::<cluster::Cluster>()
-            .connect(&endpoint, &login, link.bus.clone(), move |b| {
+        app.state::<cluster::Cluster>().connect(
+            &endpoint,
+            &login,
+            kind,
+            link.bus.clone(),
+            move |b| {
                 bus::keep_heard(b, &desk);
                 bus::mark_dupes(b, &desk);
                 let _ = handle.emit("bus", b.view());
-            })
+            },
+        )
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1037,10 +1043,24 @@ fn disconnect_cluster(
     app: tauri::AppHandle,
     link: State<'_, Link>,
     cluster: State<'_, cluster::Cluster>,
+    session: u32,
 ) {
-    cluster.disconnect(&link.bus, |b| {
+    cluster.disconnect(Some(session), &link.bus, |b| {
         let _ = app.emit("bus", b.view());
     });
+}
+
+/// Send the operator's own spots to this cluster from now on.
+#[tauri::command]
+fn post_to_cluster(
+    app: tauri::AppHandle,
+    link: State<'_, Link>,
+    cluster: State<'_, cluster::Cluster>,
+    session: u32,
+) -> Result<(), String> {
+    cluster.post_to(session, &link.bus, |b| {
+        let _ = app.emit("bus", b.view());
+    })
 }
 
 #[tauri::command]
@@ -1461,7 +1481,7 @@ fn set_offline(
 ) -> Result<(), String> {
     let done = switch.set(off);
     if net::is_off() {
-        cluster.disconnect(&link.bus, |b| {
+        cluster.disconnect(None, &link.bus, |b| {
             let _ = app.emit("bus", b.view());
         });
     } else if parks.is_on() {
@@ -2347,6 +2367,7 @@ fn main() {
             export_chases,
             connect_cluster,
             disconnect_cluster,
+            post_to_cluster,
             post_spot,
             drop_draft,
             clear_spots,
@@ -2411,7 +2432,7 @@ fn main() {
             app.state::<screens::Wall>().stop();
             let link = app.state::<Link>();
             app.state::<cluster::Cluster>()
-                .disconnect(&link.bus, |_| {});
+                .disconnect(None, &link.bus, |_| {});
             link.stop.store(true, Ordering::Relaxed);
             let thread = link.thread.lock().unwrap_or_else(|p| p.into_inner()).take();
             if let Some(thread) = thread {

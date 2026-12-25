@@ -170,7 +170,7 @@ import { readScreens, saveScreens, SCREENS_EVERY, screensLine, wantsMap, type Sc
 import { ScreensPanel } from "./ScreensPanel.tsx"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
 import { parkSpotFor, placeGrid, plannedNow, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
-import { type Decode, followedDecoder, following, modeGroup, dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, PEERS, rigDial, type BusView, type DraftRow, type SpotRow } from "./bus.ts"
+import { type Decode, followedDecoder, following, modeGroup, dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, PEERS, rigDial, type BusView, type ClusterLink, type DraftRow, type SpotRow } from "./bus.ts"
 import { parseLocator } from "@fathom/map/geo"
 import {
   formatFrequency,
@@ -1956,7 +1956,7 @@ export function App({ backend }: { backend: Backend }) {
               setQuery(`call:${call}`)
             }} />
   )
-  const hasSpots = bus.spotsOn || !!bus.cluster || bus.parksOn === true
+  const hasSpots = bus.spotsOn || !!bus.clusters?.length || bus.parksOn === true
   const mapPane = (
             <LogMap center={center} radioBand={dialBand} tuned={tuned} onMenu={openMenu} contacts={rows} spots={spots} home={info?.profile?.grid} own={info?.profile?.call} onLookup={(call) => {
               setMapOpen(false)
@@ -2953,7 +2953,7 @@ export function App({ backend }: { backend: Backend }) {
               />
               <span>Stations at parks, from the Parks on the Air site<span className="block text-xs text-muted">Asks the site for its public lists every two minutes. Nothing about you is sent.</span></span>
             </label>
-            <ClusterSettings backend={backend} cluster={bus.cluster} />
+            <ClusterSettings backend={backend} links={bus.clusters ?? []} />
             <section aria-label="Other screens" className="mb-6">
               <h3 className="mb-2 text-sm font-medium">Other screens</h3>
               <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setRulesOpen("screens") }}>TV or second screen…</Button>
@@ -3339,34 +3339,45 @@ function OperatorPanel({
   )
 }
 
-function ClusterSettings({ backend, cluster }: { backend: Backend; cluster: string | null }) {
+function ClusterSettings({ backend, links }: { backend: Backend; links: ClusterLink[] }) {
   const [endpoint, setEndpoint] = useState("")
   const [login, setLogin] = useState("")
+  const [kind, setKind] = useState<ClusterLink["kind"]>("cluster")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
+  const several = links.filter((l) => l.kind === "cluster").length > 1
   return (
     <section className="mb-6 space-y-2 text-sm">
-      <h4 className="font-medium">DX cluster</h4>
-      {cluster ? (
-        <>
-          <p className="break-all">{cluster}</p>
-          <Button size="sm" variant="outline" onClick={() => backend.disconnectCluster()}>Disconnect</Button>
-        </>
-      ) : (
-        <>
-          <p className="text-xs text-muted">Connect sends your callsign in plain text for this session. Use a trusted callsign-only cluster.</p>
-          <input aria-label="Cluster host and port" className={cn(FIELD,"w-full")} placeholder="host:port" value={endpoint} onChange={e => setEndpoint(e.target.value)} />
-          <input aria-label="Cluster callsign" className={cn(FIELD,"w-full")} placeholder="Your callsign" value={login} onChange={e => setLogin(e.target.value)} />
-          <Button size="sm" variant="outline" disabled={backend.preview || busy || !endpoint || !login} onClick={async () => {
-            setBusy(true)
-            setError("")
-            try { await backend.connectCluster(endpoint, login) }
-            catch (e) { setError(String(e)) }
-            finally { setBusy(false) }
-          }}>{busy ? "Connecting…" : "Connect"}</Button>
-          {error && <p role="alert">{error}</p>}
-        </>
+      <h4 className="font-medium">DX clusters and RBN</h4>
+      {links.length > 0 && (
+        <ul aria-label="Connected clusters" className="space-y-1">
+          {links.map((l) => (
+            <li key={l.session} className="flex flex-wrap items-center gap-2">
+              <span className="break-all">{l.label}</span>
+              <span className="text-xs text-muted">{l.kind === "rbn" ? "skimmers, receive only" : l.posts ? "your spots go here" : "receive"}</span>
+              {several && l.kind === "cluster" && !l.posts && <Button size="sm" variant="ghost" onClick={() => backend.postToCluster(l.session).catch((e) => setError(String(e)))}>Send my spots here</Button>}
+              <Button size="sm" variant="outline" aria-label={`Disconnect ${l.label}`} onClick={() => backend.disconnectCluster(l.session)}>Disconnect</Button>
+            </li>
+          ))}
+        </ul>
       )}
+      <p className="text-xs text-muted">Connect sends your callsign in plain text for this session. Use trusted callsign-only servers, up to six.</p>
+      <select aria-label="Kind of connection" className={cn(FIELD, "w-full font-sans")} value={kind} onChange={(e) => setKind(e.target.value as ClusterLink["kind"])}>
+        <option value="cluster">DX cluster</option>
+        <option value="rbn">Reverse Beacon Network or another skimmer feed</option>
+      </select>
+      <input aria-label="Cluster host and port" className={cn(FIELD, "w-full")} placeholder="host:port" value={endpoint} onChange={(e) => setEndpoint(e.target.value)} />
+      <input aria-label="Cluster callsign" className={cn(FIELD, "w-full")} placeholder="Your callsign" value={login} onChange={(e) => setLogin(e.target.value)} />
+      <Button size="sm" variant="outline" disabled={backend.preview || busy || !endpoint || !login} onClick={async () => {
+        setBusy(true)
+        setError("")
+        try {
+          await backend.connectCluster(endpoint, login, kind)
+          setEndpoint("")
+        } catch (e) { setError(String(e)) }
+        finally { setBusy(false) }
+      }}>{busy ? "Connecting…" : "Connect"}</Button>
+      {error && <p role="alert">{error}</p>}
     </section>
   )
 }

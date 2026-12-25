@@ -604,7 +604,11 @@ mod tests {
         let mut names: Vec<_> = list["computers"].as_array().unwrap().iter().collect();
         names.sort_by_key(|n| n.to_string());
         assert_eq!(names, ["Lead", "Tent 2"]);
-        assert_eq!(list["contacts"][0]["call"], "K1ABC");
+        // Both can be from the same second, so their order says nothing.
+        let calls = list["contacts"].as_array().unwrap().iter();
+        let mut calls: Vec<_> = calls.map(|c| c["call"].as_str().unwrap()).collect();
+        calls.sort_unstable();
+        assert_eq!(calls, ["K1ABC", "W1AMXY"]);
         // The other's file lists the same contact and version.
         let theirs = dir.join("theirs.adi");
         until("their final log", || {

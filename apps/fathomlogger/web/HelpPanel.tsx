@@ -56,7 +56,7 @@ function ThisApp({ backend, bus, offline, known }: { backend: Backend; bus: BusV
     return supportReport({
       now: Date.now(), facts: facts!, engine: navigator.userAgent, offline, station: bus.connected,
       radio: !rig ? "none" : rig.stale ? "does not answer" : "answers", known: own,
-      parts: [...all.flat(), { name: "DX cluster", on: bus.cluster !== null }, { name: "Heard stations", on: bus.historyOn, problem: bus.historyProblem }],
+      parts: [...all.flat(), { name: "DX cluster", on: !!bus.clusters?.length }, { name: "Heard stations", on: bus.historyOn, problem: bus.historyProblem }],
     })
   }
   const attempt = (work: Promise<string | null | void>, done: string) => work.then((r) => r !== null && setSaid(done), (e) => setSaid(String(e)))

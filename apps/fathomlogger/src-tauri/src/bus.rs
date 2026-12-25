@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::cluster::{Kind, LinkRow};
 use crate::diary::Diary;
 use fathomlogger_core::{
     mhz_string, utc_from_ms, wpx_prefix, Activation, Band, Callsign, Countries, Grid, Happened,
@@ -81,7 +82,9 @@ pub const SPOT_WINDOW_MS: i64 = 60 * 60_000;
 /// Two spots of one call this close together are one row.
 const SPOT_TOLERANCE_HZ: u64 = 1_000;
 /// Rows shown, newest first.
-const MAX_SPOTS: usize = 200;
+const MAX_SPOTS: usize = 400;
+/// Of them, stations that only a skimmer feed reports.
+const MAX_SKIMMED: usize = 200;
 /// Contacts other apps asked to open that wait here, and request ids kept so
 /// a retry opens nothing twice.
 const MAX_DRAFTS: usize = 10;
@@ -132,8 +135,11 @@ pub struct BusView {
     pub history_problem: Option<String>,
     /// Stations at parks come from the park site. Off until the operator turns it on.
     pub parks_on: bool,
+    /// The cluster that the operator's own spots go to.
     pub cluster: Option<String>,
     pub cluster_session: u32,
+    /// Every cluster and skimmer feed that is connected.
+    pub clusters: Vec<LinkRow>,
     pub spots: Vec<SpotRow>,
     /// The station relays message requests (API 1.7).
     pub messages: bool,
@@ -548,7 +554,8 @@ impl Bus {
     }
 
     fn take_in_quietly(&mut self, mut spot: Spot, history: bool) {
-        if self.view.history_on && history {
+        // A skimmer feed sends many a second, too many to keep for months.
+        if self.view.history_on && history && spot.source != SpotSource::Rbn {
             self.heard.push(Heard {
                 source: source_name(spot.source).into(),
                 reporter: spot.spotter.clone(),
@@ -564,6 +571,8 @@ impl Bus {
         spot.home = self.homes.as_ref().and_then(|homes| home_of(&spot, homes));
         if !self.spots.close(&spot) {
             self.spots.ingest(spot, &self.hunted);
+            // It must not push out what the other sources say.
+            self.spots.keep_latest_only(SpotSource::Rbn, MAX_SKIMMED);
             self.spots.keep_latest(MAX_SPOTS);
         }
     }
@@ -743,20 +752,34 @@ impl Bus {
         }
     }
 
-    pub fn cluster_status(&mut self, label: Option<String>, session: u32) {
-        self.view.cluster_session = session;
-        self.view.cluster = label;
-        if self.view.cluster.is_none() {
-            self.remove_feed(SpotSource::TelnetDxCluster);
+    /// What is connected now. Spots of a kind that is gone go too.
+    pub fn clusters_now(&mut self, links: Vec<LinkRow>) {
+        let had = std::mem::replace(&mut self.view.clusters, links);
+        let to = self.view.clusters.iter().find(|link| link.posts);
+        self.view.cluster_session = to.map_or(0, |link| link.session);
+        self.view.cluster = to.map(|link| link.label.clone());
+        for kind in [Kind::Cluster, Kind::Rbn] {
+            let any = |links: &[LinkRow]| links.iter().any(|link| link.kind == kind);
+            if any(&had) && !any(&self.view.clusters) {
+                self.remove_feed(kind.source());
+            }
         }
     }
 
-    pub fn cluster_spot(&mut self, spot: Spot, now: i64) -> bool {
-        if self.view.cluster.is_none() || now - spot.spotted_at_ms > SPOT_WINDOW_MS {
-            return false;
+    pub fn cluster_spots(&mut self, spots: Vec<Spot>, now: i64) -> bool {
+        let mut any = false;
+        for spot in spots {
+            let on = |link: &LinkRow| link.kind.source() == spot.source;
+            let fresh = now - spot.spotted_at_ms <= SPOT_WINDOW_MS;
+            if fresh && self.view.clusters.iter().any(on) {
+                self.take_in_quietly(spot, true);
+                any = true;
+            }
         }
-        self.take_in(spot, now);
-        true
+        if any {
+            self.refresh_spots(now);
+        }
+        any
     }
 
     pub fn set_parks(&mut self, on: bool) {

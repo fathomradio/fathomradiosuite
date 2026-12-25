@@ -1,12 +1,13 @@
-//! One operator-opened, callsign-only DX cluster session. No reconnect or post queue.
+//! Operator-opened, callsign-only DX cluster and skimmer sessions. No reconnect or
+//! post queue.
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use fathomlogger_core::{Activation, Band, Callsign, Mode, UtcTime};
 use fathomlogger_spots::{Spot, SpotSource};
+use serde::{Deserialize, Serialize};
 
 use crate::{bus::Bus, desk};
 
@@ -84,24 +85,105 @@ fn command(call: &str, hz: u64, note: &str) -> Result<String, String> {
     ))
 }
 
-#[derive(Default)]
-pub struct Cluster {
-    session: AtomicU32,
-    socket: Arc<Mutex<Option<Arc<TcpStream>>>>,
+/// What a connection gives.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// Spots from people. It also takes the operator's own.
+    #[default]
+    Cluster,
+    /// Spots from CW and digital skimmers, such as the Reverse Beacon Network.
+    /// Nothing is ever sent there but the login.
+    Rbn,
 }
+
+impl Kind {
+    pub fn source(self) -> SpotSource {
+        match self {
+            Self::Cluster => SpotSource::TelnetDxCluster,
+            Self::Rbn => SpotSource::Rbn,
+        }
+    }
+}
+
+/// One connection, for the window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkRow {
+    pub session: u32,
+    /// `N0CALL @ cluster.example:7300`
+    pub label: String,
+    pub kind: Kind,
+    /// The operator's spots go here.
+    pub posts: bool,
+}
+
+struct Link {
+    row: LinkRow,
+    endpoint: String,
+    socket: Arc<TcpStream>,
+}
+
+/// More would only repeat the same spots.
+const MOST_LINKS: usize = 6;
+/// Spots are shown together this often. A skimmer feed sends many a second.
+const TOGETHER: Duration = Duration::from_millis(400);
+const MOST_TOGETHER: usize = 500;
+
+#[derive(Default)]
+struct Links {
+    last: u32,
+    open: Vec<Link>,
+}
+
+impl Links {
+    fn has(&self, session: u32) -> bool {
+        self.open.iter().any(|link| link.row.session == session)
+    }
+
+    /// Keep one cluster for the operator's own spots, while there is one.
+    fn settle(&mut self) {
+        if !self.open.iter().any(|link| link.row.posts) {
+            let first = self.open.iter_mut().find(|l| l.row.kind == Kind::Cluster);
+            if let Some(link) = first {
+                link.row.posts = true;
+            }
+        }
+    }
+
+    fn rows(&self) -> Vec<LinkRow> {
+        self.open.iter().map(|link| link.row.clone()).collect()
+    }
+}
+
+#[derive(Default)]
+pub struct Cluster(Arc<Mutex<Links>>);
 
 impl Cluster {
     pub fn connect(
         &self,
         endpoint: &str,
         login: &str,
+        kind: Kind,
         bus: Arc<Mutex<Bus>>,
         show: impl Fn(&mut Bus) + Send + 'static,
     ) -> Result<(), String> {
         crate::net::allowed()?;
         let login = Callsign::parse(login).map_err(|e| e.to_string())?;
+        let endpoint = endpoint.trim().to_ascii_lowercase();
+        let room = |links: &Links| {
+            if links.open.iter().any(|link| link.endpoint == endpoint) {
+                return Err(format!("{endpoint} is connected already"));
+            }
+            if links.open.len() >= MOST_LINKS {
+                return Err(format!(
+                    "At most {MOST_LINKS} connections. Disconnect one first"
+                ));
+            }
+            Ok(())
+        };
+        room(&self.0.lock().unwrap())?;
         let address = endpoint
-            .trim()
             .to_socket_addrs()
             .map_err(|e| e.to_string())?
             .next()
@@ -111,66 +193,121 @@ impl Cluster {
         stream
             .set_write_timeout(Some(Duration::from_secs(2)))
             .map_err(|e| e.to_string())?;
-        let mut current = self.socket.lock().unwrap();
-        if current.is_some() {
-            return Err("Disconnect the current cluster first".into());
-        }
+        let mut links = self.0.lock().unwrap();
+        room(&links)?;
         // It may have been switched while the connection was made.
         crate::net::allowed()?;
         write!(stream, "{login}\r\n").map_err(|e| e.to_string())?;
         let socket = Arc::new(stream);
-        *current = Some(socket.clone());
-        let label = format!("{login} @ {}", endpoint.trim());
+        links.last += 1;
+        let session = links.last;
+        links.open.push(Link {
+            row: LinkRow {
+                session,
+                label: format!("{login} @ {endpoint}"),
+                kind,
+                posts: false,
+            },
+            endpoint,
+            socket: socket.clone(),
+        });
+        links.settle();
         {
             let mut b = bus.lock().unwrap();
-            b.cluster_status(
-                Some(label),
-                self.session.fetch_add(1, Ordering::Relaxed) + 1,
-            );
+            b.clusters_now(links.rows());
             show(&mut b);
         }
-        // The reader belongs to this connection only. A late EOF must not
-        // clear a replacement session.
-        let active = self.socket.clone();
+        drop(links);
+
+        let (tell, spots) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = read_spots(&*socket, |spot| {
-                let current = active.lock().unwrap();
-                if !current.as_ref().is_some_and(|s| Arc::ptr_eq(s, &socket)) {
+            let _ = read_spots(&*socket, |mut spot| {
+                spot.source = kind.source();
+                let _ = tell.send(spot);
+            });
+        });
+        // It ends with the reader. A late spot must not outlive its
+        // connection, so the session is looked up each time.
+        let all = self.0.clone();
+        std::thread::spawn(move || {
+            while let Ok(first) = spots.recv() {
+                let until = Instant::now() + TOGETHER;
+                let mut batch = vec![first];
+                while batch.len() < MOST_TOGETHER {
+                    let left = until.saturating_duration_since(Instant::now());
+                    match spots.recv_timeout(left) {
+                        Ok(spot) => batch.push(spot),
+                        Err(_) => break,
+                    }
+                }
+                let links = all.lock().unwrap();
+                if !links.has(session) {
                     return;
                 }
                 let mut b = bus.lock().unwrap();
-                if b.cluster_spot(spot, desk::now_ms()) {
+                if b.cluster_spots(batch, desk::now_ms()) {
                     show(&mut b);
                 }
-            });
-            let mut current = active.lock().unwrap();
-            if current.as_ref().is_some_and(|s| Arc::ptr_eq(s, &socket)) {
-                *current = None;
+            }
+            let mut links = all.lock().unwrap();
+            if links.has(session) {
+                links.open.retain(|link| link.row.session != session);
+                links.settle();
                 let mut b = bus.lock().unwrap();
-                b.cluster_status(None, 0);
+                b.clusters_now(links.rows());
                 show(&mut b);
             }
         });
         Ok(())
     }
 
-    pub fn disconnect(&self, bus: &Mutex<Bus>, show: impl Fn(&Bus)) {
-        let mut current = self.socket.lock().unwrap();
-        if let Some(socket) = current.take() {
-            let mut b = bus.lock().unwrap();
-            b.cluster_status(None, 0);
-            show(&b);
-            let _ = socket.shutdown(Shutdown::Both);
+    /// End one connection, or every one.
+    pub fn disconnect(&self, session: Option<u32>, bus: &Mutex<Bus>, show: impl Fn(&Bus)) {
+        let mut links = self.0.lock().unwrap();
+        let ends = |link: &Link| session.is_none_or(|s| s == link.row.session);
+        if !links.open.iter().any(ends) {
+            return;
         }
+        for link in links.open.iter().filter(|link| ends(link)) {
+            let _ = link.socket.shutdown(Shutdown::Both);
+        }
+        links.open.retain(|link| !ends(link));
+        links.settle();
+        let mut b = bus.lock().unwrap();
+        b.clusters_now(links.rows());
+        show(&b);
+    }
+
+    /// Send the operator's spots to this cluster from now on.
+    pub fn post_to(
+        &self,
+        session: u32,
+        bus: &Mutex<Bus>,
+        show: impl Fn(&Bus),
+    ) -> Result<(), String> {
+        let mut links = self.0.lock().unwrap();
+        let takes = |link: &Link| link.row.session == session && link.row.kind == Kind::Cluster;
+        if !links.open.iter().any(takes) {
+            return Err("That cluster is not connected".into());
+        }
+        for link in &mut links.open {
+            link.row.posts = link.row.session == session;
+        }
+        let mut b = bus.lock().unwrap();
+        b.clusters_now(links.rows());
+        show(&b);
+        Ok(())
     }
 
     pub fn post(&self, session: u32, call: &str, hz: u64, note: &str) -> Result<(), String> {
         let line = command(call, hz, note)?;
-        let current = self.socket.lock().unwrap();
-        if session != self.session.load(Ordering::Relaxed) {
+        let links = self.0.lock().unwrap();
+        let link = links.open.iter().find(|link| link.row.posts);
+        let link = link.ok_or("Cluster disconnected")?;
+        if session != link.row.session {
             return Err("The cluster session changed. Review the spot again.".into());
         }
-        let mut socket = current.as_deref().ok_or("Cluster disconnected")?;
+        let mut socket = &*link.socket;
         socket.write_all(line.as_bytes()).map_err(|e| {
             let _ = socket.shutdown(Shutdown::Both);
             e.to_string()
@@ -200,7 +337,6 @@ fn read_spots(input: impl Read, mut receive: impl FnMut(Spot)) -> io::Result<()>
 mod tests {
     use super::*;
     use std::net::TcpListener;
-    use std::sync::mpsc;
 
     #[test]
     fn public_command_is_one_line_and_preserves_hertz() {
@@ -246,6 +382,7 @@ mod tests {
             .connect(
                 &listener.local_addr().unwrap().to_string(),
                 "N0CALL",
+                Kind::Cluster,
                 bus.clone(),
                 move |b| {
                     tx.send(b.view().clone()).unwrap();
@@ -283,5 +420,92 @@ mod tests {
         drop(reader);
         assert!(next().cluster.is_none());
         assert!(cluster.post(1, "K1ABC", 7_024_000, "").is_err());
+    }
+    /// Something that answers as a cluster, and what it was sent.
+    struct Far(BufReader<TcpStream>);
+
+    impl Far {
+        fn new(listener: &TcpListener) -> Self {
+            let (socket, _) = listener.accept().unwrap();
+            let time = Some(Duration::from_secs(3));
+            socket.set_read_timeout(time).unwrap();
+            let mut far = Self(BufReader::new(socket));
+            assert_eq!(far.line(), "N0CALL\r\n");
+            far
+        }
+
+        fn line(&mut self) -> String {
+            let mut line = String::new();
+            self.0.read_line(&mut line).unwrap();
+            line
+        }
+
+        fn say(&mut self, reporter: &str, call: &str) {
+            let minute = desk::now_ms().rem_euclid(86_400_000) / 60_000;
+            let (h, m) = (minute / 60, minute % 60);
+            let line = format!("DX de {reporter}: 7024 {call} CW 20 dB {h:02}{m:02}Z\r\n");
+            self.0.get_mut().write_all(line.as_bytes()).unwrap();
+        }
+    }
+
+    #[test]
+    fn several_clusters_and_a_skimmer_feed_share_one_list() {
+        let bus = Arc::new(Mutex::new(Bus::new(false)));
+        let cluster = Cluster::default();
+        let listeners: Vec<_> = (0..3)
+            .map(|_| TcpListener::bind("127.0.0.1:0").unwrap())
+            .collect();
+        let at = |n: usize| listeners[n].local_addr().unwrap().to_string();
+        let join = |n: usize, kind| cluster.connect(&at(n), "N0CALL", kind, bus.clone(), |_| {});
+        let view = || bus.lock().unwrap().view().clone();
+        let wait = |what: &str, done: &dyn Fn() -> bool| {
+            let end = Instant::now() + Duration::from_secs(5);
+            while !done() {
+                assert!(Instant::now() < end, "{what}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+
+        // Nothing can be sent while only skimmers are connected.
+        join(0, Kind::Rbn).unwrap();
+        let mut rbn = Far::new(&listeners[0]);
+        assert_eq!((view().cluster, view().clusters.len()), (None, 1));
+        assert!(cluster.post(1, "K1ABC", 7_024_000, "").is_err());
+        assert!(cluster.post_to(1, &bus, |_| {}).is_err());
+        join(1, Kind::Cluster).unwrap();
+        join(2, Kind::Cluster).unwrap();
+        assert!(join(2, Kind::Cluster).unwrap_err().contains("already"));
+        let (mut first, mut second) = (Far::new(&listeners[1]), Far::new(&listeners[2]));
+
+        rbn.say("W1AMXY-#", "K1ABC");
+        first.say("K1ABD", "K1ABC");
+        second.say("K1AMXT", "K1AMXR");
+        let sources = |call: &str| {
+            let rows = view().spots;
+            let row = rows.into_iter().find(|row| row.call == call);
+            row.map(|row| row.sources).unwrap_or_default()
+        };
+        wait("both sources", &|| sources("K1ABC") == ["cluster", "rbn"]);
+        wait("the other cluster", &|| sources("K1AMXR") == ["cluster"]);
+
+        // Spots go to one of them, and the operator chooses which.
+        let session = view().cluster_session;
+        cluster.post(session, "K1ABC", 7_024_000, "").unwrap();
+        assert_eq!(first.line(), "DX 7024.000 K1ABC\r\n");
+        cluster.post_to(session + 1, &bus, |_| {}).unwrap();
+        assert!(cluster.post(session, "K1ABC", 7_024_000, "").is_err());
+        cluster.post(session + 1, "K1ABC", 7_024_000, "").unwrap();
+        assert_eq!(second.line(), "DX 7024.000 K1ABC\r\n");
+
+        // Another takes over when it ends. The skimmer's spots stay.
+        drop(second);
+        wait("the other one", &|| view().cluster_session == session);
+        cluster.disconnect(Some(session), &bus, |_| {});
+        assert_eq!((view().cluster, view().clusters.len()), (None, 1));
+        assert!(!sources("K1ABC").contains(&"cluster".to_string()));
+        rbn.say("W1AMXY-#", "K1ABD");
+        wait("the skimmer goes on", &|| sources("K1ABD") == ["rbn"]);
+        cluster.disconnect(None, &bus, |_| {});
+        assert!(view().clusters.is_empty() && view().spots.is_empty());
     }
 }

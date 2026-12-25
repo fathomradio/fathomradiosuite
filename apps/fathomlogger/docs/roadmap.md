@@ -106,7 +106,7 @@ The Contest dialog starts a session by `CONTEST_ID`, points per contact, a multi
 
 Listeners, still off until enabled, feeding `Aggregator`.
 
-- Telnet DX cluster. Built for one connection. Several at once are in [#221](https://github.com/fathomradio/fathomlogger/issues/221).
+- Telnet DX cluster. Several clusters and the Reverse Beacon Network at once.
 - RBN. Not built, in [#221](https://github.com/fathomradio/fathomlogger/issues/221).
 - POTA activity API. The SOTA feed is left out, because its terms do not allow it (2026-12-24).
 - PSK Reporter.

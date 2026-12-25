@@ -104,6 +104,7 @@ export type From = (typeof FROM)[number][0]
 export const FEEDS = [
   ["", "Every feed"],
   ["cluster", "Cluster"],
+  ["rbn", "RBN"],
   ["suite", "Suite apps"],
   ["pota", "Park site"],
 ] as const

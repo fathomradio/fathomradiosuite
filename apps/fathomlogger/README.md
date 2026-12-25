@@ -20,7 +20,7 @@ This repository contains the logbook engine, CLI and desktop window. See [docs/r
 - Scores a contest in memory: by default a dupe is the same call, band, and mode, with multipliers by DXCC entity, state, or grid. ARRL Field Day, Winter Field Day, the North American QSO Parties, CQ World Wide and CQ WPX are built in: choose one and it fills in the dates, checks the exchange and scores by its rules. A [contest definition](docs/contest-definitions.md) file adds points by mode group, county and exchange multipliers counted per band or mode, other dupe rules, and rovers.
 - Tracks DXCC, WAS, VUCC, WAZ, IOTA, and POTA activator and hunter credits.
 - Classifies POTA (activator, hunter, park-to-park, two-fer / N-fer) and SOTA (activator, chaser, summit-to-summit).
-- Merges spots from one telnet cluster, the POTA site and the Fathom apps on this computer, marks needed entities, and builds a one-click QSY. There is no feed from the Reverse Beacon Network or for SOTA yet.
+- Merges spots from several telnet clusters, the Reverse Beacon Network, the POTA site and the Fathom apps on this computer, marks needed entities, and builds a one-click QSY. There is no feed for SOTA.
 - Queues sync work with backoff, a lease so a dead worker is retried, and a conflict hold that does not retry itself.
 - Shares rig state on a local bus and decodes WSJT-X UDP schema 2 and 3, including Logged ADIF.
 
@@ -909,13 +909,22 @@ Open **Counting every contact** in Awards to count only those made with one stat
 call, from one grid or since a UTC time. It also decides which spots are needed.
 What is left out is listed with the reason. The log itself does not change.
 
-## DX cluster
+## DX clusters and the Reverse Beacon Network
 
 In the desktop window, open Settings → Spots, enter a trusted cluster's
 `host:port` and your callsign, and choose **Connect**. The connection sends
 your callsign in plain text. Use a callsign-only server that accepts a queued
 login and line-oriented `DX de` reports. Passwords and Telnet option negotiation
 are unsupported. Disconnect in Settings. The app never reconnects automatically.
+
+Up to six connections can be open at once, and their spots share one list. A station that
+several of them report is one row that names every source. Your own spots go to one cluster,
+the first unless you choose **Send my spots here** on another.
+
+For the Reverse Beacon Network, choose **Reverse Beacon Network or another skimmer feed** and
+enter the address its site gives. Nothing but your call is ever sent there. Skimmers report
+many stations a second, so the list keeps the newest 200 that only they report, and heard
+stations does not store them. Rules, filters and alerts can treat **RBN** as a feed of its own.
 
 Filter reports by band and mode, or clear the list. To report a station, enter
 its call and frequency on the entry line and choose **Post spot…**. Review the

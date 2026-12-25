@@ -70,7 +70,7 @@ pub fn bus(view: &BusView) {
         Some(_) => (true, "answers"),
     };
     part(level(good), "radio", radio);
-    let cluster = if view.cluster.is_some() {
+    let cluster = if !view.clusters.is_empty() {
         "connected"
     } else {
         "not connected"

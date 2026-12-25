@@ -9,7 +9,7 @@ import type { LogLines, RadioChoices, StationIdentity, UpdateView } from "@fatho
 import type { Clip, Play, VoiceEdit, VoiceMessage, VoiceProfile, VoiceView } from "./voice.ts"
 import type { Counted } from "./counted.ts"
 import type { AppFacts } from "./support.ts"
-import type { BusView, Decode, SpotRow } from "./bus.ts"
+import type { BusView, ClusterLink, Decode, SpotRow } from "./bus.ts"
 import type { LogColumn, Sort } from "./sorting.ts"
 import type { ScriptView } from "./roster.ts"
 import type { ModeGroup } from "./bus.ts"
@@ -1046,8 +1046,10 @@ export interface Backend {
   /** What the daily question brought. */
   onUpdates(show: (view: UpdateView) => void): Promise<() => void>
   /** Show spots from the bus, or stop. Off by default. */
-  connectCluster(endpoint: string, login: string): Promise<void>
-  disconnectCluster(): Promise<void>
+  connectCluster(endpoint: string, login: string, kind: ClusterLink["kind"]): Promise<void>
+  disconnectCluster(session: number): Promise<void>
+  /** Send the operator's own spots there from now on. */
+  postToCluster(session: number): Promise<void>
   postSpot(session: number, call: string, freqHz: number, note: string): Promise<void>
   clearSpots(): Promise<void>
   setBusSpots(on: boolean): Promise<void>
@@ -1377,8 +1379,9 @@ async function tauriBackend(): Promise<Backend> {
     onUpdates: (show) => listen<UpdateView>("updates", (e) => show(e.payload)),
     onOffline: (handler) => listen<boolean>("offline", (e) => handler(e.payload)),
     onLogged: (handler) => listen<string>("logged", (e) => handler(e.payload)),
-    connectCluster: (endpoint, login) => invoke("connect_cluster", { endpoint, login }),
-    disconnectCluster: () => invoke("disconnect_cluster"),
+    connectCluster: (endpoint, login, kind) => invoke("connect_cluster", { endpoint, login, kind }),
+    disconnectCluster: (session) => invoke("disconnect_cluster", { session }),
+    postToCluster: (session) => invoke("post_to_cluster", { session }),
     postSpot: (session, call, freqHz, note) => invoke("post_spot", { session, call, freqHz, note }),
     clearSpots: () => invoke("clear_spots"),
     dropDraft: (id) => invoke("drop_draft", { id }),

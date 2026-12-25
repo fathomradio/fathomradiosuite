@@ -149,6 +149,23 @@ impl Aggregator {
         }
     }
 
+    /// The same for the rows that only one source has.
+    pub fn keep_latest_only(&mut self, source: SpotSource, limit: usize) {
+        let alone = |row: &AggregatedSpot| row.sources.len() == 1 && row.sources.contains(&source);
+        let mut times: Vec<i64> = self.spots.iter().filter(|r| alone(r)).map(at).collect();
+        if times.len() <= limit {
+            return;
+        }
+        times.sort_unstable();
+        let mut extra = times.len() - limit;
+        let oldest_kept = times[extra];
+        self.spots.retain(|row| {
+            let goes = extra > 0 && alone(row) && at(row) <= oldest_kept;
+            extra -= usize::from(goes);
+            !goes
+        });
+    }
+
     /// Take in a report. An activator is at one place at a time, so a report
     /// that names a park or summit replaces the same call's older activation
     /// on another frequency.
@@ -258,6 +275,10 @@ fn same_channel(left: &Spot, right: &Spot) -> bool {
         && freq_close(left.freq_hz, right.freq_hz, DIGITAL_CHANNEL_HZ)
 }
 
+fn at(row: &AggregatedSpot) -> i64 {
+    row.spot.spotted_at_ms
+}
+
 fn freq_close(left: u64, right: u64, tolerance: u64) -> bool {
     left.abs_diff(right) <= tolerance
 }
@@ -288,6 +309,28 @@ mod tests {
             iota: None,
             activations: Activation::in_comment("US-9998"),
         }
+    }
+
+    #[test]
+    fn a_busy_feed_keeps_to_its_own_room() {
+        let mut agg = Aggregator::new(600_000, 1_000);
+        let nothing = Hunted::default();
+        let calls = ["K1ABC", "K1ABD", "W1AMXY", "K1AMXT"];
+        let at = |source, n: usize, ms| Spot {
+            call: Callsign::parse(calls[n]).unwrap(),
+            ..spot(source, 14_000_000 + 10_000 * n as u64, ms)
+        };
+        agg.ingest(at(SpotSource::TelnetDxCluster, 0, 1), &nothing);
+        for n in 1..4 {
+            agg.ingest(at(SpotSource::Rbn, n, 10 * n as i64), &nothing);
+        }
+        // Another source has it too, so it is not only the feed's.
+        agg.ingest(at(SpotSource::TelnetDxCluster, 1, 5), &nothing);
+        agg.keep_latest_only(SpotSource::Rbn, 1);
+        let left: Vec<&str> = agg.spots().iter().map(|r| r.spot.call.as_str()).collect();
+        assert_eq!(left, ["K1ABC", "K1ABD", "K1AMXT"]);
+        agg.keep_latest_only(SpotSource::Rbn, 1);
+        assert_eq!(agg.spots().len(), 3);
     }
 
     fn wants(needs: &[Need], kind: NeedKind) -> bool {

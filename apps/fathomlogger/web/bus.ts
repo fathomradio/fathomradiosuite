@@ -96,6 +96,9 @@ export type SpotRow = {
   activations: Activation[]
 }
 
+/** One connection. `posts` is where the operator's own spots go. */
+export type ClusterLink = { session: number; label: string; kind: "cluster" | "rbn"; posts: boolean }
+
 export type BusView = {
   connected: boolean
   peers: string[]
@@ -112,7 +115,10 @@ export type BusView = {
   /** The station can fill in a decoder program (API 1.12). */
   fills?: boolean
   clusterSession: number
+  /** The cluster that the operator's own spots go to. */
   cluster: string | null
+  /** Every cluster and skimmer feed that is connected. */
+  clusters?: ClusterLink[]
   spotsOn: boolean
   decoders?: Decoder[]
   /** Stations at parks come from the park site. */

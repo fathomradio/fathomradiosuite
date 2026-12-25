@@ -154,6 +154,7 @@ pub struct OwnHunt {
 #[serde(rename_all = "lowercase")]
 pub enum Feed {
     Cluster,
+    Rbn,
     Suite,
 }
 
@@ -161,6 +162,7 @@ impl Feed {
     fn has(self, source: SpotSource) -> bool {
         match self {
             Self::Cluster => source == SpotSource::TelnetDxCluster,
+            Self::Rbn => source == SpotSource::Rbn,
             Self::Suite => source == SpotSource::Suite,
         }
     }

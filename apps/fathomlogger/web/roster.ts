@@ -14,14 +14,14 @@ export type ScriptView = AlertFeeds & {
 export const NO_SCRIPT: ScriptView = { path: null, on: false, cluster: true, suite: true, parks: true, runs: [] }
 
 /** The feeds a spot came from. */
-export const feedsOf = (sources: string[]): AlertFeeds => ({ cluster: sources.includes("cluster"), suite: sources.includes("suite"), parks: sources.includes("pota") })
+export const feedsOf = (sources: string[]): AlertFeeds => ({ cluster: sources.includes("cluster") || sources.includes("rbn"), suite: sources.includes("suite"), parks: sources.includes("pota") })
 
 const mayUse = (view: AlertFeeds, sources: string[]) => {
   const from = feedsOf(sources)
   return ALERT_FEEDS.some(([feed]) => view[feed] && from[feed])
 }
 
-export const ALERT_FEEDS = [["cluster", "From the cluster"], ["suite", "From suite apps"], ["parks", "From the park site"]] as const
+export const ALERT_FEEDS = [["cluster", "From clusters and RBN"], ["suite", "From suite apps"], ["parks", "From the park site"]] as const
 
 type Due = { call: string; band: string; mode: string; kind: string; why: string }
 

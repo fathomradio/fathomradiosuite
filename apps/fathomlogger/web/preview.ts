@@ -995,6 +995,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     recentDecodes: async () => (bus.spotsOn ? bus.spots.flatMap((s) => (s.decode ? [s.decode] : [])) : []),
     async connectCluster() { throw Error("Clusters require the desktop app") },
     async disconnectCluster() {},
+    async postToCluster() {},
     async postSpot() { throw Error("The preview sends nothing") },
     async clearSpots() {
       bus = { ...bus, spots: [] }
