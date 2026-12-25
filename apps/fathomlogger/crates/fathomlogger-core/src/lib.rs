@@ -88,8 +88,8 @@ pub use search::{
     county_form, county_key, search_tokens, ContactFilter, HistoryQuery, PLACE_FILTERS,
 };
 pub use shift::{
-    is_shift_field, position_name, Shift, CORRECTED_BY_FIELD, ENTERED_BY_FIELD, POSITION_FIELD,
-    TRANSMITTER_FIELD,
+    is_shift_field, position_name, Shift, CORRECTED_BY_FIELD, ENTERED_BY_FIELD, LEFT_OUT_FIELD,
+    POSITION_FIELD, TRANSMITTER_FIELD,
 };
 pub use station::{ProfileEdit, ProfilePlace, StationProfile};
 pub use store::{refused, spawn_logbook, LogbookHandle, LogbookStore, MemoryLogbook};

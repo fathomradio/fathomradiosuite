@@ -158,7 +158,7 @@ function previewConflicts(): Conflict[] {
 
 export function previewBackend(now: () => Date = () => new Date()): Backend {
   let script: ScriptView = NO_SCRIPT
-  type Stored = Row & { station: string; operator: string; at: number; contest: string | null; name: string; grid: string; state: string; mhzRx?: string; propagation?: string; myGrid?: string; power?: string; myAntenna?: string; myRig?: string } & Partial<Pick<ContactEdit, "timeOff" | "qth" | "county" | "cqZone" | "ituZone" | "iota" | "stationCall" | "operator" | "myName" | "myCity" | "myState" | "myCounty" | "myCqZone" | "myItuZone" | "myIota">>
+  type Stored = Row & { station: string; operator: string; at: number; contest: string | null; name: string; grid: string; state: string; mhzRx?: string; propagation?: string; myGrid?: string; power?: string; myAntenna?: string; myRig?: string } & Partial<Pick<ContactEdit, "timeOff" | "qth" | "county" | "cqZone" | "ituZone" | "iota" | "stationCall" | "operator" | "myName" | "myCity" | "myState" | "myCounty" | "myCqZone" | "myItuZone" | "myIota" | "leftOut">>
   const rows: Stored[] = []
   /** Deleted contacts, most recently deleted first. */
   const deleted: Stored[] = []
@@ -211,6 +211,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     myCqZone: r.myCqZone ?? "",
     myItuZone: r.myItuZone ?? "",
     myIota: r.myIota ?? "",
+    leftOut: r.leftOut ?? false,
   })
   const stored = (id: number) => {
     const r = rows.find((x) => x.id === id)
@@ -615,7 +616,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return sortRows(rows.filter((r) => finds(query, r)).map(plain), sort, logValue).slice(0, limit)
     },
     async contact(id) {
-      return { id, edit: editOf(stored(id)), history: history.get(id) ?? [] }
+      return { id, edit: editOf(stored(id)), contest: stored(id).contest, history: history.get(id) ?? [] }
     },
     async editContact(id, edit) {
       const r = stored(id)
@@ -654,6 +655,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         myAntenna: edit.myAntenna.trim(),
         myRig: edit.myRig.trim(),
         comment: edit.comment.trim(),
+        leftOut: edit.leftOut,
       }
       const before = editOf(r)
       const after = editOf(next)

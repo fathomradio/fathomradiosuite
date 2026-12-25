@@ -14,6 +14,7 @@ use crate::mode::Mode;
 use crate::qso::Qso;
 use crate::refs::iota_ok;
 use crate::satellite::{downlink_hz, satellite_name};
+use crate::shift::LEFT_OUT_FIELD;
 use crate::time::{UtcDate, UtcTime};
 
 /// The editable values of a contact, as text. Empty clears a value.
@@ -70,6 +71,8 @@ pub struct ContactEdit {
     pub my_cq_zone: String,
     pub my_itu_zone: String,
     pub my_iota: String,
+    /// Left out of its contest by the entrant.
+    pub left_out: bool,
 }
 
 /// The ADIF propagation modes.
@@ -230,6 +233,7 @@ impl ContactEdit {
             my_cq_zone: field("MY_CQ_ZONE"),
             my_itu_zone: field("MY_ITU_ZONE"),
             my_iota: field("MY_IOTA"),
+            left_out: qso.adif_value(LEFT_OUT_FIELD) == Some("Y"),
         }
     }
 
@@ -446,6 +450,9 @@ impl ContactEdit {
                     .and_then(|z| z.parse().ok());
             }
         }
+        if self.left_out != shown.left_out {
+            qso.set_adif_value(LEFT_OUT_FIELD, self.left_out.then_some("Y"));
+        }
         if self.iota.trim() != shown.iota {
             qso.iota = text(&self.iota)
                 .map(|raw| checked(Kind::Iota, &raw))
@@ -530,6 +537,19 @@ mod tests {
             .into_iter()
             .find(|f| f.name == name)
             .map(|f| f.value)
+    }
+
+    #[test]
+    fn a_contact_can_be_left_out_of_its_contest_and_put_back() {
+        let stored = stored();
+        let mut form = ContactEdit::from_qso(&stored);
+        form.left_out = true;
+        let out = form.apply(&stored).unwrap();
+        assert_eq!(out.adif_value(LEFT_OUT_FIELD), Some("Y"));
+        let mut form = ContactEdit::from_qso(&out);
+        assert!(form.left_out);
+        form.left_out = false;
+        assert_eq!(form.apply(&out).unwrap(), stored);
     }
 
     #[test]

@@ -17,6 +17,10 @@ pub const CORRECTED_BY_FIELD: &str = "APP_FATHOMLOGGER_CORRECTED_BY";
 /// multiplier station give the run station 0.
 pub const TRANSMITTER_FIELD: &str = "APP_FATHOMLOGGER_TRANSMITTER";
 
+/// `Y` on a contact the entrant leaves out of the contest. It stays in the log
+/// and in Cabrillo, as an `X-QSO` line, and brings no points.
+pub const LEFT_OUT_FIELD: &str = "APP_FATHOMLOGGER_XQSO";
+
 const LONGEST_POSITION: usize = 16;
 
 /// One person's time in the seat.
@@ -41,6 +45,7 @@ pub fn is_shift_field(name: &str) -> bool {
         ENTERED_BY_FIELD,
         CORRECTED_BY_FIELD,
         TRANSMITTER_FIELD,
+        LEFT_OUT_FIELD,
     ]
     .iter()
     .any(|f| f.eq_ignore_ascii_case(name))

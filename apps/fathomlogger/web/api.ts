@@ -251,6 +251,8 @@ export type ContactEdit = {
   myCqZone: string
   myItuZone: string
   myIota: string
+  /** Left out of its contest, an X-QSO line in Cabrillo. */
+  leftOut: boolean
 }
 
 export type ChangeKind = "edit" | "delete" | "restore"
@@ -258,7 +260,7 @@ export type ChangeKind = "edit" | "delete" | "restore"
 /** One recorded change. `changes` reads `COMMENT: a → b`, one per ADIF field. */
 export type HistoryRow = { revision: number; kind: ChangeKind; at: string; changes: string[] }
 
-export type ContactView = { id: number; edit: ContactEdit; history: HistoryRow[] }
+export type ContactView = { id: number; edit: ContactEdit; contest?: string | null; history: HistoryRow[] }
 
 export type Edited = { kind: "saved"; row: Row } | { kind: "unchanged" } | { kind: "refused"; problem: Problem }
 

@@ -3,7 +3,7 @@
 
 import type { BulkFix, ContactEdit, Corrected, Edited, ProfileEdit, Row } from "./api.ts"
 
-type Fields = readonly (readonly [keyof ContactEdit, string])[]
+type Fields = readonly (readonly [Exclude<keyof ContactEdit, "leftOut">, string])[]
 
 /** The form's tabs, with their fields in the order Tab visits them. */
 export const CONTACT_TABS: readonly { label: string; fields: Fields }[] = [

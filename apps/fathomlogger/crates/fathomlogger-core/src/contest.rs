@@ -8,7 +8,7 @@ use crate::grid::Grid;
 use crate::mode::Mode;
 use crate::prefix::wpx_prefix;
 use crate::qso::Qso;
-use crate::shift::TRANSMITTER_FIELD;
+use crate::shift::{LEFT_OUT_FIELD, TRANSMITTER_FIELD};
 use crate::time::UtcTime;
 use crate::was::{is_us_state, ALASKA_DXCC, CANADA_DXCC, HAWAII_DXCC, USA_DXCC};
 
@@ -153,6 +153,9 @@ impl ContestRules {
 
     /// Why the contest gives a contact nothing at all, if it does not.
     fn not_counted(&self, qso: &Qso) -> Option<String> {
+        if qso.adif_value(LEFT_OUT_FIELD) == Some("Y") {
+            return Some("you left it out of the contest".into());
+        }
         if let Some(band) = qso.band.map(|b| b.as_adif()) {
             if !self.bands.is_empty() && !self.bands.iter().any(|b| b.eq_ignore_ascii_case(band)) {
                 return Some(format!(
@@ -1672,6 +1675,21 @@ mod tests {
         // One transmitter counts through the whole log.
         let one = ContestSession::new(wpx.rules_for(class("ONE")));
         assert_eq!((one.next_serials(), one.next_serial()), (None, Some(1)));
+    }
+
+    #[test]
+    fn a_contact_left_out_brings_nothing_and_is_no_dupe() {
+        let mut session = ContestSession::new(prefix_contest().rules());
+        let mut out = placed("K1ABC", Band::M20, Mode::Cw, "001", USA);
+        out.set_adif_value(LEFT_OUT_FIELD, Some("Y"));
+        session.log(out);
+        let score = session.score();
+        assert_eq!((score.qsos, score.points, score.not_counted), (0, 0, 1));
+        assert_eq!(session.not_counted(), [0]);
+        let again = placed("K1ABC", Band::M20, Mode::Cw, "002", USA);
+        assert!(session.dupe_of(&again).is_none());
+        assert!(session.log(again).new_multiplier);
+        assert_eq!(session.score().qsos, 1);
     }
 
     #[test]

@@ -654,6 +654,9 @@ Cabrillo section, and each computer chooses the transmitter it logs for. Band-ch
 count for each transmitter, the serial number counts up on each band where the rules say so, and
 the number is written at the end of each Cabrillo line.
 
+To take one contact out of the entry, open it and tick **Leave out of the contest**. It stays
+in the log, brings no points and no dupe, and becomes an `X-QSO` line in the Cabrillo file.
+
 ## Tiles and a small window
 
 **Tiles** shows the spots as small boxes, with the entity as a flag, a name or

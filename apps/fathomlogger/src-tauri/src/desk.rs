@@ -1379,6 +1379,8 @@ impl Row {
 pub struct ContactView {
     pub id: i64,
     pub edit: ContactEdit,
+    /// Its `CONTEST_ID`.
+    pub contest: Option<String>,
     /// Oldest first.
     pub history: Vec<HistoryRow>,
 }
@@ -3258,6 +3260,7 @@ impl Desk {
         Ok(ContactView {
             id,
             edit: ContactEdit::from_qso(&qso),
+            contest: qso.contest_id.clone(),
             history: self.history(id)?,
         })
     }
@@ -6216,6 +6219,24 @@ mod tests {
             .map(|l| &l[l.len() - 1..])
             .collect();
         assert_eq!(ends, ["0", "1", "0"], "{text}");
+
+        // One contact is taken out by hand.
+        let first = desk.search("K1ABC", 5).unwrap()[0].id;
+        let view = desk.contact(first).unwrap();
+        assert_eq!(view.contest.as_deref(), Some("CQ-WPX-CW"));
+        let form = ContactEdit {
+            left_out: true,
+            ..view.edit
+        };
+        assert!(matches!(
+            desk.edit_contact(first, &form),
+            Ok(Edited::Saved { .. })
+        ));
+        let view = desk.contest(&run, at("194900")).unwrap();
+        assert_eq!((view.qsos, view.not_counted), (2, 1));
+        desk.export_cabrillo(&run, &header, &out).unwrap();
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert_eq!(text.matches("\nX-QSO: ").count(), 1, "{text}");
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -6009,6 +6009,12 @@ function ContactPanel({
           </label>
         ))}
       </div>
+      {CONTACT_TABS[tab].label === "Contact" && (view.contest || edit.leftOut) && (
+        <label className="flex items-center gap-2 text-xs text-muted">
+          <input type="checkbox" name="contact-leftOut" checked={edit.leftOut} onChange={(e) => setEdit({ ...edit, leftOut: e.target.checked })} />
+          Leave out of the contest. It stays in the log, brings no points, and is an X-QSO line in Cabrillo
+        </label>
+      )}
       <div className="flex items-center gap-2">
         <Button size="sm" type="submit">
           Save
