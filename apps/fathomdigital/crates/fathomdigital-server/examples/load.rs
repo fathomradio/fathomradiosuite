@@ -64,6 +64,7 @@ fn readings() -> Vec<(String, Reading)> {
         ("ale-2g".into(), Reading::Calls),
         ("funcube".into(), Reading::Telemetry),
         ("sstv".into(), Reading::Pictures),
+        ("hell".into(), Reading::Letters { center_hz: 1_000.0 }),
         (
             "wefax".into(),
             Reading::Fax {

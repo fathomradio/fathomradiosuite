@@ -15,6 +15,7 @@ use fathom_client::StationAt;
 use fathomdigital_core::{ModeEncoder, SampleRate};
 use fathomdigital_modes::ft::{FtEncoder, FtMode};
 use fathomdigital_modes::ft_mode;
+use fathomdigital_modes::hell::HellEncoder;
 use fathomdigital_modes::psk::PskEncoder;
 use fathomdigital_modes::rtty::RttyEncoder;
 use fathomdigital_modes::sstv::SstvMode;
@@ -139,6 +140,7 @@ fn encode(order: &Order, rate: SampleRate) -> Result<Vec<f32>, String> {
         Keyboard::Rtty(config) => Box::new(RttyEncoder::new(config)),
         Keyboard::Psk(config) => Box::new(PskEncoder::new(config)),
         Keyboard::Tones(config) => Box::new(TonesEncoder::new(config)),
+        Keyboard::Hell(config) => Box::new(HellEncoder::new(config)),
     };
     let mut pcm = Vec::new();
     encoder

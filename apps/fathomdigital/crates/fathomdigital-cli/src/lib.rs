@@ -22,6 +22,7 @@ pub mod files;
 pub mod form;
 mod ft;
 mod funcube;
+mod hell;
 pub mod keyboard;
 pub mod listen;
 pub mod macros;

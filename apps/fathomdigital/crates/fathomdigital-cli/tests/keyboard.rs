@@ -249,3 +249,23 @@ fn find_tones_names_and_reads_each_kind() {
     let other = digital(&["decode", GOLDEN, "--reverse", "--find", "psk"]);
     assert_eq!(other.status.code(), Some(1));
 }
+
+#[test]
+fn letters_are_drawn_and_made() {
+    let file = GOLDEN.replace("rtty-45", "hell");
+    let out = digital(&["decode", &file, "--mode", "hell"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let drawn = std::fs::read_to_string(file.replace(".wav", ".txt")).unwrap();
+    // The recording is a little longer than a line.
+    let first = text(&out.stdout).lines().next().unwrap().to_string();
+    assert!(!first.is_empty() && drawn.lines().next().unwrap().starts_with(&first));
+
+    let dir = std::env::temp_dir().join(format!("fathomdigital-hell-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let made = dir.join("hell.wav").to_string_lossy().into_owned();
+    let out = digital(&["encode", &made, "K1ABC de N0CALL", "--mode", "hell"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let out = digital(&["encode", &made, "K", "--mode", "hell", "--reverse"]);
+    assert_eq!(out.status.code(), Some(1));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

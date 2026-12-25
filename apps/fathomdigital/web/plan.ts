@@ -5,7 +5,7 @@ import type { RadioView } from "./api.ts"
 import { bandOf, BANDS, type BandName } from "@fathom/map/pins"
 
 /** What an entry is for. Speeds of one mode share its places. */
-export const PLAN_MODES = { ft8: "FT8", ft4: "FT4", psk: "PSK", rtty: "RTTY", packet: "Packet 1200", hf: "Packet 300", navtex: "NAVTEX" } as const
+export const PLAN_MODES = { ft8: "FT8", ft4: "FT4", psk: "PSK", rtty: "RTTY", tones: "DominoEX, THOR and MFSK", hell: "Feld-Hell", packet: "Packet 1200", hf: "Packet 300", navtex: "NAVTEX" } as const
 export type PlanMode = keyof typeof PLAN_MODES
 
 export type Region = "" | "1" | "2" | "3"
@@ -50,7 +50,8 @@ const slot = (p: Place) => `${p.mode} ${bandOf(p.hz) ?? p.hz} ${p.region}`
 
 /** Which plan entries a mode of the receiver uses. */
 export function planMode(mode: string): PlanMode | undefined {
-  if (mode === "ft8" || mode === "ft4" || mode === "navtex") return mode
+  if (mode === "ft8" || mode === "ft4" || mode === "navtex" || mode === "hell") return mode
+  if (/tones|domino|thor|mfsk/.test(mode)) return "tones"
   if (mode.includes("psk")) return "psk"
   if (mode.includes("rtty")) return "rtty"
   return mode === "packet-1200" ? "packet" : mode === "packet-300" ? "hf" : undefined
@@ -136,7 +137,7 @@ export function placeAt(places: Place[], hz: number): { here: Place | null; go: 
 }
 
 /** What reads the entries of each kind. */
-const READS: Record<PlanMode, string> = { ft8: "ft8", ft4: "ft4", psk: "find_psk", rtty: "find_rtty", packet: "packet-1200", hf: "packet-300", navtex: "navtex" }
+const READS: Record<PlanMode, string> = { ft8: "ft8", ft4: "ft4", psk: "find_psk", rtty: "find_rtty", tones: "find_tones", hell: "hell", packet: "packet-1200", hf: "packet-300", navtex: "navtex" }
 
 /**
  * The mode to read when the radio's dial has come to `hz`. Null away from the

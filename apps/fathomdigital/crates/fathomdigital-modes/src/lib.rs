@@ -18,6 +18,7 @@ mod catalog;
 pub mod freedv;
 pub mod ft;
 pub mod funcube;
+pub mod hell;
 mod ita2;
 pub mod navtex;
 pub mod packet;

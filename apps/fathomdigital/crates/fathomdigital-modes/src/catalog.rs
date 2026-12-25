@@ -426,10 +426,10 @@ const CATALOG: &[ModeInfo] = &[
     m(
         "hell",
         ModeFamily::Keyboard,
-        "Hellschreiber",
-        ModeStatus::Planned,
-        300.0,
-        "Feld-Hell timing; font is original",
+        "Feld-Hell",
+        ModeStatus::InTree,
+        245.0,
+        "Greenman, Hellschreiber Modes, 1998; font is original",
     ),
     m(
         "ifkp",
@@ -796,12 +796,12 @@ fn sitor_id(id: &str) -> Option<&'static str> {
     ["sitor-b", "navtex"].into_iter().find(|known| *known == id)
 }
 
-/// Whether a mode carries text. Pictures, charts, time signals and speech have receivers of
-/// their own.
+/// Whether a mode carries text. Pictures, charts, time signals, speech and
+/// letters that are read by eye have receivers of their own.
 #[must_use]
 pub fn has_text(info: &ModeInfo) -> bool {
     ![ModeFamily::Image, ModeFamily::Voice].contains(&info.family)
-        && !["wwv", "wefax"].contains(&info.id)
+        && !["wwv", "wefax", "hell"].contains(&info.id)
 }
 
 /// Speed of a packet audio row.

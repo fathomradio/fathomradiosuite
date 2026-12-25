@@ -81,7 +81,7 @@ CW is not a row in this catalog. Keyboard Morse and the multi-channel skimmer bo
 | DominoEX | 18 tones, the text is in the steps between them. Variants 4, 5, 8, 11, 16 and 22. From "DominoEX Technical Information" and "DominoEX Varicode Table" 2.0 (Greenman). In tree: `tones`. 44, 88 and micro are not described there | `dominoex-4` … `dominoex-22` |
 | THOR | DominoEX steps with the code and alphabet of MFSK16, from the same pages. In tree: `tones`. They do not have the codes of its second text, so that is not shown | `thor-4` … `thor-22` |
 | MT63 | 64 tones. 500, 1000, and 2000 Hz, long and short interleave | `mt63-500`, `mt63-1000`, `mt63-2000` |
-| Hellschreiber | Feld-Hell timing (122.5 baud). Slow, FM, FSK, Duplo, and PSK Hell are the same family. Original font | `hell` |
+| Feld-Hell | 17.5 columns a second of 14 half dots, on or off, 122.5 baud. From "Hellschreiber Modes - Technical Specifications" (Greenman, 1998). In tree: `hell`, with a font of its own. The multi-tone kinds in the same document are not built. Slow, FM, Duplo and PSK Hell are not described there | `hell` |
 | IFKP, FSQ | Published keyboard modes from the same author as DominoEX and Thor | `ifkp`, `fsq` |
 
 Keyboard transmit macros are planned with these modes. A macro is a saved message. When the operator triggers it, station and contact fields are substituted, including callsign, report, name, grid, and time. A macro runs only on that operator action. Automatic sending and scheduled sending stay out. This is separate from the SSTV card field substitution already listed on the operating checklist.

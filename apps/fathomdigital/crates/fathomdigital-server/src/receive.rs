@@ -20,6 +20,7 @@ use fathomdigital_modes::ft::decode::Depth;
 use fathomdigital_modes::ft::known::Expected;
 use fathomdigital_modes::ft::{FtEncoder, FtMode};
 use fathomdigital_modes::funcube::{made_up, FuncubeEncoder, FuncubeReceiver, Report};
+use fathomdigital_modes::hell::{self, HellConfig, HellEncoder, HellReceiver};
 use fathomdigital_modes::navtex::{self, NavtexReceiver};
 use fathomdigital_modes::packet::audio::PacketDemodulator;
 use fathomdigital_modes::packet::stations::Stations;
@@ -213,6 +214,8 @@ pub enum Reading {
         #[serde(default)]
         dial_hz: Option<u64>,
     },
+    /// Feld-Hell: letters to be read by eye.
+    Letters { center_hz: f64 },
     /// FreeDV digital voice. There is no way to send it.
     Voice {
         /// The sound output to play the speech on. Without one it is silent.
@@ -390,6 +393,12 @@ pub enum Heard {
         off_hz: f64,
         rgb: String,
     },
+    /// Columns of Feld-Hell that came in, oldest first. Each has 28 shades from
+    /// the bottom to the top, 255 the darkest, in base64.
+    Columns {
+        shades: String,
+        at_ms: i64,
+    },
     /// The control signals before a chart are heard.
     ChartWaiting,
     /// A chart begins. `chart` names it.
@@ -545,6 +554,7 @@ enum Reader {
     /// With the newest order.
     Fax(Box<FaxReceiver>, u32),
     Voice(Box<VoiceEar>),
+    Letters(HellReceiver),
 }
 
 /// Hears FreeDV, and plays the speech.
@@ -761,6 +771,14 @@ impl Ear {
             voice.play_on(speaker.clone(), radio.clone());
             return Ok(());
         }
+        if let (Reader::Letters(letters), Reading::Letters { center_hz }) =
+            (&mut self.reader, reading)
+        {
+            // Tuning goes on in the same column.
+            letters.tune(hell_at(*center_hz)?);
+            self.out.push(letters_signal(*center_hz));
+            return Ok(());
+        }
         let mut first = Vec::new();
         let reader = reader(reading, &mut first)?;
         self.reset();
@@ -820,6 +838,14 @@ impl Ear {
                 let text: String = events.into_iter().map(|e| e.text).collect();
                 if !text.is_empty() {
                     out.push(Heard::Text { id: 0, text, at_ms });
+                }
+            }
+            Reader::Letters(letters) => {
+                let mut columns = Vec::new();
+                letters.push(samples, rate, &mut columns)?;
+                if !columns.is_empty() {
+                    let shades = base64::encode(&columns.concat());
+                    out.push(Heard::Columns { shades, at_ms });
                 }
             }
             Reader::Packet(audio, ..) if rate.hz() < audio.speed().least_rate_hz() => {
@@ -966,6 +992,7 @@ impl Ear {
                 out.extend(found.into_iter().map(|f| news(f, at_ms, tell)));
             }
             Reader::One(decoder) => decoder.reset(),
+            Reader::Letters(letters) => letters.reset(),
             Reader::Packet(audio, ..) => audio.reset(),
             Reader::Periods(.., periods) => periods.reset(),
             Reader::Navtex(navtex) => {
@@ -1155,6 +1182,11 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
         Reading::FindTones { reverse } => {
             Reader::Tones(Box::new(TonesFinder::new(*reverse)), *reverse)
         }
+        Reading::Letters { center_hz } => {
+            let config = hell_at(*center_hz)?;
+            out.push(letters_signal(*center_hz));
+            Reader::Letters(HellReceiver::new(config))
+        }
         Reading::Pages => Reader::Pages(PocsagReceiver::new()),
         Reading::Calls => Reader::Calls(Box::default()),
         Reading::Telemetry => Reader::Telemetry(Box::default()),
@@ -1241,6 +1273,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
                     out.push(tones_signal(config.reverse)(0, &place));
                     Box::new(TonesDecoder::new(config))
                 }
+                Keyboard::Hell(_) => return Err("Feld-Hell is read by eye".into()),
             })
         }
     })
@@ -1417,6 +1450,8 @@ pub(crate) enum Keyboard {
     Rtty(RttyConfig),
     Psk(PskConfig),
     Tones(TonesConfig),
+    /// Only sent this way.
+    Hell(HellConfig),
 }
 
 impl Keyboard {
@@ -1440,6 +1475,9 @@ impl Keyboard {
             config.centre_hz = center_hz.unwrap_or(config.centre_hz);
             config.reverse = reverse;
             Ok(Self::Psk(config))
+        } else if mode == "hell" {
+            let centre_hz = center_hz.unwrap_or(HellConfig::default().centre_hz);
+            Ok(Self::Hell(hell_at(centre_hz)?))
         } else if let Some(mut config) = tones_config(mode) {
             config.centre_hz = center_hz.unwrap_or(config.centre_hz);
             config.reverse = reverse;
@@ -1466,6 +1504,25 @@ fn rtty_signal(id: u32, config: &RttyConfig) -> Heard {
         width_hz: config.shift_hz + config.speed.baud(),
         snr_db: None,
         reversed: config.reverse,
+    }
+}
+
+fn hell_at(centre_hz: f64) -> Result<HellConfig, String> {
+    if (200.0..=3_800.0).contains(&centre_hz) {
+        Ok(HellConfig { centre_hz })
+    } else {
+        Err("choose a place between 200 and 3800 Hz".into())
+    }
+}
+
+fn letters_signal(center_hz: f64) -> Heard {
+    Heard::Signal {
+        id: 0,
+        mode: "hell".into(),
+        center_hz,
+        width_hz: hell::WIDTH_HZ,
+        snr_db: None,
+        reversed: false,
     }
 }
 
@@ -2039,6 +2096,7 @@ fn test_mode(reading: &Reading) -> String {
         Reading::Calls => "ale-2g",
         Reading::Telemetry => "funcube",
         Reading::Pictures => "sstv",
+        Reading::Letters { .. } => "hell",
         Reading::Time { .. } => "wwv",
         Reading::Fax { .. } => "wefax",
         Reading::Voice { .. } => "freedv",
@@ -2070,6 +2128,7 @@ fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
         "funcube" => return test_telemetry(rate),
         "sstv" => return test_pictures(rate),
         "wefax" => return Ok(test_fax(rate)),
+        "hell" => return test_letters(rate),
         "freedv" => return Ok(test_voice(rate)),
         "wwv" => return Ok(test_time(now_ms() / 1_000, rate)),
         "navtex" => "ZCZC XA07\nTEST ONLY. NOT A REAL WARNING.\nLIGHT BUOY 4 UNLIT.\nNNNN\n\n",
@@ -2094,12 +2153,24 @@ fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
     let mut pcm = Vec::new();
     encoder.encode(text, rate, &mut pcm)?;
     pcm.resize(pcm.len() + 2 * rate.hz() as usize, 0.0);
+    Ok(in_noise(pcm))
+}
+
+fn in_noise(mut pcm: Vec<f32>) -> Vec<f32> {
     let mut x = 1u32;
     for sample in &mut pcm {
         x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         *sample = 0.1 * *sample + 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
     }
-    Ok(pcm)
+    pcm
+}
+
+const TEST_LETTERS: &str = "CQ TEST de N0CALL N0CALL FN31 k   ";
+
+fn test_letters(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
+    let mut pcm = Vec::new();
+    HellEncoder::default().encode(TEST_LETTERS, rate, &mut pcm)?;
+    Ok(in_noise(pcm))
 }
 
 /// Two PSK signals and one RTTY signal in noise, to be played over and over.
@@ -2731,6 +2802,31 @@ mod tests {
     }
 
     #[test]
+    fn letters_come_as_columns_and_tuning_goes_on() {
+        let reading = |center_hz| Reading::Letters { center_hz };
+        let (audio, rate) = test_signal(&reading(1_000.0)).unwrap();
+        let mut ear = Ear::new(&reading(1_000.0)).unwrap();
+        let half = audio.len() / 1_200;
+        let mut columns = 0;
+        for (n, block) in audio.chunks(600).enumerate() {
+            if n == half {
+                ear.change(&reading(1_010.0)).unwrap();
+            }
+            ear.push(block, rate).unwrap();
+            for heard in ear.take() {
+                if let Heard::Columns { shades, .. } = heard {
+                    let shades = base64::decode(&shades).unwrap();
+                    assert_eq!(shades.len() % hell::ROWS, 0);
+                    columns += shades.len() / hell::ROWS;
+                }
+            }
+        }
+        assert_eq!(columns, hell::column_count(TEST_LETTERS));
+        assert!(ear.change(&reading(50.0)).is_err());
+        assert!(Ear::new(&reading(f64::NAN)).is_err());
+    }
+
+    #[test]
     fn speech_is_told_from_its_start_to_its_end() {
         let rate = SampleRate::HZ_12K;
         let reading: Reading = serde_json::from_str(
@@ -3302,6 +3398,7 @@ mod tests {
         for text in [
             r#"{"kind":"find_psk"}"#,
             r#"{"kind":"find_rtty"}"#,
+            r#"{"kind":"letters","center_hz":980}"#,
             r#"{"kind":"find_tones","reverse":true}"#,
             r#"{"kind":"packet","mode":"packet-1200"}"#,
             r#"{"kind":"periods","mode":"ft4","depth":"fast"}"#,

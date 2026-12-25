@@ -221,6 +221,19 @@ cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vector
 
 With a mode of its own, a DominoEX or THOR signal is found up to 60 Hz from the chosen place, MFSK up to two tones. THOR and MFSK correct errors, so their text comes some seconds late: 3 s with MFSK16, 13 s with THOR 4. DominoEX has a second text for when nobody types. It is shown in brackets on a line of its own. The second text of THOR is not shown, since its alphabet is not described. While sending, FathomDigital has no second text.
 
+### Feld-Hell
+
+`decode`, `encode`, `listen` and `send` take `--mode hell`, with `--center` for the tone, 1000 Hz unless you say otherwise. It is written from "Hellschreiber Modes - Technical Specifications" (Murray Greenman, 1998).
+
+```bash
+cargo run -p fathomdigital-cli -- listen --mode hell
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/hell.wav --mode hell
+```
+
+Feld-Hell sends pictures of letters, and you read them by eye. FathomDigital does not turn them into text, so there are no marked calls. Each line is shown twice, one above the other, so that one of the two is whole. In the window, choose **Feld-Hell** and click the signal on the waterfall. **Save…** writes what came as one picture.
+
+You can send A to Z, digits, spaces and `. , ? ! / + - = : ( ) ' " @`, at 2.5 characters a second. The letters were drawn for this project. The usual frequencies are not in the document, so none are listed. Add your own under **Frequency**.
+
 ### FUNcube telemetry
 
 `decode` and `listen` take `--mode funcube`, for the 1200 bit/s BPSK telemetry of the FUNcube satellites. It is written from "FUNcube-1 Downlink Data", issue 1.0, and Phil Karn's "Proposed Coded AO-40 Telemetry Format", which describes the error correction. FathomDigital only receives it.

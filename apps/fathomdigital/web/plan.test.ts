@@ -47,7 +47,7 @@ test("a region leaves out the places of the others", () => {
 })
 
 test("receiver modes find their plan", () => {
-  assert.deepEqual(["find_psk", "qpsk63", "rtty-45", "find_rtty", "packet-300", "ft4", "pocsag", "sitor-b"].map(planMode), ["psk", "psk", "rtty", "rtty", "hf", "ft4", undefined, undefined])
+  assert.deepEqual(["find_psk", "qpsk63", "rtty-45", "find_rtty", "packet-300", "ft4", "pocsag", "sitor-b", "hell", "thor-11", "find_tones"].map(planMode), ["psk", "psk", "rtty", "rtty", "hf", "ft4", undefined, undefined, "hell", "tones", "tones"])
 })
 
 test("a radio on the data input of the right sideband is left alone", () => {

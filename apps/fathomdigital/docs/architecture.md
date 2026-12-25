@@ -208,6 +208,7 @@ Speech is played by a device that the operator chose, on a thread of its own. It
 | Every RTTY signal, with three signals | 12.6% | 364 ms | 513 ms |
 | SSTV, in noise | 1.9% | 11 ms | 26 ms |
 | Packet 9600, at 48 kHz | 0.9% | 1 ms | 5 ms |
+| Every DominoEX, THOR and MFSK signal | 4.1% | 5 ms | not measured |
 | FreeDV, while speech comes in | 4.1% | 6 ms | not measured |
 | All others | under 0.6% | under 5 ms | under 5 ms |
 

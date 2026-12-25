@@ -8,12 +8,14 @@ use crate::clock::ClockReader;
 use crate::fax::FaxReader;
 use crate::ft::{FtOptions, FtReader};
 use crate::funcube::FuncubeReader;
+use crate::hell::HellReader;
 use crate::listen::Listener;
 use crate::navtex::{self, NavtexReader};
 use crate::pocsag::PocsagReader;
 use crate::sstv::SstvReader;
 use crate::voice::VoiceReader;
 use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, ModeError, SampleRate};
+use fathomdigital_modes::hell::{HellConfig, HellEncoder};
 use fathomdigital_modes::psk::{PskConfig, PskDecoder, PskEncoder};
 use fathomdigital_modes::psk_find::{PskFinder, PskSignal};
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder};
@@ -34,6 +36,7 @@ pub(crate) const MODE_USAGE: &str =
     "mode options: [--mode rtty-45] [--shift 170] [--center 2210] [--reverse]
               --mode psk31|qpsk31|... [--center 1000] [--reverse]
               --mode dominoex-11|thor-16|mfsk16|... [--center 1500] [--reverse]
+              --mode hell [--center 1000]
               --mode ft8|ft4 [--depth fast|normal|deep] [--up-to 9000], and [--center 1525] for encode
               --mode sitor-b [--center 1700] [--reverse], to receive only
               --mode navtex [--center 1700] [--reverse] [--messages FOLDER], to receive only
@@ -54,6 +57,8 @@ pub(crate) enum ModeOptions {
     Rtty(RttyConfig),
     Psk(PskConfig),
     Tones(TonesConfig),
+    /// Its letters are read by eye.
+    Hell(HellConfig),
 }
 
 impl ModeOptions {
@@ -96,6 +101,13 @@ impl ModeOptions {
             config.centre_hz = center.unwrap_or(config.centre_hz);
             config.reverse = reverse;
             Self::Tones(config)
+        } else if mode == "hell" {
+            if shift.is_some() || reverse {
+                return Err("hell has no --shift or --reverse".into());
+            }
+            Self::Hell(
+                center.map_or_else(HellConfig::default, |centre_hz| HellConfig { centre_hz }),
+            )
         } else {
             return Err(match open_decoder(mode) {
                 Err(why) => why.to_string(),
@@ -105,12 +117,13 @@ impl ModeOptions {
         Ok((options, rest))
     }
 
-    fn decoder(&self) -> Box<dyn ModeDecoder> {
-        match self {
+    fn reader(&self) -> Reader {
+        Reader::One(match self {
             Self::Rtty(config) => Box::new(RttyDecoder::new(*config)),
             Self::Psk(config) => Box::new(PskDecoder::new(*config)),
             Self::Tones(config) => Box::new(TonesDecoder::new(*config)),
-        }
+            Self::Hell(config) => return Reader::Hell(HellReader::new(*config)),
+        })
     }
 
     pub(crate) fn encode(&self, text: &str, rate: SampleRate) -> Result<Vec<f32>, String> {
@@ -118,6 +131,7 @@ impl ModeOptions {
             Self::Rtty(config) => Box::new(RttyEncoder::new(*config)),
             Self::Psk(config) => Box::new(PskEncoder::new(*config)),
             Self::Tones(config) => Box::new(TonesEncoder::new(*config)),
+            Self::Hell(config) => Box::new(HellEncoder::new(*config)),
         };
         let mut pcm = Vec::new();
         encoder
@@ -142,6 +156,7 @@ pub(crate) enum Reader {
     Clock(Box<ClockReader>),
     Fax(Box<FaxReader>),
     Voice(Box<VoiceReader>),
+    Hell(HellReader),
 }
 
 /// What `--find` looks for.
@@ -288,7 +303,7 @@ impl Reader {
         }
         let Some(at) = args.iter().position(|arg| arg == "--find") else {
             let (mode, rest) = ModeOptions::take(args)?;
-            return Ok((Self::One(mode.decoder()), rest));
+            return Ok((mode.reader(), rest));
         };
         // The code of THOR and MFSK does not show that a signal is upside down.
         let tones = args.get(at + 1).is_some_and(|family| family == "tones");
@@ -339,6 +354,7 @@ impl Listener for Reader {
             Self::Clock(reader) => reader.push(samples, rate, out),
             Self::Fax(reader) => reader.push(samples, rate, out),
             Self::Voice(reader) => reader.push(samples, rate, out),
+            Self::Hell(reader) => reader.push(samples, rate, out),
         }
     }
 
@@ -358,6 +374,7 @@ impl Listener for Reader {
             Self::Clock(reader) => reader.reset(out),
             Self::Fax(reader) => reader.reset(out),
             Self::Voice(reader) => reader.reset(out),
+            Self::Hell(reader) => reader.reset(out),
         }
     }
 
@@ -377,6 +394,7 @@ impl Listener for Reader {
             Self::Clock(reader) => reader.finish(out),
             Self::Fax(reader) => reader.finish(out),
             Self::Voice(reader) => reader.finish(out),
+            Self::Hell(reader) => reader.finish(out),
         }
     }
 }

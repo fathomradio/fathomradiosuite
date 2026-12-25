@@ -39,6 +39,23 @@ function places(now: number): Extract<Heard, { type: "station" }>[] {
 }
 
 let [faxOrder, faxChart, faxCount, faxRows] = [0, 0, 0, 0]
+/** Feld-Hell by rows, a dot high each. */
+const LETTERS = [
+  "..####...###..........####...#####.........#...#...###....####...###...#......#.............#####..#...#..####.....#...",
+  ".#......#...#.........#...#..#.............##..#..#..##..#......#...#..#......#.............#......##..#......#...##...",
+  ".#......#.#.#.........#...#..####..........#.#.#..#.#.#..#......#####..#......#.............####...#.#.#....##.....#...",
+  ".#......#..#..........#...#..#.............#..##..##..#..#......#...#..#......#.............#......#..##......#....#...",
+  ".#####...##.#.........####...#####.........#...#...###....####..#...#..#####..#####.........#......#...#..####....###..",
+  ".......................................................................................................................",
+  ".......................................................................................................................",
+]
+
+/** A column of them as base64, with a little noise. */
+function hellColumn(n: number): string {
+  const x = n % LETTERS[0]!.length
+  return btoa(String.fromCharCode(...Array.from({ length: 28 }, (_, up) => Math.round((LETTERS[6 - (up >> 2)]![x] === "#" ? 175 : 0) + 80 * Math.random()))))
+}
+
 /** A row of a made-up weather chart, 905 wide, as base64. */
 function chartRow(y: number): string {
   let raw = ""
@@ -107,6 +124,7 @@ export function preview(): Backend {
       return reading.kind === "one" && Math.abs(s.hz - (reading.center_hz ?? 0)) < 60
     })
     if (reading.kind === "broadcast") hear({ type: "signal", id: 0, mode: reading.mode, center_hz: reading.center_hz ?? 1700, width_hz: 270, snr_db: null, reversed: false })
+    if (reading.kind === "letters") hear({ type: "signal", id: 0, mode: "hell", center_hz: reading.center_hz, width_hz: 245, snr_db: null, reversed: false })
     for (const s of chosen)
       hear({ type: "signal", id: s.id, mode: s.rtty ? "rtty-45" : "psk31", center_hz: s.hz, width_hz: 2 * s.width, snr_db: reading.kind === "one" ? null : s.level / 12, reversed: false })
     return chosen
@@ -233,6 +251,7 @@ export function preview(): Backend {
           const strong = { 2.5: 0, 5: 14, 10: 22, 15: 17, 20: 9, 25: 0 }[(reading.dial_hz ?? 10e6) / 1e6] ?? 0
           if (strong && at > 24) hear({ type: "time_second", station: "WWV", tick_db: strong, other_db: strong > 20 ? 9 : null, second: at > 48 ? second % 60 : null, utc_ms: known ? 1000 * second : null, held: false, ahead_ms: known ? 84 : null, ut1_tenths: known ? 1 : null, summer: known ? false : null, leap: known ? false : null })
         }
+        if (reading.kind === "letters") for (let n = Math.floor(at * 1.4525); n < Math.floor((at + 1) * 1.4525); n++) hear({ type: "columns", shades: hellColumn(n), at_ms: Date.now() })
         if (reading.kind === "voice") {
           const step = at % 120
           const started_ms = began + 83 * (at - step)
