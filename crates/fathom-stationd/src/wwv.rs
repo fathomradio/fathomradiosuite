@@ -183,7 +183,7 @@ impl Reader {
 fn edge(level: &[f32]) -> Option<f64> {
     let mut fold = [0.0_f64; STEPS];
     // One deep fade or crash must not outweigh the rest.
-    for second in level.chunks_exact(STEPS) {
+    for second in level.as_chunks::<STEPS>().0 {
         let most = second.iter().copied().fold(0.0_f32, f32::max).max(1e-12);
         for (sum, value) in fold.iter_mut().zip(second) {
             *sum += f64::from(value / most);

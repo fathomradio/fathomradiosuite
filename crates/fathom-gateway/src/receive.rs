@@ -387,7 +387,7 @@ impl Work {
 
     fn take_iq(&mut self, values: &[f32], center: f64) {
         let every = self.rate / LINES_A_SECOND;
-        for pair in values.chunks_exact(2) {
+        for pair in values.as_chunks::<2>().0.iter() {
             self.since += 1;
             if self.summed < MOST_AVERAGED {
                 self.frame.push(Complex32::new(pair[0], pair[1]));

@@ -83,7 +83,9 @@ fn parse(bytes: &[u8]) -> Option<(Vec<f32>, u32)> {
                 let end = body.checked_add(size)?.min(bytes.len());
                 let samples = bytes
                     .get(body..end)?
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32_768.0)
                     .collect();
                 return Some((samples, rate?));

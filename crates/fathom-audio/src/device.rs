@@ -1628,9 +1628,11 @@ mod tests {
         let mut out = vec![0.0; 600];
         assert_eq!(ring.pop_slice(&mut out), 600);
         assert!(out
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .enumerate()
-            .all(|(i, pair)| pair == [i as f32, -(i as f32)]));
+            .all(|(i, pair)| *pair == [i as f32, -(i as f32)]));
     }
 
     #[test]
