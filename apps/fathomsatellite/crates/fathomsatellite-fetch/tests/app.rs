@@ -114,6 +114,10 @@ fn only_the_page_of_this_app_gets_answers() {
         assert!(said.starts_with(&format!("HTTP/1.1 {want}")), "{said}");
     }
     assert!(get("/data/status").contains(r#""daily":false"#));
+    assert!(get("/data/status").contains(r#""folder":"#));
+    let other = r#"{"do":"showFolder","folder":"/"}"#;
+    let said = send(at, "POST /data/do", &format!("{host}{origin}{json}"), other);
+    assert!(said.starts_with("HTTP/1.1 400"), "{said}");
     let inputs = get("/data/inputs");
     assert!(inputs.contains(r#""stream":"127.0.0.1:1""#), "{inputs}");
 

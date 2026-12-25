@@ -28,7 +28,7 @@ import { Partners } from "./Partners.tsx"
 import { MAX_HZ, MAX_TRACKED, MIN_HZ, parseSettings, type Settings } from "./settings.ts"
 import { Downloads, useRemote } from "./Downloads.tsx"
 import { PushTo } from "./PushTo.tsx"
-import { feedName, stationIdentity } from "./remote.ts"
+import { ask, feedName, stationIdentity } from "./remote.ts"
 import { Sources } from "./Sources.tsx"
 import { Transmitters, WishList } from "./Transmitters.tsx"
 import { bySatellite, firstChoice, fits, KINDS, middle } from "./transmitters.ts"
@@ -371,7 +371,7 @@ export function App() {
             <p className="text-xs text-muted">For planning. Nothing is announced, followed or logged at another time, and elements are only good within some days of their own.</p>
           </div>
         </details>
-        <Help known={own(settings)} report={version => satelliteReport({
+        <Help known={own(settings)} folder={status && { path: status.folder, show: () => ask({ do: "showFolder" }) }} report={version => satelliteReport({
           version, settings, sources: sources.length, satellites: satellites.length, passes: found?.passes.length ?? null, example: exampleOn, lost: remote.lost, status: remote.status,
           problems: [message, ...problems, ...(found?.warnings ?? [])].filter(Boolean).slice(0, 20),
         }, Date.now(), navigator.userAgent)} />

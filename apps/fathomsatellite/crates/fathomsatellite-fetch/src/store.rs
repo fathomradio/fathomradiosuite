@@ -114,6 +114,10 @@ pub(crate) fn count(holds: Holds, text: &str) -> Result<(usize, usize), String> 
 }
 
 impl Store {
+    pub(crate) fn folder(&self) -> &Path {
+        &self.dir
+    }
+
     /// Use a folder, which is made when it is not there.
     ///
     /// # Errors

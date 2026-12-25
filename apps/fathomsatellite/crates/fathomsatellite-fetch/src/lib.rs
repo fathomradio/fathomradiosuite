@@ -12,6 +12,7 @@
 //! station's location, the call or what the operator does with the data.
 
 mod feed;
+mod folder;
 mod get;
 mod keeper;
 mod push;

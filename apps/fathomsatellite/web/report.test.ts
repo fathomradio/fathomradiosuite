@@ -7,7 +7,7 @@ import { parseSettings } from "./settings.ts"
 test("the report says how the planner stands and not who uses it", () => {
   const settings = { ...parseSettings(null), call: "N0CALL", grid: "FN31", partners: [{ call: "K1ABC", grid: "FN32", heightM: 0, minElevation: 0, notes: "", active: true }] }
   const status = {
-    daily: true, offline: false, push: { site: "push.example.org", sent: { good: null, error: "https://push.example.org/alex said 403" } },
+    daily: true, offline: false, folder: "/home/alex/satellites", push: { site: "push.example.org", sent: { good: null, error: "https://push.example.org/alex said 403" } },
     follow: { phase: "idle" },
     feeds: [{ name: "Elements", on: true, own: false, local: false, error: null }, { name: "Alex's file", on: true, own: true, local: true, error: "cannot open /home/alex/my.tle" }, { name: "Unused", on: false, error: null }],
   } as unknown as Status

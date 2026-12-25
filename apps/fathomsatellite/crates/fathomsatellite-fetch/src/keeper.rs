@@ -2,7 +2,7 @@
 //! again when they change.
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -68,6 +68,7 @@ struct State {
 }
 
 struct Shared {
+    folder: PathBuf,
     state: Mutex<State>,
     wake: Condvar,
     get: Arc<dyn Get>,
@@ -142,6 +143,7 @@ impl Keeper {
             repo: "fathomsatellite",
             version: env!("CARGO_PKG_VERSION"),
         };
+        let folder = state.store.folder().to_owned();
         let updates = Updates::open(app, Some(state.store.updates()));
         let get: Arc<dyn Get> = Arc::new(get);
         let pusher = Pusher::start(Arc::clone(&get), clock)?;
@@ -150,6 +152,7 @@ impl Keeper {
             wake: Condvar::new(),
             get,
             clock,
+            folder,
             updates,
         });
         let work = Arc::clone(&shared);
@@ -162,6 +165,12 @@ impl Keeper {
             thread: Some(thread),
             pusher,
         })
+    }
+
+    /// Where the downloads and settings are kept.
+    #[must_use]
+    pub fn folder(&self) -> &Path {
+        &self.shared.folder
     }
 
     /// What is known about newer versions. Nobody is asked.

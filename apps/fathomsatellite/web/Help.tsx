@@ -1,6 +1,6 @@
 import { Button, InternetList, KeyList, Manual, SupportReport } from "@fathom/ui"
 import { articles } from "@fathom/ui/manual"
-import { useRef } from "react"
+import { useRef, useState } from "react"
 
 import CARGO from "../Cargo.toml?raw"
 import README from "../README.md?raw"
@@ -15,8 +15,9 @@ const KEYS = [
 ] as const
 
 /** The manual, in a window beside the map. */
-export function Help({ report, known }: { report: (version: string) => string; known?: readonly string[] }) {
+export function Help({ report, known, folder }: { report: (version: string) => string; known?: readonly string[]; folder?: { path: string; show: () => Promise<unknown> } | null }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const [said, setSaid] = useState("")
   return (
     <>
       <Button size="sm" variant="ghost" onClick={() => dialog.current?.showModal()}>Help</Button>
@@ -33,6 +34,14 @@ export function Help({ report, known }: { report: (version: string) => string; k
             <h3 className="mb-2 font-medium">What uses the internet</h3>
             <InternetList app="FathomSatellite" />
           </section>
+          {folder && (
+            <section className="flex flex-col items-start gap-2 text-sm">
+              <h3 className="font-medium">Data folder</h3>
+              <p className="text-muted">Downloads and settings of the local app are in <code className="font-mono text-xs [overflow-wrap:anywhere]">{folder.path}</code></p>
+              <Button size="sm" variant="outline" onClick={() => void folder.show().then(() => setSaid(""), (e: Error) => setSaid(e.message))}>Open the data folder</Button>
+              {said && <p role="status" className="text-xs text-muted">{said}</p>}
+            </section>
+          )}
           <SupportReport make={() => report(VERSION)} known={known} name="fathomsatellite-report" />
         </div>
       </dialog>

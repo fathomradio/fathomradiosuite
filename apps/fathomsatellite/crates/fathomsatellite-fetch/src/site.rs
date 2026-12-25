@@ -19,19 +19,45 @@ const POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; 
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase", deny_unknown_fields)]
 enum Ask {
-    Daily { on: bool },
-    Offline { on: bool },
-    Switch { id: String, on: bool },
-    Refresh { id: Option<String> },
-    Add { feed: NewFeed },
-    Remove { id: String },
-    Push { to: Option<Push> },
-    Say { text: String, again: bool },
-    Follow { pass: Wanted },
+    Daily {
+        on: bool,
+    },
+    Offline {
+        on: bool,
+    },
+    Switch {
+        id: String,
+        on: bool,
+    },
+    Refresh {
+        id: Option<String>,
+    },
+    Add {
+        feed: NewFeed,
+    },
+    Remove {
+        id: String,
+    },
+    Push {
+        to: Option<Push>,
+    },
+    Say {
+        text: String,
+        again: bool,
+    },
+    Follow {
+        pass: Wanted,
+    },
     StopFollowing,
     Recenter,
-    Log { contact: Contact },
-    ChooseRadio { name: Option<String> },
+    Log {
+        contact: Contact,
+    },
+    ChooseRadio {
+        name: Option<String>,
+    },
+    /// The folder of the downloads. The page cannot name another.
+    ShowFolder {},
 }
 
 /// What the page can ask about newer versions.
@@ -307,6 +333,7 @@ impl Pages {
         Reply::json(&json!({
             "daily": self.keeper.daily(),
             "offline": self.keeper.offline(),
+            "folder": self.keeper.folder().display().to_string(),
             "push": { "site": site, "sent": sent },
             "feeds": self.keeper.view(),
             "newer": self.keeper.versions().newer.map(|r| r.version),
@@ -363,6 +390,8 @@ impl Pages {
             }
             Ask::Log { contact } => contact.send(&self.follower),
             Ask::ChooseRadio { name } => self.follower.choose_radio(name.as_deref()),
+            Ask::ShowFolder {} => crate::folder::show(keeper.folder())
+                .map_err(|e| format!("The folder was not opened: {e}")),
         };
         match done {
             Ok(()) => self.status(),

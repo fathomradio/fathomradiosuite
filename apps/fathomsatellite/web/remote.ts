@@ -30,6 +30,8 @@ export interface Status {
   daily: boolean
   /** The local app asks no site for anything. */
   offline: boolean
+  /** Where the local app keeps its downloads and settings. */
+  folder: string
   feeds: Feed[]
   /** Where announcements are also sent, and how the last one went. */
   push: { site: string | null; sent: { good: number | null; error: string | null } }
@@ -57,6 +59,8 @@ export type Ask =
   | { do: "log"; contact: Contact }
   /** Null is the usual station. */
   | { do: "chooseRadio"; name: string | null }
+  /** Shows that folder in the file manager. */
+  | { do: "showFolder" }
 
 /** What a recording can come from, and where it goes. */
 export interface Inputs { inputs: { id: string; label: string }[]; error: string | null; stream: string; folder: string }
