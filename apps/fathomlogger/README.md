@@ -20,7 +20,7 @@ This repository contains the logbook engine, CLI and desktop window. See [docs/r
 - Scores a contest in memory: by default a dupe is the same call, band, and mode, with multipliers by DXCC entity, state, or grid. ARRL Field Day, Winter Field Day, the North American QSO Parties and CQ World Wide are built in: choose one and it fills in the dates, checks the exchange and scores by its rules. A [contest definition](docs/contest-definitions.md) file adds points by mode group, county and exchange multipliers counted per band or mode, other dupe rules, and rovers.
 - Tracks DXCC, WAS, VUCC, WAZ, IOTA, and POTA activator and hunter credits.
 - Classifies POTA (activator, hunter, park-to-park, two-fer / N-fer) and SOTA (activator, chaser, summit-to-summit).
-- Merges spots from a telnet cluster, the RBN, POTA, SOTA, and PSK Reporter, marks needed entities, and builds a one-click QSY.
+- Merges spots from one telnet cluster, the POTA site and the Fathom apps on this computer, marks needed entities, and builds a one-click QSY. There is no feed from the Reverse Beacon Network or for SOTA yet.
 - Queues sync work with backoff, a lease so a dead worker is retried, and a conflict hold that does not retry itself.
 - Shares rig state on a local bus and decodes WSJT-X UDP schema 2 and 3, including Logged ADIF.
 

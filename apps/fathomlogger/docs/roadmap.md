@@ -6,6 +6,10 @@ The [desktop shell](shared-ui-spec.md) in `src-tauri/` and `web/` calls the logb
 
 The [multi-operator roadmap](#multi-operator-pota-and-club-stations) starts with offline club logging and builds toward live multi-computer activations.
 
+## Goals of the suite
+
+Most of what is missing for hunting, spotting, POTA and propagation in the [goals for the suite](https://github.com/fathomradio/fathom/issues/227) belongs here. Each goal says what is built and what is not. The order is not decided. The contests in [#214](https://github.com/fathomradio/fathomlogger/issues/214) come first until it is.
+
 ## Where things stand
 
 On 2026-12-24.
