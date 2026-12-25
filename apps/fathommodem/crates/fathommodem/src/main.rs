@@ -22,6 +22,7 @@
 #![forbid(unsafe_code)]
 
 mod host;
+mod manual;
 mod radio;
 mod wav;
 
@@ -72,6 +73,11 @@ enum Command {
     Serve(Box<host::ServeArgs>),
     /// List sound cards.
     AudioDevices,
+    /// Read or search the manual, which is part of this program.
+    Manual {
+        /// The number of a topic, or words to find. Nothing lists the topics.
+        words: Vec<String>,
+    },
     /// Ask the radio for its frequency, mode and PTT state, through
     /// rigctld. Does not key it.
     RigStatus(radio::RigStatusArgs),
@@ -1481,6 +1487,17 @@ fn main() -> ExitCode {
             Err(message) => {
                 eprintln!("fathommodem serve: {message}");
                 ExitCode::from(2)
+            }
+        },
+        Command::Manual { words } => match manual::answer(&words) {
+            Ok(text) => {
+                // A pager that was closed early is no error.
+                let _ = std::io::Write::write_all(&mut std::io::stdout(), text.as_bytes());
+                ExitCode::SUCCESS
+            }
+            Err(message) => {
+                eprintln!("fathommodem manual: {message}");
+                ExitCode::from(1)
             }
         },
         Command::AudioDevices => match radio::list_devices() {

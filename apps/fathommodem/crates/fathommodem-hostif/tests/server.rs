@@ -595,7 +595,7 @@ fn saved_broadcasts_can_be_discarded_and_a_damaged_file_is_set_aside() {
 
 /// Two stations whose sessions are kept in `dir`, over a channel at
 /// `snr_db`.
-fn keeping_sessions(dir: &std::path::Path, snr_db: f64) -> Server {
+fn keeping_sessions(dir: &std::path::Path, snr_db: f64, speed: f64) -> Server {
     let mut channel = ChannelConfig::clean(fathommodem_phy::AUDIO_RATE);
     channel.snr_db = Some(snr_db);
     let station = |call: &str| {
@@ -609,7 +609,7 @@ fn keeping_sessions(dir: &std::path::Path, snr_db: f64) -> Server {
     };
     let mut config = ServerConfig::new(station("N0CALL").engine, 0, channel);
     config.stations = vec![station("N0CALL"), station("K1AMXT")];
-    config.speed = 40.0;
+    config.speed = speed;
     config.save_sessions = Some(dir.to_path_buf());
     start(config).unwrap()
 }
@@ -638,7 +638,8 @@ fn a_session_goes_on_after_the_programs_restart() {
     .take(30_000)
     .collect();
 
-    let server = keeping_sessions(&dir, 20.0);
+    // Slow enough that a busy computer stops it before all of it is over.
+    let server = keeping_sessions(&dir, 20.0, 10.0);
     let ports = server.ports().to_vec();
     let mut near = Client::new(ports[0].native);
     let mut far = Client::new(ports[1].native);
@@ -660,7 +661,7 @@ fn a_session_goes_on_after_the_programs_restart() {
     assert!(!first.is_empty() && first.len() < log.len());
 
     // Started again, each lists it and does nothing.
-    let server = keeping_sessions(&dir, 20.0);
+    let server = keeping_sessions(&dir, 20.0, 40.0);
     let ports = server.ports().to_vec();
     let mut near = Client::new(ports[0].native);
     let mut far = Client::new(ports[1].native);
@@ -704,7 +705,7 @@ fn a_session_goes_on_after_the_programs_restart() {
 fn a_dropped_session_stays_until_it_is_discarded() {
     let dir = std::env::temp_dir().join(format!("fathommodem-dropped-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let server = keeping_sessions(&dir, 20.0);
+    let server = keeping_sessions(&dir, 20.0, 40.0);
     let mut near = Client::new(server.ports()[0].native);
     near.send(b"{\"op\":\"connect\",\"to\":\"K1AMXT\",\"resumable\":true,\"text\":\"CQ FN31\"}\n");
     near.until_text("\"event\":\"delivered\"");
@@ -733,7 +734,7 @@ fn a_dropped_session_stays_until_it_is_discarded() {
     // A damaged file is set aside.
     let path = dir.join("N0CALL.fmrs");
     std::fs::write(&path, b"not a session").unwrap();
-    keeping_sessions(&dir, 20.0).shutdown();
+    keeping_sessions(&dir, 20.0, 40.0).shutdown();
     assert_eq!(std::fs::read(&path).unwrap(), b"");
     assert_eq!(
         std::fs::read(dir.join("N0CALL.damaged-sessions")).unwrap(),

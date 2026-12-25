@@ -52,6 +52,10 @@ cargo test --workspace
 
 The workspace includes a binary, so `Cargo.lock` is part of the tree.
 
+## Manual
+
+`fathommodem manual` lists the topics of this page and of the pages about the KISS port and the on-air format, which are part of the program. `fathommodem manual 5` prints one, and `fathommodem manual busy channel` finds the topics that have both words. No network is needed.
+
 ## Testing
 
 Run the [pre-PR checks](CONTRIBUTING.md#testing) locally. Use [fictional calls](scripts/example-calls.txt) in fixtures. For changes to the modem or FEC, compare the simulator results below.

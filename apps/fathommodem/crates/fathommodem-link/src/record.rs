@@ -196,7 +196,7 @@ mod tests {
     fn reads_the_documented_vectors() {
         let mut stream = Vec::new();
         Records::default().push(b"QTC 1 FN31", 0, &mut stream);
-        assert_eq!(stream, b"\x00\x0AQTC 1 FN31");
+        assert_eq!(stream, b"\x00\nQTC 1 FN31");
         let compressed = [0x80, 0x07, 0x33, 0x37, 0x36, 0x1F, 0x06, 0x10, 0x00];
         let data = Unpacker::default().take(&compressed).unwrap();
         assert_eq!(data, "73".repeat(99).as_bytes());
