@@ -39,7 +39,16 @@ Each checklist starts with the rows of each state and what they need.
 Decided by the maintainer on 2026-12-25:
 
 1. **Receive.** Finish the receive checks with real radios and real signals: the parts "Receive only" of the checks in each repository, listed in [#26](https://github.com/fathomradio/fathom/issues/26).
-2. **Contests, with sending.** After that the suite puts contest operation first and becomes a suite that transmits. Contest sessions, message keys, voice keying, several radios and interlocks are built and wait for a dummy load: see [Voice, contests and several transmitters](#voice-contests-and-several-transmitters). What is still missing for a serious contest entry is worked out before that work starts.
+2. **Contests, with sending.** After that the suite puts contest operation first and becomes a suite that transmits. Contest sessions, message keys, voice keying, several radios and interlocks are built and wait for a dummy load: see [Voice, contests and several transmitters](#voice-contests-and-several-transmitters). ARRL Field Day, Winter Field Day, the North American QSO Party and CQ World Wide come first. What a serious entry still lacks is listed in [FathomLogger #214](https://github.com/fathomradio/fathomlogger/issues/214).
+
+Built for these four contests, and waiting for a dummy load:
+
+- Their scoring, checks and Cabrillo files, in FathomLogger.
+- Contest mode: Enter goes through a contact one step at a time, and a CQ that the operator started can repeat. The limits are in the [station API](station-api.md#a-repeated-cq).
+- A radio's CW jack keyed by a line of a serial port, in FathomCW.
+- A contact from FathomDigital brings its contest exchange to the logger.
+- One switch for an unassisted entry, which hides spots and copied CW in FathomLogger and FathomCW.
+- Spots that show what a station brings to the contest, in FathomLogger.
 
 The safety rules do not change with this. An operator starts each transmission, the station has one owner of the transmitter, and the watchdog and the stop control stay. The first sending is into a dummy load.
 

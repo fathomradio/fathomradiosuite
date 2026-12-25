@@ -4,13 +4,12 @@ The apps listed below pin `fathomradio/fathom` in `[workspace.dependencies]`. CI
 
 ## Current pin
 
-Four foundation commits are in use. Later versions of the station API only add to it.
+Three foundation commits are in use. Later versions of the station API only add to it.
 
 | Commit | Apps |
 | --- | --- |
-| `528476a0315c9555407e42f125e6f7ad4c72eb52` (API 1.33) | FathomDigital ([#129](https://github.com/fathomradio/fathomdigital/pull/129)) |
-| `807c10674a76e5fe0240be506607bb3895e8f57f` (API 1.32) | FathomLogger ([#209](https://github.com/fathomradio/fathomlogger/pull/209)), FathomModem ([#84](https://github.com/fathomradio/fathommodem/pull/84)) |
-| `6bd22bfed2db22e8ee36461673be6e8d925849de` (API 1.30) | FathomCW ([#211](https://github.com/fathomradio/fathomcw/pull/211)) |
+| `64ebbe9154c12390efa4e92fef4b17f6d9e92e17` (API 1.36) | FathomLogger, FathomCW, FathomDigital ([#217](https://github.com/fathomradio/fathomlogger/pull/217), [#231](https://github.com/fathomradio/fathomcw/pull/231), [#143](https://github.com/fathomradio/fathomdigital/pull/143)) |
+| `807c10674a76e5fe0240be506607bb3895e8f57f` (API 1.32) | FathomModem ([#84](https://github.com/fathomradio/fathommodem/pull/84)) |
 | `af6b2967267d30a9fedbdee5abdf9e53eb96bee8` (API 1.30) | FathomSatellite ([#68](https://github.com/fathomradio/fathomsatellite/pull/68)), FathomSDR ([#48](https://github.com/fathomradio/fathomsdr/pull/48)) |
 
 The suite check below passed all 16 scenarios on 2026-12-23 UTC on Linux x86_64 with the versions that FathomLogger, FathomCW, FathomModem and FathomDigital had that day, using its simulated radio. It does not start FathomSatellite or FathomSDR.
