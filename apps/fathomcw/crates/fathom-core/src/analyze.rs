@@ -1,5 +1,6 @@
 //! Batch analysis of a whole buffer: spectrum, one decoder per carrier, spots.
 
+use crate::beneath::{beneath, Beneath, CENTRE_HZ};
 use crate::callsign::{base_call, extract_sending_calls, is_one_by_one, is_plausible_callsign};
 use crate::cancel::cancel_carrier;
 use crate::decode::{
@@ -47,6 +48,10 @@ pub struct AnalyzeOptions {
     /// left out before channels are counted against `max_channels`.
     #[cfg_attr(feature = "serde", serde(default))]
     pub skip_hz: Vec<f32>,
+    /// Where a weaker station was read beneath another a moment ago. It need
+    /// not sign its call again to be read there.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub kept_hz: Vec<f32>,
 }
 
 /// A carrier this close to a frequency in [`AnalyzeOptions::skip_hz`] is
@@ -121,6 +126,7 @@ impl Default for AnalyzeOptions {
             band_high_hz: 0.0,
             held_speeds: Vec::new(),
             skip_hz: Vec::new(),
+            kept_hz: Vec::new(),
         }
     }
 }
@@ -192,6 +198,15 @@ pub fn analyze_audio(samples: &[f32], sample_rate: u32, opts: &AnalyzeOptions) -
         }
     }
     drop_echoes_with(&mut channels, Some(&levels));
+    look_beneath(&mut channels, &carriers, opts, |freq, wpm| {
+        beneath(
+            samples.len(),
+            |n| (2.0 * f64::from(samples[n]), 0.0),
+            sample_rate,
+            freq,
+            wpm,
+        )
+    });
     channels.sort_by(|a, b| a.frequency_hz.total_cmp(&b.frequency_hz));
     let spots = spots_from(&channels, opts);
     Analysis {
@@ -247,6 +262,15 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
         }
     }
     drop_echoes_with(&mut channels, Some(&levels));
+    look_beneath(&mut channels, &carriers, opts, |freq, wpm| {
+        beneath(
+            i.len().min(q.len()),
+            |n| (f64::from(i[n]), f64::from(q[n])),
+            sample_rate,
+            freq,
+            wpm,
+        )
+    });
     channels.sort_by(|a, b| a.frequency_hz.total_cmp(&b.frequency_hz));
     let spots = spots_from(&channels, opts);
     Analysis {
@@ -256,6 +280,129 @@ pub fn analyze_iq(i: &[f32], q: &[f32], sample_rate: u32, opts: &AnalyzeOptions)
         channels,
         spots,
     }
+}
+
+/// A station must be this many times over the noise on the spectrum before
+/// another is looked for beneath it. It cannot be taken away well otherwise.
+const BENEATH_OVER_NOISE: f32 = 12.0;
+/// Two carriers this close are one station, unless each signs its own call.
+const SAME_PLACE_HZ: f32 = 6.0;
+/// And this close, two with the same call are.
+const SAME_CALL_HZ: f32 = 100.0;
+
+/// Take each clear station away and read what is left within 70 Hz of it: a
+/// weaker one that no filter parts from it. It is only believed when it
+/// signs a call of its own that two looks agree on.
+fn look_beneath(
+    channels: &mut Vec<ChannelResult>,
+    carriers: &Carriers,
+    opts: &AnalyzeOptions,
+    left_at: impl Fn(f32, f32) -> Option<Beneath> + Sync + Send,
+) {
+    let clear: Vec<usize> = (0..channels.len())
+        .filter(|&k| {
+            carriers
+                .level_at(channels[k].frequency_hz)
+                .is_some_and(|l| l > BENEATH_OVER_NOISE * carriers.noise)
+        })
+        .collect();
+    let look = Look {
+        lift: 1.0,
+        sharp: false,
+        null: None,
+    };
+    let found = each_carrier(clear.len(), |n| {
+        let over = &channels[clear[n]];
+        let left = left_at(over.frequency_hz, over.wpm)?;
+        let read = |audio: &[f32], off: f32| {
+            let freq = left.tone_hz + off;
+            let speed = opts.speed_at(freq);
+            let at = CENTRE_HZ + off;
+            let (read, disputed) = best_real(audio, left.rate, at, look, &opts.prior, speed);
+            let mut channel = accept_channel(0, freq, read, opts.sensitivity)?;
+            if disputed {
+                channel.callsigns.clear();
+            }
+            Some(channel)
+        };
+        let audio = left.left();
+        left.peaks.iter().take(2).find_map(|&off| {
+            if !opts.reads(left.tone_hz + off) {
+                return None;
+            }
+            let kept = opts
+                .kept_hz
+                .iter()
+                .any(|k| (k - left.tone_hz - off).abs() < SAME_PLACE_HZ);
+            let own = |c: &ChannelResult| {
+                let signs = !c.callsigns.is_empty() && signs_own_call(over, c);
+                (signs || kept) && !keyed_in_step(over, c)
+            };
+            let mut under = read(&audio, off).filter(own)?;
+            let mut first = None;
+            if let Some((one, two)) = left.apart(off, under.wpm) {
+                first =
+                    read(&one, 0.0).filter(|c| !c.callsigns.is_empty() && signs_better(c, over));
+                if let Some(again) = read(&two, off).filter(own) {
+                    // It knows more about the first, so it wins a tie.
+                    if !signs_better(&under, &again) {
+                        under = again;
+                    }
+                }
+            }
+            Some((clear[n], first, under))
+        })
+    });
+    for (over, first, mut under) in found.into_iter().flatten() {
+        if let Some(mut first) = first {
+            first.id = channels[over].id;
+            first.frequency_hz = channels[over].frequency_hz;
+            channels[over] = first;
+        }
+        let apart = |c: &ChannelResult| (c.frequency_hz - under.frequency_hz).abs();
+        let calls_within = |c: &ChannelResult, letters: usize| {
+            c.callsigns.iter().any(|a| {
+                let mut own = under.callsigns.iter();
+                own.any(|b| levenshtein(a, b) <= letters)
+            })
+        };
+        // The detector may have found it too, and read it worse. Calls that
+        // are only alike are one station only at one place.
+        let same_call = |c: &ChannelResult| apart(c) < SAME_CALL_HZ && calls_within(c, 0);
+        let same_place = |c: &ChannelResult| {
+            apart(c) < SAME_PLACE_HZ && (c.callsigns.is_empty() || calls_within(c, 2))
+        };
+        let twin = channels
+            .iter()
+            .position(same_call)
+            .or_else(|| channels.iter().position(same_place));
+        if let Some(k) = twin {
+            if signs_better(&under, &channels[k]) {
+                under.id = channels[k].id;
+                channels[k] = under;
+            }
+        } else if channels.len() < opts.max_channels {
+            under.id = channels.iter().map(|c| c.id).max().unwrap_or(0) + 1;
+            channels.push(under);
+        }
+    }
+}
+
+/// `a` is the same station as `b`, or `b` signed nothing, and `a` has its
+/// call more often.
+fn signs_better(a: &ChannelResult, b: &ChannelResult) -> bool {
+    let most = |c: &ChannelResult| {
+        c.callsigns
+            .iter()
+            .map(|call| c.text.split_whitespace().filter(|w| w == call).count())
+            .max()
+            .unwrap_or(0)
+    };
+    let alike = b.callsigns.is_empty()
+        || a.callsigns
+            .iter()
+            .any(|x| b.callsigns.iter().any(|y| levenshtein(x, y) <= 2));
+    alike && most(a) > most(b)
 }
 
 /// `read(0..count)`, in order. Each carrier's read is independent of the
@@ -633,6 +780,11 @@ impl Carriers {
         };
         let top = levels.iter().map(|l| l.1).fold(0.0f32, f32::max);
         Self { levels, noise, top }
+    }
+
+    /// The keyed level of the carrier found at `freq`.
+    fn level_at(&self, freq: f32) -> Option<f32> {
+        self.levels.iter().find(|l| l.0 == freq).map(|l| l.1)
     }
 
     /// A carrier's keyed level on the spectrum, in dB.
@@ -1431,6 +1583,19 @@ fn drift_twin(s: &ChannelResult, w: &ChannelResult, strong: &str, weak: &str) ->
     weak.len() >= 10 && (levenshtein(strong, weak) as f32) <= 0.2 * longest as f32
 }
 
+/// Each signs a call of its own twice, and the calls are not alike. A
+/// sideband that reads junk does not repeat a call.
+fn two_stations(a: &Spot, b: &Spot) -> bool {
+    let twice = |s: &Spot| {
+        s.text
+            .split_whitespace()
+            .filter(|w| *w == s.callsign)
+            .count()
+            >= 2
+    };
+    twice(a) && twice(b) && levenshtein(&a.callsign, &b.callsign) >= 3
+}
+
 fn same_carrier(a: &Spot, b: &Spot) -> bool {
     let df = (a.frequency_hz - b.frequency_hz).abs();
     if df < 42.0 {
@@ -1550,7 +1715,9 @@ fn spots_from(channels: &[ChannelResult], opts: &AnalyzeOptions) -> Vec<Spot> {
     spots.sort_by(|a, b| b.snr_db.total_cmp(&a.snr_db));
     let mut kept = Vec::new();
     for spot in spots {
-        let echo = kept.iter().any(|other: &Spot| same_carrier(other, &spot));
+        let echo = kept
+            .iter()
+            .any(|other: &Spot| same_carrier(other, &spot) && !two_stations(other, &spot));
         if !echo {
             kept.push(spot);
         }

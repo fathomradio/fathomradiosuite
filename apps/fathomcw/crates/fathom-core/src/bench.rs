@@ -864,6 +864,144 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "release benchmark: fades that last longer than a call"]
+    fn live_monitor_slow_fades() {
+        const RATE: u32 = 8000;
+        const SECONDS: f32 = 66.0;
+        let rows = [
+            (0.0, 0.0),
+            (0.03, 0.75),
+            (0.03, 0.9),
+            (0.06, 0.75),
+            (0.06, 0.9),
+            (0.12, 0.75),
+            (0.12, 0.9),
+        ];
+        crate::workers::each(rows.len(), |row| {
+            let (hz, depth): (f32, f32) = rows[row];
+            let (mut errors, mut chars) = (0, 0);
+            for (i, call) in CALLS.iter().enumerate() {
+                for phase in 0..2u64 {
+                    let message =
+                        format!("{} K", vec![format!("CQ DE {call} {call}"); 6].join(" "));
+                    let expected = message.replace(' ', "");
+                    let seed = 500 + i as u64 * 2 + phase;
+                    let mut station =
+                        Station::new(&message, 750.0, 24.0 + i as f32, snr_500(10.0, RATE));
+                    station.seed = seed;
+                    station.qsb_hz = hz;
+                    station.qsb_depth = depth;
+                    station.qsb_phase = phase as f32 * std::f32::consts::PI;
+                    let audio = render_audio(&[station], RATE, SECONDS, 0.02, seed + 80);
+                    let (copy, _) = monitor_copy(&audio, RATE);
+                    errors += levenshtein(&expected, &copy.replace(' ', ""));
+                    chars += expected.len();
+                    if std::env::var_os("FATHOM_BENCH_COPY").is_some() {
+                        println!("  {hz} {depth} {phase}: {copy:?}");
+                    }
+                }
+            }
+            println!(
+                "fade {hz} Hz {:.0}%: CER {:.1}%",
+                depth * 100.0,
+                100.0 * errors as f32 / chars as f32
+            );
+        });
+    }
+
+    #[test]
+    #[ignore = "release benchmark: decoding time of a busy band and of pairs"]
+    fn live_load() {
+        use crate::{Monitor, MonitorConfig};
+        const RATE: u32 = 8000;
+        const SECONDS: f32 = 30.0;
+        let eight: Vec<Station> = (0..8)
+            .map(|k| {
+                let call = CALLS[k % 4];
+                let text = vec![format!("CQ DE {call} {call} K"); 4].join(" ");
+                let snr = snr_500(2.0 + (k as f32 * 6.0) / 7.0, RATE);
+                machine(
+                    &text,
+                    500.0 + 310.0 * k as f32,
+                    20.0 + k as f32,
+                    snr,
+                    k as u64,
+                )
+            })
+            .collect();
+        let mut pairs = eight.clone();
+        for (k, st) in pairs.iter_mut().enumerate() {
+            st.freq_hz = 600.0 + 500.0 * (k / 2) as f32 + 18.0 * (k % 2) as f32;
+            st.snr_db = snr_500(if k % 2 == 0 { 17.0 } else { 9.0 }, RATE);
+        }
+        for (name, stations) in [("eight stations", eight), ("four close pairs", pairs)] {
+            let audio = render_audio(&stations, RATE, SECONDS, 0.02, 5);
+            let mut monitor = Monitor::new(MonitorConfig::audio(RATE));
+            let start = Instant::now();
+            let (mut channels, mut spots) = (0, std::collections::BTreeSet::new());
+            for block in audio.chunks(800) {
+                let update = monitor.push_real(block);
+                channels = update.channels.len();
+                spots.extend(update.spots.into_iter().map(|s| s.callsign));
+            }
+            let took = start.elapsed().as_secs_f32();
+            println!(
+                "{name}: load {:.3}, {channels} channels, spots {spots:?}",
+                took / SECONDS
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "release benchmark: two stations close in frequency"]
+    fn two_stations_close_together() {
+        const RATE: u32 = 8000;
+        for apart in [10.0, 15.0, 20.0, 30.0, 40.0, 60.0] {
+            for louder in [0.0, 6.0, 12.0] {
+                let (mut first, mut second, mut wrong) = (0, 0, 0);
+                for turn in 0..8usize {
+                    let calls = [CALLS[turn % 4], CALLS[(turn + 1 + turn / 4) % 4]];
+                    let stations = [
+                        (0, 750.0, 25.0, 9.0 + louder),
+                        (1, 750.0 + apart, 21.0, 9.0),
+                    ]
+                    .map(|(n, freq, wpm, snr)| {
+                        machine(
+                            &format!("CQ DE {} {} K", calls[n], calls[n]),
+                            freq,
+                            wpm + turn as f32 * 0.4,
+                            snr_500(snr, RATE),
+                            (700 + turn * 2 + n) as u64,
+                        )
+                    });
+                    let audio = render_audio(&stations, RATE, 14.0, 0.02, 900 + turn as u64);
+                    let analysis = analyze_audio(&audio, RATE, &AnalyzeOptions::default());
+                    let text: Vec<&str> =
+                        analysis.channels.iter().map(|c| c.text.as_str()).collect();
+                    first += usize::from(text.iter().any(|t| t.contains(calls[0])));
+                    second += usize::from(text.iter().any(|t| t.contains(calls[1])));
+                    wrong += analysis
+                        .spots
+                        .iter()
+                        .filter(|s| !calls.contains(&s.callsign.as_str()))
+                        .count();
+                    if std::env::var_os("FATHOM_BENCH_COPY").is_some() {
+                        println!(
+                            "  {apart} {louder} {calls:?}: {text:?} {:?}",
+                            analysis
+                                .spots
+                                .iter()
+                                .map(|s| &s.callsign)
+                                .collect::<Vec<_>>()
+                        );
+                    }
+                }
+                println!("{apart} Hz, +{louder} dB: louder {first}/8, other {second}/8, wrong spots {wrong}");
+            }
+        }
+    }
+
+    #[test]
     fn a_hurried_fist_keeps_its_letters_apart() {
         const RATE: u32 = 8000;
         let mut copied = 0;

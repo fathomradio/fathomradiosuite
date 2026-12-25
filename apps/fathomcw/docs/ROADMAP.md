@@ -4,9 +4,9 @@ The suite roadmap orders the work between apps. Decoder and radio improvements c
 
 ## Where things stand
 
-On 2026-12-24.
+On 2026-12-25.
 
-- **To build:** copy through very deep and very slow fades, and stations on nearly the same frequency ([#124](https://github.com/fathomradio/fathomcw/issues/124)). A band scope view. A second receiver on the sound card or `rtl_tcp`.
+- **To build:** a band scope view. A second receiver on the sound card or `rtl_tcp`.
 - **Waits for a published description:** remote web receivers.
 - **On hold:** SoapySDR, because the Boost license is not allowed.
 - **Needs equipment:** [#125](https://github.com/fathomradio/fathomcw/issues/125).
@@ -40,8 +40,8 @@ Offer authorized read-only CW spots, waterfall and receive audio through the gat
 
 - **Very slow sending.** Long files are decoded in overlapping 90 second slices, joined where both copies pause. What remains at 5 WPM overall is a first word that is trimmed away when none of its letters has three elements.
 - **Weak signals.** A call sent twice is copied nearly always at -4 dB SNR in 500 Hz, about four times in ten at -6 dB. Sent once at -8 dB it is not copied. The carrier's phase is followed from mark to mark. What is left to gain is in more sendings of the same call.
-- **Deep fades.** About 20% errors remain at 90% depth. What is lost in the trough is below the noise, so only another sending can tell it. Very slow fades last longer than a call.
-- **Pileup separation.** Separate stations that send at the same moment on nearly the same frequency.
+- **Deep fades.** About 20% errors remain at 90% depth. What is lost in the trough is below the noise, so only another sending can tell it. A fade that lasts longer than a call is followed through its trough, so at 75% depth 2 to 4% errors remain.
+- **Pileup separation.** Done for made-up signals: a station 10 to 70 Hz from a louder one is read once the louder one is taken away. Two of equal strength closer than 20 Hz are only read some of the time. See [the measurements](../bench/decoder.md#two-stations-on-nearly-the-same-frequency).
 
 ## Inputs and radios
 

@@ -109,6 +109,42 @@ Single rows lost up to 3 points at one shift, such as 0 dB at the last one. Near
 | weak-6-twice | 69% | 57% | 34% | 42% |
 | weak-6-master | 69% | 43% | 25% | 38% |
 
+### Slow fades
+
+A fade that takes longer than a call used to be read like a steady signal, because the level could be followed and no single mark looked weak. The letter reader's copy was then not used in the trough. Now a level that stays under half for 500 ms or more between two loud parts counts as a fade. `live_monitor_slow_fades` sends each of four calls 12 times over a minute at +10 dB, starting at two points of the fade:
+
+| Fade | Depth | Errors before | Errors now |
+| --- | ---: | ---: | ---: |
+| none | | 0.3% | 0.3% |
+| 0.03 Hz | 75% | 3.1% | 3.1% |
+| 0.06 Hz | 75% | 7.0% | 3.7% |
+| 0.12 Hz | 75% | 9.7% | 2.4% |
+| 0.03 Hz | 90% | 12.4% | 12.4% |
+| 0.06 Hz | 90% | 25.1% | 15.7% |
+| 0.12 Hz | 90% | 28.6% | 17.8% |
+
+At 90% depth the trough lies at -10 dB, and the signal is under -4 dB for about a fifth of the time, so most of what is left cannot be read. The 500 ms were chosen on the sweep above with shifts 0, 303 and 611, which went from 4.30, 5.55 and 5.35% to 4.00, 4.90 and 4.45%. Shift 1207 was only looked at afterwards and went from 4.15 to 3.85%. The `qsb` row below went from 8 to 5% errors and from 94 to 100% of the calls.
+
+### Two stations on nearly the same frequency
+
+No filter parts two stations 15 Hz apart. But once the louder one is read, its marks are known, and a steady carrier keeps its phase from mark to mark. Its level and phase are averaged over about a second, where the other station cancels out, and it is taken away. What is left within 70 Hz is read like any other audio. When a second station is found, each is taken away once more to read the other. `two_stations_close_together` has eight pairs a row, the weaker one at 9 dB, both sending at the same time:
+
+| Apart | Louder by | Weaker one read before | Now | Louder one read before | Now |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 Hz | 0 dB | 0 of 8 | 1 of 8 | 0 of 8 | 3 of 8 |
+| 10 Hz | 6 dB | 0 of 8 | 7 of 8 | 5 of 8 | 7 of 8 |
+| 10 Hz | 12 dB | 0 of 8 | 8 of 8 | 8 of 8 | 8 of 8 |
+| 15 Hz | 0 dB | 0 of 8 | 6 of 8 | 0 of 8 | 4 of 8 |
+| 15 Hz | 6 dB | 0 of 8 | 7 of 8 | 7 of 8 | 8 of 8 |
+| 15 Hz | 12 dB | 0 of 8 | 8 of 8 | 8 of 8 | 8 of 8 |
+| 20 Hz | 0 dB | 1 of 8 | 8 of 8 | 3 of 8 | 8 of 8 |
+| 30 Hz | 6 dB | 1 of 8 | 8 of 8 | 8 of 8 | 8 of 8 |
+| 60 Hz | 12 dB | 0 of 8 | 8 of 8 | 8 of 8 | 8 of 8 |
+
+All other rows from 20 to 60 Hz are 8 of 8 for both as well. In these 144 pairs, 2 wrong calls came out, against 3 before. A station found this way must sign a call of its own that no other look contradicts, and must not key in step with the louder one. After that it is followed for 30 seconds without signing again. Both are spotted when each signs twice and the calls differ in three letters or more.
+
+It needs a carrier that holds its phase. Two paths that fade differently, a drifting transmitter, and stations of equal strength 10 Hz apart are not solved. All signals are made up.
+
 Knowing the true phase and speed beforehand was worth about 1.5 dB with made-up signals, and the learned phase comes close to that. Phase alone does not reach -8 dB.
 
 ## Code-practice recordings
@@ -158,7 +194,7 @@ One station per run unless stated. Each row is run once per call for four calls 
 | speed-10 | 10 WPM, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 10.82 s |
 | speed-50 | 50 WPM, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 3.19 s |
 | hand | straight key, 16 WPM, +8 dB; 4 calls x 4 hands | 0% | 0–0% | 100% | 0% | 0% | 0% | 10.26 s |
-| qsb | 0.4 Hz fade, depth 0.75, +8 dB; 4 calls x 4 fade phases | 8% | 0–41% | 94% | 0% | 0% | 7% | 7.46 s |
+| qsb | 0.4 Hz fade, depth 0.75, +8 dB; 4 calls x 4 fade phases | 5% | 0–18% | 100% | 0% | 0% | 0% | 7.46 s |
 | qrn | +10 dB plus 8 static crashes/s | 0% | 0–0% | 100% | 0% | 0% | 0% | 8.40 s |
 | qrm-70 | two calls 70 Hz apart, +6 dB | 8% | 6–12% | 100% | 0% | 0% | 0% | 7.23 s |
 | chirp | 45 Hz drift and key clicks, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 5.89 s |
@@ -201,6 +237,10 @@ A loud, hard-keyed carrier spreads clicks across the passband and can hide or im
 ## CPU
 
 Release build, `bench --cpu`: 1.5 seconds of a 192 kHz passband with 16 stations from 800 Hz to 45% of the sample rate, +12 dB in 500 Hz. On a 4-core development machine this found 5 channels in 0.22 to 0.25 s (about 6.4x realtime), with each carrier read on its own core. Results depend on the host; measure on the target hardware. The letter reader adds about 15% on a band full of weak stations; a strongly copied station runs it only to tell whether it fades. `bench --cpu` measured 0.200 s with that step and 0.234 s without, which is within the spread between runs; the 8 kHz monitor above took 2.4 to 4.9% of real time against 2.0 to 5.7%. Raspberry Pi 5: not tested.
+
+### Looking beneath a station
+
+`live_load` feeds 30 seconds at 8 kHz to the live decoder on the 4-core development machine. With eight stations far apart, looking beneath each of them raised the load from about 0.13 to 0.16. With four pairs 18 Hz apart, it went from 0.13 with one station of each pair read to about 0.4 with all eight. Raspberry Pi 5: not tested.
 
 ### Live load on a wide passband
 

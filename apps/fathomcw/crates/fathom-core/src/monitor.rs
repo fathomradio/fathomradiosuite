@@ -522,17 +522,31 @@ impl Monitor {
         let base = window_end - self.preroll_i.len() as f64 / rate;
         let commit_before = window_end - COMMIT_GUARD_SEC;
         let dial_hz = self.cfg.dial_khz * 1000.0;
+        let rf_of = |ch: &ChannelResult| self.cfg.tune.rf_hz(dial_hz, f64::from(ch.frequency_hz));
+        // The closest pairs first: of two stations 15 Hz apart, neither takes
+        // the other's place because it comes first.
+        let mut pairs: Vec<(f64, usize, usize)> = channels
+            .iter()
+            .enumerate()
+            .flat_map(|(n, ch)| {
+                let rf = rf_of(ch);
+                let tracks = self.tracks.iter().enumerate();
+                tracks.map(move |(k, t)| ((t.rf_hz - rf).abs(), n, k))
+            })
+            .filter(|p| p.0 <= MATCH_HZ)
+            .collect();
+        pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut own: Vec<Option<usize>> = vec![None; channels.len()];
         let mut used = vec![false; self.tracks.len()];
+        for (_, n, k) in pairs {
+            if own[n].is_none() && !used[k] {
+                own[n] = Some(k);
+                used[k] = true;
+            }
+        }
         let mut out = Vec::with_capacity(channels.len());
-        for mut ch in channels {
+        for (mut ch, near) in channels.into_iter().zip(own) {
             let rf = self.cfg.tune.rf_hz(dial_hz, f64::from(ch.frequency_hz));
-            let near = self
-                .tracks
-                .iter()
-                .enumerate()
-                .filter(|(k, t)| !used[*k] && (t.rf_hz - rf).abs() <= MATCH_HZ)
-                .min_by(|(_, a), (_, b)| (a.rf_hz - rf).abs().total_cmp(&(b.rf_hz - rf).abs()))
-                .map(|(k, _)| k);
             let k = if let Some(k) = near {
                 k
             } else {
@@ -542,15 +556,14 @@ impl Monitor {
                     committed: String::new(),
                     committed_until: f64::NEG_INFINITY,
                     last_seen: self.total,
+                    signed: None,
                     word_break: false,
                     speed: SpeedHold::default(),
                     reads: VecDeque::new(),
                 });
                 self.next_track_id = self.next_track_id.wrapping_add(1).max(1);
-                used.push(false);
                 self.tracks.len() - 1
             };
-            used[k] = true;
             let track = &mut self.tracks[k];
             // A station that went quiet for a while starts a new word.
             if self.total.saturating_sub(track.last_seen) > (rate * BREAK_AFTER_SEC) as u64 {
@@ -558,6 +571,9 @@ impl Monitor {
             }
             track.rf_hz = rf;
             track.last_seen = self.total;
+            if !ch.callsigns.is_empty() {
+                track.signed = Some(self.total);
+            }
             let free = !track.held_in(self.scans.saturating_sub(1));
             track.speed.observe(ch.wpm, free);
             if let Some(held) = track.speed.held {
@@ -630,6 +646,28 @@ impl Monitor {
         out
     }
 
+    /// Where a station close to another signed its call lately.
+    fn kept(&self) -> Vec<f32> {
+        let long = (KEPT_SEC * f64::from(self.cfg.sample_rate)) as u64;
+        let dial_hz = self.cfg.dial_khz * 1000.0;
+        let at_dial = self.cfg.tune.rf_hz(dial_hz, 0.0);
+        let up = self.cfg.tune.rf_hz(dial_hz, 1.0) - at_dial;
+        self.tracks
+            .iter()
+            .filter(|t| {
+                t.signed
+                    .is_some_and(|at| self.total.saturating_sub(at) < long)
+            })
+            .filter(|t| {
+                let apart = |o: &Track| (o.rf_hz - t.rf_hz).abs();
+                self.tracks
+                    .iter()
+                    .any(|o| o.id != t.id && apart(o) < CLOSE_HZ)
+            })
+            .map(|t| ((t.rf_hz - at_dial) / up) as f32)
+            .collect()
+    }
+
     /// Detector frequencies of the carriers the squelch is holding back
     /// this rescan.
     fn skipped(&self) -> Vec<f32> {
@@ -661,11 +699,19 @@ impl Monitor {
         self.quiet.retain(|quiet| quiet.retest_scan >= scans);
         let dial_hz = self.cfg.dial_khz * 1000.0;
         let tune = self.cfg.tune;
+        let place = |ch: &ChannelResult| tune.rf_hz(dial_hz, f64::from(ch.frequency_hz));
+        let heard: Vec<f64> = channels
+            .iter()
+            .filter(|ch| ch.snr_db >= floor)
+            .map(place)
+            .collect();
         for ch in &channels {
-            let rf = tune.rf_hz(dial_hz, f64::from(ch.frequency_hz));
+            let rf = place(ch);
             self.quiet
                 .retain(|quiet| (quiet.rf_hz - rf).abs() > MATCH_HZ);
-            if ch.snr_db < floor {
+            // A louder one right beside it is not held back with it.
+            let beside_heard = heard.iter().any(|h| (h - rf).abs() <= MATCH_HZ);
+            if ch.snr_db < floor && !beside_heard {
                 self.quiet.push(Quiet {
                     rf_hz: rf,
                     retest_scan: scans + SQUELCH_RETEST_SCANS,
@@ -707,6 +753,7 @@ impl Monitor {
             band_high_hz: self.band.1,
             held_speeds: self.held_speeds(),
             skip_hz: self.skipped(),
+            kept_hz: self.kept(),
             ..AnalyzeOptions::default()
         };
         let i: Vec<f32> = self.preroll_i.iter().copied().collect();
@@ -902,6 +949,10 @@ const UNCONFIRMED_DROP_SEC: f64 = 2.0;
 const CONFIRM_SEC: f64 = 0.15;
 /// A carrier within this many hertz of a known station is that station.
 const MATCH_HZ: f64 = 30.0;
+/// Two stations closer than this may only be told apart by taking one away.
+const CLOSE_HZ: f64 = 75.0;
+/// And the one beneath is followed this long after it signed its call.
+const KEPT_SEC: f64 = 30.0;
 /// A carrier the squelch hid is read again after this many rescans (about
 /// a second each), so a station that comes up out of the noise is listed.
 pub const SQUELCH_RETEST_SCANS: u64 = 4;
@@ -938,6 +989,8 @@ struct Track {
     /// Absolute time, in seconds of input, of the last committed character.
     committed_until: f64,
     last_seen: u64,
+    /// When it last signed a call.
+    signed: Option<u64>,
     /// The next committed character starts a new word.
     word_break: bool,
     /// The characters the last few rescans read, at input time. A character

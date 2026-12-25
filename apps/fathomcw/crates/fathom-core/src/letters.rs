@@ -133,6 +133,9 @@ struct Levels {
     amp: f64,
     /// Near each moment, one value per [`LEVEL_MS`].
     track: Vec<f64>,
+    /// It dips under half its size between loud parts, slowly enough to be
+    /// followed.
+    slow_fade: bool,
 }
 
 const LEVEL_MS: f64 = 15.0;
@@ -187,9 +190,28 @@ fn levels(bb: &Baseband) -> Option<Levels> {
     let fades = moving[first..=last.max(first)]
         .iter()
         .any(|l| *l < amp * FADE_DIP);
+    let low: Vec<bool> = moving[first..=last.max(first)]
+        .iter()
+        .map(|l| *l < amp * FADE_DIP)
+        .collect();
     let track = if fades { moving } else { vec![amp; bins.len()] };
-    (noise > 0.0 && amp > 0.0).then_some(Levels { noise, amp, track })
+    (noise > 0.0 && amp > 0.0).then_some(Levels {
+        noise,
+        amp,
+        track,
+        slow_fade: fades && slow_dips(&low),
+    })
 }
+
+/// Whether the level stays low for [`SLOW_DIP_MS`] at a stretch.
+fn slow_dips(low: &[bool]) -> bool {
+    low.split(|l| !l)
+        .any(|run| run.len() as f64 * LEVEL_MS >= SLOW_DIP_MS)
+}
+
+/// A fade slower than this is followed whole, and its trough is the letter
+/// reader's to read. A shorter one is told by its weak marks.
+const SLOW_DIP_MS: f64 = 500.0;
 
 /// A copy whose local level dips under this fraction of its own fades.
 const FADE_DIP: f64 = 0.5;
@@ -1390,7 +1412,8 @@ fn letter_read(bb: &Baseband, speed_range: SpeedRange, fading_only: bool) -> Opt
         }
     }
     let faint = each < FAINT_LETTER;
-    if fading_only && !fades && !faint {
+    let slow = lv.slow_fade;
+    if fading_only && !fades && !faint && !slow {
         return None;
     }
     // The letters tell the speed more closely than the scores do, as long as
@@ -1432,7 +1455,7 @@ fn letter_read(bb: &Baseband, speed_range: SpeedRange, fading_only: bool) -> Opt
         keyed.phase = Some(track);
         read = read_bins(keyed.len(), |a, b| keyed.mark(a, b), &tree);
     } else {
-        if fading_only && !fades {
+        if fading_only && !fades && !slow {
             return None;
         }
         keyed = Keyed::new(&bins, bin_ms, &lv, fades);
@@ -1472,7 +1495,7 @@ fn letter_read(bb: &Baseband, speed_range: SpeedRange, fading_only: bool) -> Opt
             chars,
         },
         combined,
-        fades,
+        fades: fades || slow,
         held: faint && keyed.phase.is_some(),
     })
 }
