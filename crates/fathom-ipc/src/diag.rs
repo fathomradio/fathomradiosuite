@@ -81,10 +81,11 @@ impl ApiVersion {
     /// [`SuiteEvent::LookupAnswer`](crate::SuiteEvent::LookupAnswer). 1.33 adds
     /// [`SuiteEvent::PowerRequest`](crate::SuiteEvent::PowerRequest) and
     /// [`SuiteEvent::PowerAnswer`](crate::SuiteEvent::PowerAnswer). 1.34 adds
-    /// [`StationReport::interlocks`].
+    /// [`StationReport::interlocks`]. 1.35 adds
+    /// [`SuiteEvent::MessageState`](crate::SuiteEvent::MessageState).
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 34,
+        minor: 35,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -110,6 +111,12 @@ impl ApiVersion {
 
     /// The first version with CW and voice message requests.
     pub const MESSAGES: Self = Self { major: 1, minor: 7 };
+
+    /// The first version that says what became of a message request.
+    pub const MESSAGE_STATE: Self = Self {
+        major: 1,
+        minor: 35,
+    };
 
     /// The first version with contact draft requests.
     pub const DRAFTS: Self = Self { major: 1, minor: 9 };
@@ -936,7 +943,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.34");
+        assert_eq!(current.to_string(), "1.35");
     }
 
     #[test]

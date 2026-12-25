@@ -1430,6 +1430,24 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                 },
             ),
         },
+        // Relayed only. It says what an app did under its own lease.
+        SuiteEvent::MessageState { mut state } => match state.problem() {
+            None => {
+                state.client = clients[index].id.clone();
+                broadcast_since(
+                    clients,
+                    &SuiteEvent::MessageState { state },
+                    ApiVersion::MESSAGE_STATE,
+                );
+            }
+            Some(text) => send_one(
+                clients,
+                index,
+                &SuiteEvent::Fault {
+                    text: text.to_string(),
+                },
+            ),
+        },
         SuiteEvent::VoxArm { mut arm } => match arm.problem() {
             None => {
                 arm.client = clients[index].id.clone();

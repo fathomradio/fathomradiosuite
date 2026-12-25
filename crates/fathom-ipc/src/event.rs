@@ -299,6 +299,25 @@ mod tests {
     }
 
     #[test]
+    fn message_state_json_and_problems() {
+        let json = r#"{"type":"message_state","state":{"request_id":"m1","phase":"refused","note":"not armed"}}"#;
+        let event: crate::SuiteEvent = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&event).unwrap(), json);
+        let crate::SuiteEvent::MessageState { state } = event else {
+            panic!("not a message state");
+        };
+        assert_eq!(state.problem(), None);
+        let nameless = crate::MessageState::default();
+        assert!(nameless.problem().is_some_and(|p| p.contains("request_id")));
+        let long = crate::MessageState {
+            note: "x".repeat(301),
+            ..state
+        };
+        assert!(long.problem().is_some_and(|p| p.contains("too long")));
+        assert!(crate::ApiVersion::VOICE < crate::ApiVersion::MESSAGE_STATE);
+    }
+
+    #[test]
     fn map_notice_shapes() {
         let json = r#"{"event_id":"pass:25544:1","layer":"satellite","label":"ISS",
             "lat":51.0,"lon":179.0,"footprint_km":2200.0,

@@ -7,7 +7,8 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{
-    open, ConnectOptions, Session, StationLink, SuiteEvent, SuitePeer, VoiceState, VoxArm, VoxState,
+    open, ConnectOptions, MessagePhase, MessageState, Session, StationLink, SuiteEvent, SuitePeer,
+    VoiceState, VoxArm, VoxState,
 };
 use fathom_stationd::{start_with, Config};
 
@@ -79,6 +80,31 @@ fn state_and_arming_reach_the_other_side_with_the_true_sender() {
     assert_eq!(
         (got.vox, got.client.as_str()),
         (VoxState::Armed, "fathom-voice")
+    );
+
+    let done = |request_id: &str| SuiteEvent::MessageState {
+        state: MessageState {
+            request_id: request_id.into(),
+            phase: MessagePhase::Sent,
+            client: "someone-else".into(),
+            ..MessageState::default()
+        },
+    };
+    voice.send(&done("m1")).unwrap();
+    let got = hear(&mut logger, 2_000, |e| match e {
+        SuiteEvent::MessageState { state } => Some(state.clone()),
+        _ => None,
+    })
+    .unwrap();
+    assert_eq!(
+        (got.request_id.as_str(), got.phase, got.client.as_str()),
+        ("m1", MessagePhase::Sent, "fathom-voice")
+    );
+    voice.send(&done(" ")).unwrap();
+    assert!(
+        hear(&mut voice, 2_000, |e| matches!(e, SuiteEvent::Fault { .. })
+            .then_some(()))
+        .is_some()
     );
 
     // What is out of range goes back to who sent it, and nowhere else.

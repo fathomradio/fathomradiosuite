@@ -510,6 +510,7 @@ fn what_is_not_on_the_list_is_refused() {
         "claim",
         "message_request",
         "message_stop",
+        "message_state",
         "point_request",
         "draft_request",
         "lookup_request",

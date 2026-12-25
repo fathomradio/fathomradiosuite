@@ -30,7 +30,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use fathom_audio::SpscRing;
-use fathom_ipc::{VoiceState, VoxArm, VoxState};
+use fathom_ipc::{MessagePhase, MessageState, VoiceState, VoxArm, VoxState};
 use fathom_rig::PttSwitch;
 
 use gate::{Gate, Limits};
@@ -219,6 +219,8 @@ pub struct Voice<S, L> {
     over: Option<Over>,
     done: VecDeque<String>,
     problem: String,
+    /// What became of requests, not told yet.
+    news: Vec<MessageState>,
 }
 
 impl<S: Sound, L: Source> Voice<S, L> {
@@ -236,7 +238,22 @@ impl<S: Sound, L: Source> Voice<S, L> {
             over: None,
             done: VecDeque::new(),
             problem: String::new(),
+            news: Vec::new(),
         }
+    }
+
+    /// What became of the messages apps asked for, since the last call.
+    pub fn news(&mut self) -> Vec<MessageState> {
+        std::mem::take(&mut self.news)
+    }
+
+    fn tell(&mut self, id: &str, phase: MessagePhase, note: &str) {
+        self.news.push(MessageState {
+            request_id: id.into(),
+            phase,
+            note: note.into(),
+            client: String::new(),
+        });
     }
 
     /// What to tell the other apps.
@@ -275,8 +292,12 @@ impl<S: Sound, L: Source> Voice<S, L> {
                     self.done.pop_front();
                 }
                 self.problem.clear();
-                if let Err(why) = self.play(client, id, &name, now) {
-                    self.problem = why;
+                match self.play(client, id.clone(), &name, now) {
+                    Ok(()) => self.tell(&id, MessagePhase::Sending, ""),
+                    Err(why) => {
+                        self.tell(&id, MessagePhase::Refused, &why);
+                        self.problem = why;
+                    }
                 }
             }
             Heard::Stop { client, id } => {
@@ -293,6 +314,7 @@ impl<S: Sound, L: Source> Voice<S, L> {
                     .and_then(|o| o.request.as_ref())
                     .is_some_and(asked)
                 {
+                    self.told_end(MessagePhase::Stopped, "stopped by the app");
                     self.end("");
                 }
             }
@@ -487,8 +509,21 @@ impl<S: Sound, L: Source> Voice<S, L> {
         }
     }
 
+    /// Say how the message on the air ended. The first word counts.
+    fn told_end(&mut self, phase: MessagePhase, note: &str) {
+        let id = self
+            .over
+            .as_mut()
+            .and_then(|o| o.request.as_mut())
+            .map(|(_, id)| std::mem::take(id));
+        if let Some(id) = id.filter(|id| !id.is_empty()) {
+            self.tell(&id, phase, note);
+        }
+    }
+
     /// Unkey now, and drop every sound that has not left.
     fn end(&mut self, why: &str) {
+        self.told_end(MessagePhase::Stopped, why);
         if let Some(over) = self.over.take() {
             let unkeyed = over.switch.release();
             // What the card still has must not go out later.
@@ -512,6 +547,7 @@ impl<S: Sound, L: Source> Voice<S, L> {
             self.mic.as_ref().and_then(|m| m.open.fault()),
         ];
         if let Some(why) = fault.into_iter().flatten().next() {
+            self.told_end(MessagePhase::Stopped, "the sound card failed");
             self.end("");
             self.disarm("");
             self.card = None;
@@ -632,6 +668,7 @@ impl<S: Sound, L: Source> Voice<S, L> {
             if now >= ends {
                 let armed = self.armed.is_some();
                 let card = self.card.take();
+                self.told_end(MessagePhase::Sent, "");
                 self.end("");
                 // Everything has left, so an armed VOX keeps the card open.
                 self.card = card.filter(|_| armed);
@@ -851,6 +888,14 @@ mod tests {
         fn problem(&self) -> String {
             self.voice.state().problem
         }
+
+        /// What was told about request `id` since the last look.
+        fn phases(&mut self, id: &str) -> Vec<MessagePhase> {
+            let news = self.voice.news().into_iter();
+            news.filter(|s| s.request_id == id)
+                .map(|s| s.phase)
+                .collect()
+        }
     }
 
     #[test]
@@ -866,6 +911,7 @@ mod tests {
         assert!((b.sent.len() as i32 - 48_000).abs() < 10);
         assert!((b.sent[24_000] - 0.5).abs() < 0.01);
         assert!(b.cards.ring("rig").is_none(), "closed afterwards");
+        assert_eq!(b.phases("1"), [MessagePhase::Sending, MessagePhase::Sent]);
         // A retry of the same request is not a new one.
         b.hear(cq("1"));
         b.run(50, 0.0);
@@ -897,7 +943,9 @@ mod tests {
         assert!(b.ptt.is_keyed(), "not theirs, and not that one");
         b.hear(cq("3"));
         assert!(b.problem().contains("already"));
+        assert_eq!(b.phases("3"), [MessagePhase::Refused]);
         b.hear(stop("logger", ""));
+        assert_eq!(b.phases("1"), [MessagePhase::Stopped]);
         assert!(!b.ptt.is_keyed() && b.cards.ring("rig").is_none());
         let sent = b.sent.len();
         b.run(500, 0.0);
@@ -960,6 +1008,8 @@ mod tests {
             }
             b.run(5, 0.0);
             assert!(!b.ptt.is_keyed() && !b.problem().is_empty(), "{name}");
+            let phases = b.phases("1");
+            assert_eq!(phases, [MessagePhase::Sending, MessagePhase::Stopped]);
             *b.cards.broken.lock().unwrap() = None;
             b.hear(rig(14_250_000, "USB"));
             b.run(500, 0.0);

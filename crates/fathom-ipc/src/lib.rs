@@ -44,8 +44,9 @@ pub use event::{derived_event_id, new_event_id, utc_now_ms};
 pub use frame::{decode_frame, encode_frame, Decoder, FRAME_HEADER};
 pub use health::HealthItem;
 pub use hub::{
-    AudioDirection, AudioMeta, Bus, DraftRequest, MapNotice, MessageKind, MessageRequest,
-    MessageStop, PointRequest, QsoNotice, QsyRequest, RigHub, RigSnapshot, SpotNotice,
+    AudioDirection, AudioMeta, Bus, DraftRequest, MapNotice, MessageKind, MessagePhase,
+    MessageRequest, MessageState, MessageStop, PointRequest, QsoNotice, QsyRequest, RigHub,
+    RigSnapshot, SpotNotice,
 };
 pub use identity::StationIdentity;
 pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink};
@@ -536,6 +537,12 @@ pub enum SuiteEvent {
     VoiceState {
         /// What it does now.
         state: VoiceState,
+    },
+    /// What became of a message request, from the app that sends for the
+    /// owner. Relayed to 1.35 clients. API 1.35.
+    MessageState {
+        /// Which request, and how far it got.
+        state: MessageState,
     },
     /// Arm or disarm voice keying (VOX) at that program, from an explicit
     /// action of the operator. The station relays it to 1.13 clients and keys

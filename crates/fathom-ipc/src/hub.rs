@@ -389,6 +389,49 @@ pub struct MessageStop {
     pub client: String,
 }
 
+/// How far a [`MessageRequest`] got.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessagePhase {
+    /// It goes on the air now.
+    #[default]
+    Sending,
+    /// It went out whole and the transmitter is unkeyed.
+    Sent,
+    /// It ended early, or was dropped while it waited.
+    Stopped,
+    /// It was never taken, for instance because sending is not armed.
+    Refused,
+}
+
+/// What became of a [`MessageRequest`] (station API 1.35), told by the app
+/// that sends for the station owner. The station relays it and keys nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageState {
+    /// The request.
+    pub request_id: String,
+    pub phase: MessagePhase,
+    /// Why, for one that was stopped or refused.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+    /// The sender's client id, set by the station.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub client: String,
+}
+
+impl MessageState {
+    /// Why the station should not relay it, if anything.
+    #[must_use]
+    pub fn problem(&self) -> Option<&'static str> {
+        let odd = |t: &String| t.chars().count() > 300 || t.chars().any(char::is_control);
+        if self.request_id.trim().is_empty() {
+            return Some("message state needs a request_id");
+        }
+        (odd(&self.request_id) || odd(&self.note))
+            .then_some("message state has a field that is too long or has a control character")
+    }
+}
+
 /// A contact notice. `adif` is the lossless record when the sender has one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QsoNotice {

@@ -217,6 +217,13 @@ fn serve(session: &mut fathom_client::Session, voice: &mut Voice<Cards, Station>
             voice.hear(heard, now);
         }
         voice.step(now);
+        for state in voice.news() {
+            if session.peer_api().supports(ApiVersion::MESSAGE_STATE) {
+                if let Err(why) = session.send(&SuiteEvent::MessageState { state }) {
+                    return why;
+                }
+            }
+        }
         let state = voice.state();
         if tells && (told.as_ref() != Some(&state) || now - told_at >= AGAIN) {
             if !state.problem.is_empty()
