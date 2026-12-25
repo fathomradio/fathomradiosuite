@@ -33,7 +33,7 @@ import { BANDS, bandOf, onBand } from "./bandmap.ts"
 import { LogMap } from "./LogMap.tsx"
 import { fetchedText, RECEPTION_EVERY_MS, RECEPTION_KEY, isKind, KINDS, kindOf, stayText, withClips } from "./activity.ts"
 import { historySearch } from "./history.ts"
-import { useCallback, useEffect, useMemo, useRef, useState, type InputHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type InputHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent } from "react"
 import { createPortal } from "react-dom"
 
 import {
@@ -150,6 +150,9 @@ import type { LogTotals } from "./heardlist.ts"
 import { HeardEntities, Totals } from "./Totals.tsx"
 import { setupSteps, type StepPlace } from "./setup.ts"
 import { SetupPanel } from "./SetupPanel.tsx"
+import { change as changePanel, readButtons, readWorkspace, saveButtons, saveWorkspace, walk, type ButtonId, type PanelId } from "./workspace.ts"
+import { ArrangePanel, WorkspaceView } from "./Workspace.tsx"
+import { ConfirmPane } from "./ConfirmPane.tsx"
 import { DecoderStrip, SessionPanel } from "./Decoders.tsx"
 import { decoderProblem, destinationOf, destinationText } from "./destination.ts"
 import { exchangeOf, hear, reportsTo, type Session } from "./decodes.ts"
@@ -196,6 +199,7 @@ const KEYS: [string, string][] = [
   ["Alt+E", "Put the suggested exchange from call history into Exch rcvd"],
   ["Alt+Up / Alt+Down", "Previous and next spot"],
   ["Ctrl+Enter", "QSY to the selected spot: the radio tunes, or with no radio the frequency is copied"],
+  ["Alt+W", "Go to the next panel, when several are shown. With Shift, the one before"],
   ["Alt+P", "Pin a phone contact: the radio's frequency and the time now"],
   ["Alt+M, right click", "What can be done with the selected spot"],
   ["Alt+N", "Mute every sound of this window, or let them be heard again"],
@@ -258,7 +262,19 @@ export function App({ backend }: { backend: Backend }) {
   const followed = followDecoder ? followedDecoder(heardBus.decoders ?? [], transmitter) : null
   if (followed !== transmitter) setTransmitter(followed)
   const bus = useMemo(() => following(heardBus, followed), [heardBus, followed])
-  const [mapOpen, setMapOpen] = useState(false)
+  const [space, setSpaceNow] = useState(() => readWorkspace(localStorage))
+  const setSpace = useCallback((next: typeof space) => {
+    saveWorkspace(localStorage, next)
+    setSpaceNow(next)
+  }, [])
+  const [buttons, setButtonsNow] = useState(() => readButtons(localStorage))
+  const [mapAlone, setMapOpen] = useState(false)
+  /** The map stands in place of the log and the spots. */
+  const mapOpen = mapAlone && !space.on
+  const mapPanel = space.panels.find((panel) => panel.id === "map")!
+  /** The map can be seen, there or in a panel. */
+  const mapShown = mapOpen || (space.on && mapPanel.shown && !mapPanel.rolled)
+  const showMap = (on: boolean) => (space.on ? setSpace(changePanel(space, "map", { shown: on, rolled: false })) : setMapOpen(on))
   const [selectedSpot, selectSpot] = useState<string | null>(null)
   const [useGrid, setUseGrid] = useState(false)
   const [capture, setCapture] = useState<SpotRow | "manual" | null>(null)
@@ -276,7 +292,7 @@ export function App({ backend }: { backend: Backend }) {
   const [flash, setFlash] = useState("")
   const [menu, setMenu] = useState<{ spot: RosterRow; cell: SortBy; x: number; y: number } | null>(null)
   const [rules, setRules] = useState(() => readRules(localStorage))
-  const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | "columns" | "parks" | "session" | "entities" | "setup" | "ready" | "screens" | null>(null)
+  const [rulesOpen, setRulesOpen] = useState<"rules" | "alerts" | "columns" | "parks" | "session" | "entities" | "setup" | "arrange" | "ready" | "screens" | null>(null)
   const [screensSetup, setScreensSetup] = useState(() => readScreens(localStorage))
   const [screens, setScreens] = useState<ScreensView | null>(null)
   const [screensProblem, setScreensProblem] = useState("")
@@ -416,6 +432,12 @@ export function App({ backend }: { backend: Backend }) {
     setAlerts(next)
   }
   const [notices, setNotices] = useState<Notice[]>([])
+  /** Those that came since the window opened, for the panel. The newest first. */
+  const [past, setPast] = useState<Notice[]>([])
+  const newest = notices[0]
+  useEffect(() => {
+    if (newest) setPast((all) => (all.some((n) => n.id === newest.id) ? all : [newest, ...all].slice(0, 100)))
+  }, [newest])
   const [lastNotice, setLastNotice] = useState<Notice | null>(null)
   const [center, setCenter] = useState<{ key: string; at: number } | null>(null)
   const fired = useRef<Fired>(new Map())
@@ -476,7 +498,8 @@ export function App({ backend }: { backend: Backend }) {
   }, [listedNow, spotFeed, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand, layout.sort, home])
   // All bands with the other filters, whichever band is shown.
   const fitsMode = useCallback((mode: string) => !spotMode || mode === spotMode || modeGroup(mode) === spotMode, [spotMode])
-  const counts = useMemo(() => (view.bars ? bandCounts(listedNow.rows.filter((s) => (!spotFeed || s.sources.includes(spotFeed)) && (!spotMode || s.mode === spotMode || modeGroup(s.mode) === spotMode) && shows(spotShow, s))) : []), [view.bars, listedNow, spotFeed, spotMode, spotShow])
+  const barsShown = view.bars || (space.on && space.panels.some((panel) => panel.id === "bands" && panel.shown))
+  const counts = useMemo(() => (barsShown ? bandCounts(listedNow.rows.filter((s) => (!spotFeed || s.sources.includes(spotFeed)) && (!spotMode || s.mode === spotMode || modeGroup(s.mode) === spotMode) && shows(spotShow, s))) : []), [barsShown, listedNow, spotFeed, spotMode, spotShow])
   const tuned = useCallback((s: RosterRow) => onRadio(s, bus.rig), [bus.rig])
   const openMenu = (e: { preventDefault(): void; clientX: number; clientY: number; currentTarget: Element }, i: number, cell: SortBy) => {
     e.preventDefault()
@@ -918,7 +941,7 @@ export function App({ backend }: { backend: Backend }) {
     const notice = { id: now, at: utcClock(new Date(now)), text: alertText(due, alerts.words), spot: { call: due[0].call, band: due[0].band, mode: due[0].mode } }
     setNotices((shown) => [notice, ...shown].slice(0, 3))
     setLastNotice(notice)
-    const first = alerts.center && mapOpen && roster.rows.find((s) => s.call === due[0].call && s.band === due[0].band)
+    const first = alerts.center && mapShown && roster.rows.find((s) => s.call === due[0].call && s.band === due[0].band)
     if (first) {
       selectSpot(spotKey(first))
       setCenter({ key: spotKey(first), at: now })
@@ -937,7 +960,7 @@ export function App({ backend }: { backend: Backend }) {
     if (scripted.length) backend.runScript(rosterFor(roster.rows, scripted, new Date(now)), false).catch((e) => setStatus(String(e)))
     const spoken = wants("speak")
     if (spoken.length && !speakAlert(spokenText(spoken, alerts.words, alerts.speech.spelling), alerts.speech)) setStatus("This computer has no voice of its own for alerts")
-  }, [backend, script, roster, alerts, line.call, dialBand, dialMode, mapOpen])
+  }, [backend, script, roster, alerts, line.call, dialBand, dialMode, mapShown])
 
   useEffect(() => {
     const devices = navigator.mediaDevices
@@ -1233,7 +1256,7 @@ export function App({ backend }: { backend: Backend }) {
       case "ignore": changeRules((r) => addIgnore(r, action.ignore), `Ignoring ${action.ignore.text}. Rules… lists what you ignore`); return
       case "map":
         setSpotsOnly(false)
-        setMapOpen(true)
+        showMap(true)
         if (!spot.grid && !placeGrid(spot) && !spot.logGrid && !spot.lookupGrid) setStatus(`${spot.call} gave no grid, so it is in the map's list but not on the map`)
         return
       case "aim":
@@ -1524,7 +1547,7 @@ export function App({ backend }: { backend: Backend }) {
   // Window-wide keys. Letters type into the call field unless a field has focus.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const inMap = mapOpen && e.target instanceof Element && e.target.closest("[data-log-map]")
+      const inMap = e.target instanceof Element && e.target.closest("[data-log-map]")
       if (inMap && e.key !== "Escape" && !((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f")) return
       if (post || (drawer && typingIn(e.target) && e.key !== "Escape")) return
       if (e.key === "Escape") {
@@ -1567,6 +1590,14 @@ export function App({ backend }: { backend: Backend }) {
         setSearching(true)
         setSpotsOnly(false)
         setTimeout(() => searchRef.current?.focus(), 0)
+        return
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "w" && space.on && !spotsOnly && !keys && !drawer && !rulesOpen) {
+        e.preventDefault()
+        const ids = walk(space)
+        const at = ids.indexOf(document.activeElement?.closest<HTMLElement>("[data-panel]")?.dataset.panel as PanelId)
+        const next = ids[(at + (e.shiftKey ? -1 : 1) + ids.length) % ids.length]
+        if (next) document.querySelector<HTMLElement>(`[data-panel=${next}]`)?.focus()
         return
       }
       if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !keys && !drawer && !mapOpen && !rulesOpen) {
@@ -1615,7 +1646,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen, programsOpen, voiceOpen, about])
+  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen, programsOpen, voiceOpen, about, space])
 
   pinPhoneRef.current = pinPhone
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
@@ -1628,6 +1659,155 @@ export function App({ backend }: { backend: Backend }) {
     setTimeout(() => [...document.querySelectorAll("h3")].find((h) => h.textContent === place)?.scrollIntoView({ block: "start" }), 50)
   }
   const shownTiles = tilesFor(tiles, line, check?.problems.map((p) => p.field) ?? [], contest !== null, inBox)
+
+  const topButtons: Record<ButtonId, React.ReactNode> = {
+    map: <Button variant="ghost" size="sm" aria-pressed={mapShown} onClick={() => showMap(!mapShown)}>{mapOpen ? "Back to log" : "Map"}</Button>,
+    activity: <Button variant="ghost" size="sm" onClick={() => setActivity(true)}>Activity</Button>,
+    contest: <Button variant="ghost" size="sm" onClick={() => setContestOpen(true)} aria-pressed={!!contest}>{contest ? `Contest: ${contest.id}` : "Contest"}</Button>,
+    awards: <Button variant="ghost" size="sm" onClick={() => setAwards(true)}>Awards</Button>,
+    correct: <Button variant="ghost" size="sm" onClick={() => setCorrecting(true)}>Correct</Button>,
+    qsl: <Button variant="ghost" size="sm" onClick={() => setQslOpen(true)}>QSL</Button>,
+    shared: (
+      <Button variant="ghost" size="sm" onClick={() => setSharedOpen(true)}>
+        Shared log{badge && <span className={cn("ml-1 text-xs", badgeBad ? "text-amber" : "text-muted")}>({badge})</span>}
+      </Button>
+    ),
+  }
+  const sessionPane = (
+            <SessionPanel session={session} place={(call) => places.current.get(call)} field={FIELD} onClear={() => setSession(new Map())} onCall={(call) => {
+              setRulesOpen(null)
+              setMapOpen(false)
+              setSearching(true)
+              setQuery(`call:${call}`)
+            }} />
+  )
+  const hasSpots = bus.spotsOn || !!bus.cluster || bus.parksOn === true
+  const mapPane = (
+            <LogMap center={center} radioBand={dialBand} tuned={tuned} onMenu={openMenu} contacts={rows} spots={spots} home={info?.profile?.grid} own={info?.profile?.call} onLookup={(call) => {
+              setMapOpen(false)
+              setSearching(true)
+              setQuery(`call:${call}`)
+            }} sources={readQslSources()}
+              selectedSpot={selectedSpot} onSpot={selectSpot} onDraft={draftSpot} onContact={setContactId}
+              slots={(award, mode) => backend.awardSlots(award, readQslSources(), mode)} sky={backend} offline={offline} report={setStatus} />
+  )
+  const logPane = <LogTable whole={!searching || !query.trim()} onSetup={() => setRulesOpen("setup")} rows={rows} sort={logSort} onSort={setLogSort} onOpen={setContactId} />
+  const bandBars = (<ActivityBars counts={counts} band={chosenBand} onBand={(b) => (b || !bandMap) && setSpotBand(b)}
+                around={view.around} onAround={(around) => setView({ around })} grid={info?.profile?.grid ?? ""} fits={fitsMode} offline={offline} backend={backend} />)
+  const spotsPane = (
+            <div className={cn("flex min-h-0 flex-col", spotsOnly || space.on ? "min-w-0 flex-1" : "w-[38rem] max-w-[60%] shrink-0 ml-auto border-l border-line")}>
+              <div className="flex flex-wrap items-center gap-2 px-2 py-1 text-sm">
+                <Button variant="ghost" size="sm" aria-expanded={view.controls} onClick={() => setView({ controls: !view.controls })}>{view.controls ? "▾ Fewer controls" : "▸ Controls"}</Button>
+                <Button variant={spotsOnly ? "outline" : "ghost"} size="sm" aria-pressed={spotsOnly} title="Hide the log and the entry line" onClick={() => setSpotsOnly(!spotsOnly)}>{spotsOnly ? "Show the log" : "Spots only"}</Button>
+                {!view.controls && <span className="min-w-0 truncate text-xs text-muted">{[chosenBand || "All bands", spotMode, spotShow !== "all" && SHOW[spotShow], FEEDS.find(([f]) => f && f === spotFeed)?.[1], `${spots.length} shown`].filter(Boolean).join(" · ")}</span>}
+                {filtered && <Button variant="ghost" size="sm" onClick={() => {
+                  setSpotBand("")
+                  setChoices({})
+                }}>Reset filters</Button>}
+              </div>
+              {view.controls && <div className="flex flex-wrap items-center gap-2 px-2 py-1">
+                <select aria-label="Spot band" className={FIELD} value={bandMap ? mapBand : spotBand} onChange={e => setSpotBand(e.target.value)}>
+                  {!bandMap && <option value="">All bands</option>}
+                  {(bandMap ? Object.keys(BANDS) : [...new Set([spotBand, ...bus.spots.map(s => s.band)])].filter(Boolean).sort()).map(b => <option key={b}>{b}</option>)}
+                </select>
+                <select aria-label="Spot mode" className={FIELD} value={spotMode} onChange={e => choose({ mode: e.target.value })}>
+                  <option value="">All modes</option>
+                  {MODE_GROUPS.map(m => <option key={m}>{m}</option>)}
+                  {[...new Set([spotMode, ...bus.spots.map(s => s.mode)])].filter(m => m && !MODE_GROUPS.includes(m)).sort().map(m => <option key={m}>{m}</option>)}
+                </select>
+                <select aria-label="Spot feed" className={FIELD} value={spotFeed} onChange={e => choose({ feed: e.target.value as Feed })}>
+                  {FEEDS.map(([feed, name]) => <option key={feed} value={feed}>{name}</option>)}
+                </select>
+                <select aria-label="Spots shown" className={FIELD} value={spotShow} onChange={e => choose({ show: e.target.value as Show })}>
+                  {Object.entries(SHOW).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+                <Button variant={follow ? "outline" : "ghost"} size="sm" aria-pressed={follow} title="Show the radio's band and kind of mode" onClick={() => {
+                  localStorage.setItem(SPOT_FOLLOW_KEY, follow ? "off" : "on")
+                  setFollow(!follow)
+                }}>Follow radio</Button>
+                <label className="flex items-center gap-1 text-xs text-muted" title="Keep the mode, feed and spots shown for each band by itself">
+                  <input type="checkbox" checked={view.perBand} onChange={(e) => {
+                    // What is on the screen stays as it is.
+                    setChoices((all) => withChoice(all, e.target.checked, chosenBand, choiceOf(all, view.perBand, chosenBand)))
+                    setView({ perBand: e.target.checked })
+                  }} />Separate for each band</label>
+                <div role="group" aria-label="Spot view" className="flex">
+                  {LOOKS.map(([look, name]) => <Button key={look} variant={view.look === look ? "outline" : "ghost"} size="sm" aria-pressed={view.look === look} onClick={() => setView({ look })}>{name}</Button>)}
+                </div>
+                {view.look === "tiles" && (
+                  <label className="flex items-center gap-1 text-xs text-muted">Entity
+                    <select className={FIELD} value={view.entity} onChange={(e) => setView({ entity: e.target.value as TileEntity })}>
+                      {TILE_ENTITY.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                    </select>
+                  </label>
+                )}
+                <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={view.onTop} onChange={(e) => setView({ onTop: e.target.checked })} />Keep on top</label>
+                <label className="flex items-center gap-1 text-xs text-muted" title="How many stations are on each band"><input type="checkbox" checked={view.bars} onChange={(e) => setView({ bars: e.target.checked })} />Band activity</label>
+                <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={view.clearOnBand} onChange={(e) => setView({ clearOnBand: e.target.checked })} />Clear on a new band</label>
+                <label className="flex items-center gap-1 text-xs text-muted" title="New spots and those that end wait until the pointer leaves"><input type="checkbox" checked={view.hold} onChange={(e) => setView({ hold: e.target.checked })} />Hold still under the pointer</label>
+                <Button variant="ghost" size="sm" onClick={() => backend.clearSpots()}>Clear</Button>
+                {bus.parksOn && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("parks")}>Parks…</Button>}
+                <Button variant="ghost" size="sm" onClick={() => setRulesOpen("rules")}>Rules…</Button>
+                <Button variant="ghost" size="sm" onClick={() => setRulesOpen("alerts")}>{alerts.on ? "Alerts on…" : "Alerts…"}</Button>
+                {view.look === "list" && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("columns")}>Columns…</Button>}
+                <span className="text-xs text-muted">{spots.length} of {roster.rows.length + roster.hidden}{still.current && still.current !== roster && ", held"}</span>
+                {session.size > 0 && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("session")}>Heard…</Button>}
+                <Button variant="outline" size="sm" disabled={spotSel < 0} onClick={() => draftSpot(spots[spotSel])}>Draft</Button>
+                <Button variant="ghost" size="sm" aria-haspopup="menu" disabled={spotSel < 0} onClick={(e) => openMenu(e, spotSel, "call")}>Actions…</Button>
+                <Button size="sm" disabled={!line.call.trim() || !line.freqHz || posting}
+                  onClick={() => {
+                    if (!line.freqHz) return
+                    setPublicNote("")
+                    setPostError("")
+                    setPost({ call: line.call.trim().toUpperCase(), hz: line.freqHz, session: bus.clusterSession, cluster: bus.cluster })
+                  }}>Post spot…</Button>
+              </div>}
+              {goes && <p aria-label="Where the spot goes" className="border-b border-line px-2 py-1 text-xs text-muted">{goes}</p>}
+              <HintList hints={hints} muted={mutedHints} onShow={(key) => {
+                const at = spots.findIndex((s) => spotKey(s) === key)
+                if (at < 0) setStatus("The filters hide that spot")
+                else setSpotSel(at)
+              }} onMute={(kind, on) => {
+                const next = on ? [...mutedHints, kind] : mutedHints.filter((k) => k !== kind)
+                setMutedHints(next)
+                saveMuted(localStorage, next)
+              }} />
+              {view.bars && bandBars}
+              <DecoderStrip decoders={heardBus.decoders ?? []} off={offPrograms} onOff={setOffPrograms} followed={followed} follow={followDecoder} onFollow={(on) => {
+                localStorage.setItem(DECODER_FOLLOW_KEY, on ? "on" : "off")
+                setFollowDecoder(on)
+              }} />
+              <div className={cn("flex flex-1 flex-col", space.on ? "min-h-48" : "min-h-0")} onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>
+              {bandMap
+                ? <BandMap spots={spots} markOf={markOf} band={mapBand} dialHz={rigDial(bus)?.freqHz ?? null} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} tuned={tuned} onMenu={openMenu} />
+                : view.look === "tiles"
+                ? <SpotTiles spots={spots} entity={view.entity} markOf={markOf} tuned={tuned} flash={flash} heard={bus.spots.length > 0} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} onMenu={openMenu} />
+                : <SpotPane tuned={tuned} flash={flash} onMenu={openMenu} layout={layout} home={home} onLayout={setLayout} spots={spots} markOf={markOf} heard={bus.spots.length > 0} myRef={line.myRef} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
+              </div>
+            </div>
+  )
+  const drawPanel = (id: PanelId): React.ReactNode => {
+    const note = (text: string) => <p className="px-3 py-4 text-sm text-muted">{text}</p>
+    switch (id) {
+      case "map": return <div className="flex min-h-0 flex-1">{mapPane}</div>
+      case "log": return logPane
+      case "spots": return hasSpots ? spotsPane : note("No spots are asked for. Settings turns them on.")
+      case "bands": return bandBars
+      case "decodes": return <div className="p-2">{sessionPane}</div>
+      case "confirm": return <ConfirmPane backend={backend} sources={readQslSources()} at={totals} />
+      case "alerts": return past.length === 0 ? note(alerts.on ? "No alert since the window opened." : "Alerts are off. Alerts… above the spots turns them on.") : (
+        <ul aria-label="Alerts since the window opened" className="p-1 text-xs">
+          {past.map((n) => (
+            <li key={n.id} className="flex items-baseline gap-2 px-1 py-0.5">
+              <span className="font-mono text-muted">{n.at}</span>
+              <span className="min-w-0 flex-1 break-words">{n.text}</span>
+              {n.spot && <Button size="sm" variant="ghost" className="h-6 px-1.5 text-xs" aria-label={`Show the spot of ${n.spot.call}`} onClick={() => showAlerted(n.spot!)}>Show</Button>}
+            </li>
+          ))}
+        </ul>
+      )
+    }
+  }
 
   return (
     <UnitsContext value={units}>
@@ -1737,28 +1917,9 @@ export function App({ backend }: { backend: Backend }) {
                 <span className="truncate">↻ {f.name}</span>{f.problem && <span className="ml-1 text-amber">!</span>}
               </Button>
             ))}
-            <Button variant="ghost" size="sm" aria-pressed={mapOpen} onClick={() => setMapOpen(!mapOpen)}>
-              {mapOpen ? "Back to log" : "Map"}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setActivity(true)}>
-              Activity
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setContestOpen(true)} aria-pressed={!!contest}>
-              {contest ? `Contest: ${contest.id}` : "Contest"}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setAwards(true)}>
-              Awards
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setCorrecting(true)}>
-              Correct
-            </Button>
+            {buttons.order.filter((id) => !buttons.hidden.includes(id)).map((id) => <Fragment key={id}>{topButtons[id]}</Fragment>)}
             {offline && <Button variant="outline" size="sm" title="This app asks nothing on the internet. Change it under Settings." onClick={() => setDrawer(true)}>Offline</Button>}
-            <Button variant="ghost" size="sm" onClick={() => setQslOpen(true)}>
-              QSL
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setSharedOpen(true)}>
-              Shared log{badge && <span className={cn("ml-1 text-xs", badgeBad ? "text-amber" : "text-muted")}>({badge})</span>}
-            </Button>
+            <Button variant="ghost" size="sm" title="Show several panels at once, and choose the buttons here" onClick={() => setRulesOpen("arrange")}>Arrange…</Button>
             <Button variant="ghost" size="sm" onClick={() => setKeys(true)} title="Manual, keys and a report for support (?)">
               Help
             </Button>
@@ -2060,110 +2221,12 @@ export function App({ backend }: { backend: Backend }) {
             }}
             onHeardEntities={() => setRulesOpen("entities")} />
         )}
-        <div className="flex min-h-0 flex-1">
-          {mapOpen ? (
-            <LogMap center={center} radioBand={dialBand} tuned={tuned} onMenu={openMenu} contacts={rows} spots={spots} home={info?.profile?.grid} own={info?.profile?.call} onLookup={(call) => {
-              setMapOpen(false)
-              setSearching(true)
-              setQuery(`call:${call}`)
-            }} sources={readQslSources()}
-              selectedSpot={selectedSpot} onSpot={selectSpot} onDraft={draftSpot} onContact={setContactId}
-              slots={(award, mode) => backend.awardSlots(award, readQslSources(), mode)} sky={backend} offline={offline} report={setStatus} />
-          ) : !spotsOnly && <LogTable whole={!searching || !query.trim()} onSetup={() => setRulesOpen("setup")} rows={rows} sort={logSort} onSort={setLogSort} onOpen={setContactId} />}
-          {!mapOpen && (bus.spotsOn || bus.cluster || bus.parksOn) && (
-            <div className={cn("flex min-h-0 flex-col", spotsOnly ? "min-w-0 flex-1" : "w-[38rem] max-w-[60%] shrink-0 ml-auto border-l border-line")}>
-              <div className="flex flex-wrap items-center gap-2 px-2 py-1 text-sm">
-                <Button variant="ghost" size="sm" aria-expanded={view.controls} onClick={() => setView({ controls: !view.controls })}>{view.controls ? "▾ Fewer controls" : "▸ Controls"}</Button>
-                <Button variant={spotsOnly ? "outline" : "ghost"} size="sm" aria-pressed={spotsOnly} title="Hide the log and the entry line" onClick={() => setSpotsOnly(!spotsOnly)}>{spotsOnly ? "Show the log" : "Spots only"}</Button>
-                {!view.controls && <span className="min-w-0 truncate text-xs text-muted">{[chosenBand || "All bands", spotMode, spotShow !== "all" && SHOW[spotShow], FEEDS.find(([f]) => f && f === spotFeed)?.[1], `${spots.length} shown`].filter(Boolean).join(" · ")}</span>}
-                {filtered && <Button variant="ghost" size="sm" onClick={() => {
-                  setSpotBand("")
-                  setChoices({})
-                }}>Reset filters</Button>}
-              </div>
-              {view.controls && <div className="flex flex-wrap items-center gap-2 px-2 py-1">
-                <select aria-label="Spot band" className={FIELD} value={bandMap ? mapBand : spotBand} onChange={e => setSpotBand(e.target.value)}>
-                  {!bandMap && <option value="">All bands</option>}
-                  {(bandMap ? Object.keys(BANDS) : [...new Set([spotBand, ...bus.spots.map(s => s.band)])].filter(Boolean).sort()).map(b => <option key={b}>{b}</option>)}
-                </select>
-                <select aria-label="Spot mode" className={FIELD} value={spotMode} onChange={e => choose({ mode: e.target.value })}>
-                  <option value="">All modes</option>
-                  {MODE_GROUPS.map(m => <option key={m}>{m}</option>)}
-                  {[...new Set([spotMode, ...bus.spots.map(s => s.mode)])].filter(m => m && !MODE_GROUPS.includes(m)).sort().map(m => <option key={m}>{m}</option>)}
-                </select>
-                <select aria-label="Spot feed" className={FIELD} value={spotFeed} onChange={e => choose({ feed: e.target.value as Feed })}>
-                  {FEEDS.map(([feed, name]) => <option key={feed} value={feed}>{name}</option>)}
-                </select>
-                <select aria-label="Spots shown" className={FIELD} value={spotShow} onChange={e => choose({ show: e.target.value as Show })}>
-                  {Object.entries(SHOW).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-                <Button variant={follow ? "outline" : "ghost"} size="sm" aria-pressed={follow} title="Show the radio's band and kind of mode" onClick={() => {
-                  localStorage.setItem(SPOT_FOLLOW_KEY, follow ? "off" : "on")
-                  setFollow(!follow)
-                }}>Follow radio</Button>
-                <label className="flex items-center gap-1 text-xs text-muted" title="Keep the mode, feed and spots shown for each band by itself">
-                  <input type="checkbox" checked={view.perBand} onChange={(e) => {
-                    // What is on the screen stays as it is.
-                    setChoices((all) => withChoice(all, e.target.checked, chosenBand, choiceOf(all, view.perBand, chosenBand)))
-                    setView({ perBand: e.target.checked })
-                  }} />Separate for each band</label>
-                <div role="group" aria-label="Spot view" className="flex">
-                  {LOOKS.map(([look, name]) => <Button key={look} variant={view.look === look ? "outline" : "ghost"} size="sm" aria-pressed={view.look === look} onClick={() => setView({ look })}>{name}</Button>)}
-                </div>
-                {view.look === "tiles" && (
-                  <label className="flex items-center gap-1 text-xs text-muted">Entity
-                    <select className={FIELD} value={view.entity} onChange={(e) => setView({ entity: e.target.value as TileEntity })}>
-                      {TILE_ENTITY.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
-                    </select>
-                  </label>
-                )}
-                <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={view.onTop} onChange={(e) => setView({ onTop: e.target.checked })} />Keep on top</label>
-                <label className="flex items-center gap-1 text-xs text-muted" title="How many stations are on each band"><input type="checkbox" checked={view.bars} onChange={(e) => setView({ bars: e.target.checked })} />Band activity</label>
-                <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={view.clearOnBand} onChange={(e) => setView({ clearOnBand: e.target.checked })} />Clear on a new band</label>
-                <label className="flex items-center gap-1 text-xs text-muted" title="New spots and those that end wait until the pointer leaves"><input type="checkbox" checked={view.hold} onChange={(e) => setView({ hold: e.target.checked })} />Hold still under the pointer</label>
-                <Button variant="ghost" size="sm" onClick={() => backend.clearSpots()}>Clear</Button>
-                {bus.parksOn && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("parks")}>Parks…</Button>}
-                <Button variant="ghost" size="sm" onClick={() => setRulesOpen("rules")}>Rules…</Button>
-                <Button variant="ghost" size="sm" onClick={() => setRulesOpen("alerts")}>{alerts.on ? "Alerts on…" : "Alerts…"}</Button>
-                {view.look === "list" && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("columns")}>Columns…</Button>}
-                <span className="text-xs text-muted">{spots.length} of {roster.rows.length + roster.hidden}{still.current && still.current !== roster && ", held"}</span>
-                {session.size > 0 && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("session")}>Heard…</Button>}
-                <Button variant="outline" size="sm" disabled={spotSel < 0} onClick={() => draftSpot(spots[spotSel])}>Draft</Button>
-                <Button variant="ghost" size="sm" aria-haspopup="menu" disabled={spotSel < 0} onClick={(e) => openMenu(e, spotSel, "call")}>Actions…</Button>
-                <Button size="sm" disabled={!line.call.trim() || !line.freqHz || posting}
-                  onClick={() => {
-                    if (!line.freqHz) return
-                    setPublicNote("")
-                    setPostError("")
-                    setPost({ call: line.call.trim().toUpperCase(), hz: line.freqHz, session: bus.clusterSession, cluster: bus.cluster })
-                  }}>Post spot…</Button>
-              </div>}
-              {goes && <p aria-label="Where the spot goes" className="border-b border-line px-2 py-1 text-xs text-muted">{goes}</p>}
-              <HintList hints={hints} muted={mutedHints} onShow={(key) => {
-                const at = spots.findIndex((s) => spotKey(s) === key)
-                if (at < 0) setStatus("The filters hide that spot")
-                else setSpotSel(at)
-              }} onMute={(kind, on) => {
-                const next = on ? [...mutedHints, kind] : mutedHints.filter((k) => k !== kind)
-                setMutedHints(next)
-                saveMuted(localStorage, next)
-              }} />
-              {view.bars && <ActivityBars counts={counts} band={chosenBand} onBand={(b) => (b || !bandMap) && setSpotBand(b)}
-                around={view.around} onAround={(around) => setView({ around })} grid={info?.profile?.grid ?? ""} fits={fitsMode} offline={offline} backend={backend} />}
-              <DecoderStrip decoders={heardBus.decoders ?? []} off={offPrograms} onOff={setOffPrograms} followed={followed} follow={followDecoder} onFollow={(on) => {
-                localStorage.setItem(DECODER_FOLLOW_KEY, on ? "on" : "off")
-                setFollowDecoder(on)
-              }} />
-              <div className="flex min-h-0 flex-1 flex-col" onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>
-              {bandMap
-                ? <BandMap spots={spots} markOf={markOf} band={mapBand} dialHz={rigDial(bus)?.freqHz ?? null} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} tuned={tuned} onMenu={openMenu} />
-                : view.look === "tiles"
-                ? <SpotTiles spots={spots} entity={view.entity} markOf={markOf} tuned={tuned} flash={flash} heard={bus.spots.length > 0} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} onMenu={openMenu} />
-                : <SpotPane tuned={tuned} flash={flash} onMenu={openMenu} layout={layout} home={home} onLayout={setLayout} spots={spots} markOf={markOf} heard={bus.spots.length > 0} myRef={line.myRef} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} />}
-              </div>
-            </div>
-          )}
-        </div>
+        {space.on && !spotsOnly ? <WorkspaceView all={space} onChange={setSpace} draw={drawPanel} /> : (
+          <div className="flex min-h-0 flex-1">
+            {mapOpen ? mapPane : !spotsOnly && logPane}
+            {!mapOpen && hasSpots && spotsPane}
+          </div>
+        )}
 
         {menu && <SpotMenu call={menu.spot.call} actions={spotActions(menu.spot, menu.cell, home, (bus.decoders ?? []).filter((d) => decoderProblem(d, menu.spot, bus.fills === true) === null).map((d) => d.program), othersHere(live.view))} x={menu.x} y={menu.y} onChoose={(a) => actOn(menu.spot, a)} onClose={() => setMenu(null)} />}
         {voiceOpen && voice && (
@@ -2202,6 +2265,14 @@ export function App({ backend }: { backend: Backend }) {
             />
           </Layer>
         )}
+        {rulesOpen === "arrange" && (
+          <Layer label="Arrange the window" wide onClose={() => setRulesOpen(null)}>
+            <ArrangePanel all={space} onChange={setSpace} buttons={buttons} onButtons={(next) => {
+              saveButtons(localStorage, next)
+              setButtonsNow(next)
+            }} />
+          </Layer>
+        )}
         {rulesOpen === "setup" && (
           <Layer label="First steps" wide onClose={() => setRulesOpen(null)}>
             <SetupPanel onGo={goToStep} steps={setupSteps({ profile: info?.profile ?? null, files, bus, countries: !!countryFile, contacts: totals?.contacts ?? 0 })} />
@@ -2223,12 +2294,7 @@ export function App({ backend }: { backend: Backend }) {
         )}
         {rulesOpen === "session" && (
           <Layer label="Stations decoded this session" wide onClose={() => setRulesOpen(null)}>
-            <SessionPanel session={session} place={(call) => places.current.get(call)} field={FIELD} onClear={() => setSession(new Map())} onCall={(call) => {
-              setRulesOpen(null)
-              setMapOpen(false)
-              setSearching(true)
-              setQuery(`call:${call}`)
-            }} />
+            {sessionPane}
           </Layer>
         )}
         {rulesOpen === "ready" && (

@@ -369,7 +369,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
     </>
   )
   return (
-    <section data-log-map aria-label="Offline log map" className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-auto p-3">
+    <section data-log-map aria-label="Offline log map" className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-auto p-3">
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <h2 className="font-medium">Offline map</h2>
         {layerKeys.map(({ id, name, toggle }, n) => (
@@ -394,7 +394,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
         <Button size="sm" variant="ghost" aria-expanded={panel} onClick={() => setPanel(!panel)}>{panel ? "▾ Display" : "▸ Display"}</Button>
         <span className="text-xs text-muted">Current log results (up to 200) and filtered spots · {data.home ? `Home ${home}` : "Set a profile grid for range and bearing"}</span>
       </div>
-      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_32rem]">
+      <div className="grid min-h-0 flex-1 gap-4 @5xl:grid-cols-[minmax(0,1fr)_32rem]">
         <div className="relative min-h-60 overflow-auto">
           {/* Over the map, so that nothing moves as the mouse does. */}
           {hovered && <div className="pointer-events-none absolute left-2 top-2 z-10 max-h-44 max-w-72 overflow-hidden rounded border border-line bg-panel p-2 opacity-95" aria-hidden><CellCard inspection={hovered} now={utc} /></div>}

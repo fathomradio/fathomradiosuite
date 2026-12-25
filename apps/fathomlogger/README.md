@@ -198,6 +198,27 @@ what was heard.
 
 Press the clock to see the time here. Contacts are always logged in UTC.
 
+## Several panels at once
+
+**Arrange…** shows the log, the map, spots, band activity, decodes, alerts and
+confirmations side by side, on the left, in the middle, on the right, at the bottom
+or floating over the others. Without it, the log or the map is shown, with the spots
+beside the log.
+
+- Pull the border between two parts to change their size, and the heading of a
+  floating panel to move it. The arrow keys do both. A floating panel is resized at
+  its corner.
+- The heading of a panel moves it to another place, rolls it up or hides it.
+- Alt+W goes to the next panel, and Alt+Shift+W to the one before.
+- **Alerts** keeps the last 100 since the window opened. **Confirmations** shows how
+  many of what you worked for each award is confirmed, and what your logging services
+  have taken.
+- **Buttons at the top** can be put in another order or hidden. Arrange…, Help and
+  Settings stay.
+
+Everything is kept for the next start. **Panels as they came** and **Buttons as they
+came** put it back. None of it needs an account or the internet.
+
 ## The log list
 
 Choose a heading of the log to sort by it, again to turn it around, and once
