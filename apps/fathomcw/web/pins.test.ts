@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { CALLING, NCDXF, bandPlanFor } from "./src/bandplan.ts"
+import { CALLING, bandPlanFor } from "./src/bandplan.ts"
+import { NCDXF } from "./src/beacons.ts"
 import { deleteRow, followChannels, rowText, stillDeleted, togglePin, type CopyEntry } from "./src/copy-pane.ts"
 import type { Channel } from "./src/types.ts"
 

@@ -10,6 +10,7 @@
 // country's plan.
 
 import { BANDS, bandOf } from "./bands.ts"
+import { NCDXF } from "./beacons.ts"
 
 export type PlanKind = "edge" | "cw-end" | "qrp" | "ft8" | "beacon" | "license"
 
@@ -72,9 +73,6 @@ export const CALLING: CallingPreset[] = BANDS.flatMap((band) => {
 })
 
 const FT8 = [1_840, 3_573, 7_074, 10_136, 14_074, 18_100, 21_074, 24_915, 28_074, 50_313]
-
-/** The NCDXF/IARU beacons share these. Each sends in CW, in turn. */
-export const NCDXF = [14_100, 18_110, 21_150, 24_930, 28_200]
 
 /** Where US General (and Advanced) CW privileges start; below is Extra only. */
 const US_GENERAL = [3_525, 7_025, 14_025, 21_025]

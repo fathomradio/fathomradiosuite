@@ -76,7 +76,8 @@ import { fetchListenerClips, readKeep, RECENT_KEY, RecentAudio } from "./recent"
 import { HelpOverlay } from "./components/HelpOverlay"
 import { UtcClock } from "./components/UtcClock"
 import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
-import { CALLING, NCDXF, PLAN_REGIONS, US_LICENSE_MARKS, addBookmark, bandPlanFor, bookmarkName, cwSegment, inCwSegment, offsetForRf, removeBookmark, renameBookmark, type PlanMark, type PlanRegion } from "./bandplan"
+import { BEACON_CALLS, BEACONS, NCDXF, TURN_MS, beaconKhz, beaconOn, nextTurnIn, whyStop } from "./beacons"
+import { CALLING, PLAN_REGIONS, US_LICENSE_MARKS, addBookmark, bandPlanFor, bookmarkName, cwSegment, inCwSegment, offsetForRf, removeBookmark, renameBookmark, type PlanMark, type PlanRegion } from "./bandplan"
 import { FPS_CHOICES, PREFS_KEY, SPECTRUM_MIN_PX, SPOTS_WIDTH_PX, exportSettings, readBackup, startingMode, writePrefs, type Prefs, type WaterfallRenderer } from "./prefs"
 import { applyPalette, describeSystemTheme, readSystemTheme, type SystemTheme } from "./system-theme"
 import { newAlerts, parseWatchList, watched, type AlertMemory } from "./watchlist"
@@ -2502,19 +2503,76 @@ export default function App() {
     }
   }
 
-  async function goBookmark(khz: number) {
+  /** Whether the radio was asked to go there. */
+  async function goBookmark(khz: number): Promise<boolean> {
     if (noRadioToMove) {
       setDialKhz(khz)
       setStatus(recordingOpen ? RECORDING_DIAL : `${DIAL_SET}${khz.toFixed(1)} kHz. Tune your radio there too.`)
-      return
+      return false
     }
     try {
       followRf(khz * 1000)
       setStatus(await tuneRadio(khz * 1000, khz, { pitchHz, sideband, dialReference, iq }, dialMap))
+      return true
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not tune.")
+      return false
     }
   }
+
+  // Follow one beacon from band to band, only after Follow is pressed and
+  // never from an earlier session. Anything the operator does ends it.
+  const [beacon, setBeacon] = useState("")
+  const [beaconChoice, setBeaconChoice] = useState(BEACON_CALLS[0])
+  const beaconPut = useRef<number | null>(null)
+  function followBeacon(call: string) {
+    beaconPut.current = null
+    setBeacon(call)
+    if (!call) setStatus("Stopped following the beacon.")
+  }
+  const beaconView = () => ({ put: beaconPut.current, at: tunedRf === null ? null : tunedRf / 1000, radio: !noRadioToMove, sending: sendOpen })
+  const beaconTurn = async (call: string) => {
+    const stop = whyStop(beaconView())
+    if (stop) {
+      setBeacon("")
+      setStatus(stop)
+      return
+    }
+    const khz = beaconKhz(call, Date.now())
+    if (khz === beaconPut.current) return
+    if (await goBookmark(khz)) beaconPut.current = khz
+    else setBeacon("")
+  }
+  const beaconTurnRef = useRef(beaconTurn)
+  useSyncRef(beaconTurnRef, beaconTurn)
+  useEffect(() => {
+    if (!beacon) return
+    let timer = 0
+    const turn = () => {
+      void beaconTurnRef.current(beacon)
+      timer = window.setTimeout(turn, nextTurnIn(Date.now()))
+    }
+    turn()
+    return () => window.clearTimeout(timer)
+  }, [beacon])
+  // Opening Send or losing the radio ends it at once, not at the next turn.
+  useEffect(() => {
+    if (beacon && (sendOpen || noRadioToMove)) void beaconTurnRef.current(beacon)
+  }, [beacon, sendOpen, noRadioToMove])
+  // Whose turn it is, while the radio is on one of their frequencies.
+  const [beaconClock, setBeaconClock] = useState(Date.now)
+  const beaconHere = tunedRf === null ? undefined : beaconOn(tunedRf / 1000, beaconClock)
+  const onBeacons = beaconHere !== undefined
+  useEffect(() => {
+    if (!onBeacons) return
+    let timer = 0
+    const tick = () => {
+      setBeaconClock(Date.now())
+      timer = window.setTimeout(tick, TURN_MS - (Date.now() % TURN_MS))
+    }
+    tick()
+    return () => window.clearTimeout(timer)
+  }, [onBeacons])
 
   const stepRef = useRef<(direction: 1 | -1) => void>(() => {})
   const stepStation = (direction: 1 | -1) => {
@@ -4001,6 +4059,16 @@ export default function App() {
             </button>
           ) : null}
         </nav>
+        {beacon || beaconHere ? (
+          <div className="flex items-center gap-2 text-xs" role="group" aria-label="Beacon">
+            {beaconHere ? <span title="By the computer's clock. A beacon may be off the air.">Turn of <span className="font-mono">{beaconHere}</span>, {BEACONS[beaconHere]}</span> : null}
+            {beacon ? (
+              <Button size="sm" onClick={() => followBeacon("")}>
+                Stop following {beacon}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         <div className="ml-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-2">
           <div className="flex rounded-md border border-line p-0.5">
             <ModeButton
@@ -5258,6 +5326,18 @@ export default function App() {
                 ))}
               </tbody>
             </table>
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+              <select className={sel} aria-label="Beacon to follow" value={beaconChoice} onChange={(event) => setBeaconChoice(event.target.value)}>
+                {BEACON_CALLS.map((call) => <option key={call} value={call}>{call}, {BEACONS[call]}</option>)}
+              </select>
+              <Button size="sm" variant="outline" disabled={noRadioToMove || sendOpen} onClick={() => followBeacon(beacon === beaconChoice ? "" : beaconChoice)}>
+                {beacon === beaconChoice ? "Stop following" : "Follow"}
+              </Button>
+              <p className="basis-full text-xs text-muted">
+                Tunes the radio to each band when that beacon has its turn there: five bands in 50 seconds, every three minutes. It goes by
+                this computer's clock. Tuning the radio yourself or opening Send ends it.
+              </p>
+            </div>
           </Group>
         ) : null}
         {settingsTab === "display" ? (

@@ -6,7 +6,7 @@ The suite roadmap orders the work between apps. Decoder and radio improvements c
 
 On 2026-12-24.
 
-- **To build:** copy through very deep and very slow fades, and stations on nearly the same frequency ([#124](https://github.com/fathomradio/fathomcw/issues/124)). Following a beacon (C005). A band scope view. A second receiver on the sound card or `rtl_tcp`.
+- **To build:** copy through very deep and very slow fades, and stations on nearly the same frequency ([#124](https://github.com/fathomradio/fathomcw/issues/124)). A band scope view. A second receiver on the sound card or `rtl_tcp`.
 - **Waits for a published description:** remote web receivers.
 - **On hold:** SoapySDR, because the Boost license is not allowed.
 - **Needs equipment:** [#125](https://github.com/fathomradio/fathomcw/issues/125).

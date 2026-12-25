@@ -1,4 +1,5 @@
 import type { Spot } from "./types"
+import { BEACON_CALLS } from "./beacons.ts"
 import { CALL_SHAPE, baseCall } from "./stations.ts"
 
 export type TrackedSpot = Spot & { seenAt: number }
@@ -172,10 +173,7 @@ export type SpotActivity = {
   to?: string
 }
 
-const NCDXF = new Set([
-  "4U1UN", "VE8AT", "W6WX", "KH6RS", "ZL6B", "VK6RBP", "JA2IGY", "RR9O", "VR2B", "4S7B", "ZS6DN",
-  "5Z4B", "4X6TU", "OH2B", "CS3B", "LU4AA", "OA4B", "YV5B",
-])
+const NCDXF = new Set(BEACON_CALLS)
 const CALLISH = new RegExp(`^(?:[A-Z0-9]{1,4}/)?(?:${CALL_SHAPE.source.slice(1, -1)})(?:/[A-Z0-9]{1,4})?$`)
 
 /**
