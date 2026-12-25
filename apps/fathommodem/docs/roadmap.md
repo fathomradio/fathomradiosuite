@@ -2,14 +2,14 @@
 
 ## Where things stand
 
-On 2026-12-24.
+On 2026-12-25.
 
-- **To build:** nothing. Extra parity on request was measured and left out.
+- **To build:** nothing here. Extra parity on request was measured and left out. No [goal for the suite](https://github.com/fathomradio/fathom/issues/227) belongs mostly to this app, and [remote operation](https://github.com/fathomradio/fathom/issues/231) uses its files and links as they are.
 - **Needs radios:** a trial of version 4 of the on-air format, and the other checks in [#78](https://github.com/fathomradio/fathommodem/issues/78). Until then version 3 stays the default.
 
 ## Transfer recovery and link quality
 
-Follow [the implementation issue](https://github.com/fathomradio/fathommodem/issues/37), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite integration plan](https://github.com/fathomradio/fathom/issues/26). These features are built and tested on the channel simulator. A trial of version 4 on the air is left.
+History: [the implementation issue](https://github.com/fathomradio/fathommodem/issues/37), closed, [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite integration plan](https://github.com/fathomradio/fathom/issues/26). These features are built and tested on the channel simulator. A trial of version 4 on the air is left.
 
 1. **Report a transfer consistently.** Expose an opaque transfer ID, station, peer, direction, byte counts, retries, link quality, UTC and completion state through the versioned host API. Distinguish queued, transmitting, interrupted, received and verified states. A sender finishing a broadcast cannot infer that every receiver has the file.
 2. **Resume safely.** Persist checkpoints against peer, file digest, length and transfer parameters. Verify the full file before reporting success. Reject a changed source or incompatible checkpoint. Let the operator explicitly resume or discard incomplete work. Test connected sessions and broadcast recovery separately. Done for received broadcasts: `serve --save-broadcasts`, and `saved`, `resume` and `discard` in the native API. Connected sessions: done in the link layer and the simulator with a [draft of on-air version 4](on-air-format-v4.md), tested by interrupting, restarting both ends, changed content and repeated requests. Hosts use it with `serve --save-sessions` and `connect`, `saved`, `resume` and `discard` in the native API. Open: a trial on the air.
