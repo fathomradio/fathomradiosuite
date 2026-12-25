@@ -24,15 +24,24 @@ The seven checklists have 246 rows:
 | Checklist | Done | Built, waits for a check | To build | Waits for something | Decided against |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [Map](map-coverage.md) | 11 | 12 | 0 | 7 | 0 |
-| [Station](station-coverage.md) | 1 | 34 | 0 | 16 | 0 |
+| [Station](station-coverage.md) | 3 | 29 | 2 | 17 | 0 |
 | [Logger](https://github.com/fathomradio/fathomlogger/blob/main/docs/operating-coverage.md) | 21 | 46 | 0 | 1 | 1 |
 | [Digital](https://github.com/fathomradio/fathomdigital/blob/main/docs/operating-coverage.md) | 2 | 45 | 0 | 7 | 2 |
 | [CW](https://github.com/fathomradio/fathomcw/blob/main/docs/operating-coverage.md) | 1 | 4 | 0 | 0 | 0 |
 | [SDR](https://github.com/fathomradio/fathomsdr/blob/main/docs/operating-coverage.md) | 0 | 7 | 0 | 6 | 0 |
 | [Satellite](https://github.com/fathomradio/fathomsatellite/blob/main/docs/operating-coverage.md) | 15 | 7 | 0 | 0 | 0 |
-| **All** | **51** | **155** | **0** | **37** | **3** |
+| **All** | **53** | **150** | **2** | **38** | **3** |
 
 Each checklist starts with the rows of each state and what they need.
+
+## What comes first
+
+Decided by the maintainer on 2026-12-25:
+
+1. **Receive.** Finish the receive checks with real radios and real signals: the parts "Receive only" of the checks in each repository, listed in [#26](https://github.com/fathomradio/fathom/issues/26).
+2. **Contests, with sending.** After that the suite puts contest operation first and becomes a suite that transmits. Contest sessions, message keys, voice keying, several radios and interlocks are built and wait for a dummy load: see [Voice, contests and several transmitters](#voice-contests-and-several-transmitters). What is still missing for a serious contest entry is worked out before that work starts.
+
+The safety rules do not change with this. An operator starts each transmission, the station has one owner of the transmitter, and the watchdog and the stop control stay. The first sending is into a dummy load.
 
 ## Ownership
 

@@ -27,5 +27,5 @@ FathomModem, FathomSDR and the station ask nothing on the internet. Audio, decod
 
 - FathomLogger has one switch, **Keep off the internet**, under **Settings**, **Going offline**. **Check this computer…** beside it says what is already kept here before a park or a field day. Contacts wait in the log and are sent once when the switch is off again.
 - FathomSatellite has **Work offline** under **Downloads**. Passes are worked out from the elements that are kept.
-- FathomCW goes on as before. Only reports to PSK Reporter and the look for new versions need the internet.
+- The FathomCW window has **Keep off the internet** under **Settings**, **Diagnostics**. It pauses reports to PSK Reporter and the look for new versions, the only two that need the internet. A FathomCW listener has only the first, with its own switch.
 - FathomDigital goes on as before. Only the look for new versions needs the internet.
