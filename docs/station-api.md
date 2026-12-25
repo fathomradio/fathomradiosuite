@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.30`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.32`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.

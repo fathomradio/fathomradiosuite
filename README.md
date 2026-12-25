@@ -43,7 +43,7 @@ A cross-suite improvement lands here. CW stays in `fathomcw`. Modem transport st
 | `fathom-update` | Tells the operator that a newer version of an app is out. Off by default; then one question a day to GitHub, holding nothing about the operator. Test versions on request, older ones for going back. It downloads and installs nothing. `UpdatePanel` in `@fathom/ui` shows it. |
 | `fathom-instance` | Named copies of a desktop app side by side, each with its own data folder. Starting one that runs already shows its window. |
 | `fathom-stream` | Receive-only I/Q and audio streams between programs on one computer: a versioned handshake, blocks that carry their tuning and UTC, a loopback server with a bounded queue for each client, and the client. See [receive streams](docs/receive-streams.md). |
-| `fathom-netaudio` | A program that brings receive audio from a private network to the apps here and sends a receive stream to others: RTP with descriptions and announcements, and plain samples over TCP. It keeps the length of what was lost. See [docs/network-audio.md](docs/network-audio.md). |
+| `fathom-netaudio` | A program that brings receive audio from a private network to the apps here, sends a receive stream to others, and takes sound to a network radio while the station has it keyed: RTP with descriptions and announcements, and plain samples over TCP. It keeps the length of what was lost. See [docs/network-audio.md](docs/network-audio.md). |
 | `fathom-suitecheck` | Runs `fathom-stationd` and the suite apps against a fake rigctld and reports what reached the radio. See [docs/compatibility.md](docs/compatibility.md#suite-check). |
 
 ## Packages

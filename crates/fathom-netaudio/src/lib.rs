@@ -6,7 +6,8 @@
 //!
 //! What arrives is offered as a receive stream of `fathom-stream` on this
 //! computer, so every app that reads one can use it. A receive stream can be
-//! sent the same way. Nothing here keys, tunes or plays to a radio.
+//! sent the same way. Nothing here keys or tunes a radio. [`transmit`] sends a
+//! sound input to a radio on the network while the station has it keyed.
 //!
 //! Written from the published standards: RTP from RFC 3550, its audio profile
 //! from RFC 3551, 24-bit audio from RFC 3190, session descriptions from RFC
@@ -18,11 +19,13 @@
 //! networks are accepted as the other end.
 
 pub mod assemble;
+pub mod card;
 pub mod net;
 pub mod rtp;
 pub mod run;
 pub mod sap;
 pub mod sdp;
+pub mod transmit;
 
 use std::hash::{BuildHasher, Hasher};
 

@@ -4,28 +4,29 @@ The apps listed below pin `fathomradio/fathom` in `[workspace.dependencies]`. CI
 
 ## Current pin
 
-Two foundation commits are in use. Later versions of the station API only add to it.
+Three foundation commits are in use. Later versions of the station API only add to it.
 
 | Commit | Apps |
 | --- | --- |
-| `af6b2967267d30a9fedbdee5abdf9e53eb96bee8` (API 1.30) | FathomCW ([#209](https://github.com/fathomradio/fathomcw/pull/209)), FathomDigital ([#107](https://github.com/fathomradio/fathomdigital/pull/107)), FathomLogger ([#184](https://github.com/fathomradio/fathomlogger/pull/184)), FathomSatellite ([#68](https://github.com/fathomradio/fathomsatellite/pull/68)), FathomSDR ([#48](https://github.com/fathomradio/fathomsdr/pull/48)) |
-| `c4460b1ffde61109359b3e1cefef2ed514b0bd74` | FathomModem ([#67](https://github.com/fathomradio/fathommodem/pull/67)) |
+| `807c10674a76e5fe0240be506607bb3895e8f57f` (API 1.32) | FathomLogger ([#209](https://github.com/fathomradio/fathomlogger/pull/209)), FathomDigital ([#123](https://github.com/fathomradio/fathomdigital/pull/123)), FathomModem ([#84](https://github.com/fathomradio/fathommodem/pull/84)) |
+| `6bd22bfed2db22e8ee36461673be6e8d925849de` (API 1.30) | FathomCW ([#211](https://github.com/fathomradio/fathomcw/pull/211)) |
+| `af6b2967267d30a9fedbdee5abdf9e53eb96bee8` (API 1.30) | FathomSatellite ([#68](https://github.com/fathomradio/fathomsatellite/pull/68)), FathomSDR ([#48](https://github.com/fathomradio/fathomsdr/pull/48)) |
 
 The suite check below passed all 16 scenarios on 2026-12-23 UTC on Linux x86_64 with the versions that FathomLogger, FathomCW, FathomModem and FathomDigital had that day, using its simulated radio. It does not start FathomSatellite or FathomSDR.
 
 | Item | Version |
 | --- | --- |
 | Station protocol (`fathom_ipc::VERSION`) | `0.1.0` |
-| Station API (`ApiVersion::CURRENT`) | `1.30`; see [station-api.md](station-api.md) |
+| Station API (`ApiVersion::CURRENT`) | `1.32`; see [station-api.md](station-api.md) |
 | Frame format (`FIPC` header byte) | `1` |
 | Station port | `127.0.0.1:7311` |
 
 | App | Shared crates used | Toolchain | Station use |
 | --- | --- | --- | --- |
-| FathomLogger | `fathom-ipc`, `fathom-adif`, `fathom-callsign`; web: `@fathom/theme`, `@fathom/ui` | 1.97.0 | Probes the station. Logs with or without it. Stores a bus contact once per `event_id`, or per fingerprint without one. Keeps activity notices when the operator asks. |
+| FathomLogger | `fathom-ipc`, `fathom-adif`, `fathom-callsign`; web: `@fathom/theme`, `@fathom/ui` | 1.97.0 | Probes the station. Logs with or without it. Stores a bus contact once per `event_id`, or per fingerprint without one. Keeps activity notices when the operator asks. Answers a lookup that another app asks for. |
 | FathomCW | `fathom-callsign`, `fathom-pskreporter`, `fathom-client`, `fathom-ipc`, `fathom-rig` (under its own `fathomcw-rig`), `fathom-dsp` (decoder FFTs), `fathom-audio` (server capture; the desktop keeps its own, [#40](https://github.com/fathomradio/fathom/issues/40)); web: `@fathom/theme`, `@fathom/ui`, `@fathom/waterfall` | stable | Publishes confirmed spots, each with an `event_id`, when the station answers. Never asks for a PTT lease. |
-| FathomDigital | `fathom-audio`, `fathom-dsp`, `fathom-fec`, `fathom-rig`, `fathom-client`, `fathom-ipc`, `fathom-stream`, `fathom-stationd` (tests) | 1.97.0 | `send` keys through the station lease when it answers, otherwise only through a loopback rigctld the operator names. Tells the station how each file transfer goes. |
-| FathomModem | `fathom-rig`, `fathom-audio` (not on Linux), `fathom-fec`, `fathom-client`, `fathom-ipc` | stable | `--ptt station` keys through the station lease. `--ptt rigctld` is refused while a station runs. |
+| FathomDigital | `fathom-audio`, `fathom-dsp`, `fathom-fec`, `fathom-rig`, `fathom-client`, `fathom-ipc`, `fathom-stream`, `fathom-stationd` (tests) | 1.97.0 | `send` keys through the station lease when it answers, otherwise only through a loopback rigctld the operator names. Tells the station how each file transfer goes. Asks for a lookup after a press. |
+| FathomModem | `fathom-rig`, `fathom-audio` (not on Linux), `fathom-fec`, `fathom-client`, `fathom-ipc`, `fathom-stream` | stable | `--ptt station` keys through the station lease. `--ptt rigctld` is refused while a station runs. |
 | FathomSDR | `fathom-dsp`, `fathom-ipc`, `fathom-stream`; web: `@fathom/theme`, `@fathom/ui`, `@fathom/waterfall` | stable | Publishes signals found by a scan as map observations when asked. Receive only. |
 | FathomSatellite | `fathom-ipc`, `fathom-audio`, `fathom-stream`, `fathom-stationd` (tests); web: `@fathom/theme`, `@fathom/ui`, `@fathom/map` | stable | Publishes map observations when asked. Follows a pass with the dial, the antenna and, on an armed station, the uplink, only under a tracking lease the operator allowed on the station's panel. Tells the station when it records. Never keys. |
 

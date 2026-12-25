@@ -4,7 +4,7 @@ The programs in this package:
 
 - `fathom-stationd` is the one owner of your radio. The other Fathom apps ask it for the dial, and for the transmitter.
 - `fathom-voice` plays your recorded messages.
-- `fathom-netaudio` carries receive audio over a private network.
+- `fathom-netaudio` carries audio over a private network.
 
 Installing starts nothing, opens no port and allows no transmitting. Each program lists its options with `--help`.
 

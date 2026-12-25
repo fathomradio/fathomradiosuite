@@ -38,7 +38,7 @@ const MOST_OCTETS: usize = 1_400;
 pub const PAYLOAD_TYPE: u8 = 96;
 
 /// Offers what was heard as a receive stream on this computer.
-struct Output {
+pub(crate) struct Output {
     server: StreamServer,
     rate: u32,
     epoch: u64,
@@ -48,7 +48,7 @@ struct Output {
 }
 
 impl Output {
-    fn bind(at: SocketAddr, rate: u32) -> Result<Self, String> {
+    pub(crate) fn bind(at: SocketAddr, rate: u32) -> Result<Self, String> {
         let server = StreamServer::bind(at, vec![StreamOffer::new(Payload::Audio, rate)])
             .map_err(|e| format!("no receive stream can be offered at {at}: {e}"))?;
         Ok(Self {
@@ -61,11 +61,17 @@ impl Output {
         })
     }
 
-    fn name(&self, dir: &Path, name: &str) -> Result<Listing, String> {
+    pub(crate) fn name(&self, dir: &Path, name: &str) -> Result<Listing, String> {
         name_stream(dir, name, "fathom-netaudio", &self.server).map_err(|e| e.to_string())
     }
 
-    fn put(&mut self, piece: Piece) {
+    /// Pass on what is held and say why it ends.
+    pub(crate) fn end(&mut self, why: &str) {
+        self.pass_on(1);
+        self.server.end(why);
+    }
+
+    pub(crate) fn put(&mut self, piece: Piece) {
         match piece {
             Piece::Start => {
                 self.pass_on(1);
@@ -246,8 +252,7 @@ impl Receiver {
         for piece in pieces.drain(..) {
             self.output.put(piece);
         }
-        self.output.pass_on(1);
-        self.output.server.end("stopped");
+        self.output.end("stopped");
         Ok(order.counts())
     }
 }
@@ -360,6 +365,13 @@ impl Sender {
         })
     }
 
+    /// Name the audio with another payload type than [`PAYLOAD_TYPE`].
+    #[must_use]
+    pub fn with_type(mut self, payload_type: u8) -> Self {
+        self.session.payload_type = payload_type & 127;
+        self
+    }
+
     /// What a receiver needs to know.
     #[must_use]
     pub fn session(&self) -> &Session {
@@ -466,6 +478,15 @@ fn send_blocks(
     let pause = Duration::from_secs_f64(0.8 * samples as f64 / f64::from(session.format.rate));
     while let Some(block) = next_block(&mut client, stop, say)? {
         let start = block.start_sample;
+        if follows.is_some_and(|(epoch, _)| epoch != block.epoch) {
+            // A new start: the end of the one before is of no use any more, and
+            // the time between is kept when it is known.
+            let next = follows.map_or(start, |(_, next)| next);
+            let away = held.len() as u64 + start.saturating_sub(next);
+            timestamp = timestamp.wrapping_add(away as u32);
+            held.clear();
+            marker = true;
+        }
         let missing = follows
             .filter(|(epoch, _)| *epoch == block.epoch)
             .and_then(|(_, next)| start.checked_sub(next))
@@ -755,8 +776,7 @@ impl TcpReceiver {
             }
             pause(AGAIN, stop);
         }
-        self.output.pass_on(1);
-        self.output.server.end("stopped");
+        self.output.end("stopped");
     }
 
     /// Why it ended.

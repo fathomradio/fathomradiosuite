@@ -1,6 +1,6 @@
 # Audio over a private network
 
-`fathom-netaudio` brings receive audio from another computer or a network receiver to the apps here, and sends a receive stream of this computer to others. It is a program of its own. It offers what it hears as an ordinary [receive stream](receive-streams.md), so an app that reads one needs nothing new. It cannot key or tune a radio, and it never plays audio to one.
+`fathom-netaudio` brings receive audio from another computer or a network receiver to the apps here, and sends a receive stream of this computer to others. It is a program of its own. It offers what it hears as an ordinary [receive stream](receive-streams.md), so an app that reads one needs nothing new. It also takes a sound input of this computer [to a radio on the network](#sound-for-a-radio-that-transmits), only while the station has that radio keyed. It cannot key or tune a radio itself.
 
 **Nothing on the wire is encrypted, and nothing proves who the other end is.** Anyone on the network can listen, or send in the place of the sender. So both ends must be on this computer or a private network: `10.*`, `172.16.*` to `172.31.*`, `192.168.*`, `169.254.*`, `100.64.*` to `100.127.*`, or a group that begins with `239`. With IPv6 these are `::1`, addresses that begin with `fc`, `fd` or `fe80`, and groups from `ff01` to `ff05` and `ff11` to `ff15`. Any other address is refused. For a way over the internet, put a [private network](private-network.md) under it.
 
@@ -66,6 +66,35 @@ fathom-netaudio tcp-receive --wait --at 192.168.1.30:4711 --rate 48000 --channel
 ```
 
 The firewall must then let that TCP port in.
+
+## Two receivers in one sound input
+
+Some radios give the main receiver on the left channel and the second one on the right. Each can be a stream with its own name, which any app can read:
+
+```sh
+fathom-netaudio inputs
+fathom-netaudio channels --input "PulseAudio Sound Server" --left-as "Main" --right-as "Second" --rate 48000
+```
+
+`inputs` lists the sound inputs of this computer. One name is enough when only one channel is wanted. The two streams keep step, because they come from the same clock. A stereo sound of the network is split the same way: receive it twice, with `--channel 1` and `--channel 2`, when the sender sends to a group.
+
+## Sound for a radio that transmits
+
+A radio, or a computer beside it, may take its transmit audio from the network:
+
+```sh
+fathom-netaudio transmit --input NAME --own 192.168.1.30 --to 192.168.1.40:5004 --rate 48000
+fathom-netaudio tcp-transmit --input NAME --at 192.168.1.40:4711 --rate 48000
+```
+
+- **The station decides when.** The sound leaves only while the [station](station-api.md) on this computer says that its one transmitter is keyed. Without a station, before the first key and after the last, nothing is sent. This program never asks for the transmitter, keys or unkeys. The station must be started with `--arm-tx` for any app to do so.
+- What the input heard while the radio was not keyed is thrown away. It is not sent later.
+- The input is the end of a virtual sound card that your app plays to. On Linux with PulseAudio, `pactl load-module module-null-sink sink_name=rig` makes one. Choose `rig` as the app's output, and start this program with `PULSE_SOURCE=rig.monitor` and `--input "PulseAudio Sound Server"`.
+- Do not choose a microphone that hears the room or your speakers, or the monitor of the card that received audio plays on. That would go on the air. A receive stream cannot be chosen at all.
+- With RTP it goes to one address, not to a group, and is not announced. `--coding` and `--type` set the coding and the payload type that the radio expects.
+- The sound needs some time on its way. Set the time that your app waits between keying and its first sound so that the beginning is not cut, and let it stay keyed a little longer at the end. Try both into a dummy load.
+
+Many radios with a network port use a protocol of their own maker. This does not speak those.
 
 ## Several at once
 

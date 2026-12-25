@@ -10,17 +10,19 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
+use fathom_netaudio::card::{Channels, Ear, Input};
 use fathom_netaudio::net::{place, Own};
 use fathom_netaudio::run::{
     sessions, tcp_send, Heard, Receive, Receiver, SendTo, Sender, Tcp, TcpReceiver, PAYLOAD_TYPE,
 };
 use fathom_netaudio::sdp::{plain, Session};
+use fathom_netaudio::transmit::{transmit, Way};
 use fathom_netaudio::{Coding, Format};
 use fathom_stream::{find_stream, named_streams, streams_dir, Listing};
 
 const HELP: &str = "\
-fathom-netaudio carries receive audio over a private network. It cannot key or
-tune a radio. Nothing it sends or hears is encrypted, and anyone on the network
+fathom-netaudio carries audio over a private network. It cannot key or tune a
+radio. Nothing it sends or hears is encrypted, and anyone on the network
 can listen or send in its place, so use it only on a network you trust.
 
   fathom-netaudio receive --own ADDRESS:PORT --rate HZ [--channels N]
@@ -40,6 +42,20 @@ can listen or send in its place, so use it only on a network you trust.
   fathom-netaudio tcp-send --at ADDRESS:PORT [--big-endian] [--wait]
       Read from or write to a sound server that takes plain 16-bit samples.
       With --wait the server connects here, and --at is this computer's address.
+
+  fathom-netaudio transmit --input NAME --own ADDRESS --to ADDRESS:PORT
+      [--rate HZ] [--coding NAME] [--type N] [--station ADDRESS]
+  fathom-netaudio tcp-transmit --input NAME --at ADDRESS:PORT [--rate HZ]
+      [--big-endian] [--wait] [--station ADDRESS]
+      Send a sound input to a radio on the network, only while the station on
+      this computer has it keyed. Choose the monitor of a virtual sound card
+      that your app plays to, and never a microphone in the room.
+  fathom-netaudio channels --input NAME [--left-as NAME] [--right-as NAME]
+      [--rate HZ]
+      Offer the left and the right channel of a sound input to the apps, each
+      under its own name, for a radio with a receiver on each.
+  fathom-netaudio inputs
+      List the sound inputs.
 
   --own ADDRESS      this computer's address on the network to use. With IPv6,
                      %2 after it names the network, for groups and fe80
@@ -142,6 +158,16 @@ impl Options {
         self.number("coding", Some(Coding::L16))
             .map_err(|_| "--coding is L8, L16 or L24".into())
     }
+    /// The rate to open a sound input at, when one is given.
+    fn rate(&self) -> Result<Option<u32>, String> {
+        (self.has("rate").then(|| self.number("rate", None))).transpose()
+    }
+    fn payload_type(&self) -> Result<u8, String> {
+        match self.number("type", Some(PAYLOAD_TYPE))? {
+            all @ 0..=127 => Ok(all),
+            _ => Err("--type is a number from 0 to 127".into()),
+        }
+    }
     /// The channel to take, counted from 0.
     fn channel(&self, format: Format) -> Result<u16, String> {
         let channel: u16 = self.number("channel", Some(1))?;
@@ -209,6 +235,19 @@ fn main() -> ExitCode {
         "tcp-send" => {
             Options::read(args, &["at", "big-endian", "wait", "stream"]).and_then(|o| tcp_out(&o))
         }
+        "transmit" => Options::read(
+            args,
+            &["input", "own", "to", "rate", "coding", "type", "station"],
+        )
+        .and_then(|o| on_air(&o, false)),
+        "tcp-transmit" => Options::read(
+            args,
+            &["input", "at", "rate", "big-endian", "wait", "station"],
+        )
+        .and_then(|o| on_air(&o, true)),
+        "channels" => Options::read(args, &["input", "left-as", "right-as", "rate"])
+            .and_then(|o| channels(&o)),
+        "inputs" => Options::read(args, &[]).and_then(|_| inputs()),
         "help" | "--help" | "-h" => {
             print!("{HELP}");
             return ExitCode::SUCCESS;
@@ -274,10 +313,7 @@ fn receive(o: &Options) -> Result<(), String> {
             o.number("rate", None)?,
             o.number("channels", Some(1))?,
         )?;
-        let payload_type = o.number("type", Some(PAYLOAD_TYPE))?;
-        if payload_type > 127 {
-            return Err("--type is a number from 0 to 127".into());
-        }
+        let payload_type = o.payload_type()?;
         Receive {
             own,
             port,
@@ -347,6 +383,80 @@ fn session_text(s: &Session) -> String {
         s.format.coding.name(),
         s.format.rate,
         s.format.channels
+    )
+}
+
+fn inputs() -> Result<(), String> {
+    for one in fathom_audio::input_devices().map_err(|e| e.to_string())? {
+        println!("{}", one.name);
+    }
+    Ok(())
+}
+
+/// Offer the channels of a sound input under their names.
+fn channels(o: &Options) -> Result<(), String> {
+    let name = o.text("input")?;
+    let ear = Input::open(name, o.rate()?, true)?;
+    let names = ["left-as", "right-as"].map(|side| o.0.get(side).map(String::as_str));
+    let mut channels = Channels::offer(&folder()?, names, ear.rate())?;
+    say(format!(
+        "The sound input `{name}` runs at {} Hz. The apps can read {}",
+        ear.rate(),
+        names
+            .into_iter()
+            .flatten()
+            .map(|name| format!("`{name}`"))
+            .collect::<Vec<_>>()
+            .join(" and ")
+    ));
+    channels.run(ear, &NEVER)
+}
+
+/// Send to a radio while the station has it keyed.
+fn on_air(o: &Options, by_tcp: bool) -> Result<(), String> {
+    let name = o.text("input")?;
+    let rate = o.rate()?;
+    let nowhere = fathom_stream::default_addr();
+    let way = if by_tcp {
+        Way::Tcp(tcp(o, nowhere)?)
+    } else {
+        let (to, port) = place(o.text("to")?)?;
+        let mut own: Own = o.text("own")?.parse()?;
+        if own.network == 0 {
+            own.network = to.network;
+        }
+        Way::Rtp {
+            to: SendTo {
+                own,
+                to: to.ip,
+                port,
+                name: "Transmit audio".into(),
+                announce: false,
+                coding: o.coding()?,
+                stream: nowhere,
+            },
+            payload_type: o.payload_type()?,
+        }
+    };
+    let usual = SocketAddr::from(([127, 0, 0, 1], fathom_ipc::DEFAULT_PORT));
+    let station = o.number("station", Some(usual))?;
+    let ear = Input::open(name, rate, false)?;
+    trust();
+    say(format!(
+        "The sound input `{name}` runs at {} Hz",
+        ear.rate()
+    ));
+    transmit(
+        ear,
+        way,
+        station,
+        &NEVER,
+        |text| {
+            say(format!(
+                "Sends while the station has the radio keyed: {text}"
+            ))
+        },
+        &mut say,
     )
 }
 
