@@ -218,6 +218,11 @@ Alerts are off until you turn them on.
   there where the computer has a voice of its own. Online voices are never used.
   Choose the voice, its speed, pitch and volume, and whether calls and grids are
   read letter by letter or as Alfa, Bravo, Charlie. **Speak** plays an example.
+- **Mute every sound**, or Alt+N anywhere, silences alerts, speech and the sound of a
+  logged contact until you take it off. A **Muted** button shows it meanwhile. Notices
+  still come, and what you play back from the radio is still heard.
+- **Sound when a contact is logged** plays two short notes, also with alerts off. It is
+  off until you turn it on.
 - When a sound output of the computer comes or goes, a notice says so, because
   alerts could then play into the radio.
 - **Own sound…** uses a sound file of yours, up to 400 kB, kept on this
@@ -647,6 +652,10 @@ them back beside it.
 - A selected spot whose CQ names a continent, `USA`, a state or a province gets the outline of
   that area: whom the CQ is for, not where the station is. A spot without a place gets the
   outline of the entity that its call stands for, where the map has it, and says so.
+- **NCDXF/IARU beacons**: the 18 beacons of the International Beacon Project, off until you turn
+  them on. The ones whose turn it is have their band beside them, and the others are hollow.
+  A line names them. It goes by the published schedule and this computer's clock. Nothing is
+  received, and a beacon may be off the air. Selecting one does not tune the radio.
 - **Gift route of 24 December**: offered in December and off until you turn it on. A sleigh
   reaches each country at the midnight of the sun there, from the date line westward. A line
   below the map counts down to its start by your clock, then says the stops made and the next

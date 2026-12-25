@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { USUAL_SPEECH } from "./speech.ts"
-import { ALERT_KINDS, hushAlerts, playAlert, speakAlert } from "./alerts.ts"
+import { ALERT_KINDS, hushAlerts, muteSounds, playAlert, playLogged, speakAlert } from "./alerts.ts"
 import { clipLine, clipsOf, heardIn, levelWords, meter, operatorKey, recordingFor, secondsSince, senderWords, type Clip } from "./voice.ts"
 
 const clip: Clip = { id: "1", atMs: Date.UTC(2026, 11, 23, 14, 12), seconds: 24.2, freqHz: 14_250_000, mode: "SSB", call: "K1ABC", contact: 7, keep: false, text: "" }
@@ -54,6 +54,18 @@ test("the voice sender says what is on the air first", () => {
   assert.match(senderWords({ ...s, vox: "armed", byHand: true })!, /Hold it to talk/)
   assert.match(senderWords({ ...s, vox: "open" })!, /on the air/)
   assert.equal(senderWords({ ...s, vox: "armed", sending: "K1ABC/cq" }), "Sending K1ABC/cq")
+})
+
+test("muting holds back every sound until it is taken off", async () => {
+  assert.equal(await playLogged(1), false)
+  muteSounds(true)
+  assert.deepEqual([speakAlert("K1ABC", USUAL_SPEECH), await playLogged(1), await playAlert(ALERT_KINDS[0][0], 1, undefined, { getItem: () => null })], [true, true, true])
+  // The end of voice keying does not end it.
+  hushAlerts(true)
+  hushAlerts(false)
+  assert.equal(await playLogged(1), true)
+  muteSounds(false)
+  assert.equal(await playLogged(1), false)
 })
 
 test("no alert makes a sound while voice keying is armed", async () => {

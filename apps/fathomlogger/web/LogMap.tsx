@@ -1,9 +1,11 @@
 import { CellCard, clampView, DisplayPanel, fitView, inspectCell, lunarLook, MapControls, MapView, parseLocator, placeAt, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, WHOLE_MAP, type StationRow } from "@fathom/map"
+import { beaconMarks, BEACON_TURN_MS } from "@fathom/map/beacons"
 import { Button } from "@fathom/ui"
 import { useCallback, useContext, useEffect, useMemo, useState, type MouseEvent } from "react"
 import type { Aurora, AwardSlots, Backend, Row, HeardWhere, QslSource, Sun } from "./api.ts"
 import { activationNote } from "./activations.ts"
 import { BANDS } from "./bandmap.ts"
+import { beaconText, readBeacons, saveBeacons } from "./beacons.ts"
 import { UnitsContext } from "./units.ts"
 import { spotKey, type SpotRow } from "./bus.ts"
 import type { SortBy } from "./columns.ts"
@@ -47,7 +49,7 @@ type Props = {
   report: (problem: string) => void
 }
 
-const layers = { worked: "Worked only", confirmed: "Confirmed", spots: "Spots", heardme: "Heard" }
+const layers = { worked: "Worked only", confirmed: "Confirmed", spots: "Spots", heardme: "Heard", beacons: "Beacons" }
 
 const FIELD = "bg-transparent border border-line rounded px-1 py-0.5"
 
@@ -89,7 +91,23 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
   }, [!heardOn.show, heardOn.minutes, heardCall, minute, sky])
   const heardBand = heardOn.band || band
   const heardMe = useMemo(() => (heardOn.show && reports.call === heardCall ? reports.all.filter((r) => passes(modes, heardBand, r)) : []), [heardOn.show, reports, heardCall, modes, heardBand])
-  const marks = useMemo(() => (heardOn.show === "stations" ? heardMarks(heardMe) : []), [heardOn.show, heardMe])
+  const [beaconsOn, setBeaconsOn] = useState(readBeacons)
+  // From turn to turn, while they are shown.
+  const [turn, setTurn] = useState(Date.now)
+  useEffect(() => {
+    if (!beaconsOn) return
+    let timer: ReturnType<typeof setTimeout>
+    const next = () => {
+      setTurn(Date.now())
+      timer = setTimeout(next, BEACON_TURN_MS - (Date.now() % BEACON_TURN_MS))
+    }
+    next()
+    return () => clearTimeout(timer)
+  }, [beaconsOn])
+  // They send in CW only.
+  const cwShown = passes(modes, "", { band: null, mode: "CW" })
+  const beacons = useMemo(() => (beaconsOn && cwShown ? beaconMarks(turn, band) : []), [beaconsOn, turn, band, cwShown])
+  const marks = useMemo(() => [...(heardOn.show === "stations" ? heardMarks(heardMe) : []), ...beacons], [heardOn.show, heardMe, beacons])
   const heat = useMemo(() => (heardOn.show === "heat" ? heardHeat(heardMe, whom) : []), [heardOn.show, heardMe, whom])
   const chooseHeard = (part: Partial<HeardChoice>) => {
     const next = { ...heardOn, ...part }
@@ -225,7 +243,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
     // The stations that heard a spot are shown as long as it is selected.
     if (o.layer !== "heardme" || !heardOn.other) onSpot(o.layer === "spots" ? o.sourceId : null)
   }
-  const layerKeys = Object.entries(layers).filter(([id]) => id !== "heardme" || heardOn.show === "stations").map(([id, name]) => ({
+  const layerKeys = Object.entries(layers).filter(([id]) => (id !== "heardme" || heardOn.show === "stations") && (id !== "beacons" || beaconsOn)).map(([id, name]) => ({
     id,
     name,
     toggle: () => setHidden((old) => {
@@ -312,6 +330,10 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
         </div>
         <p className="text-xs text-muted">From the reports of PSK Reporter that are kept here. Activity asks for new ones.</p>
       </fieldset>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={beaconsOn} onChange={(e) => {
+        setBeaconsOn(e.target.checked)
+        saveBeacons(e.target.checked)
+      }} />NCDXF/IARU beacons</label>
       {season && (
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={giftsOn} onChange={(e) => {
           setGiftsOn(e.target.checked)
@@ -384,6 +406,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
             </p>
           )}
           {heardOn.show && <p role="status" className="text-center text-xs tabular-nums">{heardCall ? heardText(heardMe, { ...heardOn, band: heardBand }, whom) : heardOn.other ? "Select a spot to see who heard it" : "Set the callsign of your profile to see who heard you"}</p>}
+          {beaconsOn && <p className="text-center text-xs tabular-nums">{cwShown ? beaconText(turn, band) : "The beacons send in CW, which is not shown"}</p>}
           {gifts && (
             <p role="group" aria-label="Gift route" className="flex flex-wrap items-center justify-center gap-x-3 text-xs tabular-nums">
               <span>{giftText(gifts, tick)}</span>
@@ -489,7 +512,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
                 {spot && tuned(spot) && <span className="text-amber">Tuned</span>}
                 {spot ? <><Button size="sm" onClick={() => onDraft(spot)}>Draft</Button>
                   <Button size="sm" variant="ghost" aria-haspopup="menu" onClick={(e) => onMenu(e, allSpots.indexOf(spot), "call")}>Actions…</Button></>
-                  : contact && selected.observation.layer !== "heardme" && <Button size="sm" onClick={() => onContact(Number(contact))}>Open contact</Button>}
+                  : contact && !["heardme", "beacons"].includes(selected.observation.layer) && <Button size="sm" onClick={() => onContact(Number(contact))}>Open contact</Button>}
                 {selected.observation.layer === "heardme" && <><span className="text-muted">{inLog(selected.observation.label)}</span><Button size="sm" variant="ghost" onClick={() => onLookup(selected.observation.label)}>Look up in the log</Button></>}
               </>
             ) : "Select a grid or station to review it."}

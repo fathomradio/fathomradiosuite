@@ -140,7 +140,7 @@ import { addParked, operatorName, park, parkedLabel, readParked, saveParked, sea
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { AlertsPanel } from "./AlertsPanel.tsx"
 import { outputsChanged } from "./speech.ts"
-import { phoneLines, alertText, choiceFor, hushAlerts, markFor, newAlerts, playAlert, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
+import { phoneLines, alertText, choiceFor, hushAlerts, markFor, muteSounds, newAlerts, playAlert, playLogged, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { ScopedRules } from "./ScopedRules.tsx"
 import { applyRules, heardBy, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow, addIgnore, addWatch, ownFor, type RuleSet } from "./rules.ts"
 import { ActivityBars } from "./ActivityBars.tsx"
@@ -194,6 +194,7 @@ const KEYS: [string, string][] = [
   ["Ctrl+Enter", "QSY to the selected spot: the radio tunes, or with no radio the frequency is copied"],
   ["Alt+P", "Pin a phone contact: the radio's frequency and the time now"],
   ["Alt+M, right click", "What can be done with the selected spot"],
+  ["Alt+N", "Mute every sound of this window, or let them be heard again"],
   ["Alt+S", "Switch the alert script off or on, once one is chosen"],
   ["F1 to F8", "Ask the station to send that key's message: CW for CW, a recording for phone. The logger never keys the radio"],
   ["Esc after a message", "Stop the message or your voice on the air, before clearing the line"],
@@ -403,6 +404,10 @@ export function App({ backend }: { backend: Backend }) {
     [rules, listed, line.call, ownCall, ownEntity, minuteNow, tracked, heardOwn],
   )
   const [alerts, setAlerts] = useState(() => readAlerts(localStorage))
+  const changeAlerts = (next: typeof alerts) => {
+    saveAlerts(localStorage, next)
+    setAlerts(next)
+  }
   const [notices, setNotices] = useState<Notice[]>([])
   const [lastNotice, setLastNotice] = useState<Notice | null>(null)
   const [center, setCenter] = useState<{ key: string; at: number } | null>(null)
@@ -950,6 +955,17 @@ export function App({ backend }: { backend: Backend }) {
     // The panel shows the latest runs.
     if (rulesOpen === null || rulesOpen === "alerts") backend.scriptStatus().then(setScript, (e) => setStatus(String(e)))
   }, [backend, rulesOpen])
+  useEffect(() => muteSounds(alerts.mute), [alerts.mute])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.code !== "KeyN") return
+      e.preventDefault()
+      changeAlerts({ ...alerts, mute: !alerts.mute })
+      setStatus(alerts.mute ? "Sounds can be heard again" : "Every sound is muted")
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [alerts])
   // The switch works anywhere, also while a dialog is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1368,6 +1384,7 @@ export function App({ backend }: { backend: Backend }) {
       setClearArmed(false)
       setLine(nextLine(line))
       setConfirmDupe(false)
+      if (alerts.logged) void playLogged(alerts.volume)
       tellBackup()
       refresh()
       focusCall()
@@ -1640,6 +1657,7 @@ export function App({ backend }: { backend: Backend }) {
               }}
             />
           </label>
+          {alerts.mute && <Button size="sm" variant="outline" title="Every sound of this window is muted (Alt+N)" onClick={() => changeAlerts({ ...alerts, mute: false })}>Muted</Button>}
           <Button size="sm" variant="outline" aria-pressed={!!capture}
             title="Keep frequency and mode editable while the radio changes"
             onClick={() => {
@@ -2181,8 +2199,7 @@ export function App({ backend }: { backend: Backend }) {
                 fired.current.clear()
                 setNotices([])
               }
-              saveAlerts(localStorage, next)
-              setAlerts(next)
+              changeAlerts(next)
             }} />
           </Layer>
         )}

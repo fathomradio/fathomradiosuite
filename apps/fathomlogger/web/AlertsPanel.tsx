@@ -4,7 +4,7 @@ import { Button } from "@fathom/ui"
 import { useEffect, useState } from "react"
 
 import {
-  ALERT_KINDS, ALERT_WHERE, alertText, canSpeak, EACH_TIME, firedList, keepSound, MODE_GROUPS, ownSound, playAlert, profileName, readSound, speakAlert,
+  ALERT_KINDS, ALERT_WHERE, alertText, canSpeak, EACH_TIME, firedList, keepSound, MODE_GROUPS, ownSound, playAlert, playLogged, profileName, readSound, speakAlert,
   spokenText, WORDS, type Alert,
   type AlertChoice, type AlertKind, type AlertProfile, type AlertSettings, type AlertWhere, type Fired, type Notice,
 } from "./alerts.ts"
@@ -20,6 +20,8 @@ const EXAMPLE: Alert = {
   kind: "watched", call: "N0CALL", band: "20M", mode: "CW", mhz: "14.025", why: "watched: Friend",
   entity: "United States", reference: "US-9999", comment: "CQ POTA", sources: ["cluster"],
 }
+
+const MUTED = "Every sound is muted"
 
 const toggled = (kinds: AlertKind[], kind: AlertKind, on: boolean) =>
   ALERT_KINDS.map(([k]) => k).filter((k) => (k === kind ? on : kinds.includes(k)))
@@ -60,6 +62,17 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
         <input type="checkbox" checked={settings.on} onChange={(e) => onChange({ ...settings, on: e.target.checked })} />
         Alert on spots
       </label>
+      <div className="flex flex-wrap items-center gap-4">
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={settings.mute} onChange={(e) => onChange({ ...settings, mute: e.target.checked })} />
+          Mute every sound (Alt+N)
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={settings.logged} onChange={(e) => onChange({ ...settings, logged: e.target.checked })} />
+          Sound when a contact is logged
+        </label>
+        <Button size="sm" variant="ghost" aria-label="Play the sound for a logged contact" onClick={async () => setSaid(settings.mute ? MUTED : (await playLogged(settings.volume)) ? "" : "The system did not play the sound")}>Play</Button>
+      </div>
       <section aria-label="Alert for">
         <h3 className="mb-1 font-medium">Alert for</h3>
         {ALERT_KINDS.map(([kind, label]) => (
@@ -74,7 +87,7 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
               Highlight
             </label>
             <Button size="sm" variant="ghost" aria-label={`Play the sound for ${label}`} onClick={async () => {
-              setSaid((await playAlert(kind, settings.volume, settings.tones[kind])) ? "" : "The system did not play the sound")
+              setSaid(settings.mute ? MUTED : (await playAlert(kind, settings.volume, settings.tones[kind])) ? "" : "The system did not play the sound")
             }}>Play</Button>
             {!sounds[kind] && <Button size="sm" variant="ghost" aria-expanded={choosing === kind} aria-label={`Choose a sound for ${label} from the library`} onClick={() => setChoosing(choosing === kind ? null : kind)}>
               {settings.tones[kind] ? "Chosen sound…" : "Library…"}

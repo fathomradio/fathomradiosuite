@@ -49,6 +49,10 @@ export type AlertSettings = {
   speak: boolean
   /** Sounds chosen from the library, by kind. */
   tones: Partial<Record<AlertKind, Sound>>
+  /** A short sound when a contact is in the log, also with alerts off. */
+  logged: boolean
+  /** No sound and no speech from this window, whatever else is chosen. */
+  mute: boolean
   /** Bring the station of an alert to the middle of the map while the map is open. */
   center: boolean
   /** 0 to 1, for the sounds. */
@@ -64,7 +68,7 @@ export type AlertSettings = {
 /** The value of `again` for an alert on every decode. Three seconds is shorter than most periods. */
 export const EACH_TIME = 0.05
 
-export const NO_ALERTS: AlertSettings = { on: false, kinds: ["callers", "watched", "ever"], marks: [], where: "all", sound: true, speak: false, tones: {}, center: false, volume: 0.5, speech: USUAL_SPEECH, again: 0, words: "", profiles: [] }
+export const NO_ALERTS: AlertSettings = { on: false, kinds: ["callers", "watched", "ever"], marks: [], where: "all", sound: true, speak: false, logged: false, mute: false, tones: {}, center: false, volume: 0.5, speech: USUAL_SPEECH, again: 0, words: "", profiles: [] }
 
 /** The choice for a band and mode. Both named beats a band, which beats a mode, which beats a feed. */
 export function choiceFor(settings: AlertSettings, band: string | null, mode: string, sources: string[] = []): AlertChoice {
@@ -109,6 +113,8 @@ export function readAlerts(store: Pick<Storage, "getItem">): AlertSettings {
         const tone = readTone(saved?.tones?.[k])
         return tone ? [[k, tone]] : []
       })),
+      logged: saved?.logged === true,
+      mute: saved?.mute === true,
       center: saved?.center === true,
       volume,
       speech: readSpeech(saved?.speech, volume),
@@ -302,33 +308,63 @@ export async function readSound(file: File): Promise<OwnSound> {
 
 let audio: AudioContext | null = null
 let hushed = false
+let muted = false
 
 /** While speaking keys the radio, no alert makes a sound: the microphone would send it. */
 export function hushAlerts(on: boolean) {
   hushed = on
-  if (!on) return
-  // Cuts off a sound that is still going.
+  if (on) cutOff()
+}
+
+/** The operator's own switch for every sound and word of this window. */
+export function muteSounds(on: boolean) {
+  muted = on
+  if (on) cutOff()
+}
+
+/** Ends a sound that is still going. */
+function cutOff() {
   void audio?.suspend()
   if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel()
 }
 
-/** Play the operator's own file for `kind`, or else `tone`, or else the usual notes. False when the system will not play sound. */
-export async function playAlert(kind: AlertKind, volume: number, tone: Sound | undefined = undefined, store: Pick<Storage, "getItem"> = localStorage): Promise<boolean> {
-  if (hushed) return true
-  if (typeof AudioContext === "undefined") return false
+/** The way to the speaker, or nothing when the system will not play sound. */
+async function ready(): Promise<AudioContext | null> {
+  if (typeof AudioContext === "undefined") return null
   audio ??= new AudioContext()
   // The window may refuse sound until the operator has clicked something.
   if (audio.state !== "running") await Promise.race([audio.resume(), new Promise((done) => setTimeout(done, 300))])
-  if (audio.state !== "running") return false
-  const own = ownSound(store, kind)
-  if (own && (await playOwn(audio, own.data, volume))) return true
+  // It may have been silenced while it was asked.
+  if (hushed || muted) cutOff()
+  return audio.state === "running" ? audio : null
+}
+
+const notes = (all: readonly (readonly [number, number])[]) => {
   let at = 0
-  // The usual notes, when none is chosen from the library.
-  playWaves(audio, tone ? waves(tone) : TONES[kind].map(([hz, seconds]) => {
+  return all.map(([hz, seconds]) => {
     const from = at
     at += seconds + 0.05
     return { from, to: from + seconds, hz, level: 0.4, wave: "sine" as const, rings: false }
-  }), volume)
+  })
+}
+
+/** Two short notes for a contact that is in the log. */
+export async function playLogged(volume: number): Promise<boolean> {
+  if (hushed || muted) return true
+  const on = await ready()
+  if (on) playWaves(on, notes([[784, 0.06], [1047, 0.1]]), volume)
+  return !!on || hushed || muted
+}
+
+/** Play the operator's own file for `kind`, or else `tone`, or else the usual notes. False when the system will not play sound. */
+export async function playAlert(kind: AlertKind, volume: number, tone: Sound | undefined = undefined, store: Pick<Storage, "getItem"> = localStorage): Promise<boolean> {
+  if (hushed || muted) return true
+  const on = await ready()
+  if (!on) return hushed || muted
+  const own = ownSound(store, kind)
+  if (own && (await playOwn(on, own.data, volume))) return true
+  // The usual notes, when none is chosen from the library.
+  playWaves(on, tone ? waves(tone) : notes(TONES[kind]), volume)
   return true
 }
 
@@ -337,7 +373,7 @@ const voice = (name = "") => (typeof speechSynthesis === "undefined" ? undefined
 export const canSpeak = (): boolean => voice() !== undefined
 
 export function speakAlert(text: string, speech: Speech): boolean {
-  if (hushed) return true
+  if (hushed || muted) return true
   const chosen = voice(speech.voice)
   if (!chosen) return false
   // A newer alert replaces one still waiting to be read.
