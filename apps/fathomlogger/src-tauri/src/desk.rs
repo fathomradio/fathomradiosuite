@@ -33,7 +33,7 @@ use fathomlogger_core::{
 };
 use fathomlogger_core::{is_shift_field, position_name, Shift, StoreError, POSITION_FIELD};
 use fathomlogger_db::SqliteLogbook;
-use fathomlogger_ipc::{HealthItem, Ingested, QsoNotice, SuiteEvent};
+use fathomlogger_ipc::{HealthItem, Ingested, LookupAnswer, LookupRequest, QsoNotice, SuiteEvent};
 use fathomlogger_spots::{Homes, Hunt, HuntScope, Hunted, OwnHunt, Part};
 use fathomlogger_sync::SyncQueue;
 use serde::{Deserialize, Serialize};
@@ -2050,6 +2050,19 @@ impl Desk {
     }
 
     /// What the log, then the history file, has about a station.
+    /// What another Fathom app on this computer may know about a station that
+    /// its operator asked about: a name, a place and a grid.
+    pub fn answer(&self, request: &LookupRequest) -> LookupAnswer {
+        let history = self.sent_before(&request.call);
+        match self
+            .lookups
+            .look_up(&request.call, history.as_ref(), false, now_ms())
+        {
+            Ok(found) => found.answer(request),
+            Err(why) => LookupAnswer::none(request, crate::lookup::one_line(&why)),
+        }
+    }
+
     pub fn sent_before(&self, call: &str) -> Option<HistoryHint> {
         self.log_aids(call).ok()?.2
     }

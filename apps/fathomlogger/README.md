@@ -268,7 +268,7 @@ Alerts are off until you turn them on.
   off until you turn it on.
 - **Play sounds on** chooses the output for alert sounds. Without a choice they use the
   computer's usual output, as speech always does. The radio's sound card, as chosen for
-  recordings, is refused, and an output that is gone is told and not replaced by another.
+  recordings or used by the station's voice sender, is refused, and an output that is gone is told and not replaced by another.
 - When a sound output of the computer comes or goes, a notice says so, because
   alerts could then play into the radio.
 - **Own sound…** uses a sound file of yours, up to 400 kB, kept on this
@@ -363,6 +363,9 @@ Every service starts off, and you choose the order.
 - A contact logged before the answer arrives is not filled in.
 - **Alt+L** looks any call up without touching the entry line. A spot's menu and an
   opened contact do the same.
+- Another Fathom app on this computer can ask who a station is when you press its
+  **Look up**. It gets the name, the town and state, and the grid, and never the street
+  address or a position. The services you turned on here are asked, and no other.
 - **Correct**, **Fill in from lookups** looks up the contacts the log shows and fills
   blank names, with town, state, county and grid as separate choices. The place is
   today's, so it can be wrong for an old contact. Contest contacts are left alone,

@@ -1789,11 +1789,14 @@ fn play_sound(
     window: tauri::WebviewWindow,
     speaker: State<'_, speaker::Speaker>,
     voice: State<'_, Arc<voice::Voice>>,
+    link: State<'_, Link>,
     output: String,
     data: String,
 ) -> Result<(), String> {
-    let radio = voice.view().settings.radio;
-    speaker.play(&voice::Cards, window.label(), &output, &radio, &data)
+    // The card that recordings come from, and those that feed the transmitter.
+    let mut radios = link.bus().station_out().to_vec();
+    radios.push(voice.view().settings.radio);
+    speaker.play(&voice::Cards, window.label(), &output, &radios, &data)
 }
 
 /// While `on`, no sound of this window is played, and one that plays ends.

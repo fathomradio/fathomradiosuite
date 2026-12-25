@@ -1633,6 +1633,8 @@ pub fn run(
         });
         if let Some(StationLink::Live(mut session)) = link {
             let mut others = Others::default();
+            // Lookups can take a while, so each has a thread of its own.
+            let (answered, answers) = std::sync::mpsc::channel();
             {
                 let mut b = lock(&bus);
                 b.set_connected(true, desk::now_ms());
@@ -1668,6 +1670,12 @@ pub fn run(
                         break;
                     }
                     asked = Some(Instant::now());
+                }
+                let sent = answers
+                    .try_iter()
+                    .all(|answer| session.send(&SuiteEvent::LookupAnswer { answer }).is_ok());
+                if !sent {
+                    break;
                 }
                 if let Some(items) = told.as_mut().and_then(|t| t.due(&health)) {
                     if session.send(&SuiteEvent::AppHealth { items }).is_err() {
@@ -1709,6 +1717,13 @@ pub fn run(
                     }
                     Err(_) => break,
                 };
+                if let SuiteEvent::LookupRequest { request } = event {
+                    let (desk, answered) = (Arc::clone(&desk), answered.clone());
+                    thread::spawn(move || {
+                        let _ = answered.send(desk.answer(&request));
+                    });
+                    continue;
+                }
                 if let SuiteEvent::Diagnostics { report } = &event {
                     others.follow(last, &report.radios);
                     let mine = desk.own_calls();
@@ -2461,6 +2476,27 @@ mod tests {
             unreachable!()
         };
         assert_eq!(desk.search("K1ABC", 10).unwrap().len(), 1);
+        // Another app's operator asks who that was. No service is turned on.
+        let request = fathomlogger_ipc::LookupRequest {
+            request_id: "who".into(),
+            call: "K1ABC".into(),
+        };
+        station
+            .send(&SuiteEvent::LookupRequest { request })
+            .unwrap();
+        let end = Instant::now() + Duration::from_secs(5);
+        let answer = loop {
+            assert!(Instant::now() < end, "the lookup is answered");
+            if let Some(SuiteEvent::LookupAnswer { answer }) =
+                station.recv_timeout(Duration::from_millis(100)).unwrap()
+            {
+                break answer;
+            }
+        };
+        assert_eq!(
+            [&answer.request_id, &answer.grid, &answer.source],
+            ["who", "FN31", "your log"]
+        );
         // K1ABC was just worked on 20 m CW, so the spot is a dupe.
         assert!(view.spots[0].dupe, "{view:?}");
 

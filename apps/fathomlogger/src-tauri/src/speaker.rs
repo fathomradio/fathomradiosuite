@@ -38,17 +38,17 @@ impl Speaker {
         }
     }
 
-    /// Plays to the end, or until a newer sound or silence. `radio` is the
-    /// radio's sound card, which gets no alert.
+    /// Plays to the end, or until a newer sound or silence. `radios` are
+    /// the radio's sound cards, which get no alert.
     pub fn play(
         &self,
         cards: &impl Sound,
         window: &str,
         name: &str,
-        radio: &str,
+        radios: &[String],
         data: &str,
     ) -> Result<(), String> {
-        if name == radio {
+        if radios.iter().any(|radio| radio == name) {
             return Err(format!(
                 "{name} is the radio's sound card. Choose another output for alerts"
             ));
@@ -155,7 +155,7 @@ mod tests {
     fn a_sound_is_played_whole_at_the_rate_of_the_card() {
         let (cards, speaker) = (Cards::default(), Speaker::default());
         speaker
-            .play(&cards, "main", "desk", "rig", &steady(4_800))
+            .play(&cards, "main", "desk", &["rig".into()], &steady(4_800))
             .unwrap();
         let heard = cards.heard.load(Ordering::SeqCst);
         assert!((4_300..=4_500).contains(&heard), "{heard}");
@@ -164,7 +164,8 @@ mod tests {
     #[test]
     fn the_radio_and_what_is_no_sound_are_refused() {
         let (cards, speaker) = (Cards::default(), Speaker::default());
-        let play = |name, data: &str| speaker.play(&cards, "main", name, "rig", data);
+        let play =
+            |name, data: &str| speaker.play(&cards, "main", name, &["".into(), "rig".into()], data);
         assert!(play("rig", &steady(9)).unwrap_err().contains("radio's"));
         assert!(play("desk", "?").is_err());
         assert!(play("desk", &steady(LONGEST + 1)).is_err());
@@ -177,7 +178,7 @@ mod tests {
         let (cards, speaker) = (Cards::default(), Arc::new(Speaker::default()));
         speaker.quiet("main", true);
         let long = steady(4 * RATE as usize);
-        speaker.play(&cards, "main", "desk", "", &long).unwrap();
+        speaker.play(&cards, "main", "desk", &[], &long).unwrap();
         assert_eq!(cards.opened.load(Ordering::SeqCst), 0);
         speaker.quiet("main", false);
         let other = speaker.clone();
@@ -186,7 +187,7 @@ mod tests {
             other.quiet("main", true);
         });
         let from = Instant::now();
-        speaker.play(&cards, "main", "desk", "", &long).unwrap();
+        speaker.play(&cards, "main", "desk", &[], &long).unwrap();
         hush.join().unwrap();
         assert!(from.elapsed() < Duration::from_secs(2));
         assert_eq!(cards.opened.load(Ordering::SeqCst), 1);

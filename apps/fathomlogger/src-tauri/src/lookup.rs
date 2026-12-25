@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ureq::Agent;
 
+use fathomlogger_ipc::{LookupAnswer, LookupRequest};
 use fathomlogger_spots::Home;
 
 use crate::lists::Lists;
@@ -157,6 +158,63 @@ pub struct Found {
     pub asked_ms: i64,
     /// What went wrong at each source.
     pub problems: Vec<String>,
+}
+
+/// Text for an answer: one line, not too long.
+pub fn one_line(text: &str) -> String {
+    let words: Vec<_> = text.split_whitespace().collect();
+    words.join(" ").chars().take(200).collect()
+}
+
+impl Found {
+    /// The part of it that another app of the operator asked for. An address,
+    /// a position and anything about cards stay here.
+    pub fn answer(&self, request: &LookupRequest) -> LookupAnswer {
+        let s = &self.station;
+        let parts = [&s.qth, &s.state];
+        let place: Vec<&str> = parts
+            .iter()
+            .map(|p| p.as_str())
+            .filter(|p| !p.is_empty())
+            .collect();
+        // Away from home, the place and the grid at home would be wrong.
+        let (place, grid) = if self.home {
+            (String::new(), String::new())
+        } else {
+            (one_line(&place.join(", ")), one_line(&s.grid))
+        };
+        let name = one_line(&s.name);
+        if name.is_empty() && place.is_empty() && grid.is_empty() {
+            let why = match self.problems.first() {
+                Some(why) => one_line(why),
+                None => format!("nothing is known about {}", request.call),
+            };
+            return LookupAnswer::none(request, why);
+        }
+        let told = [
+            ("name", &name),
+            ("qth", &place),
+            ("state", &place),
+            ("grid", &grid),
+        ];
+        let mut from: Vec<&str> = told
+            .iter()
+            .filter(|(_, text)| !text.is_empty())
+            .filter_map(|(part, _)| self.from.get(part))
+            .map(|source| source.name())
+            .collect();
+        from.sort_unstable();
+        from.dedup();
+        LookupAnswer {
+            request_id: request.request_id.clone(),
+            call: request.call.clone(),
+            name,
+            place,
+            grid,
+            source: from.join(", "),
+            problem: String::new(),
+        }
+    }
 }
 
 /// Why a source gave no answer.
@@ -1338,6 +1396,43 @@ mod tests {
         let found = join("K1ABC", both, None);
         assert_eq!(found.station.county, "Hampden");
         assert!(found.station.counties.is_empty());
+    }
+
+    #[test]
+    fn another_app_gets_a_name_a_place_and_a_grid_and_no_more() {
+        let ask = |call: &str| LookupRequest {
+            request_id: "1".into(),
+            call: call.into(),
+        };
+        let online = Station {
+            name: "Example Name".into(),
+            qth: "Example\nTown".into(),
+            address: vec!["1 Example Street".into()],
+            position: "41.7000, -72.6000".into(),
+            ..Station::default()
+        };
+        let log = HistoryHint {
+            state: Some("CT".into()),
+            grid: Some("FN31".into()),
+            ..HistoryHint::default()
+        };
+        let known = |call: &str| join(call, vec![(Source::Qrz, 5, online.clone())], Some(&log));
+        let answer = known("K1ABC").answer(&ask("K1ABC"));
+        assert_eq!(answer.invalid(), None);
+        assert_eq!(
+            [&answer.name, &answer.place, &answer.grid, &answer.source],
+            ["Example Name", "Example Town, CT", "FN31", "QRZ, your log"]
+        );
+        let text = serde_json::to_string(&answer).unwrap();
+        assert!(!text.contains("Street") && !text.contains("41.7"));
+        // Away from home, only the name is still true.
+        let away = known("K1ABC/P").answer(&ask("K1ABC/P"));
+        assert_eq!([&away.place, &away.grid], ["", ""]);
+        assert_eq!(away.source, "QRZ");
+        let mut none = join("K1ABD", vec![], None);
+        assert!(none.answer(&ask("K1ABD")).problem.contains("K1ABD"));
+        none.problems = vec!["QRZ did not answer".into()];
+        assert_eq!(none.answer(&ask("K1ABD")).problem, "QRZ did not answer");
     }
 
     #[test]
