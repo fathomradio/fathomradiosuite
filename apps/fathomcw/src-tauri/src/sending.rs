@@ -10,8 +10,8 @@ use fathom_client::{
 };
 use fathom_core::SendSpeed;
 use fathomcw_keyer::{
-    install_tx_release, open_card, outputs, Keyer, KeyerConfig, Message, SendStatus, Sending,
-    ToneOut,
+    install_tx_release, key_ports, open_output, outputs, KeyOn, Keyer, KeyerConfig, Message,
+    SendStatus, Sending, ToneOut,
 };
 use serde::Deserialize;
 use tauri::State;
@@ -24,6 +24,12 @@ const MAX_KEY_S: u64 = 600;
 pub struct SendSettings {
     /// Sound card output that feeds the radio, or the system's own.
     output: Option<String>,
+    /// Serial port whose control line closes the radio's key, or none for the
+    /// tone on the sound card.
+    #[serde(default)]
+    key_port: Option<String>,
+    #[serde(default)]
+    key_line: KeyOn,
     char_wpm: f32,
     overall_wpm: f32,
     pitch_hz: f32,
@@ -74,6 +80,14 @@ pub async fn send_outputs() -> Result<Vec<String>, String> {
         .map_err(|err| err.to_string())?
 }
 
+/// Serial ports the radio's key could be on, for the panel's list.
+#[tauri::command]
+pub async fn send_key_ports() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(key_ports)
+        .await
+        .map_err(|err| err.to_string())?
+}
+
 /// Start the keyer unarmed, with these settings.
 #[tauri::command]
 pub async fn send_open(
@@ -85,8 +99,9 @@ pub async fn send_open(
     let radio = Arc::clone(&radio);
     tauri::async_runtime::spawn_blocking(move || {
         let device = settings.output.clone().filter(|name| !name.is_empty());
+        let (port, on) = (settings.key_port.clone(), settings.key_line);
         open(&sending, &settings, radio, move || {
-            open_card(device.as_deref())
+            open_output(port.as_deref(), on, device.as_deref())
         })
     })
     .await
@@ -202,6 +217,8 @@ mod tests {
     fn settings() -> SendSettings {
         SendSettings {
             output: None,
+            key_port: None,
+            key_line: KeyOn::Dtr,
             char_wpm: 40.0,
             overall_wpm: 40.0,
             pitch_hz: 600.0,

@@ -4,11 +4,14 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::io;
 use std::sync::mpsc::{self, Receiver, Sender as Channel, TryRecvError};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use fathom_core::{SendEvent, SendSpeed, Sender};
-use fathom_rig::PttSwitch;
+use fathom_ipc::{MessagePhase, MessageState};
+use fathom_rig::{KeyGuard, PttSwitch};
+use parking_lot::Mutex;
 
 use crate::tone::Tone;
 
@@ -26,6 +29,9 @@ const AHEAD_S: f64 = 0.06;
 const STALL: Duration = Duration::from_secs(1);
 /// How much longer than the message the transmitter may stay keyed.
 const KEY_MARGIN: Duration = Duration::from_secs(2);
+/// A key that moves later than this shifts what follows, so that no element
+/// or gap is cut short.
+const LATE: Duration = Duration::from_millis(2);
 /// Fall of the last element.
 const FALL: Duration = Duration::from_millis(5);
 
@@ -45,6 +51,20 @@ pub trait ToneOut {
     ///
     /// When they cannot be queued.
     fn write(&mut self, samples: &[f32]) -> io::Result<()>;
+    /// The radio's key, for an output that closes it and plays no tone.
+    fn key(&mut self) -> Option<&mut dyn KeyLine> {
+        None
+    }
+}
+
+/// A contact across the radio's key jack.
+pub trait KeyLine {
+    /// Close the key (`true`) or open it.
+    ///
+    /// # Errors
+    ///
+    /// When the contact could not be moved.
+    fn set(&mut self, down: bool) -> io::Result<()>;
 }
 
 /// Permission to transmit, for one message.
@@ -129,6 +149,27 @@ pub enum Event {
     Stopped(Message, String),
 }
 
+impl Event {
+    /// What to tell the app that asked for the message. None for the
+    /// operator's own text.
+    fn state(&self) -> Option<MessageState> {
+        let (message, phase, note) = match self {
+            Self::Unarmed(m) => (m, MessagePhase::Refused, "sending is not armed in FathomCW"),
+            Self::Refused(m, why) => (m, MessagePhase::Refused, why.as_str()),
+            Self::Sending(m) => (m, MessagePhase::Sending, ""),
+            Self::Sent(m) => (m, MessagePhase::Sent, ""),
+            Self::Stopped(m, why) => (m, MessagePhase::Stopped, why.as_str()),
+            _ => return None,
+        };
+        (!message.id.is_empty()).then(|| MessageState {
+            request_id: message.id.clone(),
+            phase,
+            note: note.into(),
+            client: String::new(),
+        })
+    }
+}
+
 impl fmt::Display for Message {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.text)?;
@@ -175,9 +216,12 @@ enum Command {
     Quit,
 }
 
+/// What became of requests, for the apps that asked.
+type News = Arc<Mutex<Vec<MessageState>>>;
+
 /// Hands commands to the keyer. Nothing here waits.
 #[derive(Clone)]
-pub(crate) struct Link(Channel<Command>);
+pub(crate) struct Link(Channel<Command>, News);
 
 impl Link {
     pub(crate) fn send(&self, message: Message) {
@@ -189,6 +233,11 @@ impl Link {
             client: client.into(),
             id: id.into(),
         });
+    }
+
+    /// What became of requests since the last call.
+    pub(crate) fn news(&self) -> Vec<MessageState> {
+        std::mem::take(&mut *self.1.lock())
     }
 
     pub(crate) fn lease_ended(&self, lease: u64) {
@@ -223,7 +272,7 @@ impl Keyer {
         config: KeyerConfig,
         source: Box<dyn Source>,
         open: impl FnMut() -> Result<Box<dyn ToneOut>, String> + Send + 'static,
-        report: impl FnMut(Event) + Send + 'static,
+        mut report: impl FnMut(Event) + Send + 'static,
     ) -> Result<Self, String> {
         config.speed.check().map_err(|err| err.to_string())?;
         if !(config.level > 0.0 && config.level <= 1.0) {
@@ -233,6 +282,12 @@ impl Keyer {
             return Err("the pitch must be 100 to 3000 Hz".into());
         }
         let (tx, rx) = mpsc::channel();
+        let news = News::default();
+        let told = Arc::clone(&news);
+        let report = move |event: Event| {
+            told.lock().extend(event.state());
+            report(event);
+        };
         let thread = thread::Builder::new()
             .name("keyer".into())
             .spawn(move || {
@@ -252,7 +307,7 @@ impl Keyer {
             })
             .map_err(|err| err.to_string())?;
         Ok(Self {
-            link: Link(tx),
+            link: Link(tx, news),
             thread: Some(thread),
         })
     }
@@ -558,6 +613,13 @@ impl Worker {
         let guard = taken.switch.key().map_err(|err| err.to_string())?;
         (self.report)(Event::Sending(message.clone()));
 
+        if self.out.as_mut().ok_or("disarmed")?.key().is_some() {
+            let sent = self.close_and_open(sender, length, &current, &guard);
+            // However it ended, the key opens before the radio is unkeyed.
+            let opened = self.set_key(false);
+            sent.and(opened)?;
+            return guard.release().map_err(|err| err.to_string());
+        }
         let rate = self.out.as_ref().ok_or("disarmed")?.rate();
         let mut tone = Tone::new(sender, rate, self.config.pitch_hz, self.config.level);
         let samples = |s: f64| (s * f64::from(rate)).ceil() as usize;
@@ -593,5 +655,57 @@ impl Worker {
             thread::sleep(Duration::from_millis(2));
         }
         guard.release().map_err(|err| err.to_string())
+    }
+
+    /// Disarming drops the output, and that opens the key.
+    fn set_key(&mut self, down: bool) -> Result<(), String> {
+        match self.out.as_mut().and_then(|out| out.key()) {
+            Some(key) => key.set(down).map_err(|err| err.to_string()),
+            None if down => Err("disarmed".into()),
+            None => Ok(()),
+        }
+    }
+
+    /// Send `sender` with the radio's key, by the clock.
+    fn close_and_open(
+        &mut self,
+        mut sender: Sender,
+        length: Duration,
+        current: &Current<'_>,
+        guard: &KeyGuard,
+    ) -> Result<(), String> {
+        let mut start = Instant::now();
+        let moves = sender
+            .advance(u64::MAX)
+            .into_iter()
+            .filter_map(|e| match e {
+                SendEvent::Key { at_us, down } => Some((Duration::from_micros(at_us), Some(down))),
+                _ => None,
+            });
+        for (at, down) in moves.chain([(length, None)]) {
+            loop {
+                if let Some(why) = self.look(current) {
+                    return Err(why);
+                }
+                if !guard.holds() {
+                    return Err("the transmit time limit".into());
+                }
+                let left = (start + at).saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                thread::sleep(left.min(Duration::from_millis(2)));
+            }
+            if let Some(down) = down {
+                self.set_key(down)?;
+            }
+            let late = (start + at).elapsed();
+            if late > LATE {
+                start += late;
+            }
+        }
+        // The watch on the line may have opened the key.
+        let out = self.out.as_mut().ok_or("disarmed")?;
+        out.queued().map(drop).map_err(|err| err.to_string())
     }
 }

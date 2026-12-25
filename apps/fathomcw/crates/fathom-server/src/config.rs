@@ -782,7 +782,15 @@ mod tests {
         assert_eq!(on.dir, PathBuf::from("/x"));
         assert_eq!(on.send.audio_out.as_deref(), Some("Card"));
         assert_eq!((on.send.level, on.send.max_tx_s), (0.3, 60));
+        let line = read(
+            "pair = \"192.168.1.20:8788\"\n[send]\nkey_port = \"/dev/ttyUSB1\"\nkey_line = \"rts\"",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(line.send.key_port.as_deref(), Some("/dev/ttyUSB1"));
+        assert_eq!(line.send.key_line, fathomcw_keyer::KeyOn::Rts);
         for bad in [
+            "pair = \"192.168.1.20:8788\"\n[send]\nkey_line = \"cts\"",
             "pair = \"0.0.0.0:8788\"",
             "pair = \"203.0.113.5:8788\"",
             "pair = \"192.168.1.20:0\"",

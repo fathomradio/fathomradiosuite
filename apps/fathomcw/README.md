@@ -114,10 +114,23 @@ It follows the same rules as the command line, and needs the same station servic
 fathom send --audio-out "USB Audio CODEC" --wpm 22
 ```
 
-The message goes out as a keyed tone through the sound card while the station holds push-to-talk, so set the radio to USB with the sound card as its audio input. The signal is `--pitch-hz` (600) above the dial. Set `--level` so the ALC barely moves, because an overdriven tone is wide. Keying a radio's CW jack is not supported.
+The message goes out as a keyed tone through the sound card while the station holds push-to-talk, so set the radio to USB with the sound card as its audio input. The signal is `--pitch-hz` (600) above the dial. Set `--level` so the ALC barely moves, because an overdriven tone is wide.
+
+To key the radio's own CW instead, wire a control line of a serial port to its key jack through a transistor or an opto-coupler, and set the radio to CW:
+
+```bash
+fathom send --key-port /dev/ttyUSB1 --key-line dtr --wpm 28
+```
+
+A raised line closes the key. `--key-line` is `dtr` or `rts`, and the other line stays down. In the desktop app, choose the port under **Set up**, **Key jack**; for the listener's page, set `key_port` and `key_line` under `[send]`. The station still switches the radio to transmit around each message, so `--ptt-lead-ms` and `--ptt-tail-ms` count here too.
+
+- Use a port, or an adapter, with nothing else on it: not the one that controls the radio or that holds push-to-talk.
+- Most systems raise both lines for a moment when a port is opened, which is when you arm. Do that the first time with the radio's break-in off or into a dummy load.
+- The key opens before the radio is unkeyed, when a message ends early, and when the app closes or crashes. By itself it opens after 1.5 seconds, longer than any dash, and then the message ends and sending is disarmed.
+- The timing comes from the computer's clock. An element is never cut short, but a busy computer can stretch one.
 
 - Enter on an empty line, or `/stop`, stops at once and drops everything waiting. `/disarm` also stops. So does Ctrl+C.
-- The app that asked for a message can stop it, as FathomLogger does with Esc.
+- The app that asked for a message can stop it, as FathomLogger does with Esc. It hears when the message begins, ends, or is refused, for instance because sending is not armed. FathomLogger repeats a CQ only after that word.
 - The transmitter is keyed once for each message. Messages longer than `--max-tx-s` (60) are refused before keying.
 - If the station, its lease or the sound card goes away, the message ends. It is never resumed or sent again.
 - Prosigns are written like `<SK>`. `/wpm 25` changes the speed from the next message on.

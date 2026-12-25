@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use axum::Router;
 use fathom_core::SendSpeed;
 use fathom_pairing::address;
-use fathomcw_keyer::{open_card, KeyerConfig};
+use fathomcw_keyer::{open_output, KeyOn, KeyerConfig};
 use parking_lot::Mutex;
 use serde::Deserialize;
 
@@ -43,6 +43,11 @@ const TICK: Duration = Duration::from_millis(100);
 pub struct SendSetup {
     /// Sound card output that feeds the radio, or the system's own.
     pub audio_out: Option<String>,
+    /// Serial port whose control line closes the radio's key, in place of the
+    /// tone. The radio is in CW then.
+    pub key_port: Option<String>,
+    /// The line of `key_port` that closes the key.
+    pub key_line: KeyOn,
     pub pitch_hz: f32,
     pub level: f32,
     pub ptt_lead_ms: u64,
@@ -57,6 +62,8 @@ impl Default for SendSetup {
     fn default() -> Self {
         Self {
             audio_out: None,
+            key_port: None,
+            key_line: KeyOn::default(),
             pitch_hz: 600.0,
             level: 0.5,
             ptt_lead_ms: 100,
@@ -150,8 +157,17 @@ impl Paired {
     /// The options are refused by [`Options::problem`], or the folder cannot
     /// be used.
     pub fn open(options: &Options) -> io::Result<Self> {
-        let device = options.send.audio_out.clone();
-        Self::open_with(options, Arc::new(move || open_card(device.as_deref())))
+        let send = options.send.clone();
+        Self::open_with(
+            options,
+            Arc::new(move || {
+                open_output(
+                    send.key_port.as_deref(),
+                    send.key_line,
+                    send.audio_out.as_deref(),
+                )
+            }),
+        )
     }
 
     fn open_with(options: &Options, card: Card) -> io::Result<Self> {

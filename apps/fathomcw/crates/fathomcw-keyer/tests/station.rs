@@ -11,11 +11,13 @@ use fathom_client::{
     connect, ChosenRadio, Identity, Session, StationAt, StationLink, SuiteEvent, SuitePeer,
 };
 use fathom_core::{score_practice, SendSpeed};
-use fathom_ipc::{MessageKind, MessageRequest, MessageStop};
+use fathom_ipc::{MessageKind, MessagePhase, MessageRequest, MessageStop};
 use fathom_rig::ptt::FakePtt;
 use fathom_rig::Ptt;
 use fathom_stationd::{start_with, Config, RadiosConfig, Running};
-use fathomcw_keyer::{Event, Keyer, KeyerConfig, Message, Requests, StationSource, ToneOut};
+use fathomcw_keyer::{
+    Event, KeyLine, Keyer, KeyerConfig, Message, Requests, StationSource, ToneOut,
+};
 
 const RATE: u32 = 8_000;
 
@@ -193,6 +195,25 @@ impl Bench {
         self.logger.send(&SuiteEvent::MessageStop { stop }).unwrap();
     }
 
+    /// What the asking app hears about request `id`, up to its end.
+    fn told(&mut self, id: &str) -> Vec<(MessagePhase, String)> {
+        let mut told = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(12);
+        while !told
+            .last()
+            .is_some_and(|(phase, _)| *phase != MessagePhase::Sending)
+        {
+            assert!(Instant::now() < deadline, "{told:?}");
+            let event = self.logger.recv_timeout(Duration::from_millis(20));
+            if let Some(SuiteEvent::MessageState { state }) = event.unwrap() {
+                if state.request_id == id {
+                    told.push((state.phase, state.note));
+                }
+            }
+        }
+        told
+    }
+
     fn events(&self) -> Vec<Event> {
         self.events.lock().unwrap().clone()
     }
@@ -255,6 +276,8 @@ fn an_armed_keyer_keys_once_for_a_request_and_gives_the_lease_back() {
         unreachable!()
     };
     assert_eq!((m.client.as_str(), m.label.as_str()), ("logger", "F2"));
+    let phases: Vec<_> = b.told("1").into_iter().map(|(phase, _)| phase).collect();
+    assert_eq!(phases, [MessagePhase::Sending, MessagePhase::Sent]);
     // The lease is free for another app.
     let who = Identity::new(SuitePeer::FathomDigital, "digital", "0.1.0");
     let addr = b.station.as_ref().unwrap().addr();
@@ -290,6 +313,9 @@ fn a_stop_unkeys_at_once_and_drops_what_that_app_queued() {
     );
     assert_eq!(b.stopped("1"), "stopped by logger");
     assert_eq!(b.stopped("2"), "stopped by logger");
+    let end = |told: Vec<(MessagePhase, String)>| told.last().cloned().unwrap();
+    let stopped = (MessagePhase::Stopped, "stopped by logger".to_string());
+    assert_eq!(end(b.told("2")), stopped);
     // The next request goes out whole, without what the card still held.
     b.heard.lock().unwrap().clear();
     b.ask("3", "TU N0CALL");
@@ -344,6 +370,10 @@ fn an_unarmed_keyer_shows_requests_and_never_asks_to_transmit() {
         ..Message::default()
     });
     b.wait(|e| matches!(e, Event::Unarmed(m) if m.id == "1"));
+    let told = b.told("1");
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].0, MessagePhase::Refused);
+    assert!(told[0].1.contains("not armed"), "{told:?}");
     b.wait(|e| matches!(e, Event::Unarmed(m) if m.id.is_empty()));
     // Arming later does not bring them back.
     b.keyer().arm(true);
@@ -565,4 +595,221 @@ fn another_radio_stops_the_message_and_only_it_is_keyed_afterwards() {
     });
     assert_eq!(b.keys(), 1);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Every move of a key, with its time.
+type Moves = Arc<Mutex<Vec<(Instant, bool)>>>;
+
+/// A radio's key, which can break at a set move.
+struct FakeKey {
+    moves: Moves,
+    breaks_at: Option<usize>,
+    broken: bool,
+}
+
+impl KeyLine for FakeKey {
+    fn set(&mut self, down: bool) -> io::Result<()> {
+        let mut moves = self.moves.lock().unwrap();
+        if down && self.breaks_at == Some(moves.len()) {
+            self.broken = true;
+            return Err(io::Error::other("the adapter is gone"));
+        }
+        moves.push((Instant::now(), down));
+        Ok(())
+    }
+}
+
+impl Drop for FakeKey {
+    fn drop(&mut self) {
+        self.moves.lock().unwrap().push((Instant::now(), false));
+    }
+}
+
+impl ToneOut for FakeKey {
+    fn rate(&self) -> u32 {
+        RATE
+    }
+
+    fn queued(&mut self) -> io::Result<usize> {
+        if self.broken {
+            return Err(io::Error::other("the adapter is gone"));
+        }
+        Ok(0)
+    }
+
+    fn write(&mut self, _: &[f32]) -> io::Result<()> {
+        panic!("a key plays no tone");
+    }
+
+    fn key(&mut self) -> Option<&mut dyn KeyLine> {
+        Some(self)
+    }
+}
+
+struct KeyBench {
+    station: Option<Running>,
+    ptt: FakePtt,
+    keyer: Option<Keyer>,
+    events: Arc<Mutex<Vec<Event>>>,
+    moves: Moves,
+}
+
+impl KeyBench {
+    fn new(name: &str, breaks_at: Option<usize>) -> Self {
+        let ptt = FakePtt::new();
+        let station = station("127.0.0.1:0".parse().unwrap(), &ptt, |_| {});
+        let source = StationSource {
+            at: station.addr().into(),
+            who: Identity::new(SuitePeer::FathomCw, format!("key-{name}"), "0.1.0"),
+        };
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let (log, moves) = (Arc::clone(&events), Moves::default());
+        let key = Arc::clone(&moves);
+        let config = KeyerConfig {
+            speed: SendSpeed::standard(30.0),
+            max_key: Duration::from_secs(12),
+            ..KeyerConfig::default()
+        };
+        let keyer = Keyer::start(
+            config,
+            Box::new(source),
+            move || {
+                Ok(Box::new(FakeKey {
+                    moves: Arc::clone(&key),
+                    breaks_at,
+                    broken: false,
+                }) as Box<dyn ToneOut>)
+            },
+            move |event| log.lock().unwrap().push(event),
+        )
+        .unwrap();
+        keyer.arm(true);
+        Self {
+            station: Some(station),
+            ptt,
+            keyer: Some(keyer),
+            events,
+            moves,
+        }
+    }
+
+    fn send(&self, text: &str) {
+        self.keyer.as_ref().unwrap().send(Message {
+            text: text.into(),
+            ..Message::default()
+        });
+    }
+
+    fn ended(&self) -> Event {
+        let mut end = None;
+        until("the message to end", || {
+            end = self
+                .events
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|e| matches!(e, Event::Sent(_) | Event::Stopped(..)))
+                .cloned();
+            end.is_some()
+        });
+        end.unwrap()
+    }
+
+    /// Wait until a dash is under way.
+    fn wait_down(&self) {
+        until("the key to close", || {
+            self.moves.lock().unwrap().last().is_some_and(|m| m.1)
+        });
+        assert!(self.ptt.is_keyed());
+    }
+
+    /// The key opened and only then was the radio unkeyed.
+    fn opened_first(&self) {
+        until("the radio to be unkeyed", || !self.ptt.is_keyed());
+        let last = *self.moves.lock().unwrap().last().unwrap();
+        assert!(!last.1, "the key is open");
+        let unkeyed = self.ptt.log().last().unwrap().1;
+        let first_open = self
+            .moves
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .take_while(|m| !m.1)
+            .last()
+            .unwrap()
+            .0;
+        assert!(first_open <= unkeyed);
+    }
+}
+
+#[test]
+fn a_radio_is_keyed_at_its_key_jack_while_the_station_transmits() {
+    let bench = KeyBench::new("sends", None);
+    bench.send("PARIS 5NN");
+    assert!(matches!(bench.ended(), Event::Sent(_)));
+    bench.opened_first();
+    let ptt = bench.ptt.log();
+    assert_eq!(ptt.iter().filter(|(on, _)| *on).count(), 1);
+    let moves = bench.moves.lock().unwrap().clone();
+    // P 4, A 2, R 3, I 2, S 3, 5 5, N 2, N 2 elements.
+    let (keyed, unkeyed) = (ptt[0].1, ptt.last().unwrap().1);
+    let downs: Vec<Instant> = moves.iter().filter(|m| m.1).map(|m| m.0).collect();
+    assert_eq!(downs.len(), 23);
+    assert!(downs[0] >= keyed + Duration::from_millis(95));
+    let lengths: Vec<Duration> = moves
+        .windows(2)
+        .filter(|w| w[0].1 && !w[1].1)
+        .map(|w| w[1].0 - w[0].0)
+        .collect();
+    assert!(moves.iter().all(|m| !m.1 || m.0 < unkeyed));
+    // At 30 WPM a dot is 40 ms and a dash 120 ms. No element is cut short,
+    // and a busy computer may stretch one.
+    for (i, length) in lengths.iter().enumerate() {
+        let least = if length.as_millis() > 80 { 116 } else { 36 };
+        assert!(length.as_millis() >= least, "element {i}: {length:?}");
+    }
+    let dashes = lengths.iter().filter(|l| l.as_millis() > 80).count();
+    assert!((6..=8).contains(&dashes), "{dashes} dashes: {lengths:?}");
+}
+
+#[test]
+fn a_stop_a_disarm_and_closing_open_the_key_at_once() {
+    type End = fn(&mut KeyBench);
+    let ways: [(&str, End); 4] = [
+        ("stop", |b| b.keyer.as_ref().unwrap().stop()),
+        ("disarm", |b| b.keyer.as_ref().unwrap().arm(false)),
+        ("close", |b| drop(b.keyer.take())),
+        ("station", |b| drop(b.station.take())),
+    ];
+    for (name, end) in ways {
+        let mut bench = KeyBench::new(name, None);
+        bench.send("TTTTTTTTTTTTTTTTTTTTTTTT");
+        bench.wait_down();
+        end(&mut bench);
+        assert!(matches!(bench.ended(), Event::Stopped(..)), "{name}");
+        let moved = bench.moves.lock().unwrap().len();
+        assert!(!bench.moves.lock().unwrap().last().unwrap().1, "{name}");
+        thread::sleep(Duration::from_millis(200));
+        let later = bench.moves.lock().unwrap()[moved..].to_vec();
+        assert!(later.iter().all(|m| !m.1), "{name} closed the key again");
+        if name != "station" {
+            bench.opened_first();
+        }
+    }
+}
+
+#[test]
+fn a_key_line_that_breaks_ends_the_message_and_disarms() {
+    let bench = KeyBench::new("breaks", Some(4));
+    bench.send("TTTTTTTT");
+    let Event::Stopped(_, why) = bench.ended() else {
+        panic!("expected a stop");
+    };
+    assert!(why.contains("the adapter is gone"), "{why}");
+    bench.opened_first();
+    until("the keyer to disarm", || {
+        let events = bench.events.lock().unwrap();
+        events.iter().any(|e| matches!(e, Event::NotArmed(_)))
+    });
 }

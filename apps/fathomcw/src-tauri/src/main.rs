@@ -761,6 +761,7 @@ fn main() {
             managed_rig::rigctld_apply,
             managed_rig::rigctld_stop,
             sending::send_outputs,
+            sending::send_key_ports,
             sending::send_open,
             sending::send_close,
             sending::send_arm,

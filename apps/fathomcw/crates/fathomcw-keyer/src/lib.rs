@@ -1,7 +1,7 @@
 //! Armed CW sending through the station owner.
 //!
 //! [`Keyer`] sends typed text and message requests from other suite apps as a
-//! keyed tone while the station holds push-to-talk. It starts unarmed. While
+//! keyed tone, or with the radio's own key, while the station holds push-to-talk. It starts unarmed. While
 //! it is unarmed it opens no sound device, asks for no lease and sends
 //! nothing.
 //!
@@ -15,13 +15,15 @@
 
 mod card;
 mod keyer;
+mod line;
 mod session;
 mod station;
 mod tone;
 
 pub use card::{open_card, outputs};
 pub use fathom_rig::install_tx_release;
-pub use keyer::{Event, Keyer, KeyerConfig, Message, Source, Taken, ToneOut};
+pub use keyer::{Event, KeyLine, Keyer, KeyerConfig, Message, Source, Taken, ToneOut};
+pub use line::{key_ports, open_line, open_output, KeyOn};
 pub use session::{SendStatus, Sending};
 pub use station::{Requests, StationSource};
 

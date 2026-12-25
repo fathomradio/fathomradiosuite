@@ -32,11 +32,12 @@ export function SendPanel({ onPage, call, myCall, rigMode, onClose }: { /** Serv
   const [settings, setSettings] = useState(load)
   const [status, setStatus] = useState<SendStatus | null>(null)
   const [outputs, setOutputs] = useState<string[]>([])
+  const [ports, setPorts] = useState<string[]>([])
   const [typed, setTyped] = useState("")
   const [error, setError] = useState("")
   const [setup, setSetup] = useState(false)
   const box = useRef<HTMLInputElement>(null)
-  const { output, pitchHz, level, leadMs, tailMs, maxKeyS, charWpm, overallWpm, memories } = settings
+  const { output, keyPort, keyLine, pitchHz, level, leadMs, tailMs, maxKeyS, charWpm, overallWpm, memories } = settings
   const speed = useRef({ charWpm, overallWpm })
 
   const run = useCallback((command: string, args?: object) => {
@@ -55,6 +56,7 @@ export function SendPanel({ onPage, call, myCall, rigMode, onClose }: { /** Serv
   useEffect(() => {
     if (onPage) return
     shell("send_outputs").then((names) => setOutputs(names as string[]), (err: unknown) => setError(say(err)))
+    shell("send_key_ports").then((names) => setPorts(names as string[]), (err: unknown) => setError(say(err)))
   }, [onPage])
 
   // These settings belong to the keyer as it starts, so a change makes a new
@@ -63,7 +65,7 @@ export function SendPanel({ onPage, call, myCall, rigMode, onClose }: { /** Serv
   useEffect(() => {
     let gone = false
     let timer = 0
-    last.current = last.current.then(() => shell("send_open", { settings: { output, pitchHz, level, leadMs, tailMs, maxKeyS, ...speed.current } })).catch((err: unknown) => { if (!gone) setError(say(err)) })
+    last.current = last.current.then(() => shell("send_open", { settings: { output, keyPort, keyLine, pitchHz, level, leadMs, tailMs, maxKeyS, ...speed.current } })).catch((err: unknown) => { if (!gone) setError(say(err)) })
     const poll = async () => {
       try {
         const next = (await shell("send_status")) as SendStatus
@@ -80,7 +82,7 @@ export function SendPanel({ onPage, call, myCall, rigMode, onClose }: { /** Serv
       setStatus(null)
       last.current = last.current.then(() => shell("send_close")).catch(() => {})
     }
-  }, [onPage, output, pitchHz, level, leadMs, tailMs, maxKeyS])
+  }, [onPage, output, keyPort, keyLine, pitchHz, level, leadMs, tailMs, maxKeyS])
 
   const setSpeed = (part: Partial<Pick<SendSettings, "charWpm" | "overallWpm">>) => {
     const next = { charWpm, overallWpm, ...part }
@@ -123,7 +125,7 @@ export function SendPanel({ onPage, call, myCall, rigMode, onClose }: { /** Serv
   }, [])
 
   const armed = status?.armed ?? false
-  const wrongMode = modeProblem(rigMode)
+  const wrongMode = onPage ? modeProblem(rigMode, true) && modeProblem(rigMode) : modeProblem(rigMode, !!keyPort)
   const lines = status?.lines ?? []
   return (
     <section aria-label="Send CW" className={`flex flex-col gap-2 border-b px-4 py-2 text-sm ${armed ? "border-amber bg-amber/10" : "border-line bg-panel/60"}`}>
@@ -161,8 +163,22 @@ export function SendPanel({ onPage, call, myCall, rigMode, onClose }: { /** Serv
       {setup ? (
         <div className="max-w-2xl border-t border-line pt-2">
           {onPage ? <p className="text-xs text-muted">The sound output, its level and the time limit are set at the listener. Closing this page, or losing contact with the listener for 3 seconds, stops at once and disarms.</p> : <>
-          <p className="text-xs text-muted">Sending needs the Fathom station service running with transmit allowed, and a radio on USB fed by the sound card. Try it into a dummy load first. Changing a setting below disarms.</p>
+          <p className="text-xs text-muted">Sending needs the Fathom station service running with transmit allowed, and a radio on USB fed by the sound card, or on CW with a serial line at its key jack. Try it into a dummy load first. Changing a setting below disarms.</p>
           <RadioPicker className="my-2" field={`${inputClass} max-w-full`} look={lookAtRadios} choose={chooseRadio} disabled={status?.armed} />
+          <Field label="Key jack" hint="A raised line closes the key. Use a port with nothing else on it. A port may raise its lines for a moment when you press Arm, so try it first with the radio's break-in off.">
+            <select className={`${inputClass} max-w-full`} aria-label="Key jack port" value={keyPort} onChange={(e) => setSettings((old) => ({ ...old, keyPort: e.target.value }))}>
+              <option value="">Not used, send a tone</option>
+              {keyPort && !ports.includes(keyPort) ? <option value={keyPort}>{keyPort} (not found)</option> : null}
+              {ports.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+            {keyPort ? (
+              <select className={inputClass} aria-label="Key line" value={keyLine} onChange={(e) => setSettings((old) => ({ ...old, keyLine: e.target.value === "rts" ? "rts" : "dtr" }))}>
+                <option value="dtr">DTR</option>
+                <option value="rts">RTS</option>
+              </select>
+            ) : null}
+          </Field>
+          {keyPort ? null : <>
           <Field label="Sound output">
             <select className={`${inputClass} max-w-full`} aria-label="Sound output" value={output} onChange={(e) => setSettings((old) => ({ ...old, output: e.target.value }))}>
               <option value="">System default</option>
@@ -177,6 +193,7 @@ export function SendPanel({ onPage, call, myCall, rigMode, onClose }: { /** Serv
           <Field label="Tone" hint="The signal is this far above the dial on USB.">
             <NumberInput label="Tone" value={pitchHz} min={SEND_LIMITS.pitchHz[0]} max={SEND_LIMITS.pitchHz[1]} onCommit={(value) => setSettings((old) => ({ ...old, pitchHz: value }))} /><span>Hz</span>
           </Field>
+          </>}
           </>}
           <Field label="Overall speed" hint="Lower than the sending speed adds time between characters.">
             <NumberInput label="Overall speed" value={overallWpm} min={SEND_LIMITS.overallWpm[0]} max={charWpm} onCommit={(value) => setSpeed({ overallWpm: value })} /><span>WPM</span>

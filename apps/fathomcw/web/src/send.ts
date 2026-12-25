@@ -6,6 +6,9 @@ export const SEND_KEY = "fathom.send"
 export type SendSettings = {
   /** Sound card output that feeds the radio. Empty is the system's own. */
   output: string
+  /** Serial port whose control line closes the radio's key. Empty sends a tone. */
+  keyPort: string
+  keyLine: "dtr" | "rts"
   charWpm: number
   /** Overall speed, never above charWpm. */
   overallWpm: number
@@ -36,7 +39,7 @@ export const SEND_LIMITS = {
 } as const
 
 export const NEW_SEND: SendSettings = {
-  output: "", charWpm: 20, overallWpm: 20, pitchHz: 600, level: 0.5, leadMs: 100, tailMs: 150, maxKeyS: 60,
+  output: "", keyPort: "", keyLine: "dtr", charWpm: 20, overallWpm: 20, pitchHz: 600, level: 0.5, leadMs: 100, tailMs: 150, maxKeyS: 60,
   memories: ["CQ CQ DE {MYCALL} {MYCALL} K", "{CALL} DE {MYCALL}", "{CALL} UR RST 599 599", "73 TU <SK>", "", ""],
 }
 
@@ -58,6 +61,8 @@ export function readSend(text: string | null): SendSettings {
   const charWpm = number("charWpm")
   return {
     output: typeof raw.output === "string" ? raw.output : "",
+    keyPort: typeof raw.keyPort === "string" ? raw.keyPort : "",
+    keyLine: raw.keyLine === "rts" ? "rts" : "dtr",
     charWpm,
     overallWpm: Math.min(charWpm, number("overallWpm")),
     pitchHz: number("pitchHz"),
@@ -79,8 +84,9 @@ export function fillMemory(text: string, call: string, myCall: string): { text: 
   return filled ? { text: filled } : { error: "This memory is empty." }
 }
 
-/** Why the radio's mode would not put a tone on the air as CW, or null. */
-export function modeProblem(mode: string | null | undefined): string | null {
+/** Why the radio's mode would not put CW on the air, or null. `keyed` is for a radio keyed at its key jack. */
+export function modeProblem(mode: string | null | undefined, keyed = false): string | null {
+  if (keyed) return !mode || /^CW/i.test(mode) ? null : `The radio is on ${mode}. Its key works in CW.`
   if (!mode || /USB|^PKT-?U|^DATA-?U/i.test(mode)) return null
   return `The radio is on ${mode}. The tone needs USB with the sound card as its audio input.`
 }

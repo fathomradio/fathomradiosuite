@@ -7,7 +7,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use fathom_client::{Identity, LeasePtt, Session, StationAt, StationLink, SuiteEvent};
-use fathom_ipc::MessageKind;
+use fathom_ipc::{ApiVersion, MessageKind};
 use fathom_rig::PttSwitch;
 
 use crate::keyer::{Keyer, Message, Source, Taken};
@@ -77,6 +77,8 @@ impl Requests {
                         Ok(StationLink::Live(mut session)) => {
                             said("connected to the station");
                             told = false;
+                            // Nobody waits for what an earlier link was told.
+                            keyer.news();
                             while !ended.load(Ordering::Relaxed) {
                                 if at.name() != radio {
                                     keyer.radio_changed();
@@ -149,6 +151,11 @@ fn hear(
             keyer.lease_ended(lease);
         }
         _ => {}
+    }
+    for state in keyer.news() {
+        if session.peer_api().supports(ApiVersion::MESSAGE_STATE) {
+            session.send(&SuiteEvent::MessageState { state })?;
+        }
     }
     Ok(())
 }

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use clap::Args;
 use fathom_core::SendSpeed;
-use fathomcw_keyer::{open_card, Keyer, KeyerConfig, Message, Requests, StationSource};
+use fathomcw_keyer::{open_output, KeyOn, Keyer, KeyerConfig, Message, Requests, StationSource};
 
 #[derive(Args)]
 pub struct SendArgs {
@@ -18,6 +18,18 @@ pub struct SendArgs {
     /// Sound card output that feeds the radio. Default: the system's.
     #[arg(long, value_name = "DEVICE")]
     audio_out: Option<String>,
+    /// Serial port whose control line closes the radio's key, with the radio
+    /// in CW. No tone is played then. Nothing else may be on the port.
+    #[arg(long, value_name = "PORT", conflicts_with = "audio_out")]
+    key_port: Option<String>,
+    /// The line of --key-port that closes the key: dtr or rts.
+    #[arg(
+        long,
+        value_name = "LINE",
+        default_value = "dtr",
+        requires = "key_port"
+    )]
+    key_line: KeyOn,
     /// Speed of messages that do not bring their own.
     #[arg(long, default_value_t = 20.0)]
     wpm: f32,
@@ -95,11 +107,11 @@ pub fn run(args: &SendArgs) -> Result<(), String> {
         at: args.station.into(),
         who: who.clone(),
     };
-    let device = args.audio_out.clone();
+    let (device, port, on) = (args.audio_out.clone(), args.key_port.clone(), args.key_line);
     let keyer = Keyer::start(
         config,
         Box::new(source),
-        move || open_card(device.as_deref()),
+        move || open_output(port.as_deref(), on, device.as_deref()),
         |event| println!("{event}"),
     )?;
     println!("Type text to send it. Enter alone stops at once.");

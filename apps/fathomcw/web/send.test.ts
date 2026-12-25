@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { fillMemory, modeProblem, NEW_SEND, readSend } from "./src/send.ts"
 
 test("saved send settings read back, and damage is put right", () => {
-  const saved = { ...NEW_SEND, output: "Card", charWpm: 28, overallWpm: 24, memories: ["A", "B", "C", "D", "E", "F"] }
+  const saved = { ...NEW_SEND, output: "Card", keyPort: "/dev/ttyUSB1", keyLine: "rts" as const, charWpm: 28, overallWpm: 24, memories: ["A", "B", "C", "D", "E", "F"] }
   assert.deepEqual(readSend(JSON.stringify(saved)), saved)
   for (const bad of [null, "", "{", "null", "[]"]) assert.deepEqual(readSend(bad), NEW_SEND)
   const fixed = readSend(JSON.stringify({ level: 9, maxKeyS: 1e9, charWpm: 15, overallWpm: 40, memories: ["TU", 7] }))
@@ -22,4 +22,6 @@ test("a memory is sent whole or not at all", () => {
 test("a mode that would not send CW is named", () => {
   for (const fine of [null, "USB", "PKTUSB", "USB-D", "DATA-U"]) assert.equal(modeProblem(fine), null)
   for (const wrong of ["CW", "LSB", "PKTLSB", "FM", "DATA-L"]) assert.match(modeProblem(wrong)!, new RegExp(wrong))
+  for (const fine of [null, "CW", "CWR", "CW-U"]) assert.equal(modeProblem(fine, true), null)
+  for (const wrong of ["USB", "PKTUSB", "FM"]) assert.match(modeProblem(wrong, true)!, /key works in CW/)
 })

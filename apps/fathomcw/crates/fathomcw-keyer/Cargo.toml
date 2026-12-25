@@ -13,7 +13,11 @@ fathom-core = { path = "../fathom-core" }
 fathom-ipc = { workspace = true }
 fathom-rig = { workspace = true }
 parking_lot = "0.12"
+serial2 = { version = "0.2.41", features = ["unix"] }
 serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 fathom-stationd = { workspace = true }
