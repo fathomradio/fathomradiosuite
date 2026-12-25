@@ -1001,6 +1001,18 @@ fn tell_contest(
     })
 }
 
+/// The stations of the window's list, for the waterfalls of the other apps.
+#[tauri::command]
+fn set_markers(
+    link: State<'_, Link>,
+    markers: Vec<fathomlogger_ipc::BandMarker>,
+) -> Result<(), String> {
+    link.bus().set_markers(fathomlogger_ipc::BandMarkers {
+        markers,
+        client: String::new(),
+    })
+}
+
 /// Arm voice keying at the program that sends the operator's voice, keep it
 /// armed, or switch it off. The logger keys nothing.
 #[tauri::command(async)]
@@ -2395,6 +2407,7 @@ fn main() {
             set_on_top,
             stop_messages,
             tell_contest,
+            set_markers,
             arm_vox,
             set_sync_target,
             queue_earlier,

@@ -151,6 +151,7 @@ import { readUnassisted, turnUnassisted, type Unassisted, unassistedLine } from 
 import { askedOf, inContest, slotKey, type SpotStanding } from "./contest-spots.ts"
 import { closing, type ContestMode, CqRun, keysOf, nextStep, PAUSE, SAME_SPOT_HZ, stepWords } from "./contest-mode.ts"
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, seatLabel, shiftTimes, type OperatorTotal, type ParkedDraft } from "./operator.ts"
+import { markersOf } from "./markers.ts"
 import { BESIDE_KM, maybeAlso, withPlace } from "./near.ts"
 import { BatteryNote } from "./BatteryNote.tsx"
 import { FIELD_KEY, FIELD_MODES, fieldGap, huntable, readFieldMode, type FieldMode } from "./fieldmode.ts"
@@ -484,6 +485,24 @@ export function App({ backend }: { backend: Backend }) {
     },
     [rules, listed, line.call, line.myRef, ownCall, ownEntity, ownPlace, minuteNow, tracked, heardOwn],
   )
+  // The other apps mark the same stations on their waterfalls.
+  const dialHz = bus.rig?.freqHz ?? null
+  const listedRows = useRef(roster.rows)
+  listedRows.current = roster.rows
+  const markedDial = useRef(dialHz)
+  markedDial.current = dialHz
+  useEffect(() => {
+    // By the clock, because on a busy band the list changes many times a second.
+    let said = "[]"
+    const every = setInterval(() => {
+      const markers = markersOf(listedRows.current, markedDial.current)
+      const text = JSON.stringify(markers)
+      if (text === said) return
+      said = text
+      backend.setMarkers(markers).catch((e) => setStatus(String(e)))
+    }, 1000)
+    return () => clearInterval(every)
+  }, [backend])
   const [alerts, setAlerts] = useState(() => readAlerts(localStorage))
   const changeAlerts = (next: typeof alerts) => {
     saveAlerts(localStorage, next)

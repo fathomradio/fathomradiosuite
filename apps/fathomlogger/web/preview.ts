@@ -1246,6 +1246,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       showBus()
     },
     stopMessages: async () => false,
+    async setMarkers() {},
     async tellContest() {},
   }
   return backend

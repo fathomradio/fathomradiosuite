@@ -57,6 +57,9 @@ export type ChaseLine = { id: number; summit: string; own: string; note: string 
 export type NearRow = Place & { lat: number; lon: number; km: number; days: number; worked: number }
 export type NearView = { rows: NearRow[]; more: boolean }
 
+/** A station for the waterfalls of the other apps, as `band_markers` of the station API has it. */
+export type BandMarker = { call: string; freq_hz: number; mode?: string; heard_ms: number; sources: string[]; standing?: string; note?: string }
+
 /** Which activation: a place, a UTC day such as `2026-12-17` and the station call, empty when the contacts name none. */
 export type OutingId = { date: string; reference: string; call: string }
 /** An activation as the log has it. `counted` leaves out repeats on a band and mode. */
@@ -1223,6 +1226,8 @@ export interface Backend {
   /** Esc: stop one message, or with null every message the logger asked for. True when the stop reached the station. */
   stopMessages(requestId: string | null): Promise<boolean>
   /** Tell the other apps which contest this is, or none with an empty id. It keys and tunes nothing. */
+  /** The stations to mark on the waterfalls of the other apps. */
+  setMarkers(markers: BandMarker[]): Promise<void>
   tellContest(contest: string, exchange: string, unassisted: boolean): Promise<void>
 }
 
@@ -1516,6 +1521,7 @@ async function tauriBackend(): Promise<Backend> {
     sendMessage: (kind, text, label, wpm) => invoke("send_message", { kind, text, label, wpm }),
     armVox: (on, renew, operator, byHand = false, talk = false) => invoke("arm_vox", { on, renew, operator, byHand, talk }),
     stopMessages: (requestId) => invoke("stop_messages", { requestId }),
+    setMarkers: (markers) => invoke("set_markers", { markers }),
     tellContest: (contest, exchange, unassisted) => invoke("tell_contest", { contest, exchange, unassisted }),
   }
 }

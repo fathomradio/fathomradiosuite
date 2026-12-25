@@ -26,10 +26,10 @@ use fathomlogger_core::{
     Heard, Mode, UtcDate,
 };
 use fathomlogger_ipc::{
-    draft_evidence, spot_evidence, station_as, ActivityNotice, ApiVersion, ChosenRadio,
-    ContestState, DecodeNotice, DecoderSetup, HealthItem, MapNotice, MessageKind, MessagePhase,
-    MessageRequest, MessageStop, PointRequest, RadioReport, RadioState, Session, StationLink,
-    SuiteEvent, SuitePeer, VoxArm, VoxState,
+    draft_evidence, spot_evidence, station_as, ActivityNotice, ApiVersion, BandMarkers,
+    ChosenRadio, ContestState, DecodeNotice, DecoderSetup, HealthItem, MapNotice, MessageKind,
+    MessagePhase, MessageRequest, MessageStop, PointRequest, RadioReport, RadioState, Session,
+    StationLink, SuiteEvent, SuitePeer, VoxArm, VoxState,
 };
 use fathomlogger_spots::{standings, Aggregator, Home, Hunted, Spot, SpotSource};
 use serde::Serialize;
@@ -73,6 +73,8 @@ const DIAGNOSTICS_EVERY: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(250);
 /// How often the other apps hear which contest this is. Some start late.
 const CONTEST_EVERY: Duration = Duration::from_secs(5);
+/// The waterfalls of the other apps get a changed list no more often than this.
+const MARKERS_LEAST: Duration = Duration::from_secs(1);
 
 /// The same while a talk key is armed. Pressing and letting go must not wait.
 const HELD_TICK: Duration = Duration::from_millis(20);
@@ -464,6 +466,8 @@ pub struct Bus {
     asked: String,
     /// What the other apps hear about the contest.
     contest: ContestState,
+    /// The stations of the window's list, for the waterfalls of those apps.
+    markers: BandMarkers,
     /// What the log has worked, for the spots' needs.
     hunted: Arc<Hunted>,
     /// The operator's country file, for the entity and zone of each spot.
@@ -523,6 +527,7 @@ impl Bus {
             vox: None,
             asked: String::new(),
             contest: ContestState::default(),
+            markers: BandMarkers::default(),
         }
     }
 
@@ -680,6 +685,29 @@ impl Bus {
         }
         self.contest = state;
         Ok(())
+    }
+
+    /// The stations the window lists now.
+    ///
+    /// # Errors
+    ///
+    /// The station would refuse the list.
+    pub fn set_markers(&mut self, list: BandMarkers) -> Result<(), String> {
+        if let Some(problem) = list.problem() {
+            return Err(problem.into());
+        }
+        self.markers = list;
+        Ok(())
+    }
+
+    /// The list for the other apps. In an unassisted entry none may show a
+    /// spot, whatever the window said last.
+    fn markers(&self) -> BandMarkers {
+        if self.contest.unassisted {
+            BandMarkers::default()
+        } else {
+            self.markers.clone()
+        }
     }
 
     /// `id` is the message to follow from now on.
@@ -1846,6 +1874,8 @@ pub fn run(
             let contests = session.peer_api().supports(ApiVersion::CONTEST);
             // Without a contest there is nothing to say at the start.
             let mut said = (ContestState::default(), Instant::now());
+            let marks = session.peer_api().supports(ApiVersion::BAND_MARKERS);
+            let mut marked = (BandMarkers::default(), Instant::now());
             // Spots that arrived and are not shown yet, and since when.
             let mut burst: Option<Instant> = None;
             loop {
@@ -1873,6 +1903,17 @@ pub fn run(
                     said = (state.clone(), Instant::now());
                     if session.send(&SuiteEvent::ContestState { state }).is_err() {
                         break;
+                    }
+                }
+                if marks && marked.1.elapsed() >= MARKERS_LEAST {
+                    let list = lock(&bus).markers();
+                    let again = marked.1.elapsed().as_millis() >= BandMarkers::REPEAT_MS.into()
+                        && !list.markers.is_empty();
+                    if list != marked.0 || again {
+                        marked = (list.clone(), Instant::now());
+                        if session.send(&SuiteEvent::BandMarkers { list }).is_err() {
+                            break;
+                        }
                     }
                 }
                 let sent = answers
@@ -1995,8 +2036,8 @@ mod tests {
     use super::*;
     use fathomlogger_core::WorkedSet;
     use fathomlogger_ipc::{
-        CatHealth, ClientReport, DraftRequest, QsoNotice, RigSnapshot, Server, SpotNotice,
-        StationReport,
+        BandMarker, CatHealth, ClientReport, DraftRequest, QsoNotice, RigSnapshot, Server,
+        SpotNotice, StationReport,
     };
     use std::sync::mpsc;
 
@@ -2764,13 +2805,23 @@ mod tests {
         let contest = ContestState {
             contest: "CQ-WW-CW".into(),
             exchange: "05".into(),
-            unassisted: true,
+            unassisted: false,
             client: String::new(),
         };
         lock(&bus).set_contest(contest.clone()).unwrap();
+        let list = BandMarkers {
+            markers: vec![BandMarker {
+                call: "K1ABC".into(),
+                freq_hz: 14_025_000,
+                ..BandMarker::default()
+            }],
+            client: String::new(),
+        };
+        lock(&bus).set_markers(list.clone()).unwrap();
+        let mut marked = None;
         let mut contests = Vec::new();
         // Everything the link sends: diagnostics requests, the fresh message,
-        // the stop, the contest, the QSY, then a bye. Never a lease or a key.
+        // the stop, the contest, the marked stations, the QSY, then a bye. Never a lease or a key.
         let mut sent_messages = Vec::new();
         let mut stopped = false;
         let mut qsy = false;
@@ -2785,6 +2836,9 @@ mod tests {
                 }
                 Ok(Some(SuiteEvent::ContestState { state })) => {
                     contests.push(state);
+                }
+                Ok(Some(SuiteEvent::BandMarkers { list })) => {
+                    marked = Some(list);
                     stop.store(true, Ordering::Relaxed);
                 }
                 Ok(Some(SuiteEvent::MessageRequest { request })) => {
@@ -2802,8 +2856,37 @@ mod tests {
         link.join().unwrap();
         assert!(qsy && bye && stopped);
         assert_eq!(contests, [contest]);
+        assert_eq!(marked, Some(list));
         assert_eq!(sent_messages, vec!["fresh".to_string()]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn no_station_is_marked_in_an_unassisted_entry() {
+        let mut bus = Bus::new(true);
+        let marker = BandMarker {
+            call: "K1ABC".into(),
+            freq_hz: 14_025_000,
+            ..BandMarker::default()
+        };
+        let list = |markers| BandMarkers {
+            markers,
+            client: String::new(),
+        };
+        bus.set_markers(list(vec![marker.clone()])).unwrap();
+        assert_eq!(bus.markers().markers.len(), 1);
+        bus.set_contest(ContestState {
+            contest: "CQ-WW-CW".into(),
+            unassisted: true,
+            ..ContestState::default()
+        })
+        .unwrap();
+        assert!(bus.markers().markers.is_empty());
+        let nameless = BandMarker {
+            call: String::new(),
+            ..marker
+        };
+        assert!(bus.set_markers(list(vec![nameless])).is_err());
     }
 
     #[test]
