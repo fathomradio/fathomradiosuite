@@ -66,10 +66,12 @@ export function FrequencyPanel({ backend, radio, plan, onPlan, settings, onSetti
           <p className="flex flex-wrap items-baseline gap-3" role="status">
             <span className="font-mono text-xl">{radio?.hz ? dialText(radio.hz) : "–"}</span>
             <span className="text-sm">{radio?.mode}</span>
+            {settings.secondDial && <span className="text-xs text-muted">{radio?.second ? `Second dial, ${radio.second.vfo}` : "Second dial"}</span>}
             <span className={cn("text-xs", radio?.why || radio?.stale ? "text-amber" : "text-muted")}>
               {radio?.why ?? (radio?.stale ? "The radio does not answer" : radio?.hz ? (bandOf(radio.hz) ?? "Outside the amateur bands") : "Waiting for the station")}
             </span>
           </p>
+          {settings.secondDial && <Button size="sm" variant="outline" className="self-start" onClick={() => onSettings({ secondDial: false })}>Use the first dial</Button>}
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Button size="sm" variant="outline" disabled={!ready} aria-label={`Down ${settings.stepHz} Hz`} onClick={() => go(radio!.hz - settings.stepHz)}>−</Button>
             <select aria-label="Dial step" className={FIELD} value={settings.stepHz} onChange={(e) => onSettings({ stepHz: Number(e.target.value) })}>

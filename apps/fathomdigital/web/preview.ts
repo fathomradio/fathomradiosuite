@@ -78,7 +78,8 @@ export function preview(): Backend {
   let timer: ReturnType<typeof setInterval> | undefined
   let reading: Reading = { kind: "find_psk" }
   let at = 0
-  let radio: RadioView = { connected: true, hz: 14_020_000, mode: "CW", stale: false, why: null, wanted: null, events: [
+  let onSecond = false
+  let radio: RadioView = { connected: true, hz: 14_020_000, mode: "CW", stale: false, why: null, wanted: null, second: { vfo: "VFOB", hz: 144_390_000, mode: "FM", problem: null }, events: [
     { at_ms: Date.now() - 20_000, kind: "activity_failed", peer: "fathom_logger", name: "2 contacts were refused" },
     { at_ms: Date.now() - 65_000, kind: "app_joined", peer: "fathom_logger", name: "" },
   ] }
@@ -329,8 +330,12 @@ export function preview(): Backend {
     stationIdentity: async () => ({ call: "N0CALL", grid: "FN31" }),
     radios: async () => ({ chosen: null, radios: [], problem: null }),
     chooseRadio: async () => {},
+    useSecondDial: async (on) => {
+      onSecond = on
+    },
     tune: async (hz, mode) => {
-      radio = { ...radio, hz, mode: mode ?? radio.mode }
+      const place = (now: { mode: string }) => ({ hz, mode: mode ?? now.mode })
+      radio = onSecond ? { ...radio, second: { ...radio.second!, ...place(radio.second!) } } : { ...radio, ...place(radio) }
       showRadio(radio)
     },
     onRadio: async (to) => {

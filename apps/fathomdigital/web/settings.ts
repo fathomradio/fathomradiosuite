@@ -17,7 +17,7 @@ const OWN = ["centerHz", "reverse", "topHz", "floorDb", "spanDb"] as const
 type Own = Pick<Settings, (typeof OWN)[number]>
 
 /** Where audio comes from and goes to. Modes share it, or keep their own. */
-const SOUND = ["source", "device", "streamName", "output", "gainDb"] as const
+const SOUND = ["source", "device", "streamName", "output", "gainDb", "secondDial"] as const
 export type Sound = Pick<Settings, (typeof SOUND)[number]>
 const soundOf = (s: Sound) => Object.fromEntries(SOUND.map((key) => [key, s[key]])) as Sound
 const SHARED = ""
@@ -27,6 +27,8 @@ export type Settings = {
   sounds: Record<string, Sound>
   /** Decibels added to what the decoders hear. */
   gainDb: number
+  /** The audio is that of the radio's second dial. Nothing is sent then. */
+  secondDial: boolean
   /** What each mode had when it was last used. */
   own: Record<string, Own>
   source: "device" | "stream" | "test"
@@ -124,7 +126,7 @@ export type Settings = {
 export type Before = { id: string; set: string; mode: string; running: boolean }
 
 export const DEFAULTS: Settings = {
-  own: {}, sounds: {}, gainDb: 0,
+  own: {}, sounds: {}, gainDb: 0, secondDial: false,
   source: "device", device: null, stream: "127.0.0.1:7312", streamName: null, mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", contest: null, reverse: false, running: false,
   output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, lowHz: 0, detail: "usual", dim: false, airScale: false, guideS: 0, stepHz: 1,
@@ -237,6 +239,7 @@ const soundFrom = (v: Partial<Record<keyof Sound, unknown>>): Sound => ({
   streamName: typeof v.streamName === "string" && v.streamName ? v.streamName.slice(0, 32) : null,
   output: outputOf(v.output),
   gainDb: typeof v.gainDb === "number" && Math.abs(v.gainDb) <= GAIN_DB ? Math.round(v.gainDb) : 0,
+  secondDial: v.secondDial === true,
 })
 
 export function parseSettings(raw: string | null): Settings {
@@ -402,6 +405,9 @@ export function readingOf(s: Settings, clockMs = 0, dialHz: number | null = null
   return { kind: "one", mode: s.mode, center_hz: s.centerHz, shift_hz: null, reverse: s.reverse }
 }
 
+/** The radio always sends on its first dial. */
+const ON_SECOND = "This mode listens on the radio's second dial, and the radio sends on the first"
+
 /** Why Send is off, or null when it is on. */
 export function whyNotSend(s: Settings, text: string): string | null {
   if (isBroadcast(s.mode)) return "Safety broadcasts are only received"
@@ -413,6 +419,7 @@ export function whyNotSend(s: Settings, text: string): string | null {
   if (isPacket(s.mode)) return "Packets are only received here. Messages are sent under Mail"
   if (!isOne(s.mode) && !isPeriods(s.mode)) return "To send, choose one mode or pick a signal"
   if (s.running && s.source === "test") return "Test signals are on, so sending is off"
+  if (s.secondDial) return ON_SECOND
   if (!s.output) return "To send, choose a sound output in Settings"
   return text.trim() ? null : "Nothing to send"
 }
@@ -420,6 +427,7 @@ export function whyNotSend(s: Settings, text: string): string | null {
 /** Why a picture or a tone of so many seconds cannot be sent now, or null. */
 export function whyNotPicture(s: Settings, seconds: number): string | null {
   if (s.running && s.source === "test") return "Test signals are on, so sending is off"
+  if (s.secondDial) return ON_SECOND
   if (!s.output) return "To send, choose a sound output in Settings"
   return seconds > s.maxTxS ? `This takes ${Math.round(seconds)} s, and the longest message in Settings is ${s.maxTxS} s` : null
 }

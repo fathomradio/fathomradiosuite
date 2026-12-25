@@ -2,7 +2,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { modeChange } from "./settings.ts"
-import { bandsOf, dialText, drop, modeFor, placeAt, placesFor, planMode, put, readPlan, rigMode, savePlan, USUAL, whyNot, type Place } from "./plan.ts"
+import type { RadioView } from "./api.ts"
+import { heardOn, bandsOf, dialText, drop, modeFor, placeAt, placesFor, planMode, put, readPlan, rigMode, savePlan, USUAL, whyNot, type Place } from "./plan.ts"
 
 const place: Place = { id: "x", mode: "ft8", hz: 14_090_000, rig: "USB", region: "", note: "test", main: false }
 
@@ -82,4 +83,17 @@ test("the dial says which mode is read, unless it says nothing or two things", (
   assert.equal(modeFor(USUAL, "", 18_100_000, "sstv"), null)
   assert.equal(modeFor(USUAL, "2", 144_800_000, "ft8"), null)
   assert.equal(modeFor(USUAL, "1", 144_800_000, "ft8"), "packet-1200")
+})
+
+test("the second dial takes the place of the first only where it is asked for, and never the other way", () => {
+  const first: RadioView = { connected: true, hz: 14_074_000, mode: "USB", stale: false, why: null, wanted: null, second: { vfo: "VFOB", hz: 7_040_000, mode: "LSB", problem: null }, events: [] }
+  assert.equal(heardOn(first, false), first)
+  assert.equal(heardOn(null, true), null)
+  const seen = heardOn(first, true)!
+  assert.deepEqual([seen.hz, seen.mode, seen.stale, seen.why], [7_040_000, "LSB", false, null])
+  const broken = heardOn({ ...first, second: { ...first.second!, problem: "no answer" } }, true)!
+  assert.deepEqual([broken.hz, broken.stale, broken.why], [0, true, "no answer"])
+  const gone = heardOn({ ...first, second: null }, true)!
+  assert.deepEqual([gone.connected, gone.hz], [false, 0])
+  assert.match(gone.why!, /second dial/)
 })

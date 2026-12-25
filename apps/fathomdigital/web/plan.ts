@@ -1,6 +1,7 @@
 // The frequencies each mode is usually found at. The operator can change them.
 // These are places other stations use by habit. They are no license to send.
 
+import type { RadioView } from "./api.ts"
 import { bandOf, BANDS, type BandName } from "@fathom/map/pins"
 
 /** What an entry is for. Speeds of one mode share its places. */
@@ -153,6 +154,17 @@ export function modeFor(plan: Plan, region: Region, hz: number, mode: string): s
  * sideband or in FM, since `PKTUSB` or `USB-D` is `USB` with the data input.
  */
 export const rigMode = (want: string, now: string): string | null => (!want || now.toUpperCase().includes(want.toUpperCase()) ? null : want)
+
+/**
+ * The radio as the mode in use hears it: on its first dial, or on the second.
+ * A second dial that is not there is never replaced by the first.
+ */
+export function heardOn(radio: RadioView | null, second: boolean): RadioView | null {
+  if (!second || !radio?.connected) return radio
+  const other = radio.second
+  if (!other) return { ...radio, connected: false, hz: 0, mode: "", why: "The station does not read a second dial of the radio" }
+  return { ...radio, hz: other.problem ? 0 : other.hz, mode: other.mode, stale: radio.stale || other.problem !== null, why: radio.why ?? other.problem }
+}
 
 /** `14.074.000`, as radios show it. */
 export function dialText(hz: number): string {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { topsOf, changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, passChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, sourceOf, whyNotSend, type Settings } from "./settings.ts"
+import { topsOf, changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, passChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, sourceOf, whyNotPicture, whyNotSend, type Settings } from "./settings.ts"
 
 test("stored settings come back, and anything odd is the default", () => {
   assert.deepEqual(parseSettings(null), DEFAULTS)
@@ -166,4 +166,19 @@ test("how the waterfall is drawn is kept, and odd choices are the usual ones", (
   assert.deepEqual(parseSettings(JSON.stringify(own)), own)
   const { lowHz, detail, dim } = parseSettings('{"lowHz":7,"detail":"all","dim":"yes"}')
   assert.deepEqual([lowHz, detail, dim], [0, "usual", false])
+})
+
+test("a mode can listen on the radio's second dial, and sends nothing then", () => {
+  let s: Settings = { ...DEFAULTS, mode: "ft8", output: { kind: "default" } }
+  assert.equal(whyNotSend(s, "CQ"), null)
+  s = { ...s, ...ownSound(s, true), secondDial: true }
+  assert.match(whyNotSend(s, "CQ")!, /second dial/)
+  assert.match(whyNotPicture(s, 1)!, /second dial/)
+  assert.equal(orderOf(s, "CQ"), null)
+  s = changed(s, { mode: "psk31" })
+  assert.equal(s.secondDial, false)
+  assert.equal(whyNotSend(s, "CQ"), null)
+  assert.equal(changed(s, { mode: "ft8" }).secondDial, true)
+  assert.equal(parseSettings(JSON.stringify(changed(s, { mode: "ft8" }))).secondDial, true)
+  assert.equal(parseSettings('{"secondDial":1}').secondDial, false)
 })

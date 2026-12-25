@@ -29,6 +29,8 @@ enum News {
     /// The source changed. A receiver that knows its own dial says it next.
     Source,
     Dial(Option<f64>),
+    /// The dial that is heard is not the first one.
+    Second(Option<OtherDial>),
     Period {
         mode: FtMode,
         start_ms: i64,
@@ -37,6 +39,15 @@ enum News {
     Place(Box<MapNotice>),
     /// Something of a signal with text.
     Text(Heard),
+}
+
+/// What is known of the radio's second dial while the audio comes from it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OtherDial {
+    /// Zero while it is not known.
+    pub hz: u64,
+    /// What is heard lies below the dial.
+    pub lower: bool,
 }
 
 /// Shares until it is dropped.
@@ -60,6 +71,11 @@ impl Sharer {
     /// The audio comes from somewhere else now.
     pub fn new_source(&self) {
         let _ = self.news.send(News::Source);
+    }
+
+    /// The audio is that of the radio's second dial, or with none of the first.
+    pub fn second(&self, dial: Option<OtherDial>) {
+        let _ = self.news.send(News::Second(dial));
     }
 
     /// Pass on what is worth sharing in `heard`, live from the air.
@@ -134,13 +150,17 @@ impl Radio {
             self.lower = snapshot.mode.to_uppercase().contains("LSB");
         }
         match event {
-            SuiteEvent::RigState { snapshot } if snapshot.freq_hz != self.hz => {
-                // The first dial has been there for longer than this.
-                self.since_ms = if self.hz == 0 { 0 } else { now_ms() };
-                self.hz = snapshot.freq_hz;
-            }
+            SuiteEvent::RigState { snapshot } => self.moved(snapshot.freq_hz),
             SuiteEvent::CatHealth { health } => self.stale = health.stale,
             _ => {}
+        }
+    }
+
+    fn moved(&mut self, hz: u64) {
+        if hz != self.hz {
+            // The first one that is told has been there for longer than this.
+            self.since_ms = if self.hz == 0 { 0 } else { now_ms() };
+            self.hz = hz;
         }
     }
 
@@ -160,6 +180,7 @@ fn run(at: &StationAt, news: &Receiver<News>, mut say: impl FnMut(Option<String>
     let mut retry_at = Instant::now();
     let mut said: Option<Option<String>> = None;
     let mut radio = Radio::default();
+    let mut second: Option<Radio> = None;
     // The dial of a receive stream, which is not the station's.
     let mut own: Option<Option<f64>> = None;
     let mut told: Option<DecoderState> = None;
@@ -192,6 +213,14 @@ fn run(at: &StationAt, news: &Receiver<News>, mut say: impl FnMut(Option<String>
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return,
         };
+        if let Some(News::Second(dial)) = heard {
+            second = dial.map(|dial| {
+                let mut other = second.take().unwrap_or_default();
+                other.moved(dial.hz);
+                other.lower = dial.lower;
+                other
+            });
+        }
         // Read without a station too, so that a CQ it comes in the middle of is whole.
         let named = match &heard {
             Some(News::Text(heard)) => names.hear(heard),
@@ -217,6 +246,7 @@ fn run(at: &StationAt, news: &Receiver<News>, mut say: impl FnMut(Option<String>
                 }
             }
         }
+        let radio = second.as_ref().unwrap_or(&radio);
         match heard {
             Some(News::Source) => own = None,
             Some(News::Dial(hz)) => own = Some(hz),
@@ -506,6 +536,48 @@ mod tests {
         drop(logger);
         drop(station);
         assert!(said.recv_timeout(wait).unwrap().is_some());
+    }
+
+    #[test]
+    fn what_the_second_dial_hears_has_its_frequency_or_none() {
+        let fake = FakeRigctld::start();
+        let station = start(Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            rig: RigOptions {
+                passive_rx: true,
+                backend: Backend::Rigctld { addr: fake.addr() },
+            },
+            ..Config::default()
+        })
+        .unwrap();
+        let who = Identity::new(SuitePeer::FathomLogger, "logger", "0");
+        let StationLink::Live(mut logger) = fathom_client::connect(station.addr(), &who).unwrap()
+        else {
+            panic!("no station");
+        };
+        let (tell, said) = channel();
+        let sharer = Sharer::start(station.addr(), move |why| {
+            let _ = tell.send(why);
+        });
+        assert_eq!(said.recv_timeout(Duration::from_secs(5)).unwrap(), None);
+        thread::sleep(Duration::from_millis(1_500));
+        let (first, now) = (fake.state().frequency, now_ms());
+        let other = |hz| Some(OtherDial { hz, lower: false });
+        let mut dials = Vec::new();
+        for second in [other(0), other(7_040_000), other(7_074_000), None] {
+            sharer.second(second);
+            sharer.hear(&period(now - 15_000, &["CQ K1ABC FN31"]));
+            let end = Instant::now() + Duration::from_secs(5);
+            loop {
+                assert!(Instant::now() < end);
+                if let Some(SuiteEvent::Decode { decode }) = logger.recv_timeout(POLL).unwrap() {
+                    dials.push(decode.dial_hz);
+                    break;
+                }
+            }
+        }
+        // It moved in the middle of the third period.
+        assert_eq!(dials, [0, 7_040_000, 0, first]);
     }
 
     #[test]

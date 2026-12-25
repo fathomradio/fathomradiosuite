@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_client::{Identity, Session, StationAt, StationLink, SuiteEvent, SuitePeer};
-use fathom_ipc::{ApiVersion, DecoderWanted, EventKind, StationEvent};
+use fathom_ipc::{ApiVersion, DecoderWanted, EventKind, SecondDial, StationEvent};
 use serde::Serialize;
 
 /// Try a station that is not there again after this long.
@@ -22,6 +22,8 @@ const ANSWER: Duration = Duration::from_secs(4);
 const LOOK: Duration = Duration::from_secs(3);
 /// Changes kept.
 const EVENTS: usize = 20;
+/// Look for what a new place of the second dial became after this long.
+const SETTLE: Duration = Duration::from_millis(700);
 /// The highest dial that can be asked for, in hertz.
 pub const MAX_HZ: u64 = 300_000_000_000;
 
@@ -36,12 +38,38 @@ pub struct RadioView {
     pub mode: String,
     /// The radio does not answer the station.
     pub stale: bool,
+    /// The radio's other dial, when the station was told to read it.
+    pub second: Option<SecondView>,
     /// Why there is no radio, or why the last order was not carried out.
     pub why: Option<String>,
     /// What another app follows now, and the mode that reads it.
     pub wanted: Option<Wanted>,
     /// What changed at the station lately, newest first.
     pub events: Vec<Happened>,
+}
+
+/// The radio's other dial. The transmitter does not follow it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct SecondView {
+    /// Its name on the radio, such as `VFOB`.
+    pub vfo: String,
+    /// Hertz, or zero while it is not known.
+    pub hz: u64,
+    /// Empty when the radio does not tell it.
+    pub mode: String,
+    /// Why it cannot be read.
+    pub problem: Option<String>,
+}
+
+impl From<SecondDial> for SecondView {
+    fn from(dial: SecondDial) -> Self {
+        Self {
+            vfo: dial.vfo,
+            hz: dial.freq_hz,
+            mode: dial.mode,
+            problem: dial.problem,
+        }
+    }
 }
 
 /// One change at the station, as its report tells it.
@@ -125,6 +153,7 @@ fn hear_wanted(view: &mut RadioView, said: Option<&DecoderWanted>, heard: &mut I
 }
 
 struct Order {
+    second: bool,
     hz: u64,
     mode: Option<String>,
 }
@@ -143,13 +172,14 @@ impl Radio {
         Self { orders }
     }
 
-    /// Move the dial, and set the mode if one is named. The answer is the
-    /// next view.
+    /// Move the dial, or with `second` the radio's other one, and set the mode
+    /// if one is named. The answer is the next view. When there is no second
+    /// dial, the first one stays where it is.
     ///
     /// # Errors
     ///
     /// The place or the mode cannot be asked for.
-    pub fn tune(&self, hz: u64, mode: Option<String>) -> Result<(), String> {
+    pub fn tune(&self, hz: u64, mode: Option<String>, second: bool) -> Result<(), String> {
         if !(1_000..=MAX_HZ).contains(&hz) {
             return Err("that is no frequency for a radio".into());
         }
@@ -160,7 +190,7 @@ impl Radio {
             return Err("that is no mode of a radio".into());
         }
         self.orders
-            .send(Order { hz, mode })
+            .send(Order { second, hz, mode })
             .map_err(|_| "the radio is no longer followed".into())
     }
 }
@@ -183,6 +213,8 @@ fn run(at: &StationAt, inbox: &Receiver<Order>, mut show: impl FnMut(RadioView))
     let mut view = RadioView::default();
     let mut shown: Option<RadioView> = None;
     let mut asked: Option<Instant> = None;
+    // The last order was for the first dial.
+    let mut waits = true;
     let mut heard = Instant::now();
     let mut look_at = Instant::now();
     let mut chosen = at.name();
@@ -226,26 +258,36 @@ fn run(at: &StationAt, inbox: &Receiver<Order>, mut show: impl FnMut(RadioView))
                     }
                 }
             }
-            if let Some(Order { hz, mode }) = order {
-                if !lost && view.connected {
-                    let event = SuiteEvent::SetDial {
-                        freq_hz: hz,
-                        mode,
-                        passband_hz: None,
+            if let Some(Order { second, hz, mode }) = order {
+                if !lost && second && view.second.is_none() {
+                    view.why = Some("the station does not read a second dial".into());
+                } else if !lost && view.connected {
+                    let event = if second {
+                        look_at = Instant::now() + SETTLE;
+                        SuiteEvent::SetSecond { freq_hz: hz, mode }
+                    } else {
+                        SuiteEvent::SetDial {
+                            freq_hz: hz,
+                            mode,
+                            passband_hz: None,
+                        }
                     };
+                    waits = !second;
                     view.why = None;
                     asked = Some(Instant::now());
                     lost = live.send(&event).is_err();
                 }
             }
-            // Not while an order waits for its answer.
-            if !lost && asked.is_none() && Instant::now() >= look_at {
+            // Not while an order waits for its answer. That of the second dial
+            // is in the report.
+            if !lost && (asked.is_none() || !waits) && Instant::now() >= look_at {
                 look_at = Instant::now() + LOOK;
                 if live.peer_api().supports(ApiVersion::DIAGNOSTICS) {
                     match live.report(Duration::from_secs(1)) {
                         Ok(report) => {
                             let now = crate::receive::now_ms();
                             view.events = happened(&view.events, &report.events, now);
+                            view.second = report.second.map(SecondView::from);
                         }
                         // The next look may do better.
                         Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {}
@@ -482,7 +524,7 @@ mod tests {
         assert!(view.connected && view.why.is_none(), "{view:?}");
         assert_eq!(fake.state().frequency, before, "following moves nothing");
 
-        radio.tune(14_074_000, Some("USB".into())).unwrap();
+        radio.tune(14_074_000, Some("USB".into()), false).unwrap();
         let view = until(&views, |v| v.hz == 14_074_000);
         assert_eq!(view.mode, "USB");
         assert_eq!(fake.state().frequency, 14_074_000);
@@ -493,14 +535,56 @@ mod tests {
             (14_074_000, Some("USB\nT 1")),
             (14_074_000, Some("")),
         ] {
-            assert!(radio.tune(hz, mode.map(String::from)).is_err());
+            assert!(radio.tune(hz, mode.map(String::from), false).is_err());
         }
         drop(station);
         let view = until(&views, |v| !v.connected);
         assert_eq!((view.hz, view.why.is_some()), (0, true));
         // Refused, not kept for the next station.
-        radio.tune(7_074_000, None).unwrap();
+        radio.tune(7_074_000, None, false).unwrap();
         thread::sleep(Duration::from_millis(200));
         assert_eq!(fake.state().frequency, 14_074_000);
+    }
+
+    #[test]
+    fn the_second_dial_is_read_and_moved_and_never_replaced_by_the_first() {
+        let fake = FakeRigctld::start();
+        {
+            let mut state = fake.state();
+            state.frequency = 14_074_000;
+            state.tx_frequency = 7_040_000;
+            state.mode_b = "USB".into();
+        }
+        let config = |second: &str, passive_rx| Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            rig: RigOptions {
+                passive_rx,
+                backend: Backend::Rigctld { addr: fake.addr() },
+            },
+            passive_rx,
+            second_vfo: second.into(),
+            ..Config::default()
+        };
+        let station = fathom_stationd::start(config("VFOB", false)).unwrap();
+        let (radio, views) = follow(station.addr());
+        let second = |v: &RadioView| v.second.clone().filter(|s| s.problem.is_none());
+        let view = until(&views, |v| second(v).is_some_and(|s| s.hz == 7_040_000));
+        assert_eq!(view.hz, 14_074_000);
+        assert_eq!(view.second.unwrap().vfo, "VFOB");
+        radio.tune(3_573_000, None, true).unwrap();
+        let view = until(&views, |v| second(v).is_some_and(|s| s.hz == 3_573_000));
+        assert_eq!((view.hz, view.why), (14_074_000, None));
+        assert_eq!(fake.state().frequency, 14_074_000, "the first stays");
+        drop((radio, station));
+
+        // A station that does not read one.
+        let station = fathom_stationd::start(config("", true)).unwrap();
+        let (radio, views) = follow(station.addr());
+        until(&views, |v| v.hz == 14_074_000);
+        radio.tune(3_573_000, None, true).unwrap();
+        let view = until(&views, |v| v.why.is_some());
+        assert!(view.why.unwrap().contains("second dial"));
+        assert_eq!(fake.state().frequency, 14_074_000);
+        assert!(!fake.state().commands.iter().any(|c| c.starts_with("T 1")));
     }
 }

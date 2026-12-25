@@ -196,6 +196,9 @@ export type ScopeLine = {
 }
 export type ScopeSeen = ScopeLine | { type: "waiting"; why: string }
 
+/** The transmitter does not follow this dial. `hz` is 0 while it is not known. */
+export type SecondView = { vfo: string; hz: number; mode: string; problem: string | null }
+
 /** The radio of this computer's station. */
 export type RadioView = {
   connected: boolean
@@ -204,6 +207,8 @@ export type RadioView = {
   mode: string
   /** The radio does not answer the station. */
   stale: boolean
+  /** The radio's other dial, when the station reads it. */
+  second: SecondView | null
   /** Why there is no radio, or why the last order was not carried out. */
   why: string | null
   /** What another app follows now, and the mode that reads it. */
@@ -283,6 +288,8 @@ export interface Backend {
   onUpdates(show: (view: UpdateView) => void): Promise<() => void>
   onSharing(hear: (why: string | null) => void): Promise<() => void>
   followRadio(on: boolean): Promise<void>
+  /** Tune, share and label with the radio's second dial, or the first. Nothing is sent on the second. */
+  useSecondDial(on: boolean): Promise<void>
   /** The radios of this computer, and the one in use. */
   radios(): Promise<RadioChoices>
   /** What the operator wrote on the station panel. Null without a station. */
@@ -354,6 +361,7 @@ export async function connect(): Promise<Backend> {
     onUpdates: (show) => listen<UpdateView>("updates", (e) => show(e.payload)),
     onSharing: (hear) => listen<string | null>("sharing", (e) => hear(e.payload)),
     followRadio: (on) => invoke("follow_radio", { on }),
+    useSecondDial: (on) => invoke("use_second_dial", { on }),
     radios: () => invoke("radios_look"),
     stationIdentity: () => invoke("station_identity"),
     lookUp: (call) => invoke("look_up", { call }),

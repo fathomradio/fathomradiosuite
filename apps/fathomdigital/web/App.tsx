@@ -19,7 +19,7 @@ import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } 
 import { StationsPanel } from "./StationsPanel.tsx"
 import { FrequencyPanel } from "./FrequencyPanel.tsx"
 import { Scope } from "./Scope.tsx"
-import { modeFor, dialText, placeAt, placesFor, planMode, PLAN_MODES, readPlan, rigMode, savePlan } from "./plan.ts"
+import { heardOn, modeFor, dialText, placeAt, placesFor, planMode, PLAN_MODES, readPlan, rigMode, savePlan } from "./plan.ts"
 import { TimePanel } from "./TimePanel.tsx"
 import type { TimeSecond } from "./timesignal.ts"
 import { ChartPanel } from "./ChartPanel.tsx"
@@ -145,7 +145,9 @@ export function App({ backend }: { backend: Backend }) {
     for (const c of over.charts) void keep(chartName(c), toRgba(c.gray), c.width, c.rows)
   }, [backend, folder, shots, charts])
   const [mailTo, setMailTo] = useState("")
-  const [radio, setRadio] = useState<RadioView | null>(null)
+  const [told, setRadio] = useState<RadioView | null>(null)
+  /** On the dial that the mode in use hears. */
+  const radio = heardOn(told, settings.secondDial)
   /** When the list of the station's events was closed. What was there at the start is old. */
   const [eventsClosed, setEventsClosed] = useState(Date.now)
   useEffect(() => {
@@ -323,6 +325,9 @@ export function App({ backend }: { backend: Backend }) {
     setRadio(null)
     backend.followRadio(settings.radio).catch((e) => setProblem(String(e)))
   }, [backend, ready, settings.radio])
+  useEffect(() => {
+    if (ready) backend.useSecondDial(settings.secondDial).catch((e) => setProblem(String(e)))
+  }, [backend, ready, settings.secondDial])
   const side = sideOf(radio?.mode ?? "")
   // A recording and the test signals were not received where the dial is.
   const air = dial.current !== null && side !== null && file === null && settings.source !== "test" ? { dialHz: dial.current, side } : null
@@ -339,21 +344,22 @@ export function App({ backend }: { backend: Backend }) {
     setMoved(false)
   }, [turning])
   // The dial came to rest at a place of the plan. Where it stood at the start changes nothing.
-  const rested = useRef<number | null>(null)
+  const rested = useRef<{ hz: number; second: boolean } | null>(null)
   const tunedTo = settings.followDial && !settings.before && !pass && file === null && !progress && settings.source !== "test" ? dial.current : null
-  const { mode: modeNow, region: regionNow } = settings
+  const { mode: modeNow, region: regionNow, secondDial } = settings
   useEffect(() => {
     if (tunedTo === null) return
     const timer = setTimeout(() => {
       const before = rested.current
-      rested.current = tunedTo
-      const mode = before === null || before === tunedTo ? null : modeFor(plan, regionNow, tunedTo, modeNow)
+      rested.current = { hz: tunedTo, second: secondDial }
+      // Listening on the other dial is no tuning.
+      const mode = before === null || before.hz === tunedTo || before.second !== secondDial ? null : modeFor(plan, regionNow, tunedTo, modeNow)
       if (!mode) return
       change({ mode })
       setMoved(false)
     }, 1000)
     return () => clearTimeout(timer)
-  }, [tunedTo, plan, modeNow, regionNow])
+  }, [tunedTo, plan, modeNow, regionNow, secondDial])
   // Another mode in the same audio does not close the sound device.
   useEffect(() => {
     if (wanted.current === reading) return
@@ -520,7 +526,7 @@ export function App({ backend }: { backend: Backend }) {
           <input type="checkbox" checked={settings.locked} onChange={(e) => change({ locked: e.target.checked })} />Lock
         </label>
         <Button size="sm" variant="ghost" className="font-mono" title="Frequencies and the radio" onClick={() => setOpen("frequency")}>
-          {settings.radio && radio?.hz ? `${dialText(radio.hz)} ${radio.mode}` : "Frequency"}
+          {settings.radio && radio?.hz ? `${dialText(radio.hz)} ${radio.mode}${settings.secondDial ? ", second dial" : ""}` : "Frequency"}
         </Button>
         {offer && (
           <Button size="sm" variant="outline" title={`Tune the radio to ${PLAN_MODES[plans!]}`} onClick={() => {
@@ -925,7 +931,9 @@ function SettingsPanel({ backend, settings, onSettings, zoom }: { backend: Backe
           </span>
         </label>
         <p className="text-xs text-muted">The level at the top is measured before this. When it says "Too loud", turn down the radio or the sound card.</p>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={hasOwnSound(settings)} onChange={(e) => onSettings(ownSound(settings, e.target.checked))} />{MODES.flatMap((f) => f.modes).find((m) => m.id === settings.mode)!.name} has its own sound input, gain and output</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={hasOwnSound(settings)} onChange={(e) => onSettings(ownSound(settings, e.target.checked))} />{MODES.flatMap((f) => f.modes).find((m) => m.id === settings.mode)!.name} has its own sound input, gain, output and dial</label>
+        {(settings.radio || settings.secondDial) && <label className="flex items-center gap-2"><input type="checkbox" checked={settings.secondDial} onChange={(e) => onSettings({ secondDial: e.target.checked })} />This audio is that of the radio’s second dial</label>}
+        {settings.secondDial && <p className="text-xs text-muted">Frequencies are those of the second dial, and tuning moves it. The radio sends on its first dial, so sending is off. The station has to read the second dial: start it with --second-vfo.</p>}
       </fieldset>
       <fieldset className="flex flex-col gap-2 border-t border-line pt-4 text-sm">
         <legend className="sr-only">Sending</legend>

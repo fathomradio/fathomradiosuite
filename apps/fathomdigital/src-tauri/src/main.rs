@@ -26,7 +26,7 @@ use fathomdigital_server::receive::{
     audio_streams, band_streams, AudioStream, Detail, Heard, Reading, Receiver, Source,
 };
 use fathomdigital_server::scope::Scope;
-use fathomdigital_server::share::Sharer;
+use fathomdigital_server::share::{OtherDial, Sharer};
 use fathomdigital_server::{
     chosen_radio, identity_of, ChosenRadio, LookupAnswer, RadioChoices, StationAt, StationIdentity,
     SuitePeer,
@@ -46,6 +46,29 @@ struct Sharing(Mutex<Option<Sharer>>);
 /// The radio of the station, when the operator follows it.
 #[derive(Default)]
 struct Dial(Mutex<Option<Radio>>);
+
+/// Whether the audio is that of the radio's second dial, and that dial.
+#[derive(Default)]
+struct Second(Mutex<(bool, OtherDial)>);
+
+impl Second {
+    fn on(&self) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).0
+    }
+
+    /// Change what is known, and tell it to who shares.
+    fn put(&self, sharing: &Sharing, change: impl FnOnce(&mut (bool, OtherDial))) {
+        let mut now = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let old = *now;
+        change(&mut now);
+        if *now != old {
+            let sharer = sharing.0.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(sharer) = &*sharer {
+                sharer.second(now.0.then_some(now.1));
+            }
+        }
+    }
+}
 
 /// The scope of the band, while it is shown.
 #[derive(Default)]
@@ -181,6 +204,7 @@ fn share(
     app: tauri::AppHandle,
     sharing: State<'_, Sharing>,
     chosen: State<'_, Arc<ChosenRadio>>,
+    second: State<'_, Second>,
     on: bool,
 ) {
     let addr = Arc::clone(&chosen);
@@ -189,6 +213,11 @@ fn share(
             let _ = app.emit("sharing", why);
         })
     });
+    // Held until the new one is there, so it misses no change.
+    let second = second.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(sharer) = &sharer {
+        sharer.second(second.0.then_some(second.1));
+    }
     *sharing.0.lock().unwrap_or_else(PoisonError::into_inner) = sharer;
 }
 
@@ -216,22 +245,43 @@ fn scope(app: tauri::AppHandle, band: State<'_, Band>, name: Option<String>) {
 fn follow_radio(
     app: tauri::AppHandle,
     dial: State<'_, Dial>,
+    second: State<'_, Second>,
+    sharing: State<'_, Sharing>,
     chosen: State<'_, Arc<ChosenRadio>>,
     on: bool,
 ) {
     let addr = Arc::clone(&chosen);
     let radio = on.then(|| {
         Radio::start(addr, move |view| {
+            let other = view.second.as_ref().filter(|s| s.problem.is_none());
+            let other = other.map_or_else(OtherDial::default, |s| OtherDial {
+                hz: s.hz,
+                lower: s.mode.to_uppercase().contains("LSB"),
+            });
+            app.state::<Second>()
+                .put(&app.state::<Sharing>(), |now| now.1 = other);
             let _ = app.emit("radio", view);
         })
     });
+    let followed = radio.is_some();
     *dial.0.lock().unwrap_or_else(PoisonError::into_inner) = radio;
+    if !followed {
+        second.put(&sharing, |now| now.1 = OtherDial::default());
+    }
+}
+
+/// The audio is that of the radio's second dial, or of the first. It decides
+/// which one is tuned and what is shared. Nothing is sent on the second.
+#[tauri::command(async)]
+fn use_second_dial(second: State<'_, Second>, sharing: State<'_, Sharing>, on: bool) {
+    second.put(&sharing, |now| now.0 = on);
 }
 
 /// Move the radio's dial, from a press of the operator. Never while sending.
 #[tauri::command(async)]
 fn tune(
     dial: State<'_, Dial>,
+    second: State<'_, Second>,
     mouth: State<'_, Mouth>,
     hz: u64,
     mode: Option<String>,
@@ -241,7 +291,7 @@ fn tune(
         return Err("a message is being sent".into());
     }
     match &*dial.0.lock().unwrap_or_else(PoisonError::into_inner) {
-        Some(radio) => radio.tune(hz, mode),
+        Some(radio) => radio.tune(hz, mode, second.on()),
         None => Err("the radio is not followed".into()),
     }
 }
@@ -426,9 +476,15 @@ fn send(
     mouth: State<'_, Mouth>,
     chosen: State<'_, Arc<ChosenRadio>>,
     hidden: State<'_, Hidden>,
+    second: State<'_, Second>,
     order: Order,
 ) -> Result<(), String> {
     hidden.may_send()?;
+    if second.on() {
+        return Err(
+            "the radio sends on its first dial, and this mode listens on the second".into(),
+        );
+    }
     let mut mouth = mouth.0.lock().unwrap_or_else(PoisonError::into_inner);
     if mouth.as_ref().is_some_and(|sender| !sender.is_over()) {
         return Err("a message is being sent".into());
@@ -631,6 +687,7 @@ fn main() {
         .manage(Sharing::default())
         .manage(Mouth::default())
         .manage(Dial::default())
+        .manage(Second::default())
         .manage(Band::default())
         .manage(Hidden::default())
         .on_window_event(|window, event| {
@@ -723,6 +780,7 @@ fn main() {
             scope_streams,
             scope,
             tune,
+            use_second_dial,
             transfers,
             updates::updates_look,
             updates::updates_check,
