@@ -7,15 +7,19 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{
-    open, ConnectOptions, MessagePhase, MessageState, Session, StationLink, SuiteEvent, SuitePeer,
-    VoiceState, VoxArm, VoxState,
+    open, ConnectOptions, ContestState, MessagePhase, MessageState, Session, StationLink,
+    SuiteEvent, SuitePeer, VoiceState, VoxArm, VoxState,
 };
 use fathom_stationd::{start_with, Config};
 
 fn connect(addr: SocketAddr, client: &str) -> Session {
+    connect_as(SuitePeer::FathomLogger, addr, client)
+}
+
+fn connect_as(peer: SuitePeer, addr: SocketAddr, client: &str) -> Session {
     let options = ConnectOptions {
         addr,
-        peer: SuitePeer::FathomLogger,
+        peer,
         version: "0.1.0".into(),
         client: client.into(),
         timeout: Duration::from_secs(2),
@@ -126,4 +130,38 @@ fn state_and_arming_reach_the_other_side_with_the_true_sender() {
             .then_some(()))
         .is_none()
     );
+}
+
+#[test]
+fn only_the_logger_says_which_contest_it_is() {
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        ..Config::default()
+    };
+    let station = start_with(config, None).unwrap();
+    let mut logger = connect(station.addr(), "logger");
+    let mut cw = connect_as(SuitePeer::FathomCw, station.addr(), "cw");
+    let event = |unassisted| SuiteEvent::ContestState {
+        state: ContestState {
+            contest: "CQ-WW-CW".into(),
+            exchange: "05".into(),
+            unassisted,
+            client: "someone-else".into(),
+        },
+    };
+    let state = |e: &SuiteEvent| match e {
+        SuiteEvent::ContestState { state } => Some(state.clone()),
+        _ => None,
+    };
+    logger.send(&event(true)).unwrap();
+    let got = hear(&mut cw, 2_000, state).unwrap();
+    assert!(got.unassisted && got.client == "logger" && got.contest == "CQ-WW-CW");
+    cw.send(&event(false)).unwrap();
+    assert!(
+        hear(&mut cw, 2_000, |e| matches!(e, SuiteEvent::Fault { .. })
+            .then_some(()))
+        .is_some()
+    );
+    let own = hear(&mut logger, 300, |e| state(e).filter(|s| !s.unassisted));
+    assert!(own.is_none(), "nobody else switches it off");
 }

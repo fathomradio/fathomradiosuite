@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.35`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.36`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -49,6 +49,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.33 | `power_request` and `power_answer`; see [Transmit power](#transmit-power) |
 | 1.34 | `interlocks` in the diagnostics report; see [Interlocks](#interlocks) |
 | 1.35 | `message_state`; see [Message requests](#message-requests) |
+| 1.36 | `contest_state`; see [Contest](#contest). `exchange_sent` and `exchange_rcvd` in a [draft request](#draft-requests) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.31, a `ClockReport` needs `broadcast: None`.
 
@@ -192,6 +193,21 @@ An app in contest mode may send the same CQ again without a new key press. All o
 
 The station's arming, lease, key guard and watchdog apply to each CQ as to any other message.
 
+## Contest
+
+From 1.36 the logger tells which contest the operator works in with `{"type": "contest_state", "state": {...}}`, on every change and at least every 5 seconds. The station takes it only from FathomLogger, relays it to clients at 1.36 or later, and keeps none of it.
+
+| Field | Meaning |
+| --- | --- |
+| `contest` | ADIF contest id, such as `ARRL-FIELD-DAY`. Absent for none |
+| `exchange` | The exchange to send with the next contact, without a report. A serial number is already counted up |
+| `unassisted` | The operator enters without assistance |
+| `client` | The logger. The station sets it from the connection |
+
+- It is no leave to send. Arming, tuning and logging stay with the operator.
+- While `unassisted` is set, an app shows no spots and no calls or text that it copied from CW, and says so where they would be. Many contests count both as assistance.
+- When the logger falls silent, an app keeps hiding them until the operator presses a button to show them again. A logger that crashed must not break an entry.
+
 ## Voice sending
 
 `fathom-voice` answers `voice` message requests for the station owner. It is a client like any other: it takes the transmit lease, and the station's key guard, watchdog and passive receive apply. It runs only when the owner starts it with `--send`:
@@ -252,6 +268,7 @@ From 1.9 an app can ask the logger to open a contact for review with `{"type": "
 | `utc_ms` | UTC milliseconds when it was heard. Absent when unknown |
 | `grid` | Locator the station sent. Absent when it sent none. Never looked up from the call |
 | `note` | Text for the operator, such as the copy it came from, at most 200 characters |
+| `exchange_sent`, `exchange_rcvd` | From 1.36. The contest exchanges, without a report, at most 40 characters each. The received one only as it was received. An older station drops both |
 | `client` | The asking client. The station sets it from the connection and ignores what the sender wrote |
 
 The station relays the request to every client that announced 1.9 or later, including the sender, and logs and tunes nothing. Older clients never receive it. A malformed request gets a `fault` back to the sender and is relayed to no one. The station keeps no queue: with no logger connected, a request is lost, so check the diagnostics report for a `fathom_logger` client at 1.9 or later before offering one.

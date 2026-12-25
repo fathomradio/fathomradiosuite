@@ -266,6 +266,13 @@ pub struct DraftRequest {
     /// Text for the operator, such as the copy it came from.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+    /// The contest exchange the operator sent, without a report (API 1.36).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub exchange_sent: String,
+    /// The contest exchange the station sent, without a report (API 1.36).
+    /// Never made up from anything but what was received.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub exchange_rcvd: String,
     /// The asking client's id. The station sets it from the connection and
     /// ignores what the sender wrote.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -273,6 +280,8 @@ pub struct DraftRequest {
 }
 
 impl DraftRequest {
+    /// Longest exchange, in characters.
+    pub const MAX_EXCHANGE: usize = 40;
     /// Longest `note`, in characters.
     pub const MAX_NOTE: usize = 200;
 
@@ -299,13 +308,53 @@ impl DraftRequest {
         if self.note.chars().count() > Self::MAX_NOTE {
             return Some("draft request note is longer than 200 characters");
         }
-        if [&self.request_id, &self.mode, &self.grid, &self.note]
+        let exchanges = [&self.exchange_sent, &self.exchange_rcvd];
+        if exchanges
             .iter()
+            .any(|x| x.chars().count() > Self::MAX_EXCHANGE)
+        {
+            return Some("draft request exchange is longer than 40 characters");
+        }
+        if [&self.request_id, &self.mode, &self.grid, &self.note]
+            .into_iter()
+            .chain(exchanges)
             .any(|field| field.chars().any(char::is_control))
         {
             return Some("draft request has a control character");
         }
         None
+    }
+}
+
+/// The contest the operator works in, told by the logger on every change and
+/// at least every 5 seconds (station API 1.36). It keys, tunes and logs
+/// nothing, and is no leave to send.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContestState {
+    /// ADIF contest id, such as `ARRL-FIELD-DAY`. Empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub contest: String,
+    /// The exchange to send with the next contact, without a report.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub exchange: String,
+    /// The operator enters without assistance: no app may show spots, or
+    /// calls it copied from CW.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unassisted: bool,
+    /// The logger's client id, set by the station.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub client: String,
+}
+
+impl ContestState {
+    /// Why the station should not relay it, if anything.
+    #[must_use]
+    pub fn problem(&self) -> Option<&'static str> {
+        let odd = |t: &String| t.chars().count() > 40 || t.chars().any(char::is_control);
+        [&self.contest, &self.exchange]
+            .into_iter()
+            .any(odd)
+            .then_some("contest state has a field that is too long or has a control character")
     }
 }
 

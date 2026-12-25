@@ -219,11 +219,13 @@ mod tests {
         };
         assert_eq!(request.problem(), None);
         let text = serde_json::to_string(&request).unwrap();
-        for absent in ["client", "utc_ms", "grid", "note"] {
+        for absent in ["client", "utc_ms", "grid", "note", "exchange"] {
             assert!(!text.contains(absent), "{text}");
         }
         type Change = fn(&mut crate::DraftRequest);
-        let bad: [(Change, &str); 6] = [
+        let bad: [(Change, &str); 8] = [
+            (|r| r.exchange_rcvd = "x".repeat(41), "longer than 40"),
+            (|r| r.exchange_sent = "2A\tCT".into(), "control character"),
             (|r| r.request_id.clear(), "a request_id, a call and a mode"),
             (|r| r.mode = " ".into(), "a request_id, a call and a mode"),
             (|r| r.call = "K1 ABC".into(), "letters, digits and slashes"),
@@ -237,6 +239,24 @@ mod tests {
             assert!(r.problem().is_some_and(|p| p.contains(why)), "{r:?}");
         }
         assert!(crate::ApiVersion::MESSAGES < crate::ApiVersion::DRAFTS);
+    }
+
+    #[test]
+    fn contest_state_json_and_problems() {
+        let json = r#"{"type":"contest_state","state":{"contest":"ARRL-FIELD-DAY","exchange":"1D EMA","unassisted":true}}"#;
+        let event: crate::SuiteEvent = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&event).unwrap(), json);
+        let none: crate::SuiteEvent =
+            serde_json::from_str(r#"{"type":"contest_state","state":{}}"#).unwrap();
+        let crate::SuiteEvent::ContestState { state } = none else {
+            panic!("not a contest state");
+        };
+        assert_eq!(state.problem(), None);
+        let long = crate::ContestState {
+            exchange: "x".repeat(41),
+            ..state
+        };
+        assert!(long.problem().is_some());
     }
 
     #[test]

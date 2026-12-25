@@ -44,9 +44,9 @@ pub use event::{derived_event_id, new_event_id, utc_now_ms};
 pub use frame::{decode_frame, encode_frame, Decoder, FRAME_HEADER};
 pub use health::HealthItem;
 pub use hub::{
-    AudioDirection, AudioMeta, Bus, DraftRequest, MapNotice, MessageKind, MessagePhase,
-    MessageRequest, MessageState, MessageStop, PointRequest, QsoNotice, QsyRequest, RigHub,
-    RigSnapshot, SpotNotice,
+    AudioDirection, AudioMeta, Bus, ContestState, DraftRequest, MapNotice, MessageKind,
+    MessagePhase, MessageRequest, MessageState, MessageStop, PointRequest, QsoNotice, QsyRequest,
+    RigHub, RigSnapshot, SpotNotice,
 };
 pub use identity::StationIdentity;
 pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink};
@@ -543,6 +543,12 @@ pub enum SuiteEvent {
     MessageState {
         /// Which request, and how far it got.
         state: MessageState,
+    },
+    /// The contest the operator works in, from the logger only. Relayed to
+    /// 1.36 clients. API 1.36.
+    ContestState {
+        /// Which contest, and what the entry allows.
+        state: ContestState,
     },
     /// Arm or disarm voice keying (VOX) at that program, from an explicit
     /// action of the operator. The station relays it to 1.13 clients and keys

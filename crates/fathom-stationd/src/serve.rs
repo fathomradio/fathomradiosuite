@@ -1448,6 +1448,27 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                 },
             ),
         },
+        // Relayed only, and only from the logger: another app must not say
+        // which contest the operator is in.
+        SuiteEvent::ContestState { mut state } => {
+            let foreign = clients[index].peer != Some(SuitePeer::FathomLogger);
+            let problem = if foreign {
+                Some("only the logger says which contest this is")
+            } else {
+                state.problem()
+            };
+            if let Some(text) = problem {
+                let text = text.to_string();
+                send_one(clients, index, &SuiteEvent::Fault { text });
+            } else {
+                state.client = clients[index].id.clone();
+                broadcast_since(
+                    clients,
+                    &SuiteEvent::ContestState { state },
+                    ApiVersion::CONTEST,
+                );
+            }
+        }
         SuiteEvent::VoxArm { mut arm } => match arm.problem() {
             None => {
                 arm.client = clients[index].id.clone();
