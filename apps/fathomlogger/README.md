@@ -764,6 +764,8 @@ Casting with Chromecast, AirPlay, Roku or DLNA, and video streams, are not built
 
 **Make a report** there writes how the app is set and what went wrong, for someone who helps you. It leaves out calls, names, grids, addresses, files, accounts and the exact number of contacts. You see all of it first and can add what happened. **Clean what I wrote** takes the same things out of your own words. The app sends it nowhere: save it or copy it yourself. It works by patterns, so read it before you give it away.
 
+**Log for diagnosis**, below it, shows what the app met since it started: when the station, the radio or the cluster came and went, how many contacts a service refused, and what the window said. **Copy** leaves out calls, grids, addresses and files, and **Open the data folder** opens the folder with the logbook. The file is `log/fathomlogger.log` there, 1 MB at most, with three older ones. It is not the log of your contacts and stays on this computer. Start the app with `FATHOM_LOG=debug` to write more, and to the console as well.
+
 ## Several logbooks at once
 
 `fathomlogger-desktop --instance contest` opens a second logger beside the first, with

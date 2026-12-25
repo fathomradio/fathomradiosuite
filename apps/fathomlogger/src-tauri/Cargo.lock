@@ -1227,15 +1227,24 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fathom-adif"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=807c10674a76e5fe0240be506607bb3895e8f57f#807c10674a76e5fe0240be506607bb3895e8f57f"
+source = "git+https://github.com/fathomradio/fathom?rev=a703cd9f6c6d43fc3377019421c8ffbd5fe0e930#a703cd9f6c6d43fc3377019421c8ffbd5fe0e930"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
+name = "fathom-applog"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=a703cd9f6c6d43fc3377019421c8ffbd5fe0e930#a703cd9f6c6d43fc3377019421c8ffbd5fe0e930"
+dependencies = [
+ "log",
+ "serde",
+]
+
+[[package]]
 name = "fathom-audio"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=807c10674a76e5fe0240be506607bb3895e8f57f#807c10674a76e5fe0240be506607bb3895e8f57f"
+source = "git+https://github.com/fathomradio/fathom?rev=a703cd9f6c6d43fc3377019421c8ffbd5fe0e930#a703cd9f6c6d43fc3377019421c8ffbd5fe0e930"
 dependencies = [
  "cpal",
  "thiserror 2.0.21",
@@ -1244,7 +1253,7 @@ dependencies = [
 [[package]]
 name = "fathom-callsign"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=807c10674a76e5fe0240be506607bb3895e8f57f#807c10674a76e5fe0240be506607bb3895e8f57f"
+source = "git+https://github.com/fathomradio/fathom?rev=a703cd9f6c6d43fc3377019421c8ffbd5fe0e930#a703cd9f6c6d43fc3377019421c8ffbd5fe0e930"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1252,7 +1261,7 @@ dependencies = [
 [[package]]
 name = "fathom-dsp"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=807c10674a76e5fe0240be506607bb3895e8f57f#807c10674a76e5fe0240be506607bb3895e8f57f"
+source = "git+https://github.com/fathomradio/fathom?rev=a703cd9f6c6d43fc3377019421c8ffbd5fe0e930#a703cd9f6c6d43fc3377019421c8ffbd5fe0e930"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1260,12 +1269,12 @@ dependencies = [
 [[package]]
 name = "fathom-instance"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=807c10674a76e5fe0240be506607bb3895e8f57f#807c10674a76e5fe0240be506607bb3895e8f57f"
+source = "git+https://github.com/fathomradio/fathom?rev=a703cd9f6c6d43fc3377019421c8ffbd5fe0e930#a703cd9f6c6d43fc3377019421c8ffbd5fe0e930"
 
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=807c10674a76e5fe0240be506607bb3895e8f57f#807c10674a76e5fe0240be506607bb3895e8f57f"
+source = "git+https://github.com/fathomradio/fathom?rev=a703cd9f6c6d43fc3377019421c8ffbd5fe0e930#a703cd9f6c6d43fc3377019421c8ffbd5fe0e930"
 dependencies = [
  "serde",
  "serde_json",
@@ -1275,7 +1284,7 @@ dependencies = [
 [[package]]
 name = "fathom-pairing"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=807c10674a76e5fe0240be506607bb3895e8f57f#807c10674a76e5fe0240be506607bb3895e8f57f"
+source = "git+https://github.com/fathomradio/fathom?rev=a703cd9f6c6d43fc3377019421c8ffbd5fe0e930#a703cd9f6c6d43fc3377019421c8ffbd5fe0e930"
 dependencies = [
  "rcgen",
  "ring",
@@ -1289,7 +1298,7 @@ dependencies = [
 [[package]]
 name = "fathom-update"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=807c10674a76e5fe0240be506607bb3895e8f57f#807c10674a76e5fe0240be506607bb3895e8f57f"
+source = "git+https://github.com/fathomradio/fathom?rev=a703cd9f6c6d43fc3377019421c8ffbd5fe0e930#a703cd9f6c6d43fc3377019421c8ffbd5fe0e930"
 dependencies = [
  "serde",
  "serde_json",
@@ -1340,6 +1349,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "cairo-rs",
+ "fathom-applog",
  "fathom-audio",
  "fathom-dsp",
  "fathom-instance",
@@ -1356,6 +1366,7 @@ dependencies = [
  "flate2",
  "getrandom 0.4.4",
  "keyring",
+ "log",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -2598,7 +2609,7 @@ dependencies = [
  "png",
  "serde",
  "thiserror 2.0.21",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -4045,7 +4056,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -4859,7 +4870,7 @@ dependencies = [
  "png",
  "serde",
  "thiserror 2.0.21",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -4888,7 +4899,7 @@ checksum = "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
 dependencies = [
  "memoffset",
  "tempfile",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
 ]
 
 [[package]]
@@ -5298,7 +5309,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-quartz-core",
  "raw-window-handle",
- "windows-sys 0.61.2",
+ "windows-sys 0.60.2",
  "windows-version",
 ]
 

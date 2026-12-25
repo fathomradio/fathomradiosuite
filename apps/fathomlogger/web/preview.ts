@@ -428,6 +428,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     backup: "/home/op/fathomlogger-backup.adi", backupProblem: null, said: "",
   }
   let offline = false
+  const noted: string[] = []
   let version: UpdateView = { on: false, test: false, current: "0.1.0", newer: null, older: [], checked_ms: null, problem: null }
   let tellOffline = (_: boolean) => {}
   const backend: Backend = {
@@ -940,6 +941,9 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     isOffline: async () => offline,
     facts: async () => ({ version: "0.1.0", os: "preview", arch: "browser", contacts: rows.length, path: "" }),
     showLogFile: async () => { throw new Error("The preview has no file") },
+    diagnosis: async () => ({ file: "The preview has no file", problem: null, lines: noted }),
+    noteDiagnosis: async (text) => { noted.push(`${new Date().toISOString().slice(0, 19)}Z INFO  window: ${text}`) },
+    showDataFolder: async () => { throw new Error("The preview has no folder") },
     saveReport: async () => { throw new Error("The preview saves nothing") },
     setOffline: async (off) => {
       offline = off

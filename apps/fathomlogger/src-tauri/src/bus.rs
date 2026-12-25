@@ -1903,6 +1903,7 @@ mod tests {
         };
         SuiteEvent::Diagnostics {
             report: Box::new(StationReport {
+                interlocks: Vec::new(),
                 extras: None,
                 api: ApiVersion::CURRENT,
                 version: "0".into(),

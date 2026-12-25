@@ -3,7 +3,7 @@
 // browser (the dev server or the UI tests) the page uses a preview log that
 // lives in memory and says so on screen.
 
-import type { RadioChoices, StationIdentity, UpdateView } from "@fathom/ui"
+import type { LogLines, RadioChoices, StationIdentity, UpdateView } from "@fathom/ui"
 
 import type { Clip, Play, VoiceEdit, VoiceMessage, VoiceProfile, VoiceView } from "./voice.ts"
 import type { Counted } from "./counted.ts"
@@ -954,6 +954,11 @@ export interface Backend {
   facts(): Promise<AppFacts>
   /** Show the log's file in the system's file manager. */
   showLogFile(): Promise<void>
+  /** What the app met, for diagnosis. It is not the log of contacts. */
+  diagnosis(): Promise<LogLines | null>
+  /** Writes to it what the window said. Clean it first. */
+  noteDiagnosis(text: string): Promise<void>
+  showDataFolder(): Promise<void>
   /** Null when the operator changed their mind. */
   saveReport(text: string): Promise<string | null>
   setOffline(off: boolean): Promise<void>
@@ -1275,6 +1280,9 @@ async function tauriBackend(): Promise<Backend> {
     isOffline: () => invoke("is_offline"),
     facts: () => invoke("facts"),
     showLogFile: () => invoke("show_log_file"),
+    diagnosis: () => invoke("log_look"),
+    noteDiagnosis: (text) => invoke("log_note", { text }),
+    showDataFolder: () => invoke("show_data_folder"),
     async saveReport(text) {
       const path = await dialog.save({ defaultPath: "fathomlogger-report.txt", filters: [{ name: "Text", extensions: ["txt"] }] })
       return path ? invoke("save_report", { text, path }) : null

@@ -354,6 +354,7 @@ mod tests {
         let mut diary = Diary::new(T);
         let told = |events: &[(EventKind, u64)]| SuiteEvent::Diagnostics {
             report: Box::new(StationReport {
+                interlocks: Vec::new(),
                 events: events
                     .iter()
                     .map(|(kind, ago_ms)| StationEvent {

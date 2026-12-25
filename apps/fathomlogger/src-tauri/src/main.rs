@@ -28,6 +28,7 @@ mod share;
 mod sky;
 mod sound;
 mod speaker;
+mod trail;
 mod updates;
 mod uploads;
 mod voice;
@@ -1957,10 +1958,13 @@ fn main() {
     let usual = fathomlogger_db::default_logbook_path()
         .expect("no config folder for the logbook; set FATHOMLOGGER_DB");
     let (path, only) = window::logbook(usual);
+    // A copy that runs already has the log to itself until here.
+    trail::start(&path);
     let desk = match Desk::open(&path) {
         Ok(desk) => Arc::new(desk),
         Err(err) => {
             eprintln!("cannot open the logbook: {err}");
+            log::error!("cannot open the logbook: {err}");
             std::process::exit(1);
         }
     };
@@ -1968,6 +1972,7 @@ fn main() {
     let homes = Arc::clone(&desk);
     bus.set_homes(Arc::new(move |call| homes.lookups.home(call)));
     let (requests, asked) = mpsc::channel();
+    trail::bus(bus.view());
     let link = Link {
         bus: Arc::new(Mutex::new(bus)),
         requests: Mutex::new(requests),
@@ -2045,6 +2050,9 @@ fn main() {
                         sender.state::<uploads::Uploads>(),
                     );
                     auto.tick(&desk, &uploads, desk::now_ms());
+                    if let Ok(targets) = desk.sync_status() {
+                        trail::uploads(&targets);
+                    }
                     sender.state::<Arc<phone::Phone>>().flush(desk::now_ms());
                     if let Some(kind) = desk.lists.due(desk::now_ms()) {
                         // Why it failed is kept for the window.
@@ -2122,7 +2130,10 @@ fn main() {
                 };
                 bus::run(&radio, bus, asked, desk, stop, health, |note| {
                     let _ = match note {
-                        Note::View(view) => handle.emit("bus", view),
+                        Note::View(view) => {
+                            trail::bus(&view);
+                            handle.emit("bus", view)
+                        }
                         Note::Logged(said) => handle.emit("logged", said),
                         Note::Decodes(rows) => handle.emit("decodes", rows),
                     };
@@ -2134,6 +2145,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             window::window_picture,
             window::window_picture_save,
+            trail::log_look,
+            trail::log_note,
+            trail::show_data_folder,
             logbook_info,
             save_profile,
             operators,

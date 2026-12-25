@@ -1,4 +1,5 @@
 import { applyTheme, readTheme, THEME_GROUPS, themeLabel, type ThemeName } from "@fathom/theme"
+import { redact } from "@fathom/ui/support"
 import { Button, canPicture, cn, RadioPicker, readUnits, StationOffer, UpdatePanel, useWindowPicture, useZoom, ZoomControl } from "@fathom/ui"
 import { ALL_COUNT, countedText, PLACES, readCounted, saveCounted, type PlaceFrom } from "./counted.ts"
 import { inOrder, readLayout, saveLayout, type Layout, type SortBy } from "./columns.ts"
@@ -587,6 +588,13 @@ export function App({ backend }: { backend: Backend }) {
   const [about, setAbout] = useState<string | null>(null)
   const [lookup, setLookup] = useState<LookupSettings | null>(null)
   /** The call on the line, for dropping an answer about another one. */
+  /** What tells this operator. It stays out of reports and the log for diagnosis. */
+  const known = [info?.profile?.call, info?.profile?.operator, info?.profile?.grid, info?.seat.helper, info?.seat.position]
+  const knownNow = useRef(known)
+  knownNow.current = known
+  useEffect(() => {
+    if (status) backend.noteDiagnosis(redact(status, knownNow.current)).catch(() => {})
+  }, [backend, status])
   const callNow = useRef("")
   const callRef = useRef<HTMLInputElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -2418,7 +2426,7 @@ export function App({ backend }: { backend: Backend }) {
         )}
         {keys && (
           <Layer label="Help" wide onClose={() => setKeys(false)}>
-            <HelpPanel backend={backend} keys={KEYS} bus={bus} offline={offline} known={[info?.profile?.call, info?.profile?.operator, info?.profile?.grid, info?.seat.helper, info?.seat.position]} />
+            <HelpPanel backend={backend} keys={KEYS} bus={bus} offline={offline} known={known} />
           </Layer>
         )}
 

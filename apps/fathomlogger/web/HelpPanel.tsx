@@ -1,4 +1,4 @@
-import { Button, canPicture, InternetList, KeyList, Manual, PICTURE_KEYS, SupportReport, ZOOM_KEYS } from "@fathom/ui"
+import { Button, canPicture, InternetList, KeyList, LogView, Manual, PICTURE_KEYS, SupportReport, ZOOM_KEYS } from "@fathom/ui"
 import { articles } from "@fathom/ui/manual"
 import type { Part } from "@fathom/ui/support"
 import { useEffect, useState } from "react"
@@ -77,6 +77,7 @@ function ThisApp({ backend, bus, offline, known }: { backend: Backend; bus: BusV
         <p className="mt-2 text-muted">Keep off the internet, in Settings under Going offline, pauses all of them at once.</p>
       </section>
       <SupportReport make={make} known={own} save={(text) => backend.saveReport(text)} name="fathomlogger-report" disabled={!facts} />
+      <LogView look={backend.diagnosis} openFolder={backend.showDataFolder} known={own} />
       {said && <p role="status" className="text-xs text-muted">{said}</p>}
     </div>
   )
