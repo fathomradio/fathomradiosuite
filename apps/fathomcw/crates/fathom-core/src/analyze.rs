@@ -840,7 +840,11 @@ fn envelope_level(reads: &[(i32, DecodedStream)]) -> Option<f32> {
 /// The letter reader's copy as another look at the keying.
 fn letter_look(read: LetterRead, prior: &[String], level: Option<f32>) -> (i32, DecodedStream) {
     let mut decoded = read.decoded;
-    let trust = if read.fades { FADING_TRUST } else { 0 };
+    let trust = if read.fades || read.held {
+        FADING_TRUST
+    } else {
+        0
+    };
     let score = text_score(&decoded, prior) + letter_bonus(&decoded.text, read.combined) + trust;
     decoded.snr_db = level.unwrap_or(decoded.snr_db);
     (score, decoded)

@@ -31,16 +31,16 @@ Run `cargo test --release -p fathom-core --lib live_monitor_wide -- --ignored --
 | Case | SNR in 500 Hz | CER |
 | --- | ---: | ---: |
 | Machine, 0.3 Hz fading at 75% depth | 10 dB | 7.5% |
-| Machine, 0.6 Hz fading at 75% depth | 10 dB | 2.5% |
-| Machine, 1.0 Hz fading at 75% depth | 10 dB | 3.5% |
-| Machine, 0.6 Hz fading at 90% depth | 10 dB | 27.5% |
-| Straight key, 0.6 Hz fading at 75% depth | 10 dB | 6.0% |
-| Machine, 0.5 Hz fading at 60% depth | 6 dB | 6.0% |
+| Machine, 0.6 Hz fading at 75% depth | 10 dB | 1.5% |
+| Machine, 1.0 Hz fading at 75% depth | 10 dB | 1.0% |
+| Machine, 0.6 Hz fading at 90% depth | 10 dB | 20.0% |
+| Straight key, 0.6 Hz fading at 75% depth | 10 dB | 3.5% |
+| Machine, 0.5 Hz fading at 60% depth | 6 dB | 4.5% |
 | Straight key at 0.6 of its spacing | 15 dB | 2.5% |
 | Straight key at 0.7 of its spacing | 8 dB | 1.5% |
-| Straight key | 3 dB | 2.0% |
-| Machine | 0 dB | 6.0% |
-| **All** | | **6.50%** |
+| Straight key | 3 dB | 0.5% |
+| Machine | 0 dB | 0.5% |
+| **All** | | **4.30%** |
 
 When several bandwidth looks read the same call, a look whose whole copy another look spells letter for letter gets a small tiebreak bonus (at most 10 points, from the most confident matching look only). Before that tiebreak the sweep measured 18.50% overall, and 14.5% on the 0 dB row.
 
@@ -74,9 +74,9 @@ Two milder rows, 0.3 Hz at 10 dB and 0.5 Hz at 6 dB, lost up to 2 points in the 
 
 The letter reader then learned two more things about a fading signal. It takes its speed from the letters it has read, because the best score was usually at a speed 8 to 17% too fast. And it looks for a call that was sent twice by the keying itself, not by the letters. The whole sweep before and after, with four shifts (the choices were made on other made-up signals):
 
-| `FATHOM_BENCH_SHIFT` | Before | Now | 90% depth before | 90% depth now |
+| `FATHOM_BENCH_SHIFT` | Before | After | 90% depth before | 90% depth after |
 | --- | ---: | ---: | ---: | ---: |
-| 0, the table above | 8.00% | 6.50% | 33.5% | 27.5% |
+| 0 | 8.00% | 6.50% | 33.5% | 27.5% |
 | 303 | 9.85% | 8.55% | 36.5% | 34.0% |
 | 611 | 8.60% | 7.80% | 34.5% | 29.5% |
 | 1207 | 4.95% | 4.25% | 23.5% | 19.0% |
@@ -84,6 +84,32 @@ The letter reader then learned two more things about a fading signal. It takes i
 The rows without fading did not change. Single fading rows moved by up to half a point the other way.
 
 How much more is possible? With 24 calls sent twice at 10 dB, the reader was given the true level of the signal at every moment. At 0.6 Hz and 90% depth that alone changed the errors from 31.8% to 30.8%: what is lost in the trough is lost in the noise. Only the second sending can tell, since the fade hits other letters. With both sendings put at their true places the call was right in 16 of 24, against 4 for one of them alone. The reader showed it in 8 before and in 13 now. At 95% depth it was 10 with the true places, and 0 before against 3 now.
+
+### Following the carrier's phase
+
+A steady carrier has the same phase in every mark. The letter reader now learns it from the marks around each one, about a second either way, and a mark must agree with it. It does so only where the phase holds. Their agreement, from 0 to 1, is over 0.9 for a steady carrier down to -6 dB and under 0.2 for what is read in noise, and 0.85 is asked for. A carrier that drifts by a hertz or more in 12 seconds is mostly read as before.
+
+The whole sweep, before and after:
+
+| `FATHOM_BENCH_SHIFT` | Before | Now | 90% depth before | 90% depth now |
+| --- | ---: | ---: | ---: | ---: |
+| 0, the table above | 6.50% | 4.30% | 27.5% | 20.0% |
+| 303 | 8.55% | 5.55% | 34.0% | 20.0% |
+| 611 | 7.80% | 5.35% | 29.5% | 20.0% |
+| 1207 | 4.25% | 4.15% | 19.0% | 20.5% |
+
+Single rows lost up to 3 points at one shift, such as 0 dB at the last one. Near the noise the synthetic scenarios below now have 80 runs a row, since what is copied there depends on the noise more than on the decoder:
+
+| Scenario | Errors before | Errors now | Calls copied before | Calls copied now |
+| --- | ---: | ---: | ---: | ---: |
+| weak-2 | 14% | 7% | 72% | 82% |
+| weak-4 | 30% | 18% | 40% | 65% |
+| weak-4-twice | 22% | 13% | 72% | 95% |
+| weak-6 | 70% | 45% | 11% | 19% |
+| weak-6-twice | 69% | 57% | 34% | 42% |
+| weak-6-master | 69% | 43% | 25% | 38% |
+
+Knowing the true phase and speed beforehand was worth about 1.5 dB with made-up signals, and the learned phase comes close to that. Phase alone does not reach -8 dB.
 
 ## Code-practice recordings
 
@@ -132,18 +158,22 @@ One station per run unless stated. Each row is run once per call for four calls 
 | speed-10 | 10 WPM, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 10.82 s |
 | speed-50 | 50 WPM, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 3.19 s |
 | hand | straight key, 16 WPM, +8 dB; 4 calls x 4 hands | 0% | 0–0% | 100% | 0% | 0% | 0% | 10.26 s |
-| qsb | 0.4 Hz fade, depth 0.75, +8 dB; 4 calls x 4 fade phases | 10% | 0–41% | 94% | 0% | 0% | 8% | 8.05 s |
+| qsb | 0.4 Hz fade, depth 0.75, +8 dB; 4 calls x 4 fade phases | 8% | 0–41% | 94% | 0% | 0% | 7% | 7.46 s |
 | qrn | +10 dB plus 8 static crashes/s | 0% | 0–0% | 100% | 0% | 0% | 0% | 8.40 s |
 | qrm-70 | two calls 70 Hz apart, +6 dB | 8% | 6–12% | 100% | 0% | 0% | 0% | 7.23 s |
 | chirp | 45 Hz drift and key clicks, +8 dB | 0% | 0–0% | 100% | 0% | 0% | 0% | 5.89 s |
-| pileup | six contest exchanges, -4 to +10 dB | 5% | 3–7% | 83% | 0% | 0% | 17% | 7.04 s |
-| weak-6 | -6 dB, no call list | 35% | 27–45% | 50% | 0% | 0% | 0% | 7.05 s |
-| weak-6-master | -6 dB, the call in the prior | 32% | 20–45% | 75% | 0% | 0% | 0% | 6.84 s |
+| pileup | six contest exchanges, -4 to +10 dB | 6% | 5–7% | 83% | 0% | 0% | 10% | 7.04 s |
+| weak-2 | -2 dB, the call once; 4 calls x 20 noises | 7% | 0–20% | 82% | 0% | 0% | 4% | 6.93 s |
+| weak-4 | -4 dB, the call once; 80 runs | 18% | 0–40% | 65% | 0% | 0% | 0% | 6.94 s |
+| weak-4-twice | -4 dB, the call twice; 80 runs | 13% | 0–35% | 95% | 0% | 0% | 14% | 8.51 s |
+| weak-6 | -6 dB, the call once; 80 runs | 45% | 9–100% | 19% | 0% | 0% | 0% | 6.79 s |
+| weak-6-twice | -6 dB, the call twice; 80 runs | 57% | 0–100% | 42% | 0% | 0% | 0% | 8.74 s |
+| weak-6-master | -6 dB, the call once and in the prior; 80 runs | 43% | 9–100% | 38% | 0% | 0% | 0% | 6.88 s |
 | ghosts | one carrier plus nine key-click images | 39% | 33–41% | 100% | 0% | 0% | 0% | 7.55 s |
 
 The **qsb** row is four calls, each sent twice, at four points in the fade cycle (16 runs), so it does not hang on where one call's letters fall in the fade. The troughs sit near -4 dB in 500 Hz, where most of the remaining errors are elements broken by noise. A one-by-one call that a fade carves out of a longer call earns no agreement between looks and needs an extra copy before it is spotted.
 
-A wider sweep (12 calls, three fists, -2 to -8 dB) puts the current floor at about half the calls copied at -4 dB, a quarter at -6 dB, and almost none at -8 dB. The live spot ledger also needs two independent copies before a call is published.
+With a call sent twice, nearly all are copied at -4 dB and about four in ten at -6 dB. Sent once at -8 dB, none are. The live spot ledger also needs two independent copies before a call is published.
 
 The `hand` row used to show 16% CER and 25% of the calls. Its clip of 10 seconds ended before the message did, so most of that was missing audio. The row now has 14 seconds and four hands for each call. Measured that way, the decoder before the split at a clear hole had 5% CER (0–36%) and 88% of the calls. The same change raised the pileup's false spots before confirming from 13% to 17%. None of them went live.
 
@@ -152,7 +182,7 @@ The `hand` row used to show 16% CER and 25% of the calls. Its clip of 10 seconds
 - **Matched filtering.** Each carrier's envelope is a boxcar average over the dit length, which is the matched filter for a keyed carrier. Several bandwidths are tried, and agreement between them adds to a reading's score.
 - **Timing.** A semi-Markov segment reader finds the elements and gaps. Long Farnsworth pauses are not mistaken for word spaces, and a lone dit between long pauses is kept.
 - **Fades.** The slicing level follows a fade so a faded copy is still read at the right threshold. Several readings are made, and the one kept has to fit the level of the keying as well as spell something.
-- **Letter reader.** When no two readings agree on a call, a coherent letter reader keeps the complex baseband, scores each mark by the phasor summed over the whole mark, and reads whole letters over the Morse tree.
+- **Letter reader.** When no two readings agree on a call, a coherent letter reader keeps the complex baseband, scores each mark by the phasor summed over the whole mark, and reads whole letters over the Morse tree. Where the carrier's phase holds from mark to mark, a mark must agree with it, and near the noise that copy is then preferred.
 - **Fading signals.** The other readings slice an envelope, lose the same letters in a fade and agree with each other. A signal is taken to fade when letting single marks be weaker than the level near them explains it clearly better, and the copy is not just a run of dits. The letter reader's copy is then preferred even where the others agree on a call. A station's level always comes from the envelope, whichever copy is shown.
 - **A call sent twice in a deep fade.** The two copies break in different places and no longer spell alike. The reader looks for keying that comes again after a word gap, reads both sendings as one, and keeps the result only when it is a plausible call that fills the time between them and neither sending clearly keys something else. It is one copy, so it does not confirm itself for a spot.
 - **Spot rules.** A call is spotted only when it follows `DE`, `CQ`, or `TEST`. A reading whose call came from one look while another look copied a different call is shown but not spotted.

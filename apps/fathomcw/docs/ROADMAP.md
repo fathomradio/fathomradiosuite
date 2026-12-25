@@ -39,8 +39,8 @@ Offer authorized read-only CW spots, waterfall and receive audio through the gat
 ## Decoder
 
 - **Very slow sending.** Long files are decoded in overlapping 90 second slices, joined where both copies pause. What remains at 5 WPM overall is a first word that is trimmed away when none of its letters has three elements.
-- **Weak signals.** Copy currently becomes unreliable between -6 and -8 dB SNR in 500 Hz. Tracking the carrier phase across a whole transmission, rather than one mark at a time, is expected to gain roughly 3 dB.
-- **Deep fades.** Improve copy of a carrier that is only slightly above the noise at the peak of a deep fade.
+- **Weak signals.** A call sent twice is copied nearly always at -4 dB SNR in 500 Hz, about four times in ten at -6 dB. Sent once at -8 dB it is not copied. The carrier's phase is followed from mark to mark. What is left to gain is in more sendings of the same call.
+- **Deep fades.** About 20% errors remain at 90% depth. What is lost in the trough is below the noise, so only another sending can tell it. Very slow fades last longer than a call.
 - **Pileup separation.** Separate stations that send at the same moment on nearly the same frequency.
 
 ## Inputs and radios

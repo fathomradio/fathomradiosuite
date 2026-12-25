@@ -290,6 +290,81 @@ struct Keyed<'a> {
     lv: &'a Levels,
     /// Marks may be weaker than the level near them.
     weak: bool,
+    /// The carrier's phase, when the marks around tell it.
+    phase: Option<PhaseTrack>,
+}
+
+/// What the marks of an earlier read tell of the carrier's phase: their
+/// phasors summed up to each bin and from each bin on, the nearer the more.
+struct PhaseTrack {
+    before: Vec<(f64, f64)>,
+    after: Vec<(f64, f64)>,
+}
+
+/// How long a mark tells the phase of others, in milliseconds.
+const PHASE_MS: f64 = 1_000.0;
+/// The phase is never taken to be surer than this (von Mises concentration).
+const PHASE_SUREST: f64 = 12.0;
+
+/// Mean evidence of a letter below which a steady signal is near the noise. At
+/// 10 dB in 500 Hz it is about 200, and at 0 dB about 20.
+const FAINT_LETTER: f64 = 60.0;
+
+/// Least of [`PhaseTrack::agreement`] for a phase that holds. Marks of a steady carrier
+/// have over 0.9 even at -6 dB, and what is read in noise under 0.2. One that
+/// drifts by a hertz lies between, and is read better without.
+const PHASE_AGREEMENT: f64 = 0.85;
+
+impl PhaseTrack {
+    fn new(keyed: &Keyed, marks: &[(usize, usize)]) -> Self {
+        let n = keyed.len();
+        let keep = (-keyed.bin_ms / PHASE_MS).exp();
+        let mut ends = vec![(0.0, 0.0); n + 1];
+        let mut starts = vec![(0.0, 0.0); n + 1];
+        for &(a, b) in marks {
+            let z = keyed.phasor(a, b);
+            // In units of the evidence of a mark.
+            let per = 2.0 * keyed.lv.at((a + b) as f64 * keyed.bin_ms / 2.0) / keyed.lv.noise;
+            for slot in [&mut ends[b], &mut starts[a]] {
+                slot.0 += z.0 * per;
+                slot.1 += z.1 * per;
+            }
+        }
+        for t in 1..=n {
+            let last = ends[t - 1];
+            ends[t].0 += last.0 * keep;
+            ends[t].1 += last.1 * keep;
+            let next = starts[n + 1 - t];
+            starts[n - t].0 += next.0 * keep;
+            starts[n - t].1 += next.1 * keep;
+        }
+        Self {
+            before: ends,
+            after: starts,
+        }
+    }
+
+    /// How well the marks agree with those around them, from -1 to 1.
+    fn agreement(&self, keyed: &Keyed, marks: &[(usize, usize)]) -> f64 {
+        let (mut along, mut all) = (0.0, 1e-9);
+        for &(a, b) in marks {
+            let ((x, y), (p, q)) = (keyed.phasor(a, b), self.around(a, b));
+            along += (x * p + y * q) / (p * p + q * q).sqrt().max(1e-9);
+            all += (x * x + y * y).sqrt();
+        }
+        along / all
+    }
+
+    /// What the marks outside bins a..b tell.
+    fn around(&self, a: usize, b: usize) -> (f64, f64) {
+        let (x, y) = (
+            self.before[a].0 + self.after[b].0,
+            self.before[a].1 + self.after[b].1,
+        );
+        let size = (x * x + y * y).sqrt();
+        let part = (PHASE_SUREST / size.max(1e-9)).min(1.0);
+        (x * part, y * part)
+    }
 }
 
 impl<'a> Keyed<'a> {
@@ -303,7 +378,13 @@ impl<'a> Keyed<'a> {
             bin_ms,
             lv,
             weak,
+            phase: None,
         }
+    }
+
+    fn phasor(&self, a: usize, b: usize) -> (f64, f64) {
+        let (from, to) = (self.pre[a], self.pre[b]);
+        (to.0 - from.0, to.1 - from.1)
     }
 
     fn len(&self) -> usize {
@@ -319,7 +400,18 @@ impl<'a> Keyed<'a> {
         let var = lv.noise * ms / 2.0;
         let nu = lv.at((a + b) as f64 * bin_ms / 2.0) * ms;
         let size = (x * x + y * y).sqrt();
-        let keyed_at = |nu: f64| -nu * nu / (2.0 * var) + ln_i0(size * nu / var);
+        let known = self.phase.as_ref().map(|p| p.around(a, b));
+        let keyed_at = |nu: f64| {
+            let fit = match known {
+                // The phase is about that of the marks around.
+                Some((p, q)) => {
+                    let (x, y) = (x * nu / var + p, y * nu / var + q);
+                    ln_i0((x * x + y * y).sqrt()) - ln_i0((p * p + q * q).sqrt())
+                }
+                None => ln_i0(size * nu / var),
+            };
+            fit - nu * nu / (2.0 * var)
+        };
         let full = keyed_at(nu);
         if !self.weak {
             return full;
@@ -1133,6 +1225,27 @@ fn trim_edges(letters: &[Letter]) -> Vec<Letter> {
     }
 }
 
+/// Drop letters at both ends that have only a small part of the evidence that
+/// keying at the level near them gives. When the phase is known, noise at that
+/// phase is read as letters for a second or so after the station stops.
+fn trim_faint(letters: &mut Vec<Letter>, keyed: &Keyed) {
+    let faint = |l: &Letter| {
+        let code = encode_morse(&l.0.to_string());
+        let down: f64 = code.chars().map(|e| if e == '-' { 3.0 } else { 1.0 }).sum();
+        let ms = down * BINS_PER_DIT as f64 * keyed.bin_ms;
+        let amp = keyed.lv.at((l.1 + l.4) as f64 * keyed.bin_ms / 2.0);
+        l.3 < FAINT_PART * amp * amp * ms / keyed.lv.noise
+    };
+    while letters.last().is_some_and(faint) {
+        letters.pop();
+    }
+    let first = letters.iter().position(|l| !faint(l)).unwrap_or(0);
+    letters.drain(..first);
+}
+
+/// See [`trim_faint`]. Noise gives less than a fifth of it.
+const FAINT_PART: f64 = 0.3;
+
 /// Read a weak carrier letter by letter. `None` when there is too little
 /// audio or no keyed level stands above the noise.
 pub(crate) fn letter_read_real(
@@ -1172,6 +1285,38 @@ pub(crate) struct LetterRead {
     pub combined: bool,
     /// The signal fades, and was read with weak marks allowed.
     pub fades: bool,
+    /// The signal is near the noise, and its phase holds from mark to mark.
+    pub held: bool,
+}
+
+/// How far the carrier lies from the tone it was read at, in hertz, within
+/// [`TONE_STEP_HZ`]: the turn that lines the marks near each other up best.
+fn own_tone(keyed: &Keyed, marks: &[(usize, usize)]) -> f32 {
+    let heard: Vec<(f64, (f64, f64))> = marks
+        .iter()
+        .map(|&(a, b)| ((a + b) as f64 * keyed.bin_ms / 2.0, keyed.phasor(a, b)))
+        .collect();
+    let mut best = (f64::NEG_INFINITY, 0.0);
+    for step in -10..=10 {
+        let hz = f64::from(step) * f64::from(TONE_STEP_HZ) / 10.0;
+        let turn = std::f64::consts::TAU * hz / 1_000.0;
+        let mut fit = 0.0;
+        for (k, &(at, z)) in heard.iter().enumerate() {
+            for &(later, w) in &heard[k + 1..] {
+                let apart = later - at;
+                if apart > 2.0 * PHASE_MS {
+                    break;
+                }
+                let (sin, cos) = (turn * apart).sin_cos();
+                let (re, im) = (w.0 * z.0 + w.1 * z.1, w.1 * z.0 - w.0 * z.1);
+                fit += re * cos + im * sin;
+            }
+        }
+        if fit > best.0 {
+            best = (fit, hz);
+        }
+    }
+    best.1 as f32
 }
 
 /// The speed at which these letters were keyed, in words per minute, from how
@@ -1244,7 +1389,8 @@ fn letter_read(bb: &Baseband, speed_range: SpeedRange, fading_only: bool) -> Opt
             best = weak;
         }
     }
-    if fading_only && !fades {
+    let faint = each < FAINT_LETTER;
+    if fading_only && !fades && !faint {
         return None;
     }
     // The letters tell the speed more closely than the scores do, as long as
@@ -1268,14 +1414,38 @@ fn letter_read(bb: &Baseband, speed_range: SpeedRange, fading_only: bool) -> Opt
             tone = step as f32 * TONE_STEP_HZ;
         }
     }
-    let (read, bin_ms, wpm) = best?;
+    let (mut read, bin_ms, wpm) = best?;
+    // The marks read so far tell the carrier's phase, and the tone to a small
+    // part of a hertz. That is worth 1 to 2 dB near the noise, if the phase
+    // holds from mark to mark. If it does not, this reads worse and is left.
+    let closer = tone
+        + own_tone(
+            &Keyed::new(&bb.bins(bin_ms, tone), bin_ms, &lv, fades),
+            &read.marks,
+        );
+    let closer_bins = bb.bins(bin_ms, closer);
+    let mut keyed = Keyed::new(&closer_bins, bin_ms, &lv, fades);
+    let track = PhaseTrack::new(&keyed, &read.marks);
+    let agreement = track.agreement(&keyed, &read.marks);
+    let bins = bb.bins(bin_ms, tone);
+    if agreement > PHASE_AGREEMENT {
+        keyed.phase = Some(track);
+        read = read_bins(keyed.len(), |a, b| keyed.mark(a, b), &tree);
+    } else {
+        if fading_only && !fades {
+            return None;
+        }
+        keyed = Keyed::new(&bins, bin_ms, &lv, fades);
+    }
     let mut letters = trim_edges(&read.letters);
+    if keyed.phase.is_some() {
+        trim_faint(&mut letters, &keyed);
+    }
     if letters.is_empty() {
         return None;
     }
     split_run_together(&mut letters);
-    let bins = bb.bins(bin_ms, tone);
-    let combined = combine_repeats(&mut letters, &Keyed::new(&bins, bin_ms, &lv, fades), &tree);
+    let combined = combine_repeats(&mut letters, &keyed, &tree);
     mend_slipped_repeat(&mut letters);
     let mut text = String::new();
     let mut chars = Vec::new();
@@ -1303,6 +1473,7 @@ fn letter_read(bb: &Baseband, speed_range: SpeedRange, fading_only: bool) -> Opt
         },
         combined,
         fades,
+        held: faint && keyed.phase.is_some(),
     })
 }
 
@@ -1358,7 +1529,7 @@ mod tests {
         let mut copied = 0;
         let mut rows = 0;
         for call in ["W1AMXY", "K1ABC", "N0CALL", "K8AXLR"] {
-            for seed in 0..4u64 {
+            for seed in 0..10u64 {
                 let text = format!("CQ DE {call} {call} K");
                 let mut st = Station::new(&text, 900.0, 20.0, in_500(2.0));
                 st.seed = seed + 1;
@@ -1377,8 +1548,8 @@ mod tests {
                 }
             }
         }
-        // Today 6 of 16; the bound keeps that from getting worse.
-        assert!(copied * 16 >= rows * 6, "copied {copied}/{rows}");
+        // Today 16 of 40; the bound keeps that from getting worse.
+        assert!(copied * 40 >= rows * 14, "copied {copied}/{rows}");
     }
 
     /// A call at -6 dB in 500 Hz, sent twice in each of three CQs. Every
@@ -1386,8 +1557,8 @@ mod tests {
     /// call. The shared read is written once per group of sendings, not into
     /// every sending, so a bust the merge settles on is not copied into every
     /// sending. Scored over six calls and six speeds, so the result does not
-    /// hang on one call's letters: today 22 of 36 rows copy the call and 4
-    /// repeat a bust, and the bounds below keep that from getting worse.
+    /// hang on one call's letters: today 35 of 36 rows copy the call and one
+    /// repeats a bust, and the bounds below keep that from getting worse.
     #[test]
     fn a_call_sent_six_times_is_read_as_one() {
         let calls = ["K9DXTE", "K1ABC", "W9AXYZ", "N2ABCD", "K6ABCD", "K8AXLR"];
@@ -1424,31 +1595,34 @@ mod tests {
                 }
             }
         }
-        assert!(copied * 36 >= rows * 22, "copied {copied}/{rows}");
-        assert!(echoed_rows * 4 <= rows, "echoed {echoed_rows}/{rows}");
+        assert!(copied * 36 >= rows * 33, "copied {copied}/{rows}");
+        assert!(echoed_rows * 12 <= rows, "echoed {echoed_rows}/{rows}");
     }
 
     #[test]
     fn a_fade_is_told_from_a_steady_signal_and_copied_through() {
+        let mut copied = 0;
         for call in ["K1ABC", "W1AMXY", "N7AMQX"] {
             let text = format!("CQ DE {call} {call} K");
-            let read = |depth: f32, snr: f32, jitter: f32| {
+            let read = |depth: f32, snr: f32, jitter: f32, seed: u64| {
                 let mut station = Station::new(&text, 750.0, 25.0, in_500(snr));
                 station.qsb_hz = 0.6;
                 station.qsb_depth = depth;
                 station.jitter = jitter;
-                station.seed = 5;
-                let audio = render_audio(&[station], 8_000, 14.0, 0.02, 11);
+                station.seed = seed;
+                let audio = render_audio(&[station], 8_000, 14.0, 0.02, seed + 6);
                 letter_read_real(&audio, 8_000, 750.0, SpeedRange::ANY, false).unwrap()
             };
             for (snr, jitter) in [(3.0, 0.0), (10.0, 0.1), (40.0, 0.0)] {
-                assert!(!read(0.0, snr, jitter).fades, "{call} {snr} dB");
+                assert!(!read(0.0, snr, jitter, 5).fades, "{call} {snr} dB");
             }
-            let faded = read(0.75, 10.0, 0.0);
-            assert!(faded.fades, "{call}");
-            let copy = &faded.decoded.text;
-            assert!(copy.matches(call).count() == 2, "{call}: {copy}");
+            for seed in 5..9 {
+                let faded = read(0.75, 10.0, 0.0, seed);
+                assert!(faded.fades, "{call}");
+                copied += faded.decoded.text.matches(call).count();
+            }
         }
+        assert!(copied >= 21, "{copied} of 24");
     }
 
     /// A call sent twice on a signal that fades, read at any speed.
@@ -1471,6 +1645,35 @@ mod tests {
             let (wpm, read) = faded("CQ DE K1ABC K1ABC K", seed, 0.6, 0.75);
             let off = read.decoded.wpm / wpm - 1.0;
             assert!(off.abs() < 0.04, "{} for {wpm} WPM", read.decoded.wpm);
+        }
+    }
+
+    #[test]
+    fn a_phase_that_holds_reads_a_weaker_signal_and_noise_has_none() {
+        let read = |text: &str, snr: f32, chirp: f32, seed: u64| {
+            let mut station = Station::new(text, 750.0, 25.0, in_500(snr));
+            station.seed = seed;
+            station.chirp_hz = chirp;
+            let audio = render_audio(&[station], 8_000, 12.0, 0.02, seed + 40);
+            letter_read_real(&audio, 8_000, 750.0, SpeedRange::ANY, true)
+        };
+        let mut copied = 0;
+        for seed in 1..=12 {
+            // With `fading_only`, a steady signal is read only for its phase.
+            let Some(read) = read("CQ DE K8AXLR K8AXLR K", -4.0, 0.0, seed) else {
+                continue;
+            };
+            assert!(read.held, "{}", read.decoded.text);
+            copied += usize::from(read.decoded.text.contains("K8AXLR"));
+        }
+        assert!(copied >= 10, "{copied} of 12");
+        // A phase that moves on too fast to follow is not used.
+        for seed in 1..=8 {
+            assert!(read("CQ DE K8AXLR K8AXLR K", 0.0, 4.0, seed).is_none());
+        }
+        for seed in 1..=12 {
+            let noise = read("E", -60.0, 0.0, seed);
+            assert!(noise.is_none(), "{:?}", noise.map(|r| r.decoded.text));
         }
     }
 

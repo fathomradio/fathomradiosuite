@@ -181,25 +181,8 @@ pub fn bench_rows() -> Vec<BenchRow> {
             false,
             false,
         ),
-        run_calls(
-            "weak-6",
-            "-6 dB, no call list",
-            rate,
-            seconds,
-            cq(1200.0, 22.0, -6.0),
-            false,
-            false,
-        ),
-        run_calls(
-            "weak-6-master",
-            "-6 dB, the call in the prior",
-            rate,
-            seconds,
-            cq(1200.0, 22.0, -6.0),
-            true,
-            false,
-        ),
     ];
+    rows.extend(weak_rows(rate, seconds));
     rows.push(ghost_row());
     rows
 }
@@ -369,6 +352,65 @@ fn hand_row(rate: u32, seconds: f32) -> BenchRow {
         }
     }
     tally.row("hand", "straight key, 16 WPM, +8 dB; 4 calls x 4 hands")
+}
+
+/// Stations near the noise, over four calls and twenty stretches of noise. One
+/// stretch decides what is copied there, so a few runs say nothing.
+fn weak_rows(rate: u32, seconds: f32) -> Vec<BenchRow> {
+    let row = |name: &str, detail: &str, snr: f32, sendings: usize, known: bool| {
+        let mut tally = Tally::default();
+        for call in CALLS {
+            let text = format!("CQ DE {}K", format!("{call} ").repeat(sendings));
+            let prior: Vec<String> = known.then(|| call.into()).into_iter().collect();
+            for noise in 0..20 {
+                let stations = one(&text, 1200.0, 22.0, snr, rate);
+                let seconds = seconds + 4.0 * (sendings - 1) as f32;
+                let audio = render_audio(&stations, rate, seconds, 0.02, 99 + noise);
+                let opts = AnalyzeOptions {
+                    time_utc: Some("1200".into()),
+                    dial_khz: 7_000.0,
+                    max_channels: 24,
+                    prior: prior.clone(),
+                    ..AnalyzeOptions::default()
+                };
+                let analysis = analyze_audio(&audio, rate, &opts);
+                tally.add(&plants(&stations), &analysis, &prior);
+            }
+        }
+        tally.row(name, detail)
+    };
+    vec![
+        row(
+            "weak-2",
+            "-2 dB, the call once; 4 calls x 20 noises",
+            -2.0,
+            1,
+            false,
+        ),
+        row("weak-4", "-4 dB, the call once; 80 runs", -4.0, 1, false),
+        row(
+            "weak-4-twice",
+            "-4 dB, the call twice; 80 runs",
+            -4.0,
+            2,
+            false,
+        ),
+        row("weak-6", "-6 dB, the call once; 80 runs", -6.0, 1, false),
+        row(
+            "weak-6-twice",
+            "-6 dB, the call twice; 80 runs",
+            -6.0,
+            2,
+            false,
+        ),
+        row(
+            "weak-6-master",
+            "-6 dB, the call once and in the prior; 80 runs",
+            -6.0,
+            1,
+            true,
+        ),
+    ]
 }
 
 /// The fading scenario over four calls and four points in the fade cycle,
