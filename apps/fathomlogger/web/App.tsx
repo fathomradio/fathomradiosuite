@@ -756,7 +756,28 @@ export function App({ backend }: { backend: Backend }) {
 
   const suggested = expectedExchange(aids.history, contest)
 
-  const sending = exchangeToSend(line.exchangeSent, contest, serialOn(score, bandOf(line.freqHz) ?? line.band))
+  const serialBand = (bandOf(line.freqHz) ?? line.band ?? "").toUpperCase() || null
+  const serialSlot = contest?.sentExchange?.includes("#") ? `${contest.id}|${score?.nextSerials ? serialBand : ""}` : null
+  /** Serial numbers reserved on the shared log and not sent yet. */
+  const [reserved, setReserved] = useState<Record<string, number | null>>({})
+  const reservedNow = serialSlot ? reserved[serialSlot] : undefined
+  const calling = line.call.trim() !== ""
+  useEffect(() => {
+    if (!contest || !score || !serialSlot || !calling || reservedNow !== undefined) return
+    let live = true
+    // The number must not change while it is sent, so a late one is not used.
+    const late = new Promise<never>((_, no) => setTimeout(() => no("it did not answer in time"), 1500))
+    Promise.race([backend.contestSerial(contest, serialBand), late]).then(
+      (n) => live && setReserved((old) => ({ ...old, [serialSlot]: n })),
+      (e) => {
+        if (!live) return
+        setReserved((old) => ({ ...old, [serialSlot]: null }))
+        setStatus(`No serial number was reserved on the shared log: ${e}. This computer counts by itself, so another can send the same number`)
+      },
+    )
+    return () => { live = false }
+  }, [backend, contest, score === null, serialSlot, serialBand, calling, reservedNow])
+  const sending = exchangeToSend(line.exchangeSent, contest, reservedNow ?? serialOn(score, serialBand))
 
   /** Asked once whether spots may show again, which ends an unassisted entry. */
   const [showAgain, setShowAgain] = useState(false)
@@ -1653,6 +1674,7 @@ export function App({ backend }: { backend: Backend }) {
       setClearArmed(false)
       setLine(nextLine(line))
       setConfirmDupe(false)
+      if (serialSlot) setReserved(({ [serialSlot]: _sent, ...rest }) => rest)
       if (alerts.logged) playLogged(alerts.volume).catch((e) => setStatus(String(e)))
       tellBackup()
       refresh()

@@ -745,6 +745,9 @@ pub struct ContestSetup {
     /// The power, objectives and bonuses the entrant claims.
     #[serde(default)]
     pub claims: Claims,
+    /// The exchange sent with every contact. `#` stands for the serial number.
+    #[serde(default)]
+    pub sent_exchange: String,
 }
 
 /// `2027-01-23`, `20270123` or `2027-01-23T16:00`, in UTC.
@@ -759,13 +762,19 @@ fn moment(raw: &str) -> Result<(UtcDate, UtcTime), String> {
 
 impl ContestSetup {
     fn rules(&self, id: String, home: Option<Home>) -> ContestRules {
+        let mut words = self.sent_exchange.split_whitespace();
+        let serial_at = words.position(|word| word.contains('#'));
         match &self.definition {
             Some(definition) => ContestRules {
                 id,
                 home,
+                serial_at,
                 ..definition.rules_claiming(self.class(), &self.claims)
             },
-            None => ContestRules::simple(id, self.points, self.multiplier),
+            None => ContestRules {
+                serial_at,
+                ..ContestRules::simple(id, self.points, self.multiplier)
+            },
         }
     }
 
@@ -2294,6 +2303,25 @@ impl Desk {
                 by_band: session.by_band(),
                 rates,
             }
+        })
+    }
+
+    /// The sequence that the next serial number on `band` belongs to, and the
+    /// number this log would go on with. None when the exchange has no number.
+    pub fn contest_series(
+        &self,
+        setup: &ContestSetup,
+        band: Option<&str>,
+    ) -> Result<Option<(String, u32)>, String> {
+        let id = setup.id()?;
+        self.with_session(setup, |session| match (session.next_serials(), band) {
+            (Some(next), Some(band)) => {
+                let least = next.get(band).copied().unwrap_or(1);
+                Some((format!("{id} {band}"), least))
+            }
+            (Some(_), None) => None,
+            // A contest set up by hand can count too, as its exchange says.
+            _ => Some((id, session.next_serial().unwrap_or(1))),
         })
     }
 
@@ -5773,6 +5801,7 @@ mod tests {
             transmitter: None,
             until: None,
             claims: Claims::default(),
+            sent_exchange: String::new(),
         };
         let entry = |call: &str, state: &str| EntryLine {
             exchange_rcvd: state.into(),
@@ -5845,6 +5874,7 @@ mod tests {
                 objectives: vec!["Away from home".into()],
                 ..Claims::default()
             },
+            sent_exchange: String::new(),
         };
         let entry = |call: &str, got: &str| EntryLine {
             exchange_sent: "1O AL".into(),
@@ -5932,6 +5962,7 @@ mod tests {
             transmitter: None,
             until: None,
             claims: Claims::default(),
+            sent_exchange: String::new(),
         };
         let entry = |call: &str, got: &str| EntryLine {
             exchange_sent: "5".into(),
@@ -5979,6 +6010,7 @@ mod tests {
             transmitter: None,
             until: None,
             claims: Claims::default(),
+            sent_exchange: String::new(),
         };
         let entry = |call: &str, state: &str| EntryLine {
             exchange_sent: "1".into(),
@@ -6013,6 +6045,17 @@ mod tests {
                 .unwrap(),
             Logged::Dupe { .. }
         ));
+        // `#` counts in a contest without a definition too.
+        let counted = ContestSetup {
+            sent_exchange: "MA #".into(),
+            ..setup.clone()
+        };
+        let next = |setup| desk.contest(setup, at("204400")).unwrap().next_serial;
+        assert_eq!((next(&setup), next(&counted)), (None, Some(1)));
+        assert_eq!(
+            desk.contest_series(&counted, Some("20M")).unwrap(),
+            Some(("TEST-SPRINT".into(), 1))
+        );
         let new_state = desk
             .check_in(&entry("K1AMXT", "CT"), at("204500"), Some(&setup))
             .unwrap();
@@ -6133,6 +6176,7 @@ mod tests {
             transmitter: Some(0),
             until: None,
             claims: Claims::default(),
+            sent_exchange: String::new(),
         };
         let second = ContestSetup {
             transmitter: Some(1),
@@ -6589,6 +6633,7 @@ mod tests {
             transmitter: None,
             until: None,
             claims: Claims::default(),
+            sent_exchange: String::new(),
         };
         for (call, time) in [
             ("K1ABC", "1200"),

@@ -863,6 +863,8 @@ export interface Backend {
   /** The live score of a contest session. */
   contestScore(setup: ContestSetup): Promise<ContestView>
   /** What each spot would bring to the contest, in the order given. */
+  /** Reserve the next serial number with the computer that hands them out. Null while the log is not shared. */
+  contestSerial(setup: ContestSetup, band: string | null): Promise<number | null>
   contestSpots(setup: ContestSetup, spots: SpotAsked[]): Promise<SpotStanding[]>
   /** Write the session as Cabrillo to a file the operator picks. Null when they cancel. */
   exportCabrillo(setup: ContestSetup, header: CabrilloHeader): Promise<string | null>
@@ -1215,6 +1217,7 @@ async function tauriBackend(): Promise<Backend> {
     check: (line, contest) => invoke("check_entry", { line, contest: contest ?? null }),
     log: (line, confirmDupe, contest) => invoke("log_entry", { line, confirmDupe, contest: contest ?? null }),
     contestScore: (setup) => invoke("contest_score", { setup }),
+    contestSerial: (setup, band) => invoke("contest_serial", { setup, band }),
     contestSpots: (setup, spots) => invoke("contest_spots", { setup, spots }),
     async exportCabrillo(setup, header) {
       const name = `${setup.id.toLowerCase()}.log`

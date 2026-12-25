@@ -13,6 +13,7 @@ use fathom_pairing::{address, secret, store};
 use serde::{Deserialize, Serialize};
 
 use crate::host::folder;
+use crate::numbers::Numbers;
 use crate::pass::{Mail, Spot};
 use crate::wire::{
     self, Ask, Compare, Compared, Join, Joined, Pass, Receipt, Standing, Take, Welcome,
@@ -260,6 +261,21 @@ impl Member {
         lock(&self.inner.out).push((name, Pass { to, spot }));
         self.nudge();
         Ok(())
+    }
+
+    /// The coordinator, to ask for the serial numbers of a contest.
+    ///
+    /// # Errors
+    ///
+    /// The coordinator does not answer now.
+    pub fn numbers(&self) -> Result<Numbers, String> {
+        if !matches!(
+            lock(&self.inner.view).state,
+            State::Together | State::Behind
+        ) {
+            return Err("the coordinator is not reached now".into());
+        }
+        Ok(Numbers::there(Saved::read(&self.inner.dir, FILE)?.client()))
     }
 
     /// The operator is done with a spot that was handed over.

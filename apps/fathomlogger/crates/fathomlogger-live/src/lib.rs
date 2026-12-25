@@ -14,7 +14,8 @@
 //! ends the same way: the next round finds the difference and repairs it.
 //!
 //! A computer that joined can exchange contacts of one activation, and hand a
-//! [`Spot`] to another operator, who decides about it. There is no request here
+//! [`Spot`] to another operator, who decides about it. In a contest one of them
+//! hands out the serial [`Numbers`]. There is no request here
 //! for a radio, a file or a setting.
 
 #![forbid(unsafe_code)]
@@ -30,6 +31,7 @@ mod book;
 mod host;
 mod member;
 mod mesh;
+mod numbers;
 mod pass;
 mod wire;
 
@@ -37,6 +39,7 @@ pub use fathom_pairing::address;
 pub use host::{Host, HostSetup};
 pub use member::{join, leave, look, Member};
 pub use mesh::{Mesh, MeshSetup};
+pub use numbers::Numbers;
 pub use pass::{Passed, Place, Spot};
 
 /// The port to offer for a coordinator.

@@ -149,6 +149,18 @@ shows whom it heard from itself. A computer that is gone for good keeps
 the logs from being called the same until you remove it. One that never joined
 cannot be shown.
 
+### Serial numbers in a contest
+
+When the exchange you set up has `#` in it, the computers of a shared log do not send
+the same number twice. Typing a call reserves the next number, for the log or for the
+band as the contest's rules say. The coordinator hands the numbers out. Without a
+coordinator, one of the computers that are on does it.
+
+A reserved number stays with the computer until it logs a contact, so numbers can go out
+in another order than the contacts were made. When nobody answers within 1.5 seconds, the
+computer counts by itself and says so. Then, and when a network splits in two, a number can
+repeat. The folder and removable drives cannot reserve numbers.
+
 ### Pass a spot to another operator
 
 Open a spot's menu and choose **Pass to** and the computer whose station can

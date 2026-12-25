@@ -37,6 +37,9 @@ pub struct ContestRules {
     pub band_limits: Vec<BandChangeLimit>,
     /// Serial numbers count up on each band by itself.
     pub serial_per_band: bool,
+    /// Which word of the exchange sent is the serial number, when no part
+    /// says so.
+    pub serial_at: Option<usize>,
     /// Points by where the other station is, in place of points by mode.
     pub place_points: Option<PlacePoints>,
     /// Points by place on the bands each entry names, in place of
@@ -848,7 +851,8 @@ impl ContestSession {
             .rules
             .parts
             .iter()
-            .position(|p| p.kind == PartKind::Serial)?;
+            .position(|p| p.kind == PartKind::Serial)
+            .or(self.rules.serial_at)?;
         Some(move |q: &Qso| q.stx.as_deref()?.split_whitespace().nth(at)?.parse().ok())
     }
 

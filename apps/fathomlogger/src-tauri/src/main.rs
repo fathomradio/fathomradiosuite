@@ -164,6 +164,24 @@ fn contest_score(desk: State<'_, Arc<Desk>>, setup: ContestSetup) -> Result<Cont
     desk.contest(&setup, desk::now())
 }
 
+/// The serial number to send next, reserved with the computer that hands them
+/// out. None while the log is not shared over the network.
+#[tauri::command(async)]
+fn contest_serial(
+    desk: State<'_, Arc<Desk>>,
+    live: State<'_, live::Live>,
+    setup: ContestSetup,
+    band: Option<String>,
+) -> Result<Option<u32>, String> {
+    let Some(numbers) = live.numbers() else {
+        return Ok(None);
+    };
+    let Some((series, least)) = desk.contest_series(&setup, band.as_deref())? else {
+        return Ok(None);
+    };
+    numbers?.next(&series, least).map(Some)
+}
+
 /// What each spot in the list would bring to the contest.
 #[tauri::command(async)]
 fn contest_spots(
@@ -2201,6 +2219,7 @@ fn main() {
             log_totals,
             scorecard,
             contest_score,
+            contest_serial,
             contest_spots,
             export_cabrillo,
             check_entry,

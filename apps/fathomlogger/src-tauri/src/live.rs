@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use fathomlogger_core::{FieldHolding, FieldTaken};
 use fathomlogger_ipc::HealthItem;
 use fathomlogger_live::{
-    Host, HostSetup, Log, Member, Mesh, MeshSetup, Since, Spot, State, View, DEFAULT_PORT,
+    Host, HostSetup, Log, Member, Mesh, MeshSetup, Numbers, Since, Spot, State, View, DEFAULT_PORT,
 };
 use serde::Serialize;
 
@@ -291,6 +291,17 @@ impl Live {
         }
     }
 
+    /// Who hands out the serial numbers of a contest. None while the log is
+    /// not shared over the network.
+    pub fn numbers(&self) -> Option<Result<Numbers, String>> {
+        match &*self.lock() {
+            Running::Off => None,
+            Running::Lead(host) => Some(Ok(host.numbers())),
+            Running::Member(member) => Some(member.numbers()),
+            Running::Direct(mesh) => Some(mesh.numbers()),
+        }
+    }
+
     /// The operator is done with a spot that was handed over.
     pub fn put_away(&self, id: &str) {
         match &*self.lock() {
@@ -362,8 +373,8 @@ fn unsettled(view: &View) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desk::{now, Logged};
-    use fathomlogger_core::EntryLine;
+    use crate::desk::{now, ContestSetup, Logged};
+    use fathomlogger_core::{Claims, EntryLine, Multiplier};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
 
@@ -527,11 +538,65 @@ mod tests {
         let text = serde_json::to_string(&tent.view().unwrap()).unwrap();
         assert!(text.contains("\"onlyHere\":") && text.contains("\"keyFile\":"));
 
+        // A contest: the other's contacts are dupes, points and multipliers
+        // here, and no serial number goes out twice.
+        let contest = ContestSetup {
+            id: "CQ-WPX-CW".into(),
+            points: 1,
+            multiplier: Multiplier::None,
+            since: None,
+            off_minutes: None,
+            definition: fathomlogger_core::builtin_contests()
+                .into_iter()
+                .find(|d| d.id == "CQ-WPX-CW"),
+            category: Some("MULTI-OP".into()),
+            transmitters: Some("TWO".into()),
+            transmitter: Some(1),
+            until: None,
+            claims: Claims::default(),
+            sent_exchange: String::new(),
+        };
+        let serial = |live: &Live, desk: &Desk, band| {
+            let (series, least) = desk.contest_series(&contest, Some(band)).unwrap().unwrap();
+            let numbers = live.numbers().unwrap().unwrap();
+            numbers.next(&series, least).unwrap()
+        };
+        let theirs = serial(&tent, &b, "20M");
+        assert_eq!((theirs, serial(&lead, &a, "20M")), (1, 2));
+        assert_eq!(serial(&lead, &a, "40M"), 1);
+        let worked = EntryLine {
+            call: "W1AMXY".into(),
+            exchange_sent: "001".into(),
+            exchange_rcvd: "4".into(),
+            ..line.clone()
+        };
+        let saved = b.log_in(&worked, false, now(), Some(&contest)).unwrap();
+        assert!(matches!(saved, Logged::Saved { .. }));
+        until("the contest contact", || {
+            tent.nudge();
+            (a.contest(&contest, now()).unwrap().qsos == 1).then_some(())
+        });
+        let check = a.check_in(&worked, now(), Some(&contest)).unwrap();
+        assert!(check.dupe.is_some());
+        let view = |desk: &Desk| {
+            let view = desk.contest(&contest, now()).unwrap();
+            (view.qsos, view.points, view.multipliers, view.next_serials)
+        };
+        assert_eq!(view(&a), view(&b));
+        let sent = a.contest(&contest, now()).unwrap().next_serials.unwrap();
+        assert_eq!(sent["20M"], 2);
+        let of = check.dupe.unwrap().id;
+        let copy = a.contact(of).unwrap();
+        assert!(
+            serde_json::to_string(&copy).unwrap().contains("001"),
+            "{copy:?}"
+        );
+
         // Final only while both hold the same.
         let out = dir.join("final.adi");
         assert!(Live::default().export_final(&a, &key, &out).is_err());
         let said = until("the final log", || lead.export_final(&a, &key, &out).ok());
-        assert!(said.starts_with("Exported 1 shared contacts"), "{said}");
+        assert!(said.starts_with("Exported 2 shared contacts"), "{said}");
         let adif = std::fs::read_to_string(&out).unwrap();
         let list = std::fs::read_to_string(dir.join("final.manifest.json")).unwrap();
         assert!(adif.contains("K1ABC"));

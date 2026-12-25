@@ -568,6 +568,9 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     check,
     contestScore,
+    async contestSerial() {
+      return null
+    },
     async contestSpots(_, spots) {
       return spots.map((s) => ({ dupe: rows.some((r) => r.call === s.call), counts: true, needs: s.call === "W1AMXY" ? ["new multiplier"] : [] }))
     },

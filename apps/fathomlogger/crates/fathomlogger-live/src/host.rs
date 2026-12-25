@@ -16,7 +16,8 @@ use fathom_pairing::{address, identity, secret};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::book::Book;
+use crate::book::{Book, Entry};
+use crate::numbers::{Ask as AskNumber, Counters, Given, Numbers};
 use crate::pass::{Mail, Passed, Spot};
 use crate::wire::{
     self, Ask, Compare, Compared, Join, Joined, Meet, Pass, Receipt, Standing, Take, Welcome,
@@ -93,6 +94,7 @@ pub(crate) struct Inner {
     problem: Mutex<Option<String>>,
     changes: AtomicU64,
     pub mail: Mutex<Mail>,
+    counters: Mutex<Counters>,
 }
 
 /// A running coordinator. Drop closes its listener and connections, and waits
@@ -172,6 +174,7 @@ impl Host {
             problem: Mutex::default(),
             changes: AtomicU64::new(0),
             mail: Mutex::default(),
+            counters: Mutex::default(),
         });
         let listener =
             Listener::start(listen, Some(tls), Arc::clone(&inner) as _).map_err(|e| {
@@ -242,6 +245,12 @@ impl Host {
     /// That computer is not here now, or the spot says too little.
     pub fn pass(&self, to: &str, spot: Spot) -> Result<(), String> {
         self.inner.pass(to, &self.inner.setup.name, spot)
+    }
+
+    /// The coordinator hands out the serial numbers of a contest itself.
+    #[must_use]
+    pub fn numbers(&self) -> Numbers {
+        Numbers::here(&self.inner)
     }
 
     /// The operator is done with a spot that was handed over.
@@ -417,6 +426,25 @@ impl Inner {
         let registry = lock(&self.registry);
         let devices = registry.devices().iter();
         devices.map(|d| (d.id.clone(), d.name.clone())).collect()
+    }
+
+    pub(crate) fn give(&self, ask: &AskNumber) -> Option<u32> {
+        lock(&self.counters).give(ask)
+    }
+
+    /// The laptop that hands out serial numbers when this one shall not: of
+    /// those that are here now, the one with the lowest id does.
+    pub(crate) fn giver(&self) -> Option<(Entry, String)> {
+        let here: HashSet<String> = lock(&self.seen)
+            .iter()
+            .filter(|(_, seen)| seen.at.elapsed() <= QUIET)
+            .map(|(id, _)| id.clone())
+            .collect();
+        self.book(|book| {
+            let others = book.others().map(|(id, _)| id);
+            let first = others.filter(|id| here.contains(*id)).min()?;
+            (first.as_str() < book.id()).then(|| book.call(first))?
+        })?
     }
 
     fn pass(&self, to: &str, from: &str, spot: Spot) -> Result<(), String> {
@@ -665,6 +693,14 @@ impl Inner {
         Ok(Reply::done())
     }
 
+    fn serial(&self, request: &Request) -> Result<Reply, Reply> {
+        self.member(request)?;
+        let number = self
+            .give(&body(request)?)
+            .ok_or_else(|| Reply::say(BAD, "This request was not understood"))?;
+        Ok(Reply::json(&Given { number }))
+    }
+
     fn compare(&self, request: &Request) -> Result<Reply, Reply> {
         let id = self.member(request)?;
         let compare: Compare = body(request)?;
@@ -715,6 +751,7 @@ impl Site for Inner {
             "/compare" => self.compare(request),
             "/take" => self.take(request),
             "/pass" => self.hand_on(request),
+            "/serial" => self.serial(request),
             "/leave" => self.leave(request),
             _ => Err(Reply::say("404 Not Found", "Not found")),
         };

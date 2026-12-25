@@ -15,7 +15,7 @@ use fathomlogger_core::{
 };
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_live::{
-    join, leave, look, Host, HostSetup, Log, Member, Place, Spot, State, View,
+    join, leave, look, Host, HostSetup, Log, Member, Numbers, Place, Spot, State, View,
 };
 
 #[path = "live/direct.rs"]
@@ -236,7 +236,26 @@ fn two_laptops_pass_the_release_test() {
     pair(&lead, &dir.at("b"), "Tent 2");
     let second = member(&dir.at("b"), &b);
     together(&second, 0);
-    drop((lead, second));
+    // One of them counts for both, also when they ask at once.
+    let ask = |numbers: &dyn Fn() -> Numbers| {
+        let next = |_| numbers().next("CQ-WPX-CW", 7).unwrap();
+        (0..10).map(next).collect::<Vec<u32>>()
+    };
+    let given = std::thread::scope(|all| {
+        let own = all.spawn(|| ask(&|| lead.numbers()));
+        let theirs = all.spawn(|| ask(&|| second.numbers().unwrap()));
+        let mut given = own.join().unwrap();
+        given.extend(theirs.join().unwrap());
+        given.sort_unstable();
+        given
+    });
+    assert_eq!(given, (7..27).collect::<Vec<u32>>());
+    drop(lead);
+    until("nobody to ask", || match second.numbers() {
+        Err(_) => Some(()),
+        Ok(numbers) => numbers.next("CQ-WPX-CW", 1).err().map(|_| ()),
+    });
+    drop(second);
 
     // 25 different contacts each, apart, and one from before the activation.
     let mut early = contact(200);

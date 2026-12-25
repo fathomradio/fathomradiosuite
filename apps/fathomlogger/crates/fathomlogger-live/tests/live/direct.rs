@@ -125,6 +125,15 @@ fn one_yes_lets_a_laptop_in_everywhere_and_any_of_them_may_be_off() {
     c.mesh().nudge();
     assert!(b.view().passed.is_empty() && c.view().passed.is_empty());
 
+    // They agree about who counts, so nobody sends a number twice.
+    let all = [&a, &b, &c];
+    let next = |laptop: &Laptop, least| {
+        let numbers = laptop.mesh().numbers().unwrap();
+        numbers.next("CQ-WPX-CW 20M", least).unwrap()
+    };
+    let given: Vec<u32> = (0..9).map(|n| next(all[n % 3], 1)).collect();
+    assert_eq!(given, (1..10).collect::<Vec<_>>());
+
     // The one that began it is off. The others go on, and it catches up at
     // another address, which they are told by itself.
     a.off();

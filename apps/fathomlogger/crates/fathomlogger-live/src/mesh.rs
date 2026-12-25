@@ -15,6 +15,7 @@ use fathom_pairing::http::lock;
 use crate::book::{Book, Entry};
 use crate::host::{folder, Inner};
 use crate::member::{ask_in, forget, keep_key, Broke, Round, Saved, ASK};
+use crate::numbers::Numbers;
 use crate::wire::{self, Meet, Welcome};
 use crate::{Contacts, Host, HostSetup, Key, Log, Since, Spot, State, View, EVERY};
 
@@ -203,6 +204,22 @@ impl Mesh {
     pub fn pass(&self, to: &str, spot: Spot) -> Result<(), String> {
         self.host(|host| host.pass(to, spot))
             .unwrap_or_else(|| Err("this computer was not accepted yet".into()))
+    }
+
+    /// The laptop that hands out the serial numbers of a contest now, which
+    /// can be this one. Laptops that do not reach each other each have one, so
+    /// a number can then repeat.
+    ///
+    /// # Errors
+    ///
+    /// This laptop does not take part yet.
+    pub fn numbers(&self) -> Result<Numbers, String> {
+        let inner = self.shared.inner();
+        let inner = inner.ok_or("this computer was not accepted yet")?;
+        Ok(match inner.giver() {
+            Some(giver) => Numbers::there(client(&giver)),
+            None => Numbers::here(&inner),
+        })
     }
 
     /// The operator is done with a spot that was handed over.
