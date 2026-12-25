@@ -1053,7 +1053,7 @@ impl Radio {
         }
     }
 
-    fn play(&mut self, center_khz: f64, call: &str, khz: f64) {
+    fn play(&mut self, state: &AppState, center_khz: f64, call: &str, khz: f64) {
         self.epoch += 1;
         let text = format!("CQ TEST {call} {call} TEST ").repeat(4);
         let mut station = Station::new(
@@ -1078,8 +1078,18 @@ impl Radio {
             };
             self.sent += i.len() as u64;
             self.server.publish(block).unwrap();
-            // Twice real time, so the decoders keep up on a busy machine.
+            // Twice real time, or slower on a busy machine: a decoder that falls
+            // two seconds behind leaves audio out, and with it a copy.
             std::thread::sleep(Duration::from_millis(25));
+            for _ in 0..500 {
+                let bands = bands_value(state);
+                let mut bands = bands.as_array().unwrap().iter();
+                let behind = |band: &Value| band["decoder"]["behindSec"].as_f64();
+                if bands.all(|band| behind(band).unwrap_or(0.0) < 1.0) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
         }
     }
 }
@@ -1124,8 +1134,8 @@ async fn several_bands_share_one_spot_list() {
         }
     };
     std::thread::scope(|scope| {
-        scope.spawn(|| forty.play(7_035.0, "K1ABC", 7_031.0));
-        scope.spawn(|| twenty.play(14_030.0, "W1AMXY", 14_035.5));
+        scope.spawn(|| forty.play(&state, 7_035.0, "K1ABC", 7_031.0));
+        scope.spawn(|| twenty.play(&state, 14_030.0, "W1AMXY", 14_035.5));
     });
     settle(2);
     let health: Value = bands_value(&state);
@@ -1142,8 +1152,8 @@ async fn several_bands_share_one_spot_list() {
 
     // The 20 m radio retunes, and the 40 m one leaves its slices behind.
     std::thread::scope(|scope| {
-        scope.spawn(|| twenty.play(14_050.0, "K1AMXT", 14_041.0));
-        scope.spawn(|| forty.play(10_110.0, "K1AMXT", 10_112.0));
+        scope.spawn(|| twenty.play(&state, 14_050.0, "K1AMXT", 14_041.0));
+        scope.spawn(|| forty.play(&state, 10_110.0, "K1AMXT", 10_112.0));
     });
     settle(3);
     let health = bands_value(&state);
@@ -1157,7 +1167,7 @@ async fn several_bands_share_one_spot_list() {
     assert_eq!(bands_value(&state)[1]["state"], "reconnecting");
     let mut twenty = Radio::start(&b.to_string());
     assert!(ready(&twenty, 1), "did not reconnect");
-    twenty.play(21_030.0, "K1ABC", 21_026.0);
+    twenty.play(&state, 21_030.0, "K1ABC", 21_026.0);
     settle(4);
 
     let mut heard: Vec<(String, f64)> = state

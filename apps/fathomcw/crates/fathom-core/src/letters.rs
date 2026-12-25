@@ -660,6 +660,120 @@ const REPEAT_SHIFT_ROUNDS: usize = 3;
 /// (log-likelihood) keys another way.
 const REPEAT_DISAGREE: f64 = 15.0;
 
+/// Two sendings found by their keying have at least this much in common, from
+/// 0 to 1.
+const ECHO_LEAST: f64 = 0.25;
+/// Places tried, the most alike first.
+const ECHOES: usize = 4;
+/// Gap between two words, in dits.
+const WORD_GAP_DITS: usize = 7;
+const SHORTEST_ECHO_DITS: usize = 30;
+
+/// Where the keying is followed by the same keying after a word gap: the first
+/// bin, the length, and how many bins later it comes again.
+///
+/// A deep fade breaks a call so badly that its two sendings no longer spell
+/// alike, and in other places each time. The keying still tells: where both
+/// are heard, they go up and down together.
+fn echoes(keyed: &Keyed) -> Vec<(usize, usize, usize)> {
+    let n = keyed.len();
+    let half = BINS_PER_DIT / 2;
+    // From -1, surely up, to 1, surely down. Near 0 nothing is known.
+    let down: Vec<f64> = (0..n)
+        .map(|t| {
+            let (a, b) = (t.saturating_sub(half), (t + half).min(n));
+            (keyed.mark(a, b) / 2.0).tanh()
+        })
+        .collect();
+    let sums = |of: &dyn Fn(usize) -> f64, len: usize| {
+        let mut out = Vec::with_capacity(len + 1);
+        out.push(0.0);
+        for t in 0..len {
+            out.push(out[t] + of(t));
+        }
+        out
+    };
+    let own = sums(&|t| down[t], n);
+    let square = sums(&|t| down[t] * down[t], n);
+    let gap = WORD_GAP_DITS * BINS_PER_DIT;
+    let shortest = SHORTEST_ECHO_DITS * BINS_PER_DIT;
+    let longest = (REPEAT_LONGEST_DITS * BINS_PER_DIT as f64) as usize;
+    let mut found: Vec<(f64, usize, usize, usize)> = Vec::new();
+    for core in shortest..=longest {
+        let lag = core + gap;
+        if n < lag + core {
+            break;
+        }
+        let both = sums(&|t| down[t] * down[t + lag], n - lag);
+        let mut best = (ECHO_LEAST, 0usize);
+        for at in 0..=n - lag - core {
+            let of = |sums: &[f64], from: usize| sums[from + core] - sums[from];
+            let len = core as f64;
+            let (a, b) = (of(&own, at) / len, of(&own, at + lag) / len);
+            let spread = |mean: f64, from: usize| of(&square, from) / len - mean * mean;
+            // Silence is alike too, but has no ups and downs.
+            let ups = (spread(a, at) * spread(b, at + lag)).sqrt().max(0.1);
+            let alike = (of(&both, at) / len - a * b) / ups;
+            if alike > best.0 {
+                best = (alike, at);
+            }
+        }
+        if best.0 > ECHO_LEAST {
+            found.push((best.0, best.1, core, lag));
+        }
+    }
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut out: Vec<(usize, usize, usize)> = Vec::new();
+    for (_, at, core, lag) in found {
+        let near = |o: &(usize, usize, usize)| o.0.abs_diff(at) < 8 && o.2.abs_diff(lag) < 8;
+        if out.len() < ECHOES && !out.iter().any(near) {
+            out.push((at, core, lag));
+        }
+    }
+    out
+}
+
+/// Whether a shared read is one word that was sent twice: the word and the gap
+/// after it fill the time from one sending to the next, and neither sending
+/// keys another word.
+fn is_echo(word: &[Letter], members: &[usize], keyed: &Keyed, tree: &Tree) -> bool {
+    let (lo, hi) = (word[0].4, word[word.len() - 1].1);
+    let &[first, second] = members else {
+        return false;
+    };
+    let gap = (second.abs_diff(first) as f64 - (hi - lo) as f64) / BINS_PER_DIT as f64;
+    if !(ECHO_GAP_DITS.0..=ECHO_GAP_DITS.1).contains(&gap) {
+        return false;
+    }
+    let from = lo.saturating_sub(BINS_PER_DIT);
+    let span = hi + BINS_PER_DIT - from;
+    let shared = read_bins(
+        span,
+        |a, b| {
+            members
+                .iter()
+                .map(|m| keyed.mark(m + from + a, m + from + b))
+                .sum()
+        },
+        tree,
+    );
+    members.iter().all(|m| {
+        let at = m + from;
+        let on = |marks: &[(usize, usize)]| -> f64 {
+            marks.iter().map(|m| keyed.mark(at + m.0, at + m.1)).sum()
+        };
+        let own = read_bins(span, |a, b| keyed.mark(at + a, at + b), tree);
+        let cost = on(&own.marks) - on(&shared.marks);
+        cost <= ECHO_DISAGREE
+    })
+}
+
+/// The gap a sender leaves between two sendings of a word, in dits.
+const ECHO_GAP_DITS: (f64, f64) = (5.0, 9.0);
+/// [`REPEAT_DISAGREE`] for sendings in a deep fade. The one that is heard
+/// decides a letter, and the other one fits its own noise better.
+const ECHO_DISAGREE: f64 = 40.0;
+
 /// Line two reads of one call up letter by letter. The number of letters
 /// that match, and how many bins later the other read sits (the median over
 /// its matching letters).
@@ -782,6 +896,9 @@ fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) -> boo
     let mut replaced: Vec<(usize, usize)> = Vec::new();
     let mut combined = false;
     let mut blocks: Vec<Vec<Letter>> = Vec::new();
+    // Where a sending starts, how long it is, and how many bins later each of
+    // the others comes.
+    let mut places: Vec<(usize, usize, Vec<i64>)> = Vec::new();
     for reference in sendings {
         let mine = &letters[reference.0..=reference.1];
         // Each sending: how well it matches, and how many bins after the
@@ -802,7 +919,16 @@ fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) -> boo
         // split one off: read a letter's room either side, and keep the
         // word that sits on the reference.
         let (ref_lo, ref_hi) = (mine[0].4, mine[mine.len() - 1].1);
-        let core = ref_hi - ref_lo;
+        let offsets = found.iter().map(|f| f.1).collect();
+        places.push((ref_lo, ref_hi - ref_lo, offsets));
+    }
+    let spelled_alike = places.len();
+    if keyed.weak {
+        let found = echoes(keyed).into_iter();
+        places.extend(found.map(|(at, core, lag)| (at, core, vec![0, lag as i64])));
+    }
+    for (number, (ref_lo, core, offsets)) in places.into_iter().enumerate() {
+        let by_keying = number >= spelled_alike;
         let before = (REPEAT_BEFORE_DITS * d) as usize;
         let Some(lo) = ref_lo.checked_sub(before) else {
             continue;
@@ -813,7 +939,7 @@ fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) -> boo
             taken.iter().all(|&(x, y)| b <= x || y <= a)
         };
         let mut members: Vec<usize> = Vec::new();
-        for &(_, offset) in &found {
+        for offset in offsets {
             let at = lo as i64 + offset;
             if at < 0 || at as usize + span > n {
                 continue;
@@ -883,6 +1009,9 @@ fn combine_repeats(letters: &mut Vec<Letter>, keyed: &Keyed, tree: &Tree) -> boo
         let Some((a, b)) = word_on_core(&read, before, core) else {
             continue;
         };
+        if by_keying && !is_echo(&read.letters[a..=b], &members, keyed, tree) {
+            continue;
+        }
         let word = &read.letters[a..=b];
         let (w_lo, w_hi) = (word[0].4, word[word.len() - 1].1);
         let call: String = word.iter().map(|l| l.0).collect();
@@ -1045,7 +1174,30 @@ pub(crate) struct LetterRead {
     pub fades: bool,
 }
 
-fn letter_read(bb: &Baseband, speed: SpeedRange, fading_only: bool) -> Option<LetterRead> {
+/// The speed at which these letters were keyed, in words per minute, from how
+/// long each lasted. A pass at a speed that is somewhat too high fits the noise
+/// at every edge a little better, so the best score is often up to 17 % fast.
+fn own_speed(letters: &[Letter], bin_ms: f64, wpm: f32) -> f32 {
+    let (mut bins, mut dits) = (0.0, 0.0);
+    for l in letters.iter().filter(|l| l.3 >= EDGE_EVIDENCE) {
+        let keyed = encode_morse(&l.0.to_string());
+        let marks: f64 = keyed
+            .chars()
+            .map(|e| if e == '-' { 3.0 } else { 1.0 })
+            .sum();
+        dits += marks + keyed.len() as f64 - 1.0;
+        bins += (l.1 - l.4) as f64;
+    }
+    if dits < OWN_SPEED_DITS {
+        return wpm;
+    }
+    (1_200.0 * dits / (bins * bin_ms)) as f32
+}
+
+/// Dits of letters needed to tell the speed by.
+const OWN_SPEED_DITS: f64 = 30.0;
+
+fn letter_read(bb: &Baseband, speed_range: SpeedRange, fading_only: bool) -> Option<LetterRead> {
     let lv = levels(bb)?;
     let tree = Tree::new();
     let pass = |wpm: f32, offset: f32, weak: bool| {
@@ -1061,12 +1213,12 @@ fn letter_read(bb: &Baseband, speed: SpeedRange, fading_only: bool) -> Option<Le
     let mut speeds = Vec::new();
     let mut wpm = SLOWEST_WPM;
     while wpm < FASTEST_WPM {
-        if speed.contains(wpm) {
+        if speed_range.contains(wpm) {
             speeds.push(wpm);
         }
         wpm *= WPM_STEP;
     }
-    if let Some(center) = speed.center() {
+    if let Some(center) = speed_range.center() {
         speeds.push(center);
     }
     let best_speed = |weak: bool| {
@@ -1094,6 +1246,15 @@ fn letter_read(bb: &Baseband, speed: SpeedRange, fading_only: bool) -> Option<Le
     }
     if fading_only && !fades {
         return None;
+    }
+    // The letters tell the speed more closely than the scores do, as long as
+    // the signal stands above the noise in the loud part of its fade.
+    if let Some((read, bin_ms, wpm)) = best.as_ref().filter(|_| fades) {
+        let closer = own_speed(&read.letters, *bin_ms, *wpm);
+        if speed_range.contains(closer) {
+            let (read, bin_ms) = pass(closer, 0.0, fades);
+            best = Some((read, bin_ms, closer));
+        }
     }
     let speed = best.as_ref()?.2;
     let mut tone = 0.0f32;
@@ -1288,6 +1449,54 @@ mod tests {
             let copy = &faded.decoded.text;
             assert!(copy.matches(call).count() == 2, "{call}: {copy}");
         }
+    }
+
+    /// A call sent twice on a signal that fades, read at any speed.
+    fn faded(message: &str, seed: u64, hz: f32, depth: f32) -> (f32, LetterRead) {
+        const RATE: u32 = 8_000;
+        let wpm = 24.0 + (seed % 7) as f32;
+        let mut station = Station::new(message, 750.0, wpm, in_500(10.0));
+        station.seed = seed;
+        station.qsb_hz = hz;
+        station.qsb_depth = depth;
+        station.qsb_phase = seed as f32 * 1.7;
+        let audio = render_audio(&[station], RATE, 12.0, 0.02, seed + 80);
+        let read = letter_read_real(&audio, RATE, 750.0, SpeedRange::ANY, false);
+        (wpm, read.expect("a copy"))
+    }
+
+    #[test]
+    fn the_letters_tell_the_speed_of_a_fading_signal() {
+        for seed in 1..=8 {
+            let (wpm, read) = faded("CQ DE K1ABC K1ABC K", seed, 0.6, 0.75);
+            let off = read.decoded.wpm / wpm - 1.0;
+            assert!(off.abs() < 0.04, "{} for {wpm} WPM", read.decoded.wpm);
+        }
+    }
+
+    #[test]
+    fn a_call_a_deep_fade_breaks_twice_is_put_together() {
+        let mut whole = 0;
+        for seed in 1..=12 {
+            let call = ["K1ABC", "W1AMXY", "K8AXLR"][seed as usize % 3];
+            let message = format!("CQ DE {call} {call} K");
+            let (_, read) = faded(&message, seed, 0.6, 0.9);
+            whole += usize::from(read.decoded.text.split(' ').any(|word| word == call));
+        }
+        assert!(whole >= 6, "{whole} of 12");
+    }
+
+    #[test]
+    fn two_calls_that_are_alike_are_not_made_one() {
+        let mut copied = 0;
+        for seed in 1..=8 {
+            let (_, read) = faded("CQ DE K1AMXR K1AMXD K", seed, 0.6, 0.75);
+            let words: Vec<&str> = read.decoded.text.split(' ').collect();
+            let count = |call: &str| words.iter().filter(|word| **word == call).count();
+            assert!(count("K1AMXR") <= 1 && count("K1AMXD") <= 1, "{words:?}");
+            copied += count("K1AMXR") + count("K1AMXD");
+        }
+        assert!(copied >= 10, "{copied} of 16");
     }
 
     #[test]
