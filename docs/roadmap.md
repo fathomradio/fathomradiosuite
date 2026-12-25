@@ -17,6 +17,7 @@ On 2026-12-25.
 | Field use and recovery | Built. A trial activation is left: [#7](https://github.com/fathomradio/fathom/issues/7). Band conditions wait for a public domain source: [#26](https://github.com/fathomradio/fathom/issues/26) |
 | Voice, contests, several transmitters | Built, waits for a check with real radios: [#7](https://github.com/fathomradio/fathom/issues/7) |
 | Remote access and releases | Windows and macOS packages, signing and self-installing updates wait for certificates and keys: [#15](https://github.com/fathomradio/fathom/issues/15) |
+| Goals for the suite | 30 built, 49 partly there, 30 missing: [#227](https://github.com/fathomradio/fathom/issues/227) |
 | Checks with equipment | [#7](https://github.com/fathomradio/fathom/issues/7) |
 
 The seven checklists have 246 rows:
@@ -49,28 +50,30 @@ Built for these four contests, and waiting for a dummy load:
 - A contact from FathomDigital brings its contest exchange to the logger.
 - One switch for an unassisted entry, which hides spots and copied CW in FathomLogger and FathomCW.
 - Spots that show what a station brings to the contest, in FathomLogger.
+- One continuous recording of a contest, in FathomLogger.
+- A change of CW speed in the middle of a message, in FathomCW.
 
 The safety rules do not change with this. An operator starts each transmission, the station has one owner of the transmitter, and the watchdog and the stop control stay. The first sending is into a dummy load.
 
 ## Goals for the suite
 
-The maintainer asked on 2026-12-25 that the suite can do 108 things in ten areas. [#227](https://github.com/fathomradio/fathom/issues/227) lists each one with what is there and what is missing. They are apart from the 246 rows above. Built means that it works in tests on Linux, not that it was tried with a radio.
+The maintainer asked on 2026-12-25 that the suite can do everything in ten areas. [#227](https://github.com/fathomradio/fathom/issues/227) is their index, and each area has an issue with its single goals. They are apart from the 246 rows above. Built means that it works in tests on Linux, not that it was tried with a radio.
 
-| Area | Where most of it belongs | Built | Partly | Missing |
+| Area | Tracked in | Built | Partly | Missing |
 | --- | --- | ---: | ---: | ---: |
-| Intelligent station hunting | FathomLogger, FathomCW | 3 | 5 | 2 |
-| Advanced spotting network | FathomLogger | 3 | 4 | 3 |
-| Intelligent automatic scanning | Fathom, FathomLogger, FathomSDR | 3 | 2 | 5 |
-| Advanced waterfall and spectrum | Fathom, FathomCW, FathomDigital | 0 | 5 | 5 |
-| POTA and field operations | FathomLogger | 1 | 8 | 3 |
-| FathomRemote | Fathom, FathomCW, FathomDigital, FathomLogger | 7 | 4 | 3 |
-| Propagation intelligence | FathomLogger | 3 | 4 | 3 |
-| Advanced CW intelligence | FathomCW | 5 | 4 | 1 |
-| Radio and station automation | Fathom | 2 | 6 | 3 |
-| Unified experience | Fathom, every app | 3 | 7 | 1 |
-| **All** | | **30** | **49** | **29** |
+| Intelligent station hunting | [FathomLogger #220](https://github.com/fathomradio/fathomlogger/issues/220) | 3 | 5 | 2 |
+| Advanced spotting network | [FathomLogger #221](https://github.com/fathomradio/fathomlogger/issues/221) | 3 | 4 | 3 |
+| Intelligent automatic scanning | [Fathom #229](https://github.com/fathomradio/fathom/issues/229) | 3 | 2 | 5 |
+| Advanced waterfall and spectrum | [Fathom #230](https://github.com/fathomradio/fathom/issues/230) | 0 | 5 | 5 |
+| POTA and field operations | [FathomLogger #222](https://github.com/fathomradio/fathomlogger/issues/222) | 1 | 8 | 3 |
+| FathomRemote | [Fathom #231](https://github.com/fathomradio/fathom/issues/231) | 7 | 4 | 4 |
+| Propagation intelligence | [FathomLogger #223](https://github.com/fathomradio/fathomlogger/issues/223) | 3 | 4 | 3 |
+| Advanced CW intelligence | [FathomCW #233](https://github.com/fathomradio/fathomcw/issues/233) | 5 | 4 | 1 |
+| Radio and station automation | [Fathom #232](https://github.com/fathomradio/fathom/issues/232) | 2 | 6 | 3 |
+| Unified experience | [Fathom #233](https://github.com/fathomradio/fathom/issues/233) | 3 | 7 | 1 |
+| **All 109** | | **30** | **49** | **30** |
 
-The order is not decided. The contests above come first until it is.
+Contests come first. The order proposed after that is spots and scanning, parks, the waterfall, remote operation and then the rest. It is not decided.
 
 ## Ownership
 
