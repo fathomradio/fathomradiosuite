@@ -5,6 +5,7 @@
  * received here, and a beacon may be off the air.
  */
 
+import { parseLocator } from "./geo.ts"
 import type { MapObservation } from "./stations.ts"
 
 export interface Beacon {
@@ -70,10 +71,13 @@ export function beaconMarks(now: number, band = ""): MapObservation[] {
       layer: "beacons",
       label: beacon.call,
       observedAt: Math.floor(now / BEACON_TURN_MS) * BEACON_TURN_MS,
+      // As a point: the square of a locator this long is too small to see.
+      position: parseLocator(beacon.locator)!.center,
+      precisionKm: 5,
       locator: beacon.locator,
       mode: "CW",
       source: `NCDXF/IARU beacon, ${beacon.place}`,
-      ...(turn ? { frequencyHz: turn.hz, band: turn.band, text: turn.band, rank: 1 } : { style: { hollow: true } }),
+      ...(turn ? { frequencyHz: turn.hz, band: turn.band, text: turn.band, rank: 1, style: { color: "var(--color-amber)" } } : { style: { hollow: true } }),
     }
   })
 }
