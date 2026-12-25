@@ -1,6 +1,6 @@
 # Receive workspace coverage
 
-[Roadmap](roadmap.md) · [Suite checklist](https://github.com/fathomradio/fathom/issues/46) · [Related work](https://github.com/fathomradio/fathomsdr/issues/3)
+[Roadmap](roadmap.md) · [Suite index](https://github.com/fathomradio/fathom/issues/26) · [Related work](https://github.com/fathomradio/fathomsdr/issues/3)
 
 Add input coverage in stage 2, demodulation and scans in stage 3, and routed audio and spectrum in stage 4. FathomSDR stays receive-only, including when a board can transmit. Supervised output belongs to the station owner.
 

@@ -6,7 +6,7 @@
 
 On 2026-12-25.
 
-- **To build:** nothing that does not wait for something below.
+- **To build:** FathomSDR's part of [scanning with further receivers](https://github.com/fathomradio/fathom/issues/229) and of the [waterfall](https://github.com/fathomradio/fathom/issues/230). It only receives. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
 - **On hold:** real receivers through SoapySDR, because the Boost license is not allowed. The other way, `rtl_tcp`, waits for an independent description ([#2](https://github.com/fathomradio/fathomsdr/issues/2)).
 - **Waits for a published description:** C-QUAM AM stereo, and network receivers.
 - **Decided against:** tagged artist and title in RDS (RadioText+).
@@ -44,6 +44,6 @@ Negotiate versioned receive streams with the foundation. Verify sample continuit
 
 ## Release evidence
 
-Track the [receive workspace acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 13 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.
+Track the [receive workspace acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 13 independently reviewable requirements. The [suite index](https://github.com/fathomradio/fathom/issues/26) says where the open work of every app is.
 
 Record the foundation revision, OS, toolchain, fixture provenance, supported device versions and known limitations for each release. Distinguish simulated results from equipment tests. Before packaging, exercise offline startup, missing devices, loss of station services and recovery without automatic control actions. Use the shared installer and signed update policy when available.
