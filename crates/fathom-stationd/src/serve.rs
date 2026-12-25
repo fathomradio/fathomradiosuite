@@ -29,6 +29,7 @@ use crate::arbiter::{Arbiter, AuthError};
 use crate::clock::{self, ClockState};
 use crate::follow::Follow;
 use crate::forward::Forwarder;
+use crate::interlock::Interlocks;
 use crate::journal::Journal;
 use crate::memories::{Memory, Next, Scan, Seen};
 use crate::owner;
@@ -188,6 +189,12 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     if let Some(text) = config.gateway.as_ref().and_then(|g| g.problem()) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, text));
     }
+    if config.passive_rx {
+        config.interlocks.clear();
+    }
+    if let Some(text) = crate::radio::wire_twice(&config) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, text));
+    }
     let server = Server::bind(config.listen)?;
     let addr = server.local_addr()?;
     // Before the radio: an address it cannot have must not touch the rig.
@@ -230,6 +237,8 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
             .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", file.display())))?;
         fathom_rig::rigctld::use_password(*addr, text.lines().next().unwrap_or_default());
     }
+    // Before the radio too: without its interlock it must not be armed.
+    let interlocks = Interlocks::start(&config.interlocks)?;
     let radio = Radio::open(&config)?;
     let reason = radio.reason().to_string();
     let keyed_by = if ptt.is_some() {
@@ -260,6 +269,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 radio: Arc::clone(&radio),
             }) as Box<dyn Ptt>,
         };
+        let ptt = interlocks.guard(ptt, real);
         let ptt = match &radios {
             Some(radios) => radios.guard(ptt, real),
             None => ptt,
@@ -339,6 +349,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 restoring: false,
                 connections: 0,
                 radios,
+                interlocks,
                 follow,
                 decoded_at: None,
                 second,
@@ -445,6 +456,8 @@ struct World {
     connections: u64,
     /// The other radios of this computer, when this one takes part.
     radios: Option<Radios>,
+    /// The wires that must say yes.
+    interlocks: Arc<Interlocks>,
     /// The radio whose dial this one follows.
     follow: Option<Follow>,
     /// When a decoder last read a message, by both clocks.
@@ -1514,6 +1527,7 @@ fn report(clients: &[Client], world: &World) -> StationReport {
             .collect(),
         events: world.journal.newest(now),
         radios: world.radios.as_ref().map(Radios::seen).unwrap_or_default(),
+        interlocks: world.interlocks.report(),
         extras: world
             .extras
             .as_ref()
@@ -1592,9 +1606,11 @@ fn end_lease(clients: &mut [Client], world: &mut World) {
     );
 }
 
-/// Stop transmitting when this radio got in the way of another one.
+/// Stop transmitting when this radio got in the way of another one, or an
+/// interlock ended the key.
 fn make_way(clients: &mut [Client], world: &mut World) {
-    let Some(why) = world.radios.as_ref().and_then(Radios::clash) else {
+    let ended = world.interlocks.take_ended();
+    let Some(why) = ended.or_else(|| world.radios.as_ref().and_then(Radios::clash)) else {
         return;
     };
     let kind = EventKind::RadioInTheWay;

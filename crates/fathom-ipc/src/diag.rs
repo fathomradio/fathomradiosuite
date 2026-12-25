@@ -80,10 +80,11 @@ impl ApiVersion {
     /// [`SuiteEvent::LookupRequest`](crate::SuiteEvent::LookupRequest) and
     /// [`SuiteEvent::LookupAnswer`](crate::SuiteEvent::LookupAnswer). 1.33 adds
     /// [`SuiteEvent::PowerRequest`](crate::SuiteEvent::PowerRequest) and
-    /// [`SuiteEvent::PowerAnswer`](crate::SuiteEvent::PowerAnswer).
+    /// [`SuiteEvent::PowerAnswer`](crate::SuiteEvent::PowerAnswer). 1.34 adds
+    /// [`StationReport::interlocks`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 33,
+        minor: 34,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -376,6 +377,24 @@ pub struct StationReport {
     /// when nothing was read for some seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extras: Option<RadioExtras>,
+    /// The wires that must say yes before the station keys. Absent before
+    /// 1.34 and when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub interlocks: Vec<InterlockReport>,
+}
+
+/// An amplifier, a relay or another computer that is wired to the station
+/// and can keep it from transmitting (station API 1.34).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InterlockReport {
+    /// What the operator calls it.
+    pub name: String,
+    /// It lets the station transmit.
+    pub ready: bool,
+    /// Why not.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub why: String,
 }
 
 /// More of what the radio shows (station API 1.29). It is read only while
@@ -548,7 +567,7 @@ pub enum EventKind {
     TrackingBegan,
     /// It ended.
     TrackingEnded,
-    /// A key was refused or ended because of another radio.
+    /// A key was refused or ended because of another radio or an interlock.
     RadioInTheWay,
     /// The antenna turns because the operator asked.
     AntennaTurns,
@@ -720,8 +739,16 @@ impl StationReport {
             antennas: Vec::new(),
             ..x.clone()
         });
+        let interlocks = self.interlocks.iter().enumerate();
         Self {
             extras,
+            interlocks: interlocks
+                .map(|(n, wire)| InterlockReport {
+                    name: format!("interlock-{}", n + 1),
+                    ready: wire.ready,
+                    why: String::new(),
+                })
+                .collect(),
             radio_reason: self.cat.radio.clone(),
             audio_fault: self.audio_fault.as_ref().map(|_| "(redacted)".into()),
             // The note can name the receiver's device path.
@@ -882,6 +909,11 @@ mod tests {
                 panel: Some("127.0.0.1:7319".parse().unwrap()),
                 ..RadioReport::default()
             }],
+            interlocks: vec![InterlockReport {
+                name: "Barn amplifier".into(),
+                ready: false,
+                why: "Barn amplifier is not ready".into(),
+            }],
             extras: Some(RadioExtras {
                 signal_db: Some(-12),
                 rit_hz: Some(50),
@@ -904,7 +936,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.33");
+        assert_eq!(current.to_string(), "1.34");
     }
 
     #[test]
@@ -935,6 +967,7 @@ mod tests {
         assert_eq!(red.cat, full.cat);
         assert_eq!(red.clients[1].version, "0.2.0");
         assert_eq!(red.audio[0].sample_rate_hz, 48_000);
+        assert_eq!(red.interlocks[0].name, "interlock-1");
         assert_eq!(red.extras.unwrap().signal_db, Some(-12));
     }
 

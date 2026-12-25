@@ -27,3 +27,6 @@ fathom-ipc = { workspace = true }
 fathom-rig = { workspace = true }
 # The gateway's test client also tries the older TLS that must be refused.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+serial2 = { version = "0.2.41", features = ["unix"] }

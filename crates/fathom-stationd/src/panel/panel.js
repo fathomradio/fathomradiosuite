@@ -820,6 +820,15 @@ function setup({ setup: s }) {
   rows($("setup"), [s.name && ["Name", s.name], s.antenna && ["Antenna", s.antenna], s.amplifier && ["Amplifier", s.amplifier]]);
 }
 
+/** The wires that must say yes before the station keys the radio. */
+function interlocks({ interlocks: all = [] }) {
+  $("interlocks-box").hidden = !all.length;
+  rows(
+    $("interlocks"),
+    all.map((wire) => [wire.name, wire.ready ? "Lets the radio transmit" : `Keeps the radio from transmitting: ${wire.why}`]),
+  );
+}
+
 const HEALTH = { uploads: "log uploads", shared_log: "shared log", backup: "backup" };
 /** A backup older than this is worth a look. */
 const OLD_BACKUP_MS = 7 * 86_400_000;
@@ -954,7 +963,7 @@ async function refresh() {
     correction(correct, report);
     beside(more);
     void place();
-    [tracking, pointing, radios, stations, radio, extras, second, transmit, rotator, decoders, forwards, events, setup, audio, clock, health, apps].forEach((show) => show(report));
+    [tracking, pointing, radios, stations, radio, extras, second, transmit, rotator, decoders, forwards, events, setup, interlocks, audio, clock, health, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;
     $("panel").hidden = false;
     if (age_ms > OLD_MS) say("The station has stopped updating. These values are old.", true);

@@ -26,6 +26,7 @@ pub mod datamode;
 pub mod extras;
 mod follow;
 mod forward;
+pub mod interlock;
 mod journal;
 pub mod memories;
 pub mod owner;
@@ -118,6 +119,8 @@ pub struct Config {
     /// Take part in the radios of this computer, which do not transmit at the
     /// same time unless the operator allows it. `None` knows no other radio.
     pub radios: Option<RadiosConfig>,
+    /// Wires that must say yes before every key. Read only by an armed station.
+    pub interlocks: Vec<interlock::InterlockConfig>,
     /// The saved setups that the panel can start stations from.
     pub setups: Option<std::path::PathBuf>,
     /// Lets the panel choose another radio, which starts the station again.
@@ -190,6 +193,7 @@ impl Default for Config {
             second_vfo: String::new(),
             gateway: None,
             radios: None,
+            interlocks: Vec::new(),
             setups: None,
             restart: None,
             identity: None,

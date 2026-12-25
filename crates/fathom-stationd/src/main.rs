@@ -17,6 +17,7 @@ use fathom_rig::{Backend, RigOptions, RigctldConfig};
 use fathom_stationd::connect::Restart;
 use fathom_stationd::correct;
 use fathom_stationd::extras::sockets;
+use fathom_stationd::interlock::{End, Input, InterlockConfig, Wire};
 use fathom_stationd::radios::{change_radio, is_name, list_radios, RadiosChange};
 use fathom_stationd::{
     setups, start, ClockConfig, Config, ForwardTo, RadiosConfig, RotatorConfig, Running,
@@ -593,6 +594,14 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             "--gateway-controls" => {
                 gateway_controls = Some(parse_addr(&value(&args, &mut index, arg)?)?);
             }
+            "--interlock" => {
+                let text = value(&args, &mut index, arg)?;
+                config.interlocks.push(contact(&text)?);
+            }
+            "--other-computer" => {
+                let text = value(&args, &mut index, arg)?;
+                config.interlocks.push(other_computer(&text)?);
+            }
             "--radio" => radio = Some(radio_name(&args, &mut index, arg)?),
             "--radios-dir" => radios_dir = Some(value(&args, &mut index, arg)?.into()),
             "--shares" => shares.push(radio_name(&args, &mut index, arg)?),
@@ -873,6 +882,48 @@ fn label(args: &[String], index: &mut usize, flag: &str) -> Result<String, Strin
     Ok(text.into())
 }
 
+/// `Amplifier=CTS:/dev/ttyUSB1`, or without the name.
+fn contact(text: &str) -> Result<InterlockConfig, String> {
+    let (name, rest) = wire_name(text, "The interlock")?;
+    let (line, port) = rest.split_once(':').unwrap_or_default();
+    let input = match line.trim().to_ascii_uppercase().as_str() {
+        "CTS" => Input::Cts,
+        "DSR" => Input::Dsr,
+        "DCD" => Input::Dcd,
+        _ => return Err("--interlock is CTS:PORT, DSR:PORT or DCD:PORT, or NAME=CTS:PORT".into()),
+    };
+    wire(name, End::Contact(input), port)
+}
+
+/// `Laptop=/dev/ttyUSB1`, or without the name.
+fn other_computer(text: &str) -> Result<InterlockConfig, String> {
+    let (name, port) = wire_name(text, "The other computer")?;
+    wire(name, End::OtherComputer, port)
+}
+
+fn wire(name: String, end: End, port: &str) -> Result<InterlockConfig, String> {
+    let port = port.trim();
+    if port.is_empty() {
+        return Err(format!("{name} needs a serial port"));
+    }
+    Ok(InterlockConfig {
+        name,
+        end,
+        wire: Wire::Serial(port.into()),
+    })
+}
+
+/// What the operator calls a wire, and the rest.
+fn wire_name<'a>(text: &'a str, usual: &str) -> Result<(String, &'a str), String> {
+    match text.split_once('=') {
+        None => Ok((usual.into(), text)),
+        Some((name, rest)) if is_name(name.trim()) => Ok((name.trim().into(), rest)),
+        Some(_) => {
+            Err("the name of an interlock is 1 to 32 letters, digits, spaces, - _ or .".into())
+        }
+    }
+}
+
 /// The name of a radio, or of something that radios share.
 fn radio_name(args: &[String], index: &mut usize, flag: &str) -> Result<String, String> {
     let name = value(args, index, flag)?;
@@ -1005,6 +1056,12 @@ PTT is not sent, and the rigctl t command is not sent.
   gateway-link         First argument. Print the link to those controls
   nearby ADDRESS       First argument. List the gateways that answer on the
                        network of this computer's ADDRESS
+  --interlock WIRE     Key only while a line of a serial port is up, such as
+                       Amplifier=CTS:/dev/ttyUSB1. Also DSR: or DCD:. Repeat
+                       it for more. Used only with --arm-tx
+  --other-computer P   Take turns with the station of another computer, over a
+                       null modem cable at serial port P, or NAME=P. Both
+                       stations need it. Used only with --arm-tx
   --radio NAME         Take part in the radios of this computer under this
                        name. Each radio has a station of its own, with its own
                        --listen address. Only one transmits at a time. A
@@ -1049,6 +1106,35 @@ mod tests {
     use super::*;
     fn args(text: &str) -> Result<Config, String> {
         parse(text.split_whitespace().map(String::from))?.ok_or("unexpected help".into())
+    }
+
+    #[test]
+    fn interlocks_name_a_line_and_a_port() {
+        let wires = |text: &str| {
+            args(text).map(|config| {
+                let all = config.interlocks.into_iter();
+                all.map(|i| (i.name, i.end)).collect::<Vec<_>>()
+            })
+        };
+        let all = "--interlock Amplifier=cts:/dev/x --interlock DCD:/dev/y --other-computer Laptop=COM3 --other-computer /dev/z";
+        assert_eq!(
+            wires(all).unwrap(),
+            [
+                ("Amplifier".into(), End::Contact(Input::Cts)),
+                ("The interlock".into(), End::Contact(Input::Dcd)),
+                ("Laptop".into(), End::OtherComputer),
+                ("The other computer".into(), End::OtherComputer),
+            ]
+        );
+        for wrong in [
+            "--interlock /dev/x",
+            "--interlock RI:/dev/x",
+            "--interlock CTS:",
+            "--interlock =CTS:/dev/x",
+            "--other-computer Laptop=",
+        ] {
+            assert!(wires(wrong).is_err(), "{wrong}");
+        }
     }
 
     #[test]

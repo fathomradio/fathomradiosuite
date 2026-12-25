@@ -18,6 +18,7 @@ use fathom_rig::{
 
 use crate::datamode::DataMode;
 use crate::extras::Extras;
+use crate::interlock::Wire;
 use crate::second::Second;
 use crate::uplink::Uplink;
 use crate::Config;
@@ -680,7 +681,39 @@ pub(crate) fn uses(config: &Config) -> Vec<String> {
     if let Some(rotator) = &config.rotator {
         uses.push(Some(format!("the rotator at {}", rotator.addr)));
     }
+    if !config.passive_rx {
+        for wire in &config.interlocks {
+            if let Wire::Serial(path) = &wire.wire {
+                uses.push(device(&path.to_string_lossy()));
+            }
+        }
+    }
     uses.into_iter().flatten().collect()
+}
+
+/// A wire of the interlocks that is also used for something else.
+pub(crate) fn wire_twice(config: &Config) -> Option<String> {
+    let real =
+        |path: &std::path::Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let gps = match &config.clock {
+        crate::ClockConfig::Gps { device, .. } => Some(real(device.as_ref())),
+        _ => None,
+    };
+    let uses = uses(config);
+    config.interlocks.iter().find_map(|wire| {
+        let Wire::Serial(path) = &wire.wire else {
+            return None;
+        };
+        let path = real(path);
+        let port = format!("the port {}", path.display());
+        let times = uses.iter().filter(|u| **u == port).count();
+        (times > 1 || gps.as_ref() == Some(&path)).then(|| {
+            format!(
+                "{port} has other work, so {} needs one of its own",
+                wire.name
+            )
+        })
+    })
 }
 
 /// [`Ptt`] adapter over the station radio. Used only when transmit is armed.

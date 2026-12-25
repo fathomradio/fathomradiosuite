@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.33`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.34`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -47,8 +47,9 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.31 | `broadcast` in the clock report; see [Time heard by radio](#time-heard-by-radio) |
 | 1.32 | `lookup_request` and `lookup_answer`; see [Lookups](#lookups) |
 | 1.33 | `power_request` and `power_answer`; see [Transmit power](#transmit-power) |
+| 1.34 | `interlocks` in the diagnostics report; see [Interlocks](#interlocks) |
 
-When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, and with 1.29 `extras: None`. With 1.31, a `ClockReport` needs `broadcast: None`.
+When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.31, a `ClockReport` needs `broadcast: None`.
 
 ## Event identity
 
@@ -598,9 +599,28 @@ The same goes for a radio whose file cannot be read. When the folder cannot be w
 
 A station does not start under a name that is in use, or with a radio control address, serial port or rotator that the station of another radio uses. `--rigctld-port N` gives a second `--manage-rigctld` its own port.
 
-**What this cannot do.** It knows of keys that apps ask a station for on this computer, by this user. A microphone, a foot switch, a straight key, a program that keys by itself and a station on another computer go past it. It does not see a split that was set on the radio itself. Two transmitters near each other can damage a receiver or an amplifier: use a hardware interlock and band filters as well.
+**What this cannot do.** It knows of keys that apps ask a station for on this computer, by this user. A microphone, a foot switch, a straight key, a program that keys by itself and a station on another computer without [a cable to this one](#interlocks) go past it. It does not see a split that was set on the radio itself. Two transmitters near each other can damage a receiver or an amplifier: use a hardware interlock and band filters as well.
 
 From 1.25 the diagnostics report has `radios`, one for each: `name`, `this` for the radio of the station that reports, `state` (`off`, `quiet`, `receives`, `transmits` or `unsure`), the dial and mode, `armed`, `together`, `shares`, `follows`, `paused` with the reason, `decoders`, `decoded_ms`, and the loopback addresses `station` and `panel`. The report for support leaves out names and addresses. The files are in `radios` in the user's Fathom data folder, or in `--radios-dir DIR`; another program should read the report and not the files.
+
+## Interlocks
+
+A station with `--arm-tx` can be wired to things that must say yes before it keys. Each wire is a serial port, such as a USB adapter, with nothing else on it. The control lines are used and no data is sent.
+
+```
+fathom-stationd --rigctld 127.0.0.1:4532 --arm-tx --panel --interlock Amplifier=CTS:/dev/ttyUSB1
+fathom-stationd --rigctld 127.0.0.1:4532 --arm-tx --panel --other-computer Laptop=/dev/ttyUSB1
+```
+
+**A contact.** `--interlock` names an input line, `CTS`, `DSR` or `DCD`. The amplifier, antenna switch or relay raises it while it is ready. For a bare contact the station holds RTS up beside CTS, and DTR up beside DSR and DCD, so the contact goes between the two. The station looks before every key and ten times a second during one. When the line drops it unkeys, the turn of the app ends, and nothing is sent again by itself.
+
+**Another computer.** Two stations that share an antenna or an amplifier are joined by a null modem cable, which crosses RTS and CTS. Give both `--other-computer`. Only one transmits at a time, on any band. Each holds its line up only while its radio does not transmit, and it raises the line only after the radio accepted an unkey. To key, a station takes its line down, waits 60 ms and looks at the other one again, so every key starts that much later. When both ask in the same instant, both may be refused: try again. The two need no network.
+
+**No answer means no.** A cable that was pulled, a computer that is off, a station that ended or receives only and a port that cannot be read all keep the radio from being keyed. Start the station without the option to work alone. After an adapter was pulled, start the station again.
+
+**What this cannot do.** It takes up to a fifth of a second to unkey, so it does not replace the protection inside an amplifier. It does not notice a contact that is stuck closed. A foot switch or a program that keys by itself goes past it. Some adapters hold their lines when a program ends or the computer crashes: end the station once with a meter on the line, or look at the other panel, before you rely on it. Try it with a dummy load first.
+
+The app hears a `fault` that says what is in the way, and the panel lists every wire. From 1.34 the diagnostics report has `interlocks`, each with `name`, `ready` and, when it is not, `why`. The report for support leaves out the names. Setups can hold both options.
 
 ## The second dial
 

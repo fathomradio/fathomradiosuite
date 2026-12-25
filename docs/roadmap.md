@@ -6,7 +6,7 @@ Work is sorted by area, and areas can move at the same time. Close an issue only
 
 ## Where things stand
 
-On 2026-12-24.
+On 2026-12-25.
 
 | Area | State |
 | --- | --- |
@@ -14,8 +14,8 @@ On 2026-12-24.
 | Logging on several computers | Built. A test with two laptops is left: [#7](https://github.com/fathomradio/fathom/issues/7) |
 | Map | Built. Real traffic is left, and layers that wait for public domain data: [#27](https://github.com/fathomradio/fathom/issues/27) |
 | Station, workspace and radio control | Built, waits for checks: [#46](https://github.com/fathomradio/fathom/issues/46) |
-| Field use and recovery | To build: recovery media. Band conditions wait for a public domain source: [#13](https://github.com/fathomradio/fathom/issues/13) |
-| Voice, contests, several transmitters | To build: hardware interlocks and radios on several computers: [#14](https://github.com/fathomradio/fathom/issues/14) |
+| Field use and recovery | Built. Band conditions wait for a public domain source: [#13](https://github.com/fathomradio/fathom/issues/13) |
+| Voice, contests, several transmitters | Built, waits for a check with real radios: [#7](https://github.com/fathomradio/fathom/issues/7) |
 | Remote access and releases | Windows and macOS packages, signing and self-installing updates wait for certificates and keys: [#15](https://github.com/fathomradio/fathom/issues/15) |
 | Checks with equipment | [#7](https://github.com/fathomradio/fathom/issues/7) |
 
@@ -26,11 +26,11 @@ The seven checklists have 246 rows:
 | [Map](map-coverage.md) | 11 | 12 | 0 | 7 | 0 |
 | [Station](station-coverage.md) | 1 | 34 | 0 | 16 | 0 |
 | [Logger](https://github.com/fathomradio/fathomlogger/blob/main/docs/operating-coverage.md) | 21 | 46 | 0 | 1 | 1 |
-| [Digital](https://github.com/fathomradio/fathomdigital/blob/main/docs/operating-coverage.md) | 2 | 38 | 5 | 9 | 2 |
+| [Digital](https://github.com/fathomradio/fathomdigital/blob/main/docs/operating-coverage.md) | 2 | 42 | 1 | 9 | 2 |
 | [CW](https://github.com/fathomradio/fathomcw/blob/main/docs/operating-coverage.md) | 1 | 3 | 1 | 0 | 0 |
-| [SDR](https://github.com/fathomradio/fathomsdr/blob/main/docs/operating-coverage.md) | 0 | 6 | 1 | 6 | 0 |
+| [SDR](https://github.com/fathomradio/fathomsdr/blob/main/docs/operating-coverage.md) | 0 | 7 | 0 | 6 | 0 |
 | [Satellite](https://github.com/fathomradio/fathomsatellite/blob/main/docs/operating-coverage.md) | 15 | 7 | 0 | 0 | 0 |
-| **All** | **51** | **146** | **7** | **39** | **3** |
+| **All** | **51** | **151** | **2** | **39** | **3** |
 
 Each checklist starts with the rows of each state and what they need.
 
@@ -187,7 +187,7 @@ Expose field readiness, GPS health and disconnected station status.
 - Provide live totals, duplicate and band warnings, propagation and band conditions with source age, offline spotting queues with expiry, and per-device replication health.
 - Run a disconnected activation and restore an encrypted backup on a spare laptop. Require device accounting, integrity checks, operator attribution and a validated club ADIF manifest before verified closeout.
 
-Done in FathomLogger: a check of what this computer has and lacks before a trip (fathomlogger#149), and public spots that wait for a cluster and are sent only by a press (fathomlogger#150). The map shows grids, sky, rings and kept views without a network (fathomlogger#150). The station can tell the apps its grid square from a GPS receiver (`--gps-grid`, API 1.18). Open: propagation and band conditions, which need a data source, and recovery media.
+Done in FathomLogger: a check of what this computer has and lacks before a trip (fathomlogger#149), and public spots that wait for a cluster and are sent only by a press (fathomlogger#150). The map shows grids, sky, rings and kept views without a network (fathomlogger#150). The station can tell the apps its grid square from a GPS receiver (`--gps-grid`, API 1.18). FathomLogger makes a recovery stick for a spare computer, checks it and reads it in (fathomlogger#210). Open: propagation and band conditions, which need a data source.
 
 Before departure, download maps and catalogs and test the spare machine. In the field, join by QR and show per-operator totals, park-to-park contacts and outstanding devices. At teardown, flag missing logs, validate club and operator calls, and show the backup location. Allow partial recovery exports even when verification fails.
 
@@ -198,7 +198,7 @@ Before departure, download maps and catalogs and test the spare machine. In the 
 Arbitrate transmit resources and route audio, antenna, amplifier and rotator requests.
 
 - FathomVoice in Logger provides operator voice profiles, recorded exchanges, footswitch and keyboard or Stream Deck control, monitoring and contest macros. Make recording and local transcription optional with consent and retention controls.
-- Model independent radios, band occupancy, SO2R, shared antennas, amplifiers, rotators and hardware interlocks. Require explicit local authorization and fail closed on stale ownership. Built for one computer in [several radios](station-api.md#several-radios): turns, bands, shared antennas and amplifiers, and a lost station that blocks the others. Hardware interlocks and several computers are open.
+- Model independent radios, band occupancy, SO2R, shared antennas, amplifiers, rotators and hardware interlocks. Require explicit local authorization and fail closed on stale ownership. Built for one computer in [several radios](station-api.md#several-radios): turns, bands, shared antennas and amplifiers, and a lost station that blocks the others. Built as well: [interlocks](station-api.md#interlocks) on the control lines of a serial port, and two computers that take turns over a null modem cable.
 - Use simulated loads to test conflicting requests, stuck input, app crash and lease expiry. Verify each independent transmit path and physical interlock before field use.
 
 The station owner executes authorized SSB playback and handles the local stop control. Logger associates optional recordings with the correct QSO and keeps speech recognition local. Test simultaneous voice, CW and digital requests against a shared antenna.
