@@ -556,8 +556,10 @@ mod tests {
                 let mut sink = sink.lock().unwrap();
                 sink.extend(
                     bytes
-                        .chunks_exact(4)
-                        .map(|b| f32::from_le_bytes(b.try_into().unwrap())),
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|b| f32::from_le_bytes(*b)),
                 );
             }
             Ok(())
@@ -617,7 +619,9 @@ mod tests {
         if width == 2 {
             let q_rms = power(1).sqrt();
             let iq: f64 = tail
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|frame| frame[0] as f64 * frame[1] as f64)
                 .sum::<f64>()
                 / rate as f64;

@@ -85,7 +85,8 @@ fn both_keep_their_own_line_while_they_are_received() {
 /// What is left of a station that keys, drifts or fades oddly is not another.
 #[test]
 fn one_station_stays_one() {
-    let faults: [(&str, fn(&mut Station)); 8] = [
+    type Fault = (&'static str, fn(&mut Station));
+    let faults: [Fault; 8] = [
         ("plain", |_| {}),
         ("hard", |s| s.hard = true),
         ("clicks", |s| s.clicks = true),

@@ -348,7 +348,10 @@ mod tests {
         )
         .unwrap();
         let args = rig.load().config.args().unwrap().join(" ");
-        assert!(args.contains("dtr_state=OFF") && args.contains("rts_state=ON"), "{args}");
+        assert!(
+            args.contains("dtr_state=OFF") && args.contains("rts_state=ON"),
+            "{args}"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

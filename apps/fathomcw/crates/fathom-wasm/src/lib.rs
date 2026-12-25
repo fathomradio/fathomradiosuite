@@ -74,7 +74,7 @@ impl PreparedAudio {
         let i: Vec<f32> = self.samples.iter().step_by(2).copied().collect();
         let q: Vec<f32> = self.samples.iter().skip(1).step_by(2).copied().collect();
         let (fixed, _) = fathom_core::balance_recording(&i, &q, self.sample_rate);
-        for (pair, q) in self.samples.chunks_exact_mut(2).zip(fixed) {
+        for (pair, q) in self.samples.as_chunks_mut::<2>().0.iter_mut().zip(fixed) {
             pair[1] = q;
         }
     }
