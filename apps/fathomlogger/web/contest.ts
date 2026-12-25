@@ -37,6 +37,7 @@ export function wholeDefinition(d: Partial<ContestDefinition> & { id: string }):
     placePoints: null, bandPoints: [], bands: [], modes: [], notModes: [], threeModes: false, dates: [], onTime: [], ...d,
     multipliers: (d.multipliers ?? []).map((m) => ({ ...m, per: m.per ?? "contest" })),
     bandChanges: d.bandChanges ?? [],
+    serialPerBand: d.serialPerBand ?? [],
     parts: (d.parts ?? []).map((p) => ({ ...p, letters: p.letters ?? "", also: p.also ?? [] })),
     power: (d.power ?? []).map((c) => ({ ...c, most: c.most ?? 1 })),
     objectives: (d.objectives ?? []).map((c) => ({ ...c, most: c.most ?? 1 })),
@@ -81,6 +82,12 @@ export function exchangeToSend(typed: string, setup: ContestSetup | null, nextSe
   return setup.sentExchange.replace("#", String(nextSerial ?? 1).padStart(3, "0"))
 }
 
+/** The next serial number on `band`, from the log's one sequence or the band's own. */
+export function serialOn(view: Pick<ContestView, "nextSerial" | "nextSerials"> | null, band: string | null | undefined): number | null {
+  if (view?.nextSerials) return band ? view.nextSerials[band.toUpperCase()] ?? 1 : null
+  return view?.nextSerial ?? null
+}
+
 /** `UTC` day or day and time as the logbook takes it, or null when unreadable. */
 function moment(raw: string): string | null {
   const m = /^(\d{4})-?(\d{2})-?(\d{2})(?:[T ](\d{2}):?(\d{2}))?$/.exec(raw)
@@ -110,9 +117,11 @@ export function definitionNote(d: ContestDefinition): string {
   return [d.name ?? d.id, points, mults, dupe, d.rover ? "rover" : null].filter(Boolean).join(" · ")
 }
 
-/** The limits that bind an entry in `category`, worded: `10 min on a band before changing · 8 band changes an hour`. */
-export function bandLimitNote(d: ContestDefinition, category: string | null | undefined): string | null {
-  const binds = (l: BandChangeLimit) => !l.categories.length || (!!category && l.categories.some((c) => c.trim().toUpperCase() === category.trim().toUpperCase()))
+/** The limits that bind an entry in `category` with so many `transmitters`, worded: `10 min on a band before changing · 8 band changes an hour`. */
+export function bandLimitNote(d: ContestDefinition, category: string | null | undefined, transmitters?: string | null): string | null {
+  const names = (list: string[] | undefined, value: string | null | undefined) =>
+    !list?.length || (!!value && list.some((c) => c.trim().toUpperCase() === value.trim().toUpperCase()))
+  const binds = (l: BandChangeLimit) => names(l.categories, category) && names(l.transmitters, transmitters)
   const words = (d.bandChanges ?? [])
     .filter(binds)
     .flatMap((l) => [
@@ -147,7 +156,9 @@ export function readContest(store: Store): ContestSetup | null {
       bonuses: Object.fromEntries(Object.entries(c?.bonuses ?? {}).filter(([, n]) => Number.isInteger(n) && n > 0)),
     }
     const text = (v: unknown) => (typeof v === "string" ? v : null)
-    return { id: saved.id, points, multiplier, since: text(saved.since), offMinutes, definition, category, until: text(saved.until), claims, sentExchange: text(saved.sentExchange) ?? "" }
+    return { id: saved.id, points, multiplier, since: text(saved.since), offMinutes, definition, category, until: text(saved.until), claims, sentExchange: text(saved.sentExchange) ?? "",
+      transmitters: text(saved.transmitters), transmitter: saved.transmitter === 0 || saved.transmitter === 1 ? saved.transmitter : null,
+      goal: Number.isInteger(saved.goal) && saved.goal! > 0 ? saved.goal! : null }
   } catch {
     return null
   }
@@ -173,6 +184,7 @@ export function setupFrom(form: {
   until?: string
   claims?: Claims
   sentExchange?: string
+  goal?: string
 }): ContestSetup | string {
   const id = form.id.trim().toUpperCase()
   if (!id) return "Name the contest, such as ARRL-SS-CW"
@@ -186,8 +198,11 @@ export function setupFrom(form: {
   const offMinutes = off ? Number(off) : null
   if (offMinutes !== null && !(Number.isInteger(offMinutes) && offMinutes > 0))
     return `The shortest off period must be whole minutes, not ${off}`
+  const aim = (form.goal ?? "").trim()
+  const goal = aim ? Number(aim) : null
+  if (goal !== null && !(Number.isInteger(goal) && goal > 0)) return `The goal must be a whole number of contacts, not ${aim}`
   return {
-    id, points, multiplier: form.multiplier, since: since || null, offMinutes, definition: form.definition ?? null,
+    goal, id, points, multiplier: form.multiplier, since: since || null, offMinutes, definition: form.definition ?? null,
     until: until || null, claims: form.claims ?? NO_CLAIMS, sentExchange: (form.sentExchange ?? "").trim().toUpperCase().replace(/\s+/g, " "),
   }
 }
@@ -201,6 +216,28 @@ export function scoreLine(id: string, v: Omit<ContestView, "rates">, multiplies:
   const score = !factors.length && !bonus ? `${v.total} pts` : `${v.points} pts${factors.map((f) => ` × ${f}`).join("")}${bonus} = ${v.total}`
   const aside = [v.notCounted ? `${v.notCounted} not counted` : null, v.unplaced ? `${v.unplaced} with no points yet` : null].filter(Boolean)
   return [id, `${contacts}${dupes}`, score, ...aside].join(" · ")
+}
+
+/**
+ * What the goal and the next multiplier ask for: `needs 42 an hour for 500 ·
+ * a new multiplier is worth 3.4 contacts`. A new multiplier adds the points
+ * so far, and a contact adds its points times the multipliers.
+ */
+export function planLine(setup: ContestSetup, v: Pick<ContestView, "qsos" | "multipliers">, now: number): string | null {
+  const parts: string[] = []
+  if (setup.goal) {
+    const left = setup.goal - v.qsos
+    const at = (raw: string) => Date.parse(raw.includes("T") ? `${raw}Z` : `${raw.replace(/^(\d{4})-?(\d{2})-?(\d{2})$/, "$1-$2-$3")}T00:00Z`)
+    const end = setup.until ? at(setup.until) : NaN
+    const start = setup.since ? at(setup.since) : now
+    const hours = (end - Math.max(now, start)) / 3_600_000
+    if (left <= 0) parts.push(`goal of ${setup.goal} reached`)
+    else if (hours > 0) parts.push(`needs ${Math.ceil(left / Math.max(hours, 1 / 60))} an hour for ${setup.goal}`)
+    else parts.push(`${left} short of ${setup.goal}`)
+  }
+  if (multiplied(setup) && v.multipliers > 0 && v.qsos > 0)
+    parts.push(`a new multiplier is worth ${(v.qsos / v.multipliers).toFixed(1)} contacts`)
+  return parts.length ? parts.join(" · ") : null
 }
 
 /** What logging the line would add, before Enter: `+2 pts, new multiplier`. */

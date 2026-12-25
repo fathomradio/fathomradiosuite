@@ -143,7 +143,7 @@ import { readUnassisted, turnUnassisted, type Unassisted, unassistedLine } from 
 import { askedOf, inContest, slotKey, type SpotStanding } from "./contest-spots.ts"
 import { closing, type ContestMode, CqRun, keysOf, nextStep, PAUSE, SAME_SPOT_HZ, stepWords } from "./contest-mode.ts"
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, seatLabel, shiftTimes, type OperatorTotal, type ParkedDraft } from "./operator.ts"
-import { exchangeToSend, nextRunning, NO_CLAIMS, bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
+import { exchangeToSend, planLine, serialOn, nextRunning, NO_CLAIMS, bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { AlertsPanel } from "./AlertsPanel.tsx"
 import { outputsChanged } from "./speech.ts"
 import { phoneLines, alertText, choiceFor, hushAlerts, markFor, muteSounds, newAlerts, playAlert, playLogged, playOn, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
@@ -756,7 +756,7 @@ export function App({ backend }: { backend: Backend }) {
 
   const suggested = expectedExchange(aids.history, contest)
 
-  const sending = exchangeToSend(line.exchangeSent, contest, score?.nextSerial)
+  const sending = exchangeToSend(line.exchangeSent, contest, serialOn(score, bandOf(line.freqHz) ?? line.band))
 
   /** Asked once whether spots may show again, which ends an unassisted entry. */
   const [showAgain, setShowAgain] = useState(false)
@@ -2468,6 +2468,7 @@ export function App({ backend }: { backend: Backend }) {
             <p className="mt-1 font-mono text-xs text-muted" aria-label="Contest score">
               {score ? scoreLine(contest.id, score, multiplied(contest)) : `${contest.id} · counting…`}
               {score ? <span className="ml-3">{rateLine(score.rates, score.onLimit)}</span> : null}
+              {score && planLine(contest, score, Date.now()) && <span className="ml-3">{planLine(contest, score, Date.now())}</span>}
               <label className="ml-3 inline-flex items-center gap-1 font-sans" title="Hide spots in every app, and calls copied from CW. Many contests count both as assistance">
                 <input type="checkbox" checked={alone} onChange={(e) => turnAlone(e.target.checked)} />
                 Unassisted
@@ -3465,6 +3466,7 @@ function ContestPanel({
     until: contest?.until ?? "",
     claims: contest?.claims ?? NO_CLAIMS,
     sentExchange: contest?.sentExchange ?? "",
+    goal: contest?.goal ? String(contest.goal) : "",
   })
   const [builtins, setBuiltins] = useState<ContestDefinition[]>([])
   useEffect(() => {
@@ -3493,7 +3495,12 @@ function ContestPanel({
   const [header, setHeader] = useState<CabrilloHeader>(readCabrillo)
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
   const label = "flex flex-col gap-1 text-xs text-muted"
-  const setMore = (tag: string, value: string) => setHeader({ ...header, more: { ...header.more, [tag]: value } })
+  const setMore = (tag: string, value: string) => {
+    setHeader({ ...header, more: { ...header.more, [tag]: value } })
+    // The number of transmitters picks limits and how serial numbers count.
+    if (tag === "CATEGORY-TRANSMITTER" && contest) onRun({ ...contest, transmitters: value || null })
+  }
+  const limits = form.definition && bandLimitNote(form.definition, header.categoryOperator, header.more?.["CATEGORY-TRANSMITTER"])
   const pick = (name: Exclude<keyof CabrilloHeader, "more">, text: string, options: string[]) => (
     <label className={label}>
       {text}
@@ -3522,7 +3529,7 @@ function ContestPanel({
           e.preventDefault()
           const setup = setupFrom(form)
           if (typeof setup === "string") setSaid({ ok: false, text: setup })
-          else onRun({ ...setup, category: header.categoryOperator })
+          else onRun({ ...setup, category: header.categoryOperator, transmitters: header.more?.["CATEGORY-TRANSMITTER"] || null, transmitter: contest?.transmitter ?? null })
         }}
       >
         <label className={cn(label, "col-span-2")}>
@@ -3603,6 +3610,10 @@ function ContestPanel({
             onChange={(e) => setForm({ ...form, offMinutes: e.target.value })}
           />
         </label>
+        <label className={label}>
+          Goal, contacts by the end
+          <input name="contest-goal" inputMode="numeric" className={FIELD} placeholder="none" value={form.goal} onChange={(e) => setForm({ ...form, goal: e.target.value })} />
+        </label>
         {form.definition && <ClaimFields definition={form.definition} claims={form.claims} onClaims={(claims) => setForm({ ...form, claims })} />}
         <div className="col-span-2 flex flex-wrap items-center gap-2 text-xs">
           {form.definition ? (
@@ -3610,7 +3621,7 @@ function ContestPanel({
               <span aria-label="Contest definition" className="font-mono text-muted">
                 {definitionNote(form.definition)}
                 {form.definition.rules && ` · ${form.definition.rules}`}
-                {bandLimitNote(form.definition, header.categoryOperator) && ` · ${header.categoryOperator}: ${bandLimitNote(form.definition, header.categoryOperator)}`}
+                {limits && ` · ${header.categoryOperator}: ${limits}`}
               </span>
               <Button type="button" size="sm" variant="outline" onClick={() => setForm({ ...form, definition: null })}>
                 Clear definition
@@ -3644,6 +3655,29 @@ function ContestPanel({
         received exchange when the contact has none. A DXCC multiplier uses the entity in the record, or the one
         your country file gives for the call.
       </p>
+      {contest && score && (score.byBand?.length ?? 0) > 0 && (
+        <section aria-label="Score by band" className="flex flex-col gap-2 border-t border-line pt-3">
+          <h3 className="text-sm font-medium">Score by band</h3>
+          <table className="w-full font-mono text-xs">
+            <thead className="text-left text-muted">
+              <tr>
+                <th scope="col" className="font-medium">Band</th>
+                {["Contacts", "Points", "Multipliers"].map((t) => <th key={t} scope="col" className="text-right font-medium">{t}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {score.byBand!.map((b) => (
+                <tr key={b.band}>
+                  <td>{b.band ? b.band.toLowerCase() : "no band"}</td>
+                  <td className="text-right">{b.qsos}</td>
+                  <td className="text-right">{b.points}</td>
+                  <td className="text-right">{b.multipliers}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
       {contest && score && score.rates.byHour.length > 0 && (
         <section aria-label="Rate by hour" className="flex flex-col gap-2 border-t border-line pt-3">
           <h3 className="text-sm font-medium">Rate</h3>
@@ -3679,6 +3713,21 @@ function ContestPanel({
             {pick("categoryBand", "Band", CATEGORY_BANDS)}
             {pick("categoryPower", "Power", CATEGORY_POWERS)}
           </div>
+          {header.categoryOperator === "MULTI-OP" && (
+            <label className={label}>
+              This computer logs for transmitter
+              <select
+                name="contest-transmitter"
+                className={FIELD}
+                value={contest.transmitter ?? ""}
+                onChange={(e) => onRun({ ...contest, transmitter: e.target.value === "" ? null : e.target.value === "1" ? 1 : 0 })}
+              >
+                <option value="">Not numbered</option>
+                <option value="0">0, the first or the run station</option>
+                <option value="1">1, the second or the multiplier station</option>
+              </select>
+            </label>
+          )}
           {header.categoryOperator === "MULTI-OP" && (
             <label className={label}>
               Operators, space separated

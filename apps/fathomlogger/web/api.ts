@@ -66,7 +66,7 @@ export type ContestCheck = {
 }
 
 /** A band-change limit for some Cabrillo CATEGORY-OPERATOR values, or for all when `categories` is empty. */
-export type BandChangeLimit = { categories: string[]; perHour: number | null; minutesOnBand: number | null }
+export type BandChangeLimit = { categories: string[]; /** CATEGORY-TRANSMITTER values. Empty binds any number. */ transmitters?: string[]; perHour: number | null; minutesOnBand: number | null }
 
 /** In a contest, `dupe` is the contest's: the same call, band and mode anywhere in the session. */
 export type Check = { band: string | null; dupe: Row | null; problems: Problem[]; ready: boolean; contest: ContestCheck | null }
@@ -101,6 +101,8 @@ export type ContestDefinition = {
   rover: boolean
   offMinutes: number | null
   bandChanges: BandChangeLimit[]
+  /** CATEGORY-TRANSMITTER values whose serial numbers count up on each band by itself. */
+  serialPerBand?: string[]
   /** Which running of the sponsor's rules this follows. */
   rules: string | null
   /** The parts of the exchange, for checking a typed one. */
@@ -136,8 +138,14 @@ export type ContestSetup = {
   definition?: ContestDefinition | null
   /** The entry's Cabrillo CATEGORY-OPERATOR, which picks the definition's band-change limits. */
   category?: string | null
+  /** The entry's Cabrillo CATEGORY-TRANSMITTER, which picks limits and how serial numbers count. */
+  transmitters?: string | null
+  /** Which of the entry's two transmitters this computer logs for. */
+  transmitter?: 0 | 1 | null
   until?: string | null
   claims?: Claims
+  /** The contacts to reach by the end. */
+  goal?: number | null
   /** The exchange sent with every contact. `#` stands for the next serial number. */
   sentExchange?: string
 }
@@ -164,6 +172,9 @@ export type ContestView = { qsos: number; dupes: number; points: number; multipl
   /** The most minutes on the air for the entry's category. */
   onLimit?: number | null
   nextSerial?: number | null
+  /** The same by band, when every band counts by itself. A band not here starts at 1. */
+  nextSerials?: Record<string, number> | null
+  byBand?: { band: string; qsos: number; points: number; multipliers: number }[]
 }
 
 /** Cabrillo categories for an export. The call and grid come from the station profile. */

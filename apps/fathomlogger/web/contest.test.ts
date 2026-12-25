@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
-import { exchangeToSend, nextRunning, NO_CLAIMS, wholeDefinition, bandLimitNote, checkNote, definitionNote, multiplied, rateLine, ratesOf, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts";
+import { exchangeToSend, planLine, serialOn, nextRunning, NO_CLAIMS, wholeDefinition, bandLimitNote, checkNote, definitionNote, multiplied, rateLine, ratesOf, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts";
 import { previewBackend } from "./preview.ts";
 
 function memory() {
@@ -16,7 +16,7 @@ function memory() {
 
 test("the form refuses a setup the logbook could not use", () => {
   const form = { id: " test-sprint ", points: "2", multiplier: "state" as const, since: "2026-12-20" };
-  assert.deepEqual(setupFrom(form), { id: "TEST-SPRINT", points: 2, multiplier: "state", since: "2026-12-20", offMinutes: null, definition: null, until: null, claims: NO_CLAIMS, sentExchange: "" });
+  assert.deepEqual(setupFrom(form), { id: "TEST-SPRINT", points: 2, multiplier: "state", since: "2026-12-20", offMinutes: null, definition: null, until: null, claims: NO_CLAIMS, sentExchange: "", goal: null });
   assert.equal((setupFrom({ ...form, offMinutes: "30" }) as { offMinutes: number }).offMinutes, 30);
   assert.match(setupFrom({ ...form, offMinutes: "half" }) as string, /whole minutes/);
   assert.match(setupFrom({ ...form, id: "" }) as string, /Name the contest/);
@@ -86,7 +86,7 @@ test("the preview scores a contest and keeps its dupes for the whole session", a
   // The same call, band and mode is a dupe for the rest of the contest.
   assert.equal((await backend.check(line, setup)).dupe?.call, "K1ABC");
   const { rates, ...score } = await backend.contestScore(setup);
-  assert.deepEqual(score, { qsos: 2, dupes: 0, points: 4, multipliers: 1, total: 4 });
+  assert.deepEqual(score, { qsos: 2, dupes: 0, points: 4, multipliers: 1, total: 4, byBand: [{ band: "20M", qsos: 2, points: 4, multipliers: 1 }] });
   assert.equal(rates.last10, 2);
   assert.equal(rates.onMinutes, null, "no off-time rule was set");
 });
@@ -135,6 +135,38 @@ test("the sent exchange comes from the setup, counts serials and yields to typin
   assert.equal(exchangeToSend("", setup, null), "001 MA");
   assert.equal(exchangeToSend("9 CT", setup, 7), "9 CT");
   assert.equal(exchangeToSend("", null, 7), "");
+});
+
+test("serial numbers count through the log or on each band", () => {
+  assert.equal(serialOn({ nextSerial: 12 }, "20M"), 12);
+  const banded = { nextSerial: 12, nextSerials: { "20M": 9, "40M": 12 } };
+  assert.deepEqual([serialOn(banded, "20m"), serialOn(banded, "15M"), serialOn(banded, null), serialOn(null, "20M")], [9, 1, null, null]);
+});
+
+test("a goal and a new multiplier say what they ask for", () => {
+  const form = { id: "X", points: "1", multiplier: "state" as const, since: "2027-05-29", until: "2027-05-31", goal: "500" };
+  const setup = setupFrom(form);
+  assert.ok(typeof setup !== "string");
+  const at = (t: string) => Date.parse(`${t}Z`);
+  assert.equal(planLine(setup, { qsos: 100, multipliers: 40 }, at("2027-05-30T14:00")), "needs 40 an hour for 500 · a new multiplier is worth 2.5 contacts");
+  // Before the start, the hours of the contest count.
+  assert.equal(planLine(setup, { qsos: 0, multipliers: 0 }, at("2027-05-01T00:00")), "needs 11 an hour for 500");
+  assert.equal(planLine(setup, { qsos: 500, multipliers: 0 }, at("2027-05-30T14:00")), "goal of 500 reached");
+  assert.equal(planLine(setup, { qsos: 499, multipliers: 0 }, at("2027-06-01T00:00")), "1 short of 500");
+  assert.equal(planLine({ ...setup, goal: null, multiplier: "none" }, { qsos: 5, multipliers: 0 }, 0), null);
+  assert.match(setupFrom({ ...form, goal: "many" }) as string, /whole number of contacts/);
+  const store = memory();
+  saveContest(store, { ...setup, transmitters: "TWO", transmitter: 1 });
+  const back = readContest(store);
+  assert.deepEqual([back?.goal, back?.transmitters, back?.transmitter], [500, "TWO", 1]);
+});
+
+test("limits follow the number of transmitters", () => {
+  const wpx = builtin("cq-wpx-cw");
+  assert.equal(bandLimitNote(wpx, "MULTI-OP", "ONE"), "10 band changes an hour");
+  assert.equal(bandLimitNote(wpx, "MULTI-OP", "TWO"), "8 band changes an hour");
+  assert.equal(bandLimitNote(wpx, "MULTI-OP"), null);
+  assert.equal(bandLimitNote(wpx, "SINGLE-OP", "ONE"), null);
 });
 
 test("a setup keeps its times and claims, and refuses an end before the start", () => {

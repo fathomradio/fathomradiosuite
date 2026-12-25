@@ -12,6 +12,11 @@ pub const ENTERED_BY_FIELD: &str = "APP_FATHOMLOGGER_ENTERED_BY";
 /// Who last corrected a contact, when that is not who made it.
 pub const CORRECTED_BY_FIELD: &str = "APP_FATHOMLOGGER_CORRECTED_BY";
 
+/// Which of the entry's transmitters made a contest contact: `0` or `1`, as
+/// in the last column of a Cabrillo line. Categories that log the run and the
+/// multiplier station give the run station 0.
+pub const TRANSMITTER_FIELD: &str = "APP_FATHOMLOGGER_TRANSMITTER";
+
 const LONGEST_POSITION: usize = 16;
 
 /// One person's time in the seat.
@@ -28,12 +33,17 @@ pub struct Shift {
     pub end_ms: Option<i64>,
 }
 
-/// True for the fields a shift adds. They are for the club, so they stay out
+/// True for the fields a shift or a contest station adds. They are for the club, so they stay out
 /// of what is uploaded.
 pub fn is_shift_field(name: &str) -> bool {
-    [POSITION_FIELD, ENTERED_BY_FIELD, CORRECTED_BY_FIELD]
-        .iter()
-        .any(|f| f.eq_ignore_ascii_case(name))
+    [
+        POSITION_FIELD,
+        ENTERED_BY_FIELD,
+        CORRECTED_BY_FIELD,
+        TRANSMITTER_FIELD,
+    ]
+    .iter()
+    .any(|f| f.eq_ignore_ascii_case(name))
 }
 
 /// A position's name as it is kept, or `None` when empty.

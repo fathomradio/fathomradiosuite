@@ -35,6 +35,14 @@
     "PH"
   ],
   "offMinutes": 31,
+  "bandChanges": [
+    {
+      "categories": [
+        "MULTI-OP"
+      ],
+      "minutesOnBand": 10
+    }
+  ],
   "onTime": [
     {
       "categories": [

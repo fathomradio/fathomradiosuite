@@ -54,9 +54,9 @@ pub use callsign::Callsign;
 pub use chaser::{chaser_csv, summit_chases, SummitChase};
 pub use confirm::{next_load, Confirmation, Matcher, PlaceFrom, PLACE_FIELDS};
 pub use contest::{
-    builtin_contests, fill_exchange_fields, BandChangeLimit, Claims, ContestDefinition,
-    ContestRules, ContestScore, ContestSession, DupeScope, EntryPreview, Home, Multiplier,
-    MultiplierRule, MultiplierScope, SpotStanding,
+    builtin_contests, fill_exchange_fields, BandChangeLimit, BandScore, Claims, ContestDefinition,
+    ContestRules, ContestScore, ContestSession, DupeScope, EntryClass, EntryPreview, Home,
+    Multiplier, MultiplierRule, MultiplierScope, SpotStanding,
 };
 pub use counted::{own_grid, Counted, CountedRule, Excluded};
 pub use country::{mobile_note, Countries};
@@ -89,6 +89,7 @@ pub use search::{
 };
 pub use shift::{
     is_shift_field, position_name, Shift, CORRECTED_BY_FIELD, ENTERED_BY_FIELD, POSITION_FIELD,
+    TRANSMITTER_FIELD,
 };
 pub use station::{ProfileEdit, ProfilePlace, StationProfile};
 pub use store::{refused, spawn_logbook, LogbookHandle, LogbookStore, MemoryLogbook};

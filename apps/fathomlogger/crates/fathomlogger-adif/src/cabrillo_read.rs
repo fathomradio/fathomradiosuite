@@ -9,7 +9,7 @@
 //! `STX` or `SRX`. `X-QSO:` lines were excluded by the entrant and are
 //! skipped.
 
-use fathomlogger_core::{AdifField, Band, Qso};
+use fathomlogger_core::{AdifField, Band, Qso, TRANSMITTER_FIELD};
 
 /// What a Cabrillo file gave.
 #[derive(Clone, Debug, PartialEq)]
@@ -90,8 +90,10 @@ fn qso_line(rest: &str, contest: Option<&str>, digital: Option<&str>) -> Result<
     let date = tokens[2].replace('-', "");
     let time = tokens[3];
     let mut halves = &tokens[4..];
+    let mut transmitter = None;
     if halves.len() % 2 == 1 {
         // The last field is the transmitter number.
+        transmitter = halves.last().filter(|t| ["0", "1"].contains(t));
         halves = &halves[..halves.len() - 1];
     }
     let half = halves.len() / 2;
@@ -116,6 +118,7 @@ fn qso_line(rest: &str, contest: Option<&str>, digital: Option<&str>) -> Result<
         ("STX", stx),
         ("SRX", srx),
         ("CONTEST_ID", contest.map(str::to_string)),
+        (TRANSMITTER_FIELD, transmitter.map(|t| t.to_string())),
     ];
     for (name, value) in optional {
         if let Some(value) = value {
@@ -242,6 +245,7 @@ END-OF-LOG:
         assert_eq!((ph.band, ph.freq_hz), (Some(Band::M40), None));
         assert_eq!(value(ph, "MODE").as_deref(), Some("SSB"));
         assert_eq!(ph.srx.as_deref(), Some("CT"));
+        assert_eq!(ph.adif_value(TRANSMITTER_FIELD), Some("0"));
 
         let dg = &log.qsos[2];
         assert_eq!(

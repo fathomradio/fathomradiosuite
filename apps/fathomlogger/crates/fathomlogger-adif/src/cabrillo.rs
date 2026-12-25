@@ -1,4 +1,4 @@
-use fathomlogger_core::{Band, ContestDefinition, Qso};
+use fathomlogger_core::{Band, ContestDefinition, Qso, TRANSMITTER_FIELD};
 
 /// Header fields for a Cabrillo 3.0 contest file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,6 +32,8 @@ pub struct LineShape {
     pub exchange: bool,
     /// FM is written as `PH` and RTTY as `DG`.
     pub three_modes: bool,
+    /// The number of the transmitter ends the line.
+    pub transmitter: bool,
 }
 
 impl LineShape {
@@ -41,7 +43,18 @@ impl LineShape {
             report: definition.report,
             exchange: !definition.parts.is_empty(),
             three_modes: definition.three_modes,
+            transmitter: false,
         }
+    }
+}
+
+impl LineShape {
+    /// Ends each line with the transmitter's number when a contact has one.
+    pub fn numbered(mut self, qsos: &[Qso]) -> Self {
+        self.transmitter = qsos
+            .iter()
+            .any(|q| q.adif_value(TRANSMITTER_FIELD).is_some());
+        self
     }
 }
 
@@ -51,6 +64,7 @@ impl Default for LineShape {
             report: true,
             exchange: false,
             three_modes: false,
+            transmitter: false,
         }
     }
 }
@@ -181,8 +195,13 @@ fn qso_line(entrant: &str, qso: &Qso, shape: LineShape) -> Result<String, String
     if stx.contains(['\r', '\n']) || srx.contains(['\r', '\n']) {
         return Err("line break in exchange".into());
     }
+    let transmitter = match qso.adif_value(TRANSMITTER_FIELD) {
+        _ if !shape.transmitter => "",
+        Some("1") => " 1",
+        _ => " 0",
+    };
     Ok(format!(
-        "QSO: {freq} {mode} {} {} {entrant} {sent}{stx} {} {rcvd}{srx}",
+        "QSO: {freq} {mode} {} {} {entrant} {sent}{stx} {} {rcvd}{srx}{transmitter}",
         qso.qso_date.to_cabrillo(),
         qso.time_on.to_cabrillo(),
         qso.call.as_str()
@@ -284,6 +303,7 @@ mod tests {
                 report: false,
                 exchange: true,
                 three_modes: true,
+                transmitter: true,
             },
             qsos: &qsos,
             left_out: &[2],
@@ -297,9 +317,9 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "QSO: 14000 DG 2027-01-23 2131 N0CALL 3O AL K1ABC 2M CT",
-                "X-QSO: 14000 DG 2027-01-23 2135 N0CALL 3O AL W1AMXY 1H CT",
-                "QSO: 50 PH 2027-01-23 2140 N0CALL 3O AL K1ABD 1H EMA",
+                "QSO: 14000 DG 2027-01-23 2131 N0CALL 3O AL K1ABC 2M CT 0",
+                "X-QSO: 14000 DG 2027-01-23 2135 N0CALL 3O AL W1AMXY 1H CT 0",
+                "QSO: 50 PH 2027-01-23 2140 N0CALL 3O AL K1ABD 1H EMA 0",
             ]
         );
         let mut blank = qsos.clone();

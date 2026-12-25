@@ -412,7 +412,20 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     const points = seen.size * c.points
     const total = c.multiplier === "none" ? points : points * mults.size
     const rates = ratesOf(session(c), now(), c.offMinutes ?? null)
-    return { qsos: seen.size, dupes, points, multipliers: mults.size, total, rates }
+    const bands = new Map<string, Set<string>>()
+    const multsOn = new Map<string, number>()
+    const met = new Set<string>()
+    for (const r of session(c)) {
+      const m = multiplierOf(c, r.exchangeRcvd)
+      const fresh = m && !met.has(m) ? 1 : 0
+      if (m) met.add(m)
+      const at = r.band ?? ""
+      const known = bands.get(at) ?? new Set<string>()
+      bands.set(at, known.add(`${r.call}|${r.mode}`))
+      multsOn.set(at, (multsOn.get(at) ?? 0) + fresh)
+    }
+    const byBand = [...bands].map(([b, calls]) => ({ band: b, qsos: calls.size, points: calls.size * c.points, multipliers: multsOn.get(b) ?? 0 }))
+    return { qsos: seen.size, dupes, points, multipliers: mults.size, total, rates, byBand }
   }
 
   let lookup: LookupSettings = { order: ["qrz", "hamqth", "callook"], on: [], user: "", saved: [], auto: true, fill: false, fillGrid: false, kept: 0, note: "" }

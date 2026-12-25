@@ -8,6 +8,7 @@ use crate::grid::Grid;
 use crate::mode::Mode;
 use crate::prefix::wpx_prefix;
 use crate::qso::Qso;
+use crate::shift::TRANSMITTER_FIELD;
 use crate::time::UtcTime;
 use crate::was::{is_us_state, ALASKA_DXCC, CANADA_DXCC, HAWAII_DXCC, USA_DXCC};
 
@@ -34,6 +35,8 @@ pub struct ContestRules {
     pub rover: bool,
     /// The band-change limits for the entry's category.
     pub band_limits: Vec<BandChangeLimit>,
+    /// Serial numbers count up on each band by itself.
+    pub serial_per_band: bool,
     /// Points by where the other station is, in place of points by mode.
     pub place_points: Option<PlacePoints>,
     /// Points by place on the bands each entry names, in place of
@@ -258,6 +261,10 @@ pub struct BandChangeLimit {
     /// Empty binds every category.
     #[serde(default)]
     pub categories: Vec<String>,
+    /// The Cabrillo `CATEGORY-TRANSMITTER` values it binds, such as `TWO`.
+    /// Empty binds any number of transmitters.
+    #[serde(default)]
+    pub transmitters: Vec<String>,
     /// The most band changes in one UTC clock hour.
     #[serde(default)]
     pub per_hour: Option<u32>,
@@ -267,10 +274,19 @@ pub struct BandChangeLimit {
 }
 
 impl BandChangeLimit {
-    /// Whether the limit binds an entry in `category`.
-    pub fn binds(&self, category: Option<&str>) -> bool {
-        binds(&self.categories, category)
+    /// Whether the limit binds an entry of `class`.
+    pub fn binds(&self, class: EntryClass<'_>) -> bool {
+        binds(&self.categories, class.operator) && binds(&self.transmitters, class.transmitters)
     }
+}
+
+/// The parts of an entry's Cabrillo category that change the rules.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EntryClass<'a> {
+    /// `CATEGORY-OPERATOR`, such as `SINGLE-OP`.
+    pub operator: Option<&'a str>,
+    /// `CATEGORY-TRANSMITTER`, such as `TWO`.
+    pub transmitters: Option<&'a str>,
 }
 
 fn binds(categories: &[String], category: Option<&str>) -> bool {
@@ -312,6 +328,10 @@ pub struct ContestDefinition {
     /// Band-change limits, each for some or every category.
     #[serde(default)]
     pub band_changes: Vec<BandChangeLimit>,
+    /// The Cabrillo `CATEGORY-TRANSMITTER` values whose serial numbers count
+    /// up on each band by itself, such as `TWO`.
+    #[serde(default)]
+    pub serial_per_band: Vec<String>,
     /// Which running of the rules this follows, for the operator to read.
     #[serde(default)]
     pub rules: Option<String>,
@@ -508,7 +528,7 @@ impl ContestDefinition {
 
     /// The rules with what the entrant claims. A claim the definition does
     /// not know counts for nothing.
-    pub fn rules_claiming(&self, category: Option<&str>, claims: &Claims) -> ContestRules {
+    pub fn rules_claiming(&self, class: EntryClass<'_>, claims: &Claims) -> ContestRules {
         let named = |list: &[Claim], name: &str| {
             list.iter()
                 .find(|c| c.name == name)
@@ -535,19 +555,21 @@ impl ContestDefinition {
         ContestRules {
             factor: power * (1 + objectives),
             bonus,
-            ..self.rules_for(category)
+            ..self.rules_for(class)
         }
     }
 
-    /// The rules for an entry in `category`, its Cabrillo `CATEGORY-OPERATOR`.
-    pub fn rules_for(&self, category: Option<&str>) -> ContestRules {
+    /// The rules for an entry of `class`.
+    pub fn rules_for(&self, class: EntryClass<'_>) -> ContestRules {
         ContestRules {
             band_limits: self
                 .band_changes
                 .iter()
-                .filter(|l| l.binds(category))
+                .filter(|l| l.binds(class))
                 .cloned()
                 .collect(),
+            serial_per_band: !self.serial_per_band.is_empty()
+                && binds(&self.serial_per_band, class.transmitters),
             ..self.rules()
         }
     }
@@ -662,6 +684,17 @@ pub struct ContestScore {
     pub total: u64,
 }
 
+/// One band's part of the score. Dupes and contacts that do not count are
+/// left out.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct BandScore {
+    /// `20M`, or empty for contacts without a band.
+    pub band: &'static str,
+    pub qsos: usize,
+    pub points: u64,
+    pub multipliers: usize,
+}
+
 #[derive(Clone, Debug)]
 pub struct ContestSession {
     rules: ContestRules,
@@ -713,17 +746,20 @@ impl ContestSession {
     }
 
     /// The limit `qso` would break by changing band, if any. Dupes count:
-    /// they were transmissions on the band.
+    /// they were transmissions on the band. Each transmitter has a limit of
+    /// its own.
     pub fn band_change_warning(&self, qso: &Qso) -> Option<String> {
         if self.rules.band_limits.is_empty() {
             return None;
         }
         let band = qso.band?;
         let at = minute_of(qso);
+        let transmitter = qso.adif_value(TRANSMITTER_FIELD);
         let mut before: Vec<&Qso> = self
             .qsos
             .iter()
             .filter(|q| q.band.is_some() && minute_of(q) <= at)
+            .filter(|q| q.adif_value(TRANSMITTER_FIELD) == transmitter)
             .collect();
         before.sort_by_key(|q| minute_of(q));
         let last = before.last()?;
@@ -786,13 +822,57 @@ impl ContestSession {
     /// One more than the highest serial number sent, when the exchange has
     /// one.
     pub fn next_serial(&self) -> Option<u32> {
+        let sent = self.serial_reader()?;
+        Some(self.qsos.iter().filter_map(sent).max().unwrap_or(0) + 1)
+    }
+
+    /// The next serial number of each band that has one, when every band
+    /// counts by itself. A band that is not here starts at 1.
+    pub fn next_serials(&self) -> Option<BTreeMap<&'static str, u32>> {
+        let sent = self
+            .serial_reader()
+            .filter(|_| self.rules.serial_per_band)?;
+        let mut next = BTreeMap::new();
+        for qso in &self.qsos {
+            if let Some((band, number)) = qso.band.zip(sent(qso)) {
+                let known = next.entry(band.as_adif()).or_insert(0);
+                *known = (*known).max(number + 1);
+            }
+        }
+        Some(next)
+    }
+
+    /// Reads the serial number a contact was sent.
+    fn serial_reader(&self) -> Option<impl Fn(&Qso) -> Option<u32>> {
         let at = self
             .rules
             .parts
             .iter()
             .position(|p| p.kind == PartKind::Serial)?;
-        let sent = |q: &Qso| q.stx.as_deref()?.split_whitespace().nth(at)?.parse().ok();
-        Some(self.qsos.iter().filter_map(sent).max().unwrap_or(0) + 1)
+        Some(move |q: &Qso| q.stx.as_deref()?.split_whitespace().nth(at)?.parse().ok())
+    }
+
+    /// What each band has brought, lowest band first. A multiplier that counts
+    /// once in the contest belongs to the band it was first worked on.
+    pub fn by_band(&self) -> Vec<BandScore> {
+        let mut seen = BTreeSet::new();
+        let mut mults = BTreeSet::new();
+        let mut bands: BTreeMap<Option<Band>, BandScore> = BTreeMap::new();
+        for qso in &self.qsos {
+            if self.rules.not_counted(qso).is_some() || !seen.insert(self.dupe_key(qso)) {
+                continue;
+            }
+            let row = bands.entry(qso.band).or_insert_with(|| BandScore {
+                band: qso.band.map_or("", |b| b.as_adif()),
+                ..BandScore::default()
+            });
+            row.qsos += 1;
+            row.points += u64::from(self.rules.points(qso).unwrap_or(0));
+            for key in self.multiplier_keys(qso) {
+                row.multipliers += usize::from(mults.insert(key));
+            }
+        }
+        bands.into_values().collect()
     }
 
     pub fn log(&mut self, qso: Qso) -> EntryPreview {
@@ -1215,25 +1295,27 @@ mod tests {
         def.band_changes = vec![
             BandChangeLimit {
                 categories: vec!["SINGLE-OP".into()],
+                transmitters: Vec::new(),
                 per_hour: None,
                 minutes_on_band: Some(10),
             },
             BandChangeLimit {
                 categories: vec!["multi-op".into()],
+                transmitters: Vec::new(),
                 per_hour: Some(2),
                 minutes_on_band: None,
             },
         ];
         def.check().unwrap();
-        assert!(def.rules_for(None).band_limits.is_empty());
-        assert_eq!(def.rules_for(Some("MULTI-OP")).band_limits.len(), 1);
+        assert!(def.rules_for(EntryClass::default()).band_limits.is_empty());
+        assert_eq!(def.rules_for(operator("MULTI-OP")).band_limits.len(), 1);
 
         let at = |call: &str, band: Band, time: &str| {
             let mut q = qso(call, band, 0);
             q.time_on = crate::UtcTime::parse_adif(time).unwrap();
             q
         };
-        let mut single = ContestSession::new(def.rules_for(Some("SINGLE-OP")));
+        let mut single = ContestSession::new(def.rules_for(operator("SINGLE-OP")));
         single.log(at("K1ABC", Band::M40, "190200"));
         single.log(at("K1ABD", Band::M40, "190500"));
         let early = single.check(&at("W1AMXY", Band::M20, "191000"));
@@ -1250,7 +1332,7 @@ mod tests {
             .band_change
             .is_none());
 
-        let mut multi = ContestSession::new(def.rules_for(Some("MULTI-OP")));
+        let mut multi = ContestSession::new(def.rules_for(operator("MULTI-OP")));
         for (call, band, time) in [
             ("K1ABC", Band::M40, "185900"),
             ("K1ABD", Band::M20, "190100"),
@@ -1271,6 +1353,7 @@ mod tests {
 
         def.band_changes = vec![BandChangeLimit {
             categories: Vec::new(),
+            transmitters: Vec::new(),
             per_hour: None,
             minutes_on_band: None,
         }];
@@ -1374,7 +1457,7 @@ mod tests {
             ]
             .into(),
         };
-        let mut session = ContestSession::new(fd.rules_claiming(None, &claims));
+        let mut session = ContestSession::new(fd.rules_claiming(EntryClass::default(), &claims));
         session.log(placed("K1ABC", Band::M20, Mode::Ssb, "3A CT", USA));
         session.log(placed("K1ABC", Band::M20, Mode::Cw, "3A CT", USA));
         session.log(placed("K1ABC", Band::M20, Mode::Ft8, "3A CT", USA));
@@ -1420,7 +1503,7 @@ mod tests {
             ],
             ..Claims::default()
         };
-        let mut session = ContestSession::new(wfd.rules_claiming(None, &claims));
+        let mut session = ContestSession::new(wfd.rules_claiming(EntryClass::default(), &claims));
         session.log(placed("K1ABC", Band::M20, Mode::Ssb, "1H EMA", USA));
         session.log(placed("K1ABC", Band::M20, Mode::Cw, "1H EMA", USA));
         let ft8 = session.log(placed("K1ABD", Band::M20, Mode::Ft8, "1H EMA", USA));
@@ -1433,7 +1516,8 @@ mod tests {
         ft4.submode = Some("FT4".into());
         assert_eq!(session.check(&ft4).points, 0);
         assert_eq!(session.score().total, 3 * 6);
-        let plain = ContestSession::new(wfd.rules_claiming(None, &Claims::default()));
+        let plain =
+            ContestSession::new(wfd.rules_claiming(EntryClass::default(), &Claims::default()));
         assert_eq!(plain.score().factor, 1);
     }
 
@@ -1523,6 +1607,94 @@ mod tests {
             .unwrap()
             .contains("country"));
         assert_eq!(session.score().unplaced, 1);
+    }
+
+    fn operator(category: &str) -> EntryClass<'_> {
+        EntryClass {
+            operator: Some(category),
+            transmitters: None,
+        }
+    }
+
+    #[test]
+    fn two_transmitters_have_limits_and_numbers_of_their_own() {
+        let class = |transmitters| EntryClass {
+            operator: Some("MULTI-OP"),
+            transmitters: Some(transmitters),
+        };
+        let wpx = builtin("CQ-WPX-CW");
+        let limit = |class| {
+            let rules = wpx.rules_for(class);
+            rules
+                .band_limits
+                .iter()
+                .filter_map(|l| l.per_hour)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(limit(class("ONE")), [10]);
+        assert_eq!(limit(class("TWO")), [8]);
+        assert!(limit(class("UNLIMITED")).is_empty());
+        assert!(limit(operator("SINGLE-OP")).is_empty());
+
+        let mut session = ContestSession::new(wpx.rules_for(class("TWO")));
+        let at = |call: &str, band, minute: u32, transmitter: &str, sent: &str| {
+            let mut q = placed(call, band, Mode::Cw, "001", USA);
+            q.time_on = UtcTime::parse_adif(&format!("19{minute:02}00")).unwrap();
+            q.stx = Some(sent.into());
+            q.set_adif_value(TRANSMITTER_FIELD, Some(transmitter));
+            q
+        };
+        // Transmitter 0 changes band eight times. Transmitter 1 stays on 40 m.
+        for n in 0..9 {
+            let band = if n % 2 == 0 { Band::M20 } else { Band::M15 };
+            let sent = (n / 2 + 1).to_string();
+            let own = at(&format!("K{n}ABC"), band, n, "0", &sent);
+            assert!(session.log(own).band_change.is_none(), "change {n}");
+            session.log(at(
+                &format!("W{n}AMXY"),
+                Band::M40,
+                n,
+                "1",
+                &(n + 1).to_string(),
+            ));
+        }
+        let ninth = session.check(&at("N0CALL", Band::M15, 30, "0", ""));
+        assert!(ninth.band_change.unwrap().contains("the limit is 8"));
+        let other = session.check(&at("N0CALL", Band::M15, 30, "1", ""));
+        assert!(other.band_change.is_none());
+        let next = session.next_serials().unwrap();
+        let next: Vec<_> = next.into_iter().collect();
+        assert_eq!(next, [("15M", 5), ("20M", 6), ("40M", 10)]);
+        // One transmitter counts through the whole log.
+        let one = ContestSession::new(wpx.rules_for(class("ONE")));
+        assert_eq!((one.next_serials(), one.next_serial()), (None, Some(1)));
+    }
+
+    #[test]
+    fn the_bands_add_up_to_the_score() {
+        let mut session = ContestSession::new(prefix_contest().rules());
+        for (call, band) in [
+            ("K1ABC", Band::M40),
+            ("K1ABD", Band::M20),
+            ("W1AMXY", Band::M20),
+            ("W1AMXY", Band::M20),
+            ("N0CALL", Band::M80),
+        ] {
+            session.log(placed(call, band, Mode::Cw, "001", USA));
+        }
+        let rows = session.by_band();
+        let brief: Vec<_> = rows
+            .iter()
+            .map(|r| (r.band, r.qsos, r.multipliers))
+            .collect();
+        assert_eq!(brief, [("80M", 1, 1), ("40M", 1, 1), ("20M", 2, 1)]);
+        let score = session.score();
+        assert_eq!(rows.iter().map(|r| r.qsos).sum::<usize>(), score.qsos);
+        assert_eq!(rows.iter().map(|r| r.points).sum::<u64>(), score.points);
+        assert_eq!(
+            rows.iter().map(|r| r.multipliers).sum::<usize>(),
+            score.multipliers
+        );
     }
 
     /// Made-up values, all different, so that a mix-up shows.

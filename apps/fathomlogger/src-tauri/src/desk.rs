@@ -31,7 +31,10 @@ use fathomlogger_core::{
     SpotStanding, StationProfile, SummitChase, SummitRef, SyncJob, SyncState, SyncTarget, UtcDate,
     UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES, PLACE_FIELDS, PLACE_FILTERS,
 };
-use fathomlogger_core::{is_shift_field, position_name, Shift, StoreError, POSITION_FIELD};
+use fathomlogger_core::{
+    is_shift_field, position_name, Shift, StoreError, POSITION_FIELD, TRANSMITTER_FIELD,
+};
+use fathomlogger_core::{BandScore, EntryClass};
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{HealthItem, Ingested, LookupAnswer, LookupRequest, QsoNotice, SuiteEvent};
 use fathomlogger_spots::{Homes, Hunt, HuntScope, Hunted, OwnHunt, Part};
@@ -728,6 +731,13 @@ pub struct ContestSetup {
     /// definition's band-change limits.
     #[serde(default)]
     pub category: Option<String>,
+    /// The entry's Cabrillo `CATEGORY-TRANSMITTER`, which picks limits and
+    /// how serial numbers count.
+    #[serde(default)]
+    pub transmitters: Option<String>,
+    /// Which of the entry's transmitters this computer logs for, 0 or 1.
+    #[serde(default)]
+    pub transmitter: Option<u8>,
     /// When the contest ends, as `since`. A contact from then on is not in
     /// the session.
     #[serde(default)]
@@ -753,9 +763,23 @@ impl ContestSetup {
             Some(definition) => ContestRules {
                 id,
                 home,
-                ..definition.rules_claiming(self.category.as_deref(), &self.claims)
+                ..definition.rules_claiming(self.class(), &self.claims)
             },
             None => ContestRules::simple(id, self.points, self.multiplier),
+        }
+    }
+
+    fn class(&self) -> EntryClass<'_> {
+        EntryClass {
+            operator: self.category.as_deref(),
+            transmitters: self.transmitters.as_deref(),
+        }
+    }
+
+    /// Say which transmitter makes a contact, when the entry has two.
+    fn mark(&self, qso: &mut Qso) {
+        if let Some(number) = self.transmitter.filter(|n| *n < 2) {
+            qso.set_adif_value(TRANSMITTER_FIELD, Some(&number.to_string()));
         }
     }
 
@@ -829,6 +853,10 @@ pub struct ContestView {
     pub on_limit: Option<u32>,
     /// The next serial number, when the exchange has one.
     pub next_serial: Option<u32>,
+    /// The same by band, when every band counts by itself. A band that is
+    /// not here starts at 1.
+    pub next_serials: Option<BTreeMap<&'static str, u32>>,
+    pub by_band: Vec<BandScore>,
     pub rates: ContestRates,
 }
 
@@ -2262,6 +2290,8 @@ impl Desk {
                     .as_ref()
                     .and_then(|d| d.on_minutes(setup.category.as_deref())),
                 next_serial: session.next_serial(),
+                next_serials: session.next_serials(),
+                by_band: session.by_band(),
                 rates,
             }
         })
@@ -2377,7 +2407,8 @@ impl Desk {
                 shape: setup
                     .definition
                     .as_ref()
-                    .map_or_else(LineShape::default, LineShape::of),
+                    .map_or_else(LineShape::default, LineShape::of)
+                    .numbered(qsos),
                 left_out: &left_out,
                 qsos,
             })
@@ -3058,6 +3089,7 @@ impl Desk {
         if let (Some(setup), true) = (contest, check.problems.is_empty()) {
             if let Ok(mut qso) = build_qso(line, None, at) {
                 qso.contest_id = Some(setup.id()?);
+                setup.mark(&mut qso);
                 if let Some(countries) = self.countries() {
                     countries.fill(&mut qso);
                     countries.fill_contest(&mut qso);
@@ -3146,6 +3178,7 @@ impl Desk {
         }
         if let Some(setup) = contest {
             qso.contest_id = Some(setup.id()?);
+            setup.mark(&mut qso);
             for exchange in [&mut qso.stx, &mut qso.srx] {
                 *exchange = exchange.take().map(|text| text.to_uppercase());
             }
@@ -5736,6 +5769,8 @@ mod tests {
             off_minutes: None,
             definition: Some(sprint),
             category: None,
+            transmitters: None,
+            transmitter: None,
             until: None,
             claims: Claims::default(),
         };
@@ -5803,6 +5838,8 @@ mod tests {
             off_minutes: None,
             definition: definitions.pop(),
             category: None,
+            transmitters: None,
+            transmitter: None,
             until: Some("2026-12-18T21:00".into()),
             claims: Claims {
                 objectives: vec!["Away from home".into()],
@@ -5891,6 +5928,8 @@ mod tests {
             off_minutes: None,
             definition: definitions.pop(),
             category: None,
+            transmitters: None,
+            transmitter: None,
             until: None,
             claims: Claims::default(),
         };
@@ -5936,6 +5975,8 @@ mod tests {
             off_minutes: Some(30),
             definition: None,
             category: None,
+            transmitters: None,
+            transmitter: None,
             until: None,
             claims: Claims::default(),
         };
@@ -6065,6 +6106,72 @@ mod tests {
         assert!(text.contains("CLAIMED-SCORE: 4"), "{text}");
         assert!(text.contains("GRID-LOCATOR: FN31"), "{text}");
         assert_eq!(text.matches("\nQSO: ").count(), 2, "{text}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn two_transmitters_number_their_bands_and_their_cabrillo_lines() {
+        let dir = scratch("two-transmitters");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        desk.save_profile(&ProfileEdit {
+            call: Some("N0CALL".into()),
+            ..ProfileEdit::default()
+        })
+        .unwrap();
+        let wpx = fathomlogger_core::builtin_contests()
+            .into_iter()
+            .find(|d| d.id == "CQ-WPX-CW");
+        let run = ContestSetup {
+            id: "CQ-WPX-CW".into(),
+            points: 1,
+            multiplier: Multiplier::None,
+            since: None,
+            off_minutes: None,
+            definition: wpx,
+            category: Some("MULTI-OP".into()),
+            transmitters: Some("TWO".into()),
+            transmitter: Some(0),
+            until: None,
+            claims: Claims::default(),
+        };
+        let second = ContestSetup {
+            transmitter: Some(1),
+            ..run.clone()
+        };
+        let entry = |call: &str, hz, sent: &str| EntryLine {
+            freq_hz: Some(hz),
+            exchange_sent: sent.into(),
+            exchange_rcvd: "7".into(),
+            ..line(call)
+        };
+        for (setup, call, hz, sent, at_time) in [
+            (&run, "K1ABC", 14_025_000, "001", "194400"),
+            (&second, "W1AMXY", 7_025_000, "001", "194500"),
+            (&run, "K1AMXT", 14_025_000, "002", "194600"),
+        ] {
+            let saved = desk.log_in(&entry(call, hz, sent), false, at(at_time), Some(setup));
+            assert!(matches!(saved, Ok(Logged::Saved { .. })), "{saved:?}");
+        }
+        let view = desk.contest(&second, at("194900")).unwrap();
+        let next = view.next_serials.unwrap();
+        assert_eq!((next["20M"], next["40M"]), (3, 2));
+        assert_eq!(view.by_band.len(), 2);
+        let header = CabrilloHeader {
+            category_operator: "MULTI-OP".into(),
+            category_band: "ALL".into(),
+            category_power: "LOW".into(),
+            operators: None,
+            more: BTreeMap::new(),
+        };
+        let out = dir.join("wpx.log");
+        desk.export_cabrillo(&run, &header, &out).unwrap();
+        let text = std::fs::read_to_string(&out).unwrap();
+        let ends: Vec<&str> = text
+            .lines()
+            .filter(|l| l.starts_with("QSO:"))
+            .map(|l| &l[l.len() - 1..])
+            .collect();
+        assert_eq!(ends, ["0", "1", "0"], "{text}");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -6478,6 +6585,8 @@ mod tests {
             off_minutes: None,
             definition: None,
             category: None,
+            transmitters: None,
+            transmitter: None,
             until: None,
             claims: Claims::default(),
         };

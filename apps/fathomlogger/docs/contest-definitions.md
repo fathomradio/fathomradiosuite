@@ -18,6 +18,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `rover` | When `true`, a rover may work a station again from each new location: its own county (`MY_CNTY`) or else its own grid square (`MY_GRIDSQUARE`). | `false` |
 | `offMinutes` | The shortest off period, in minutes, for the on-time readout. | none |
 | `bandChanges` | A list of band-change limits, described below. | none |
+| `serialPerBand` | The Cabrillo `CATEGORY-TRANSMITTER` values, such as `TWO`, whose serial numbers count up on each band by itself. | one sequence for the log |
 | `rules` | Which running of the sponsor's rules the file follows, shown in the dialog. | none |
 | `parts` | The parts of the exchange, described below. A typed one is then checked. | none |
 | `report` | Whether a signal report belongs to the exchange and the log file. | `true` |
@@ -56,7 +57,7 @@ A part of the exchange is `{ "kind": …, "letters": …, "also": […] }`, in t
 
 `placePoints` and the `country` multiplier need a country file, and `placePoints` needs your station call. Until both are there, the contact logs with no points yet, and the score line counts it.
 
-A band-change limit is `{ "categories": […], "perHour": …, "minutesOnBand": … }`. `categories` names the Cabrillo `CATEGORY-OPERATOR` values it binds, such as `MULTI-OP`; left empty, it binds every entry. `perHour` is the most band changes in one UTC clock hour. `minutesOnBand` is how long the station stays on a band before it may change again. The operator category comes from the Cabrillo section of the Contest dialog. Before a contact would break a limit, the entry line says so. The contact still logs, because the sponsor judges the log.
+A band-change limit is `{ "categories": […], "transmitters": […], "perHour": …, "minutesOnBand": … }`. `categories` names the Cabrillo `CATEGORY-OPERATOR` values it binds, such as `MULTI-OP`; left empty, it binds every entry. `transmitters` does the same with `CATEGORY-TRANSMITTER`, such as `ONE`. `perHour` is the most band changes in one UTC clock hour. `minutesOnBand` is how long the station stays on a band before it may change again. Both categories come from the Cabrillo section of the Contest dialog, where a multi-operator entry also says which transmitter this computer logs for, 0 or 1. Each transmitter has limits of its own, and the number is written at the end of its Cabrillo lines. Before a contact would break a limit, the entry line says so. The contact still logs, because the sponsor judges the log.
 
 An unknown key refuses the whole file, so a misspelt rule is never ignored.
 
@@ -66,6 +67,6 @@ The contests that shall come with the logbook later are [on a list](https://gith
 
 - Bands above 23 cm are not bands of this logbook, so those contacts cannot be entered. Field Day counts them.
 - Field Day: the 24-hour limit for stations that set up early, the GOTA station's own call and the free VHF station are not checked.
-- North American QSO Party: the ten minutes on a band for a multi-operator entry are per transmitter, which this logbook does not know, so they are not checked. Two stations outside North America score as if one were inside. The 2027 rules want every exchange copied on the air, so use an offered exchange only as a hint.
-- CQ WPX: set the exchange to send to `#`, and the number counts up through the whole log. That is right for single operators and multi-operator entries with one transmitter. The other multi-operator entries need a sequence for each band, which is not built. The band-change limits of multi-operator entries and the 24-hour limit of the Classic overlay are not checked. The rules do not say what a maritime mobile station is worth: it counts for its prefix and gets no points here. The sponsor works out the prefixes again from the calls.
+- North American QSO Party: the ten minutes on a band for a multi-operator entry are counted for each transmitter, so choose the transmitter on each computer. Two stations outside North America score as if one were inside. The 2027 rules want every exchange copied on the air, so use an offered exchange only as a hint.
+- CQ WPX: set the exchange to send to `#`, and the number counts up through the whole log. For multi-operator entries with two or more transmitters it counts up on each band: choose the number of transmitters in the Cabrillo section before the first contact. Two computers that log on the same band at the same moment can send the same number. The 24-hour limit of the Classic overlay is not checked. The rules do not say what a maritime mobile station is worth: it counts for its prefix and gets no points here. The sponsor works out the prefixes again from the calls.
 - CQ World Wide: the 24-hour limit of the Classic overlay and the band-change rules for multi-operator entries are not checked.

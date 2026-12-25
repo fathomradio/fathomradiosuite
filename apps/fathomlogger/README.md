@@ -646,6 +646,14 @@ It does not cover other programs, a web page or another computer.
 
 A contact that FathomDigital sends to the logger brings its contest exchanges along.
 
+The Contest dialog shows the score by band. With a goal of contacts and an end, the line under
+the entry says how many an hour are still needed, and how many contacts a new multiplier is worth.
+
+An entry with two transmitters sets **Operator** to MULTI-OP and **Transmitters** to TWO in the
+Cabrillo section, and each computer chooses the transmitter it logs for. Band-change limits then
+count for each transmitter, the serial number counts up on each band where the rules say so, and
+the number is written at the end of each Cabrillo line.
+
 ## Tiles and a small window
 
 **Tiles** shows the spots as small boxes, with the entity as a flag, a name or

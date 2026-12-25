@@ -51,6 +51,30 @@
     "CW"
   ],
   "offMinutes": 60,
+  "bandChanges": [
+    {
+      "categories": [
+        "MULTI-OP"
+      ],
+      "transmitters": [
+        "ONE"
+      ],
+      "perHour": 10
+    },
+    {
+      "categories": [
+        "MULTI-OP"
+      ],
+      "transmitters": [
+        "TWO"
+      ],
+      "perHour": 8
+    }
+  ],
+  "serialPerBand": [
+    "TWO",
+    "UNLIMITED"
+  ],
   "onTime": [
     {
       "categories": [
