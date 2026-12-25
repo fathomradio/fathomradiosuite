@@ -9,7 +9,7 @@ export const software = [
   },
   {
     id: 'digital', name: 'FathomDigital', summary: 'Work digital modes and exchange messages over the air.',
-    detail: 'Decode and send FT8, FT4, RTTY, and PSK, and follow packet radio and APRS. A completed contact can be passed to the logbook for review. It has not been tried with a radio yet.',
+    detail: 'Decode and send FT8, FT4, RTTY, and PSK, and follow packet radio and APRS. A completed contact can be passed to the logbook for review.',
   },
   {
     id: 'modem', name: 'FathomModem', summary: 'Transfer files and data over high-frequency radio links.',
