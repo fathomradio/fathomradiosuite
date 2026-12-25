@@ -43,7 +43,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 8] = [
         Kind::Lotw,
         Kind::Eqsl,
         Kind::Clublog,
@@ -54,7 +54,7 @@ impl Kind {
         Kind::Zips,
     ];
 
-    fn word(self) -> &'static str {
+    pub fn word(self) -> &'static str {
         match self {
             Kind::Lotw => "lotw",
             Kind::Eqsl => "eqsl",
@@ -92,6 +92,16 @@ impl Kind {
 struct Table {
     text: String,
     lines: Vec<u32>,
+}
+
+/// A list as its file has it: when it was fetched, then its rows.
+fn kept(text: String) -> List {
+    let first = text.lines().next().and_then(|l| l.strip_prefix('#'));
+    List {
+        fetched_ms: first.and_then(|t| t.trim().parse().ok()).unwrap_or(0),
+        table: Arc::new(Table::new(text)),
+        ..List::default()
+    }
 }
 
 fn key(line: &str) -> &str {
@@ -208,17 +218,11 @@ impl Lists {
             .and_then(|t| serde_json::from_slice(&t).ok())
             .unwrap_or_default();
         let read = |kind: Kind| {
-            let mut list = List {
+            let text = std::fs::read_to_string(folder.join(kind.word()).with_extension("tsv"));
+            let list = List {
                 fresh: fresh.contains(&kind),
-                ..List::default()
+                ..text.map(kept).unwrap_or_default()
             };
-            if let Ok(text) =
-                std::fs::read_to_string(folder.join(kind.word()).with_extension("tsv"))
-            {
-                let first = text.lines().next().and_then(|l| l.strip_prefix('#'));
-                list.fetched_ms = first.and_then(|t| t.trim().parse().ok()).unwrap_or(0);
-                list.table = Arc::new(Table::new(text));
-            }
             (kind, list)
         };
         let all = Kind::ALL.into_iter().map(read).collect();
@@ -346,6 +350,37 @@ impl Lists {
                 Err(why)
             }
         }
+    }
+
+    /// The file of each list that is kept.
+    pub fn files(&self) -> Vec<(Kind, PathBuf)> {
+        self.lock()
+            .iter()
+            .filter(|(_, l)| !l.table.lines.is_empty())
+            .map(|(k, _)| (*k, self.folder.join(k.word()).with_extension("tsv")))
+            .collect()
+    }
+
+    /// Take a list another computer kept, unless this one's is as new.
+    /// Whether it was taken.
+    pub fn adopt(&self, kind: Kind, file: &Path) -> Result<bool, String> {
+        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let list = kept(text);
+        let mut all = self.lock();
+        let own = all.entry(kind).or_default();
+        if own.busy || list.table.lines.is_empty() || own.fetched_ms >= list.fetched_ms {
+            return Ok(false);
+        }
+        let to = self.folder.join(kind.word());
+        std::fs::create_dir_all(&self.folder)
+            .and_then(|()| std::fs::copy(file, to.with_extension("part")))
+            .and_then(|_| std::fs::rename(to.with_extension("part"), to.with_extension("tsv")))
+            .map_err(|e| format!("cannot keep the list: {e}"))?;
+        *own = List {
+            fresh: own.fresh,
+            ..list
+        };
+        Ok(true)
     }
 
     /// The list to fetch again now, if one is a week old and kept fresh.

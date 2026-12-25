@@ -18,6 +18,7 @@ mod net;
 mod parks;
 mod phone;
 mod reception;
+mod recovery;
 mod relay;
 mod screens;
 mod script;
@@ -1503,6 +1504,36 @@ fn restore_backup(
     desk.log_files_view(said)
 }
 
+/// Put the log and what goes with it on a stick, for a spare computer.
+#[tauri::command(async)]
+fn make_recovery(
+    desk: State<'_, Arc<Desk>>,
+    wish: recovery::Wish,
+) -> Result<recovery::Recovery, String> {
+    recovery::make(&desk, &wish, desk::now_ms())
+}
+
+#[tauri::command(async)]
+fn check_recovery(
+    desk: State<'_, Arc<Desk>>,
+    folder: PathBuf,
+) -> Result<recovery::Recovery, String> {
+    recovery::check(&desk, &folder)
+}
+
+#[tauri::command(async)]
+fn take_recovery(
+    app: tauri::AppHandle,
+    desk: State<'_, Arc<Desk>>,
+    link: State<'_, Link>,
+    folder: PathBuf,
+    countries: bool,
+) -> Result<recovery::Taken, String> {
+    let taken = recovery::take(&desk, &folder, countries)?;
+    renew_needs(&app, &desk, &link);
+    Ok(taken)
+}
+
 /// What is known about a call without asking anybody.
 #[tauri::command(async)]
 fn known_station(desk: State<'_, Arc<Desk>>, call: String) -> Option<lookup::Found> {
@@ -2209,6 +2240,9 @@ fn main() {
             read_log_files,
             set_backup,
             restore_backup,
+            make_recovery,
+            check_recovery,
+            take_recovery,
             backup_problem,
             programs,
             contest_log,

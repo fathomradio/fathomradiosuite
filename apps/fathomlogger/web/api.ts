@@ -724,6 +724,22 @@ export type FileView = LogFile & {
 export type LogbookService = "qrz" | "club_log"
 export type FilesView = { files: FileView[]; found: LogFile[]; backup: string | null; backupProblem: string | null; said: string }
 
+/** What a recovery folder holds, read from it. */
+export type Recovery = {
+  folder: string
+  /** Null when its log is missing or damaged. */
+  contacts: number | null
+  /** Contacts in this computer's log that it lacks. */
+  lacks: number
+  station: string | null
+  countries: boolean
+  lists: ListKind[]
+  programs: string[]
+  damaged: string[]
+}
+/** `countries` is this computer's copy of the country file, when it took one. */
+export type Taken = { said: string; countries: string | null }
+
 /** Steps of NOAA's scales, 0 to 5: radio blackouts, radiation storms, geomagnetic storms. */
 export type SkyScales = { day: string; r: number | null; s: number | null; g: number | null }
 /** What NOAA last published. A value it did not have is null. */
@@ -1045,6 +1061,11 @@ export interface Backend {
   /** Pick the folder for the backup. Null when they cancel. */
   chooseBackup(): Promise<FilesView | null>
   restoreBackup(): Promise<FilesView>
+  /** Write a recovery folder into `folder` and read it back. */
+  makeRecovery(wish: { folder: string; programs: string | null; countries: string | null }): Promise<Recovery>
+  checkRecovery(folder: string): Promise<Recovery>
+  /** Add what this computer lacks. `countries` also takes the country file. */
+  takeRecovery(folder: string, countries: boolean): Promise<Taken>
   /** Why the last new contact is not in the backup, or null. */
   backupProblem(): Promise<string | null>
   /** Ask the station to point its antenna. Rejects when no station would hear it. */
@@ -1334,6 +1355,9 @@ async function tauriBackend(): Promise<Backend> {
       return typeof folder === "string" ? invoke("set_backup", { on: true, folder }) : null
     },
     restoreBackup: () => invoke("restore_backup"),
+    makeRecovery: (wish) => invoke("make_recovery", { wish }),
+    checkRecovery: (folder) => invoke("check_recovery", { folder }),
+    takeRecovery: (folder, countries) => invoke("take_recovery", { folder, countries }),
     backupProblem: () => invoke("backup_problem"),
     pointAntenna: (target, azimuth, longPath) => invoke("point_antenna", { target, azimuth, longPath }),
     setOnTop: (on) => invoke("set_on_top", { on }),

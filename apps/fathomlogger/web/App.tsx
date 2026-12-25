@@ -673,9 +673,7 @@ export function App({ backend }: { backend: Backend }) {
     backend.loadCountryFile(countryPath).then(setCountryFile, (e) => setStatus(String(e)))
   }, [backend, countryPath])
 
-  const chooseCountries = async () => {
-    const path = await backend.pickFile("countries")
-    if (!path) return
+  const keepCountries = async (path: string) => {
     // Read before it is remembered, so a wrong file changes nothing.
     try {
       setCountryFile(await backend.loadCountryFile(path))
@@ -685,6 +683,11 @@ export function App({ backend }: { backend: Backend }) {
     } catch (e) {
       setStatus(String(e))
     }
+  }
+
+  const chooseCountries = async () => {
+    const path = await backend.pickFile("countries")
+    if (path) await keepCountries(path)
   }
 
   const forgetCountries = () => {
@@ -2300,7 +2303,10 @@ export function App({ backend }: { backend: Backend }) {
         )}
         {rulesOpen === "ready" && (
           <Layer label="Ready to go offline" wide onClose={() => setRulesOpen(null)}>
-            <ReadyPanel backend={backend} bus={bus} countries={!!countryFile} />
+            <ReadyPanel backend={backend} bus={bus} countries={!!countryFile} countryPath={countryPath} onCountries={(path) => void keepCountries(path)} onTaken={() => {
+              changed()
+              backend.info().then(setInfo, (e) => setStatus(String(e)))
+            }} />
           </Layer>
         )}
         {screens && (

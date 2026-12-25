@@ -4,11 +4,22 @@ import { useCallback, useEffect, useState } from "react"
 import type { Backend } from "./api.ts"
 import type { BusView } from "./bus.ts"
 import { readiness, readyLine, type Here, type Mark } from "./ready.ts"
+import { RecoveryStick } from "./RecoveryStick.tsx"
 
 const WORDS: Record<Mark, string> = { missing: "Missing", look: "Check", ready: "Ready", extra: "Optional" }
 
 /** What is on this computer for a day without a network. */
-export function ReadyPanel({ backend, bus, countries }: { backend: Backend; bus: BusView; countries: boolean }) {
+type Props = {
+  backend: Backend
+  bus: BusView
+  countries: boolean
+  countryPath: string | null
+  onCountries: (path: string) => void
+  /** A recovery folder was read in. */
+  onTaken: () => void
+}
+
+export function ReadyPanel({ backend, bus, countries, countryPath, onCountries, onTaken }: Props) {
   const [here, setHere] = useState<Omit<Here, "bus" | "countries"> | null>(null)
   const [problem, setProblem] = useState("")
   const look = useCallback(() => {
@@ -22,7 +33,7 @@ export function ReadyPanel({ backend, bus, countries }: { backend: Backend; bus:
   const items = here && readiness({ ...here, bus, countries }, Date.now())
   return (
     <div className="flex flex-col gap-3 text-sm">
-      <p className="text-muted">What this computer has for logging without a network. This only looks. It fetches and changes nothing.</p>
+      <p className="text-muted">What this computer has for logging without a network. The list only looks. It fetches and changes nothing.</p>
       {problem && <p role="alert" className="text-amber">{problem}</p>}
       {items && (
         <>
@@ -43,6 +54,7 @@ export function ReadyPanel({ backend, bus, countries }: { backend: Backend; bus:
         </>
       )}
       <Button size="sm" variant="outline" className="self-start" onClick={look}>Look again</Button>
+      <RecoveryStick backend={backend} countryPath={countryPath} onTaken={(taken) => { if (taken.countries) onCountries(taken.countries); onTaken(); look() }} />
     </div>
   )
 }

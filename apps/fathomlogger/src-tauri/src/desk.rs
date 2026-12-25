@@ -4103,16 +4103,41 @@ impl Desk {
 
     /// Write every contact, oldest first, to `file`.
     pub fn export(&self, file: &Path) -> Result<String, String> {
-        let qsos = self.logbook.contacts().map_err(err)?;
-        let defs = self.logbook.user_defs().map_err(err)?;
-        let text =
-            fathomlogger_adif::write(&AdifFile::export(&qsos, env!("CARGO_PKG_VERSION"), &defs));
+        let (text, contacts) = self.as_adif()?;
         write_atomically(file, &text)?;
         Ok(format!(
-            "Exported {} contacts to {}",
-            qsos.len(),
+            "Exported {contacts} contacts to {}",
             file.display()
         ))
+    }
+
+    /// Every contact as one ADIF file, and how many there are.
+    pub fn as_adif(&self) -> Result<(String, usize), String> {
+        let qsos = self.logbook.contacts().map_err(err)?;
+        let defs = self.logbook.user_defs().map_err(err)?;
+        let file = AdifFile::export(&qsos, env!("CARGO_PKG_VERSION"), &defs);
+        Ok((fathomlogger_adif::write(&file), qsos.len()))
+    }
+
+    /// Where the logbook is.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// How many contacts of this log `others` lack.
+    pub fn not_in(&self, others: &[Qso]) -> Result<usize, String> {
+        let contacts = self.logbook.contacts().map_err(err)?;
+        Ok(logfiles::Known::new(others).missing(&contacts).len())
+    }
+
+    /// Add the contacts of a recovery folder's log that this one lacks. The
+    /// computer that made them sends them to the services, not this one.
+    pub fn take_recovered(&self, file: &Path) -> Result<usize, String> {
+        let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let adif = fathomlogger_adif::parse(&text).map_err(err)?;
+        self.logbook.add_user_defs(&adif.user_defs()).map_err(err)?;
+        let (added, _) = self.add_missing(&logfiles::read_backup(file)?, false)?;
+        Ok(added.len())
     }
 }
 

@@ -807,6 +807,22 @@ park list counts as missing, at a summit the summit list does.
 It only looks. It fetches nothing, changes nothing and sends nothing. The clock can
 only be compared when the station has a GPS receiver or an offset you entered.
 
+**Recovery stick**, on the same page, is for the day this computer breaks. **Make one…**
+writes a new folder to the USB stick you choose, with the whole log as ADIF, your station,
+the country file, the lists kept offline and, from the folder you name under
+**Installers…**, the Fathom programs. Every file gets a checksum and is read back before
+the folder counts as made. Do it again before each trip: an earlier folder stays as it is.
+
+- **Check one…** reads every file again. It names what is missing or damaged, and says how
+  many contacts of this log are not on the stick.
+- **Read one in…** is for the spare computer. It adds the contacts that are not there yet,
+  the station when there is none, and lists that are missing or newer. Damaged files are
+  left out and named.
+
+The stick is not encrypted, so keep it as safe as the log. Passwords and keys are not on
+it. Contacts read in are not sent to the logging services by themselves. If the first
+computer never sent them, press **Queue earlier** beside each service.
+
 Under **Settings**, **Record of grids** lists the last 50 grids your profile had, since when
 in UTC, and which came from GPS. It stays on this computer.
 
