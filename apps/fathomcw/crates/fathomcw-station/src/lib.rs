@@ -19,7 +19,10 @@ use std::time::{Duration, Instant};
 
 use fathom_client::{Identity, Session, StationAt, StationLink, SuiteEvent, SuitePeer};
 use fathom_core::{SkimQuality, Spot};
-use fathom_ipc::{new_event_id, utc_now_ms, ApiVersion, ContestState, DraftRequest, SpotNotice};
+pub use fathom_ipc::BandMarker;
+use fathom_ipc::{
+    new_event_id, utc_now_ms, ApiVersion, BandMarkers, ContestState, DraftRequest, SpotNotice,
+};
 
 /// The station's default loopback address, `127.0.0.1:7311`.
 #[must_use]
@@ -91,13 +94,17 @@ pub fn notice(spot: &Spot) -> Option<SpotNotice> {
 pub struct StationSpots {
     tx: SyncSender<SpotNotice>,
     contest: Contest,
+    marks: Marks,
 }
 
 /// What the logger said last, and when.
 type Contest = Arc<Mutex<Option<(ContestState, Instant)>>>;
 
-fn lock(contest: &Contest) -> MutexGuard<'_, Option<(ContestState, Instant)>> {
-    contest.lock().unwrap_or_else(PoisonError::into_inner)
+/// The stations the logger listed last, and when.
+type Marks = Arc<Mutex<Option<(Vec<BandMarker>, Instant)>>>;
+
+fn lock<T>(heard: &Mutex<T>) -> MutexGuard<'_, T> {
+    heard.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The logger's contest, for the page. It is no leave to send.
@@ -128,11 +135,12 @@ impl StationSpots {
     fn spawn(at: StationAt, follow: Option<Duration>) -> Self {
         let (tx, rx) = mpsc::sync_channel(QUEUE);
         let contest = Contest::default();
-        let heard = Arc::clone(&contest);
+        let marks = Marks::default();
+        let heard = (Arc::clone(&contest), Arc::clone(&marks));
         let _ = thread::Builder::new()
             .name("station-spots".into())
             .spawn(move || run(&at, &rx, follow, &heard));
-        Self { tx, contest }
+        Self { tx, contest, marks }
     }
 
     /// The logger's contest. It stays after the logger went silent, so that a
@@ -146,6 +154,20 @@ impl StationSpots {
                 unassisted: state.unassisted,
                 silent: at.elapsed() >= LOGGER_SILENT,
             })
+    }
+
+    /// The stations to mark on the waterfall. None in an unassisted entry, and
+    /// none once the logger went silent.
+    #[must_use]
+    pub fn markers(&self) -> Vec<BandMarker> {
+        if self.contest().unassisted {
+            return Vec::new();
+        }
+        let over = Duration::from_millis(BandMarkers::OVER_MS);
+        lock(&self.marks)
+            .as_ref()
+            .filter(|(_, at)| at.elapsed() < over)
+            .map_or_else(Vec::new, |(markers, _)| markers.clone())
     }
 
     /// The operator wants spots again although the logger never said so.
@@ -277,7 +299,12 @@ pub fn send_pick(at: impl Into<StationAt>, pick: &Pick) -> Result<(), String> {
     Err("The station service did not confirm it. Check the logger.".into())
 }
 
-fn run(at: &StationAt, rx: &Receiver<SpotNotice>, follow: Option<Duration>, contest: &Contest) {
+fn run(
+    at: &StationAt,
+    rx: &Receiver<SpotNotice>,
+    follow: Option<Duration>,
+    heard: &(Contest, Marks),
+) {
     let who = identity();
     let retry = follow.unwrap_or(RETRY);
     let mut session: Option<Session> = None;
@@ -295,7 +322,7 @@ fn run(at: &StationAt, rx: &Receiver<SpotNotice>, follow: Option<Duration>, cont
             retry_at = Instant::now();
         }
         if let Some(live) = session.as_mut() {
-            if read_all(live, contest).is_err() {
+            if read_all(live, heard).is_err() {
                 session = None;
                 retry_at = Instant::now() + retry;
             }
@@ -328,11 +355,17 @@ fn run(at: &StationAt, rx: &Receiver<SpotNotice>, follow: Option<Duration>, cont
     }
 }
 
-/// Read what the station broadcast to us. Only the logger's contest counts.
-fn read_all(session: &mut Session, contest: &Contest) -> std::io::Result<()> {
+/// Read what the station broadcast to us. Only what the logger says counts.
+fn read_all(session: &mut Session, (contest, marks): &(Contest, Marks)) -> std::io::Result<()> {
     while let Some(event) = session.recv_timeout(Duration::from_millis(1))? {
-        if let SuiteEvent::ContestState { state } = event {
-            *lock(contest) = Some((state, Instant::now()));
+        match event {
+            SuiteEvent::ContestState { state } => {
+                *lock(contest) = Some((state, Instant::now()));
+            }
+            SuiteEvent::BandMarkers { list } => {
+                *lock(marks) = Some((list.markers, Instant::now()));
+            }
+            _ => {}
         }
     }
     Ok(())
@@ -484,6 +517,49 @@ mod tests {
         assert!(spots.contest().unassisted && spots.contest().silent);
         spots.show_again().unwrap();
         assert!(!spots.contest().unassisted);
+    }
+
+    #[test]
+    fn the_loggers_stations_are_marked_while_it_says_so() {
+        let station = fathom_stationd::start(fathom_stationd::Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            ..fathom_stationd::Config::default()
+        })
+        .unwrap();
+        let spots = StationSpots::following(station.addr());
+        assert!(spots.markers().is_empty());
+        let mut log = logger(station.addr());
+        let marker = BandMarker {
+            call: "K1ABC".into(),
+            freq_hz: 14_025_000,
+            sources: vec!["rbn".into()],
+            ..BandMarker::default()
+        };
+        let until = Instant::now() + Duration::from_secs(8);
+        while spots.markers().is_empty() {
+            assert!(Instant::now() < until, "the list was not heard");
+            let list = BandMarkers {
+                markers: vec![marker.clone()],
+                ..BandMarkers::default()
+            };
+            log.send(&SuiteEvent::BandMarkers { list }).unwrap();
+            thread::sleep(Duration::from_millis(200));
+        }
+        assert_eq!(spots.markers(), std::slice::from_ref(&marker));
+        *lock(&spots.contest) = Some((
+            ContestState {
+                unassisted: true,
+                ..ContestState::default()
+            },
+            Instant::now(),
+        ));
+        assert!(spots.markers().is_empty(), "unassisted");
+        *lock(&spots.contest) = None;
+        let long_ago = Instant::now()
+            .checked_sub(Duration::from_millis(BandMarkers::OVER_MS))
+            .unwrap();
+        *lock(&spots.marks) = Some((vec![marker], long_ago));
+        assert!(spots.markers().is_empty(), "the logger went away");
     }
 
     #[test]

@@ -52,7 +52,7 @@ import {
   type TrackedSpot,
 } from "./spots-view"
 import { DISPLAY_NR_LEVELS, FFT_SIZES, FFT_WINDOWS, MAX_LINE_RATE, MAX_ZOOM, MIN_LINE_RATE, WATERFALL_KEY, fractionInView, panBy, zoomAt, zoomLimit, nudgeHz, offsetHzInView, visibleBins, writeWaterfall, type DisplayNr, type FftWindow, type WaterfallView } from "./waterfall-view"
-import { DOING, looksLikeCall, markCopy, nextStation, occupiedBand, placeStationLabels, stationAt, stationMarks, type StationMark } from "./stations"
+import { DOING, looksLikeCall, markCopy, nextStation, occupiedBand, labelDetail, placeStationLabels, stationAt, stationMarks, type StationMark } from "./stations"
 import { AudioMonitor, MONITOR_WIDTHS, writeMonitor, MONITOR_KEY, stepWidth, widthFromEdge } from "./monitor"
 import { ListenSlice, SLICE_MAX_HZ, SLICE_MIN_HZ, clampSliceWidth, stepSliceWidth } from "./listen-slice"
 import {
@@ -115,6 +115,9 @@ import { NumberInput } from "./components/NumberInput"
 import { withFileTimes } from "./recording-time"
 import { bandChoices, inputProblem, inputStoppedBanner, noAudioSummary, overloadBanner, readListenerHealth, type ListenerHealth } from "./listener-health"
 import { DOUBLE_CLICK_MS, clickAction, movedTooFar } from "./click-guard"
+import { hearBand, loggerMarkOf, readBandMarkers, sameMarkers, unheard, type BandMarker } from "./band-markers"
+import { Occupancy, standingMark } from "@fathom/waterfall"
+import { BandMarkerLayer, OccupancyStrip } from "@fathom/waterfall/layers"
 import { HEALTH_POLL_MS, LISTENER_RETRY_MAX_MS, STATUS_HOLD_MS, describeSource, receiverSummary, statusLine } from "./status-line"
 import { parseDialKhz } from "./dial-input"
 import {
@@ -182,6 +185,9 @@ const STATUS_CLASS: Record<SpotStatus, string> = {
   new: "",
   unknown: "",
 }
+
+/** The room a clear frequency needs, in hertz. */
+const CLEAR_HZ = 500
 
 export default function App() {
   const [initialSettings] = useState(savedSettings)
@@ -447,6 +453,7 @@ export default function App() {
   useSyncRef(micLive, live)
   const followServer = useRef(savedPrefs().startMode !== "offline")
   const ringRef = useRef(new ColumnRing())
+  const [occupancy] = useState(() => new Occupancy())
   const viewRef = useRef(waterfall)
   useSyncRef(viewRef, waterfall)
   const hiddenSpots = useRef(new Set<string>())
@@ -2375,6 +2382,27 @@ export default function App() {
       window.clearInterval(timer)
     }
   }, [shell])
+  // The stations FathomLogger lists, to mark on the waterfall.
+  const [loggerList, setLoggerList] = useState<BandMarker[]>([])
+  const [listedAt, setListedAt] = useState(0)
+  useEffect(() => {
+    if (!shell || !prefs.markers) return
+    let stopped = false
+    const poll = async () => {
+      const next = await readBandMarkers()
+      if (stopped) return
+      setLoggerList((old) => (sameMarkers(old, next) ? old : next))
+      if (next.length) setListedAt(Date.now())
+    }
+    void poll()
+    const timer = window.setInterval(() => void poll(), 1000)
+    return () => {
+      stopped = true
+      window.clearInterval(timer)
+      setLoggerList([])
+    }
+  }, [shell, prefs.markers])
+  const bandMarkers = hideCopy || mode !== "live" ? [] : loggerList
   // What was listed before goes as well.
   const [hidSeen, setHidSeen] = useState(hideCopy)
   if (hidSeen !== hideCopy) {
@@ -2444,11 +2472,12 @@ export default function App() {
   const labels = (() => {
     if (!analysis) return []
     const spec = analysis.spectrogram
-    const items: { mark: StationMark; left: number; star: boolean }[] = []
+    const items: { mark: StationMark; left: number; star: boolean; detail: string }[] = []
     for (const mark of marks) {
       const left = fractionInView(mark.offsetHz, spec.freqMinHz, spec.binHz, spec.bins, shownView)
       if (left === null) continue
-      items.push({ mark, left, star: Boolean(mark.call && watched(mark.call, watchRules)) })
+      const listed = loggerMarkOf(mark, bandMarkers)
+      items.push({ mark, left, star: Boolean(mark.call && watched(mark.call, watchRules)) || Boolean(listed && standingMark(listed)), detail: prefs.labelDetail ? labelDetail(mark) : "" })
     }
     // Labels that would overlap stack into rows; past those, the weaker station's label is left out.
     return placeStationLabels(items, labelsWidth, focus?.id ?? null)
@@ -2517,6 +2546,44 @@ export default function App() {
     return left === null ? [] : [{ row, left }]
   })
   const linkedAt = linkedRf === null ? null : placeRf(linkedRf / 1000)
+  // The frequencies on the air at the edges of the picture.
+  const edges = (() => {
+    if (!analysis || mode !== "live") return null
+    const spec = analysis.spectrogram
+    const window = visibleBins(spec.freqMinHz, spec.binHz, spec.bins, shownView)
+    try {
+      return { left: rfHz(shownDial * 1000, window.minHz, tune), right: rfHz(shownDial * 1000, window.minHz + (window.bin1 - window.bin0) * spec.binHz, tune) }
+    } catch {
+      return null
+    }
+  })()
+  const reportedHz = bandMarkers.filter((m) => listedAt - m.heard_ms < 10 * 60_000).map((m) => m.freq_hz)
+  const rowsHeard = useRef(0)
+  useEffect(() => {
+    if (!analysis || mode !== "live" || !prefs.occupancy) return
+    try {
+      rowsHeard.current = hearBand(occupancy, analysis.spectrogram, (hz) => rfHz(shownDial * 1000, hz, tune), shownView.fit ? shownView.band : null, rowsHeard.current, Date.now())
+    } catch {
+      // The decoder is still loading, or no dial is known.
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [analysis])
+  const clearFrom = useRef({ edges, near: tunedRf, reportedHz })
+  useSyncRef(clearFrom, { edges, near: tunedRf, reportedHz })
+  const [clearHz, setClearHz] = useState<number | null>(null)
+  useEffect(() => {
+    if (!prefs.occupancy) return
+    const timer = window.setInterval(() => {
+      const { edges, near, reportedHz } = clearFrom.current
+      if (!edges) return setClearHz(null)
+      const [low, high] = [Math.min(edges.left, edges.right), Math.max(edges.left, edges.right)]
+      setClearHz(occupancy.clearNear(low, high, CLEAR_HZ, near ?? (low + high) / 2, reportedHz))
+    }, 1000)
+    return () => {
+      window.clearInterval(timer)
+      setClearHz(null)
+    }
+  }, [occupancy, prefs.occupancy])
   const linked = (rf: number | undefined) => linkedRf !== null && rf !== undefined && Math.abs(rf - linkedRf) <= 40
   /** Links whatever is hovered or focused to the same signal elsewhere on the page. */
   const linking = (rf: number | undefined) => ({
@@ -2787,6 +2854,22 @@ export default function App() {
       setError(err instanceof Error ? err.message : "Could not tune.")
     }
   }
+  /** A double-click on a station: tune, and open it in FathomLogger if the operator set that. */
+  async function doubleStation(mark: StationMark) {
+    await pickStation(mark, true)
+    if (prefs.doubleClick === "log" && mark.call && canPick) await pickToLogger(mark.call, mark.rfHz, Date.now(), mark.tail)
+  }
+
+  /** The same for a station the logger lists. */
+  async function pickMarker(marker: BandMarker, double: boolean) {
+    tellLogger(marker.call, marker.freq_hz / 1000)
+    if (!double && prefs.click === "follow") {
+      followRf(marker.freq_hz)
+      return
+    }
+    await goBookmark(marker.freq_hz / 1000)
+    if (double && prefs.doubleClick === "log" && canPick) await pickToLogger(marker.call, marker.freq_hz, marker.heard_ms, "")
+  }
   const listedSpots = sortSpots(limitSpots(filterSpots(spotRows, spotQuery), prefs), spotQuery)
 
   function shownKhz(offsetHz: number) {
@@ -2881,11 +2964,11 @@ export default function App() {
       setWaterfall((view) => ({ ...view, centerHz: hz, zoom: Math.max(view.zoom, 2) }))
       return
     }
-    void tuneAtHz(hz, force)
+    void tuneAtHz(hz, force, force)
   }
 
   /** Tune to an audio offset: the station there if there is one, else the spot itself. */
-  async function tuneAtHz(hz: number, force = false) {
+  async function tuneAtHz(hz: number, force = false, double = false) {
     if (!analysis) return
     try {
       const rf = rfHz(shownDial * 1000, hz, tune)
@@ -2893,7 +2976,7 @@ export default function App() {
       followRf(hit ? hit.rfHz : rf)
       // A click on a station's trace tunes the station, not the pixel.
       if (hit) {
-        void pickStation(hit, force)
+        void (double ? doubleStation(hit) : pickStation(hit, force))
         return
       }
       if (prefs.click === "follow" && !force) return
@@ -3275,9 +3358,33 @@ export default function App() {
             onClose={() => setWaterfall((view) => ({ ...view, snrChart: false }))}
           />
         ) : null}
+        {bandMarkers.length ? (
+          <BandMarkerLayer
+            markers={unheard(bandMarkers, marks)}
+            at={(hz) => placeRf(hz / 1000)}
+            now={listedAt}
+            top={68}
+            onTune={(marker) => void pickMarker(marker, false)}
+            onDouble={(marker) => void pickMarker(marker, true)}
+            hint={`${prefs.click === "tune" ? "Click tunes." : "Click selects."} Double-click tunes${prefs.doubleClick === "log" && canPick ? " and opens it in FathomLogger" : ""}.`}
+          />
+        ) : null}
+        {clearHz !== null ? (
+          <Button
+            size="sm"
+            variant="outline"
+            className="absolute bottom-1 right-1 z-10 bg-abyss/85"
+            data-testid="clear-frequency"
+            title={`The nearest ${CLEAR_HZ} Hz without a signal for a minute or longer. Your receiver may not hear everyone, so listen and ask before you call. Click to tune.`}
+            onClick={() => void goBookmark(clearHz / 1000)}
+          >
+            Clear {(clearHz / 1000).toFixed(1)}
+          </Button>
+        ) : null}
         <div ref={labelsRef} className="pointer-events-none absolute inset-x-0 top-0 h-16" role="group" aria-label="Stations on the band">
           {labels.map((label) => {
             const star = Boolean(label.mark.call && watched(label.mark.call, watchRules))
+            const listed = loggerMarkOf(label.mark, bandMarkers)
             const status = label.mark.call ? statusOf(label.mark.call, label.mark.rfHz / 1000) : "unknown"
             return (
               <button
@@ -3303,7 +3410,7 @@ export default function App() {
                         : "border-line bg-abyss/75 text-ink/80"
                 }`}
                 style={{ left: `${label.left * 100}%`, top: `${4 + label.row * 20}px` }}
-                title={`${label.mark.call || "Call not copied yet"} · ${(label.mark.rfHz / 1000).toFixed(1)} kHz · ${label.mark.wpm.toFixed(0)} WPM · ${label.mark.snrDb.toFixed(0)} dB${star ? " · on your watch list" : ""}${status === "unknown" ? "" : ` · ${describeStatus(status)}`}${label.mark.doing ? ` · ${DOING[label.mark.doing]}` : ""}${label.mark.tail ? `\n${label.mark.tail}` : ""}`}
+                title={`${label.mark.call || "Call not copied yet"} · ${(label.mark.rfHz / 1000).toFixed(1)} kHz · ${label.mark.wpm.toFixed(0)} WPM · ${label.mark.snrDb.toFixed(0)} dB${star ? " · on your watch list" : ""}${status === "unknown" ? "" : ` · ${describeStatus(status)}`}${listed?.note ? ` · ${listed.note}` : ""}${label.mark.doing ? ` · ${DOING[label.mark.doing]}` : ""}${label.mark.tail ? `\n${label.mark.tail}` : ""}`}
                 onClick={(event) => {
                   if (event.detail > 1) return
                   // Shift-click centers the zoom on the station, as it does on the waterfall.
@@ -3314,17 +3421,19 @@ export default function App() {
                   void pickStation(label.mark)
                 }}
                 onDoubleClick={() => {
-                  if (clickAction(prefs.click, 2, true) === "tune") void pickStation(label.mark, true)
+                  if (clickAction(prefs.click, 2, true) === "tune") void doubleStation(label.mark)
                 }}
               >
-                {star ? "★ " : ""}
+                {star ? "★ " : listed ? standingMark(listed) : ""}
                 {label.mark.call || "?"}
+                {prefs.labelDetail ? <span className="ml-1 text-[10px] font-normal opacity-80">{labelDetail(label.mark)}</span> : null}
                 {label.mark.doing ? <span className="ml-1 text-[9px] opacity-80"> {label.mark.doing}</span> : null}
               </button>
             )
           })}
         </div>
       </div>
+      {prefs.occupancy && edges ? <OccupancyStrip occupancy={occupancy} leftHz={edges.left} rightHz={edges.right} widthHz={CLEAR_HZ} taken={reportedHz} onTune={(hz) => void goBookmark(hz / 1000)} /> : null}
       <div className="relative h-6 border-t border-line text-[10px] text-muted" role="img" aria-label="Frequency scale, kHz">
         {cwShade ? (
           <div
@@ -3788,6 +3897,7 @@ export default function App() {
                   }}
                   onDoubleClick={() => {
                     if (clickAction(prefs.click, 2, true) === "tune") void clickSpot(spot)
+                    if (prefs.doubleClick === "log" && canPick) void pickToLogger(spot.callsign, spotRfHz(spot), spot.seenAt, spot.text)
                   }}
                   data-linked={linked(spot.rfHz) || undefined}
                   {...linking(spot.rfHz)}
@@ -5035,6 +5145,12 @@ export default function App() {
                   <option value="follow">Select only (double-click tunes)</option>
                 </select>
               </Field>
+              <Field label="Double click" hint="On a station whose call is known. FathomLogger opens it for review, and nothing is logged until you save it there.">
+                <select className={sel} aria-label="Double click" value={prefs.doubleClick} onChange={(event) => setPref("doubleClick", event.target.value as Prefs["doubleClick"])}>
+                  <option value="tune">Tune the radio</option>
+                  <option value="log">Tune and open in FathomLogger</option>
+                </select>
+              </Field>
             </Group>
             <p className="text-xs text-muted">The watch list and its alerts are under Station.</p>
           </>
@@ -5194,6 +5310,17 @@ export default function App() {
             </Field>
             <Field label="Darken key clicks" hint="Dims the wide haze that hard keying puts beside a loud station. Stations in it stay as bright as they are. It works on the picture only.">
               <input type="checkbox" aria-label="Darken key clicks" checked={waterfall.hideClicks} onChange={(event) => setWaterfall((view) => ({ ...view, hideClicks: event.target.checked }))} />
+            </Field>
+          </Group>
+          <Group title="Stations and use of the band">
+            <Field label="Stations from FathomLogger" hint="Marks the logger's spots on the waterfall: green for a station heard here, blue with a dashed line for one that others reported. ★ is new and • is needed. Only in the desktop app.">
+              <input type="checkbox" aria-label="Stations from FathomLogger" checked={prefs.markers} onChange={(event) => setPref("markers", event.target.checked)} />
+            </Field>
+            <Field label="Speed and strength on labels">
+              <input type="checkbox" aria-label="Speed and strength on labels" checked={prefs.labelDetail} onChange={(event) => setPref("labelDetail", event.target.checked)} />
+            </Field>
+            <Field label="Use of the band" hint="A strip under the live waterfall shows how much of the time each frequency had a signal over about 10 minutes, with clear stretches in green. A button goes to the nearest clear one.">
+              <input type="checkbox" aria-label="Use of the band" checked={prefs.occupancy} onChange={(event) => setPref("occupancy", event.target.checked)} />
             </Field>
           </Group>
           <Group title="Band plan">

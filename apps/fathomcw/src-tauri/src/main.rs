@@ -370,6 +370,12 @@ fn contest_view(desk: State<'_, SpotDesk>) -> fathomcw_station::ContestView {
     desk.station.contest()
 }
 
+/// The stations the logger lists, to mark on the waterfall.
+#[tauri::command]
+fn band_markers(desk: State<'_, SpotDesk>) -> Vec<fathomcw_station::BandMarker> {
+    desk.station.markers()
+}
+
 /// Show spots again after the logger went away in an unassisted entry.
 #[tauri::command]
 fn contest_show_again(desk: State<'_, SpotDesk>) -> Result<(), String> {
@@ -754,6 +760,7 @@ fn main() {
             spot_set_tune,
             publish_spots,
             contest_view,
+            band_markers,
             contest_show_again,
             send_pick,
             sending::radios_look,

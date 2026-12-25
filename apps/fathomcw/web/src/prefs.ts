@@ -38,6 +38,14 @@ export type Prefs = {
   liveSquelchDb: number
   /** A single click on a trace, label or spot: tune the radio, or only follow it. Double-click always tunes. */
   click: ClickAction
+  /** A double-click on a station tunes, or tunes and opens it in FathomLogger for review. */
+  doubleClick: "tune" | "log"
+  /** Mark the stations FathomLogger lists on the waterfall. */
+  markers: boolean
+  /** Speed and strength on the waterfall's own labels. */
+  labelDetail: boolean
+  /** How much each frequency was in use, under the waterfall. */
+  occupancy: boolean
   utcSeconds: boolean
   startMode: StartMode
   /** Start the input as soon as FathomCW opens in Live. */
@@ -93,6 +101,10 @@ export const DEFAULT_PREFS: Prefs = {
   waterfallRenderer: "auto",
   liveSquelchDb: DEFAULT_SQUELCH_DB,
   click: "follow",
+  doubleClick: "tune",
+  markers: true,
+  labelDetail: false,
+  occupancy: true,
   utcSeconds: false,
   startMode: "last",
   autoStart: false,
@@ -168,6 +180,10 @@ export function readPrefs(raw: string | null, desktop = false): Prefs {
     wpmMax: num(parsed.wpmMax, 0, 80, d.wpmMax),
     bandMemory: memory,
     bandPlan: bool(parsed.bandPlan, d.bandPlan),
+    doubleClick: pick(parsed.doubleClick, ["tune", "log"] as const, d.doubleClick),
+    markers: bool(parsed.markers, d.markers),
+    labelDetail: bool(parsed.labelDetail, d.labelDetail),
+    occupancy: bool(parsed.occupancy, d.occupancy),
     usEdges: bool(parsed.usEdges, d.usEdges),
     planRegion: pick(parsed.planRegion, ["r1", "r2", "r3", "contest"] as const, d.planRegion),
     cwOnly: bool(parsed.cwOnly, d.cwOnly),

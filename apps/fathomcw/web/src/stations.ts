@@ -218,9 +218,12 @@ export function occupiedBand(
 /** Label rows above the waterfall. */
 export const LABEL_ROWS = 3
 
+/** Speed and strength, for a label. */
+export const labelDetail = (mark: Pick<StationMark, "wpm" | "snrDb">): string => `${mark.wpm.toFixed(0)} WPM ${mark.snrDb.toFixed(0)} dB`
+
 /** About how wide a station label is, px: 11 px monospace text plus padding and border. */
-export function labelWidthPx(mark: Pick<StationMark, "call" | "doing">, star = false): number {
-  const chars = (mark.call || "?").length + (mark.doing ? mark.doing.length + 1 : 0) + (star ? 2 : 0)
+export function labelWidthPx(mark: Pick<StationMark, "call" | "doing">, star = false, detail = ""): number {
+  const chars = (mark.call || "?").length + (detail ? detail.length + 1 : 0) + (mark.doing ? mark.doing.length + 1 : 0) + (star ? 2 : 0)
   return chars * 6.7 + 16
 }
 
@@ -230,7 +233,7 @@ export function labelWidthPx(mark: Pick<StationMark, "call" | "doing">, star = f
  * with no room in any row is left out.
  */
 export function placeStationLabels<M extends Pick<StationMark, "id" | "call" | "doing" | "snrDb">>(
-  items: { mark: M; left: number; star?: boolean }[],
+  items: { mark: M; left: number; star?: boolean; detail?: string }[],
   widthPx: number,
   focusId: number | null = null,
   rows = LABEL_ROWS,
@@ -245,7 +248,7 @@ export function placeStationLabels<M extends Pick<StationMark, "id" | "call" | "
   const out: { mark: M; left: number; row: number }[] = []
   for (const item of order) {
     const center = item.left * widthPx
-    const half = labelWidthPx(item.mark, item.star) / 2
+    const half = labelWidthPx(item.mark, item.star, item.detail) / 2
     const span: [number, number] = [center - half - gap / 2, center + half + gap / 2]
     const row = taken.findIndex((used) => used.every(([a, b]) => span[1] <= a || span[0] >= b))
     if (row < 0) continue
