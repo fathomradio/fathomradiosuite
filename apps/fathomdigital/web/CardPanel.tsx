@@ -5,6 +5,7 @@ import type { Backend, Macros } from "./api.ts"
 import { addLayer, backRect, fill, filled, FONTS, FORMATS, knownFields, LARGEST_FILE, MOST_CARDS, MOST_LAYERS, parseCards, readCards, reorder, rgbText, saveCards, STAGES, wordsOf, writeCards, type Card, type Fields, type Format, type Layer, type NewLayer, type Stage } from "./cards.ts"
 import type { Progress } from "./Composer.tsx"
 import { FIELD } from "./Layer.tsx"
+import { PowerLine } from "./PowerLine.tsx"
 import { isWhole, type Shot } from "./shots.ts"
 
 /** Images are made smaller than this before they are kept. */
@@ -95,7 +96,7 @@ const CONTACT = [["call", "Call"], ["report", "Report"], ["grid", "Grid"], ["nam
 
 /** Write a card and send it as a slow-scan picture. Send is pressed for each one. */
 export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, progress, now, onBack }: {
-  backend: Pick<Backend, "macros" | "lookUp" | "rehearse" | "stopSending" | "pickSave" | "saveText">
+  backend: Pick<Backend, "macros" | "lookUp" | "radioPower" | "rehearse" | "stopSending" | "pickSave" | "saveText">
   /** Oldest first. */
   shots: Shot[]
   dialHz: number | null
@@ -297,6 +298,7 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
         <label className="flex items-center gap-1"><input type="checkbox" checked={clean} onChange={(e) => setClean(e.target.checked)} />As sent</label>
       </div>
       <p role="status" className={cn(progress ? "text-amber" : "text-muted")}>{progress === "asking" ? "Asking for the transmitter…" : left !== null ? `Sending, ${left} s left` : said || why || unnamed || "Ready"}</p>
+      <PowerLine backend={backend} busy={progress !== null} />
       {trial && (
         <figure>
           <img src={trial} alt="How the picture comes out of a weak signal" className="w-full" />

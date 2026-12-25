@@ -26,6 +26,7 @@ import { ChartPanel } from "./ChartPanel.tsx"
 import { FaxPlan } from "./FaxPlan.tsx"
 import { justOver, toBase64, toPng, type Coming } from "./keep.ts"
 import { chartName, isOpen as isComing, readCharts, toRgba, saveCharts, takeChart, type Chart } from "./charts.ts"
+import { CardGain } from "./CardGain.tsx"
 import { CardPanel } from "./CardPanel.tsx"
 import { PicturePanel } from "./PicturePanel.tsx"
 import { isOpen, readShots, saveShots, shotName, takePicture, type Shot } from "./shots.ts"
@@ -644,7 +645,7 @@ export function App({ backend }: { backend: Backend }) {
       />
       {open === "frequency" && (
         <Layer title="Frequencies" onClose={() => setOpen(null)}>
-          <FrequencyPanel backend={backend} radio={radio} settings={settings} onSettings={change} plan={plan} onProblem={setProblem} onPlan={(next) => {
+          <FrequencyPanel backend={backend} sending={progress !== null} radio={radio} settings={settings} onSettings={change} plan={plan} onProblem={setProblem} onPlan={(next) => {
             setPlan(next)
             savePlan(next)
           }} />
@@ -924,6 +925,7 @@ function SettingsPanel({ backend, settings, onSettings, zoom }: { backend: Backe
           />
         </label>}
         <label className="flex items-center gap-2"><input type="radio" name="source" checked={settings.source === "test"} onChange={() => onSettings({ source: "test" })} />Test signals, made on this computer</label>
+        {settings.source === "device" && <CardGain backend={backend} device={settings.device} className={row} />}
         <label className={row}>Gain for the decoders
           <span className="flex w-56 items-center gap-2">
             <input type="range" aria-label="Gain for the decoders" className="min-w-0 flex-1" min={-GAIN_DB} max={GAIN_DB} value={settings.gainDb} onChange={(e) => onSettings({ gainDb: Number(e.target.value) })} />

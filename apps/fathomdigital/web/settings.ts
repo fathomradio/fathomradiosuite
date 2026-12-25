@@ -408,6 +408,12 @@ export function readingOf(s: Settings, clockMs = 0, dialHz: number | null = null
 /** The radio always sends on its first dial. */
 const ON_SECOND = "This mode listens on the radio's second dial, and the radio sends on the first"
 
+/** The power that was typed, 1 to 100 percent, or null. */
+export function percentOf(text: string): number | null {
+  const n = /^\s*\d{1,3}\s*%?\s*$/.test(text) ? parseInt(text) : 0
+  return n >= 1 && n <= 100 ? n : null
+}
+
 /** Why Send is off, or null when it is on. */
 export function whyNotSend(s: Settings, text: string): string | null {
   if (isBroadcast(s.mode)) return "Safety broadcasts are only received"

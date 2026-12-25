@@ -13,7 +13,9 @@
 
 mod pipeline;
 
-pub use fathom_audio::{input_devices, open_input, open_output, output_devices};
+pub use fathom_audio::{
+    input_devices, input_gain, open_input, open_output, output_devices, set_input_gain, InputGain,
+};
 pub use fathom_audio::{AudioError, AudioStream, SpscRing};
 pub use pipeline::AudioPipeline;
 

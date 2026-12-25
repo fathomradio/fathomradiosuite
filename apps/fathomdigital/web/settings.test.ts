@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { topsOf, changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, passChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, sourceOf, whyNotPicture, whyNotSend, type Settings } from "./settings.ts"
+import { topsOf, changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, passChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, sourceOf, percentOf, whyNotPicture, whyNotSend, type Settings } from "./settings.ts"
 
 test("stored settings come back, and anything odd is the default", () => {
   assert.deepEqual(parseSettings(null), DEFAULTS)
@@ -181,4 +181,9 @@ test("a mode can listen on the radio's second dial, and sends nothing then", () 
   assert.equal(changed(s, { mode: "ft8" }).secondDial, true)
   assert.equal(parseSettings(JSON.stringify(changed(s, { mode: "ft8" }))).secondDial, true)
   assert.equal(parseSettings('{"secondDial":1}').secondDial, false)
+})
+
+test("a power is 1 to 100 percent", () => {
+  assert.deepEqual(["35", " 100 % ", "1"].map(percentOf), [35, 100, 1])
+  for (const text of ["", "0", "101", "-5", "3.5", "5 W", "1e1"]) assert.equal(percentOf(text), null, text)
 })

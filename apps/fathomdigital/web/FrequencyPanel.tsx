@@ -3,6 +3,7 @@ import { Button, cn, RadioPicker } from "@fathom/ui"
 import type { Backend, RadioView } from "./api.ts"
 import { EVENT_SHOWS, type EventShow } from "./events.ts"
 import { FIELD } from "./Layer.tsx"
+import { PowerLine } from "./PowerLine.tsx"
 import { bandOf, bandsOf, dialText, drop, PLAN_MODES, placeAt, placesFor, planMode, put, REGIONS, rigMode, USUAL, whyNot, type Place, type Plan, type PlanMode, type Region } from "./plan.ts"
 import { STEPS_HZ, type Settings } from "./settings.ts"
 
@@ -11,8 +12,9 @@ const EMPTY: Draft = { id: null, mhz: "", rig: "USB", region: "", note: "", main
 const mhzText = (hz: number) => String(hz / 1e6)
 
 /** Tune the station's radio, and edit where each mode is usually found. */
-export function FrequencyPanel({ backend, radio, plan, onPlan, settings, onSettings, onProblem }: {
-  backend: Pick<Backend, "tune" | "radios" | "chooseRadio">
+export function FrequencyPanel({ backend, sending, radio, plan, onPlan, settings, onSettings, onProblem }: {
+  backend: Pick<Backend, "tune" | "radios" | "chooseRadio" | "radioPower">
+  sending: boolean
   radio: RadioView | null
   plan: Plan
   onPlan: (plan: Plan) => void
@@ -86,6 +88,7 @@ export function FrequencyPanel({ backend, radio, plan, onPlan, settings, onSetti
               <Button size="sm" type="submit" disabled={!ready || !typed || !!whyNot({ hz: typedHz, rig: "" })}>Tune</Button>
             </form>
           </div>
+          {ready && <PowerLine backend={backend} busy={sending} />}
         </section>
       )}
       <div className="flex flex-wrap items-center gap-2 text-sm">

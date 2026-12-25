@@ -79,6 +79,7 @@ export function preview(): Backend {
   let reading: Reading = { kind: "find_psk" }
   let at = 0
   let onSecond = false
+  let [power, gain] = [35, 60]
   let radio: RadioView = { connected: true, hz: 14_020_000, mode: "CW", stale: false, why: null, wanted: null, second: { vfo: "VFOB", hz: 144_390_000, mode: "FM", problem: null }, events: [
     { at_ms: Date.now() - 20_000, kind: "activity_failed", peer: "fathom_logger", name: "2 contacts were refused" },
     { at_ms: Date.now() - 65_000, kind: "app_joined", peer: "fathom_logger", name: "" },
@@ -322,6 +323,15 @@ export function preview(): Backend {
     },
     followRadio: async (on) => {
       if (on) setTimeout(() => showRadio(radio))
+    },
+    radioPower: async (percent) => {
+      power = percent ?? power
+      return { percent: power, keyed_by: "the RTS line" }
+    },
+    cardGain: async (device, percent) => {
+      if (device === null) throw "this input has no gain of its own to set"
+      gain = percent ?? gain
+      return { control: "Capture", percent: gain, db: gain / 2 - 20 }
     },
     lookUp: async (call) => {
       if (call !== "K1ABC") throw `nothing is known about ${call}`

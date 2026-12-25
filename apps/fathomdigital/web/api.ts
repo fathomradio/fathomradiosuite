@@ -196,6 +196,11 @@ export type ScopeLine = {
 }
 export type ScopeSeen = ScopeLine | { type: "waiting"; why: string }
 
+/** `keyed_by` is how the station keys, in words, and missing when it does not. */
+export type Power = { percent?: number; keyed_by?: string; problem?: string }
+/** The gain a sound card has itself, and its name in the mixer. */
+export type InputGain = { control: string; percent: number; db: number | null }
+
 /** The transmitter does not follow this dial. `hz` is 0 while it is not known. */
 export type SecondView = { vfo: string; hz: number; mode: string; problem: string | null }
 
@@ -296,6 +301,10 @@ export interface Backend {
   stationIdentity(): Promise<StationIdentity | null>
   /** Ask FathomLogger who a station is. Only a press of the operator calls it. */
   lookUp(call: string): Promise<Known>
+  /** Read the radio's power, or set it to so many percent. Only a press of the operator sets it. */
+  radioPower(percent: number | null): Promise<Power>
+  /** Read the gain of a sound input's own, or set it. Null is the default input. */
+  cardGain(device: string | null, percent: number | null): Promise<InputGain>
   /** Use this radio from now on. Null is the usual station. */
   chooseRadio(name: string | null): Promise<void>
   /** Move the radio's dial. Only a press of the operator calls it. */
@@ -365,6 +374,8 @@ export async function connect(): Promise<Backend> {
     radios: () => invoke("radios_look"),
     stationIdentity: () => invoke("station_identity"),
     lookUp: (call) => invoke("look_up", { call }),
+    radioPower: (percent) => invoke("radio_power", { percent }),
+    cardGain: (device, percent) => invoke("card_gain", { device, percent }),
     chooseRadio: (name) => invoke("radios_choose", { name }),
     tune: (hz, mode) => invoke("tune", { hz, mode }),
     onRadio: (show) => listen<RadioView>("radio", (e) => show(e.payload)),

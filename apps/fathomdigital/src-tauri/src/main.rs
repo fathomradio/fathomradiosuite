@@ -28,8 +28,8 @@ use fathomdigital_server::receive::{
 use fathomdigital_server::scope::Scope;
 use fathomdigital_server::share::{OtherDial, Sharer};
 use fathomdigital_server::{
-    chosen_radio, identity_of, ChosenRadio, LookupAnswer, RadioChoices, StationAt, StationIdentity,
-    SuitePeer,
+    chosen_radio, identity_of, ChosenRadio, LookupAnswer, PowerAnswer, RadioChoices, StationAt,
+    StationIdentity, SuitePeer,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
@@ -517,6 +517,54 @@ fn look_up(chosen: State<'_, Arc<ChosenRadio>>, call: String) -> Result<LookupAn
     fathomdigital_server::look_up(at, SuitePeer::FathomDigital, &call, patience)
 }
 
+/// Read the radio's power and how the station keys it, or set the power from a
+/// press of the operator. It never keys. Not set while sending.
+#[tauri::command(async)]
+fn radio_power(
+    chosen: State<'_, Arc<ChosenRadio>>,
+    mouth: State<'_, Mouth>,
+    percent: Option<u8>,
+) -> Result<PowerAnswer, String> {
+    let mouth = mouth.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if percent.is_some() && mouth.as_ref().is_some_and(|sender| !sender.is_over()) {
+        return Err("a message is being sent".into());
+    }
+    drop(mouth);
+    let at = chosen.station().map_err(|e| e.to_string())?;
+    fathomdigital_server::radio_power(at, SuitePeer::FathomDigital, percent)
+}
+
+/// The gain a sound input has itself.
+#[derive(Serialize)]
+struct CardGain {
+    control: String,
+    percent: u8,
+    db: Option<f32>,
+}
+
+/// Read the gain that the input with this label has itself, or set it.
+#[tauri::command(async)]
+fn card_gain(device: Option<String>, percent: Option<u8>) -> Result<CardGain, String> {
+    let id = match device {
+        Some(label) => {
+            let inputs = fathomdigital_audio::input_devices().map_err(|e| e.to_string())?;
+            let found = inputs.into_iter().find(|d| d.label == label);
+            Some(found.ok_or("this input is not there")?.id)
+        }
+        None => None,
+    };
+    let id = id.as_deref();
+    let gain = match percent {
+        Some(percent) => fathomdigital_audio::set_input_gain(id, percent),
+        None => fathomdigital_audio::input_gain(id),
+    }?;
+    Ok(CardGain {
+        control: gain.control,
+        percent: gain.percent,
+        db: gain.db.filter(|db| db.is_finite()),
+    })
+}
+
 /// Use this radio from now on, or the usual station. Never while sending.
 #[tauri::command(async)]
 fn radios_choose(
@@ -755,6 +803,8 @@ fn main() {
             radios_look,
             station_identity,
             look_up,
+            radio_power,
+            card_gain,
             radios_choose,
             macros,
             fill_macro,
