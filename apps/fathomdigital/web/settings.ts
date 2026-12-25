@@ -139,6 +139,7 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
   { label: "Satellite packet", modes: [["bpsk-1200", "BPSK 1200"], ["bpsk-2400", "BPSK 2400"], ["fsk-1200", "FSK 1200"], ["fsk-2400", "FSK 2400"], ["fsk-4800", "FSK 4800"]].map(([id, name]) => ({ id: id!, name: name! })) },
   { label: "Safety broadcasts", modes: [{ id: "navtex", name: "NAVTEX" }, { id: "sitor-b", name: "SITOR-B" }] },
   { label: "Paging", modes: [{ id: "pocsag", name: "POCSAG" }] },
+  { label: "Calls between stations", modes: [{ id: "ale-2g", name: "ALE 2G" }] },
   { label: "Pictures", modes: [{ id: "sstv", name: "SSTV" }, { id: "wefax", name: "Weather fax" }] },
   { label: "Time", modes: [{ id: "wwv", name: "WWV and WWVH" }] },
 ]
@@ -379,6 +380,7 @@ export function readingOf(s: Settings, clockMs = 0, dialHz: number | null = null
   if (isPeriods(s.mode)) return { kind: "periods", mode: s.mode, depth: s.depth, clock_ms: clockMs, focus_hz: s.centerHz - PERIOD[s.mode]!.widthHz / 2, top_hz: s.topHz > 4000 ? s.topHz : null, expect: { other, contest: s.contest } }
   if (isBroadcast(s.mode)) return { kind: "broadcast", mode: s.mode, center_hz: Math.min(3800, Math.max(200, s.centerHz)), reverse: s.reverse }
   if (s.mode === "pocsag") return { kind: "pages" }
+  if (s.mode === "ale-2g") return { kind: "calls" }
   if (s.mode === "sstv") return { kind: "pictures" }
   if (s.mode === "wefax") return { kind: "fax", ...fax }
   if (s.mode === "wwv") return { kind: "time", dial_hz: dialHz }
@@ -390,6 +392,7 @@ export function readingOf(s: Settings, clockMs = 0, dialHz: number | null = null
 export function whyNotSend(s: Settings, text: string): string | null {
   if (isBroadcast(s.mode)) return "Safety broadcasts are only received"
   if (s.mode === "pocsag") return "Pages are only received"
+  if (s.mode === "ale-2g") return "ALE calls are only received"
   if (s.mode === "wwv") return "Time signals are only received"
   if (s.mode === "wefax") return "Weather charts are only received"
   if (s.mode === "sstv") return "Pictures are sent with Send a picture"

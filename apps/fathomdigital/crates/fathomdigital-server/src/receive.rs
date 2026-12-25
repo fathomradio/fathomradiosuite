@@ -14,6 +14,7 @@ use fathom_stream::{Event, Payload, StreamClient, StreamRequest};
 use fathomdigital_audio::{open_input, samples_for, SpscRing};
 use fathomdigital_core::{quantize_db, ModeDecoder, ModeEncoder, ModeError, SampleRate};
 use fathomdigital_dsp::{power_db, Spectrum};
+use fathomdigital_modes::ale::{AleEncoder, AleReceiver, Call, Kind};
 use fathomdigital_modes::ft::decode::Depth;
 use fathomdigital_modes::ft::known::Expected;
 use fathomdigital_modes::ft::{FtEncoder, FtMode};
@@ -168,6 +169,9 @@ pub enum Reading {
     },
     /// POCSAG pages at any speed. There is no way to send them.
     Pages,
+    /// Calls and short messages between ALE stations. There is no way to send
+    /// them.
+    Calls,
     /// Slow-scan pictures in every format.
     Pictures,
     /// Weather charts.
@@ -316,9 +320,10 @@ pub enum Heard {
         repeat: bool,
         started_ms: i64,
     },
-    /// A POCSAG page.
+    /// A POCSAG page or an ALE call.
     Page {
-        /// The pager, and what is wrong with the page.
+        mode: &'static str,
+        /// The pager or the stations, and what is wrong with it.
         title: String,
         text: String,
         at_ms: i64,
@@ -466,6 +471,7 @@ enum Reader {
     Periods(FtMode, i64, Depth, PeriodReader),
     Navtex(Box<NavtexReceiver>),
     Pages(PocsagReceiver),
+    Calls(Box<AleReceiver>),
     Pictures(Box<SstvReceiver>),
     Time(Box<TimeReceiver>),
     /// With the newest order.
@@ -663,6 +669,11 @@ impl Ear {
                 pocsag.push(samples, rate, &mut pages)?;
                 out.extend(pages.iter().map(|page| page_of(page, at_ms)));
             }
+            Reader::Calls(ale) => {
+                let mut calls = Vec::new();
+                ale.push(samples, rate, &mut calls)?;
+                out.extend(calls.iter().map(|call| call_of(call, at_ms)));
+            }
             Reader::Pictures(sstv) => {
                 let mut events = Vec::new();
                 sstv.push(samples, rate, &mut events)?;
@@ -756,6 +767,11 @@ impl Ear {
                 let mut pages = Vec::new();
                 pocsag.reset(&mut pages);
                 out.extend(pages.iter().map(|page| page_of(page, at_ms)));
+            }
+            Reader::Calls(ale) => {
+                let mut calls = Vec::new();
+                ale.reset(&mut calls);
+                out.extend(calls.iter().map(|call| call_of(call, at_ms)));
             }
             Reader::Time(time) => time.reset(),
             Reader::Fax(fax, _) => {
@@ -925,6 +941,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
         Reading::FindPsk => Reader::Psk(Box::default()),
         Reading::FindRtty => Reader::Rtty(Box::default()),
         Reading::Pages => Reader::Pages(PocsagReceiver::new()),
+        Reading::Calls => Reader::Calls(Box::default()),
         Reading::Pictures => Reader::Pictures(Box::default()),
         Reading::Time { .. } => Reader::Time(Box::default()),
         Reading::Fax { order, .. } => Reader::Fax(Box::default(), *order),
@@ -1013,8 +1030,18 @@ fn broadcast(mode: &str, config: &SitorConfig) -> Heard {
 
 fn page_of(page: &pocsag::Page, at_ms: i64) -> Heard {
     Heard::Page {
+        mode: "pocsag",
         title: page.title(),
         text: page.text(),
+        at_ms,
+    }
+}
+
+fn call_of(call: &Call, at_ms: i64) -> Heard {
+    Heard::Page {
+        mode: "ale-2g",
+        title: call.title(),
+        text: call.text(),
         at_ms,
     }
 }
@@ -1307,7 +1334,11 @@ impl Receiver {
             // A message that was coming in is over.
             if matches!(
                 ear.reader,
-                Reader::Navtex(_) | Reader::Pages(_) | Reader::Pictures(_) | Reader::Fax(..)
+                Reader::Navtex(_)
+                    | Reader::Pages(_)
+                    | Reader::Calls(_)
+                    | Reader::Pictures(_)
+                    | Reader::Fax(..)
             ) {
                 ear.reset();
                 ear.take().into_iter().for_each(&mut sink);
@@ -1749,6 +1780,7 @@ fn test_mode(reading: &Reading) -> String {
         | Reading::Periods { mode, .. }
         | Reading::Broadcast { mode, .. } => mode,
         Reading::Pages => "pocsag",
+        Reading::Calls => "ale-2g",
         Reading::Pictures => "sstv",
         Reading::Time { .. } => "wwv",
         Reading::Fax { .. } => "wefax",
@@ -1776,6 +1808,7 @@ fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
     let text = match mode {
         "" => return Ok(test_signals()?.0),
         "pocsag" => return test_pages(rate),
+        "ale-2g" => return test_calls(rate),
         "sstv" => return test_pictures(rate),
         "wefax" => return Ok(test_fax(rate)),
         "wwv" => return Ok(test_time(now_ms() / 1_000, rate)),
@@ -1908,6 +1941,34 @@ fn test_pages(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
     let mut pcm = Vec::new();
     PocsagEncoder { speed }.pages(&sent, rate, &mut pcm)?;
     pcm.resize(pcm.len() + 3 * rate.hz() as usize, 0.0);
+    let mut x = 1u32;
+    for sample in &mut pcm {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *sample = 0.2 * *sample + 0.05 * (x as f32 / u32::MAX as f32 - 0.5);
+    }
+    Ok(pcm)
+}
+
+/// A made-up call, its answer and a message, with pauses and in noise.
+fn test_calls(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
+    let to = |name| AleEncoder::address(Kind::To, name);
+    let is = |name| AleEncoder::address(Kind::ThisIs, name);
+    let was = |name| AleEncoder::address(Kind::ThisWas, name);
+    let sent = [
+        [to("K1ABC")?.repeat(4), is("N0CALL")?].concat(),
+        [to("N0CALL")?, is("K1ABC")?].concat(),
+        [
+            to("K1ABC")?,
+            AleEncoder::message("TEST ONLY. NOT A REAL CALL.")?,
+            was("N0CALL")?,
+        ]
+        .concat(),
+    ];
+    let mut pcm = Vec::new();
+    for words in sent {
+        AleEncoder.words(&words, rate, &mut pcm)?;
+        pcm.resize(pcm.len() + 2 * rate.hz() as usize, 0.0);
+    }
     let mut x = 1u32;
     for sample in &mut pcm {
         x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -2134,6 +2195,36 @@ mod tests {
         assert_eq!(pages[0].1, "TEST ONLY. N0CALL calling K1ABC");
         assert_eq!(pages[2].0, "2001 | function 1 | 1200 baud | no message");
         assert!(Keyboard::new("pocsag", None, None, false).is_err());
+    }
+
+    #[test]
+    fn calls_between_stations_are_read_and_cannot_be_sent() {
+        let rate = SampleRate::HZ_12K;
+        let mut ear = Ear::new(&Reading::Calls).unwrap();
+        for block in test_calls(rate).unwrap().chunks(600) {
+            ear.push(block, rate).unwrap();
+        }
+        let calls: Vec<(String, String)> = ear
+            .take()
+            .into_iter()
+            .filter_map(|h| match h {
+                Heard::Page {
+                    mode, title, text, ..
+                } => {
+                    assert_eq!(mode, "ale-2g");
+                    Some((title, text))
+                }
+                _ => None,
+            })
+            .collect();
+        let want = [
+            ("TO K1ABC | THIS IS N0CALL", ""),
+            ("TO N0CALL | THIS IS K1ABC", ""),
+            ("TO K1ABC | THIS WAS N0CALL", "TEST ONLY. NOT A REAL CALL."),
+        ]
+        .map(|(title, text)| (title.to_string(), text.to_string()));
+        assert_eq!(calls, want);
+        assert!(Keyboard::new("ale-2g", None, None, false).is_err());
     }
 
     /// Everything heard until `last`, which is the last of it.

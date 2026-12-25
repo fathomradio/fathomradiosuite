@@ -14,6 +14,7 @@
 
 #![forbid(unsafe_code)]
 
+mod ale;
 mod capture;
 mod clock;
 mod fax;

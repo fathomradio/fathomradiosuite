@@ -15,6 +15,7 @@ export type Reading =
   /** `center_hz` is where the carrier of BPSK is. */
   | { kind: "packet"; mode: string; center_hz: number | null }
   | { kind: "pages" }
+  | { kind: "calls" }
   | { kind: "pictures" }
   /** Weather charts. A new `order` starts one that is being sent already, or without `start` ends the one under way. */
   | { kind: "fax"; order: number; start: { ioc: number; lpm: number } | null }
@@ -56,7 +57,7 @@ export type Heard =
   | { type: "period"; mode: string; start_ms: number; width_hz: number; messages: Message[]; left_out: boolean; /** A first look. The whole period follows. */ early: boolean }
   /** The same `message` comes again when there is more of it. */
   | { type: "navtex"; message: number; title: string; text: string; state: "receiving" | "complete" | "incomplete"; repeat: boolean; started_ms: number }
-  | { type: "page"; title: string; text: string; at_ms: number }
+  | { type: "page"; mode: "pocsag" | "ale-2g"; title: string; text: string; at_ms: number }
   /** A slow-scan picture begins. `picture` names it. */
   | { type: "picture"; picture: number; name: string; width: number; height: number; /** Without one, its top is missing. */ header: boolean; /** How much too high it is. */ off_hz: number; started_ms: number }
   /** `rgb` is red, green and blue in base64. */

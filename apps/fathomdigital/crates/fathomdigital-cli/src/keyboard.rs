@@ -3,6 +3,7 @@
 
 use std::io::Write;
 
+use crate::ale::AleReader;
 use crate::clock::ClockReader;
 use crate::fax::FaxReader;
 use crate::ft::{FtOptions, FtReader};
@@ -31,6 +32,7 @@ pub(crate) const MODE_USAGE: &str =
               --mode sitor-b [--center 1700] [--reverse], to receive only
               --mode navtex [--center 1700] [--reverse] [--messages FOLDER], to receive only
               --mode pocsag [--as numeric|text], to receive only
+              --mode ale-2g, for calls between ALE stations, to receive only
               --mode sstv [--pictures FOLDER], to receive only
               --mode wefax [--charts FOLDER] [--start 120/576], to receive only
               --mode wwv, for the time signals of WWV and WWVH\n";
@@ -116,6 +118,7 @@ pub(crate) enum Reader {
     Ft(FtReader),
     Navtex(Box<NavtexReader>),
     Pocsag(PocsagReader),
+    Ale(Box<AleReader>),
     Sstv(Box<SstvReader>),
     Clock(Box<ClockReader>),
     Fax(Box<FaxReader>),
@@ -229,6 +232,9 @@ impl Reader {
         if let Some((reader, rest)) = PocsagReader::take(args, live)? {
             return Ok((Self::Pocsag(reader), rest));
         }
+        if let Some((reader, rest)) = AleReader::take(args, live)? {
+            return Ok((Self::Ale(Box::new(reader)), rest));
+        }
         if let Some((reader, rest)) = SstvReader::take(args, live)? {
             return Ok((Self::Sstv(Box::new(reader)), rest));
         }
@@ -280,6 +286,7 @@ impl Listener for Reader {
             Self::Ft(reader) => reader.push(samples, rate, out),
             Self::Navtex(reader) => reader.push(samples, rate, out),
             Self::Pocsag(reader) => reader.push(samples, rate, out),
+            Self::Ale(reader) => reader.push(samples, rate, out),
             Self::Sstv(reader) => reader.push(samples, rate, out),
             Self::Clock(reader) => reader.push(samples, rate, out),
             Self::Fax(reader) => reader.push(samples, rate, out),
@@ -296,6 +303,7 @@ impl Listener for Reader {
             Self::Ft(reader) => reader.reset(out),
             Self::Navtex(reader) => reader.reset(out),
             Self::Pocsag(reader) => reader.reset(out),
+            Self::Ale(reader) => reader.reset(out),
             Self::Sstv(reader) => reader.reset(out),
             Self::Clock(reader) => reader.reset(out),
             Self::Fax(reader) => reader.reset(out),
@@ -312,6 +320,7 @@ impl Listener for Reader {
             Self::Ft(reader) => reader.finish(out),
             Self::Navtex(reader) => reader.finish(out),
             Self::Pocsag(reader) => reader.finish(out),
+            Self::Ale(reader) => reader.finish(out),
             Self::Sstv(reader) => reader.finish(out),
             Self::Clock(reader) => reader.finish(out),
             Self::Fax(reader) => reader.finish(out),

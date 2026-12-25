@@ -46,6 +46,7 @@ fn readings() -> Vec<(String, Reading)> {
     all.extend(["navtex", "sitor-b"].map(|m| (m.into(), broadcast(m))));
     all.extend([
         ("pocsag".into(), Reading::Pages),
+        ("ale-2g".into(), Reading::Calls),
         ("sstv".into(), Reading::Pictures),
         (
             "wefax".into(),

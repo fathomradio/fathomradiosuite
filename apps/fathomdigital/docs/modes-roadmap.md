@@ -124,7 +124,7 @@ A Winlink session is connect, transfer, disconnect over whichever path the opera
 | --- | --- | --- |
 | NAVTEX | ITU-R M.540-2. SITOR-B FEC, 100 baud, 518 kHz and 490 kHz. In tree: `navtex.rs`. Receive only: no command or page sends it | `navtex` |
 | SITOR-B | ITU-R M.476-5 and M.625-4. 7-bit codes, 100 baud. In tree: `sitor.rs`. Receive only. The selective form, addressed to one ship, is not read | `sitor-b` |
-| ALE 2G | MIL-STD-188-141, 8-FSK | `ale-2g` |
+| ALE 2G | NTIA Report 96-327 and the HF ALE Simulator report (NTIA, 1991). 8 tones, 125 a second, Golay code, each word three times. In tree: `ale.rs`. Receive only: calls, soundings, link quality and short messages. Data messages are not read | `ale-2g` |
 | Weather fax | WMO-No. 386, volume I (2009), part III, section 5. IOC 288 and 576, 60 to 240 lines per minute, frequency modulation. In tree: `wefax.rs`. Receive only | `wefax` |
 | POCSAG | ITU-R M.584-2, radio paging code No. 1. 512, 1200 and 2400 baud, BCH(31,21), from a discriminator baseband. In tree: `pocsag.rs`. Receive only | `pocsag` |
 | WWV and WWVH | NIST Special Publication 250-67, chapter 2. Ticks at 1000 and 1200 Hz and the 100 Hz time code. In tree: `wwv.rs`. Receive only | `wwv` |

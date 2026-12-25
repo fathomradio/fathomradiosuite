@@ -4,7 +4,7 @@
 
 On 2026-12-24.
 
-- **To build:** the rows under *To build* in the [checklist](operating-coverage.md#where-the-open-rows-stand), and more modes ([#16](https://github.com/fathomradio/fathomdigital/issues/16)). ALE 2G receiving is begun and not merged.
+- **To build:** the rows under *To build* in the [checklist](operating-coverage.md#where-the-open-rows-stand), and more modes ([#16](https://github.com/fathomradio/fathomdigital/issues/16)).
 - **Waits for a published description:** Olivia, Contestia, WSPR, MFSK, DominoEX, THOR, MT63, Hell, SSDV, RSID, Winlink B2F and the amateur parameters of HamDRM.
 - **Decided against for now:** slow-scan pictures that repeat by themselves.
 - **Needs equipment:** [#57](https://github.com/fathomradio/fathomdigital/issues/57).

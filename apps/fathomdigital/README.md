@@ -191,6 +191,24 @@ cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vector
 
 It finds the ticks first, then the minute, and gives a time only when no other time explains the code nearly as well. That takes one to two minutes with a good signal. In the window, **Find the best frequency** tunes the station's radio to each place and stays on the strongest. The dial goes back when nothing is heard. The difference to this computer's clock can be used for FT8 and FT4. It includes the delay of the signal and of the sound card. FathomDigital never sets the computer's clock.
 
+### ALE 2G
+
+`decode` and `listen` take `--mode ale-2g`, for the calls with which HF stations find each other. It is written from two reports for the US National Telecommunications and Information Administration: Report 96-327 and the HF ALE Simulator report of 1991. FathomDigital only receives them.
+
+```sh
+cargo run -p fathomdigital-cli -- listen --mode ale-2g
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/ale-2g.wav --mode ale-2g
+```
+
+```text
+TO K1ABC | THIS IS N0CALL
+TO N0CALL | THIS IS K1ABC
+TO K1ABC | THIS IS N0CALL | Link quality: SINAD 21, errors 5, multipath 7 (codes), asks for a report | TEST ONLY. N0CALL DE K1ABC/7: 73?
+THIS WAS K1ABD
+```
+
+Use upper sideband with the dial on the channel. The tones lie from 750 to 2500 Hz, and a dial that is 30 Hz off does no harm. `THIS IS` expects an answer, and `THIS WAS` ends the call. A line without `TO` is a sounding. A lost part of a name or message is printed as `*`. Long data messages and other commands are named and not read.
+
 ### POCSAG
 
 `decode` and `listen` take `--mode pocsag`, for amateur paging and other networks that you may receive. It is written from ITU-R Recommendation M.584-2. The speed, 512, 1200 or 2400 baud, and the polarity are found without a setting. FathomDigital only receives pages, and it keeps none.

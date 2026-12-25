@@ -32,7 +32,7 @@ export type Row = {
   message?: number
   /** Where on the air it was read, when the radio's dial is known. */
   radioHz?: number
-  /** What is known about a NAVTEX message or a page. */
+  /** What is known about a NAVTEX message, a page or an ALE call. */
   title?: string
 }
 
@@ -87,7 +87,7 @@ export function hear(state: Decodes, heard: Heard | Navtex | Packet, now = Date.
     case "navtex":
       return messageOf(state, heard)
     case "page":
-      return add(state, { signal: null, atMs: heard.at_ms, hz: null, snrDb: null, mode: "pocsag", text: heard.text, title: heard.title, kind: "text", open: false })
+      return add(state, { signal: null, atMs: heard.at_ms, hz: null, snrDb: null, mode: heard.mode, text: heard.text, title: heard.title, kind: "text", open: false })
     case "too_slow":
       return note(state, now, `This mode needs at least ${heard.least_hz} samples a second, and the source has ${heard.rate_hz}. Most sound cards can do 48000`)
     case "gap":

@@ -58,6 +58,13 @@ test("pages are received and never sent", () => {
   assert.equal(orderOf(s, "hello"), null)
 })
 
+test("calls between ALE stations are received and never sent", () => {
+  const s = { ...DEFAULTS, mode: "ale-2g", output: { kind: "default" as const } }
+  assert.deepEqual(readingOf(s), { kind: "calls" })
+  assert.match(whyNotSend(s, "TEST")!, /only received/)
+  assert.equal(orderOf(s, "TEST"), null)
+})
+
 test("the station being answered and the contest are what a message there may name", () => {
   const s = { ...DEFAULTS, mode: "ft8", contest: "roundup" as const }
   const reading = readingOf(s, 0, null, undefined, "K1ABD")

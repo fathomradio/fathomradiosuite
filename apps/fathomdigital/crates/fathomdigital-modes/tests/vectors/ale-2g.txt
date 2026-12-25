@@ -1,0 +1,4 @@
+TO K1ABC | THIS IS N0CALL
+TO N0CALL | THIS IS K1ABC
+TO K1ABC | THIS IS N0CALL | Link quality: SINAD 21, errors 5, multipath 7 (codes), asks for a report | TEST ONLY. N0CALL DE K1ABC/7: 73?
+THIS WAS K1ABD

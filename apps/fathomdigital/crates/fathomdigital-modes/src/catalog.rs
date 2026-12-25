@@ -1,5 +1,6 @@
 use fathomdigital_core::{ModeDecoder, ModeEncoder, ModeError, ModeFamily, ModeInfo, ModeStatus};
 
+use crate::ale::{AleDecoder, AleEncoder};
 use crate::ft::{FtDecoder, FtEncoder, FtMode, USUAL_HZ};
 use crate::packet::audio::{PacketDecoder, PacketEncoder, PacketSpeed};
 use crate::pocsag::{PocsagDecoder, PocsagEncoder, PocsagSpeed};
@@ -560,9 +561,9 @@ const CATALOG: &[ModeInfo] = &[
         "ale-2g",
         ModeFamily::Utility,
         "ALE 2G",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         2000.0,
-        "MIL-STD-188-141 8-FSK",
+        "NTIA Report 96-327",
     ),
     m(
         "wefax",
@@ -608,6 +609,9 @@ pub fn open_decoder(id: &str) -> Result<Box<dyn ModeDecoder>, ModeError> {
     if id == "pocsag" {
         return Ok(Box::new(PocsagDecoder::default()));
     }
+    if id == "ale-2g" {
+        return Ok(Box::new(AleDecoder::default()));
+    }
     match packet_speed(id) {
         Some(speed) => Ok(Box::new(PacketDecoder::new(speed))),
         None => Err(no_codec(id)),
@@ -632,6 +636,9 @@ pub fn open_encoder(id: &str) -> Result<Box<dyn ModeEncoder>, ModeError> {
     if id == "pocsag" {
         let speed = PocsagSpeed::Baud1200;
         return Ok(Box::new(PocsagEncoder { speed }));
+    }
+    if id == "ale-2g" {
+        return Ok(Box::new(AleEncoder));
     }
     match packet_speed(id) {
         Some(speed) => Ok(Box::new(PacketEncoder::new(speed))),

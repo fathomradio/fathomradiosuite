@@ -87,9 +87,9 @@ test("a NAVTEX message grows in place and a new receiver does not reach into an 
   assert.equal(rowLine(s.rows[0]!), "00:00:00  navtex  XA07 | complete\nBUOY 4\nUNLIT")
 })
 
-test("a page is one row with its pager", () => {
-  const s = all([{ type: "page", title: "1000 | function 0 | 1200 baud", text: "0123", at_ms: 0 }, { type: "page", title: "8 | function 1 | 512 baud | no message", text: "", at_ms: 1000 }])
-  assert.deepEqual(s.rows.map((r) => [r.mode, r.open, r.text]), [["pocsag", false, "0123"], ["pocsag", false, ""]])
+test("a page or a call is one row with whom it is for", () => {
+  const s = all([{ type: "page", mode: "pocsag", title: "1000 | function 0 | 1200 baud", text: "0123", at_ms: 0 }, { type: "page", mode: "ale-2g", title: "TO K1ABC | THIS IS N0CALL", text: "", at_ms: 1000 }])
+  assert.deepEqual(s.rows.map((r) => [r.mode, r.open, r.text]), [["pocsag", false, "0123"], ["ale-2g", false, ""]])
   assert.equal(rowLine(s.rows[0]!), "00:00:00  pocsag  1000 | function 0 | 1200 baud\n0123")
 })
 
