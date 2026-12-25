@@ -667,6 +667,11 @@ export function profileFields(p: Profile | null): ProfileEdit {
 }
 
 /** A contact, something an app reported, or with neither a station that was only heard. */
+/** One station on one frequency, as someone heard it. */
+export type Stay = { call: string; mhz: string; band: string | null; mode: string; source: string; reporter: string; firstMs: number; lastMs: number }
+/** `cut` when the day had more than can be shown. */
+export type HeardDay = { stays: Stay[]; cut: boolean }
+
 export type ActivityRow = {
   contact: number | null
   /** What an app reported, such as `transfer`. */
@@ -1069,6 +1074,8 @@ export interface Backend {
   setHistory(on: boolean): Promise<void>
   /** Contacts and heard stations for a log search, newest first. */
   activity(query: string, kind?: string): Promise<ActivityRow[]>
+  /** The heard stations of the 24 hours from `fromMs`, as they came. */
+  heardDay(fromMs: number): Promise<HeardDay>
   /** Keep up to 24 hours from PSK Reporter: what `call` heard (`by`), or who heard it (`of`). */
   fetchReception(call: string, side: "by" | "of"): Promise<Fetched>
   /** What receivers in the square of `grid` heard in the last 15 minutes, from PSK Reporter. Nothing of it is kept. */
@@ -1395,6 +1402,7 @@ async function tauriBackend(): Promise<Backend> {
     setBusSpots: (on) => invoke("set_bus_spots", { on }),
     setHistory: (on) => invoke("set_history", { on }),
     activity: (query, kind = "") => invoke("activity", { query, kind }),
+    heardDay: (fromMs) => invoke("heard_day", { fromMs }),
     fetchReception: (call, side) => invoke("fetch_reception", { call, side }),
     heardAround: (grid) => invoke("heard_around", { grid }),
     spaceWeather: () => invoke("space_weather"),

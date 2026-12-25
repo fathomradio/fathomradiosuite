@@ -52,8 +52,8 @@ use tauri::{Emitter, Manager, RunEvent, State};
 use bus::{Bus, BusView, MessageSent, Note, Request};
 use desk::{
     ActivityRow, AwardBoard, AwardSlots, CabrilloHeader, CallAids, CallFiles, CardView, Check,
-    ContactView, ContestSetup, ContestView, Corrected, CountryFile, Desk, Edited, Info, Logged,
-    MarathonYear, OperatorTotal, QslAction, Row, Seat, SharedView, ShiftRow, TargetView,
+    ContactView, ContestSetup, ContestView, Corrected, CountryFile, Desk, Edited, HeardDay, Info,
+    Logged, MarathonYear, OperatorTotal, QslAction, Row, Seat, SharedView, ShiftRow, TargetView,
 };
 
 /// Rows the log table shows when nothing is searched.
@@ -815,6 +815,12 @@ fn activity(
     kind: String,
 ) -> Result<Vec<ActivityRow>, String> {
     desk.activity(&query, &kind, RECENT)
+}
+
+/// The heard stations of one day, to play back.
+#[tauri::command]
+fn heard_day(desk: State<'_, Arc<Desk>>, from_ms: i64) -> Result<HeardDay, String> {
+    desk.heard_day(from_ms)
 }
 
 #[tauri::command]
@@ -2412,6 +2418,7 @@ fn main() {
             members,
             place,
             ask_for_card,
+            heard_day,
             forget_heard,
             qsy,
             fill_decoder,

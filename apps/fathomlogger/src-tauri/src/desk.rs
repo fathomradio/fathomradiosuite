@@ -1286,6 +1286,29 @@ impl ActivityRow {
     }
 }
 
+/// One station on one frequency, as someone heard it.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stay {
+    pub call: String,
+    pub mhz: String,
+    pub band: Option<String>,
+    pub mode: String,
+    pub source: String,
+    pub reporter: String,
+    pub first_ms: i64,
+    pub last_ms: i64,
+}
+
+/// `cut` when the day had more than can be shown.
+#[derive(Clone, Debug, Serialize)]
+pub struct HeardDay {
+    pub stays: Vec<Stay>,
+    pub cut: bool,
+}
+
+const MAX_DAY: usize = 20_000;
+
 /// The last minute, and the first when it was another.
 fn stay(first_ms: i64, last_ms: i64) -> Result<(String, Option<String>), String> {
     let clock = |ms: i64| {
@@ -3848,6 +3871,33 @@ impl Desk {
 
     /// Contacts, heard stations and reports for one log search, newest first.
     /// `kind` is `contact`, `heard`, a kind of report, or empty for all.
+    /// The heard stations of the 24 hours from `from_ms`, as they came.
+    pub fn heard_day(&self, from_ms: i64) -> Result<HeardDay, String> {
+        let to_ms = from_ms
+            .checked_add(86_400_000)
+            .ok_or("Choose another day")?;
+        let mut found = self
+            .logbook
+            .heard_between(from_ms, to_ms, MAX_DAY + 1)
+            .map_err(err)?;
+        let cut = found.len() > MAX_DAY;
+        found.truncate(MAX_DAY);
+        let stays = found.into_iter().map(|h| Stay {
+            mhz: mhz_string(h.freq_hz),
+            band: h.band().map(|b| b.as_adif().to_string()),
+            mode: h.mode.as_ref().map_or("", |m| m.as_adif()).into(),
+            call: h.call.as_str().into(),
+            source: h.source,
+            reporter: h.reporter,
+            first_ms: h.first_ms,
+            last_ms: h.last_ms,
+        });
+        Ok(HeardDay {
+            stays: stays.collect(),
+            cut,
+        })
+    }
+
     pub fn activity(
         &self,
         query: &str,

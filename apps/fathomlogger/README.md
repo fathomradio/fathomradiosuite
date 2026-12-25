@@ -84,6 +84,12 @@ date:2026-12-17`. The history stays in your logbook file and is never exported,
 uploaded or shared. You can delete it without changing a contact. A contact's recordings can be
 heard from its row, and a recording without a contact has a row of its own.
 
+**Play back…** in the same window shows one UTC day of heard stations as it went: who was there
+at each time, and how many on each band. Play it at 5, 15 or 60 minutes a second or move the
+slider. Times without a station are passed over. It is a record, so nothing in it tunes the
+radio, fills the entry line or logs. The Reverse Beacon Network is not in it, because its
+reports are not kept.
+
 **Stations I heard** and **Who heard me** in the same window ask PSK Reporter for
 the last 24 hours. Your callsign is sent there when you press one. In December 2026
 it answered with about one hour, so the window says how far back the reports go.

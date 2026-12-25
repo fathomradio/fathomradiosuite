@@ -14,6 +14,7 @@ import type {
   PhoneView,
   PlannedPark,
   ActivityRow,
+  Stay,
   AwardBoard,
   AwardRow,
   TallyRow,
@@ -1041,6 +1042,12 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         contact: r.id, happened: null, at: `${r.date} ${r.time}`, since: null, call: r.call, mhz: r.mhz, band: r.band, mode: r.mode, heardBy: "", comment: r.comment,
       }))
       return [...contacts, ...heardFor(query)].filter((r) => isKind(r, kind)).sort((a, b) => b.at.localeCompare(a.at))
+    },
+    async heardDay(fromMs) {
+      const stays = (bus.historyOn ? bus.spots : []).map((s): Stay => ({
+        call: s.call, mhz: s.mhz, band: s.band, mode: s.mode, source: s.sources[0], reporter: s.reporter, firstMs: s.heardMs - 1_200_000, lastMs: s.heardMs,
+      }))
+      return { stays: stays.filter((s) => s.lastMs >= fromMs && s.firstMs < fromMs + 86_400_000), cut: false }
     },
     async spaceWeather() {
       const at = now().getTime()

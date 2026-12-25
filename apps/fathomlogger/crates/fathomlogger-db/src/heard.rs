@@ -5,7 +5,7 @@ use fathomlogger_core::{
     Band, Callsign, Happened, Heard, HistoryQuery, Mode, ModeFamily, StoreError, HEARD_KEEP_MS,
     STAY_GAP_MS, STAY_TOLERANCE_HZ,
 };
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Rows};
 
 use crate::sql;
 
@@ -183,7 +183,29 @@ pub(crate) fn search(
              FROM heard WHERE {clause} ORDER BY last_ms DESC, id DESC LIMIT ?"
         ))
         .map_err(sql)?;
-    let mut rows = stmt.query(params_from_iter(values)).map_err(sql)?;
+    let rows = stmt.query(params_from_iter(values)).map_err(sql)?;
+    read(rows)
+}
+
+/// See `LogbookStore::heard_between`.
+pub(crate) fn between(
+    conn: &Connection,
+    from_ms: i64,
+    to_ms: i64,
+    limit: usize,
+) -> Result<Vec<Heard>, StoreError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT source, reporter, callsign, freq_hz, mode, comment, first_ms, last_ms
+             FROM heard WHERE last_ms >= ?1 AND first_ms < ?2 ORDER BY first_ms, id LIMIT ?3",
+        )
+        .map_err(sql)?;
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let rows = stmt.query(params![from_ms, to_ms, limit]).map_err(sql)?;
+    read(rows)
+}
+
+fn read(mut rows: Rows<'_>) -> Result<Vec<Heard>, StoreError> {
     let mut found = Vec::new();
     while let Some(row) = rows.next().map_err(sql)? {
         let call: String = row.get(2).map_err(sql)?;
@@ -350,6 +372,29 @@ mod tests {
             .iter()
             .map(|h| ((h.first_ms - START) / MINUTE, (h.last_ms - START) / MINUTE))
             .collect()
+    }
+
+    #[test]
+    fn a_time_has_the_stays_that_touch_it() {
+        let mut db = SqliteLogbook::open_in_memory().unwrap();
+        let at = |call: &str, minute: i64| heard(call, 14_025_000, START + minute * MINUTE);
+        let all = [
+            at("K1ABC", 0),
+            at("K1ABC", 8),
+            at("K1ABD", 20),
+            at("W1AMXY", 4),
+        ];
+        db.keep_heard(&all, START).unwrap();
+        let there = |from: i64, to: i64, limit| {
+            let found = db.heard_between(START + from * MINUTE, START + to * MINUTE, limit);
+            let calls = found.unwrap().into_iter();
+            calls
+                .map(|h| h.call.as_str().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(there(0, 30, 9), ["K1ABC", "W1AMXY", "K1ABD"]);
+        assert_eq!(there(5, 20, 9), ["K1ABC"], "it was there from 0 to 8");
+        assert_eq!(there(0, 30, 2), ["K1ABC", "W1AMXY"]);
     }
 
     #[test]

@@ -28,6 +28,7 @@ import { SortHead } from "./SortHead.tsx"
 import { LOG_COLUMNS, qslNames, sortRows, type LogColumn, type Sort } from "./sorting.ts"
 import { FilterBar } from "./FilterBar.tsx"
 import { ChaserPanel } from "./ChaserPanel.tsx"
+import { Playback } from "./Playback.tsx"
 import { ColumnsPanel, SpotPane } from "./SpotPane.tsx"
 import { BandMap } from "./BandMap.tsx"
 import { BANDS, bandOf, onBand } from "./bandmap.ts"
@@ -6112,6 +6113,7 @@ function ActivityPanel({
   useEffect(() => {
     backend.voiceClips().then(setClips, () => {})
   }, [backend])
+  const [playback, setPlayback] = useState(false)
   const heard = rows.filter((r) => r.contact === null).length
   const shown = useMemo(() => withClips(rows, clips, query).filter((r) => isKind(r, kind)), [rows, clips, query, kind])
   const [mine, setMine] = useState(station)
@@ -6128,6 +6130,12 @@ function ActivityPanel({
     }
     setAsking(false)
   }
+  if (playback) return (
+    <div className="flex flex-col items-start gap-3 [&>section]:w-full">
+      <Button size="sm" variant="outline" onClick={() => setPlayback(false)}>Back to the list</Button>
+      <Playback backend={backend} field={cn(FIELD, "font-sans")} />
+    </div>
+  )
   return (
     <section className="flex flex-col gap-3">
       <div className="flex gap-2">
@@ -6141,6 +6149,7 @@ function ActivityPanel({
         <select aria-label="Show" className={cn(FIELD, "font-sans")} value={kind} onChange={(e) => setKind(e.target.value)}>
           {KINDS.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
         </select>
+        <Button size="sm" variant="outline" onClick={() => setPlayback(true)}>Play back…</Button>
       </div>
       <p className="text-xs text-muted">
         {keeping

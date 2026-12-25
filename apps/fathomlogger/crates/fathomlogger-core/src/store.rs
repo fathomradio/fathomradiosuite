@@ -133,6 +133,16 @@ pub trait LogbookStore: Send {
     fn heard(&self, _query: &str, _limit: usize) -> Result<Vec<Heard>, StoreError> {
         Ok(Vec::new())
     }
+    /// The heard stations with a part of their stay from `from_ms` up to
+    /// `to_ms`, by when they came. The last ones go when there are too many.
+    fn heard_between(
+        &self,
+        _from_ms: i64,
+        _to_ms: i64,
+        _limit: usize,
+    ) -> Result<Vec<Heard>, StoreError> {
+        Ok(Vec::new())
+    }
     /// Keep what other apps say has happened, for as long as heard stations.
     fn keep_happened(&mut self, _happened: &[Happened], _now_ms: i64) -> Result<(), StoreError> {
         Err(StoreError::Storage("this log keeps no reports".into()))
@@ -601,6 +611,12 @@ enum Job {
         limit: usize,
         ack: Sender<Result<Vec<Heard>, StoreError>>,
     },
+    HeardBetween {
+        from_ms: i64,
+        to_ms: i64,
+        limit: usize,
+        ack: Sender<Result<Vec<Heard>, StoreError>>,
+    },
     FindSource {
         key: SourceKey,
         ack: Sender<Result<Option<QsoId>, StoreError>>,
@@ -896,6 +912,23 @@ impl LogbookHandle {
         recv(rx)
     }
 
+    /// See [`LogbookStore::heard_between`].
+    pub fn heard_between(
+        &self,
+        from_ms: i64,
+        to_ms: i64,
+        limit: usize,
+    ) -> Result<Vec<Heard>, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::HeardBetween {
+            from_ms,
+            to_ms,
+            limit,
+            ack,
+        })?;
+        recv(rx)
+    }
+
     /// See [`LogbookStore::keep_happened`].
     pub fn keep_happened(&self, happened: Vec<Happened>, now_ms: i64) -> Result<(), StoreError> {
         let (ack, rx) = mpsc::channel();
@@ -1069,6 +1102,14 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             }
             Job::Heard { query, limit, ack } => {
                 let _ = ack.send(store.heard(&query, limit));
+            }
+            Job::HeardBetween {
+                from_ms,
+                to_ms,
+                limit,
+                ack,
+            } => {
+                let _ = ack.send(store.heard_between(from_ms, to_ms, limit));
             }
             Job::FindSource { key, ack } => {
                 let _ = ack.send(store.find_source(&key));

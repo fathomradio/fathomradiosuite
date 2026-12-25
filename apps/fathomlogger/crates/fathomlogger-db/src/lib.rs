@@ -891,6 +891,15 @@ impl LogbookStore for SqliteLogbook {
         heard::search(&self.conn, query, limit)
     }
 
+    fn heard_between(
+        &self,
+        from_ms: i64,
+        to_ms: i64,
+        limit: usize,
+    ) -> Result<Vec<Heard>, StoreError> {
+        heard::between(&self.conn, from_ms, to_ms, limit)
+    }
+
     fn keep_happened(&mut self, happened: &[Happened], now_ms: i64) -> Result<(), StoreError> {
         heard::keep_happened(&mut self.conn, happened, now_ms)
     }
