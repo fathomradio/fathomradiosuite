@@ -13,6 +13,7 @@ import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
 import type { Analysis, Mode, Spot } from "./types"
 import { RadioSetup } from "./radio"
 import { stationIdentity } from "./radios"
+import { openFolder } from "./folders"
 import { pausedPsk, readOffline, setOffline } from "./offline"
 import { onNewer, updates } from "./updates"
 import { hasTauri, readRig, rigLabel, type RigSnapshot } from "./rig-client"
@@ -379,6 +380,8 @@ export default function App() {
   /** The desktop app is kept off the internet. */
   const [offline, setOfflineNow] = useState(false)
   const [offlineError, setOfflineError] = useState("")
+  const [folderError, setFolderError] = useState("")
+  const showFolder = (kept: "settings" | "log") => void openFolder(kept).then(() => setFolderError(""), (why) => setFolderError(`The folder was not opened: ${String(why)}`))
   useEffect(() => void readOffline().then(setOfflineNow, () => {}), [])
   async function changeOffline(off: boolean) {
     setOfflineError("")
@@ -5522,7 +5525,14 @@ export default function App() {
               <Button size="sm" variant="ghost" onClick={() => downloadText(`fathom-diagnostics-${utcDate()}.txt`, diagText, "text/plain")}>
                 Save as file
               </Button>
+              {hasTauri() ? (
+                <>
+                  <Button size="sm" variant="ghost" onClick={() => showFolder("log")}>Open the log folder</Button>
+                  <Button size="sm" variant="ghost" onClick={() => showFolder("settings")}>Open the settings folder</Button>
+                </>
+              ) : null}
             </div>
+            {folderError ? <p role="alert" className="mb-2 text-xs text-red-300">{folderError}</p> : null}
             <pre aria-label="Diagnostics" className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded border border-white/10 bg-black/20 p-2 font-mono text-[11px] text-ink">
               {diagText || "Collecting…"}
             </pre>

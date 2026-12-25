@@ -534,6 +534,31 @@ fn config_dir() -> PathBuf {
     window::instance().folder(&shared_config_dir())
 }
 
+/// The folders the operator can open.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Kept {
+    Settings,
+    Log,
+}
+
+/// Show one of this window's own folders in the system's file manager.
+#[tauri::command(async)]
+fn open_folder(app: tauri::AppHandle, kept: Kept) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let folder = match kept {
+        Kept::Settings => config_dir(),
+        Kept::Log => applog::file_path()
+            .and_then(|file| file.parent().map(PathBuf::from))
+            .ok_or("this window writes no log")?,
+    };
+    // The settings folder is made with the first setting.
+    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    app.opener()
+        .open_path(folder.display().to_string(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
 /// The settings of the usual instance. The others are in folders below it.
 fn shared_config_dir() -> PathBuf {
     if let Ok(dir) = std::env::var("FATHOM_CONFIG_DIR") {
@@ -743,6 +768,7 @@ fn main() {
             sending::send_stop,
             sending::send_speed,
             sending::send_status,
+            open_folder,
             net::net_offline,
             net::net_set_offline,
             updates::updates_look,

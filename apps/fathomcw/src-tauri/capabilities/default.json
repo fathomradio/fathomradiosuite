@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Local window permissions for the Fathom shell.",
   "windows": ["main"],
-  "permissions": ["core:default", "core:webview:allow-set-webview-zoom", "allow-tune-qsy", "allow-spots", "allow-native-capture", "allow-rigctld", "allow-sending", "allow-station", "allow-offline", "allow-updates", "allow-window-picture", "window-state:default"]
+  "permissions": ["core:default", "core:webview:allow-set-webview-zoom", "allow-tune-qsy", "allow-spots", "allow-native-capture", "allow-rigctld", "allow-sending", "allow-station", "allow-offline", "allow-open-folder", "allow-updates", "allow-window-picture", "window-state:default"]
 }
