@@ -14,8 +14,8 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-fathom-instance = { git = "https://github.com/fathomradio/fathom", rev = "85f78907f90a3e84e3b30cfbd430e5062e18faaa" }
-fathom-update = { git = "https://github.com/fathomradio/fathom", rev = "85f78907f90a3e84e3b30cfbd430e5062e18faaa" }
+fathom-instance = { git = "https://github.com/fathomradio/fathom", rev = "807c10674a76e5fe0240be506607bb3895e8f57f" }
+fathom-update = { git = "https://github.com/fathomradio/fathom", rev = "807c10674a76e5fe0240be506607bb3895e8f57f" }
 fathomdigital-audio = { path = "../crates/fathomdigital-audio" }
 fathomdigital-core = { path = "../crates/fathomdigital-core" }
 fathomdigital-files = { path = "../crates/fathomdigital-files" }

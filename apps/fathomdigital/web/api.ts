@@ -1,6 +1,7 @@
 // The page's requests, and where they go: the desktop shell, or a made-up
 // station when the page is opened in a browser.
 
+import type { Known } from "./cards.ts"
 import type { RadioChoices, StationIdentity, UpdateView } from "@fathom/ui"
 import type { Station } from "./stations.ts"
 
@@ -285,6 +286,8 @@ export interface Backend {
   radios(): Promise<RadioChoices>
   /** What the operator wrote on the station panel. Null without a station. */
   stationIdentity(): Promise<StationIdentity | null>
+  /** Ask FathomLogger who a station is. Only a press of the operator calls it. */
+  lookUp(call: string): Promise<Known>
   /** Use this radio from now on. Null is the usual station. */
   chooseRadio(name: string | null): Promise<void>
   /** Move the radio's dial. Only a press of the operator calls it. */
@@ -352,6 +355,7 @@ export async function connect(): Promise<Backend> {
     followRadio: (on) => invoke("follow_radio", { on }),
     radios: () => invoke("radios_look"),
     stationIdentity: () => invoke("station_identity"),
+    lookUp: (call) => invoke("look_up", { call }),
     chooseRadio: (name) => invoke("radios_choose", { name }),
     tune: (hz, mode) => invoke("tune", { hz, mode }),
     onRadio: (show) => listen<RadioView>("radio", (e) => show(e.payload)),

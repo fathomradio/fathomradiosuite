@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { addLayer, backRect, fill, firstCards, knownFields, MOST_LAYERS, reorder, rgbText, STAGES, wordsOf, parseCards, writeCards } from "./cards.ts"
+import { addLayer, backRect, fill, filled, firstCards, knownFields, MOST_LAYERS, reorder, rgbText, STAGES, wordsOf, parseCards, writeCards } from "./cards.ts"
 
 const FIELDS = { mycall: "N0CALL", mygrid: "FN31", call: "", report: "59" }
 
@@ -72,4 +72,14 @@ test("a file that is not of cards is refused as a whole", async () => {
   assert.throws(bad((f) => (f.cards[0].back.image = { type: "image/png", data: "%" })), /damaged/)
   assert.throws(bad((f) => (f.cards[0].layers = Array(13).fill(f.cards[0].layers[0]))), /too many/)
   assert.throws(bad((f) => delete f.cards[0].layers[0].text), /missing/)
+})
+
+test("a lookup fills in only what is empty, for the station that was asked for", () => {
+  const known = { call: "K1ABC", name: "Alex Example", place: "Example Town, CT", grid: "FN31", source: "your log" }
+  const one = filled({ call: "k1abc ", grid: "FN42" }, known)
+  assert.deepEqual(one.contact, { call: "k1abc ", grid: "FN42", name: "Alex Example", place: "Example Town, CT" })
+  assert.equal(one.said, "Filled in name, place from your log")
+  assert.deepEqual(filled({ call: "K1ABD" }, known), { contact: { call: "K1ABD" }, said: "" })
+  assert.equal(filled(one.contact, known).said, "Nothing new was found")
+  assert.equal(fill("{place}", one.contact, false), "Example Town, CT")
 })

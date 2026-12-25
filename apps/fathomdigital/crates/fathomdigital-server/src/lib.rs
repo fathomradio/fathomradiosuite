@@ -37,6 +37,7 @@ pub use bind::{BindAddr, BindError};
 pub use fathom_client::{
     identity_of, ChosenRadio, RadioChoices, StationAt, StationIdentity, SuitePeer,
 };
+pub use fathom_ipc::{look_up, LookupAnswer};
 pub use messages::{ClientMessage, ServerMessage};
 pub use session::Session;
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } 
 import { Button, cn } from "@fathom/ui"
 
 import type { Backend, Macros } from "./api.ts"
-import { addLayer, backRect, fill, FONTS, FORMATS, knownFields, LARGEST_FILE, MOST_CARDS, MOST_LAYERS, parseCards, readCards, reorder, rgbText, saveCards, STAGES, wordsOf, writeCards, type Card, type Fields, type Format, type Layer, type NewLayer, type Stage } from "./cards.ts"
+import { addLayer, backRect, fill, filled, FONTS, FORMATS, knownFields, LARGEST_FILE, MOST_CARDS, MOST_LAYERS, parseCards, readCards, reorder, rgbText, saveCards, STAGES, wordsOf, writeCards, type Card, type Fields, type Format, type Layer, type NewLayer, type Stage } from "./cards.ts"
 import type { Progress } from "./Composer.tsx"
 import { FIELD } from "./Layer.tsx"
 import { isWhole, type Shot } from "./shots.ts"
@@ -91,11 +91,11 @@ async function paint(card: Card, format: Format, fields: Fields, received: Shot 
   return canvas
 }
 
-const CONTACT = [["call", "Call"], ["report", "Report"], ["grid", "Grid"], ["name", "Name"]] as const
+const CONTACT = [["call", "Call"], ["report", "Report"], ["grid", "Grid"], ["name", "Name"], ["place", "Place"]] as const
 
 /** Write a card and send it as a slow-scan picture. Send is pressed for each one. */
 export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, progress, now, onBack }: {
-  backend: Pick<Backend, "macros" | "rehearse" | "stopSending" | "pickSave" | "saveText">
+  backend: Pick<Backend, "macros" | "lookUp" | "rehearse" | "stopSending" | "pickSave" | "saveText">
   /** Oldest first. */
   shots: Shot[]
   dialHz: number | null
@@ -113,7 +113,19 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
   const [format, setFormat] = useState<Format>("martin-1")
   const [mine, setMine] = useState<Macros["station"]>({})
   const [contact, setContact] = useState<Fields>({})
+  const latest = useRef(contact)
+  latest.current = contact
   const [clean, setClean] = useState(false)
+  const [looking, setLooking] = useState(false)
+  const lookUp = () => {
+    setLooking(true)
+    backend.lookUp(contact.call!.trim().toUpperCase()).then((known) => {
+      // The operator may have typed meanwhile.
+      const next = filled(latest.current, known)
+      setContact(next.contact)
+      setSaid(next.said)
+    }, (e) => setSaid(`Not looked up: ${e}`)).finally(() => setLooking(false))
+  }
   const [said, setSaid] = useState("")
   const [trial, setTrial] = useState<string | null>(null)
   const view = useRef<HTMLCanvasElement>(null)
@@ -295,6 +307,7 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
         {CONTACT.map(([field, label]) => (
           <input key={field} aria-label={`Contact: ${label}`} placeholder={label} maxLength={32} className={cn(FIELD, "w-20 font-mono")} value={contact[field] ?? ""} onChange={(e) => setContact({ ...contact, [field]: e.target.value })} />
         ))}
+        <Button size="sm" variant="ghost" disabled={looking || !contact.call?.trim()} title="Asks FathomLogger for the name, place and grid. It fills in what is empty." onClick={lookUp}>{looking ? "Looking up…" : "Look up"}</Button>
         <Button size="sm" variant="ghost" disabled={!Object.values(contact).some(Boolean)} onClick={() => setContact({})}>New contact</Button>
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
@@ -329,7 +342,7 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
           {layer.kind === "text" && (
             <>
               <textarea aria-label="Text" rows={2} maxLength={200} className={cn(FIELD, "h-auto py-1 font-mono")} value={layer.text} onChange={(e) => set({ text: e.target.value })} />
-              <p className="text-muted">Fields: {"{mycall} {mygrid} {myname} {call} {grid} {name} {report} {band} {mhz} {mode} {date} {time}"}. An empty field is left out.</p>
+              <p className="text-muted">Fields: {"{mycall} {mygrid} {myname} {call} {grid} {name} {place} {report} {band} {mhz} {mode} {date} {time}"}. An empty field is left out.</p>
               <div className="flex flex-wrap items-center gap-2">
                 <select aria-label="Font" className={FIELD} value={layer.font} onChange={(e) => set({ font: e.target.value as keyof typeof FONTS })}><option value="sans">Sans</option><option value="serif">Serif</option><option value="mono">Fixed width</option></select>
                 <select aria-label="Alignment" className={FIELD} value={layer.align} onChange={(e) => set({ align: e.target.value as "left" })}><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select>

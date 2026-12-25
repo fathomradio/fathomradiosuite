@@ -28,7 +28,8 @@ use fathomdigital_server::receive::{
 use fathomdigital_server::scope::Scope;
 use fathomdigital_server::share::Sharer;
 use fathomdigital_server::{
-    chosen_radio, identity_of, ChosenRadio, RadioChoices, StationAt, StationIdentity, SuitePeer,
+    chosen_radio, identity_of, ChosenRadio, LookupAnswer, RadioChoices, StationAt, StationIdentity,
+    SuitePeer,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
@@ -451,6 +452,15 @@ fn station_identity(chosen: State<'_, Arc<ChosenRadio>>) -> Option<StationIdenti
     identity_of(chosen.station().ok()?, SuitePeer::FathomDigital).ok()?
 }
 
+/// Ask FathomLogger who a station is, on a press of the operator.
+#[tauri::command(async)]
+fn look_up(chosen: State<'_, Arc<ChosenRadio>>, call: String) -> Result<LookupAnswer, String> {
+    // It may ask two services on the internet, one after the other.
+    let patience = std::time::Duration::from_secs(25);
+    let at = chosen.station().map_err(|e| e.to_string())?;
+    fathomdigital_server::look_up(at, SuitePeer::FathomDigital, &call, patience)
+}
+
 /// Use this radio from now on, or the usual station. Never while sending.
 #[tauri::command(async)]
 fn radios_choose(
@@ -687,6 +697,7 @@ fn main() {
             stop_sending,
             radios_look,
             station_identity,
+            look_up,
             radios_choose,
             macros,
             fill_macro,

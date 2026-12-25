@@ -13,8 +13,8 @@ Sorted on 2026-12-24. The rows below have the details.
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | D007, D013 | 2 |
-| Built, waits for a check with real equipment or services ([#57](https://github.com/fathomradio/fathomdigital/issues/57)) | D001, D002, D003, D004, D005, D006, D012, D015, D016, D017, D018, D019, D025, D026, D027, D028, D030, D033, D034, D035, D037, D040, D041, D042, D043, D044, D045, D046, D048, D049, D050, D055, D056, D010, D011 | 35 |
-| To build | D009, D036, D051, D014, D029, D031, D052, D054 | 8 |
+| Built, waits for a check with real equipment or services ([#57](https://github.com/fathomradio/fathomdigital/issues/57)) | D001, D002, D003, D004, D005, D006, D012, D015, D016, D017, D018, D019, D025, D026, D027, D028, D030, D033, D034, D035, D037, D040, D041, D042, D043, D044, D045, D046, D048, D049, D050, D055, D056, D010, D011, D054 | 36 |
+| To build | D009, D036, D051, D014, D029, D031, D052 | 7 |
 | Waits for a document, data, a license or a decision | D008, D020, D021, D022, D023, D024, D032, D047, D053 | 9 |
 | Decided against for now | D038, D039 | 2 |
 
@@ -24,7 +24,6 @@ Sorted on 2026-12-24. The rows below have the details.
 - D014: sharing calls found in other text.
 - D029, D031: wide 9600 baud reception and satellite telemetry that is not AX.25. D031 needs its formats looked up first.
 - D052: early and assumed decodes away from the chosen place.
-- D054: callsign lookup for a card, answered by FathomLogger.
 
 **Waits for a document**
 
@@ -108,7 +107,7 @@ Sorted on 2026-12-24. The rows below have the details.
 - [ ] **D051** Keep a matching dial when changing mode, otherwise choose the main in-band or closest preset. Clear removed VFOs and avoid silently routing to a replacement. Progress: after a change of mode the window offers the band's main frequency, or else the closest one, and nothing when the dial is on one of the mode's frequencies already. It tunes only on a press. Open: more than one VFO.
 - [ ] **D052** Mark early, subtracted, combined, ordered-statistics and a priori FT8 decodes. Explain confidence, highlight the last two slots and merge late messages into their original period. Progress: messages told early, read after subtraction, found only by the closer look and found by ordered statistics are marked and explained, with how clear the tones were. The last two periods stand out, and late messages go under those of their own period. At the chosen place, messages read by adding an earlier period and those of which a part was assumed are marked too. Open: both of those away from the chosen place, and off-air recordings.
 - [ ] **D053** Set manual recording limits per format, preserve continuity across same-input mode changes and safely finalize on source change. Give pass recording priority and never restart a manual recording silently. Progress: a recording ends at the longest time chosen, goes on without a gap when the mode changes, is closed properly when the source ends or the disk fills up, and never starts again by itself, also when an input that went away comes back. WAV and Opus have the same limit. Open: passes of satellites, which FathomSatellite records.
-- [ ] **D054** Offer stepwise undo, original restoration and configurable automatic saving. Autofill empty name and location fields from authorized lookups, reset QSO stage and carry image time into logging. Progress: each change to how a picture looks can be undone, the original is always kept, received pictures and charts can be saved to a chosen folder by themselves, and a contact opens in FathomLogger with the picture's own time and frequency. Open: callsign lookup for a card.
+- [ ] **D054** Offer stepwise undo, original restoration and configurable automatic saving. Autofill empty name and location fields from authorized lookups, reset QSO stage and carry image time into logging. Progress: each change to how a picture looks can be undone, the original is always kept, received pictures and charts can be saved to a chosen folder by themselves, and a contact opens in FathomLogger with the picture's own time and frequency. **Look up** on a card asks FathomLogger and fills in the name, place and grid that were left empty. Open: a check with real lookup accounts.
 - [ ] **D055** Offer independent automatic alignment and cropping, original-preserving undo, a missed-chart backoff and schedule recalculation on home-grid changes. Progress: the chart that came is kept and each correction can be changed or taken back, and charts can be saved to a folder by themselves. The schedule works its chances out again when the grid changes, and goes on to the next chart when one does not come. Empty edges can be cut off each new chart by itself, apart from the alignment. Open: off-air charts.
 - [ ] **D056** Distinguish 1000 and 1200 Hz ticks. Report UTC, day of year, DUT1, leap and daylight flags, per-station strength, clock uncertainty and audio delay. Require repeated readings before accepting changed flags. Progress: WWV and WWVH are told apart by their ticks and shown with their strength, UTC, day of year, UT1, daylight time and leap second, and how far this computer's clock is off. A time is given only when every part of it fits the last minutes much better than any other. The delay of the signal and the sound card is named and not taken off. How far the last half minute of readings lie apart is shown beside the clock's offset, which says nothing about the delay that is in all of them. Open: the stations off the air (#57).
 

@@ -86,8 +86,22 @@ export const firstCards = (): Card[] => [
   card(4, "end", "#5c2323", [text(1, "73 {call}", 0.32, 0.18, { color: "#ffe14d" }), text(2, "DE {mycall}", 0.58, 0.18), text(3, "{date}", 0.82, 0.1)]),
 ]
 
-export const FIELDS = ["mycall", "mygrid", "myname", "call", "grid", "name", "report", "band", "mhz", "mode", "date", "time"] as const
+export const FIELDS = ["mycall", "mygrid", "myname", "call", "grid", "name", "place", "report", "band", "mhz", "mode", "date", "time"] as const
 export type Fields = Partial<Record<(typeof FIELDS)[number], string>>
+
+/** What the logger knows about a station. An empty text was not found. */
+export type Known = { call: string; name: string; place: string; grid: string; source: string }
+
+/** The contact with what was found in the fields that were left empty. Nothing when another station is there by now. */
+export function filled(contact: Fields, known: Known): { contact: Fields; said: string } {
+  if (contact.call?.trim().toUpperCase() !== known.call) return { contact, said: "" }
+  const new_ = (["name", "place", "grid"] as const).filter((f) => known[f] && !contact[f]?.trim())
+  if (!new_.length) return { contact, said: "Nothing new was found" }
+  return {
+    contact: { ...contact, ...Object.fromEntries(new_.map((f) => [f, known[f].slice(0, 32)])) },
+    said: `Filled in ${new_.join(", ")}${known.source && ` from ${known.source}`}`,
+  }
+}
 
 /** What is known without being typed. */
 export const knownFields = (ms: number, dialHz: number | null, format: Format): Fields => {

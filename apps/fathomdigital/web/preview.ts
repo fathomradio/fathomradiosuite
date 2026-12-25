@@ -322,6 +322,10 @@ export function preview(): Backend {
     followRadio: async (on) => {
       if (on) setTimeout(() => showRadio(radio))
     },
+    lookUp: async (call) => {
+      if (call !== "K1ABC") throw `nothing is known about ${call}`
+      return { call, name: "Alex Example", place: "Example Town, CT", grid: "FN31", source: "your log" }
+    },
     stationIdentity: async () => ({ call: "N0CALL", grid: "FN31" }),
     radios: async () => ({ chosen: null, radios: [], problem: null }),
     chooseRadio: async () => {},
