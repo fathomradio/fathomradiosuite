@@ -58,6 +58,8 @@ A band-change limit is `{ "categories": […], "perHour": …, "minutesOnBand": 
 
 An unknown key refuses the whole file, so a misspelt rule is never ignored.
 
+The contests that shall come with the logbook later are [on a list](https://github.com/fathomradio/fathomlogger/issues/226).
+
 ## What the built-in definitions leave to you
 
 - Bands above 23 cm are not bands of this logbook, so those contacts cannot be entered. Field Day counts them.
