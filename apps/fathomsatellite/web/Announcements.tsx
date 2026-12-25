@@ -1,6 +1,6 @@
 import { Button } from "@fathom/ui"
 import { useEffect, useState, type ReactNode } from "react"
-import { canSpeak, DEFAULT_ANNOUNCE, KINDS, PLACEHOLDERS, unknownWords, type Announce, type How } from "./announce.ts"
+import { DEFAULT_ANNOUNCE, KINDS, ownVoices, PLACEHOLDERS, RANGES, SPELLINGS, unknownWords, type Announce, type How, type Speech } from "./announce.ts"
 
 /** How the page announces passes, and what it has said since it was opened. */
 export function Announcements({ value, field, log, push, onChange, onTest }: {
@@ -15,14 +15,21 @@ export function Announcements({ value, field, log, push, onChange, onTest }: {
   onTest: () => string
 }) {
   const [tested, setTested] = useState("")
-  const [voice, setVoice] = useState(canSpeak)
+  const [voices, setVoices] = useState(ownVoices)
   useEffect(() => {
     if (typeof speechSynthesis === "undefined") return
     // Some systems list their voices only after a moment.
-    const look = () => setVoice(canSpeak())
+    const look = () => setVoices(ownVoices())
     speechSynthesis.addEventListener?.("voiceschanged", look)
     return () => speechSynthesis.removeEventListener?.("voiceschanged", look)
   }, [])
+  const { speech } = value
+  const say = (next: Partial<Speech>) => onChange({ ...value, speech: { ...speech, ...next } })
+  const slider = (label: string, key: keyof typeof RANGES) => (
+    <label className="flex flex-col gap-1 text-xs text-muted">{label}
+      <input type="range" min={RANGES[key][0]} max={RANGES[key][1]} step={0.05} value={speech[key]} onChange={e => say({ [key]: e.target.valueAsNumber })} />
+    </label>
+  )
   const unknown = KINDS.flatMap(([k]) => unknownWords(value.words[k]))
   return (
     <details className="max-h-72 shrink-0 overflow-y-auto text-sm">
@@ -44,7 +51,23 @@ export function Announcements({ value, field, log, push, onChange, onTest }: {
         <Button size="sm" variant="outline" onClick={() => setTested(onTest())}>Test</Button>
       </div>
       {tested && <p role="status" className="py-1">{tested}</p>}
-      {value.how === "speech" && !voice && <p className="py-1">This device offers no voice of its own, so passes are only shown.</p>}
+      {value.how === "speech" && (voices.length === 0 ? <p className="py-1">This device offers no voice of its own, so passes are only shown.</p> : (
+        <div className="flex flex-wrap items-end gap-2 py-1">
+          <label className="flex min-w-0 flex-col gap-1 text-xs text-muted">Voice
+            <select className={`${field} max-w-full`} value={speech.voice} onChange={e => say({ voice: e.target.value })}>
+              <option value="">The one that fits the words</option>
+              {[...new Set([...voices, speech.voice])].filter(Boolean).map(n => <option key={n} value={n}>{voices.includes(n) ? n : `${n} (not found)`}</option>)}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs text-muted">Partners' calls
+            <select className={field} value={speech.spelling} onChange={e => say({ spelling: e.target.value as Speech["spelling"] })}>
+              {SPELLINGS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </label>
+          {slider("Speed", "rate")}{slider("Pitch", "pitch")}{slider("Volume", "volume")}
+          <p className="w-full text-xs text-muted">Speech plays on this device's usual sound output. Make sure that it is not the radio's.</p>
+        </div>
+      ))}
       {KINDS.map(([kind, label]) => (
         <label key={kind} className="flex flex-col gap-1 py-1 text-xs text-muted">{label}
           <input className={`${field} w-full`} maxLength={200} value={value.words[kind]} onChange={e => onChange({ ...value, words: { ...value.words, [kind]: e.target.value } })} />

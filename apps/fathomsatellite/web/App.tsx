@@ -10,7 +10,7 @@ import { PointingCheck } from "./PointingCheck.tsx"
 import { Arrange } from "./Arrange.tsx"
 import { FollowBar, FollowPass, LogContact } from "./FollowPass.tsx"
 import { Announcements } from "./Announcements.tsx"
-import { events, isFirstWording, speak, unsaid, wording, type Said } from "./announce.ts"
+import { aloud, events, isFirstWording, speak, unsaid, wording, type Said } from "./announce.ts"
 import { calendar } from "./calendar.ts"
 import {
   clock, compass, daylight, describePass, findPass, heardHz, MAX_SEARCHED, passKey, shadow, span, step, upcoming,
@@ -232,15 +232,15 @@ export function App() {
     spoken.current = [...spoken.current, ...fresh].slice(-1000)
     setLog(old => [...fresh.map(e => `${clock(now, local).slice(11)} ${e.text}`).reverse(), ...old].slice(0, 50))
     if (status?.push.site) for (const e of fresh) void remote.send({ do: "say", text: e.text, again: false })
-    if (settings.announce.how === "speech") speak(fresh.map(e => e.text).join(". "), isFirstWording(settings.announce.words))
+    if (settings.announce.how === "speech") speak(aloud(fresh, settings.announce.speech.spelling), isFirstWording(settings.announce.words), settings.announce.speech)
   }, [said])
   const testAnnouncement = () => {
     if (!selected) return "There is no pass to test with."
-    const { how, leadMin, words } = settings.announce
+    const { how, leadMin, speech, words } = settings.announce
     const text = `Test: ${wording(words.soon || words.rise || words.set, selected, "soon", leadMin, local)}`
     setLog(old => [`${clock(device, local).slice(11)} ${text}`, ...old].slice(0, 50))
     if (how !== "off" && status?.push.site) void remote.send({ do: "say", text, again: true })
-    if (how === "speech") speak(text, isFirstWording(words))
+    if (how === "speech") speak(text, isFirstWording(words), speech)
     return how === "off" ? "Announcements are off, so passes will not be announced." : text
   }
 

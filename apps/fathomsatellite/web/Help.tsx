@@ -1,4 +1,4 @@
-import { Button, InternetList, Manual, SupportReport } from "@fathom/ui"
+import { Button, InternetList, KeyList, Manual, SupportReport } from "@fathom/ui"
 import { articles } from "@fathom/ui/manual"
 import { useRef } from "react"
 
@@ -8,6 +8,11 @@ import README from "../README.md?raw"
 const VERSION = /^version = "(.+)"/m.exec(CARGO)?.[1] ?? "unknown"
 /** Every task has its own part of the README. */
 const MANUAL = articles(README.replace(/^### /gm, "## "), ["Verify"])
+
+const KEYS = [
+  { title: "On the list of passes", keys: [["Up / Down", "Previous or next pass"], ["Page Up / Page Down", "Ten passes up or down"], ["Home / End", "First or last pass"]] },
+  { title: "On the map", keys: [["Arrow keys", "Move the map"], ["+ / −", "Zoom in or out"], ["0", "The whole map"]] },
+] as const
 
 /** The manual, in a window beside the map. */
 export function Help({ report, known }: { report: (version: string) => string; known?: readonly string[] }) {
@@ -23,6 +28,7 @@ export function Help({ report, known }: { report: (version: string) => string; k
         </div>
         <div className="flex flex-col gap-6">
           <Manual articles={MANUAL} storageKey="fathomsatellite.help.place" />
+          <KeyList app="FathomSatellite" groups={KEYS} />
           <section>
             <h3 className="mb-2 font-medium">What uses the internet</h3>
             <InternetList app="FathomSatellite" />

@@ -7,8 +7,25 @@ export type Kind = "soon" | "rise" | "sharedsoon" | "shared" | "set"
 export const KINDS: readonly (readonly [Kind, string])[] = [["soon", "Before it rises"], ["rise", "As it rises"], ["sharedsoon", "Before a partner has it too"], ["shared", "When a partner has it too"], ["set", "When it has set"]]
 export type How = "off" | "text" | "speech"
 
+export const SPELLINGS = [["letters", "Letter by letter"], ["words", "Alfa, Bravo, Charlie"]] as const
+export interface Speech {
+  /** A voice of this device by its name, or empty for the one that fits the words. */
+  voice: string
+  /** 1 is the voice's own speed and pitch. */
+  rate: number
+  pitch: number
+  /** 0 to 1. */
+  volume: number
+  /** How a partner's call is read. */
+  spelling: (typeof SPELLINGS)[number][0]
+}
+export const USUAL_SPEECH: Speech = { voice: "", rate: 1, pitch: 1, volume: 1, spelling: "letters" }
+/** Slower or faster than this is hard to follow, and some voices refuse it. */
+export const RANGES = { rate: [0.5, 2], pitch: [0.5, 1.5], volume: [0, 1] } as const
+
 export interface Announce {
   how: How
+  speech: Speech
   /** Minutes before a pass. 0 leaves the early announcement out. */
   leadMin: number
   /** The words for each event. Empty says nothing. */
@@ -17,6 +34,7 @@ export interface Announce {
 
 export const DEFAULT_ANNOUNCE: Announce = {
   how: "text",
+  speech: USUAL_SPEECH,
   leadMin: 5,
   words: {
     soon: "{name} rises in {lead} in the {direction}, peaking at {peak} degrees",
@@ -81,12 +99,22 @@ export const unsaid = (found: readonly Said[], said: readonly Said[]) =>
 
 const text = (v: unknown, other: string) => typeof v === "string" ? v.slice(0, 200) : other
 
+function parseSpeech(v: unknown): Speech {
+  const s = (v && typeof v === "object" ? v : {}) as Partial<Record<keyof Speech, unknown>>
+  const number = (key: keyof typeof RANGES) => {
+    const n = s[key]
+    return typeof n === "number" && n >= RANGES[key][0] && n <= RANGES[key][1] ? n : USUAL_SPEECH[key]
+  }
+  return { voice: text(s.voice, ""), rate: number("rate"), pitch: number("pitch"), volume: number("volume"), spelling: s.spelling === "words" ? "words" : "letters" }
+}
+
 /** Stored choices, with a default for anything missing or out of range. */
 export function parseAnnounce(v: unknown): Announce {
-  const a = (v && typeof v === "object" ? v : {}) as { how?: unknown; leadMin?: unknown; words?: Partial<Record<Kind, unknown>> | null }
+  const a = (v && typeof v === "object" ? v : {}) as { how?: unknown; speech?: unknown; leadMin?: unknown; words?: Partial<Record<Kind, unknown>> | null }
   const { words } = DEFAULT_ANNOUNCE
   return {
     how: a.how === "off" || a.how === "speech" ? a.how : "text",
+    speech: parseSpeech(a.speech),
     leadMin: typeof a.leadMin === "number" && a.leadMin >= 0 && a.leadMin <= 60 ? a.leadMin : DEFAULT_ANNOUNCE.leadMin,
     words: { soon: text(a.words?.soon, words.soon), rise: text(a.words?.rise, words.rise), sharedsoon: text(a.words?.sharedsoon, words.sharedsoon), shared: text(a.words?.shared, words.shared), set: text(a.words?.set, words.set) },
   }
@@ -96,28 +124,46 @@ export function parseAnnounce(v: unknown): Announce {
  * Voices that speak on this device. Some browsers also list voices that send
  * the words to a service, and those are never used.
  */
-const localVoice = (english: boolean) => typeof speechSynthesis === "undefined" ? undefined : pickVoice(speechSynthesis.getVoices(), english)
+const localVoice = (english: boolean, name = "") => typeof speechSynthesis === "undefined" ? undefined : pickVoice(speechSynthesis.getVoices(), english, name)
 
-/** The device's first choice among its own voices, and for English words an English one if there is any. */
-export function pickVoice<V extends Pick<SpeechSynthesisVoice, "localService" | "default" | "lang">>(voices: readonly V[], english: boolean): V | undefined {
+/** The names of this device's own voices, each once. */
+export const voiceNames = (voices: readonly Pick<SpeechSynthesisVoice, "localService" | "name">[]) =>
+  [...new Set(voices.filter(v => v.localService).map(v => v.name))].sort((a, b) => a.localeCompare(b))
+export const ownVoices = () => typeof speechSynthesis === "undefined" ? [] : voiceNames(speechSynthesis.getVoices())
+
+/** The voice called `name`, or the device's first choice among its own voices, and for English words an English one if there is any. */
+export function pickVoice<V extends Pick<SpeechSynthesisVoice, "localService" | "default" | "lang" | "name">>(voices: readonly V[], english: boolean, name = ""): V | undefined {
   const own = voices.filter(v => v.localService)
+  const chosen = name ? own.find(v => v.name === name) : undefined
+  if (chosen) return chosen
   const fit = english ? own.filter(v => /^en\b/i.test(v.lang)) : []
   const from = fit.length ? fit : own
   return from.find(v => v.default) ?? from[0]
 }
 
-export const canSpeak = () => localVoice(false) !== undefined
-
 /** Whether the words are still the ones the page starts with, which are English. */
 export const isFirstWording = (words: Announce["words"]) => KINDS.every(([k]) => words[k] === "" || words[k] === DEFAULT_ANNOUNCE.words[k])
 
+const LETTERS = "Alfa Bravo Charlie Delta Echo Foxtrot Golf Hotel India Juliett Kilo Lima Mike November Oscar Papa Quebec Romeo Sierra Tango Uniform Victor Whiskey X-ray Yankee Zulu".split(" ")
+
+/** A call, one sign after the other. */
+export const spelled = (call: string, how: Speech["spelling"]) =>
+  [...call.toUpperCase()].map(c => c === "/" ? "stroke" : how === "words" && /[A-Z]/.test(c) ? LETTERS[c.charCodeAt(0) - 65] : c).join(" ")
+
+/** What was found, as it is read aloud: partners' calls are spelled. */
+export const aloud = (found: readonly Pick<Said, "text" | "partner">[], how: Speech["spelling"]) =>
+  found.map(e => e.partner ? e.text.replaceAll(e.partner, () => spelled(e.partner!, how)) : e.text).join(". ")
+
 /** Say `words` aloud. False when this device has no voice of its own. */
-export function speak(words: string, english: boolean): boolean {
-  const voice = localVoice(english)
+export function speak(words: string, english: boolean, how: Speech): boolean {
+  const voice = localVoice(english, how.voice)
   if (!voice) return false
   const u = new SpeechSynthesisUtterance(words)
   u.voice = voice
   u.lang = voice.lang
+  u.rate = how.rate
+  u.pitch = how.pitch
+  u.volume = how.volume
   speechSynthesis.speak(u)
   return true
 }
