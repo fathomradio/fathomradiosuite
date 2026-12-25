@@ -1469,6 +1469,26 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                 );
             }
         }
+        // The same: only the logger has the spots and the log to judge them by.
+        SuiteEvent::BandMarkers { mut list } => {
+            let foreign = clients[index].peer != Some(SuitePeer::FathomLogger);
+            let problem = if foreign {
+                Some("only the logger says which stations to mark")
+            } else {
+                list.problem()
+            };
+            if let Some(text) = problem {
+                let text = text.to_string();
+                send_one(clients, index, &SuiteEvent::Fault { text });
+            } else {
+                list.client = clients[index].id.clone();
+                broadcast_since(
+                    clients,
+                    &SuiteEvent::BandMarkers { list },
+                    ApiVersion::BAND_MARKERS,
+                );
+            }
+        }
         SuiteEvent::VoxArm { mut arm } => match arm.problem() {
             None => {
                 arm.client = clients[index].id.clone();

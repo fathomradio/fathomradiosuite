@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.36`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.37`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -50,6 +50,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.34 | `interlocks` in the diagnostics report; see [Interlocks](#interlocks) |
 | 1.35 | `message_state`; see [Message requests](#message-requests) |
 | 1.36 | `contest_state`; see [Contest](#contest). `exchange_sent` and `exchange_rcvd` in a [draft request](#draft-requests) |
+| 1.37 | `band_markers`; see [Stations on the waterfalls](#stations-on-the-waterfalls) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.31, a `ClockReport` needs `broadcast: None`.
 
@@ -203,6 +204,23 @@ From 1.36 the logger tells which contest the operator works in with `{"type": "c
 | `exchange` | The exchange to send with the next contact, without a report. A serial number is already counted up |
 | `unassisted` | The operator enters without assistance |
 | `client` | The logger. The station sets it from the connection |
+
+## Stations on the waterfalls
+
+From 1.37 the logger tells which stations it lists, so that every waterfall marks the same ones, with `{"type": "band_markers", "list": {"markers": [...]}}`. The station takes it only from FathomLogger, relays it to clients at 1.37 or later, and keeps none of it. No device on the network gets it.
+
+Each list takes the place of the one before. The logger sends it on a change and at least every 5 seconds, with at most 200 stations, those nearest the dial. It is empty when no spot may show, such as in an unassisted entry. An app that hears nothing for 15 seconds clears its markers.
+
+| Field of a marker | Meaning |
+| --- | --- |
+| `call`, `freq_hz` | The station, and where it was heard in hertz |
+| `mode` | Mode token. Absent when unknown |
+| `heard_ms` | UTC of the newest report, milliseconds since 1970 |
+| `sources` | Who reported it: `suite` for an app of this station, or `cluster`, `rbn`, `pota` and others |
+| `standing` | `new` for something never worked, `needed`, `dupe`, or absent. Take another word for absent |
+| `note` | Why, and the park or summit, such as `new park, US-9998` |
+
+`@fathom/waterfall` has the colors, the text and the placing of the labels, so that the apps look alike. A marker never tunes by itself.
 
 - It is no leave to send. Arming, tuning and logging stay with the operator.
 - While `unassisted` is set, an app shows no spots and no calls or text that it copied from CW, and says so where they would be. Many contests count both as assistance.

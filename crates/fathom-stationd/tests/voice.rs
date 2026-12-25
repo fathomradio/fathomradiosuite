@@ -7,8 +7,8 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{
-    open, ConnectOptions, ContestState, MessagePhase, MessageState, Session, StationLink,
-    SuiteEvent, SuitePeer, VoiceState, VoxArm, VoxState,
+    open, BandMarker, BandMarkers, ConnectOptions, ContestState, MessagePhase, MessageState,
+    Session, StationLink, SuiteEvent, SuitePeer, VoiceState, VoxArm, VoxState,
 };
 use fathom_stationd::{start_with, Config};
 
@@ -164,4 +164,45 @@ fn only_the_logger_says_which_contest_it_is() {
     );
     let own = hear(&mut logger, 300, |e| state(e).filter(|s| !s.unassisted));
     assert!(own.is_none(), "nobody else switches it off");
+}
+
+#[test]
+fn only_the_logger_marks_stations() {
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        ..Config::default()
+    };
+    let station = start_with(config, None).unwrap();
+    let mut logger = connect(station.addr(), "logger");
+    let mut cw = connect_as(SuitePeer::FathomCw, station.addr(), "cw");
+    let event = |call: &str| SuiteEvent::BandMarkers {
+        list: BandMarkers {
+            markers: vec![BandMarker {
+                call: call.into(),
+                freq_hz: 14_025_000,
+                heard_ms: 1,
+                sources: vec!["rbn".into()],
+                note: "new park, US-9998".into(),
+                ..BandMarker::default()
+            }],
+            client: "someone-else".into(),
+        },
+    };
+    let list = |e: &SuiteEvent| match e {
+        SuiteEvent::BandMarkers { list } => Some(list.clone()),
+        _ => None,
+    };
+    let fault = |e: &SuiteEvent| matches!(e, SuiteEvent::Fault { .. }).then_some(());
+    logger.send(&event("K1ABC")).unwrap();
+    let got = hear(&mut cw, 2_000, list).unwrap();
+    assert!(got.client == "logger" && got.markers[0].call == "K1ABC");
+    cw.send(&event("K1ABD")).unwrap();
+    assert!(hear(&mut cw, 2_000, fault).is_some());
+    logger.send(&event("")).unwrap();
+    let bad = |e: &SuiteEvent| list(e).filter(|l| l.markers[0].call.is_empty());
+    assert!(
+        hear(&mut logger, 2_000, fault).is_some(),
+        "a marker needs a call"
+    );
+    assert!(hear(&mut cw, 300, bad).is_none(), "and is not passed on");
 }

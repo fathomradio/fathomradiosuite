@@ -84,10 +84,11 @@ impl ApiVersion {
     /// [`StationReport::interlocks`]. 1.35 adds
     /// [`SuiteEvent::MessageState`](crate::SuiteEvent::MessageState). 1.36 adds
     /// [`SuiteEvent::ContestState`](crate::SuiteEvent::ContestState) and the
-    /// exchanges of a [`DraftRequest`](crate::DraftRequest).
+    /// exchanges of a [`DraftRequest`](crate::DraftRequest). 1.37 adds
+    /// [`SuiteEvent::BandMarkers`](crate::SuiteEvent::BandMarkers).
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 36,
+        minor: 37,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -124,6 +125,12 @@ impl ApiVersion {
     pub const CONTEST: Self = Self {
         major: 1,
         minor: 36,
+    };
+
+    /// The first version with stations to mark on every waterfall.
+    pub const BAND_MARKERS: Self = Self {
+        major: 1,
+        minor: 37,
     };
 
     /// The first version with contact draft requests.
@@ -951,7 +958,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.36");
+        assert_eq!(current.to_string(), "1.37");
     }
 
     #[test]

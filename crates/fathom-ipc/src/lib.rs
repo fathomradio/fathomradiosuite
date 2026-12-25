@@ -27,6 +27,7 @@ pub mod hub;
 mod identity;
 pub mod link;
 mod lookup;
+mod markers;
 mod power;
 pub mod tracking;
 mod voice;
@@ -51,6 +52,7 @@ pub use hub::{
 pub use identity::StationIdentity;
 pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink};
 pub use lookup::{look_up, LookupAnswer, LookupRequest};
+pub use markers::{BandMarker, BandMarkers};
 pub use power::{radio_power, PowerAnswer, PowerRequest};
 pub use tracking::{
     ActivityNotice, Band, DialStep, PointStep, PointingReport, RotatorLimits, RotatorState,
@@ -549,6 +551,12 @@ pub enum SuiteEvent {
     ContestState {
         /// Which contest, and what the entry allows.
         state: ContestState,
+    },
+    /// The stations to mark on every waterfall, from the logger only. Relayed
+    /// to 1.37 clients. API 1.37.
+    BandMarkers {
+        /// The whole list. It takes the place of the one before.
+        list: BandMarkers,
     },
     /// Arm or disarm voice keying (VOX) at that program, from an explicit
     /// action of the operator. The station relays it to 1.13 clients and keys

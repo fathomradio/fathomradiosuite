@@ -512,6 +512,7 @@ fn what_is_not_on_the_list_is_refused() {
         "message_stop",
         "message_state",
         "contest_state",
+        "band_markers",
         "point_request",
         "draft_request",
         "lookup_request",
