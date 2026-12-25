@@ -14,7 +14,7 @@ use std::env;
 use std::fs;
 use std::process::ExitCode;
 
-use fathomlogger_adif::{write_cabrillo, CabrilloLog};
+use fathomlogger_adif::{write_cabrillo, CabrilloLog, LineShape};
 use fathomlogger_core::{Band, Callsign, Mode, Qso, UtcDate, UtcTime};
 
 fn main() -> ExitCode {
@@ -152,6 +152,12 @@ fathomlogger cabrillo FILE --call CALL --contest CONTEST",
         grid: grid.as_ref().map(fathomlogger_core::Grid::as_str),
         name: None,
         created_by: concat!("FathomLogger ", env!("CARGO_PKG_VERSION")),
+        more: &[],
+        shape: fathomlogger_core::builtin_contests()
+            .iter()
+            .find(|d| d.id.eq_ignore_ascii_case(contest))
+            .map_or_else(LineShape::default, LineShape::of),
+        left_out: &[],
         qsos: &qsos,
     })
 }

@@ -1,0 +1,51 @@
+{
+  "id": "CQ-WW-CW",
+  "name": "CQ World Wide DX Contest, CW",
+  "rules": "CQ WW rules for 2026",
+  "exchange": [
+    "RST",
+    "CQ zone"
+  ],
+  "parts": [
+    {
+      "kind": "zone"
+    }
+  ],
+  "placePoints": {
+    "sameCountry": 0,
+    "sameContinent": 1,
+    "northAmerica": 2,
+    "otherContinent": 3
+  },
+  "multipliers": [
+    {
+      "kind": "zone",
+      "per": "band"
+    },
+    {
+      "kind": "country",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": [
+    "160M",
+    "80M",
+    "40M",
+    "20M",
+    "15M",
+    "10M"
+  ],
+  "modes": [
+    "CW"
+  ],
+  "offMinutes": 60,
+  "dates": [
+    {
+      "month": 11,
+      "saturday": "last-full",
+      "start": "0000",
+      "hours": 48
+    }
+  ]
+}

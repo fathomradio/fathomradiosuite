@@ -12,7 +12,7 @@ mod cabrillo_read;
 use fathomlogger_core::{AdifField, DomainError, Qso, UserDef};
 use thiserror::Error;
 
-pub use cabrillo::{category_mode, write_cabrillo, CabrilloLog};
+pub use cabrillo::{category_mode, write_cabrillo, CabrilloLog, LineShape};
 pub use cabrillo_read::{read_cabrillo, CabrilloImport};
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]

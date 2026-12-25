@@ -63,6 +63,34 @@ impl Countries {
         }
     }
 
+    /// Give this copy of a contact the country prefix and continent its call
+    /// implies, for scoring a contest. Nothing is added when the record names
+    /// another entity.
+    pub fn fill_contest(&self, qso: &mut Qso) {
+        if qso.in_no_entity() || mobile(qso.call.as_str()).is_some() {
+            return;
+        }
+        let Some(place) = self.place(&qso.call) else {
+            return;
+        };
+        if qso.dxcc.is_some() && place.number.is_some() && qso.dxcc != place.number {
+            return;
+        }
+        qso.set_adif_value(crate::contest::PREFIX_FIELD, Some(&place.prefix));
+        if qso.adif_value("CONT").is_none() {
+            qso.set_adif_value("CONT", Some(&place.continent));
+        }
+    }
+
+    /// Where the entrant is, for a contest.
+    pub fn home(&self, call: &Callsign) -> Option<crate::contest::Home> {
+        let place = self.place(call)?;
+        Some(crate::contest::Home {
+            prefix: place.prefix,
+            continent: place.continent,
+        })
+    }
+
     /// Give this copy of a contact the entity and CQ zone its call implies,
     /// where the record has none. Returns whether anything was added.
     ///

@@ -2,14 +2,21 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::band::Band;
+use crate::exchange::{is_state_or_province, read_exchange, ExchangePart, PartKind, SECTIONS};
 use crate::grid::Grid;
 use crate::mode::Mode;
 use crate::qso::Qso;
-use crate::was::is_us_state;
+use crate::time::UtcTime;
+use crate::was::{is_us_state, ALASKA_DXCC, CANADA_DXCC, HAWAII_DXCC, USA_DXCC};
+
+/// Carries the country prefix the country file gives, on the copy of a
+/// contact that is scored. It is never saved.
+pub(crate) const PREFIX_FIELD: &str = "APP_FATHOMLOGGER_PREFIX";
 
 /// How a contest turns contacts into a score. The entry path runs this in memory
 /// so a keystroke never waits on disk.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ContestRules {
     /// The ADIF `CONTEST_ID` the session's contacts carry.
     pub id: String,
@@ -26,6 +33,44 @@ pub struct ContestRules {
     pub rover: bool,
     /// The band-change limits for the entry's category.
     pub band_limits: Vec<BandChangeLimit>,
+    /// Points by where the other station is, in place of points by mode.
+    pub place_points: Option<PlacePoints>,
+    /// Where the entrant is, for `place_points`.
+    pub home: Option<Home>,
+    /// The parts of the exchange, when the contest names them.
+    pub parts: Vec<ExchangePart>,
+    /// The bands that count, in ADIF spelling. Empty: every band.
+    pub bands: Vec<String>,
+    /// The mode groups that count. Empty: every mode.
+    pub modes: Vec<String>,
+    /// ADIF modes and submodes that never count.
+    pub not_modes: Vec<String>,
+    /// FM is phone and RTTY is digital, so there are three mode groups.
+    pub three_modes: bool,
+    /// What the entrant claims for power and objectives. 0 is no claim, as 1.
+    pub factor: u64,
+    /// Points added after everything is multiplied.
+    pub bonus: u64,
+}
+
+/// Where the entrant is, by the country file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Home {
+    pub prefix: String,
+    pub continent: String,
+}
+
+/// Points for a contact by where the other station is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlacePoints {
+    pub same_country: u32,
+    pub same_continent: u32,
+    pub other_continent: u32,
+    /// Two different countries that are both in North America, when that
+    /// differs from `same_continent`.
+    #[serde(default)]
+    pub north_america: Option<u32>,
 }
 
 impl ContestRules {
@@ -42,18 +87,68 @@ impl ContestRules {
                     per: MultiplierScope::Contest,
                 }],
             },
-            dupe: DupeScope::BandMode,
-            rover: false,
-            band_limits: Vec::new(),
+            ..Self::default()
         }
     }
 
-    fn points(&self, qso: &Qso) -> u32 {
-        qso.mode
-            .as_ref()
-            .and_then(|m| self.points_by_mode.get(m.cabrillo()))
-            .copied()
-            .unwrap_or(self.points_per_qso)
+    /// The mode group a contact counts in.
+    pub fn group(&self, qso: &Qso) -> &'static str {
+        match qso.mode.as_ref().map(Mode::cabrillo).unwrap_or("") {
+            "FM" if self.three_modes => "PH",
+            "RY" if self.three_modes => "DG",
+            group => group,
+        }
+    }
+
+    /// Points for a contact, or `None` when they depend on where the
+    /// station is and that is not known.
+    fn points(&self, qso: &Qso) -> Option<u32> {
+        if let Some(points) = &self.place_points {
+            if at_sea(qso) {
+                return Some(0);
+            }
+            let home = self.home.as_ref()?;
+            let (prefix, continent) = (country(qso)?, qso.adif_value("CONT")?);
+            return Some(if prefix.eq_ignore_ascii_case(&home.prefix) {
+                points.same_country
+            } else if !continent.eq_ignore_ascii_case(&home.continent) {
+                points.other_continent
+            } else if home.continent.eq_ignore_ascii_case("NA") {
+                points.north_america.unwrap_or(points.same_continent)
+            } else {
+                points.same_continent
+            });
+        }
+        Some(
+            self.points_by_mode
+                .get(self.group(qso))
+                .copied()
+                .unwrap_or(self.points_per_qso),
+        )
+    }
+
+    /// Why the contest gives a contact nothing at all, if it does not.
+    fn not_counted(&self, qso: &Qso) -> Option<String> {
+        if let Some(band) = qso.band.map(|b| b.as_adif()) {
+            if !self.bands.is_empty() && !self.bands.iter().any(|b| b.eq_ignore_ascii_case(band)) {
+                return Some(format!(
+                    "{} is not a band of this contest",
+                    band.to_lowercase()
+                ));
+            }
+        }
+        let mode = qso.mode.as_ref()?;
+        let names = [Some(mode.as_adif()), qso.submode.as_deref()];
+        if let Some(named) = names.into_iter().flatten().find(|name| {
+            self.not_modes
+                .iter()
+                .any(|m| m.trim().eq_ignore_ascii_case(name.trim()))
+        }) {
+            return Some(format!("{named} does not count in this contest"));
+        }
+        let group = self.group(qso);
+        (!self.modes.is_empty() && !self.modes.iter().any(|m| m == group))
+            .then(|| format!("{} does not count in this contest", mode.as_adif()))
     }
 }
 
@@ -70,6 +165,15 @@ pub enum Multiplier {
     Grid,
     County,
     Exchange,
+    /// A country on the DXCC and WAE lists, by the country file's prefix.
+    Country,
+    /// A CQ zone, from the received exchange or else from the record.
+    Zone,
+    /// An ARRL or RAC section in the received exchange.
+    Section,
+    /// A US state, the District of Columbia, a Canadian province or
+    /// territory, or another country in North America.
+    Location,
 }
 
 /// Where a multiplier counts again.
@@ -125,13 +229,17 @@ pub struct BandChangeLimit {
 impl BandChangeLimit {
     /// Whether the limit binds an entry in `category`.
     pub fn binds(&self, category: Option<&str>) -> bool {
-        self.categories.is_empty()
-            || category.is_some_and(|c| {
-                self.categories
-                    .iter()
-                    .any(|k| k.trim().eq_ignore_ascii_case(c.trim()))
-            })
+        binds(&self.categories, category)
     }
+}
+
+fn binds(categories: &[String], category: Option<&str>) -> bool {
+    categories.is_empty()
+        || category.is_some_and(|c| {
+            categories
+                .iter()
+                .any(|k| k.trim().eq_ignore_ascii_case(c.trim()))
+        })
 }
 
 /// A contest's rules as a file the operator loads, so a new contest needs
@@ -164,6 +272,96 @@ pub struct ContestDefinition {
     /// Band-change limits, each for some or every category.
     #[serde(default)]
     pub band_changes: Vec<BandChangeLimit>,
+    /// Which running of the rules this follows, for the operator to read.
+    #[serde(default)]
+    pub rules: Option<String>,
+    /// The parts of the exchange, so a typed one can be checked.
+    #[serde(default)]
+    pub parts: Vec<ExchangePart>,
+    /// Whether a signal report belongs to the exchange.
+    #[serde(default = "yes")]
+    pub report: bool,
+    #[serde(default)]
+    pub place_points: Option<PlacePoints>,
+    /// The bands that count, in ADIF spelling. Empty: every band.
+    #[serde(default)]
+    pub bands: Vec<String>,
+    /// The mode groups that count. Empty: every mode.
+    #[serde(default)]
+    pub modes: Vec<String>,
+    /// ADIF modes and submodes that never count.
+    #[serde(default)]
+    pub not_modes: Vec<String>,
+    /// FM counts as phone and RTTY as digital.
+    #[serde(default)]
+    pub three_modes: bool,
+    /// When the contest runs each year.
+    #[serde(default)]
+    pub dates: Vec<ContestDates>,
+    /// The most time on the air, by operator category.
+    #[serde(default)]
+    pub on_time: Vec<OnTimeLimit>,
+    /// Factors for the transmit power, of which an entry claims one.
+    #[serde(default)]
+    pub power: Vec<Claim>,
+    /// Objectives whose values, plus one, multiply the points.
+    #[serde(default)]
+    pub objectives: Vec<Claim>,
+    /// Points added at the end, each claimed a number of times.
+    #[serde(default)]
+    pub bonuses: Vec<Claim>,
+}
+
+/// When a contest runs: from `start` UTC on a Saturday, for `hours`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ContestDates {
+    /// 1 to 12.
+    pub month: u32,
+    /// `1` to `4`, `last`, or `last-full` when the Sunday must be in the
+    /// month too.
+    pub saturday: String,
+    /// `1800`.
+    pub start: String,
+    pub hours: u32,
+}
+
+/// The most hours on the air for some categories.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OnTimeLimit {
+    /// The Cabrillo `CATEGORY-OPERATOR` values it binds. Empty binds all.
+    #[serde(default)]
+    pub categories: Vec<String>,
+    pub hours: u32,
+}
+
+/// Something an entrant may claim, and what it is worth.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Claim {
+    pub name: String,
+    pub value: u32,
+    /// The most times it counts. 1 when left out.
+    #[serde(default = "one")]
+    pub most: u32,
+}
+
+/// What an entrant claims, by the names in the definition.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Claims {
+    #[serde(default)]
+    pub power: Option<String>,
+    #[serde(default)]
+    pub objectives: Vec<String>,
+    /// Each bonus and how many times.
+    #[serde(default)]
+    pub bonuses: BTreeMap<String, u32>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn one() -> u32 {
@@ -198,7 +396,86 @@ impl ContestDefinition {
                 return Err("minutesOnBand must be at least 1".into());
             }
         }
+        for band in &self.bands {
+            if Band::parse(band).is_err() {
+                return Err(format!("{band} is not a band this logbook keeps"));
+            }
+        }
+        for mode in &self.modes {
+            if !["CW", "PH", "FM", "RY", "DG"].contains(&mode.as_str()) {
+                return Err(format!("modes are CW, PH, FM, RY or DG, not {mode}"));
+            }
+        }
+        for d in &self.dates {
+            let day = ["1", "2", "3", "4", "last", "last-full"].contains(&d.saturday.as_str());
+            if !(1..=12).contains(&d.month) || !day || d.hours == 0 {
+                return Err(
+                    "dates need a month from 1 to 12, a saturday of 1 to 4, last or last-full, \
+                     and hours"
+                        .into(),
+                );
+            }
+            if d.start.len() != 4 || UtcTime::parse_adif(&d.start).is_err() {
+                return Err(format!("{} is not a start time such as 1800", d.start));
+            }
+        }
+        if self.on_time.iter().any(|t| t.hours == 0) {
+            return Err("onTime needs at least 1 hour".into());
+        }
+        for claims in [&self.power, &self.objectives, &self.bonuses] {
+            let mut names = BTreeSet::new();
+            for claim in claims {
+                if claim.name.trim().is_empty() || !names.insert(&claim.name) {
+                    return Err("each claim needs a name of its own".into());
+                }
+                if claim.value == 0 || claim.most == 0 {
+                    return Err(format!("{} must be worth something", claim.name));
+                }
+            }
+        }
         Ok(())
+    }
+
+    /// The most minutes on the air for an entry in `category`.
+    pub fn on_minutes(&self, category: Option<&str>) -> Option<u32> {
+        self.on_time
+            .iter()
+            .filter(|t| binds(&t.categories, category))
+            .map(|t| t.hours * 60)
+            .min()
+    }
+
+    /// The rules with what the entrant claims. A claim the definition does
+    /// not know counts for nothing.
+    pub fn rules_claiming(&self, category: Option<&str>, claims: &Claims) -> ContestRules {
+        let named = |list: &[Claim], name: &str| {
+            list.iter()
+                .find(|c| c.name == name)
+                .map_or(0, |c| u64::from(c.value))
+        };
+        let power = claims
+            .power
+            .as_deref()
+            .map_or(0, |name| named(&self.power, name))
+            .max(1);
+        let objectives: BTreeSet<&String> = claims.objectives.iter().collect();
+        let objectives: u64 = objectives
+            .into_iter()
+            .map(|name| named(&self.objectives, name))
+            .sum();
+        let bonus = self
+            .bonuses
+            .iter()
+            .filter_map(|b| {
+                let times = (*claims.bonuses.get(&b.name)?).min(b.most);
+                Some(u64::from(times) * u64::from(b.value))
+            })
+            .sum();
+        ContestRules {
+            factor: power * (1 + objectives),
+            bonus,
+            ..self.rules_for(category)
+        }
     }
 
     /// The rules for an entry in `category`, its Cabrillo `CATEGORY-OPERATOR`.
@@ -223,7 +500,57 @@ impl ContestDefinition {
             multipliers: self.multipliers.clone(),
             dupe: self.dupe,
             rover: self.rover,
-            band_limits: Vec::new(),
+            place_points: self.place_points.clone(),
+            parts: self.parts.clone(),
+            bands: self.bands.clone(),
+            modes: self.modes.clone(),
+            not_modes: self.not_modes.clone(),
+            three_modes: self.three_modes,
+            ..ContestRules::default()
+        }
+    }
+}
+
+/// The definitions that come with the logbook, each from its sponsor's rules.
+pub fn builtin_contests() -> Vec<ContestDefinition> {
+    [
+        include_str!("../contests/arrl-field-day.json"),
+        include_str!("../contests/winter-field-day.json"),
+        include_str!("../contests/naqp-cw.json"),
+        include_str!("../contests/naqp-ssb.json"),
+        include_str!("../contests/naqp-rtty.json"),
+        include_str!("../contests/cq-ww-cw.json"),
+        include_str!("../contests/cq-ww-ssb.json"),
+    ]
+    .iter()
+    .map(|text| serde_json::from_str(text).expect("a tested definition"))
+    .collect()
+}
+
+/// Write the parts of a received exchange into the fields ADIF has for them:
+/// `CLASS`, `ARRL_SECT`, the CQ zone, the name and the US state. A field that
+/// is already filled in stays. An exchange that cannot be read adds nothing.
+pub fn fill_exchange_fields(qso: &mut Qso, parts: &[ExchangePart]) {
+    let typed = qso.srx.clone().unwrap_or_default();
+    let Ok(read) = read_exchange(parts, &typed, None) else {
+        return;
+    };
+    for (kind, value) in read {
+        match kind {
+            PartKind::Class if qso.adif_value("CLASS").is_none() => {
+                qso.set_adif_value("CLASS", Some(&value));
+            }
+            PartKind::Section
+                if SECTIONS.contains(&value.as_str()) && qso.adif_value("ARRL_SECT").is_none() =>
+            {
+                qso.set_adif_value("ARRL_SECT", Some(&value));
+            }
+            PartKind::Zone => qso.cqz = qso.cqz.or(value.parse().ok()),
+            PartKind::Name => qso.name = qso.name.take().or(Some(value)),
+            PartKind::Location if is_us_state(&value) => {
+                qso.state = qso.state.take().or(Some(value));
+            }
+            _ => {}
         }
     }
 }
@@ -236,6 +563,10 @@ pub struct EntryPreview {
     /// The band-change limit logging the contact would break, worded for
     /// the operator. The logbook still logs it; the sponsor judges.
     pub band_change: Option<String>,
+    /// What is missing or wrong in the received exchange.
+    pub exchange: Option<String>,
+    /// Why the contact would count for nothing, or for fewer points.
+    pub not_counted: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -244,6 +575,15 @@ pub struct ContestScore {
     pub dupes: usize,
     pub points: u64,
     pub multipliers: usize,
+    /// Contacts on a band or in a mode the contest does not have.
+    pub not_counted: usize,
+    /// Contacts whose points depend on a country that is not known. They
+    /// have no points yet.
+    pub unplaced: usize,
+    /// What the points and multipliers are multiplied by for power and
+    /// objectives, and the points added after that.
+    pub factor: u64,
+    pub bonus: u64,
     pub total: u64,
 }
 
@@ -271,12 +611,29 @@ impl ContestSession {
 
     pub fn check(&self, qso: &Qso) -> EntryPreview {
         let dupe = self.dupe_of(qso).is_some();
-        let new_multiplier = !dupe && self.multiplier_is_new(qso);
+        let refused = self.rules.not_counted(qso);
+        let counts = !dupe && refused.is_none();
+        let points = self.rules.points(qso);
         EntryPreview {
             dupe,
-            points: if dupe { 0 } else { self.rules.points(qso) },
-            new_multiplier,
+            points: if counts { points.unwrap_or(0) } else { 0 },
+            new_multiplier: counts && self.multiplier_is_new(qso),
             band_change: self.band_change_warning(qso),
+            exchange: (!self.rules.parts.is_empty())
+                .then(|| {
+                    let typed = qso.srx.as_deref().unwrap_or("");
+                    read_exchange(&self.rules.parts, typed, qso.adif_value(PREFIX_FIELD)).err()
+                })
+                .flatten(),
+            not_counted: refused.or_else(|| {
+                (counts && points.is_none()).then(|| {
+                    if self.rules.home.is_none() {
+                        "no points yet: needs the station call and a country file".into()
+                    } else {
+                        "no points yet: the country of this call is not known".into()
+                    }
+                })
+            }),
         }
     }
 
@@ -338,6 +695,31 @@ impl ContestSession {
         None
     }
 
+    /// Add a contact without looking at what it brings.
+    pub fn add(&mut self, qso: Qso) {
+        self.qsos.push(qso);
+    }
+
+    /// The indexes of the contacts the contest gives nothing for, on a band
+    /// or in a mode it does not have.
+    pub fn not_counted(&self) -> Vec<usize> {
+        (0..self.qsos.len())
+            .filter(|&i| self.rules.not_counted(&self.qsos[i]).is_some())
+            .collect()
+    }
+
+    /// One more than the highest serial number sent, when the exchange has
+    /// one.
+    pub fn next_serial(&self) -> Option<u32> {
+        let at = self
+            .rules
+            .parts
+            .iter()
+            .position(|p| p.kind == PartKind::Serial)?;
+        let sent = |q: &Qso| q.stx.as_deref()?.split_whitespace().nth(at)?.parse().ok();
+        Some(self.qsos.iter().filter_map(sent).max().unwrap_or(0) + 1)
+    }
+
     pub fn log(&mut self, qso: Qso) -> EntryPreview {
         let preview = self.check(&qso);
         self.qsos.push(qso);
@@ -348,13 +730,20 @@ impl ContestSession {
         let mut seen = BTreeSet::new();
         let mut mults = BTreeSet::new();
         let mut points = 0u64;
-        let mut dupes = 0usize;
+        let (mut dupes, mut not_counted, mut unplaced) = (0usize, 0usize, 0usize);
         for qso in &self.qsos {
+            if self.rules.not_counted(qso).is_some() {
+                not_counted += 1;
+                continue;
+            }
             if !seen.insert(self.dupe_key(qso)) {
                 dupes += 1;
                 continue;
             }
-            points += u64::from(self.rules.points(qso));
+            match self.rules.points(qso) {
+                Some(p) => points += u64::from(p),
+                None => unplaced += 1,
+            }
             mults.extend(self.multiplier_keys(qso));
         }
         let multipliers = mults.len();
@@ -363,11 +752,17 @@ impl ContestSession {
         } else {
             points.saturating_mul(multipliers as u64)
         };
+        let (factor, bonus) = (self.rules.factor.max(1), self.rules.bonus);
+        let total = total.saturating_mul(factor).saturating_add(bonus);
         ContestScore {
-            qsos: self.qsos.len() - dupes,
+            qsos: self.qsos.len() - dupes - not_counted,
             dupes,
             points,
             multipliers,
+            not_counted,
+            unplaced,
+            factor,
+            bonus,
             total,
         }
     }
@@ -375,12 +770,14 @@ impl ContestSession {
     /// The earlier contact `qso` would repeat under the contest's dupe rule.
     pub fn dupe_of(&self, qso: &Qso) -> Option<&Qso> {
         let key = self.dupe_key(qso);
-        self.qsos.iter().find(|logged| self.dupe_key(logged) == key)
+        self.qsos
+            .iter()
+            .find(|q| self.dupe_key(q) == key && self.rules.not_counted(q).is_none())
     }
 
     fn dupe_key(&self, qso: &Qso) -> String {
         let band = qso.band.map(|b| b.as_adif()).unwrap_or("");
-        let mode = qso.mode.as_ref().map(Mode::cabrillo).unwrap_or("");
+        let mode = self.rules.group(qso);
         let slot = match self.rules.dupe {
             DupeScope::BandMode => format!("{band}|{mode}"),
             DupeScope::Band => band.to_string(),
@@ -407,11 +804,7 @@ impl ContestSession {
                         .band
                         .map(|b| b.as_adif().to_string())
                         .unwrap_or_default(),
-                    MultiplierScope::Mode => qso
-                        .mode
-                        .as_ref()
-                        .map(|m| m.cabrillo().to_string())
-                        .unwrap_or_default(),
+                    MultiplierScope::Mode => self.rules.group(qso).to_string(),
                 };
                 multiplier_keys(qso, rule.kind)
                     .into_iter()
@@ -428,7 +821,7 @@ impl ContestSession {
         let mut counted = BTreeSet::new();
         let mut known = BTreeSet::new();
         for logged in &self.qsos {
-            if counted.insert(self.dupe_key(logged)) {
+            if self.rules.not_counted(logged).is_none() && counted.insert(self.dupe_key(logged)) {
                 known.extend(self.multiplier_keys(logged));
             }
         }
@@ -495,6 +888,47 @@ fn multiplier_keys(qso: &Qso, kind: Multiplier) -> Vec<String> {
     }
 }
 
+/// Whether the station signs from the water or the air, in no country.
+fn at_sea(qso: &Qso) -> bool {
+    qso.in_no_entity() || crate::country::mobile_note(qso.call.as_str()).is_some()
+}
+
+/// The country a contact counts for: the country file's prefix, or else the
+/// DXCC number in the record.
+fn country(qso: &Qso) -> Option<String> {
+    if at_sea(qso) {
+        return None;
+    }
+    qso.adif_value(PREFIX_FIELD)
+        .map(str::to_ascii_uppercase)
+        .or_else(|| qso.dxcc.map(|n| n.to_string()))
+}
+
+/// A state, province or North American country. A call in another country
+/// there never counts as the state its prefix looks like: `HI` is Hawaii only
+/// from a United States call.
+fn location(qso: &Qso) -> Option<String> {
+    let stated = matches!(
+        qso.dxcc,
+        None | Some(USA_DXCC | CANADA_DXCC | ALASKA_DXCC | HAWAII_DXCC)
+    );
+    if stated {
+        return qso
+            .srx
+            .as_deref()
+            .and_then(|s| s.split_whitespace().last())
+            .filter(|s| is_state_or_province(s))
+            .map(str::to_ascii_uppercase);
+    }
+    let north = qso
+        .adif_value("CONT")
+        .is_some_and(|c| c.eq_ignore_ascii_case("NA"));
+    north
+        .then(|| country(qso))
+        .flatten()
+        .map(|c| format!("country {c}"))
+}
+
 fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
     let received = || qso.srx.as_deref().map(str::trim).filter(|s| !s.is_empty());
     match kind {
@@ -514,6 +948,18 @@ fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
             .adif_value("CNTY")
             .or_else(received)
             .map(str::to_ascii_uppercase),
+        Multiplier::Country => country(qso),
+        Multiplier::Zone => received()
+            .and_then(|s| s.split_whitespace().last())
+            .and_then(|z| z.parse::<u8>().ok())
+            .filter(|z| (1..=40).contains(z))
+            .or(qso.cqz)
+            .map(|z| z.to_string()),
+        Multiplier::Section => received()
+            .and_then(|s| s.split_whitespace().last())
+            .map(str::to_ascii_uppercase)
+            .filter(|s| SECTIONS.contains(&s.as_str())),
+        Multiplier::Location => location(qso),
         Multiplier::Exchange => received()
             .filter(|s| !s.chars().all(|c| c.is_ascii_digit()))
             .map(str::to_ascii_uppercase),
@@ -638,7 +1084,7 @@ mod tests {
             dupe: DupeScope::Band,
             rover: true,
             off_minutes: Some(30),
-            band_changes: Vec::new(),
+            ..serde_json::from_str(r#"{ "id": "X" }"#).unwrap()
         }
     }
 
@@ -748,5 +1194,236 @@ mod tests {
         corner.srx = Some("FN31/FN42".into());
         grids.log(corner);
         assert_eq!(grids.score().multipliers, 2);
+    }
+
+    /// A contact as the desk hands it to the session, with what a country
+    /// file would say.
+    fn placed(call: &str, band: Band, mode: Mode, got: &str, at: (&str, &str, u16)) -> Qso {
+        let mut q = qso(call, band, at.2);
+        q.freq_hz = None;
+        q.mode = Some(mode);
+        q.srx = Some(got.into());
+        q.set_adif_value(PREFIX_FIELD, Some(at.0));
+        q.set_adif_value("CONT", Some(at.1));
+        q
+    }
+
+    fn builtin(id: &str) -> ContestDefinition {
+        let mut all = builtin_contests();
+        all.retain(|d| d.id == id);
+        all.remove(0)
+    }
+
+    const USA: (&str, &str, u16) = ("K", "NA", 291);
+
+    #[test]
+    fn every_built_in_definition_is_sound() {
+        let all = builtin_contests();
+        assert_eq!(all.len(), 7);
+        for d in &all {
+            d.check().unwrap_or_else(|e| panic!("{}: {e}", d.id));
+            assert!(d.rules.is_some() && !d.parts.is_empty() && !d.dates.is_empty());
+        }
+    }
+
+    #[test]
+    fn field_day_counts_three_modes_power_and_bonuses() {
+        let fd = builtin("ARRL-FIELD-DAY");
+        let claims = Claims {
+            power: Some("5 W or less, no mains or motor generator".into()),
+            objectives: Vec::new(),
+            bonuses: [
+                ("Emergency power, for each transmitter".to_string(), 3),
+                ("Web submission".to_string(), 9),
+                ("Not a bonus".to_string(), 1),
+            ]
+            .into(),
+        };
+        let mut session = ContestSession::new(fd.rules_claiming(None, &claims));
+        session.log(placed("K1ABC", Band::M20, Mode::Ssb, "3A CT", USA));
+        session.log(placed("K1ABC", Band::M20, Mode::Cw, "3A CT", USA));
+        session.log(placed("K1ABC", Band::M20, Mode::Ft8, "3A CT", USA));
+        // FM is phone and RTTY is digital here.
+        assert!(
+            session
+                .check(&placed("K1ABC", Band::M20, Mode::Fm, "3A CT", USA))
+                .dupe
+        );
+        assert!(
+            session
+                .check(&placed("K1ABC", Band::M20, Mode::Rtty, "3A CT", USA))
+                .dupe
+        );
+        assert!(
+            !session
+                .check(&placed("K1ABC", Band::M40, Mode::Fm, "3A CT", USA))
+                .dupe
+        );
+        let off = session.log(placed("K1ABD", Band::M30, Mode::Cw, "1D EMA", USA));
+        assert_eq!(
+            off.not_counted.as_deref(),
+            Some("30m is not a band of this contest")
+        );
+        let bad = session.check(&placed("K1ABD", Band::M20, Mode::Cw, "1D MA", USA));
+        assert_eq!(
+            bad.exchange.as_deref(),
+            Some("MA is not an ARRL or RAC section")
+        );
+        let score = session.score();
+        assert_eq!((score.qsos, score.points, score.not_counted), (3, 5, 1));
+        assert_eq!((score.factor, score.bonus, score.total), (5, 350, 375));
+    }
+
+    #[test]
+    fn winter_field_day_multiplies_by_the_objectives_plus_one() {
+        let wfd = builtin("WFD");
+        let claims = Claims {
+            objectives: vec![
+                "Away from home".into(),
+                "Multiple modes".into(),
+                "Away from home".into(),
+            ],
+            ..Claims::default()
+        };
+        let mut session = ContestSession::new(wfd.rules_claiming(None, &claims));
+        session.log(placed("K1ABC", Band::M20, Mode::Ssb, "1H EMA", USA));
+        session.log(placed("K1ABC", Band::M20, Mode::Cw, "1H EMA", USA));
+        let ft8 = session.log(placed("K1ABD", Band::M20, Mode::Ft8, "1H EMA", USA));
+        assert_eq!(
+            ft8.not_counted.as_deref(),
+            Some("FT8 does not count in this contest")
+        );
+        let mut ft4 = placed("K1ABD", Band::M20, Mode::parse("MFSK"), "1H EMA", USA);
+        assert_eq!(session.check(&ft4).points, 2);
+        ft4.submode = Some("FT4".into());
+        assert_eq!(session.check(&ft4).points, 0);
+        assert_eq!(session.score().total, 3 * 6);
+        let plain = ContestSession::new(wfd.rules_claiming(None, &Claims::default()));
+        assert_eq!(plain.score().factor, 1);
+    }
+
+    #[test]
+    fn naqp_counts_places_once_a_band_and_never_a_country_as_a_state() {
+        let mut session = ContestSession::new(builtin("NAQP-CW").rules());
+        let log = |s: &mut ContestSession, call: &str, band, got: &str, at| {
+            s.log(placed(call, band, Mode::Cw, got, at))
+        };
+        assert!(log(&mut session, "K1ABC", Band::M20, "AVERY MA", USA).new_multiplier);
+        assert!(!log(&mut session, "K1ABD", Band::M20, "KIM MA", USA).new_multiplier);
+        assert!(log(&mut session, "K1ABD", Band::M40, "KIM MA", USA).new_multiplier);
+        assert!(
+            log(
+                &mut session,
+                "KH6/N0CALL",
+                Band::M20,
+                "SAM HI",
+                ("KH6", "OC", 110)
+            )
+            .new_multiplier
+        );
+        // The Dominican Republic is not Hawaii.
+        let mut hi = placed(
+            "HI8/N0CALL",
+            Band::M20,
+            Mode::Cw,
+            "SAM HI",
+            ("HI", "NA", 72),
+        );
+        assert!(session.check(&hi).new_multiplier);
+        hi.srx = Some("SAM DX".into());
+        assert!(session.check(&hi).new_multiplier);
+        // A contact outside North America has points and no multiplier.
+        let far = log(
+            &mut session,
+            "G/N0CALL",
+            Band::M20,
+            "LEE DX",
+            ("G", "EU", 223),
+        );
+        assert_eq!((far.points, far.new_multiplier), (1, false));
+        let score = session.score();
+        assert_eq!((score.points, score.multipliers, score.total), (5, 3, 15));
+        let ssb = session.check(&placed("W1AMXY", Band::M20, Mode::Ssb, "LEE CT", USA));
+        assert!(ssb.not_counted.is_some());
+    }
+
+    #[test]
+    fn cq_ww_scores_by_continent_and_counts_zones_and_countries() {
+        let mut session = ContestSession::new(ContestRules {
+            home: Some(Home {
+                prefix: "K".into(),
+                continent: "NA".into(),
+            }),
+            ..builtin("CQ-WW-CW").rules()
+        });
+        let ve = ("VE", "NA", 1);
+        let g = ("G", "EU", 223);
+        let at = |call, got, place| placed(call, Band::M20, Mode::Cw, got, place);
+        // The same country: no points, still zone and country.
+        let own = session.log(at("K1ABC", "5", USA));
+        assert_eq!((own.points, own.new_multiplier), (0, true));
+        assert_eq!(session.log(at("VE3/N0CALL", "4", ve)).points, 2);
+        assert_eq!(session.log(at("G/N0CALL", "14", g)).points, 3);
+        // `05` and `5` are one zone.
+        assert!(!session.log(at("K1ABD", "05", USA)).new_multiplier);
+        // At sea there is a zone and no country.
+        let mut sea = at("W1AMXY/MM", "33", USA);
+        sea.dxcc = None;
+        let sea = session.log(sea);
+        assert_eq!((sea.points, sea.new_multiplier), (0, true));
+        // A WAE country is not the one it belongs to for DXCC.
+        assert!(
+            session
+                .check(&at("GM/N0CALL", "14", ("GM/s", "EU", 279)))
+                .new_multiplier
+        );
+        let score = session.score();
+        assert_eq!((score.points, score.multipliers, score.total), (5, 7, 35));
+
+        let mut unknown = qso("W1AMXT", Band::M20, 291);
+        (unknown.dxcc, unknown.srx) = (None, Some("5".into()));
+        assert!(session
+            .log(unknown)
+            .not_counted
+            .unwrap()
+            .contains("country"));
+        assert_eq!(session.score().unplaced, 1);
+    }
+
+    #[test]
+    fn a_read_exchange_fills_its_adif_fields_and_keeps_what_is_there() {
+        let mut q = qso("K1ABC", Band::M20, 291);
+        q.srx = Some("2o ema".into());
+        fill_exchange_fields(&mut q, &builtin("WFD").parts);
+        assert_eq!(q.adif_value("CLASS"), Some("2O"));
+        assert_eq!(q.adif_value("ARRL_SECT"), Some("EMA"));
+        let mut q = qso("K1ABC", Band::M20, 291);
+        (q.srx, q.state) = (Some("Avery MA".into()), Some("NH".into()));
+        fill_exchange_fields(&mut q, &builtin("NAQP-CW").parts);
+        assert_eq!(
+            (q.name.as_deref(), q.state.as_deref()),
+            (Some("AVERY"), Some("NH"))
+        );
+    }
+
+    #[test]
+    fn a_wrong_definition_is_refused() {
+        let refuse = |json: &str| {
+            serde_json::from_str::<ContestDefinition>(json)
+                .map_err(|e| e.to_string())
+                .and_then(|d| d.check())
+                .unwrap_err()
+        };
+        assert!(refuse(r#"{"id":"X","bands":["11M"]}"#).contains("11M"));
+        assert!(refuse(r#"{"id":"X","modes":["SSB"]}"#).contains("SSB"));
+        assert!(refuse(
+            r#"{"id":"X","dates":[{"month":13,"saturday":"1","start":"0000","hours":1}]}"#
+        )
+        .contains("month"));
+        assert!(refuse(
+            r#"{"id":"X","dates":[{"month":1,"saturday":"1","start":"2500","hours":1}]}"#
+        )
+        .contains("2500"));
+        assert!(refuse(r#"{"id":"X","bonuses":[{"name":"A","value":0}]}"#).contains("worth"));
     }
 }

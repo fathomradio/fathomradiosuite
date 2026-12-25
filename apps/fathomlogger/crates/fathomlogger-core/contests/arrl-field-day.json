@@ -1,0 +1,148 @@
+{
+  "id": "ARRL-FIELD-DAY",
+  "name": "ARRL Field Day",
+  "rules": "ARRL Field Day 2026 rules, revised April 2026",
+  "exchange": [
+    "class",
+    "section"
+  ],
+  "parts": [
+    {
+      "kind": "class",
+      "letters": "ABCDEF"
+    },
+    {
+      "kind": "section",
+      "also": [
+        "DX"
+      ]
+    }
+  ],
+  "report": false,
+  "points": {
+    "CW": 2,
+    "PH": 1,
+    "DG": 2
+  },
+  "dupe": "band-mode",
+  "threeModes": true,
+  "bands": [
+    "160M",
+    "80M",
+    "40M",
+    "20M",
+    "15M",
+    "10M",
+    "6M",
+    "2M",
+    "70CM"
+  ],
+  "dates": [
+    {
+      "month": 6,
+      "saturday": "4",
+      "start": "1800",
+      "hours": 27
+    }
+  ],
+  "power": [
+    {
+      "name": "5 W or less, no mains or motor generator",
+      "value": 5
+    },
+    {
+      "name": "5 W or less, on mains or a motor generator",
+      "value": 2
+    },
+    {
+      "name": "100 W or less",
+      "value": 2
+    },
+    {
+      "name": "Over 100 W",
+      "value": 1
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "Emergency power, for each transmitter",
+      "value": 100,
+      "most": 20
+    },
+    {
+      "name": "Media publicity",
+      "value": 100
+    },
+    {
+      "name": "Public location",
+      "value": 100
+    },
+    {
+      "name": "Public information table",
+      "value": 100
+    },
+    {
+      "name": "Message to the Section Manager",
+      "value": 100
+    },
+    {
+      "name": "Formal messages handled",
+      "value": 10,
+      "most": 10
+    },
+    {
+      "name": "Satellite contact",
+      "value": 100
+    },
+    {
+      "name": "Alternate power, five contacts",
+      "value": 100
+    },
+    {
+      "name": "W1AW bulletin copied",
+      "value": 100
+    },
+    {
+      "name": "Educational activity",
+      "value": 100
+    },
+    {
+      "name": "Visit by an elected official",
+      "value": 100
+    },
+    {
+      "name": "Visit by a served agency",
+      "value": 100
+    },
+    {
+      "name": "GOTA contacts",
+      "value": 5,
+      "most": 5000
+    },
+    {
+      "name": "GOTA coach",
+      "value": 100
+    },
+    {
+      "name": "Web submission",
+      "value": 50
+    },
+    {
+      "name": "Youth participants with a contact",
+      "value": 20,
+      "most": 5
+    },
+    {
+      "name": "Social media",
+      "value": 100
+    },
+    {
+      "name": "Safety officer",
+      "value": 100
+    },
+    {
+      "name": "Site responsibilities",
+      "value": 50
+    }
+  ]
+}

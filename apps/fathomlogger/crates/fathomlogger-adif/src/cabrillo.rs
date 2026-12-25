@@ -1,4 +1,4 @@
-use fathomlogger_core::Qso;
+use fathomlogger_core::{Band, ContestDefinition, Qso};
 
 /// Header fields for a Cabrillo 3.0 contest file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,7 +14,45 @@ pub struct CabrilloLog<'a> {
     pub grid: Option<&'a str>,
     pub name: Option<&'a str>,
     pub created_by: &'a str,
+    /// More header lines, such as `LOCATION` or `CATEGORY-ASSISTED`, in the
+    /// order they are written. One with no value is left out.
+    pub more: &'a [(&'a str, String)],
+    pub shape: LineShape,
     pub qsos: &'a [Qso],
+    /// Indexes into `qsos` the contest does not count, written as `X-QSO`.
+    pub left_out: &'a [usize],
+}
+
+/// What a contest puts on a `QSO:` line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LineShape {
+    /// A signal report comes before each exchange.
+    pub report: bool,
+    /// A contact without both exchanges is refused, not written with `-`.
+    pub exchange: bool,
+    /// FM is written as `PH` and RTTY as `DG`.
+    pub three_modes: bool,
+}
+
+impl LineShape {
+    /// The lines a contest's definition asks for.
+    pub fn of(definition: &ContestDefinition) -> Self {
+        Self {
+            report: definition.report,
+            exchange: !definition.parts.is_empty(),
+            three_modes: definition.three_modes,
+        }
+    }
+}
+
+impl Default for LineShape {
+    fn default() -> Self {
+        Self {
+            report: true,
+            exchange: false,
+            three_modes: false,
+        }
+    }
 }
 
 pub fn write_cabrillo(log: &CabrilloLog<'_>) -> Result<String, String> {
@@ -42,9 +80,25 @@ pub fn write_cabrillo(log: &CabrilloLog<'_>) -> Result<String, String> {
     if let Some(name) = log.name {
         push(&mut out, "NAME", name);
     }
-    for (index, qso) in log.qsos.iter().enumerate() {
-        let line = qso_line(log.callsign, qso)
-            .map_err(|e| format!("contact {} ({}): {e}", index + 1, qso.call))?;
+    for (key, value) in log.more {
+        for line in value.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            push(&mut out, key, line);
+        }
+    }
+    let mut order: Vec<usize> = (0..log.qsos.len()).collect();
+    order.sort_by_key(|&i| (log.qsos[i].qso_date, log.qsos[i].time_on));
+    for index in order {
+        let qso = &log.qsos[index];
+        let left_out = log.left_out.contains(&index);
+        let line = match qso_line(log.callsign, qso, log.shape) {
+            Ok(line) => line,
+            // What does not count need not be complete.
+            Err(_) if left_out => continue,
+            Err(e) => return Err(format!("contact {} ({}): {e}", index + 1, qso.call)),
+        };
+        if left_out {
+            out.push_str("X-");
+        }
         out.push_str(&line);
         out.push('\n');
     }
@@ -60,7 +114,7 @@ pub fn category_mode(qsos: &[Qso]) -> &'static str {
         .map(|mode| match mode.cabrillo() {
             "PH" => "SSB",
             "RY" => "RTTY",
-            "DG" => "DIGITAL",
+            "DG" => "DIGI",
             other => other,
         });
     let first = modes.next().unwrap_or("MIXED");
@@ -78,46 +132,65 @@ fn push(out: &mut String, key: &str, value: &str) {
     out.push('\n');
 }
 
-fn qso_line(entrant: &str, qso: &Qso) -> Result<String, String> {
-    qso.validate().map_err(|e| e.to_string())?;
-    let khz = qso
-        .freq_hz
+/// The `freq` field: kilohertz on HF, and the band's name above that.
+fn frequency(qso: &Qso) -> Option<String> {
+    let band = qso.band.or_else(|| qso.freq_hz.and_then(Band::from_hz));
+    match band {
+        Some(Band::M6) => return Some("50".into()),
+        Some(Band::M2) => return Some("144".into()),
+        Some(Band::Cm70) => return Some("432".into()),
+        _ => {}
+    }
+    qso.freq_hz
         .map(|hz| hz.saturating_add(500) / 1000)
-        .or_else(|| qso.band.map(|band| band.cabrillo_khz()))
+        .or_else(|| band.map(Band::cabrillo_khz))
         .filter(|khz| *khz > 0)
-        .ok_or("missing frequency or band")?;
+        .map(|khz| khz.to_string())
+}
+
+fn qso_line(entrant: &str, qso: &Qso, shape: LineShape) -> Result<String, String> {
+    qso.validate().map_err(|e| e.to_string())?;
+    let freq = frequency(qso).ok_or("missing frequency or band")?;
     let mode = match &qso.mode {
         None => return Err("missing MODE".into()),
         Some(fathomlogger_core::Mode::Other(_)) => return Err("unknown MODE".into()),
-        Some(mode) => mode.cabrillo(),
+        Some(mode) => match mode.cabrillo() {
+            "FM" if shape.three_modes => "PH",
+            "RY" if shape.three_modes => "DG",
+            code => code,
+        },
     };
-    let sent = qso
-        .rst_sent
-        .as_deref()
-        .filter(|v| !v.trim().is_empty())
-        .ok_or("missing RST_SENT")?;
-    let rcvd = qso
-        .rst_rcvd
-        .as_deref()
-        .filter(|v| !v.trim().is_empty())
-        .ok_or("missing RST_RCVD")?;
-    let stx = qso.stx.as_deref().unwrap_or("-");
-    let srx = qso.srx.as_deref().unwrap_or("-");
+    let filled = |v: &'_ Option<String>| v.clone().filter(|v| !v.trim().is_empty());
+    let report = |value: &Option<String>, name: &str| match filled(value) {
+        _ if !shape.report => Ok(String::new()),
+        Some(report) => Ok(format!("{report} ")),
+        None => Err(format!("missing {name}")),
+    };
+    let sent = report(&qso.rst_sent, "RST_SENT")?;
+    let rcvd = report(&qso.rst_rcvd, "RST_RCVD")?;
+    let exchange = |value: &Option<String>, which: &str| match filled(value) {
+        Some(text) => Ok(text),
+        None if shape.exchange || !shape.report => Err(format!("missing the exchange {which}")),
+        None => Ok("-".to_string()),
+    };
+    let stx = exchange(&qso.stx, "sent")?;
+    let srx = exchange(&qso.srx, "received")?;
     if stx.contains(['\r', '\n']) || srx.contains(['\r', '\n']) {
         return Err("line break in exchange".into());
     }
     Ok(format!(
-        "QSO: {khz} {mode} {} {} {entrant} {sent} {stx} {} {rcvd} {srx}",
+        "QSO: {freq} {mode} {} {} {entrant} {sent}{stx} {} {rcvd}{srx}",
         qso.qso_date.to_cabrillo(),
         qso.time_on.to_cabrillo(),
         qso.call.as_str()
-    ))
+    )
+    .to_uppercase())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fathomlogger_core::{Band, Callsign, Mode, Qso, UtcDate, UtcTime};
+    use fathomlogger_core::{Callsign, Mode, UtcDate, UtcTime};
 
     #[test]
     fn writes_a_cw_qso_line() {
@@ -126,14 +199,22 @@ mod tests {
             UtcDate::parse_adif("20261217").unwrap(),
             UtcTime::parse_adif("194400").unwrap(),
         );
-        assert!(qso_line("N0CALL", &qso).unwrap_err().contains("frequency"));
+        assert!(qso_line("N0CALL", &qso, LineShape::default())
+            .unwrap_err()
+            .contains("frequency"));
         qso.band = Some(Band::M20);
-        assert!(qso_line("N0CALL", &qso).unwrap_err().contains("MODE"));
+        assert!(qso_line("N0CALL", &qso, LineShape::default())
+            .unwrap_err()
+            .contains("MODE"));
         qso.mode = Some(Mode::Cw);
         qso.freq_hz = Some(14_025_000);
-        assert!(qso_line("N0CALL", &qso).unwrap_err().contains("RST_SENT"));
+        assert!(qso_line("N0CALL", &qso, LineShape::default())
+            .unwrap_err()
+            .contains("RST_SENT"));
         qso.rst_sent = Some("599".into());
-        assert!(qso_line("N0CALL", &qso).unwrap_err().contains("RST_RCVD"));
+        assert!(qso_line("N0CALL", &qso, LineShape::default())
+            .unwrap_err()
+            .contains("RST_RCVD"));
         qso.rst_rcvd = Some("599".into());
         qso.stx = Some("001".into());
         qso.srx = Some("002".into());
@@ -149,11 +230,82 @@ mod tests {
             grid: Some("FN31"),
             name: None,
             created_by: "FathomLogger 0.1.0",
+            more: &[],
+            shape: LineShape::default(),
+            left_out: &[],
             qsos: &[qso],
         })
         .unwrap();
         assert!(text.contains("START-OF-LOG: 3.0"));
         assert!(text.contains("QSO: 14025 CW 2026-12-17 1944 N0CALL 599 001 K1AMXT 599 002"));
         assert!(text.ends_with("END-OF-LOG:\n"));
+    }
+
+    fn contact(call: &str, time: &str, band: Band, mode: Mode, got: &str) -> Qso {
+        let mut qso = Qso::new(
+            Callsign::parse(call).unwrap(),
+            UtcDate::parse_adif("20270123").unwrap(),
+            UtcTime::parse_adif(time).unwrap(),
+        );
+        (qso.band, qso.mode) = (Some(band), Some(mode));
+        (qso.stx, qso.srx) = (Some("3O AL".into()), Some(got.into()));
+        qso
+    }
+
+    #[test]
+    fn a_field_day_log_has_no_reports_runs_in_time_order_and_names_vhf_bands() {
+        let qsos = [
+            contact("K1ABD", "2140", Band::M6, Mode::Fm, "1H EMA"),
+            contact("K1ABC", "2131", Band::M20, Mode::Rtty, "2M CT"),
+            contact("W1AMXY", "2135", Band::M20, Mode::Ft8, "1H CT"),
+        ];
+        let more = [
+            ("LOCATION", "AL".to_string()),
+            ("CLUB", String::new()),
+            ("SOAPBOX", "Cold.\nFun.".to_string()),
+        ];
+        let mut log = CabrilloLog {
+            callsign: "N0CALL",
+            contest: "WFD",
+            category_operator: "SINGLE-OP",
+            category_band: "ALL",
+            category_power: "LOW",
+            category_mode: "MIXED",
+            claimed_score: None,
+            operators: None,
+            grid: None,
+            name: None,
+            created_by: "FathomLogger",
+            more: &more,
+            shape: LineShape {
+                report: false,
+                exchange: true,
+                three_modes: true,
+            },
+            qsos: &qsos,
+            left_out: &[2],
+        };
+        let text = write_cabrillo(&log).unwrap();
+        assert!(
+            text.contains("LOCATION: AL\nSOAPBOX: Cold.\nSOAPBOX: Fun.\n"),
+            "{text}"
+        );
+        let lines: Vec<&str> = text.lines().filter(|l| l.contains("QSO: ")).collect();
+        assert_eq!(
+            lines,
+            [
+                "QSO: 14000 DG 2027-01-23 2131 N0CALL 3O AL K1ABC 2M CT",
+                "X-QSO: 14000 DG 2027-01-23 2135 N0CALL 3O AL W1AMXY 1H CT",
+                "QSO: 50 PH 2027-01-23 2140 N0CALL 3O AL K1ABD 1H EMA",
+            ]
+        );
+        let mut blank = qsos.clone();
+        blank[0].srx = None;
+        log.qsos = &blank;
+        assert_eq!(
+            write_cabrillo(&log).unwrap_err(),
+            "contact 1 (K1ABD): missing the exchange received"
+        );
+        assert_eq!(category_mode(&qsos[2..]), "DIGI");
     }
 }

@@ -128,7 +128,7 @@ Two representations sit on the QSO:
 
 The database stores `adif_fields` as `adif_json` on the row. Export reads it back. The column values are a cache of the same record, not a second source of truth for fields the cache does not understand.
 
-Cabrillo 3.0 is a contest projection, not a lossless log. `write_cabrillo` returns an error for an empty log or a contact missing a recognized mode, frequency or band, or either signal report. Otherwise it emits the header and one `QSO:` line per contact. Mode becomes `CW`, `PH`, `FM`, `RY`, or `DG`. Frequency is kilohertz. The exchange columns are `STX` and `SRX`.
+Cabrillo 3.0 is a contest projection, not a lossless log. `write_cabrillo` returns an error for an empty log or a contact missing a recognized mode, frequency or band, or a part of the exchange the contest's definition asks for. Otherwise it emits the header and one `QSO:` line per contact, in time order. A contact on a band or in a mode the contest does not have becomes an `X-QSO:` line. Mode becomes `CW`, `PH`, `FM`, `RY`, or `DG`, and only `CW`, `PH` or `DG` where the contest has three mode groups. Frequency is kilohertz on HF and the band (`50`, `144`, `432`) above it. The exchange columns are the reports, where the contest has them, then `STX` and `SRX`.
 
 ## SQLite
 
@@ -208,7 +208,7 @@ The dupe key is call, band, and mode. The same call on another band is a new QSO
 
 Multipliers are none, DXCC entity, state, or 4-character grid. Points are `points_per_qso` for each non-dupe. With a multiplier rule the total is points times the number of distinct multipliers. `check` answers before the row is logged, which is what the entry line paints as the operator types. `log` records the contact, dupe or not.
 
-This is a general engine. A named contest in a later phase is a `ContestRules` value (serial versus state versus grid), not a new scoring crate.
+This is a general engine. A named contest is a definition file (`crates/fathomlogger-core/contests/`, see [contest definitions](contest-definitions.md)), not a new scoring crate.
 
 ## Awards
 

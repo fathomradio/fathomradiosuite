@@ -47,7 +47,9 @@ import type {
   Seat,
   ShiftRow, HeardWhere } from "./api.ts"
 import { parseLocator, path } from "@fathom/map/geo"
-import { ratesOf } from "./contest.ts"
+import { ratesOf, wholeDefinition } from "./contest.ts"
+import fieldDay from "../crates/fathomlogger-core/contests/arrl-field-day.json" with { type: "json" }
+import cqWw from "../crates/fathomlogger-core/contests/cq-ww-cw.json" with { type: "json" }
 import { queuedNote, SERVICES, SYNC_TARGETS } from "./sync.ts"
 import { modeGroup as groupOf, NO_BUS, type BusView, type Decode, type SpotRow } from "./bus.ts"
 import { logValue, sortRows } from "./sorting.ts"
@@ -799,6 +801,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     marathon: async () => [],
     pickFile: async (kind) => (kind === "activationKey" ? "preview.key" : null),
+    builtinContests: async () => [fieldDay, cqWw].map((d) => wholeDefinition(d as Parameters<typeof wholeDefinition>[0])),
     loadContestDefinition: async () => {
       throw new Error("Contest definitions load in the window, not the preview")
     },

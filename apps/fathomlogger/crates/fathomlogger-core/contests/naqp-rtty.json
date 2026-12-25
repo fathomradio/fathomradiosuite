@@ -1,0 +1,59 @@
+{
+  "id": "NAQP-RTTY",
+  "name": "North American QSO Party, RTTY",
+  "rules": "NCJ rules for 2027",
+  "exchange": [
+    "name",
+    "state, province or country"
+  ],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "location"
+    }
+  ],
+  "report": false,
+  "pointsPerQso": 1,
+  "multipliers": [
+    {
+      "kind": "location",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": [
+    "80M",
+    "40M",
+    "20M",
+    "15M",
+    "10M"
+  ],
+  "modes": [
+    "RY"
+  ],
+  "offMinutes": 31,
+  "onTime": [
+    {
+      "categories": [
+        "SINGLE-OP"
+      ],
+      "hours": 10
+    }
+  ],
+  "dates": [
+    {
+      "month": 2,
+      "saturday": "last",
+      "start": "1800",
+      "hours": 12
+    },
+    {
+      "month": 7,
+      "saturday": "3",
+      "start": "1800",
+      "hours": 12
+    }
+  ]
+}

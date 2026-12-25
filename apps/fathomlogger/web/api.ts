@@ -57,6 +57,10 @@ export type ContestCheck = {
   newMultiplier: boolean
   /** The band-change limit logging would break. A warning: the contact still logs. */
   bandChange?: string | null
+  /** What is missing or wrong in the received exchange. Enter asks before logging. */
+  exchange?: string | null
+  /** Why the contact counts for nothing, or has no points yet. */
+  notCounted?: string | null
 }
 
 /** A band-change limit for some Cabrillo CATEGORY-OPERATOR values, or for all when `categories` is empty. */
@@ -65,7 +69,16 @@ export type BandChangeLimit = { categories: string[]; perHour: number | null; mi
 /** In a contest, `dupe` is the contest's: the same call, band and mode anywhere in the session. */
 export type Check = { band: string | null; dupe: Row | null; problems: Problem[]; ready: boolean; contest: ContestCheck | null }
 
-export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange"
+export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location"
+
+/** Something an entrant may claim, what it is worth and how often at most. */
+export type Claim = { name: string; value: number; most: number }
+
+/** When a contest runs: from `start` UTC on a Saturday of `month`, for `hours`. */
+export type ContestDates = { month: number; saturday: "1" | "2" | "3" | "4" | "last" | "last-full"; start: string; hours: number }
+
+/** What the entrant claims, by the names in the definition. */
+export type Claims = { power: string | null; objectives: string[]; bonuses: Record<string, number> }
 
 /** Where a multiplier counts again: once in the contest, on each band or in each mode group. */
 export type MultiplierScope = "contest" | "band" | "mode"
@@ -85,11 +98,27 @@ export type ContestDefinition = {
   rover: boolean
   offMinutes: number | null
   bandChanges: BandChangeLimit[]
+  /** Which running of the sponsor's rules this follows. */
+  rules: string | null
+  /** The parts of the exchange, for checking a typed one. */
+  parts: { kind: "class" | "section" | "zone" | "serial" | "name" | "location" | "word"; letters: string; also: string[] }[]
+  report: boolean
+  placePoints: { sameCountry: number; sameContinent: number; otherContinent: number; northAmerica: number | null } | null
+  bands: string[]
+  modes: string[]
+  notModes: string[]
+  threeModes: boolean
+  dates: ContestDates[]
+  onTime: { categories: string[]; hours: number }[]
+  power: Claim[]
+  objectives: Claim[]
+  bonuses: Claim[]
 }
 
 /**
  * The contest the entry line logs into. Its contacts carry `id` as `CONTEST_ID`;
- * the session is those from `since` (a UTC day) on.
+ * the session is those from `since` on and before `until`, each a UTC day
+ * (`2027-01-23`) or a day and a time (`2027-01-23T16:00`).
  */
 export type ContestSetup = {
   id: string
@@ -102,6 +131,10 @@ export type ContestSetup = {
   definition?: ContestDefinition | null
   /** The entry's Cabrillo CATEGORY-OPERATOR, which picks the definition's band-change limits. */
   category?: string | null
+  until?: string | null
+  claims?: Claims
+  /** The exchange sent with every contact. `#` stands for the next serial number. */
+  sentExchange?: string
 }
 
 /** Rate and time readouts. Dupes count: they were time on the air. */
@@ -115,7 +148,18 @@ export type ContestRates = {
   bandChanges: number
 }
 
-export type ContestView = { qsos: number; dupes: number; points: number; multipliers: number; total: number; rates: ContestRates }
+export type ContestView = { qsos: number; dupes: number; points: number; multipliers: number; total: number; rates: ContestRates
+  /** Contacts on a band or in a mode the contest does not have. */
+  notCounted?: number
+  /** Contacts with no points yet, because their country is not known. */
+  unplaced?: number
+  /** What power and objectives multiply the score by, and the points added after. */
+  factor?: number
+  bonus?: number
+  /** The most minutes on the air for the entry's category. */
+  onLimit?: number | null
+  nextSerial?: number | null
+}
 
 /** Cabrillo categories for an export. The call and grid come from the station profile. */
 export type CabrilloHeader = {
@@ -123,6 +167,8 @@ export type CabrilloHeader = {
   categoryBand: string
   categoryPower: string
   operators: string | null
+  /** More header lines by Cabrillo tag, such as LOCATION. Empty ones are left out. */
+  more?: Record<string, string>
 }
 
 /** What a report of confirmations did. The lists hold the first 100. */
@@ -142,6 +188,8 @@ export type Logged =
   | { kind: "saved"; row: Row }
   | { kind: "dupe"; of: Row }
   | { kind: "refused"; problem: Problem }
+  /** The contest exchange looks wrong. Confirming logs it as typed. */
+  | { kind: "unsure"; problem: Problem }
 
 /** The correction form for a saved contact. Empty clears a value. */
 export type ContactEdit = {
@@ -909,6 +957,8 @@ export interface Backend {
   loadCallFiles(checkPartial: string | null, callHistory: string | null): Promise<CallFiles>
   /** Read the operator's country file, or forget it. Saved contacts never change. */
   loadCountryFile(file: string | null): Promise<CountryFile | null>
+  /** The contest definitions that come with the logbook. */
+  builtinContests(): Promise<ContestDefinition[]>
   /** Pick and read a contest definition file; null when the operator cancels. */
   loadContestDefinition(): Promise<ContestDefinition | null>
   /** Ask the operator for a file. Null when they cancel. */
@@ -1224,6 +1274,7 @@ async function tauriBackend(): Promise<Backend> {
     callAids: (typed) => invoke("call_aids", { typed }),
     loadCallFiles: (checkPartial, callHistory) => invoke("load_call_files", { checkPartial, callHistory }),
     loadCountryFile: (file) => invoke("load_country_file", { file }),
+    builtinContests: () => invoke("builtin_contests"),
     async loadContestDefinition() {
       const file = await dialog.open({ multiple: false, directory: false, filters: [{ name: "Contest definition", extensions: ["json"] }] })
       return typeof file === "string" ? invoke("load_contest_definition", { file }) : null

@@ -503,6 +503,12 @@ fn retry_failed(desk: State<'_, Arc<Desk>>, target: SyncTarget) -> Result<Vec<Ta
     desk.retry_failed(target)
 }
 
+/// The contest definitions that come with the logbook.
+#[tauri::command]
+fn builtin_contests() -> Vec<ContestDefinition> {
+    fathomlogger_core::builtin_contests()
+}
+
 #[tauri::command]
 fn load_contest_definition(
     desk: State<'_, Arc<Desk>>,
@@ -2205,6 +2211,7 @@ fn main() {
             load_country_file,
             marathon,
             load_contest_definition,
+            builtin_contests,
             sync_status,
             send_message,
             voice_view,

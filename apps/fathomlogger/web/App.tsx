@@ -68,6 +68,8 @@ import {
   type ConfirmedView,
   type ContactEdit,
   type ContactView,
+  type Claims,
+  type ContestDefinition,
   type ContestSetup,
   type ContestView,
   type Info,
@@ -138,7 +140,7 @@ import {
   type Messages,
 } from "./messages.ts"
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, seatLabel, shiftTimes, type OperatorTotal, type ParkedDraft } from "./operator.ts"
-import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
+import { exchangeToSend, nextRunning, NO_CLAIMS, bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { AlertsPanel } from "./AlertsPanel.tsx"
 import { outputsChanged } from "./speech.ts"
 import { phoneLines, alertText, choiceFor, hushAlerts, markFor, muteSounds, newAlerts, playAlert, playLogged, playOn, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
@@ -721,6 +723,8 @@ export function App({ backend }: { backend: Backend }) {
   }
 
   const suggested = expectedExchange(aids.history, contest)
+
+  const sending = exchangeToSend(line.exchangeSent, contest, score?.nextSerial)
 
   // The contest score, after each contact, whenever the setup changes, and
   // each minute so the rates stay current.
@@ -1316,7 +1320,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     const filled =
       kind === "cw"
-        ? fillMessage(message.text, { myCall: info?.profile?.call ?? "", call: line.call, rst: line.rstSent, exch: line.exchangeSent }, set.cut)
+        ? fillMessage(message.text, { myCall: info?.profile?.call ?? "", call: line.call, rst: line.rstSent, exch: sending }, set.cut)
         : { text: recordingFor(message.text.trim(), operator, await backend.voiceMessages(operator).catch(() => [])) }
     if ("problem" in filled) {
       setStatus(`${key}: ${filled.problem}`)
@@ -1437,7 +1441,7 @@ export function App({ backend }: { backend: Backend }) {
       return
     }
     const reviewed = useGrid && offeredGrid ? { ...line, grid: offeredGrid } : line
-    const result = await backend.log(reviewed, confirmDupe, contest)
+    const result = await backend.log({ ...reviewed, exchangeSent: sending }, confirmDupe, contest)
     if (result.kind === "saved") {
       setStatus(`Logged ${result.row.call} at ${result.row.time} on ${result.row.band} ${result.row.mode}`)
       offerParkSpot(result.row)
@@ -1456,7 +1460,9 @@ export function App({ backend }: { backend: Backend }) {
         `Dupe of ${result.of.call} at ${result.of.time} on ${result.of.band} ${result.of.mode}. Enter logs it anyway; Esc keeps editing.`,
       )
     } else {
-      setStatus(result.problem.message)
+      // The contest cannot read the exchange. Enter once more logs it as typed.
+      if (result.kind === "unsure") setConfirmDupe(true)
+      setStatus(result.kind === "unsure" ? `Not logged yet: ${result.problem.message}. Correct it, or press Enter again to log it as typed` : result.problem.message)
       const target = fieldRefs.current[result.problem.field as EntryField]
       if (target) target.focus()
     }
@@ -1980,7 +1986,7 @@ export function App({ backend }: { backend: Backend }) {
                     field === "comment" && "font-sans",
                   )}
                   value={line[field]}
-                  placeholder={field === "exchangeRcvd" && suggested ? suggested : undefined}
+                  placeholder={field === "exchangeRcvd" && suggested ? suggested : field === "exchangeSent" && sending ? sending : undefined}
                   onChange={(e) => edit(field, e.target.value)}
                   onKeyDown={onEntryKey}
                   onFocus={() => setInBox(field)}
@@ -2069,7 +2075,7 @@ export function App({ backend }: { backend: Backend }) {
             ) : line.call && problemFor("call") ? (
               <span className="text-muted">{problemFor("call")?.message}</span>
             ) : check?.contest && line.call ? (
-              <span className={check.contest.newMultiplier || check.contest.bandChange ? "text-amber" : "text-muted"}>{checkNote(check.contest)}</span>
+              <span className={check.contest.newMultiplier || check.contest.bandChange || check.contest.notCounted ? "text-amber" : "text-muted"}>{checkNote(check.contest)}</span>
             ) : null}
             {status && <span className="ml-3">{status}</span>}
             {parkSpot && Date.now() < parkSpot.untilMs && (
@@ -2211,7 +2217,7 @@ export function App({ backend }: { backend: Backend }) {
           {contest && (
             <p className="mt-1 font-mono text-xs text-muted" aria-label="Contest score">
               {score ? scoreLine(contest.id, score, multiplied(contest)) : `${contest.id} · counting…`}
-              {score ? <span className="ml-3">{rateLine(score.rates)}</span> : null}
+              {score ? <span className="ml-3">{rateLine(score.rates, score.onLimit)}</span> : null}
             </p>
           )}
         </section>
@@ -3094,6 +3100,77 @@ const CATEGORY_OPERATORS = ["SINGLE-OP", "MULTI-OP", "CHECKLOG"]
 const CATEGORY_BANDS = ["ALL", "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "432"]
 const CATEGORY_POWERS = ["HIGH", "LOW", "QRP"]
 
+/** Header lines with a fixed list of values. A sponsor names those it takes. */
+const CABRILLO_PICKS: readonly (readonly [string, string, readonly string[]])[] = [
+  ["CATEGORY-ASSISTED", "Assisted", ["NON-ASSISTED", "ASSISTED"]],
+  ["CATEGORY-TRANSMITTER", "Transmitters", ["ONE", "TWO", "LIMITED", "UNLIMITED", "SWL"]],
+  ["CATEGORY-STATION", "Station", ["FIXED", "MOBILE", "PORTABLE", "ROVER", "EXPEDITION", "HQ", "SCHOOL"]],
+  ["CATEGORY-OVERLAY", "Overlay", ["CLASSIC", "ROOKIE", "TB-WIRES", "YOUTH"]],
+]
+const CABRILLO_TEXTS: readonly (readonly [string, string])[] = [
+  ["LOCATION", "Location, such as a section or DX"],
+  ["CLUB", "Club, its full name"],
+  ["NAME", "Name"],
+  ["EMAIL", "Email"],
+  ["ADDRESS", "Address"],
+  ["ADDRESS-CITY", "City"],
+  ["ADDRESS-STATE-PROVINCE", "State or province"],
+  ["ADDRESS-POSTALCODE", "Postal code"],
+  ["ADDRESS-COUNTRY", "Country"],
+]
+
+/** What the entrant claims: power, objectives and bonus points. */
+function ClaimFields({ definition, claims, onClaims }: { definition: ContestDefinition; claims: Claims; onClaims: (next: Claims) => void }) {
+  if (!definition.power.length && !definition.objectives.length && !definition.bonuses.length) return null
+  const flip = (name: string, on: boolean) => onClaims({ ...claims, objectives: on ? [...claims.objectives, name] : claims.objectives.filter((o) => o !== name) })
+  const count = (name: string, most: number, typed: number) => {
+    const { [name]: _, ...rest } = claims.bonuses
+    const times = Math.min(most, Math.max(0, Math.trunc(typed) || 0))
+    onClaims({ ...claims, bonuses: times ? { ...rest, [name]: times } : rest })
+  }
+  return (
+    <div className="col-span-2 flex flex-col gap-2 text-xs text-muted">
+      {definition.power.length > 0 && (
+        <label className="flex flex-col gap-1">
+          Power, the highest used for any contact
+          <select name="contest-power" className={cn(FIELD, "font-sans")} value={claims.power ?? ""} onChange={(e) => onClaims({ ...claims, power: e.target.value || null })}>
+            <option value="">Not claimed (× 1)</option>
+            {definition.power.map((p) => <option key={p.name} value={p.name}>{p.name} (× {p.value})</option>)}
+          </select>
+        </label>
+      )}
+      {definition.objectives.length > 0 && (
+        <details>
+          <summary className="cursor-pointer">Objectives reached: {claims.objectives.length} of {definition.objectives.length}</summary>
+          <div className="mt-1 grid grid-cols-2 gap-1">
+            {definition.objectives.map((o) => (
+              <label key={o.name} className="flex items-center gap-1">
+                <input type="checkbox" checked={claims.objectives.includes(o.name)} onChange={(e) => flip(o.name, e.target.checked)} />
+                {o.name} (+{o.value})
+              </label>
+            ))}
+          </div>
+        </details>
+      )}
+      {definition.bonuses.length > 0 && (
+        <details>
+          <summary className="cursor-pointer">Bonus points claimed: {definition.bonuses.reduce((sum, b) => sum + b.value * (claims.bonuses[b.name] ?? 0), 0)}</summary>
+          <div className="mt-1 grid grid-cols-2 gap-1">
+            {definition.bonuses.map((b) => (
+              <label key={b.name} className="flex items-center gap-1">
+                {b.most === 1
+                  ? <input type="checkbox" checked={!!claims.bonuses[b.name]} onChange={(e) => count(b.name, 1, e.target.checked ? 1 : 0)} />
+                  : <input type="number" min={0} max={b.most} className={cn(FIELD, "h-7 w-16")} value={claims.bonuses[b.name] ?? 0} onChange={(e) => count(b.name, b.most, Number(e.target.value))} />}
+                {b.name} ({b.value})
+              </label>
+            ))}
+          </div>
+        </details>
+      )}
+    </div>
+  )
+}
+
 function readCabrillo(): CabrilloHeader {
   const fallback: CabrilloHeader = { categoryOperator: "SINGLE-OP", categoryBand: "ALL", categoryPower: "LOW", operators: null }
   try {
@@ -3127,12 +3204,29 @@ function ContestPanel({
     since: contest ? (contest.since ?? "") : today,
     offMinutes: contest?.offMinutes ? String(contest.offMinutes) : "",
     definition: contest?.definition ?? null,
+    until: contest?.until ?? "",
+    claims: contest?.claims ?? NO_CLAIMS,
+    sentExchange: contest?.sentExchange ?? "",
   })
+  const [builtins, setBuiltins] = useState<ContestDefinition[]>([])
+  useEffect(() => {
+    backend.builtinContests().then(setBuiltins, () => {})
+  }, [backend])
+  /** Take a definition, with the dates of its next running. */
+  const take = (d: ContestDefinition) => {
+    const when = nextRunning(d.dates, Date.now())
+    const same = form.id.trim().toUpperCase() === d.id.toUpperCase()
+    setForm({
+      ...form, id: d.id, definition: d, offMinutes: d.offMinutes ? String(d.offMinutes) : "",
+      ...(when ?? { until: "" }),
+      ...(!same && { claims: NO_CLAIMS, sentExchange: "" }),
+    })
+  }
   const loadDefinition = () =>
     backend.loadContestDefinition().then(
       (d) => {
         if (!d) return
-        setForm({ ...form, id: d.id, definition: d, offMinutes: d.offMinutes ? String(d.offMinutes) : form.offMinutes })
+        take(d)
         setSaid({ ok: true, text: `Loaded ${d.name ?? d.id}` })
       },
       (e) => setSaid({ ok: false, text: String(e) }),
@@ -3141,7 +3235,8 @@ function ContestPanel({
   const [header, setHeader] = useState<CabrilloHeader>(readCabrillo)
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
   const label = "flex flex-col gap-1 text-xs text-muted"
-  const pick = (name: keyof CabrilloHeader, text: string, options: string[]) => (
+  const setMore = (tag: string, value: string) => setHeader({ ...header, more: { ...header.more, [tag]: value } })
+  const pick = (name: Exclude<keyof CabrilloHeader, "more">, text: string, options: string[]) => (
     <label className={label}>
       {text}
       <select
@@ -3172,6 +3267,22 @@ function ContestPanel({
           else onRun({ ...setup, category: header.categoryOperator })
         }}
       >
+        <label className={cn(label, "col-span-2")}>
+          Contest
+          <select
+            name="contest-builtin"
+            className={cn(FIELD, "font-sans")}
+            value={builtins.some((d) => d.id === form.definition?.id) ? form.definition!.id : ""}
+            onChange={(e) => {
+              const d = builtins.find((b) => b.id === e.target.value)
+              if (d) take(d)
+              else setForm({ ...form, definition: null, until: "" })
+            }}
+          >
+            <option value="">Another contest, set up below</option>
+            {builtins.map((d) => <option key={d.id} value={d.id}>{d.name ?? d.id}</option>)}
+          </select>
+        </label>
         <label className={label}>
           Contest id (CONTEST_ID)
           <input
@@ -3183,8 +3294,18 @@ function ContestPanel({
           />
         </label>
         <label className={label}>
-          From (UTC day)
-          <input name="contest-since" className={FIELD} placeholder="YYYY-MM-DD" value={form.since} onChange={(e) => setForm({ ...form, since: e.target.value })} />
+          From (UTC day, or day and time)
+          <input name="contest-since" className={FIELD} placeholder="YYYY-MM-DDTHH:MM" value={form.since} onChange={(e) => setForm({ ...form, since: e.target.value })} />
+        </label>
+        <label className={label}>
+          Exchange sent with every contact
+          <input name="contest-sent" className={cn(FIELD, "uppercase")} autoComplete="off" spellCheck={false}
+            placeholder={form.definition?.exchange.join(", ") || "# for a serial number"}
+            value={form.sentExchange} onChange={(e) => setForm({ ...form, sentExchange: e.target.value })} />
+        </label>
+        <label className={label}>
+          Until (UTC)
+          <input name="contest-until" className={FIELD} placeholder="no end" value={form.until} onChange={(e) => setForm({ ...form, until: e.target.value })} />
         </label>
         <label className={label}>
           Points per contact
@@ -3224,11 +3345,13 @@ function ContestPanel({
             onChange={(e) => setForm({ ...form, offMinutes: e.target.value })}
           />
         </label>
+        {form.definition && <ClaimFields definition={form.definition} claims={form.claims} onClaims={(claims) => setForm({ ...form, claims })} />}
         <div className="col-span-2 flex flex-wrap items-center gap-2 text-xs">
           {form.definition ? (
             <>
               <span aria-label="Contest definition" className="font-mono text-muted">
                 {definitionNote(form.definition)}
+                {form.definition.rules && ` · ${form.definition.rules}`}
                 {bandLimitNote(form.definition, header.categoryOperator) && ` · ${header.categoryOperator}: ${bandLimitNote(form.definition, header.categoryOperator)}`}
               </span>
               <Button type="button" size="sm" variant="outline" onClick={() => setForm({ ...form, definition: null })}>
@@ -3266,7 +3389,7 @@ function ContestPanel({
       {contest && score && score.rates.byHour.length > 0 && (
         <section aria-label="Rate by hour" className="flex flex-col gap-2 border-t border-line pt-3">
           <h3 className="text-sm font-medium">Rate</h3>
-          <p className="font-mono text-xs text-muted">{rateLine(score.rates)}</p>
+          <p className="font-mono text-xs text-muted">{rateLine(score.rates, score.onLimit)}</p>
           <table className="w-full font-mono text-xs">
             <thead className="text-left text-muted">
               <tr>
@@ -3309,6 +3432,32 @@ function ContestPanel({
               />
             </label>
           )}
+          <div className="grid grid-cols-3 gap-2">
+            {CABRILLO_PICKS.map(([tag, text, options]) => (
+              <label key={tag} className={label}>
+                {text}
+                <select className={FIELD} value={header.more?.[tag] ?? ""} onChange={(e) => setMore(tag, e.target.value)}>
+                  <option value="">Not given</option>
+                  {options.map((o) => <option key={o}>{o}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          <details>
+            <summary className="cursor-pointer text-xs text-muted">Location, club, name and address</summary>
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {CABRILLO_TEXTS.map(([tag, text]) => (
+                <label key={tag} className={label}>
+                  {text}
+                  <input className={cn(FIELD, "font-sans")} value={header.more?.[tag] ?? ""} onChange={(e) => setMore(tag, e.target.value)} />
+                </label>
+              ))}
+              <label className={cn(label, "col-span-2")}>
+                Soapbox
+                <textarea className={cn(FIELD, "h-16 font-sans")} value={header.more?.SOAPBOX ?? ""} onChange={(e) => setMore("SOAPBOX", e.target.value)} />
+              </label>
+            </div>
+          </details>
           <div className="flex items-center gap-2">
             <Button
               size="sm"

@@ -15,21 +15,21 @@ use crate::lookup::Lookups;
 use crate::relay::{Origin, Relay};
 use crate::uploads::{Contact, Outcome, SERVICES};
 use fathomlogger_adif::AdifFile;
-use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog};
+use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog, LineShape};
 use fathomlogger_awards::{
     us_state, AwardId, AwardTracker, ListId, ListTracker, Marathon, MarathonGroup, MarathonScore,
     Reach, Scope, Scorecard, Slot, Tally,
 };
 use fathomlogger_core::{
-    build_qso, chaser_csv, check_entry, contest_rates, find_duplicates, mhz_string, mobile_note,
-    next_load, own_grid, qsl_cards, spawn_logbook, summit_chases, utc_from_ms, Band, BulkFix,
-    CallHistory, Callsign, ChangeKind, Changed as Revised, Chase, CheckPartial, Confirmation,
-    ContactEdit, ContestDefinition, ContestRates, ContestRules, ContestSession, Counted,
-    CountedRule, Countries, EntryLine, FieldStanding, Happened, Heard, HistoryHint, HistoryQuery,
-    LogbookHandle, Matcher, ModeFamily, Multiplier, ProfileEdit, QslMark, QslRoute, QslSource, Qso,
-    QsoChange, QsoId, QsoRevision, Saved, SourceKey, StationProfile, SummitChase, SummitRef,
-    SyncJob, SyncState, SyncTarget, UtcDate, UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES,
-    PLACE_FIELDS, PLACE_FILTERS,
+    build_qso, chaser_csv, check_entry, contest_rates, fill_exchange_fields, find_duplicates,
+    mhz_string, mobile_note, next_load, own_grid, qsl_cards, spawn_logbook, summit_chases,
+    utc_from_ms, Band, BulkFix, CallHistory, Callsign, ChangeKind, Changed as Revised, Chase,
+    CheckPartial, Claims, Confirmation, ContactEdit, ContestDefinition, ContestRates, ContestRules,
+    ContestSession, Counted, CountedRule, Countries, EntryLine, FieldStanding, Happened, Heard,
+    HistoryHint, HistoryQuery, Home, LogbookHandle, Matcher, ModeFamily, Multiplier, ProfileEdit,
+    QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved, SourceKey,
+    StationProfile, SummitChase, SummitRef, SyncJob, SyncState, SyncTarget, UtcDate, UtcTime,
+    WorkedSet, DEFAULT_DUPE_MINUTES, PLACE_FIELDS, PLACE_FILTERS,
 };
 use fathomlogger_core::{is_shift_field, position_name, Shift, StoreError, POSITION_FIELD};
 use fathomlogger_db::SqliteLogbook;
@@ -712,7 +712,8 @@ pub struct ContestSetup {
     pub id: String,
     pub points: u32,
     pub multiplier: Multiplier,
-    /// First UTC day, `2026-12-20` or `20261220`. None counts every year.
+    /// First UTC day, `2026-12-20` or `20261220`, with a time of day when the
+    /// contest starts at one: `2026-12-20T18:00`. None counts every year.
     pub since: Option<String>,
     /// The contest's shortest off period, in minutes, for the on-time
     /// readout. None when the contest has no off-time rule.
@@ -727,14 +728,32 @@ pub struct ContestSetup {
     /// definition's band-change limits.
     #[serde(default)]
     pub category: Option<String>,
+    /// When the contest ends, as `since`. A contact from then on is not in
+    /// the session.
+    #[serde(default)]
+    pub until: Option<String>,
+    /// The power, objectives and bonuses the entrant claims.
+    #[serde(default)]
+    pub claims: Claims,
+}
+
+/// `2027-01-23`, `20270123` or `2027-01-23T16:00`, in UTC.
+fn moment(raw: &str) -> Result<(UtcDate, UtcTime), String> {
+    let refused = |_| format!("{raw} is not a date, or a date and a time");
+    let (day, time) = raw.split_once('T').unwrap_or((raw, "0000"));
+    Ok((
+        UtcDate::parse_adif(&day.replace('-', "")).map_err(refused)?,
+        UtcTime::parse_adif(&time.replace(':', "")).map_err(refused)?,
+    ))
 }
 
 impl ContestSetup {
-    fn rules(&self, id: String) -> ContestRules {
+    fn rules(&self, id: String, home: Option<Home>) -> ContestRules {
         match &self.definition {
             Some(definition) => ContestRules {
                 id,
-                ..definition.rules_for(self.category.as_deref())
+                home,
+                ..definition.rules_claiming(self.category.as_deref(), &self.claims)
             },
             None => ContestRules::simple(id, self.points, self.multiplier),
         }
@@ -748,25 +767,46 @@ impl ContestSetup {
         Ok(id)
     }
 
-    fn since(&self) -> Result<Option<UtcDate>, String> {
-        let Some(raw) = self
-            .since
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        else {
-            return Ok(None);
+    /// When the contest begins and ends, as far as it is set.
+    fn window(&self) -> Result<Window, String> {
+        let read = |raw: &Option<String>| {
+            raw.as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(moment)
+                .transpose()
         };
-        UtcDate::parse_adif(&raw.replace('-', ""))
-            .map(Some)
-            .map_err(|_| format!("{raw} is not a date"))
+        Ok(Window {
+            from: read(&self.since)?,
+            until: read(&self.until)?,
+        })
     }
+}
 
-    fn includes(&self, qso: &Qso, id: &str, since: Option<UtcDate>) -> bool {
+struct Window {
+    from: Option<(UtcDate, UtcTime)>,
+    until: Option<(UtcDate, UtcTime)>,
+}
+
+impl Window {
+    fn includes(&self, qso: &Qso, id: &str) -> bool {
         qso.contest_id
             .as_deref()
             .is_some_and(|c| c.trim().eq_ignore_ascii_case(id))
-            && since.is_none_or(|day| qso.qso_date >= day)
+            && self.outside(qso).is_none()
+    }
+
+    /// Why a contact is not in the contest's time.
+    fn outside(&self, qso: &Qso) -> Option<String> {
+        let at = (qso.qso_date, qso.time_on);
+        let say = |(day, time): (UtcDate, UtcTime)| {
+            format!("{} at {} UTC", day.to_cabrillo(), time.to_cabrillo())
+        };
+        if let Some(from) = self.from.filter(|from| at < *from) {
+            return Some(format!("the contest starts on {}", say(from)));
+        }
+        let until = self.until.filter(|until| at >= *until)?;
+        Some(format!("the contest ended on {}", say(until)))
     }
 }
 
@@ -778,7 +818,17 @@ pub struct ContestView {
     pub dupes: usize,
     pub points: u64,
     pub multipliers: usize,
+    /// Contacts on a band or in a mode the contest does not have.
+    pub not_counted: usize,
+    /// Contacts with no points yet, because their country is not known.
+    pub unplaced: usize,
+    pub factor: u64,
+    pub bonus: u64,
     pub total: u64,
+    /// The most minutes on the air for the entry's category.
+    pub on_limit: Option<u32>,
+    /// The next serial number, when the exchange has one.
+    pub next_serial: Option<u32>,
     pub rates: ContestRates,
 }
 
@@ -790,9 +840,33 @@ pub struct CabrilloHeader {
     pub category_operator: String,
     pub category_band: String,
     pub category_power: String,
-    /// The other operators of a multi-operator entry, space separated.
+    /// The other operators of a multi-operator entry, space separated. None:
+    /// everyone who logged a contact.
     pub operators: Option<String>,
+    /// More header lines by Cabrillo tag, such as `LOCATION` and `CLUB`.
+    /// Those with no value are left out.
+    #[serde(default)]
+    pub more: BTreeMap<String, String>,
 }
+
+/// The header lines the window may ask for besides the ones above, in the
+/// order they are written.
+const CABRILLO_MORE: &[&str] = &[
+    "LOCATION",
+    "CATEGORY-ASSISTED",
+    "CATEGORY-STATION",
+    "CATEGORY-TRANSMITTER",
+    "CATEGORY-TIME",
+    "CATEGORY-OVERLAY",
+    "CLUB",
+    "EMAIL",
+    "ADDRESS",
+    "ADDRESS-CITY",
+    "ADDRESS-STATE-PROVINCE",
+    "ADDRESS-POSTALCODE",
+    "ADDRESS-COUNTRY",
+    "SOAPBOX",
+];
 
 /// What a contact on the entry line would bring to the contest.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -802,6 +876,10 @@ pub struct ContestCheck {
     pub new_multiplier: bool,
     /// The band-change limit the contact would break. A warning only.
     pub band_change: Option<String>,
+    /// What is missing or wrong in the received exchange. Enter then asks.
+    pub exchange: Option<String>,
+    /// Why the contact would count for nothing, or has no points yet.
+    pub not_counted: Option<String>,
 }
 
 struct Changed<'a>(&'a Desk);
@@ -1370,6 +1448,11 @@ pub enum Logged {
     /// A dupe the operator has not confirmed. Nothing was stored.
     Dupe {
         of: Row,
+    },
+    /// The contest's exchange looks wrong or is missing. Nothing was stored;
+    /// confirming logs it as typed.
+    Unsure {
+        problem: Problem,
     },
     /// A field stops the contact. Nothing was stored.
     Refused {
@@ -2118,13 +2201,22 @@ impl Desk {
         f: impl FnOnce(&ContestSession) -> R,
     ) -> Result<R, String> {
         let id = setup.id()?;
-        let since = setup.since()?;
+        let window = setup.window()?;
         let mut cache = self.contest.lock().unwrap_or_else(|p| p.into_inner());
         if cache.as_ref().is_none_or(|(cached, _)| cached != setup) {
-            let mut session = ContestSession::new(setup.rules(id.clone()));
-            for qso in self.placed_contacts()?.0 {
-                if setup.includes(&qso, &id, since) {
-                    session.log(qso);
+            let countries = self.countries();
+            let profile = self.logbook.default_profile().map_err(err)?;
+            let home = countries
+                .as_ref()
+                .zip(profile)
+                .and_then(|(countries, profile)| countries.home(&profile.call));
+            let mut session = ContestSession::new(setup.rules(id.clone(), home));
+            for mut qso in self.placed_contacts()?.0 {
+                if window.includes(&qso, &id) {
+                    if let Some(countries) = &countries {
+                        countries.fill_contest(&mut qso);
+                    }
+                    session.add(qso);
                 }
             }
             *cache = Some((setup.clone(), session));
@@ -2147,15 +2239,25 @@ impl Desk {
                 dupes: score.dupes,
                 points: score.points,
                 multipliers: score.multipliers,
+                not_counted: score.not_counted,
+                unplaced: score.unplaced,
+                factor: score.factor,
+                bonus: score.bonus,
                 total: score.total,
+                on_limit: setup
+                    .definition
+                    .as_ref()
+                    .and_then(|d| d.on_minutes(setup.category.as_deref())),
+                next_serial: session.next_serial(),
                 rates,
             }
         })
     }
 
     /// Write the session to `file` as Cabrillo 3.0, every contact in the
-    /// order logged, dupes included for the sponsor to judge. The call and
-    /// grid come from the station profile.
+    /// order made, dupes included for the sponsor to judge. Contacts on a
+    /// band or in a mode the contest does not have become `X-QSO` lines. The
+    /// call and grid come from the station profile.
     pub fn export_cabrillo(
         &self,
         setup: &ContestSetup,
@@ -2170,6 +2272,32 @@ impl Desk {
         let id = setup.id()?;
         let text = self.with_session(setup, |session| {
             let qsos = session.qsos();
+            let left_out = session.not_counted();
+            let given = |tag: &str| {
+                let typed = header.more.get(tag).map(|v| v.trim().to_string());
+                typed.filter(|v| !v.is_empty())
+            };
+            let mut more: Vec<(&str, String)> = CABRILLO_MORE
+                .iter()
+                .filter_map(|tag| Some((*tag, given(tag)?)))
+                .collect();
+            if id == "WFD" {
+                // The Winter Field Day rules ask for the class sent.
+                let sent = qsos.iter().find_map(|q| q.stx.as_deref());
+                if let Some(class) = sent.and_then(|s| s.split_whitespace().next()) {
+                    more.push(("X-EXCHANGE", class.to_string()));
+                }
+            }
+            let mut logged: Vec<&str> = qsos
+                .iter()
+                .filter_map(|q| q.operator.as_ref())
+                .map(|call| call.as_str())
+                .collect();
+            logged.sort_unstable();
+            logged.dedup();
+            let logged = logged.join(" ");
+            let typed = header.operators.as_deref().unwrap_or("").trim();
+            let operators = if typed.is_empty() { &logged } else { typed };
             write_cabrillo(&CabrilloLog {
                 callsign: profile.call.as_str(),
                 contest: &id,
@@ -2178,14 +2306,16 @@ impl Desk {
                 category_power: header.category_power.trim(),
                 category_mode: category_mode(qsos),
                 claimed_score: Some(session.score().total),
-                operators: header
-                    .operators
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|o| !o.is_empty()),
+                operators: Some(operators).filter(|o| !o.is_empty()),
                 grid: profile.grid.as_ref().map(|g| g.as_str()),
-                name: None,
+                name: given("NAME").as_deref(),
                 created_by: concat!("FathomLogger ", env!("CARGO_PKG_VERSION")),
+                more: &more,
+                shape: setup
+                    .definition
+                    .as_ref()
+                    .map_or_else(LineShape::default, LineShape::of),
+                left_out: &left_out,
                 qsos,
             })
             .map(|text| (text, qsos.len()))
@@ -2758,6 +2888,8 @@ impl Desk {
         let current = self.logbook.default_profile().map_err(err)?;
         let profile = edit.apply(current)?;
         self.logbook.save_profile(&profile).map_err(err)?;
+        // Where the entrant is decides the points of some contests.
+        *self.contest.lock().unwrap_or_else(|p| p.into_inner()) = None;
         let open = self.open_shift()?;
         let stays = open
             .as_ref()
@@ -2865,7 +2997,9 @@ impl Desk {
                 qso.contest_id = Some(setup.id()?);
                 if let Some(countries) = self.countries() {
                     countries.fill(&mut qso);
+                    countries.fill_contest(&mut qso);
                 }
+                let outside = setup.window()?.outside(&qso);
                 let (of, preview) = self.with_session(setup, |session| {
                     (session.dupe_of(&qso).map(Row::from), session.check(&qso))
                 })?;
@@ -2874,6 +3008,8 @@ impl Desk {
                     points: preview.points,
                     new_multiplier: preview.new_multiplier,
                     band_change: preview.band_change,
+                    exchange: preview.exchange,
+                    not_counted: outside.or(preview.not_counted),
                 });
             }
         }
@@ -2921,6 +3057,15 @@ impl Desk {
         if let (Some(of), false) = (check.dupe, confirm_dupe) {
             return Ok(Logged::Dupe { of });
         }
+        let exchange = check.contest.and_then(|c| c.exchange);
+        if let (Some(message), false) = (exchange, confirm_dupe) {
+            return Ok(Logged::Unsure {
+                problem: Problem {
+                    field: "exchangeRcvd".into(),
+                    message,
+                },
+            });
+        }
         let profile = self.logbook.default_profile().map_err(err)?;
         let mut qso = match build_qso(line, profile.as_ref(), at) {
             Ok(qso) => qso,
@@ -2938,6 +3083,12 @@ impl Desk {
         }
         if let Some(setup) = contest {
             qso.contest_id = Some(setup.id()?);
+            for exchange in [&mut qso.stx, &mut qso.srx] {
+                *exchange = exchange.take().map(|text| text.to_uppercase());
+            }
+            if let Some(definition) = &setup.definition {
+                fill_exchange_fields(&mut qso, &definition.parts);
+            }
         } else {
             // In a contest only what was sent counts.
             let there = line.their_ref.trim().is_empty();
@@ -5522,6 +5673,8 @@ mod tests {
             off_minutes: None,
             definition: Some(sprint),
             category: None,
+            until: None,
+            claims: Claims::default(),
         };
         let entry = |call: &str, state: &str| EntryLine {
             exchange_rcvd: state.into(),
@@ -5569,6 +5722,146 @@ mod tests {
     }
 
     #[test]
+    fn a_field_day_entry_is_checked_scored_and_exported() {
+        let dir = scratch("fieldday");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        desk.save_profile(&ProfileEdit {
+            call: Some("N0CALL".into()),
+            ..ProfileEdit::default()
+        })
+        .unwrap();
+        let mut definitions = fathomlogger_core::builtin_contests();
+        definitions.retain(|d| d.id == "WFD");
+        let setup = ContestSetup {
+            id: "WFD".into(),
+            points: 1,
+            multiplier: Multiplier::None,
+            since: Some("2026-12-17T18:00".into()),
+            off_minutes: None,
+            definition: definitions.pop(),
+            category: None,
+            until: Some("2026-12-18T21:00".into()),
+            claims: Claims {
+                objectives: vec!["Away from home".into()],
+                ..Claims::default()
+            },
+        };
+        let entry = |call: &str, got: &str| EntryLine {
+            exchange_sent: "1O AL".into(),
+            exchange_rcvd: got.into(),
+            ..line(call)
+        };
+        let log = |line: &EntryLine, confirm, time| {
+            desk.log_in(line, confirm, at(time), Some(&setup)).unwrap()
+        };
+        // A wrong section asks first, and is logged as typed when confirmed.
+        let odd = entry("K1ABC", "1h ma");
+        let Logged::Unsure { problem } = log(&odd, false, "194400") else {
+            panic!("expected a question");
+        };
+        assert_eq!(problem.field, "exchangeRcvd");
+        assert!(problem.message.contains("MA is not"), "{problem:?}");
+        assert_eq!(desk.contest(&setup, at("194500")).unwrap().qsos, 0);
+        assert!(matches!(log(&odd, true, "194400"), Logged::Saved { .. }));
+
+        let Logged::Saved { row } = log(&entry("K1ABD", "2m ct"), false, "194500") else {
+            panic!("expected a save");
+        };
+        let saved = desk.logbook.get_qso(QsoId(row.id)).unwrap().unwrap();
+        assert_eq!(saved.adif_value("CLASS"), Some("2M"));
+        assert_eq!(saved.adif_value("ARRL_SECT"), Some("CT"));
+
+        let ft8 = EntryLine {
+            mode: "FT8".into(),
+            ..entry("W1AMXY", "1H CT")
+        };
+        let check = desk.check_in(&ft8, at("194600"), Some(&setup)).unwrap();
+        assert!(check.contest.unwrap().not_counted.unwrap().contains("FT8"));
+        log(&ft8, false, "194600");
+        // Before the start: said on the entry line, and not in the score.
+        let early = desk
+            .check_in(&entry("W1AMXT", "1H CT"), at("175959"), Some(&setup))
+            .unwrap();
+        let said = early.contest.unwrap().not_counted.unwrap();
+        assert_eq!(said, "the contest starts on 2026-12-17 at 1800 UTC");
+
+        let score = desk.contest(&setup, at("194900")).unwrap();
+        assert_eq!((score.qsos, score.not_counted), (2, 1));
+        assert_eq!((score.points, score.factor, score.total), (4, 4, 16));
+
+        let header = CabrilloHeader {
+            category_operator: "SINGLE-OP".into(),
+            category_band: "ALL".into(),
+            category_power: "LOW".into(),
+            operators: None,
+            more: [("LOCATION", "AL"), ("CLUB", " "), ("BOGUS", "x")]
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .into(),
+        };
+        let out = dir.join("wfd.log");
+        desk.export_cabrillo(&setup, &header, &out).unwrap();
+        let text = std::fs::read_to_string(&out).unwrap();
+        for line in [
+            "LOCATION: AL\n",
+            "X-EXCHANGE: 1O\n",
+            "CLAIMED-SCORE: 16\n",
+            "QSO: 14025 CW 2026-12-17 1945 N0CALL 1O AL K1ABD 2M CT\n",
+            "X-QSO: 14025 DG 2026-12-17 1946 N0CALL 1O AL W1AMXY 1H CT\n",
+        ] {
+            assert!(text.contains(line), "{line} in {text}");
+        }
+        assert!(!text.contains("CLUB") && !text.contains("BOGUS"), "{text}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_new_station_call_or_country_file_scores_cq_ww_again() {
+        let dir = scratch("cqww");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let mut definitions = fathomlogger_core::builtin_contests();
+        definitions.retain(|d| d.id == "CQ-WW-CW");
+        let setup = ContestSetup {
+            id: "CQ-WW-CW".into(),
+            points: 1,
+            multiplier: Multiplier::None,
+            since: None,
+            off_minutes: None,
+            definition: definitions.pop(),
+            category: None,
+            until: None,
+            claims: Claims::default(),
+        };
+        let entry = |call: &str, got: &str| EntryLine {
+            exchange_sent: "5".into(),
+            exchange_rcvd: got.into(),
+            ..line(call)
+        };
+        desk.log_in(&entry("VE3/N0CALL", "4"), false, at("194400"), Some(&setup))
+            .unwrap();
+        let score = || {
+            let s = desk.contest(&setup, at("194900")).unwrap();
+            (s.points, s.multipliers, s.unplaced)
+        };
+        assert_eq!(score(), (0, 1, 1));
+        let file = dir.join("cty.csv");
+        std::fs::write(
+            &file,
+            "K,United States,291,NA,5,8,37.60,91.87,5.0,K N W;\n\
+             VE,Canada,1,NA,5,9,44.35,78.75,5.0,VE;\n",
+        )
+        .unwrap();
+        desk.load_country_file(Some(&file)).unwrap();
+        assert_eq!(score(), (0, 2, 1), "the entrant's own call is not set");
+        desk.save_profile(&ProfileEdit {
+            call: Some("N0CALL".into()),
+            ..ProfileEdit::default()
+        })
+        .unwrap();
+        assert_eq!(score(), (2, 2, 0));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn a_contest_session_scores_marks_dupes_and_exports_cabrillo() {
         let dir = scratch("contest");
         let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
@@ -5580,6 +5873,8 @@ mod tests {
             off_minutes: Some(30),
             definition: None,
             category: None,
+            until: None,
+            claims: Claims::default(),
         };
         let entry = |call: &str, state: &str| EntryLine {
             exchange_sent: "1".into(),
@@ -5651,6 +5946,7 @@ mod tests {
             category_band: "ALL".into(),
             category_power: "LOW".into(),
             operators: None,
+            more: BTreeMap::new(),
         };
         let out = dir.join("sprint.log");
         assert!(
@@ -6086,6 +6382,8 @@ mod tests {
             off_minutes: None,
             definition: None,
             category: None,
+            until: None,
+            claims: Claims::default(),
         };
         for (call, time) in [
             ("K1ABC", "1200"),

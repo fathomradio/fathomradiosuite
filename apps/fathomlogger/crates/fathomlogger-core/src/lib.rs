@@ -21,6 +21,7 @@ mod country;
 mod edit;
 mod entry;
 mod error;
+mod exchange;
 mod field;
 mod freq;
 mod grid;
@@ -53,8 +54,9 @@ pub use callsign::Callsign;
 pub use chaser::{chaser_csv, summit_chases, SummitChase};
 pub use confirm::{next_load, Confirmation, Matcher, PlaceFrom, PLACE_FIELDS};
 pub use contest::{
-    BandChangeLimit, ContestDefinition, ContestRules, ContestScore, ContestSession, DupeScope,
-    EntryPreview, Multiplier, MultiplierRule, MultiplierScope,
+    builtin_contests, fill_exchange_fields, BandChangeLimit, Claims, ContestDefinition,
+    ContestRules, ContestScore, ContestSession, DupeScope, EntryPreview, Home, Multiplier,
+    MultiplierRule, MultiplierScope,
 };
 pub use counted::{own_grid, Counted, CountedRule, Excluded};
 pub use country::{mobile_note, Countries};
@@ -63,6 +65,7 @@ pub use entry::{
     build_qso, check_entry, EntryCheck, EntryLine, EntryProblem, DEFAULT_DUPE_MINUTES,
 };
 pub use error::{DomainError, StoreError};
+pub use exchange::{read_exchange, ExchangePart, PartKind, SECTIONS};
 pub use field::{
     FieldBundle, FieldChoice, FieldConflict, FieldContact, FieldDifference, FieldHolding,
     FieldPass, FieldReview, FieldStanding, FieldTaken,

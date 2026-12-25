@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
-import { bandLimitNote, checkNote, definitionNote, multiplied, rateLine, ratesOf, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts";
+import { exchangeToSend, nextRunning, NO_CLAIMS, wholeDefinition, bandLimitNote, checkNote, definitionNote, multiplied, rateLine, ratesOf, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts";
 import { previewBackend } from "./preview.ts";
 
 function memory() {
@@ -16,7 +16,7 @@ function memory() {
 
 test("the form refuses a setup the logbook could not use", () => {
   const form = { id: " test-sprint ", points: "2", multiplier: "state" as const, since: "2026-12-20" };
-  assert.deepEqual(setupFrom(form), { id: "TEST-SPRINT", points: 2, multiplier: "state", since: "2026-12-20", offMinutes: null, definition: null });
+  assert.deepEqual(setupFrom(form), { id: "TEST-SPRINT", points: 2, multiplier: "state", since: "2026-12-20", offMinutes: null, definition: null, until: null, claims: NO_CLAIMS, sentExchange: "" });
   assert.equal((setupFrom({ ...form, offMinutes: "30" }) as { offMinutes: number }).offMinutes, 30);
   assert.match(setupFrom({ ...form, offMinutes: "half" }) as string, /whole minutes/);
   assert.match(setupFrom({ ...form, id: "" }) as string, /Name the contest/);
@@ -41,7 +41,7 @@ test("a loaded definition survives a restart and says how it scores", () => {
   const store = memory();
   const definition = JSON.parse(readFileSync(new URL("../docs/contests/example-qso-party.json", import.meta.url), "utf8"));
   // The window fills the defaults the file leaves out.
-  const full = { name: null, exchange: [], pointsPerQso: 1, points: {}, multipliers: [], dupe: "band-mode", rover: false, offMinutes: null, bandChanges: [], ...definition };
+  const full = wholeDefinition(definition);
   saveContest(store, { id: full.id, points: 1, multiplier: "none", since: null, definition: full });
   const back = readContest(store)!;
   assert.equal(back.definition?.id, "EXAMPLE-QP");
@@ -101,4 +101,55 @@ test("the preview's rates agree with a hand count", () => {
   );
   assert.equal(rateLine(r), "1 in 10 min · 4 in 60 min · on 0h14, 2 breaks · 2 band changes");
   assert.equal(ratesOf(rows, new Date("2026-12-17T19:59:00Z"), null).onMinutes, null);
+});
+
+const builtin = (name: string) => wholeDefinition(JSON.parse(readFileSync(new URL(`../crates/fathomlogger-core/contests/${name}.json`, import.meta.url), "utf8")));
+
+test("each contest finds its published dates", () => {
+  const next = (name: string, day: string) => nextRunning(builtin(name).dates, Date.parse(`${day}T00:00:00Z`));
+  // The dates printed in the sponsors' rules for 2026 and 2027.
+  assert.deepEqual(next("arrl-field-day", "2026-06-01"), { since: "2026-06-27T18:00", until: "2026-06-28T21:00" });
+  assert.deepEqual(next("winter-field-day", "2026-12-25"), { since: "2027-01-23T16:00", until: "2027-01-24T22:00" });
+  assert.deepEqual(next("naqp-cw", "2026-12-25"), { since: "2027-01-09T18:00", until: "2027-01-10T06:00" });
+  assert.equal(next("naqp-cw", "2027-02-01")?.since, "2027-08-07T18:00");
+  assert.equal(next("naqp-ssb", "2026-12-25")?.since, "2027-01-16T18:00");
+  assert.equal(next("naqp-ssb", "2027-02-01")?.since, "2027-08-21T18:00");
+  assert.equal(next("naqp-rtty", "2026-12-25")?.since, "2027-02-27T18:00");
+  assert.equal(next("naqp-rtty", "2027-04-01")?.since, "2027-07-17T18:00");
+  // 31 October 2026 is a Saturday, but its Sunday is in November.
+  assert.deepEqual(next("cq-ww-ssb", "2026-10-01"), { since: "2026-10-24T00:00", until: "2026-10-26T00:00" });
+  assert.equal(next("cq-ww-cw", "2026-10-01")?.since, "2026-11-28T00:00");
+  // The log of a contest that has just ended still needs work.
+  assert.equal(next("cq-ww-cw", "2026-12-05")?.since, "2026-11-28T00:00");
+  assert.equal(next("cq-ww-cw", "2026-12-20")?.since, "2027-11-27T00:00");
+  assert.equal(nextRunning([], 0), null);
+});
+
+test("the sent exchange comes from the setup, counts serials and yields to typing", () => {
+  const setup = setupFrom({ id: "X", points: "1", multiplier: "none", since: "", sentExchange: " # ma " });
+  assert.ok(typeof setup !== "string");
+  assert.equal(exchangeToSend("", setup, 7), "007 MA");
+  assert.equal(exchangeToSend("", setup, null), "001 MA");
+  assert.equal(exchangeToSend("9 CT", setup, 7), "9 CT");
+  assert.equal(exchangeToSend("", null, 7), "");
+});
+
+test("a setup keeps its times and claims, and refuses an end before the start", () => {
+  const form = { id: "WFD", points: "1", multiplier: "none" as const, since: "2027-01-23 1600", until: "2027-01-24T22:00", claims: { power: null, objectives: ["Away from home"], bonuses: { "Web submission": 1 } } };
+  const setup = setupFrom(form);
+  assert.ok(typeof setup !== "string");
+  assert.deepEqual([setup.since, setup.until], ["2027-01-23T16:00", "2027-01-24T22:00"]);
+  const store = memory();
+  saveContest(store, setup);
+  assert.deepEqual(readContest(store)?.claims, form.claims);
+  assert.equal(readContest(store)?.until, "2027-01-24T22:00");
+  assert.match(setupFrom({ ...form, until: "2027-01-22" }) as string, /end after/);
+  assert.match(setupFrom({ ...form, until: "Sunday" }) as string, /Sunday is not a date/);
+});
+
+test("the score line shows power, bonus and what does not count", () => {
+  const view = { qsos: 3, dupes: 0, points: 5, multipliers: 0, total: 375, factor: 5, bonus: 350, notCounted: 1, unplaced: 2 };
+  assert.equal(scoreLine("ARRL-FIELD-DAY", view, false), "ARRL-FIELD-DAY · 3 contacts · 5 pts × 5 + 350 = 375 · 1 not counted · 2 with no points yet");
+  assert.equal(definitionNote(builtin("cq-ww-cw")), "CQ World Wide DX Contest, CW · own country 0, own continent 1, within North America 2, else 3 pts · CQ zone per band + country per band · dupe per band");
+  assert.equal(checkNote({ points: 0, newMultiplier: false, notCounted: "FT8 does not count in this contest" }), "+0 pts · FT8 does not count in this contest");
 });

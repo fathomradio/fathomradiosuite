@@ -254,6 +254,9 @@ END-OF-LOG:
             grid: None,
             name: None,
             created_by: "test",
+            more: &[],
+            shape: crate::cabrillo::LineShape::default(),
+            left_out: &[],
             qsos: &log.qsos[..2],
         })
         .unwrap();
