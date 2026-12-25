@@ -139,6 +139,24 @@ These are rules of thumb from the spots alone, not a propagation forecast.
 
 **Heard here first** puts what the suite's apps heard in the last 15 minutes before the rest.
 
+### Scan the stations worth trying
+
+**Scan these stations** goes round the spots shown, the best rank first, and turns the dial of
+the station's radio to each. Open it, choose how long to listen, and press **Start**.
+
+- It leaves out stations that are worked, doubtful, moved, very weak or not likely to hear
+  you. It goes to needed and watched ones only, unless you change that. **Only heard here**
+  keeps to what the suite's apps heard in the last 15 minutes.
+- It waits when an app decodes the station there, and marks it in the list. It goes on after the time you chose, or
+  when you press **Go on**.
+- With a call in the entry line it waits, and goes on when you log or clear that.
+- Digital stations on one channel are one stop, for at least two periods.
+- It ends when anyone turns the dial, when the radio does not answer, and before anything
+  transmits. A program that is set to transmit, such as WSJT-X with its transmitter enabled,
+  keeps it from starting. It never transmits and never logs, and it does not start by itself.
+
+To stop at any signal on frequencies you keep, use the scan on the station panel.
+
 **Rules…** above the spot list sets what it marks and hides.
 
 - **Show** sets how long a spot stays, up to an hour, and hides beacons or spots

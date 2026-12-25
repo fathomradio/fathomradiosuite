@@ -16,7 +16,9 @@ import { ContactClips, SenderBar, useVoice, VoiceBar, VoicePanel } from "./Voice
 import { HintList } from "./Hints.tsx"
 import { follow as followBands, hintsFor, newTrack, readMuted, saveMuted } from "./hints.ts"
 import { type Clip, clipLine, clipsOf, recordingFor, secondsSince } from "./voice.ts"
-import { heardFirst, judged, nextBest, nextText, passKey, type OwnPlace } from "./rank.ts"
+import { heardFirst, heardHere, judged, nextBest, nextText, passKey, type OwnPlace } from "./rank.ts"
+import { ScanBar } from "./ScanBar.tsx"
+import { goOn, readScan, saveScan, start as startScan, step as stepScan, stops, type Scan, type ScanSettings, type Seen, type Step } from "./scan.ts"
 import { SpotMenu } from "./SpotMenu.tsx"
 import { SpotTiles } from "./SpotTiles.tsx"
 import { choiceOf, LOOKS, onRadio, readView, saveView, spotActions, TILE_ENTITY, withChoice, type Choice, type Choices, type SpotAction, type SpotView, type TileEntity } from "./spotview.ts"
@@ -557,6 +559,9 @@ export function App({ backend }: { backend: Backend }) {
   /** Stations passed over for a while, by call and band. */
   const [passed, setPassed] = useState<ReadonlyMap<string, number>>(new Map())
   const best = useMemo(() => nextBest(spots, passed, Date.now(), line.call.trim().toUpperCase()), [spots, passed, line.call, minuteNow])
+  const [scan, setScan] = useState<Scan | null>(null)
+  const [scanSettings, setScanSettings] = useState(() => readScan(localStorage))
+  const scanStops = useMemo(() => stops(spots, scanSettings, (s) => heardHere(s, Date.now())), [spots, scanSettings, minuteNow])
   const markOf = useCallback((s: RosterRow) => markFor(s, alerts), [alerts])
   const spotSel = spots.findIndex(s => spotKey(s) === selectedSpot)
   // Selects the station in the list or on the map. It never tunes or drafts.
@@ -1360,6 +1365,41 @@ export function App({ backend }: { backend: Backend }) {
     focusCall()
   }
 
+  /** Why the scan cannot run now, or empty. */
+  const scanStop = () => {
+    const armed = bus.decoders?.find((d) => d.transmitting || d.txEnabled)
+    return !bus.connected || !bus.owner ? "no radio is open at the station"
+      : alone ? "this entry is unassisted"
+      : satellite ? "Satellite is on"
+      : armed ? `${armed.program} is set to transmit`
+      : bus.voice && bus.voice.vox !== "off" ? "the voice sender is set to transmit"
+      : cqs.current || bus.message?.phase === "sending" || bus.voice?.sending ? "something transmits"
+      : ""
+  }
+  const scanSeen = (): Seen => ({ now: Date.now(), dial: rigDial(bus), rows: spots, stops: scanStops, entry: hasEntry(line) || !!capture, stop: scanStop() })
+  const endScan = (why: string) => {
+    setScan(null)
+    setStatus(`The scan ended: ${why}`)
+  }
+  const takeStep = (next: Step) => {
+    if ("end" in next) return endScan(next.end)
+    if (next.scan !== scan) setScan(next.scan)
+    if (next.scan.found && next.scan.found !== scan?.found) {
+      const found = spots.find((s) => s.call === next.scan.found && s.band === next.scan.at.band)
+      if (found) selectSpot(spotKey(found))
+      setStatus(`Heard ${next.scan.found}. The scan waits`)
+    }
+    if (next.tune) backend.qsy(next.tune, radioTarget(next.tune)).then((how) => how !== "sent" && endScan("the station did not take the frequency"), (e) => endScan(String(e)))
+  }
+  const scanNow = useRef(() => {})
+  scanNow.current = () => scan && takeStep(stepScan(scan, scanSettings, scanSeen()))
+  const scanning = scan !== null
+  useEffect(() => {
+    if (!scanning) return
+    const every = setInterval(() => scanNow.current(), 500)
+    return () => clearInterval(every)
+  }, [scanning])
+
   const actOn = (spot: RosterRow, action: SpotAction) => {
     // A rule belongs with the ones that decide about this spot.
     const at = ownFor(rules, spot)
@@ -1442,6 +1482,13 @@ export function App({ backend }: { backend: Backend }) {
 
   /** Hand a message to the station. Its id, or null after saying why it did not go. */
   const transmit = async (out: Outgoing, before = ""): Promise<string | null> => {
+    if (scan) {
+      endScan("a message is sent")
+      if (scan.phase === "going") {
+        setStatus("The scan was moving the dial, so nothing was sent. Look at the frequency and press again")
+        return null
+      }
+    }
     const { key } = out
     const say = (text: string) => setStatus(`${before}${text}`)
     try {
@@ -2061,6 +2108,14 @@ export function App({ backend }: { backend: Backend }) {
                   <Button size="sm" variant="ghost" title="Leaves it out for 10 minutes" onClick={() => setPassed(new Map(passed).set(passKey(best), Date.now()))}>Pass over</Button>
                 </div>
               )}
+              <ScanBar scan={scan} count={scanStops.length} settings={scanSettings} field={cn(FIELD, "h-7 font-sans")}
+                ready={scan ? "" : ((why) => why && why[0].toUpperCase() + why.slice(1))(scanStop())}
+                onSettings={(change) => {
+                  const next: ScanSettings = { ...scanSettings, ...change }
+                  setScanSettings(next)
+                  saveScan(localStorage, next)
+                }}
+                onStart={() => takeStep(startScan(scanSeen()))} onGoOn={() => scan && takeStep(goOn(scan, scanSeen()))} onStop={() => endScan("you stopped it")} />
               <HintList hints={hints} muted={mutedHints} onShow={(key) => {
                 const at = spots.findIndex((s) => spotKey(s) === key)
                 if (at < 0) setStatus("The filters hide that spot")
