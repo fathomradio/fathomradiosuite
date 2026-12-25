@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from "react"
 import { GlBody, isSoftwareRenderer, paletteWords, probeGpu, type Palette } from "@fathom/waterfall"
 
-import type { Line } from "./api.ts"
+import type { Line, StationEvent } from "./api.ts"
 import type { Signal } from "./decodes.ts"
+import { eventText, isBad } from "./events.ts"
 import { columns, guides, limited, Pace, smoothColumns, ticks, airText, airTicks, onAir, type Air } from "./raster.ts"
 
 /** Lines kept, so a new size or span can be drawn again. */
@@ -63,7 +64,7 @@ export type Look = { palette: Palette; topHz: number; speed: number; floorDb: nu
 /** The page hands each new line over here, without a render of React. */
 export type Feed = { push(line: Line, atMs: number | null): void }
 
-export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb, smooth, guideS, lowHz, dim }, signals, tones, chosen, pinned, passband, locked, air, onTune, onSignal, onPlace, onHover }: {
+export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb, smooth, guideS, lowHz, dim }, signals, tones, chosen, pinned, passband, locked, air, onTune, onSignal, onPlace, onHover, events, onEventsClose }: {
   feed: RefObject<Feed | null>
   look: Look
   signals: Signal[]
@@ -84,6 +85,9 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
   onSignal: (signal: Signal) => void
   onPlace: (hz: number) => void
   onHover: (id: number | null) => void
+  /** What changed at the station, newest first. Empty shows no list. */
+  events: StationEvent[]
+  onEventsClose: () => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -244,6 +248,22 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
             }}
           />
         ))}
+        {events.length > 0 && (
+          // The pointer goes through the lines to the waterfall.
+          <section aria-label="At the station" className="pointer-events-none absolute right-2 bottom-2 max-w-[min(26rem,90%)] rounded bg-black/70 px-2 py-1 text-xs text-white">
+            <button type="button" className="pointer-events-auto float-right ml-2 px-1 underline" onClick={(e) => {
+              e.stopPropagation()
+              onEventsClose()
+            }}>Close</button>
+            <ul role="log" aria-label="What changed">
+              {events.map((e) => (
+                <li key={`${e.at_ms} ${e.kind} ${e.name}`} className={isBad(e) ? "font-bold" : ""}>
+                  <span className="font-mono">{new Date(e.at_ms).toISOString().slice(11, 19)}</span> {isBad(e) && "Problem: "}{eventText(e)}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {menu !== null && onTune && (
           <div role="menu" aria-label="Waterfall" className="absolute top-8 -translate-x-1/2 border border-line bg-panel text-sm shadow-lg" style={{ left: `clamp(8rem, ${x(menu)}, calc(100% - 8rem))` }} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === "Escape" && setMenu(null)}>
             <button type="button" role="menuitem" autoFocus className="w-64 px-3 py-2 text-left hover:bg-wash" onClick={() => {

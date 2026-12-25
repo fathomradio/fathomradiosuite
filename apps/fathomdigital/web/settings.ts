@@ -2,6 +2,7 @@
 
 import { GUIDES_S, LOWS_HZ, SPEEDS } from "./raster.ts"
 import type { Contest, Depth, Detail, Order, Reading, Source, Turn } from "./api.ts"
+import { EVENT_SHOWS, type EventShow } from "./events.ts"
 import { isChart } from "./faxplan.ts"
 import { REGIONS, type Region } from "./plan.ts"
 import { AGES_MIN, type Units } from "./stations.ts"
@@ -91,6 +92,8 @@ export type Settings = {
   followDial: boolean
   /** Read what another app follows, such as a satellite pass, in the mode it names. */
   followPass: boolean
+  /** When what changed at the station is shown over the waterfall. */
+  events: EventShow
   /** What to go back to after it. */
   before: Before | null
   /** For the frequencies that differ. Empty shows those of all regions. */
@@ -120,7 +123,7 @@ export const DEFAULTS: Settings = {
   output: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, lowHz: 0, detail: "usual", dim: false, airScale: false, guideS: 0, stepHz: 1,
   pictureFolder: null,
-  recordMin: 60, recordSmall: false, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
+  recordMin: 60, recordSmall: false, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, events: "off", before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
   mapMinutes: 60, mapProjection: "mercator", units: "metric",
 }
@@ -282,6 +285,7 @@ export function parseSettings(raw: string | null): Settings {
     radio: v.radio === true,
     followDial: v.followDial === true,
     followPass: v.followPass === true,
+    events: typeof v.events === "string" && Object.hasOwn(EVENT_SHOWS, v.events) ? (v.events as EventShow) : "off",
     before: beforeOf(v.before),
     region: typeof v.region === "string" && v.region in REGIONS ? (v.region as Region) : "",
     locked: v.locked === true,

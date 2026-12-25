@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_client::{Identity, Session, StationAt, StationLink, SuiteEvent, SuitePeer};
-use fathom_ipc::DecoderWanted;
+use fathom_ipc::{ApiVersion, DecoderWanted, EventKind, StationEvent};
 use serde::Serialize;
 
 /// Try a station that is not there again after this long.
@@ -18,6 +18,10 @@ const RETRY: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(50);
 /// A fault this soon after an order is taken as the answer to it.
 const ANSWER: Duration = Duration::from_secs(4);
+/// Ask the station what changed this often.
+const LOOK: Duration = Duration::from_secs(3);
+/// Changes kept.
+const EVENTS: usize = 20;
 /// The highest dial that can be asked for, in hertz.
 pub const MAX_HZ: u64 = 300_000_000_000;
 
@@ -36,6 +40,54 @@ pub struct RadioView {
     pub why: Option<String>,
     /// What another app follows now, and the mode that reads it.
     pub wanted: Option<Wanted>,
+    /// What changed at the station lately, newest first.
+    pub events: Vec<Happened>,
+}
+
+/// One change at the station, as its report tells it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Happened {
+    /// Milliseconds since 1970, UTC.
+    pub at_ms: i64,
+    pub kind: EventKind,
+    pub peer: Option<SuitePeer>,
+    pub name: String,
+}
+
+/// The newest changes of a report that came at `now_ms`. The report says how
+/// long ago each was, so an event that was known keeps its first time.
+fn happened(before: &[Happened], events: &[StationEvent], now_ms: i64) -> Vec<Happened> {
+    let ours = |e: &&StationEvent| {
+        e.peer == Some(SuitePeer::FathomDigital)
+            && matches!(e.kind, EventKind::AppJoined | EventKind::AppLeft)
+    };
+    let mut old = before.iter().peekable();
+    events
+        .iter()
+        .filter(|e| !ours(e))
+        .take(EVENTS)
+        .map(|e| {
+            let at_ms = now_ms - i64::try_from(e.ago_ms).unwrap_or(now_ms);
+            let same = |b: &Happened| {
+                b.kind == e.kind
+                    && b.peer == e.peer
+                    && b.name == e.name
+                    && b.at_ms.abs_diff(at_ms) < 1_500
+            };
+            // Both lists are in order, so an old one is taken once.
+            let mut rest = old.clone();
+            if let Some(known) = rest.find(|b| same(b)) {
+                old = rest;
+                return known.clone();
+            }
+            Happened {
+                at_ms,
+                kind: e.kind,
+                peer: e.peer,
+                name: e.name.clone(),
+            }
+        })
+        .collect()
 }
 
 /// Another app follows a signal.
@@ -132,6 +184,7 @@ fn run(at: &StationAt, inbox: &Receiver<Order>, mut show: impl FnMut(RadioView))
     let mut shown: Option<RadioView> = None;
     let mut asked: Option<Instant> = None;
     let mut heard = Instant::now();
+    let mut look_at = Instant::now();
     let mut chosen = at.name();
     loop {
         if at.name() != chosen {
@@ -183,6 +236,21 @@ fn run(at: &StationAt, inbox: &Receiver<Order>, mut show: impl FnMut(RadioView))
                     view.why = None;
                     asked = Some(Instant::now());
                     lost = live.send(&event).is_err();
+                }
+            }
+            // Not while an order waits for its answer.
+            if !lost && asked.is_none() && Instant::now() >= look_at {
+                look_at = Instant::now() + LOOK;
+                if live.peer_api().supports(ApiVersion::DIAGNOSTICS) {
+                    match live.report(Duration::from_secs(1)) {
+                        Ok(report) => {
+                            let now = crate::receive::now_ms();
+                            view.events = happened(&view.events, &report.events, now);
+                        }
+                        // The next look may do better.
+                        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {}
+                        Err(_) => lost = true,
+                    }
                 }
             }
             if lost {
@@ -330,6 +398,48 @@ mod tests {
         chosen.choose(Some("Second")).unwrap();
         until(&views, |v| v.hz == 7_040_000);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_changed_at_the_station_is_shown_once_with_its_time() {
+        let station = fathom_stationd::start(Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            ..Config::default()
+        })
+        .unwrap();
+        let (_radio, views) = follow(station.addr());
+        until(&views, |v| v.why.is_some());
+        let who = Identity::new(SuitePeer::FathomLogger, "logger", "0.0.0");
+        let StationLink::Live(_other) = fathom_client::connect(station.addr(), &who).unwrap()
+        else {
+            panic!("the station is there");
+        };
+        let view = until(&views, |v| !v.events.is_empty());
+        let [event] = &view.events[..] else {
+            panic!("its own link is not told: {view:?}");
+        };
+        assert_eq!(
+            (event.kind, event.peer),
+            (EventKind::AppJoined, Some(SuitePeer::FathomLogger))
+        );
+        assert!((crate::receive::now_ms() - event.at_ms).abs() < 5_000);
+        // Asking again says nothing new.
+        assert!(views
+            .recv_timeout(LOOK + Duration::from_millis(500))
+            .is_err());
+    }
+
+    #[test]
+    fn two_equal_changes_stay_two_and_keep_their_times() {
+        let event = |ago_ms| StationEvent {
+            kind: EventKind::Watchdog,
+            ago_ms,
+            ..StationEvent::default()
+        };
+        let first = happened(&[], &[event(100), event(900)], 100_000);
+        let again = happened(&first, &[event(20), event(2_110), event(2_890)], 102_000);
+        assert_eq!(again[1..], first[..]);
+        assert_eq!(again[0].at_ms, 101_980);
     }
 
     #[test]

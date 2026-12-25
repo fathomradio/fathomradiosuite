@@ -193,7 +193,11 @@ export type RadioView = {
   why: string | null
   /** What another app follows now, and the mode that reads it. */
   wanted: { id: string; mode: string; target: string } | null
+  /** What changed at the station lately, newest first. */
+  events: StationEvent[]
 }
+
+export type StationEvent = { at_ms: number; kind: string; peer: string | null; name: string }
 
 export interface Contact {
   call: string

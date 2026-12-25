@@ -3,6 +3,7 @@ import { Button, canPicture, cn, UpdatePanel, useWindowPicture, useZoom, ZoomCon
 import { applyTheme, THEME_GROUPS, themeLabel } from "@fathom/theme"
 import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "@fathom/waterfall"
 
+import { eventsShown } from "./events.ts"
 import type { Backend, Depth, Detail, Mail, Order, RadioView, Transfers } from "./api.ts"
 import { Composer, type Progress } from "./Composer.tsx"
 import { clockOff, EMPTY, hear, frameAbout, howText, isCq, khz, rawHex, rowLine, sent, signed, slotsAt, slotsText, utcTime, withoutOld, type Decodes, type Row, type Signal } from "./decodes.ts"
@@ -144,6 +145,8 @@ export function App({ backend }: { backend: Backend }) {
   }, [backend, folder, shots, charts])
   const [mailTo, setMailTo] = useState("")
   const [radio, setRadio] = useState<RadioView | null>(null)
+  /** When the list of the station's events was closed. What was there at the start is old. */
+  const [eventsClosed, setEventsClosed] = useState(Date.now)
   useEffect(() => {
     if (open === "help") backend.macros(null).then(({ station: s }) => setOwn([s.mycall, s.mygrid, s.myname, settings.mailCall]), () => {})
   }, [open])
@@ -585,6 +588,12 @@ export function App({ backend }: { backend: Backend }) {
           feed={feed} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} tones={pictures ? tonesOf(shots) : fax ? FAX_TONES : NO_TONES} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
           air={settings.airScale ? air : null}
           onTune={air && (one || periods) && !settings.locked && !progress && settings.running ? (hz) => backend.tune(Math.round(dialFor(air, hz, settings.centerHz)), null).catch((e) => setProblem(String(e))) : null}
+          events={settings.radio ? eventsShown(radio?.events ?? [], settings.events, eventsClosed) : []}
+          onEventsClose={() => {
+            // Always goes on with the next problem, so closing it is no surprise later.
+            if (settings.events === "on") change({ events: "problems" })
+            setEventsClosed(Date.now())
+          }}
           onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
         />
         {pictures && !cards && <PicturePanel shots={shots} onSave={savePicture} onLog={backend.draft} onDelete={(key) => setShots((all) => all.filter((s) => s.key !== key))} onCards={() => setCards(true)} />}

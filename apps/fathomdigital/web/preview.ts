@@ -78,7 +78,10 @@ export function preview(): Backend {
   let timer: ReturnType<typeof setInterval> | undefined
   let reading: Reading = { kind: "find_psk" }
   let at = 0
-  let radio: RadioView = { connected: true, hz: 14_020_000, mode: "CW", stale: false, why: null, wanted: null }
+  let radio: RadioView = { connected: true, hz: 14_020_000, mode: "CW", stale: false, why: null, wanted: null, events: [
+    { at_ms: Date.now() - 20_000, kind: "activity_failed", peer: "fathom_logger", name: "2 contacts were refused" },
+    { at_ms: Date.now() - 65_000, kind: "app_joined", peer: "fathom_logger", name: "" },
+  ] }
   let showRadio: (view: RadioView) => void = () => {}
   let sharing: (why: string | null) => void = () => {}
   let taping: { path: string; from: number } | null = null

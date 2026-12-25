@@ -282,6 +282,8 @@ Settings has the waterfall's speed (0.1× to 4×), its darkest level, how many d
 
 **Begin at** leaves out the bottom of the waterfall, **Waterfall shows best** chooses between short signals and signals close together, and **Darken the waterfall beside the signal that is read** dims the rest. None of them changes what the decoders hear.
 
+With the station's radio, **Show what happens at the station over the waterfall** under **Frequency** lists the newest changes at the station with their UTC times: apps, the transmitter, the radio, uploads and alerts. **After a problem** opens it only then, until the problem is over or you close it. It is off until you choose. Clicks beside its button go through to the waterfall.
+
 Turn on **Frequencies on the air above the waterfall** in Settings to read the scale in kHz on the air instead of the tones in the audio. It needs the station's radio under **Frequency**, in upper or lower sideband. In modes with one chosen place, right-click the waterfall for **Tune the radio to bring this to the chosen place**, which moves the dial and not the place. It is not offered while **Lock** is on or something is sent.
 
 `--depth fast` suits a slow computer and misses some of the weakest signals. `deep` takes two to three times as long as `normal` and reads a little more of the weakest FT8. A call in `<brackets>` was sent as a short code. It reads `<...>` until the whole call has been heard.

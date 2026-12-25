@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { Button, cn, RadioPicker } from "@fathom/ui"
 import type { Backend, RadioView } from "./api.ts"
+import { EVENT_SHOWS, type EventShow } from "./events.ts"
 import { FIELD } from "./Layer.tsx"
 import { bandOf, bandsOf, dialText, drop, PLAN_MODES, placeAt, placesFor, planMode, put, REGIONS, rigMode, USUAL, whyNot, type Place, type Plan, type PlanMode, type Region } from "./plan.ts"
 import { STEPS_HZ, type Settings } from "./settings.ts"
@@ -46,6 +47,14 @@ export function FrequencyPanel({ backend, radio, plan, onPlan, settings, onSetti
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={settings.followPass} onChange={(e) => onSettings({ followPass: e.target.checked })} />
           Listen in the right mode while FathomSatellite follows a pass, and go back afterwards
+        </label>
+      )}
+      {settings.radio && (
+        <label className="flex items-center gap-2 text-sm">
+          Show what happens at the station over the waterfall
+          <select className={FIELD} value={settings.events} onChange={(e) => onSettings({ events: e.target.value as EventShow })}>
+            {Object.entries(EVENT_SHOWS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
         </label>
       )}
       {settings.radio && (
