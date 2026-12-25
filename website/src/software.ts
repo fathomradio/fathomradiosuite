@@ -9,7 +9,7 @@ export const software = [
   },
   {
     id: 'digital', name: 'FathomDigital', summary: 'Work digital modes and exchange messages over the air.',
-    detail: 'Plans include FT8, FT4, keyboard modes, and packet radio. A completed exchange can then be passed to the logbook for review.',
+    detail: 'Decode and send FT8, FT4, RTTY, and PSK, and follow packet radio and APRS. A completed contact can be passed to the logbook for review. It has not been tried with a radio yet.',
   },
   {
     id: 'modem', name: 'FathomModem', summary: 'Transfer files and data over high-frequency radio links.',
@@ -17,11 +17,11 @@ export const software = [
   },
   {
     id: 'sdr', name: 'FathomSDR', summary: 'Explore the spectrum with software-defined radio.',
-    detail: 'The receiver workspace is planned around multiple channels from a single radio, with spectrum recording, scanning, and replay.',
+    detail: 'Listen to several channels at once from an I/Q recording or a sound input. Record, scan, and replay the spectrum. USB receivers are not supported yet.',
   },
   {
     id: 'satellite', name: 'FathomSatellite', summary: 'Plan satellite passes and follow frequency shifts.',
-    detail: 'Planned tools include a pass schedule, ground tracks, and Doppler correction previews for amateur satellites.',
+    detail: 'Predict passes, see the ground track, and check how the received frequency shifts. It can follow a pass with a receiver and antenna that you lend it, and it never transmits.',
   },
 ] as const
 
