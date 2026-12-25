@@ -27,7 +27,7 @@ export type ListenerHealth = {
   /** What Copy again can reach back to. */
   recent?: { keepMinutes?: number; seconds?: number } | null
   /** One for each I/Q stream the listener reads. */
-  bands?: { address?: string; centerKhz?: number | null; overloaded?: boolean }[]
+  bands?: { address?: string; centerKhz?: number | null; sliceKhz?: number | null; sampleRate?: number | null; state?: string; shown?: boolean; overloaded?: boolean }[]
   memory?: { rssMb?: number; peakRssMb?: number } | null
   telnet?: { address?: string; clients?: number; stopped?: boolean }
 }
@@ -62,6 +62,19 @@ export function inputProblem(health: ListenerHealth | null): string | null {
   if (state === "running" && !stale) return null
   const why = health.sourceError || (state && state !== "running" ? state : stale ? `no audio for ${Math.round((age ?? 0) / 1000)} s` : "")
   return why ? `Input stopped: ${why}` : "Input stopped"
+}
+
+/** The bands to choose from for the page's picture, or none when there is only one. */
+export function bandChoices(health: ListenerHealth | null): { index: number; label: string; shown: boolean }[] {
+  const bands = health?.bands ?? []
+  if (bands.length < 2) return []
+  return bands.map((band, index) => {
+    const khz = band.centerKhz ?? band.sliceKhz
+    const where = typeof khz === "number" ? `${khz.toFixed(1)} kHz` : band.address ?? `band ${index + 1}`
+    const width = typeof band.sampleRate === "number" ? `, ${Math.round(band.sampleRate / 1000)} kHz wide` : ""
+    const why = band.state && band.state !== "running" ? ` (${band.state})` : ""
+    return { index, label: `${where}${width}${why}`, shown: band.shown === true }
+  })
 }
 
 /** The banner while a receiver behind an I/Q stream is overloaded, or null. */

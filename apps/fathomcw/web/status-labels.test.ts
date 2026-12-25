@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { receiverSummary, statusLine } from "./src/status-line.ts"
-import { inputStoppedBanner, noAudioSummary, overloadBanner } from "./src/listener-health.ts"
+import { inputStoppedBanner, bandChoices, noAudioSummary, overloadBanner } from "./src/listener-health.ts"
 import { addBookmark, bookmarkName } from "./src/bandplan.ts"
 import { fileClock, spotFileSeconds, withFileTimes } from "./src/recording-time.ts"
 import { labelWidthPx, placeStationLabels } from "./src/stations.ts"
@@ -107,4 +107,21 @@ test("station labels that would overlap stack, and the weakest is left out", () 
   // Labels far enough apart share the first row.
   const spread = [mark(1, "K1ABC", 10), mark(2, "N0CALL", 20)].map((m, i) => ({ mark: m, left: 0.2 + i * (one + 0.05) }))
   assert.deepEqual(placeStationLabels(spread, width).map((p) => p.row), [0, 0])
+})
+
+test("the page offers a band only when there are several", () => {
+  assert.deepEqual(bandChoices(null), [])
+  assert.deepEqual(bandChoices({ bands: [{ centerKhz: 7030, shown: true }] }), [])
+  const choices = bandChoices({
+    bands: [
+      { address: "rtl_tcp://127.0.0.1:1234", centerKhz: null, sliceKhz: 7030, state: "reconnecting" },
+      { address: "127.0.0.1:7312", centerKhz: 14030, sampleRate: 192000, state: "running", shown: true },
+      { address: "40 m", centerKhz: null },
+    ],
+  })
+  assert.deepEqual(
+    choices.map((band) => band.label),
+    ["7030.0 kHz (reconnecting)", "14030.0 kHz, 192 kHz wide", "40 m"],
+  )
+  assert.deepEqual(choices.map((band) => band.shown), [false, true, false])
 })

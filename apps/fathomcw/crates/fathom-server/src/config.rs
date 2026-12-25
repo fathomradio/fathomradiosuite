@@ -352,6 +352,23 @@ pub fn resolve(
             rtl_width * 1_000
         ));
     }
+    let iq_stream = crate::iq_stream::BandSpec::parse_all(if cli.iq_stream.is_empty() {
+        file.iq_stream.as_deref().unwrap_or_default()
+    } else {
+        &cli.iq_stream
+    })?;
+    for band in &iq_stream {
+        let width_khz = band.slice_khz.map_or(0.0, |(_, width)| width);
+        if matches!(band.source, crate::iq_stream::Source::Dongle(_))
+            && f64::from(rtl_rate) < width_khz * 1_000.0
+        {
+            return Err(format!(
+                "{} at {width_khz} kHz wide needs an rtl_rate of at least {}",
+                band.source,
+                width_khz * 1_000.0
+            ));
+        }
+    }
     Ok(ServeSettings {
         browser,
         http: pick_addr(cli.http, file.http.as_deref(), base.http)?,
@@ -386,11 +403,7 @@ pub fn resolve(
             .rtl_tcp
             .clone()
             .or_else(|| nonempty(file.rtl_tcp.clone())),
-        iq_stream: crate::iq_stream::BandSpec::parse_all(if cli.iq_stream.is_empty() {
-            file.iq_stream.as_deref().unwrap_or_default()
-        } else {
-            &cli.iq_stream
-        })?,
+        iq_stream,
         radio_spots: cli
             .radio_spots
             .or(file.radio_spots)
@@ -745,6 +758,7 @@ mod tests {
             "rtl_width = 12",
             "rtl_width = 200",
             "rtl_width = 96\nrtl_rate = 48000",
+            "iq_stream = [\"rtl_tcp://127.0.0.1:1234@7030/96\"]\nrtl_rate = 48000",
         ] {
             assert!(read(bad).is_err(), "{bad}");
         }

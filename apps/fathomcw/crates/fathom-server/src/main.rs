@@ -13,7 +13,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use stream_input::{band_links, bands_value, spawn_streams, BandLink, STREAM_SOURCE};
+use stream_input::{
+    band_links, bands_value, show_band, shown, spawn_streams, BandLink, STREAM_SOURCE,
+};
 
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Query, Request, State, WebSocketUpgrade};
 use axum::http::{HeaderMap, StatusCode};
@@ -124,8 +126,8 @@ struct ServeArgs {
     /// Copy a band from an I/Q stream on this computer, such as FathomSDR's:
     /// 127.0.0.1:7312 for all of it, or 127.0.0.1:7312@7030 for 24 kHz
     /// around 7030 kHz (@7030/48 for 48 kHz). tci://ADDR:PORT/RECEIVER reads
-    /// a network radio that speaks TCI. Repeat for more bands. All
-    /// their spots go to the one telnet port. Off by default.
+    /// a network radio that speaks TCI, and rtl_tcp://ADDR:PORT@7030 a
+    /// dongle, which is tuned there. Repeat for more bands. All their spots go to the one telnet port. Off by default.
     #[arg(long, value_name = "ADDR[@KHZ[/WIDTH]]")]
     iq_stream: Vec<String>,
     /// Show the spots heard with a tci:// radio on that radio's own
@@ -439,6 +441,8 @@ struct AppState {
     stall_reported: AtomicBool,
     /// Bands copied from I/Q streams. Empty for every other source.
     bands: Vec<Arc<BandLink>>,
+    /// The band the page draws, by its place in `bands`.
+    shown_band: AtomicUsize,
     /// What those bands sent to the cluster, so overlaps go out once.
     bands_sent: Mutex<SentSpots>,
     /// Spots from bands other than the first, for the next page update.
@@ -912,10 +916,11 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         running_since_ms: AtomicU64::new(0),
         stall_reported: AtomicBool::new(false),
         bands: if live_source(&args) == STREAM_SOURCE {
-            band_links(&args.iq_stream, args.radio_spots)
+            band_links(&args.iq_stream, args.radio_spots, args.rtl_rate)
         } else {
             Vec::new()
         },
+        shown_band: AtomicUsize::new(0),
         bands_sent: Mutex::new(SentSpots::default()),
         bands_shown: Mutex::new(Vec::new()),
         live_queue: Mutex::new(None),
@@ -1227,7 +1232,7 @@ fn decode_live(
         channels = update.channels.len();
         publish_live(state, update, band);
     }
-    if band.is_none_or(|band| band.first) {
+    if band.is_none_or(|band| shown(state, band)) {
         *state.iq_imbalance.lock() = if complex {
             monitor.iq_imbalance()
         } else {
@@ -1303,7 +1308,7 @@ fn publish_live(state: &AppState, mut update: fathom_core::MonitorUpdate, band: 
         band.show(&judged.publish);
     }
     send_cluster(state, &judged.publish);
-    if band.is_some_and(|band| !band.first) {
+    if band.is_some_and(|band| !shown(state, band)) {
         // The page draws one passband, so this band adds only its spots.
         let mut shown = state.bands_shown.lock();
         shown.extend(judged.spots);
@@ -2776,6 +2781,9 @@ struct ListenerBody {
     center_hz: Option<u64>,
     #[serde(rename = "pskReporter")]
     psk_reporter: Option<bool>,
+    /// The band to draw, by its place in `bands` of `/api/health`.
+    #[serde(rename = "showBand")]
+    show_band: Option<usize>,
     #[serde(rename = "pskGrid")]
     psk_grid: Option<String>,
     #[serde(rename = "pskAntenna")]
@@ -2802,6 +2810,9 @@ async fn set_listener(
     }
     if let Some(rate) = body.audio_rate {
         *state.audio_rate.lock() = Some(rate);
+    }
+    if let Some(index) = body.show_band {
+        show_band(&state, index);
     }
     let mut hf = state.rtl_hf.lock().clone();
     let mut hf_changed = false;

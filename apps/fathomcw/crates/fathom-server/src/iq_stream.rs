@@ -10,7 +10,7 @@ use std::net::SocketAddr;
 
 use fathom_stream::{find_stream, is_stream_name, streams_dir, Block, Continuity, Step};
 
-use crate::radio_iq::{RadioAddr, SCHEME};
+use crate::radio_iq::{is_private, RadioAddr, SCHEME};
 use crate::rtl::IqDecimator;
 
 /// The widest passband one decoder takes, in samples a second.
@@ -18,6 +18,9 @@ pub const MAX_BAND_RATE: u32 = 192_000;
 
 /// The narrowest and default width of a slice, in kHz.
 const SLICE_KHZ: f64 = 24.0;
+
+/// What stands before the address of a dongle.
+const DONGLE: &str = "rtl_tcp://";
 
 /// Most bands one listener decodes.
 pub const MAX_BANDS: usize = 8;
@@ -32,6 +35,9 @@ pub enum Source {
     /// A radio that speaks TCI, written as `tci://ADDRESS` or
     /// `tci://ADDRESS/RECEIVER`.
     Radio(RadioAddr),
+    /// A dongle behind `rtl_tcp`, written as `rtl_tcp://ADDRESS`. It is tuned
+    /// to the centre of its band.
+    Dongle(SocketAddr),
 }
 
 impl fmt::Display for Source {
@@ -40,6 +46,7 @@ impl fmt::Display for Source {
             Self::Stream(addr) => addr.fmt(f),
             Self::Named(name) => name.fmt(f),
             Self::Radio(radio) => radio.fmt(f),
+            Self::Dongle(addr) => write!(f, "{DONGLE}{addr}"),
         }
     }
 }
@@ -72,6 +79,16 @@ impl BandSpec {
         };
         let source = if let Some(radio) = addr.strip_prefix(SCHEME) {
             Source::Radio(RadioAddr::parse(radio).map_err(bad)?)
+        } else if let Some(dongle) = addr.strip_prefix(DONGLE) {
+            let addr: SocketAddr = dongle
+                .parse()
+                .map_err(|_| bad("use an address such as rtl_tcp://127.0.0.1:1234@7030"))?;
+            if !is_private(addr.ip()) {
+                return Err(bad(
+                    "a dongle is read on this computer or a private network only",
+                ));
+            }
+            Source::Dongle(addr)
         } else if is_stream_name(addr) && addr.chars().any(char::is_alphabetic) {
             Source::Named(addr.to_owned())
         } else {
@@ -105,6 +122,11 @@ impl BandSpec {
                 }
             })
             .transpose()?;
+        if matches!(source, Source::Dongle(_))
+            && slice_khz.is_none_or(|(khz, _)| khz * 1000.0 > f64::from(u32::MAX))
+        {
+            return Err(bad("say where to tune the dongle, as in @7030"));
+        }
         Ok(Self { source, slice_khz })
     }
 
@@ -118,6 +140,12 @@ impl BandSpec {
             let spec = Self::parse(text)?;
             if specs.contains(&spec) {
                 return Err(format!("I/Q stream {text:?} is listed twice"));
+            }
+            // rtl_tcp serves one program at a time, on one frequency.
+            if matches!(spec.source, Source::Dongle(_))
+                && specs.iter().any(|other| other.source == spec.source)
+            {
+                return Err(format!("{} can only copy one band", spec.source));
             }
             specs.push(spec);
         }
@@ -320,6 +348,22 @@ mod tests {
         ] {
             assert!(BandSpec::parse(bad).is_err(), "{bad}");
         }
+        for bad in [
+            "rtl_tcp://127.0.0.1:1234",
+            "rtl_tcp://127.0.0.1@7030",
+            "rtl_tcp://192.0.2.1:1234@7030",
+            "rtl_tcp://127.0.0.1:1234@9000000",
+        ] {
+            assert!(BandSpec::parse(bad).is_err(), "{bad}");
+        }
+        let dongle = BandSpec::parse("rtl_tcp://127.0.0.1:1234@7030/48").unwrap();
+        assert_eq!(dongle.source.to_string(), "rtl_tcp://127.0.0.1:1234");
+        assert_eq!(dongle.slice_khz, Some((7_030.0, 48.0)));
+        let one_dongle = [
+            "rtl_tcp://127.0.0.1:1234@7030".into(),
+            "rtl_tcp://127.0.0.1:1234@14030".into(),
+        ];
+        assert!(BandSpec::parse_all(&one_dongle).is_err());
         let radio = BandSpec::parse("tci://10.0.0.5:40001/1@7030/48").unwrap();
         assert_eq!(radio.source.to_string(), "tci://10.0.0.5:40001/1");
         assert_eq!(radio.slice_khz, Some((7_030.0, 48.0)));

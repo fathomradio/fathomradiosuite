@@ -110,7 +110,7 @@ import { diagnosticsText } from "./diagnostics"
 import { COPIES_MAX, DECODE_BAND_MAX_HZ, PITCH_MAX_HZ, PITCH_MIN_HZ, SNR_MAX_DB, SPOT_TTL_MAX_MIN, TRANSVERTER_MAX_KHZ, WPM_MAX, clampRit, rangeNote } from "./field-limits"
 import { NumberInput } from "./components/NumberInput"
 import { withFileTimes } from "./recording-time"
-import { inputProblem, inputStoppedBanner, noAudioSummary, overloadBanner, readListenerHealth, type ListenerHealth } from "./listener-health"
+import { bandChoices, inputProblem, inputStoppedBanner, noAudioSummary, overloadBanner, readListenerHealth, type ListenerHealth } from "./listener-health"
 import { DOUBLE_CLICK_MS, clickAction, movedTooFar } from "./click-guard"
 import { HEALTH_POLL_MS, LISTENER_RETRY_MAX_MS, STATUS_HOLD_MS, describeSource, receiverSummary, statusLine } from "./status-line"
 import { parseDialKhz } from "./dial-input"
@@ -898,6 +898,7 @@ export default function App() {
     }
   }, [listener, listenerOffline])
   const listenerInputProblem = listener && !listenerOffline ? inputProblem(listenerHealth) : null
+  const bandList = listener && !listenerOffline && !live ? bandChoices(listenerHealth) : []
   const overloaded = listener && !listenerOffline && !live ? overloadBanner(listenerHealth) : null
   // While the listener's input is stalled the live summary says so, not the last signal count.
   const liveNoAudio = listener && !listenerOffline && (serverStalled || listenerInputProblem) ? noAudioSummary(listenerHealth, serverSource) : ""
@@ -4314,6 +4315,27 @@ export default function App() {
           </>
         )}
         <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-muted">
+          {bandList.length ? (
+            <label className="flex items-center gap-1.5" title="The band the listener draws, on every page that shows it. All bands are copied all the time.">
+              Show
+              <select
+                className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
+                data-testid="shown-band"
+                value={bandList.find((band) => band.shown)?.index ?? 0}
+                onChange={(event) => {
+                  const index = Number(event.target.value)
+                  postListener({ showBand: index })
+                  setListenerHealth((health) => health && { ...health, bands: health.bands?.map((band, n) => ({ ...band, shown: n === index })) })
+                }}
+              >
+                {bandList.map((band) => (
+                  <option key={band.index} value={band.index}>
+                    {band.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <label className="flex items-center gap-1.5" title="Width of the band on screen. The mouse wheel over the waterfall zooms around the pointer; Shift+wheel pans. Zoom stops at 64 FFT bins across; a larger FFT size (Settings → Display FFT) zooms deeper.">
             Zoom
             <input

@@ -1,6 +1,7 @@
 use super::*;
 use fathom_server::iq_stream::{address_of, Band, BandSpec, Heard as Cut, Source};
 use fathom_server::radio_iq::{RadioClient, Shown};
+use fathom_server::rtl::{RtlHf, RtlTcp};
 use fathom_stream::{Block, Event, Payload, StreamClient, StreamRequest};
 use std::collections::VecDeque;
 
@@ -10,8 +11,10 @@ pub(super) const STREAM_SOURCE: &str = "I/Q stream";
 /// One band this listener copies.
 pub(super) struct BandLink {
     pub spec: BandSpec,
-    /// The first band drives the page's waterfall and the shown dial.
-    pub first: bool,
+    /// Its place in the list. The page draws one of them.
+    pub index: usize,
+    /// Samples a second asked of a dongle.
+    pub rtl_rate: u32,
     /// Each band confirms its own copies: hearing one transmission on two
     /// bands is not two copies.
     pub ledger: Mutex<CopyLedger>,
@@ -47,14 +50,68 @@ impl BandLink {
 enum Reader {
     Stream(StreamClient),
     Radio(Box<RadioClient>),
+    Dongle(Dongle),
+}
+
+/// A dongle on the centre of its band. Its samples carry no numbers, so a
+/// break shows only when the connection ends.
+struct Dongle {
+    rtl: RtlTcp,
+    /// The tuner settings it was last given.
+    hf: RtlHf,
+    center_hz: u32,
+    rate: u32,
+    sent: u64,
+}
+
+impl Dongle {
+    fn open(addr: SocketAddr, band: &BandLink, hf: RtlHf) -> Result<Self, String> {
+        let (khz, _) = band.spec.slice_khz.ok_or("the dongle has no frequency")?;
+        let center_hz = (khz * 1000.0).round() as u32;
+        let mut rtl = RtlTcp::connect(&addr.to_string(), center_hz, band.rtl_rate)?;
+        rtl.apply_hf(&hf)?;
+        Ok(Self {
+            rtl,
+            hf,
+            center_hz,
+            rate: band.rtl_rate,
+            sent: 0,
+        })
+    }
+
+    fn next_block(&mut self, state: &AppState) -> Result<Block, String> {
+        let hf = state.rtl_hf.lock().clone();
+        if hf != self.hf {
+            self.rtl.apply_hf(&hf)?;
+            self.hf = hf;
+        }
+        // A twentieth of a second.
+        let (i, q) = self.rtl.read_iq((self.rate / 20).max(1) as usize)?;
+        let start_sample = self.sent;
+        self.sent += i.len() as u64;
+        Ok(Block {
+            epoch: 0,
+            start_sample,
+            center_hz: Some(f64::from(self.center_hz)),
+            utc_ns: None,
+            gain_db: None,
+            clipped: 0,
+            discontinuity: false,
+            payload: Payload::Iq,
+            values: i.into_iter().zip(q).flat_map(|(i, q)| [i, q]).collect(),
+        })
+    }
 }
 
 impl Reader {
-    fn open(source: &Source) -> Result<Self, String> {
-        match source {
+    fn open(state: &AppState, band: &BandLink) -> Result<Self, String> {
+        match &band.spec.source {
             Source::Stream(addr) => Self::stream(*addr),
             Source::Named(name) => Self::stream(address_of(name)?),
             Source::Radio(radio) => RadioClient::connect(radio).map(Box::new).map(Self::Radio),
+            Source::Dongle(addr) => {
+                Dongle::open(*addr, band, state.rtl_hf.lock().clone()).map(Self::Dongle)
+            }
         }
     }
 
@@ -69,16 +126,18 @@ impl Reader {
         match self {
             Self::Stream(client) => client.agreement().sample_rate,
             Self::Radio(client) => client.sample_rate(),
+            Self::Dongle(dongle) => dongle.rate,
         }
     }
 
     /// The next block, or why there are no more.
-    fn next(&mut self, band: &BandLink) -> Result<Block, String> {
+    fn next(&mut self, state: &AppState, band: &BandLink) -> Result<Block, String> {
         let client = match self {
             Self::Stream(client) => client,
             Self::Radio(client) => {
                 return client.next_block(&mut |_| band.to_radio.as_ref()?.lock().pop_front());
             }
+            Self::Dongle(dongle) => return dongle.next_block(state),
         };
         loop {
             match client.next_event() {
@@ -108,14 +167,19 @@ pub(super) struct BandStatus {
 }
 
 /// `radio_spots` shows what a radio's bands hear on that radio.
-pub(super) fn band_links(specs: &[BandSpec], radio_spots: bool) -> Vec<Arc<BandLink>> {
+pub(super) fn band_links(
+    specs: &[BandSpec],
+    radio_spots: bool,
+    rtl_rate: u32,
+) -> Vec<Arc<BandLink>> {
     specs
         .iter()
         .enumerate()
         .map(|(index, spec)| {
             Arc::new(BandLink {
                 spec: spec.clone(),
-                first: index == 0,
+                index,
+                rtl_rate,
                 ledger: Mutex::new(CopyLedger::default()),
                 status: Mutex::new(BandStatus {
                     state: "reconnecting",
@@ -153,7 +217,7 @@ pub(super) fn spawn_streams(state: &Arc<AppState>) {
 
 /// Read one connection until it ends. Returns why, and whether any I/Q came.
 fn run_session(state: &AppState, band: &BandLink) -> (String, bool) {
-    let mut client = match Reader::open(&band.spec.source) {
+    let mut client = match Reader::open(state, band) {
         Ok(client) => client,
         Err(err) => return (err, false),
     };
@@ -178,7 +242,7 @@ fn run_session(state: &AppState, band: &BandLink) -> (String, bool) {
         status.queue = Some(Arc::clone(&queue));
         status.rate = Some(rate);
     }
-    if band.first {
+    if shown(state, band) {
         *state.live_queue.lock() = Some(Arc::clone(&queue));
     }
     let mut streamed = false;
@@ -200,7 +264,7 @@ fn run_session(state: &AppState, band: &BandLink) -> (String, bool) {
             }
         });
         let error = loop {
-            match client.next(band) {
+            match client.next(state, band) {
                 Ok(block) => {
                     streamed = true;
                     if block.clipped > 0 {
@@ -238,7 +302,7 @@ fn hear(state: &AppState, band: &BandLink, queue: &LiveQueue, heard: Cut) {
                 &i,
                 &q,
             );
-            if band.first {
+            if shown(state, band) {
                 *state.dial_khz.lock() = center_khz;
             }
             {
@@ -275,6 +339,30 @@ fn hear(state: &AppState, band: &BandLink, queue: &LiveQueue, heard: Cut) {
         }
         Cut::Stale => {}
     }
+}
+
+/// Whether the page draws this band.
+pub(super) fn shown(state: &AppState, band: &BandLink) -> bool {
+    state.shown_band.load(Ordering::Relaxed) == band.index
+}
+
+/// Draw this band on the page from now on. It changes nothing that is copied
+/// or sent. False when there is no such band.
+pub(super) fn show_band(state: &AppState, index: usize) -> bool {
+    let Some(band) = state.bands.get(index) else {
+        return false;
+    };
+    state.shown_band.store(index, Ordering::Relaxed);
+    let (queue, center) = {
+        let status = band.status.lock();
+        (status.queue.clone(), status.center_khz)
+    };
+    *state.live_queue.lock() = queue;
+    if let Some(khz) = center {
+        *state.dial_khz.lock() = khz;
+    }
+    *state.iq_imbalance.lock() = None;
+    true
 }
 
 /// Decoder threads for each of `bands` when `asked` are wanted in all. Each
@@ -327,6 +415,7 @@ pub(super) fn bands_value(state: &AppState) -> Value {
             json!({
                 "address": band.spec.source.to_string(),
                 "sliceKhz": band.spec.slice_khz.map(|(center, _)| center),
+                "shown": shown(state, band),
                 "state": if status.state == "running" && quiet { "stalled" } else { status.state },
                 "error": status.error,
                 "centerKhz": status.center_khz,

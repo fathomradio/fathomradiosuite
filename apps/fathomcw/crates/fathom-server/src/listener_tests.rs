@@ -298,7 +298,9 @@ fn test_state_with(
         bands: band_links(
             &fathom_server::iq_stream::BandSpec::parse_all(bands).unwrap(),
             true,
+            240_000,
         ),
+        shown_band: AtomicUsize::new(0),
         bands_sent: Mutex::new(SentSpots::default()),
         bands_shown: Mutex::new(Vec::new()),
         live_queue: Mutex::new(None),
@@ -1209,6 +1211,112 @@ async fn several_bands_share_one_spot_list() {
         .lock()
         .iter()
         .any(|spot| spot.callsign == "K1ABC" && spot.frequency_khz > 21_000.0));
+}
+
+/// Two dongles, each on its own band. Each is tuned to it, both feed the one
+/// spot list, a new gain reaches both, and the page draws the band asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_dongles_copy_two_bands() {
+    use std::io::{Read, Write};
+    const RATE: u32 = 240_000;
+    let dongle = |call: &'static str, offset_hz: f32| {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let commands = Arc::new(Mutex::new(Vec::<(u8, u32)>::new()));
+        let seen = Arc::clone(&commands);
+        std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            sock.write_all(b"RTL0\0\0\0\0\0\0\0\0").unwrap();
+            let mut from = sock.try_clone().unwrap();
+            std::thread::spawn(move || {
+                let mut packet = [0_u8; 5];
+                while from.read_exact(&mut packet).is_ok() {
+                    let value = u32::from_be_bytes(packet[1..].try_into().unwrap());
+                    seen.lock().push((packet[0], value));
+                }
+            });
+            let text = format!("CQ TEST {call} {call} TEST ").repeat(4);
+            let station = Station::new(text.trim(), offset_hz, 28.0, 15.0);
+            let (i, q) = fathom_core::render_iq(&[station], RATE, 16.0, 0.02, 3);
+            let byte = |v: f32| (v * 127.5 + 127.5).round().clamp(0.0, 255.0) as u8;
+            let bytes: Vec<u8> = i
+                .iter()
+                .zip(&q)
+                .flat_map(|(i, q)| [byte(i * 0.5), byte(q * 0.5)])
+                .collect();
+            // As fast as a dongle, so that no audio is dropped, then silence.
+            let quiet = vec![127_u8; RATE as usize / 5];
+            for part in bytes
+                .chunks(RATE as usize / 5)
+                .chain(std::iter::repeat_n(&quiet[..], 1_200))
+            {
+                if sock.write_all(part).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        (addr, commands)
+    };
+    let (forty, forty_told) = dongle("K1ABC", 2_000.0);
+    let (twenty, twenty_told) = dongle("W1AMXY", -3_500.0);
+    let state = test_state_with(
+        false,
+        None,
+        &[
+            format!("rtl_tcp://{forty}@7030"),
+            format!("rtl_tcp://{twenty}@14030/48"),
+        ],
+    );
+    spawn_streams(&state);
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        for _ in 0..1_200 {
+            if done() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("{what}: {}", bands_value(&state));
+    };
+    let heard = |call: &str, khz: &str| {
+        let history = state.spot_history.lock();
+        let found = history
+            .lines()
+            .iter()
+            .any(|line| line.contains(call) && line.contains(khz));
+        found
+    };
+    wait("both bands", &|| {
+        heard("K1ABC", "7032.0") && heard("W1AMXY", "14026.5")
+    });
+    let last = |told: &Mutex<Vec<(u8, u32)>>, command: u8| {
+        let told = told.lock();
+        let found = told.iter().rev().find(|(c, _)| *c == command);
+        found.map(|(_, value)| *value)
+    };
+    assert_eq!(last(&forty_told, 1), Some(7_030_000));
+    assert_eq!(last(&twenty_told, 1), Some(14_030_000));
+    state.rtl_hf.lock().gain_db = Some(20.0);
+    wait("the gain", &|| {
+        [&forty_told, &twenty_told]
+            .iter()
+            .all(|told| last(told, 4) == Some(200))
+    });
+
+    let drawn = |khz: f64| {
+        let shown = state.analysis.lock().clone().unwrap_or_default();
+        shown["update"]["dialKhz"] == khz
+    };
+    wait("the first band on the page", &|| drawn(7_030.0));
+    assert!(show_band(&state, 1));
+    assert!(!show_band(&state, 2));
+    wait("the other band on the page", &|| drawn(14_030.0));
+    assert_eq!(*state.dial_khz.lock(), 14_030.0);
+    let bands = bands_value(&state);
+    assert_eq!(bands[0]["shown"], false);
+    assert_eq!(bands[1]["shown"], true);
+    // Both go on copying.
+    assert_eq!(bands[0]["state"], "running");
 }
 
 #[test]

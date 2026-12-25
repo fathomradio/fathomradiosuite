@@ -268,11 +268,11 @@ fathom serve --iq-stream 127.0.0.1:7312@7030 --iq-stream 127.0.0.1:7312@10110/48
 - `ADDRESS` copies the whole stream, up to 192 kHz around its centre, and follows the centre when the receiver retunes.
 - `ADDRESS@KHZ` copies 24 kHz around that frequency, and `ADDRESS@KHZ/WIDTH` a width from 24 to 192 kHz. The slice stays where it is when the receiver retunes, and waits while the receiver is out of reach.
 
-Give `--iq-stream` up to eight times to skim several bands, from separate receivers or from slices of one. Each band has its own decoder and confirms its own copies. All their spots go to the one telnet port, each on its own frequency. Where bands overlap, a station is sent once. The page's waterfall shows the first band and lists spots from all of them. `--decode-workers` is shared between the bands.
+Give `--iq-stream` up to eight times to skim several bands, from separate receivers or from slices of one. Each band has its own decoder and confirms its own copies. All their spots go to the one telnet port, each on its own frequency. Where bands overlap, a station is sent once. The page's waterfall shows the first band and lists spots from all of them. Choose another under **Show** above the waterfall; the choice holds for every page of this listener until it restarts, and all bands are still copied. `--decode-workers` is shared between the bands.
 
 In the config file, use `iq_stream = ["127.0.0.1:7312@7030"]`. If a source goes away, its band reconnects on its own with the same backoff as CAT. `/api/health` lists each band under `bands`, with its state, frequency, spots and decoding cost.
 
-While a receiver says that it is overloaded, the page shows a warning with the frequency, up to 5 seconds longer. A radio read over `tci://` does not tell.
+While a receiver says that it is overloaded, the page shows a warning with the frequency, up to 5 seconds longer. A radio read over `tci://` and a dongle do not tell.
 
 Streams are read from this computer only. FathomCW says once what it wants to receive and then only listens: it cannot tune or key the other program's radio.
 
@@ -288,7 +288,15 @@ fathom serve --iq-stream tci://127.0.0.1:40001/0@7030 --iq-stream tci://127.0.0.
 - `--radio-spots` (or `radio_spots = true`) shows confirmed spots on the radio's own display. It is off by default.
 - TCI can also tune and transmit. FathomCW sends only the I/Q sample rate, the start of the I/Q, and spots.
 
-**Waterfall lines for another program.** `--spectrum-udp 127.0.0.1:7340` (or `spectrum_udp = "127.0.0.1:7340"`) sends each line of the listener's waterfall as one UDP datagram. The address has to be on this computer or a private network, because the datagrams are not encrypted. It is off by default, and nothing is read back. With several bands it carries the first one, which is the one the page draws. All numbers are little-endian:
+Several dongles can feed one listener, each on its own band. Start `rtl_tcp` once for each, with its own `-d` and `-p`, and name them with `rtl_tcp://`:
+
+```bash
+fathom serve --iq-stream rtl_tcp://127.0.0.1:1234@7030 --iq-stream rtl_tcp://127.0.0.1:1235@14030/96
+```
+
+Each dongle is tuned to the frequency after `@` and copies one band. `--rtl-rate`, `--rtl-gain`, `--rtl-agc`, `--rtl-direct` and `--rtl-ppm` hold for all of them. The dongle must be on this computer or a private network. For a second radio on a sound card, run a second listener with its own ports.
+
+**Waterfall lines for another program.** `--spectrum-udp 127.0.0.1:7340` (or `spectrum_udp = "127.0.0.1:7340"`) sends each line of the listener's waterfall as one UDP datagram. The address has to be on this computer or a private network, because the datagrams are not encrypted. It is off by default, and nothing is read back. With several bands it carries the one the page draws. All numbers are little-endian:
 
 | Bytes | Type | What |
 | --- | --- | --- |
