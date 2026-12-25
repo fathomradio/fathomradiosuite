@@ -26,8 +26,8 @@ pub(crate) const ORDER_LIFE: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(1);
 const LOWEST_HZ: u64 = 10_000;
 const HIGHEST_HZ: u64 = 250_000_000_000;
-const MODES: [&str; 10] = [
-    "USB", "LSB", "CW", "CWR", "AM", "FM", "PKTUSB", "PKTLSB", "RTTY", "RTTYR",
+const MODES: [&str; 11] = [
+    "USB", "LSB", "CW", "CWR", "AM", "FM", "PKTUSB", "PKTLSB", "RTTY", "RTTYR", "DATA",
 ];
 
 /// Set the dial, and the mode when one is given.

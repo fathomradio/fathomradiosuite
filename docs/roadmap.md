@@ -24,13 +24,13 @@ The seven checklists have 246 rows:
 | Checklist | Done | Built, waits for a check | To build | Waits for something | Decided against |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [Map](map-coverage.md) | 11 | 5 | 8 | 6 | 0 |
-| [Station](station-coverage.md) | 1 | 17 | 19 | 14 | 0 |
+| [Station](station-coverage.md) | 1 | 20 | 16 | 14 | 0 |
 | [Logger](https://github.com/fathomradio/fathomlogger/blob/main/docs/operating-coverage.md) | 21 | 46 | 0 | 1 | 1 |
 | [Digital](https://github.com/fathomradio/fathomdigital/blob/main/docs/operating-coverage.md) | 2 | 33 | 10 | 9 | 2 |
-| [CW](https://github.com/fathomradio/fathomcw/blob/main/docs/operating-coverage.md) | 1 | 2 | 2 | 0 | 0 |
+| [CW](https://github.com/fathomradio/fathomcw/blob/main/docs/operating-coverage.md) | 1 | 3 | 1 | 0 | 0 |
 | [SDR](https://github.com/fathomradio/fathomsdr/blob/main/docs/operating-coverage.md) | 0 | 6 | 1 | 6 | 0 |
 | [Satellite](https://github.com/fathomradio/fathomsatellite/blob/main/docs/operating-coverage.md) | 15 | 7 | 0 | 0 | 0 |
-| **All** | **51** | **116** | **40** | **36** | **3** |
+| **All** | **51** | **120** | **36** | **36** | **3** |
 
 Each checklist starts with the rows of each state and what they need.
 

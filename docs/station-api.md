@@ -567,6 +567,21 @@ The **Radio** part of the [station panel](#station-panel) turns the dial while a
 
 It follows the rules of the kept frequencies: it is refused while an app holds the transmitter or another radio needs the band, it ends a scan, and it pauses a dial that follows another radio.
 
+### Settings for each radio
+
+These options belong to one radio. Save them with the rest in a [setup](#saved-setups), so each radio keeps its own.
+
+| Option | What it does |
+| --- | --- |
+| `--data-mode PKTUSB,80=PKTLSB` | What `DATA` means on this radio, and on the bands that need another mode. `PKTUSB` unless set. The mode can also be `PKTLSB`, `USB`, `LSB`, `RTTY` or `RTTYR` |
+| `--baud 19200`, `--civ-address 94` | The speed of the port, and the address of an Icom radio |
+| `--line stop=2,handshake=None,rts=OFF,dtr=OFF` | The serial port: `data`, `stop`, `parity`, `handshake`, `rts` and `dtr`. What is not named stays as Hamlib has it |
+| `--key-by RTS` | How the radio is keyed: `CAT`, `RTS` or `DTR`, or `RTS:/dev/ttyUSB1` for a port of its own. Hamlib's way for the model unless set |
+
+The panel and the apps can ask for the mode `DATA`. The station then sends the radio its own mode and reports that one.
+
+`--line` and `--key-by` need `--manage-rigctld`, because the program that opens the port sets it up. A line that keys the radio cannot have other work on the same port. `--key-by` does not allow transmitting: that still needs `--arm-tx`. There is no VOX: a radio that keys itself on sound cannot be stopped by the station.
+
 ## More of the radio
 
 For a radio connected through `rigctld`, the [station panel](#station-panel) also shows:

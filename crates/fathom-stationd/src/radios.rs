@@ -322,7 +322,7 @@ const BANDS: [(u64, u64); 23] = [
 ];
 
 /// Which band this is in. None for a dial that is unknown or in none.
-fn band(hz: u64) -> Option<usize> {
+pub(crate) fn band(hz: u64) -> Option<usize> {
     BANDS
         .iter()
         .position(|(low, high)| (low * 1000..=high * 1000).contains(&hz))

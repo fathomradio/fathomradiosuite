@@ -495,7 +495,7 @@ let shownDial = "";
 const BANDS = [["160 m", 1800, 2000], ["80 m", 3500, 4000], ["60 m", 5250, 5450], ["40 m", 7000, 7300], ["30 m", 10100, 10150], ["20 m", 14000, 14350], ["17 m", 18068, 18168], ["15 m", 21000, 21450], ["12 m", 24890, 24990], ["10 m", 28000, 29700], ["6 m", 50000, 54000], ["2 m", 144000, 148000], ["70 cm", 420000, 450000], ["23 cm", 1240000, 1300000]];
 /** Where the radio last was on each band while this page was open. */
 const lastOn = {};
-const MODES = ["LSB", "USB", "CW", "CWR", "AM", "FM", "WFM", "RTTY", "RTTYR", "PKTLSB", "PKTUSB"];
+const MODES = ["LSB", "USB", "CW", "CWR", "AM", "FM", "WFM", "RTTY", "RTTYR", "PKTLSB", "PKTUSB", "DATA"];
 const bandOf = (hz) => BANDS.find(([, low, high]) => hz >= low * 1000 && hz <= high * 1000)?.[0] ?? "";
 const option = (value, text) => Object.assign(document.createElement("option"), { value, textContent: text });
 $("tune-band").append(option("", "Outside them"), ...BANDS.map(([name]) => option(name, name)));

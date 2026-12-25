@@ -21,6 +21,7 @@ mod arbiter;
 pub mod clock;
 pub mod correct;
 mod datagrams;
+pub mod datamode;
 pub mod extras;
 mod follow;
 mod forward;
@@ -122,6 +123,8 @@ pub struct Config {
     pub streams: Option<std::path::PathBuf>,
     /// The radio's antenna sockets that the panel can choose from.
     pub antennas: Vec<extras::Socket>,
+    /// What `DATA` means on this radio.
+    pub data_mode: datamode::DataMode,
 }
 
 /// Where the station's clock reference comes from.
@@ -178,6 +181,7 @@ impl Default for Config {
             memories: None,
             streams: None,
             antennas: Vec::new(),
+            data_mode: datamode::DataMode::default(),
         }
     }
 }

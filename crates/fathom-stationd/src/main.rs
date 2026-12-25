@@ -368,6 +368,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     let mut bridge = None;
     let mut baud = None;
     let mut civ_address = None;
+    let mut line = None;
+    let mut key_by = None;
     let mut manage = false;
     let mut model = None;
     let mut device = None;
@@ -424,6 +426,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                         .map_err(|_| "bad CI-V address")?,
                 )
             }
+            "--line" => line = Some(line_settings(&value(&args, &mut index, arg)?)?),
+            "--key-by" => key_by = Some(key_by_line(&value(&args, &mut index, arg)?)?),
+            "--data-mode" => config.data_mode = value(&args, &mut index, arg)?.parse()?,
             "--listen" => config.listen = parse_addr(&value(&args, &mut index, "--listen")?)?,
             "--rigctld" => {
                 rigctld = Some(parse_addr(&value(&args, &mut index, "--rigctld")?)?);
@@ -627,6 +632,12 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             _ => return Err("--gps-grid needs --gps".into()),
         }
     }
+    if !manage && (line.is_some() || key_by.is_some()) {
+        return Err(
+            "--line and --key-by need --manage-rigctld: the program that opens the port sets it up"
+                .into(),
+        );
+    }
     if let Some(profile) = native {
         if manage || rigctld.is_some() || cat.is_some() || model.is_some() || !config.passive_rx {
             return Err(
@@ -651,7 +662,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
         config.native = Some(opts);
         return Ok(Some(config));
     }
-    if bridge.is_some() || baud.is_some() || civ_address.is_some() {
+    if bridge.is_some() || (!manage && (baud.is_some() || civ_address.is_some())) {
         return Err("native CAT options require --native".into());
     }
     if manage && rigctld.is_some() {
@@ -669,14 +680,33 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     }
     if manage {
         config.manage_rigctld = true;
+        let (ptt_type, ptt_device) = key_by.unwrap_or_default();
+        let device = device.unwrap_or_default();
+        let line: Vec<(&str, String)> = line.unwrap_or_default();
+        no_line_twice(
+            &line,
+            &ptt_type,
+            ptt_device.is_empty() || ptt_device == device,
+        )?;
+        let rigctld = RigctldConfig {
+            model: model.unwrap_or(1),
+            device,
+            baud: baud.unwrap_or(0),
+            civaddr: civ_address.map_or_else(String::new, |a| format!("0x{a:02X}")),
+            ptt_type,
+            ptt_device,
+            extra: line
+                .iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect::<Vec<_>>()
+                .join(","),
+            port: rigctld_port.unwrap_or(RigctldConfig::default().port),
+            ..RigctldConfig::default()
+        };
+        rigctld.args()?;
         config.rig = RigOptions {
             passive_rx: config.passive_rx,
-            backend: Backend::ManagedRigctld(RigctldConfig {
-                model: model.unwrap_or(1),
-                device: device.unwrap_or_default(),
-                port: rigctld_port.unwrap_or(RigctldConfig::default().port),
-                ..RigctldConfig::default()
-            }),
+            backend: Backend::ManagedRigctld(rigctld),
         };
     } else if let Some(addr) = rigctld {
         config.rig = RigOptions {
@@ -685,6 +715,77 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
         };
     }
     Ok(Some(config))
+}
+
+/// What `--line` can set, by Hamlib's names, with the values it knows.
+const LINE: [(&str, &str, &[&str]); 6] = [
+    ("data", "data_bits", &["5", "6", "7", "8"]),
+    ("stop", "stop_bits", &["1", "2"]),
+    (
+        "parity",
+        "serial_parity",
+        &["None", "Odd", "Even", "Mark", "Space"],
+    ),
+    (
+        "handshake",
+        "serial_handshake",
+        &["None", "XONXOFF", "Hardware"],
+    ),
+    ("rts", "rts_state", &["ON", "OFF"]),
+    ("dtr", "dtr_state", &["ON", "OFF"]),
+];
+
+/// `stop=2,handshake=None,rts=OFF` as Hamlib's settings.
+fn line_settings(text: &str) -> Result<Vec<(&'static str, String)>, String> {
+    let mut all: Vec<(&'static str, String)> = Vec::new();
+    for item in text.split(',') {
+        let (name, wanted) = item.split_once('=').unwrap_or((item, ""));
+        let Some((_, setting, values)) = LINE.iter().find(|(known, ..)| *known == name.trim())
+        else {
+            let known: Vec<_> = LINE.iter().map(|(known, ..)| *known).collect();
+            return Err(format!("--line sets {}", known.join(", ")));
+        };
+        let value = values
+            .iter()
+            .find(|v| v.eq_ignore_ascii_case(wanted.trim()))
+            .ok_or_else(|| format!("{name} is one of {}", values.join(", ")))?;
+        if all.iter().any(|(there, _)| there == setting) {
+            return Err(format!("{name} is there twice"));
+        }
+        all.push((setting, (*value).to_string()));
+    }
+    Ok(all)
+}
+
+/// `CAT`, `RTS` or `DTR`, the last two also with a port of their own:
+/// `RTS:/dev/ttyUSB1`.
+fn key_by_line(text: &str) -> Result<(String, String), String> {
+    let (how, port) = text.split_once(':').unwrap_or((text, ""));
+    let how = how.trim().to_ascii_uppercase();
+    match (how.as_str(), port.trim()) {
+        ("CAT", "") => Ok(("RIG".into(), String::new())),
+        ("RTS" | "DTR", port) => Ok((how, port.into())),
+        _ => Err("--key-by is CAT, RTS, DTR, RTS:PORT or DTR:PORT".into()),
+    }
+}
+
+/// A line that keys must have no other work on the same port.
+fn no_line_twice(line: &[(&str, String)], key_by: &str, same_port: bool) -> Result<(), String> {
+    let has = |name: &str, value: Option<&str>| {
+        line.iter()
+            .any(|(n, v)| *n == name && value.is_none_or(|value| v == value))
+    };
+    let clash = match key_by {
+        "RTS" => has("rts_state", None) || has("serial_handshake", Some("Hardware")),
+        "DTR" => has("dtr_state", None),
+        _ => false,
+    };
+    if clash && same_port {
+        return Err(format!(
+            "{key_by} keys the radio, so --line cannot use it on the same port"
+        ));
+    }
+    Ok(())
 }
 
 fn set_clock(config: &mut Config, clock: ClockConfig) -> Result<(), String> {
@@ -781,9 +882,17 @@ PTT is not sent, and the rigctl t command is not sent.
   --list-native        List experimental FathomRig profiles
   --native PROFILE     Native receive-only CAT, incompatible with --arm-tx
   --device PATH        Serial device for native CAT or managed rigctld
-  --baud N             Required with --native --device (8N1)
+  --baud N             Speed of the serial port. Required with --native --device
   --cat-bridge ADDR    Local TCP bridge instead of serial for native CAT
-  --civ-address HEX    IC-7300 device address, default 94
+  --civ-address HEX    Address of an Icom radio, such as 94
+  --line SETTINGS      The serial port of --manage-rigctld, for example
+                       stop=2,handshake=None,rts=OFF,dtr=OFF. Also data= and
+                       parity=. What is not named stays as Hamlib has it
+  --key-by HOW         How --manage-rigctld keys the radio: CAT, RTS or DTR,
+                       or RTS:PORT or DTR:PORT for a port of its own. Default
+                       is Hamlib's for the model. Keys only with --arm-tx
+  --data-mode MODE     What DATA means on this radio. Default PKTUSB. Bands can
+                       have their own: PKTUSB,80=PKTLSB,40=PKTLSB
   --arm-tx             Allow PTT. Default is passive receive
   --gps DEVICE[,BAUD]  Report clock offset from GPS NMEA time. Baud 9600 by
                        default. Only time and fix are read, never position
@@ -915,6 +1024,41 @@ mod tests {
             managed.rig.backend,
             Backend::ManagedRigctld(RigctldConfig { port: 4534, .. })
         ));
+    }
+
+    #[test]
+    fn a_radio_has_its_own_port_settings_and_key() {
+        let rigctld = |text: &str| match args(&format!("--manage-rigctld {text}"))?.rig.backend {
+            Backend::ManagedRigctld(rigctld) => Ok::<_, String>(rigctld.args().unwrap().join(" ")),
+            _ => unreachable!(),
+        };
+        assert_eq!(
+            rigctld("--model 3073 --device /dev/x --baud 19200 --civ-address 94 --line stop=2,handshake=none,rts=off --key-by dtr").unwrap(),
+            "-m 3073 -r /dev/x -s 19200 -c 0x94 -P DTR -T 127.0.0.1 -t 4532 --set-conf=stop_bits=2,serial_handshake=None,rts_state=OFF"
+        );
+        assert!(
+            rigctld("--device /dev/x --key-by RTS:/dev/y --line handshake=hardware")
+                .unwrap()
+                .contains("-P RTS -p /dev/y")
+        );
+        assert!(!rigctld("").unwrap().contains("-P"));
+        for bad in [
+            "--line stop",
+            "--line speed=9600",
+            "--line stop=1,stop=2",
+            "--line rts=off,ptt_type=RTS",
+            "--key-by VOX",
+            "--key-by CAT:/dev/y",
+            "--key-by RTS --line handshake=hardware",
+            "--key-by RTS --line rts=off",
+            "--device /dev/x --key-by DTR:/dev/x --line dtr=on",
+            "--data-mode CW",
+        ] {
+            assert!(rigctld(bad).is_err(), "{bad}");
+        }
+        assert!(args("--key-by RTS").is_err() && args("--line stop=2").is_err());
+        // Choosing how to key does not allow it.
+        assert!(args("--manage-rigctld --key-by RTS").unwrap().passive_rx);
     }
 
     #[test]

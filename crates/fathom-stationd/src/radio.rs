@@ -16,6 +16,7 @@ use fathom_rig::{
     open as open_rig, qsy_radio, Backend, DynamicHamlib, Kenwood, Link, QsyRadio, XmlRpcCat,
 };
 
+use crate::datamode::DataMode;
 use crate::extras::Extras;
 use crate::second::Second;
 use crate::uplink::Uplink;
@@ -30,6 +31,7 @@ pub struct Radio {
     uplink: Uplink,
     second: Second,
     extras: Extras,
+    data_mode: DataMode,
 }
 
 enum Kind {
@@ -63,6 +65,7 @@ impl Radio {
         radio.uplink = Uplink::new(&config.uplink_vfo);
         radio.second = Second::new(&config.second_vfo);
         radio.extras = Extras::new(config.antennas.clone());
+        radio.data_mode = config.data_mode.clone();
         Ok(radio)
     }
 
@@ -125,6 +128,7 @@ impl Radio {
             uplink: Uplink::default(),
             second: Second::default(),
             extras: Extras::default(),
+            data_mode: DataMode::default(),
         }
     }
 
@@ -141,6 +145,7 @@ impl Radio {
             uplink: Uplink::default(),
             second: Second::default(),
             extras: Extras::default(),
+            data_mode: DataMode::default(),
         }
     }
 
@@ -221,6 +226,8 @@ impl Radio {
         passband_hz: Option<i32>,
     ) -> Result<RigSnapshot, String> {
         check_freq(freq_hz)?;
+        let meant = mode.map(|mode| self.data_mode.of(freq_hz, mode).to_string());
+        let mode = meant.as_deref();
         if let Some(mode) = mode {
             check_mode(mode)?;
         }
@@ -310,6 +317,8 @@ impl Radio {
         settle: Duration,
     ) -> Result<RigSnapshot, String> {
         check_freq(freq_hz)?;
+        let meant = mode.map(|mode| self.data_mode.of(freq_hz, mode).to_string());
+        let mode = meant.as_deref();
         if let Some(mode) = mode {
             check_mode(mode)?;
         }
@@ -810,6 +819,21 @@ mod tests {
             addr: "127.0.0.1:4532".parse().unwrap(),
         };
         assert!(Radio::open(&cfg).is_err());
+    }
+
+    #[test]
+    fn data_is_sent_to_the_radio_as_its_own_mode() {
+        let fake = FakeRigctld::start();
+        let mut config = config(fake.addr());
+        config.data_mode = "PKTUSB,80=PKTLSB".parse().unwrap();
+        let mut radio = Radio::open(&config).unwrap();
+        let snap = radio.set_dial(3_580_000, Some("DATA"), None).unwrap();
+        assert_eq!(snap.mode, "PKTLSB");
+        radio.qsy(14_070_000, Some("DATA"), Duration::ZERO).unwrap();
+        let commands = fake.state().commands.clone();
+        let modes: Vec<_> = commands.iter().filter(|c| c.starts_with('M')).collect();
+        assert_eq!(modes[0], "M PKTLSB 0");
+        assert!(modes[1..].iter().all(|m| *m == "M PKTUSB 0") && modes.len() > 1);
     }
 
     #[test]

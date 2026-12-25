@@ -13,8 +13,8 @@ Sorted on 2026-12-24. The rows below have the details.
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | F050 | 1 |
-| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F009, F011, F040 | 17 |
-| To build | F002, F005, F012, F004, F006, F007, F048, F008, F013, F014, F016, F021, F022, F026, F039, F031, F032, F036, F044 | 19 |
+| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F009, F011, F040, F021, F026, F039 | 20 |
+| To build | F002, F005, F012, F004, F006, F007, F048, F008, F013, F014, F016, F022, F031, F032, F036, F044 | 16 |
 | Waits for a document, data, a license or a decision | F001, F042, F015, F017, F027, F033, F034, F018, F019, F024, F025, F038, F041, F043 | 14 |
 
 **Built**
@@ -29,7 +29,7 @@ Sorted on 2026-12-24. The rows below have the details.
 - F013: a manual for FathomModem.
 - F014: separate ports for named instances.
 - F016: finding a screen from FathomLogger.
-- F021, F022, F026, F039: settings for each radio: data sideband by band, connection details, data mode and keying method.
+- F022: the password that Hamlib 4.5 and newer can ask for, and the connection settings on the station panel in place of options.
 - F031: time from broadcast signals.
 - F032, F036: choosing named streams in each app, and sound towards a network radio under the transmit lease.
 - F044: an output for alerts, and spoken alerts in the other apps.
@@ -73,12 +73,12 @@ Sorted on 2026-12-24. The rows below have the details.
 ## Station, radio and motion
 
 - [ ] **F020** Manage named primary and linked secondary VFOs across multiple radios. Add, reorder, remove, connect and show status while keeping polling independent of redraws. Progress: up to eight named radios, each with its own station; order, remove, status, a dial that follows another radio, and starting and stopping one from the panel, tested with simulated radios. A [second dial](station-api.md#the-second-dial) of one radio is read, set and swapped. Open: real radios.
-- [ ] **F021** Tune by digit, wheel, keyboard or direct entry and choose bands, frequency, mode, data sideband, offsets and forced VFO addressing. Preserve settings per radio. Progress: the panel keeps named frequencies, tunes to them and steps through them, and sets the clarifier and the antenna of a radio through `rigctld` ([more of the radio](station-api.md#more-of-the-radio)); and tunes by digit, wheel, arrow keys, direct entry, band and mode; tested with simulated radios. Open: data sideband by band, and settings per radio.
-- [ ] **F022** Support rigctld, XML-RPC, serial CI-V and text CAT plus network radio control. Expose host, credentials, address, baud, explicit line settings and stable serial device identity.
+- [ ] **F021** Tune by digit, wheel, keyboard or direct entry and choose bands, frequency, mode, data sideband, offsets and forced VFO addressing. Preserve settings per radio. Progress: the panel keeps named frequencies, tunes to them and steps through them, and sets the clarifier and the antenna of a radio through `rigctld` ([more of the radio](station-api.md#more-of-the-radio)); and tunes by digit, wheel, arrow keys, direct entry, band and mode; tested with simulated radios. `DATA` is each radio's own mode for digital signals, by band. The settings are saved for each radio. Open: real radios.
+- [ ] **F022** Support rigctld, XML-RPC, serial CI-V and text CAT plus network radio control. Expose host, credentials, address, baud, explicit line settings and stable serial device identity. Progress: `rigctld`, XML-RPC, Kenwood text CAT and four native CI-V and text CAT profiles for receiving; speed, CI-V address, data and stop bits, parity, handshake and the RTS and DTR lines of a managed `rigctld`. A port can be named by `/dev/serial/by-id`. Open: a password for `rigctld`, these settings on the panel, and real radios.
 - [ ] **F023** Handle dual-band main and sub receivers, band conflicts and safe restoration. Prevent swaps during transmit and restore the previous selection after a supervised operation. Progress: [the second dial](station-api.md#the-second-dial) is read, set and swapped, never during transmit, and the first VFO is selected again or the station does not key; tested with a simulated rigctld. Open: bands that a radio does not allow on both receivers beyond its own refusal, real dual-band radios.
 - [ ] **F024** Request radio spectrum over CI-V or LAN with supported widths, rate checks and specific configuration guidance. Treat missing scope as recoverable.
 - [ ] **F025** Route the IC-9700 12 kHz IF over USB or LAN as a named input. Maintain 10 kHz or 48 kHz processing as appropriate and restore audio on disable, disconnect or exit.
-- [ ] **F026** Enforce one supervised keying lease, checking radio capabilities, hardware line conflicts and data-mode preferences. Require independent release on timeout, panic, signal and link loss. Progress: several radios on one computer take turns, or transmit together on separate bands with nothing shared when the operator allows it for both; a station lost while transmitting blocks the others. Two stations cannot use one port. Tested with simulated radios. Open: data-mode preferences, hardware interlocks and real radios.
+- [ ] **F026** Enforce one supervised keying lease, checking radio capabilities, hardware line conflicts and data-mode preferences. Require independent release on timeout, panic, signal and link loss. Progress: several radios on one computer take turns, or transmit together on separate bands with nothing shared when the operator allows it for both; a station lost while transmitting blocks the others. Two stations cannot use one port. Tested with simulated radios. The mode for digital signals and the line that keys are settings of each radio, and a line with other work cannot key. Hardware interlocks are in [#14](https://github.com/fathomradio/fathom/issues/14). Open: real radios.
 - [ ] **F027** Support GS-232A/B, Easycomm II and SPID Rot2Prog serial framing, rotctld and UDP position feedback. Configure transport and azimuth and elevation limits before connecting. GS-232 and SPID wait for a published description.
 - [ ] **F028** Aim from a roster, map or satellite track. Show measured and commanded angles, enforce mechanical limits and provide immediate operator stop. Progress: a pointing request from a map or roster is shown on the station panel with the angle now and the angle to turn to. The operator turns it once within the limits and can stop it. A satellite is followed under a lease. Open: a real rotator (#7).
 - [ ] **F029** Read serial GPS position and UTC offline. Distinguish no data, no fix and a valid fix. Show coordinates, locator, altitude, clock error and receiver status. Progress: the station reads a serial receiver without a network, reports the clock error, the satellites and what is missing, and gives the locator to apps when the operator turns that on (API 1.18). Apps, other devices and reports never get the coordinates. The station panel shows coordinates and altitude after a press of **Show position**. Open: a real receiver (#7).
@@ -97,7 +97,7 @@ Sorted on 2026-12-24. The rows below have the details.
 ## Supervised transmit hardware
 
 - [ ] **F038** Provide a separate station-owned output adapter for PlutoSDR and Pluto+ over USB or network. Require explicit gain, frequency and output review, supervised lease, watchdog and independent stop. Keep SDR receive-only.
-- [ ] **F039** Support CAT, VOX, DTR, RTS and no-key selections where appropriate. Prevent conflicting control lines, restore prior VFO choices and release on cancellation or shutdown.
+- [ ] **F039** Support CAT, VOX, DTR, RTS and no-key selections where appropriate. Prevent conflicting control lines, restore prior VFO choices and release on cancellation or shutdown. Progress: CAT, RTS or DTR for each radio, on its port or one of its own, refused when the line has other work. No key is receive only, the default. VOX is not offered, because the station could not stop a radio that keys itself. Open: real radios.
 
 ## Setup and recovery
 

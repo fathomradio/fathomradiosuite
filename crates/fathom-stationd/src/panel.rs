@@ -175,8 +175,19 @@ struct Start {
 }
 
 /// The modes that the panel sets, by the names that radios are asked with.
-const MODES: [&str; 11] = [
-    "LSB", "USB", "CW", "CWR", "AM", "FM", "WFM", "RTTY", "RTTYR", "PKTLSB", "PKTUSB",
+const MODES: [&str; 12] = [
+    "LSB",
+    "USB",
+    "CW",
+    "CWR",
+    "AM",
+    "FM",
+    "WFM",
+    "RTTY",
+    "RTTYR",
+    "PKTLSB",
+    "PKTUSB",
+    crate::datamode::DATA,
 ];
 
 /// What the operator wants of the radio.
