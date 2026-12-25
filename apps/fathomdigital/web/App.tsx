@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState } from "react"
 import { Button, canPicture, cn, UpdatePanel, useWindowPicture, useZoom, ZoomControl, type Zoom } from "@fathom/ui"
 import { applyTheme, THEME_GROUPS, themeLabel } from "@fathom/theme"
 import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "@fathom/waterfall"
+import { redact } from "@fathom/ui/support"
 
 import { eventsShown } from "./events.ts"
 import type { Backend, Depth, Detail, Mail, Order, RadioView, Transfers } from "./api.ts"
@@ -65,6 +66,8 @@ export function App({ backend }: { backend: Backend }) {
   const [settings, setSettings] = useState(readSettings)
   /** The operator's call, grid and name, to keep them out of a report. */
   const [own, setOwn] = useState<string[]>([])
+  const ownNow = useRef(own)
+  ownNow.current = own
   const [decodes, dispatch] = useReducer(reduce, EMPTY)
   const zoom = useZoom(windowZoom)
   const [now, setNow] = useState(() => Date.now())
@@ -192,6 +195,10 @@ export function App({ backend }: { backend: Backend }) {
   /** Why the station does not get messages. */
   const [unshared, setUnshared] = useState<string | null>("looking for the station")
   /** What was done, and the file it left. */
+  // For the log for diagnosis, without calls and places.
+  useEffect(() => {
+    if (problem) backend.logNote(redact(problem, ownNow.current)).catch(() => {})
+  }, [backend, problem])
   const [note, setNote] = useState<{ text: string; path?: string } | null>(null)
   /** What this computer's clock lacks, by the signals. */
   const [clockMs, setClockMs] = useState(0)
@@ -696,7 +703,7 @@ export function App({ backend }: { backend: Backend }) {
               const path = await backend.pickSave(textName(Date.now(), "Report"))
               return path && backend.saveText(path, text)
             },
-          }} />
+          }} log={{ look: backend.log, openFolder: backend.showDataFolder, known: own }} />
         </Layer>
       )}
       {open === "settings" && (

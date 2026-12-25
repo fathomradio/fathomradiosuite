@@ -5,6 +5,7 @@
 
 mod hidden;
 mod picture;
+mod trail;
 mod updates;
 
 use std::collections::BTreeMap;
@@ -35,6 +36,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
 
 use hidden::Hidden;
+use trail::Part;
 
 #[derive(Default)]
 struct Ears(Mutex<Option<Receiver>>);
@@ -150,6 +152,7 @@ fn listen(
     );
     hidden.listening.store(true, Ordering::SeqCst);
     let started = Receiver::start(source, &reading, move |heard| {
+        trail::heard(&heard);
         if live {
             let sharing = app.state::<Sharing>();
             let sharer = sharing.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -173,7 +176,8 @@ fn listen(
     if started.is_err() {
         hidden.listening.store(false, Ordering::SeqCst);
     }
-    let receiver = started?;
+    let receiver =
+        started.inspect_err(|why| log::warn!(target: trail::APP, "cannot receive: {why}"))?;
     receiver.gain(look.gain_db);
     receiver.detail(look.detail);
     *ears = Some(receiver);
@@ -210,6 +214,7 @@ fn share(
     let addr = Arc::clone(&chosen);
     let sharer = on.then(|| {
         Sharer::start(addr, move |why| {
+            trail::problem(Part::Sharing, why.as_deref());
             let _ = app.emit("sharing", why);
         })
     });
@@ -253,6 +258,7 @@ fn follow_radio(
     let addr = Arc::clone(&chosen);
     let radio = on.then(|| {
         Radio::start(addr, move |view| {
+            trail::radio(&view);
             let other = view.second.as_ref().filter(|s| s.problem.is_none());
             let other = other.map_or_else(OtherDial::default, |s| OtherDial {
                 hz: s.hz,
@@ -490,6 +496,7 @@ fn send(
         return Err("a message is being sent".into());
     }
     *mouth = Some(Sender::start(order, Arc::clone(&chosen), move |news| {
+        trail::sending(&news);
         let _ = app.emit("sending", news);
     }));
     Ok(())
@@ -708,6 +715,7 @@ fn main() {
     }
     let instance = fathomdigital_core::instance();
     // One that runs already shows its window instead.
+    let mut unclaimed = None;
     let only = match fathomdigital_core::data_dir()
         .map(|folder| hidden::first(instance, &folder))
         .transpose()
@@ -716,9 +724,15 @@ fn main() {
         Ok(only) => only.flatten(),
         Err(why) => {
             eprintln!("fathomdigital: {why}");
+            unclaimed = Some(why);
             None
         }
     };
+    // The copy that runs already has the log to itself until here.
+    trail::start();
+    if let Some(why) = unclaimed {
+        trail::problem(Part::Setup, Some(&why));
+    }
     let states = match instance.name() {
         Some(name) => format!(".window-state-{}.json", name.to_lowercase()),
         None => tauri_plugin_window_state::DEFAULT_FILENAME.into(),
@@ -767,6 +781,7 @@ fn main() {
                 .and_then(|dir| {
                     let station = StationAt::from(Arc::clone(&radio));
                     Worker::start(dir.join("files"), Some(station), move |view| {
+                        trail::problem(Part::Transfers, view.problem.as_deref());
                         let _ = handle.emit("transfers", view);
                     })
                 });
@@ -778,6 +793,7 @@ fn main() {
                 mail::Worker::start(
                     store,
                     move |view| {
+                        trail::problem(Part::Mail, view.problem.as_deref());
                         let _ = handle.emit("mail", view);
                     },
                     move |news| {
@@ -823,6 +839,9 @@ fn main() {
             save_picture,
             keep_picture,
             show_file,
+            trail::log_look,
+            trail::log_note,
+            trail::show_data_folder,
             draft,
             share,
             window_picture,

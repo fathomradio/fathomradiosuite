@@ -377,6 +377,8 @@ Starting the same name again, or the usual window again, brings the one that run
 
 **Report for support**, below it, says how the app is set and what went wrong. Calls, names, grids, addresses and files are left out. Read it, add what happened, and save or copy it: nothing is sent.
 
+**Log for diagnosis** shows what the window's program met since it started: when it began to receive, when a sound card or the radio went away and came back, and each problem it showed. **Copy** leaves out calls, grids, addresses and files, and **Open the data folder** opens the folder with everything this copy of the app keeps. The log itself is `log/fathomdigital.log` there, 1 MB at most, with three older ones. It stays on this computer. Start the window with `FATHOM_LOG=debug` to write more, and to the console as well.
+
 ### Live text and sending
 
 `listen` prints live text and takes the same options. It opens no radio, so it cannot transmit.

@@ -1,4 +1,4 @@
-import { canPicture, InternetList, KeyList, Manual, PICTURE_KEYS, SupportReport, ZOOM_KEYS } from "@fathom/ui"
+import { canPicture, InternetList, KeyList, LogView, Manual, PICTURE_KEYS, SupportReport, ZOOM_KEYS } from "@fathom/ui"
 import { articles } from "@fathom/ui/manual"
 import type { ComponentProps } from "react"
 
@@ -14,7 +14,7 @@ const KEYS = [
   ["Arrow keys", "Move through the pictures or charts when their list is focused. Home and End go to the first and last"],
 ] as const
 
-export const HelpPanel = ({ report }: { report: Omit<ComponentProps<typeof SupportReport>, "name"> }) => (
+export const HelpPanel = ({ report, log }: { report: Omit<ComponentProps<typeof SupportReport>, "name">; log: ComponentProps<typeof LogView> }) => (
   <div className="flex flex-col gap-6">
     <Manual articles={MANUAL} storageKey="fathomdigital.help.place" />
     <section>
@@ -26,5 +26,6 @@ export const HelpPanel = ({ report }: { report: Omit<ComponentProps<typeof Suppo
       <InternetList app="FathomDigital" />
     </section>
     <SupportReport {...report} name="fathomdigital-report" />
+    <LogView {...log} />
   </div>
 )

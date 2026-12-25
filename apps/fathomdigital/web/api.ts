@@ -2,7 +2,7 @@
 // station when the page is opened in a browser.
 
 import type { Known } from "./cards.ts"
-import type { RadioChoices, StationIdentity, UpdateView } from "@fathom/ui"
+import type { LogLines, RadioChoices, StationIdentity, UpdateView } from "@fathom/ui"
 import type { Station } from "./stations.ts"
 
 export interface AudioStream { name: string; from: string; rate_hz: number }
@@ -271,6 +271,11 @@ export interface Backend {
   record(path: string | null, longestS: number): Promise<void>
   /** Write text to a file named by `pickSave`. */
   saveText(path: string, text: string): Promise<void>
+  /** The app's log for diagnosis. */
+  log(): Promise<LogLines | null>
+  /** Writes a problem to it that the window showed. Clean it first. */
+  logNote(text: string): Promise<void>
+  showDataFolder(): Promise<void>
   /** What the window shows, as a PNG. */
   windowPicture(): Promise<Blob>
   /** Write a PNG, in base64, to a file named by `pickSave`. */
@@ -349,6 +354,9 @@ export async function connect(): Promise<Backend> {
     onHidden: (show) => listen<boolean>("hidden", (e) => show(e.payload)),
     record: (path, longestS) => invoke("record", { path, longestS }),
     saveText: (path, text) => invoke("save_text", { path, text }),
+    log: () => invoke("log_look"),
+    logNote: (text) => invoke("log_note", { text }),
+    showDataFolder: () => invoke("show_data_folder"),
     windowPicture: async () => new Blob([await invoke<ArrayBuffer>("window_picture")], { type: "image/png" }),
     savePicture: (path, png) => invoke("save_picture", { path, png }),
     keepPicture: (folder, name, png) => invoke("keep_picture", { folder, name, png }),

@@ -14,13 +14,15 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-fathom-instance = { git = "https://github.com/fathomradio/fathom", rev = "528476a0315c9555407e42f125e6f7ad4c72eb52" }
-fathom-update = { git = "https://github.com/fathomradio/fathom", rev = "528476a0315c9555407e42f125e6f7ad4c72eb52" }
+fathom-applog = { git = "https://github.com/fathomradio/fathom", rev = "a703cd9f6c6d43fc3377019421c8ffbd5fe0e930" }
+fathom-instance = { git = "https://github.com/fathomradio/fathom", rev = "a703cd9f6c6d43fc3377019421c8ffbd5fe0e930" }
+fathom-update = { git = "https://github.com/fathomradio/fathom", rev = "a703cd9f6c6d43fc3377019421c8ffbd5fe0e930" }
 fathomdigital-audio = { path = "../crates/fathomdigital-audio" }
 fathomdigital-core = { path = "../crates/fathomdigital-core" }
 fathomdigital-files = { path = "../crates/fathomdigital-files" }
 fathomdigital-modes = { path = "../crates/fathomdigital-modes" }
 fathomdigital-server = { path = "../crates/fathomdigital-server" }
+log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }

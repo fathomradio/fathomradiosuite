@@ -79,6 +79,7 @@ function colors(first: number, rows: number, picture: number): string {
 }
 
 export function preview(): Backend {
+  const noted: string[] = []
   let version: UpdateView = { on: false, test: false, current: "0.1.0", newer: null, older: [], checked_ms: null, problem: null }
   let hear: (heard: Heard) => void = () => {}
   let show: (view: Transfers) => void = () => {}
@@ -182,6 +183,9 @@ export function preview(): Backend {
       })
     },
     async saveText() {},
+    log: async () => ({ file: "The preview has no file", problem: null, lines: noted }),
+    logNote: async (text) => { noted.push(`${new Date().toISOString().slice(0, 19)}Z WARN  window: ${text}`) },
+    showDataFolder: async () => { throw new Error("The preview has no folder") },
     windowPicture: () => Promise.reject(new Error("not in the preview")),
     async savePicture() {},
     async draft() {},
