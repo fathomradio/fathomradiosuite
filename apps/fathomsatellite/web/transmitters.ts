@@ -91,6 +91,13 @@ const TELEMETRY = /telemetry|\btlm\b|beacon|funcube|\bduv\b/i
 const FSK: Record<number, string> = { 1200: "fsk-1200", 2400: "fsk-2400", 4800: "fsk-4800", 9600: "packet-9600", 19200: "packet-19200" }
 
 /**
+ * The telemetry of the FUNcube satellites. The published list calls that of
+ * FUNcube-1 (39444) only BPSK, and other satellites send other frames that way.
+ */
+export const isFuncube = (t: Transmitter) =>
+  t.kind === "digital" && /^D?BPSK/i.test(t.mode) && t.baud === 1200 && !PACKET.test(t.description) && (t.satellite === 39444 || /funcube/i.test(t.description))
+
+/**
  * What a published signal needs to be read. BPSK is used both for packets and
  * for telemetry frames, which one decoder does not both read, so it is named
  * only when the description says which it is.
@@ -103,6 +110,7 @@ export function readerFor(t: Transmitter | undefined): Reader | undefined {
   if (t.kind === "sstv") return { name: "SSTV", mode: "sstv" }
   if (t.kind === "cw") return { name: "CW in FathomCW" }
   if (t.kind !== "digital") return undefined
+  if (isFuncube(t)) return { name: "FUNcube telemetry in FathomDigital", mode: "funcube" }
   const baud = t.baud ? `${t.baud} baud ` : ""
   if (/^D?BPSK/.test(mode)) {
     const packet = PACKET.test(all), telemetry = TELEMETRY.test(all)

@@ -236,7 +236,7 @@ A connected FathomLogger with its history turned on notes when a recording began
 
 While a followed satellite is up, the app tells the station which mode reads the chosen downlink, when FathomDigital has that mode. FathomDigital changes to it and starts listening, and goes back when following ends. It does so only after you turn on **Listen in the right mode while FathomSatellite follows a pass** there, under **Frequency**, and it leaves a mode that you choose meanwhile. Choose the sound input that carries your receiver in FathomDigital first.
 
-A mode is named only when the published description leaves no doubt: a BPSK or FSK signal must say packet and not telemetry, at a speed that FathomDigital reads. Nothing here makes anything transmit. It needs a station with API 1.22.
+A mode is named only when the published description leaves no doubt: a BPSK or FSK signal must say packet and not telemetry, at a speed that FathomDigital reads. The telemetry of FUNcube satellites is read too, in USB with the dial 1500 Hz below the published frequency. Nothing here makes anything transmit. It needs a station with API 1.22.
 
 **Log a contact** takes a call, a grid and the satellite with both frequencies, and hands them to FathomLogger once you have checked them. FathomLogger must be connected to the station. If it is not, the page says so and keeps the contact for another try. `--station` names another address on this computer than `127.0.0.1:7311`.
 

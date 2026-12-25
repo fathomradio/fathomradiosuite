@@ -1,5 +1,5 @@
 // Following a pass with the station's receiver and rotator, and the contact made on it. No DOM and no clock here.
-import { middle, type Band, type Kind, type Transmitter } from "./transmitters.ts"
+import { isFuncube, middle, type Band, type Kind, type Transmitter } from "./transmitters.ts"
 
 export interface Follow {
   phase: "idle" | "asking" | "waiting" | "following" | "over"
@@ -90,7 +90,7 @@ const MODES: Partial<Record<Kind, string>> = { fm: "FM", linear: "USB", cw: "CW"
 /** FT8 and FT4 are sent and heard in upper sideband everywhere. */
 const ft = (t: Transmitter) => /\bFT[48]\b/i.test(`${t.mode} ${t.description}`)
 /** The radio's mode for a transmitter, or an empty string to leave it. */
-export const modeFor = (t: Transmitter | undefined) => t ? ft(t) && t.kind === "digital" ? "USB" : MODES[t.kind] ?? "" : ""
+export const modeFor = (t: Transmitter | undefined) => t ? ft(t) && t.kind === "digital" || isFuncube(t) ? "USB" : MODES[t.kind] ?? "" : ""
 
 /** Modes by the names radios are set with. The data ones take their audio from a computer. */
 export const RADIO_MODES: Record<string, string> = { USB: "USB", LSB: "LSB", CW: "CW", FM: "FM", PKTUSB: "USB, data", PKTLSB: "LSB, data", PKTFM: "FM, data" }
@@ -100,8 +100,10 @@ export const uplinkModeFor = (t: Transmitter | undefined, down: string) => t?.in
 
 /** A CW beacon is heard as a tone this far from the dial in a sideband mode, Hz. In CW the radio does it by itself. */
 export const BEACON_HZ = 600
+/** The middle of BPSK telemetry belongs here in the audio, Hz. */
+export const TELEMETRY_HZ = 1500
 export const listenOffset = (t: Transmitter | undefined, mode: string) =>
-  t?.kind !== "cw" ? 0 : mode.endsWith("USB") ? -BEACON_HZ : mode.endsWith("LSB") ? BEACON_HZ : 0
+  !t ? 0 : (mode.endsWith("USB") ? -1 : mode.endsWith("LSB") ? 1 : 0) * (t.kind === "cw" ? BEACON_HZ : isFuncube(t) ? TELEMETRY_HZ : 0) || 0
 
 /** Whether the station can set the uplink of this transmitter, and why not. */
 export function noUplink(t: Transmitter | undefined): string {

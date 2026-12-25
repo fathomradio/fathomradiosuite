@@ -95,3 +95,14 @@ test("packet and telemetry in BPSK are not the same", () => {
   assert.equal(read("FM", "", null, "fm"), undefined)
   assert.equal(readerFor(undefined), undefined)
 })
+
+test("FUNcube telemetry is heard in USB in the middle of the audio", () => {
+  const funcube = { ...linear, satellite: 39444, kind: "digital" as const, mode: "BPSK", description: "BPSK Telemetry", baud: 1200 }
+  assert.equal(readerFor(funcube)?.mode, "funcube")
+  assert.equal(modeFor(funcube), "USB")
+  assert.deepEqual(["USB", "PKTUSB", "LSB", "FM"].map(m => listenOffset(funcube, m)), [-1500, -1500, 1500, 0])
+  assert.equal(readerFor({ ...funcube, satellite: 1, description: "FUNcube beacon" })?.mode, "funcube")
+  assert.equal(readerFor({ ...funcube, satellite: 1 })?.mode, undefined)
+  assert.equal(readerFor({ ...funcube, baud: 400 })?.mode, undefined)
+  assert.equal(listenOffset({ ...funcube, satellite: 1 }, "USB"), 0)
+})
