@@ -32,7 +32,9 @@ use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed}
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
 use fathomdigital_modes::sitor::{SitorConfig, SitorDecoder};
 use fathomdigital_modes::sstv::{self, PictureEvent, SstvMode, SstvReceiver};
-use fathomdigital_modes::tones::{TonesConfig, TonesDecoder, TonesEncoder};
+use fathomdigital_modes::tones::{
+    TonesConfig, TonesDecoder, TonesEncoder, TonesFinder, TonesSignal,
+};
 use fathomdigital_modes::wefax::{self, Density, End, FaxEvent, FaxReceiver, Sending};
 use fathomdigital_modes::wwv::{self, Lock, Notes, Second, Station, TimeEvent, TimeReceiver};
 use fathomdigital_modes::{
@@ -148,6 +150,12 @@ pub enum Reading {
     FindPsk,
     /// Every RTTY signal at once.
     FindRtty,
+    /// Every DominoEX, THOR and MFSK signal at once.
+    FindTones {
+        /// The sideband turns their tones upside down.
+        #[serde(default)]
+        reverse: bool,
+    },
     /// One signal at a chosen place.
     One {
         mode: String,
@@ -522,6 +530,8 @@ pub(crate) fn now_ms() -> i64 {
 enum Reader {
     Psk(Box<PskFinder>),
     Rtty(Box<RttyFinder>),
+    /// With whether the tones are upside down.
+    Tones(Box<TonesFinder>, bool),
     One(Box<dyn ModeDecoder>),
     Packet(Box<PacketDemodulator>, packet::Receiver, Box<Stations>),
     /// The mode, what to add to this computer's clock, and how hard to look.
@@ -799,6 +809,11 @@ impl Ear {
                 finder.push(samples, rate, &mut found)?;
                 out.extend(found.into_iter().map(|f| news(f, at_ms, rtty_signal)));
             }
+            Reader::Tones(finder, reverse) => {
+                let (mut found, tell) = (Vec::new(), tones_signal(*reverse));
+                finder.push(samples, rate, &mut found)?;
+                out.extend(found.into_iter().map(|f| news(f, at_ms, tell)));
+            }
             Reader::One(decoder) => {
                 let mut events = Vec::new();
                 decoder.push_samples(samples, rate, &mut events)?;
@@ -944,6 +959,11 @@ impl Ear {
                 let mut found = Vec::new();
                 finder.reset(&mut found);
                 out.extend(found.into_iter().map(|f| news(f, at_ms, rtty_signal)));
+            }
+            Reader::Tones(finder, reverse) => {
+                let (mut found, tell) = (Vec::new(), tones_signal(*reverse));
+                finder.reset(&mut found);
+                out.extend(found.into_iter().map(|f| news(f, at_ms, tell)));
             }
             Reader::One(decoder) => decoder.reset(),
             Reader::Packet(audio, ..) => audio.reset(),
@@ -1132,6 +1152,9 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
     Ok(match reading {
         Reading::FindPsk => Reader::Psk(Box::default()),
         Reading::FindRtty => Reader::Rtty(Box::default()),
+        Reading::FindTones { reverse } => {
+            Reader::Tones(Box::new(TonesFinder::new(*reverse)), *reverse)
+        }
         Reading::Pages => Reader::Pages(PocsagReceiver::new()),
         Reading::Calls => Reader::Calls(Box::default()),
         Reading::Telemetry => Reader::Telemetry(Box::default()),
@@ -1211,14 +1234,11 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
                     Box::new(PskDecoder::new(config))
                 }
                 Keyboard::Tones(config) => {
-                    out.push(Heard::Signal {
-                        id: 0,
-                        mode: config.mode.id.into(),
-                        center_hz: config.centre_hz,
-                        width_hz: config.mode.width_hz(),
-                        snr_db: None,
-                        reversed: config.reverse,
-                    });
+                    let TonesConfig {
+                        mode, centre_hz, ..
+                    } = config;
+                    let place = TonesSignal { mode, centre_hz };
+                    out.push(tones_signal(config.reverse)(0, &place));
                     Box::new(TonesDecoder::new(config))
                 }
             })
@@ -1446,6 +1466,17 @@ fn rtty_signal(id: u32, config: &RttyConfig) -> Heard {
         width_hz: config.shift_hz + config.speed.baud(),
         snr_db: None,
         reversed: config.reverse,
+    }
+}
+
+fn tones_signal(reversed: bool) -> impl Fn(u32, &TonesSignal) -> Heard + Copy {
+    move |id, signal| Heard::Signal {
+        id,
+        mode: signal.mode.id.into(),
+        center_hz: signal.centre_hz,
+        width_hz: signal.mode.width_hz(),
+        snr_db: None,
+        reversed,
     }
 }
 
@@ -1998,6 +2029,7 @@ fn test_rate(mode: &str) -> SampleRate {
 fn test_mode(reading: &Reading) -> String {
     let mode = match reading {
         Reading::FindPsk | Reading::FindRtty => "",
+        Reading::FindTones { .. } => "mfsk16",
         Reading::One { mode, .. } if mode == "psk31" || mode == "rtty-45" => "",
         Reading::One { mode, .. }
         | Reading::Packet { mode, .. }
@@ -2290,7 +2322,7 @@ mod tests {
 
     /// Read the test signals once, and return the text of each signal.
     fn read(reading: &Reading) -> (Vec<(f64, String)>, Vec<Heard>) {
-        let (samples, rate) = test_signals().unwrap();
+        let (samples, rate) = test_signal(reading).unwrap();
         let mut ear = Ear::new(reading).unwrap();
         let mut all = Vec::new();
         for block in samples.chunks(700) {
@@ -2349,6 +2381,10 @@ mod tests {
         let (rtty, _) = read(&Reading::FindRtty);
         assert_eq!(rtty.len(), 1, "{rtty:?}");
         assert!(rtty[0].1.contains("DE N0CALL"), "{rtty:?}");
+        let (tones, _) = read(&Reading::FindTones { reverse: false });
+        assert_eq!(tones.len(), 1, "{tones:?}");
+        assert!((tones[0].0 - 1_000.0).abs() < 5.0, "{tones:?}");
+        assert!(tones[0].1.contains("de N0CALL N0CALL FN31"), "{tones:?}");
 
         // The spectrum has its strongest bin at the strongest signal.
         let lines: Vec<_> = all
@@ -3266,6 +3302,7 @@ mod tests {
         for text in [
             r#"{"kind":"find_psk"}"#,
             r#"{"kind":"find_rtty"}"#,
+            r#"{"kind":"find_tones","reverse":true}"#,
             r#"{"kind":"packet","mode":"packet-1200"}"#,
             r#"{"kind":"periods","mode":"ft4","depth":"fast"}"#,
             r#"{"kind":"one","mode":"rtty-45","center_hz":2210,"shift_hz":170}"#,

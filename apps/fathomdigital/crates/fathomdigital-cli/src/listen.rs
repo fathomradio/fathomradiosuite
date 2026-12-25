@@ -19,8 +19,8 @@ use crate::keyboard::{io_err, Reader, MODE_USAGE};
 
 pub const USAGE: &str = "\
 usage: fathomdigital devices
-       fathomdigital listen [--input NAME] [--seconds N] [--save FILE] [--find [rtty|psk] | MODE OPTIONS]
-       fathomdigital listen --stream [127.0.0.1:7312] [--seconds N] [--save FILE] [--find [rtty|psk] | MODE OPTIONS]
+       fathomdigital listen [--input NAME] [--seconds N] [--save FILE] [--find [rtty|psk|tones] | MODE OPTIONS]
+       fathomdigital listen --stream [127.0.0.1:7312] [--seconds N] [--save FILE] [--find [rtty|psk|tones] | MODE OPTIONS]
 ";
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);

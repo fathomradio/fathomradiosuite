@@ -14,13 +14,12 @@ Sorted on 2026-12-25. The rows below have the details.
 | --- | --- | ---: |
 | Done | D007, D013 | 2 |
 | Built, waits for a check with real equipment or services ([#57](https://github.com/fathomradio/fathomdigital/issues/57)) | D001, D002, D003, D004, D005, D006, D012, D015, D016, D017, D018, D019, D025, D026, D027, D028, D030, D033, D034, D035, D037, D040, D041, D042, D043, D044, D045, D046, D048, D049, D050, D055, D056, D010, D011, D054, D014, D029, D051, D009, D036, D052 | 42 |
-| To build | D021, D022, D023 | 3 |
+| To build | D022 | 1 |
 | Waits for a document, data, a license or a decision | D008, D020, D024, D031, D032, D047, D053 | 7 |
 | Decided against for now | D038, D039 | 2 |
 
 **To build**
 
-- D021, D023: finding every DominoEX, THOR and MFSK signal in the audio, at any speed.
 - D022: Feld-Hell ([#137](https://github.com/fathomradio/fathomdigital/issues/137)).
 
 **Waits for a document**
@@ -61,9 +60,9 @@ Sorted on 2026-12-25. The rows below have the details.
 - [ ] **D018** Adjust FT4 and FT8 period skew visually without changing the system clock. Indicate skew, restore normal timing on retune and mark clear even, odd or shared slots. Progress: the window says how far off the signals are when the median start is 0.8 s or more early or late. One click follows the signals, or the correction is moved by 0.1 s. It counts for receiving and for the period to send in, is never written to the system clock, ends with the window and goes back to normal when the receiver is retuned. A line says whether the place to send at was clear or in use in the last even and odd period. Open: a check on the air.
 - [ ] **D019** Feed internal FT decodes through a separately selectable instance to roster, map and alerts. Disallow unsupported automatic replies. Progress: the window gives its messages to the station under its own name, and the logger shows them beside those of other programs. The station refuses to fill in a reply from outside, and nothing is answered by itself. Checked with a simulated radio. A second instance has its own name, input and settings, and its messages are told apart. Open: a check on the air.
 - [ ] **D020** Decode two-minute WSPR periods in the 1350–1650 Hz window. Show drift, power, distance, call, grid, timing and signal. Retain the latest per call and band.
-- [ ] **D021** Decode simultaneous DominoEX and THOR signals at 4, 5, 8, 11, 16 and 22, including all-speed search, identification, tuning, CQ markers and contact drafts. Progress: one signal at a chosen place is read and sent at every speed. Open: finding all of them, and real signals.
+- [ ] **D021** Decode simultaneous DominoEX and THOR signals at 4, 5, 8, 11, 16 and 22, including all-speed search, identification, tuning, CQ markers and contact drafts. Progress: `--find tones` and the window find, name and read every signal at any speed, with CQ lines marked, and one at a chosen place can be read and sent. Open: real signals.
 - [ ] **D022** Render Feld-Hell as readable strips with signal selection, tuning and saved frequency presets.
-- [ ] **D023** Detect and decode parallel MFSK16 and MFSK32 signals with text, confidence, identification and recovery after audio gaps. Progress: one MFSK16 or MFSK8 signal at a chosen place is read and sent, and reading goes on after a gap. Open: finding all of them, MFSK32, whose description was not found, and real signals.
+- [ ] **D023** Detect and decode parallel MFSK16 and MFSK32 signals with text, confidence, identification and recovery after audio gaps. Progress: MFSK16 and MFSK8 signals are found, named and read side by side, one at a chosen place can be read and sent, and reading goes on after a gap. Open: MFSK32, whose description was not found, and real signals.
 - [ ] **D024** Decode Olivia and Contestia at 4/250, 8/250, 8/500, 16/500, 16/1000 and 32/1000. Mark the chosen passband, select a signal and prepare logging.
 - [ ] **D025** Decode multiple PSK31, PSK63, PSK125 and QPSK31 signals with per-signal frequency, dB, baud, CQ emphasis and signal selection. Progress: `decode --find psk` and `listen --find psk` read up to 32 signals at once and show the mode, frequency and dB of each, with CQ lines marked. `--mode` and `--center` select one. The desktop window shows the same signals with their text and selects one by a click. Checked on synthetic signals. Open: off-air recordings and a longer check in the desktop app.
 - [ ] **D026** Detect parallel RTTY signals at 45.45, 50 and 75 baud with 170, 425 and 850 Hz shifts. Suppress startup garbage and show detected parameters. Progress: all of it is in `decode --find` and `listen --find`, checked on synthetic signals. Open: off-air recordings.

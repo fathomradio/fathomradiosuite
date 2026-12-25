@@ -37,7 +37,7 @@ export type Settings = {
   stream: string
   /** The receive stream with this name, or null for the one at `stream`. */
   streamName: string | null
-  /** `find_psk`, `find_rtty`, or a catalog mode. */
+  /** `find_psk`, `find_rtty`, `find_tones`, or a catalog mode. */
   mode: string
   centerHz: number
   /** How hard to look in FT8 and FT4. */
@@ -140,7 +140,7 @@ export const DEFAULTS: Settings = {
 
 /** The modes the receiver has, by family. */
 export const MODES: { label: string; modes: { id: string; name: string }[] }[] = [
-  { label: "Every signal", modes: [{ id: "find_psk", name: "Find PSK" }, { id: "find_rtty", name: "Find RTTY" }] },
+  { label: "Every signal", modes: [{ id: "find_psk", name: "Find PSK" }, { id: "find_rtty", name: "Find RTTY" }, { id: "find_tones", name: "Find DominoEX, THOR and MFSK" }] },
   {
     label: "One signal",
     modes: [["psk31", "PSK31"], ["psk63", "PSK63"], ["psk125", "PSK125"], ["psk250", "PSK250"], ["psk500", "PSK500"],
@@ -401,6 +401,7 @@ export const NO_ORDER: FaxOrder = { order: 0, start: null }
 /** `clockMs` is not kept: a clock is set sooner or later. `other` is the station the operator is answering. */
 export function readingOf(s: Settings, clockMs = 0, dialHz: number | null = null, fax: FaxOrder = NO_ORDER, other: string | null = null): Reading {
   if (s.mode === "find_psk" || s.mode === "find_rtty") return { kind: s.mode }
+  if (s.mode === "find_tones") return { kind: s.mode, reverse: s.reverse }
   if (isPeriods(s.mode)) return { kind: "periods", mode: s.mode, depth: s.depth, clock_ms: clockMs, focus_hz: s.centerHz - PERIOD[s.mode]!.widthHz / 2, top_hz: s.topHz > 4000 ? s.topHz : null, expect: { other, contest: s.contest } }
   if (isBroadcast(s.mode)) return { kind: "broadcast", mode: s.mode, center_hz: Math.min(3800, Math.max(200, s.centerHz)), reverse: s.reverse }
   if (s.mode === "pocsag") return { kind: "pages" }

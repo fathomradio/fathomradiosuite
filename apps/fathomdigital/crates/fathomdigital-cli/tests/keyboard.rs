@@ -218,3 +218,34 @@ fn find_psk_reads_every_golden_recording() {
         }
     });
 }
+
+#[test]
+fn find_tones_names_and_reads_each_kind() {
+    let dir = std::env::temp_dir().join(format!("fathomdigital-tones-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let said = "CQ CQ de N0CALL N0CALL FN31 pse k";
+    for mode in ["dominoex-11", "thor-16", "mfsk16"] {
+        let file = dir.join(mode).with_extension("wav");
+        let file = file.to_string_lossy().into_owned();
+        let how = ["--mode", mode, "--center", "1210"];
+        let made = digital(&[&["encode", &file, said][..], &how].concat());
+        assert!(made.status.success(), "{}", text(&made.stderr));
+        let out = digital(&["decode", &file, "--find", "tones"]);
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        let printed = text(&out.stdout);
+        let lines: Vec<&str> = printed.lines().collect();
+        let [found, cq] = lines[..] else {
+            panic!("{mode}: {printed}");
+        };
+        assert!(
+            found.starts_with(&format!("1\tfound\t{mode}, 12")),
+            "{found}"
+        );
+        assert_eq!(cq, format!("1\tcq\t{said}"));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+    let turned = digital(&["decode", GOLDEN, "--reverse", "--find", "tones"]);
+    assert!(turned.status.success(), "{}", text(&turned.stderr));
+    let other = digital(&["decode", GOLDEN, "--reverse", "--find", "psk"]);
+    assert_eq!(other.status.code(), Some(1));
+}

@@ -22,6 +22,7 @@ test("a choice becomes what the receiver is asked for", () => {
   assert.deepEqual(sourceOf({ ...DEFAULTS, source: "stream", streamName: "40 m" }), { kind: "named", name: "40 m" })
   assert.deepEqual(sourceOf(DEFAULTS), { kind: "device", name: null })
   assert.deepEqual(readingOf(DEFAULTS), { kind: "find_psk" })
+  assert.deepEqual(readingOf({ ...DEFAULTS, mode: "find_tones", reverse: true }), { kind: "find_tones", reverse: true })
   assert.deepEqual(readingOf({ ...DEFAULTS, mode: "packet-300" }), { kind: "packet", mode: "packet-300", center_hz: null })
   assert.deepEqual(readingOf(changed(DEFAULTS, { mode: "bpsk-1200" })), { kind: "packet", mode: "bpsk-1200", center_hz: 1500 })
   assert.deepEqual(readingOf({ ...DEFAULTS, mode: "ft4", depth: "fast" }), { kind: "periods", mode: "ft4", depth: "fast", clock_ms: 0, focus_hz: DEFAULTS.centerHz - (4 * 12000) / 576 / 2, top_hz: null, expect: { other: null, contest: null } })

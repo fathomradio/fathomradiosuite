@@ -38,6 +38,10 @@ fn readings() -> Vec<(String, Reading)> {
     let mut all = vec![
         ("every PSK signal".into(), Reading::FindPsk),
         ("every RTTY signal".into(), Reading::FindRtty),
+        (
+            "every DominoEX, THOR and MFSK signal".into(),
+            Reading::FindTones { reverse: false },
+        ),
     ];
     all.extend(
         [

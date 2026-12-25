@@ -217,7 +217,9 @@ cargo run -p fathomdigital-cli -- listen --mode dominoex-11
 cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/mfsk16.wav --mode mfsk16
 ```
 
-A DominoEX or THOR signal is found up to 60 Hz from the chosen place, MFSK up to two tones. THOR and MFSK correct errors, so their text comes some seconds late: 3 s with MFSK16, 13 s with THOR 4. DominoEX has a second text for when nobody types. It is shown in brackets on a line of its own. The second text of THOR is not shown, since its alphabet is not described. While sending, FathomDigital has no second text.
+`--find tones` reads every such signal between 250 and 3000 Hz at any speed, and says which mode it is. In the window, choose **Find DominoEX, THOR and MFSK**. A signal is shown once it has followed the rules of its mode for three seconds or more, and its first words are kept. Add `--reverse` for lower sideband. DominoEX and THOR have the same tones, so THOR that is too weak to read may be shown as DominoEX with wrong letters.
+
+With a mode of its own, a DominoEX or THOR signal is found up to 60 Hz from the chosen place, MFSK up to two tones. THOR and MFSK correct errors, so their text comes some seconds late: 3 s with MFSK16, 13 s with THOR 4. DominoEX has a second text for when nobody types. It is shown in brackets on a line of its own. The second text of THOR is not shown, since its alphabet is not described. While sending, FathomDigital has no second text.
 
 ### FUNcube telemetry
 

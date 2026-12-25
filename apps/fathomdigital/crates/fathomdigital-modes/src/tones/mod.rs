@@ -14,6 +14,7 @@
 //! is not shown.
 
 mod code;
+mod find;
 mod letters;
 mod receive;
 
@@ -21,6 +22,7 @@ use std::f64::consts::TAU;
 
 use fathomdigital_core::{ModeEncoder, ModeError, ModeInfo, SampleRate};
 
+pub use find::{TonesFinder, TonesSignal};
 pub use receive::TonesDecoder;
 
 const AMPLITUDE: f64 = 0.5;

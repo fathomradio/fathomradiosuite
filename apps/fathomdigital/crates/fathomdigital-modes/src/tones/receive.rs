@@ -13,15 +13,15 @@ use fathomdigital_dsp::{lowpass_taps, Complex32, Transform, Transforms};
 
 use super::code::{Decoder, Spread};
 use super::letters::{BinaryReader, DominoReader};
-use super::{gray, Kind, TonesConfig};
+use super::{gray, Kind, Tones, TonesConfig};
 
 /// Samples in a symbol after mixing.
 const EACH: usize = 128;
 /// Spectra in a symbol.
-const STEPS: usize = 16;
+pub(super) const STEPS: usize = 16;
 /// Points of a transform, and of them per symbol rate.
 const POINTS: usize = 512;
-const FINE: usize = POINTS / EACH;
+pub(super) const FINE: usize = POINTS / EACH;
 /// How far a signal may be from the chosen place, Hz, and as symbol rates.
 const ASIDE_HZ: f64 = 60.0;
 const ASIDE: usize = 14;
@@ -88,7 +88,7 @@ impl Front {
     }
 
     /// Whether `levels` are new.
-    fn push(&mut self, sample: f32, reverse: bool) -> bool {
+    fn push(&mut self, sample: f32) -> bool {
         let sample = if sample.is_finite() { sample } else { 0.0 };
         let length = self.taps.len();
         let mixed = self.turn * sample;
@@ -118,12 +118,15 @@ impl Front {
         self.transform.run(&mut self.points);
         let reach = self.levels.len() / 2;
         for (n, level) in self.levels.iter_mut().enumerate() {
-            let point = if reverse { 2 * reach - n } else { n };
-            *level = self.points[(POINTS + point - reach) % POINTS].norm();
+            *level = self.points[(POINTS + n - reach) % POINTS].norm();
         }
         true
     }
 }
+
+/// After this many symbols every tone of DominoEX and THOR has been used, so
+/// others in the range are noise.
+const ALL_USED: usize = 100;
 
 /// Says when a symbol is whole.
 #[derive(Clone, Debug)]
@@ -194,11 +197,9 @@ enum Reader {
     },
 }
 
-/// Decoder for the rows in [`Tones::ALL`](super::Tones::ALL). Any sample rate
-/// that holds the signal works. A change of rate starts over.
-pub struct TonesDecoder {
+/// Reads one signal from spectra around a place.
+pub(super) struct Follower {
     config: TonesConfig,
-    front: Option<Front>,
     clock: Clock,
     reader: Reader,
     /// Level of the best tone by place between two tones.
@@ -212,13 +213,22 @@ pub struct TonesDecoder {
     before: Vec<f32>,
     now: Vec<f32>,
     tone: usize,
+    /// The tone of the range where those in use begin.
+    first: usize,
+    /// Symbols since there was a signal.
+    heard: usize,
+    /// Share of symbols with the tone of the one before, and with that or the
+    /// next higher one.
+    same: f32,
+    near: f32,
+    /// Level of the second strongest tone against the strongest.
+    rival: f32,
     quality: f32,
     open: bool,
 }
 
-impl TonesDecoder {
-    #[must_use]
-    pub fn new(config: TonesConfig) -> Self {
+impl Follower {
+    pub(super) fn new(config: TonesConfig) -> Self {
         let mode = &config.mode;
         let apart = mode.spacing * FINE;
         let aside = match mode.kind {
@@ -255,9 +265,8 @@ impl TonesDecoder {
                 }
             }
         };
-        Self {
+        let mut made = Self {
             config,
-            front: None,
             clock: Clock {
                 peaks: [0.0; STEPS],
                 steps: 0,
@@ -271,14 +280,19 @@ impl TonesDecoder {
             before: vec![0.0; range],
             now: vec![0.0; range],
             tone: 0,
+            first: aside,
+            heard: 0,
+            same: 0.0,
+            near: 0.0,
+            rival: 1.0,
             quality: 0.0,
             open: false,
-        }
+        };
+        made.low = made.reach() - (made.range - 1) * apart / 2;
+        made
     }
 
-    /// The middle of the signal, once one has been found.
-    #[must_use]
-    pub fn centre_hz(&self) -> Option<f64> {
+    pub(super) fn centre_hz(&self) -> Option<f64> {
         if !self.open {
             return None;
         }
@@ -287,7 +301,7 @@ impl TonesDecoder {
             Reader::Coded { guesses, best, .. } if self.range > count && guesses.len() > 2 => {
                 (SHIFTS as i32 + guesses[*best].shift) as usize
             }
-            _ => self.window(),
+            _ => self.first,
         };
         let apart = self.comb.len() as f64;
         let middle = self.low as f64 + apart * (first as f64 + (count - 1) as f64 / 2.0);
@@ -297,21 +311,71 @@ impl TonesDecoder {
     }
 
     /// Points on either side of the chosen place: the range, and a tone more.
-    fn reach(&self) -> usize {
+    pub(super) fn reach(&self) -> usize {
         self.comb.len() * (self.range + 1) / 2 + self.comb.len() / 2
     }
 
-    /// Where in the range the tones in use begin.
-    fn window(&self) -> usize {
+    pub(super) fn mode(&self) -> Tones {
+        self.config.mode
+    }
+
+    /// Whether there is a signal.
+    pub(super) fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// How well what is heard follows the rules of the mode, up to 1.
+    pub(super) fn score(&self) -> f32 {
+        match &self.reader {
+            Reader::Domino { right, .. } => *right,
+            Reader::Coded { .. } => self.quality,
+        }
+    }
+
+    /// Whether the tones come as they do at this speed. A signal of another one
+    /// may fit the code, but it holds its tones too long or has two at once.
+    pub(super) fn is_at_speed(&self) -> bool {
+        match self.config.mode.kind {
+            Kind::Domino => true,
+            Kind::Thor => self.near < 0.02,
+            Kind::Mfsk(_) => self.same < 0.15 && self.rival < 0.7,
+        }
+    }
+
+    /// Level of the second strongest tone against the strongest.
+    pub(super) fn rival(&self) -> f32 {
+        self.rival
+    }
+
+    /// Take the next spectrum, `reach` points on either side of the place,
+    /// lowest frequency first. Returns text when there is some.
+    pub(super) fn step(&mut self, levels: &[f32]) -> Option<String> {
+        let all: f32 = levels.iter().map(|level| level * level).sum();
+        let (_, peak) = strongest(levels);
+        let peak = if all > 0.0 { peak * peak / all } else { 0.0 };
+        self.clock.push(peak).then(|| self.symbol(levels)).flatten()
+    }
+
+    /// Look for where in the range the tones in use begin. Another place has to
+    /// be clearly better.
+    fn find_window(&mut self) {
         let count = self.config.mode.count();
         let sum = |first: usize| self.used[first..first + count].iter().sum::<f32>();
-        (0..=self.range - count)
-            .max_by(|a, b| sum(*a).total_cmp(&sum(*b)))
-            .unwrap_or(0)
+        let best = (0..=self.range - count).max_by(|a, b| sum(*a).total_cmp(&sum(*b)));
+        if let Some(best) = best.filter(|best| sum(*best) > sum(self.first) + 0.04) {
+            self.first = best;
+        }
     }
 
     /// A symbol has ended and `levels` are its spectrum.
     fn symbol(&mut self, levels: &[f32]) -> Option<String> {
+        let turned: Vec<f32>;
+        let levels = if self.config.reverse {
+            turned = levels.iter().rev().copied().collect();
+            &turned
+        } else {
+            levels
+        };
         self.follow(levels);
         let apart = self.comb.len();
         std::mem::swap(&mut self.before, &mut self.now);
@@ -322,7 +386,15 @@ impl TonesDecoder {
         for (n, used) in self.used.iter_mut().enumerate() {
             *used += (f32::from(u8::from(n == tone)) - *used) / 40.0;
         }
+        self.find_window();
+        self.heard = if self.open { self.heard + 1 } else { 0 };
         let from = std::mem::replace(&mut self.tone, tone);
+        let (same, near) = (tone == from, tone == from || tone == from + 1);
+        self.same += (f32::from(u8::from(same)) - self.same) / 24.0;
+        self.near += (f32::from(u8::from(near)) - self.near) / 24.0;
+        let others = self.now.iter().enumerate().filter(|(n, _)| *n != tone);
+        let second = others.fold(0.0_f32, |second, (_, level)| second.max(*level));
+        self.rival += (second / peak.max(f32::MIN_POSITIVE) - self.rival) / 24.0;
         if matches!(self.reader, Reader::Domino { .. }) {
             self.domino(from, peak)
         } else {
@@ -362,8 +434,8 @@ impl TonesDecoder {
 
     /// The level of each number of four bits, by the best pair of tones for it.
     fn steps(&self) -> [f32; 16] {
-        let (from, to) = if self.open {
-            let first = self.window();
+        let (from, to) = if self.heard > ALL_USED {
+            let first = self.first;
             (first, first + 18)
         } else {
             (0, self.range)
@@ -380,14 +452,6 @@ impl TonesDecoder {
             }
         }
         best
-    }
-
-    /// Whether many tones are in use. THOR uses nine of them even without text.
-    /// Signals of a few tones, such as RTTY, may fit its code by chance.
-    fn varied(&self) -> bool {
-        let mut used = self.used.clone();
-        used.sort_by(|a, b| b.total_cmp(a));
-        used[..4].iter().sum::<f32>() < 0.65 * used.iter().sum::<f32>()
     }
 
     fn domino(&mut self, from: usize, peak: f32) -> Option<String> {
@@ -416,9 +480,11 @@ impl TonesDecoder {
         let fits = fits && ![0, 1].contains(&off);
         *right += (f32::from(u8::from(fits)) - *right) / 24.0;
         *stood = *stood << 1 | u8::from(stands > 6.0);
-        let holds = self.quality > 6.0 && *right > 0.7;
+        // When a strong signal has just ended the averages do not know yet.
+        let there = stood.count_ones() >= 4;
+        let holds = there && self.quality > 6.0 && *right > 0.7;
         self.open = holds && (self.open || self.quality > 7.0 && *right > 0.8);
-        if !(self.quality > 5.0 && *right > 0.5) {
+        if !(there && self.quality > 5.0 && *right > 0.5) {
             held.clear();
             second.clear();
             *shown = false;
@@ -443,16 +509,17 @@ impl TonesDecoder {
             }
             None => {}
         }
-        // When a strong signal has just ended the averages do not know yet.
-        let there = (*stood & 0b1111).count_ones() >= 2;
-        (self.open && there && !held.is_empty()).then(|| std::mem::take(held))
+        let now = (*stood & 0b111).count_ones() >= 2;
+        (self.open && now && !held.is_empty()).then(|| std::mem::take(held))
     }
 
     fn coded(&mut self) -> Option<String> {
         let kind = self.config.mode.kind;
         let size = kind.bits();
         let steps = (kind == Kind::Thor).then(|| self.steps());
-        let varied = kind != Kind::Thor || self.varied();
+        // THOR never sends these. A slower signal, or one of a few tones such as
+        // RTTY, may fit its code by chance.
+        let varied = kind != Kind::Thor || self.near < 0.06;
         let Reader::Coded {
             spreads,
             guesses,
@@ -520,13 +587,36 @@ fn strongest(levels: &[f32]) -> (usize, f32) {
     best.map_or((0, 0.0), |(n, level)| (n, *level))
 }
 
+/// Decoder for the rows in [`Tones::ALL`]. Any sample rate that holds the
+/// signal works. A change of rate starts over.
+pub struct TonesDecoder {
+    front: Option<Front>,
+    follower: Follower,
+}
+
+impl TonesDecoder {
+    #[must_use]
+    pub fn new(config: TonesConfig) -> Self {
+        Self {
+            front: None,
+            follower: Follower::new(config),
+        }
+    }
+
+    /// The middle of the signal, once one has been found.
+    #[must_use]
+    pub fn centre_hz(&self) -> Option<f64> {
+        self.follower.centre_hz()
+    }
+}
+
 impl ModeDecoder for TonesDecoder {
     fn info(&self) -> ModeInfo {
-        self.config.mode.info()
+        self.follower.config.mode.info()
     }
 
     fn reset(&mut self) {
-        *self = Self::new(self.config);
+        *self = Self::new(self.follower.config);
     }
 
     fn push_samples(
@@ -535,28 +625,22 @@ impl ModeDecoder for TonesDecoder {
         rate: SampleRate,
         out: &mut Vec<DecodeEvent>,
     ) -> Result<(), ModeError> {
+        let config = self.follower.config;
         let mut front = match self.front.take() {
             Some(front) if front.rate == rate => front,
             _ => {
-                self.config.check(rate)?;
+                config.check(rate)?;
                 self.reset();
-                self.low = self.reach() - (self.range - 1) * self.comb.len() / 2;
-                Front::new(&self.config, rate, self.reach())
+                Front::new(&config, rate, self.follower.reach())
             }
         };
         for &sample in samples {
-            if !front.push(sample, self.config.reverse) {
+            if !front.push(sample) {
                 continue;
             }
-            let all: f32 = front.levels.iter().map(|level| level * level).sum();
-            let (_, peak) = strongest(&front.levels);
-            let peak = if all > 0.0 { peak * peak / all } else { 0.0 };
-            if !self.clock.push(peak) {
-                continue;
-            }
-            if let Some(text) = self.symbol(&front.levels) {
+            if let Some(text) = self.follower.step(&front.levels) {
                 out.push(DecodeEvent {
-                    mode_id: self.config.mode.id.to_string(),
+                    mode_id: config.mode.id.to_string(),
                     text,
                     snr_db: None,
                     offset_hz: self.centre_hz().map(|hz| hz as f32),

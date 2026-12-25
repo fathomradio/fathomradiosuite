@@ -19,11 +19,13 @@ use fathomdigital_modes::psk_find::{PskFinder, PskSignal};
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder};
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
 use fathomdigital_modes::sitor::SitorDecoder;
-use fathomdigital_modes::tones::{TonesConfig, TonesDecoder, TonesEncoder};
+use fathomdigital_modes::tones::{
+    TonesConfig, TonesDecoder, TonesEncoder, TonesFinder, TonesSignal,
+};
 use fathomdigital_modes::{open_decoder, psk_config, rtty_speed, tones_config};
 
 pub const USAGE: &str = "\
-usage: fathomdigital decode FILE.wav [--find [rtty|psk] | MODE OPTIONS]
+usage: fathomdigital decode FILE.wav [--find [rtty|psk|tones] | MODE OPTIONS]
        fathomdigital encode FILE.wav TEXT [MODE OPTIONS]
 ";
 
@@ -126,7 +128,7 @@ impl ModeOptions {
 }
 
 /// What `decode` and `listen` read with: one signal at a chosen place, or
-/// every RTTY or PSK signal in the audio.
+/// every signal of one family in the audio.
 pub(crate) enum Reader {
     One(Box<dyn ModeDecoder>),
     Find(Finder, Signals),
@@ -146,6 +148,7 @@ pub(crate) enum Reader {
 pub(crate) enum Finder {
     Rtty(Box<RttyFinder>),
     Psk(Box<PskFinder>),
+    Tones(Box<TonesFinder>),
 }
 
 impl Finder {
@@ -162,6 +165,11 @@ impl Finder {
                 finder.push(samples, rate, &mut found).map_err(why)?;
                 Ok(described(found, psk_signal))
             }
+            Self::Tones(finder) => {
+                let mut found = Vec::new();
+                finder.push(samples, rate, &mut found).map_err(why)?;
+                Ok(described(found, tones_signal))
+            }
         }
     }
 
@@ -176,6 +184,11 @@ impl Finder {
                 let mut found = Vec::new();
                 finder.reset(&mut found);
                 described(found, psk_signal)
+            }
+            Self::Tones(finder) => {
+                let mut found = Vec::new();
+                finder.reset(&mut found);
+                described(found, tones_signal)
             }
         }
     }
@@ -193,6 +206,7 @@ impl Finder {
                 finder.finish(&mut found).map_err(why)?;
                 Ok(described(found, psk_signal))
             }
+            Self::Tones(_) => Ok(Vec::new()),
         }
     }
 }
@@ -218,6 +232,10 @@ fn rtty_signal(config: &RttyConfig) -> String {
         config.shift_hz,
         if config.reverse { ", reversed" } else { "" },
     )
+}
+
+fn tones_signal(signal: &TonesSignal) -> String {
+    format!("{}, {:.0} Hz", signal.mode.id, signal.centre_hz)
 }
 
 fn psk_signal(signal: &PskSignal) -> String {
@@ -272,7 +290,10 @@ impl Reader {
             let (mode, rest) = ModeOptions::take(args)?;
             return Ok((Self::One(mode.decoder()), rest));
         };
-        for arg in args {
+        // The code of THOR and MFSK does not show that a signal is upside down.
+        let tones = args.get(at + 1).is_some_and(|family| family == "tones");
+        let reverse = tones && args.iter().any(|arg| arg == "--reverse");
+        for arg in args.iter().filter(|arg| !(tones && *arg == "--reverse")) {
             if ["--mode", "--shift", "--center", "--reverse"].contains(&arg.as_str()) {
                 return Err(format!("--find works out {arg} by itself"));
             }
@@ -282,11 +303,13 @@ impl Reader {
         let (finder, named) = match rest.get(at).map(String::as_str) {
             Some("psk") => (Finder::Psk(Box::default()), true),
             Some("rtty") => (Finder::Rtty(Box::default()), true),
+            Some("tones") => (Finder::Tones(Box::new(TonesFinder::new(reverse))), true),
             _ => (Finder::Rtty(Box::default()), false),
         };
         if named {
             rest.remove(at);
         }
+        rest.retain(|arg| !(tones && arg == "--reverse"));
         Ok((Self::Find(finder, Signals::default()), rest))
     }
 }

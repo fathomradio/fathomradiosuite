@@ -12,6 +12,7 @@ export type Detail = "time" | "usual" | "frequency"
 export type Reading =
   | { kind: "find_psk" }
   | { kind: "find_rtty" }
+  | { kind: "find_tones"; reverse: boolean }
   | { kind: "one"; mode: string; center_hz: number | null; shift_hz: number | null; reverse: boolean }
   /** `center_hz` is where the carrier of BPSK is. */
   | { kind: "packet"; mode: string; center_hz: number | null }
