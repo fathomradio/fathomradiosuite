@@ -425,6 +425,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-applog"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "serde",
+]
+
+[[package]]
 name = "fathom-audio"
 version = "0.1.0"
 dependencies = [

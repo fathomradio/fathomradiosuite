@@ -12,10 +12,10 @@ Sorted on 2026-12-25. The rows below have the details.
 
 | State | Rows | Count |
 | --- | --- | ---: |
-| Done | F007, F009, F050 | 3 |
+| Done | F007, F009, F040, F050 | 4 |
 | Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F011, F021, F026, F039, F022, F002, F004, F005, F006, F031, F048, F012, F044, F032, F036 | 29 |
 | To build | F013, F014 | 2 |
-| Waits for a document, data, a license or a decision | F001, F042, F015, F017, F027, F033, F034, F018, F019, F024, F025, F038, F041, F043, F016, F008, F040 | 17 |
+| Waits for a document, data, a license or a decision | F001, F042, F015, F017, F027, F033, F034, F018, F019, F024, F025, F038, F041, F043, F016, F008 | 16 |
 
 **Built**
 
@@ -37,7 +37,6 @@ Sorted on 2026-12-25. The rows below have the details.
 - F038: a separate safety review of transmitting with a PlutoSDR.
 - F008, F041: a decision about translations that nobody has checked.
 - F043: a description of the other programs' settings files.
-- F040: a decision whether it is enough that apps offer what the station has.
 
 ## Workspace and local operation
 
@@ -95,7 +94,7 @@ Sorted on 2026-12-25. The rows below have the details.
 
 ## Setup and recovery
 
-- [ ] **F040** Set a standalone callsign, grid and elevation. Show which connected source supplies each override and fall back to the stored identity on disconnect. Progress: the station keeps the three on its panel and offers them to the apps of this computer (API 1.28). FathomLogger, FathomCW, FathomSatellite and FathomDigital offer them, and never replace a choice of their own by themselves. Open: a decision. As nothing takes over by itself, there is no override to show and none to fall back from.
+- [x] **F040** Set a standalone callsign, grid and elevation. Show which connected source supplies each override and fall back to the stored identity on disconnect. The station keeps the three on its panel and offers them to the apps of this computer (API 1.28). FathomLogger, FathomCW, FathomSatellite and FathomDigital offer them, and never replace a choice of their own by themselves. Decided by the maintainer on 2026-12-25: this stays a button. As nothing takes over by itself, there is no override to show and none to fall back from. Tested on Linux.
 - [ ] **F041** Target at least 13 interface languages including both Chinese scripts and at least 29 independently designed themes. Include OLED, reduced-color, monochrome and night options across all panels. Progress: the shared theme package has 29 drawn themes and the system's own, with high contrast, colour-safe, few colours, black for OLED, night, seasons and old equipment. A test measures the contrast of every text. Every app and the station panel have them. Open: the languages.
 - [ ] **F042** Test release channels separately for current and legacy desktop systems, x86 and x64, ARM32 and ARM64. Offer installers, portable archives, disk images, Debian, RPM, APK, Arch and AppImage where supported. Track unsupported targets as gaps. Progress: the station's Debian packages and portable archives for x86-64, ARM64 and ARM32 were built and run on x86-64, the ARM ones under emulation with Debian 11's generation of glibc. Open: RPM, APK, Arch, AppImage, disk images, Windows, and tests on real ARM hardware.
 - [ ] **F043** Import local decoder address and port after confirmation. Validate host resolution, reject forwarding back to the input and test a companion display updating its DX location and propagation view.

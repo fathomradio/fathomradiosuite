@@ -1,0 +1,12 @@
+[package]
+name = "fathom-applog"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "A desktop app's log for diagnosis: a few small files in its own folder, and the newest lines for its help page."
+
+[dependencies]
+log = "0.4"
+serde = { workspace = true }
