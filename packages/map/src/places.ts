@@ -26,7 +26,8 @@ interface Outlines {
   regions: Region[]
 }
 
-function unpack(arcText: string, packed: Packed): Outlines {
+/** Decode what the scripts in `data` packed. */
+export function unpack(arcText: string, packed: Packed): Outlines {
   const arcs = arcText.split(";").map((encoded) => {
     const values = encoded.split(",").map(Number)
     const line: LatLon[] = []

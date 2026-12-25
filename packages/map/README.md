@@ -16,6 +16,7 @@ Everything works offline. Nothing in the package downloads, sends coordinates, n
 | `@fathom/map/display` | What the map draws besides stations, as one stored value: each kind of line with its color, strength and width, range rings, night shading, grid labels, sun, moon and grid cells, with tolerant parsing. Grid labels and the part of the world in view | No |
 | `@fathom/map/beacons` | The NCDXF/IARU beacons with their published locators, whose turn it is on each band by the computer's clock, and marks for them. Nothing is received | No |
 | `@fathom/map/overlays` | Overlay catalogue (worked, DX spots, APRS, satellite, SDR, parks, summits), per-layer visibility, age and count limits, tolerant settings parsing, and conversion of station `spot` and `qso_logged` events to observations | No |
+| `@fathom/map/counties` | The 3,072 US counties that awards count, with outlines good to a few kilometers, and one key for each way a log spells a county. About 330 kB (132 kB compressed), so import it only when counties are shown | No |
 | `@fathom/map/groups` | Markers that lie on each other, joined within one entity, with the highest rank on top | No |
 | `@fathom/map/paths` | Lines between stations that call the operator, call each other or are heard, each with a place at both ends | No |
 | `@fathom/map/pins` | Pin colors by overlay, amateur band or kind of mode, band lookup from a frequency, and square outlines around points | No |
@@ -63,6 +64,8 @@ Headless processes such as station services import the entries marked No.
 The coastline comes from [Natural Earth](https://www.naturalearthdata.com/), which is public domain. `data/build-coastline.py` regenerates `src/coastline-data.ts` from `ne_110m_coastline.geojson` and records the source commit in the file header. The map shows the attribution in its caption.
 
 Countries (1:110m) and states and provinces (1:50m) come from Natural Earth too, and the time zones from the [tz database](https://www.iana.org/time-zones). Both are public domain. `data/build-places.py` regenerates `src/places-data.ts` (about 138 kB, 57 kB compressed) and records both source commits. Natural Earth also has outlines of time zones, but from 2012 and no longer right everywhere. Only those of North America are used, to tell which cities keep the same time.
+
+US counties come from the 1:20,000,000 cartographic boundary file of the [US Census Bureau](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.html), a work of the US government in the public domain. It is the file of 2021, the last with the eight counties of Connecticut that awards count. `data/build-counties.py` regenerates `src/counties-data.ts`. Alaska, the independent cities other than Carson City, and the territories have none.
 
 ## Checks
 

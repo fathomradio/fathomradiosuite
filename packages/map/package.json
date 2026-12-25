@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./beacons": "./src/beacons.ts",
     "./cells": "./src/cells.ts",
+    "./counties": "./src/counties.ts",
     "./coastline": "./src/coastline.ts",
     "./display": "./src/display.ts",
     "./geo": "./src/geo.ts",
