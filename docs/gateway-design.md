@@ -44,6 +44,8 @@ The operator chose this over a separate program because there is one thing to ru
 
 The gateway passes on only these. There is no message for PTT, the transmit lease, split, raw CAT, sending audio, files or settings, so a fault in checking a role cannot key the radio. Sending CW from a web page stays with the CW app, with its own approval and arming.
 
+Decided on 2026-12-25: a device that the operator authorized may send all modes. This is not built, and this page describes the gateway as it is. It needs a design of its own first, with the limits named in the [roadmap](roadmap.md#station-panel-pairing-and-discovery).
+
 A tuning request is checked again by the station, as from any other client. Every status carries a time from the station, and a request repeats the newest one. The gateway drops a request more than 2 seconds behind it, one made while the radio transmits, and one the station could not take in 2 seconds. It accepts at most 10 a second from a device. When a device has not been heard for 5 seconds it can only view, and nothing it sent earlier is used. It tunes again after its operator presses a button on it, or not at all if the grant was taken back.
 
 ## Receive audio and waterfall

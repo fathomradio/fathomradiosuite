@@ -52,6 +52,26 @@ Built for these four contests, and waiting for a dummy load:
 
 The safety rules do not change with this. An operator starts each transmission, the station has one owner of the transmitter, and the watchdog and the stop control stay. The first sending is into a dummy load.
 
+## Goals for the suite
+
+The maintainer asked on 2026-12-25 that the suite can do 108 things in ten areas. [#227](https://github.com/fathomradio/fathom/issues/227) lists each one with what is there and what is missing. They are apart from the 246 rows above. Built means that it works in tests on Linux, not that it was tried with a radio.
+
+| Area | Where most of it belongs | Built | Partly | Missing |
+| --- | --- | ---: | ---: | ---: |
+| Intelligent station hunting | FathomLogger, FathomCW | 3 | 5 | 2 |
+| Advanced spotting network | FathomLogger | 3 | 4 | 3 |
+| Intelligent automatic scanning | Fathom, FathomLogger, FathomSDR | 3 | 2 | 5 |
+| Advanced waterfall and spectrum | Fathom, FathomCW, FathomDigital | 0 | 5 | 5 |
+| POTA and field operations | FathomLogger | 1 | 8 | 3 |
+| FathomRemote | Fathom, FathomCW, FathomDigital, FathomLogger | 7 | 4 | 3 |
+| Propagation intelligence | FathomLogger | 3 | 4 | 3 |
+| Advanced CW intelligence | FathomCW | 5 | 4 | 1 |
+| Radio and station automation | Fathom | 2 | 6 | 3 |
+| Unified experience | Fathom, every app | 3 | 7 | 1 |
+| **All** | | **30** | **49** | **29** |
+
+The order is not decided. The contests above come first until it is.
+
 ## Ownership
 
 Fathom owns shared infrastructure. Station management extends fathom-stationd. Each app retains a standalone path. The original four apps use the shared foundation. FathomSDR and FathomSatellite join through separate compatibility checks.
@@ -159,6 +179,10 @@ Own the control panel, device registry, clock health, pairing and versioned API.
 - Build a station panel over fathom-stationd. Configure named rigs, audio, antenna and amplifier profiles once. Display owner, CAT, audio, clock offset, app versions, replication and backup health.
 - Add opt-in discovery and authenticated pairing with expiring codes or QR, fingerprint checks and revocation. Keep existing endpoints loopback-only. Review the separate field transport before enabling it.
 - Expose a versioned client API with compatibility checks and a sample read-only client. Test GPS time offline, stale telemetry, manual entry and redacted diagnostic export.
+
+Decided on 2026-12-25:
+
+- **Sending from another device.** A device may send all modes, CW, digital and voice, when the operator authorized it. This widens the decision of 2026-12-22 below, which allowed CW only. Only CW is built. For every mode the device was paired by a code, its permission starts off, it is armed each time, the station keeps one owner of the transmitter and the watchdog, and a lost connection stops the transmission, which never resumes. A device that joined with the shared password never sends. Nothing sends unattended. Tracked in [#227](https://github.com/fathomradio/fathom/issues/227).
 
 Decided on 2026-12-24:
 
