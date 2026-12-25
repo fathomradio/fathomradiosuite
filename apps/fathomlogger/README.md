@@ -578,9 +578,10 @@ radio's dial marked. Selecting a spot there never tunes the radio.
 ## Offline map
 
 Choose **Map** to see the current search results and filtered spots. The map
-uses reported grids only. A spot without one, such as most CW spots, goes where
+uses reported grids first. A spot without one, such as most CW spots, goes where
 the same station said it was when you last worked it, and says "grid from your
-log". It is drawn with a dashed edge and marked `est`, since the station may be elsewhere today. Unknown locations stay in the keyboard list. Set a
+log". Failing that, it goes to the home grid of a callsign lookup you already made,
+and says so. The map never asks a service itself. Either is drawn with a dashed edge and marked `est`, since the station may be elsewhere today. Unknown locations stay in the keyboard list. Set a
 profile grid for distance and bearing. The confirmation sources selected in
 Awards separate worked and confirmed contacts.
 

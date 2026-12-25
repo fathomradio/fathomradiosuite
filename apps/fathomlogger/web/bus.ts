@@ -56,6 +56,8 @@ export type SpotRow = {
   grid?: string | null
   /** With no grid of its own, the one this station gave when it was last worked. Only for the map. */
   logGrid?: string | null
+  /** With neither, the one a callsign lookup gave for its home. Only for the map. */
+  lookupGrid?: string | null
   call: string
   freqHz: number
   mhz: string

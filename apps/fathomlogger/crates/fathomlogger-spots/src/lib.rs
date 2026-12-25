@@ -28,12 +28,14 @@ pub enum SpotSource {
     PskReporter,
 }
 
-/// A US station's home, by its license or a callbook. It says nothing about
+/// A station's home, by its license or a callbook. It says nothing about
 /// where the station is on the air today.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Home {
-    /// Two letters.
-    pub state: String,
+    /// Two letters, for a US station.
+    pub state: Option<String>,
+    /// Only to draw it on a map, as an estimate.
+    pub grid: Option<Grid>,
     /// `MA,Hampden`. More than one when the address could be in any of them.
     pub counties: Vec<String>,
 }
@@ -643,7 +645,8 @@ mod tests {
         let mut heard = spot(SpotSource::Suite, 14_025_000, 0);
         heard.state = None;
         heard.home = Some(Home {
-            state: "MA".into(),
+            state: Some("MA".into()),
+            grid: None,
             counties: vec!["MA,Hampden".into(), "MA,Hampshire".into()],
         });
         let texts = |spot: &Spot, worked: &Hunted| -> Vec<String> {

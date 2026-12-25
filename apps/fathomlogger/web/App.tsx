@@ -1220,7 +1220,7 @@ export function App({ backend }: { backend: Backend }) {
       case "map":
         setSpotsOnly(false)
         setMapOpen(true)
-        if (!spot.grid && !placeGrid(spot) && !spot.logGrid) setStatus(`${spot.call} gave no grid, so it is in the map's list but not on the map`)
+        if (!spot.grid && !placeGrid(spot) && !spot.logGrid && !spot.lookupGrid) setStatus(`${spot.call} gave no grid, so it is in the map's list but not on the map`)
         return
       case "aim":
         backend.pointAntenna(spot.call, action.azimuth, action.longPath).then(

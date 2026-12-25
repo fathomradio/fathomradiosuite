@@ -373,15 +373,17 @@ impl Lookups {
         Some((Source::Lists, at, station))
     }
 
-    /// Where a US station is at home, as far as is known here. A call with a
-    /// stroke is away from it.
+    /// Where a station is at home, as far as is known here without asking. A
+    /// call with a stroke is away from it. The state and the counties are for
+    /// US stations only.
     pub fn home(&self, call: &str) -> Option<Home> {
-        if call.contains('/') || !american(call) {
+        if call.contains('/') {
             return None;
         }
         let station = self.known(call, None)?.station;
-        let state = station.state;
-        if state.is_empty() {
+        let grid = Grid::parse(&station.grid).ok();
+        let state = Some(station.state).filter(|s| american(call) && !s.is_empty());
+        if state.is_none() && grid.is_none() {
             return None;
         }
         let counties = if station.county.is_empty() {
@@ -389,9 +391,13 @@ impl Lookups {
         } else {
             vec![station.county]
         };
+        let counties = state.as_ref().map_or_else(Vec::new, |state| {
+            counties.iter().map(|c| format!("{state},{c}")).collect()
+        });
         Some(Home {
-            counties: counties.iter().map(|c| format!("{state},{c}")).collect(),
+            counties,
             state,
+            grid,
         })
     }
 
@@ -1535,6 +1541,29 @@ mod tests {
             "no grid without the rest"
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_home_is_a_state_in_the_us_and_a_grid_anywhere_but_never_for_a_portable_call() {
+        let dir = scratch("where");
+        let l = lookups(&dir, &[Source::Hamqth]);
+        for call in ["K1ABC", "VE3ABC"] {
+            l.look_up_by(call, None, false, 5, |_, _| {
+                Ok(Some(Station {
+                    county: "Hampden".into(),
+                    ..home()
+                }))
+            })
+            .unwrap();
+        }
+        let us = l.home("K1ABC").unwrap();
+        assert_eq!(us.state.as_deref(), Some("MA"));
+        assert_eq!(us.counties, ["MA,Hampden"]);
+        assert_eq!(us.grid, Grid::parse("FN32aa").ok());
+        let other = l.home("VE3ABC").unwrap();
+        assert_eq!((other.state, other.counties.len()), (None, 0));
+        assert_eq!(other.grid, Grid::parse("FN32aa").ok());
+        assert_eq!((l.home("K1ABC/4"), l.home("K1ABD")), (None, None));
     }
 
     #[test]

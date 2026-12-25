@@ -219,6 +219,8 @@ pub struct SpotRow {
     /// With no grid of its own, the one this station gave when it was last
     /// worked. Only for the map.
     pub log_grid: Option<String>,
+    /// With neither, the one a callsign lookup gave for its home. Only for the map.
+    pub lookup_grid: Option<String>,
     pub call: String,
     pub freq_hz: u64,
     pub mhz: String,
@@ -927,6 +929,7 @@ impl Bus {
                     spot: SpotRow {
                         grid: heard.grid.map(|g| g.as_str().to_string()),
                         log_grid: None,
+                        lookup_grid: None,
                         call: heard.call.as_str().to_string(),
                         freq_hz: heard.freq_hz,
                         mhz: mhz_string(heard.freq_hz),
@@ -1205,13 +1208,16 @@ impl Bus {
             .iter()
             .map(|row| {
                 let spotter = spotter_place(&row.spot.spotter, self.countries.as_deref());
+                let log_grid = self.hunted.homes.of(&row.spot);
+                let looked_up = || row.spot.home.as_ref()?.grid.as_ref();
+                let lookup_grid = match (&row.spot.grid, log_grid) {
+                    (None, None) => looked_up(),
+                    _ => None,
+                };
                 SpotRow {
                     grid: row.spot.grid.as_ref().map(|g| g.as_str().to_string()),
-                    log_grid: self
-                        .hunted
-                        .homes
-                        .of(&row.spot)
-                        .map(|g| g.as_str().to_string()),
+                    log_grid: log_grid.map(|g| g.as_str().to_string()),
+                    lookup_grid: lookup_grid.map(|g| g.as_str().to_string()),
                     call: row.spot.call.as_str().to_string(),
                     freq_hz: row.spot.freq_hz,
                     mhz: mhz_string(row.spot.freq_hz),
@@ -1244,7 +1250,7 @@ impl Bus {
                         self.day,
                     ),
                     state: row.spot.state.clone(),
-                    home_state: row.spot.home.as_ref().map(|h| h.state.clone()),
+                    home_state: row.spot.home.as_ref().and_then(|h| h.state.clone()),
                     counties: row
                         .spot
                         .home
@@ -1944,6 +1950,30 @@ mod tests {
         assert!(row.dupe);
         // The same set again changes nothing.
         assert!(!bus.set_hunted(Arc::new(worked.into()), 2_000));
+    }
+
+    #[test]
+    fn a_looked_up_home_places_a_spot_that_gave_no_grid() {
+        let mut bus = Bus::new(true);
+        let grid = Grid::parse("FN32").ok();
+        let home = Home {
+            grid,
+            ..Home::default()
+        };
+        bus.set_homes(Arc::new(move |_| Some(home.clone())));
+        assert!(bus.apply(&spot("K1ABC", 14_025_000, 1_000), 1_000));
+        let row = &bus.view().spots[0];
+        assert_eq!((&row.grid, &row.log_grid), (&None, &None));
+        assert_eq!(row.lookup_grid.as_deref(), Some("FN32"));
+        // It is a guess, so it is no grid to work.
+        assert!(row.needs.is_empty(), "{row:?}");
+        let mut told = spot("K1ABD", 14_035_000, 1_000);
+        if let SuiteEvent::Spot { spot } = &mut told {
+            spot.grid = "FN31".into();
+        }
+        assert!(bus.apply(&told, 1_000));
+        let own = bus.view().spots.iter().find(|s| s.call == "K1ABD");
+        assert_eq!(own.unwrap().lookup_grid, None);
     }
 
     #[test]

@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { previewBackend } from "./preview.ts"
 import { nextLine } from "./entry.ts"
-import { FROM_LOG, logMap } from "./map.ts"
+import { FROM_LOG, FROM_LOOKUP, logMap } from "./map.ts"
 import { spotKey } from "./bus.ts"
 
 const now = Date.UTC(2026, 11, 17, 19, 44)
@@ -34,6 +34,19 @@ test("a spot without a grid is placed by the log's, and says so", async () => {
   const own = logMap([], [{ ...placed, grid: "FN42" }], [], "FN31", now).rows[0]
   assert.equal(own.observation.locator, "FN42")
   assert.equal(own.observation.source, "fathomcw, US-9998")
+})
+
+test("a lookup places a spot only when nothing better does, and says so", async () => {
+  const backend = previewBackend(() => new Date(now))
+  await backend.setBusSpots(true)
+  const spot = { ...(await backend.busView()).spots[0], activations: [], grid: null, logGrid: null, lookupGrid: "FN32" }
+  const place = (over: Partial<typeof spot> | object) => {
+    const { locator, estimated, source } = logMap([], [{ ...spot, ...over }], [], "FN31", now).rows[0].observation
+    return [locator, estimated, source]
+  }
+  assert.deepEqual(place({}), ["FN32", true, `${spot.reporter}, ${FROM_LOOKUP}`])
+  assert.deepEqual(place({ logGrid: "FN31" }), ["FN31", true, `${spot.reporter}, ${FROM_LOG}`])
+  assert.deepEqual(place({ grid: "FN42" }), ["FN42", undefined, spot.reporter])
 })
 
 test("the same call keeps its contact and spot separate with the chosen QSL sources", async () => {

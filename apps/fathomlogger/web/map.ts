@@ -8,6 +8,9 @@ import { trafficOf } from "./mapview.ts"
 /** Said of a spot that is placed by an earlier contact, since it may be elsewhere today. */
 export const FROM_LOG = "grid from your log"
 
+/** Said of a spot placed by a callsign lookup. The station may be away from home. */
+export const FROM_LOOKUP = "home grid from a callsign lookup"
+
 /** Said of a spot placed by the park or summit it named. */
 export const FROM_PLACE = "grid of the park or summit"
 
@@ -31,14 +34,15 @@ export function logMap(contacts: Row[], spots: SpotRow[], sources: QslSource[], 
   })
   for (const spot of spots) {
     const place = placeGrid(spot)
+    // A park names its place itself. The log and a lookup only know where the station has been.
+    const guess = spot.grid || place ? null : spot.logGrid ? { grid: spot.logGrid, from: FROM_LOG } : spot.lookupGrid ? { grid: spot.lookupGrid, from: FROM_LOOKUP } : null
     observations.push({
       sourceId: spotKey(spot), layer: "spots", label: spot.call, traffic: trafficOf(spot, own), ...(spot.decode?.to && { calling: spot.decode.to }), observedAt: spot.heardMs,
-      locator: spot.grid || place || spot.logGrid || undefined, frequencyHz: spot.freqHz, mode: spot.mode,
+      locator: spot.grid || place || guess?.grid, frequencyHz: spot.freqHz, mode: spot.mode,
       rank: rankOf(spot),
       style: { ...(tuned(spot) && { ring: "var(--color-amber)" }), ...(spot.dupe && { hollow: true }) },
-      // A park names its place itself. An earlier contact may have been made elsewhere.
-      ...(!spot.grid && !place && spot.logGrid ? { estimated: true } : {}),
-      source: [spot.reporter, ...(place ? [FROM_PLACE] : !spot.grid && spot.logGrid ? [FROM_LOG] : []), ...spot.activations.map((a) => a.reference ?? a.program)].join(", "),
+      ...(guess && { estimated: true }),
+      source: [spot.reporter, ...(place ? [FROM_PLACE] : guess ? [guess.from] : []), ...spot.activations.map((a) => a.reference ?? a.program)].join(", "),
     })
   }
   observations.push(...more)

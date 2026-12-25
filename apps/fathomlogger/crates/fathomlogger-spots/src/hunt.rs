@@ -397,7 +397,7 @@ fn lacks_this_year(kind: NeedKind, spot: &Spot, hunted: &Hunted) -> bool {
 
 /// The state the spot gave, or else the one the station is at home in.
 fn state_of(spot: &Spot) -> Option<&str> {
-    let home = || Some(spot.home.as_ref()?.state.as_str());
+    let home = || spot.home.as_ref()?.state.as_deref();
     spot.state.as_deref().or_else(home)
 }
 
