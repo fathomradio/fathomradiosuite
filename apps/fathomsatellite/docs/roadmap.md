@@ -4,9 +4,9 @@
 
 ## Where things stand
 
-On 2026-12-24.
+On 2026-12-25.
 
-- **To build:** nothing that can be built now.
+- **To build:** nothing here. The [goals for the suite](https://github.com/fathomradio/fathom/issues/227) that touch this app are shared: [equipment](https://github.com/fathomradio/fathom/issues/232) and [one suite](https://github.com/fathomradio/fathom/issues/233).
 - **Needs a radio, a rotator and real passes:** [#50](https://github.com/fathomradio/fathomsatellite/issues/50).
 
 ## 1. Offline foundation
@@ -31,7 +31,7 @@ Consume [FathomMap](https://github.com/fathomradio/fathom/issues/27). Plot obser
 
 Preview Doppler and transponder inversion against recorded passes. Exercise receive tracking first. Route authorized changes through station leases, limits and local overrides. Test loss of time, owner, orbit and telemetry. Never resume on reconnect. The station owns the rotator and tuning: this app asks for a short tracking lease that the operator approves, and it ends on any lost link. Hand one reviewed contact with satellite, band pair and UTC to Logger.
 
-Done with a simulated radio and rotator: the app page [follows a pass](../README.md#follow-a-pass) under the station's lease and hands a reviewed contact to Logger. It can also set the uplink by split. It can record what is received. What is left is in [#34](https://github.com/fathomradio/fathomsatellite/issues/34).
+Done with a simulated radio and rotator: the app page [follows a pass](../README.md#follow-a-pass) under the station's lease and hands a reviewed contact to Logger. It can also set the uplink by split. It can record what is received. What is left is in [#50](https://github.com/fathomradio/fathomsatellite/issues/50).
 
 ## Feature-gap audit
 
@@ -58,6 +58,6 @@ All three are done: the page can plan at another time that stands still or runs,
 
 ## Release evidence
 
-Track the [satellite operation acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 22 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.
+Track the [satellite operation acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 22 independently reviewable requirements. The [suite index](https://github.com/fathomradio/fathom/issues/26) says where the open work of every app is.
 
 Record the foundation revision, OS, toolchain, fixture provenance, supported device versions and known limitations for each release. Distinguish simulated results from equipment tests. Before packaging, exercise offline startup, missing devices, loss of station services and recovery without automatic control actions. Use the shared installer and signed update policy when available.

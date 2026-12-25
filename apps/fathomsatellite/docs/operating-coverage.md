@@ -1,6 +1,6 @@
 # Satellite operation coverage
 
-[Roadmap](roadmap.md) · [Suite checklist](https://github.com/fathomradio/fathom/issues/46) · [Related work](https://github.com/fathomradio/fathomsatellite/issues/4)
+[Roadmap](roadmap.md) · [Suite index](https://github.com/fathomradio/fathom/issues/26) · [Related work](https://github.com/fathomradio/fathomsatellite/issues/4)
 
 Extend stages 2–4 from offline prediction through display and supervised operation. Satellite publishes predictions and requests tracking. Only the station may move equipment. Manual overrides, stale data and device loss stop following. A reconnect never rearms control.
 
