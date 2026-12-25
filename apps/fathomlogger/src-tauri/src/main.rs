@@ -1878,6 +1878,15 @@ fn set_voice(
     voice.set(settings)
 }
 
+/// Record everything the radio gives until it is switched off.
+#[tauri::command(async)]
+fn set_voice_tape(
+    voice: State<'_, Arc<voice::Voice>>,
+    on: bool,
+) -> Result<voice::VoiceView, String> {
+    voice.set_tape(on, desk::now_ms())
+}
+
 #[tauri::command(async)]
 fn set_voice_profile(
     voice: State<'_, Arc<voice::Voice>>,
@@ -2248,6 +2257,7 @@ fn main() {
             quiet_sounds,
             set_voice,
             set_voice_profile,
+            set_voice_tape,
             choose_voice_reader,
             forget_voice_reader,
             voice_play,

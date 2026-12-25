@@ -40,6 +40,9 @@ export type VoiceView = VoiceEdit & {
   take: number | null
   clips: number
   folder: string
+  /** Since when a whole contest is recorded, or null. */
+  tapeSince: number | null
+  tape: { running: boolean; seconds: number; breaks: number; folder: string }
   /** What to give the voice sender. */
   messages: string
   problem: string
@@ -160,4 +163,13 @@ export function heardIn(text: string): Heard {
     else for (const call of run.match(new RegExp(CALL, "g")) ?? []) add(calls, call)
   }
   return { calls, report, numbers }
+}
+
+/** What the contest recording does now, or null while it is off. */
+export function tapeWords(view: Pick<VoiceView, "tapeSince" | "tape">): { text: string; ok: boolean } | null {
+  if (view.tapeSince === null) return null
+  const { running, seconds, breaks } = view.tape
+  const long = `${Math.floor(seconds / 3600)}:${String(Math.floor(seconds / 60) % 60).padStart(2, "0")}`
+  const broke = breaks ? `, broke off ${breaks === 1 ? "once" : `${breaks} times`}` : ""
+  return running ? { text: `Recording the contest, ${long}${broke}`, ok: true } : { text: `The contest recording waits for sound from the radio${broke}`, ok: false }
 }

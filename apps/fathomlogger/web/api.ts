@@ -1138,6 +1138,8 @@ export interface Backend {
   /** While on, no sound of this window is played on such an output. */
   quietSounds(on: boolean): Promise<void>
   setVoice(settings: VoiceEdit): Promise<VoiceView>
+  /** Record everything the radio gives, for a whole contest, until it is switched off. */
+  setVoiceTape(on: boolean): Promise<VoiceView>
   setVoiceProfile(operator: string, profile: VoiceProfile): Promise<VoiceView>
   /** Pick the program that writes speech down, or its model. */
   chooseVoiceReader(model: boolean): Promise<VoiceView>
@@ -1432,6 +1434,7 @@ async function tauriBackend(): Promise<Backend> {
     playSound: (output, data) => invoke("play_sound", { output, data }),
     quietSounds: (on) => invoke("quiet_sounds", { on }),
     setVoice: (settings) => invoke("set_voice", { settings }),
+    setVoiceTape: (on) => invoke("set_voice_tape", { on }),
     setVoiceProfile: (operator, profile) => invoke("set_voice_profile", { operator, profile }),
     chooseVoiceReader: (model) => invoke("choose_voice_reader", { model }),
     forgetVoiceReader: () => invoke("forget_voice_reader"),

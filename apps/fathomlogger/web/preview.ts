@@ -238,7 +238,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   const quiet = { peakDb: -120, meanDb: -120, clipped: 0 }
   let voice: VoiceView = {
     on: false, radio: "", speaker: "", monitor: false, minutes: 5, withContacts: false, keepDays: 30, reader: null, model: null, profiles: {},
-    listening: false, level: quiet, past: 0, playing: null, recording: null, micLevel: quiet, take: null, clips: 0, folder: "~/fathomlogger/log.voice", messages: "~/fathomlogger/log.voice/messages", problem: "",
+    listening: false, level: quiet, past: 0, playing: null, recording: null, micLevel: quiet, take: null, clips: 0, folder: "~/fathomlogger/log.voice", messages: "~/fathomlogger/log.voice/messages", problem: "", tapeSince: null, tape: { running: false, seconds: 0, breaks: 0, folder: "~/fathomlogger/log.voice/contest" },
   }
   let clips: Clip[] = []
   const voiceMessages: Record<string, VoiceMessage[]> = {}
@@ -1140,6 +1140,10 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     voiceDevices: async () => ({ inputs: ["USB Audio CODEC", "Headset"], outputs: ["USB Audio CODEC", "Desk speakers"] }),
     playSound: async () => {},
     quietSounds: async () => {},
+    setVoiceTape: async (on) => {
+      voice = { ...voice, tapeSince: on ? Date.now() : null, tape: { ...voice.tape, running: on } }
+      return voice
+    },
     setVoice: async (settings) => {
       if (settings.speaker && settings.speaker === settings.radio) throw "that speaker is the radio's sound card. Choose your own"
       // As if a voice sender ran, once there is something to hear.

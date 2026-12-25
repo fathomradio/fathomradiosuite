@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react"
 
 import type { Backend } from "./api.ts"
 import type { VoiceSender } from "./bus.ts"
-import { clipLine, type Clip, editOf, heardIn, type Level, levelWords, meter, operatorKey, PLAIN_PROFILE, senderCommand, senderWords, type VoiceEdit, type VoiceMessage, type VoiceProfile, type VoiceView } from "./voice.ts"
+import { clipLine, type Clip, editOf, heardIn, type Level, levelWords, meter, operatorKey, PLAIN_PROFILE, senderCommand, senderWords, tapeWords, type VoiceEdit, type VoiceMessage, type VoiceProfile, type VoiceView } from "./voice.ts"
 
 /** What the voice side is doing, read often while it is on. */
 export function useVoice(backend: Backend, open: boolean): [VoiceView | null, (v: VoiceView) => void] {
@@ -37,11 +37,13 @@ function Meter({ level, label }: { level: Level; label: string }) {
 
 /** Listening, hearing again and keeping, beside the entry line. */
 export function VoiceBar({ backend, view, onKeep, onOpen, onSaid }: { backend: Backend; view: VoiceView; onKeep: (seconds: number) => void; onOpen: () => void; onSaid: (text: string) => void }) {
+  const tape = tapeWords(view)
   const play = (seconds: number) => backend.voicePlay({ kind: "last", seconds }).catch((e) => onSaid(String(e)))
   return (
     <div role="group" aria-label="Voice" className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
       <span>{view.listening ? "Listening" : view.radio ? "Not listening" : "Choose the radio's sound card"}</span>
       {view.listening && <Meter level={view.level} label="Receiver level" />}
+      {tape && <span className={tape.ok ? "text-ink" : "text-amber"}>{tape.text}</span>}
       {view.playing ? (
         <>
           <span className="text-ink">Playing {view.playing.what}, {Math.floor(view.playing.at)} of {Math.ceil(view.playing.of)} s</span>
@@ -183,6 +185,7 @@ export function VoicePanel({ backend, view, field, operator, names, talkKey, onT
   useEffect(() => {
     backend.voiceClips().then(setClips, fail)
   }, [backend, view.clips, fail])
+  const tape = tapeWords(view)
   const set = (part: Partial<VoiceEdit>) => {
     setProblem("")
     backend.setVoice({ ...editOf(view), ...part }).then(onView, fail)
@@ -201,7 +204,7 @@ export function VoicePanel({ backend, view, field, operator, names, talkKey, onT
         <label className="flex items-center gap-2 font-medium">
           <input type="checkbox" role="switch" aria-checked={view.on} checked={view.on} onChange={(e) => set({ on: e.target.checked })} />Listen to the radio
         </label>
-        <p className="text-xs text-muted">The last minutes stay in memory so you can hear them again. Nothing is saved until you keep it, and listening never keys the radio.</p>
+        <p className="text-xs text-muted">The last minutes stay in memory so you can hear them again. Nothing is saved until you keep it or record a contest, and listening never keys the radio.</p>
         <div className="flex flex-wrap items-end gap-3">
           {card("The radio's sound card", view.radio, cards.inputs, (radio) => set({ radio }))}
           {card("Your speaker", view.speaker, cards.outputs.filter((n) => n !== view.radio), (speaker) => set({ speaker }))}
@@ -217,6 +220,20 @@ export function VoicePanel({ backend, view, field, operator, names, talkKey, onT
             </select>
           </label>
         </div>
+      </section>
+      <section aria-label="Contest recording" className="flex flex-col gap-2">
+        <h3 className="font-medium">Contest recording</h3>
+        <label className="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox" role="switch" aria-checked={view.tapeSince !== null} checked={view.tapeSince !== null} disabled={!view.on || !view.radio}
+            onChange={(e) => {
+              setProblem("")
+              backend.setVoiceTape(e.target.checked).then(onView, fail)
+            }}
+          />Record everything without a break
+        </label>
+        {tape && <p role="status" className={cn("text-xs", !tape.ok && "text-amber")}>{tape.text}</p>}
+        <p className="text-xs text-muted">CQ World Wide asks for one from single operators who compete for a top five place. It needs what you sent as well, so switch on the monitor or sidetone in the radio’s sound output and listen to a minute of it first. Both ears are on one channel. Each hour is a WAV file of 58 MB in <span className="break-all font-mono">{view.tape.folder}</span>. It goes on after a restart, ends after 60 hours, and is never deleted for you.</p>
       </section>
       <section aria-label="Kept recordings" className="flex flex-col gap-2">
         <h3 className="font-medium">Recordings</h3>

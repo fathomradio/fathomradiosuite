@@ -563,6 +563,13 @@ you switch it on, and it only receives.
 - **Keep the last minute** saves a recording. **Keep the sound of each phone contact I
   log** does it for each contact, from a little before its start. An opened contact
   shows its recordings.
+- **Contest recording** writes everything the radio's sound card gives, one WAV file an
+  hour, until you switch it off. CQ World Wide asks for one from single operators who compete
+  for a top five place, with what was sent as well as received. Your own signal is only in it
+  when the radio puts its monitor or sidetone into that sound, so listen to a minute of it
+  before the contest. Both ears share one channel. An hour takes 58 MB. It goes on after a
+  restart, says how often it broke off, and ends after 60 hours. The files are never deleted
+  for you.
 - Recordings are deleted after 30 days, or as you choose, except those with **Hold**.
   They stay in a folder beside the logbook. Backups, shared logs and uploads leave them
   out. In some places you must tell the other station that you record.

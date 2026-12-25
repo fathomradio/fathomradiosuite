@@ -6,8 +6,9 @@
 //! into the sound card it listens to, since a radio with VOX would send that.
 //! The recorded messages are files. The station owner's side plays them.
 //!
-//! Everything starts off. The last minutes are only in memory. What is kept
-//! stays on this computer: no backup, shared log or upload has it.
+//! Everything starts off. The last minutes are only in memory, unless the
+//! operator records a whole contest. What is kept stays on this computer: no
+//! backup, shared log or upload has it.
 
 use fathomlogger_ipc::VoxArm;
 use std::collections::{BTreeMap, VecDeque};
@@ -31,6 +32,8 @@ const AGAIN: Duration = Duration::from_secs(3);
 const LONGEST_READING: Duration = Duration::from_secs(600);
 const MAX_TEXT: u64 = 20_000;
 const MOST_CLIPS: usize = 2_000;
+/// A contest takes 48 hours. A recording that was forgotten must not fill the disk.
+const LONGEST_TAPE_MS: i64 = 60 * 3_600_000;
 
 /// What the operator chose. Kept in a file beside the logbook.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -55,6 +58,8 @@ pub struct Settings {
     pub model: Option<PathBuf>,
     /// By operator call.
     pub profiles: BTreeMap<String, Profile>,
+    /// Record everything without a break since then, for a contest.
+    pub tape_since: Option<i64>,
 }
 
 impl Default for Settings {
@@ -70,6 +75,7 @@ impl Default for Settings {
             reader: None,
             model: None,
             profiles: BTreeMap::new(),
+            tape_since: None,
         }
     }
 }
@@ -130,6 +136,19 @@ pub struct Message {
     pub seconds: f32,
 }
 
+/// The recording of a whole contest.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TapeView {
+    /// Sound is written now.
+    pub running: bool,
+    /// Seconds written since the app started.
+    pub seconds: f64,
+    /// How often it broke off since then, such as with a sound card that went away.
+    pub breaks: u32,
+    pub folder: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VoiceView {
@@ -151,6 +170,8 @@ pub struct VoiceView {
     folder: String,
     /// The folder to give the program that sends the messages.
     messages: String,
+    /// The contest recording.
+    tape: TapeView,
     problem: String,
 }
 
@@ -242,6 +263,7 @@ struct State {
     problem: String,
     /// Playback devices the station has for its radio.
     station: Vec<String>,
+    tape: TapeView,
     /// Until then a voice may key the radio, so this computer is silent.
     hushed: Option<Instant>,
 }
@@ -356,6 +378,10 @@ impl Voice {
             clips: state.clips.len(),
             folder: self.folder.display().to_string(),
             messages: self.folder.join("messages").display().to_string(),
+            tape: TapeView {
+                folder: self.tapes().display().to_string(),
+                ..state.tape.clone()
+            },
             problem: state.problem.clone(),
         }
     }
@@ -402,6 +428,9 @@ impl Voice {
         let mut state = self.state();
         let mut next = state.settings.clone();
         change(&mut next);
+        if !next.on {
+            next.tape_since = None;
+        }
         let text = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
         std::fs::write(&self.file, text).map_err(problem_of("cannot keep the voice settings"))?;
         if !next.on || next.radio != state.settings.radio {
@@ -524,6 +553,27 @@ impl Voice {
                 clip.keep = keep;
             }
         })
+    }
+
+    fn tapes(&self) -> PathBuf {
+        self.folder.join("contest")
+    }
+
+    /// Record everything the radio gives until it is switched off, also after
+    /// a restart, but for [`LONGEST_TAPE_MS`] at most.
+    pub fn set_tape(&self, on: bool, now_ms: i64) -> Result<VoiceView, String> {
+        {
+            let state = self.state();
+            if on && !(state.settings.on && !state.settings.radio.is_empty()) {
+                return Err("switch on Listen to the radio and choose its sound card first".into());
+            }
+        }
+        if on {
+            std::fs::create_dir_all(self.tapes())
+                .map_err(problem_of("cannot keep the recording"))?;
+        }
+        self.change(|s| s.tape_since = on.then(|| s.tape_since.unwrap_or(now_ms)))?;
+        Ok(self.view())
     }
 
     /// Save the last `seconds` of what the radio gave.
@@ -789,6 +839,36 @@ fn last(past: &VecDeque<i16>, seconds: u32) -> Vec<i16> {
     past.range(from..).copied().collect()
 }
 
+/// A file that is not there yet. A card that comes back within the second
+/// must neither end the recording nor write over what there is.
+fn new_tape(folder: &Path, begins_ms: i64) -> Result<sound::Tape, String> {
+    let name = tape_name(begins_ms)?;
+    let mut tape = sound::Tape::create(&folder.join(format!("{name}.wav")));
+    for n in 2..100 {
+        match &tape {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                tape = sound::Tape::create(&folder.join(format!("{name}-{n}.wav")));
+            }
+            _ => break,
+        }
+    }
+    tape.map_err(|e| e.to_string())
+}
+
+/// `20261128-000000Z`, by when it begins.
+fn tape_name(at_ms: i64) -> Result<String, String> {
+    let (date, time) = fathomlogger_core::utc_from_ms(at_ms).map_err(|e| e.to_string())?;
+    let second = at_ms.div_euclid(1_000).rem_euclid(60);
+    Ok(format!(
+        "{:04}{:02}{:02}-{:02}{:02}{second:02}Z",
+        date.year(),
+        date.month(),
+        date.day(),
+        time.hour(),
+        time.minute()
+    ))
+}
+
 struct Input {
     name: String,
     ring: Arc<SpscRing<f32>>,
@@ -804,6 +884,12 @@ struct Output {
     open: Box<dyn Open>,
 }
 
+/// The file of this hour.
+struct Reel {
+    tape: sound::Tape,
+    hour: i64,
+}
+
 /// The thread that has the sound cards open.
 pub struct Engine<S> {
     voice: Arc<Voice>,
@@ -815,6 +901,8 @@ pub struct Engine<S> {
     failed: BTreeMap<&'static str, Instant>,
     raw: Vec<f32>,
     ours: Vec<f32>,
+    reel: Option<Reel>,
+    slower: Option<Convert>,
 }
 
 impl<S: Sound> Engine<S> {
@@ -828,6 +916,8 @@ impl<S: Sound> Engine<S> {
             failed: BTreeMap::new(),
             raw: vec![0.0; 8_192],
             ours: Vec::new(),
+            reel: None,
+            slower: None,
         }
     }
 
@@ -886,7 +976,11 @@ impl<S: Sound> Engine<S> {
                 state.speaker().ok().filter(|_| on && sounds),
             )
         };
+        if voice.state().settings.tape_since.is_none() {
+            self.end_reel(false);
+        }
         if self.radio.as_ref().map(|i| &i.name) != radio.as_ref() {
+            self.end_reel(true);
             self.radio = None;
             self.radio = radio.and_then(|name| self.input(RADIO, &name));
         }
@@ -967,12 +1061,14 @@ impl<S: Sound> Engine<S> {
         let level = Self::drain(input, &mut self.raw, &mut self.ours);
         if let Some(why) = input.open.fault() {
             self.radio = None;
+            self.end_reel(true);
             self.fail(RADIO, &why);
             return;
         }
         if self.ours.is_empty() {
             return;
         }
+        self.tape(now_ms);
         let mut state = self.voice.state();
         state.level = smoothed(state.level, level);
         state
@@ -991,6 +1087,60 @@ impl<S: Sound> Engine<S> {
                 let _ = out.ring.push_slice(&played);
             }
         }
+    }
+
+    /// Close the file. `broke` when the operator did not ask for it.
+    fn end_reel(&mut self, broke: bool) {
+        if self.reel.take().is_some() {
+            let mut state = self.voice.state();
+            state.tape.running = false;
+            state.tape.breaks += u32::from(broke);
+        }
+        self.slower = None;
+    }
+
+    /// Write what just came to the contest recording, one file an hour.
+    fn tape(&mut self, now_ms: i64) {
+        let Some(since) = self.voice.state().settings.tape_since else {
+            return;
+        };
+        if now_ms - since > LONGEST_TAPE_MS {
+            self.end_reel(false);
+            let _ = self.voice.change(|s| s.tape_since = None);
+            self.voice.state().problem =
+                "The contest recording ended after 60 hours. Switch it on again if you need it"
+                    .into();
+            return;
+        }
+        if let Err(why) = self.write_reel(now_ms) {
+            self.end_reel(true);
+            // Trying again for ever would hide a full disk.
+            let _ = self.voice.change(|s| s.tape_since = None);
+            self.voice.state().problem = format!("The contest recording stopped: {why}");
+        }
+    }
+
+    fn write_reel(&mut self, now_ms: i64) -> Result<(), String> {
+        let slower = match &mut self.slower {
+            Some(slower) => slower,
+            none => none.insert(Convert::new(RATE, sound::TAPE_RATE)?),
+        };
+        let mut sound = Vec::new();
+        slower.add(&self.ours, &mut sound);
+        let samples: Vec<i16> = sound.iter().map(|s| sound::to_i16(*s)).collect();
+        let begins = now_ms - 1_000 * samples.len() as i64 / i64::from(sound::TAPE_RATE);
+        let hour = begins.div_euclid(3_600_000);
+        if self.reel.as_ref().is_none_or(|r| r.hour != hour) {
+            let tape = new_tape(&self.voice.tapes(), begins)?;
+            self.reel = Some(Reel { tape, hour });
+        }
+        if let Some(reel) = &mut self.reel {
+            reel.tape.add(&samples).map_err(|e| e.to_string())?;
+        }
+        let mut state = self.voice.state();
+        state.tape.running = true;
+        state.tape.seconds += samples.len() as f64 / f64::from(sound::TAPE_RATE);
+        Ok(())
     }
 
     fn record(&mut self) {
@@ -1301,6 +1451,77 @@ mod tests {
         assert!(b.voice.drop_clip("../log").is_err());
         again.drop_clip(&stays.id).unwrap();
         assert!(!again.clip_path(&stays.id).unwrap().exists());
+        std::fs::remove_dir_all(b.dir).unwrap();
+    }
+
+    #[test]
+    fn a_contest_is_recorded_without_a_break_one_file_an_hour() {
+        let mut b = bench("tape");
+        let start = 1_795_824_000_000; // 2026-11-28 00:00 UTC
+        assert!(b.voice.set_tape(true, start).is_err(), "not listening");
+        b.voice.set(edit()).unwrap();
+        b.voice.set_tape(true, start).unwrap();
+        b.engine.step(start);
+        let mut now = start + 3_599_000;
+        let second = |b: &mut Bench, now: &mut i64| {
+            for piece in tone(1.0, 0.25).chunks(4_800) {
+                let _ = b.fake.ring("rig in").unwrap().push_slice(piece);
+                *now += 100;
+                b.engine.step(*now);
+            }
+        };
+        (0..3).for_each(|_| second(&mut b, &mut now));
+        let view = b.voice.view().tape;
+        assert!(view.running && view.breaks == 0, "{view:?}");
+        assert!((view.seconds - 3.0).abs() < 0.05, "{view:?}");
+        // The card goes away and comes back. The rest goes on in a file of its own.
+        *b.fake.broken.lock().unwrap() = Some("unplugged".into());
+        b.engine.step(now);
+        assert!(!b.voice.view().tape.running && b.voice.view().tape.breaks == 1);
+        *b.fake.broken.lock().unwrap() = None;
+        b.engine.failed.clear();
+        now += 5_000;
+        b.engine.step(now);
+        second(&mut b, &mut now);
+        b.voice.set_tape(false, now).unwrap();
+        b.engine.step(now);
+        assert!(!b.voice.view().tape.running && b.voice.view().tape.breaks == 1);
+        let mut files: Vec<_> = std::fs::read_dir(b.voice.tapes())
+            .unwrap()
+            .map(|f| f.unwrap().path())
+            .collect();
+        files.sort();
+        let names: Vec<_> = files
+            .iter()
+            .map(|f| f.file_name().unwrap().to_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "20261128-005959Z.wav",
+                "20261128-010000Z.wav",
+                "20261128-010007Z.wav"
+            ]
+        );
+        let bytes = std::fs::read(&files[1]).unwrap();
+        let told = u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize;
+        assert_eq!(
+            (told, &bytes[24..28]),
+            (bytes.len() - 44, &8_000u32.to_le_bytes()[..])
+        );
+
+        // Two in one second are two files.
+        let at = start + 40_000_000;
+        (0..2).for_each(|_| drop(new_tape(&b.voice.tapes(), at).unwrap()));
+        let again = b.voice.tapes().join("20261128-110640Z-2.wav");
+        assert_eq!(std::fs::metadata(again).unwrap().len(), 44);
+
+        // Forgotten, it ends by itself.
+        b.voice.set_tape(true, now).unwrap();
+        now += LONGEST_TAPE_MS + 1;
+        second(&mut b, &mut now);
+        let view = b.voice.view();
+        assert!(view.settings.tape_since.is_none() && view.problem.contains("60 hours"));
         std::fs::remove_dir_all(b.dir).unwrap();
     }
 

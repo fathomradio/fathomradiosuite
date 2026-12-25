@@ -3,7 +3,7 @@ import { test } from "node:test"
 
 import { USUAL_SPEECH } from "./speech.ts"
 import { ALERT_KINDS, hushAlerts, muteSounds, packed, playAlert, playOn, playLogged, speakAlert } from "./alerts.ts"
-import { clipLine, clipsOf, heardIn, levelWords, meter, operatorKey, recordingFor, secondsSince, senderWords, type Clip } from "./voice.ts"
+import { clipLine, clipsOf, heardIn, levelWords, meter, operatorKey, recordingFor, secondsSince, senderWords, tapeWords, type Clip } from "./voice.ts"
 
 const clip: Clip = { id: "1", atMs: Date.UTC(2026, 11, 23, 14, 12), seconds: 24.2, freqHz: 14_250_000, mode: "SSB", call: "K1ABC", contact: 7, keep: false, text: "" }
 
@@ -92,4 +92,11 @@ test("a chosen output is told to be quiet, and gets 16 bit samples", () => {
   assert.deepEqual(told, [true, true, true, false])
   assert.deepEqual([...atob(packed(Float32Array.of(0, 1, -2, 0.5)))].map((c) => c.charCodeAt(0)), [0, 0, 255, 127, 1, 128, 0, 64])
   assert.equal(atob(packed(new Float32Array(50_000))).length, 100_000)
+})
+
+test("the contest recording says that it runs, waits or broke off", () => {
+  const tape = { running: true, seconds: 3_720, breaks: 0, folder: "" }
+  assert.equal(tapeWords({ tapeSince: null, tape }), null)
+  assert.deepEqual(tapeWords({ tapeSince: 1, tape }), { text: "Recording the contest, 1:02", ok: true })
+  assert.match(tapeWords({ tapeSince: 1, tape: { ...tape, running: false, breaks: 2 } })!.text, /waits for sound.*broke off 2 times/)
 })

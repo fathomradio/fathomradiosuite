@@ -1,7 +1,7 @@
 //! Sound as the voice panel keeps it: one channel at 16 kHz, how loud it is,
 //! a microphone's own settings, and WAV files. Nothing here opens a device.
 
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 
 use fathom_dsp::{Fir, Resampler};
@@ -277,7 +277,13 @@ pub fn write_wav(path: &Path, samples: &[i16]) -> Result<(), String> {
 }
 
 fn wav(samples: &[i16]) -> Vec<u8> {
-    let bytes = samples.len() as u32 * 2;
+    let mut out = head(RATE, samples.len() as u32 * 2);
+    out.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+    out
+}
+
+/// The start of a file of `bytes` bytes of sound.
+fn head(rate: u32, bytes: u32) -> Vec<u8> {
     let mut out = Vec::with_capacity(44 + bytes as usize);
     out.extend_from_slice(b"RIFF");
     out.extend_from_slice(&(36 + bytes).to_le_bytes());
@@ -285,16 +291,64 @@ fn wav(samples: &[i16]) -> Vec<u8> {
     out.extend_from_slice(&16u32.to_le_bytes());
     out.extend_from_slice(&1u16.to_le_bytes()); // plain samples
     out.extend_from_slice(&1u16.to_le_bytes()); // one channel
-    out.extend_from_slice(&RATE.to_le_bytes());
-    out.extend_from_slice(&(RATE * 2).to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes());
     out.extend_from_slice(&2u16.to_le_bytes());
     out.extend_from_slice(&16u16.to_le_bytes());
     out.extend_from_slice(b"data");
     out.extend_from_slice(&bytes.to_le_bytes());
-    for s in samples {
-        out.extend_from_slice(&s.to_le_bytes());
-    }
     out
+}
+
+/// Samples a second on a tape. It carries speech and CW, 58 MB an hour.
+pub const TAPE_RATE: u32 = 8_000;
+
+/// A long recording that is written as it comes. Its head is brought up to
+/// date every few seconds, so a file that a crash left behind can be played.
+pub struct Tape {
+    file: std::fs::File,
+    bytes: u32,
+    /// How much of it the head tells of.
+    told: u32,
+}
+
+impl Tape {
+    /// # Errors
+    ///
+    /// There is such a file already, or it cannot be written.
+    pub fn create(path: &Path) -> std::io::Result<Self> {
+        let mut file = std::fs::File::create_new(path)?;
+        file.write_all(&head(TAPE_RATE, 0))?;
+        Ok(Self {
+            file,
+            bytes: 0,
+            told: 0,
+        })
+    }
+
+    pub fn add(&mut self, samples: &[i16]) -> std::io::Result<()> {
+        let sound: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        self.file.write_all(&sound)?;
+        self.bytes += sound.len() as u32;
+        if self.bytes - self.told >= TAPE_RATE * 2 * 5 {
+            self.tell()?;
+        }
+        Ok(())
+    }
+
+    fn tell(&mut self) -> std::io::Result<()> {
+        self.file.seek(SeekFrom::Start(0))?;
+        self.file.write_all(&head(TAPE_RATE, self.bytes))?;
+        self.file.seek(SeekFrom::End(0))?;
+        self.told = self.bytes;
+        Ok(())
+    }
+}
+
+impl Drop for Tape {
+    fn drop(&mut self) {
+        let _ = self.tell();
+    }
 }
 
 /// Read a file that [`write_wav`] made.
