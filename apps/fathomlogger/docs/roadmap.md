@@ -10,7 +10,7 @@ The [multi-operator roadmap](#multi-operator-pota-and-club-stations) starts with
 
 On 2026-12-25.
 
-- **To build, first:** what a contest entry still needs, in [#214](https://github.com/fathomradio/fathomlogger/issues/214), and the [list of contests to offer by name](https://github.com/fathomradio/fathomlogger/issues/226): 7 of 674 are built.
+- **To build, first:** what a contest entry still needs, in [#214](https://github.com/fathomradio/fathomlogger/issues/214), and the [list of contests to offer by name](https://github.com/fathomradio/fathomlogger/issues/226): 9 of 674 are built.
 - **To build, after that:** the goals for [station hunting](https://github.com/fathomradio/fathomlogger/issues/220), the [spotting network](https://github.com/fathomradio/fathomlogger/issues/221), [parks and field operation](https://github.com/fathomradio/fathomlogger/issues/222) and [propagation](https://github.com/fathomradio/fathomlogger/issues/223). The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
 - **Waits for data:** the status of QSL bureaus, for which no public list was found (L016).
 - **Decided against for now:** a live SOTA feed, and roles in a shared club log.

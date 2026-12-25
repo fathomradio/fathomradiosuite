@@ -119,6 +119,9 @@ test("each contest finds its published dates", () => {
   // 31 October 2026 is a Saturday, but its Sunday is in November.
   assert.deepEqual(next("cq-ww-ssb", "2026-10-01"), { since: "2026-10-24T00:00", until: "2026-10-26T00:00" });
   assert.equal(next("cq-ww-cw", "2026-10-01")?.since, "2026-11-28T00:00");
+  assert.deepEqual(next("cq-wpx-ssb", "2026-03-01"), { since: "2026-03-28T00:00", until: "2026-03-30T00:00" });
+  assert.equal(next("cq-wpx-cw", "2026-05-01")?.since, "2026-05-30T00:00");
+  assert.equal(next("cq-wpx-ssb", "2026-12-25")?.since, "2027-03-27T00:00");
   // The log of a contest that has just ended still needs work.
   assert.equal(next("cq-ww-cw", "2026-12-05")?.since, "2026-11-28T00:00");
   assert.equal(next("cq-ww-cw", "2026-12-20")?.since, "2027-11-27T00:00");
@@ -151,5 +154,8 @@ test("the score line shows power, bonus and what does not count", () => {
   const view = { qsos: 3, dupes: 0, points: 5, multipliers: 0, total: 375, factor: 5, bonus: 350, notCounted: 1, unplaced: 2 };
   assert.equal(scoreLine("ARRL-FIELD-DAY", view, false), "ARRL-FIELD-DAY · 3 contacts · 5 pts × 5 + 350 = 375 · 1 not counted · 2 with no points yet");
   assert.equal(definitionNote(builtin("cq-ww-cw")), "CQ World Wide DX Contest, CW · own country 0, own continent 1, within North America 2, else 3 pts · CQ zone per band + country per band · dupe per band");
+  const place = { sameCountry: 1, sameContinent: 2, northAmerica: null, otherContinent: 4 };
+  const banded = wholeDefinition({ id: "X", placePoints: place, bandPoints: [{ bands: ["80M", "40M"], points: { ...place, northAmerica: 3 } }], multipliers: [{ kind: "prefix", per: "contest" }], dupe: "band" });
+  assert.equal(definitionNote(banded), "X · own country 1, own continent 2, else 4 pts; on 80m, 40m: own country 1, own continent 2, within North America 3, else 4 pts · prefix · dupe per band");
   assert.equal(checkNote({ points: 0, newMultiplier: false, notCounted: "FT8 does not count in this contest" }), "+0 pts · FT8 does not count in this contest");
 });

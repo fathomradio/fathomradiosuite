@@ -1,7 +1,7 @@
 // The contest the entry line is logging into, kept by the page between runs.
 // The logbook scores it; this file only stores the setup and words the readouts.
 
-import type { BandChangeLimit, Claims, ContestCheck, ContestDates, ContestDefinition, ContestRates, ContestSetup, ContestView, Multiplier } from "./api.ts"
+import type { BandChangeLimit, Claims, ContestCheck, ContestDates, ContestDefinition, ContestRates, ContestSetup, ContestView, Multiplier, PlacePoints } from "./api.ts"
 
 export const CONTEST_KEY = "fathomlogger.contest"
 
@@ -25,6 +25,7 @@ const MULTIPLIER_WORDS: Record<Multiplier, string> = {
   zone: "CQ zone",
   section: "section",
   location: "state, province or country",
+  prefix: "prefix",
 }
 
 export const NO_CLAIMS: Claims = { power: null, objectives: [], bonuses: {} }
@@ -33,7 +34,7 @@ export const NO_CLAIMS: Claims = { power: null, objectives: [], bonuses: {} }
 export function wholeDefinition(d: Partial<ContestDefinition> & { id: string }): ContestDefinition {
   return {
     name: null, exchange: [], pointsPerQso: 1, points: {}, dupe: "band-mode", rover: false, offMinutes: null, rules: null, report: true,
-    placePoints: null, bands: [], modes: [], notModes: [], threeModes: false, dates: [], onTime: [], ...d,
+    placePoints: null, bandPoints: [], bands: [], modes: [], notModes: [], threeModes: false, dates: [], onTime: [], ...d,
     multipliers: (d.multipliers ?? []).map((m) => ({ ...m, per: m.per ?? "contest" })),
     bandChanges: d.bandChanges ?? [],
     parts: (d.parts ?? []).map((p) => ({ ...p, letters: p.letters ?? "", also: p.also ?? [] })),
@@ -92,12 +93,15 @@ export function multiplied(setup: ContestSetup): boolean {
   return setup.definition ? setup.definition.multipliers.length > 0 : setup.multiplier !== "none"
 }
 
+const placeNote = (p: PlacePoints) =>
+  `own country ${p.sameCountry}, own continent ${p.sameContinent}${p.northAmerica == null ? "" : `, within North America ${p.northAmerica}`}, else ${p.otherContinent}`
+
 /** `Example QSO party · CW 2, DG 2, else 1 pt · county per band · dupe per band · rover`. */
 export function definitionNote(d: ContestDefinition): string {
   const groups = Object.entries(d.points).map(([g, p]) => `${g} ${p}`)
   const p = d.placePoints
   const points = p
-    ? `own country ${p.sameCountry}, own continent ${p.sameContinent}${p.northAmerica === null ? "" : `, within North America ${p.northAmerica}`}, else ${p.otherContinent} pts`
+    ? [`${placeNote(p)} pts`, ...(d.bandPoints ?? []).map((b) => `on ${b.bands.map((x) => x.toLowerCase()).join(", ")}: ${placeNote(b.points)} pts`)].join("; ")
     : groups.length ? `${groups.join(", ")}, else ${d.pointsPerQso} pt` : `${d.pointsPerQso} pt`
   const mults = d.multipliers.length
     ? d.multipliers.map((m) => (m.per === "contest" ? MULTIPLIER_WORDS[m.kind] : `${MULTIPLIER_WORDS[m.kind]} per ${m.per}`)).join(" + ")

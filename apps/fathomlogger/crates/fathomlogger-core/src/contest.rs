@@ -6,6 +6,7 @@ use crate::band::Band;
 use crate::exchange::{is_state_or_province, read_exchange, ExchangePart, PartKind, SECTIONS};
 use crate::grid::Grid;
 use crate::mode::Mode;
+use crate::prefix::wpx_prefix;
 use crate::qso::Qso;
 use crate::time::UtcTime;
 use crate::was::{is_us_state, ALASKA_DXCC, CANADA_DXCC, HAWAII_DXCC, USA_DXCC};
@@ -35,6 +36,9 @@ pub struct ContestRules {
     pub band_limits: Vec<BandChangeLimit>,
     /// Points by where the other station is, in place of points by mode.
     pub place_points: Option<PlacePoints>,
+    /// Points by place on the bands each entry names, in place of
+    /// `place_points`.
+    pub band_points: Vec<BandPoints>,
     /// Where the entrant is, for `place_points`.
     pub home: Option<Home>,
     /// The parts of the exchange, when the contest names them.
@@ -73,6 +77,15 @@ pub struct PlacePoints {
     pub north_america: Option<u32>,
 }
 
+/// Points by place on some bands, where a contest gives those bands more.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BandPoints {
+    /// In ADIF spelling, such as `40M`.
+    pub bands: Vec<String>,
+    pub points: PlacePoints,
+}
+
 impl ContestRules {
     /// One point value and at most one multiplier, counted once per contest.
     pub fn simple(id: impl Into<String>, points_per_qso: u32, multiplier: Multiplier) -> Self {
@@ -103,7 +116,12 @@ impl ContestRules {
     /// Points for a contact, or `None` when they depend on where the
     /// station is and that is not known.
     fn points(&self, qso: &Qso) -> Option<u32> {
-        if let Some(points) = &self.place_points {
+        if let Some(usual) = &self.place_points {
+            let points = self
+                .band_points
+                .iter()
+                .find(|b| qso.band.is_some_and(|band| names_band(&b.bands, band)))
+                .map_or(usual, |b| &b.points);
             if at_sea(qso) {
                 return Some(0);
             }
@@ -152,6 +170,10 @@ impl ContestRules {
     }
 }
 
+fn names_band(bands: &[String], band: Band) -> bool {
+    bands.iter().any(|b| b.eq_ignore_ascii_case(band.as_adif()))
+}
+
 /// What counts as a multiplier. A state or grid comes from the record, or
 /// else from the received exchange when that is a US state or a Maidenhead
 /// locator. A county comes from `CNTY`, or else from the received exchange.
@@ -174,6 +196,8 @@ pub enum Multiplier {
     /// A US state, the District of Columbia, a Canadian province or
     /// territory, or another country in North America.
     Location,
+    /// The prefix of the call, by the CQ WPX rules.
+    Prefix,
 }
 
 impl Multiplier {
@@ -186,6 +210,7 @@ impl Multiplier {
             Self::Grid => "grid",
             Self::County => "county",
             Self::Section => "section",
+            Self::Prefix => "prefix",
             Self::None | Self::Exchange | Self::Location => "multiplier",
         }
     }
@@ -298,6 +323,9 @@ pub struct ContestDefinition {
     pub report: bool,
     #[serde(default)]
     pub place_points: Option<PlacePoints>,
+    /// Points by place on some bands, in place of `place_points` there.
+    #[serde(default)]
+    pub band_points: Vec<BandPoints>,
     /// The bands that count, in ADIF spelling. Empty: every band.
     #[serde(default)]
     pub bands: Vec<String>,
@@ -411,7 +439,25 @@ impl ContestDefinition {
                 return Err("minutesOnBand must be at least 1".into());
             }
         }
-        for band in &self.bands {
+        if !self.band_points.is_empty() && self.place_points.is_none() {
+            return Err("bandPoints needs placePoints for the other bands".into());
+        }
+        let mut given = BTreeSet::new();
+        for entry in &self.band_points {
+            if entry.bands.is_empty() {
+                return Err("bandPoints needs the bands it is for".into());
+            }
+            for band in &entry.bands {
+                if !given.insert(band.to_ascii_uppercase()) {
+                    return Err(format!("bandPoints names {band} twice"));
+                }
+            }
+        }
+        for band in self
+            .bands
+            .iter()
+            .chain(self.band_points.iter().flat_map(|b| &b.bands))
+        {
             if Band::parse(band).is_err() {
                 return Err(format!("{band} is not a band this logbook keeps"));
             }
@@ -516,6 +562,7 @@ impl ContestDefinition {
             dupe: self.dupe,
             rover: self.rover,
             place_points: self.place_points.clone(),
+            band_points: self.band_points.clone(),
             parts: self.parts.clone(),
             bands: self.bands.clone(),
             modes: self.modes.clone(),
@@ -536,6 +583,8 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/naqp-rtty.json"),
         include_str!("../contests/cq-ww-cw.json"),
         include_str!("../contests/cq-ww-ssb.json"),
+        include_str!("../contests/cq-wpx-cw.json"),
+        include_str!("../contests/cq-wpx-ssb.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -1018,6 +1067,7 @@ fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
             .map(str::to_ascii_uppercase)
             .filter(|s| SECTIONS.contains(&s.as_str())),
         Multiplier::Location => location(qso),
+        Multiplier::Prefix => wpx_prefix(qso.call.as_str()),
         Multiplier::Exchange => received()
             .filter(|s| !s.chars().all(|c| c.is_ascii_digit()))
             .map(str::to_ascii_uppercase),
@@ -1277,7 +1327,7 @@ mod tests {
     #[test]
     fn every_built_in_definition_is_sound() {
         let all = builtin_contests();
-        assert_eq!(all.len(), 7);
+        assert_eq!(all.len(), 9);
         for d in &all {
             d.check().unwrap_or_else(|e| panic!("{}: {e}", d.id));
             assert!(d.rules.is_some() && !d.parts.is_empty() && !d.dates.is_empty());
@@ -1475,6 +1525,130 @@ mod tests {
         assert_eq!(session.score().unplaced, 1);
     }
 
+    /// Made-up values, all different, so that a mix-up shows.
+    fn prefix_contest() -> ContestDefinition {
+        serde_json::from_str(
+            r#"{ "id": "X", "dupe": "band", "parts": [{ "kind": "serial" }],
+                 "multipliers": [{ "kind": "prefix" }],
+                 "placePoints": { "sameCountry": 1, "sameContinent": 2, "northAmerica": 3, "otherContinent": 4 },
+                 "bandPoints": [{ "bands": ["80M", "40m"],
+                   "points": { "sameCountry": 10, "sameContinent": 20, "northAmerica": 30, "otherContinent": 40 } }] }"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn points_by_place_can_differ_by_band() {
+        let def = prefix_contest();
+        def.check().unwrap();
+        let points = |home: (&str, &str), at, band| {
+            let session = ContestSession::new(ContestRules {
+                home: Some(Home {
+                    prefix: home.0.into(),
+                    continent: home.1.into(),
+                }),
+                ..def.rules()
+            });
+            session
+                .check(&placed("N0CALL", band, Mode::Cw, "001", at))
+                .points
+        };
+        let (k, f) = (("K", "NA"), ("F", "EU"));
+        let (ve, g) = (("VE", "NA", 1), ("G", "EU", 223));
+        for (home, at, high, low) in [
+            (k, USA, 1, 10),
+            (k, ve, 3, 30),
+            (k, g, 4, 40),
+            (f, g, 2, 20),
+        ] {
+            assert_eq!(points(home, at, Band::M20), high);
+            assert_eq!(points(home, at, Band::M40), low);
+            assert_eq!(points(home, at, Band::M80), low);
+        }
+    }
+
+    #[test]
+    fn a_prefix_counts_once_in_the_contest_on_any_band() {
+        let mut session = ContestSession::new(ContestRules {
+            home: Some(Home {
+                prefix: "K".into(),
+                continent: "NA".into(),
+            }),
+            ..prefix_contest().rules()
+        });
+        let at = |call, band, sent: &str| {
+            let mut q = placed(call, band, Mode::Cw, "007", USA);
+            q.stx = Some(sent.into());
+            q
+        };
+        assert!(session.log(at("K1ABC", Band::M20, "001")).new_multiplier);
+        // The same prefix from another call, and on another band.
+        assert!(!session.log(at("K1AMXT", Band::M20, "002")).new_multiplier);
+        assert!(!session.log(at("K1ABC", Band::M40, "003")).new_multiplier);
+        // Working away from home gives another prefix.
+        assert!(session.log(at("K1ABC/4", Band::M20, "004")).new_multiplier);
+        assert!(session.log(at("W1AMXY", Band::M20, "005")).new_multiplier);
+        let dupe = session.log(at("K1ABC", Band::M20, "006"));
+        assert_eq!((dupe.dupe, dupe.points), (true, 0));
+        assert_eq!(session.next_serial(), Some(7));
+        let score = session.score();
+        assert_eq!((score.points, score.multipliers, score.total), (14, 3, 42));
+        let spots = session.standings(&[at("K1AMXR", Band::M20, ""), at("N0CALL", Band::M20, "")]);
+        assert!(spots[0].needs.is_empty());
+        assert_eq!(spots[1].needs, ["new prefix"]);
+    }
+
+    #[test]
+    fn cq_wpx_scores_by_the_2026_rules() {
+        let at_home = |id: &str, prefix: &str, continent: &str| {
+            ContestSession::new(ContestRules {
+                home: Some(Home {
+                    prefix: prefix.into(),
+                    continent: continent.into(),
+                }),
+                ..builtin(id).rules()
+            })
+        };
+        let (ve, g, f) = (("VE", "NA", 1), ("G", "EU", 223), ("F", "EU", 227));
+        let high = [Band::M20, Band::M15, Band::M10];
+        let low = [Band::M160, Band::M80, Band::M40];
+        for (id, mode) in [("CQ-WPX-CW", Mode::Cw), ("CQ-WPX-SSB", Mode::Ssb)] {
+            // Rule V.B, from both sides of the ocean.
+            for (home, at, upper, lower) in [
+                (("K", "NA"), g, 3, 6),
+                (("K", "NA"), ve, 2, 4),
+                (("K", "NA"), USA, 1, 1),
+                (("F", "EU"), g, 1, 2),
+                (("F", "EU"), f, 1, 1),
+                (("F", "EU"), USA, 3, 6),
+            ] {
+                let session = at_home(id, home.0, home.1);
+                for (bands, points) in [(high, upper), (low, lower)] {
+                    for band in bands {
+                        let q = placed("N0CALL", band, mode.clone(), "001", at);
+                        assert_eq!(session.check(&q).points, points, "{id} {home:?} {band:?}");
+                    }
+                }
+            }
+        }
+        let mut session = at_home("CQ-WPX-CW", "K", "NA");
+        let cw = |call, band, got, at| placed(call, band, Mode::Cw, got, at);
+        session.log(cw("G/N0CALL", Band::M40, "012", g));
+        session.log(cw("G/N0CALL", Band::M20, "077", g));
+        session.log(cw("VE3/N0CALL", Band::M20, "5", ve));
+        session.log(cw("K1ABC", Band::M80, "1234", USA));
+        let score = session.score();
+        // 6 + 3 + 2 + 1 points; G0, VE3 and K1.
+        assert_eq!((score.points, score.multipliers, score.total), (12, 3, 36));
+        let zone = session.check(&cw("K1ABD", Band::M20, "MA", USA));
+        assert!(zone.exchange.unwrap().contains("serial number"));
+        let warc = session.check(&cw("K1ABD", Band::M30, "001", USA));
+        assert!(warc.not_counted.is_some());
+        let limit = builtin("CQ-WPX-SSB").on_minutes(Some("SINGLE-OP"));
+        assert_eq!(limit, Some(36 * 60));
+        assert_eq!(builtin("CQ-WPX-SSB").on_minutes(Some("MULTI-OP")), None);
+    }
+
     #[test]
     fn a_read_exchange_fills_its_adif_fields_and_keeps_what_is_there() {
         let mut q = qso("K1ABC", Band::M20, 291);
@@ -1509,6 +1683,18 @@ mod tests {
             r#"{"id":"X","dates":[{"month":1,"saturday":"1","start":"2500","hours":1}]}"#
         )
         .contains("2500"));
+        let place = r#"{"sameCountry":1,"sameContinent":1,"otherContinent":1}"#;
+        let low = |bands: &str| format!(r#"{{"bands":{bands},"points":{place}}}"#);
+        let banded = |entries: &str| {
+            refuse(&format!(
+                r#"{{"id":"X","placePoints":{place},"bandPoints":[{entries}]}}"#
+            ))
+        };
+        assert!(banded(&low(r#"["11M"]"#)).contains("11M"));
+        assert!(banded(&low("[]")).contains("bands"));
+        assert!(banded(&low(r#"["40M","40m"]"#)).contains("twice"));
+        let alone = format!(r#"{{"id":"X","bandPoints":[{}]}}"#, low(r#"["40M"]"#));
+        assert!(refuse(&alone).contains("placePoints"));
         assert!(refuse(r#"{"id":"X","bonuses":[{"name":"A","value":0}]}"#).contains("worth"));
     }
 }

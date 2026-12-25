@@ -2,7 +2,7 @@
 
 A contest definition is a JSON file that tells FathomLogger how a contest scores. Load one from the Contest dialog with **Load definition…**. The window then scores, checks dupes and counts multipliers by the file, and a new contest needs no release.
 
-Seven definitions come with the logbook and are chosen by name in the same dialog: ARRL Field Day (2026 rules), Winter Field Day (2027 rules, version 3), the CW, SSB and RTTY North American QSO Parties (2027 rules), and CQ World Wide CW and SSB (2026 rules). They are in [`crates/fathomlogger-core/contests/`](../crates/fathomlogger-core/contests/). Choosing one fills in its next dates. Check them against the sponsor's current rules before the contest.
+Nine definitions come with the logbook and are chosen by name in the same dialog: ARRL Field Day (2026 rules), Winter Field Day (2027 rules, version 3), the CW, SSB and RTTY North American QSO Parties (2027 rules), CQ World Wide CW and SSB (2026 rules), and CQ WPX CW and SSB (2026 rules). They are in [`crates/fathomlogger-core/contests/`](../crates/fathomlogger-core/contests/). Choosing one fills in its next dates. Check them against the sponsor's current rules before the contest.
 
 The files in [`contests/`](contests/) are fictional examples. Copy one and change it to match a sponsor's published rules.
 
@@ -22,6 +22,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `parts` | The parts of the exchange, described below. A typed one is then checked. | none |
 | `report` | Whether a signal report belongs to the exchange and the log file. | `true` |
 | `placePoints` | Points by where the other station is, in place of `points`: `sameCountry`, `sameContinent`, `otherContinent` and, for two countries within North America, `northAmerica`. | none |
+| `bandPoints` | Points by place on some bands, each `{ "bands": ["40M"], "points": … }` with the keys of `placePoints`, which holds on the other bands. | none |
 | `bands` | The bands that count, such as `["160M", "80M"]`. | every band |
 | `modes` | The mode groups that count: `CW`, `PH`, `FM`, `RY` or `DG`. | every mode |
 | `notModes` | ADIF modes and submodes that never count, such as `FT8`. | none |
@@ -42,6 +43,7 @@ A multiplier `kind` is one of:
 - `zone`: the CQ zone in the received exchange, or else in the record;
 - `section`: the ARRL or RAC section in the received exchange;
 - `location`: a US state, DC, a Canadian province or territory, or another North American country;
+- `prefix`: the prefix of the call by the CQ WPX rules, such as `K1` for `K1ABC` and `K4` for `K1ABC/4`;
 - `exchange`: each distinct received exchange that is not only digits, such as an ARRL section.
 
 A station on a county or grid line sends both sides, such as `ESS/MID` or `FN31/FN42`, and the contact counts for each.
@@ -65,4 +67,5 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - Bands above 23 cm are not bands of this logbook, so those contacts cannot be entered. Field Day counts them.
 - Field Day: the 24-hour limit for stations that set up early, the GOTA station's own call and the free VHF station are not checked.
 - North American QSO Party: the ten minutes on a band for a multi-operator entry are per transmitter, which this logbook does not know, so they are not checked. Two stations outside North America score as if one were inside. The 2027 rules want every exchange copied on the air, so use an offered exchange only as a hint.
+- CQ WPX: set the exchange to send to `#`, and the number counts up through the whole log. That is right for single operators and multi-operator entries with one transmitter. The other multi-operator entries need a sequence for each band, which is not built. The band-change limits of multi-operator entries and the 24-hour limit of the Classic overlay are not checked. The rules do not say what a maritime mobile station is worth: it counts for its prefix and gets no points here. The sponsor works out the prefixes again from the calls.
 - CQ World Wide: the 24-hour limit of the Classic overlay and the band-change rules for multi-operator entries are not checked.

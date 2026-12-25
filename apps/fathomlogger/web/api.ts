@@ -71,7 +71,8 @@ export type BandChangeLimit = { categories: string[]; perHour: number | null; mi
 /** In a contest, `dupe` is the contest's: the same call, band and mode anywhere in the session. */
 export type Check = { band: string | null; dupe: Row | null; problems: Problem[]; ready: boolean; contest: ContestCheck | null }
 
-export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location"
+export type PlacePoints = { sameCountry: number; sameContinent: number; otherContinent: number; northAmerica: number | null }
+export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location" | "prefix"
 
 /** Something an entrant may claim, what it is worth and how often at most. */
 export type Claim = { name: string; value: number; most: number }
@@ -105,7 +106,9 @@ export type ContestDefinition = {
   /** The parts of the exchange, for checking a typed one. */
   parts: { kind: "class" | "section" | "zone" | "serial" | "name" | "location" | "word"; letters: string; also: string[] }[]
   report: boolean
-  placePoints: { sameCountry: number; sameContinent: number; otherContinent: number; northAmerica: number | null } | null
+  placePoints: PlacePoints | null
+  /** Points by place on some bands, in place of `placePoints` there. */
+  bandPoints: { bands: string[]; points: PlacePoints }[]
   bands: string[]
   modes: string[]
   notModes: string[]
