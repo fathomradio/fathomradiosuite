@@ -164,6 +164,16 @@ fn contest_score(desk: State<'_, Arc<Desk>>, setup: ContestSetup) -> Result<Cont
     desk.contest(&setup, desk::now())
 }
 
+/// What each spot in the list would bring to the contest.
+#[tauri::command(async)]
+fn contest_spots(
+    desk: State<'_, Arc<Desk>>,
+    setup: ContestSetup,
+    spots: Vec<desk::SpotAsked>,
+) -> Result<Vec<fathomlogger_core::SpotStanding>, String> {
+    desk.contest_spots(&setup, &spots, desk::now())
+}
+
 #[tauri::command]
 fn export_cabrillo(
     desk: State<'_, Arc<Desk>>,
@@ -2182,6 +2192,7 @@ fn main() {
             log_totals,
             scorecard,
             contest_score,
+            contest_spots,
             export_cabrillo,
             check_entry,
             log_entry,

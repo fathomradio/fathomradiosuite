@@ -624,6 +624,12 @@ each time the logger starts.
 - CW needs FathomCW with sending armed, and phone needs `fathom-voice`. The repeated CQ
   needs a station with API 1.35 and a sender that says when a message ended.
 
+While a contest is set up, the spot list, tiles, band map, map and alerts show what a station
+brings to the contest and not to your whole log: worked before means a dupe there, and needed
+means a new multiplier, such as **new zone**. It is worked out from the call, your country
+file and what the spot says, since the exchange is not known yet. A state that comes from a
+home address says **at home**. After the contest the needs of your log come back.
+
 **Unassisted**, beside the score, is for entries that may not use spots or a CW decoder.
 While it is on, this window shows no spots and no Activity, and FathomCW hides its spots
 and what it copied. The other apps hear it through the station, from API 1.36. It stays on

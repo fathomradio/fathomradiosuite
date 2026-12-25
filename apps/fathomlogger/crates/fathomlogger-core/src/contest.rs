@@ -176,6 +176,21 @@ pub enum Multiplier {
     Location,
 }
 
+impl Multiplier {
+    /// For "new zone".
+    fn word(self) -> &'static str {
+        match self {
+            Self::Dxcc | Self::Country => "country",
+            Self::Zone => "zone",
+            Self::State => "state",
+            Self::Grid => "grid",
+            Self::County => "county",
+            Self::Section => "section",
+            Self::None | Self::Exchange | Self::Location => "multiplier",
+        }
+    }
+}
+
 /// Where a multiplier counts again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -569,6 +584,17 @@ pub struct EntryPreview {
     pub not_counted: Option<String>,
 }
 
+/// What a spotted station would bring to the contest, as far as its call and
+/// the spot tell. The exchange is not known before the contact.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct SpotStanding {
+    pub dupe: bool,
+    /// The band and the mode count in this contest.
+    pub counts: bool,
+    /// Multipliers it would add, such as `new zone`.
+    pub needs: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContestScore {
     pub qsos: usize,
@@ -765,6 +791,38 @@ impl ContestSession {
             bonus,
             total,
         }
+    }
+
+    /// Look at many spots at once, with one pass over the log.
+    pub fn standings(&self, spots: &[Qso]) -> Vec<SpotStanding> {
+        let (mut worked, mut known) = (BTreeSet::new(), BTreeSet::new());
+        for logged in &self.qsos {
+            if self.rules.not_counted(logged).is_none() && worked.insert(self.dupe_key(logged)) {
+                known.extend(self.multiplier_keys(logged));
+            }
+        }
+        spots
+            .iter()
+            .map(|spot| {
+                let counts = self.rules.not_counted(spot).is_none();
+                let dupe = worked.contains(&self.dupe_key(spot));
+                let mut needs = Vec::new();
+                for key in self.multiplier_keys(spot) {
+                    let rule = key.split('|').next().and_then(|i| i.parse::<usize>().ok());
+                    let named = rule.and_then(|i| self.rules.multipliers.get(i));
+                    let name = named.map_or("multiplier", |rule| rule.kind.word());
+                    let need = format!("new {name}");
+                    if counts && !dupe && !known.contains(&key) && !needs.contains(&need) {
+                        needs.push(need);
+                    }
+                }
+                SpotStanding {
+                    dupe,
+                    counts,
+                    needs,
+                }
+            })
+            .collect()
     }
 
     /// The earlier contact `qso` would repeat under the contest's dupe rule.
@@ -1224,6 +1282,33 @@ mod tests {
             d.check().unwrap_or_else(|e| panic!("{}: {e}", d.id));
             assert!(d.rules.is_some() && !d.parts.is_empty() && !d.dates.is_empty());
         }
+    }
+
+    #[test]
+    fn spots_show_what_they_bring_to_the_contest() {
+        let mut session = ContestSession::new(builtin("CQ-WW-CW").rules());
+        let zone = |call: &str, band, mode, zone: &str| placed(call, band, mode, zone, USA);
+        session.log(zone("K1ABC", Band::M20, Mode::Cw, "05"));
+        let spots = [
+            zone("K1ABC", Band::M20, Mode::Cw, "05"),
+            zone("K1ABD", Band::M20, Mode::Cw, "05"),
+            zone("K1ABD", Band::M20, Mode::Cw, "03"),
+            zone("K1ABC", Band::M40, Mode::Cw, "05"),
+            zone("K1ABD", Band::M30, Mode::Cw, "05"),
+        ];
+        let told: Vec<_> = session
+            .standings(&spots)
+            .into_iter()
+            .map(|s| (s.dupe, s.counts, s.needs.join(", ")))
+            .collect();
+        let row = |dupe, counts, needs: &str| (dupe, counts, needs.to_string());
+        let mut both = told[3].2.split(", ").collect::<Vec<_>>();
+        both.sort_unstable();
+        assert_eq!(both, ["new country", "new zone"], "each band counts again");
+        assert_eq!(told[0], row(true, true, ""));
+        assert_eq!(told[1], row(false, true, ""));
+        assert_eq!(told[2], row(false, true, "new zone"));
+        assert_eq!(told[4], row(false, false, ""), "no contest on 30 m");
     }
 
     #[test]

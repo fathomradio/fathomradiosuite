@@ -552,6 +552,9 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     check,
     contestScore,
+    async contestSpots(_, spots) {
+      return spots.map((s) => ({ dupe: rows.some((r) => r.call === s.call), counts: true, needs: s.call === "W1AMXY" ? ["new multiplier"] : [] }))
+    },
     exportCabrillo: async () => "Cabrillo export works in the window, not the preview",
     async log(line, confirmDupe, contest): Promise<Logged> {
       const c = await check(line, contest)

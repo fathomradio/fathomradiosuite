@@ -28,8 +28,8 @@ use fathomlogger_core::{
     ContestSession, Counted, CountedRule, Countries, EntryLine, FieldStanding, Happened, Heard,
     HistoryHint, HistoryQuery, Home, LogbookHandle, Matcher, ModeFamily, Multiplier, ProfileEdit,
     QslMark, QslRoute, QslSource, Qso, QsoChange, QsoId, QsoRevision, Saved, SourceKey,
-    StationProfile, SummitChase, SummitRef, SyncJob, SyncState, SyncTarget, UtcDate, UtcTime,
-    WorkedSet, DEFAULT_DUPE_MINUTES, PLACE_FIELDS, PLACE_FILTERS,
+    SpotStanding, StationProfile, SummitChase, SummitRef, SyncJob, SyncState, SyncTarget, UtcDate,
+    UtcTime, WorkedSet, DEFAULT_DUPE_MINUTES, PLACE_FIELDS, PLACE_FILTERS,
 };
 use fathomlogger_core::{is_shift_field, position_name, Shift, StoreError, POSITION_FIELD};
 use fathomlogger_db::SqliteLogbook;
@@ -867,6 +867,19 @@ const CABRILLO_MORE: &[&str] = &[
     "ADDRESS-COUNTRY",
     "SOAPBOX",
 ];
+
+/// A spot as the page asks about it.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpotAsked {
+    pub call: String,
+    pub freq_hz: u64,
+    pub mode: String,
+    /// The state it said it is in.
+    pub state: Option<String>,
+    /// The state of its home address, which it may have left.
+    pub home_state: Option<String>,
+}
 
 /// What a contact on the entry line would bring to the contest.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -2252,6 +2265,56 @@ impl Desk {
                 rates,
             }
         })
+    }
+
+    /// What each spot would bring to the contest, in the order given. A spot
+    /// that makes no contact, such as one without a mode, brings nothing.
+    pub fn contest_spots(
+        &self,
+        setup: &ContestSetup,
+        spots: &[SpotAsked],
+        now: (UtcDate, UtcTime),
+    ) -> Result<Vec<SpotStanding>, String> {
+        let countries = self.countries();
+        let id = setup.id()?;
+        let mut asked = Vec::new();
+        let mut at_home = Vec::new();
+        let mut places = Vec::new();
+        for (place, spot) in spots.iter().enumerate() {
+            let line = EntryLine {
+                call: spot.call.clone(),
+                freq_hz: Some(spot.freq_hz),
+                mode: spot.mode.clone(),
+                ..EntryLine::default()
+            };
+            let Ok(mut qso) = build_qso(&line, None, now) else {
+                continue;
+            };
+            qso.contest_id = Some(id.clone());
+            if let Some(countries) = &countries {
+                countries.fill(&mut qso);
+                countries.fill_contest(&mut qso);
+            }
+            // The place stands in for the exchange that is not known yet.
+            let state = spot.state.as_ref().or(spot.home_state.as_ref());
+            qso.srx = state.map(|s| s.to_ascii_uppercase());
+            at_home.push(spot.state.is_none() && spot.home_state.is_some());
+            places.push(place);
+            asked.push(qso);
+        }
+        let found = self.with_session(setup, |session| session.standings(&asked))?;
+        let mut all = vec![SpotStanding::default(); spots.len()];
+        for ((mut standing, at_home), place) in found.into_iter().zip(at_home).zip(places) {
+            if at_home {
+                for need in &mut standing.needs {
+                    if need == "new multiplier" || need == "new state" {
+                        need.push_str(", at home");
+                    }
+                }
+            }
+            all[place] = standing;
+        }
+        Ok(all)
     }
 
     /// Write the session to `file` as Cabrillo 3.0, every contact in the
@@ -5913,6 +5976,39 @@ mod tests {
             .check_in(&entry("K1AMXT", "CT"), at("204500"), Some(&setup))
             .unwrap();
         assert!(new_state.contest.unwrap().new_multiplier);
+
+        // The spot list sees the same contest.
+        let spot = |call: &str, home: Option<&str>| SpotAsked {
+            call: call.into(),
+            freq_hz: 14_025_000,
+            mode: "CW".into(),
+            state: None,
+            home_state: home.map(str::to_string),
+        };
+        let spots = [
+            spot("K1ABC", Some("MA")),
+            spot("not a call", None),
+            spot("K1AMXT", Some("CT")),
+            spot("K1AMXR", Some("MA")),
+            spot("K1AMXR", None),
+        ];
+        let told = desk
+            .contest_spots(&setup, &spots, at("204600"))
+            .unwrap()
+            .into_iter()
+            .map(|s| (s.dupe, s.needs.join(", ")))
+            .collect::<Vec<_>>();
+        let bring = |dupe, needs: &str| (dupe, needs.to_string());
+        assert_eq!(
+            told,
+            [
+                bring(true, ""),
+                bring(false, ""),
+                bring(false, "new state, at home"),
+                bring(false, ""),
+                bring(false, "")
+            ]
+        );
 
         let score = desk.contest(&setup, at("194900")).unwrap();
         assert_eq!(

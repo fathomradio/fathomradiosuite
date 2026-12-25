@@ -140,6 +140,7 @@ import {
   type Messages,
 } from "./messages.ts"
 import { readUnassisted, turnUnassisted, type Unassisted, unassistedLine } from "./unassisted.ts"
+import { askedOf, inContest, slotKey, type SpotStanding } from "./contest-spots.ts"
 import { closing, type ContestMode, CqRun, keysOf, nextStep, PAUSE, SAME_SPOT_HZ, stepWords } from "./contest-mode.ts"
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, seatLabel, shiftTimes, type OperatorTotal, type ParkedDraft } from "./operator.ts"
 import { exchangeToSend, nextRunning, NO_CLAIMS, bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
@@ -281,11 +282,13 @@ export function App({ backend }: { backend: Backend }) {
   if (followed !== transmitter) setTransmitter(followed)
   const [unassisted, setUnassisted] = useState<Unassisted>(() => readUnassisted(localStorage, contest))
   const alone = unassisted.on
+  /** What the spots bring to the contest, by call, band and mode. */
+  const [standings, setStandings] = useState<ReadonlyMap<string, SpotStanding>>(new Map())
   // The one place that every list, map, alert and total takes the spots from.
   const bus = useMemo(() => {
     const seen = following(heardBus, followed)
-    return alone ? { ...seen, spots: [] } : seen
-  }, [heardBus, followed, alone])
+    return alone ? { ...seen, spots: [] } : contest ? { ...seen, spots: inContest(seen.spots, standings) } : seen
+  }, [heardBus, followed, alone, contest, standings])
   const [space, setSpaceNow] = useState(() => readWorkspace(localStorage))
   const setSpace = useCallback((next: typeof space) => {
     saveWorkspace(localStorage, next)
@@ -770,6 +773,27 @@ export function App({ backend }: { backend: Backend }) {
   useEffect(() => {
     backend.tellContest(contest?.id ?? "", contest ? sending.trim() : "", alone).catch((e) => setStatus(String(e)))
   }, [backend, contest, sending, alone])
+
+  // Ask once for a burst of spots, and again after each contact.
+  const spotsNow = useRef(heardBus.spots)
+  spotsNow.current = heardBus.spots
+  // Turning the dial sends the same spots again, which must not put it off.
+  const slots = contest && !alone ? heardBus.spots.map(slotKey).join("\n") : ""
+  useEffect(() => {
+    if (!contest || !slots) return
+    let live = true
+    const timer = setTimeout(() => {
+      const asked = spotsNow.current
+      backend.contestSpots(contest, asked.map(askedOf)).then(
+        (found) => live && setStandings(new Map(found.map((standing, i) => [slotKey(asked[i]!), standing]))),
+        (e) => live && setStatus(String(e)),
+      )
+    }, 200)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [backend, contest, slots, score])
 
   // The contest score, after each contact, whenever the setup changes, and
   // each minute so the rates stay current.

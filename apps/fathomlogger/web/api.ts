@@ -3,6 +3,7 @@
 // browser (the dev server or the UI tests) the page uses a preview log that
 // lives in memory and says so on screen.
 
+import type { SpotAsked, SpotStanding } from "./contest-spots.ts"
 import type { LogLines, RadioChoices, StationIdentity, UpdateView } from "@fathom/ui"
 
 import type { Clip, Play, VoiceEdit, VoiceMessage, VoiceProfile, VoiceView } from "./voice.ts"
@@ -847,6 +848,8 @@ export interface Backend {
   log(line: EntryFields, confirmDupe: boolean, contest?: ContestSetup | null): Promise<Logged>
   /** The live score of a contest session. */
   contestScore(setup: ContestSetup): Promise<ContestView>
+  /** What each spot would bring to the contest, in the order given. */
+  contestSpots(setup: ContestSetup, spots: SpotAsked[]): Promise<SpotStanding[]>
   /** Write the session as Cabrillo to a file the operator picks. Null when they cancel. */
   exportCabrillo(setup: ContestSetup, header: CabrilloHeader): Promise<string | null>
   /** Newest first, or the whole result in the order asked for before it is cut short. */
@@ -1196,6 +1199,7 @@ async function tauriBackend(): Promise<Backend> {
     check: (line, contest) => invoke("check_entry", { line, contest: contest ?? null }),
     log: (line, confirmDupe, contest) => invoke("log_entry", { line, confirmDupe, contest: contest ?? null }),
     contestScore: (setup) => invoke("contest_score", { setup }),
+    contestSpots: (setup, spots) => invoke("contest_spots", { setup, spots }),
     async exportCabrillo(setup, header) {
       const name = `${setup.id.toLowerCase()}.log`
       const path = await dialog.save({ defaultPath: name, filters: [{ name: "Cabrillo", extensions: ["log", "cbr"] }] })
