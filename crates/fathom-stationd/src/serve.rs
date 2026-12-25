@@ -458,6 +458,11 @@ fn start_clock(config: &ClockConfig) -> Option<Arc<Mutex<ClockState>>> {
         ClockConfig::Manual { offset_ms } => {
             Some(Arc::new(Mutex::new(ClockState::manual(*offset_ms))))
         }
+        ClockConfig::Broadcast { audio } => {
+            let state = Arc::new(Mutex::new(ClockState::broadcast()));
+            clock::listen(audio.clone(), Arc::clone(&state));
+            Some(state)
+        }
         ClockConfig::Gps {
             device,
             baud,

@@ -282,6 +282,7 @@ mod tests {
             stale: false,
             satellites: None,
             note: None,
+            broadcast: None,
         }
     }
 

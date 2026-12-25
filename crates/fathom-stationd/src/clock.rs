@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-//! The station's clock against a reference: GPS time sentences, or an
-//! offset the operator entered.
+//! The station's clock against a reference: GPS time sentences, the time code
+//! of WWV and WWVH, or an offset the operator entered.
 //!
 //! A GPS receiver sends NMEA 0183 lines. Only time and fix quality are read:
 //! `RMC` and `ZDA` for the UTC time, `GGA` for the fix and the satellite
@@ -19,9 +19,11 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use fathom_audio::SpscRing;
 use fathom_ipc::{ClockReport, ClockSource};
 
 use crate::place::{self, Exact, Place};
+use crate::wwv::Reader;
 
 /// Offsets kept for the median.
 const KEEP: usize = 9;
@@ -29,6 +31,12 @@ const KEEP: usize = 9;
 const NMEA_UNCERTAINTY_MS: u64 = 500;
 /// How sure a measured delay is, on top of how the times scatter.
 const DELAY_UNCERTAINTY_MS: u64 = 100;
+/// How sure a time heard by radio is, on top of how the times scatter: the way
+/// from the transmitter, the receiver and the sound card all add to it.
+const RADIO_UNCERTAINTY_MS: u64 = 200;
+/// Time without a minute heard by radio before it is stale. Signals fade.
+const RADIO_STALE_AFTER: Duration = Duration::from_secs(900);
+const LISTENING: &str = "listening for the time code of WWV or WWVH";
 /// Time without a valid sentence before the reference is stale.
 pub const STALE_AFTER: Duration = Duration::from_secs(10);
 
@@ -168,6 +176,8 @@ pub fn system_ms() -> i64 {
 #[derive(Debug)]
 pub struct ClockState {
     source: ClockSource,
+    /// Which transmitter's code, when the reference is one.
+    broadcast: Option<&'static str>,
     offsets: Vec<i64>,
     last_valid: Option<Instant>,
     fix: Option<(u8, u8)>,
@@ -185,6 +195,7 @@ impl ClockState {
     pub fn gps() -> Self {
         Self {
             source: ClockSource::Gps,
+            broadcast: None,
             offsets: Vec::new(),
             last_valid: None,
             fix: None,
@@ -209,6 +220,45 @@ impl ClockState {
         }
     }
 
+    /// The time code of WWV or WWVH, with nothing heard yet.
+    #[must_use]
+    pub fn broadcast() -> Self {
+        Self {
+            // A name that older apps know, since they refuse a new one.
+            source: ClockSource::System,
+            broadcast: Some("WWV or WWVH"),
+            note: Some(LISTENING.into()),
+            stale_after: RADIO_STALE_AFTER,
+            ..Self::gps()
+        }
+    }
+
+    /// A minute that began when the computer's clock read `local_ms`.
+    pub fn heard(&mut self, utc_ms: i64, local_ms: i64, now: Instant) {
+        self.take(utc_ms - local_ms, now);
+        self.note = Some("read from the time code".into());
+        self.days_apart(utc_ms - local_ms, "the time code");
+    }
+
+    fn take(&mut self, offset: i64, now: Instant) {
+        if self.offsets.len() == KEEP {
+            self.offsets.remove(0);
+        }
+        self.offsets.push(offset);
+        self.last_valid = Some(now);
+    }
+
+    /// A reference that lost count of the days is as likely as a computer
+    /// that has not learned the date.
+    fn days_apart(&mut self, offset: i64, what: &str) {
+        let days = offset.abs() / 86_400_000;
+        if days > 0 {
+            self.note = Some(format!(
+                "{what} and this computer are {days} days apart; check both dates"
+            ));
+        }
+    }
+
     /// Wait longer or shorter before calling the reference stale.
     #[must_use]
     pub fn stale_after(mut self, wait: Duration) -> Self {
@@ -226,10 +276,11 @@ impl ClockState {
     /// The computer's clock was moved by `ms`. A receiver is compared anew.
     pub fn corrected(&mut self, ms: i64) {
         self.manual_ms = self.manual_ms.map(|offset| offset - ms);
-        if self.source == ClockSource::Gps {
+        if self.manual_ms.is_none() {
             self.offsets.clear();
             self.last_valid = None;
-            self.note = Some("waiting for GPS time".into());
+            let waiting = self.broadcast.map_or("waiting for GPS time", |_| LISTENING);
+            self.note = Some(waiting.into());
         }
     }
 
@@ -278,22 +329,10 @@ impl ClockState {
                     self.note = Some("the GPS receiver has no fix".into());
                     return;
                 }
-                if self.offsets.len() == KEEP {
-                    self.offsets.remove(0);
-                }
-                self.offsets
-                    .push(utc_ms - local_ms + i64::from(self.delay_ms.unwrap_or(0)));
-                self.last_valid = Some(now);
-                // A receiver that lost count of the weeks is as likely as a
-                // computer that has not learned the date.
-                let days = (utc_ms - local_ms).abs() / 86_400_000;
-                self.note = Some(if days > 0 {
-                    format!(
-                        "the receiver and this computer are {days} days apart; check both dates"
-                    )
-                } else {
-                    "NMEA time without PPS".into()
-                });
+                let offset = utc_ms - local_ms;
+                self.take(offset + i64::from(self.delay_ms.unwrap_or(0)), now);
+                self.note = Some("NMEA time without PPS".into());
+                self.days_apart(offset, "the receiver");
             }
             None => {}
         }
@@ -306,10 +345,13 @@ impl ClockState {
 
     fn uncertainty(&self) -> Option<u64> {
         let middle = median(&self.offsets)?;
+        let scatter = self.offsets.iter().map(|o| o.abs_diff(middle)).max()?;
+        if self.broadcast.is_some() {
+            return Some(scatter + RADIO_UNCERTAINTY_MS);
+        }
         if self.delay_ms.is_none() {
             return Some(NMEA_UNCERTAINTY_MS);
         }
-        let scatter = self.offsets.iter().map(|o| o.abs_diff(middle)).max()?;
         Some(scatter + DELAY_UNCERTAINTY_MS)
     }
 
@@ -325,6 +367,7 @@ impl ClockState {
                 stale: false,
                 satellites: None,
                 note: self.note.clone(),
+                broadcast: None,
             };
         }
         let age = self.last_valid.map(|at| now.saturating_duration_since(at));
@@ -336,6 +379,7 @@ impl ClockState {
             stale: age.is_none_or(|age| age > self.stale_after),
             satellites: self.fix.map(|(_, satellites)| satellites),
             note: self.note.clone(),
+            broadcast: self.broadcast.map(str::to_string),
         }
     }
 }
@@ -376,6 +420,81 @@ pub fn follow(input: impl BufRead + Send + 'static, state: Arc<Mutex<ClockState>
                 .set_note("the GPS receiver stopped sending");
         })
         .expect("clock thread");
+}
+
+/// Read the time code from the input `device`, or the default one, until the
+/// station stops. A device that is gone is opened again.
+///
+/// # Panics
+///
+/// The operating system would not start a thread.
+pub fn listen(device: Option<String>, state: Arc<Mutex<ClockState>>) {
+    thread::Builder::new()
+        .name("fathom-wwv".into())
+        .spawn(move || loop {
+            let Err(why) = hear(device.as_deref(), &state);
+            state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .set_note(why);
+            thread::sleep(REOPEN);
+        })
+        .expect("time code thread");
+}
+
+/// How long to wait before a sound input is opened again.
+const REOPEN: Duration = Duration::from_secs(10);
+
+fn hear(
+    device: Option<&str>,
+    state: &Mutex<ClockState>,
+) -> Result<std::convert::Infallible, String> {
+    let rate = fathom_audio::input_format(device)
+        .map_err(|e| e.to_string())?
+        .sample_rate_hz;
+    let ring = Arc::new(SpscRing::new(rate as usize));
+    let stream =
+        fathom_audio::device::open_input(device, Arc::clone(&ring)).map_err(|e| e.to_string())?;
+    let started = Instant::now();
+    let mut reader = Reader::new(rate);
+    let mut part = vec![0.0; rate as usize / 10];
+    let (mut dropped, mut frames, mut moved) = (0, 0, started);
+    let mut heard = false;
+    loop {
+        thread::sleep(Duration::from_millis(20));
+        if let Some(fault) = stream.fault() {
+            return Err(fault);
+        }
+        let now = Instant::now();
+        if stream.health().frames() != frames {
+            (frames, moved) = (stream.health().frames(), now);
+        } else if now.duration_since(moved) > Duration::from_secs(5) {
+            return Err("the sound input gives no sound".into());
+        }
+        if stream.dropped() != dropped {
+            // The seconds no longer follow each other.
+            dropped = stream.dropped();
+            reader.reset();
+        }
+        // All that is there, so that what came last came now.
+        let taken = ring.pop_slice(&mut part);
+        let at = now.duration_since(started).as_secs_f64() * 1_000.0;
+        let minute = reader.push(&part[..taken], at);
+        let mut state = state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(minute) = minute {
+            let ago = (at - minute.started_ms).round() as i64;
+            state.heard(minute.utc_ms, system_ms() - ago, now);
+        } else if heard != reader.heard() && state.last_valid.is_none() {
+            state.set_note(if reader.heard() {
+                "the time code is heard; two whole minutes are needed"
+            } else {
+                LISTENING
+            });
+        }
+        heard = reader.heard();
+    }
 }
 
 #[cfg(test)]
@@ -564,6 +683,29 @@ mod tests {
         let report = state.report(start);
         assert_eq!(report.offset_ms, None);
         assert!(report.note.unwrap().contains("no fix"));
+    }
+
+    #[test]
+    fn a_time_heard_by_radio_keeps_its_name_and_lasts_through_a_fade() {
+        let mut state = ClockState::broadcast();
+        let start = Instant::now();
+        let first = state.report(start);
+        assert_eq!(first.source, ClockSource::System);
+        assert_eq!(first.broadcast.as_deref(), Some("WWV or WWVH"));
+        assert!(first.stale && first.offset_ms.is_none());
+        for (n, offset) in [300, 340, 310].into_iter().enumerate() {
+            state.heard(AT + offset, AT, start + Duration::from_secs(60 * n as u64));
+        }
+        let later = state.report(start + Duration::from_secs(900));
+        assert_eq!(later.offset_ms, Some(310));
+        assert_eq!(later.uncertainty_ms, Some(230));
+        assert!(!later.stale);
+        assert!(state.report(start + Duration::from_secs(1_100)).stale);
+        state.corrected(310);
+        let anew = state.report(start);
+        assert!(anew.offset_ms.is_none() && anew.note.unwrap().contains("WWV"));
+        state.heard(AT + 3 * 86_400_000, AT, start);
+        assert!(state.report(start).note.unwrap().contains("3 days"));
     }
 
     #[test]

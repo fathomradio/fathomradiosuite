@@ -44,8 +44,9 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.28 | `station_identity`, the operator's callsign, grid and height; see [Station identity](#station-identity) |
 | 1.29 | `extras` in the diagnostics report; see [More of the radio](#more-of-the-radio) |
 | 1.30 | `activity` and `activity_failed` among the `events` of the diagnostics report; see [Activity](#activity) |
+| 1.31 | `broadcast` in the clock report; see [Time heard by radio](#time-heard-by-radio) |
 
-When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, and with 1.29 `extras: None`.
+When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, and with 1.29 `extras: None`. With 1.31, a `ClockReport` needs `broadcast: None`.
 
 ## Event identity
 
@@ -424,6 +425,18 @@ The apps only get the offset, and nothing sets the clock by itself. The operator
 - `fathom-stationd step-clock MS` is the small program behind it. It needs the rights to set the clock and does nothing else.
 
 `--gps-delay-ms N` counts in how long after the second the receiver's times arrive, from 0 to 2000. While the network keeps the clock right, the panel tells this number. With it, `uncertainty_ms` is how far the last nine times scatter, and 100 more. The redacted report keeps the numbers and replaces the note, which can name a device path.
+
+### Time heard by radio
+
+`fathom-stationd --clock-audio NAME` reads the time code of WWV and WWVH in the sound of a receiver on that input, with `default` for the default one. No network and no GPS receiver is needed.
+- Tune the receiver to 2.5, 5, 10, 15 or 20 MHz yourself, in AM. The station does not tune it. The sound must keep 100 Hz, so turn off low cuts and noise reduction.
+- A time is given after two whole minutes that fit each other, and with every good minute after them. The offset is the median of the last nine.
+- `uncertainty_ms` is 200 more than those scatter. The way from the transmitter, the receiver and the sound card make the time late by some part of that, and it is not counted in.
+- `stale` is true after 15 minutes without a minute read, because signals fade.
+- `source` is `system`, so that an app from before 1.31 can still read the report, and `broadcast` is `"WWV or WWVH"`. Both send the same code.
+- **Correct this clock** works with it as with a GPS receiver.
+
+The code is described in [NIST Special Publication 432](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication432e2002.pdf), 2002 edition, chapter 3.
 
 ## Station grid
 

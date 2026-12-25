@@ -43,6 +43,7 @@ mod tracking;
 mod tx;
 mod uplink;
 mod worker;
+pub mod wwv;
 
 pub use forward::ForwardTo;
 pub use radios::RadiosConfig;
@@ -157,6 +158,11 @@ pub enum ClockConfig {
         delay_ms: Option<u16>,
         /// Tell the apps on this computer the station's grid square.
         grid: bool,
+    },
+    /// The time code of WWV or WWVH in the sound of a receiver.
+    Broadcast {
+        /// The capture device, or the default one.
+        audio: Option<String>,
     },
 }
 

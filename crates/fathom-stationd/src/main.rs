@@ -518,6 +518,11 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                     },
                 )?;
             }
+            "--clock-audio" => {
+                let name = value(&args, &mut index, arg)?;
+                let audio = Some(name).filter(|name| name != "default");
+                set_clock(&mut config, ClockConfig::Broadcast { audio })?;
+            }
             "--gps-grid" => gps_grid = true,
             "--gps-delay-ms" => {
                 gps_delay = Some(
@@ -852,7 +857,7 @@ fn no_line_twice(line: &[(&str, String)], key_by: &str, same_port: bool) -> Resu
 
 fn set_clock(config: &mut Config, clock: ClockConfig) -> Result<(), String> {
     if config.clock != ClockConfig::None {
-        return Err("choose either --gps or --clock-offset-ms".into());
+        return Err("choose one of --gps, --clock-audio and --clock-offset-ms".into());
     }
     config.clock = clock;
     Ok(())
@@ -960,6 +965,9 @@ PTT is not sent, and the rigctl t command is not sent.
   --arm-tx             Allow PTT. Default is passive receive
   --gps DEVICE[,BAUD]  Report clock offset from GPS NMEA time. Baud 9600 by
                        default. Only time and fix are read, never position
+  --clock-audio NAME   Report the clock offset from the time code of WWV or
+                       WWVH, heard on this input. `default` takes the default
+                       one. You tune the receiver yourself
   --gps-grid           Also tell the apps on this computer the six-character
                        grid square. Needs --gps. Coordinates are not passed on
   --gps-delay-ms N     How long after the second the receiver's times arrive.
@@ -1223,6 +1231,11 @@ mod tests {
             ClockConfig::Manual { offset_ms: -250 }
         );
         assert!(args("--gps /dev/ttyACM0 --clock-offset-ms 5").is_err());
+        assert!(args("--clock-audio default --gps /dev/ttyACM0").is_err());
+        let heard = |audio| ClockConfig::Broadcast { audio };
+        assert_eq!(args("--clock-audio default").unwrap().clock, heard(None));
+        let line = Some("Line".to_string());
+        assert_eq!(args("--clock-audio Line").unwrap().clock, heard(line));
         assert!(matches!(
             args("--gps-grid --gps /dev/ttyACM0").unwrap().clock,
             ClockConfig::Gps { grid: true, .. }

@@ -75,10 +75,11 @@ impl ApiVersion {
     /// 1.28 adds
     /// [`SuiteEvent::StationIdentity`](crate::SuiteEvent::StationIdentity).
     /// 1.29 adds [`StationReport::extras`]. 1.30 adds
-    /// [`EventKind::Activity`] and [`EventKind::ActivityFailed`].
+    /// [`EventKind::Activity`] and [`EventKind::ActivityFailed`]. 1.31 adds
+    /// [`ClockReport::broadcast`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 30,
+        minor: 31,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -614,6 +615,11 @@ pub struct ClockReport {
     /// The reference has not given a valid time for too long. The offset
     /// shown is the last one known.
     pub stale: bool,
+    /// The transmitters whose time code is read, from 1.31. `source` is then
+    /// [`ClockSource::System`], because an older app cannot read a report
+    /// with a source it does not know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub broadcast: Option<String>,
     /// Satellites the receiver reports using, when it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub satellites: Option<u8>,
@@ -822,6 +828,7 @@ mod tests {
                 stale: false,
                 satellites: Some(7),
                 note: Some("NMEA on /dev/ttyACM0 without PPS".into()),
+                broadcast: None,
             }),
             tracking: Some(TrackingReport {
                 client: "shack-pc-logger".into(),
@@ -881,7 +888,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.30");
+        assert_eq!(current.to_string(), "1.31");
     }
 
     #[test]

@@ -91,7 +91,7 @@ function clock({ clock }) {
   const off = clock.offset_ms;
   const late = off > 0 ? "behind" : "ahead";
   rows($("clock"), [
-    ["Reference", { gps: "GPS", manual: "Set by hand" }[clock.source] ?? "This computer"],
+    ["Reference", clock.broadcast ?? { gps: "GPS", manual: "Set by hand" }[clock.source] ?? "This computer"],
     ["This computer", off === null ? "Not compared yet" : off === 0 ? "On time" : `${Math.abs(off)} ms ${late}`, clock.stale || Math.abs(off) >= 1000],
     clock.uncertainty_ms != null && ["Sure within", `${clock.uncertainty_ms} ms`],
     clock.stale && clock.age_ms != null && ["Last time", `${span(clock.age_ms)} ago`, true],
