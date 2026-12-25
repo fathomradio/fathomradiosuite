@@ -1053,6 +1053,10 @@ export interface Backend {
   setOnTop(on: boolean): Promise<void>
   voiceView(): Promise<VoiceView>
   voiceDevices(): Promise<{ inputs: string[]; outputs: string[] }>
+  /** Play an alert on this output: one channel of 16 bit samples at 48 kHz, as base64. */
+  playSound(output: string, data: string): Promise<void>
+  /** While on, no sound of this window is played on such an output. */
+  quietSounds(on: boolean): Promise<void>
   setVoice(settings: VoiceEdit): Promise<VoiceView>
   setVoiceProfile(operator: string, profile: VoiceProfile): Promise<VoiceView>
   /** Pick the program that writes speech down, or its model. */
@@ -1335,6 +1339,8 @@ async function tauriBackend(): Promise<Backend> {
     setOnTop: (on) => invoke("set_on_top", { on }),
     voiceView: () => invoke("voice_view"),
     voiceDevices: () => invoke("voice_devices"),
+    playSound: (output, data) => invoke("play_sound", { output, data }),
+    quietSounds: (on) => invoke("quiet_sounds", { on }),
     setVoice: (settings) => invoke("set_voice", { settings }),
     setVoiceProfile: (operator, profile) => invoke("set_voice_profile", { operator, profile }),
     chooseVoiceReader: (model) => invoke("choose_voice_reader", { model }),

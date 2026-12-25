@@ -3,7 +3,7 @@
 // nothing: it does not select, draft, tune or log.
 
 import { gridsSpelled, localVoice, readSpeech, spelled, USUAL_SPEECH, type Speech, type Spelling } from "./speech.ts"
-import { playWaves, readTone, waves, type Sound } from "./sounds.ts"
+import { playWaves, readTone, waves, type Sound, type Wave } from "./sounds.ts"
 import { BANDS } from "./bandmap.ts"
 import { modeGroup } from "./bus.ts"
 import { feedsOf } from "./roster.ts"
@@ -57,6 +57,8 @@ export type AlertSettings = {
   center: boolean
   /** 0 to 1, for the sounds. */
   volume: number
+  /** The sound output for the sounds, or empty for the computer's usual one. */
+  output: string
   speech: Speech
   /** Minutes before a station that is still spotted alerts again. 0 for once. */
   again: number
@@ -68,7 +70,7 @@ export type AlertSettings = {
 /** The value of `again` for an alert on every decode. Three seconds is shorter than most periods. */
 export const EACH_TIME = 0.05
 
-export const NO_ALERTS: AlertSettings = { on: false, kinds: ["callers", "watched", "ever"], marks: [], where: "all", sound: true, speak: false, logged: false, mute: false, tones: {}, center: false, volume: 0.5, speech: USUAL_SPEECH, again: 0, words: "", profiles: [] }
+export const NO_ALERTS: AlertSettings = { on: false, kinds: ["callers", "watched", "ever"], marks: [], where: "all", sound: true, speak: false, logged: false, mute: false, tones: {}, center: false, volume: 0.5, output: "", speech: USUAL_SPEECH, again: 0, words: "", profiles: [] }
 
 /** The choice for a band and mode. Both named beats a band, which beats a mode, which beats a feed. */
 export function choiceFor(settings: AlertSettings, band: string | null, mode: string, sources: string[] = []): AlertChoice {
@@ -117,6 +119,7 @@ export function readAlerts(store: Pick<Storage, "getItem">): AlertSettings {
       mute: saved?.mute === true,
       center: saved?.center === true,
       volume,
+      output: typeof saved?.output === "string" ? saved.output : "",
       speech: readSpeech(saved?.speech, volume),
       again: number(saved?.again, 0, 240, 0),
       words: typeof saved?.words === "string" ? saved.words.slice(0, 200) : "",
@@ -276,7 +279,7 @@ const OWN_SECONDS = 8
 
 const bytesOf = (data: string) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0)).buffer
 
-async function playOwn(on: AudioContext, data: string, volume: number): Promise<boolean> {
+async function playOwn(on: BaseAudioContext, data: string, volume: number): Promise<boolean> {
   try {
     const source = on.createBufferSource()
     const level = on.createGain()
@@ -310,15 +313,53 @@ let audio: AudioContext | null = null
 let hushed = false
 let muted = false
 
+/** The way to an output that the operator chose. */
+export type Chosen = { play(data: string): Promise<void>; quiet(on: boolean): Promise<void> }
+let chosen: Chosen | null = null
+
+/** Play on this output from now on, or on the usual one with null. */
+export function playOn(output: Chosen | null) {
+  chosen = output
+  tellQuiet()
+}
+
+const tellQuiet = () => void chosen?.quiet(hushed || muted).catch(() => {})
+
+const CHOSEN_RATE = 48_000
+
+/** Samples as the shell takes them: 16 bit, low byte first, as base64. */
+export function packed(samples: Float32Array): string {
+  const bytes = new DataView(new ArrayBuffer(samples.length * 2))
+  samples.forEach((s, i) => bytes.setInt16(i * 2, Math.round(Math.max(-1, Math.min(1, s)) * 32767), true))
+  let text = ""
+  for (let i = 0; i < bytes.byteLength; i += 0x8000) text += String.fromCharCode(...new Uint8Array(bytes.buffer, i, Math.min(0x8000, bytes.byteLength - i)))
+  return btoa(text)
+}
+
+/** Make the sound without playing it, and send it to the chosen output. */
+async function playChosen(to: Chosen, seconds: number, make: (on: BaseAudioContext) => Promise<unknown> | void): Promise<boolean> {
+  if (typeof OfflineAudioContext === "undefined") return false
+  const on = new OfflineAudioContext(1, Math.ceil(seconds * CHOSEN_RATE), CHOSEN_RATE)
+  await make(on)
+  const made = await on.startRendering()
+  // It may have been silenced meanwhile.
+  if (!hushed && !muted) await to.play(packed(made.getChannelData(0)))
+  return true
+}
+
+const lasts = (sound: Wave[]) => Math.max(...sound.map((w) => w.to)) + 0.05
+
 /** While speaking keys the radio, no alert makes a sound: the microphone would send it. */
 export function hushAlerts(on: boolean) {
   hushed = on
+  tellQuiet()
   if (on) cutOff()
 }
 
 /** The operator's own switch for every sound and word of this window. */
 export function muteSounds(on: boolean) {
   muted = on
+  tellQuiet()
   if (on) cutOff()
 }
 
@@ -351,20 +392,26 @@ const notes = (all: readonly (readonly [number, number])[]) => {
 /** Two short notes for a contact that is in the log. */
 export async function playLogged(volume: number): Promise<boolean> {
   if (hushed || muted) return true
+  const sound = notes([[784, 0.06], [1047, 0.1]])
+  if (chosen) return playChosen(chosen, lasts(sound), (on) => playWaves(on, sound, volume))
   const on = await ready()
-  if (on) playWaves(on, notes([[784, 0.06], [1047, 0.1]]), volume)
+  if (on) playWaves(on, sound, volume)
   return !!on || hushed || muted
 }
 
 /** Play the operator's own file for `kind`, or else `tone`, or else the usual notes. False when the system will not play sound. */
 export async function playAlert(kind: AlertKind, volume: number, tone: Sound | undefined = undefined, store: Pick<Storage, "getItem"> = localStorage): Promise<boolean> {
   if (hushed || muted) return true
+  const own = ownSound(store, kind)
+  // The usual notes, when none is chosen from the library.
+  const sound = tone ? waves(tone) : notes(TONES[kind])
+  const make = async (on: BaseAudioContext) => {
+    if (!own || !(await playOwn(on, own.data, volume))) playWaves(on, sound, volume)
+  }
+  if (chosen) return playChosen(chosen, own ? OWN_SECONDS : lasts(sound), make)
   const on = await ready()
   if (!on) return hushed || muted
-  const own = ownSound(store, kind)
-  if (own && (await playOwn(on, own.data, volume))) return true
-  // The usual notes, when none is chosen from the library.
-  playWaves(on, tone ? waves(tone) : notes(TONES[kind]), volume)
+  await make(on)
   return true
 }
 

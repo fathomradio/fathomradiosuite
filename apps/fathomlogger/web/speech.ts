@@ -59,7 +59,7 @@ export const voiceNames = (voices: readonly { localService: boolean; name: strin
   [...new Set(voices.filter((v) => v.localService).map((v) => v.name))].sort((a, b) => a.localeCompare(b))
 
 /** The sound outputs that came and went, by their names, or null when they are the same. */
-export function outputsChanged(before: readonly string[], now: readonly string[]): string | null {
+export function outputsChanged(before: readonly string[], now: readonly string[], output = ""): string | null {
   const less = (from: readonly string[], those: readonly string[]) => {
     const left = [...those]
     return from.filter((name) => {
@@ -73,5 +73,6 @@ export function outputsChanged(before: readonly string[], now: readonly string[]
   // Without leave to use a microphone, a window sees outputs and not their names.
   const names = (all: string[]) => (all.every(Boolean) ? all.join(", ") : all.length === 1 ? "a sound output" : `${all.length} sound outputs`)
   const said = [came.length && `${names(came)} came`, went.length && `${names(went)} went`].filter(Boolean).join(" and ")
-  return `${said[0].toUpperCase()}${said.slice(1)}. Alerts play on this computer's usual output, so make sure that it is not the radio's`
+  const who = output ? `Alert sounds play on ${output}. Speech plays` : "Alerts play"
+  return `${said[0].toUpperCase()}${said.slice(1)}. ${who} on this computer's usual output, so make sure that it is not the radio's`
 }

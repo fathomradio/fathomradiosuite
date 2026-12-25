@@ -33,6 +33,7 @@ test("outputs that come and go are told", () => {
   assert.equal(outputsChanged(["B", "A"], ["A", "B"]), null)
   assert.match(outputsChanged(["Speakers"], ["Speakers", "USB codec"])!, /^USB codec came\. Alerts play on/)
   assert.match(outputsChanged(["Speakers", "Headset"], ["USB codec"])!, /^USB codec came and Speakers, Headset went\./)
+  assert.match(outputsChanged(["A"], [], "Desk")!, /^A went\. Alert sounds play on Desk\. Speech plays on/)
   assert.match(outputsChanged([""], ["", ""])!, /^A sound output came\./)
   assert.match(outputsChanged(["", "", ""], [""])!, /^2 sound outputs went\./)
 })

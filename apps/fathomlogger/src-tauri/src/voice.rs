@@ -134,7 +134,7 @@ pub struct Message {
 #[serde(rename_all = "camelCase")]
 pub struct VoiceView {
     #[serde(flatten)]
-    settings: Settings,
+    pub settings: Settings,
     /// Sound comes in now.
     listening: bool,
     level: Level,

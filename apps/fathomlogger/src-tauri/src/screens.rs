@@ -26,11 +26,21 @@ fn address(text: &str) -> Result<SocketAddr, String> {
         .map_err(|_| "type an address such as 192.168.1.20:7340".to_string())
 }
 
+/// `usual`, or the next of its ten ports that is free, so that another copy of
+/// the logger on this computer is offered one of its own. What is typed in is
+/// taken as it is.
+pub fn free_port(usual: SocketAddr) -> SocketAddr {
+    (0..10)
+        .map(|more| SocketAddr::new(usual.ip(), usual.port() + more))
+        .find(|at| std::net::TcpListener::bind(at).is_ok())
+        .unwrap_or(usual)
+}
+
 /// This computer alone comes first, then its private addresses.
 pub fn addresses() -> Vec<String> {
     std::iter::once(IpAddr::from(Ipv4Addr::LOCALHOST))
         .chain(fathomlogger_live::own_addresses())
-        .map(|ip| SocketAddr::new(ip, DEFAULT_PORT).to_string())
+        .map(|ip| free_port(SocketAddr::new(ip, DEFAULT_PORT)).to_string())
         .collect()
 }
 
@@ -148,7 +158,15 @@ mod tests {
 
     #[test]
     fn this_computer_is_offered_first() {
-        assert_eq!(addresses()[0], "127.0.0.1:7340");
+        assert!(addresses()[0].starts_with("127.0.0.1:73"));
+        let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let usual = taken.local_addr().unwrap();
+        if usual.port() < u16::MAX - 10 {
+            let next = free_port(usual);
+            assert!(next.ip() == usual.ip() && next.port() > usual.port());
+        }
+        drop(taken);
+        assert_eq!(free_port(usual), usual);
         assert_eq!(address(" 192.168.1.20 ").unwrap().port(), DEFAULT_PORT);
     }
 }

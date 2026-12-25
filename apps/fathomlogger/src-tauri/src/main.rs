@@ -26,6 +26,7 @@ mod services;
 mod share;
 mod sky;
 mod sound;
+mod speaker;
 mod updates;
 mod uploads;
 mod voice;
@@ -1782,6 +1783,25 @@ fn voice_devices() -> Result<voice::Devices, String> {
     voice::devices()
 }
 
+/// Play an alert sound on the output that the operator chose.
+#[tauri::command(async)]
+fn play_sound(
+    window: tauri::WebviewWindow,
+    speaker: State<'_, speaker::Speaker>,
+    voice: State<'_, Arc<voice::Voice>>,
+    output: String,
+    data: String,
+) -> Result<(), String> {
+    let radio = voice.view().settings.radio;
+    speaker.play(&voice::Cards, window.label(), &output, &radio, &data)
+}
+
+/// While `on`, no sound of this window is played, and one that plays ends.
+#[tauri::command]
+fn quiet_sounds(window: tauri::WebviewWindow, speaker: State<'_, speaker::Speaker>, on: bool) {
+    speaker.quiet(window.label(), on);
+}
+
 #[tauri::command(async)]
 fn set_voice(
     voice: State<'_, Arc<voice::Voice>>,
@@ -1950,6 +1970,7 @@ fn main() {
         .manage(net::Switch::open(&path))
         .manage(cluster::Cluster::default())
         .manage(live::Live::default())
+        .manage(speaker::Speaker::default())
         .manage(screens::Wall::open(&path))
         .setup(move |app| {
             window::open(app, folder, only)?;
@@ -2140,6 +2161,8 @@ fn main() {
             send_message,
             voice_view,
             voice_devices,
+            play_sound,
+            quiet_sounds,
             set_voice,
             set_voice_profile,
             choose_voice_reader,

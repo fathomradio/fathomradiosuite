@@ -266,6 +266,9 @@ Alerts are off until you turn them on.
   still come, and what you play back from the radio is still heard.
 - **Sound when a contact is logged** plays two short notes, also with alerts off. It is
   off until you turn it on.
+- **Play sounds on** chooses the output for alert sounds. Without a choice they use the
+  computer's usual output, as speech always does. The radio's sound card, as chosen for
+  recordings, is refused, and an output that is gone is told and not replaced by another.
 - When a sound output of the computer comes or goes, a notice says so, because
   alerts could then play into the radio.
 - **Own sound…** uses a sound file of yours, up to 400 kB, kept on this
@@ -764,7 +767,9 @@ Casting with Chromecast, AirPlay, Roku or DLNA, and video streams, are not built
 its own logbook, settings and window. The name has 1 to 24 letters, digits, spaces, `-`
 or `_`. Starting the same name again, or the usual logger again, brings the one that runs
 to the front. Passwords for LoTW, QRZ and the others are shared, since the system keeps
-them by callsign. Two loggers cannot listen on the same port for other programs.
+them by callsign. Two loggers cannot listen on the same port. For other screens and
+a shared log, the second is offered the next free port. For other logging programs,
+give it a port of its own.
 
 ## A picture of the window
 

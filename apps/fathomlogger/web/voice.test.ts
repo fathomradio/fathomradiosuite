@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { USUAL_SPEECH } from "./speech.ts"
-import { ALERT_KINDS, hushAlerts, muteSounds, playAlert, playLogged, speakAlert } from "./alerts.ts"
+import { ALERT_KINDS, hushAlerts, muteSounds, packed, playAlert, playOn, playLogged, speakAlert } from "./alerts.ts"
 import { clipLine, clipsOf, heardIn, levelWords, meter, operatorKey, recordingFor, secondsSince, senderWords, type Clip } from "./voice.ts"
 
 const clip: Clip = { id: "1", atMs: Date.UTC(2026, 11, 23, 14, 12), seconds: 24.2, freqHz: 14_250_000, mode: "SSB", call: "K1ABC", contact: 7, keep: false, text: "" }
@@ -76,4 +76,20 @@ test("no alert makes a sound while voice keying is armed", async () => {
   assert.equal(await playAlert(ALERT_KINDS[0][0], 1, undefined, { getItem: () => null }), true)
   hushAlerts(false)
   assert.equal(speakAlert("K1ABC", USUAL_SPEECH), false)
+})
+
+test("a chosen output is told to be quiet, and gets 16 bit samples", () => {
+  const told: boolean[] = []
+  const to = { play: async () => {}, quiet: async (on: boolean) => void told.push(on) }
+  muteSounds(true)
+  playOn(to)
+  hushAlerts(true)
+  hushAlerts(false)
+  muteSounds(false)
+  playOn(null)
+  muteSounds(true)
+  muteSounds(false)
+  assert.deepEqual(told, [true, true, true, false])
+  assert.deepEqual([...atob(packed(Float32Array.of(0, 1, -2, 0.5)))].map((c) => c.charCodeAt(0)), [0, 0, 255, 127, 1, 128, 0, 64])
+  assert.equal(atob(packed(new Float32Array(50_000))).length, 100_000)
 })

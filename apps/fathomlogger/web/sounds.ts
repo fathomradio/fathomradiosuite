@@ -76,7 +76,7 @@ export function waves(s: Sound): Wave[] {
   return out
 }
 
-export function playWaves(on: AudioContext, sound: Wave[], volume: number): void {
+export function playWaves(on: BaseAudioContext, sound: Wave[], volume: number): void {
   const start = on.currentTime + 0.02
   for (const w of sound) {
     const tone = on.createOscillator()

@@ -1125,6 +1125,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     async setOnTop() {},
     voiceView: async () => (voice = { ...voice, listening: voice.on && !!voice.radio, level: voice.on && voice.radio ? { peakDb: -14 - Math.random() * 8, meanDb: -28, clipped: 0 } : quiet, past: voice.on && voice.radio ? Math.min(voice.minutes * 60, voice.past + 0.3) : 0, clips: clips.length }),
     voiceDevices: async () => ({ inputs: ["USB Audio CODEC", "Headset"], outputs: ["USB Audio CODEC", "Desk speakers"] }),
+    playSound: async () => {},
+    quietSounds: async () => {},
     setVoice: async (settings) => {
       if (settings.speaker && settings.speaker === settings.radio) throw "that speaker is the radio's sound card. Choose your own"
       // As if a voice sender ran, once there is something to hear.

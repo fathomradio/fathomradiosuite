@@ -140,7 +140,7 @@ import { addParked, operatorName, park, parkedLabel, readParked, saveParked, sea
 import { bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { AlertsPanel } from "./AlertsPanel.tsx"
 import { outputsChanged } from "./speech.ts"
-import { phoneLines, alertText, choiceFor, hushAlerts, markFor, muteSounds, newAlerts, playAlert, playLogged, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
+import { phoneLines, alertText, choiceFor, hushAlerts, markFor, muteSounds, newAlerts, playAlert, playLogged, playOn, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
 import { ScopedRules } from "./ScopedRules.tsx"
 import { applyRules, heardBy, FEEDS, logHunt, ownHunts, readRules, saveRules, type Feed, type Hunt, type OwnHunt, type RosterRow, addIgnore, addWatch, ownFor, type RuleSet } from "./rules.ts"
 import { ActivityBars } from "./ActivityBars.tsx"
@@ -970,14 +970,14 @@ export function App({ backend }: { backend: Backend }) {
     const look = () => devices.enumerateDevices().then((all) => {
       if (!live) return
       const now = all.filter((d) => d.kind === "audiooutput").map((d) => d.label)
-      const text = before && outputsChanged(before, now)
+      const text = before && outputsChanged(before, now, alerts.output)
       before = now
       if (text) setNotices((shown) => [{ id: Date.now(), at: utcClock(new Date()), text }, ...shown].slice(0, 3))
     }, () => {})
     void look()
     devices.addEventListener("devicechange", look)
     return () => { live = false; devices.removeEventListener("devicechange", look) }
-  }, [alerts.on])
+  }, [alerts.on, alerts.output])
 
   const onScript = (what: Parameters<Parameters<typeof AlertsPanel>[0]["onScript"]>[0]) => {
     const show = (work: Promise<ScriptView>) => work.then(setScript, (e) => setStatus(String(e)))
@@ -993,6 +993,7 @@ export function App({ backend }: { backend: Backend }) {
     if (rulesOpen === null || rulesOpen === "alerts") backend.scriptStatus().then(setScript, (e) => setStatus(String(e)))
   }, [backend, rulesOpen])
   useEffect(() => muteSounds(alerts.mute), [alerts.mute])
+  useEffect(() => playOn(alerts.output ? { play: (data) => backend.playSound(alerts.output, data), quiet: backend.quietSounds } : null), [backend, alerts.output])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.altKey || e.ctrlKey || e.metaKey || e.repeat || e.code !== "KeyN") return
@@ -1421,7 +1422,7 @@ export function App({ backend }: { backend: Backend }) {
       setClearArmed(false)
       setLine(nextLine(line))
       setConfirmDupe(false)
-      if (alerts.logged) void playLogged(alerts.volume)
+      if (alerts.logged) playLogged(alerts.volume).catch((e) => setStatus(String(e)))
       tellBackup()
       refresh()
       focusCall()

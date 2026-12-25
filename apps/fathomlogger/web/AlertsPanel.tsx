@@ -47,6 +47,17 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
   const [voices, setVoices] = useState(ownVoices)
   const [sounds, setSounds] = useState(() => Object.fromEntries(ALERT_KINDS.map(([kind]) => [kind, ownSound(localStorage, kind)?.name ?? ""])))
   const [choosing, setChoosing] = useState<AlertKind | null>(null)
+  const [outputs, setOutputs] = useState<string[]>([])
+  const [radio, setRadio] = useState("")
+  const look = () => {
+    backend.voiceDevices().then((all) => setOutputs(all.outputs), (e) => setSaid(String(e)))
+    backend.voiceView().then((view) => setRadio(view.radio), () => {})
+  }
+  useEffect(look, [backend])
+  const hear = (play: () => Promise<boolean>) => {
+    if (settings.mute) return setSaid(MUTED)
+    play().then((played) => setSaid(played ? "" : "The system did not play the sound"), (e) => setSaid(String(e)))
+  }
   const [stations, setStations] = useState(() => firedList(fired))
   useEffect(() => {
     if (typeof speechSynthesis === "undefined") return
@@ -71,7 +82,7 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
           <input type="checkbox" checked={settings.logged} onChange={(e) => onChange({ ...settings, logged: e.target.checked })} />
           Sound when a contact is logged
         </label>
-        <Button size="sm" variant="ghost" aria-label="Play the sound for a logged contact" onClick={async () => setSaid(settings.mute ? MUTED : (await playLogged(settings.volume)) ? "" : "The system did not play the sound")}>Play</Button>
+        <Button size="sm" variant="ghost" aria-label="Play the sound for a logged contact" onClick={() => hear(() => playLogged(settings.volume))}>Play</Button>
       </div>
       <section aria-label="Alert for">
         <h3 className="mb-1 font-medium">Alert for</h3>
@@ -86,9 +97,7 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
               <input type="checkbox" aria-label={`Highlight ${label.toLowerCase()} in the lists`} checked={settings.marks.includes(kind)} onChange={(e) => onChange({ ...settings, marks: toggled(settings.marks, kind, e.target.checked) })} />
               Highlight
             </label>
-            <Button size="sm" variant="ghost" aria-label={`Play the sound for ${label}`} onClick={async () => {
-              setSaid(settings.mute ? MUTED : (await playAlert(kind, settings.volume, settings.tones[kind])) ? "" : "The system did not play the sound")
-            }}>Play</Button>
+            <Button size="sm" variant="ghost" aria-label={`Play the sound for ${label}`} onClick={() => hear(() => playAlert(kind, settings.volume, settings.tones[kind]))}>Play</Button>
             {!sounds[kind] && <Button size="sm" variant="ghost" aria-expanded={choosing === kind} aria-label={`Choose a sound for ${label} from the library`} onClick={() => setChoosing(choosing === kind ? null : kind)}>
               {settings.tones[kind] ? "Chosen sound…" : "Library…"}
             </Button>}
@@ -151,6 +160,17 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
           Volume of sounds
           <input type="range" min={0} max={100} value={Math.round(settings.volume * 100)} onChange={(e) => onChange({ ...settings, volume: Number(e.target.value) / 100 })} />
         </label>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <label>
+          Play sounds on{" "}
+          <select className={field} value={settings.output} onChange={(e) => onChange({ ...settings, output: e.target.value })}>
+            <option value="">this computer's usual output</option>
+            {[...new Set([...outputs, settings.output])].filter((n) => n && (n !== radio || n === settings.output)).map((n) => <option key={n} value={n}>{outputs.includes(n) ? n : `${n} (not found)`}</option>)}
+          </select>
+        </label>
+        <Button size="sm" variant="ghost" onClick={look}>Look again</Button>
+        <p className="w-full text-xs text-muted">Speech always uses the usual output. The radio's sound card, as chosen for recordings, is not offered.</p>
       </div>
       {voice && <SpeechChoice speech={settings.speech} voices={voices} field={field} onChange={(speech) => onChange({ ...settings, speech })} />}
       <label className="flex items-center gap-2">
@@ -276,7 +296,7 @@ function Library({ kind, chosen, volume, field, onSaid, onChange }: {
   const choose = (change: Partial<Sound>) => {
     const tone = { ...now, ...change }
     onChange(tone)
-    void playAlert(kind, volume, tone).then((played) => onSaid(played ? soundName(tone) : "The system did not play the sound"))
+    void playAlert(kind, volume, tone).then((played) => onSaid(played ? soundName(tone) : "The system did not play the sound"), (e) => onSaid(String(e)))
   }
   const names = <T extends Record<string, readonly [string, unknown]>>(from: T) =>
     keysOf(from).map((key) => <option key={String(key)} value={String(key)}>{from[key][0]}</option>)

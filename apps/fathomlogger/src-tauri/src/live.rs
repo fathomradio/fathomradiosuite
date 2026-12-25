@@ -116,7 +116,7 @@ fn address(text: &str) -> Result<SocketAddr, String> {
 pub fn addresses() -> Vec<String> {
     fathomlogger_live::own_addresses()
         .into_iter()
-        .map(|ip| SocketAddr::new(ip, DEFAULT_PORT).to_string())
+        .map(|ip| crate::screens::free_port(SocketAddr::new(ip, DEFAULT_PORT)).to_string())
         .collect()
 }
 
