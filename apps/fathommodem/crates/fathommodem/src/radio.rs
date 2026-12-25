@@ -37,12 +37,19 @@ pub struct AudioArgs {
     /// `plughw:CARD=Device,DEV=0`. See `fathommodem audio-devices`.
     #[arg(long, value_name = "DEVICE")]
     pub audio: Option<String>,
-    /// Sound card input from the radio, if not --audio.
+    /// Sound card input from the radio, if not --audio, or `stream:NAME`
+    /// for a receive stream of another Fathom program.
     #[arg(long, value_name = "DEVICE")]
     pub audio_in: Option<String>,
     /// Sound card output to the radio, if not --audio.
     #[arg(long, value_name = "DEVICE")]
     pub audio_out: Option<String>,
+    /// How much later a receiver of its own is heard than the radio's
+    /// sound card would be, in milliseconds. The station's own signal is
+    /// left out that much longer after each over. 250 for a receive
+    /// stream if not given, otherwise 0.
+    #[arg(long, value_name = "MS", value_parser = clap::value_parser!(u64).range(..=5_000))]
+    pub audio_in_delay_ms: Option<u64>,
     /// Sound card sample rate; the modem converts to its own.
     #[arg(long, value_name = "HZ", default_value_t = 48_000)]
     pub audio_rate: u32,
@@ -194,6 +201,8 @@ pub struct Radio {
     pub summary: String,
 }
 
+/// How late a receive stream is taken to be.
+const STREAM_DELAY_MS: u64 = 250;
 /// Kept free under the push-to-talk limit for the sound card's own delay.
 const KEY_MARGIN_MS: u64 = 2_000;
 
@@ -221,8 +230,8 @@ impl RadioArgs {
         }
         let input = self.audio.device(self.audio.audio_in.as_ref(), "in")?;
         let output = self.audio.device(self.audio.audio_out.as_ref(), "out")?;
-        let capture = fathommodem_audio::open_capture(&input)
-            .map_err(|e| format!("sound card input: {e}"))?;
+        let capture =
+            fathommodem_audio::open_capture(&input).map_err(|e| format!("audio input: {e}"))?;
         let playback = fathommodem_audio::open_playback(&output)
             .map_err(|e| format!("sound card output: {e}"))?;
         let (ptt, rigctld): (Box<dyn Ptt>, Option<Managed>) = match ptt_kind {
@@ -266,14 +275,24 @@ impl RadioArgs {
         let switch = PttSwitch::new(ptt, max_key)
             .map_err(|e| format!("cannot make sure the radio is unkeyed: {e}"))?;
         let summary = format!(
-            "radio: input {} and output {} at {} Hz; PTT: {}; keyed for at most {} s",
+            "radio: input {} at {} Hz and output {} at {} Hz; PTT: {}; keyed for at most {} s",
             input.name,
+            capture.rate(),
             output.name,
-            self.audio.audio_rate,
+            playback.rate(),
             switch.describe(),
             self.max_tx_s
         );
         let mut config = RadioConfig::new(capture, playback, switch);
+        let late =
+            self.audio
+                .audio_in_delay_ms
+                .unwrap_or(if fathommodem_audio::is_stream(&input.name) {
+                    STREAM_DELAY_MS
+                } else {
+                    0
+                });
+        config.rx_holdoff += Duration::from_millis(late);
         config.ptt_lead = Duration::from_millis(self.ptt_lead_ms);
         config.ptt_tail = Duration::from_millis(self.ptt_tail_ms);
         config.tx_gain = self.tx_level;
@@ -295,7 +314,13 @@ impl RadioArgs {
 
 /// `audio-devices`: list sound cards.
 pub fn list_devices() -> Result<(), String> {
-    let devices = fathommodem_audio::devices().map_err(|e| e.to_string())?;
+    let mut devices = fathommodem_audio::streams();
+    match fathommodem_audio::devices() {
+        Ok(cards) => devices.extend(cards),
+        // Streams need no sound system.
+        Err(e) if devices.is_empty() => return Err(e.to_string()),
+        Err(e) => eprintln!("no sound cards: {e}"),
+    }
     if devices.is_empty() {
         println!("no sound devices found");
         return Ok(());

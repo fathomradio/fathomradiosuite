@@ -10,7 +10,7 @@
 //! it has ended.
 //!
 //! The channel is shared with other stations, so the engine only sends
-//! while nothing is being received. While the radio is sending, the
+//! while nothing is being received, and never while no audio arrives at all. While the radio is sending, the
 //! engine waits for it to finish.
 
 use fathommodem_link::CodewordDecoder;
@@ -26,6 +26,9 @@ use crate::modulator::Modulator;
 /// How soon to look again when the engine wants to send but the channel
 /// is busy, in milliseconds.
 const BUSY_RETRY_MS: u64 = 100;
+/// How long something waits for audio before the log says so, in
+/// milliseconds.
+const DEAF_TOLD_MS: u64 = 1_000;
 /// How soon to look again when a timer fired that needed no over, in
 /// milliseconds.
 const IDLE_RETRY_MS: u64 = 20;
@@ -39,6 +42,9 @@ pub struct RadioNet {
     now: u64,
     /// When to look again if the engine is due but could not send.
     retry_at: Option<u64>,
+    /// Since when something waits because no audio arrives, and whether the
+    /// log says so.
+    deaf: Option<(u64, bool)>,
     log: Vec<(bool, String)>,
 }
 
@@ -54,6 +60,7 @@ impl RadioNet {
             decoder: ParallelDecoder::new(decode_workers, 20),
             now: 0,
             retry_at: None,
+            deaf: None,
             log: Vec::new(),
         }
     }
@@ -86,7 +93,7 @@ impl RadioNet {
                     "capture overrun over: {held} blocks held (at most {peak}) for {} ms",
                     duration.as_millis()
                 ),
-                RadioEvent::CaptureLost(e) => format!("sound card input: {e}"),
+                RadioEvent::CaptureLost(e) => format!("audio input: {e}"),
                 RadioEvent::CaptureFailed(e) => format!("receiving stopped: {e}"),
                 RadioEvent::TxFailed(e) => format!("transmit failed, radio unkeyed: {e}"),
                 RadioEvent::Watchdog => {
@@ -119,7 +126,19 @@ impl RadioNet {
         if wake > self.now || self.io().is_sending() {
             return;
         }
-        if self.io().is_receiving() {
+        let deaf = self.io().is_deaf();
+        if deaf {
+            let (since, told) = *self.deaf.get_or_insert((self.now, false));
+            // The first audio of a run takes a moment.
+            if !told && self.now >= since + DEAF_TOLD_MS {
+                self.deaf = Some((since, true));
+                let line = "not sending: no audio arrives, so the channel may be in use";
+                self.note(true, line.into());
+            }
+        } else if let Some((_, true)) = self.deaf.take() {
+            self.note(true, "audio arrives again".into());
+        }
+        if deaf || self.io().is_receiving() {
             self.retry_at = Some(self.now + BUSY_RETRY_MS);
             return;
         }
@@ -202,9 +221,11 @@ impl Air for RadioNet {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use fathommodem_audio::fake::cable;
+    use fathommodem_audio::fake::{cable, Recorder, Silence};
     use fathommodem_link::Callsign;
     use fathommodem_rig::ptt::{FakePtt, PttSwitch};
     use fathommodem_rt::radio::RadioConfig;
@@ -305,6 +326,57 @@ mod tests {
         assert_eq!(report.overs_sent, 1);
         let report = b.stop();
         assert_eq!(report.rx.overruns.held, 0);
+    }
+
+    /// An input that is quiet until it is opened, like a receive stream.
+    struct Quiet(Arc<AtomicBool>, Silence);
+
+    impl fathommodem_audio::Capture for Quiet {
+        fn rate(&self) -> u32 {
+            self.1.rate()
+        }
+
+        fn read(&mut self, out: &mut [f32]) -> std::io::Result<usize> {
+            if self.0.load(Ordering::SeqCst) {
+                return self.1.read(out);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn nothing_is_sent_while_no_audio_arrives() {
+        let open = Arc::new(AtomicBool::new(false));
+        let ptt = FakePtt::new();
+        let switch = PttSwitch::new(Box::new(ptt.clone()), Duration::from_secs(30)).unwrap();
+        let input = Quiet(Arc::clone(&open), Silence::new(8_000, 9));
+        let output = Recorder::new(8_000);
+        let radio = RadioConfig::new(Box::new(input), Box::new(output), switch);
+        let io = RadioIo::start(radio).unwrap();
+        let engine = Engine::new(EngineConfig::new(call("N0CALL"))).unwrap();
+        let mut net = RadioNet::new(engine, io, 0);
+        net.engine_mut(0)
+            .datagram(Addressee::All, 0, b"cq", None, None)
+            .unwrap();
+        let start = Instant::now();
+        let mut said = Vec::new();
+        let mut until = |net: &mut RadioNet, ms: u64, done: &dyn Fn() -> bool| {
+            while (start.elapsed().as_millis() as u64) < ms && !done() {
+                net.advance(start.elapsed().as_millis() as u64);
+                said.extend(net.take_log().into_iter().map(|(_, line)| line));
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        until(&mut net, 3_000, &|| false);
+        assert!(ptt.log().iter().all(|e| !e.0), "keyed while deaf");
+        open.store(true, Ordering::SeqCst);
+        until(&mut net, 10_000, &|| ptt.log().iter().any(|e| e.0));
+        assert!(ptt.log().iter().any(|e| e.0), "sent once it hears");
+        let told = said.iter().filter(|l| l.starts_with("not sending")).count();
+        assert_eq!(told, 1, "{said:?}");
+        let _ = net.stop();
+        assert!(!ptt.is_keyed());
     }
 
     #[test]

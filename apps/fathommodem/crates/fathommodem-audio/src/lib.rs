@@ -31,6 +31,10 @@
 //! on every channel on output. The device callback only pushes into or
 //! pops from a lock-free ring.
 //!
+//! On every system, `stream:NAME` is an input: the receive stream with that
+//! name, which another Fathom program on this computer offers. It has its
+//! own rate.
+//!
 //! [`fake`] holds devices for tests: an audio cable between two stations
 //! that runs against the wall clock, a silent input, and a recorder.
 
@@ -44,15 +48,16 @@ pub mod fake;
 mod lost;
 #[cfg(not(target_os = "linux"))]
 mod shared;
+mod stream;
 
-/// Where audio comes from: a sound card input.
+/// Where audio comes from: a sound card input or a receive stream.
 pub trait Capture: Send {
     /// Sample rate in hertz.
     fn rate(&self) -> u32;
 
     /// Wait for the next samples and write them to the start of `out`.
-    /// Returns how many were written, at least one unless `out` is
-    /// empty.
+    /// Returns how many were written: none when a receive stream is quiet
+    /// for a while, so that the caller can stop.
     ///
     /// # Errors
     ///
@@ -122,6 +127,18 @@ impl DeviceConfig {
     }
 }
 
+/// Whether `name` names a receive stream, which only receives.
+#[must_use]
+pub fn is_stream(name: &str) -> bool {
+    name.starts_with(stream::PREFIX)
+}
+
+/// The receive streams with audio that run on this computer now.
+#[must_use]
+pub fn streams() -> Vec<DeviceInfo> {
+    stream::devices()
+}
+
 /// Every device the system lists. Empty where there is no sound card
 /// support.
 ///
@@ -139,13 +156,16 @@ pub fn devices() -> io::Result<Vec<DeviceInfo>> {
     }
 }
 
-/// Open a sound card input.
+/// Open a sound card input, or a receive stream.
 ///
 /// # Errors
 ///
-/// If the device cannot be opened at that rate, or there is no sound
+/// If no such stream runs, the device cannot be opened at that rate, or there is no sound
 /// card support on this system.
 pub fn open_capture(config: &DeviceConfig) -> io::Result<Box<dyn Capture>> {
+    if let Some(name) = config.name.strip_prefix(stream::PREFIX) {
+        return Ok(Box::new(stream::StreamCapture::open(name)?));
+    }
     #[cfg(target_os = "linux")]
     {
         Ok(Box::new(alsa::Pcm::open(config, alsa::Direction::Capture)?))
@@ -163,6 +183,12 @@ pub fn open_capture(config: &DeviceConfig) -> io::Result<Box<dyn Capture>> {
 /// If the device cannot be opened at that rate, or there is no sound
 /// card support on this system.
 pub fn open_playback(config: &DeviceConfig) -> io::Result<Box<dyn Playback>> {
+    if is_stream(&config.name) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a receive stream cannot be played to; choose the card with --audio-out",
+        ));
+    }
     #[cfg(target_os = "linux")]
     {
         Ok(Box::new(alsa::Pcm::open(

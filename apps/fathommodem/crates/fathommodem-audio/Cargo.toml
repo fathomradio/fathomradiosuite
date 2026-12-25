@@ -6,6 +6,9 @@ license = "MIT"
 repository.workspace = true
 description = "Sound card capture and playback for the FathomModem modem."
 
+[dependencies]
+fathom-stream = { workspace = true }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 # ALSA is loaded when a device is opened, so building needs no system
 # audio library.

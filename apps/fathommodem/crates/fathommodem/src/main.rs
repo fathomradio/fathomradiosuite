@@ -71,7 +71,7 @@ enum Command {
     Rx(host::RxArgs),
     /// Serve the host interface: command, data, KISS and native API ports.
     Serve(Box<host::ServeArgs>),
-    /// List sound cards.
+    /// List receive streams and sound cards.
     AudioDevices,
     /// Read or search the manual, which is part of this program.
     Manual {

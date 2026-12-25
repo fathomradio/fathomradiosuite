@@ -84,7 +84,7 @@ With `--modem ofdm`, `--modulation` takes `bpsk`, `qpsk`, `16qam` or `64qam`, `-
 `fathommodem serve` without `--sim` serves one station on a radio: a sound card between the radio and the computer, and push-to-talk through Hamlib's rigctld or through `fathom-stationd`. It transmits only when given `--ptt`. Set `MY_CALL` to your station callsign before using the radio examples. Only `serve --sim` defaults to `N0CALL`.
 
 ```bash
-# List sound cards
+# List sound cards and receive streams
 fathommodem audio-devices
 
 # Check the radio through a rigctld that is already running; nothing is keyed,
@@ -101,17 +101,22 @@ fathommodem serve --call "$MY_CALL" --audio default --ptt rigctld --rigctld 127.
 # A radio keyed by VOX
 fathommodem serve --call "$MY_CALL" --audio default --ptt vox
 
+# Hear through a receiver of its own, such as FathomSDR, and send through the radio
+fathommodem serve --call "$MY_CALL" --audio-in "stream:Receiver one" --audio-out default --ptt station
+
 # A radio owned by a running fathom-stationd, keyed through its transmit lease
 fathommodem serve --call "$MY_CALL" --audio default --ptt station --station 127.0.0.1:7311
 ```
 
 Sound cards are ALSA devices on Linux. `default` is the desktop's sound server: PipeWire on current systems, through its ALSA plugin, or PulseAudio; `pipewire`, `pulse` and `jack` name a server where its ALSA plugin is installed, and `plughw:CARD=...,DEV=...` reaches a card directly. `--audio-in` and `--audio-out` pick different devices for each direction. The card runs at `--audio-rate` (48000 Hz by default) and the modem converts to its own 8000 Hz. On macOS and Windows, `default` is the system's default device and other names are as `fathommodem audio-devices` lists them; the card runs at its own default rate and is mixed to mono. There, capture samples that do not fit the buffer are dropped, and each loss is logged with the count.
 
+`--audio-in stream:NAME` hears a [receive stream](https://github.com/fathomradio/fathom/blob/main/docs/receive-streams.md) that another Fathom program on this computer offers under that name, such as FathomSDR or `fathom-netaudio`. `fathommodem audio-devices` lists those that run. The stream has its own rate, and it cannot be sent to. When it ends, the modem waits for it to come back. A receiver of its own is heard later than the radio's sound card, so the station's own signal is left out 250 ms longer after each over. `--audio-in-delay-ms` changes that. If answers are missed, raise `--turnaround-ms` at both stations by the same amount.
+
 While `fathom-stationd` runs, it owns the radio's CAT and push-to-talk. `--ptt station` keys through its transmit lease, which it grants to one program at a time and refuses in passive receive; the modem's own watchdog still applies. `--ptt rigctld` is refused while a station answers at `--station`, so two programs never key the same radio.
 
 With `--rig-model`, FathomModem starts rigctld on 127.0.0.1 at the `--rigctld` port and stops it on exit; `--rig-device`, `--rig-baud`, `--rig-civaddr`, `--rig-ptt-type` and `--rig-ptt-device` (for keying with a serial line or a CM108 GPIO), and `--rig-conf` pass only what is given, so everything else keeps Hamlib's default for the radio.
 
-Push-to-talk is made safe in several ways. The transmitter is unkeyed at start, when each over ends, on Ctrl-C or termination, and when the program panics. A watchdog unkeys it after `--max-tx-s` (45 s by default) whatever else happens, and the audio stops with it. Broadcasts and datagrams are planned to end about 2 s before that limit, so a lower limit means more, shorter overs. While it transmits, and for a moment after, the receiver hears silence, so it does not decode its own signal. A station sends only while it hears no other signal. `--ptt-lead-ms` and `--ptt-tail-ms` set the time from keying to the audio and from the audio to unkeying; `--turnaround-ms` (600 ms on a radio) the pause before answering. `--verbose` logs each over sent and heard. Capture overruns are logged; on Linux no audio is ever dropped.
+Push-to-talk is made safe in several ways. The transmitter is unkeyed at start, when each over ends, on Ctrl-C or termination, and when the program panics. A watchdog unkeys it after `--max-tx-s` (45 s by default) whatever else happens, and the audio stops with it. Broadcasts and datagrams are planned to end about 2 s before that limit, so a lower limit means more, shorter overs. While it transmits, and for a moment after, the receiver hears silence, so it does not decode its own signal. A station sends only while it hears no other signal. When no audio at all arrives for a second, it sends nothing, because it cannot know whether the channel is free, and the log says so. `--ptt-lead-ms` and `--ptt-tail-ms` set the time from keying to the audio and from the audio to unkeying; `--turnaround-ms` (600 ms on a radio) the pause before answering. `--verbose` logs each over sent and heard. Capture overruns are logged; on Linux no audio is ever dropped.
 
 To set the drive level, connect a dummy load and run `fathommodem two-tone` with the same `--audio`, `--ptt` and `--tx-level` as for `serve`. It keys the radio, sends 700 and 1900 Hz for 10 s (`--seconds`, at most 30) with peaks about as high as a data over's, and unkeys. Raise the level until the ALC just moves, then go back a little. It runs only when you start it, and Ctrl-C stops it. It does not send your callsign, so identify by voice or CW if you use it on the air. Stop `serve` first.
 

@@ -42,6 +42,9 @@ use crate::stage::{Source, Stage};
 /// before the over counts as ended, in milliseconds. Longer than the
 /// receiver takes to notice the next frame's preamble.
 const OVER_GAP_MS: u64 = 250;
+/// Without audio for this long the station counts as deaf. Longer than any
+/// sound card or receive stream takes between two blocks.
+const DEAF_AFTER: Duration = Duration::from_secs(1);
 /// Overs waiting to be played.
 const TX_QUEUE: usize = 4;
 /// Playback is written in pieces this long, so a watchdog trip or a stop
@@ -202,6 +205,8 @@ struct Shared {
     muted: AtomicBool,
     /// The receiver is reading a frame or holds frames of an over.
     receiving: AtomicBool,
+    /// When audio last arrived.
+    heard_at: Mutex<Option<Instant>>,
     /// Overs queued or on the air.
     queued: AtomicUsize,
     overs_sent: AtomicU64,
@@ -270,6 +275,7 @@ impl RadioIo {
             stop: AtomicBool::new(false),
             muted: AtomicBool::new(false),
             receiving: AtomicBool::new(false),
+            heard_at: Mutex::new(None),
             queued: AtomicUsize::new(0),
             overs_sent: AtomicU64::new(0),
             events: Mutex::new(Vec::new()),
@@ -345,6 +351,16 @@ impl RadioIo {
     #[must_use]
     pub fn is_receiving(&self) -> bool {
         self.shared.receiving.load(Ordering::SeqCst)
+    }
+
+    /// Whether no audio arrives, so nobody knows if the channel is in use.
+    #[must_use]
+    pub fn is_deaf(&self) -> bool {
+        self.shared
+            .heard_at
+            .lock()
+            .expect("heard lock")
+            .is_none_or(|at| at.elapsed() > DEAF_AFTER)
     }
 
     /// Level of the audio from the radio since the last call, leaving out
@@ -474,6 +490,7 @@ impl Source for CaptureSource {
                 }
             }
         }
+        *self.shared.heard_at.lock().expect("heard lock") = Some(Instant::now());
         Some(Block {
             samples,
             muted: self.shared.muted.load(Ordering::SeqCst),
