@@ -1,6 +1,6 @@
 # Digital operating coverage
 
-[Roadmap](roadmap.md) · [Suite checklist](https://github.com/fathomradio/fathom/issues/46) · [Related work](https://github.com/fathomradio/fathomdigital/issues/16)
+[Roadmap](roadmap.md) · [Suite index](https://github.com/fathomradio/fathom/issues/26) · [Related work](https://github.com/fathomradio/fathomdigital/issues/16)
 
 Extend the [mode plan](modes-roadmap.md) with operator workflows, test signals, submodes and recording. Use independent specifications and locally generated vectors. The shared station owns devices. CW owns Morse and SDR owns broadcast reception. Continue offline when Logger is absent. Recordings and test signals cannot reach a live transmitter.
 

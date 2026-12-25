@@ -4,7 +4,7 @@
 
 On 2026-12-25.
 
-- **To build:** nothing for which a description was found. More modes are listed in [#16](https://github.com/fathomradio/fathomdigital/issues/16).
+- **To build:** FathomDigital's part of [remote operation](https://github.com/fathomradio/fathom/issues/231), where an authorized device may send digital modes since 2026-12-25, of [scanning](https://github.com/fathomradio/fathom/issues/229) and of the [waterfall](https://github.com/fathomradio/fathom/issues/230). More modes are listed in [#16](https://github.com/fathomradio/fathomdigital/issues/16). None of them has a published description that could be read. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
 - **Waits for a published description:** AX.100 and GENESIS telemetry, Olivia, Contestia, WSPR, MT63, SSDV, RSID, Winlink B2F and the amateur parameters of HamDRM.
 - **Decided against for now:** slow-scan pictures that repeat by themselves.
 - **Needs equipment:** [#57](https://github.com/fathomradio/fathomdigital/issues/57).
@@ -28,7 +28,7 @@ The [modes roadmap](modes-roadmap.md#decided-additions) lists what was decided o
 
 ## Suite
 
-Track the [digital operating acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 56 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.
+Track the [digital operating acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 56 independently reviewable requirements. The [suite index](https://github.com/fathomradio/fathom/issues/26) says where the open work of every app is.
 
 The [suite roadmap](https://github.com/fathomradio/fathom/blob/main/docs/roadmap.md) has the state of each area and links to its issue.
 
