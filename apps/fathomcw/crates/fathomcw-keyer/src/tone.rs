@@ -33,6 +33,11 @@ impl Tone {
         }
     }
 
+    /// The keying from here on, to change its speed.
+    pub(crate) fn sender(&mut self) -> &mut Sender {
+        &mut self.sender
+    }
+
     pub(crate) fn fill(&mut self, out: &mut [f32]) {
         let time_us = |n: u64| (n as f64 * 1e6 / self.rate) as u64;
         let last = time_us(self.at + out.len() as u64);

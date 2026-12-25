@@ -164,7 +164,7 @@ pub fn send_stop(state: State<'_, Sending>) {
     state.with(Keyer::stop);
 }
 
-/// Speed from the next message on.
+/// Speed from now on, also of the message being sent.
 #[tauri::command]
 pub fn send_speed(
     state: State<'_, Sending>,

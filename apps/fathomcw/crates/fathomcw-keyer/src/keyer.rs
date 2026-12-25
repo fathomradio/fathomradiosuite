@@ -302,6 +302,7 @@ impl Keyer {
                     queue: VecDeque::new(),
                     seen: VecDeque::new(),
                     ending: false,
+                    respeed: None,
                 }
                 .run();
             })
@@ -321,7 +322,9 @@ impl Keyer {
         let _ = self.link.0.send(Command::Arm(on));
     }
 
-    /// Speed from the next message on, unless it asks for its own.
+    /// Speed from now on. The message being sent changes from its next
+    /// character on, unless the slower speed would take longer than the
+    /// transmitter was asked for. A later message can ask for its own.
     ///
     /// # Errors
     ///
@@ -376,6 +379,17 @@ struct Worker {
     /// Client and id of requests already seen, newest last.
     seen: VecDeque<(String, String)>,
     ending: bool,
+    /// The operator changed the speed while a message went out.
+    respeed: Option<SendSpeed>,
+}
+
+/// When the last element ends, or none without any left.
+fn last_edge(sender: &Sender) -> Option<Duration> {
+    let rest = sender.clone().advance(u64::MAX);
+    rest.into_iter().rev().find_map(|e| match e {
+        SendEvent::Key { at_us, .. } => Some(Duration::from_micros(at_us)),
+        _ => None,
+    })
 }
 
 /// The message being sent.
@@ -457,6 +471,7 @@ impl Worker {
             }
             Command::Speed(speed) => {
                 self.config.speed = speed;
+                self.respeed = current.map(|_| speed);
                 None
             }
             Command::Send(message) => {
@@ -548,17 +563,8 @@ impl Worker {
         sender
             .type_text(&message.text, lead)
             .map_err(|err| err.to_string())?;
-        let last = sender
-            .clone()
-            .advance(u64::MAX)
-            .into_iter()
-            .filter_map(|e| match e {
-                SendEvent::Key { at_us, .. } => Some(at_us),
-                _ => None,
-            })
-            .next_back()
-            .ok_or("there is nothing to send")?;
-        let length = Duration::from_micros(last) + FALL + self.config.tail;
+        let last = last_edge(&sender).ok_or("there is nothing to send")?;
+        let length = last + FALL + self.config.tail;
         if length > self.config.max_key {
             return Err(format!(
                 "it takes {:.0} s and the limit is {} s",
@@ -569,9 +575,23 @@ impl Worker {
         Ok((sender, length))
     }
 
+    /// Give what is left of a message the speed the operator just chose.
+    /// Returns its new length. The speed stays when that would not fit into
+    /// `most`, the time the transmitter was asked for.
+    fn respeed(&mut self, sender: &mut Sender, most: Duration) -> Option<Duration> {
+        let mut next = sender.clone();
+        next.set_speed(self.respeed.take()?).ok()?;
+        let length = last_edge(&next)? + FALL + self.config.tail;
+        (length <= most).then(|| {
+            *sender = next;
+            length
+        })
+    }
+
     /// Take the transmitter, key once and play the message. Every way out
     /// unkeys and gives the lease back.
     fn send(&mut self, message: &Message) -> Result<(), String> {
+        self.respeed = None;
         let (sender, length) = self.plan(message)?;
         let max_key = self.config.max_key.min(length + KEY_MARGIN);
         let mut current = Current {
@@ -605,6 +625,8 @@ impl Worker {
                 length.as_secs_f64().ceil()
             ));
         }
+        // Unkeying and a late start take a moment too.
+        let most = max_key.min(taken.hold).saturating_sub(KEY_MARGIN / 4);
         current.lease = taken.lease;
         // Asking may have taken a while.
         if let Some(why) = self.look(&current) {
@@ -614,7 +636,7 @@ impl Worker {
         (self.report)(Event::Sending(message.clone()));
 
         if self.out.as_mut().ok_or("disarmed")?.key().is_some() {
-            let sent = self.close_and_open(sender, length, &current, &guard);
+            let sent = self.close_and_open(sender, length, most, &current, &guard);
             // However it ended, the key opens before the radio is unkeyed.
             let opened = self.set_key(false);
             sent.and(opened)?;
@@ -623,7 +645,8 @@ impl Worker {
         let rate = self.out.as_ref().ok_or("disarmed")?.rate();
         let mut tone = Tone::new(sender, rate, self.config.pitch_hz, self.config.level);
         let samples = |s: f64| (s * f64::from(rate)).ceil() as usize;
-        let mut left = samples(length.as_secs_f64());
+        let mut whole = samples(length.as_secs_f64());
+        let mut left = whole;
         let ahead = samples(AHEAD_S);
         let mut block = vec![0.0f32; samples(BLOCK_S)];
         let (mut before, mut moved) = (0, Instant::now());
@@ -633,6 +656,11 @@ impl Worker {
             }
             if !guard.holds() {
                 return Err("the transmit time limit".into());
+            }
+            if let Some(length) = self.respeed(tone.sender(), most) {
+                let done = whole - left;
+                whole = samples(length.as_secs_f64()).max(done);
+                left = whole - done;
             }
             let out = self.out.as_mut().ok_or("disarmed")?;
             let queued = out.queued().map_err(|err| err.to_string())?;
@@ -670,25 +698,37 @@ impl Worker {
     fn close_and_open(
         &mut self,
         mut sender: Sender,
-        length: Duration,
+        mut length: Duration,
+        most: Duration,
         current: &Current<'_>,
         guard: &KeyGuard,
     ) -> Result<(), String> {
-        let mut start = Instant::now();
-        let moves = sender
-            .advance(u64::MAX)
-            .into_iter()
-            .filter_map(|e| match e {
+        // What is to come, soonest first. `None` is the end of the message.
+        let ahead = |sender: &Sender, length: Duration| -> VecDeque<(Duration, Option<bool>)> {
+            let rest = sender.clone().advance(u64::MAX).into_iter();
+            rest.filter_map(|e| match e {
                 SendEvent::Key { at_us, down } => Some((Duration::from_micros(at_us), Some(down))),
                 _ => None,
-            });
-        for (at, down) in moves.chain([(length, None)]) {
+            })
+            .chain([(length, None)])
+            .collect()
+        };
+        let mut start = Instant::now();
+        let mut moves = ahead(&sender, length);
+        while let Some(&(mut at, mut down)) = moves.front() {
             loop {
                 if let Some(why) = self.look(current) {
                     return Err(why);
                 }
                 if !guard.holds() {
                     return Err("the transmit time limit".into());
+                }
+                if let Some(longer) = self.respeed(&mut sender, most) {
+                    length = longer;
+                    moves = ahead(&sender, length);
+                    if let Some(first) = moves.front() {
+                        (at, down) = *first;
+                    }
                 }
                 let left = (start + at).saturating_duration_since(Instant::now());
                 if left.is_zero() {
@@ -698,7 +738,10 @@ impl Worker {
             }
             if let Some(down) = down {
                 self.set_key(down)?;
+                let done = u64::try_from(at.as_micros()).unwrap_or(u64::MAX);
+                sender.advance(done);
             }
+            moves.pop_front();
             let late = (start + at).elapsed();
             if late > LATE {
                 start += late;

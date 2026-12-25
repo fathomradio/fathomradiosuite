@@ -133,7 +133,7 @@ A raised line closes the key. `--key-line` is `dtr` or `rts`, and the other line
 - The app that asked for a message can stop it, as FathomLogger does with Esc. It hears when the message begins, ends, or is refused, for instance because sending is not armed. FathomLogger repeats a CQ only after that word.
 - The transmitter is keyed once for each message. Messages longer than `--max-tx-s` (60) are refused before keying.
 - If the station, its lease or the sound card goes away, the message ends. It is never resumed or sent again.
-- Prosigns are written like `<SK>`. `/wpm 25` changes the speed from the next message on.
+- Prosigns are written like `<SK>`. `/wpm 25` changes the speed, also of the message being sent, from its next character on. A slower speed waits for the next message when it would take longer than the transmitter was asked for.
 
 This has been tested with a simulated station only. Try it into a dummy load first.
 

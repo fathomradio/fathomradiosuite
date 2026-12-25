@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use fathom_client::{
     connect, ChosenRadio, Identity, Session, StationAt, StationLink, SuiteEvent, SuitePeer,
 };
-use fathom_core::{score_practice, SendSpeed};
+use fathom_core::{score_practice, SendEvent, SendSpeed, Sender};
 use fathom_ipc::{MessageKind, MessagePhase, MessageRequest, MessageStop};
 use fathom_rig::ptt::FakePtt;
 use fathom_rig::Ptt;
@@ -812,4 +812,81 @@ fn a_key_line_that_breaks_ends_the_message_and_disarms() {
         let events = bench.events.lock().unwrap();
         events.iter().any(|e| matches!(e, Event::NotArmed(_)))
     });
+}
+
+/// How long the key was down, each time.
+fn elements(moves: &Moves) -> Vec<Duration> {
+    let moves = moves.lock().unwrap();
+    let pairs = moves.windows(2).filter(|w| w[0].1 && !w[1].1);
+    pairs.map(|w| w[1].0 - w[0].0).collect()
+}
+
+#[test]
+fn a_new_speed_holds_from_the_next_character_at_the_key_jack() {
+    let bench = KeyBench::new("speed", None);
+    bench.send("TTTTTTTT");
+    bench.wait_down();
+    let keyer = bench.keyer.as_ref().unwrap();
+    keyer.set_speed(SendSpeed::standard(48.0)).unwrap();
+    assert!(matches!(bench.ended(), Event::Sent(_)));
+    bench.opened_first();
+    // A dash takes 120 ms at 30 WPM and 75 ms at 48 WPM.
+    let dashes = elements(&bench.moves);
+    assert_eq!(dashes.len(), 8, "nothing is lost or sent twice");
+    assert!(dashes[0].as_millis() >= 116, "{dashes:?}");
+    assert!(dashes.iter().all(|d| d.as_millis() >= 71), "{dashes:?}");
+    let quick = dashes[2..].iter().filter(|d| d.as_millis() < 110).count();
+    assert!(quick >= 4, "{dashes:?}");
+    let keyed = bench.ptt.log().iter().filter(|(on, _)| *on).count();
+    assert_eq!(keyed, 1);
+}
+
+#[test]
+fn a_speed_that_takes_longer_than_was_asked_for_waits_for_the_next_message() {
+    let bench = KeyBench::new("slow", None);
+    bench.send("TTTTTTTTTTTTTTTT");
+    bench.wait_down();
+    let keyer = bench.keyer.as_ref().unwrap();
+    // 16 dashes take 3 s at 30 WPM, and 12 s at 8 WPM.
+    keyer.set_speed(SendSpeed::standard(8.0)).unwrap();
+    assert!(matches!(bench.ended(), Event::Sent(_)));
+    bench.opened_first();
+    let dashes = elements(&bench.moves);
+    assert_eq!(dashes.len(), 16);
+    let slow = dashes.iter().filter(|d| d.as_millis() > 300).count();
+    assert!(slow <= 2, "{dashes:?}");
+
+    bench.events.lock().unwrap().clear();
+    bench.moves.lock().unwrap().clear();
+    bench.send("T");
+    assert!(matches!(bench.ended(), Event::Sent(_)));
+    assert!(elements(&bench.moves)[0].as_millis() >= 440);
+}
+
+#[test]
+fn a_tone_changes_speed_without_losing_a_character() {
+    let mut b = Bench::armed("respeed");
+    b.ask("1", "CQ TEST DE N0CALL N0CALL TEST");
+    b.wait_sending("1");
+    let speed = SendSpeed::standard(35.0);
+    b.keyer().set_speed(speed).unwrap();
+    b.wait(|e| matches!(e, Event::Sent(_)));
+    until("unkey", || !b.ptt.is_keyed());
+    assert_eq!(b.keys(), 1);
+    let text = "CQ TEST DE N0CALL N0CALL TEST";
+    assert_eq!(b.text(), text);
+    // It took longer than all of it at the bench's 40 WPM.
+    let mut plain = Sender::new(SendSpeed::standard(40.0)).unwrap();
+    plain.type_text(text, 0).unwrap();
+    let keys = plain.advance(u64::MAX).into_iter();
+    let last_us = keys.filter_map(|e| match e {
+        SendEvent::Key { at_us, .. } => Some(at_us),
+        _ => None,
+    });
+    let heard = b.heard.lock().unwrap();
+    let first = heard.iter().position(|x| x.abs() > 0.01).unwrap();
+    let last = heard.iter().rposition(|x| x.abs() > 0.01).unwrap();
+    let took = (last - first) as f64 / f64::from(RATE);
+    let at_40 = last_us.max().unwrap() as f64 / 1e6;
+    assert!(took > at_40 * 1.05, "{took} s, not {at_40} s");
 }
