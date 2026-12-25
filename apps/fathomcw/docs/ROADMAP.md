@@ -6,16 +6,16 @@ The suite roadmap orders the work between apps. Decoder and radio improvements c
 
 On 2026-12-25.
 
-- **To build:** nothing on the list now.
+- **To build:** the goals for [CW intelligence](https://github.com/fathomradio/fathomcw/issues/233), and FathomCW's part of [scanning](https://github.com/fathomradio/fathom/issues/229), the [waterfall](https://github.com/fathomradio/fathom/issues/230) and [remote operation](https://github.com/fathomradio/fathom/issues/231). For contests, changing a message while it is sent ([FathomLogger #214](https://github.com/fathomradio/fathomlogger/issues/214)). The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
 - **Waits for a published description:** remote web receivers.
 - **On hold:** SoapySDR, because the Boost license is not allowed.
 - **Needs equipment:** [#125](https://github.com/fathomradio/fathomcw/issues/125).
 
 ## Map, replay and CW operation
 
-Track the [cw reception acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 5 independently reviewable requirements. [Suite tracking](https://github.com/fathomradio/fathom/issues/46) records cross-app results.
+Track the [cw reception acceptance checklist](operating-coverage.md) alongside these milestones. It expands the existing work into 5 independently reviewable requirements. The [suite index](https://github.com/fathomradio/fathom/issues/26) says where the open work of every app is.
 
-Follow [the implementation issue](https://github.com/fathomradio/fathomcw/issues/144), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite integration plan](https://github.com/fathomradio/fathom/issues/26). These features are built and tested with recordings, simulators and pretend radios. Real receivers and the Pi 5 are left, in [#46](https://github.com/fathomradio/fathom/issues/46) and [#7](https://github.com/fathomradio/fathom/issues/7).
+History: [the implementation issue](https://github.com/fathomradio/fathomcw/issues/144), closed, [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite integration plan](https://github.com/fathomradio/fathom/issues/26). These features are built and tested with recordings, simulators and pretend radios. Real receivers and the Pi 5 are left, in [#125](https://github.com/fathomradio/fathomcw/issues/125) and [#7](https://github.com/fathomradio/fathom/issues/7).
 
 1. **Follow a signal.** Keep improving weak-signal copy, carrier tracking through drift and fading, and separation during pileups. Consume shared SDR streams from the selected receiver. Retain standalone audio and recording input.
 2. **Review a missed call.** Let the operator select a recent interval in the shared rolling audio or I/Q buffer and re-decode it with another filter while the live waterfall continues. Preserve the original UTC, dial, sideband and frequency calibration through retunes. Clearly mark replay. Exclude it from live spotting, reports and keying. Copy again does this in the browser for audio captured on this computer. A listener's page does the same with the audio the server keeps. Another filter for one signal and Pi 5 measurements remain.

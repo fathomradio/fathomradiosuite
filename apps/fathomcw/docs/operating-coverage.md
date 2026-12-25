@@ -1,6 +1,6 @@
 # CW reception coverage
 
-[Roadmap](ROADMAP.md) · [Suite checklist](https://github.com/fathomradio/fathom/issues/46) · [Related work](https://github.com/fathomradio/fathomcw/issues/144)
+[Roadmap](ROADMAP.md) · [Suite index](https://github.com/fathomradio/fathom/issues/26) · [Related work](https://github.com/fathomradio/fathomcw/issues/144)
 
 Extend the existing skimmer, replay and map work. Keep Morse in the CW core. Digital may request a decoder or receive results through the shared station. Preserve UTC, radio dial and evidence. Practice and replay never create live reports.
 
