@@ -1,6 +1,6 @@
 # Logging and hunting coverage
 
-[Roadmap](roadmap.md) · [Suite checklist](https://github.com/fathomradio/fathom/issues/46) · [Related work](https://github.com/fathomradio/fathomlogger/issues/19)
+[Roadmap](roadmap.md) · [Suite index](https://github.com/fathomradio/fathom/issues/26) · [Related work](https://github.com/fathomradio/fathomlogger/issues/19)
 
 Phases 1–2 cover entry and history, 3–4 awards, rosters and activation hunting, 5 delivery and lookup, and 6 station integration. SQLite stays authoritative offline. Keep the ADIF source intact and derive display state separately. A selection never saves, uploads or tunes by itself.
 
