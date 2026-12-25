@@ -22,7 +22,9 @@ fn pipe(args: &[&str]) -> Output {
 
 fn samples(bytes: &[u8]) -> Vec<f64> {
     bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|b| f64::from(i16::from_le_bytes([b[0], b[1]])) / 32767.0)
         .collect()
 }
@@ -30,7 +32,7 @@ fn samples(bytes: &[u8]) -> Vec<f64> {
 /// Amplitude at `hz` in interleaved I/Q.
 fn level(iq: &[f64], hz: f64, rate: f64) -> f64 {
     let (mut re, mut im) = (0.0, 0.0);
-    for (n, s) in iq.chunks_exact(2).enumerate() {
+    for (n, s) in iq.as_chunks::<2>().0.iter().enumerate() {
         let (sin, cos) = (-std::f64::consts::TAU * hz * n as f64 / rate).sin_cos();
         re += s[0] * cos - s[1] * sin;
         im += s[0] * sin + s[1] * cos;

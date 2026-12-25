@@ -85,7 +85,9 @@ fn a_station_is_found_and_written_in_stereo() {
     assert_eq!(bytes[22], 2);
     let power = |side: usize| -> f64 {
         bytes[44..]
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .skip(36_000)
             .map(|c| f64::from(i16::from_le_bytes([c[2 * side], c[2 * side + 1]])).powi(2))
             .sum()
