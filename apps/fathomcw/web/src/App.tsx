@@ -13,6 +13,7 @@ import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
 import type { Analysis, Mode, Spot } from "./types"
 import { RadioSetup } from "./radio"
 import { stationIdentity } from "./radios"
+import { pausedPsk, readOffline, setOffline } from "./offline"
 import { onNewer, updates } from "./updates"
 import { hasTauri, readRig, rigLabel, type RigSnapshot } from "./rig-client"
 import { apiToken, publishTune, recordingIsIq, rfHz, setListenerLink, spotKhz, tuneDial, tuneRadio, type TuneSettings } from "./tune"
@@ -375,6 +376,20 @@ export default function App() {
   })
   const [pskStatus, setPskStatus] = useState<PskStatus | null>(null)
   const [pskError, setPskError] = useState("")
+  /** The desktop app is kept off the internet. */
+  const [offline, setOfflineNow] = useState(false)
+  const [offlineError, setOfflineError] = useState("")
+  useEffect(() => void readOffline().then(setOfflineNow, () => {}), [])
+  async function changeOffline(off: boolean) {
+    setOfflineError("")
+    try {
+      await setOffline(off)
+    } catch (err) {
+      setOfflineError(err instanceof Error ? err.message : String(err))
+    }
+    // The shell may have gone off without being able to keep it.
+    setOfflineNow(await readOffline().catch(() => off))
+  }
   const shell = hasTauri()
   const catConnected = rig?.state === "connected"
   const waterfallRef = useRef<HTMLCanvasElement>(null)
@@ -2071,7 +2086,7 @@ export default function App() {
     return () => {
       stale = true
     }
-  }, [shell, listener, pskSettings, spotterCall])
+  }, [shell, listener, pskSettings, spotterCall, offline])
 
   // A listener keeps its own setting (its config file or --psk-reporter).
   const pskVisible = settingsOpen && settingsTab === "station"
@@ -4656,7 +4671,7 @@ export default function App() {
                     Report my confirmed spots to PSK Reporter
                   </label>
                   <p className={`mt-2 text-xs ${pskError || pskStatus?.error ? "text-red-300" : "text-ink"}`} data-testid="psk-status">
-                    {pskError || describePsk(pskStatus)}
+                    {pskError || pausedPsk(offline, pskSettings.enabled) || describePsk(pskStatus)}
                   </p>
                 </div>
               ) : (
@@ -5467,6 +5482,18 @@ export default function App() {
               />
             </div>
             {backupNote ? <p className="mt-3 text-xs text-ink">{backupNote}</p> : null}
+          </Group>
+        ) : null}
+        {settingsTab === "diagnostics" && hasTauri() ? (
+          <Group title="Going offline">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" role="switch" checked={offline} onChange={(event) => void changeOffline(event.target.checked)} />
+              Keep off the internet
+            </label>
+            <p className="mt-2 text-xs text-muted">
+              Pauses PSK Reporter and the look for new versions. What is on stays chosen. Copying, sending, the radio, the spot port and receivers on your own network go on.
+            </p>
+            {offlineError ? <p role="alert" className="mt-2 text-xs text-red-300">{offlineError}</p> : null}
           </Group>
         ) : null}
         {settingsTab === "diagnostics" && hasTauri() ? (

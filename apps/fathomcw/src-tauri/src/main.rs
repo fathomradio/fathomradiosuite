@@ -13,6 +13,7 @@ mod applog;
 mod contact_log;
 mod managed_rig;
 mod native_audio;
+mod net;
 mod sending;
 mod spots;
 mod theme;
@@ -342,11 +343,20 @@ struct PskRequest {
 #[tauri::command]
 fn psk_configure(
     desk: State<'_, SpotDesk>,
+    net: State<'_, Arc<net::Net>>,
     request: PskRequest,
 ) -> Result<fathomcw_pskreporter::PskStatus, String> {
     let call = desk.status().call;
-    desk.psk
-        .configure(request.enabled, &call, &request.grid, &request.antenna)
+    // The page keeps the choice, and asks again when the app may go online.
+    let enabled = request.enabled && !net.is_off();
+    let status = desk
+        .psk
+        .configure(enabled, &call, &request.grid, &request.antenna)?;
+    if enabled && net.is_off() {
+        // The switch moved meanwhile.
+        return desk.psk.configure(false, &call, "", "");
+    }
+    Ok(status)
 }
 
 #[tauri::command]
@@ -644,6 +654,7 @@ fn main() {
         watch.clone(),
         Arc::clone(&radio),
     );
+    let net = Arc::new(net::Net::open(&config_dir()));
     let managed = managed_rig::ManagedRig::new(config_dir().join("rigctld.json"));
     managed.resume_saved();
     let sending = fathomcw_keyer::Sending::default();
@@ -663,6 +674,7 @@ fn main() {
         .manage(ShellRadio { watch })
         .manage(managed.clone())
         .manage(desk)
+        .manage(Arc::clone(&net))
         .manage(contact_log::ContactLog::default())
         .manage(native_audio::NativeCapture::default())
         .manage(sending.clone())
@@ -673,11 +685,12 @@ fn main() {
                 reloaded.close();
             }
         })
-        .setup(|app| {
+        .setup(move |app| {
             use tauri::Manager;
             window::open(app, config_dir(), only)?;
             app.manage(updates::start(
                 app.handle().clone(),
+                Arc::clone(&net),
                 Some(config_dir().join("updates.json")),
             ));
             #[cfg(target_os = "linux")]
@@ -730,6 +743,8 @@ fn main() {
             sending::send_stop,
             sending::send_speed,
             sending::send_status,
+            net::net_offline,
+            net::net_set_offline,
             updates::updates_look,
             updates::updates_check,
             updates::updates_set,

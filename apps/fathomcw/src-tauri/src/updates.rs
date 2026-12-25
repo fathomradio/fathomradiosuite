@@ -10,6 +10,8 @@ use tauri::{Emitter, State};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::Agent;
 
+use crate::net::Net;
+
 const APP: App = App {
     repo: "fathomcw",
     version: env!("CARGO_PKG_VERSION"),
@@ -48,13 +50,22 @@ fn fetch(address: &str) -> Result<String, String> {
     body.limit(MAX_ANSWER as u64).read_to_string().map_err(odd)
 }
 
+/// The same, while the app may use the internet.
+fn gated(net: &Net) -> impl Fn(&str) -> Result<String, String> + '_ {
+    |address| net.when_on(|| fetch(address))
+}
+
 /// Reads the operator's choices and asks once a day while they say so.
-pub fn start(app: tauri::AppHandle, file: Option<std::path::PathBuf>) -> Arc<Updates> {
+pub fn start(
+    app: tauri::AppHandle,
+    net: Arc<Net>,
+    file: Option<std::path::PathBuf>,
+) -> Arc<Updates> {
     let updates = Arc::new(Updates::open(APP, file));
     let shared = Arc::clone(&updates);
     std::thread::spawn(move || loop {
-        if shared.due(now_ms()) {
-            let _ = app.emit("updates", shared.check(now_ms(), &fetch));
+        if !net.is_off() && shared.due(now_ms()) {
+            let _ = app.emit("updates", shared.check(now_ms(), &gated(&net)));
         }
         std::thread::sleep(LOOK);
     });
@@ -69,15 +80,20 @@ pub fn updates_look(updates: State<'_, Arc<Updates>>) -> View {
 
 /// Ask GitHub now, because the operator pressed the button.
 #[tauri::command(async)]
-pub fn updates_check(updates: State<'_, Arc<Updates>>) -> View {
-    updates.check(now_ms(), &fetch)
+pub fn updates_check(updates: State<'_, Arc<Updates>>, net: State<'_, Arc<Net>>) -> View {
+    updates.check(now_ms(), &gated(&net))
 }
 
 #[tauri::command(async)]
-pub fn updates_set(updates: State<'_, Arc<Updates>>, on: bool, test: bool) -> Result<View, String> {
+pub fn updates_set(
+    updates: State<'_, Arc<Updates>>,
+    net: State<'_, Arc<Net>>,
+    on: bool,
+    test: bool,
+) -> Result<View, String> {
     updates.set(on, test)?;
-    if updates.due(now_ms()) {
-        return Ok(updates.check(now_ms(), &fetch));
+    if !net.is_off() && updates.due(now_ms()) {
+        return Ok(updates.check(now_ms(), &gated(&net)));
     }
     Ok(updates.view())
 }

@@ -50,6 +50,11 @@ description = "Take a picture of this window and save it where the operator choo
 commands.allow = ["window_picture", "window_picture_save"]
 
 [[permission]]
+identifier = "allow-offline"
+description = "Read and change the switch that keeps the app off the internet."
+commands.allow = ["net_offline", "net_set_offline"]
+
+[[permission]]
 identifier = "allow-updates"
 description = "Ask GitHub for the list of versions, and open the page of one in the browser. Nothing is downloaded or installed."
 commands.allow = ["updates_look", "updates_check", "updates_set", "updates_skip", "updates_open"]
