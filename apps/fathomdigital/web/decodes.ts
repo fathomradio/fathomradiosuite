@@ -88,6 +88,8 @@ export function hear(state: Decodes, heard: Heard | Navtex | Packet, now = Date.
       return messageOf(state, heard)
     case "page":
       return add(state, { signal: null, atMs: heard.at_ms, hz: null, snrDb: null, mode: heard.mode, text: heard.text, title: heard.title, kind: "text", open: false })
+    case "no_packets":
+      return note(state, heard.at_ms, `There is data at ${heard.baud} baud here, but no packet could be read in it. It may be telemetry of another kind, or too weak`)
     case "too_slow":
       return note(state, now, `This mode needs at least ${heard.least_hz} samples a second, and the source has ${heard.rate_hz}. Most sound cards can do 48000`)
     case "gap":

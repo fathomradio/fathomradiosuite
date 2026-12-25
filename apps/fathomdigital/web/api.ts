@@ -80,6 +80,7 @@ export type Heard =
     }
   | { type: "no_ticks" }
   /** The source has too few samples a second for this mode. */
+  | { type: "no_packets"; baud: number; at_ms: number }
   | { type: "too_slow"; rate_hz: number; least_hz: number }
   | { type: "gap"; samples: number }
   | { type: "retuned" }

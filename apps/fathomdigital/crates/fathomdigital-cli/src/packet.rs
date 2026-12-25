@@ -234,6 +234,14 @@ impl Listener for Heard {
             .demodulator
             .push(samples, rate)
             .map_err(|e| e.to_string())?;
+        if self.demodulator.take_foreign() {
+            let baud = self.demodulator.speed().baud();
+            writeln!(
+                out,
+                "data at {baud} baud, but no packet could be read in it: telemetry of another kind, or too weak"
+            )
+            .map_err(io_err)?;
+        }
         let now = self.clock.unwrap_or_else(now_ms);
         for frame in frames {
             let result = self.rx.frame(0, &frame, now);

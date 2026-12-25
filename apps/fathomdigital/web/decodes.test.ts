@@ -46,6 +46,7 @@ test("packets show repeats and their bytes, and the list has an end", () => {
   assert.deepEqual(s.rows.map((r) => r.kind), ["packet", "repeat"])
   assert.equal(rawHex(s.rows[0]!.octets!), "82 00")
   assert.equal(frameAbout(s.rows[0]!), "1970-01-01 00:00:00 UTC, 2 bytes")
+  assert.match(all([{ type: "no_packets", baud: 9600, at_ms: 1 }]).rows[0]!.text, /9600 baud.*telemetry/)
   const known = hear(EMPTY, { type: "packet", text: "", octets: [1], duplicate: false, at_ms: 1_775_304_000_000, read: "FSK 9600", from: "N0CALL-1" })
   assert.equal(frameAbout(known.rows[0]!), "2026-04-04 12:00:00 UTC, FSK 9600, 1 byte, while N0CALL-1 was followed")
   const played = hear(EMPTY, { type: "packet", text: "", octets: [1, 2], duplicate: false, at_ms: 1, read: "Packet 1200", played: true })

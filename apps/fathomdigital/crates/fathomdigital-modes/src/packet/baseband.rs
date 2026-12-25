@@ -281,6 +281,54 @@ impl Eye {
     }
 }
 
+/// How clearly data at the expected speed is there, whatever it says. How much
+/// a signal moves in one bit time goes up and down once a bit when bits at that
+/// speed are in it. For noise, a voice or another speed it does not.
+#[derive(Clone, Debug)]
+struct Rhythm {
+    past: [(f64, f64); PER_BIT as usize],
+    slot: usize,
+    /// The part that goes with the bit, two ways, and all of it.
+    beat: (f64, f64, f64),
+    /// Bits taken so far, up to what it looks back over.
+    heard: f64,
+}
+
+/// Bits that [`Rhythm`] looks back over.
+const RHYTHM_BITS: f64 = 4_000.0;
+
+impl Rhythm {
+    fn new() -> Self {
+        Self {
+            past: [(0.0, 0.0); PER_BIT as usize],
+            slot: 0,
+            beat: (0.0, 0.0, 0.0),
+            heard: 0.0,
+        }
+    }
+
+    fn push(&mut self, value: (f64, f64)) {
+        let was = std::mem::replace(&mut self.past[self.slot], value);
+        let moved = (value.0 - was.0).powi(2) + (value.1 - was.1).powi(2);
+        let (sin, cos) = (TAU * self.slot as f64 / PER_BIT).sin_cos();
+        let part = 1.0 / (RHYTHM_BITS * PER_BIT);
+        self.beat.0 += part * (moved * cos - self.beat.0);
+        self.beat.1 += part * (moved * sin - self.beat.1);
+        self.beat.2 += part * (moved - self.beat.2);
+        self.slot = (self.slot + 1) % self.past.len();
+        self.heard = (self.heard + 1.0 / PER_BIT).min(RHYTHM_BITS);
+    }
+
+    /// From 0 for none to about 0.1 for a clean signal.
+    fn clear(&self) -> f64 {
+        // A few bits of noise can look like anything.
+        if self.heard < RHYTHM_BITS {
+            return 0.0;
+        }
+        self.beat.0.hypot(self.beat.1) / self.beat.2.max(1.0e-30)
+    }
+}
+
 /// Receives one fast signal.
 #[derive(Clone, Debug)]
 pub struct FastReceiver {
@@ -294,6 +342,7 @@ pub struct FastReceiver {
     step: f64,
     until: f64,
     eyes: Vec<Eye>,
+    rhythm: Rhythm,
 }
 
 impl FastReceiver {
@@ -358,7 +407,13 @@ impl FastReceiver {
             step: bit / PER_BIT,
             until: 0.0,
             eyes,
+            rhythm: Rhythm::new(),
         }
+    }
+
+    /// How clearly data at this speed is there, from 0 to about 0.1.
+    pub fn rhythm(&self) -> f64 {
+        self.rhythm.clear()
     }
 
     /// Take a sample, and give `found` every frame that ends in it. The same
@@ -385,6 +440,7 @@ impl FastReceiver {
                 .fold((0.0, 0.0), |sum, (value, tap)| {
                     (sum.0 + tap * value.0, sum.1 + tap * value.1)
                 });
+            self.rhythm.push(value);
             for eye in &mut self.eyes {
                 eye.push(value, self.carrier.is_some(), found);
             }

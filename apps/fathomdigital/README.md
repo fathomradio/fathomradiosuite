@@ -407,6 +407,10 @@ Without a TNC, `packet` decodes the audio itself from a WAV file, a sound input 
 
 `--baud 9600` and `--baud 19200` read the scrambled FSK of fast packet, and `--baud fsk-1200`, `fsk-2400`, `fsk-4800`, `bpsk-1200` and `bpsk-2400` what packet satellites send. Scrambled and plain signals are read alike. FSK needs the audio of the FM discriminator, often called the 9600 or data output, because the filters for speech take it away. 9600 baud needs a sound card at 48000 samples a second, and so does 19200. For BPSK, tune an SSB receiver so that the signal lies around 1500 Hz, or 1800 Hz at 2400 baud. In the window you can choose another place on the waterfall.
 
+A satellite's Doppler shift moves 9600 baud FSK out of a narrow FM channel. With a receiver of your own choice of width, such as FathomSDR, take 13000 Hz, which is 6.5 kHz on each side: `145000000:13000:fm --rate 48000`. Then a signal up to 3 kHz off tune is read as well as one in the middle. At 10000 Hz it is lost there, but a weak signal exactly in the middle is read about 1 dB sooner.
+
+When there is clear data at the chosen speed for a while and no packet can be read in it, the list says so. It may be telemetry of another kind, or too weak. This is told for the fast kinds, not for 300 and 1200 baud tones.
+
 ```bash
 cargo run -p fathomdigital-cli -- packet crates/fathomdigital-modes/tests/vectors/packet-1200.wav
 cargo run -p fathomdigital-cli -- packet --audio

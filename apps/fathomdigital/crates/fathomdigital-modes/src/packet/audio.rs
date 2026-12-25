@@ -406,7 +406,17 @@ pub struct PacketDemodulator {
     now: u64,
     /// Frames just heard, so each is reported once.
     recent: Vec<(u64, Vec<u8>)>,
+    /// Bits of clear data since the last frame, and whether that was told.
+    foreign_bits: f64,
+    foreign_told: bool,
 }
+
+/// The rhythm of data that could be read if it were packet, and that of none.
+/// See `tests/wide_packet.rs`.
+const CLEAR_DATA: f64 = 0.045;
+const NO_DATA: f64 = 0.03;
+/// Longer than the longest usual frame, several times.
+const FOREIGN_BITS: f64 = 10_000.0;
 
 impl PacketDemodulator {
     #[must_use]
@@ -421,6 +431,8 @@ impl PacketDemodulator {
             length: 1,
             now: 0,
             recent: Vec::new(),
+            foreign_bits: 0.0,
+            foreign_told: false,
         }
     }
 
@@ -481,6 +493,13 @@ impl PacketDemodulator {
             self.slot = (self.slot + 1) % self.length;
             self.now += 1;
         }
+        let rhythm = self.rhythm();
+        if !frames.is_empty() || rhythm < NO_DATA {
+            self.foreign_bits = 0.0;
+            self.foreign_told &= rhythm >= NO_DATA;
+        } else if rhythm > CLEAR_DATA {
+            self.foreign_bits += samples.len() as f64 * step;
+        }
         Ok(frames)
     }
 
@@ -509,6 +528,22 @@ impl PacketDemodulator {
             })
             .collect();
         self.length = length;
+    }
+
+    /// Whether there was data at this speed for a while, in which no frame
+    /// could be read: telemetry of another kind, or a weak signal. Said once
+    /// for each signal, and never for the kinds with tones.
+    pub fn take_foreign(&mut self) -> bool {
+        let now = self.foreign_bits >= FOREIGN_BITS && !self.foreign_told;
+        self.foreign_told |= now;
+        now
+    }
+
+    /// How clearly data at this speed was there in about the last 4,000 bits,
+    /// whatever it says, from 0 to about 0.1. Zero for the kinds with tones.
+    #[must_use]
+    pub fn rhythm(&self) -> f64 {
+        self.fast.as_ref().map_or(0.0, FastReceiver::rhythm)
     }
 
     /// Forget what was half received.

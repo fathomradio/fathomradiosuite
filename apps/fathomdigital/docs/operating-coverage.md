@@ -13,16 +13,15 @@ Sorted on 2026-12-24. The rows below have the details.
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | D007, D013 | 2 |
-| Built, waits for a check with real equipment or services ([#57](https://github.com/fathomradio/fathomdigital/issues/57)) | D001, D002, D003, D004, D005, D006, D012, D015, D016, D017, D018, D019, D025, D026, D027, D028, D030, D033, D034, D035, D037, D040, D041, D042, D043, D044, D045, D046, D048, D049, D050, D055, D056, D010, D011, D054 | 36 |
-| To build | D009, D036, D051, D014, D029, D031, D052 | 7 |
+| Built, waits for a check with real equipment or services ([#57](https://github.com/fathomradio/fathomdigital/issues/57)) | D001, D002, D003, D004, D005, D006, D012, D015, D016, D017, D018, D019, D025, D026, D027, D028, D030, D033, D034, D035, D037, D040, D041, D042, D043, D044, D045, D046, D048, D049, D050, D055, D056, D010, D011, D054, D014, D029 | 38 |
+| To build | D009, D036, D051, D031, D052 | 5 |
 | Waits for a document, data, a license or a decision | D008, D020, D021, D022, D023, D024, D032, D047, D053 | 9 |
 | Decided against for now | D038, D039 | 2 |
 
 **To build**
 
 - D009, D036, D051: the hardware gain of a sound card, power and keying method, and a VFO for each mode.
-- D014: sharing calls found in other text.
-- D029, D031: wide 9600 baud reception and satellite telemetry that is not AX.25. D031 needs its formats looked up first.
+- D031: satellite telemetry that is not AX.25. Its formats have to be looked up first.
 - D052: early and assumed decodes away from the chosen place.
 
 **Waits for a document**
@@ -52,7 +51,7 @@ Sorted on 2026-12-24. The rows below have the details.
 - [ ] **D011** Show scope width, band plan shading, selected or all modes, out-of-band shading and missing-scope setup instructions. Keep local waterfall usable without the scope. Progress: the scope shows 20 kHz to all that the receiver hears. It shades the places of the chosen mode or of all modes by the operator's own list, darkens what is in no amateur band and says how to set it up when there is no stream. The waterfall works without it. Open: off-air use.
 - [ ] **D012** Offer evenly stepped waterfall speed from 0.1× to 4×, rendering styles, palette, level, resolution, sharp pixels, bandpass and out-of-band controls. Do not pass menu clicks through to tuning. Progress: speeds from 0.1× to 4×, the darkest level, the span from dark to bright, colors, and sharp or soft edges. Tested with made-up lines and in the preview. The waterfall can begin above 0 Hz, show short or close signals best, and darken what lies beside the signal that is read. Open: a check with a real band.
 - [x] **D013** Edit frequency plans by mode and band, rig mode, region and note. Enforce one main frequency per band and mode, support add and delete, mark local edits and restore defaults. Done: **Frequency** in the window edits them, and they are kept on the computer. A new main frequency takes the place of the one before it on that band, for that mode and region. Checked with tests, a simulated radio and the preview. The usual frequencies are habits, not a license.
-- [ ] **D014** Accept audio, named network streams, SDR I/Q and IF sources. Publish selected decodes to maps and rosters, create mode-aware drafts and follow supervised pass changes. Progress: `listen` decodes a sound device or a receive stream from FathomSDR. The window lists the streams on this computer that have a name, and each mode can have its own. FT8 and FT4 messages go to the station, and so to rosters, maps and alerts, when that is turned on. So does a station that names itself twice in PSK or RTTY, in a CQ or an answer. Open: calls in other text, and passes.
+- [ ] **D014** Accept audio, named network streams, SDR I/Q and IF sources. Publish selected decodes to maps and rosters, create mode-aware drafts and follow supervised pass changes. Progress: `listen` decodes a sound device or a receive stream from FathomSDR. The window lists the streams on this computer that have a name, and each mode can have its own. FT8 and FT4 messages go to the station, and so to rosters, maps and alerts, when that is turned on. So does a station that names itself twice in PSK or RTTY, in a CQ or an answer. A pass that FathomSatellite follows can choose the mode, and the one before comes back. Open: a check with real passes. The other kinds of text here name no station in a way that can be trusted.
 
 ## Weak signals and keyboard modes
 
@@ -73,7 +72,7 @@ Sorted on 2026-12-24. The rows below have the details.
 
 - [ ] **D027** Decode AX.25 audio including 1200 baud AFSK and 300 baud HF packet. Show UTC, modulation, rate, addresses, path, payload and raw frame detail. Progress: `packet` decodes both speeds from audio and shows addresses, path and payload. `--detail` adds UTC, modulation, rate and the raw frame. Checked on synthetic signals. Open: off-air recordings.
 - [ ] **D028** Decode satellite FSK at 1200, 2400, 4800, 9600 and 19200 baud with suitable input rates. Cover BPSK 1200, 2400 and 9600 with and without G3RUH scrambling. Progress: AX.25 frames in all of these are read from made-up audio, scrambled and plain at once, with a radio off tune by up to 200 Hz for BPSK 1200. A source that is too slow for the speed says so. Open: BPSK 9600, which does not fit in the audio of an SSB receiver, telemetry that is not AX.25, and satellites off the air.
-- [ ] **D029** Tolerate residual Doppler, widen the 9600 baud channel from ±5 to ±6.5 kHz for tracked wide inputs, distinguish packet from telemetry and restore the previous decoder after tracking.
+- [ ] **D029** Tolerate residual Doppler, widen the 9600 baud channel from ±5 to ±6.5 kHz for tracked wide inputs, distinguish packet from telemetry and restore the previous decoder after tracking. Progress: in a channel of ±6.5 kHz, 9600 baud is read as well 3 kHz off tune as in the middle, in tests with made-up FM and with FathomSDR as the receiver. Clear data at the chosen speed without a packet is told as such. While FathomSatellite follows a pass, its mode can be chosen by itself, and the mode before comes back afterwards. Open: a real pass.
 - [ ] **D030** Decode APRS positions, symbols, objects, messages, status, motion, weather and telemetry. Publish timestamped observations with original precision to the shared map. Progress: all of these are read, checked against the examples of the APRS reference 1.2 draft. The window lists the stations on an offline map with range, bearing, local time, track, weather and telemetry, from packet audio or a KISS TNC, and gives positions with their time and precision to the station when the operator turns that on. Every symbol is drawn as a picture with its overlay character, and stations of the last 24 hours are kept on the computer. Open: a check on the air (#57).
 - [ ] **D031** Decode FUNcube BPSK 1200 telemetry, AX.100 modes 5 and 6 at 1200–9600 baud and GENESIS 200 and 800 bps telemetry, BBS and picture packets.
 - [ ] **D032** Show raw frame bytes, satellite, type, time and baud. Reassemble partial SSDV images with missing counts, copy, JPEG save and delete. Progress: a frame opens to its bytes, time, kind, speed and the satellite that was followed, and is copied as text. Open: SSDV, which waits for its description.

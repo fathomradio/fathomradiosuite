@@ -424,6 +424,12 @@ pub enum Heard {
     PictureDropped {
         picture: u32,
     },
+    /// There was data at the speed of a packet mode for a while, but no packet
+    /// could be read in it.
+    NoPackets {
+        baud: u32,
+        at_ms: i64,
+    },
     /// The source has too few samples a second for this mode.
     TooSlow {
         rate_hz: u32,
@@ -665,6 +671,10 @@ impl Ear {
                         at_ms,
                     });
                     out.extend(news.map(Heard::Station));
+                }
+                if audio.take_foreign() {
+                    let baud = audio.speed().baud() as u32;
+                    out.push(Heard::NoPackets { baud, at_ms });
                 }
             }
             Reader::Navtex(navtex) => {
@@ -2480,6 +2490,16 @@ mod tests {
         let packets = ear.take();
         let packets = packets.iter().filter(|h| matches!(h, Heard::Packet { .. }));
         assert_eq!(packets.count(), 2);
+        // Backwards it is data, but no packet.
+        let mut other = test_audio("packet-9600", rate).unwrap();
+        other.reverse();
+        other.retain(|s| *s != 0.0);
+        for _ in 0..4 {
+            ear.push(&other, rate).unwrap();
+        }
+        let news = ear.take();
+        let told = |h: &&Heard| matches!(h, Heard::NoPackets { baud: 9_600, .. });
+        assert_eq!(news.iter().filter(told).count(), 1);
 
         // A carrier can be somewhere else, but not outside the audio.
         for (center_hz, ok) in [(2_000.0, true), (9_000.0, false), (f64::NAN, false)] {
