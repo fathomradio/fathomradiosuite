@@ -83,13 +83,19 @@ export type Seen = {
   entry: boolean
   /** Why it cannot go on, such as a transmission, or empty. */
   stop: string
+  /** Scans on other radios. Each place is gone to by one of them at a time. */
+  others?: readonly Scan[]
 }
 export type Step = { scan: Scan; tune?: RosterRow } | { end: string }
 
 /** The place that was visited longest ago, and of those the best. */
-function next(visited: Map<string, number>, seen: Seen): Step {
-  const to = seen.stops.reduce<RosterRow | null>((best, s) => (best === null || (visited.get(placeOf(s)) ?? 0) < (visited.get(placeOf(best)) ?? 0) ? s : best), null)
-  if (!to) return { end: "no station is left to go to" }
+function next(own: ReadonlyMap<string, number>, seen: Seen): Step {
+  const others = seen.others ?? []
+  const visited = new Map(own)
+  for (const other of others) for (const [place, at] of other.visited) visited.set(place, Math.max(at, visited.get(place) ?? 0))
+  const taken = new Set(others.map((s) => placeOf(s.at)))
+  const to = seen.stops.filter((s) => !taken.has(placeOf(s))).reduce<RosterRow | null>((best, s) => (best === null || (visited.get(placeOf(s)) ?? 0) < (visited.get(placeOf(best)) ?? 0) ? s : best), null)
+  if (!to) return { end: seen.stops.length ? "the other radio is at the only station left" : "no station is left to go to" }
   const after = new Map(visited).set(placeOf(to), seen.now)
   return { tune: to, scan: { phase: "going", at: to, freqHz: radioTarget(to).freqHz, since: seen.now, arrived: 0, found: null, visited: after } }
 }
@@ -135,7 +141,10 @@ export function step(scan: Scan, settings: ScanSettings, seen: Seen): Step {
   const found = decodedHere(scan, seen.rows, new Set(seen.stops.map((s) => s.call)))
   if (found) return { scan: { ...scan, phase: "holding", since: now, found } }
   const least = modeGroup(scan.at.mode) === "Digital" ? DIGITAL_PERIODS * (scan.at.periodS || 15) : 0
-  return now - scan.since < Math.max(settings.dwellS, least) * 1000 ? { scan } : next(scan.visited, seen)
+  if (now - scan.since < Math.max(settings.dwellS, least) * 1000) return { scan }
+  const on = next(scan.visited, seen)
+  // With the others taken by another radio it listens here once more.
+  return "end" in on && seen.stops.length > 0 ? { scan: { ...scan, since: now } } : on
 }
 
 /** What it does now, in words. */

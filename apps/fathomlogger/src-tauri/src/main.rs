@@ -861,6 +861,22 @@ fn qsy(
     }
 }
 
+/// Tune a radio beside the one that the logger uses, for a scan on it.
+#[tauri::command]
+fn tune_other(link: State<'_, Link>, radio: String, call: String, target: Target) -> bool {
+    if !link.bus().view().radios.iter().any(|r| r.name == radio) {
+        return false;
+    }
+    let requests = link.requests.lock().unwrap_or_else(|p| p.into_inner());
+    let asked = Request::TuneOther {
+        radio,
+        freq_hz: target.freq_hz,
+        mode: target.mode,
+        call,
+    };
+    requests.send(asked).is_ok()
+}
+
 /// Put a spot's station into a decoder program, after the operator chose to.
 /// The program sends nothing by itself.
 #[tauri::command]
@@ -2421,6 +2437,7 @@ fn main() {
             heard_day,
             forget_heard,
             qsy,
+            tune_other,
             fill_decoder,
             radio_holder,
             set_radio_holder,

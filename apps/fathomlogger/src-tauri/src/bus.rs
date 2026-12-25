@@ -118,6 +118,8 @@ pub struct BusView {
     /// The app that owns a radio, or none when no radio is open.
     pub owner: Option<String>,
     pub rig: Option<RigView>,
+    /// The other radios on this computer whose stations run.
+    pub radios: Vec<OtherRadio>,
     /// The radio as a contest logger tells it, used while there is no other.
     pub contest_rig: Option<Box<RigView>>,
     /// The radio as [`holder`](Self::holder) tells it, used after that.
@@ -385,6 +387,13 @@ pub struct MessageView {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     Qsy {
+        freq_hz: u64,
+        mode: Option<String>,
+        call: String,
+    },
+    /// The same for a radio that the logger does not use.
+    TuneOther {
+        radio: String,
         freq_hz: u64,
         mode: Option<String>,
         call: String,
@@ -751,6 +760,7 @@ impl Bus {
         }
         self.view.connected = connected;
         if !connected {
+            self.view.radios.clear();
             self.view.peers.clear();
             self.view.owner = None;
             self.view.rig = None;
@@ -1439,9 +1449,18 @@ fn lock(bus: &Mutex<Bus>) -> std::sync::MutexGuard<'_, Bus> {
 }
 
 /// Send every waiting request. False when the session failed.
-fn send_requests(session: &mut Session, requests: &Receiver<Request>) -> bool {
+fn send_requests(session: &mut Session, others: &mut Others, requests: &Receiver<Request>) -> bool {
     loop {
         match requests.try_recv() {
+            // The scan sees that the dial did not move, and ends.
+            Ok(Request::TuneOther {
+                radio,
+                freq_hz,
+                mode,
+                call,
+            }) => {
+                others.tune(&radio, freq_hz, mode, call);
+            }
             Ok(Request::Qsy {
                 freq_hz,
                 mode,
@@ -1660,10 +1679,44 @@ pub fn line_for_station(kind: &str, state: &str, text: &str, now_ms: i64) -> Act
 }
 
 /// The stations of the radios that the logger does not use. Their apps report
-/// contacts, drafts and spots there, and none of them is to be missed. Nothing
-/// is ever asked of these stations.
+/// contacts, drafts and spots there, and none of them is to be missed. The
+/// only thing ever asked of these stations is to tune, for a scan that the
+/// operator started on that radio.
 #[derive(Default)]
-struct Others(Vec<(SocketAddr, Session)>);
+struct Others {
+    links: Vec<(SocketAddr, Session)>,
+    radios: Vec<OtherRadio>,
+}
+
+/// A radio beside the one that the logger uses.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtherRadio {
+    pub name: String,
+    pub freq_hz: u64,
+    pub mode: String,
+    /// It answers its station.
+    pub answers: bool,
+    pub transmits: bool,
+    /// The radio whose dial it follows now.
+    pub follows: Option<String>,
+    #[serde(skip)]
+    at: Option<SocketAddr>,
+}
+
+impl From<&RadioReport> for OtherRadio {
+    fn from(radio: &RadioReport) -> Self {
+        Self {
+            name: radio.name.clone(),
+            freq_hz: radio.freq_hz,
+            mode: radio.mode.clone(),
+            answers: matches!(radio.state, RadioState::Receives | RadioState::Transmits),
+            transmits: radio.state == RadioState::Transmits,
+            follows: radio.follows.clone().filter(|_| radio.paused.is_none()),
+            at: radio.station,
+        }
+    }
+}
 
 impl Others {
     /// Follow the radios that run besides `own`.
@@ -1674,22 +1727,42 @@ impl Others {
             .filter_map(|r| r.station)
             .filter(|at| *at != own && at.ip().is_loopback())
             .collect();
-        self.0.retain(|(at, _)| wanted.contains(at));
+        self.links.retain(|(at, _)| wanted.contains(at));
         for at in wanted {
-            if self.0.iter().all(|(known, _)| *known != at) {
+            if self.links.iter().all(|(known, _)| *known != at) {
                 if let Ok(StationLink::Live(session)) =
                     station_as(at, &crate::window::instance().title("fathomlogger"))
                 {
-                    self.0.push((at, session));
+                    self.links.push((at, session));
                 }
             }
         }
+        let linked = |r: &&RadioReport| self.links.iter().any(|(at, _)| r.station == Some(*at));
+        self.radios = radios.iter().filter(linked).map(OtherRadio::from).collect();
+    }
+
+    /// Tune one of these radios. False when it is not there any more.
+    fn tune(&mut self, name: &str, freq_hz: u64, mode: Option<String>, call: String) -> bool {
+        let radio = self.radios.iter().find(|r| r.name == name);
+        let Some(at) = radio.and_then(|r| r.at) else {
+            return false;
+        };
+        let link = self.links.iter_mut().find(|(known, _)| *known == at);
+        link.is_some_and(|(_, session)| {
+            let qsy = SuiteEvent::Qsy {
+                freq_hz,
+                mode,
+                call,
+            };
+            session.send(&qsy).is_ok()
+        })
     }
 
     /// The next thing that the log or the spot list takes.
     fn next(&mut self) -> Option<SuiteEvent> {
         let mut found = None;
-        self.0.retain_mut(|(_, session)| {
+        let radios = &mut self.radios;
+        self.links.retain_mut(|(at, session)| {
             while found.is_none() {
                 match session.recv_timeout(Duration::from_millis(1)) {
                     Ok(Some(
@@ -1697,7 +1770,15 @@ impl Others {
                         | SuiteEvent::DraftRequest { .. }
                         | SuiteEvent::Spot { .. }),
                     )) => found = Some(event),
-                    // About the other radio, or an answer to nobody.
+                    // The report comes only every few seconds.
+                    Ok(Some(SuiteEvent::RigState { snapshot })) => {
+                        if let Some(radio) = radios.iter_mut().find(|r| r.at == Some(*at)) {
+                            radio.freq_hz = snapshot.freq_hz;
+                            radio.mode = snapshot.mode;
+                            radio.answers = snapshot.radio != "none";
+                        }
+                    }
+                    // Otherwise about the other radio, or an answer to nobody.
                     Ok(Some(_)) => {}
                     Ok(None) => break,
                     Err(_) => return false,
@@ -1705,6 +1786,9 @@ impl Others {
             }
             true
         });
+        let links = &self.links;
+        self.radios
+            .retain(|r| links.iter().any(|(at, _)| r.at == Some(*at)));
         found
     }
 }
@@ -1765,7 +1849,7 @@ pub fn run(
             // Spots that arrived and are not shown yet, and since when.
             let mut burst: Option<Instant> = None;
             loop {
-                if !send_requests(&mut session, &requests) {
+                if !send_requests(&mut session, &mut others, &requests) {
                     break;
                 }
                 if stop.load(Ordering::Relaxed) || radio.name() != chosen {
@@ -1822,6 +1906,11 @@ pub fn run(
                     Some(event) => Ok(Some(event)),
                     None => session.recv_timeout(wait),
                 };
+                if lock(&bus).view.radios != others.radios {
+                    let mut b = lock(&bus);
+                    b.view.radios.clone_from(&others.radios);
+                    show(&mut b);
+                }
                 let event = match next {
                     Ok(Some(event)) => event,
                     Ok(None) => {
@@ -2480,6 +2569,7 @@ mod tests {
         let second = Server::bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let (own, at) = (main.local_addr().unwrap(), second.local_addr().unwrap());
         let radio = |station, this, state| RadioReport {
+            name: if this { "Main" } else { "Second" }.into(),
             station: Some(station),
             this,
             state,
@@ -2501,12 +2591,12 @@ mod tests {
         });
         let mut others = Others::default();
         others.follow(own, &list(RadioState::Off));
-        assert!(others.0.is_empty());
+        assert!(others.links.is_empty() && others.radios.is_empty());
         others.follow(own, &list(RadioState::Receives));
         // Once, however often it is listed.
         others.follow(own, &list(RadioState::Receives));
-        assert_eq!(others.0.len(), 1);
-        let station = answers.join().unwrap();
+        assert_eq!((others.links.len(), others.radios.len()), (1, 1));
+        let mut station = answers.join().unwrap();
         let until = Instant::now() + Duration::from_secs(5);
         let got = loop {
             assert!(Instant::now() < until, "no event");
@@ -2516,10 +2606,27 @@ mod tests {
         };
         assert!(matches!(got, SuiteEvent::Spot { .. }), "{got:?}");
         assert!(others.next().is_none());
+        let there = &others.radios[0];
+        assert_eq!((there.freq_hz, there.answers), (7_030_000, true));
+
+        // A scan on that radio asks its own station.
+        assert!(!others.tune("Third", 7_024_000, None, "K1ABC".into()));
+        assert!(others.tune("Second", 7_024_000, Some("CW".into()), "K1ABC".into()));
+        let asked = station.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(
+            matches!(
+                asked,
+                Some(SuiteEvent::Qsy {
+                    freq_hz: 7_024_000,
+                    ..
+                })
+            ),
+            "{asked:?}"
+        );
         drop(station);
         thread::sleep(Duration::from_millis(50));
         assert!(others.next().is_none());
-        assert!(others.0.is_empty());
+        assert!(others.links.is_empty() && others.radios.is_empty());
     }
 
     #[test]

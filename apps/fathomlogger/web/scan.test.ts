@@ -54,6 +54,18 @@ test("it goes round, and the one visited longest ago is next", () => {
 
 const listening = (): Scan => go(step(go(start(seen(1, 7_000_000))), settings, seen(3, 14_025_000)))
 
+test("scans on two radios share the round", () => {
+  const C = row("K1AMXT", 7_030_000, 30, { band: "40M" })
+  const all = { stops: [A, B, C] }
+  const main = go(start(seen(1, 7_000_000, all)))
+  const other = go(start(seen(2, 7_000_000, { ...all, others: [main] })))
+  assert.deepEqual([main.at.call, other.at.call], ["K1ABC", "K1ABD"])
+  assert.equal(go(goOn(main, seen(3, 14_025_000, { ...all, others: [other] }))).at.call, "K1AMXT", "the other one has been to K1ABD")
+  assert.equal(end(goOn(main, seen(3, 14_025_000, { stops: [B], others: [other] }))), "the other radio is at the only station left")
+  const waits = go(step({ ...main, phase: "listening", arrived: 1 }, settings, seen(30, 14_025_000, { others: [other] })))
+  assert.deepEqual([waits.at.call, waits.since], ["K1ABC", 30 * S])
+})
+
 test("a turned dial, a transmission or a silent radio ends it", () => {
   const scan = listening()
   assert.equal(end(step(scan, settings, seen(4, 14_026_000))), "the dial was turned")

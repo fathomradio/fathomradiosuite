@@ -112,6 +112,9 @@ export type SpotRow = {
   activations: Activation[]
 }
 
+/** A radio beside the one that the logger uses. `follows` is the one whose dial it follows now. */
+export type OtherRadio = { name: string; freqHz: number; mode: string; answers: boolean; transmits: boolean; follows: string | null }
+
 /** One connection. `posts` is where the operator's own spots go. */
 export type ClusterLink = { session: number; label: string; kind: "cluster" | "rbn"; posts: boolean }
 
@@ -120,6 +123,8 @@ export type BusView = {
   peers: string[]
   owner: string | null
   rig: RigView | null
+  /** The other radios on this computer whose stations run. */
+  radios?: OtherRadio[]
   /** The radio as a contest logger tells it, used while there is no other. */
   contestRig?: RigView | null
   /** Another program that holds the radio, when the operator follows one. */

@@ -11,7 +11,7 @@ The [multi-operator roadmap](#multi-operator-pota-and-club-stations) starts with
 On 2026-12-25.
 
 - **To build, first:** what a contest entry still needs, in [#214](https://github.com/fathomradio/fathomlogger/issues/214), and the [list of contests to offer by name](https://github.com/fathomradio/fathomlogger/issues/226): 9 of 674 are built.
-- **To build, after that:** the goals for [station hunting](https://github.com/fathomradio/fathomlogger/issues/220), the [spotting network](https://github.com/fathomradio/fathomlogger/issues/221), [parks and field operation](https://github.com/fathomradio/fathomlogger/issues/222) and [propagation](https://github.com/fathomradio/fathomlogger/issues/223). The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
+- **To build, after that:** the goals for [parks and field operation](https://github.com/fathomradio/fathomlogger/issues/222) and [propagation](https://github.com/fathomradio/fathomlogger/issues/223). The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
 - **Waits for data:** the status of QSL bureaus, for which no public list was found (L016).
 - **Decided against for now:** a live SOTA feed, and roles in a shared club log.
 - **Needs real accounts, programs or equipment:** [#144](https://github.com/fathomradio/fathomlogger/issues/144).
@@ -107,14 +107,14 @@ The Contest dialog starts a session by `CONTEST_ID`, points per contact, a multi
 Listeners, still off until enabled, feeding `Aggregator`.
 
 - Telnet DX cluster. Several clusters and the Reverse Beacon Network at once.
-- RBN. Not built, in [#221](https://github.com/fathomradio/fathomlogger/issues/221).
+- RBN. Built as a kind of cluster connection. Not tried with the real network.
 - POTA activity API. The SOTA feed is left out, because its terms do not allow it (2026-12-24).
 - PSK Reporter.
 - De-duplication across sources, needed-entity highlighting from `AwardTracker::worked_set`, and one-click QSY through the rig hub rather than a second COM port.
 
 Acceptance: two sources spotting the same call inside the window collapse to one row, a worked entity is not marked needed, and QSY is a bus event.
 
-Status: the desktop accepts a callsign-only DX cluster feed alongside suite spots. It merges matching reports, filters by band and mode, and sends public spots after review. The band map draws one band's spots to scale with the radio's dial. Parks and summits named in a spot's comment show whether they were worked before or today, and follow the activator ([#81](https://github.com/fathomradio/fathomlogger/issues/81)). Verify interoperability with live clusters separately. A selected spot can fill an empty draft without a tuning request. The draft keeps its frequency and mode through retunes until released, saved or cleared. FathomMap displays current contact results and filtered spots offline, with confirmation sources from Awards. Map selection can open a saved contact or start a draft on request. A two-app test with live CW and reconnect remains open. The POTA site's list of stations and PSK Reporter's reports are built. A dedicated RBN client is open ([#221](https://github.com/fathomradio/fathomlogger/issues/221)).
+Status: the desktop accepts a callsign-only DX cluster feed alongside suite spots. It merges matching reports, filters by band and mode, and sends public spots after review. The band map draws one band's spots to scale with the radio's dial. Parks and summits named in a spot's comment show whether they were worked before or today, and follow the activator ([#81](https://github.com/fathomradio/fathomlogger/issues/81)). Verify interoperability with live clusters separately. A selected spot can fill an empty draft without a tuning request. The draft keeps its frequency and mode through retunes until released, saved or cleared. FathomMap displays current contact results and filtered spots offline, with confirmation sources from Awards. Map selection can open a saved contact or start a draft on request. A two-app test with live CW and reconnect remains open. The POTA site's list of stations and PSK Reporter's reports are built. Several clusters and the Reverse Beacon Network can be connected at once ([#221](https://github.com/fathomradio/fathomlogger/issues/221)).
 
 The map and the spot list can be shown on a TV, a tablet or a second monitor in its web browser, off by default. Each screen is accepted by the operator and shows the map, the list, both or nothing. Open: real TVs, casting and video streams.
 

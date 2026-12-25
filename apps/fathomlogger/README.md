@@ -155,6 +155,13 @@ the station's radio to each. Open it, choose how long to listen, and press **Sta
   transmits. A program that is set to transmit, such as WSJT-X with its transmitter enabled,
   keeps it from starting. It never transmits and never logs, and it does not start by itself.
 
+With several radios on this computer, each with a station of its own, every one that runs has a
+start button. The scans share the round, so no two radios go to the same station at once, and
+one can go on in the background while you work with another. A second radio needs an app of its
+own that listens to it, such as another FathomCW, or it only steps. A call in the entry line
+holds the scan of the logger's own radio only. A radio that follows another one's dial cannot
+scan. Receivers of FathomSDR are not used.
+
 To stop at any signal on frequencies you keep, use the scan on the station panel.
 
 **Rules…** above the spot list sets what it marks and hides.

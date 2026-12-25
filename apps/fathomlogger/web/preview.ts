@@ -1120,6 +1120,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       return gone.length
     },
     qsy: async () => "copied",
+    tuneOther: async () => false,
     fillDecoder: async () => {},
     radioHolder: async () => radioHolder,
     setRadioHolder: async (settings) => (radioHolder = { ...radioHolder, ...settings }),

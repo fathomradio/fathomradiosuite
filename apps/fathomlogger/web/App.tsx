@@ -559,7 +559,8 @@ export function App({ backend }: { backend: Backend }) {
   /** Stations passed over for a while, by call and band. */
   const [passed, setPassed] = useState<ReadonlyMap<string, number>>(new Map())
   const best = useMemo(() => nextBest(spots, passed, Date.now(), line.call.trim().toUpperCase()), [spots, passed, line.call, minuteNow])
-  const [scan, setScan] = useState<Scan | null>(null)
+  /** By the name of the radio, with "" for the one that the logger uses. */
+  const [scans, setScans] = useState<Readonly<Record<string, Scan>>>({})
   const [scanSettings, setScanSettings] = useState(() => readScan(localStorage))
   const scanStops = useMemo(() => stops(spots, scanSettings, (s) => heardHere(s, Date.now())), [spots, scanSettings, minuteNow])
   const markOf = useCallback((s: RosterRow) => markFor(s, alerts), [alerts])
@@ -1365,35 +1366,62 @@ export function App({ backend }: { backend: Backend }) {
     focusCall()
   }
 
-  /** Why the scan cannot run now, or empty. */
-  const scanStop = () => {
+  /** Why a scan cannot run on this radio now, or empty. */
+  const scanStop = (radio: string): string => {
+    if (alone) return "this entry is unassisted"
+    if (radio) {
+      const other = bus.radios?.find((r) => r.name === radio)
+      return !other ? "its station is gone" : !other.answers ? "the radio does not answer" : other.transmits ? "it transmits" : other.follows ? `it follows ${other.follows}` : ""
+    }
     const armed = bus.decoders?.find((d) => d.transmitting || d.txEnabled)
     return !bus.connected || !bus.owner ? "no radio is open at the station"
-      : alone ? "this entry is unassisted"
       : satellite ? "Satellite is on"
       : armed ? `${armed.program} is set to transmit`
       : bus.voice && bus.voice.vox !== "off" ? "the voice sender is set to transmit"
       : cqs.current || bus.message?.phase === "sending" || bus.voice?.sending ? "something transmits"
       : ""
   }
-  const scanSeen = (): Seen => ({ now: Date.now(), dial: rigDial(bus), rows: spots, stops: scanStops, entry: hasEntry(line) || !!capture, stop: scanStop() })
-  const endScan = (why: string) => {
-    setScan(null)
-    setStatus(`The scan ended: ${why}`)
+  /** The scans as they are now, also between two drawings of the page. */
+  const scansNow = useRef(scans)
+  const setScan = (radio: string, scan: Scan | null) => {
+    const { [radio]: _, ...rest } = scansNow.current
+    scansNow.current = scan ? { ...rest, [radio]: scan } : rest
+    setScans(scansNow.current)
   }
-  const takeStep = (next: Step) => {
-    if ("end" in next) return endScan(next.end)
-    if (next.scan !== scan) setScan(next.scan)
-    if (next.scan.found && next.scan.found !== scan?.found) {
+  const scanSeen = (radio: string): Seen => {
+    const other = bus.radios?.find((r) => r.name === radio)
+    return {
+      now: Date.now(), rows: spots, stops: scanStops, stop: scanStop(radio),
+      dial: !radio ? rigDial(bus) : other?.answers ? { freqHz: other.freqHz } : null,
+      // The entry line belongs to the radio that the logger uses.
+      entry: !radio && (hasEntry(line) || !!capture),
+      others: Object.entries(scansNow.current).flatMap(([name, scan]) => (name === radio ? [] : [scan])),
+    }
+  }
+  const endScan = (radio: string, why: string) => {
+    if (!scansNow.current[radio]) return
+    setScan(radio, null)
+    setStatus(`The scan${radio && ` on ${radio}`} ended: ${why}`)
+  }
+  const takeStep = (radio: string, next: Step) => {
+    const before = scansNow.current[radio]
+    if ("end" in next) return before ? endScan(radio, next.end) : setStatus(`No scan: ${next.end}`)
+    if (next.scan !== before) setScan(radio, next.scan)
+    if (next.scan.found && next.scan.found !== before?.found) {
       const found = spots.find((s) => s.call === next.scan.found && s.band === next.scan.at.band)
       if (found) selectSpot(spotKey(found))
-      setStatus(`Heard ${next.scan.found}. The scan waits`)
+      setStatus(`Heard ${next.scan.found}${radio && ` on ${radio}`}. The scan waits`)
     }
-    if (next.tune) backend.qsy(next.tune, radioTarget(next.tune)).then((how) => how !== "sent" && endScan("the station did not take the frequency"), (e) => endScan(String(e)))
+    if (!next.tune) return
+    const target = radioTarget(next.tune)
+    const asked = radio ? backend.tuneOther(radio, next.tune, target) : backend.qsy(next.tune, target).then((how) => how === "sent")
+    asked.then((taken) => taken || endScan(radio, "the station did not take the frequency"), (e) => endScan(radio, String(e)))
   }
   const scanNow = useRef(() => {})
-  scanNow.current = () => scan && takeStep(stepScan(scan, scanSettings, scanSeen()))
-  const scanning = scan !== null
+  scanNow.current = () => {
+    for (const [radio, scan] of Object.entries(scansNow.current)) takeStep(radio, stepScan(scan, scanSettings, scanSeen(radio)))
+  }
+  const scanning = Object.keys(scans).length > 0
   useEffect(() => {
     if (!scanning) return
     const every = setInterval(() => scanNow.current(), 500)
@@ -1482,8 +1510,9 @@ export function App({ backend }: { backend: Backend }) {
 
   /** Hand a message to the station. Its id, or null after saying why it did not go. */
   const transmit = async (out: Outgoing, before = ""): Promise<string | null> => {
+    const scan = scansNow.current[""]
     if (scan) {
-      endScan("a message is sent")
+      endScan("", "a message is sent")
       if (scan.phase === "going") {
         setStatus("The scan was moving the dial, so nothing was sent. Look at the frequency and press again")
         return null
@@ -2108,14 +2137,15 @@ export function App({ backend }: { backend: Backend }) {
                   <Button size="sm" variant="ghost" title="Leaves it out for 10 minutes" onClick={() => setPassed(new Map(passed).set(passKey(best), Date.now()))}>Pass over</Button>
                 </div>
               )}
-              <ScanBar scan={scan} count={scanStops.length} settings={scanSettings} field={cn(FIELD, "h-7 font-sans")}
-                ready={scan ? "" : ((why) => why && why[0].toUpperCase() + why.slice(1))(scanStop())}
+              <ScanBar scans={scans} radios={["", ...(bus.radios ?? []).map((r) => r.name)].map((name) => ({ name, stop: scanStop(name) }))} count={scanStops.length} settings={scanSettings} field={cn(FIELD, "h-7 font-sans")}
                 onSettings={(change) => {
                   const next: ScanSettings = { ...scanSettings, ...change }
                   setScanSettings(next)
                   saveScan(localStorage, next)
                 }}
-                onStart={() => takeStep(startScan(scanSeen()))} onGoOn={() => scan && takeStep(goOn(scan, scanSeen()))} onStop={() => endScan("you stopped it")} />
+                onStart={(radio) => takeStep(radio, startScan(scanSeen(radio)))}
+                onGoOn={(radio) => scans[radio] && takeStep(radio, goOn(scans[radio], scanSeen(radio)))}
+                onStop={(radio) => endScan(radio, "you stopped it")} />
               <HintList hints={hints} muted={mutedHints} onShow={(key) => {
                 const at = spots.findIndex((s) => spotKey(s) === key)
                 if (at < 0) setStatus("The filters hide that spot")
