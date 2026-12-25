@@ -15,6 +15,8 @@ test("frequencies read as MHz or kHz and print as MHz", () => {
   assert.equal(parseFrequency("14.025"), 14_025_000)
   assert.equal(parseFrequency("14025"), 14_025_000)
   assert.equal(parseFrequency("7,0305"), 7_030_500)
+  assert.equal(parseFrequency("1296.1"), 1_296_100_000)
+  assert.equal(parseFrequency("1840"), 1_840_000)
   assert.equal(parseFrequency(""), null)
   assert.equal(parseFrequency("abc"), null)
   assert.equal(parseFrequency("-3"), null)

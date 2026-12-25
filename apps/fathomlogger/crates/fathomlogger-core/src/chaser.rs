@@ -40,8 +40,10 @@ pub fn summit_chases(qsos: &[Qso]) -> Vec<SummitChase> {
         .collect()
 }
 
-fn band(band: Band) -> &'static str {
-    match band {
+/// The summit site's name for a band. None for those whose name in the file
+/// was not found described.
+fn band(band: Band) -> Option<&'static str> {
+    Some(match band {
         Band::M160 => "1.8MHz",
         Band::M80 => "3.5MHz",
         Band::M60 => "5MHz",
@@ -55,7 +57,8 @@ fn band(band: Band) -> &'static str {
         Band::M6 => "50MHz",
         Band::M2 => "144MHz",
         Band::Cm70 => "433MHz",
-    }
+        Band::M1_25 | Band::Cm33 | Band::Cm23 => return None,
+    })
 }
 
 fn mode(mode: &Mode) -> &'static str {
@@ -118,7 +121,14 @@ pub fn chaser_csv(chases: &[SummitChase], own: Option<&Callsign>) -> Result<Stri
             chase.own.as_ref().map_or("", |s| s.as_str()).into(),
             format!("{:02}/{:02}/{:04}", date.day(), date.month(), date.year()),
             format!("{:02}{:02}", time.hour(), time.minute()),
-            band(heard_on).into(),
+            band(heard_on)
+                .ok_or_else(|| {
+                    let (call, band) = (qso.call.as_str(), heard_on.as_adif());
+                    DomainError::Message(format!(
+                        "the contact with {call} is on {band}, which this file cannot name. Leave it out"
+                    ))
+                })?
+                .into(),
             mode(qso.mode.as_ref().ok_or_else(|| lacks("mode"))?).into(),
             qso.call.as_str().into(),
             chase.summit.as_str().into(),
@@ -177,6 +187,10 @@ mod tests {
              V2,N0CALL,W1/AA-002,01/01/2027,0002,14MHz,CW,K1AMXT,W1/AA-001,\r\n"
         );
         assert!(chaser_csv(&chases, None).is_err());
+        let mut high = chases[1].clone();
+        high.qso.freq_hz = Some(1_296_100_000);
+        let why = chaser_csv(&[high], Some(&own)).unwrap_err().to_string();
+        assert!(why.contains("K1ABD is on 23CM"), "{why}");
         let mut bare = chases[1].clone();
         bare.qso.mode = None;
         assert!(chaser_csv(&[bare], Some(&own)).is_err());

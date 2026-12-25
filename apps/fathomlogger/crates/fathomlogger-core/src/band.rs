@@ -21,7 +21,10 @@ pub enum Band {
     M10,
     M6,
     M2,
+    M1_25,
     Cm70,
+    Cm33,
+    Cm23,
 }
 
 impl Band {
@@ -44,7 +47,10 @@ impl Band {
             Self::M10 => "10M",
             Self::M6 => "6M",
             Self::M2 => "2M",
+            Self::M1_25 => "1.25M",
             Self::Cm70 => "70CM",
+            Self::Cm33 => "33CM",
+            Self::Cm23 => "23CM",
         }
     }
 
@@ -54,7 +60,7 @@ impl Band {
     }
 
     /// Every band, lowest first.
-    pub const ALL: [Band; 13] = ALL;
+    pub const ALL: [Band; 16] = ALL;
 
     pub fn from_hz(hz: u64) -> Option<Self> {
         ALL.into_iter().find(|band| band.contains_hz(hz))
@@ -79,7 +85,10 @@ impl Band {
             Self::M10 => (28_000_000, 29_700_000),
             Self::M6 => (50_000_000, 54_000_000),
             Self::M2 => (144_000_000, 148_000_000),
+            Self::M1_25 => (220_000_000, 225_000_000),
             Self::Cm70 => (420_000_000, 450_000_000),
+            Self::Cm33 => (902_000_000, 928_000_000),
+            Self::Cm23 => (1_240_000_000, 1_300_000_000),
         }
     }
 
@@ -97,13 +106,16 @@ impl Band {
             "10M" => Self::M10,
             "6M" => Self::M6,
             "2M" => Self::M2,
+            "1.25M" => Self::M1_25,
             "70CM" => Self::Cm70,
+            "33CM" => Self::Cm33,
+            "23CM" => Self::Cm23,
             _ => return None,
         })
     }
 }
 
-const ALL: [Band; 13] = [
+const ALL: [Band; 16] = [
     Band::M160,
     Band::M80,
     Band::M60,
@@ -116,7 +128,10 @@ const ALL: [Band; 13] = [
     Band::M10,
     Band::M6,
     Band::M2,
+    Band::M1_25,
     Band::Cm70,
+    Band::Cm33,
+    Band::Cm23,
 ];
 
 impl Serialize for Band {
@@ -141,5 +156,17 @@ mod tests {
         assert!(Band::M20.contains_hz(14_025_000));
         assert_eq!(Band::from_hz(14_025_000), Some(Band::M20));
         assert!(!Band::M20.contains_hz(7_074_000));
+    }
+
+    #[test]
+    fn every_band_reads_back_by_name_and_by_frequency_in_order() {
+        for band in Band::ALL {
+            assert_eq!(Band::parse(band.as_adif()), Ok(band));
+            assert_eq!(Band::from_hz(band.range_hz().0), Some(band));
+        }
+        assert!(Band::ALL
+            .windows(2)
+            .all(|w| w[0] < w[1] && w[0].range_hz().1 < w[1].range_hz().0));
+        assert_eq!(Band::from_hz(1_296_100_000), Some(Band::Cm23));
     }
 }

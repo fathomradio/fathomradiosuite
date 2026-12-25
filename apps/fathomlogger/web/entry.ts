@@ -70,12 +70,13 @@ export function nextLine(previous: Pick<EntryFields, "freqHz" | "mode" | "myRef"
 
 /**
  * A typed frequency in hertz. Accepts MHz (`14.025`) or kHz (`14025`),
- * told apart by size, as loggers usually do. Empty or unreadable is null.
+ * told apart by size, as loggers usually do. `1296` is 23 cm, since no
+ * amateur band lies at 1.24 to 1.3 MHz. Empty or unreadable is null.
  */
 export function parseFrequency(text: string): number | null {
   const value = Number(text.trim().replace(",", "."))
   if (!text.trim() || !Number.isFinite(value) || value <= 0) return null
-  const hz = value < 1000 ? value * 1_000_000 : value * 1000
+  const hz = value < 1000 || (value >= 1240 && value <= 1300) ? value * 1_000_000 : value * 1000
   return Math.round(hz)
 }
 

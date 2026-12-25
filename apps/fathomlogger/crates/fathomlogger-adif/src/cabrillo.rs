@@ -133,12 +133,15 @@ fn push(out: &mut String, key: &str, value: &str) {
 }
 
 /// The `freq` field: kilohertz on HF, and the band's name above that.
-fn frequency(qso: &Qso) -> Option<String> {
+pub(crate) fn frequency(qso: &Qso) -> Option<String> {
     let band = qso.band.or_else(|| qso.freq_hz.and_then(Band::from_hz));
     match band {
         Some(Band::M6) => return Some("50".into()),
         Some(Band::M2) => return Some("144".into()),
+        Some(Band::M1_25) => return Some("222".into()),
         Some(Band::Cm70) => return Some("432".into()),
+        Some(Band::Cm33) => return Some("902".into()),
+        Some(Band::Cm23) => return Some("1.2G".into()),
         _ => {}
     }
     qso.freq_hz

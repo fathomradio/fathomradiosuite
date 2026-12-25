@@ -60,7 +60,7 @@ An unknown key refuses the whole file, so a misspelt rule is never ignored.
 
 ## What the built-in definitions leave to you
 
-- 1.25 m and the bands above 70 cm are not bands of this logbook, so those contacts cannot be entered.
+- Bands above 23 cm are not bands of this logbook, so those contacts cannot be entered. Field Day counts them.
 - Field Day: the 24-hour limit for stations that set up early, the GOTA station's own call and the free VHF station are not checked.
 - North American QSO Party: the ten minutes on a band for a multi-operator entry are per transmitter, which this logbook does not know, so they are not checked. Two stations outside North America score as if one were inside. The 2027 rules want every exchange copied on the air, so use an offered exchange only as a hint.
 - CQ World Wide: the 24-hour limit of the Classic overlay and the band-change rules for multi-operator entries are not checked.

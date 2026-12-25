@@ -11,12 +11,12 @@ const spot = (call: string, freqHz: number, heardMs = 0): SpotRow => ({
 
 test("band edges are the logbook's", () => {
   const rust = readFileSync("crates/fathomlogger-core/src/band.rs", "utf8")
-  const tokens = new Map([...rust.matchAll(/Self::(\w+) => "(\w+)"/g)].map((m) => [m[1], m[2]]))
+  const tokens = new Map([...rust.matchAll(/Self::(\w+) => "([\w.]+)"/g)].map((m) => [m[1], m[2]]))
   const ranges = [...rust.matchAll(/Self::(\w+) => \(([\d_]+), ([\d_]+)\)/g)].map((m) => [
     tokens.get(m[1]),
     [m[2], m[3]].map((n) => Number(n.replaceAll("_", ""))),
   ])
-  assert.equal(ranges.length, 13)
+  assert.equal(ranges.length, 16)
   assert.deepEqual(Object.fromEntries(ranges), BANDS)
 })
 
