@@ -7,10 +7,10 @@ import { boxOutline } from "@fathom/map/projection"
 import type { AwardSlot, AwardSlots, SlotAward } from "./api.ts"
 import type { ModeGroup } from "./bus.ts"
 
-export type RegionAward = Extract<SlotAward, "was" | "provinces" | "dxcc" | "continents" | "usgrids">
+export type RegionAward = Extract<SlotAward, "was" | "provinces" | "dxcc" | "continents" | "usgrids" | "counties">
 export type RegionChoice = { award: RegionAward | ""; band: string; mode: ModeGroup | "" }
 
-export const REGION_AWARDS: Record<RegionAward, string> = { dxcc: "DXCC entities", continents: "Continents", was: "US states", usgrids: "Contiguous US grids", provinces: "Canadian provinces" }
+export const REGION_AWARDS: Record<RegionAward, string> = { dxcc: "DXCC entities", continents: "Continents", was: "US states", counties: "US counties", usgrids: "Contiguous US grids", provinces: "Canadian provinces" }
 const MODES: readonly string[] = ["CW", "Phone", "Digital"]
 const KEY = "fathomlogger.map.regions"
 
@@ -43,8 +43,17 @@ function stateOf(slot: AwardSlot | undefined, at: number | null, mode: string): 
   return slot.confirmed || (slot.granted && !mode) ? "confirmed" : slot.worked ? "worked" : "needed"
 }
 
+/** Counties by the key of `countyKey`. They are large, so they come only when asked for. */
+export type Counties = { of: (name: string) => Region | undefined }
+export async function loadCounties(): Promise<Counties> {
+  const { counties, countyKey } = await import("@fathom/map/counties")
+  const known = new Map(counties().map((c) => [c.code, c]))
+  return { of: (name) => known.get(countyKey(name)) }
+}
+
 /** The land of one slot of an award other than states and provinces. */
-function landOf(award: RegionAward, slot: AwardSlot): Region {
+function landOf(award: RegionAward, slot: AwardSlot, counties: Counties | null): Region {
+  if (award === "counties") return counties?.of(slot.key) ?? { code: `${award}-${slot.key}`, name: slot.name, rings: [] }
   if (award === "usgrids") {
     const box = parseLocator(slot.key)?.bounds
     return { code: slot.key, name: slot.key, rings: box ? [boxOutline(box)] : [] }
@@ -58,12 +67,12 @@ function landOf(award: RegionAward, slot: AwardSlot): Region {
 const bandsOf = (slot: AwardSlot, bands: string[]) => bands.flatMap((b, i) => (slot.cells[i] == null ? [] : [slot.cells[i] ? `${b}*` : b]))
 
 /** The parts of an award with their status. A state that the award does not count, such as DC for WAS, is left out. */
-export function regionRows(choice: RegionChoice, list: AwardSlots | null): RegionRow[] {
-  if (!choice.award || !list) return []
+export function regionRows(choice: RegionChoice, list: AwardSlots | null, counties: Counties | null = null): RegionRow[] {
+  if (!choice.award || !list || (choice.award === "counties" && !counties)) return []
   const at = choice.band ? list.bands.indexOf(choice.band) : null
   const { award } = choice
   if (award !== "was" && award !== "provinces") {
-    return list.slots.map((slot) => ({ region: landOf(award, slot), state: stateOf(slot, at, choice.mode), bands: bandsOf(slot, list.bands) }))
+    return list.slots.map((slot) => ({ region: landOf(award, slot, counties), state: stateOf(slot, at, choice.mode), bands: bandsOf(slot, list.bands) }))
   }
   const country = award === "was" ? "US-" : "CA-"
   const slots = new Map(list.slots.map((s) => [s.key, s]))

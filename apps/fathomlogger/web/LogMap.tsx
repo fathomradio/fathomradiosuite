@@ -13,7 +13,7 @@ import type { RosterRow } from "./rules.ts"
 import { logMap } from "./map.ts"
 import { isInside } from "@fathom/map/places"
 import { cellsOf, projectionFor, readDisplay, readProjection, readViews, saveDisplay, saveProjection, saveViews } from "./mapview.ts"
-import { readRegions, REGION_AWARDS, REGION_STATES, regionCounts, regionRows, regionTitle, saveRegions, type RegionAward, type RegionChoice, type RegionState } from "./regions.ts"
+import { loadCounties, readRegions, REGION_AWARDS, REGION_STATES, regionCounts, regionRows, regionTitle, saveRegions, type Counties, type RegionAward, type RegionChoice, type RegionState } from "./regions.ts"
 
 import { giftRegions, giftsAt, giftText, inSeason, readGifts, saveGifts } from "./gifts.ts"
 import { AGES, bandShown, filterText, GROUPS, passes, readFilter, saveFilter, withMode, youngEnough, type MapFilter } from "./mapfilter.ts"
@@ -154,6 +154,13 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
     return () => { live = false }
     // Counted again when the log changes.
   }, [regions.award, awardMode, allContacts])
+  const [counties, setCounties] = useState<Counties | null>(null)
+  useEffect(() => {
+    if (regions.award !== "counties" || counties) return
+    let live = true
+    loadCounties().then((c) => live && setCounties(c), (e) => live && report(String(e)))
+    return () => { live = false }
+  }, [regions.award, counties])
   const [giftsOn, setGiftsOn] = useState(readGifts)
   const season = inSeason(minute * 60_000)
   // Every ten seconds, while it is shown.
@@ -196,7 +203,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
     saveSky(next)
   }
   const lights = useMemo(() => auroraRegions(skyOn.aurora ? aurora : null, minute * 60_000, skyOn.strength), [skyOn.aurora, skyOn.strength, aurora, minute])
-  const colored = useMemo(() => regionRows({ ...regions, band: awardBand, mode: awardMode }, list), [regions, awardBand, awardMode, list])
+  const colored = useMemo(() => regionRows({ ...regions, band: awardBand, mode: awardMode }, list, counties), [regions, awardBand, awardMode, list, counties])
   const regionColor: Record<RegionState, string> = { needed: NEEDED, worked: display.cells.colors.worked, confirmed: display.cells.colors.confirmed }
   const painted = useMemo(() => colored.filter((r) => r.region.rings.length).map((r) => ({ region: r.region, title: regionTitle(r), color: regionColor[r.state], opacity: 0.3 })), [colored, display])
   // The award is over the aurora, so that its names stay in reach.
@@ -212,7 +219,8 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
   const unseen = colored.length - painted.length
   const [days, setDays] = useState(1)
   const projection = useMemo(() => projectionFor(chosen, data.home), [chosen, data.home?.lat, data.home?.lon])
-  const cells = useMemo(() => cellsOf(rows, display, data.home, Date.now()), [data, hidden, display])
+  const inPlace = heardOn.show === "heat" && heardOn.alone
+  const cells = useMemo(() => (inPlace ? [] : cellsOf(rows, display, data.home, Date.now())), [data, hidden, display, inPlace])
   // The card names the stations of a grid also while no grids are colored.
   const contents = useMemo(() => (cell || over || kept.length ? cellsOf(rows, { ...display, cells: { ...display.cells, on: true } }, data.home, Date.now()) : []), [data, hidden, display, !cell && !over && !kept.length])
   const look = (locator: string) => inspectCell(locator, contents, { home: data.home, precision: display.cells.precision })
@@ -328,6 +336,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
             </>
           )}
         </div>
+        {heardOn.show === "heat" && <label className="flex items-center gap-2"><input type="checkbox" checked={heardOn.alone} onChange={(e) => chooseHeard({ alone: e.target.checked })} />In place of the grid cells</label>}
         <p className="text-xs text-muted">From the reports of PSK Reporter that are kept here. Activity asks for new ones.</p>
       </fieldset>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={beaconsOn} onChange={(e) => {

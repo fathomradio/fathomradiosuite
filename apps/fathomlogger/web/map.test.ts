@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { previewBackend } from "./preview.ts"
 import { nextLine } from "./entry.ts"
-import { FROM_LOG, FROM_LOOKUP, logMap } from "./map.ts"
+import { FROM_LOG, FROM_LOOKUP, gridSaid, logMap, reportedBy } from "./map.ts"
 import { spotKey } from "./bus.ts"
 
 const now = Date.UTC(2026, 11, 17, 19, 44)
@@ -30,10 +30,16 @@ test("a spot without a grid is placed by the log's, and says so", async () => {
   const [row] = logMap([], [placed], [], "FN31", now).rows
   assert.equal(row.location.kind, "area")
   assert.equal(row.observation.estimated, true)
-  assert.equal(row.observation.source, [placed.reporter, FROM_LOG, ...placed.activations.map((a) => a.reference ?? a.program)].join(", "))
+  assert.equal(row.observation.source, [reportedBy(placed), FROM_LOG, ...placed.activations.map((a) => a.reference ?? a.program)].join(", "))
   const own = logMap([], [{ ...placed, grid: "FN42" }], [], "FN31", now).rows[0]
   assert.equal(own.observation.locator, "FN42")
-  assert.equal(own.observation.source, "fathomcw, US-9998")
+  assert.equal(own.observation.source, "fathomcw, app on this station, grid heard on the air, US-9998")
+})
+
+test("a mark names the networks, and a grid is heard here only when no other passed it on", () => {
+  assert.equal(reportedBy({ reporter: "K1ABD", sources: ["rbn", "cluster"] }), "K1ABD, RBN and cluster")
+  assert.equal(reportedBy({ reporter: "", sources: ["pota"] }), "POTA")
+  assert.deepEqual([["suite"], ["suite", "cluster"], ["pskreporter"], []].map(gridSaid), ["grid heard on the air", "grid as reported", "grid as reported", "grid as reported"])
 })
 
 test("a lookup places a spot only when nothing better does, and says so", async () => {
@@ -44,9 +50,9 @@ test("a lookup places a spot only when nothing better does, and says so", async 
     const { locator, estimated, source } = logMap([], [{ ...spot, ...over }], [], "FN31", now).rows[0].observation
     return [locator, estimated, source]
   }
-  assert.deepEqual(place({}), ["FN32", true, `${spot.reporter}, ${FROM_LOOKUP}`])
-  assert.deepEqual(place({ logGrid: "FN31" }), ["FN31", true, `${spot.reporter}, ${FROM_LOG}`])
-  assert.deepEqual(place({ grid: "FN42" }), ["FN42", undefined, spot.reporter])
+  assert.deepEqual(place({}), ["FN32", true, `${reportedBy(spot)}, ${FROM_LOOKUP}`])
+  assert.deepEqual(place({ logGrid: "FN31" }), ["FN31", true, `${reportedBy(spot)}, ${FROM_LOG}`])
+  assert.deepEqual(place({ grid: "FN42" }), ["FN42", undefined, `${reportedBy(spot)}, grid heard on the air`])
 })
 
 test("the same call keeps its contact and spot separate with the chosen QSL sources", async () => {

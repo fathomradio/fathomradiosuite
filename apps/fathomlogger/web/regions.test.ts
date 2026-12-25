@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { AwardSlots } from "./api.ts"
-import { readRegions, regionCounts, regionRows, regionTitle, saveRegions, type RegionChoice } from "./regions.ts"
+import { loadCounties, readRegions, regionCounts, regionRows, regionTitle, saveRegions, type RegionChoice } from "./regions.ts"
 
 const slot = (key: string, cells: (boolean | null)[], granted = false) => ({ key, name: key, worked: cells.some((c) => c !== null), confirmed: cells.includes(true), granted, cells })
 const list: AwardSlots = { bands: ["40M", "20M"], complete: true, slots: [slot("CT", [false, true]), slot("MA", [false, null]), slot("ME", [null, null], true), slot("RI", [null, null])] }
@@ -31,6 +31,15 @@ test("entities, continents and grids have their land, and one without an outline
   assert.ok(eu!.region.rings.length > 5)
   const [grid] = of("usgrids", [named("FN31", "FN31", [null, true])])
   assert.ok(grid!.region.rings[0]!.every((p) => p.lat >= 41 && p.lat <= 42 && p.lon >= -74 && p.lon <= -72))
+})
+
+test("counties are colored once their outlines are here", async () => {
+  const choice: RegionChoice = { ...all, award: "counties" }
+  const log = { ...list, complete: false, slots: [slot("CT, HARTFORD", [false, true]), slot("NM, DONA ANA", [null, null]), slot("AK, FIRST JUDICIAL DISTRICT", [true, null])] }
+  assert.deepEqual(regionRows(choice, log), [])
+  const rows = regionRows(choice, log, await loadCounties())
+  assert.deepEqual(rows.map((r) => [r.region.name, r.state, r.region.rings.length > 0]), [["Hartford, CT", "confirmed", true], ["Doña Ana, NM", "needed", true], ["AK, FIRST JUDICIAL DISTRICT", "confirmed", false]])
+  assert.equal(regionTitle(rows[0]!), "Hartford, CT: confirmed (40M, 20M*)")
 })
 
 test("nothing is colored without an award or before its list is here", () => {

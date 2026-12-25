@@ -442,6 +442,15 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         const of = (key: string, name: string, cells: (boolean | null)[]) => ({ key, name, worked: cells.some((c) => c !== null), confirmed: cells.includes(true), granted: false, cells })
         return { bands: ["40M", "20M"], complete: false, slots: [of("291", "K United States", [true, false]), of("339", "JA Japan", [null, false]), of("230", "DL Fed. Rep. of Germany", [null, null]), of("54", "UA European Russia", [null, true]), of("5", "OH0 Aland Islands", [null, null])] }
       }
+      if (award === "counties") {
+        // Every eleventh is worked, and every other one of those confirmed.
+        const { counties } = await import("@fathom/map/counties")
+        const slots = counties().map(({ code }, n) => {
+          const cells = n % 11 ? [null, null] : [n % 2 === 0, null]
+          return { key: code, name: code, worked: cells[0] !== null, confirmed: cells[0] === true, granted: false, cells }
+        })
+        return { bands: ["40M", "20M"], slots, complete: false }
+      }
       if (award !== "was") return { bands: [], slots: [], complete: true }
       const cells: Record<string, (boolean | null)[]> = { CT: [true, false], MA: [null, true], TX: [false, null], CA: [null, false], ME: [null, null] }
       const slots = Object.entries(cells).map(([key, cells]) => ({ name: key, key, worked: cells.some((c) => c !== null), confirmed: cells.includes(true), granted: false, cells }))

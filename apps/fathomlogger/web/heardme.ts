@@ -10,7 +10,7 @@ import type { HeardWhere } from "./api.ts"
 type PaintedRegion = NonNullable<MapViewProps["regions"]>[number]
 
 export const HORIZONS = { 15: "15 minutes", 60: "Hour", 360: "6 hours", 1440: "24 hours" } as const
-export type HeardChoice = { show: "" | "stations" | "heat"; minutes: number; band: string; /** Of the selected spot, not of the operator. */ other: boolean }
+export type HeardChoice = { show: "" | "stations" | "heat"; minutes: number; band: string; /** Of the selected spot, not of the operator. */ other: boolean; /** The heat map takes the place of the grid cells. */ alone: boolean }
 
 const KEY = "fathomlogger.heardme"
 type Store = Pick<Storage, "getItem" | "setItem">
@@ -23,12 +23,16 @@ export function readHeard(store: Store = localStorage): HeardChoice {
       minutes: v?.minutes !== undefined && v.minutes in HORIZONS ? v.minutes : 60,
       band: typeof v?.band === "string" ? v.band.slice(0, 8) : "",
       other: v?.other === true,
+      alone: v?.alone === true,
     }
   } catch {
-    return { show: "", minutes: 60, band: "", other: false }
+    return { show: "", minutes: 60, band: "", other: false, alone: false }
   }
 }
 export const saveHeard = (choice: HeardChoice, store: Store = localStorage) => store.setItem(KEY, JSON.stringify(choice))
+
+/** Said of a grid that a station gave the network it reports to. */
+export const FROM_NETWORK = "grid it gives PSK Reporter"
 
 /** The newest report of each station on each band. */
 export function heardMarks(all: HeardWhere[]): MapObservation[] {
@@ -39,7 +43,7 @@ export function heardMarks(all: HeardWhere[]): MapObservation[] {
     seen.add(key)
     return [{
       sourceId: key, layer: "heardme", label: h.reporter, observedAt: h.atMs, locator: h.grid, frequencyHz: h.freqHz, mode: h.mode, band: h.band,
-      source: ["PSK Reporter", h.db === null ? "" : `${h.db} dB`, h.band, h.mode].filter(Boolean).join(", "),
+      source: ["PSK Reporter", h.db === null ? "" : `${h.db} dB`, h.band, h.mode, FROM_NETWORK].filter(Boolean).join(", "),
     }]
   })
 }

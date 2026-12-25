@@ -14,6 +14,15 @@ export const FROM_LOOKUP = "home grid from a callsign lookup"
 /** Said of a spot placed by the park or summit it named. */
 export const FROM_PLACE = "grid of the park or summit"
 
+/** Who passed a report on, by the name its source has in the list. */
+const NETWORKS: Record<string, string> = { suite: "app on this station", cluster: "cluster", rbn: "RBN", pota: "POTA", sota: "SOTA", pskreporter: "PSK Reporter" }
+
+/** Whether a reported grid was heard here, or passed on by others. */
+export const gridSaid = (sources: string[]) => (sources.length && sources.every((s) => s === "suite") ? "grid heard on the air" : "grid as reported")
+
+/** `K1ABD, RBN and cluster` */
+export const reportedBy = (spot: Pick<SpotRow, "reporter" | "sources">) => [spot.reporter, spot.sources.map((s) => NETWORKS[s] ?? s).join(" and ")].filter(Boolean).join(", ")
+
 /** A summit goes over a park, and a park over any other spot. */
 const rankOf = (spot: Pick<SpotRow, "activations">) => (spot.activations.some((a) => a.program === "SOTA") ? 3 : spot.activations.length ? 2 : 1)
 
@@ -42,7 +51,7 @@ export function logMap(contacts: Row[], spots: SpotRow[], sources: QslSource[], 
       rank: rankOf(spot),
       style: { ...(tuned(spot) && { ring: "var(--color-amber)" }), ...(spot.dupe && { hollow: true }) },
       ...(guess && { estimated: true }),
-      source: [spot.reporter, ...(place ? [FROM_PLACE] : guess ? [guess.from] : []), ...spot.activations.map((a) => a.reference ?? a.program)].join(", "),
+      source: [reportedBy(spot), ...(spot.grid ? [gridSaid(spot.sources)] : place ? [FROM_PLACE] : guess ? [guess.from] : []), ...spot.activations.map((a) => a.reference ?? a.program)].join(", "),
     })
   }
   observations.push(...more)
