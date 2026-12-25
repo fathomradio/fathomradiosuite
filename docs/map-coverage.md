@@ -1,6 +1,6 @@
 # Map and propagation coverage
 
-[Roadmap](roadmap.md) · [Suite checklist](https://github.com/fathomradio/fathom/issues/46) · [Related work](https://github.com/fathomradio/fathom/issues/27) · [Sunrise, twilight and greyline windows](https://github.com/fathomradio/fathom/issues/65)
+[Roadmap](roadmap.md) · [Suite index](https://github.com/fathomradio/fathom/issues/26) · [What was built](https://github.com/fathomradio/fathom/issues/27) · [Sunrise, twilight and greyline windows](https://github.com/fathomradio/fathom/issues/65)
 
 The existing [map package](../packages/map/README.md) supplies geometry and an accessible station list. Finish the renderer, layer behavior, reports and display controls here. Logger owns award decisions. Digital and CW own decoded evidence. FathomMap never opens a network connection or moves equipment.
 

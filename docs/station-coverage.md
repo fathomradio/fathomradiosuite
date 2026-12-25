@@ -1,6 +1,6 @@
 # Shared station and workspace coverage
 
-[Roadmap](roadmap.md) · [Suite checklist](https://github.com/fathomradio/fathom/issues/46) · [Related work](https://github.com/fathomradio/fathom/issues/26)
+[Roadmap](roadmap.md) · [Suite index](https://github.com/fathomradio/fathom/issues/26)
 
 Extend the station, shared UI and gateway. Keep low-latency polling outside the renderer. Route device access through one station owner and enforce opt-in network access, loopback defaults, explicit consent for location sharing and manual override. The [radio plan](fathomrig.md) governs promotion of native drivers.
 

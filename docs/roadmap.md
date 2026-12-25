@@ -12,9 +12,9 @@ On 2026-12-25.
 | --- | --- |
 | Shared foundation, station panel and pairing | Finished |
 | Logging on several computers | Built. A test with two laptops is left: [#7](https://github.com/fathomradio/fathom/issues/7) |
-| Map | Built. Real traffic is left, and layers that wait for public domain data: [#27](https://github.com/fathomradio/fathom/issues/27) |
-| Station, workspace and radio control | Built, waits for checks: [#46](https://github.com/fathomradio/fathom/issues/46) |
-| Field use and recovery | Built. Band conditions wait for a public domain source: [#13](https://github.com/fathomradio/fathom/issues/13) |
+| Map | Built. Real traffic is left: [#7](https://github.com/fathomradio/fathom/issues/7). Some layers wait for public domain data: [#26](https://github.com/fathomradio/fathom/issues/26) |
+| Station, workspace and radio control | Built, waits for checks: [#7](https://github.com/fathomradio/fathom/issues/7) |
+| Field use and recovery | Built. A trial activation is left: [#7](https://github.com/fathomradio/fathom/issues/7). Band conditions wait for a public domain source: [#26](https://github.com/fathomradio/fathom/issues/26) |
 | Voice, contests, several transmitters | Built, waits for a check with real radios: [#7](https://github.com/fathomradio/fathom/issues/7) |
 | Remote access and releases | Windows and macOS packages, signing and self-installing updates wait for certificates and keys: [#15](https://github.com/fathomradio/fathom/issues/15) |
 | Checks with equipment | [#7](https://github.com/fathomradio/fathom/issues/7) |
@@ -27,10 +27,10 @@ The seven checklists have 246 rows:
 | [Station](station-coverage.md) | 1 | 34 | 0 | 16 | 0 |
 | [Logger](https://github.com/fathomradio/fathomlogger/blob/main/docs/operating-coverage.md) | 21 | 46 | 0 | 1 | 1 |
 | [Digital](https://github.com/fathomradio/fathomdigital/blob/main/docs/operating-coverage.md) | 2 | 42 | 1 | 9 | 2 |
-| [CW](https://github.com/fathomradio/fathomcw/blob/main/docs/operating-coverage.md) | 1 | 3 | 1 | 0 | 0 |
+| [CW](https://github.com/fathomradio/fathomcw/blob/main/docs/operating-coverage.md) | 1 | 4 | 0 | 0 | 0 |
 | [SDR](https://github.com/fathomradio/fathomsdr/blob/main/docs/operating-coverage.md) | 0 | 7 | 0 | 6 | 0 |
 | [Satellite](https://github.com/fathomradio/fathomsatellite/blob/main/docs/operating-coverage.md) | 15 | 7 | 0 | 0 | 0 |
-| **All** | **51** | **151** | **2** | **39** | **3** |
+| **All** | **51** | **152** | **1** | **39** | **3** |
 
 Each checklist starts with the rows of each state and what they need.
 
@@ -74,7 +74,7 @@ Build one reusable `@fathom/map` package alongside the shared UI and waterfall. 
 
 ### Operating coverage
 
-The [suite tracker](https://github.com/fathomradio/fathom/issues/46) follows these acceptance checklists through delivery. A checked requirement needs evidence from its owner. For features spanning apps, verify both sides of the handoff. The scope includes equipment, provider and deployment variants. Record an unavailable interface as an outstanding gap.
+The [suite tracker](https://github.com/fathomradio/fathom/issues/26) follows these acceptance checklists through delivery. A checked requirement needs evidence from its owner. For features spanning apps, verify both sides of the handoff. The scope includes equipment, provider and deployment variants. Record an unavailable interface as an outstanding gap.
 
 | Owner | Scope | Requirements |
 | --- | --- | ---: |
@@ -94,7 +94,7 @@ The [suite tracker](https://github.com/fathomradio/fathom/issues/46) follows the
 
 [Station and workspace requirements](station-coverage.md) cover radio, audio, location, displays and lifecycle management.
 
-[FathomRig](fathomrig.md#parity-and-rollout) tracks native CAT coverage, controller interoperability and the per-model checks required before changing defaults. Remaining native model coverage, meters, memories, scope, split and XIT, network radios, rotator control, spectrum, IF routing and PTT methods stay in [#46](https://github.com/fathomradio/fathom/issues/46). `fathom-rig` now has one passive read and tune API for every transport (`Link::read`, `Link::tune`) and `CatWatch`, a background poller with reconnect backoff, a change feed and `QsyRadio`. Link strings (`fathom_rig::link`, `fathom-stationd --cat`) and Kenwood CAT on a serial port (feature `serial`) are in as well. `RigctldManager` supervises an opt-in loopback `rigctld`: it restarts it with backoff, explains failures from its log, and uses one that already runs without stopping it. That completes [#41](https://github.com/fathomradio/fathom/issues/41) on the foundation side; FathomCW moves to these with a pin update.
+[FathomRig](fathomrig.md#parity-and-rollout) tracks native CAT coverage, controller interoperability and the per-model checks required before changing defaults. Remaining native model coverage, meters, memories, scope, split and XIT, network radios, rotator control, spectrum, IF routing and PTT methods are rows of the [station checklist](station-coverage.md), and [#26](https://github.com/fathomradio/fathom/issues/26) lists what they wait for. `fathom-rig` now has one passive read and tune API for every transport (`Link::read`, `Link::tune`) and `CatWatch`, a background poller with reconnect backoff, a change feed and `QsyRadio`. Link strings (`fathom_rig::link`, `fathom-stationd --cat`) and Kenwood CAT on a serial port (feature `serial`) are in as well. `RigctldManager` supervises an opt-in loopback `rigctld`: it restarts it with backoff, explains failures from its log, and uses one that already runs without stopping it. That completes [#41](https://github.com/fathomradio/fathom/issues/41) on the foundation side; FathomCW moves to these with a pin update.
 
 1. **Station setup and recovery.** Add first-run setup and an app launcher to the station panel. Share home, portable and club profiles for radio, CAT, audio routing, antenna, amplifier and rotator. Expose input meters, clipping, clock accuracy, device changes, owner, transmit status, reconnect state and local emergency stop. Profile changes must disarm pending transmissions. `fathom-audio` labels sound-server devices, refuses a rate a sound server would resample, waits for a busy device and has separate first-audio and between-callback stall limits. The `alsa-direct` feature reads a card through `plughw` without resampling ([#40](https://github.com/fathomradio/fathom/issues/40)).
 2. **SDR and replay.** FathomSDR owns receiver drivers, channelization, demodulation, memories, scanning, detection, signal classification and its multi-receiver UI. Start with RTL-SDR and recorded input. Add Airspy, SDRplay and receive-only HackRF adapters. Monitor AM, FM, SSB and CW audio. Fathom owns reusable DSP, bounded replay buffers, device ownership, stream metadata and routing contracts. Route selected streams to CW and Digital over the [receive stream contract](receive-streams.md) in `fathom-stream` ([#82](https://github.com/fathomradio/fathom/issues/82)). Measure dropped samples and Pi 5 load before increasing bandwidth. Replay preserves original UTC, tuning and sample rate and cannot enter a transmit path.
@@ -102,7 +102,7 @@ The [suite tracker](https://github.com/fathomradio/fathom/issues/46) follows the
 4. **Field, voice and remote access.** Prove offline backup and restore before sharing logs. Exercise competing voice, CW, packet and digital requests with simulated loads. Satellite owns predictions and pass automation in FathomSatellite. Fathom owns reusable time, position, map, radio and rotator interfaces, limit enforcement and local overrides. Logger owns satellite QSO records. Existing releases must work without Satellite.
 5. **Companion datagrams.** Done in [#66](https://github.com/fathomradio/fathom/issues/66). `fathom-ipc` reads and writes the messages companion programs send to a decoder: Reply, Replay, Free Text, Location, Highlight Callsign, Switch Configuration and Configure. The station relays a Reply as a spot for the operator to review and ignores the rest. No datagram keys the radio. The socket stays on `127.0.0.1`. See [decoder datagrams](station-api.md#decoder-datagrams-on-the-stations-udp-socket).
 
-The [shared-foundation audit](https://github.com/fathomradio/fathom/issues/64) listed what was missing. What is left of it is in [checks with equipment](https://github.com/fathomradio/fathom/issues/7), [field use and recovery](https://github.com/fathomradio/fathom/issues/13), [voice, contests and several transmitters](https://github.com/fathomradio/fathom/issues/14), [remote access and releases](https://github.com/fathomradio/fathom/issues/15), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite checklist](https://github.com/fathomradio/fathom/issues/46).
+The [shared-foundation audit](https://github.com/fathomradio/fathom/issues/64) listed what was missing. What is left of it is in [checks with equipment](https://github.com/fathomradio/fathom/issues/7), [remote access and releases](https://github.com/fathomradio/fathom/issues/15) and the [suite index](https://github.com/fathomradio/fathom/issues/26).
 
 ### Release and usability checks
 
