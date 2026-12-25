@@ -21,7 +21,7 @@ Sorted on 2026-12-24. The rows below have the details.
 
 **To build**
 
-- M001, M005, M023: the same views in the other apps. M023 also needs marks for beacons, for which the NCDXF/IARU list is published.
+- M001, M005, M023: the same views in the other apps.
 - M004: positions from a callsign lookup.
 - M015: a heat map in place of the cells.
 - M016: US counties, from the Census Bureau. CQ and ITU zones have no public domain outlines.
@@ -58,7 +58,7 @@ Sorted on 2026-12-24. The rows below have the details.
 - [ ] **M020** Inspect packet path, counts, status, course, speed, altitude, telemetry and last heard. Display wind, gusts, temperature, pressure, humidity, precipitation and equipment in weather cards. Progress: FathomDigital shows status, course, speed, altitude, telemetry, last heard and a weather card for each packet station, with the path it took and its equipment. Open: real packets off the air.
 - [x] **M021** Show cursor coordinates, six-character locator, distance and bearing. Recenter, zoom, pan and save and recall six independent map views.
 - [x] **M022** Submit an explicit pointing request for a map position to the station owner. Selection alone must never move equipment. The station owner answers it on the station panel.
-- [ ] **M023** Share auto, specific and mixed band and mode filters, phone and digital groups, propagation, live versus historical data and award scope across map, statistics and markers. Progress: FathomLogger has one choice of band, any mix of CW, Phone and Digital, and age of contacts for contacts, spots, paths, cells, counts, who heard you and award colors. The band can follow the radio. Open: markers of beacons, and the other apps.
+- [ ] **M023** Share auto, specific and mixed band and mode filters, phone and digital groups, propagation, live versus historical data and award scope across map, statistics and markers. Progress: FathomLogger has one choice of band, any mix of CW, Phone and Digital, and age of contacts for contacts, spots, paths, cells, counts, who heard you and award colors. The band can follow the radio. It also marks the NCDXF/IARU beacons and whose turn it is on that band. Open: the other apps.
 - [ ] **M024** Offer a seasonal December countdown, local departure time, moving gift route, next stop, total, recentering, stop geography and holiday greeting. Progress: FathomLogger offers it in December, off until turned on, with a stop in each country at its midnight of the sun. Tested with the clock set before, during and after it. Open: Safari, Firefox, Windows and macOS.
 - [x] **M025** Edit grid-state, band, mode, path and overlay colors, preview changes through translucent controls and restore defaults. Progress: line, night, cell, band, mode, path and overlay colors can be edited with each change shown at once, and restored, in FathomLogger and FathomDigital. The map package has a see-through panel for these controls that lies over the map. Both apps can put the controls over the map.
 

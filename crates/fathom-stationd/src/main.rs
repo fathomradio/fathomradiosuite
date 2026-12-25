@@ -21,6 +21,15 @@ use fathom_stationd::{
     setups, start, ClockConfig, Config, ForwardTo, RadiosConfig, RotatorConfig, DEFAULT_PANEL_PORT,
 };
 
+/// Tell the terminal. Whoever started the station may have stopped reading,
+/// which is no reason to stop: `eprintln!` would panic.
+macro_rules! say {
+    ($($text:tt)*) => {{
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), $($text)*);
+    }};
+}
+
 fn main() -> ExitCode {
     let mut args = env::args().skip(1).peekable();
     if args.next_if(|a| a == "gateway-link").is_some() {
@@ -315,34 +324,34 @@ fn check_native(config: Config) -> std::io::Result<()> {
 
 fn run(config: Config) -> std::io::Result<()> {
     let running = start(config)?;
-    eprintln!(
+    say!(
         "fathom-stationd listening on {} ({})",
         running.addr(),
         running.radio_reason()
     );
     if let Some(addr) = running.wsjtx_addr() {
-        eprintln!("WSJT-X UDP listening on {addr}");
+        say!("WSJT-X UDP listening on {addr}");
     }
     if let Some(addr) = running.panel_addr() {
-        eprintln!("Station panel at http://{addr}/");
+        say!("Station panel at http://{addr}/");
     }
     match running.gateway() {
         None => {}
-        Some(Err(err)) => eprintln!("The gateway did not start: {err}"),
+        Some(Err(err)) => say!("The gateway did not start: {err}"),
         Some(Ok(gateway)) => {
             match gateway.listening() {
-                Ok(addr) => eprintln!("Gateway for paired devices at https://{addr}/"),
-                Err(why) => eprintln!("The gateway is closed: {why}"),
+                Ok(addr) => say!("Gateway for paired devices at https://{addr}/"),
+                Err(why) => say!("The gateway is closed: {why}"),
             }
             if let Some(why) = gateway.hidden() {
-                eprintln!("Other computers cannot find the gateway by themselves: {why}");
+                say!("Other computers cannot find the gateway by themselves: {why}");
             }
             // The link lets its reader accept devices, so it goes to a person
             // at a terminal and not into a log.
             if std::io::stderr().is_terminal() {
-                eprintln!("Add devices at {}", gateway.link());
+                say!("Add devices at {}", gateway.link());
             } else {
-                eprintln!("Run fathom-stationd gateway-link to add devices");
+                say!("Run fathom-stationd gateway-link to add devices");
             }
         }
     }

@@ -14,6 +14,7 @@ Everything works offline. Nothing in the package downloads, sends coordinates, n
 | `@fathom/map/cells` | Grid cell status: log (worked, confirmed) and live traffic (own, directed CQ, CQ, DX, conversation) per field, square or subsquare, split cells, live fading, paint styles, cell inspection and spoken descriptions | No |
 | `@fathom/map/coastline` | Natural Earth 1:110m coastlines bundled as polylines (about 37 kB), with attribution text | No |
 | `@fathom/map/display` | What the map draws besides stations, as one stored value: each kind of line with its color, strength and width, range rings, night shading, grid labels, sun, moon and grid cells, with tolerant parsing. Grid labels and the part of the world in view | No |
+| `@fathom/map/beacons` | The NCDXF/IARU beacons with their published locators, whose turn it is on each band by the computer's clock, and marks for them. Nothing is received | No |
 | `@fathom/map/overlays` | Overlay catalogue (worked, DX spots, APRS, satellite, SDR, parks, summits), per-layer visibility, age and count limits, tolerant settings parsing, and conversion of station `spot` and `qso_logged` events to observations | No |
 | `@fathom/map/groups` | Markers that lie on each other, joined within one entity, with the highest rank on top | No |
 | `@fathom/map/paths` | Lines between stations that call the operator, call each other or are heard, each with a place at both ends | No |

@@ -1,5 +1,6 @@
 import "./styles.css"
 
+export * from "./beacons.ts"
 export * from "./cells.ts"
 export * from "./coastline.ts"
 export * from "./display.ts"

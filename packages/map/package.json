@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./beacons": "./src/beacons.ts",
     "./cells": "./src/cells.ts",
     "./coastline": "./src/coastline.ts",
     "./display": "./src/display.ts",
