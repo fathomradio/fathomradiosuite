@@ -399,7 +399,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 [[package]]
 name = "fathom-audio"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=af6b2967267d30a9fedbdee5abdf9e53eb96bee8#af6b2967267d30a9fedbdee5abdf9e53eb96bee8"
+source = "git+https://github.com/fathomradio/fathom?rev=5e140917449f8ef17f12d3dafb021eb5246e544c#5e140917449f8ef17f12d3dafb021eb5246e544c"
 dependencies = [
  "cpal",
  "thiserror 2.0.21",
@@ -408,7 +408,7 @@ dependencies = [
 [[package]]
 name = "fathom-dsp"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=af6b2967267d30a9fedbdee5abdf9e53eb96bee8#af6b2967267d30a9fedbdee5abdf9e53eb96bee8"
+source = "git+https://github.com/fathomradio/fathom?rev=5e140917449f8ef17f12d3dafb021eb5246e544c#5e140917449f8ef17f12d3dafb021eb5246e544c"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -416,20 +416,27 @@ dependencies = [
 [[package]]
 name = "fathom-gateway"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=af6b2967267d30a9fedbdee5abdf9e53eb96bee8#af6b2967267d30a9fedbdee5abdf9e53eb96bee8"
+source = "git+https://github.com/fathomradio/fathom?rev=5e140917449f8ef17f12d3dafb021eb5246e544c#5e140917449f8ef17f12d3dafb021eb5246e544c"
 dependencies = [
  "argon2",
+ "fathom-dsp",
  "fathom-ipc",
  "fathom-pairing",
+ "fathom-stream",
  "qrcode",
  "serde",
  "serde_json",
 ]
 
 [[package]]
+name = "fathom-instance"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=5e140917449f8ef17f12d3dafb021eb5246e544c#5e140917449f8ef17f12d3dafb021eb5246e544c"
+
+[[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=af6b2967267d30a9fedbdee5abdf9e53eb96bee8#af6b2967267d30a9fedbdee5abdf9e53eb96bee8"
+source = "git+https://github.com/fathomradio/fathom?rev=5e140917449f8ef17f12d3dafb021eb5246e544c#5e140917449f8ef17f12d3dafb021eb5246e544c"
 dependencies = [
  "serde",
  "serde_json",
@@ -439,7 +446,7 @@ dependencies = [
 [[package]]
 name = "fathom-pairing"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=af6b2967267d30a9fedbdee5abdf9e53eb96bee8#af6b2967267d30a9fedbdee5abdf9e53eb96bee8"
+source = "git+https://github.com/fathomradio/fathom?rev=5e140917449f8ef17f12d3dafb021eb5246e544c#5e140917449f8ef17f12d3dafb021eb5246e544c"
 dependencies = [
  "rcgen",
  "ring",
@@ -453,10 +460,11 @@ dependencies = [
 [[package]]
 name = "fathom-rig"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=af6b2967267d30a9fedbdee5abdf9e53eb96bee8#af6b2967267d30a9fedbdee5abdf9e53eb96bee8"
+source = "git+https://github.com/fathomradio/fathom?rev=5e140917449f8ef17f12d3dafb021eb5246e544c#5e140917449f8ef17f12d3dafb021eb5246e544c"
 dependencies = [
  "libc",
  "libloading",
+ "md-5",
  "serial2",
  "windows-sys 0.61.2",
 ]
@@ -464,10 +472,11 @@ dependencies = [
 [[package]]
 name = "fathom-stationd"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=af6b2967267d30a9fedbdee5abdf9e53eb96bee8#af6b2967267d30a9fedbdee5abdf9e53eb96bee8"
+source = "git+https://github.com/fathomradio/fathom?rev=5e140917449f8ef17f12d3dafb021eb5246e544c#5e140917449f8ef17f12d3dafb021eb5246e544c"
 dependencies = [
  "fathom-audio",
  "fathom-gateway",
+ "fathom-instance",
  "fathom-ipc",
  "fathom-pairing",
  "fathom-rig",
@@ -476,12 +485,13 @@ dependencies = [
  "serde",
  "serde_json",
  "serial2",
+ "socket2",
 ]
 
 [[package]]
 name = "fathom-stream"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=af6b2967267d30a9fedbdee5abdf9e53eb96bee8#af6b2967267d30a9fedbdee5abdf9e53eb96bee8"
+source = "git+https://github.com/fathomradio/fathom?rev=5e140917449f8ef17f12d3dafb021eb5246e544c#5e140917449f8ef17f12d3dafb021eb5246e544c"
 dependencies = [
  "serde",
  "serde_json",
@@ -490,7 +500,7 @@ dependencies = [
 [[package]]
 name = "fathom-update"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=af6b2967267d30a9fedbdee5abdf9e53eb96bee8#af6b2967267d30a9fedbdee5abdf9e53eb96bee8"
+source = "git+https://github.com/fathomradio/fathom?rev=5e140917449f8ef17f12d3dafb021eb5246e544c#5e140917449f8ef17f12d3dafb021eb5246e544c"
 dependencies = [
  "serde",
  "serde_json",
@@ -766,6 +776,16 @@ name = "mach2"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
+
+[[package]]
+name = "md-5"
+version = "0.10.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d89e7ee0cfbedfc4da3340218492196241d89eefb6dab27de5df917a6d2e78cf"
+dependencies = [
+ "cfg-if",
+ "digest 0.10.7",
+]
 
 [[package]]
 name = "memchr"
