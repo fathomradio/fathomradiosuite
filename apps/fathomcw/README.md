@@ -264,13 +264,15 @@ fathom serve --iq-stream 127.0.0.1:7312 --browser --web web/dist
 fathom serve --iq-stream 127.0.0.1:7312@7030 --iq-stream 127.0.0.1:7312@10110/48 --iq-stream 127.0.0.1:7313
 ```
 
-- The name of a stream can stand in place of `ADDRESS`, as in `--iq-stream "40 m@7030"`. `fathomsdr serve --as "40 m"` gives it, and the station panel lists the names. A source may then come back at another port and is found again.
+- The name of a stream can stand in place of `ADDRESS`, as in `--iq-stream "40 m@7030"`. `fathomsdr serve --as "40 m"` gives it, or `fathomsdr radios` for several receivers at once, and the station panel lists the names. A source may then come back at another port and is found again.
 - `ADDRESS` copies the whole stream, up to 192 kHz around its centre, and follows the centre when the receiver retunes.
 - `ADDRESS@KHZ` copies 24 kHz around that frequency, and `ADDRESS@KHZ/WIDTH` a width from 24 to 192 kHz. The slice stays where it is when the receiver retunes, and waits while the receiver is out of reach.
 
 Give `--iq-stream` up to eight times to skim several bands, from separate receivers or from slices of one. Each band has its own decoder and confirms its own copies. All their spots go to the one telnet port, each on its own frequency. Where bands overlap, a station is sent once. The page's waterfall shows the first band and lists spots from all of them. `--decode-workers` is shared between the bands.
 
 In the config file, use `iq_stream = ["127.0.0.1:7312@7030"]`. If a source goes away, its band reconnects on its own with the same backoff as CAT. `/api/health` lists each band under `bands`, with its state, frequency, spots and decoding cost.
+
+While a receiver says that it is overloaded, the page shows a warning with the frequency, up to 5 seconds longer. A radio read over `tci://` does not tell.
 
 Streams are read from this computer only. FathomCW says once what it wants to receive and then only listens: it cannot tune or key the other program's radio.
 

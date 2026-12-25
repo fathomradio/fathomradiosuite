@@ -26,6 +26,8 @@ export type ListenerHealth = {
   iqBalance?: { on?: boolean; rejectionDb?: number | null; correcting?: boolean } | null
   /** What Copy again can reach back to. */
   recent?: { keepMinutes?: number; seconds?: number } | null
+  /** One for each I/Q stream the listener reads. */
+  bands?: { address?: string; centerKhz?: number | null; overloaded?: boolean }[]
   memory?: { rssMb?: number; peakRssMb?: number } | null
   telnet?: { address?: string; clients?: number; stopped?: boolean }
 }
@@ -60,6 +62,14 @@ export function inputProblem(health: ListenerHealth | null): string | null {
   if (state === "running" && !stale) return null
   const why = health.sourceError || (state && state !== "running" ? state : stale ? `no audio for ${Math.round((age ?? 0) / 1000)} s` : "")
   return why ? `Input stopped: ${why}` : "Input stopped"
+}
+
+/** The banner while a receiver behind an I/Q stream is overloaded, or null. */
+export function overloadBanner(health: ListenerHealth | null): string | null {
+  const over = (health?.bands ?? []).filter((band) => band.overloaded)
+  if (!over.length) return null
+  const where = over.map((band) => (typeof band.centerKhz === "number" ? `${band.centerKhz.toFixed(1)} kHz` : band.address ?? "?"))
+  return `Receiver overloaded (${[...new Set(where)].join(", ")}). Stations can show where there are none. Turn its gain down.`
 }
 
 /** Whole seconds since the last sample, or null when the listener did not say. */
@@ -116,6 +126,9 @@ export function listenerDiagnostics(health: ListenerHealth | null): string[] {
     lines.push(`  behind ${fixed(d.behindSec, 2)} s, dropped ${fixed(d.droppedSec, 1)} s, block ${fixed(d.blockMsAvg, 1)} ms avg / ${fixed(d.blockMsPeak, 1)} ms peak`)
   } else {
     lines.push("  decoder: not running")
+  }
+  for (const band of health.bands ?? []) {
+    lines.push(`  I/Q stream ${band.address ?? "?"}: ${typeof band.centerKhz === "number" ? `${band.centerKhz.toFixed(1)} kHz` : "no frequency"}${band.overloaded ? ", overloaded" : ""}`)
   }
   const iq = health.iqBalance
   if (iq) lines.push(`  ${iqBalanceLine(iq.on === true, { rejectionDb: iq.rejectionDb ?? null, correcting: iq.correcting === true })}`)

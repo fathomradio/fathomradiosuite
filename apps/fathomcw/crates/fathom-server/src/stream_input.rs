@@ -20,6 +20,10 @@ pub(super) struct BandLink {
     pub to_radio: Option<Mutex<VecDeque<Shown>>>,
 }
 
+/// An overload is reported this much longer, so that a page that asks every
+/// few seconds sees a short one.
+const OVERLOAD_SHOWN_MS: u64 = 5_000;
+
 /// Most spots that wait for a radio. The oldest go first.
 const MAX_TO_RADIO: usize = 200;
 
@@ -98,6 +102,8 @@ pub(super) struct BandStatus {
     pub rate: Option<u32>,
     pub queue: Option<Arc<LiveQueue>>,
     pub last_block_ms: u64,
+    /// When the receiver last said that it was overloaded.
+    pub overloaded_ms: u64,
     pub spots: u64,
 }
 
@@ -197,6 +203,9 @@ fn run_session(state: &AppState, band: &BandLink) -> (String, bool) {
             match client.next(band) {
                 Ok(block) => {
                     streamed = true;
+                    if block.clipped > 0 {
+                        band.status.lock().overloaded_ms = unix_now_ms();
+                    }
                     hear(state, band, &queue, cut.push(&block));
                 }
                 Err(why) => break why,
@@ -323,6 +332,7 @@ pub(super) fn bands_value(state: &AppState) -> Value {
                 "centerKhz": status.center_khz,
                 "band": status.center_khz.map(telnet::band_of),
                 "sampleRate": status.rate,
+                "overloaded": now.saturating_sub(status.overloaded_ms) < OVERLOAD_SHOWN_MS,
                 "spots": status.spots,
                 "decoder": status.queue.as_deref().map(queue_value),
             })

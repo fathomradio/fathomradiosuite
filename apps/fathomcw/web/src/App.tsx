@@ -110,7 +110,7 @@ import { diagnosticsText } from "./diagnostics"
 import { COPIES_MAX, DECODE_BAND_MAX_HZ, PITCH_MAX_HZ, PITCH_MIN_HZ, SNR_MAX_DB, SPOT_TTL_MAX_MIN, TRANSVERTER_MAX_KHZ, WPM_MAX, clampRit, rangeNote } from "./field-limits"
 import { NumberInput } from "./components/NumberInput"
 import { withFileTimes } from "./recording-time"
-import { inputProblem, inputStoppedBanner, noAudioSummary, readListenerHealth, type ListenerHealth } from "./listener-health"
+import { inputProblem, inputStoppedBanner, noAudioSummary, overloadBanner, readListenerHealth, type ListenerHealth } from "./listener-health"
 import { DOUBLE_CLICK_MS, clickAction, movedTooFar } from "./click-guard"
 import { HEALTH_POLL_MS, LISTENER_RETRY_MAX_MS, STATUS_HOLD_MS, describeSource, receiverSummary, statusLine } from "./status-line"
 import { parseDialKhz } from "./dial-input"
@@ -898,6 +898,7 @@ export default function App() {
     }
   }, [listener, listenerOffline])
   const listenerInputProblem = listener && !listenerOffline ? inputProblem(listenerHealth) : null
+  const overloaded = listener && !listenerOffline && !live ? overloadBanner(listenerHealth) : null
   // While the listener's input is stalled the live summary says so, not the last signal count.
   const liveNoAudio = listener && !listenerOffline && (serverStalled || listenerInputProblem) ? noAudioSummary(listenerHealth, serverSource) : ""
 
@@ -4411,6 +4412,11 @@ export default function App() {
       {listener && (serverStalled || listenerInputProblem) && !live && !listenerOffline ? (
         <div className="border-b border-amber/40 bg-amber/10 px-4 py-2 text-sm text-amber" role="alert" data-testid="input-stopped">
           {inputStoppedBanner(listenerHealth, serverSource)}
+        </div>
+      ) : null}
+      {overloaded ? (
+        <div className="border-b border-amber/40 bg-amber/10 px-4 py-2 text-sm text-amber" role="status" data-testid="receiver-overloaded">
+          {overloaded}
         </div>
       ) : null}
       {inputLost ? (

@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { receiverSummary, statusLine } from "./src/status-line.ts"
-import { inputStoppedBanner, noAudioSummary } from "./src/listener-health.ts"
+import { inputStoppedBanner, noAudioSummary, overloadBanner } from "./src/listener-health.ts"
 import { addBookmark, bookmarkName } from "./src/bandplan.ts"
 import { fileClock, spotFileSeconds, withFileTimes } from "./src/recording-time.ts"
 import { labelWidthPx, placeStationLabels } from "./src/stations.ts"
@@ -35,6 +35,16 @@ test("the stopped-input banner says how long, from where, and what to check", ()
   )
   assert.equal(inputStoppedBanner(null, "rtl_tcp"), "No audio (RTL-SDR over rtl_tcp). Check the sound card, cable or radio.")
   assert.doesNotMatch(inputStoppedBanner({ source: "stdin pcm", sourceState: "stalled", lastSampleAgeMs: 7000 }), /stopped|stalled|pcm/)
+})
+
+test("an overloaded receiver is named by where it listens", () => {
+  const forty = { address: "127.0.0.1:7312", centerKhz: 7030, overloaded: true }
+  assert.equal(overloadBanner(null), null)
+  assert.equal(overloadBanner({ bands: [{ ...forty, overloaded: false }] }), null)
+  assert.equal(
+    overloadBanner({ bands: [forty, { centerKhz: 14030, overloaded: false }, { address: "40 m", centerKhz: null, overloaded: true }] }),
+    "Receiver overloaded (7030.0 kHz, 40 m). Stations can show where there are none. Turn its gain down.",
+  )
 })
 
 test("a default bookmark name shows the frequency to 0.1 kHz", () => {

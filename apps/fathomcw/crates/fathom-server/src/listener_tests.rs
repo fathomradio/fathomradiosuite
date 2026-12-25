@@ -1028,6 +1028,8 @@ struct Radio {
     server: fathom_stream::StreamServer,
     epoch: u64,
     sent: u64,
+    /// Overloaded samples in each block.
+    clipped: u32,
 }
 
 impl Radio {
@@ -1050,6 +1052,7 @@ impl Radio {
             server,
             epoch: 0,
             sent: 0,
+            clipped: 0,
         }
     }
 
@@ -1071,7 +1074,7 @@ impl Radio {
                 center_hz: Some(center_khz * 1000.0),
                 utc_ns: None,
                 gain_db: None,
-                clipped: 0,
+                clipped: self.clipped,
                 discontinuity: false,
                 payload: fathom_stream::Payload::Iq,
                 values: i.iter().zip(q).flat_map(|(i, q)| [*i, *q]).collect(),
@@ -1147,6 +1150,14 @@ async fn several_bands_share_one_spot_list() {
     }
     assert_eq!(health[0]["band"], "40");
     assert_eq!(health[1]["band"], "20");
+    assert_eq!(health[1]["overloaded"], false);
+    // Only the bands of the receiver that is overloaded say so.
+    forty.clipped = 3;
+    forty.play(&state, 7_035.0, "", 7_031.0);
+    let health = bands_value(&state);
+    let over: Vec<_> = (0..3).map(|n| &health[n]["overloaded"]).collect();
+    assert_eq!(over, [true, false, true]);
+    forty.clipped = 0;
     // The page follows the first band.
     assert_eq!(*state.dial_khz.lock(), 7_030.0);
 
