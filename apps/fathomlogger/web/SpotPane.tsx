@@ -19,7 +19,13 @@ const MONO: Column[] = ["mhz", "band", "mode", "grid", "km", "bearing", "zone", 
 function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRow; myRef: string; home: LatLon | null }) {
   const units = useContext(UnitsContext)
   switch (column) {
-    case "mhz": return s.mhz
+    case "mhz": return (
+      <>
+        {s.mhz}
+        {s.movedTo ? <div className="whitespace-nowrap font-sans text-xs text-amber" title="Later reports have it there">now {s.movedTo}</div>
+          : s.movedFrom && <div className="whitespace-nowrap font-sans text-xs text-muted" title="It was there before">was {s.movedFrom}</div>}
+      </>
+    )
     case "band": return s.band
     case "mode": return <>{s.mode}{(callsCq(s.comment) || isContest(s.comment)) && <div className="text-xs text-muted">{isContest(s.comment) ? "Contest" : "CQ"}</div>}</>
     case "needed":
@@ -78,7 +84,9 @@ function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRo
       return (
         <div className="text-xs" title={[s.reporterContinent, s.reporterZone && `CQ zone ${s.reporterZone}`].filter(Boolean).join(", ") || undefined}>
           <span className="font-mono">{s.reporter}</span>
-          <div className="text-muted">{s.sources.join(" ")}</div>
+          {s.sources.length > 1 && s.ages
+            ? s.sources.map((source) => <div key={source} className="whitespace-nowrap text-muted">{source} {s.ages![source] !== undefined && <Age at={s.ages![source]} />}</div>)
+            : <div className="text-muted">{s.sources.join(" ")}</div>}
         </div>
       )
     case "heard": return utcClock(new Date(s.heardMs))
@@ -91,6 +99,7 @@ function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRo
     case "age": return <Age at={s.heardMs} />
     case "gave": return s.gave && <span title="The last report it sent you"><span className="font-mono">{s.gave.db}</span> <span className="text-xs text-muted"><Age at={s.gave.atMs} /> ago</span></span>
     case "program": return s.decode?.program
+    case "trust": return s.trust && <span className="whitespace-nowrap text-xs" title={`Reported by ${s.reporters} ${s.reporters === 1 ? "station" : "stations"}`}>{s.trust} <span className="text-muted">{s.reporters}</span></span>
   }
 }
 
@@ -172,6 +181,7 @@ export function SpotPane({ spots, layout, home, markOf, heard, myRef, selected, 
                     {s.call}
                     {tuned(s) && <span className="ml-1 font-sans text-xs text-amber">Tuned</span>}
                     {markOf(s) && <span className="sr-only"> highlighted</span>}
+                    {s.maybe && <div className="whitespace-nowrap font-sans text-xs font-normal text-amber" title={`More stations report ${s.maybe} on this frequency`}>maybe {s.maybe}</div>}
                     {s.entity && !columns.includes("entity") && <div data-cell="entity" className="font-sans text-xs font-normal text-muted"><Flag entity={s.entity} />{s.entity}</div>}
                   </td>
                   {columns.map((c) => (

@@ -31,7 +31,7 @@ use fathomlogger_ipc::{
     MessageRequest, MessageStop, PointRequest, RadioReport, RadioState, Session, StationLink,
     SuiteEvent, SuitePeer, VoxArm, VoxState,
 };
-use fathomlogger_spots::{Aggregator, Home, Hunted, Spot, SpotSource};
+use fathomlogger_spots::{standings, Aggregator, Home, Hunted, Spot, SpotSource};
 use serde::Serialize;
 
 use crate::desk::{self, Desk};
@@ -241,6 +241,17 @@ pub struct SpotRow {
     pub mode: String,
     /// `suite`, `cluster` and so on, one per source that reported it.
     pub sources: Vec<String>,
+    /// When each source last reported it.
+    pub ages: BTreeMap<String, i64>,
+    /// How many stations reported it.
+    pub reporters: usize,
+    /// `doubtful`, `single`, `likely` or `sure`, by who reports it.
+    pub trust: &'static str,
+    /// A better reported call on the frequency that this may be a wrong copy of.
+    pub maybe: Option<String>,
+    /// Where it was before on this band and mode, or where it went, in MHz.
+    pub moved_from: Option<String>,
+    pub moved_to: Option<String>,
     /// Who heard it: the app on the bus, or a cluster spotter.
     pub reporter: String,
     pub comment: String,
@@ -1028,6 +1039,12 @@ impl Bus {
                             .mode
                             .map_or(String::new(), |m| m.as_adif().to_string()),
                         sources: vec!["suite".into()],
+                        ages: BTreeMap::new(),
+                        reporters: 1,
+                        trust: "likely",
+                        maybe: None,
+                        moved_from: None,
+                        moved_to: None,
                         reporter: heard.reporter,
                         comment: request.note.clone(),
                         heard_ms: heard.heard_at_ms,
@@ -1176,10 +1193,9 @@ impl Bus {
         if self.spots.expire(now_ms) == 0 && !new_day {
             return gone || self.view.overhead.len() != set;
         }
-        if new_day {
-            // The marathon may have started a new year.
-            self.spots.renew_needs(&self.hunted);
-        }
+        // A new day may have started a new year for the marathon, and a source
+        // that is gone may have had a hunt of its own.
+        self.spots.renew_needs(&self.hunted);
         self.refresh_spots(now_ms);
         true
     }
@@ -1273,15 +1289,21 @@ impl Bus {
     }
 
     fn refresh_spots(&mut self, now_ms: i64) {
-        self.spots.expire(now_ms);
+        if self.spots.expire(now_ms) > 0 {
+            self.spots.renew_needs(&self.hunted);
+        }
         self.decodes
             .retain(|_, d| now_ms - d.utc_ms <= SPOT_WINDOW_MS);
         self.day = day_of(now_ms);
+        let standings = standings(self.spots.spots(), &self.hunted.calls);
         let mut rows: Vec<SpotRow> = self
             .spots
             .spots()
             .iter()
-            .map(|row| {
+            .zip(standings)
+            .map(|(row, standing)| {
+                let mhz = |hz: Option<u64>| hz.map(mhz_string);
+                let age = |s: &SpotSource| Some((source_name(*s).into(), row.last_from(*s)?));
                 let spotter = spotter_place(&row.spot.spotter, self.countries.as_deref());
                 let log_grid = self.hunted.homes.of(&row.spot);
                 let looked_up = || row.spot.home.as_ref()?.grid.as_ref();
@@ -1303,6 +1325,12 @@ impl Bus {
                         .as_ref()
                         .map_or(String::new(), |m| m.as_adif().to_string()),
                     sources: row.sources.iter().map(|s| source_name(*s).into()).collect(),
+                    ages: row.sources.iter().filter_map(age).collect(),
+                    reporters: row.reporters(),
+                    trust: standing.trust.as_str(),
+                    maybe: standing.maybe,
+                    moved_from: mhz(standing.from_hz),
+                    moved_to: mhz(standing.to_hz),
                     reporter: row.spot.spotter.clone(),
                     comment: row.spot.comment.clone(),
                     heard_ms: row.spot.spotted_at_ms,

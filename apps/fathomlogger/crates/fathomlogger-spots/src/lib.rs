@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 
 mod hunt;
+mod trust;
 
 use fathomlogger_core::{says_qrt, Activation, Callsign, Grid, Mode, ModeFamily};
 
@@ -16,6 +17,8 @@ pub use hunt::{
     needs_for, needs_from, Feed, Homes, Hunt, HuntScope, Hunted, Need, NeedKind, OwnHunt, Part,
     PartMode, Sure, Why,
 };
+
+pub use trust::{standings, Standing, Trust};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SpotSource {
@@ -73,15 +76,60 @@ pub struct QsyRequest {
     pub call: Callsign,
 }
 
+/// The last time one station reported a row, through one source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Report {
+    pub source: SpotSource,
+    /// Its call, without what a skimmer or node adds.
+    pub by: String,
+    pub at_ms: i64,
+}
+
+/// A row keeps this many reporters, the newest.
+const MAX_REPORTS: usize = 20;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AggregatedSpot {
     pub spot: Spot,
     pub sources: BTreeSet<SpotSource>,
     pub count: u32,
+    pub reports: Vec<Report>,
+    /// When the row was first reported.
+    pub first_ms: i64,
     pub needs: Vec<Need>,
 }
 
 impl AggregatedSpot {
+    /// When this source last reported it.
+    pub fn last_from(&self, source: SpotSource) -> Option<i64> {
+        let of = self.reports.iter().filter(|r| r.source == source);
+        of.map(|r| r.at_ms).max()
+    }
+
+    /// How many stations reported it, through any source.
+    pub fn reporters(&self) -> usize {
+        let by: BTreeSet<&str> = self.reports.iter().map(|r| r.by.as_str()).collect();
+        by.len()
+    }
+
+    fn note(&mut self, report: Report) {
+        self.first_ms = self.first_ms.min(report.at_ms);
+        let same = |r: &&mut Report| r.source == report.source && r.by == report.by;
+        if let Some(old) = self.reports.iter_mut().find(same) {
+            old.at_ms = old.at_ms.max(report.at_ms);
+            return;
+        }
+        self.reports.push(report);
+        if self.reports.len() > MAX_REPORTS {
+            // The last one from each source stays, for its age.
+            let newest = |r: &Report| self.last_from(r.source) == Some(r.at_ms);
+            let spare = self.reports.iter().enumerate().filter(|(_, r)| !newest(r));
+            if let Some((i, _)) = spare.min_by_key(|(_, r)| r.at_ms) {
+                self.reports.remove(i);
+            }
+        }
+    }
+
     pub fn qsy(&self) -> QsyRequest {
         QsyRequest {
             freq_hz: self.spot.freq_hz,
@@ -117,19 +165,31 @@ impl Aggregator {
         &self.spots
     }
 
-    /// Drop rows last spotted more than the window before `now_ms`. Returns
-    /// how many went.
+    /// Drop what was last reported more than the window before `now_ms`: rows,
+    /// and in the others each source that has been silent for so long. Returns
+    /// how many rows went or lost a source.
     pub fn expire(&mut self, now_ms: i64) -> usize {
-        let before = self.spots.len();
-        self.spots
-            .retain(|row| now_ms - row.spot.spotted_at_ms <= self.window_ms);
-        before - self.spots.len()
+        let window = self.window_ms;
+        let mut changed = 0;
+        self.spots.retain_mut(|row| {
+            if now_ms - row.spot.spotted_at_ms > window {
+                changed += 1;
+                return false;
+            }
+            row.reports.retain(|r| now_ms - r.at_ms <= window);
+            let left: BTreeSet<_> = row.reports.iter().map(|r| r.source).collect();
+            changed += usize::from(left != row.sources);
+            row.sources = left;
+            true
+        });
+        changed
     }
 
     /// Keep reports from other feeds when one source is turned off.
     pub fn remove_source(&mut self, source: SpotSource) {
         self.spots.retain_mut(|row| {
             row.sources.remove(&source);
+            row.reports.retain(|r| r.source != source);
             row.spot.source != source
         });
     }
@@ -180,8 +240,14 @@ impl Aggregator {
                     || same_channel(&row.spot, &spot)
             });
         }
+        let report = Report {
+            source: spot.source,
+            by: trust::plain(&spot.spotter),
+            at_ms: spot.spotted_at_ms,
+        };
         if let Some(index) = self.find_match(&spot) {
             let row = &mut self.spots[index];
+            row.note(report);
             row.sources.insert(spot.source);
             row.count = row.count.saturating_add(1);
             if spot.spotted_at_ms >= row.spot.spotted_at_ms {
@@ -203,6 +269,8 @@ impl Aggregator {
             let needs = needs_for(&spot, hunted);
             let source = spot.source;
             self.spots.push(AggregatedSpot {
+                first_ms: report.at_ms,
+                reports: vec![report],
                 spot,
                 sources: BTreeSet::from([source]),
                 count: 1,
@@ -309,6 +377,36 @@ mod tests {
             iota: None,
             activations: Activation::in_comment("US-9998"),
         }
+    }
+
+    #[test]
+    fn each_source_has_its_own_age() {
+        let mut agg = Aggregator::new(600_000, 1_000);
+        let nothing = Hunted::default();
+        agg.ingest(spot(SpotSource::Pota, 14_044_000, 1_000), &nothing);
+        agg.ingest(spot(SpotSource::Rbn, 14_044_100, 500_000), &nothing);
+        // A late report of an old spot does not make it younger.
+        agg.ingest(spot(SpotSource::Rbn, 14_044_100, 400_000), &nothing);
+        let row = &agg.spots()[0];
+        assert_eq!(row.last_from(SpotSource::Pota), Some(1_000));
+        assert_eq!(row.last_from(SpotSource::Rbn), Some(500_000));
+        assert_eq!((row.first_ms, row.reporters()), (1_000, 1));
+        assert_eq!(agg.expire(601_000), 0);
+        assert_eq!(agg.expire(601_001), 1, "the park site is silent");
+        assert_eq!(agg.spots()[0].sources, BTreeSet::from([SpotSource::Rbn]));
+
+        // The last report of each source stays, however many others come.
+        agg.ingest(spot(SpotSource::Pota, 14_044_000, 600_000), &nothing);
+        for n in 0..60 {
+            let one = Spot {
+                spotter: format!("W1AMX{n}-#"),
+                ..spot(SpotSource::Rbn, 14_044_000, 610_000 + n)
+            };
+            agg.ingest(one, &nothing);
+        }
+        let row = &agg.spots()[0];
+        assert_eq!(row.reports.len(), MAX_REPORTS);
+        assert_eq!(row.last_from(SpotSource::Pota), Some(600_000));
     }
 
     #[test]

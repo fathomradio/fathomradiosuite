@@ -4,7 +4,7 @@
 
 import { BANDS } from "./bandmap.ts"
 import { daysSince } from "./lists.ts"
-import { modeGroup, type SpotRow } from "./bus.ts"
+import { modeGroup, TRUST, type SpotRow } from "./bus.ts"
 
 export const HUNT_SCOPES = [
   ["log", "The whole log"],
@@ -117,6 +117,18 @@ export type Scope = { band: string; feed: Feed; modes: RuleMode[] }
 export type OwnRules = Scope & { rules: RuleSet }
 
 /** The usual rules, and the ones some spots have instead. */
+/** How well a spot is supported. */
+export const BACKED = [
+  ["", "any"],
+  ["single", "no likely wrong calls"],
+  ["likely", "two or more"],
+  ["sure", "three or more"],
+] as const
+export type Backed = (typeof BACKED)[number][0]
+
+/** Whether it has the support asked for. A spot from an app that does not say has it. */
+export const backed = (least: Backed, s: Pick<SpotRow, "trust">): boolean => !least || !s.trust || TRUST.indexOf(s.trust) >= TRUST.indexOf(least)
+
 export type Rules = RuleSet & { own: OwnRules[] }
 
 export type RuleSet = {
@@ -133,6 +145,8 @@ export type RuleSet = {
   hideOwn: boolean
   hideBeacons: boolean
   hideContest: boolean
+  /** The least support a spot needs to be shown. */
+  trust: Backed
   /** How long a spot stays after it was last heard. */
   minutes: number
   /** For decoded stations only, as other spots have no such readings. Null is no limit. */
@@ -155,6 +169,7 @@ export const NO_RULES: Rules = {
   hideOwn: false,
   hideBeacons: false,
   hideContest: false,
+  trust: "",
   minutes: 30,
   minDb: null,
   maxDt: 0,
@@ -204,6 +219,7 @@ function readSet(saved: Partial<RuleSet> | null): RuleSet {
     hideOwn: saved?.hideOwn === true,
     hideBeacons: saved?.hideBeacons === true,
     hideContest: saved?.hideContest === true,
+    trust: has(BACKED, saved?.trust) ? saved.trust : "",
     minutes: SPOT_MINUTES.find((m) => m === saved?.minutes) ?? NO_RULES.minutes,
     minDb: typeof saved?.minDb === "number" && saved.minDb >= -40 && saved.minDb <= 40 ? Math.round(saved.minDb) : null,
     maxDt: MAX_DT.find((m) => m === saved?.maxDt) ?? 0,
@@ -233,6 +249,18 @@ export const scopeName = (s: Scope) =>
 /** Which set of `rules.own` a spot follows, or -1 for the usual rules. The first that covers it. */
 export const ownFor = (rules: Rules, s: Pick<SpotRow, "band" | "mode" | "sources">): number =>
   rules.own.findIndex((o) => (!o.band || o.band === s.band) && (!o.feed || s.sources.includes(o.feed)) && (o.modes.length === 0 || o.modes.some((m) => m === modeGroup(s.mode))))
+
+/**
+ * The spot with the sources that still count, or null. Each one stays for the
+ * minutes that the rules give its feed, from its own last report.
+ */
+export function living(all: Rules, s: SpotRow, now: number): SpotRow | null {
+  const sources = s.sources.filter((source) => {
+    const { minutes } = all.own[ownFor(all, { ...s, sources: [source] })]?.rules ?? all
+    return (s.ages?.[source] ?? s.heardMs) >= now - minutes * 60_000
+  })
+  return sources.length === 0 ? null : sources.length === s.sources.length ? s : { ...s, sources }
+}
 
 export type OwnHunt = { band: string | null; feed: string | null; modes: string[]; hunt: Hunt }
 
@@ -386,16 +414,17 @@ export function applyRules(
 ): { rows: RosterRow[]; hidden: number } {
   const rows: RosterRow[] = []
   let recent = 0
-  for (const s of spots) {
+  for (const spot of spots) {
+    const s = living(all, spot, now)
+    if (!s) continue
     const rules = all.own[ownFor(all, s)]?.rules ?? all
-    if (s.heardMs < now - rules.minutes * 60_000) continue
     recent += 1
     const watched = rules.watch.filter((w) => watchMatches(w, s, today)).map(watchLabel)
     const matching = rules.ignore.filter((i) => ignoreMatches(i, s))
     const mine = ownCall(s.call, own)
     const heardMe = heardOwn.has(heardKey(s.call, s.band))
     const hide = matching.some((i) => i.field === "call") || (rules.hideOwn && mine)
-      || ((matching.length > 0 || (rules.hideBeacons && isBeacon(s)) || (rules.hideContest && isContest(s.comment)) || !inLimits(rules, s) || !passes(rules, s, ownEntity, heardMe, now)) && watched.length === 0)
+      || ((matching.length > 0 || (rules.hideBeacons && isBeacon(s)) || (rules.hideContest && isContest(s.comment)) || !backed(rules.trust, s) || !inLimits(rules, s) || !passes(rules, s, ownEntity, heardMe, now)) && watched.length === 0)
     if (!hide || same(s.call, working) || s.exchange) rows.push({ ...s, needs: [...s.needs, ...(rules.hunt.kinds.includes("goals") ? goals(s, rules.hunt.confirmed) : []).map((g) => `for ${g}`)], watched, ...(mine && { mine }), ...(heardMe && { heardMe }) })
   }
   return { rows, hidden: recent - rows.length }

@@ -926,6 +926,26 @@ enter the address its site gives. Nothing but your call is ever sent there. Skim
 many stations a second, so the list keeps the newest 200 that only they report, and heard
 stations does not store them. Rules, filters and alerts can treat **RBN** as a feed of its own.
 
+A row that several sources report shows how long ago each last did. A source leaves the row
+when the minutes that the rules give its feed are over.
+
+The column **Reports** says how sure a spot is and how many stations report it:
+
+| Word | Meaning |
+|---|---|
+| doubtful | a call one character away on the same frequency, within 10 minutes, has more support |
+| single | one station reports it |
+| likely | two do |
+| sure | three or more do |
+
+Your own receiver counts as two stations, and a call from your log as one more. A doubtful
+call shows **maybe** and the better one, and the right-click menu can draft that instead. A
+call in your log is never called doubtful, and digital modes are left out, since many
+stations share a frequency there. **Rules** can hide what has too little support.
+
+A CW or phone station that is reported on a new frequency, and no longer on the old one,
+shows **was** with the old frequency. Its old row shows **now** with the new one.
+
 Filter reports by band and mode, or clear the list. To report a station, enter
 its call and frequency on the entry line and choose **Post spot…**. Review the
 destination, call and frequency, optionally add a public comment, then choose

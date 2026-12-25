@@ -5,7 +5,7 @@ import { parseLocator, path, type LatLon } from "@fathom/map/geo"
 
 import { turnOf } from "./decodes.ts"
 import { placeGrid } from "./activations.ts"
-import type { SpotRow } from "./bus.ts"
+import { TRUST, type SpotRow } from "./bus.ts"
 import { callsCq, type Feed, type RosterRow } from "./rules.ts"
 
 export const COLUMNS = [
@@ -36,6 +36,7 @@ export const COLUMNS = [
   ["age", "Age"],
   ["gave", "Gave you"],
   ["program", "Decoder"],
+  ["trust", "Reports"],
 ] as const
 export type Column = (typeof COLUMNS)[number][0]
 export type SortBy = Column | "call"
@@ -173,6 +174,8 @@ function weight(s: RosterRow, by: SortBy, home: LatLon | null): number | string 
     case "age": return -s.heardMs
     case "gave": return s.gave ? Number(s.gave.db) : null
     case "program": return s.decode?.program ?? null
+    // The surest first, and of those the one with the most reporters.
+    case "trust": return s.trust ? -(TRUST.indexOf(s.trust) * 100 + (s.reporters ?? 0)) : null
   }
 }
 

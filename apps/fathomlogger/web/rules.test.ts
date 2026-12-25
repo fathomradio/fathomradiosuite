@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { SpotRow } from "./bus.ts"
-import { audioRange, addIgnore, heardBy, applyRules, callsCq, ignoreChoices, NO_RULES, ownFor, ownHunts, readRules, saveRules, watchMatches, watchProblem, type Rules, type Watch } from "./rules.ts"
+import { audioRange, addIgnore, heardBy, applyRules, callsCq, ignoreChoices, NO_RULES, ownFor, ownHunts, readRules, saveRules, watchMatches, watchProblem, type Rules, type Watch, living } from "./rules.ts"
 
 const spot = (over: Partial<SpotRow> = {}): SpotRow => ({
   call: "K1ABC", freqHz: 14_025_000, mhz: "14.025", band: "20M", mode: "CW", sources: ["cluster"], reporter: "W1AMXY-#",
@@ -59,11 +59,11 @@ test("each match is explained by the watch's name", () => {
 test("rules survive a restart, and a damaged one is left out alone", () => {
   let saved = ""
   const store = { getItem: () => saved, setItem: (_: string, value: string) => { saved = value } }
-  const rules: Rules = { hunt: { scope: "band", confirmed: true, kinds: ["pota"] }, only: ["cq"], lotwDays: 90, closing: true, from: "other", watch: [watch({ until: TODAY })], ignore: [{ field: "zone", text: "5" }], hideOwn: true, hideBeacons: true, hideContest: true, minutes: 5, minDb: -20, maxDt: 1, audio: [300, 2700], own: [] }
+  const rules: Rules = { hunt: { scope: "band", confirmed: true, kinds: ["pota"] }, only: ["cq"], lotwDays: 90, closing: true, from: "other", watch: [watch({ until: TODAY })], ignore: [{ field: "zone", text: "5" }], hideOwn: true, hideBeacons: true, hideContest: true, trust: "likely", minutes: 5, minDb: -20, maxDt: 1, audio: [300, 2700], own: [] }
   saveRules(store, rules)
   assert.deepEqual(readRules(store), rules)
   saved = JSON.stringify({ hunt: { scope: "moon", kinds: ["dxcc", "x"] }, only: ["cq", "moon"], from: "moon", watch: [watch({ how: "pattern", text: "(" }), null, watch({})], ignore: [{ field: "size", text: "1" }, 7], minutes: 7 })
-  assert.deepEqual(readRules(store), { hunt: { scope: "log", confirmed: false, kinds: ["dxcc"] }, only: ["cq"], lotwDays: 0, closing: false, from: "", watch: [watch({})], ignore: [], hideOwn: false, hideBeacons: false, hideContest: false, minutes: 30, minDb: null, maxDt: 0, audio: null, own: [] })
+  assert.deepEqual(readRules(store), { hunt: { scope: "log", confirmed: false, kinds: ["dxcc"] }, only: ["cq"], lotwDays: 0, closing: false, from: "", watch: [watch({})], ignore: [], hideOwn: false, hideBeacons: false, hideContest: false, trust: "", minutes: 30, minDb: null, maxDt: 0, audio: null, own: [] })
   saved = "not json"
   assert.deepEqual(readRules(store), NO_RULES)
 })
@@ -187,4 +187,26 @@ test("limits hold for decodes, and an exchange is never hidden", () => {
   assert.equal(left({ minDb: 0 }, [heard("K1ABC", -5, 0, 1000, { exchange: "calling you" })]), "K1ABC")
   assert.equal(watchMatches({ name: "", field: "to", how: "is", text: "n0call", until: "", on: true }, { ...spots[0], decode: { ...spots[0].decode!, to: "N0CALL" } }, TODAY), true)
   assert.deepEqual([audioRange([200, 2700]), audioRange([2700, 200]), audioRange([0, 9000]), audioRange("x")], [[200, 2700], null, null, null])
+})
+
+test("a spot needs the support asked for, unless it is watched", () => {
+  const rows = [spot({ call: "K1ABD", trust: "doubtful" }), spot({ call: "W1AMXT", trust: "single" }), spot({ call: "K1AMXT", trust: "sure" }), spot({ call: "K1AMXR" })]
+  const calls = (over: Partial<Rules>) => applyRules({ ...NO_RULES, ...over }, rows, "", TODAY).rows.map((r) => r.call).join(" ")
+  assert.equal(calls({}), "K1ABD W1AMXT K1AMXT K1AMXR")
+  assert.equal(calls({ trust: "single" }), "W1AMXT K1AMXT K1AMXR")
+  assert.equal(calls({ trust: "likely" }), "K1AMXT K1AMXR")
+  assert.equal(calls({ trust: "sure", watch: [watch({ text: "K1ABD" })] }), "K1ABD K1AMXT K1AMXR")
+})
+
+test("each source of a spot stays for the minutes of its own feed", () => {
+  const min = 60_000
+  const both = spot({ sources: ["cluster", "pota"], ages: { cluster: 0, pota: 10 * min }, heardMs: 10 * min })
+  const rules: Rules = { ...NO_RULES, minutes: 5, own: [{ band: "", feed: "cluster", modes: [], rules: { ...NO_RULES, minutes: 15 } }] }
+  const at = (minutes: number) => living(rules, both, minutes * min)?.sources
+  assert.deepEqual(at(12), ["cluster", "pota"])
+  assert.deepEqual(at(15), ["cluster", "pota"])
+  assert.equal(at(16), undefined)
+  // With the longer time for the park site, the cluster goes first.
+  const other: Rules = { ...rules, minutes: 30, own: [{ ...rules.own[0], rules: { ...NO_RULES, minutes: 5 } }] }
+  assert.deepEqual(living(other, both, 6 * min)?.sources, ["pota"])
 })

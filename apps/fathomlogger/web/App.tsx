@@ -1358,6 +1358,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     switch (action.kind) {
       case "draft": draftSpot(spot); return
+      case "correct": draftSpot({ ...spot, call: action.call, maybe: null, comment: "" }); return
       case "tune": qsyTo(spot, true).catch((e) => setStatus(String(e))); return
       case "lookup": setAbout(action.call); return
       case "fill": fillAt(spot, action.program); return

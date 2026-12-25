@@ -115,8 +115,8 @@ function previewSpots(at: number): SpotRow[] {
   }
   return [
     { ...spot("K1ABC", 14_025_000, "20M", "CW", 20, "CQ POTA US-9998"), needs: ["new park"], activations: [{ program: "POTA", reference: "US-9998", name: "Example Ridge", status: "new" }] },
-    { ...spot("W1AMXY", 7_030_500, "40M", "CW", 75, "CQ"), grid: "FN31", homeState: "CT", counties: ["CT,Hartford"], needs: ["new grid", "new county, at home"] },
-    { ...spot("K1AMXT", 14_060_000, "20M", "CW", 140, "CQ EU QRP"), homeState: "MA", counties: ["MA,Hampden", "MA,Hampshire"], needs: ["new county, perhaps"] },
+    { ...spot("W1AMXY", 7_030_500, "40M", "CW", 75, "CQ"), sources: ["suite", "cluster", "rbn"], ages: { suite: at - 75_000, cluster: at - 400_000, rbn: at - 90_000 }, trust: "sure", reporters: 4, movedFrom: "7.0195", grid: "FN31", homeState: "CT", counties: ["CT,Hartford"], needs: ["new grid", "new county, at home"] },
+    { ...spot("K1AMXT", 14_060_000, "20M", "CW", 140, "CQ EU QRP"), trust: "doubtful", reporters: 1, maybe: "K1AMXR", homeState: "MA", counties: ["MA,Hampden", "MA,Hampshire"], needs: ["new county, perhaps"] },
     decoded("K1ABD", 1_200, -11, "N0CALL K1ABD -07", "N0CALL", 12),
     decoded("K1AMXY", 640, -4, "W1AMXT K1AMXY IO83", "W1AMXT", 12, "IO83"),
     decoded("W1AMXT", 2_310, -19, "CQ W1AMXT FN32", "", 12),

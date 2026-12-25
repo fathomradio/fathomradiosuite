@@ -44,6 +44,10 @@ export type Decoder = {
   periodS: number
 }
 
+/** The least sure first. */
+export const TRUST = ["doubtful", "single", "likely", "sure"] as const
+export type Trust = (typeof TRUST)[number]
+
 export type SpotRow = {
   /** The last message a decoder program read from it. */
   decode?: Decode
@@ -64,6 +68,16 @@ export type SpotRow = {
   band: string | null
   mode: string
   sources: string[]
+  /** When each source last reported it. */
+  ages?: Record<string, number>
+  /** How many stations reported it, and how sure that makes it. */
+  reporters?: number
+  trust?: Trust
+  /** A better reported call on the frequency that this may be a wrong copy of. */
+  maybe?: string | null
+  /** Where it was before on this band and mode, or where it went, in MHz. */
+  movedFrom?: string | null
+  movedTo?: string | null
   reporter: string
   comment: string
   heardMs: number

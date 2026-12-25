@@ -2,7 +2,7 @@ import { Button, cn } from "@fathom/ui"
 import { useState } from "react"
 
 import type { SpotRow } from "./bus.ts"
-import { addIgnore, audioRange, MAX_DT, FROM, HUNT_KINDS, HUNT_SCOPES, IGNORE_FIELDS, ignoreChoices, LOTW_DAYS, NEW_WATCH, ONLY, SPOT_MINUTES, WATCH_FIELDS, WATCH_HOW, watchLabel, watchProblem, type Ignore, type RuleSet, type Watch } from "./rules.ts"
+import { addIgnore, audioRange, BACKED, MAX_DT, FROM, HUNT_KINDS, HUNT_SCOPES, IGNORE_FIELDS, ignoreChoices, LOTW_DAYS, NEW_WATCH, ONLY, SPOT_MINUTES, WATCH_FIELDS, WATCH_HOW, watchLabel, watchProblem, type Ignore, type RuleSet, type Watch } from "./rules.ts"
 
 const nameOf = (list: readonly (readonly [string, string])[], value: string) => list.find(([v]) => v === value)?.[1] ?? value
 
@@ -77,6 +77,7 @@ export function RulesPanel({ rules, spot, field, onChange }: {
           <label className="flex items-center gap-1"><input type="checkbox" checked={rules.hideOwn} onChange={(e) => onChange({ ...rules, hideOwn: e.target.checked })} /> Hide spots of my call</label>
           <label className="flex items-center gap-1"><input type="checkbox" checked={rules.hideBeacons} onChange={(e) => onChange({ ...rules, hideBeacons: e.target.checked })} /> Hide beacons</label>
           <label className="flex items-center gap-1"><input type="checkbox" checked={rules.hideContest} onChange={(e) => onChange({ ...rules, hideContest: e.target.checked })} /> Hide contest stations</label>
+          <label>Reported by <select className={field} title="Your own receiver counts as two stations, and a call from your log as one more" value={rules.trust} onChange={(e) => onChange({ ...rules, trust: e.target.value as RuleSet["trust"] })}>{options(BACKED)}</select></label>
           <label>From <select className={field} value={rules.from} onChange={(e) => onChange({ ...rules, from: e.target.value as RuleSet["from"] })}>{options(FROM)}</select></label>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">

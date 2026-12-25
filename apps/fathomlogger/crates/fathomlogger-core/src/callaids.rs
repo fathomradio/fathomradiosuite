@@ -97,7 +97,7 @@ impl CheckPartial {
 }
 
 /// Exactly one character changed, added or dropped.
-fn one_apart(a: &str, b: &str) -> bool {
+pub fn one_apart(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
     match long.len() - short.len() {

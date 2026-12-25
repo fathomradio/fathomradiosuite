@@ -84,6 +84,7 @@ export function onRadio(spot: Pick<SpotRow, "freqHz" | "mode" | "decode">, rig: 
 export type SpotAction = { label: string } & (
   | { kind: "draft" | "tune" | "map" }
   | { kind: "lookup"; call: string }
+  | { kind: "correct"; call: string }
   | { kind: "fill"; program: string }
   | { kind: "copy"; text: string }
   | { kind: "log"; query: string }
@@ -142,6 +143,7 @@ export function spotActions(s: RosterRow, cell: SortBy, home: LatLon | null, dec
   ]
   return [
     { kind: "draft", label: "Draft for logging and messages" },
+    ...(s.maybe ? [{ kind: "correct", call: s.maybe, label: `Draft as ${s.maybe}` } as const] : []),
     { kind: "tune", label: `Tune to ${s.mhz}` },
     ...decoders.map((program): SpotAction => ({ kind: "fill", program, label: `Fill in at ${program}` })),
     ...others.map(({ id, name }): SpotAction => ({ kind: "pass", to: id, name, label: `Pass to ${name}` })),

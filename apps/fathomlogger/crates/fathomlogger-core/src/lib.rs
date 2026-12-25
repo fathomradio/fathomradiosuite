@@ -49,7 +49,7 @@ pub use activity::{Activity, PotaActivity, PotaRole, SotaActivity, SotaRole};
 pub use adif_field::{app_field, AdifField, UserDef};
 pub use band::Band;
 pub use bulk::{find_duplicates, BulkFix};
-pub use callaids::{CallHistory, CheckPartial, HistoryHint};
+pub use callaids::{one_apart, CallHistory, CheckPartial, HistoryHint};
 pub use callsign::Callsign;
 pub use chaser::{chaser_csv, summit_chases, SummitChase};
 pub use confirm::{next_load, Confirmation, Matcher, PlaceFrom, PLACE_FIELDS};
