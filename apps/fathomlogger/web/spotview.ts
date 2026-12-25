@@ -32,8 +32,10 @@ export type SpotView = {
   clearOnBand: boolean
   /** Hold the list still while the pointer is on it. */
   hold: boolean
+  /** What the own receiver hears comes before the rest. */
+  heardFirst: boolean
 }
-export const USUAL_VIEW: SpotView = { look: "list", controls: true, onTop: false, perBand: false, bars: false, around: false, entity: "name", clearOnBand: false, hold: false }
+export const USUAL_VIEW: SpotView = { look: "list", controls: true, onTop: false, perBand: false, bars: false, around: false, entity: "name", clearOnBand: false, hold: false, heardFirst: false }
 
 const KEY = "fathomlogger.spots.look"
 /** Where the choice between list and band map was kept before. */
@@ -53,6 +55,7 @@ export function readView(store: Pick<Storage, "getItem">): SpotView {
       around: saved.around === true,
       clearOnBand: saved.clearOnBand === true,
       hold: saved.hold === true,
+      heardFirst: saved.heardFirst === true,
       entity: TILE_ENTITY.find(([e]) => e === saved.entity)?.[0] ?? "name",
     }
   } catch {

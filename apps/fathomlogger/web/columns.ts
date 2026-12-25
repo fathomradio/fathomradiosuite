@@ -37,6 +37,9 @@ export const COLUMNS = [
   ["gave", "Gave you"],
   ["program", "Decoder"],
   ["trust", "Reports"],
+  ["rank", "Rank"],
+  ["chance", "Chance"],
+  ["callers", "Callers"],
 ] as const
 export type Column = (typeof COLUMNS)[number][0]
 export type SortBy = Column | "call"
@@ -175,6 +178,10 @@ function weight(s: RosterRow, by: SortBy, home: LatLon | null): number | string 
     case "gave": return s.gave ? Number(s.gave.db) : null
     case "program": return s.decode?.program ?? null
     // The surest first, and of those the one with the most reporters.
+    // The best first.
+    case "rank": return s.judged?.rank ? -s.judged.rank : null
+    case "chance": return s.judged ? ["good", "fair", "unknown", "poor"].indexOf(s.judged.chance) : null
+    case "callers": return s.judged?.callers ?? null
     case "trust": return s.trust ? -(TRUST.indexOf(s.trust) * 100 + (s.reporters ?? 0)) : null
   }
 }

@@ -148,7 +148,7 @@ export type Alert = {
 }
 
 /** `new grid` was never worked anywhere. `new grid on 20M` and `unconfirmed grid` were. */
-const everNew = (need: string) => need.startsWith("new ") && !need.includes(" on ") && !need.endsWith(", perhaps")
+export const everNew = (need: string) => need.startsWith("new ") && !need.includes(" on ") && !need.endsWith(", perhaps")
 
 /** The most important reason to alert for a spot, or null. */
 export function alertFor(s: RosterRow, kinds: AlertKind[]): Alert | null {

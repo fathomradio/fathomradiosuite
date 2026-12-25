@@ -16,6 +16,7 @@ import { ContactClips, SenderBar, useVoice, VoiceBar, VoicePanel } from "./Voice
 import { HintList } from "./Hints.tsx"
 import { follow as followBands, hintsFor, newTrack, readMuted, saveMuted } from "./hints.ts"
 import { type Clip, clipLine, clipsOf, recordingFor, secondsSince } from "./voice.ts"
+import { heardFirst, judged, nextBest, nextText, passKey, type OwnPlace } from "./rank.ts"
 import { SpotMenu } from "./SpotMenu.tsx"
 import { SpotTiles } from "./SpotTiles.tsx"
 import { choiceOf, LOOKS, onRadio, readView, saveView, spotActions, TILE_ENTITY, withChoice, type Choice, type Choices, type SpotAction, type SpotView, type TileEntity } from "./spotview.ts"
@@ -348,13 +349,18 @@ export function App({ backend }: { backend: Backend }) {
   // Old spots go even when no new one arrives.
   const minuteNow = clock.slice(0, 5)
   const [ownEntity, setOwnEntity] = useState("")
+  const [ownPlace, setOwnPlace] = useState<OwnPlace>(null)
   const ownCall = info?.profile?.call ?? ""
   // Spots get their entity once there is a country file.
   const placed = bus.spots.some((s) => s.entity)
   useEffect(() => {
     if (!ownCall || !placed) return setOwnEntity("")
     let live = true
-    backend.callAids(ownCall).then((aids) => live && setOwnEntity(aids.country?.entity ?? ""), (e) => live && setStatus(String(e)))
+    backend.callAids(ownCall).then((aids) => {
+      if (!live) return
+      setOwnEntity(aids.country?.entity ?? "")
+      setOwnPlace(aids.country)
+    }, (e) => live && setStatus(String(e)))
     return () => { live = false }
   }, [backend, ownCall, placed])
   const [goals, setGoals] = useState(() => readGoals(localStorage))
@@ -451,8 +457,12 @@ export function App({ backend }: { backend: Backend }) {
   for (const s of bus.spots) places.current.set(s.call, { entity: s.entity ?? null, zone: s.cqZone ?? null, known: s.known === true, dupe: s.dupe })
   const heardOwn = useMemo(() => heardBy(ownCall, reportedMe, bus.spots, Date.now()), [ownCall, reportedMe, bus.spots, minuteNow])
   const roster = useMemo(
-    () => applyRules(rules, listed, line.call, today(), ownCall, Date.now(), ownEntity, (s, confirmed) => goalsFor(s, tracked, confirmed), heardOwn),
-    [rules, listed, line.call, ownCall, ownEntity, minuteNow, tracked, heardOwn],
+    () => {
+      const now = Date.now()
+      const { rows, hidden } = applyRules(rules, listed, line.call, today(), ownCall, now, ownEntity, (s, confirmed) => goalsFor(s, tracked, confirmed), heardOwn)
+      return { rows: judged(rows, listed, ownPlace, ownCall, now), hidden }
+    },
+    [rules, listed, line.call, ownCall, ownEntity, ownPlace, minuteNow, tracked, heardOwn],
   )
   const [alerts, setAlerts] = useState(() => readAlerts(localStorage))
   const changeAlerts = (next: typeof alerts) => {
@@ -522,8 +532,8 @@ export function App({ backend }: { backend: Backend }) {
   const spots = useMemo(() => {
     const shown = listedNow.rows.filter(s => (!spotFeed || s.sources.includes(spotFeed)) && (!spotBand || s.band === spotBand) && (!spotMode || s.mode === spotMode || modeGroup(s.mode) === spotMode) && shows(spotShow, s))
     // Stepping through spots follows the order on the screen.
-    return bandMap && !mapOpen ? onBand(shown, mapBand) : inOrder(shown, layout.sort, home)
-  }, [listedNow, spotFeed, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand, layout.sort, home])
+    return bandMap && !mapOpen ? onBand(shown, mapBand) : view.heardFirst ? heardFirst(inOrder(shown, layout.sort, home), Date.now()) : inOrder(shown, layout.sort, home)
+  }, [listedNow, spotFeed, spotBand, spotMode, spotShow, bandMap, mapOpen, mapBand, layout.sort, home, view.heardFirst])
   // All bands with the other filters, whichever band is shown.
   const fitsMode = useCallback((mode: string) => !spotMode || mode === spotMode || modeGroup(mode) === spotMode, [spotMode])
   const barsShown = view.bars || (space.on && space.panels.some((panel) => panel.id === "bands" && panel.shown))
@@ -544,6 +554,9 @@ export function App({ backend }: { backend: Backend }) {
     bands.current = followBands(bands.current, roster.rows, dialBand, now)
     return hintsFor(roster.rows, bands.current, home, mutedHints, now, units)
   }, [roster, dialBand, home, mutedHints, units])
+  /** Stations passed over for a while, by call and band. */
+  const [passed, setPassed] = useState<ReadonlyMap<string, number>>(new Map())
+  const best = useMemo(() => nextBest(spots, passed, Date.now(), line.call.trim().toUpperCase()), [spots, passed, line.call, minuteNow])
   const markOf = useCallback((s: RosterRow) => markFor(s, alerts), [alerts])
   const spotSel = spots.findIndex(s => spotKey(s) === selectedSpot)
   // Selects the station in the list or on the map. It never tunes or drafts.
@@ -2021,6 +2034,7 @@ export function App({ backend }: { backend: Backend }) {
                 <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={view.onTop} onChange={(e) => setView({ onTop: e.target.checked })} />Keep on top</label>
                 <label className="flex items-center gap-1 text-xs text-muted" title="How many stations are on each band"><input type="checkbox" checked={view.bars} onChange={(e) => setView({ bars: e.target.checked })} />Band activity</label>
                 <label className="flex items-center gap-1 text-xs text-muted"><input type="checkbox" checked={view.clearOnBand} onChange={(e) => setView({ clearOnBand: e.target.checked })} />Clear on a new band</label>
+                <label className="flex items-center gap-1 text-xs text-muted" title="What the suite's apps heard in the last 15 minutes comes before the rest"><input type="checkbox" checked={view.heardFirst} onChange={(e) => setView({ heardFirst: e.target.checked })} />Heard here first</label>
                 <label className="flex items-center gap-1 text-xs text-muted" title="New spots and those that end wait until the pointer leaves"><input type="checkbox" checked={view.hold} onChange={(e) => setView({ hold: e.target.checked })} />Hold still under the pointer</label>
                 <Button variant="ghost" size="sm" onClick={() => backend.clearSpots()}>Clear</Button>
                 {bus.parksOn && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("parks")}>Parks…</Button>}
@@ -2040,6 +2054,13 @@ export function App({ backend }: { backend: Backend }) {
                   }}>Post spot…</Button>
               </div>}
               {goes && <p aria-label="Where the spot goes" className="border-b border-line px-2 py-1 text-xs text-muted">{goes}</p>}
+              {best && (
+                <div role="group" aria-label="Next station" className="flex flex-wrap items-center gap-1 border-b border-line px-2 py-1 text-xs">
+                  <span className="mr-auto" title="An estimate from the spots shown">Next: {nextText(best)}</span>
+                  <Button size="sm" variant="ghost" onClick={() => selectSpot(spotKey(best))}>Select</Button>
+                  <Button size="sm" variant="ghost" title="Leaves it out for 10 minutes" onClick={() => setPassed(new Map(passed).set(passKey(best), Date.now()))}>Pass over</Button>
+                </div>
+              )}
               <HintList hints={hints} muted={mutedHints} onShow={(key) => {
                 const at = spots.findIndex((s) => spotKey(s) === key)
                 if (at < 0) setStatus("The filters hide that spot")

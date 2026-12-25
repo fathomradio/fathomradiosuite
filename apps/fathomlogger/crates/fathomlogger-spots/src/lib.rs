@@ -82,6 +82,7 @@ pub struct Report {
     pub source: SpotSource,
     /// Its call, without what a skimmer or node adds.
     pub by: String,
+    pub skimmer: bool,
     pub at_ms: i64,
 }
 
@@ -110,6 +111,17 @@ impl AggregatedSpot {
     pub fn reporters(&self) -> usize {
         let by: BTreeSet<&str> = self.reports.iter().map(|r| r.by.as_str()).collect();
         by.len()
+    }
+
+    /// Cluster spotters who reported it since then. A spot signed as a skimmer
+    /// does is left out.
+    pub fn people(&self, since_ms: i64) -> usize {
+        let of = |r: &&Report| r.source == SpotSource::TelnetDxCluster && r.at_ms >= since_ms;
+        self.reports
+            .iter()
+            .filter(of)
+            .filter(|r| !r.skimmer)
+            .count()
     }
 
     fn note(&mut self, report: Report) {
@@ -243,6 +255,7 @@ impl Aggregator {
         let report = Report {
             source: spot.source,
             by: trust::plain(&spot.spotter),
+            skimmer: spot.spotter.ends_with("-#"),
             at_ms: spot.spotted_at_ms,
         };
         if let Some(index) = self.find_match(&spot) {
@@ -404,6 +417,16 @@ mod tests {
             };
             agg.ingest(one, &nothing);
         }
+        assert_eq!(agg.spots()[0].people(0), 0, "none of them is a person");
+        for (by, at) in [("K1ABD", 611_000), ("K1AMXT-#", 612_000)] {
+            let one = Spot {
+                spotter: by.into(),
+                ..spot(SpotSource::TelnetDxCluster, 14_044_000, at)
+            };
+            agg.ingest(one, &nothing);
+        }
+        assert_eq!(agg.spots()[0].people(611_000), 1);
+        assert_eq!(agg.spots()[0].people(611_001), 0);
         let row = &agg.spots()[0];
         assert_eq!(row.reports.len(), MAX_REPORTS);
         assert_eq!(row.last_from(SpotSource::Pota), Some(600_000));

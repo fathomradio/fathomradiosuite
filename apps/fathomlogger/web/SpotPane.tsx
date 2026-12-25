@@ -99,6 +99,9 @@ function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRo
     case "age": return <Age at={s.heardMs} />
     case "gave": return s.gave && <span title="The last report it sent you"><span className="font-mono">{s.gave.db}</span> <span className="text-xs text-muted"><Age at={s.gave.atMs} /> ago</span></span>
     case "program": return s.decode?.program
+    case "rank": return s.judged && s.judged.rank > 0 && <span className="tabular-nums" title={s.judged.reasons.join("; ")}>{s.judged.rank}</span>
+    case "chance": return s.judged && s.judged.chance !== "unknown" && <span className="text-xs" title={s.judged.reasons.join("; ")}>{s.judged.chance}</span>
+    case "callers": return s.judged && (s.judged.callers !== null ? <span className="tabular-nums" title="Stations read calling it in the last 2 minutes">{s.judged.callers}</span> : s.judged.busy && <span className="text-xs text-muted" title="By its comment or its many spotters">may be busy</span>)
     case "trust": return s.trust && <span className="whitespace-nowrap text-xs" title={`Reported by ${s.reporters} ${s.reporters === 1 ? "station" : "stations"}`}>{s.trust} <span className="text-muted">{s.reporters}</span></span>
   }
 }

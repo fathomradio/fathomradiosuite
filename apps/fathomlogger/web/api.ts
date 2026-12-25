@@ -666,12 +666,12 @@ export function profileFields(p: Profile | null): ProfileEdit {
   }
 }
 
-/** A contact, something an app reported, or with neither a station that was only heard. */
 /** One station on one frequency, as someone heard it. */
 export type Stay = { call: string; mhz: string; band: string | null; mode: string; source: string; reporter: string; firstMs: number; lastMs: number }
 /** `cut` when the day had more than can be shown. */
 export type HeardDay = { stays: Stay[]; cut: boolean }
 
+/** A contact, something an app reported, or with neither a station that was only heard. */
 export type ActivityRow = {
   contact: number | null
   /** What an app reported, such as `transfer`. */

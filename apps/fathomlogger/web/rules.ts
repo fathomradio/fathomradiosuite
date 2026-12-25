@@ -4,6 +4,7 @@
 
 import { BANDS } from "./bandmap.ts"
 import { daysSince } from "./lists.ts"
+import type { Judged } from "./rank.ts"
 import { modeGroup, TRUST, type SpotRow } from "./bus.ts"
 
 export const HUNT_SCOPES = [
@@ -385,7 +386,7 @@ export function watchLabel(w: Watch): string {
 }
 
 /** `mine` is a spot of the operator's own call. `heardMe` is a station that reported hearing it. */
-export type RosterRow = SpotRow & { watched: string[]; mine?: boolean; heardMe?: boolean }
+export type RosterRow = SpotRow & { watched: string[]; mine?: boolean; heardMe?: boolean; /** From `rank.ts`. */ judged?: Judged }
 
 const heardKey = (call: string, band: string | null) => `${plainSpotter(call).toUpperCase()} ${(band ?? "").toUpperCase()}`
 

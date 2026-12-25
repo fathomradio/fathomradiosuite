@@ -73,6 +73,8 @@ export type SpotRow = {
   /** How many stations reported it, and how sure that makes it. */
   reporters?: number
   trust?: Trust
+  /** Cluster spotters of the last 10 minutes. Skimmers are not people. */
+  people?: number
   /** A better reported call on the frequency that this may be a wrong copy of. */
   maybe?: string | null
   /** Where it was before on this band and mode, or where it went, in MHz. */

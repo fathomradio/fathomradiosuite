@@ -81,6 +81,8 @@ const HELD_TICK: Duration = Duration::from_millis(20);
 pub const SPOT_WINDOW_MS: i64 = 60 * 60_000;
 /// Two spots of one call this close together are one row.
 const SPOT_TOLERANCE_HZ: u64 = 1_000;
+/// Spotters this recent may be calling too.
+const PEOPLE_MS: i64 = 10 * 60_000;
 /// Rows shown, newest first.
 const MAX_SPOTS: usize = 400;
 /// Of them, stations that only a skimmer feed reports.
@@ -245,6 +247,8 @@ pub struct SpotRow {
     pub ages: BTreeMap<String, i64>,
     /// How many stations reported it.
     pub reporters: usize,
+    /// Cluster spotters of the last 10 minutes.
+    pub people: usize,
     /// `doubtful`, `single`, `likely` or `sure`, by who reports it.
     pub trust: &'static str,
     /// A better reported call on the frequency that this may be a wrong copy of.
@@ -1041,6 +1045,7 @@ impl Bus {
                         sources: vec!["suite".into()],
                         ages: BTreeMap::new(),
                         reporters: 1,
+                        people: 0,
                         trust: "likely",
                         maybe: None,
                         moved_from: None,
@@ -1327,6 +1332,7 @@ impl Bus {
                     sources: row.sources.iter().map(|s| source_name(*s).into()).collect(),
                     ages: row.sources.iter().filter_map(age).collect(),
                     reporters: row.reporters(),
+                    people: row.people(now_ms - PEOPLE_MS),
                     trust: standing.trust.as_str(),
                     maybe: standing.maybe,
                     moved_from: mhz(standing.from_hz),

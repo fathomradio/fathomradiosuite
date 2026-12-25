@@ -115,6 +115,30 @@ A park reference needs the word POTA in the comment, or the prefix `US-` or
 
 ## Hunt, watch and ignore
 
+### Which station to try next
+
+The line **Next** above the list names one station and says why. **Select** marks it in the
+list, and **Pass over** leaves it out for 10 minutes. It only suggests: it does not tune, fill
+the entry line, transmit or log. A station that is calling you comes first. Otherwise it is one
+that the log needs or that you watch, among the spots shown.
+
+Three columns, off at first, show what it goes by:
+
+- **Chance** is how likely the station is to hear you. It is better when it heard you in the
+  last hour, when your own receiver hears it, or when it was reported from your CQ zone. It is
+  worse when your receiver hears five others on that band and kind of mode but not this one,
+  when the signal is weak, when the call is doubtful, or when the station has moved. Without
+  any such sign it stays empty.
+- **Callers** counts the stations that your decoder read calling it in the last 2 minutes.
+  For CW and phone nobody can count them, so it says **may be busy** when the comment speaks
+  of a pileup or split, or when three people reported it in 10 minutes.
+- **Rank** puts these together with what the log would gain, from 0 to 100. Point at the
+  number for the reasons. A quieter station goes before a busy one of the same worth.
+
+These are rules of thumb from the spots alone, not a propagation forecast.
+
+**Heard here first** puts what the suite's apps heard in the last 15 minutes before the rest.
+
 **Rules…** above the spot list sets what it marks and hides.
 
 - **Show** sets how long a spot stays, up to an hour, and hides beacons or spots
