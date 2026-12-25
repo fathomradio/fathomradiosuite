@@ -61,17 +61,17 @@ The maintainer asked on 2026-12-25 that the suite can do everything in ten areas
 
 | Area | Tracked in | Built | Partly | Missing |
 | --- | --- | ---: | ---: | ---: |
-| Intelligent station hunting | [FathomLogger #220](https://github.com/fathomradio/fathomlogger/issues/220) | 3 | 5 | 2 |
-| Advanced spotting network | [FathomLogger #221](https://github.com/fathomradio/fathomlogger/issues/221) | 3 | 4 | 3 |
-| Intelligent automatic scanning | [Fathom #229](https://github.com/fathomradio/fathom/issues/229) | 3 | 2 | 5 |
+| Intelligent station hunting | [FathomLogger #220](https://github.com/fathomradio/fathomlogger/issues/220) | 10 | 0 | 0 |
+| Advanced spotting network | [FathomLogger #221](https://github.com/fathomradio/fathomlogger/issues/221) | 9 | 1 | 0 |
+| Intelligent automatic scanning | [Fathom #229](https://github.com/fathomradio/fathom/issues/229) | 9 | 1 | 0 |
 | Advanced waterfall and spectrum | [Fathom #230](https://github.com/fathomradio/fathom/issues/230) | 0 | 5 | 5 |
-| POTA and field operations | [FathomLogger #222](https://github.com/fathomradio/fathomlogger/issues/222) | 1 | 8 | 3 |
+| POTA and field operations | [FathomLogger #222](https://github.com/fathomradio/fathomlogger/issues/222) | 10 | 1 | 1 |
 | FathomRemote | [Fathom #231](https://github.com/fathomradio/fathom/issues/231) | 7 | 4 | 4 |
 | Propagation intelligence | [FathomLogger #223](https://github.com/fathomradio/fathomlogger/issues/223) | 3 | 4 | 3 |
 | Advanced CW intelligence | [FathomCW #233](https://github.com/fathomradio/fathomcw/issues/233) | 5 | 4 | 1 |
 | Radio and station automation | [Fathom #232](https://github.com/fathomradio/fathom/issues/232) | 2 | 6 | 3 |
 | Unified experience | [Fathom #233](https://github.com/fathomradio/fathom/issues/233) | 3 | 7 | 1 |
-| **All 109** | | **30** | **49** | **30** |
+| **All 109** | | **58** | **33** | **18** |
 
 Contests come first. The order proposed after that is spots and scanning, parks, the waterfall, remote operation and then the rest. It is not decided.
 
