@@ -31,8 +31,8 @@ jobs:
         run: cargo test --workspace
       - name: Direct ALSA capture
         run: |
-          cargo clippy -p fathom-audio --features alsa-direct --all-targets -- -D warnings
-          cargo test -p fathom-audio --features alsa-direct
+          cargo clippy -p fathom-audio --features alsa-direct,input-gain --all-targets -- -D warnings
+          cargo test -p fathom-audio --features alsa-direct,input-gain
       - name: Rig without serial CAT
         run: |
           cargo clippy -p fathom-rig --all-targets -- -D warnings

@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.32`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.33`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -46,6 +46,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.30 | `activity` and `activity_failed` among the `events` of the diagnostics report; see [Activity](#activity) |
 | 1.31 | `broadcast` in the clock report; see [Time heard by radio](#time-heard-by-radio) |
 | 1.32 | `lookup_request` and `lookup_answer`; see [Lookups](#lookups) |
+| 1.33 | `power_request` and `power_answer`; see [Transmit power](#transmit-power) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, and with 1.29 `extras: None`. With 1.31, a `ClockReport` needs `broadcast: None`.
 
@@ -256,6 +257,25 @@ Every field but the first two is absent when it was not found.
 - With no such logger the station answers at once with a `problem`. A malformed request gets a `fault`.
 - A plugin cannot ask, and neither can the gateway.
 - An answer fills a field that the operator left empty, and does not replace what was typed. It places nothing on a map.
+
+## Transmit power
+
+From 1.33 an app can read the radio's power, or set it, with `{"type": "power_request", "request": {"request_id": "...", "percent": 25}}`. Leave `percent` out to read only. Set it only from an explicit operator action. `fathom_ipc::radio_power` does either over a link of its own and waits for the answer.
+
+The station answers the app that asked with `{"type": "power_answer", "answer": {...}}`:
+
+| Field | Meaning |
+| --- | --- |
+| `request_id` | That of the request |
+| `percent` | What the radio says after the request, in percent of the most that it gives. Absent when it does not say |
+| `keyed_by` | How the station keys the radio, in words for the operator. Absent when it does not key |
+| `problem` | Why it was not read or set |
+
+- `percent` is rigctld's `RFPOWER`. On many radios the most differs from band to band and mode to mode, so it is no number of watts.
+- Nothing here keys. The station changes the power only on a request and does not put an earlier one back.
+- It is not set while the radio transmits, while an app holds the transmitter or while the uplink is lent, and never on a station that only receives. A radio that does not tell its power is not told one.
+- How the radio is keyed is chosen where the station is set up: on the panel, or with `--key-by`. An app shows it and cannot change it.
+- It needs a radio connected through rigctld. Plugins and the gateway can do neither.
 
 ## Tracking lease
 

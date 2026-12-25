@@ -14,6 +14,7 @@ pub mod capture_loop;
 pub mod device;
 #[cfg(all(target_os = "linux", feature = "alsa-direct"))]
 pub mod direct;
+mod gain;
 mod ring;
 
 pub use device::{
@@ -24,4 +25,5 @@ pub use device::{
     FaultKind, InputChannels, InputDetails, InputOptions, SoundServer, Stall, StallLimits,
     StallWatch, StreamFault, StreamFormat, StreamHealth,
 };
+pub use gain::{input_gain, set_input_gain, InputGain};
 pub use ring::SpscRing;

@@ -862,6 +862,8 @@ pub mod fake {
         pub mode_b: String,
         /// The signal meter in decibels over S9. None has no meter.
         pub strength: Option<i32>,
+        /// The power in hundredths of the most. None cannot set it.
+        pub power: Option<u8>,
         /// The clarifier in hertz. None has none.
         pub rit: Option<i32>,
         /// The antenna socket in use, 1 first. Zero does not say which, and
@@ -1012,6 +1014,14 @@ pub mod fake {
                     }
                     (Some("l"), Some("STRENGTH")) if state.strength.is_some() => {
                         format!("{}\n", state.strength.unwrap_or(0))
+                    }
+                    (Some("l"), Some("RFPOWER")) if state.power.is_some() => {
+                        format!("{:.6}\n", f64::from(state.power.unwrap_or(0)) / 100.0)
+                    }
+                    (Some("L"), Some("RFPOWER")) if state.power.is_some() => {
+                        let to = words.next().and_then(|w| w.parse::<f64>().ok());
+                        state.power = to.map(|to| (to * 100.0).round() as u8);
+                        "RPRT 0\n".into()
                     }
                     (Some("j"), None) if state.rit.is_some() => {
                         format!("{}\n", state.rit.unwrap_or(0))

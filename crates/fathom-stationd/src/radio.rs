@@ -566,6 +566,33 @@ impl Radio {
         Ok(self.extras.now())
     }
 
+    /// Read the transmit power, or set it. It is not set while the radio
+    /// transmits, nor on a station that only receives.
+    ///
+    /// # Errors
+    ///
+    /// The radio transmits, does not tell its power, or refused.
+    pub(crate) fn power(&mut self, percent: Option<u8>) -> Result<u8, String> {
+        let passive = self.passive;
+        self.come_home()?;
+        let Kind::Rigctld { client, .. } = &mut self.kind else {
+            return Err("the power needs a radio connected through rigctld".into());
+        };
+        let Some(percent) = percent else {
+            return Extras::power(client);
+        };
+        if passive {
+            return Err("this station only receives, so it leaves the power alone".into());
+        }
+        if self.uplink.is_set() {
+            return Err("the radio's transmit side is lent to an app".into());
+        }
+        if client.ptt().map_err(|err| err.to_string())? {
+            return Err("the radio transmits".into());
+        }
+        Extras::set_power(client, percent)
+    }
+
     /// Whether an uplink still has to be put back.
     pub(crate) fn uplink_is_set(&self) -> bool {
         self.uplink.is_set()
@@ -726,6 +753,24 @@ fn check_freq(hz: u64) -> Result<(), String> {
     } else {
         Ok(())
     }
+}
+
+/// How the station keys the radio, in words. Empty when it does not.
+pub(crate) fn keyed_by(config: &Config) -> String {
+    if config.passive_rx {
+        return String::new();
+    }
+    match &config.rig.backend {
+        Backend::None => "",
+        Backend::ManagedRigctld(rigctld) => match rigctld.ptt_type.to_uppercase().as_str() {
+            "RTS" => "the RTS line",
+            "DTR" => "the DTR line",
+            _ => "a command to the radio",
+        },
+        Backend::Rigctld { .. } => "rigctld, as it was started",
+        _ => "a command to the radio",
+    }
+    .into()
 }
 
 /// Why the second dial in `config` cannot be used.

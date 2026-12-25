@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-//! The radio's signal meter, clarifier (RIT) and antenna switch, through
-//! `rigctld`.
+//! The radio's signal meter, clarifier (RIT), antenna switch and transmit
+//! power, through `rigctld`.
 //!
 //! They are read only while somebody looks, so a slow serial line has its
 //! time for the dial. What the radio does not have is soon not asked for any more.
@@ -137,6 +137,29 @@ impl Extras {
             Some(now) if (now - hz).abs() <= 10 => Ok(()),
             _ => Err("the radio did not take the clarifier".into()),
         }
+    }
+
+    /// The power, in percent of the most that the radio gives.
+    pub(crate) fn power(client: &mut Client) -> Result<u8, String> {
+        let text = one(client, "l RFPOWER").map_err(|e| match e.kind() {
+            io::ErrorKind::Other => "this radio does not tell its power".into(),
+            _ => e.to_string(),
+        })?;
+        let part: f64 = text.parse().unwrap_or(f64::NAN);
+        if (0.0..=1.0).contains(&part) {
+            Ok((part * 100.0).round() as u8)
+        } else {
+            Err("the radio told a power that makes no sense".into())
+        }
+    }
+
+    /// Set the power, and read what the radio made of it.
+    pub(crate) fn set_power(client: &mut Client, percent: u8) -> Result<u8, String> {
+        // Without an answer to compare with, nobody would know what was set.
+        Self::power(client)?;
+        let order = format!("L RFPOWER {:.2}", f64::from(percent) / 100.0);
+        client.command(&order, 1).map_err(|e| e.to_string())?;
+        Self::power(client)
     }
 
     /// Choose an antenna by the name the operator gave it.

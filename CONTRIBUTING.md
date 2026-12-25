@@ -68,8 +68,8 @@ Use stable Rust and the platform sound headers for `cpal` (`pkg-config` and `lib
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo clippy -p fathom-audio --features alsa-direct --all-targets -- -D warnings
-cargo test -p fathom-audio --features alsa-direct
+cargo clippy -p fathom-audio --features alsa-direct,input-gain --all-targets -- -D warnings
+cargo test -p fathom-audio --features alsa-direct,input-gain
 cargo clippy -p fathom-rig --all-targets -- -D warnings
 cargo test -p fathom-rig
 cargo deny check

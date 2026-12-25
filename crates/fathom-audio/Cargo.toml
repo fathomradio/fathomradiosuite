@@ -29,3 +29,6 @@ jack = ["cpal/jack"]
 # Direct card capture through ALSA `plughw` without resampling, on a reader
 # thread. Linux only; needs the ALSA headers that cpal already needs.
 alsa-direct = ["dep:alsa"]
+# The input gain of the sound card itself, through ALSA's mixer. Linux only;
+# without it `input_gain` says that there is none.
+input-gain = ["dep:alsa"]

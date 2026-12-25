@@ -19,9 +19,9 @@ use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms};
 use fathom_ipc::{
     ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, DecodeNotice, DecoderReport,
     DecoderSetup, DecoderState, EventKind, HealthItem, LeaseReport, LookupAnswer, LookupRequest,
-    QsoNotice, QsyRequest, RadioExtras, ReleaseReason, RigHub, RigSnapshot, RotatorState,
-    SecondDial, Server, Session, SetupReport, SpotNotice, StationReport, SuiteEvent, SuitePeer,
-    TrackingEnd, TrackingGrant, TrackingRequest, TrackingStep, VERSION,
+    PowerAnswer, QsoNotice, QsyRequest, RadioExtras, ReleaseReason, RigHub, RigSnapshot,
+    RotatorState, SecondDial, Server, Session, SetupReport, SpotNotice, StationReport, SuiteEvent,
+    SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest, TrackingStep, VERSION,
 };
 use fathom_rig::ptt::Ptt;
 
@@ -232,6 +232,11 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     }
     let radio = Radio::open(&config)?;
     let reason = radio.reason().to_string();
+    let keyed_by = if ptt.is_some() {
+        String::new()
+    } else {
+        crate::radio::keyed_by(&config)
+    };
     let first_snap = radio.snapshot();
     let no_uplink = radio.no_uplink();
     let second = radio.second().map(|second| (Instant::now(), second));
@@ -299,6 +304,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
             let (streams, audio, audio_fault) = open_audio(&audio_config);
             let world = World {
                 lookups: Vec::new(),
+                keyed_by,
                 hub: RigHub::new(),
                 arbiter: Arbiter::new(max_lease),
                 worker,
@@ -408,6 +414,8 @@ struct World {
     journal: Journal,
     /// Questions that a logger works on.
     lookups: Vec<Lookup>,
+    /// How the radio is keyed, in words. Empty when it is not.
+    keyed_by: String,
     started: Instant,
     max_key: Duration,
     radio_reason: String,
@@ -638,6 +646,21 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
                     world.extras = Some((Instant::now(), extras));
                 }
                 Done::ExtraSet(Err(text)) => world.said = text,
+                Done::Power((serial, request_id), outcome) => {
+                    let (percent, problem) = match outcome {
+                        Ok(percent) => (Some(percent), String::new()),
+                        Err(text) => (None, text),
+                    };
+                    let answer = PowerAnswer {
+                        request_id,
+                        percent,
+                        keyed_by: world.keyed_by.clone(),
+                        problem,
+                    };
+                    if let Some(to) = clients.iter().position(|c| c.serial == serial) {
+                        send_one(&mut clients, to, &SuiteEvent::PowerAnswer { answer });
+                    }
+                }
                 Done::Stepped(outcome) => on_stepped(&mut clients, &mut world, outcome),
                 Done::Second(second) => world.second = second.map(|s| (Instant::now(), s)),
                 Done::Polled(snap) => {
@@ -1260,6 +1283,16 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
             ),
         },
         SuiteEvent::LookupRequest { request } => ask_logger(index, request, clients, world),
+        SuiteEvent::PowerRequest { request } => match request.problem() {
+            Some(text) => {
+                let text = text.to_string();
+                send_one(clients, index, &SuiteEvent::Fault { text });
+            }
+            None => world.worker.send(Job::Power {
+                asker: (clients[index].serial, request.request_id),
+                percent: request.percent,
+            }),
+        },
         SuiteEvent::LookupAnswer { answer } => {
             // Only the logger that was asked can answer, and only once.
             let from = clients[index].serial;

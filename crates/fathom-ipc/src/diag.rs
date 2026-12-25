@@ -78,10 +78,12 @@ impl ApiVersion {
     /// [`EventKind::Activity`] and [`EventKind::ActivityFailed`]. 1.31 adds
     /// [`ClockReport::broadcast`]. 1.32 adds
     /// [`SuiteEvent::LookupRequest`](crate::SuiteEvent::LookupRequest) and
-    /// [`SuiteEvent::LookupAnswer`](crate::SuiteEvent::LookupAnswer).
+    /// [`SuiteEvent::LookupAnswer`](crate::SuiteEvent::LookupAnswer). 1.33 adds
+    /// [`SuiteEvent::PowerRequest`](crate::SuiteEvent::PowerRequest) and
+    /// [`SuiteEvent::PowerAnswer`](crate::SuiteEvent::PowerAnswer).
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 32,
+        minor: 33,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -133,6 +135,12 @@ impl ApiVersion {
     pub const IDENTITY: Self = Self {
         major: 1,
         minor: 28,
+    };
+
+    /// The first version that reads and sets the radio's power.
+    pub const POWER: Self = Self {
+        major: 1,
+        minor: 33,
     };
 
     /// The first version that passes lookups to the logger.
@@ -896,7 +904,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.32");
+        assert_eq!(current.to_string(), "1.33");
     }
 
     #[test]

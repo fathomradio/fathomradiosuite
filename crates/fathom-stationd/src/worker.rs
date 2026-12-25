@@ -68,6 +68,13 @@ pub enum Job {
     SetRit(i32),
     /// Choose the antenna of this name.
     SetAntenna(String),
+    /// Read the transmit power, or set it.
+    Power {
+        /// The client that asked, and its ID for this.
+        asker: (u64, String),
+        /// None only reads.
+        percent: Option<u8>,
+    },
     /// The lease is over: put back what the radio had for transmitting.
     RestoreUplink,
     /// Turn split on or off.
@@ -100,6 +107,8 @@ pub enum Done {
     Extras(RadioExtras),
     /// The clarifier or the antenna was set.
     ExtraSet(Result<RadioExtras, String>),
+    /// The power was read or set.
+    Power((u64, String), Result<u8, String>),
     /// A step finished.
     Stepped(Result<RigSnapshot, String>),
     /// The other dial was read or set.
@@ -222,6 +231,18 @@ fn run(
                     return;
                 }
             }
+            Ok(Job::Power { asker, percent }) => {
+                // Keying waits for the lock this thread holds.
+                let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
+                let outcome = if gate.is_busy() || gate.is_keyed() {
+                    Err("the transmitter is in use".into())
+                } else {
+                    radio.power(percent)
+                };
+                if done.send(Done::Power(asker, outcome)).is_err() {
+                    return;
+                }
+            }
             Ok(job) => {
                 let (outcome, second) = {
                     let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
@@ -246,6 +267,7 @@ fn run(
                         | Job::RestoreUplink
                         | Job::Step { .. }
                         | Job::SetRit(_)
+                        | Job::Power { .. }
                         | Job::SetAntenna(_) => unreachable!("handled above"),
                     };
                     (outcome, radio.second())

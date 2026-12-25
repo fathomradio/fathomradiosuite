@@ -27,6 +27,7 @@ pub mod hub;
 mod identity;
 pub mod link;
 mod lookup;
+mod power;
 pub mod tracking;
 mod voice;
 mod wanted;
@@ -49,6 +50,7 @@ pub use hub::{
 pub use identity::StationIdentity;
 pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink};
 pub use lookup::{look_up, LookupAnswer, LookupRequest};
+pub use power::{radio_power, PowerAnswer, PowerRequest};
 pub use tracking::{
     ActivityNotice, Band, DialStep, PointStep, PointingReport, RotatorLimits, RotatorState,
     TrackingEnd, TrackingGrant, TrackingReport, TrackingRequest, TrackingStep, UplinkStep,
@@ -510,6 +512,17 @@ pub enum SuiteEvent {
     LookupAnswer {
         /// The answer, or why there is none.
         answer: LookupAnswer,
+    },
+    /// Read the radio's power or set it, on a press of the operator. It never
+    /// keys. API 1.33.
+    PowerRequest {
+        /// To what.
+        request: PowerRequest,
+    },
+    /// What the power is, for the app that asked only. API 1.33.
+    PowerAnswer {
+        /// The power, or why it is not known.
+        answer: PowerAnswer,
     },
     /// Ask a decoder program to fill in a station to work. The station passes
     /// it to that program only, and never while it transmits. Nothing is
