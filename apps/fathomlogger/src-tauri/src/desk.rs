@@ -17,8 +17,8 @@ use crate::uploads::{Contact, Outcome, SERVICES};
 use fathomlogger_adif::AdifFile;
 use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog, LineShape};
 use fathomlogger_awards::{
-    us_state, AwardId, AwardTracker, ListId, ListTracker, Marathon, MarathonGroup, MarathonScore,
-    Reach, Scope, Scorecard, Slot, Tally,
+    outing_contacts, outings, us_state, AwardId, AwardTracker, ListId, ListTracker, Marathon,
+    MarathonGroup, MarathonScore, Outing, OutingKey, Reach, Scope, Scorecard, Slot, Tally,
 };
 use fathomlogger_core::{
     build_qso, chaser_csv, check_entry, contest_rates, fill_exchange_fields, find_duplicates,
@@ -4371,6 +4371,72 @@ impl Desk {
         ))
     }
 
+    /// Every activation in the log, the newest first.
+    pub fn outings(&self) -> Result<Vec<OutingRow>, String> {
+        let found = outings(&self.logbook.contacts().map_err(err)?);
+        let references = found.iter().map(|o| o.key.reference.clone()).collect();
+        let names = self.place_names(references);
+        Ok(found
+            .into_iter()
+            .map(|o| {
+                let name = names.get(&o.key.reference).map(|(name, _)| name.clone());
+                OutingRow::new(o, name)
+            })
+            .collect())
+    }
+
+    /// Write each of the `chosen` activations to a file of its own in
+    /// `folder`. A file that is there already is never replaced.
+    pub fn export_outings(&self, chosen: &[OutingId], folder: &Path) -> Result<String, String> {
+        if chosen.is_empty() {
+            return Err("no activations are chosen".into());
+        }
+        let log = self.logbook.contacts().map_err(err)?;
+        let defs = self.logbook.user_defs().map_err(err)?;
+        let mut files = Vec::new();
+        for id in chosen {
+            let key = OutingKey {
+                date: UtcDate::parse_adif(&id.date.replace('-', "")).map_err(err)?,
+                reference: id.reference.clone(),
+                call: id.call.clone(),
+            };
+            let (contacts, problems) = outing_contacts(&log, &key);
+            if contacts.is_empty() {
+                return Err("the log changed since the list was made. List them again".into());
+            }
+            let adif = AdifFile::export(&contacts, env!("CARGO_PKG_VERSION"), &defs);
+            let name = format!("{} {} {}", key.call, key.reference, key.date.to_adif());
+            files.push((
+                name.trim().replace('/', "-"),
+                fathomlogger_adif::write(&adif),
+                contacts.len(),
+                problems,
+            ));
+        }
+        let mut said = Vec::new();
+        for (name, text, contacts, problems) in files {
+            let file = (1..)
+                .map(|n| match n {
+                    1 => folder.join(format!("{name}.adi")),
+                    n => folder.join(format!("{name} {n}.adi")),
+                })
+                .find(|f| !f.exists())
+                .ok_or("no free file name")?;
+            write_atomically(&file, &text)?;
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            let mut line = format!("{name}: {contacts} contacts");
+            for problem in problems {
+                line.push_str(&format!(". Look at: {problem}"));
+            }
+            said.push(line);
+        }
+        Ok(format!(
+            "Saved in {}\n{}",
+            folder.display(),
+            said.join("\n")
+        ))
+    }
+
     /// Write the contacts shared under `key` to `file`, and what they were
     /// beside it. `computers` are the ones that were checked to hold the
     /// same. Refused when the log no longer holds `shared` settled contacts,
@@ -4466,6 +4532,68 @@ impl Desk {
         self.logbook.add_user_defs(&adif.user_defs()).map_err(err)?;
         let (added, _) = self.add_missing(&logfiles::read_backup(file)?, false)?;
         Ok(added.len())
+    }
+}
+
+/// Which activation, as the window names it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutingId {
+    /// `2026-12-17`
+    date: String,
+    reference: String,
+    call: String,
+}
+
+/// One activation for the window.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutingRow {
+    #[serde(flatten)]
+    id: OutingId,
+    name: Option<String>,
+    summit: bool,
+    contacts: usize,
+    counted: usize,
+    stations: usize,
+    both: usize,
+    bands: Vec<String>,
+    modes: Vec<String>,
+    first: String,
+    last: String,
+    best_hour: usize,
+    /// When each counted contact began.
+    times_ms: Vec<i64>,
+}
+
+impl OutingRow {
+    fn new(o: Outing, name: Option<String>) -> Self {
+        let day = o.key.date.to_adif();
+        let clock = |t: UtcTime| t.to_adif()[..4].to_string();
+        let start = (o.key.date.julian_day() - crate::parks::EPOCH_DAY) * 86_400_000;
+        Self {
+            id: OutingId {
+                date: format!("{}-{}-{}", &day[..4], &day[4..6], &day[6..]),
+                reference: o.key.reference,
+                call: o.key.call,
+            },
+            name,
+            summit: o.summit,
+            contacts: o.contacts,
+            counted: o.counted,
+            stations: o.stations,
+            both: o.both,
+            bands: o.bands,
+            modes: o.modes,
+            first: clock(o.first),
+            last: clock(o.last),
+            best_hour: o.best_hour,
+            times_ms: o
+                .times
+                .iter()
+                .map(|t| start + i64::from(t.millis_since_midnight()))
+                .collect(),
+        }
     }
 }
 
@@ -4767,6 +4895,62 @@ mod tests {
         assert!(desk.export_chases(&[reviewed], &file).is_err());
         assert!(desk.export_chases(&[], &file).is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        drop(desk);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn each_park_and_day_gets_a_file_and_none_is_replaced() {
+        let dir = scratch("outings");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        desk.save_profile(&ProfileEdit {
+            call: Some("N0CALL".into()),
+            ..ProfileEdit::default()
+        })
+        .unwrap();
+        for (call, time) in [("K1ABC", "194400"), ("K1ABD", "194500")] {
+            let mut draft = line(call);
+            draft.my_ref = "US-9998,US-9999".into();
+            assert!(matches!(
+                desk.log(&draft, false, at(time)).unwrap(),
+                Logged::Saved { .. }
+            ));
+        }
+        let all = desk.outings().unwrap();
+        assert_eq!(all.len(), 2);
+        let park = &all[1];
+        assert_eq!(
+            (park.id.reference.as_str(), park.id.call.as_str()),
+            ("US-9998", "N0CALL")
+        );
+        assert_eq!(
+            (park.counted, park.first.as_str(), park.last.as_str()),
+            (2, "1944", "1945")
+        );
+        assert_eq!(park.times_ms[1] - park.times_ms[0], 60_000);
+
+        let folder = dir.join("files");
+        std::fs::create_dir(&folder).unwrap();
+        let day = park.id.date.replace('-', "");
+        let first = folder.join(format!("N0CALL US-9998 {day}.adi"));
+        std::fs::write(&first, "mine").unwrap();
+        desk.export_outings(std::slice::from_ref(&park.id), &folder)
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "mine");
+        let text = std::fs::read_to_string(folder.join(format!("N0CALL US-9998 {day} 2.adi")));
+        let text = text.unwrap();
+        assert!(
+            text.contains("US-9998") && !text.contains("US-9999"),
+            "{text}"
+        );
+        assert_eq!(fathomlogger_adif::parse(&text).unwrap().records.len(), 2);
+
+        let gone = OutingId {
+            reference: "US-9997".into(),
+            ..park.id.clone()
+        };
+        assert!(desk.export_outings(&[gone], &folder).is_err());
+        assert!(desk.export_outings(&[], &folder).is_err());
         drop(desk);
         let _ = std::fs::remove_dir_all(&dir);
     }

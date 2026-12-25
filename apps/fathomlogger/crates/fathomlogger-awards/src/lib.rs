@@ -16,10 +16,12 @@
 
 mod lists;
 mod marathon;
+mod outings;
 mod scorecard;
 
 pub use lists::{ListId, ListTracker};
 pub use marathon::{Marathon, MarathonGroup, MarathonScore};
+pub use outings::{outing_contacts, outings, Outing, OutingKey};
 pub use scorecard::{Reach, Scorecard, Tally};
 
 use std::collections::BTreeMap;

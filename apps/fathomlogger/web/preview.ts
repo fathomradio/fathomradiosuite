@@ -49,6 +49,7 @@ import type {
   ShiftRow, HeardWhere } from "./api.ts"
 import { parseLocator, path } from "@fathom/map/geo"
 import { ratesOf, wholeDefinition } from "./contest.ts"
+import { ownRefs } from "./outings.ts"
 import fieldDay from "../crates/fathomlogger-core/contests/arrl-field-day.json" with { type: "json" }
 import cqWw from "../crates/fathomlogger-core/contests/cq-ww-cw.json" with { type: "json" }
 import { queuedNote, SERVICES, SYNC_TARGETS } from "./sync.ts"
@@ -957,6 +958,27 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
           return at >= from && at < to
         })
     },
+    async outings() {
+      const found = new Map<string, Row[]>()
+      for (const row of rows.map(plain)) {
+        for (const reference of ownRefs(row.myRef)) {
+          const key = `${row.date} ${reference}`
+          found.set(key, [...(found.get(key) ?? []), row])
+        }
+      }
+      return [...found].sort(([a], [b]) => b.localeCompare(a)).map(([key, of]) => {
+        const [date, reference] = key.split(" ")
+        const some = [...of].sort((a, b) => a.time.localeCompare(b.time))
+        const list = (pick: (r: Row) => string) => [...new Set(some.map(pick))]
+        return {
+          date, reference, call: profile?.call ?? "", name: null, summit: reference.includes("/"), contacts: some.length, counted: some.length,
+          stations: list((r) => r.call).length, both: some.filter((r) => r.theirRef).length, bands: list((r) => r.band), modes: list((r) => r.mode),
+          first: some[0].time, last: some.at(-1)!.time, bestHour: some.length,
+          timesMs: some.map((r) => Date.parse(`${r.date}T${r.time.slice(0, 2)}:${r.time.slice(2, 4)}:00Z`)),
+        }
+      })
+    },
+    exportOutings: async (chosen) => `Saved ${chosen.length} files, in the window only`,
     exportChases: async (lines) => `Saved ${lines.length} contacts to sota-chaser.csv`,
     exportFinal: async () => { throw "not checked to hold the same: Tent 3. Wait until every computer is here and has everything, or remove one that is gone for good" },
     exportAdif: async () => "Export works in the window, not the preview",

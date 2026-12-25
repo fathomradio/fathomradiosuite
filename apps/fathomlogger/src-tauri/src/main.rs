@@ -725,6 +725,20 @@ fn export_adif(desk: State<'_, Arc<Desk>>, path: PathBuf) -> Result<String, Stri
 }
 
 #[tauri::command(async)]
+fn outings(desk: State<'_, Arc<Desk>>) -> Result<Vec<desk::OutingRow>, String> {
+    desk.outings()
+}
+
+#[tauri::command(async)]
+fn export_outings(
+    desk: State<'_, Arc<Desk>>,
+    chosen: Vec<desk::OutingId>,
+    folder: PathBuf,
+) -> Result<String, String> {
+    desk.export_outings(&chosen, &folder)
+}
+
+#[tauri::command(async)]
 fn summit_chases(
     desk: State<'_, Arc<Desk>>,
     from: i64,
@@ -2385,6 +2399,8 @@ fn main() {
             fetch_confirmations,
             export_adif,
             export_final,
+            outings,
+            export_outings,
             summit_chases,
             export_chases,
             connect_cluster,

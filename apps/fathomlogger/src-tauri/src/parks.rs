@@ -24,7 +24,7 @@ const PLANNED: &str = "https://api.pota.app/activation";
 pub const EVERY_MS: i64 = 120_000;
 const PLANNED_EVERY_MS: i64 = 3_600_000;
 /// 1970-01-01 as a Julian day.
-const EPOCH_DAY: i64 = 2_440_588;
+pub(crate) const EPOCH_DAY: i64 = 2_440_588;
 const LARGEST: u64 = 8 << 20;
 /// Plans that start later than this are left out.
 const AHEAD_MS: i64 = 7 * 86_400_000;

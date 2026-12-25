@@ -53,6 +53,25 @@ export type ChaseRow = { row: Row; summit: string; own: string; again: boolean; 
 /** One reviewed line of the chaser file. */
 export type ChaseLine = { id: number; summit: string; own: string; note: string }
 
+/** Which activation: a place, a UTC day such as `2026-12-17` and the station call, empty when the contacts name none. */
+export type OutingId = { date: string; reference: string; call: string }
+/** An activation as the log has it. `counted` leaves out repeats on a band and mode. */
+export type Outing = OutingId & {
+  name: string | null
+  summit: boolean
+  contacts: number
+  counted: number
+  stations: number
+  /** Counted contacts with stations at a park or summit. */
+  both: number
+  bands: string[]
+  modes: string[]
+  first: string
+  last: string
+  bestHour: number
+  timesMs: number[]
+}
+
 /** What a contact on the entry line would add to the contest. */
 export type ContestCheck = {
   points: number
@@ -1013,6 +1032,8 @@ export interface Backend {
   /** Contacts with summits in a time given in milliseconds, end not included. */
   summitChases(from: number, to: number): Promise<ChaseRow[]>
   exportChases(lines: ChaseLine[]): Promise<string | null>
+  outings(): Promise<Outing[]>
+  exportOutings(chosen: OutingId[]): Promise<string | null>
   /** The shared contacts and a list of them. Rejects with who is missing until every computer holds the same. */
   exportFinal(keyFile: string): Promise<string | null>
   /** The station bus as the shell sees it now. */
@@ -1355,6 +1376,11 @@ async function tauriBackend(): Promise<Backend> {
       return path ? invoke("export_adif", { path }) : null
     },
     summitChases: (from, to) => invoke("summit_chases", { from, to }),
+    outings: () => invoke("outings"),
+    async exportOutings(chosen) {
+      const folder = await dialog.open({ multiple: false, directory: true })
+      return typeof folder === "string" ? invoke("export_outings", { chosen, folder }) : null
+    },
     async exportChases(lines) {
       const path = await dialog.save({ defaultPath: "sota-chaser.csv", filters: [{ name: "CSV", extensions: ["csv"] }] })
       return path ? invoke("export_chases", { lines, path }) : null

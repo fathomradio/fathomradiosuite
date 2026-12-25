@@ -471,6 +471,25 @@ its own choice of feeds, and has **Send a test**.
 - The keys stay in this computer's password store. A refused key stops the service
   until you correct it.
 
+## Activations
+
+While **My ref** names a park or summit, a line under the entry line counts today's
+contacts there, by the UTC day and your station call. A repeat of a station on the same
+band and mode is not counted, and a station that moved to another park counts again. The
+line also gives the pace of the last hour. The day starts over at 00:00 UTC, and the line
+says so in the last hour.
+
+**Activations…**, there or under **Settings**, lists every activation in the log with its
+records.
+
+- Type how many contacts you want from a park and from a summit to see what is left and
+  how long it takes at this pace. The number is yours. The program's own rules say how
+  many it needs.
+- Check the lines you want and press **Save**. Each park and day gets an ADIF file with
+  that park alone as yours, so a contact made from two parks is in both files. It names
+  contacts without a band or a mode, and repeats. A file that is there is not replaced.
+- Nothing is uploaded, and the log keeps what it has.
+
 ## Lists of users, calls, parks and summits
 
 **Settings** can fetch eight public lists: LoTW users, eQSL members (AG), Club Log
