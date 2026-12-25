@@ -19,7 +19,8 @@ use fathomdigital_modes::psk_find::{PskFinder, PskSignal};
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder};
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
 use fathomdigital_modes::sitor::SitorDecoder;
-use fathomdigital_modes::{open_decoder, psk_config, rtty_speed};
+use fathomdigital_modes::tones::{TonesConfig, TonesDecoder, TonesEncoder};
+use fathomdigital_modes::{open_decoder, psk_config, rtty_speed, tones_config};
 
 pub const USAGE: &str = "\
 usage: fathomdigital decode FILE.wav [--find [rtty|psk] | MODE OPTIONS]
@@ -30,6 +31,7 @@ usage: fathomdigital decode FILE.wav [--find [rtty|psk] | MODE OPTIONS]
 pub(crate) const MODE_USAGE: &str =
     "mode options: [--mode rtty-45] [--shift 170] [--center 2210] [--reverse]
               --mode psk31|qpsk31|... [--center 1000] [--reverse]
+              --mode dominoex-11|thor-16|mfsk16|... [--center 1500] [--reverse]
               --mode ft8|ft4 [--depth fast|normal|deep] [--up-to 9000], and [--center 1525] for encode
               --mode sitor-b [--center 1700] [--reverse], to receive only
               --mode navtex [--center 1700] [--reverse] [--messages FOLDER], to receive only
@@ -49,6 +51,7 @@ const ENCODE_RATE: SampleRate = SampleRate::HZ_8K;
 pub(crate) enum ModeOptions {
     Rtty(RttyConfig),
     Psk(PskConfig),
+    Tones(TonesConfig),
 }
 
 impl ModeOptions {
@@ -84,6 +87,13 @@ impl ModeOptions {
             config.centre_hz = center.unwrap_or(config.centre_hz);
             config.reverse = reverse;
             Self::Psk(config)
+        } else if let Some(mut config) = tones_config(mode) {
+            if shift.is_some() {
+                return Err(format!("{mode} has no --shift"));
+            }
+            config.centre_hz = center.unwrap_or(config.centre_hz);
+            config.reverse = reverse;
+            Self::Tones(config)
         } else {
             return Err(match open_decoder(mode) {
                 Err(why) => why.to_string(),
@@ -97,6 +107,7 @@ impl ModeOptions {
         match self {
             Self::Rtty(config) => Box::new(RttyDecoder::new(*config)),
             Self::Psk(config) => Box::new(PskDecoder::new(*config)),
+            Self::Tones(config) => Box::new(TonesDecoder::new(*config)),
         }
     }
 
@@ -104,6 +115,7 @@ impl ModeOptions {
         let mut encoder: Box<dyn ModeEncoder> = match self {
             Self::Rtty(config) => Box::new(RttyEncoder::new(*config)),
             Self::Psk(config) => Box::new(PskEncoder::new(*config)),
+            Self::Tones(config) => Box::new(TonesEncoder::new(*config)),
         };
         let mut pcm = Vec::new();
         encoder

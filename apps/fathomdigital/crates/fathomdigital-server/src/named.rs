@@ -14,7 +14,7 @@ const AGAIN_MS: i64 = 60_000;
 /// A station that named itself.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Named {
-    /// `PSK31`, `QPSK31` or `RTTY`.
+    /// `PSK31`, `QPSK31`, `RTTY`, `DOMINO`, `THOR` or `MFSK16`.
     pub(crate) mode: String,
     pub(crate) center_hz: f64,
     pub(crate) snr_db: Option<f32>,
@@ -45,7 +45,14 @@ fn name_of(mode: &str) -> Option<String> {
     if mode.starts_with("rtty-") {
         return Some("RTTY".into());
     }
+    if mode.starts_with("dominoex-") {
+        return Some("DOMINO".into());
+    }
+    if mode.starts_with("thor-") {
+        return Some("THOR".into());
+    }
     let psk = mode.trim_start_matches('q').starts_with("psk");
+    let psk = psk || mode.starts_with("mfsk");
     psk.then(|| mode.to_uppercase())
 }
 
@@ -255,6 +262,13 @@ mod tests {
             names("qpsk31").hear(&text("CQ K1ABC K1ABC ")).unwrap().mode,
             "QPSK31"
         );
+        for (mode, name) in [
+            ("dominoex-11", "DOMINO"),
+            ("thor-4", "THOR"),
+            ("mfsk16", "MFSK16"),
+        ] {
+            assert_eq!(name_of(mode).as_deref(), Some(name));
+        }
         assert_eq!(names("sitor-b").hear(&text("CQ K1ABC K1ABC ")), None);
         let mut names = names("psk63");
         names.hear(&text("CQ K1ABC "));

@@ -18,6 +18,7 @@ use fathomdigital_modes::ft_mode;
 use fathomdigital_modes::psk::PskEncoder;
 use fathomdigital_modes::rtty::RttyEncoder;
 use fathomdigital_modes::sstv::SstvMode;
+use fathomdigital_modes::tones::TonesEncoder;
 use fathomdigital_rig::{install_tx_release, transmit_switch, Link, RigLink};
 use serde::{Deserialize, Serialize};
 
@@ -137,6 +138,7 @@ fn encode(order: &Order, rate: SampleRate) -> Result<Vec<f32>, String> {
     let mut encoder: Box<dyn ModeEncoder> = match signal {
         Keyboard::Rtty(config) => Box::new(RttyEncoder::new(config)),
         Keyboard::Psk(config) => Box::new(PskEncoder::new(config)),
+        Keyboard::Tones(config) => Box::new(TonesEncoder::new(config)),
     };
     let mut pcm = Vec::new();
     encoder

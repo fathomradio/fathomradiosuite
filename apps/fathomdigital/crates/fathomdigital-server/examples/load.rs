@@ -39,7 +39,18 @@ fn readings() -> Vec<(String, Reading)> {
         ("every PSK signal".into(), Reading::FindPsk),
         ("every RTTY signal".into(), Reading::FindRtty),
     ];
-    all.extend(["psk31", "psk125", "rtty-45", "rtty-75"].map(|m| (m.into(), one(m))));
+    all.extend(
+        [
+            "psk31",
+            "psk125",
+            "rtty-45",
+            "rtty-75",
+            "dominoex-22",
+            "thor-22",
+            "mfsk16",
+        ]
+        .map(|m| (m.into(), one(m))),
+    );
     all.extend(
         ["packet-300", "packet-1200", "packet-9600", "bpsk-1200"].map(|m| (m.into(), packet(m))),
     );

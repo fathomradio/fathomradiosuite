@@ -32,9 +32,12 @@ use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed}
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
 use fathomdigital_modes::sitor::{SitorConfig, SitorDecoder};
 use fathomdigital_modes::sstv::{self, PictureEvent, SstvMode, SstvReceiver};
+use fathomdigital_modes::tones::{TonesConfig, TonesDecoder, TonesEncoder};
 use fathomdigital_modes::wefax::{self, Density, End, FaxEvent, FaxReceiver, Sending};
 use fathomdigital_modes::wwv::{self, Lock, Notes, Second, Station, TimeEvent, TimeReceiver};
-use fathomdigital_modes::{ft_mode, open_encoder, packet_speed, psk_config, rtty_speed};
+use fathomdigital_modes::{
+    ft_mode, open_encoder, packet_speed, psk_config, rtty_speed, tones_config,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::base64;
@@ -1207,6 +1210,17 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
                     out.push(psk_at(0, &config, None));
                     Box::new(PskDecoder::new(config))
                 }
+                Keyboard::Tones(config) => {
+                    out.push(Heard::Signal {
+                        id: 0,
+                        mode: config.mode.id.into(),
+                        center_hz: config.centre_hz,
+                        width_hz: config.mode.width_hz(),
+                        snr_db: None,
+                        reversed: config.reverse,
+                    });
+                    Box::new(TonesDecoder::new(config))
+                }
             })
         }
     })
@@ -1382,6 +1396,7 @@ fn navtex_message(message: navtex::Message) -> Heard {
 pub(crate) enum Keyboard {
     Rtty(RttyConfig),
     Psk(PskConfig),
+    Tones(TonesConfig),
 }
 
 impl Keyboard {
@@ -1405,6 +1420,10 @@ impl Keyboard {
             config.centre_hz = center_hz.unwrap_or(config.centre_hz);
             config.reverse = reverse;
             Ok(Self::Psk(config))
+        } else if let Some(mut config) = tones_config(mode) {
+            config.centre_hz = center_hz.unwrap_or(config.centre_hz);
+            config.reverse = reverse;
+            Ok(Self::Tones(config))
         } else {
             Err(format!("{mode} is not one of the keyboard modes"))
         }
@@ -2036,6 +2055,10 @@ fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
         config.centre_hz = 1_000.0;
         encoder = Box::new(RttyEncoder::new(config));
     }
+    if let Some(mut config) = tones_config(mode) {
+        config.centre_hz = 1_000.0;
+        encoder = Box::new(TonesEncoder::new(config));
+    }
     let mut pcm = Vec::new();
     encoder.encode(text, rate, &mut pcm)?;
     pcm.resize(pcm.len() + 2 * rate.hz() as usize, 0.0);
@@ -2260,6 +2283,8 @@ mod tests {
     use std::sync::mpsc;
 
     use fathom_stream::{Block, StreamOffer, StreamServer};
+
+    use fathomdigital_modes::tones::Tones;
 
     use super::*;
 
@@ -2628,6 +2653,7 @@ mod tests {
             },
         ];
         all.extend(["rtty-50", "rtty-75"].map(one));
+        all.extend(Tones::ALL.map(|mode| one(mode.id)));
         for speed in ["63", "125", "250", "500"] {
             all.extend(["psk", "qpsk"].map(|kind| one(&format!("{kind}{speed}"))));
         }

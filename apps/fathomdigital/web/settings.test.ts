@@ -65,6 +65,14 @@ test("calls between ALE stations are received and never sent", () => {
   assert.equal(orderOf(s, "TEST"), null)
 })
 
+test("DominoEX, THOR and MFSK are read and sent at a chosen place", () => {
+  for (const mode of ["dominoex-4", "dominoex-22", "thor-11", "mfsk8", "mfsk16"]) {
+    const s = { ...DEFAULTS, mode, centerHz: 1500, output: { kind: "default" as const } }
+    assert.deepEqual(readingOf(s), { kind: "one", mode, center_hz: 1500, shift_hz: null, reverse: false })
+    assert.equal(whyNotSend(s, "CQ"), null)
+  }
+})
+
 test("telemetry is received and never sent", () => {
   const s = { ...DEFAULTS, mode: "funcube", output: { kind: "default" as const } }
   assert.deepEqual(readingOf(s), { kind: "telemetry" })

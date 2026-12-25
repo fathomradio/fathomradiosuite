@@ -208,6 +208,17 @@ With `--speech`, each over becomes a WAV file in that folder. In the window, cho
 
 The waveform and the networks come from two projects under BSD licenses. [Their notice](crates/fathomdigital-modes/assets/freedv/NOTICE.txt) names them.
 
+### DominoEX, THOR and MFSK
+
+`decode`, `encode`, `listen` and `send` take `--mode dominoex-4`, `-5`, `-8`, `-11`, `-16` or `-22`, the same with `thor-`, and `mfsk8` or `mfsk16`. `--center` is halfway between the lowest and the highest tone, 1500 Hz unless you say otherwise. They are written from the authors' descriptions, which `docs/modes-roadmap.md` names.
+
+```bash
+cargo run -p fathomdigital-cli -- listen --mode dominoex-11
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/mfsk16.wav --mode mfsk16
+```
+
+A DominoEX or THOR signal is found up to 60 Hz from the chosen place, MFSK up to two tones. THOR and MFSK correct errors, so their text comes some seconds late: 3 s with MFSK16, 13 s with THOR 4. DominoEX has a second text for when nobody types. It is shown in brackets on a line of its own. The second text of THOR is not shown, since its alphabet is not described. While sending, FathomDigital has no second text.
+
 ### FUNcube telemetry
 
 `decode` and `listen` take `--mode funcube`, for the 1200 bit/s BPSK telemetry of the FUNcube satellites. It is written from "FUNcube-1 Downlink Data", issue 1.0, and Phil Karn's "Proposed Coded AO-40 Telemetry Format", which describes the error correction. FathomDigital only receives it.

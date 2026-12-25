@@ -64,7 +64,7 @@ One decoder instance per slot is the multi-channel case: the scheduler already m
 
 ## Keyboard and chat
 
-Sources are the authors' specifications: ITU-R M.2034 and the ARRL's published PSK31 specification for PSK31 and QPSK31, the ITA2 alphabet for RTTY, Jalocha for Olivia and MT63, Porcino for MFSK16, and Wassilieff for DominoEX, Thor, IFKP, and FSQ. fldigi's user documentation describes on-air behavior of modes that those authors published. fldigi's source is not an input. The Hell font is drawn for this project.
+Sources are the authors' specifications: ITU-R M.2034 and the ARRL's published PSK31 specification for PSK31 and QPSK31, the ITA2 alphabet for RTTY, Jalocha for Olivia and MT63, and Greenman and Porcino for MFSK16, DominoEX and THOR. fldigi's user documentation describes on-air behavior of modes that those authors published. fldigi's source is not an input. The Hell font is drawn for this project.
 
 CW is not a row in this catalog. Keyboard Morse and the multi-channel skimmer both live in FathomCW (`fathomradio/fathomcw`).
 
@@ -77,9 +77,9 @@ CW is not a row in this catalog. Keyboard Morse and the multi-channel skimmer bo
 | RTTY | ITA2. 45.45, 50 and 75 baud are catalog rows. 170 Hz is the default shift. 200, 425, and 850 Hz are parameters. In tree: `rtty.rs`, from ITU-T S.1. `rtty_find.rs` finds signals and their settings | `rtty-45`, `rtty-50`, `rtty-75` |
 | Olivia | MFSK, Walsh FEC. Tone/bandwidth grid (4/125, 8/250, 16/500, 32/1000, and the rest of the published grid) | `olivia` |
 | Contestia | Olivia waveform, contest alphabet | `contestia` |
-| MFSK16 | 16-tone mode from the MFSK16 specification. MFSK8, 32, and 64 follow as parameters | `mfsk16` |
-| DominoEX | IFK. Variants 4, 5, 8, 11, 16, 22, 44, 88, and micro | `dominoex` |
-| Thor | IFK with the stronger FEC from the Thor description. Same variant set | `thor` |
+| MFSK16, MFSK8 | 16 tones at 15.625 baud and 32 at 7.8125. K=7 code, diagonal interleaver, an alphabet of its own. From "MFSK16" with its specification (Greenman), "The IZ8BLY MFSK Varicode" and "The IZ8BLY Diagonal Interleaver" (Porcino) and "The MFSK FEC Coder". In tree: `tones`. MFSK32 and 64 are not described there | `mfsk16`, `mfsk8` |
+| DominoEX | 18 tones, the text is in the steps between them. Variants 4, 5, 8, 11, 16 and 22. From "DominoEX Technical Information" and "DominoEX Varicode Table" 2.0 (Greenman). In tree: `tones`. 44, 88 and micro are not described there | `dominoex-4` … `dominoex-22` |
+| THOR | DominoEX steps with the code and alphabet of MFSK16, from the same pages. In tree: `tones`. They do not have the codes of its second text, so that is not shown | `thor-4` … `thor-22` |
 | MT63 | 64 tones. 500, 1000, and 2000 Hz, long and short interleave | `mt63-500`, `mt63-1000`, `mt63-2000` |
 | Hellschreiber | Feld-Hell timing (122.5 baud). Slow, FM, FSK, Duplo, and PSK Hell are the same family. Original font | `hell` |
 | IFKP, FSQ | Published keyboard modes from the same author as DominoEX and Thor | `ifkp`, `fsq` |
@@ -177,7 +177,7 @@ Decided on 2026-12-22. Planned:
 Decided on 2026-12-24:
 
 - **Slow-scan repeats and beacons.** Not for now. One press sends one picture.
-- **Waiting for a document.** Olivia, Contestia, WSPR, MFSK, DominoEX, Thor, MT63, Hell and SSDV stay planned until their specification can be read. NAVTEX keeps to the published ITU texts, without the IMO manual.
+- **Waiting for a document.** Olivia, Contestia, WSPR, MT63 and SSDV stay planned until their specification can be read. NAVTEX keeps to the published ITU texts, without the IMO manual.
 
 FathomLogger sends completed contacts to outside loggers. This app hands its contacts to FathomLogger and sends no logging datagrams of its own.
 

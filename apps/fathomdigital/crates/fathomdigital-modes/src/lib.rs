@@ -29,12 +29,14 @@ pub mod rtty;
 pub mod rtty_find;
 pub mod sitor;
 pub mod sstv;
+pub mod tones;
 mod varicode;
 pub mod wefax;
 pub mod wwv;
 
 pub use catalog::{
     catalog, ft_mode, open_decoder, open_encoder, packet_speed, psk_config, rtty_speed,
+    tones_config,
 };
 pub use probe::{probe_decoder, probe_encoder, probe_info, ProbeDecoder, ProbeEncoder};
 
@@ -99,8 +101,11 @@ mod tests {
             "olivia",
             "contestia",
             "mfsk16",
-            "dominoex",
-            "thor",
+            "mfsk8",
+            "dominoex-4",
+            "dominoex-22",
+            "thor-4",
+            "thor-22",
             "mt63-500",
             "hell",
             "ifkp",

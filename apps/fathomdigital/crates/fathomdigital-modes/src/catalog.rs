@@ -8,6 +8,7 @@ use crate::pocsag::{PocsagDecoder, PocsagEncoder, PocsagSpeed};
 use crate::psk::{PskConfig, PskDecoder, PskEncoder, PskSpeed};
 use crate::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed};
 use crate::sitor::{SitorConfig, SitorDecoder, SitorEncoder};
+use crate::tones::{Tones, TonesConfig, TonesDecoder, TonesEncoder};
 
 const fn m(
     id: &'static str,
@@ -287,28 +288,116 @@ const CATALOG: &[ModeInfo] = &[
         "Contestia contest alphabet",
     ),
     m(
+        "mfsk8",
+        ModeFamily::Keyboard,
+        "MFSK8",
+        ModeStatus::InTree,
+        316.0,
+        "Greenman and Porcino, MFSK16",
+    ),
+    m(
         "mfsk16",
         ModeFamily::Keyboard,
         "MFSK16",
-        ModeStatus::Planned,
-        250.0,
-        "Porcino, MFSK16",
+        ModeStatus::InTree,
+        316.0,
+        "Greenman and Porcino, MFSK16",
     ),
     m(
-        "dominoex",
+        "dominoex-4",
         ModeFamily::Keyboard,
-        "DominoEX",
-        ModeStatus::Planned,
-        262.0,
-        "Wassilieff, DominoEX",
+        "DominoEX 4",
+        ModeStatus::InTree,
+        173.0,
+        "Greenman, DominoEX Technical Information",
     ),
     m(
-        "thor",
+        "dominoex-5",
         ModeFamily::Keyboard,
-        "Thor",
-        ModeStatus::Planned,
+        "DominoEX 5",
+        ModeStatus::InTree,
+        244.0,
+        "Greenman, DominoEX Technical Information",
+    ),
+    m(
+        "dominoex-8",
+        ModeFamily::Keyboard,
+        "DominoEX 8",
+        ModeStatus::InTree,
+        346.0,
+        "Greenman, DominoEX Technical Information",
+    ),
+    m(
+        "dominoex-11",
+        ModeFamily::Keyboard,
+        "DominoEX 11",
+        ModeStatus::InTree,
         262.0,
-        "Wassilieff, Thor",
+        "Greenman, DominoEX Technical Information",
+    ),
+    m(
+        "dominoex-16",
+        ModeFamily::Keyboard,
+        "DominoEX 16",
+        ModeStatus::InTree,
+        355.0,
+        "Greenman, DominoEX Technical Information",
+    ),
+    m(
+        "dominoex-22",
+        ModeFamily::Keyboard,
+        "DominoEX 22",
+        ModeStatus::InTree,
+        524.0,
+        "Greenman, DominoEX Technical Information",
+    ),
+    m(
+        "thor-4",
+        ModeFamily::Keyboard,
+        "THOR 4",
+        ModeStatus::InTree,
+        173.0,
+        "Greenman, DominoEX Technical Information",
+    ),
+    m(
+        "thor-5",
+        ModeFamily::Keyboard,
+        "THOR 5",
+        ModeStatus::InTree,
+        244.0,
+        "Greenman, DominoEX Technical Information",
+    ),
+    m(
+        "thor-8",
+        ModeFamily::Keyboard,
+        "THOR 8",
+        ModeStatus::InTree,
+        346.0,
+        "Greenman, DominoEX Technical Information",
+    ),
+    m(
+        "thor-11",
+        ModeFamily::Keyboard,
+        "THOR 11",
+        ModeStatus::InTree,
+        262.0,
+        "Greenman, DominoEX Technical Information",
+    ),
+    m(
+        "thor-16",
+        ModeFamily::Keyboard,
+        "THOR 16",
+        ModeStatus::InTree,
+        355.0,
+        "Greenman, DominoEX Technical Information",
+    ),
+    m(
+        "thor-22",
+        ModeFamily::Keyboard,
+        "THOR 22",
+        ModeStatus::InTree,
+        524.0,
+        "Greenman, DominoEX Technical Information",
     ),
     m(
         "mt63-500",
@@ -617,6 +706,9 @@ pub fn open_decoder(id: &str) -> Result<Box<dyn ModeDecoder>, ModeError> {
     if let Some(config) = psk_config(id) {
         return Ok(Box::new(PskDecoder::new(config)));
     }
+    if let Some(config) = tones_config(id) {
+        return Ok(Box::new(TonesDecoder::new(config)));
+    }
     if let Some(mode) = ft_mode(id) {
         return Ok(Box::new(FtDecoder::new(mode)));
     }
@@ -646,6 +738,9 @@ pub fn open_encoder(id: &str) -> Result<Box<dyn ModeEncoder>, ModeError> {
     }
     if let Some(config) = psk_config(id) {
         return Ok(Box::new(PskEncoder::new(config)));
+    }
+    if let Some(config) = tones_config(id) {
+        return Ok(Box::new(TonesEncoder::new(config)));
     }
     if let Some(mode) = ft_mode(id) {
         return Ok(Box::new(FtEncoder::new(mode, USUAL_HZ)));
@@ -682,6 +777,13 @@ pub fn psk_config(id: &str) -> Option<PskConfig> {
         .into_iter()
         .flat_map(|speed| [false, true].map(|quadrature| PskConfig::new(speed, quadrature)))
         .find(|config| config.id() == id)
+}
+
+/// Usual parameters of a DominoEX, THOR or MFSK row.
+#[must_use]
+pub fn tones_config(id: &str) -> Option<TonesConfig> {
+    let mode = Tones::ALL.into_iter().find(|mode| mode.id == id)?;
+    Some(TonesConfig::new(mode))
 }
 
 /// Mode of the FT8 and FT4 rows.

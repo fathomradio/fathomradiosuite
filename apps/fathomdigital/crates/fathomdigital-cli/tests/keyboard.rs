@@ -52,6 +52,17 @@ fn an_encoded_file_reads_back_and_is_never_overwritten() {
 }
 
 #[test]
+fn tones_read_and_write_with_their_own_options() {
+    for mode in ["dominoex-16", "thor-16", "mfsk16"] {
+        let golden = GOLDEN.replace("rtty-45", mode);
+        let out = digital(&["decode", &golden, "--mode", mode]);
+        assert_eq!(text(&out.stdout), "CQ de N0CALL FN31\n", "{mode}");
+        let out = digital(&["decode", &golden, "--mode", mode, "--shift", "170"]);
+        assert_eq!(out.status.code(), Some(1));
+    }
+}
+
+#[test]
 fn psk_reads_and_writes_with_its_own_options() {
     let golden = GOLDEN.replace("rtty-45", "psk31");
     let out = digital(&["decode", &golden, "--mode", "psk31"]);
