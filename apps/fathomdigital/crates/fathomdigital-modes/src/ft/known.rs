@@ -44,6 +44,11 @@ impl Known {
         self.mask == (1 << MESSAGE_BITS) - 1
     }
 
+    /// It holds the call of the other station too.
+    pub fn names_both(&self) -> bool {
+        self.mask & SECOND == SECOND
+    }
+
     /// Symbols of the transmission that depend on more than whom it is for,
     /// whom it is from and its kind. The known tones are none of them.
     pub fn open_symbols(&self, mode: FtMode) -> Vec<usize> {

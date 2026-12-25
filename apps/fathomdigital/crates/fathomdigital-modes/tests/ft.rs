@@ -465,3 +465,46 @@ fn a_message_sent_twice_is_read_from_both_periods() {
     }
     assert!(both >= alone + 2, "{both} against {alone}");
 }
+
+#[test]
+fn both_are_tried_over_the_whole_band_except_with_fast() {
+    let (mut alone, mut both, mut mine, mut fast) = (0, 0, 0, 0);
+    for seed in 1..=5 {
+        let text = "K1ABC K1ABD FN31";
+        let sent = [signal(text, -22.0, 700.0, 0.6)];
+        let audio = [0, 1].map(|n| period(FtMode::Ft8, RATE, 2_900 + 50 * n + seed, &sent));
+        let run = |depth, call: Option<&str>, before: bool| {
+            let mut decoder = PeriodDecoder::new(FtMode::Ft8);
+            decoder.set_depth(depth);
+            decoder.expect(&Expected {
+                mine: call.map(Into::into),
+                other: Some("K1ABD".into()),
+                contest: None,
+            });
+            if before {
+                decoder.set_start(Some(0));
+                decoder.decode(&audio[0], RATE, &mut CallBook::default());
+            }
+            decoder.set_start(Some(30_000));
+            let found = decoder.decode(&audio[1], RATE, &mut CallBook::default());
+            for d in &found {
+                assert_eq!(d.text, text);
+                assert!(!d.focused);
+                assert!(!d.assumed || call == Some("K1ABC"));
+                assert!(!d.combined || before);
+                assert!(depth != Depth::Fast || !(d.assumed || d.combined));
+            }
+            usize::from(!found.is_empty())
+        };
+        alone += run(Depth::Normal, None, false);
+        both += run(Depth::Normal, None, true);
+        mine += run(Depth::Normal, Some("K1ABC"), false);
+        // Another operator reads no more of it.
+        run(Depth::Normal, Some("W9XYZ"), true);
+        fast += run(Depth::Fast, Some("K1ABC"), true);
+    }
+    assert!(
+        both > alone && mine > alone && fast <= alone,
+        "{alone} alone, {both} with the period before, {mine} for the operator, {fast} with fast"
+    );
+}

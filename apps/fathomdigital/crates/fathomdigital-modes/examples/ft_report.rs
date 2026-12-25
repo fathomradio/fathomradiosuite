@@ -1,11 +1,13 @@
 //! How weak a signal is still read, how often noise is read as a message, and
 //! how long a period takes.
 //!
-//! `cargo run --release -p fathomdigital-modes --example ft_report -- [ft8|ft4] [fast|normal|deep] [periods] [weakest dB] [focus|mine|both|twice|all]`
+//! `cargo run --release -p fathomdigital-modes --example ft_report -- [ft8|ft4] [fast|normal|deep] [periods] [weakest dB] [focus|mine|both|twice|all|band|band-mine]`
 //!
 //! Those after the last count one signal of the twelve, at the chosen place.
 //! `mine` knows the operator's call, `both` the other one as well, `twice` has
 //! heard the period before with the same signals, and `all` is the last two.
+//! `band` is `twice` for all twelve, with no place chosen. In `band-mine` one of
+//! the twelve is for the operator, whose call is known, and only it counts.
 
 use std::time::Instant;
 
@@ -86,14 +88,15 @@ fn main() {
     let periods: usize = args.next().and_then(|n| n.parse().ok()).unwrap_or(10);
     let from: Option<i32> = args.next().and_then(|n| n.parse().ok());
     let chosen = args.next().unwrap_or_default();
-    let focus = !chosen.is_empty();
+    let focus = !chosen.is_empty() && !chosen.starts_with("band");
+    let one = focus || chosen == "band-mine";
     let call = |call: &str, when: &[&str]| when.contains(&chosen.as_str()).then(|| call.into());
     let expected = Expected {
-        mine: call("K1ABC", &["mine", "both", "all"]),
+        mine: call("K1ABC", &["mine", "both", "all", "band-mine"]),
         other: call("K1ABD", &["both", "all"]),
         contest: None,
     };
-    let twice = matches!(chosen.as_str(), "twice" | "all");
+    let twice = matches!(chosen.as_str(), "twice" | "all" | "band");
     for mode in modes {
         println!("{}", mode.id());
         for &depth in &depths {
@@ -104,7 +107,7 @@ fn main() {
             let usual = if mode == FtMode::Ft8 { -23 } else { -20 };
             let weakest = from.unwrap_or(usual);
             print!("  {depth:?}:");
-            let mut wrong = 0;
+            let mut wrong = Vec::new();
             let started = Instant::now();
             let mut done = 0;
             // Every pair of periods is far from the one before.
@@ -115,7 +118,11 @@ fn main() {
                 for _ in 0..periods {
                     // Far enough apart not to disturb each other.
                     let signals: Vec<(String, f64)> = (0..12)
-                        .map(|n| (format!("K1ABC K1ABD FN{n:02}"), f64::from(snr)))
+                        .map(|n| {
+                            let other = chosen == "band-mine" && n != 5;
+                            let to = if other { "W9XYZ" } else { "K1ABC" };
+                            (format!("{to} K1ABD FN{n:02}"), f64::from(snr))
+                        })
                         .collect();
                     let places = places(&mut noise, signals.len());
                     // Not quite the place, as a hand would choose it.
@@ -132,16 +139,16 @@ fn main() {
                     let found =
                         decoder.decode(&audio, SampleRate::HZ_12K, &mut CallBook::default());
                     done += 1;
-                    sent += if focus { 1 } else { signals.len() };
+                    sent += if one { 1 } else { signals.len() };
                     for f in found {
                         if signals.iter().any(|(text, _)| *text == f.text) {
-                            if focus && f.text != signals[5].0 {
+                            if one && f.text != signals[5].0 {
                                 continue;
                             }
                             read += 1;
                             off += f64::from(f.snr_db) - f64::from(snr);
                         } else {
-                            wrong += 1;
+                            wrong.push((f.text, f.quality, (f.assumed, f.combined, f.guessed)));
                         }
                     }
                 }
@@ -152,7 +159,10 @@ fn main() {
                 );
             }
             let each = started.elapsed().as_secs_f64() * 1_000.0 / f64::from(done);
-            println!("\n    {wrong} wrong in {done} periods, {each:.0} ms each");
+            println!(
+                "\n    {} wrong in {done} periods, {each:.0} ms each {wrong:?}",
+                wrong.len()
+            );
             decoder.set_focus(focus.then_some(1_500.0));
             let noisy = Instant::now();
             let mut false_reads = Vec::new();

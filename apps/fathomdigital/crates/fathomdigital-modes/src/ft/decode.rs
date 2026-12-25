@@ -78,7 +78,11 @@ impl Depth {
             least_score: LEAST_SCORE,
             least_known: least_known(mode),
             flips: self.flips(mode),
-            closer: false,
+            extra: if self == Self::Fast {
+                Extra::None
+            } else {
+                Extra::Band
+            },
         }
     }
 
@@ -133,8 +137,17 @@ struct Look {
     least_score: f32,
     least_known: f32,
     flips: Option<usize>,
-    /// At the chosen place: also try what is known and earlier periods.
-    closer: bool,
+    extra: Extra,
+}
+
+/// What to try with a candidate that is not read by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Extra {
+    None,
+    /// Anywhere: earlier periods, and that it is for the operator.
+    Band,
+    /// At the chosen place: all that is known, and earlier periods.
+    Place,
 }
 
 /// A place where a signal may be.
@@ -273,6 +286,13 @@ impl PeriodDecoder {
             // what the first one read is gone.
             let look = match focus {
                 _ if number < looks && enough => continue,
+                // Nothing is guessed before the strong signals are gone, which
+                // can pass for others at places near them.
+                _ if number == 0 => Look {
+                    flips: None,
+                    extra: Extra::None,
+                    ..whole
+                },
                 _ if number < looks => whole,
                 Some(look) if number == looks || !enough => look,
                 _ => break,
@@ -295,9 +315,23 @@ impl PeriodDecoder {
                 }
             }
             reads.sort_by(|a, b| b.quality.total_cmp(&a.quality));
-            // One station sends one message a period, so one guess is enough.
-            let mut guess = found.iter().any(|(read, ..)| read.assumed);
-            reads.retain(|read| !read.assumed || !std::mem::replace(&mut guess, true));
+            // One guess is enough at the chosen place, and one in the rest of
+            // the band, which does not use up the first.
+            let place = number >= looks;
+            let mut guess = found
+                .iter()
+                .any(|(read, _, n)| read.assumed && (*n >= looks) == place);
+            // Away from it, what is left of a signal that was read can pass for
+            // another one to the same station.
+            let beside = |read: &Read| {
+                let near = 1.5 * self.mode.width_hz();
+                found
+                    .iter()
+                    .any(|(old, ..)| (old.base_hz - read.base_hz).abs() < near)
+            };
+            reads.retain(|read| {
+                !read.assumed || (place || !beside(read)) && !std::mem::replace(&mut guess, true)
+            });
             let before = found.len();
             for read in reads {
                 let known = |(old, ..): &(Read, f32, usize)| old.message == read.message;
@@ -360,7 +394,7 @@ impl PeriodDecoder {
             least_score: 1.5,
             least_known: 0.7 * least_known(self.mode),
             flips: Depth::Deep.flips(self.mode),
-            closer: true,
+            extra: Extra::Place,
         }
     }
 
@@ -556,7 +590,7 @@ impl PeriodDecoder {
                 }
             }
         }
-        if !look.closer {
+        if look.extra == Extra::None {
             return Tried::Nothing;
         }
         let here = Unread {
@@ -566,7 +600,10 @@ impl PeriodDecoder {
             soft,
         };
         let mut best: Option<(f32, Read)> = None;
-        for known in &self.known {
+        // Away from the chosen place anyone can call, but the station that is
+        // being answered is expected there only.
+        let all = look.extra == Extra::Place;
+        for known in self.known.iter().filter(|k| all || !k.names_both()) {
             for soft in &here.soft {
                 let Some(bits) = self.with_known(known, soft) else {
                     continue;
@@ -577,7 +614,8 @@ impl PeriodDecoder {
                 let own = known.open_symbols(mode);
                 let own = own.iter().map(|&at| (&heard[at], &sent[at]));
                 let clear = standing_out(mode, own);
-                if clear < least_assumed(mode, known) || best.is_some_and(|(b, _)| b >= clear) {
+                let least = least_assumed(mode, known) * if all { 1.0 } else { elsewhere(mode) };
+                if clear < least || best.is_some_and(|(b, _)| b >= clear) {
                     continue;
                 }
                 best = read(bits, 0.0, true).map(|read| (clear, read)).or(best);
@@ -648,7 +686,17 @@ impl PeriodDecoder {
         self.earlier
             .retain(|e| (1..4).contains(&(period - e.period)));
         unread.sort_by(|a, b| b.known.total_cmp(&a.known));
-        unread.truncate(KEPT_UNREAD);
+        // Every look finds the same places again. Only the clearest counts.
+        let mut kept: Vec<Unread> = Vec::new();
+        for place in unread {
+            if kept.len() == KEPT_UNREAD {
+                break;
+            }
+            if !kept.iter().any(|k| k.is_same(&place)) {
+                kept.push(place);
+            }
+        }
+        let unread = kept;
         self.earlier.push(Earlier { period, unread });
     }
 
@@ -774,10 +822,15 @@ impl Unread {
     fn is_near(&self, other: &Self) -> bool {
         (self.base_hz - other.base_hz).abs() < 2.0 && (self.start_s - other.start_s).abs() < 0.06
     }
+
+    /// Two looks lined up on the same signal of one period.
+    fn is_same(&self, other: &Self) -> bool {
+        (self.base_hz - other.base_hz).abs() < 0.5 && (self.start_s - other.start_s).abs() < 0.01
+    }
 }
 
 /// Candidates kept of a period, the clearest first.
-const KEPT_UNREAD: usize = 40;
+const KEPT_UNREAD: usize = 120;
 
 /// Least of [`standing_out`] for the part of a message that was not assumed.
 /// The more is known, the fewer messages noise has to choose from. A closing
@@ -790,6 +843,15 @@ fn least_assumed(mode: FtMode, known: &Known) -> f32 {
         _ => 0.15,
     };
     of_ft8 * chance(mode)
+}
+
+/// How much more a guess away from the chosen place has to stand out. Noise has
+/// the whole band to look like a message to the operator in.
+fn elsewhere(mode: FtMode) -> f32 {
+    match mode {
+        FtMode::Ft8 => 1.15,
+        FtMode::Ft4 => 1.3,
+    }
 }
 
 /// Least for all of a message that was read from two periods.
