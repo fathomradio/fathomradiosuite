@@ -3859,6 +3859,7 @@ function ContestPanel({
     setHeader({ ...header, more: { ...header.more, [tag]: value } })
     // The number of transmitters picks limits and how serial numbers count.
     if (tag === "CATEGORY-TRANSMITTER" && contest) onRun({ ...contest, transmitters: value || null })
+    if (tag === "CATEGORY-OVERLAY" && contest) onRun({ ...contest, overlay: value || null })
   }
   const limits = form.definition && bandLimitNote(form.definition, header.categoryOperator, header.more?.["CATEGORY-TRANSMITTER"])
   const pick = (name: Exclude<keyof CabrilloHeader, "more">, text: string, options: string[]) => (
@@ -3889,7 +3890,7 @@ function ContestPanel({
           e.preventDefault()
           const setup = setupFrom(form)
           if (typeof setup === "string") setSaid({ ok: false, text: setup })
-          else onRun({ ...setup, category: header.categoryOperator, transmitters: header.more?.["CATEGORY-TRANSMITTER"] || null, transmitter: contest?.transmitter ?? null })
+          else onRun({ ...setup, category: header.categoryOperator, transmitters: header.more?.["CATEGORY-TRANSMITTER"] || null, overlay: header.more?.["CATEGORY-OVERLAY"] || null, transmitter: contest?.transmitter ?? null })
         }}
       >
         <label className={cn(label, "col-span-2")}>

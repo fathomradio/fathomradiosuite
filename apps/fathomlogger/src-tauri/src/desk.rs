@@ -739,6 +739,10 @@ pub struct ContestSetup {
     /// how serial numbers count.
     #[serde(default)]
     pub transmitters: Option<String>,
+    /// The entry's Cabrillo `CATEGORY-OVERLAY`, which picks a limit of the
+    /// time on the air.
+    #[serde(default)]
+    pub overlay: Option<String>,
     /// Which of the entry's transmitters this computer logs for, 0 or 1.
     #[serde(default)]
     pub transmitter: Option<u8>,
@@ -2324,10 +2328,9 @@ impl Desk {
                 factor: score.factor,
                 bonus: score.bonus,
                 total: score.total,
-                on_limit: setup
-                    .definition
-                    .as_ref()
-                    .and_then(|d| d.on_minutes(setup.category.as_deref())),
+                on_limit: setup.definition.as_ref().and_then(|d| {
+                    d.on_minutes(setup.category.as_deref(), setup.overlay.as_deref())
+                }),
                 next_serial: session.next_serial(),
                 next_serials: session.next_serials(),
                 by_band: session.by_band(),
@@ -6262,6 +6265,7 @@ mod tests {
             definition: Some(sprint),
             category: None,
             transmitters: None,
+            overlay: None,
             transmitter: None,
             until: None,
             claims: Claims::default(),
@@ -6332,6 +6336,7 @@ mod tests {
             definition: definitions.pop(),
             category: None,
             transmitters: None,
+            overlay: None,
             transmitter: None,
             until: Some("2026-12-18T21:00".into()),
             claims: Claims {
@@ -6423,6 +6428,7 @@ mod tests {
             definition: definitions.pop(),
             category: None,
             transmitters: None,
+            overlay: None,
             transmitter: None,
             until: None,
             claims: Claims::default(),
@@ -6471,6 +6477,7 @@ mod tests {
             definition: None,
             category: None,
             transmitters: None,
+            overlay: None,
             transmitter: None,
             until: None,
             claims: Claims::default(),
@@ -6637,6 +6644,7 @@ mod tests {
             definition: wpx,
             category: Some("MULTI-OP".into()),
             transmitters: Some("TWO".into()),
+            overlay: None,
             transmitter: Some(0),
             until: None,
             claims: Claims::default(),
@@ -7218,6 +7226,7 @@ mod tests {
             definition: None,
             category: None,
             transmitters: None,
+            overlay: None,
             transmitter: None,
             until: None,
             claims: Claims::default(),

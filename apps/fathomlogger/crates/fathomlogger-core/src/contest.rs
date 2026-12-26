@@ -402,6 +402,10 @@ pub struct OnTimeLimit {
     /// The Cabrillo `CATEGORY-OPERATOR` values it binds. Empty binds all.
     #[serde(default)]
     pub categories: Vec<String>,
+    /// The Cabrillo `CATEGORY-OVERLAY` values it binds, such as `CLASSIC`.
+    /// Empty binds an entry with any overlay or none.
+    #[serde(default)]
+    pub overlays: Vec<String>,
     pub hours: u32,
 }
 
@@ -523,11 +527,11 @@ impl ContestDefinition {
         Ok(())
     }
 
-    /// The most minutes on the air for an entry in `category`.
-    pub fn on_minutes(&self, category: Option<&str>) -> Option<u32> {
+    /// The most minutes on the air for an entry in `category` with `overlay`.
+    pub fn on_minutes(&self, category: Option<&str>, overlay: Option<&str>) -> Option<u32> {
         self.on_time
             .iter()
-            .filter(|t| binds(&t.categories, category))
+            .filter(|t| binds(&t.categories, category) && binds(&t.overlays, overlay))
             .map(|t| t.hours * 60)
             .min()
     }
@@ -1838,9 +1842,14 @@ mod tests {
         assert!(zone.exchange.unwrap().contains("serial number"));
         let warc = session.check(&cw("K1ABD", Band::M30, "001", USA));
         assert!(warc.not_counted.is_some());
-        let limit = builtin("CQ-WPX-SSB").on_minutes(Some("SINGLE-OP"));
-        assert_eq!(limit, Some(36 * 60));
-        assert_eq!(builtin("CQ-WPX-SSB").on_minutes(Some("MULTI-OP")), None);
+        let hours = |category, overlay| {
+            let limit = builtin("CQ-WPX-SSB").on_minutes(Some(category), overlay);
+            limit.map(|minutes| minutes / 60)
+        };
+        assert_eq!(hours("SINGLE-OP", None), Some(36));
+        assert_eq!(hours("SINGLE-OP", Some("ROOKIE")), Some(36));
+        assert_eq!(hours("SINGLE-OP", Some("classic")), Some(24));
+        assert_eq!(hours("MULTI-OP", None), None);
     }
 
     #[test]

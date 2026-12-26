@@ -133,7 +133,7 @@ export type ContestDefinition = {
   /** Which running of the sponsor's rules this follows. */
   rules: string | null
   /** The parts of the exchange, for checking a typed one. */
-  parts: { kind: "class" | "section" | "zone" | "serial" | "name" | "location" | "word"; letters: string; also: string[] }[]
+  parts: { kind: "class" | "section" | "zone" | "serial" | "precedence" | "check" | "name" | "location" | "word"; letters: string; also: string[] }[]
   report: boolean
   placePoints: PlacePoints | null
   /** Points by place on some bands, in place of `placePoints` there. */
@@ -143,7 +143,7 @@ export type ContestDefinition = {
   notModes: string[]
   threeModes: boolean
   dates: ContestDates[]
-  onTime: { categories: string[]; hours: number }[]
+  onTime: { categories: string[]; overlays?: string[]; hours: number }[]
   power: Claim[]
   objectives: Claim[]
   bonuses: Claim[]
@@ -167,6 +167,8 @@ export type ContestSetup = {
   category?: string | null
   /** The entry's Cabrillo CATEGORY-TRANSMITTER, which picks limits and how serial numbers count. */
   transmitters?: string | null
+  /** The entry's Cabrillo CATEGORY-OVERLAY, which picks a limit of the time on the air. */
+  overlay?: string | null
   /** Which of the entry's two transmitters this computer logs for. */
   transmitter?: 0 | 1 | null
   until?: string | null

@@ -157,7 +157,7 @@ export function readContest(store: Store): ContestSetup | null {
     }
     const text = (v: unknown) => (typeof v === "string" ? v : null)
     return { id: saved.id, points, multiplier, since: text(saved.since), offMinutes, definition, category, until: text(saved.until), claims, sentExchange: text(saved.sentExchange) ?? "",
-      transmitters: text(saved.transmitters), transmitter: saved.transmitter === 0 || saved.transmitter === 1 ? saved.transmitter : null,
+      transmitters: text(saved.transmitters), overlay: text(saved.overlay), transmitter: saved.transmitter === 0 || saved.transmitter === 1 ? saved.transmitter : null,
       goal: Number.isInteger(saved.goal) && saved.goal! > 0 ? saved.goal! : null }
   } catch {
     return null

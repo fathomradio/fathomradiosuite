@@ -42,6 +42,10 @@ pub enum PartKind {
     Zone,
     /// A serial number.
     Serial,
+    /// A precedence: one of `letters`, for the kind of entry.
+    Precedence,
+    /// A check: the last two digits of a year.
+    Check,
     /// The operator's name, one word.
     Name,
     /// A state, a province, `DX` or a country prefix.
@@ -55,7 +59,8 @@ pub enum PartKind {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ExchangePart {
     pub kind: PartKind,
-    /// The category letters of a class, such as `ABCDEF`. Empty takes any.
+    /// The category letters of a class, such as `ABCDEF`, or those of a
+    /// precedence. Empty takes any.
     #[serde(default)]
     pub letters: String,
     /// Values taken besides the list, such as `DX` for a section.
@@ -100,6 +105,21 @@ impl ExchangePart {
                 && word.parse::<u8>().is_ok_and(|z| (1..=40).contains(&z))))
             .then(|| format!("{word} is not a CQ zone from 1 to 40")),
             PartKind::Serial => (!digits).then(|| format!("{word} is not a serial number")),
+            PartKind::Precedence => {
+                let letter = word.len() == 1
+                    && word.chars().all(|c| c.is_ascii_alphabetic())
+                    && (self.letters.is_empty()
+                        || self.letters.to_ascii_uppercase().contains(word));
+                (!letter).then(|| {
+                    if self.letters.is_empty() {
+                        format!("{word} is not a precedence, which is one letter")
+                    } else {
+                        format!("{word} is not a precedence: one of {}", self.letters)
+                    }
+                })
+            }
+            PartKind::Check => (!(digits && word.len() == 2))
+                .then(|| format!("{word} is not a check: the last two digits of a year")),
             PartKind::Name => {
                 (!word.chars().any(char::is_alphabetic)).then(|| format!("{word} is not a name"))
             }
@@ -118,6 +138,8 @@ impl ExchangePart {
             PartKind::Section => "section",
             PartKind::Zone => "zone",
             PartKind::Serial => "number",
+            PartKind::Precedence => "precedence",
+            PartKind::Check => "check",
             PartKind::Name => "name",
             PartKind::Location => "state, province or DX",
             PartKind::Word => "exchange",
@@ -230,6 +252,30 @@ mod tests {
         assert_eq!(read("").unwrap_err(), "the class is missing");
         assert!(read("3A CT CT").unwrap_err().starts_with("too much"));
         assert!(read("3Å CT").is_err());
+    }
+
+    #[test]
+    fn a_long_exchange_is_read_part_by_part() {
+        let long = [
+            part(PartKind::Serial, "", &[]),
+            part(PartKind::Precedence, "AB", &[]),
+            part(PartKind::Check, "", &[]),
+            part(PartKind::Section, "", &[]),
+        ];
+        let read = |text: &str| read_exchange(&long, text, None);
+        assert_eq!(read("123 b 09 ema").unwrap()[1].1, "B");
+        for (typed, why) in [
+            ("123 C 09 EMA", "C is not a precedence: one of AB"),
+            ("123 AB 09 EMA", "AB is not a precedence: one of AB"),
+            (
+                "123 A 1974 EMA",
+                "1974 is not a check: the last two digits of a year",
+            ),
+            ("123 A EMA", "the check is missing before EMA"),
+            ("123 74 EMA", "the precedence is missing before 74"),
+        ] {
+            assert_eq!(read(typed).unwrap_err(), why);
+        }
     }
 
     #[test]

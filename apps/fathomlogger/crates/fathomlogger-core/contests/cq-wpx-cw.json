@@ -50,7 +50,7 @@
   "modes": [
     "CW"
   ],
-  "offMinutes": 60,
+  "offMinutes": 61,
   "bandChanges": [
     {
       "categories": [
@@ -81,6 +81,15 @@
         "SINGLE-OP"
       ],
       "hours": 36
+    },
+    {
+      "categories": [
+        "SINGLE-OP"
+      ],
+      "overlays": [
+        "CLASSIC"
+      ],
+      "hours": 24
     }
   ],
   "dates": [

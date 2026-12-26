@@ -29,7 +29,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `notModes` | ADIF modes and submodes that never count, such as `FT8`. | none |
 | `threeModes` | When `true`, FM counts as phone and RTTY as digital. | `false` |
 | `dates` | When it runs: `{ "month": 6, "saturday": "4", "start": "1800", "hours": 27 }`. `saturday` is `1` to `4`, `last`, or `last-full` when the Sunday must be in the same month. | none |
-| `onTime` | The most time on the air: `{ "categories": ["SINGLE-OP"], "hours": 10 }`. | none |
+| `onTime` | The most time on the air: `{ "categories": ["SINGLE-OP"], "hours": 10 }`. `overlays` names the Cabrillo `CATEGORY-OVERLAY` values it binds, such as `CLASSIC`. The shortest limit that binds is shown beside the time on the air. | none |
 | `power` | Factors for the transmit power, of which an entry claims one: `{ "name": …, "value": … }`. | none |
 | `objectives` | Objectives. The points are multiplied by the sum of those claimed, plus one. | none |
 | `bonuses` | Points added at the end, each `{ "name": …, "value": …, "most": … }`. `most` is how many times it may be claimed. | none |
@@ -53,7 +53,7 @@ A station on a county or grid line sends both sides, such as `ESS/MID` or `FN31/
 
 The score is the points times the sum of every multiplier's count. With no multipliers, the score is the points. The claims for power and objectives multiply that, and the bonuses are added last.
 
-A part of the exchange is `{ "kind": …, "letters": …, "also": […] }`, in the order it is sent. `kind` is `class` (a number and one of `letters`, such as `3A`), `section`, `zone`, `serial`, `name`, `location` or `word`. `also` names values taken besides the list, such as `DX`. When a received exchange is short or wrong, Enter says what is wrong and logs nothing. Enter once more logs it as typed. A good exchange also fills the ADIF fields `CLASS`, `ARRL_SECT`, `CQZ`, `NAME` and `STATE` where they are blank.
+A part of the exchange is `{ "kind": …, "letters": …, "also": […] }`, in the order it is sent. `kind` is `class` (a number and one of `letters`, such as `3A`), `precedence` (one of `letters`), `check` (the last two digits of a year), `section`, `zone`, `serial`, `name`, `location` or `word`. `also` names values taken besides the list, such as `DX`. When a received exchange is short or wrong, Enter says what is wrong and logs nothing. Enter once more logs it as typed. A good exchange also fills the ADIF fields `CLASS`, `ARRL_SECT`, `CQZ`, `NAME` and `STATE` where they are blank.
 
 `placePoints` and the `country` multiplier need a country file, and `placePoints` needs your station call. Until both are there, the contact logs with no points yet, and the score line counts it.
 
@@ -68,5 +68,5 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - Bands above 23 cm are not bands of this logbook, so those contacts cannot be entered. Field Day counts them.
 - Field Day: the 24-hour limit for stations that set up early, the GOTA station's own call and the free VHF station are not checked.
 - North American QSO Party: the ten minutes on a band for a multi-operator entry are counted for each transmitter, so choose the transmitter on each computer. Two stations outside North America score as if one were inside. The 2027 rules want every exchange copied on the air, so use an offered exchange only as a hint.
-- CQ WPX: set the exchange to send to `#`, and the number counts up through the whole log. For multi-operator entries with two or more transmitters it counts up on each band: choose the number of transmitters in the Cabrillo section before the first contact. Computers that [share the log over the network](field-sync.md#serial-numbers-in-a-contest) do not send the same number twice. The 24-hour limit of the Classic overlay is not checked. The rules do not say what a maritime mobile station is worth: it counts for its prefix and gets no points here. The sponsor works out the prefixes again from the calls.
+- CQ WPX: set the exchange to send to `#`, and the number counts up through the whole log. For multi-operator entries with two or more transmitters it counts up on each band: choose the number of transmitters in the Cabrillo section before the first contact. Computers that [share the log over the network](field-sync.md#serial-numbers-in-a-contest) do not send the same number twice. For the Classic overlay, choose it in the Cabrillo section: the time on the air is then shown against its 24 hours. Contacts after that still count for the entry itself, and the sponsor leaves them out of the overlay's score. The rules do not say what a maritime mobile station is worth: it counts for its prefix and gets no points here. The sponsor works out the prefixes again from the calls.
 - CQ World Wide: the 24-hour limit of the Classic overlay and the band-change rules for multi-operator entries are not checked.
