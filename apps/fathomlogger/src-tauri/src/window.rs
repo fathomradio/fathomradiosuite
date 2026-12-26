@@ -63,6 +63,10 @@ pub fn logbook(usual: PathBuf) -> (PathBuf, Option<Only>) {
 
 /// Where the size and place of this instance's window are kept.
 pub fn state_file() -> String {
+    if crate::practice::folder().is_some() {
+        // No instance can have a name with a point in it.
+        return ".window-state.practice.json".into();
+    }
     match instance().name() {
         Some(name) => format!(".window-state-{}.json", name.to_lowercase()),
         None => tauri_plugin_window_state::DEFAULT_FILENAME.into(),
@@ -131,6 +135,11 @@ fn own_window(app: &AppHandle, url: &Url, features: NewWindowFeatures) -> NewWin
 pub fn open(app: &tauri::App, folder: PathBuf, only: Option<Only>) -> tauri::Result<()> {
     let config = app.config().app.windows[0].clone();
     let mut window = WebviewWindowBuilder::from_config(app, &config)?;
+    if crate::practice::folder().is_some() {
+        window = window
+            .title(format!("Practice, {}", config.title))
+            .data_directory(folder.join("window"));
+    }
     if instance().name().is_some() {
         window = window
             .title(instance().title(&config.title))

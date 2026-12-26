@@ -779,6 +779,20 @@ the number is written at the end of each Cabrillo line.
 To take one contact out of the entry, open it and tick **Leave out of the contest**. It stays
 in the log, brings no points and no dupe, and becomes an `X-QSO` line in the Cabrillo file.
 
+### Practice
+
+**Practice…** in the Contest dialog opens a second window with the contest the dialog shows,
+your messages and your call files. Made-up stations answer your CQ there, or call CQ
+themselves, in Morse on the computer's usual sound output. Work them on the entry line as in
+the contest. The line at the top sets the speed, how many call at once and the noise, and
+says after each contact whether the call and the exchange were copied right.
+
+Nothing is sent. The practice has no connection to the station, the radio or the internet,
+and its log is deleted with the window. The stations send what the contest exchanges. Their
+calls are made up, and a real station may have one of them, so nothing from a practice
+belongs in a log. Without a contest they send a serial number. A practice on phone and in
+digital modes is not built.
+
 ## Tiles and a small window
 
 **Tiles** shows the spots as small boxes, with the entity as a flag, a name or

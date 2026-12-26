@@ -19,6 +19,7 @@ mod lookup;
 mod net;
 mod parks;
 mod phone;
+mod practice;
 mod reception;
 mod recovery;
 mod relay;
@@ -277,6 +278,9 @@ fn live_start(
     live: State<'_, live::Live>,
     setup: live::Setup,
 ) -> Result<(), String> {
+    if practice::folder().is_some() {
+        return Err("Not in a practice".into());
+    }
     let handle = app.clone();
     let stored = move || {
         let (desk, link) = (handle.state::<Arc<Desk>>(), handle.state::<Link>());
@@ -2199,10 +2203,17 @@ fn read_out_clip(voice: State<'_, Arc<voice::Voice>>, id: String) -> Result<Stri
 }
 
 fn main() {
-    window::choose_instance();
-    let usual = fathomlogger_db::default_logbook_path()
-        .expect("no config folder for the logbook; set FATHOMLOGGER_DB");
-    let (path, only) = window::logbook(usual);
+    practice::choose();
+    if practice::folder().is_none() {
+        window::choose_instance();
+    }
+    let (path, only) = match practice::folder() {
+        Some(folder) => (folder.join("logbook.sqlite"), None),
+        None => window::logbook(
+            fathomlogger_db::default_logbook_path()
+                .expect("no config folder for the logbook; set FATHOMLOGGER_DB"),
+        ),
+    };
     // A copy that runs already has the log to itself until here.
     trail::start(&path);
     let desk = match Desk::open(&path) {
@@ -2263,6 +2274,12 @@ fn main() {
         .setup(move |app| {
             window::open(app, folder, only)?;
             let handle = app.handle().clone();
+            // A practice has no station, no other program, no sound card of a
+            // radio and nothing to send.
+            if practice::folder().is_some() {
+                handle.manage(updates::start(handle.clone(), None));
+                return Ok(());
+            }
             let link = app.state::<Link>();
             let (bus, stop) = (link.bus.clone(), link.stop.clone());
             // Has the sound cards open while the voice panel is on.
@@ -2394,6 +2411,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             window::window_picture,
             window::window_picture_save,
+            practice::start_practice,
+            practice::practice_seed,
             trail::log_look,
             trail::log_note,
             trail::show_data_folder,
@@ -2624,6 +2643,7 @@ fn main() {
             if let Some(thread) = thread {
                 let _ = thread.join();
             }
+            practice::clear();
         }
     });
 }

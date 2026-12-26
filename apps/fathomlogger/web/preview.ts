@@ -3,6 +3,7 @@
 // "Preview" while it is in use. The rules are a rough copy of the logbook's;
 // the logbook in the window is the authority.
 
+import type { PracticeSeed } from "./practice-desk.ts"
 import type { UpdateView } from "@fathom/ui"
 import { isKind } from "./activity.ts"
 import { type Clip, operatorKey, type VoiceMessage, type VoiceView } from "./voice.ts"
@@ -1288,8 +1289,20 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     async forgetRecording() {},
     showRecording: async () => { throw "The preview shows no files" },
     async tellContest() {},
+    async startPractice(seed) {
+      localStorage.setItem(PRACTICE_KEY, JSON.stringify(seed))
+      window.open("?practice", "_blank")
+    },
   }
   return backend
+}
+
+const PRACTICE_KEY = "fathomlogger.preview.practice"
+
+/** The seed that a practice in the preview was opened with. */
+export function previewPractice(): PracticeSeed | null {
+  if (location.search !== "?practice") return null
+  return JSON.parse(localStorage.getItem(PRACTICE_KEY) ?? "null") as PracticeSeed | null
 }
 
 /** A pretend network. The first code brings a second computer that asks to join. */

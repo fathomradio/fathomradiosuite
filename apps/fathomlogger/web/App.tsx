@@ -35,6 +35,9 @@ import { ChancesPanel } from "./ChancesPanel.tsx"
 import { ChaserPanel } from "./ChaserPanel.tsx"
 import { NearPanel } from "./NearPanel.tsx"
 import { OutingsPanel } from "./OutingsPanel.tsx"
+import { seedOf } from "./practice-desk.ts"
+import { countsMorse } from "./practice.ts"
+import { PracticeBar } from "./PracticeBar.tsx"
 import { Playback } from "./Playback.tsx"
 import { ColumnsPanel, SpotPane } from "./SpotPane.tsx"
 import { BandMap } from "./BandMap.tsx"
@@ -2314,6 +2317,7 @@ export function App({ backend }: { backend: Backend }) {
   return (
     <UnitsContext value={units}>
       <div className="flex h-full flex-col print:hidden">
+        {backend.practice && <PracticeBar practice={backend.practice} />}
         <header className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 whitespace-nowrap border-b border-line bg-panel px-4 py-2", spotsOnly && "hidden")}>
           <span className="font-semibold">Fathom Logger</span>
           {backend.preview && (
@@ -3056,6 +3060,10 @@ export function App({ backend }: { backend: Backend }) {
               contest={contest}
               score={score}
               assistance={contest ? unassistedLine(unassisted) : ""}
+              onPractice={backend.practice ? null : async (setup) => {
+                if (!info?.profile) throw "Set the station call in Settings first"
+                await backend.startPractice(seedOf(info.profile, setup, localStorage))
+              }}
               onRun={(setup) => {
                 runContest(setup)
                 setContestOpen(false)
@@ -3807,8 +3815,11 @@ function ContestPanel({
   contest,
   score,
   assistance,
+  onPractice,
   onRun,
 }: {
+  /** Opens the practice window. Null in one. */
+  onPractice: ((setup: ContestSetup | null) => Promise<void>) | null
   backend: Backend
   contest: ContestSetup | null
   score: ContestView | null
@@ -3881,6 +3892,11 @@ function ContestPanel({
       </select>
     </label>
   )
+  /** What the form says, or what is wrong with it. */
+  const filled = (): ContestSetup | string => {
+    const setup = setupFrom(form)
+    return typeof setup === "string" ? setup : { ...setup, category: header.categoryOperator, transmitters: header.more?.["CATEGORY-TRANSMITTER"] || null, overlay: header.more?.["CATEGORY-OVERLAY"] || null, transmitter: contest?.transmitter ?? null }
+  }
   return (
     <div className="flex flex-col gap-4 text-sm">
       <form
@@ -3888,9 +3904,9 @@ function ContestPanel({
         className="grid grid-cols-2 gap-2"
         onSubmit={(e) => {
           e.preventDefault()
-          const setup = setupFrom(form)
+          const setup = filled()
           if (typeof setup === "string") setSaid({ ok: false, text: setup })
-          else onRun({ ...setup, category: header.categoryOperator, transmitters: header.more?.["CATEGORY-TRANSMITTER"] || null, overlay: header.more?.["CATEGORY-OVERLAY"] || null, transmitter: contest?.transmitter ?? null })
+          else onRun(setup)
         }}
       >
         <label className={cn(label, "col-span-2")}>
@@ -4002,6 +4018,18 @@ function ContestPanel({
           {contest && (
             <Button type="button" size="sm" variant="outline" onClick={() => onRun(null)}>
               Stop
+            </Button>
+          )}
+          {onPractice && (
+            <Button type="button" size="sm" variant="outline" disabled={!countsMorse(form.definition)}
+              title={countsMorse(form.definition) ? "Work made-up stations in Morse, in a window of its own" : "Practice is in Morse, and this contest does not count it"}
+              onClick={() => {
+                // Without a contest the stations send a serial number.
+                const setup = form.id.trim() ? filled() : null
+                if (typeof setup === "string") return setSaid({ ok: false, text: setup })
+                onPractice(setup).then(() => setSaid({ ok: true, text: "Practice opens in a window of its own" }), (e) => setSaid({ ok: false, text: String(e) }))
+              }}>
+              Practice…
             </Button>
           )}
           {said && (

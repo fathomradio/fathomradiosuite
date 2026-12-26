@@ -19,6 +19,7 @@ import type { EntryFields } from "./entry.ts"
 import type { OperatorTotal } from "./operator.ts"
 import type { LogTotals } from "./heardlist.ts"
 import type { MessageKind } from "./messages.ts"
+import type { PracticeDesk, PracticeSeed } from "./practice-desk.ts"
 export type { MessagePhase } from "./bus.ts"
 
 export type Problem = { field: string; message: string }
@@ -939,6 +940,10 @@ export interface Backend {
   /** Exchange with the other computers through the shared folder, once. */
   shareLog(setup: ShareSetup): Promise<ShareView>
   /** Start live sharing in place of what ran. Rejects with the reason it cannot. */
+  /** Open a window that takes over these settings, with made-up stations and a log of its own that goes with it. */
+  startPractice(seed: PracticeSeed): Promise<void>
+  /** Set in such a window. */
+  practice?: PracticeDesk
   liveStart(setup: LiveSetup): Promise<void>
   liveStop(): Promise<void>
   /** Null while it is off. */
@@ -1283,6 +1288,16 @@ export async function connect(): Promise<Backend> {
   return previewBackend()
 }
 
+/** What the usual window hands over when this one is a practice, or null. */
+export async function practiceSeed(): Promise<PracticeSeed | null> {
+  if ((window as TauriWindow).__TAURI_INTERNALS__) {
+    const { invoke } = await import("@tauri-apps/api/core")
+    return invoke("practice_seed")
+  }
+  const { previewPractice } = await import("./preview.ts")
+  return previewPractice()
+}
+
 async function tauriBackend(): Promise<Backend> {
   const { invoke } = await import("@tauri-apps/api/core")
   const { listen } = await import("@tauri-apps/api/event")
@@ -1319,6 +1334,7 @@ async function tauriBackend(): Promise<Backend> {
     deleteContact: (id) => invoke("delete_contact", { id }),
     restoreContact: (id) => invoke("restore_contact", { id }),
     shareLog: (setup) => invoke("share_log", { setup }),
+    startPractice: (seed) => invoke("start_practice", { seed }),
     liveStart: (setup) => invoke("live_start", { setup }),
     liveStop: () => invoke("live_stop"),
     liveView: () => invoke("live_view"),

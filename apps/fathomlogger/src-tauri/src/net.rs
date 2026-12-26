@@ -64,7 +64,10 @@ impl Switch {
     /// Reads the switch and obeys it from here on.
     pub fn open(logbook: &Path) -> Self {
         let file = logbook.with_file_name("offline");
-        OFF.store(kept(&file), Ordering::SeqCst);
+        OFF.store(
+            crate::practice::folder().is_some() || kept(&file),
+            Ordering::SeqCst,
+        );
         Self {
             file,
             changing: Mutex::new(()),
@@ -73,6 +76,9 @@ impl Switch {
 
     pub fn set(&self, off: bool) -> Result<(), String> {
         let _one = self.changing.lock().unwrap_or_else(|p| p.into_inner());
+        if !off && crate::practice::folder().is_some() {
+            return Err("A practice stays offline".into());
+        }
         // Off at once, whatever the disk says. On only when that is kept.
         if off {
             OFF.store(true, Ordering::SeqCst);
