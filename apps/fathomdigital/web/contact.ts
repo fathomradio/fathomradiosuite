@@ -34,6 +34,19 @@ function exchangeOf(list: Said[]): string {
 
 const reportOf = (list: Said[]) => list.flatMap(({ rest }) => rest.filter(isReport)).at(-1)?.replace(/^R/, "") ?? ""
 
+/** What one station was sent, so a repeat has the same number. */
+export type Sent = { call: string; exchange: string }
+
+/**
+ * The exchange to send to `call`: what it was sent already, or else the
+ * logger's, which counts up with each contact logged, or else your own. An
+ * empty `logger` means that it is not followed.
+ */
+export function exchangeFor(call: string, sent: Sent | null, logger: string, own: string): string {
+  if (!logger) return own.trim().toUpperCase()
+  return call && sent?.call === call ? sent.exchange : logger.trim().toUpperCase()
+}
+
 export type Exchanged = { atMs: number | null; grid: string; sent: string; rcvd: string; note: string }
 
 /** An FT8 or FT4 contact with `call`, from the messages of the last ten minutes. */

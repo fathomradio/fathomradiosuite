@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { Button, cn, StationOffer } from "@fathom/ui"
 
 import type { Backend, Contest, MacroChange, Macros, Order, ReceivedForm, Turn } from "./api.ts"
-import { adifMode, barred, exchanged } from "./contact.ts"
+import { adifMode, barred, exchanged, exchangeFor, type Sent } from "./contact.ts"
 import { utcTime, type Row } from "./decodes.ts"
 import { formsIn, type Found } from "./forms.ts"
 import { FIELD, Layer } from "./Layer.tsx"
@@ -14,7 +14,7 @@ const CONTACT = [["call", "Call"], ["report", "Report"], ["name", "Name"], ["gri
 const STATION = [["mycall", "My callsign"], ["mygrid", "My grid"], ["myname", "My name"], ["myexchange", "My contest exchange"]] as const
 
 /** The row at the bottom. Text is sent by its Send button, and for other apps of the station while the operator turned that on here. */
-export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, periods, log, taking, onTake, progress, now, onSave, onProblem }: {
+export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, periods, log, follow, onFollow, taking, onTake, progress, now, onSave, onProblem }: {
   /** The station that is picked in another app, to put into an empty contact. */
   elsewhere: { call: string } | null
   backend: Backend
@@ -26,6 +26,9 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
   periods: { contest: Contest | null; onContest: (contest: Contest | null) => void; turn: Turn; onTurn: (turn: Turn) => void; draft: { to: string; text: string } | null; onCq: () => void } | null
   /** What a contact is logged from. The dial is null while it is not known. */
   log: { rows: Row[]; mode: string; dialHz: number | null; contest: { id: string; exchange: string } | null }
+  /** The exchange is the one the logger sends, but in FT8 and FT4. */
+  follow: boolean
+  onFollow: () => void
   /** Texts of other apps of the station are sent, too. */
   taking: boolean
   onTake: () => void
@@ -39,6 +42,7 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
   const [contact, setContact] = useState<Record<string, string>>({})
   const [macros, setMacros] = useState<Macros>({ station: {}, texts: {} })
   const [copied, setCopied] = useState("")
+  const [sent, setSent] = useState<Sent | null>(null)
   const [logged, setLogged] = useState("")
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState(false)
@@ -92,7 +96,9 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
   }
   const insert = async (name: string) => {
     try {
-      const filled = await backend.fillMacro(name, Object.fromEntries(Object.entries(contact).filter(([, v]) => v.trim())))
+      const given = follows ? { ...contact, myexchange: exchange } : contact
+      const filled = await backend.fillMacro(name, Object.fromEntries(Object.entries(given).filter(([, v]) => v.trim())))
+      if (follows && partner && macros.texts[name]?.includes("{myexchange}")) setSent({ call: partner, exchange })
       setText((old) => (old.trim() ? `${old.trimEnd()} ${filled}` : filled))
       box.current?.focus()
     } catch (e) {
@@ -102,9 +108,11 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
   // The logger's exchange counts, so both programs send the same one.
   const own = macros.station.myexchange ?? ""
   const other = log.contest?.exchange && log.contest.exchange.toUpperCase() !== own.trim().toUpperCase() ? log.contest.exchange : null
+  const follows = follow && !periods && !!log.contest?.exchange
   const bar = barred(log.contest?.id ?? "", log.mode)
   const adif = adifMode(log.mode)
   const partner = (periods ? (draft?.to ?? "") : (contact.call ?? "")).replace(/[<>]/g, "").trim().toUpperCase()
+  const exchange = exchangeFor(partner, sent, follows ? (log.contest?.exchange ?? "") : "", own)
   const whyNoLog = !partner ? "Choose a station first" : log.dialHz === null ? "The radio's frequency is not known" : null
   // It only fills in the logger's entry line. The operator saves it there.
   const logIt = async () => {
@@ -115,7 +123,7 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
       await backend.draft({
         call: partner, hz: log.dialHz, mode: adif, utcMs: heard.atMs ?? Date.now(),
         grid: periods ? heard.grid : (contact.grid ?? "").trim(), note: periods ? heard.note : "",
-        exchangeSent: periods ? heard.sent : typed ? own.trim().toUpperCase() : "", exchangeRcvd: periods ? heard.rcvd : typed,
+        exchangeSent: periods ? heard.sent : typed ? exchange : "", exchangeRcvd: periods ? heard.rcvd : typed,
       })
       setLogged(partner)
       setTimeout(() => setLogged(""), 5_000)
@@ -157,13 +165,14 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
         />
       ))}
       <input aria-label="Contact: exchange received" placeholder="Exchange" title="The contest exchange you copied" maxLength={40} className={cn(FIELD, "w-24 font-mono")} value={copied} onChange={(e) => setCopied(e.target.value)} />
-      <Button size="sm" variant="ghost" disabled={!copied && !Object.values(contact).some(Boolean)} onClick={() => { setContact({}); setCopied("") }}>New contact</Button>
+      <Button size="sm" variant="ghost" disabled={!copied && !Object.values(contact).some(Boolean)} onClick={() => { setContact({}); setCopied(""); setSent(null) }}>New contact</Button>
       </>
       )}
       {!pictures && adif && <Button size="sm" variant="ghost" disabled={whyNoLog !== null} title={whyNoLog ?? `Open ${partner} in FathomLogger, with the exchange. You check and save it there.`} onClick={logIt}>{logged ? `${logged} opened` : "Log"}</Button>}
       <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Messages</Button>
       <Button size="sm" variant={taking ? "default" : "ghost"} aria-pressed={taking} title="Send texts that an allowed device asks for through this computer's station, in the mode and place chosen here. It is off at each start." onClick={onTake}>{taking ? "Devices can send" : "Let devices send"}</Button>
-      {!pictures && other && <Button size="sm" variant="ghost" title={`FathomLogger sends this exchange. Yours is ${own.trim() || "empty"}.`} onClick={() => backend.macros({ op: "station", field: "myexchange", value: other }).then(setMacros, fail)}>Use exchange {other}</Button>}
+      {!pictures && !periods && log.contest?.exchange && <Button size="sm" variant={follow ? "default" : "ghost"} aria-pressed={follow} title="Messages with {myexchange} take the exchange of FathomLogger, whose number counts up with each contact logged. A station gets the same one again until you press New contact." onClick={onFollow}>{follow ? `Exchange ${exchange}` : "Follow the logger's exchange"}</Button>}
+      {!pictures && !follows && other && <Button size="sm" variant="ghost" title={`FathomLogger sends this exchange. Yours is ${own.trim() || "empty"}.`} onClick={() => backend.macros({ op: "station", field: "myexchange", value: other }).then(setMacros, fail)}>Use exchange {other}</Button>}
       {!pictures && bar && <span role="alert" className="text-xs text-amber">{bar}</span>}
       {!periods && !pictures && <Button size="sm" variant="ghost" title={forms.length ? "ICS 213 general messages. Some were received." : "ICS 213 general message"} onClick={() => { setReading(forms.length > 0); setForm(true) }}>{forms.length ? `Form (${forms.length} received)` : "Form"}</Button>}
       {pictures ? <p className="text-xs text-muted">Your callsign and grid for the cards are here.</p> : <div className="flex min-w-80 flex-1 items-center gap-2">
@@ -239,7 +248,7 @@ function MessagesPanel({ macros, ask, onChange }: { macros: Macros; ask: Backend
             if (grid) await change({ op: "station", field: "mygrid", value: grid })
           }}
         />
-        <p className="text-xs text-muted">The contest exchange is for FT8 and FT4: 2A CT for Field Day, CT or 0012 for a roundup. Change a number after each contact.</p>
+        <p className="text-xs text-muted">The contest exchange is for FT8 and FT4: 2A CT for Field Day, CT or 0012 for a roundup. Change a number after each contact. In other modes the exchange can follow FathomLogger, which counts the number up.</p>
       </section>
       <form
         className="flex flex-col gap-2 border-t border-line pt-4 text-sm"

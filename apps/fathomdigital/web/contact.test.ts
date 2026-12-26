@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { adifMode, barred, exchanged, names } from "./contact.ts"
+import { adifMode, barred, exchanged, exchangeFor, names } from "./contact.ts"
 import type { Row } from "./decodes.ts"
 
 const NOW = 1_767_225_600_000
@@ -45,4 +45,15 @@ test("modes go by ADIF's names, and Winter Field Day bars two", () => {
 test("a station is named only by its whole call", () => {
   assert.ok(names("CQ N0CALL FN31", "N0CALL") && names("<n0call> de", "N0CALL"))
   assert.ok(!names("CQ N0CALL/P FN31", "N0CALL") && !names("CQ", ""))
+})
+
+test("the exchange follows the logger, and a repeat has the same number", () => {
+  assert.equal(exchangeFor("K1ABC", null, "", " 001 ct "), "001 CT")
+  assert.equal(exchangeFor("K1ABC", null, "012", "001"), "012")
+  const sent = { call: "K1ABC", exchange: "012" }
+  // The logger went on to 013 with another station.
+  assert.equal(exchangeFor("K1ABC", sent, "013", "001"), "012")
+  assert.equal(exchangeFor("W1XYZ", sent, "013", "001"), "013")
+  assert.equal(exchangeFor("", sent, "013", "001"), "013")
+  assert.equal(exchangeFor("K1ABC", sent, "", "001"), "001")
 })

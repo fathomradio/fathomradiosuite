@@ -47,6 +47,8 @@ export type Settings = {
   turn: Turn
   /** What FT8 and FT4 exchange in place of a report. */
   contest: Contest | null
+  /** In the other modes the exchange is the one FathomLogger sends. */
+  loggerExchange: boolean
   reverse: boolean
   running: boolean
   /** Null until the operator picks what feeds the radio. */
@@ -134,7 +136,7 @@ export type Before = { id: string; set: string; mode: string; running: boolean }
 
 export const DEFAULTS: Settings = {
   own: {}, sounds: {}, gainDb: 0, secondDial: false,
-  source: "device", device: null, stream: "127.0.0.1:7312", streamName: null, mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", contest: null, reverse: false, running: false,
+  source: "device", device: null, stream: "127.0.0.1:7312", streamName: null, mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", contest: null, loggerExchange: false, reverse: false, running: false,
   output: null, speaker: null, rigctld: null, maxTxS: 60,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, lowHz: 0, detail: "usual", dim: false, airScale: false, markers: true, guideS: 0, stepHz: 1,
   pictureFolder: null,
@@ -280,6 +282,7 @@ export function parseSettings(raw: string | null): Settings {
     stream: addr("stream"),
     mode: isMode(v.mode) ? (v.mode as string) : DEFAULTS.mode,
     depth: DEPTHS.some((d) => d.id === v.depth) ? (v.depth as Depth) : DEFAULTS.depth,
+    loggerExchange: v.loggerExchange === true,
     contest: CONTESTS.some((c) => c.id === v.contest) ? (v.contest as Contest) : null,
     turn: v.turn === "even" || v.turn === "odd" ? v.turn : "next",
     running: v.running === true,
