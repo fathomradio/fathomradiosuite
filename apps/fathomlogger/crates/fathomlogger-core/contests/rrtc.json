@@ -1,0 +1,58 @@
+{
+  "id": "RRTC",
+  "name": "Russian Radiosport Team Championship",
+  "rules": "SRR rules for 2026",
+  "exchange": ["RS(T)", "ITU zone, or three letters from a team"],
+  "parts": [
+    {
+      "kind": "itu",
+      "or": [
+        {
+          "kind": "word",
+          "name": "ITU zone or three letters"
+        }
+      ]
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "received": ["letters"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "exchange": "same"
+      },
+      "points": 2
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "itu",
+      "per": "band",
+      "name": "ITU zone"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["letters"],
+      "name": "team"
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-07-18",
+      "start": "0700",
+      "hours": 8
+    }
+  ]
+}

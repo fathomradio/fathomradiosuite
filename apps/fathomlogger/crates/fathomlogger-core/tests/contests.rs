@@ -5324,3 +5324,89 @@ fn farroupilha_and_aram_score_by_their_rules() {
     ]);
     assert_eq!((squares, total), (1, points));
 }
+
+#[test]
+fn italian_moonbounce_follows_the_sponsors_examples() {
+    let entry = Entry::new("ARI EME Trophy", "Germany", "");
+    // The sponsor's examples: five CW and 25 digital contacts.
+    let score = |italian_cw: usize, italian_digital: usize, cw: usize| {
+        let mut session = entry.session();
+        for (mode, count, italian) in [("CW", cw, italian_cw), ("JT65", 25, italian_digital)] {
+            for i in 0..count {
+                let place = if i < italian { "Italy" } else { "US" };
+                let area = if i < italian { "IK" } else { "K" };
+                let letter = char::from(b'A' + u8::try_from(i).unwrap());
+                let call: &str = format!("{area}1AB{letter}").leak();
+                session.log(on_day(&entry, (call, place, "2M", mode, ""), 1, "0100"));
+            }
+        }
+        session.score().total
+    };
+    assert_eq!(score(3, 0, 5), 360);
+    assert_eq!(score(0, 0, 5), 45);
+}
+
+#[test]
+fn russian_team_championship_counts_zones_and_teams() {
+    let entry = Entry::new("Russian Radiosport Team Championship", "Germany", "28");
+    assert_eq!(
+        entry.scores(&[
+            (("R3ABC", "Russia", "20M", "CW", "XYZ"), Ok(1)),
+            (("R3ABC", "Russia", "20M", "SSB", "XYZ"), Ok(1)),
+            (("DL1ABC", "Germany", "20M", "CW", "28"), Ok(2)),
+            (("K1ABC", "US", "20M", "CW", "8"), Ok(3)),
+            (("K1ABC", "US", "15M", "CW", "8"), Ok(3)),
+        ]),
+        (10, 4, 40)
+    );
+}
+
+#[test]
+fn polish_monthly_contests() {
+    let entry = Entry::new("PGA Test", "Poland", "001EL09");
+    assert_eq!(
+        entry.scores(&[
+            (("SP5ABC", "Poland", "80M", "CW", "034WM01"), Ok(1)),
+            (("SP5ABC", "Poland", "80M", "SSB", "035WM01"), Ok(1)),
+            (("SP5ABC", "Poland", "80M", "SSB", "036WM01"), Err("dupe")),
+            (("DL1ABC", "Germany", "80M", "CW", "031"), Ok(1)),
+            (("SP5ABD", "Poland", "80M", "CW", "034QQ01"), Err("QQ01")),
+        ]),
+        (4, 0, 4)
+    );
+    let entry = Entry::new("ARKi Polish Championship, VHF", "Poland", "001 KO02MF");
+    let (points, _, total) = entry.scores(&[
+        (("SP8ABC", "Poland", "2M", "CW", "001 KO11FF"), Ok(147)),
+        (("SP8ABC", "Poland", "2M", "FM", "002 KO11FF"), Ok(147)),
+        (("SP8ABC", "Poland", "2M", "RTTY", "003 KO11FF"), Ok(294)),
+        (("SP8ABC", "Poland", "2M", "FT8", "004 KO11FF"), Ok(294)),
+        (("SP8ABC", "Poland", "2M", "FT8", "005 KO11FF"), Err("dupe")),
+    ]);
+    assert_eq!(total, points);
+}
+
+#[test]
+fn nordrhein_scores_each_class_by_itself() {
+    let entry = Entry::new("DARC Nordrhein Contest, HF", "Germany", "R33");
+    let mut session = entry.session();
+    let on = |call, band, mode, exchange, time| {
+        on_day(&entry, (call, "Germany", band, mode, exchange), 1, time)
+    };
+    session.log(on("DL1ABC", "80M", "CW", "R01", "0801"));
+    session.log(on("DL2ABC", "80M", "CW", "F12", "0802"));
+    assert!(session.log(on("DL1ABC", "80M", "CW", "R01", "0803")).dupe);
+    session.log(on("DL1ABC", "80M", "SSB", "R01", "0901"));
+    session.log(on("DL3ABC", "80M", "SSB", "YL", "0902"));
+    // A contact in the wrong hour for its mode brings nothing.
+    session.log(on("DL4ABC", "80M", "CW", "R05", "0903"));
+    // 2 by 1 in CW and 2 by 2 in SSB.
+    assert_eq!(session.score().total, 6);
+    let entry = Entry::new("DARC Nordrhein Contest, VHF", "Germany", "R33");
+    let mut session = entry.session();
+    let on =
+        |call, exchange, time| on_day(&entry, (call, "Germany", "2M", "SSB", exchange), 1, time);
+    session.log(on("DL1ABC", "R01", "1301"));
+    session.log(on("DL2ABC", "DVR", "1302"));
+    assert!(session.log(on("DL1ABC", "R01", "1401")).dupe);
+    assert_eq!(session.score().total, 4);
+}

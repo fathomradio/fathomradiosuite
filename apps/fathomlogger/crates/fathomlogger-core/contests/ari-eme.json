@@ -1,0 +1,76 @@
+{
+  "id": "ARI-EME",
+  "name": "ARI EME Trophy",
+  "rules": "ARI rules for 2026",
+  "exchange": ["report"],
+  "parts": [],
+  "scoring": [
+    {
+      "when": {
+        "modes": ["CW", "PH"]
+      },
+      "points": 4
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "band",
+      "name": "Italian station",
+      "worth": 2,
+      "when": {
+        "theirs": ["I", "IS"],
+        "modes": ["CW", "PH"]
+      }
+    },
+    {
+      "kind": "call",
+      "per": "band",
+      "name": "Italian station, digital",
+      "when": {
+        "theirs": ["I", "IS"],
+        "modes": ["DG"]
+      }
+    },
+    {
+      "kind": "continent",
+      "per": "band",
+      "name": "Italy worked",
+      "worth": 2,
+      "when": {
+        "theirs": ["I", "IS"],
+        "modes": ["CW", "PH"]
+      }
+    },
+    {
+      "kind": "continent",
+      "per": "band",
+      "name": "Italy worked, digital",
+      "when": {
+        "theirs": ["I", "IS"],
+        "modes": ["DG"]
+      }
+    }
+  ],
+  "leastMultipliers": 1,
+  "bandSums": true,
+  "dupe": "band-digital",
+  "bands": ["2M", "70CM", "23CM", "13CM", "6CM", "3CM", "1.25CM"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-04-25",
+      "start": "0000",
+      "hours": 48
+    },
+    {
+      "date": "2026-10-31",
+      "start": "0000",
+      "hours": 48
+    }
+  ]
+}

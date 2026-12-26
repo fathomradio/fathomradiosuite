@@ -1,0 +1,97 @@
+{
+  "id": "DARC-R-HF",
+  "name": "DARC Nordrhein Contest, HF",
+  "rules": "rules of 9 September 2026",
+  "exchange": ["RS(T)", "DOK, if you have one"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["nordrhein", "ordinary"],
+      "name": "DOK",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "nordrhein": ["R#", "ARDFR", "BY", "CM86", "DIG", "DVR", "RDP", "XRAY", "XX", "YL", "YLR"],
+    "ordinary": [
+      "#", "NM", "A#", "B#", "C#", "D#", "E#", "F#", "G#", "H#", "I#", "J#", "K#", "L#",
+      "M#", "N#", "O#", "P#", "Q#", "S#", "T#", "U#", "V#", "W#", "X#", "Y#", "Z#"
+    ]
+  },
+  "pointsPerQso": 1,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "slot",
+      "list": ["nordrhein"],
+      "name": "DOK of Nordrhein"
+    }
+  ],
+  "sums": [
+    {
+      "bands": ["80M"],
+      "modes": ["CW"],
+      "hours": [
+        {
+          "from": "0800",
+          "until": "0900"
+        }
+      ]
+    },
+    {
+      "bands": ["80M"],
+      "modes": ["PH"],
+      "hours": [
+        {
+          "from": "0900",
+          "until": "1000"
+        }
+      ]
+    },
+    {
+      "bands": ["40M"],
+      "modes": ["CW"],
+      "hours": [
+        {
+          "from": "1000",
+          "until": "1100"
+        }
+      ]
+    },
+    {
+      "bands": ["40M"],
+      "modes": ["PH"],
+      "hours": [
+        {
+          "from": "1100",
+          "until": "1200"
+        }
+      ]
+    },
+    {
+      "bands": ["10M"],
+      "hours": [
+        {
+          "from": "1200",
+          "until": "1300"
+        }
+      ]
+    }
+  ],
+  "slotMinutes": 60,
+  "dupe": "band",
+  "bands": ["80M", "40M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "weekday": "saturday",
+      "week": 2,
+      "months": [
+        1
+      ],
+      "start": "0800",
+      "hours": 5
+    }
+  ]
+}

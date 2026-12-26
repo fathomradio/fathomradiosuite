@@ -208,6 +208,11 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | Slovenj Gradec radio club S59DCD | World Wide Peace Messenger Contest | read in December 2026 |
 | LABRE-RS | Concurso Farroupilha | 2025 |
 | ARAM | 50 MHz | 2026 |
+| ARI | EME Trophy | 2026 |
+| SRR | Russian Radiosport Team Championship | 2026 |
+| PGA team | PGA Test | 2026 |
+| SP2KJH | ARKi Polish Championship, VHF | 2026 |
+| DARC Nordrhein | HF and VHF | 9 September 2026 |
 | DARC | WAE DX Contest, CW, SSB and RTTY | 17 June 2025, with the dates of 2026 |
 | Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
 | SRR | Ural Cup | 2026, date of 2027 |
@@ -596,6 +601,11 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - Peace Messenger Contest: send your city's code if you live within 50 km of one or belong to a club there, and your CQ zone if not. No contest name is given for the file.
 - Farroupilha: the dates in the rules are those of 2025. Atol das Rocas, Martim Vaz and the Brazilian stations in Antarctica are multipliers of their own that are not told apart here. A station that sends YL, QRP or HQ gives no state. The log goes to the sponsor's site, and no contest name is given for the file.
 - ARAM 50 MHz: the contest name has the year, after the sponsor's sample file, so it must be changed for later years.
+- ARI EME Trophy: the first Italian station by CW or SSB brings two multipliers more, and the first one digitally one more, as the sponsor's worked example does. The sponsor asks for a list by e-mail and not for a Cabrillo file, and works out the multiband result.
+- Russian Radiosport Team Championship: this is for those who work the teams from home. The rules for stations outside Russia speak only of working a station again on another band, and those for everyone also in the other mode; the second is followed here. No contest name is given for the file.
+- PGA Test: type the number and the code as one word, as the sponsor wants it in the file. Set the exchange to send to `#EL09` with your own code, or to `#` outside Poland. A code is checked by its two letters and not by its number.
+- ARKi VHF championship: send one file with the FT8 contacts and another with the rest. The sample files in the rules of the 20th edition still say `19. OMP ARKiI`; the number of the edition is `20.` here and must be changed for later years.
+- Nordrhein: each band and mode of the timetable is a class with a file of its own, so send one file for each. The total here adds the classes. Type `R33` for a call that gives a DOK such as `35R33`. No contest name is given for the file.
 - Mini-Test CW: the sponsor ranks 40 m and 80 m apart. The logbook shows both and adds them. The rules give no contest name.
 - Ural Cup: the sponsor takes the log on its own page, and the rules give no contest name. A part of a kilometre is left out.
 - TA VHF/UHF Contest: a station counts once on a band, by the first contact. When you work it again in a mode worth more, leave the first one out of the contest. Distances are to the nearest kilometre, and the second example of the rules comes out one kilometre longer than here. The sponsor wants one EDI file for all bands made by another program, so ask before you send the files of the logbook.

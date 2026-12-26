@@ -1,0 +1,70 @@
+{
+  "id": "DARC-R-VHF",
+  "name": "DARC Nordrhein Contest, VHF",
+  "rules": "rules of 9 September 2026",
+  "exchange": ["RS(T)", "DOK, if you have one"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["nordrhein", "ordinary"],
+      "name": "DOK",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "nordrhein": ["R#", "ARDFR", "BY", "CM86", "DIG", "DVR", "RDP", "XRAY", "XX", "YL", "YLR"],
+    "ordinary": [
+      "#", "NM", "A#", "B#", "C#", "D#", "E#", "F#", "G#", "H#", "I#", "J#", "K#", "L#",
+      "M#", "N#", "O#", "P#", "Q#", "S#", "T#", "U#", "V#", "W#", "X#", "Y#", "Z#"
+    ]
+  },
+  "pointsPerQso": 1,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["nordrhein"],
+      "name": "DOK of Nordrhein"
+    }
+  ],
+  "sums": [
+    {
+      "bands": ["2M"],
+      "hours": [
+        {
+          "from": "1300",
+          "until": "1500"
+        }
+      ]
+    },
+    {
+      "bands": ["70CM"],
+      "hours": [
+        {
+          "from": "1500",
+          "until": "1600"
+        }
+      ]
+    },
+    {
+      "bands": ["23CM"],
+      "hours": [
+        {
+          "from": "1600",
+          "until": "1700"
+        }
+      ]
+    }
+  ],
+  "dupe": "band",
+  "bands": ["2M", "70CM", "23CM"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-05-29",
+      "start": "1300",
+      "hours": 4
+    }
+  ]
+}

@@ -442,3 +442,14 @@ test("the contests of Italy and other national ones run on their sponsors' dates
   assert.deepEqual(next("farroupilha", "2025-01-01T00:00"), { since: "2025-09-20T18:00", until: "2025-09-21T23:59" });
   assert.deepEqual(next("aram-50", "2026-01-01T00:00"), { since: "2026-07-04T12:00", until: "2026-07-04T23:00" });
 });
+
+test("the Italian moonbounce, Polish and Nordrhein contests run on their sponsors' dates", () => {
+  const next = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}:00Z`));
+  assert.deepEqual(next("ari-eme", "2026-01-01T00:00"), { since: "2026-04-25T00:00", until: "2026-04-27T00:00" });
+  assert.deepEqual(next("rrtc", "2026-01-01T00:00"), { since: "2026-07-18T07:00", until: "2026-07-18T15:00" });
+  assert.deepEqual(next("pga-test", "2026-03-15T00:00"), { since: "2026-04-11T06:00", until: "2026-04-11T07:00" });
+  assert.deepEqual(next("pga-test", "2026-11-01T00:00"), { since: "2026-11-14T07:00", until: "2026-11-14T08:00" });
+  assert.deepEqual(next("arki-ukf", "2026-12-26T00:00"), { since: "2027-01-06T18:00", until: "2027-01-06T20:00" });
+  assert.deepEqual(next("darc-r-hf", "2026-12-26T00:00"), { since: "2027-01-09T08:00", until: "2027-01-09T13:00" });
+  assert.deepEqual(next("darc-r-vhf", "2027-01-01T00:00"), { since: "2027-05-29T13:00", until: "2027-05-29T17:00" });
+});
