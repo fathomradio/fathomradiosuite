@@ -117,7 +117,8 @@ fn connect(addr: SocketAddr) -> Result<Session, String> {
         addr,
         peer: SuitePeer::FathomSdr,
         version: env!("CARGO_PKG_VERSION").into(),
-        client: "fathomsdr-hunt".into(),
+        // Each receiver has its own, so that two do not replace each other.
+        client: format!("fathomsdr-hunt-{}", std::process::id()),
         timeout: ANSWER,
     })
     .map_err(|e| e.to_string())?;
@@ -194,7 +195,7 @@ pub fn hunt(from: &str, args: &[String]) -> Result<(), String> {
     }
     let usual = SocketAddr::from((Ipv4Addr::LOCALHOST, fathom_ipc::DEFAULT_PORT));
     let station = tell::station_option(&mut flags)?.unwrap_or(usual);
-    let mut label = String::new();
+    let mut label = String::from("FathomSDR");
     for (_, value) in flags.extract_if(.., |(flag, _)| *flag == "--as") {
         label = value.unwrap_or_default().trim().to_string();
         if label.is_empty() || label.chars().count() > SignalsHeard::MAX_LABEL {

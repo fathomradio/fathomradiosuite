@@ -108,6 +108,7 @@ fathomsdr hunt live:test --center 14050000 --rate-in 96000
 - It needs `fathom-stationd` and FathomLogger open on this computer. The logger's list comes over the station, and with **Scan these stations** in the logger the scan leaves out the ones where this receiver hears nothing.
 - It listens where a signal of that mode would be, for CW, SSB, AM, FM and RTTY, and calls 8 dB over the noise of that width a signal. One is kept for 10 seconds, so a pause between two calls does not count as silence.
 - It knows that something is there, and not whose signal it is. Digital modes are left out, because their stations share a channel and only a decoder tells them apart.
+- For a second receiver, on another band for example, start the command once more with another `--as` name. The logger uses both.
 - It hears only the piece of the band that the receiver gives, without the outer 5 % on each side and 60 Hz around the middle. The logger knows nothing about stations outside.
 - While a Fathom app transmits, and for half a second after, it listens to nothing. Nothing is tuned, logged or sent on the air.
 
