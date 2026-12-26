@@ -10,7 +10,7 @@ runs:
     - uses: actions/checkout@v4
       with:
         repository: fathomradio/fathom
-        ref: ebf4afa307aba22cb0df0c615d6f4bfd525cc198
+        ref: 9914c6cb32c1092ca5b94ebc9a6ec91147b89acd
         path: .foundation
         fetch-depth: 0
         token: ${{ inputs.token }}

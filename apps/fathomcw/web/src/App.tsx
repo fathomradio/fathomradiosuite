@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useSyncRef } from "./latest-ref"
 import { CircleHelp, GraduationCap, Pause, Play, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
 import type { RecordingEntry } from "@fathom/ui/recordings"
-import { Button, RecordingList, StationOffer, UpdatePanel, useWindowPicture, useZoom, ZoomControl } from "@fathom/ui"
+import { ArrangePanels, Button, RecordingList, StationOffer, UpdatePanel, useWindowPicture, useZoom, WorkspaceView, ZoomControl } from "@fathom/ui"
 import { isThemeName, THEME_GROUPS, themeLabel } from "@fathom/theme/names"
 import { DecodeCancelled, decodeFile, isRawName, startDecoder, type DecodeUpdate } from "./decoder"
 import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
@@ -121,6 +121,7 @@ import { fileClock, withFileTimes } from "./recording-time"
 import { bandChoices, inputProblem, inputStoppedBanner, noAudioSummary, overloadBanner, readListenerHealth, type ListenerHealth } from "./listener-health"
 import { DOUBLE_CLICK_MS, clickAction, movedTooFar } from "./click-guard"
 import { appName, canCopy, forgetRecording, keepRecording, openRecording, readPicked, readRecordings, sayPicked, tellStation } from "./suite"
+import { PANELS } from "./panels"
 import { hearBand, loggerMarkOf, readBandMarkers, sameMarkers, unheard, type BandMarker } from "./band-markers"
 import { agoText, scrolled, shownLines } from "./rewind"
 import { BandPictures } from "./band-pictures"
@@ -319,6 +320,11 @@ export default function App() {
   const [hasLastRecording, setHasLastRecording] = useState(false)
   /** The recordings of all Fathom apps are shown. */
   const [listOpen, setListOpen] = useState(false)
+  const [space, setSpaceNow] = useState(() => PANELS.read(localStorage))
+  const setSpace = (next: typeof space) => {
+    PANELS.save(localStorage, next)
+    setSpaceNow(next)
+  }
   const [live, setLive] = useState(false)
   const [resolved, setResolved] = useState({ sideband: "cw", dial: "carrier" })
   const [inputLost, setInputLost] = useState<string | null>(null)
@@ -422,7 +428,6 @@ export default function App() {
   const waterfallRef = useRef<HTMLCanvasElement>(null)
   const waterfallGlRef = useRef<HTMLCanvasElement>(null)
   const spectrumRef = useRef<HTMLCanvasElement>(null)
-  const waterfallBoxRef = useRef<HTMLDivElement>(null)
   const splitDrag = useRef<{ y: number; height: number } | null>(null)
   /** Where the last press on the waterfall or spectrum started, to tell a drag from a click. */
   const pointerDownAt = useRef<{ x: number; y: number } | null>(null)
@@ -2119,16 +2124,32 @@ export default function App() {
     setWaterfall((view) => ({ ...view, ...zoomAt({ ...view, band: shownView.band }, x, factor, spec.freqMinHz, spec.binHz, spec.bins) }))
   }
   useSyncRef(wheelRef, handleWheel)
-  useEffect(() => {
-    const targets: HTMLElement[] = []
-    if (waterfallBoxRef.current) targets.push(waterfallBoxRef.current)
-    if (spectrumRef.current) targets.push(spectrumRef.current)
-    const onWheel = (event: WheelEvent) => wheelRef.current(event)
-    for (const el of targets) el.addEventListener("wheel", onWheel, { passive: false })
+  // Kept by the element, because a panel of the workspace can move.
+  const onWheel = useCallback((element: HTMLElement | null) => {
+    if (!element) return
+    const turned = (event: WheelEvent) => wheelRef.current(event)
+    element.addEventListener("wheel", turned, { passive: false })
+    return () => element.removeEventListener("wheel", turned)
+  }, [])
+  const spectrumBox = useCallback((element: HTMLCanvasElement | null) => {
+    spectrumRef.current = element
+    const off = onWheel(element)
     return () => {
-      for (const el of targets) el.removeEventListener("wheel", onWheel)
+      spectrumRef.current = null
+      off?.()
     }
-  }, [prefs.showSpectrum])
+  }, [onWheel])
+  // A canvas in a new place is empty, and a recording that stands still would not paint it.
+  const waterfallBox = useCallback((element: HTMLCanvasElement | null) => {
+    waterfallRef.current = element
+    if (!element) return
+    const sizes = new ResizeObserver(() => setPaintTick((tick) => tick + 1))
+    sizes.observe(element)
+    return () => {
+      sizes.disconnect()
+      waterfallRef.current = null
+    }
+  }, [])
 
   useEffect(() => {
     try {
@@ -3138,11 +3159,11 @@ export default function App() {
     prefs.spotsSide === "left" ? `minmax(260px,${spotsPx}px) minmax(0,1fr)` : `minmax(0,1fr) minmax(260px,${spotsPx}px)`
   const inputLabel = listener ? "Listener input" : "Input"
 
-  const waterfallPane = (
-    <section className="flex min-h-[320px] min-w-0 flex-col border-b border-line lg:border-b-0">
+  const waterfallPart = (
+    <>
       {prefs.showSpectrum ? (
         <canvas
-          ref={spectrumRef}
+          ref={spectrumBox}
           style={{ height: prefs.spectrumPx }}
           className="w-full shrink-0 cursor-crosshair bg-abyss"
           title="Click to follow (or tune). Double-click always tunes. Shift-click centers the zoom. Right-click for more."
@@ -3195,10 +3216,10 @@ export default function App() {
           })
         }}
       />
-      <div ref={waterfallBoxRef} className="relative min-h-[200px] flex-1 bg-black lg:min-h-0">
+      <div ref={onWheel} className="relative min-h-[200px] flex-1 bg-black lg:min-h-0">
         <canvas ref={waterfallGlRef} aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" style={{ visibility: "hidden" }} />
         <canvas
-          ref={waterfallRef}
+          ref={waterfallBox}
           className="absolute inset-0 h-full w-full cursor-crosshair"
           title="Click to follow (or tune). Double-click always tunes. Shift-click centers the zoom. Right-click for more."
           onPointerDown={(event) => {
@@ -3687,6 +3708,9 @@ export default function App() {
           ) : null}
         </dl>
       ) : null}
+    </>
+  )
+  const tunedPart = (
       <section aria-label="Tuned station" className="relative min-h-24 border-t border-line bg-panel/70 px-4 py-3">
         <div className="float-right ml-4 flex flex-wrap items-center justify-end gap-2 text-xs text-muted">
           {focus?.call ? (
@@ -3895,11 +3919,16 @@ export default function App() {
           </p>
         )}
       </section>
+  )
+  const waterfallPane = (
+    <section className="flex min-h-[320px] min-w-0 flex-col border-b border-line lg:border-b-0">
+      {waterfallPart}
+      {tunedPart}
     </section>
   )
 
-  const spotsPane = (
-    <aside className={`order-first flex min-w-0 flex-col border-b lg:order-none lg:min-h-0 lg:border-b-0 ${prefs.spotsSide === "left" ? "lg:border-r" : "lg:border-l"} border-line`}>
+  const spotsPart = (
+    <>
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-xs text-muted">
         <span className="tracking-[0.16em]">SPOTS</span>
         <span className="font-mono text-[11px]" data-testid="spot-count">
@@ -4094,7 +4123,9 @@ export default function App() {
           </tbody>
         </table>
       </div>
-      {prefs.showCopy ? (
+    </>
+  )
+  const copyPart = (
         <>
           <div className="flex items-center gap-2 border-t border-line px-3 py-2 text-xs text-muted">
             <span className="tracking-[0.16em]">DECODED TEXT</span>
@@ -4200,7 +4231,11 @@ export default function App() {
             })}
           </div>
         </>
-      ) : null}
+  )
+  const spotsPane = (
+    <aside className={`order-first flex min-w-0 flex-col border-b lg:order-none lg:min-h-0 lg:border-b-0 ${prefs.spotsSide === "left" ? "lg:border-r" : "lg:border-l"} border-line`}>
+      {spotsPart}
+      {prefs.showCopy ? copyPart : null}
     </aside>
   )
 
@@ -4256,7 +4291,7 @@ export default function App() {
 
   return (
     <div
-      className="flex min-h-screen flex-col bg-abyss text-ink lg:h-full"
+      className={`flex flex-col bg-abyss text-ink lg:h-full ${space.on ? "h-screen" : "min-h-screen"}`}
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault()
@@ -4814,6 +4849,11 @@ export default function App() {
         </div>
       ) : null}
 
+      {space.on ? (
+        <main className="flex min-h-0 flex-1 flex-col">
+          <WorkspaceView set={PANELS} all={space} onChange={setSpace} draw={(id) => ({ waterfall: waterfallPart, tuned: tunedPart, spots: spotsPart, copy: copyPart })[id]} empty="Every panel is hidden. Settings, Display shows them." />
+        </main>
+      ) : (
       <main className="grid flex-1 grid-cols-1 lg:min-h-0 lg:[grid-template-columns:var(--cols)]" style={{ ["--cols" as string]: gridColumns }}>
         {prefs.spotsSide === "left" ? (
           <>
@@ -4827,6 +4867,7 @@ export default function App() {
           </>
         )}
       </main>
+      )}
 
       <Drawer open={listOpen} title="Recordings" onClose={() => setListOpen(false)}>
         {listOpen ? <RecordingList read={readRecordings} forget={forgetRecording} open={{ name: "Copy it", can: canCopy, go: openListed }} /> : null}
@@ -5767,6 +5808,7 @@ export default function App() {
               </Field>
             </Group>
             <Group title="Layout">
+              <ArrangePanels set={PANELS} all={space} onChange={setSpace} without="Without it, the waterfall stands beside the spots." />
               <Field label="Spots pane">
                 <select className={sel} aria-label="Spots side" value={prefs.spotsSide} onChange={(event) => setPref("spotsSide", event.target.value as Prefs["spotsSide"])}>
                   <option value="right">Right</option>

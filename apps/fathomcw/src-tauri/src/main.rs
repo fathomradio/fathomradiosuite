@@ -734,6 +734,8 @@ fn main() {
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_filename(window::state_file())
+                // A panel's window has its place from the page.
+                .with_filter(|label| label == "main")
                 .build(),
         )
         .manage(window::Taken::default())
@@ -750,9 +752,10 @@ fn main() {
         .manage(native_audio::NativeCapture::default())
         .manage(sending.clone())
         .manage(radio)
-        // A page that reloads has lost its Stop button.
-        .on_page_load(move |_, payload| {
-            if payload.event() == tauri::webview::PageLoadEvent::Started {
+        // A page that reloads has lost its Stop button. A panel's window is
+        // drawn by the page, so its load is no reload.
+        .on_page_load(move |view, payload| {
+            if view.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Started {
                 reloaded.close();
             }
         })
