@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.46`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.47`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -60,6 +60,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.44 | `message_change` and the `text` in `message_state`, see [Message requests](#message-requests) |
 | 1.45 | `voice_sound` and `takes_sound` in `voice_state`, see [A live voice](#a-live-voice) |
 | 1.46 | `log_request` and `log_answer`, see [The log](#the-log) |
+| 1.47 | `signals_heard`; see [Signals a receiver hears](#signals-a-receiver-hears) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.40, it needs `meters: None`. With 1.41, a `RadioExtras` needs `can: None` or `..Default::default()`. With 1.42, a `StationReport` needs `amplifier: None` and a `RadioExtras` `tuner: None`. With 1.43, a `StationIdentity` needs `units` and `theme`; `..Default::default()` keeps both empty. With 1.31, a `ClockReport` needs `broadcast: None`.
 
@@ -242,6 +243,17 @@ Each list takes the place of the one before. The logger sends it on a change and
 | `note` | Why, and the park or summit, such as `new park, US-9998` |
 
 `@fathom/waterfall` has the colors, the text and the placing of the labels, so that the apps look alike. A marker never tunes by itself.
+
+### Signals a receiver hears
+
+From 1.47 a receiver that hears many frequencies at once, such as `fathomsdr hunt`, says at which of those stations it hears something now: `{"type": "signals_heard", "heard": {"low_hz": 14000000, "high_hz": 14096000, "signals": [{"freq_hz": 14025000, "mode": "CW", "snr_db": 12.5}, {"freq_hz": 14030000, "mode": "CW"}]}}`. The logger can then scan only where there is a signal, while the operator's radio stays where it is. The station relays it to clients at 1.47 or later and keeps none of it.
+
+- `freq_hz` and `mode` are those of the marker. `snr_db` is how far a signal stood above the noise in the last seconds. Without it nothing did.
+- `low_hz` and `high_hz` are the range the receiver hears. A marker that is not in the list was not listened to, so nothing is known about it.
+- `label` is the operator's name for the receiver, and `client` is set by the station.
+- It is sent about every 2 seconds and is forgotten after 10. Each list takes the place of the one before from the same client.
+
+It says that a signal is there and not whose it is, so it is no spot and no decoded call.
 
 - It is no leave to send. Arming, tuning and logging stay with the operator.
 - While `unassisted` is set, an app shows no spots and no calls or text that it copied from CW, and says so where they would be. Many contests count both as assistance.

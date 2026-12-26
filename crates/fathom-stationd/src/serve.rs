@@ -1564,6 +1564,17 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                 );
             }
         }
+        SuiteEvent::SignalsHeard { mut heard } => match heard.problem() {
+            Some(text) => {
+                let text = text.to_string();
+                send_one(clients, index, &SuiteEvent::Fault { text });
+            }
+            None => {
+                heard.client = clients[index].id.clone();
+                let event = SuiteEvent::SignalsHeard { heard };
+                broadcast_since(clients, &event, ApiVersion::SIGNALS);
+            }
+        },
         SuiteEvent::StationSelected { mut selection } => {
             if let Some(text) = selection.problem() {
                 let text = text.to_string();

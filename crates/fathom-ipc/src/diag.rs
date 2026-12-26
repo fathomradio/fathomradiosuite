@@ -97,7 +97,7 @@ impl ApiVersion {
     /// [`EventKind::RuleStopped`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 46,
+        minor: 47,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -134,6 +134,12 @@ impl ApiVersion {
     pub const CONTEST: Self = Self {
         major: 1,
         minor: 36,
+    };
+
+    /// The first version that tells where a receiver hears a signal.
+    pub const SIGNALS: Self = Self {
+        major: 1,
+        minor: 47,
     };
 
     /// The first version with stations to mark on every waterfall.
@@ -1085,7 +1091,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.46");
+        assert_eq!(current.to_string(), "1.47");
     }
 
     #[test]

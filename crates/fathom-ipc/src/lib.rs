@@ -31,6 +31,7 @@ mod lookup;
 mod markers;
 mod power;
 mod selection;
+mod signals;
 pub mod tracking;
 mod voice;
 mod wanted;
@@ -58,6 +59,7 @@ pub use lookup::{look_up, LookupAnswer, LookupRequest};
 pub use markers::{BandMarker, BandMarkers};
 pub use power::{radio_power, PowerAnswer, PowerRequest};
 pub use selection::Selection;
+pub use signals::{SignalAt, SignalsHeard};
 pub use tracking::{
     ActivityNotice, Band, DialStep, PointStep, PointingReport, RotatorLimits, RotatorState,
     TrackingEnd, TrackingGrant, TrackingReport, TrackingRequest, TrackingStep, UplinkStep,
@@ -585,6 +587,12 @@ pub enum SuiteEvent {
     BandMarkers {
         /// The whole list. It takes the place of the one before.
         list: BandMarkers,
+    },
+    /// Where a receiver hears a signal, of the stations that the logger lists.
+    /// Relayed to the other 1.47 clients. API 1.47.
+    SignalsHeard {
+        /// The whole list. It takes the place of the one before.
+        heard: SignalsHeard,
     },
     /// The operator picked a station in one app. Relayed to the other 1.43
     /// clients. API 1.43.

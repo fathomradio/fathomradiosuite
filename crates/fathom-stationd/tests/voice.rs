@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use fathom_ipc::{
     open, BandMarker, BandMarkers, ConnectOptions, ContestState, MessagePhase, MessageState,
-    Session, StationLink, SuiteEvent, SuitePeer, VoiceState, VoxArm, VoxState,
+    Session, SignalAt, SignalsHeard, StationLink, SuiteEvent, SuitePeer, VoiceState, VoxArm,
+    VoxState,
 };
 use fathom_stationd::{start_with, Config};
 
@@ -205,4 +206,39 @@ fn only_the_logger_marks_stations() {
         "a marker needs a call"
     );
     assert!(hear(&mut cw, 300, bad).is_none(), "and is not passed on");
+}
+
+#[test]
+fn a_receiver_tells_where_it_hears_something() {
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        ..Config::default()
+    };
+    let station = start_with(config, None).unwrap();
+    let mut logger = connect(station.addr(), "logger");
+    let mut sdr = connect_as(SuitePeer::FathomSdr, station.addr(), "sdr");
+    let event = |freq_hz: u64| SuiteEvent::SignalsHeard {
+        heard: SignalsHeard {
+            low_hz: 14_000_000,
+            high_hz: 14_096_000,
+            signals: vec![SignalAt {
+                freq_hz,
+                snr_db: Some(12.0),
+                ..SignalAt::default()
+            }],
+            client: "someone-else".into(),
+            ..SignalsHeard::default()
+        },
+    };
+    let heard = |e: &SuiteEvent| match e {
+        SuiteEvent::SignalsHeard { heard } => Some(heard.clone()),
+        _ => None,
+    };
+    sdr.send(&event(14_025_000)).unwrap();
+    let got = hear(&mut logger, 2_000, heard).unwrap();
+    assert!(got.client == "sdr" && got.signals[0].freq_hz == 14_025_000);
+    sdr.send(&event(7_025_000)).unwrap();
+    let fault = |e: &SuiteEvent| matches!(e, SuiteEvent::Fault { .. }).then_some(());
+    assert!(hear(&mut sdr, 2_000, fault).is_some(), "out of its range");
+    assert!(hear(&mut logger, 300, heard).is_none(), "and not passed on");
 }
