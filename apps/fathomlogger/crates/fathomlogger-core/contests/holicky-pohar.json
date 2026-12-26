@@ -1,0 +1,61 @@
+{
+  "id": "HOLICKY-POHAR",
+  "name": "Holický pohár",
+  "rules": "OK1KHL rules for 2027",
+  "exchange": ["RS(T)", "district, three letters"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["districts"],
+      "name": "district"
+    }
+  ],
+  "lists": {
+    "districts": [
+      "APA", "APB", "APC", "APD", "APE", "APF", "APG", "APH", "API", "APJ", "BBN", "BBE",
+      "BKD", "BKO", "BKH", "BME", "BMB", "BNY", "BPZ", "BPV", "BPB", "BRA", "CBU", "CCK",
+      "CJH", "CPE", "CPI", "CPR", "CST", "CTA", "DDO", "DCH", "DKV", "DKL", "DPM", "DPJ",
+      "DPS", "DRO", "DSO", "DTA", "ECL", "EDE", "ECH", "EJA", "ELI", "ELT", "ELO", "EMO",
+      "ETE", "EUL", "FHB", "FHK", "FCR", "FJI", "FNA", "FPA", "FRK", "FSE", "FSV", "FTR",
+      "FUO", "GBL", "GBM", "GBV", "GBR", "GHO", "GJI", "GKR", "GPR", "GTR", "GUH", "GVY",
+      "GZL", "GZN", "GZS", "HBR", "HFM", "HJE", "HKA", "HNJ", "HOL", "HOP", "HOS", "HPR",
+      "HSU", "HVS", "BAA", "BAB", "BAC", "BAD", "BAE", "MAL", "PEZ", "SEN", "TRN", "DST",
+      "GAL", "HLO", "PIE", "SEA", "SKA", "TNC", "BAN", "ILA", "MYJ", "NMV", "PAR", "PBY",
+      "PRI", "PUC", "NIT", "KOM", "LVC", "NZA", "SAL", "TOP", "ZMO", "ZIL", "BYT", "CAD",
+      "DKU", "KNM", "LMI", "MAR", "NAM", "RUZ", "TTE", "TVR", "BBY", "BRE", "DET", "KRU",
+      "LUC", "POL", "REV", "RSO", "VKR", "ZVO", "ZAR", "ZIH", "BST", "KEA", "KEB", "KEC",
+      "KED", "KEO", "GEL", "MIC", "ROZ", "SOB", "SNV", "TRE", "PRE", "BAR", "HUM", "KEZ",
+      "LEV", "MED", "POP", "SAB", "SNI", "SLU", "STR", "SVI", "VRT"
+    ]
+  },
+  "pointsPerQso": 1,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["districts"],
+      "name": "district"
+    }
+  ],
+  "dupe": "band-mode",
+  "counts": [
+    {
+      "theirs": ["OK"]
+    },
+    {
+      "theirs": ["OM"]
+    }
+  ],
+  "countsNote": "only Czech and Slovak stations count",
+  "bands": ["80M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 4,
+      "saturday": "last",
+      "start": "0500",
+      "hours": 1
+    }
+  ]
+}

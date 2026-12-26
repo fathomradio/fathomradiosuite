@@ -1,0 +1,98 @@
+{
+  "id": "KUP-JADRANA",
+  "name": "Kup Jadrana",
+  "rules": "HRS rules for 2026",
+  "exchange": ["RS(T)", "serial number", "port letters, on the Adriatic only"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["places"],
+      "name": "port",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "places": [
+      "BA", "BG", "BO", "BS", "BZ", "CK", "CS", "CT", "DB", "HV", "IT", "JB", "JL", "KB",
+      "KK", "KO", "KR", "KS", "KZ", "LO", "MA", "MD", "MK", "ML", "MN", "MT", "MU", "ND",
+      "NE", "NG", "NO", "NV", "OM", "OP", "OR", "OS", "PG", "PL", "PN", "PO", "PR", "PS",
+      "PU", "PV", "RB", "RC", "RG", "RK", "RO", "RS", "RV", "SA", "SB", "SC", "SD", "SE",
+      "SG", "SI", "SJ", "SL", "SM", "SN", "SO", "SR", "SS", "ST", "SU", "TG", "TI", "TP",
+      "TT", "UB", "UM", "UN", "VD", "VL", "VS", "ZD"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "modes": ["CW"]
+      },
+      "points": 3
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "slot",
+      "list": ["places"],
+      "name": "port",
+      "when": {
+        "not": {
+          "sameWord": ["places"]
+        }
+      }
+    }
+  ],
+  "slotMinutes": 30,
+  "dupe": "band",
+  "counts": [
+    {
+      "theirs": ["9A"],
+      "modes": ["CW"],
+      "hours": [
+        {
+          "from": "1500",
+          "until": "1530"
+        },
+        {
+          "from": "1600",
+          "until": "1630"
+        }
+      ]
+    },
+    {
+      "theirs": ["9A"],
+      "modes": ["PH"],
+      "hours": [
+        {
+          "from": "1530",
+          "until": "1600"
+        },
+        {
+          "from": "1630",
+          "until": "1700"
+        }
+      ]
+    }
+  ],
+  "countsNote": "each half hour has its own mode, and only Croatian stations count",
+  "bands": ["80M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "weekday": "sunday",
+      "week": 3,
+      "months": [
+        9
+      ],
+      "start": "1500",
+      "hours": 2
+    }
+  ]
+}

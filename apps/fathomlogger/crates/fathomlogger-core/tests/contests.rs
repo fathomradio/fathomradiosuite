@@ -592,7 +592,7 @@ fn qso_parties() -> Vec<ContestDefinition> {
 #[test]
 fn every_qso_party_needs_a_station_of_its_area_and_counts_each_county() {
     let parties = qso_parties();
-    assert_eq!(parties.len(), 37);
+    assert_eq!(parties.len(), 38);
     for contest in parties {
         let name = contest.name.clone().unwrap();
         let counties = contest.lists["counties"].clone();
@@ -5525,5 +5525,264 @@ fn qo100_sprint_pays_ten_for_a_member_in_the_mode_of_the_month() {
             (("DL1ABC", "Germany", "13CM", "CW", "JN58"), Err("month")),
         ]),
         (11, 4, 44)
+    );
+}
+
+#[test]
+fn sl_testen_pays_five_for_an_sl_station() {
+    let entry = Entry::new("SL-Testen, CW", "Sweden", "JO89");
+    assert_eq!(
+        entry.scores(&[
+            (("SL0ABC", "Sweden", "80M", "CW", "1 JP70PT"), Ok(5)),
+            (("SM0ABC", "Sweden", "80M", "CW", "2 JP70"), Ok(1)),
+            (("SL0ABC", "Sweden", "40M", "CW", "3 JP70PT"), Ok(5)),
+            (("SL0ABC", "Sweden", "40M", "CW", "4 JP70PT"), Err("dupe")),
+        ]),
+        (11, 2, 22)
+    );
+}
+
+#[test]
+fn kanagawa_counts_its_own_stations_in_two_parts() {
+    let day = "20260606";
+    let outside = Entry::new("All Kanagawa Contest", "Japan", "10");
+    assert_eq!(
+        scores_over_time(
+            &outside,
+            &[
+                (
+                    day,
+                    "0601",
+                    ("JA1ABC", "Japan", "20M", "CW", "110104"),
+                    Ok(1)
+                ),
+                (
+                    day,
+                    "0602",
+                    ("JA1ABC", "Japan", "20M", "SSB", "110104"),
+                    Err("dupe")
+                ),
+                (
+                    day,
+                    "0603",
+                    ("JA1ABC", "Japan", "40M", "CW", "110104"),
+                    Err("Kanagawa")
+                ),
+                (
+                    day,
+                    "0604",
+                    ("JA3ABC", "Japan", "20M", "CW", "25"),
+                    Err("Kanagawa")
+                ),
+                (
+                    day,
+                    "1201",
+                    ("JA1ABC", "Japan", "40M", "CW", "110104"),
+                    Ok(1)
+                ),
+                (
+                    day,
+                    "1202",
+                    ("JH1ABC", "Japan", "40M", "SSB", "1102"),
+                    Ok(1)
+                ),
+            ]
+        ),
+        (3, 3, 9)
+    );
+    let inside = Entry::new("All Kanagawa Contest", "Japan", "11007");
+    assert_eq!(
+        scores_over_time(
+            &inside,
+            &[
+                (day, "1201", ("JA8ABC", "Japan", "80M", "CW", "106"), Ok(1)),
+                (day, "1202", ("JA7ABC", "Japan", "80M", "CW", "2"), Ok(1)),
+                (day, "1203", ("JH7ABC", "Japan", "80M", "CW", "02"), Ok(1)),
+                (day, "1204", ("JA1ABC", "Japan", "80M", "CW", "1119"), Ok(1)),
+            ]
+        ),
+        (4, 3, 12)
+    );
+}
+
+#[test]
+fn kanham_pays_five_for_the_young_and_the_unlicensed() {
+    let day = "20260429";
+    let entry = Entry::new("KANHAM Contest", "Japan", "25");
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                (day, "0001", ("JA1ABC", "Japan", "20M", "CW", "10"), Ok(1)),
+                (day, "0002", ("JA1ABC", "Japan", "20M", "SSB", "10"), Ok(1)),
+                (
+                    day,
+                    "0003",
+                    ("JA1ABC", "Japan", "20M", "AM", "10"),
+                    Err("dupe")
+                ),
+                (day, "0004", ("JH1ABC", "Japan", "20M", "CW", "10Y"), Ok(5)),
+                (
+                    day,
+                    "0005",
+                    ("JR8ABC", "Japan", "20M", "SSB", "106N"),
+                    Ok(5)
+                ),
+                (day, "0006", ("K1ABC", "US", "20M", "CW", ""), Ok(1)),
+                (day, "0007", ("K2ABC", "US", "20M", "CW", "Y"), Ok(5)),
+                (
+                    day,
+                    "0008",
+                    ("JA1ABC", "Japan", "15M", "CW", "10"),
+                    Err("hours")
+                ),
+                (day, "0101", ("JA1ABC", "Japan", "15M", "CW", "10"), Ok(1)),
+            ]
+        ),
+        (19, 3, 57)
+    );
+}
+
+#[test]
+fn croatian_cups_start_again_every_half_hour() {
+    let day = "20260110";
+    let winter = Entry::new("Zimski KV kup, 9A5K memorijal", "Croatia", "001 ZG");
+    assert_eq!(
+        scores_over_time(
+            &winter,
+            &[
+                (
+                    day,
+                    "1301",
+                    ("9A1ABC", "Croatia", "80M", "CW", "1 SD"),
+                    Ok(3)
+                ),
+                (
+                    day,
+                    "1302",
+                    ("9A2ABC", "Croatia", "80M", "CW", "4 ZG"),
+                    Ok(3)
+                ),
+                (
+                    day,
+                    "1303",
+                    ("9A1ABC", "Croatia", "80M", "CW", "5 SD"),
+                    Err("dupe")
+                ),
+                (
+                    day,
+                    "1304",
+                    ("9A3ABC", "Croatia", "80M", "SSB", "5 SD"),
+                    Err("mode")
+                ),
+                (
+                    day,
+                    "1331",
+                    ("9A1ABC", "Croatia", "80M", "SSB", "30 SD"),
+                    Ok(2)
+                ),
+                (
+                    day,
+                    "1401",
+                    ("9A1ABC", "Croatia", "80M", "CW", "44 SD"),
+                    Ok(3)
+                ),
+                (
+                    day,
+                    "1402",
+                    ("S51ABC", "Slovenia", "80M", "CW", "2 SD"),
+                    Err("Croatian")
+                ),
+            ]
+        ),
+        (11, 3, 33)
+    );
+
+    let cup = Entry::new("Hrvatski radioamaterski kup", "Croatia", "001 ZG");
+    let day = "20260425";
+    assert_eq!(
+        scores_over_time(
+            &cup,
+            &[
+                (
+                    day,
+                    "1501",
+                    ("9A1ABC", "Croatia", "80M", "CW", "1 ZU"),
+                    Ok(3)
+                ),
+                (
+                    day,
+                    "1531",
+                    ("9A1ABC", "Croatia", "80M", "SSB", "8 ZU"),
+                    Ok(2)
+                ),
+            ]
+        ),
+        (5, 2, 10)
+    );
+
+    // Only stations on the Adriatic send a port.
+    let day = "20260920";
+    let contacts = [
+        (
+            day,
+            "1501",
+            ("9A1ABC", "Croatia", "80M", "CW", "1 RK"),
+            Ok(3),
+        ),
+        (day, "1502", ("9A2ABC", "Croatia", "80M", "CW", "7"), Ok(3)),
+        (
+            day,
+            "1531",
+            ("9A1ABC", "Croatia", "80M", "SSB", "9 RK"),
+            Ok(2),
+        ),
+    ];
+    let inland = Entry::new("Kup Jadrana", "Croatia", "001");
+    assert_eq!(scores_over_time(&inland, &contacts), (8, 2, 16));
+    let coast = Entry::new("Kup Jadrana", "Croatia", "001 RK");
+    assert_eq!(scores_over_time(&coast, &contacts), (8, 0, 0));
+}
+
+#[test]
+fn holice_cup_counts_each_district_once() {
+    let entry = Entry::new("Holický pohár", "Czechia", "EPA");
+    assert_eq!(
+        entry.scores(&[
+            (("OK1ABC", "Czechia", "80M", "CW", "DDO"), Ok(1)),
+            (("OK1ABC", "Czechia", "80M", "SSB", "DDO"), Ok(1)),
+            (("OK1ABC", "Czechia", "80M", "SSB", "DDO"), Err("dupe")),
+            (("OM3ABC", "Slovakia", "80M", "CW", "LVC"), Ok(1)),
+            (("SP5ABC", "Poland", "80M", "CW", "DDO"), Err("Czech")),
+        ]),
+        (3, 2, 6)
+    );
+}
+
+#[test]
+fn quebec_qso_party_counts_regions_on_each_band() {
+    let inside = Entry::new("Quebec QSO Party", "Canada", "MTL");
+    assert_eq!(
+        inside.scores(&[
+            (("VE2ABC", "Canada", "40M", "SSB", "OTS"), Ok(1)),
+            (("VE2ABC", "Canada", "40M", "CW", "OTS"), Ok(2)),
+            // A mobile in its next region.
+            (("VE2ABC", "Canada", "40M", "CW", "LVL"), Ok(2)),
+            (("VO1ABC", "Canada", "40M", "SSB", "NL"), Ok(1)),
+            (("VO1BC", "Canada", "40M", "SSB", "NF"), Ok(1)),
+            (("K1ABC", "US", "40M", "SSB", "NY"), Ok(1)),
+            (("F5ABC", "France", "40M", "SSB", "DX"), Ok(1)),
+            (("G4ABC", "England", "40M", "SSB", "DX"), Ok(1)),
+            (("K1ABC", "US", "20M", "SSB", "NY"), Ok(1)),
+        ]),
+        (11, 6, 66)
+    );
+    let outside = Entry::new("Quebec QSO Party", "US", "NY");
+    assert_eq!(
+        outside.scores(&[
+            (("VE2ABC", "Canada", "40M", "SSB", "OTS"), Ok(1)),
+            (("VE3ABC", "Canada", "40M", "SSB", "ON"), Err("Quebec")),
+        ]),
+        (1, 1, 1)
     );
 }

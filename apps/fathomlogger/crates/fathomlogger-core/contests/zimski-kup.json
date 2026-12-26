@@ -1,0 +1,90 @@
+{
+  "id": "ZIMSKI-KUP",
+  "name": "Zimski KV kup, 9A5K memorijal",
+  "rules": "HRS rules for 2026",
+  "exchange": ["RS(T)", "serial number", "county, two letters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["places"],
+      "name": "county"
+    }
+  ],
+  "lists": {
+    "places": [
+      "BB", "BP", "DN", "GZ", "IS", "KA", "KK", "KZ", "LS", "MD", "OB", "PG", "PS", "SD",
+      "SK", "SM", "VP", "VS", "VZ", "ZD", "ZG"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "modes": ["CW"]
+      },
+      "points": 3
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "slot",
+      "list": ["places"],
+      "name": "county",
+      "when": {
+        "not": {
+          "sameWord": ["places"]
+        }
+      }
+    }
+  ],
+  "slotMinutes": 30,
+  "dupe": "band",
+  "counts": [
+    {
+      "theirs": ["9A"],
+      "modes": ["CW"],
+      "hours": [
+        {
+          "from": "1300",
+          "until": "1330"
+        },
+        {
+          "from": "1400",
+          "until": "1430"
+        }
+      ]
+    },
+    {
+      "theirs": ["9A"],
+      "modes": ["PH"],
+      "hours": [
+        {
+          "from": "1330",
+          "until": "1400"
+        },
+        {
+          "from": "1430",
+          "until": "1500"
+        }
+      ]
+    }
+  ],
+  "countsNote": "each half hour has its own mode, and only Croatian stations count",
+  "bands": ["80M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 1,
+      "saturday": "2",
+      "start": "1300",
+      "hours": 2
+    }
+  ]
+}

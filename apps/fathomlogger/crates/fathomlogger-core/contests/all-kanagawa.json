@@ -1,0 +1,107 @@
+{
+  "id": "ALL-KANAGAWA",
+  "name": "All Kanagawa Contest",
+  "rules": "JARL Kanagawa rules of 1 February 2026",
+  "exchange": ["RS(T)", "number of your ward, city or county in Kanagawa, or of your prefecture"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["kanagawa", "prefectures"],
+      "name": "ward, city, county or prefecture number"
+    }
+  ],
+  "lists": {
+    "kanagawa": [
+      "11001", "11002", "11003", "11004", "11006", "11007", "110101", "110102", "110103",
+      "110104", "110105", "110106", "110107", "110108", "110109", "110110", "110111",
+      "110112", "110113", "110114", "110115", "110116", "110117", "110118", "1102",
+      "110301", "110302", "110303", "110304", "110305", "110306", "110307", "1104", "1105",
+      "1106", "1107", "1108", "1109", "111001", "111002", "111003", "1111", "1112", "1113",
+      "1114", "1115", "1116", "1117", "1118", "1119"
+    ],
+    "prefectures": [
+      "02", "2=02", "03", "3=03", "04", "4=04", "05", "5=05", "06", "6=06", "07", "7=07",
+      "08", "8=08", "09", "9=09", "10", "12", "13", "14", "15", "16", "17", "18", "19",
+      "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32", "33",
+      "34", "35", "36", "37", "38", "39", "40", "41", "42", "43", "44", "45", "46", "47",
+      "48", "101", "102", "103", "104", "105", "106", "107", "108", "109", "110", "111",
+      "112", "113", "114"
+    ]
+  },
+  "pointsPerQso": 1,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["kanagawa"],
+      "name": "ward, city or county of Kanagawa"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["prefectures"],
+      "name": "prefecture",
+      "when": {
+        "sent": ["kanagawa"]
+      }
+    }
+  ],
+  "dupe": "band",
+  "counts": [
+    {
+      "sent": ["kanagawa"],
+      "theirs": ["JA"],
+      "bands": ["20M", "15M", "10M", "6M", "23CM", "13CM"],
+      "hours": [
+        {
+          "from": "0600",
+          "until": "0900"
+        }
+      ]
+    },
+    {
+      "sent": ["kanagawa"],
+      "theirs": ["JA"],
+      "bands": ["160M", "80M", "40M", "2M", "70CM"],
+      "hours": [
+        {
+          "from": "1200",
+          "until": "1500"
+        }
+      ]
+    },
+    {
+      "received": ["kanagawa"],
+      "theirs": ["JA"],
+      "bands": ["20M", "15M", "10M", "6M", "23CM", "13CM"],
+      "hours": [
+        {
+          "from": "0600",
+          "until": "0900"
+        }
+      ]
+    },
+    {
+      "received": ["kanagawa"],
+      "theirs": ["JA"],
+      "bands": ["160M", "80M", "40M", "2M", "70CM"],
+      "hours": [
+        {
+          "from": "1200",
+          "until": "1500"
+        }
+      ]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Kanagawa, on a band of this part of the contest",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "70CM", "23CM", "13CM"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-06-06",
+      "start": "0600",
+      "hours": 9
+    }
+  ]
+}

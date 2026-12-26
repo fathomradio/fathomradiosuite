@@ -1,0 +1,86 @@
+{
+  "id": "QC-QSO-PARTY",
+  "name": "Quebec QSO Party",
+  "rules": "CRAO rules for 2026",
+  "exchange": ["RS or RST", "region, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "region, state, province or DX",
+      "or": [
+        {
+          "kind": "list",
+          "list": ["province"],
+          "name": "province"
+        },
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Quebec",
+  "lists": {
+    "counties": [
+      "BSA", "SLS", "QUE", "MAU", "ETE", "MTL", "OTS", "ATE", "CND", "NDQ", "GIM", "CAS",
+      "LVL", "LDE", "LNS", "MEE", "CDQ"
+    ],
+    "dx": ["DX"],
+    "province": [
+      "NF", "NL=NF", "LB", "PE", "NB", "NS", "ON", "MB", "SK", "AB", "BC", "NT", "NWT=NT",
+      "YT", "NU"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["counties"],
+      "name": "region"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["states", "province", "dc", "dx"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "PH": 1,
+    "CW": 2
+  },
+  "bands": ["80M", "40M", "20M", "15M", "10M", "6M", "2M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "bonuses": [
+    {
+      "name": "Region a mobile made 3 contacts from",
+      "value": 300,
+      "most": 17
+    }
+  ],
+  "dates": [
+    {
+      "month": 4,
+      "saturday": "3",
+      "start": "1300",
+      "hours": 11,
+      "days": 1
+    }
+  ]
+}

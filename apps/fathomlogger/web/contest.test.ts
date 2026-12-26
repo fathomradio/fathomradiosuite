@@ -476,3 +476,15 @@ test("claimed multipliers are told apart from bonus points", () => {
   assert.equal(claimedBonus(bonuses, claims), "Bonus points claimed: 50, multipliers claimed: 2");
   assert.equal(claimedBonus([bonuses[1]], claims), "Bonus points claimed: 50");
 });
+
+test("the Croatian, Japanese, Swedish and Quebec contests run on their sponsors' dates", () => {
+  const next = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}:00Z`));
+  assert.deepEqual(next("sl-testen-ssb", "2026-06-01T00:00"), { since: "2026-11-14T13:15", until: "2026-11-14T14:15" });
+  assert.deepEqual(next("all-kanagawa", "2026-01-01T00:00"), { since: "2026-06-06T06:00", until: "2026-06-06T15:00" });
+  assert.deepEqual(next("kanham", "2026-01-01T00:00"), { since: "2026-04-29T00:00", until: "2026-04-29T11:00" });
+  assert.deepEqual(next("zimski-kup", "2026-01-01T00:00"), { since: "2026-01-10T13:00", until: "2026-01-10T15:00" });
+  assert.deepEqual(next("hrk", "2026-01-01T00:00"), { since: "2026-04-25T15:00", until: "2026-04-25T17:00" });
+  assert.deepEqual(next("kup-jadrana", "2026-01-01T00:00"), { since: "2026-09-20T15:00", until: "2026-09-20T17:00" });
+  assert.deepEqual(next("holicky-pohar", "2027-01-01T00:00"), { since: "2027-04-24T05:00", until: "2027-04-24T06:00" });
+  assert.deepEqual(next("qc-qso-party", "2026-01-01T00:00"), { since: "2026-04-19T13:00", until: "2026-04-20T00:00" });
+});

@@ -218,6 +218,12 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | TSPOTA | Texas State Parks on the Air | 2026, with the dates of 2027 |
 | Fox Cities Amateur Radio Club | Wisconsin Parks on the Air | 27 January 2026 |
 | QO-100 Dx Club | Sprint | 2026 |
+| FRO | SL-Testen, CW and SSB | 2026 |
+| JARL Kanagawa | All Kanagawa Contest | 1 February 2026 |
+| KANHAM | KANHAM Contest | version 1.1 of 7 March 2026 |
+| HRS | Zimski KV kup, Hrvatski radioamaterski kup, Kup Jadrana | 2026 |
+| OK1KHL | Holický pohár | 11 November 2026, for 2027 |
+| CRAO | Quebec QSO Party | 2026 |
 | DARC | WAE DX Contest, CW, SSB and RTTY | 17 June 2025, with the dates of 2026 |
 | Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
 | SRR | Ural Cup | 2026, date of 2027 |
@@ -617,6 +623,12 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - Texas State Parks on the Air: type the other station's park as `US-3051` or `US3051`, and send yours the same way. The parks are the 80 of the sponsor's directory in December 2026. Choose your power in the dialog, because it is one of the multipliers. The dialog also takes the parks you activated and the bonuses. The sponsor wants an ADIF file with the park numbers and no Cabrillo file, and its text still names the dates of 2026.
 - Wisconsin Parks on the Air: type the park as for Texas, and nothing for a station in no park. The parks are those the POTA program lists for Wisconsin. A park you made ten contacts from is a multiplier only if you did not work it, so claim only those in the dialog. The sponsor takes an ADIF file on its page. The 10 miles between two parks are not checked.
 - QO-100 Dx Club Sprint: this is the club's contest on the second Saturday of the month. In 2024 it was on every Saturday. A station that gives a club number brings 10 points. FT4 has no room for the number, so type it yourself when you know it. The club takes an ADIF file.
+- SL-Testen: CW and SSB are logs of their own, each with its own serial numbers, an hour each. The sponsor wants the file named by call and class, such as `SL2ZC_SSB`, and gives no contest name.
+- All Kanagawa Contest: send the number of your ward, city or county in Kanagawa, or that of your prefecture. A phone entry on all bands leaves out 14 MHz. The sponsor wants the log in the format of the JARL, which the logbook does not write, or on paper by hand for up to 100 contacts.
+- KANHAM Contest: put `Y` after the number for an operator under 20 years and `N` for one without a licence, such as `25Y`. Stations outside Japan send the report alone, or `Y`. The sponsor wants the code of the entry class, such as `S-CWPH-ALL`, in the `CATEGORY` line and the log in the text of the mail, so change that line yourself.
+- Zimski KV kup, Hrvatski radioamaterski kup and Kup Jadrana: the rules do not say that a station may be worked again in each of the four periods, but the sponsor's results show it. In the Kup Jadrana, stations that are not on the Adriatic leave the port empty. The sponsor's robot goes by the date and time, and the rules give no contest name.
+- Holický pohár: an entry in CW or SSB counts that mode alone, but contacts in the other mode belong in the log too. The logbook counts both, so its score is then too high. The sponsor takes the log on its own page and gives no contest name.
+- Quebec QSO Party: `NL` counts as `NF` and `NWT` as `NT`, and Labrador as `LB` of its own. A mobile claims 300 points for each region it made three contacts from. The rules give no contest name.
 - Mini-Test CW: the sponsor ranks 40 m and 80 m apart. The logbook shows both and adds them. The rules give no contest name.
 - Ural Cup: the sponsor takes the log on its own page, and the rules give no contest name. A part of a kilometre is left out.
 - TA VHF/UHF Contest: a station counts once on a band, by the first contact. When you work it again in a mode worth more, leave the first one out of the contest. Distances are to the nearest kilometre, and the second example of the rules comes out one kilometre longer than here. The sponsor wants one EDI file for all bands made by another program, so ask before you send the files of the logbook.
