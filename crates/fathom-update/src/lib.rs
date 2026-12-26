@@ -292,7 +292,7 @@ impl Updates {
 /// have.
 fn here(assets: Vec<Asset>, os: &str, arch: &str) -> Vec<File> {
     let ends: &[&str] = match os {
-        "linux" => &[".deb", ".rpm", ".appimage", ".tar.gz"],
+        "linux" => &[".deb", ".rpm", ".pkg.tar.zst", ".appimage", ".tar.gz"],
         "windows" => &[".exe", ".msi", ".zip"],
         "macos" => &[".dmg", ".app.tar.gz"],
         _ => &[],
@@ -300,7 +300,7 @@ fn here(assets: Vec<Asset>, os: &str, arch: &str) -> Vec<File> {
     let words: &[&str] = match arch {
         "x86_64" => &["amd64", "x86_64", "x64", "universal"],
         "aarch64" => &["arm64", "aarch64", "universal"],
-        "arm" => &["armhf", "armv7"],
+        "arm" => &["armhf", "armv7", "armv7hl", "armv7h"],
         "x86" => &["x86", "i686", "i386"],
         _ => &[],
     };
@@ -437,6 +437,8 @@ mod tests {
             "FathomCW_1.0.0_x86-setup.exe",
             "FathomCW_1.0.0_universal.dmg",
             "FathomCW-1.0.0-1.x86_64.rpm",
+            "fathom-station-1.0.0-1.armv7hl.rpm",
+            "fathom-station-1.0.0-1-armv7h.pkg.tar.zst",
             "SHA256SUMS",
         ];
         let of = |os, arch| {
@@ -452,7 +454,7 @@ mod tests {
         };
         assert_eq!(of("linux", "x86_64"), [names[0], names[3], names[7]]);
         assert_eq!(of("linux", "aarch64"), [names[1]]);
-        assert_eq!(of("linux", "arm"), [names[2]]);
+        assert_eq!(of("linux", "arm"), [names[2], names[8], names[9]]);
         assert_eq!(of("windows", "x86_64"), [names[4]]);
         assert_eq!(of("windows", "x86"), [names[5]]);
         assert_eq!(of("macos", "aarch64"), [names[6]]);

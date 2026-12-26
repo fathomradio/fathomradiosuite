@@ -24,6 +24,8 @@ Your user needs the group `dialout` for a serial port, and `audio` for a sound c
 
     sudo usermod -aG dialout,audio $USER
 
+On Arch the group for a serial port is `uucp`.
+
 ## Newer and older versions
 
 Check a download first, in the folder that also holds `SHA256SUMS`:
@@ -32,15 +34,24 @@ Check a download first, in the folder that also holds `SHA256SUMS`:
 
 Then install it over the one you have. A station that runs keeps the old version until you restart it, so an update never stops a transmission:
 
-    sudo apt install ./fathom-station_VERSION_ARCH.deb
+    sudo apt install ./fathom-station_VERSION_ARCH.deb        # Debian, Ubuntu, Raspberry Pi OS
+    sudo dnf install ./fathom-station-VERSION-1.ARCH.rpm       # Fedora, RHEL
+    sudo zypper install ./fathom-station-VERSION-1.ARCH.rpm    # openSUSE
+    sudo pacman -U ./fathom-station-VERSION-1-ARCH.pkg.tar.zst # Arch
+
     systemctl --user restart fathom-station
 
 Keep the last file that worked. To go back:
 
     sudo apt install --allow-downgrades ./fathom-station_OLDER_ARCH.deb
+    sudo dnf downgrade ./fathom-station-OLDER-1.ARCH.rpm
+    sudo zypper install --oldpackage ./fathom-station-OLDER-1.ARCH.rpm
+    sudo pacman -U ./fathom-station-OLDER-1-ARCH.pkg.tar.zst
+
+The packages are not signed yet, so `zypper` and `dnf` may ask before they install one. The checksums tell you that a download is whole. They do not tell who made it.
 
 Saved setups, paired devices and radio names stay in your own folder. Installing and removing leave them alone.
 
 ## Without installing
 
-The `.tar.gz` holds the same programs. Unpack it anywhere and run `bin/fathom-stationd`. Keep each version in its own folder to go back to it.
+The `.tar.gz` holds the same programs. It is also the one for a system without a package here, such as NixOS. Alpine does not run it, because it uses another C library. Unpack it anywhere and run `bin/fathom-stationd`. Keep each version in its own folder to go back to it.

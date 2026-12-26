@@ -82,7 +82,7 @@ The audio crate links the system sound library (`libasound` on Linux). Install `
 
 ## Linux packages
 
-`scripts/package.sh` builds the station as Debian packages and portable archives for x86-64, ARM64 and ARMv7, and writes them with their checksums to `target/packages`. They need glibc 2.31 or newer: Debian 11, Ubuntu 20.04 and Raspberry Pi OS 11 onwards. A Raspberry Pi 1 or Zero (ARMv6) is not supported. [The package's own text](packaging/README.md) says how to install, start, update and go back. Installing starts nothing.
+`scripts/package.sh` builds the station as Debian, RPM and Arch packages and portable archives for x86-64, ARM64 and ARMv7, and writes them with their checksums to `target/packages`. They need glibc 2.31 or newer: Debian 11, Ubuntu 20.04, Fedora, openSUSE Leap 15.3, RHEL 9, Arch and Raspberry Pi OS 11 onwards. A Raspberry Pi 1 or Zero (ARMv6) is not supported. [The package's own text](packaging/README.md) says how to install, start, update and go back. Installing starts nothing.
 
 ## Verification
 

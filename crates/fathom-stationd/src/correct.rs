@@ -51,6 +51,11 @@ pub fn kept_by_network() -> Option<bool> {
 /// # Errors
 ///
 /// Why the clock was not moved.
+#[allow(
+    clippy::useless_conversion,
+    clippy::unnecessary_fallible_conversions,
+    irrefutable_let_patterns
+)]
 pub fn step(ms: i64) -> Result<(), String> {
     if ms == 0 || ms.abs() > MOST_MS {
         return Err("the clock moves by 1 ms to one day".into());
@@ -64,7 +69,12 @@ pub fn step(ms: i64) -> Result<(), String> {
         let done = unsafe {
             let mut now: libc::timespec = std::mem::zeroed();
             libc::clock_gettime(libc::CLOCK_REALTIME, &raw mut now) == 0 && {
-                (now.tv_sec, now.tv_nsec) = moved(now.tv_sec, now.tv_nsec, ms);
+                let (seconds, nanos) = moved(now.tv_sec.into(), now.tv_nsec.into(), ms);
+                // These have 32 bits on a 32-bit ARM, where 2038 is the end.
+                let (Ok(seconds), Ok(nanos)) = (seconds.try_into(), nanos.try_into()) else {
+                    return Err("this system cannot hold that time".into());
+                };
+                (now.tv_sec, now.tv_nsec) = (seconds, nanos);
                 libc::clock_settime(libc::CLOCK_REALTIME, &raw const now) == 0
             }
         };

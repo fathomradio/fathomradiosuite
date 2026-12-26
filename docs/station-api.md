@@ -198,7 +198,7 @@ From 1.35 the app that sends tells what became of a request with `{"type": "mess
 | --- | --- |
 | `request_id` | The request, required. Look only at your own |
 | `phase` | `sending`: it is on the air. `sent`: it went out whole and the radio is unkeyed. `stopped`: it ended early, or was dropped while it waited. `refused`: it was never taken, for instance because sending is not armed |
-| `note` | Why, for `stopped` and `refused`. With `sending`, why a change was not taken |
+| `note` | Why, for `stopped` and `refused`. With `sending`, why a change was not taken, or what the app waits for before it is on the air, such as its next period |
 | `text` | From 1.44, the text that goes or went out, with every change that was taken. Absent when the sender does not tell |
 | `client` | The app that sends. The station sets it from the connection |
 
