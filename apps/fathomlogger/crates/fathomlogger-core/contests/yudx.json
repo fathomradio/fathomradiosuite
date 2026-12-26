@@ -1,0 +1,77 @@
+{
+  "id": "YUDX",
+  "name": "YU DX Contest",
+  "rules": "SRS rules for 2026",
+  "exchange": ["RS(T)", "county in Serbia, or serial number"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["okruzi"],
+      "name": "county or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "okruzi": [
+      "BGD", "BOR", "BRA", "JAB", "JBB", "JBN", "KMO", "KOL", "KOS", "KPO", "MAC", "MOR",
+      "NIS", "PCI", "PEC", "PIR", "POD", "POM", "PRI", "RAN", "RAS", "SBB", "SBN", "SBT",
+      "SRM", "SUM", "TOP", "ZAJ", "ZBB", "ZLA"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "theirs": ["YU"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "continent": "other"
+      },
+      "points": 4
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["okruzi"],
+      "name": "county",
+      "when": {
+        "theirs": ["YU"],
+        "not": {
+          "mine": ["YU"]
+        }
+      }
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "dates": [
+    {
+      "month": 9,
+      "saturday": "last-full",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

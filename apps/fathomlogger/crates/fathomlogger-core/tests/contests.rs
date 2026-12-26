@@ -6299,3 +6299,61 @@ fn anatolian_rtty_counts_countries_and_call_areas() {
         (45, 5, 225)
     );
 }
+
+#[test]
+fn ukrainian_and_serbian_contests_pay_for_the_host() {
+    for (name, host, call, other, place, near, far) in [
+        (
+            "Ukrainian DX Contest",
+            "Ukraine",
+            "UR5ABC",
+            "UR5ABD",
+            "KI",
+            2,
+            3,
+        ),
+        ("YU DX Contest", "Serbia", "YU1ABC", "YU1ABD", "BGD", 2, 4),
+    ] {
+        let abroad = Entry::new(name, "France", "1").signing("F5ABC");
+        assert_eq!(
+            abroad.scores(&[
+                ((call, host, "20M", "CW", place), Ok(10)),
+                ((call, host, "20M", "SSB", place), Ok(10)),
+                (("F5ABD", "France", "20M", "CW", "4"), Ok(1)),
+                (("DL1ABC", "Germany", "20M", "CW", "5"), Ok(near)),
+                (("K1ABC", "US", "20M", "CW", "6"), Ok(far)),
+                (("K1ABC", "US", "20M", "CW", "7"), Err("dupe")),
+            ]),
+            // Four countries and the host's oblast or county.
+            (
+                u64::from(21 + near + far),
+                5,
+                u64::from(21 + near + far) * 5
+            ),
+            "{name}"
+        );
+        let home = Entry::new(name, host, place).signing(call);
+        assert_eq!(
+            home.scores(&[
+                ((other, host, "20M", "CW", place), Ok(1)),
+                (("F5ABC", "France", "20M", "CW", "5"), Ok(near)),
+            ]),
+            (u64::from(1 + near), 2, u64::from(1 + near) * 2),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn inorc_counts_each_naval_station_once() {
+    let entry = Entry::new("INORC Contest", "US", "1").signing("K1ABC");
+    assert_eq!(
+        entry.scores(&[
+            (("I1ABC", "Italy", "20M", "CW", "IN661"), Ok(10)),
+            (("I1ABC", "Italy", "40M", "CW", "IN661"), Ok(10)),
+            (("I1ABC", "Italy", "40M", "CW", "IN661"), Err("dupe")),
+            (("F5ABC", "France", "20M", "CW", "12"), Ok(1)),
+        ]),
+        (21, 1, 21)
+    );
+}

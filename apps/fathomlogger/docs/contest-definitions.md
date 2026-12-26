@@ -247,6 +247,9 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | RSGB | RSGB Hope QSO Party, and its FT4 sessions, no longer held | January 2021 |
 | RSGB | RSGB 40m SSB QSO Party, no longer held | 2019 |
 | ANARAD | Anatolian RTTY Contest, no longer held | 2005 |
+| Ukrainian Contest Club | Ukrainian DX Contest, cancelled until the war ends | 2021 |
+| SRS | YU DX Contest | 2026 |
+| INORC | INORC Contest | 2026 |
 | DARC | WAE DX Contest, CW, SSB and RTTY | 17 June 2025, with the dates of 2026 |
 | Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
 | SRR | Ural Cup | 2026, date of 2027 |
@@ -446,6 +449,8 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - RSGB DX Contest: for old logs, by the rules of 2022. The year before had other points.
 - RSGB Hope QSO Party: for old logs, by the rules of the last series. Each session of 90 minutes is a contest of its own, so start a new log for each. FT4 sessions are a separate entry in the list. In FT4 the sponsor gives a station with a long call, such as one with a stroke, full points and a multiplier though it sends no square. The logbook gives it 1 point.
 - Anatolian RTTY Contest: for old logs, by the rules of 2005, when it was on 160 m only. The rules do not say what a repeat is, so a station counts once. They give no contest name.
+- Ukrainian DX Contest and YU DX Contest: the rules give no contest name for the log file.
+- INORC Contest: the rules forbid sending with a computer, and disqualify for it, so send by hand here. Log the club code and the number as one word, such as `IN661`. The sponsor takes an ADIF file, so export one.
 - QCWA QSO Party: for old logs. The rules give no contest name for the log file.
 - Hamvention QSO Party: for old logs. The 10 points for W8BI on a band and mode are added to the 1 for the contact. The rules give no contest name.
 - Solar Eclipse QSO Party: for old logs, by the rules of 2024. The sponsor adds its own bonus points, for working outdoors or during totality and for spots, so they are not in the score here. A contact after exactly 10 minutes counts again.

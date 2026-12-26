@@ -518,3 +518,9 @@ test("the Saratov championship runs on its evening, and an ended contest has no 
   assert.deepEqual(next("r4c-champ", "2026-01-01T00:00"), { since: "2026-11-20T14:00", until: "2026-11-20T18:00" });
   assert.equal(next("rsgb-21-28", "2026-01-01T00:00"), null);
 });
+
+test("the Serbian and Italian naval contests run on their weekends", () => {
+  const next = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}:00Z`));
+  assert.deepEqual(next("yudx", "2026-01-01T00:00"), { since: "2026-09-26T12:00", until: "2026-09-27T12:00" });
+  assert.deepEqual(next("inorc", "2026-01-01T00:00"), { since: "2026-12-05T14:00", until: "2026-12-06T14:00" });
+});
