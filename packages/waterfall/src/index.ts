@@ -1,6 +1,6 @@
 export { GlBody, isSoftwareRenderer, probeGpu, rendererLine } from "./gl.ts"
 export type { GlOpen, RendererStatus } from "./gl.ts"
-export { MARKERS_OVER_MS, markerWords, ORIGIN_COLOR, ORIGIN_WORDS, originLine, originOf, placeMarkers, readMarkers, standingMark } from "./markers.ts"
+export { MARKERS_OVER_MS, markerWords, ORIGIN_COLOR, ORIGIN_WORDS, originLine, originOf, placeMarkers, readMarkers, referenceOf, standingMark } from "./markers.ts"
 export type { BandMarker, Origin, Placed } from "./markers.ts"
 export { Occupancy } from "./occupancy.ts"
 export type { Clear } from "./occupancy.ts"
