@@ -393,3 +393,14 @@ test("QTCs are beside the points in the score line", () => {
   const view = { qsos: 2, dupes: 0, points: 2, qtcs: 7, multipliers: 3, total: 27 }
   assert.equal(scoreLine("WAE", view, true), "WAE · 2 contacts · (2 + 7 QTCs) × 3 = 27")
 })
+
+test("the South African and Dutch contests run on the days of their rules", () => {
+  const next = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}:00Z`));
+  assert.deepEqual(next("pabekercw", "2027-01-01T00:00"), { since: "2027-11-13T09:00", until: "2027-11-13T11:30" });
+  assert.deepEqual(next("pabekerssb", "2027-01-01T00:00"), { since: "2027-11-14T09:00", until: "2027-11-14T11:30" });
+  assert.deepEqual(next("pabekercw", "2028-01-01T00:00")?.since, "2028-11-11T09:00");
+  assert.deepEqual(next("sarl-hf-phone", "2027-01-01T00:00"), { since: "2027-08-01T14:00", until: "2027-08-01T17:00" });
+  assert.deepEqual(next("sarl-top-band", "2027-01-01T00:00"), { since: "2027-06-23T22:01", until: "2027-06-27T21:59" });
+  assert.deepEqual(next("sarl-field-day", "2027-04-01T00:00"), { since: "2027-09-04T08:00", until: "2027-09-05T10:00" });
+  assert.deepEqual(next("sarl-80m-club", "2027-06-01T00:00")?.since, "2027-08-18T17:00");
+});

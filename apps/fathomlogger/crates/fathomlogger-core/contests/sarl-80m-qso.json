@@ -1,0 +1,70 @@
+{
+  "id": "SARL-80M-QSO",
+  "name": "SARL 80 m QSO Challenge",
+  "rules": "SARL Contest Manual 2027, version 1.1",
+  "exchange": ["RS", "name"],
+  "parts": [
+    {
+      "kind": "name"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "theirs": ["ZS"]
+      },
+      "points": 10
+    },
+    {
+      "points": 15
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "area",
+      "per": "contest",
+      "name": "call area of South Africa",
+      "when": {
+        "theirs": ["ZS"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "Namibia",
+      "worth": 2,
+      "when": {
+        "theirs": ["V5"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "call area 8",
+      "worth": 2,
+      "most": 1,
+      "when": {
+        "theirs": [
+          "3DA", "7P", "7Q", "9J", "C9", "A2", "D2", "Z2", "ZD7", "ZD9", "ZS8", "FR",
+          "3B8", "5R", "FH", "D6"
+        ]
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-04-01",
+      "start": "1700",
+      "hours": 2
+    },
+    {
+      "date": "2027-10-07",
+      "start": "1700",
+      "hours": 2
+    }
+  ]
+}

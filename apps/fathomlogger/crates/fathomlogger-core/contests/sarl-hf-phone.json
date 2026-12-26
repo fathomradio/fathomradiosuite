@@ -1,0 +1,138 @@
+{
+  "id": "SARL-HF-PHONE",
+  "name": "SARL HF Phone Contest",
+  "rules": "SARL Contest Manual 2027, version 1.1",
+  "exchange": ["RS(T)", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "area",
+      "per": "band",
+      "name": "call area of South Africa",
+      "bonus": 2,
+      "when": {
+        "theirs": ["ZS"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "name": "Namibia",
+      "bonus": 2,
+      "when": {
+        "theirs": ["V5"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "call area 8 on 80 m",
+      "bonus": 2,
+      "most": 1,
+      "when": {
+        "theirs": [
+          "3DA", "7P", "7Q", "9J", "C9", "A2", "D2", "Z2", "ZD7", "ZD9", "ZS8", "FR",
+          "3B8", "5R", "FH", "D6"
+        ],
+        "bands": ["80M"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "rest of the world on 80 m",
+      "bonus": 2,
+      "most": 1,
+      "when": {
+        "bands": ["80M"],
+        "not": {
+          "theirs": [
+            "ZS", "V5", "3DA", "7P", "7Q", "9J", "C9", "A2", "D2", "Z2", "ZD7", "ZD9",
+            "ZS8", "FR", "3B8", "5R", "FH", "D6"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "call area 8 on 40 m",
+      "bonus": 2,
+      "most": 1,
+      "when": {
+        "theirs": [
+          "3DA", "7P", "7Q", "9J", "C9", "A2", "D2", "Z2", "ZD7", "ZD9", "ZS8", "FR",
+          "3B8", "5R", "FH", "D6"
+        ],
+        "bands": ["40M"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "rest of the world on 40 m",
+      "bonus": 2,
+      "most": 1,
+      "when": {
+        "bands": ["40M"],
+        "not": {
+          "theirs": [
+            "ZS", "V5", "3DA", "7P", "7Q", "9J", "C9", "A2", "D2", "Z2", "ZD7", "ZD9",
+            "ZS8", "FR", "3B8", "5R", "FH", "D6"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "call area 8 on 20 m",
+      "bonus": 2,
+      "most": 1,
+      "when": {
+        "theirs": [
+          "3DA", "7P", "7Q", "9J", "C9", "A2", "D2", "Z2", "ZD7", "ZD9", "ZS8", "FR",
+          "3B8", "5R", "FH", "D6"
+        ],
+        "bands": ["20M"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "rest of the world on 20 m",
+      "bonus": 2,
+      "most": 1,
+      "when": {
+        "bands": ["20M"],
+        "not": {
+          "theirs": [
+            "ZS", "V5", "3DA", "7P", "7Q", "9J", "C9", "A2", "D2", "Z2", "ZD7", "ZD9",
+            "ZS8", "FR", "3B8", "5R", "FH", "D6"
+          ]
+        }
+      }
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "Stations you worked on all three bands",
+      "value": 2,
+      "most": 999
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M"],
+  "modes": ["PH"],
+  "dates": [
+    {
+      "date": "2027-08-01",
+      "start": "1400",
+      "hours": 3
+    }
+  ]
+}

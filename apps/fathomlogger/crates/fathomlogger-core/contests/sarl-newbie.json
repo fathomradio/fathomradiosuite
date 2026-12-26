@@ -1,0 +1,183 @@
+{
+  "id": "SARL-NEWBIE",
+  "name": "SARL Newbie QSO Party",
+  "rules": "SARL Contest Manual 2027, version 1.1",
+  "exchange": ["RS", "grid square", "letter for your years licensed, such as Z"],
+  "parts": [
+    {
+      "kind": "grid"
+    },
+    {
+      "kind": "list",
+      "list": ["alpha", "bravo", "echo", "golf", "india", "november", "zulu"],
+      "name": "letter A, B, E, G, I, N or Z"
+    }
+  ],
+  "lists": {
+    "alpha": ["A", "ALPHA=A"],
+    "bravo": ["B", "BRAVO=B"],
+    "echo": ["E", "ECHO=E"],
+    "golf": ["G", "GOLF=G"],
+    "india": ["I", "INDIA=I"],
+    "november": ["N", "NOVEMBER=N"],
+    "zulu": ["Z", "ZULU=Z"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "sent": ["alpha"],
+        "received": ["alpha"]
+      },
+      "points": 20
+    },
+    {
+      "when": {
+        "sent": ["alpha"],
+        "received": ["bravo"]
+      },
+      "points": 15
+    },
+    {
+      "when": {
+        "sent": ["alpha"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "sent": ["bravo"],
+        "received": ["alpha"]
+      },
+      "points": 15
+    },
+    {
+      "when": {
+        "sent": ["bravo"],
+        "received": ["bravo"]
+      },
+      "points": 15
+    },
+    {
+      "when": {
+        "sent": ["bravo"]
+      },
+      "points": 9
+    },
+    {
+      "when": {
+        "sent": ["echo"],
+        "received": ["alpha"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "sent": ["echo"],
+        "received": ["bravo"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "sent": ["echo"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "sent": ["golf"],
+        "received": ["alpha"]
+      },
+      "points": 9
+    },
+    {
+      "when": {
+        "sent": ["golf"],
+        "received": ["bravo"]
+      },
+      "points": 9
+    },
+    {
+      "when": {
+        "sent": ["golf"]
+      },
+      "points": 7
+    },
+    {
+      "when": {
+        "sent": ["india"],
+        "received": ["alpha"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "sent": ["india"],
+        "received": ["bravo"]
+      },
+      "points": 9
+    },
+    {
+      "when": {
+        "sent": ["india"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "sent": ["november"],
+        "received": ["alpha"]
+      },
+      "points": 11
+    },
+    {
+      "when": {
+        "sent": ["november"],
+        "received": ["bravo"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "sent": ["november"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "sent": ["zulu"],
+        "received": ["alpha"]
+      },
+      "points": 12
+    },
+    {
+      "when": {
+        "sent": ["zulu"],
+        "received": ["bravo"]
+      },
+      "points": 11
+    },
+    {
+      "when": {
+        "sent": ["zulu"]
+      },
+      "points": 3
+    }
+  ],
+  "dupe": "band",
+  "bands": ["40M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-07-03",
+      "start": "1300",
+      "hours": 3
+    },
+    {
+      "date": "2027-11-20",
+      "start": "1300",
+      "hours": 3
+    }
+  ]
+}

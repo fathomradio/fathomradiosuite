@@ -1,0 +1,148 @@
+{
+  "id": "SARL-FIELD-DAY",
+  "name": "SARL National Field Day",
+  "rules": "SARL Contest Manual 2027, version 1.1",
+  "exchange": ["transmitters, class and province or country in one word, such as 3ANW or 1GDX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["field", "general", "dx"],
+      "name": "class and place, such as 3ANW"
+    }
+  ],
+  "report": false,
+  "lists": {
+    "field": [
+      "#AEC=EC", "#AFS=FS", "#AGP=GP", "#AKN=KN", "#ALP=LP", "#AMP=MP", "#ANC=NC",
+      "#ANW=NW", "#AWC=WC", "#AAO=AO", "#AAQ=AQ", "#ABW=BW", "#ACD=CD", "#AKM=KM",
+      "#ALS=LS", "#AMG=MG", "#AMI=MI", "#AMW=MW", "#AMU=MU", "#AMZ=MZ", "#ANA=NA",
+      "#ASC=SC", "#ASZ=SZ", "#ATZ=TZ", "#AZM=ZM", "#AZW=ZW", "#BEC=EC", "#BFS=FS",
+      "#BGP=GP", "#BKN=KN", "#BLP=LP", "#BMP=MP", "#BNC=NC", "#BNW=NW", "#BWC=WC",
+      "#BAO=AO", "#BAQ=AQ", "#BBW=BW", "#BCD=CD", "#BKM=KM", "#BLS=LS", "#BMG=MG",
+      "#BMI=MI", "#BMW=MW", "#BMU=MU", "#BMZ=MZ", "#BNA=NA", "#BSC=SC", "#BSZ=SZ",
+      "#BTZ=TZ", "#BZM=ZM", "#BZW=ZW", "#CEC=EC", "#CFS=FS", "#CGP=GP", "#CKN=KN",
+      "#CLP=LP", "#CMP=MP", "#CNC=NC", "#CNW=NW", "#CWC=WC", "#CAO=AO", "#CAQ=AQ",
+      "#CBW=BW", "#CCD=CD", "#CKM=KM", "#CLS=LS", "#CMG=MG", "#CMI=MI", "#CMW=MW",
+      "#CMU=MU", "#CMZ=MZ", "#CNA=NA", "#CSC=SC", "#CSZ=SZ", "#CTZ=TZ", "#CZM=ZM",
+      "#CZW=ZW", "#DEC=EC", "#DFS=FS", "#DGP=GP", "#DKN=KN", "#DLP=LP", "#DMP=MP",
+      "#DNC=NC", "#DNW=NW", "#DWC=WC", "#DAO=AO", "#DAQ=AQ", "#DBW=BW", "#DCD=CD",
+      "#DKM=KM", "#DLS=LS", "#DMG=MG", "#DMI=MI", "#DMW=MW", "#DMU=MU", "#DMZ=MZ",
+      "#DNA=NA", "#DSC=SC", "#DSZ=SZ", "#DTZ=TZ", "#DZM=ZM", "#DZW=ZW", "#EEC=EC",
+      "#EFS=FS", "#EGP=GP", "#EKN=KN", "#ELP=LP", "#EMP=MP", "#ENC=NC", "#ENW=NW",
+      "#EWC=WC", "#EAO=AO", "#EAQ=AQ", "#EBW=BW", "#ECD=CD", "#EKM=KM", "#ELS=LS",
+      "#EMG=MG", "#EMI=MI", "#EMW=MW", "#EMU=MU", "#EMZ=MZ", "#ENA=NA", "#ESC=SC",
+      "#ESZ=SZ", "#ETZ=TZ", "#EZM=ZM", "#EZW=ZW", "#FEC=EC", "#FFS=FS", "#FGP=GP",
+      "#FKN=KN", "#FLP=LP", "#FMP=MP", "#FNC=NC", "#FNW=NW", "#FWC=WC", "#FAO=AO",
+      "#FAQ=AQ", "#FBW=BW", "#FCD=CD", "#FKM=KM", "#FLS=LS", "#FMG=MG", "#FMI=MI",
+      "#FMW=MW", "#FMU=MU", "#FMZ=MZ", "#FNA=NA", "#FSC=SC", "#FSZ=SZ", "#FTZ=TZ",
+      "#FZM=ZM", "#FZW=ZW"
+    ],
+    "general": [
+      "#GEC=EC", "#GFS=FS", "#GGP=GP", "#GKN=KN", "#GLP=LP", "#GMP=MP", "#GNC=NC",
+      "#GNW=NW", "#GWC=WC", "#GAO=AO", "#GAQ=AQ", "#GBW=BW", "#GCD=CD", "#GKM=KM",
+      "#GLS=LS", "#GMG=MG", "#GMI=MI", "#GMW=MW", "#GMU=MU", "#GMZ=MZ", "#GNA=NA",
+      "#GSC=SC", "#GSZ=SZ", "#GTZ=TZ", "#GZM=ZM", "#GZW=ZW"
+    ],
+    "dx": ["#GDX=DX"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["dx"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "sent": ["field"],
+        "received": ["field"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "any": [
+          {
+            "sent": ["field"]
+          },
+          {
+            "received": ["field"]
+          }
+        ]
+      },
+      "points": 3
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["field", "general", "dx"],
+      "name": "province or country",
+      "worth": 2
+    }
+  ],
+  "power": [
+    {
+      "name": "Class G",
+      "value": 1
+    },
+    {
+      "name": "Class A, B, C, D or F, 5 watts or less",
+      "value": 18
+    },
+    {
+      "name": "Class A, B, C, D or F, 50 watts or less",
+      "value": 12
+    },
+    {
+      "name": "Class A, B, C, D or F, 100 watts or less",
+      "value": 6
+    },
+    {
+      "name": "Class A, B, C, D or F, more than 100 watts",
+      "value": 3
+    },
+    {
+      "name": "Class E, 5 watts or less",
+      "value": 24
+    },
+    {
+      "name": "Class E, 50 watts or less",
+      "value": 16
+    },
+    {
+      "name": "Class E, 100 watts or less",
+      "value": 8
+    },
+    {
+      "name": "Class E, more than 100 watts",
+      "value": 4
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "Photographs of amateur radio in action",
+      "value": 50,
+      "most": 1
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-03-13",
+      "start": "0800",
+      "hours": 26
+    },
+    {
+      "date": "2027-09-04",
+      "start": "0800",
+      "hours": 26
+    }
+  ]
+}

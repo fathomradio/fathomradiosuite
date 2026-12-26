@@ -1,7 +1,8 @@
 {
   "id": "AFRICA-DX",
   "name": "Africa All Mode International DX Contest",
-  "rules": "SARL rules for 2027, version 1.0",
+  "rules": "SARL Contest Manual 2027, version 1.1",
+  "cabrillo": "AF-ALL-MODE-DX",
   "exchange": ["RS or RST", "serial number"],
   "parts": [
     {

@@ -1,0 +1,33 @@
+{
+  "id": "SARL-TOP-BAND",
+  "name": "SARL Top Band QSO Party",
+  "rules": "SARL Contest Manual 2027, version 1.1",
+  "exchange": ["RS(T)", "grid square"],
+  "parts": [
+    {
+      "kind": "grid",
+      "optional": true
+    }
+  ],
+  "pointsPerQso": 2,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest",
+      "name": "grid square",
+      "bonus": 2
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["160M"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-06-23",
+      "start": "2201",
+      "hours": 95,
+      "minutes": 58
+    }
+  ]
+}

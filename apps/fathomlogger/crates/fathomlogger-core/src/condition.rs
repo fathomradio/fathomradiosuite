@@ -96,7 +96,13 @@ impl Lists {
                             false => pattern.push(c),
                         }
                     }
-                    words.contains_key(&pattern).then(|| word.clone())
+                    let counted = words.get(&pattern)?;
+                    let itself = *counted == pattern;
+                    Some(if itself {
+                        word.clone()
+                    } else {
+                        counted.clone()
+                    })
                 };
                 let begins = || {
                     let mut starts = words

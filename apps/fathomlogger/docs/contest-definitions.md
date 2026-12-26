@@ -89,7 +89,8 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | SA 10 meters Contest Committee | South America 10 Meter Contest | 2026 |
 | Türkiye HF Contest Committee | Türkiye HF Contest | 2026 |
 | CWJF Group | CQMM DX Contest | 2027 |
-| South African Radio League | Africa All Mode International DX Contest | 2027, version 1.0 |
+| South African Radio League | Africa All Mode International DX Contest | 2027, version 1.1 |
+| South African Radio League | HF Phone, Digital and CW Contests, National Field Day, VHF/UHF FM Mode Contest, 80, 40 and 20 m Club Contests, 80 m QSO Challenge, Top Band QSO Party, Africa FT4 DX Contest, ZS1 to ZS5 QSO Parties, Youth, YL and Newbie QSO Parties | 2027, version 1.1 |
 | A1 Club | A1 Club Weekly Contest | March 2026 |
 | Asia-Pacific Sprint Contest Committee | Asia-Pacific Sprint, CW and SSB | October 2026 |
 | IARU Region 1 Youth Working Group and MRASZ | YOTA Contest | 2026 |
@@ -99,6 +100,7 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | Thracian Rose Club | TRC DX and TRC Digi Contests | 2026 |
 | Diplom-Interessen-Gruppe | DIG QSO Party, CW and SSB | 2025 |
 | VERON | PACC and PACCdigi Contests | 2027 and 2026 |
+| VERON | PA-Beker Contests, CW and SSB | 2026 |
 | Lithuanian Radio Sports Federation | Baltic Contest | 2026 |
 | Keymen's Club of Japan | KCJ and KCJ Top Band Contests | 2026 and 2027 |
 | Union Française des Télégraphistes | UFT QRP Contest, and with the EUCW the ON5ME 160 Meter Contest | 2026 and 2027 |
@@ -252,7 +254,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `scoring` | Points by condition, in place of every other rule for points, described below. | none |
 | `counts` | A list of [conditions](#conditions). A contact counts when one of them holds. | every contact |
 | `countsNote` | What to tell the operator about a contact that does not count. | a general note |
-| `lists` | Lists of words the exchange is read against, by name: `{ "counties": ["ESS", "MID"] }`. `PQ=QC` takes `PQ` and counts it as `QC`. `#C` takes any number followed by `C`, and `#/#` two numbers with a stroke between. | none |
+| `lists` | Lists of words the exchange is read against, by name: `{ "counties": ["ESS", "MID"] }`. `PQ=QC` takes `PQ` and counts it as `QC`. `#C` takes any number followed by `C`, `#C=X` counts each of those as `X`, and `#/#` two numbers with a stroke between. | none |
 | `theirPlace` | The lists that name the place of a station signing portable or mobile, such as `N0CALL/R`. It counts again from each place. `grid` is a grid square. | none |
 | `everyPlace` | When `true`, any station counts again from another place of `theirPlace`, not only one signing portable or mobile. | `false` |
 | `pauses` | Hours between two periods in which contacts do not count: `{ "day": "sunday", "hours": { "from": "0200", "until": "1200" } }`, in UTC on that day of the week. | none |
@@ -403,7 +405,14 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - South America 10 Meter: contacts in your own country bring no points but may bring a multiplier. Stations at sea bring two points, wherever they are.
 - Türkiye HF: a station in Türkiye gets five points for Europe and Asia and ten for the other continents. That is how the example in the rules' brackets is read here.
 - CQMM DX: send your continent with the letter for your class, such as `EUQ`. The rules do not say what the file must be called; `CQMMDX` follows the sponsor's own logging program.
-- Africa All Mode, Türkiye HF, SA 10 m, EU-DX, DIG, Baltic, KCJ, PACCdigi, UN DX, YO DX, LZ DX, YOTA and AWT: the rules do not give the Cabrillo name of the contest either. Look at what the sponsor's upload page asks for.
+- Türkiye HF, SA 10 m, EU-DX, DIG, Baltic, KCJ, PACCdigi, UN DX, YO DX, LZ DX, YOTA and AWT: the rules do not give the Cabrillo name of the contest either. Look at what the sponsor's upload page asks for.
+- South African Radio League: the manual names a Cabrillo contest name only for the Africa All Mode contest. Most of the others are sent in on the league's own spreadsheet.
+  - HF contests: the two points for each station worked on all three bands are in the list of bonus points in the dialog.
+  - Field Day: write class and place in one word, such as `3ANW`, and `1GDX` for a station outside the region. Choose your class and power in the dialog.
+  - Club contests: write `NONE` for a station that names no club. The rules do not say whether a station counts again in another mode. Here it counts once.
+  - Africa FT4 DX: contacts outside Africa count for at most a third of the log, which the sponsor works out.
+  - ZS3 and ZS5 QSO Parties: write the town in one word.
+  - The HAMNET 40 m, QRP, 6 m Equinox and Happy Holiday events are not here. Their numbers start apart for each category, or their points need the power of both stations or a confirmation on Logbook of The World.
 - YOTA: the dates are those of 2026. The class with three bands is worked out by the sponsor.
 - EPC WW DX: in the 12-hour classes the sponsor counts your best twelve clock hours. The score here is that of all contacts.
 - Russian DX: penalties are not taken off. The list of oblasts is that of the sponsor's information page.

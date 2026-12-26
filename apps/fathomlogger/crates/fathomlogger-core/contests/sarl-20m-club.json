@@ -1,0 +1,84 @@
+{
+  "id": "SARL-20M-CLUB",
+  "name": "SARL Saturday 20 m Club Contest",
+  "rules": "SARL Contest Manual 2027, version 1.1",
+  "exchange": ["name", "club, such as 6SRL, or NONE", "grid square"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "list",
+      "list": ["clubs"],
+      "name": "club, or NONE",
+      "also": ["NONE"]
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "points": {
+    "CW": 4,
+    "PH": 2,
+    "RY": 5
+  },
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest",
+      "name": "grid square",
+      "bonus": 2,
+      "when": {
+        "theirs": [
+          "ZS", "ZS8", "D2", "A2", "9Q", "D6", "7P", "5R", "7Q", "3B8", "3B6", "3B9",
+          "C9", "V5", "S7", "3DA", "5H", "9J", "Z2"
+        ]
+      }
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["clubs"],
+      "name": "club",
+      "bonus": 1,
+      "when": {
+        "theirs": [
+          "ZS", "ZS8", "D2", "A2", "9Q", "D6", "7P", "5R", "7Q", "3B8", "3B6", "3B9",
+          "C9", "V5", "S7", "3DA", "5H", "9J", "Z2"
+        ]
+      }
+    }
+  ],
+  "lists": {
+    "clubs": [
+      "6TDK", "0AWA", "4BFN", "3VDK", "1BAK", "2BRC", "1CCR", "1CRG", "1CT", "6CEN", "0CW",
+      "5D", "1DX", "6ERB", "1ERZ", "6ARS", "1FRC", "6GPG", "1ZU", "2ZU", "3ZU", "4ZU",
+      "5ZU", "6ZU", "5HAC", "6HVB", "5HAM", "6JRC", "6TJ", "6KTS", "3KBY", "6LOW", "6LRK",
+      "6MRK", "5PMB", "6MOI", "6MPS", "3FLY", "51NAM", "3NC", "5NAK", "6RWT", "1OAK",
+      "6OTL", "1OAR", "2PE", "6POT", "6PTA", "0RR", "6RTB", "6IEE", "6RTV", "6SSG", "6STN",
+      "6SRL", "4SRK", "1SAC", "6SRC", "6SSC", "6SPB", "1SKR", "1RC", "6CW", "6VTB", "4B",
+      "4WRC", "1WK", "6WR"
+    ]
+  },
+  "dupe": "band",
+  "bands": ["20M"],
+  "modes": ["CW", "PH", "RY"],
+  "dates": [
+    {
+      "date": "2027-03-20",
+      "start": "1100",
+      "hours": 1
+    },
+    {
+      "date": "2027-06-19",
+      "start": "1100",
+      "hours": 1
+    },
+    {
+      "date": "2027-11-13",
+      "start": "1100",
+      "hours": 1
+    }
+  ]
+}

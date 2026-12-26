@@ -48,6 +48,9 @@ fn place(name: &str) -> (&'static str, &'static str, u16) {
         "New Zealand" => ("ZL", "OC", 170),
         "Portugal" => ("CT", "EU", 272),
         "South Africa" => ("ZS", "AF", 462),
+        "Namibia" => ("V5", "AF", 464),
+        "Botswana" => ("A2", "AF", 402),
+        "Lesotho" => ("7P", "AF", 432),
         "Belgium" => ("ON", "EU", 209),
         "Denmark" => ("OZ", "EU", 221),
         "Sweden" => ("SM", "EU", 284),
@@ -4599,4 +4602,312 @@ fn wae_qtcs_bring_a_point_each_and_ten_with_one_station() {
     assert!(many.unwrap().contains("3 more"));
     let own = session.qtc_problem(&series("G3ABC", true, 2, &["1002 G3ABC 8"]));
     assert!(own.unwrap().contains("own contact"));
+}
+
+#[test]
+fn pa_beker_counts_regions_of_the_netherlands_on_each_band() {
+    for (mode, other) in [("CW", "SSB"), ("SSB", "CW")] {
+        let entry = Entry::new(&format!("PA-Beker Contest, {mode}"), "Netherlands", "R01");
+        assert_eq!(
+            entry.scores(&[
+                (("PA1ABC", "Netherlands", "80M", mode, "R05"), Ok(1)),
+                (("PA2ABC", "Netherlands", "80M", mode, "05"), Ok(1)),
+                (("PA1ABC", "Netherlands", "80M", mode, "R05"), Err("dupe")),
+                (("PA1ABC", "Netherlands", "40M", mode, "R05"), Ok(1)),
+                (
+                    ("PA3ABC", "Netherlands", "40M", other, "R07"),
+                    Err("does not count")
+                ),
+                (
+                    ("DL1ABC", "Germany", "40M", mode, "R07"),
+                    Err("Netherlands")
+                ),
+            ]),
+            (3, 2, 6)
+        );
+    }
+}
+
+#[test]
+fn sarl_hf_contests_add_two_points_for_each_call_area_on_each_band() {
+    for (name, mode) in [("Phone", "SSB"), ("Digital", "FT8"), ("CW", "CW")] {
+        let entry = Entry::new(&format!("SARL HF {name} Contest"), "South Africa", "1");
+        // Areas 1 and 6, Namibia, area 8 and the rest of the world on 40 m,
+        // and area 1 on 20 m.
+        assert_eq!(
+            entry.scores(&[
+                (("ZS1ABC", "South Africa", "40M", mode, "1"), Ok(1)),
+                (("ZS6ABC", "South Africa", "40M", mode, "1"), Ok(1)),
+                (("ZR6ABC", "South Africa", "40M", mode, "2"), Ok(1)),
+                (("V51ABC", "Namibia", "40M", mode, "3"), Ok(1)),
+                (("7P8ABC", "Lesotho", "40M", mode, "4"), Ok(1)),
+                (("A25ABC", "Botswana", "40M", mode, "5"), Ok(1)),
+                (("K1ABC", "US", "40M", mode, "6"), Ok(1)),
+                (("G3ABC", "England", "40M", mode, "7"), Ok(1)),
+                (("ZS1ABC", "South Africa", "40M", mode, "8"), Err("dupe")),
+                (("ZS1ABC", "South Africa", "20M", mode, "9"), Ok(1)),
+            ]),
+            (9, 0, 21)
+        );
+    }
+}
+
+#[test]
+fn sarl_field_day_reads_the_class_and_the_province() {
+    let name = "SARL National Field Day";
+    assert_eq!(
+        Entry::new(name, "South Africa", "1CNC").scores(&[
+            (("ZS6ABC", "South Africa", "40M", "SSB", "3ANW"), Ok(6)),
+            (("ZS1ABC", "South Africa", "40M", "SSB", "1GWC"), Ok(3)),
+            (("ZS1ABC", "South Africa", "40M", "CW", "1GWC"), Ok(3)),
+            (("7P8ABC", "Lesotho", "20M", "SSB", "1GLS"), Ok(3)),
+            (("K1ABC", "US", "20M", "SSB", "1GDX"), Ok(1)),
+        ]),
+        (16, 8, 128)
+    );
+    assert_eq!(
+        Entry::new(name, "South Africa", "1GWC").scores(&[
+            (("ZS6ABC", "South Africa", "40M", "SSB", "3ANW"), Ok(3)),
+            (("ZS6ABD", "South Africa", "40M", "SSB", "1GNW"), Ok(1)),
+            (("K1ABC", "US", "20M", "SSB", "1GDX"), Ok(1)),
+        ]),
+        (5, 4, 20)
+    );
+}
+
+#[test]
+fn sarl_vhf_uhf_multiplies_the_kilometres_of_each_band_by_its_squares() {
+    let entry = Entry::new("SARL VHF/UHF FM Mode Contest", "South Africa", "KG33XX");
+    let (two, seventy) = ("2M", "70CM");
+    assert_eq!(
+        entry.scores(&[
+            (("ZS6ABC", "South Africa", two, "FM", "KG44AA"), Ok(9)),
+            (("ZS6ABD", "South Africa", two, "FM", "KG46AA"), Ok(227)),
+            (("ZS6ABC", "South Africa", seventy, "FM", "KG44AA"), Ok(9)),
+            (("K1ABC", "US", two, "FM", "FN31AA"), Err("South Africa")),
+        ]),
+        (245, 3, 481)
+    );
+}
+
+#[test]
+fn sarl_club_contests_add_points_for_grid_squares_and_clubs() {
+    for (day, band) in [
+        ("Wednesday 80", "80M"),
+        ("Saturday 40", "40M"),
+        ("Saturday 20", "20M"),
+    ] {
+        let name = format!("SARL {day} m Club Contest");
+        let entry = Entry::new(&name, "South Africa", "ANN 6WR KG33");
+        // 15 for the contacts, two squares and two clubs. The United States
+        // is outside the region.
+        assert_eq!(
+            entry.scores(&[
+                (
+                    ("ZS1ABC", "South Africa", band, "SSB", "BOB 1CT JF96"),
+                    Ok(2)
+                ),
+                (
+                    ("ZS6ABC", "South Africa", band, "CW", "CAROL 6TJ KG33"),
+                    Ok(4)
+                ),
+                (
+                    ("ZS6ABD", "South Africa", band, "RTTY", "DAVE NONE KG33"),
+                    Ok(5)
+                ),
+                (("K1ABC", "US", band, "CW", "ED NONE FN31"), Ok(4)),
+            ]),
+            (15, 0, 21)
+        );
+    }
+}
+
+#[test]
+fn sarl_contests_say_what_is_wrong_with_an_exchange() {
+    for (name, band, sent, wrong) in [
+        ("SARL National Field Day", "20M", "1CNC", "1XDX"),
+        (
+            "SARL Wednesday 80 m Club Contest",
+            "80M",
+            "ANN 6WR KG33",
+            "FAY 6XX KG33",
+        ),
+        ("SARL YL QSO Party", "40M", "YL", "XX"),
+    ] {
+        let entry = Entry::new(name, "South Africa", sent);
+        let mut session = entry.session();
+        let seen = session.log(entry.qso(("ZS6ABC", "South Africa", band, "SSB", wrong)));
+        assert!(seen.exchange.is_some(), "{name}");
+    }
+}
+
+#[test]
+fn sarl_parties_on_80_and_160_metres() {
+    let entry = Entry::new("SARL 80 m QSO Challenge", "South Africa", "ANN");
+    assert_eq!(
+        entry.scores(&[
+            (("ZS1ABC", "South Africa", "80M", "SSB", "BOB"), Ok(10)),
+            (("ZS6ABC", "South Africa", "80M", "SSB", "CAROL"), Ok(10)),
+            (("V51ABC", "Namibia", "80M", "SSB", "DAVE"), Ok(15)),
+            (("7P8ABC", "Lesotho", "80M", "SSB", "ED"), Ok(15)),
+            (("A25ABC", "Botswana", "80M", "SSB", "FAY"), Ok(15)),
+            (("K1ABC", "US", "80M", "SSB", "GUY"), Ok(15)),
+        ]),
+        (80, 6, 480)
+    );
+    let entry = Entry::new("SARL Top Band QSO Party", "South Africa", "KG33");
+    assert_eq!(
+        entry.scores(&[
+            (("ZS6ABC", "South Africa", "160M", "SSB", "KG43"), Ok(2)),
+            (("ZS6ABC", "South Africa", "160M", "CW", "KG43"), Ok(2)),
+            (("ZS6ABC", "South Africa", "160M", "FT8", ""), Ok(2)),
+            (("ZS6ABC", "South Africa", "160M", "RTTY", ""), Err("dupe")),
+        ]),
+        (6, 0, 8)
+    );
+}
+
+#[test]
+fn africa_ft4_pays_for_stations_in_africa() {
+    let name = "Africa FT4 DX Contest";
+    assert_eq!(
+        Entry::new(name, "South Africa", "KG33").scores(&[
+            (("ZS6ABC", "South Africa", "20M", "FT4", "KG43"), Ok(4)),
+            (("7P8ABC", "Lesotho", "20M", "FT4", ""), Ok(6)),
+            (("K1ABC", "US", "20M", "FT4", "FN31"), Ok(1)),
+            (("ZS6ABC", "South Africa", "20M", "FT8", "KG43"), Err("FT8")),
+        ]),
+        (11, 0, 11)
+    );
+    assert_eq!(
+        Entry::new(name, "US", "FN31").scores(&[
+            (("ZS6ABC", "South Africa", "20M", "FT4", "KG43"), Ok(4)),
+            (("K1ABC", "US", "20M", "FT4", "FN31"), Err("Africa")),
+        ]),
+        (4, 0, 4)
+    );
+}
+
+#[test]
+fn zs_qso_parties_pay_by_province_and_for_the_clubs() {
+    for (party, home, club, near) in [
+        ("ZS1", "WC", "ZS1CT", "ZS1ABC"),
+        ("ZS2", "EC", "ZS2PE", "ZS2ABC"),
+    ] {
+        let name = format!("{party} QSO Party");
+        assert_eq!(
+            Entry::new(&name, "South Africa", home).scores(&[
+                ((near, "South Africa", "40M", "SSB", home), Ok(1)),
+                (("ZS6ABC", "South Africa", "40M", "SSB", "GP"), Ok(2)),
+                ((club, "South Africa", "40M", "CW", home), Ok(5)),
+                ((near, "South Africa", "40M", "CW", home), Err("dupe")),
+            ]),
+            (8, 0, 8)
+        );
+        assert_eq!(
+            Entry::new(&name, "South Africa", "GP").scores(&[
+                ((near, "South Africa", "40M", "SSB", home), Ok(2)),
+                (("ZS6ABC", "South Africa", "40M", "SSB", "GP"), Ok(1)),
+                (("7P8ABC", "Lesotho", "40M", "SSB", "LS"), Ok(1)),
+            ]),
+            (4, 0, 4)
+        );
+    }
+    assert_eq!(
+        Entry::new("ZS3 QSO Party", "South Africa", "UPINGTON NC").scores(&[
+            (
+                ("ZS3ABC", "South Africa", "40M", "SSB", "KIMBERLEY NC"),
+                Ok(1)
+            ),
+            (
+                ("ZS6ABC", "South Africa", "40M", "SSB", "PRETORIA GP"),
+                Ok(2)
+            ),
+            (
+                ("ZR3VDK", "South Africa", "40M", "SSB", "BRITSTOWN NC"),
+                Ok(5)
+            ),
+        ]),
+        (8, 0, 8)
+    );
+    // A contact in CW brings five points, and a station counts in each mode.
+    assert_eq!(
+        Entry::new("ZS4 QSO Party", "South Africa", "GP").scores(&[
+            (("ZS4ABC", "South Africa", "40M", "SSB", "FS"), Ok(2)),
+            (("ZS4ABC", "South Africa", "40M", "CW", "FS"), Ok(5)),
+            (("ZS6ABC", "South Africa", "40M", "SSB", "GP"), Ok(1)),
+        ]),
+        (8, 0, 8)
+    );
+    // A station in KwaZulu-Natal sends its town.
+    let name = "ZS5 QSO Party";
+    assert_eq!(
+        Entry::new(name, "South Africa", "DURBAN").scores(&[
+            (("ZS5ABC", "South Africa", "40M", "SSB", "HOWICK"), Ok(1)),
+            (("ZS6ABC", "South Africa", "40M", "SSB", "GP"), Ok(2)),
+            (("ZS5D", "South Africa", "40M", "SSB", "DURBAN"), Ok(5)),
+        ]),
+        (8, 0, 8)
+    );
+    assert_eq!(
+        Entry::new(name, "South Africa", "GP").scores(&[
+            (("ZS5ABC", "South Africa", "40M", "SSB", "HOWICK"), Ok(2)),
+            (("ZS6ABC", "South Africa", "40M", "SSB", "WC"), Ok(1)),
+        ]),
+        (3, 0, 3)
+    );
+}
+
+#[test]
+fn sarl_parties_for_the_young_the_new_and_yls() {
+    let zs = "South Africa";
+    let youth = "SARL Youth QSO Party";
+    assert_eq!(
+        Entry::new(youth, zs, "26").scores(&[
+            (("ZS1ABC", zs, "40M", "SSB", "14"), Ok(5)),
+            (("ZS2ABC", zs, "40M", "CW", "27"), Ok(3)),
+        ]),
+        (8, 0, 8)
+    );
+    assert_eq!(
+        Entry::new(youth, zs, "60").scores(&[
+            (("ZS1ABC", zs, "40M", "SSB", "14"), Ok(3)),
+            (("ZS2ABC", zs, "40M", "SSB", "71"), Ok(1)),
+        ]),
+        (4, 0, 4)
+    );
+    let party = "SARL YL QSO Party";
+    assert_eq!(
+        Entry::new(party, zs, "YL").scores(&[
+            (("ZS1ABC", zs, "40M", "SSB", "YL"), Ok(6)),
+            (("ZS2ABC", zs, "40M", "SSB", "OM"), Ok(3)),
+            (("7P8ABC", "Lesotho", "40M", "SSB", "OM"), Ok(7)),
+            (("V51ABC", "Namibia", "40M", "SSB", "YL"), Ok(10)),
+        ]),
+        (26, 0, 26)
+    );
+    assert_eq!(
+        Entry::new(party, zs, "OM").scores(&[
+            (("ZS1ABC", zs, "40M", "SSB", "YL"), Ok(3)),
+            (("ZS2ABC", zs, "40M", "SSB", "OM"), Ok(2)),
+        ]),
+        (5, 0, 5)
+    );
+    let new = |sent| Entry::new("SARL Newbie QSO Party", zs, sent);
+    assert_eq!(
+        new("KG33 A").scores(&[
+            (("ZS1ABC", zs, "40M", "SSB", "JF96 ZULU"), Ok(10)),
+            (("ZS2ABC", zs, "40M", "SSB", "KF26 A"), Ok(20)),
+            (("ZS3ABC", zs, "40M", "SSB", "JG82 BRAVO"), Ok(15)),
+        ]),
+        (45, 0, 45)
+    );
+    assert_eq!(
+        new("KG33 Z").scores(&[
+            (("ZS1ABC", zs, "40M", "SSB", "JF96 E"), Ok(3)),
+            (("ZS2ABC", zs, "40M", "SSB", "KF26 A"), Ok(12)),
+            (("ZS3ABC", zs, "40M", "SSB", "JG82 B"), Ok(11)),
+        ]),
+        (26, 0, 26)
+    );
 }

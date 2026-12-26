@@ -1,0 +1,61 @@
+{
+  "id": "ZS2-QSO-PARTY",
+  "name": "ZS2 QSO Party",
+  "rules": "SARL Contest Manual 2027, version 1.1",
+  "exchange": ["RS(T)", "province or country, such as EC"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["home", "others"],
+      "name": "province or country"
+    }
+  ],
+  "lists": {
+    "home": ["EC"],
+    "others": [
+      "FS", "GP", "KN", "LP", "MP", "NC", "NW", "WC", "AO", "AQ", "BW", "CD", "KM", "LS",
+      "MG", "MI", "MW", "MU", "MZ", "NA", "SC", "SZ", "TZ", "ZM", "ZW"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "calls": ["ZS2PE", "ZS2BRC"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "sent": ["home"],
+        "received": ["home"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "sent": ["home"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "received": ["home"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "dupe": "band",
+  "bands": ["40M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-07-18",
+      "start": "1400",
+      "hours": 1
+    }
+  ]
+}
