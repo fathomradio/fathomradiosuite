@@ -16,11 +16,11 @@ const SAME_TURN_MS = 10_000
 const FAR_HZ = 30_000
 const ENDS = new Set(["K", "KN", "<KN>", "BK", "SK", "<SK>", "AR", "+"])
 
-type Word = { text: string; atMs: number; endMs: number }
+export type Word = { text: string; atMs: number; endMs: number }
 
 /** The words of a track, by time. Two stations a few hertz apart can share a
  * row, each copied by a decoder of its own, one copy after the other. */
-function wordsOf(track: Track): Word[] {
+export function wordsOf(track: Pick<Track, "chars">): Word[] {
   const copies: Track["chars"][] = [[]]
   let before = -Infinity
   for (const timed of track.chars) {
