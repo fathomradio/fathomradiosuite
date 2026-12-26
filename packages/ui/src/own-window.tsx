@@ -45,6 +45,38 @@ function dress(from: Document, to: Document): () => void {
   }
 }
 
+const typed = (target: EventTarget | null) => {
+  const at = target as Partial<HTMLElement> | null
+  return at?.isContentEditable === true || /^(INPUT|TEXTAREA|SELECT)$/.test(at?.tagName ?? "")
+}
+
+/**
+ * The keys that the app takes everywhere, and above all Escape to stop, work
+ * from this window too. What is typed into a field stays there. When the
+ * window loses the keyboard the page hears that as well, so that nothing goes
+ * on for a key whose release nobody saw.
+ */
+function passKeys(own: Window): () => void {
+  const key = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || (typed(e.target) && e.key !== "Escape")) return
+    const again = new KeyboardEvent(e.type, {
+      key: e.key, code: e.code, location: e.location, repeat: e.repeat, isComposing: e.isComposing,
+      ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey, bubbles: true, cancelable: true,
+    })
+    if (!document.body.dispatchEvent(again)) e.preventDefault()
+  }
+  const away = () => void window.dispatchEvent(new Event("blur"))
+  own.addEventListener("keydown", key)
+  own.addEventListener("keyup", key)
+  own.addEventListener("blur", away)
+  return () => {
+    own.removeEventListener("keydown", key)
+    own.removeEventListener("keyup", key)
+    own.removeEventListener("blur", away)
+    away()
+  }
+}
+
 type Now = Pick<Props, "box" | "onBox" | "onClose">
 
 /** Make the window ready, watch it, and return what ends it. */
@@ -55,6 +87,7 @@ function begin(own: Window, title: string, setRoot: (root: HTMLElement | null) =
   base.className = "flex h-screen min-w-0 flex-col overflow-hidden bg-abyss text-ink"
   own.document.body.append(base)
   setRoot(base)
+  let quiet = passKeys(own)
   const look = () => {
     const old = now().box
     const next = { x: own.screenX, y: own.screenY, w: own.innerWidth, h: own.innerHeight }
@@ -66,12 +99,15 @@ function begin(own: Window, title: string, setRoot: (root: HTMLElement | null) =
       if (own.document.body && !own.document.body.contains(base)) {
         undress()
         undress = dress(document, own.document)
+        quiet()
+        quiet = passKeys(own)
         own.document.title = title
         own.document.body.append(base)
       }
       return look()
     }
     window.clearInterval(timer)
+    quiet()
     now().onClose()
   }, 500)
   const shut = () => own.close()
@@ -79,6 +115,7 @@ function begin(own: Window, title: string, setRoot: (root: HTMLElement | null) =
   return () => {
     window.clearInterval(timer)
     window.removeEventListener("pagehide", shut)
+    quiet()
     undress()
     setRoot(null)
     own.close()

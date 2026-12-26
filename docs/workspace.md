@@ -22,12 +22,13 @@ The operator pulls the heading of a panel to another part, and a blue box shows 
 
 A panel in its own window can stand on another screen. It stays a part of the app's page, so it shows the same as before and needs no connection of its own. Its size and place are kept. When it is closed, the panel goes back into the page, and when the app closes, it closes too.
 
-Most systems open a window only after a press, so after a start the page has a button **Open it**. Keys that the app takes everywhere work only in the main window.
+Most systems open a window only after a press, so after a start the page has a button **Open it**. Keys that the app takes everywhere work in it too, so Escape stops a transmission from there. What is typed into a field stays in the field, except Escape. When the window loses the keyboard, the page gets a `blur`, which has to end anything that a held key keeps going.
 
 An app in Tauri has to allow these windows, with `on_new_window` of its window's builder. FathomLogger's `src-tauri/src/window.rs` is the example. It has to:
 
 - open only `about:blank` with that ending, and refuse every other address;
 - give the window a label of its own, which no capability names, so that it can ask the program for nothing;
 - set the size and place from the address, `about:blank#x,y,width,height`, because Linux does not hand over the features. `x` and `y` are empty at first; the new window itself opens `about:blank` without the ending, or Linux loads the page again and shows nothing;
+- not take the load of such a page for a reload of the app, where a reload ends sending;
 - close these windows when the main window is gone;
 - leave them out of the window state plugin.
