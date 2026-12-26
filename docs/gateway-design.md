@@ -39,12 +39,15 @@ The operator chose this over a separate program because there is one thing to ru
 | Role | Who can have it | Allowed |
 |---|---|---|
 | View | Any paired device, or anyone with the shared password | The redacted station report, dial, mode, split and who is transmitting |
-| Tune | A code-paired device the operator granted | View, and set the dial and mode |
+| Stop | Any code-paired device the operator accepted | Stop the transmitter, a turning antenna and tracking. Only the station computer allows transmitting again |
+| Tune | A code-paired device the operator granted | View, and set the dial, the mode and the receive filter |
 | Listen | A code-paired device the operator allowed, up to 4 at once, and only with `--gateway-receive` | View, and get receive audio and a waterfall |
 
 The gateway passes on only these. There is no message for PTT, the transmit lease, split, raw CAT, sending audio, files or settings, so a fault in checking a role cannot key the radio. Sending CW from a web page stays with the CW app, with its own approval and arming.
 
 Decided on 2026-12-25: a device that the operator authorized may send all modes. This is not built, and this page describes the gateway as it is. It needs a design of its own first, with the limits named in the [roadmap](roadmap.md#station-panel-pairing-and-discovery).
+
+**Stop** was added on 2026-12-26. It needs no turning on and no fresh stamp, because it can only end things, and it goes before any order that waits. It is not kept while the station does not answer: losing the station ends a transmission too. A session with the shared password does not have it, so a guest cannot end a contest.
 
 A tuning request is checked again by the station, as from any other client. Every status carries a time from the station, and a request repeats the newest one. The gateway drops a request more than 2 seconds behind it, one made while the radio transmits, and one the station could not take in 2 seconds. It accepts at most 10 a second from a device. When a device has not been heard for 5 seconds it can only view, and nothing it sent earlier is used. It tunes again after its operator presses a button on it, or not at all if the grant was taken back.
 
@@ -119,7 +122,7 @@ All of these run with `cargo test`. The transmitter is a fake that is allowed to
 - A wildcard, public or missing address is refused, and taking the address away closes everything.
 - A code is refused when used twice, after 10 minutes, after 5 wrong tries, and without the operator's approval.
 - A removed device is cut off during a request. A password session cannot tune, and it is never looked up in the registry file.
-- The network side has eight requests: join, password, turn on tuning, tune, leave, status, audio and lines. Every other path is refused, also when it has the name of a station message.
+- The network side has nine requests: join, password, turn on tuning, tune, stop, leave, status, audio and lines. Every other path is refused, also when it has the name of a station message.
 - With a fake transmitter, no request from the network ever produces a PTT command.
 - Oversized, slow and malformed requests, another `Host` or `Origin`, and a downgrade to an older TLS version are refused.
 - A restart keeps devices and drops the open code.

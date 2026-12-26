@@ -41,6 +41,10 @@
         <p class="dial"><span id="freq"></span> <span id="mode"></span></p>
         <p id="state"></p>
         <p id="split" class="muted"></p>
+        <p id="filter" class="muted"></p>
+        <p id="stopped" class="warn" hidden>Stopped. The operator lets apps transmit again on the panel of the station computer.</p>
+        <button id="stop" type="button" class="stop" hidden>Stop the station</button>
+        <p id="stops" class="muted" hidden>It ends a transmission, a turning antenna and tracking at once. Only the station computer can allow transmitting again.</p>
       </section>
       <section id="receiver" hidden>
         <h2>Receiver</h2>
@@ -72,6 +76,9 @@
               <option>USB</option><option>LSB</option><option>CW</option><option>CWR</option><option>AM</option><option>FM</option>
               <option>PKTUSB</option><option>PKTLSB</option><option>RTTY</option><option>RTTYR</option><option>DATA</option>
             </select>
+          </label>
+          <label id="width">Filter
+            <select id="wide"></select>
           </label>
           <div class="row"><button>Set</button><button id="off" type="button">Turn off tuning</button></div>
         </form>

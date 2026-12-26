@@ -85,10 +85,11 @@ impl ApiVersion {
     /// [`SuiteEvent::MessageState`](crate::SuiteEvent::MessageState). 1.36 adds
     /// [`SuiteEvent::ContestState`](crate::SuiteEvent::ContestState) and the
     /// exchanges of a [`DraftRequest`](crate::DraftRequest). 1.37 adds
-    /// [`SuiteEvent::BandMarkers`](crate::SuiteEvent::BandMarkers).
+    /// [`SuiteEvent::BandMarkers`](crate::SuiteEvent::BandMarkers). 1.38 adds
+    /// [`SuiteEvent::StationStop`](crate::SuiteEvent::StationStop).
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 37,
+        minor: 38,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -131,6 +132,12 @@ impl ApiVersion {
     pub const BAND_MARKERS: Self = Self {
         major: 1,
         minor: 37,
+    };
+
+    /// The first version in which an app can stop the whole station.
+    pub const STATION_STOP: Self = Self {
+        major: 1,
+        minor: 38,
     };
 
     /// The first version with contact draft requests.
@@ -958,7 +965,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.37");
+        assert_eq!(current.to_string(), "1.38");
     }
 
     #[test]

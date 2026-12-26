@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.37`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.38`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -51,6 +51,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.35 | `message_state`; see [Message requests](#message-requests) |
 | 1.36 | `contest_state`; see [Contest](#contest). `exchange_sent` and `exchange_rcvd` in a [draft request](#draft-requests) |
 | 1.37 | `band_markers`; see [Stations on the waterfalls](#stations-on-the-waterfalls) |
+| 1.38 | `station_stop`; see [Station panel](#station-panel) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.31, a `ClockReport` needs `broadcast: None`.
 
@@ -590,6 +591,8 @@ The page shows the [diagnostics](#versions) report once a second: the radio and 
 
 **Stop transmitting** ends the transmit lease at once, whichever app holds it, and refuses every new one until the operator presses **Let apps transmit again**. That button never keys: the operator has to send again from the app. The button is there only on a station that may transmit. The app hears `ptt_released` with the reason `shutdown`, and a refused request names the operator. The stop is not kept when the station restarts, and neither is any lease.
 
+From 1.38 an app can ask for the same with `{"type": "station_stop", "by": "Phone"}`, where `by` may be empty and names whoever wished it. It also stops a turning antenna and ends a tracking lease, and the station relays it to 1.38 clients with the sender's `client`, so that an app ends its own scanning or its queue. A plugin may not send it. No message takes it back. A station without a panel stays stopped until it is started again.
+
 With [several radios](#several-radios) the page lists them all. It can change their order, take one that does not run off the list, pause or resume following another dial, and take the operator's word that a radio does not transmit.
 
 Nothing else on the page changes the station.
@@ -770,6 +773,10 @@ The shared code is `fathom-instance`. The README of an app says whether it can d
 5. Tick **May tune** to let it set the dial and mode. Its operator also has to turn tuning on, and again whenever the device has been silent for 5 seconds.
 6. To let a device hear a receiver and see its waterfall, start the station with `--gateway-receive 127.0.0.1:7312` as well, and tick **May listen**. The address is that of a [receive stream](receive-streams.md) on this computer, such as the one of FathomSDR.
 
-A shared password lets people watch without a code. It is off until you set one, and it never allows tuning or listening. Viewers see the frequency, mode, split and whether the radio transmits. Your callsign is shown only if you type one in the controls.
+Every accepted device has **Stop the station**. One press ends a transmission, a turning antenna and tracking at once, whichever app is behind them. After that no app can transmit until **Let apps transmit again** is pressed on the [station panel](#station-panel), or until the station starts again when it has no panel. Nothing on the network can take a stop back, so think of that when nobody is at the station.
+
+A device that may tune also sets the width of the receive filter, when the radio tells its own. That is so with `rigctld` for most radios, and not with a radio the station reads by itself.
+
+A shared password lets people watch without a code. It is off until you set one, and it never allows tuning, listening or stopping. Viewers see the frequency, mode, split and whether the radio transmits. Your callsign is shown only if you type one in the controls.
 
 `--gateway-dir DIR` chooses where devices and the key are kept, and `gateway-link` takes the same option. The default is `fathom/gateway` in your data folder. `--gateway-controls ADDR` moves the controls to another loopback address. If the address goes away, the gateway closes and stays closed until you turn it on in the controls. The station carries on without it.

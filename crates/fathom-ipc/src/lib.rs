@@ -558,6 +558,20 @@ pub enum SuiteEvent {
         /// The whole list. It takes the place of the one before.
         list: BandMarkers,
     },
+    /// Stop the whole station: the transmitter, a turning antenna and tracking.
+    /// Any app may ask, since it only ever makes things stop. No message
+    /// starts them again: only the operator at the station does. The station
+    /// relays it to 1.38 clients, so that an app ends what it does by itself.
+    /// API 1.38.
+    StationStop {
+        /// Who asks. The station fills it in.
+        #[serde(default)]
+        client: String,
+        /// Whose wish it was, such as the name of a device. At most 40
+        /// characters, and it may be empty.
+        #[serde(default)]
+        by: String,
+    },
     /// Arm or disarm voice keying (VOX) at that program, from an explicit
     /// action of the operator. The station relays it to 1.13 clients and keys
     /// nothing. API 1.13.

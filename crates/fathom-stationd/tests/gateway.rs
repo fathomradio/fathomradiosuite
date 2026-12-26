@@ -13,7 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_gateway::Options;
-use fathom_ipc::{open, ConnectOptions, StationLink, SuiteEvent, SuitePeer};
+use fathom_ipc::{open, ConnectOptions, ReleaseReason, StationLink, SuiteEvent, SuitePeer};
 use fathom_rig::ptt::FakePtt;
 use fathom_rig::rigctld::fake::FakeRigctld;
 use fathom_rig::{Backend, RigOptions};
@@ -706,6 +706,79 @@ fn nobody_tunes_a_transmitting_radio_from_the_network() {
     assert!(refused.body.contains("transmitting"), "{}", refused.body);
     thread::sleep(Duration::from_millis(300));
     assert!(!bench.dial_was_set());
+
+    // Someone who only watches cannot stop it. The phone can, without any
+    // permission of its own, and the app is told why.
+    let set = json!({ "password": "correct horse battery" });
+    bench.controls("/password", &operator, Some(set.clone()));
+    let guest = bench.lan("/password", "", Some(set)).cookie();
+    assert_eq!(bench.status(&guest)["may_stop"], false);
+    assert_eq!(bench.lan("/stop", &guest, Some(json!({}))).status, 403);
+    assert_eq!(bench.lan("/stop", "", Some(json!({}))).status, 403);
+    assert!(bench.station.as_ref().unwrap().is_keyed());
+    bench.controls("/grant", &operator, Some(json!({ "id": id, "yes": false })));
+    assert_eq!(bench.status(&phone)["may_stop"], true);
+    assert_eq!(bench.lan("/stop", &phone, Some(json!({}))).status, 200);
+    wait("unkeyed", || !bench.station.as_ref().unwrap().is_keyed());
+    let (mut ended, mut who) = (false, String::new());
+    wait("the app is told", || {
+        match cw.recv_timeout(Duration::from_millis(50)) {
+            Ok(Some(SuiteEvent::PttReleased { reason, .. })) => {
+                ended = reason == ReleaseReason::Shutdown;
+            }
+            Ok(Some(SuiteEvent::StationStop { by, .. })) => who = by,
+            _ => {}
+        }
+        ended && !who.is_empty()
+    });
+    assert_eq!(who, "Phone");
+    wait("the page says so", || {
+        let station = &bench.status(&phone)["station"];
+        station["stopped"] == true && station["transmitting"] == false
+    });
+
+    // It stays so: no app gets the transmitter, and no message brings it back.
+    cw.send(&SuiteEvent::PttRequest {
+        client: "shack-laptop".into(),
+        hold_ms: 5_000,
+    })
+    .unwrap();
+    let mut denied = false;
+    wait("refused", || {
+        denied |= matches!(
+            cw.recv_timeout(Duration::from_millis(50)),
+            Ok(Some(SuiteEvent::PttDeny { .. }))
+        );
+        denied
+    });
+    assert!(!bench.station.as_ref().unwrap().is_keyed());
+    let log = bench.state(&operator)["log"].to_string();
+    assert!(log.contains("stopped the station"), "{log}");
+}
+
+#[test]
+fn a_device_sets_the_filter_only_where_the_radio_tells_it() {
+    let bench = bench("filter");
+    let operator = bench.operator();
+    let (phone, id) = bench.device(&operator);
+    bench.controls("/grant", &operator, Some(json!({ "id": id, "yes": true })));
+    wait("the filter", || {
+        bench.status(&phone)["station"]["filter_hz"].as_u64() > Some(0)
+    });
+    bench.lan("/tuning", &phone, Some(json!({ "on": true })));
+    let set = |width: Value| {
+        let stamp = bench.status(&phone)["stamp"].clone();
+        let body = json!({ "hz": 7_030_000, "filter_hz": width, "stamp": stamp });
+        bench.lan("/tune", &phone, Some(body)).status
+    };
+    assert_eq!((set(json!(10)), set(json!(-1))), (400, 400));
+    let mode = bench.status(&phone)["station"]["mode"].clone();
+    assert_eq!(set(json!(1800)), 200);
+    wait("narrower", || {
+        bench.status(&phone)["station"]["filter_hz"] == 1800
+    });
+    assert_eq!(bench.status(&phone)["station"]["mode"], mode);
+    bench.never_keyed();
 }
 
 #[test]

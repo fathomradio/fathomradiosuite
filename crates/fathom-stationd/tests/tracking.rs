@@ -997,6 +997,16 @@ fn a_turn_stops_on_the_press_on_a_lost_rotator_and_for_a_lease() {
     stopped();
     assert_eq!(pointing(&shack)["note"], "You stopped it");
 
+    // The stop of the whole station, from any app.
+    turning(&mut app, "p1b");
+    let stop = SuiteEvent::StationStop {
+        client: String::new(),
+        by: "Phone".into(),
+    };
+    app.send(&stop).unwrap();
+    stopped();
+    until(|| pointing(&shack)["turning"] != true);
+
     // An app cannot take the rotator while the operator turns it.
     turning(&mut app, "p2");
     let only = TrackingRequest {

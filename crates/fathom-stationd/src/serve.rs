@@ -340,6 +340,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 owner: config.identity.clone().map(owner::Watch::new),
                 shown,
                 shown_at: None,
+                halted: false,
                 tracking,
                 rotator,
                 rotator_told: None,
@@ -440,6 +441,8 @@ struct World {
     /// Where the panel reads the report, when there is one.
     shown: Option<panel::Shared>,
     shown_at: Option<Instant>,
+    /// Stopped by an app of a station without a panel, until it starts again.
+    halted: bool,
     tracking: Tracking,
     rotator: Option<Rotator>,
     /// What the clients last heard of the rotator.
@@ -1041,7 +1044,8 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                     index,
                     &SuiteEvent::PttDeny {
                         client,
-                        holder: "the operator stopped it on the station panel".into(),
+                        holder: "the operator stopped it, and allows it on the station panel"
+                            .into(),
                     },
                 );
                 return;
@@ -1489,6 +1493,9 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                 );
             }
         }
+        // It can only make things stop, so any app may ask, also while it has
+        // no name yet.
+        SuiteEvent::StationStop { by, .. } => stop_all(index, &by, clients, world),
         SuiteEvent::VoxArm { mut arm } => match arm.problem() {
             None => {
                 arm.client = clients[index].id.clone();
@@ -1630,7 +1637,34 @@ fn publish_grid(clients: &mut [Client], world: &mut World) {
 }
 
 fn tx_stopped(world: &World) -> bool {
-    world.shown.as_ref().is_some_and(|s| s.tx_stopped())
+    world.halted || world.shown.as_ref().is_some_and(|s| s.tx_stopped())
+}
+
+/// Stop the transmitter, the antenna and tracking. Transmitting stays stopped
+/// until the operator allows it on the panel or starts the station again.
+fn stop_all(from: usize, by: &str, clients: &mut [Client], world: &mut World) {
+    let by: String = by.chars().filter(|c| !c.is_control()).take(40).collect();
+    let by = match by.trim() {
+        "" => publisher(&clients[from]),
+        name => name.to_string(),
+    };
+    if !tx_stopped(world) {
+        world.journal.stopped_by.clone_from(&by);
+        match &world.shown {
+            Some(shown) => shown.stop_tx(),
+            None => world.halted = true,
+        }
+    }
+    stop_transmit(clients, world);
+    end_turn(world, "It was stopped from another program");
+    end_tracking(clients, world, "the station was stopped");
+    world.shown_at = None;
+    let client = clients[from].id.clone();
+    broadcast_since(
+        clients,
+        &SuiteEvent::StationStop { client, by },
+        ApiVersion::STATION_STOP,
+    );
 }
 
 /// End the transmit lease when the operator stopped transmitting. Clients are

@@ -2,8 +2,9 @@
 
 //! The gateway's session with the station: an ordinary client on loopback.
 //!
-//! [`Station::tune`] is the only way in, and [`Order`] can only name a dial
-//! and a mode. Nothing here can ask for the lease or key.
+//! [`Station::tune`] and [`Station::stop`] are the only ways in. [`Order`] can
+//! only name a dial, a mode and a filter, and a stop can only end things.
+//! Nothing here can ask for the lease or key.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,6 +24,9 @@ const REFRESH: Duration = Duration::from_millis(500);
 const OLD: Duration = Duration::from_secs(3);
 /// An order older than this is dropped.
 pub(crate) const ORDER_LIFE: Duration = Duration::from_secs(2);
+/// A stop older than this is dropped: the station was away meanwhile, and
+/// losing it ends every transmission too.
+const STOP_LIFE: Duration = Duration::from_secs(5);
 const RETRY: Duration = Duration::from_secs(1);
 const LOWEST_HZ: u64 = 10_000;
 const HIGHEST_HZ: u64 = 250_000_000_000;
@@ -30,35 +34,45 @@ const MODES: [&str; 11] = [
     "USB", "LSB", "CW", "CWR", "AM", "FM", "PKTUSB", "PKTLSB", "RTTY", "RTTYR", "DATA",
 ];
 
-/// Set the dial, and the mode when one is given.
+/// The widths of the receive filter that can be asked for, in hertz.
+const FILTERS: std::ops::RangeInclusive<i32> = 50..=20_000;
+
+/// Set the dial, and the mode and the filter when they are given.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Order {
     hz: u64,
     mode: Option<&'static str>,
+    filter_hz: Option<i32>,
+}
+
+fn known(mode: &str) -> Option<&'static str> {
+    MODES.iter().find(|known| **known == mode).copied()
 }
 
 impl Order {
-    pub(crate) fn new(hz: u64, mode: Option<&str>) -> Result<Self, String> {
+    pub(crate) fn new(hz: u64, mode: Option<&str>, filter_hz: Option<i32>) -> Result<Self, String> {
         if !(LOWEST_HZ..=HIGHEST_HZ).contains(&hz) {
             return Err("This frequency is out of range".into());
         }
         let mode = match mode {
             None => None,
-            Some(name) => Some(
-                *MODES
-                    .iter()
-                    .find(|known| **known == name)
-                    .ok_or("This mode is not known")?,
-            ),
+            Some(name) => Some(known(name).ok_or("This mode is not known")?),
         };
-        Ok(Self { hz, mode })
+        if filter_hz.is_some_and(|hz| !FILTERS.contains(&hz)) {
+            return Err("This filter is too narrow or too wide".into());
+        }
+        Ok(Self {
+            hz,
+            mode,
+            filter_hz,
+        })
     }
 
     fn event(&self) -> SuiteEvent {
         SuiteEvent::SetDial {
             freq_hz: self.hz,
             mode: self.mode.map(str::to_string),
-            passband_hz: None,
+            passband_hz: self.filter_hz,
         }
     }
 }
@@ -78,12 +92,17 @@ struct Queued {
 pub(crate) struct View {
     pub dial_hz: u64,
     pub mode: String,
+    /// The width of the receive filter. None when the radio does not tell it,
+    /// and then it cannot be set either.
+    pub filter_hz: Option<i32>,
     pub split_hz: Option<u64>,
     /// There is a radio, and it answers.
     pub radio: bool,
     /// The dial is too old to trust.
     pub stale: bool,
     pub transmitting: bool,
+    /// Stopped until the operator at the station allows it again.
+    pub stopped: bool,
     /// The kind of app that holds the transmitter, never its own name.
     pub by: Option<&'static str>,
     pub callsign: Option<String>,
@@ -94,10 +113,12 @@ fn view(report: &StationReport, callsign: Option<String>) -> View {
     View {
         dial_hz: report.rig.freq_hz,
         mode: report.rig.mode.clone(),
+        filter_hz: Some(report.rig.passband_hz).filter(|hz| *hz > 0),
         split_hz: report.rig.split.then_some(report.rig.tx_freq_hz),
         radio: report.cat.radio != "none" && report.cat.answering,
         stale: report.cat.stale,
         transmitting: lease.is_some_and(|l| l.keyed),
+        stopped: report.tx_stopped,
         by: lease.map(|l| {
             let peer = report.clients.iter().find(|c| c.client == l.client);
             peer.map_or("An app", |c| app(c.peer))
@@ -121,10 +142,13 @@ fn app(peer: SuitePeer) -> &'static str {
 }
 
 type Newest = Arc<Mutex<Option<(Instant, StationReport)>>>;
+/// Who wants everything stopped, and since when.
+type Halt = Arc<Mutex<Option<(Instant, String)>>>;
 
 pub(crate) struct Station {
     newest: Newest,
     orders: SyncSender<Queued>,
+    halt: Halt,
     stop: Arc<AtomicBool>,
     join: Option<JoinHandle<()>>,
 }
@@ -133,14 +157,22 @@ impl Station {
     pub(crate) fn start(addr: SocketAddr) -> std::io::Result<Self> {
         let (orders, inbox) = sync_channel(16);
         let newest = Newest::default();
+        let halt = Halt::default();
         let stop = Arc::new(AtomicBool::new(false));
         let (newest_thread, stop_thread) = (Arc::clone(&newest), Arc::clone(&stop));
+        let halt_thread = Arc::clone(&halt);
         let join = thread::Builder::new()
             .name("gateway-station".into())
             .spawn(move || {
                 while !stop_thread.load(Ordering::SeqCst) {
                     if let Some(mut session) = connect(addr) {
-                        serve(&mut session, &inbox, &newest_thread, &stop_thread);
+                        serve(
+                            &mut session,
+                            &inbox,
+                            &halt_thread,
+                            &newest_thread,
+                            &stop_thread,
+                        );
                     }
                     *lock(&newest_thread) = None;
                     let again = Instant::now() + RETRY;
@@ -153,6 +185,7 @@ impl Station {
         Ok(Self {
             newest,
             orders,
+            halt,
             stop,
             join: Some(join),
         })
@@ -166,13 +199,30 @@ impl Station {
             .map(|(_, report)| view(report, callsign))
     }
 
-    pub(crate) fn tune(&self, order: Order, allowed: StillAllowed) -> Result<(), String> {
+    /// Stop the whole station at once, for the device called `by`. It goes
+    /// before every order, and is not kept while there is no station.
+    pub(crate) fn stop(&self, by: &str) -> Result<(), String> {
+        self.view(None).ok_or("The station is not answering")?;
+        *lock(&self.halt) = Some((Instant::now(), by.to_string()));
+        Ok(())
+    }
+
+    pub(crate) fn tune(&self, mut order: Order, allowed: StillAllowed) -> Result<(), String> {
         let now = self.view(None).ok_or("The station is not answering")?;
         if !now.radio {
             return Err("The radio is not answering".into());
         }
         if now.transmitting {
             return Err("The radio is transmitting".into());
+        }
+        if order.filter_hz.is_some() {
+            if now.filter_hz.is_none() {
+                return Err("The filter of this radio cannot be set from here".into());
+            }
+            // The radio takes a filter only together with a mode.
+            if order.mode.is_none() {
+                order.mode = Some(known(&now.mode).ok_or("Choose a mode with the filter")?);
+            }
         }
         self.orders
             .try_send(Queued {
@@ -208,9 +258,29 @@ fn connect(addr: SocketAddr) -> Option<Session> {
 }
 
 /// Until the station goes away or the gateway stops.
-fn serve(session: &mut Session, inbox: &Receiver<Queued>, newest: &Newest, stop: &AtomicBool) {
+fn serve(
+    session: &mut Session,
+    inbox: &Receiver<Queued>,
+    halt: &Halt,
+    newest: &Newest,
+    stop: &AtomicBool,
+) {
     let mut next = Instant::now();
     while !stop.load(Ordering::SeqCst) {
+        let wanted = lock(halt).take();
+        if let Some((_, by)) = wanted.filter(|(at, _)| at.elapsed() <= STOP_LIFE) {
+            let client = String::new();
+            if session
+                .send(&SuiteEvent::StationStop { client, by })
+                .is_err()
+            {
+                return;
+            }
+            // Orders given before the stop are dropped, and the page hears of
+            // it at once.
+            while inbox.try_recv().is_ok() {}
+            next = Instant::now();
+        }
         if Instant::now() >= next {
             next = Instant::now() + REFRESH;
             let Ok(report) = session.report(ORDER_LIFE) else {
@@ -245,15 +315,22 @@ mod tests {
 
     #[test]
     fn an_order_is_a_known_dial_and_mode() {
-        let order = Order::new(14_025_000, Some("CW")).unwrap();
+        let order = Order::new(14_025_000, Some("CW"), None).unwrap();
         assert!(matches!(
             order.event(),
             SuiteEvent::SetDial { freq_hz: 14_025_000, mode: Some(m), passband_hz: None } if m == "CW"
         ));
-        assert!(Order::new(0, None).is_err());
-        assert!(Order::new(u64::MAX, None).is_err());
+        assert!(Order::new(0, None, None).is_err());
+        assert!(Order::new(u64::MAX, None, None).is_err());
+        for width in [i32::MIN, 0, 49, 20_001] {
+            assert!(Order::new(14_025_000, None, Some(width)).is_err());
+        }
+        assert!(Order::new(14_025_000, None, Some(500)).is_ok());
         for mode in ["", "cw", "CW\nT 1", "T"] {
-            assert!(Order::new(14_025_000, Some(mode)).is_err(), "{mode:?}");
+            assert!(
+                Order::new(14_025_000, Some(mode), None).is_err(),
+                "{mode:?}"
+            );
         }
     }
 

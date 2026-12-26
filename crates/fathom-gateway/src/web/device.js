@@ -66,6 +66,8 @@ function show(status) {
     stopWatching();
   }
   $("hears").textContent = (audio || watching) && !status.receiver ? "Waiting for the receiver on the station computer" : "";
+  $("stop").hidden = !status.may_stop || !!s?.stopped;
+  $("stops").hidden = $("stop").hidden;
   $("tuner").hidden = !status.may_tune;
   $("on").hidden = status.tuning;
   $("set").hidden = !status.tuning;
@@ -75,7 +77,30 @@ function show(status) {
   $("mode").textContent = s.mode;
   $("state").textContent = s.transmitting ? `Transmitting${s.by ? `, ${s.by}` : ""}` : "Receiving";
   $("state").classList.toggle("warn", s.transmitting);
+  $("filter").textContent = s.filter_hz ? `Filter: ${s.filter_hz} Hz` : "";
+  $("width").hidden = !s.filter_hz;
+  offer($("to").value || s.mode);
+  $("stopped").hidden = !s.stopped;
   $("split").textContent = s.split_hz ? `Split: transmits on ${dial(s.split_hz)}` : "";
+}
+
+/** Usual widths of the receive filter, in hertz. The radio takes the nearest it has. */
+const WIDTHS = {
+  CW: [100, 250, 400, 500, 800, 1000, 2400],
+  SSB: [1500, 1800, 2100, 2400, 2700, 3000],
+  DATA: [500, 1000, 2400, 3000],
+  RTTY: [250, 350, 500, 1000, 2400],
+  AM: [3000, 6000, 9000, 12000],
+  FM: [7000, 10000, 15000],
+};
+const kindOf = (mode) => (/^(USB|LSB)$/.test(mode) ? "SSB" : /^(PKT|DATA)/.test(mode) ? "DATA" : (Object.keys(WIDTHS).find((k) => mode.startsWith(k)) ?? "SSB"));
+
+function offer(mode) {
+  const kind = kindOf(mode);
+  if ($("wide").dataset.kind === kind) return;
+  $("wide").dataset.kind = kind;
+  const none = new Option("Keep the filter", "");
+  $("wide").replaceChildren(none, ...WIDTHS[kind].map((hz) => new Option(`${hz} Hz`, hz)));
 }
 
 async function refresh() {
@@ -263,12 +288,18 @@ $("set").addEventListener("submit", (e) => {
   e.preventDefault();
   const typed = $("mhz").value.trim();
   const mode = $("to").value || null;
-  if (!typed && !mode) return say("Type a frequency or choose a mode");
+  const filter_hz = Number($("wide").value) || null;
+  if (!typed && !mode && !filter_hz) return say("Type a frequency, or choose a mode or a filter");
   tune((station) => {
     const hz = typed ? hertz(typed) : station?.dial_hz;
     if (!hz) return say("Type the frequency in MHz, such as 14.025"), null;
-    return { hz, mode };
+    return { hz, mode, filter_hz };
   });
+});
+$("to").addEventListener("change", () => offer($("to").value || last?.station?.mode || ""));
+// One press, without a question: whoever presses it is in a hurry.
+$("stop").addEventListener("click", async () => {
+  if (await post("stop", {})) setTimeout(refresh, 300);
 });
 for (const button of document.querySelectorAll("[data-step]")) {
   button.addEventListener("click", () => tune((s) => (s?.dial_hz ? { hz: s.dial_hz + Number(button.dataset.step), mode: null } : null)));

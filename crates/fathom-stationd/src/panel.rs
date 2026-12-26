@@ -418,6 +418,11 @@ impl Board {
         self.tx_stopped.load(Ordering::SeqCst)
     }
 
+    /// Stop transmitting as the button on the page does.
+    pub(crate) fn stop_tx(&self) {
+        self.tx_stopped.store(true, Ordering::SeqCst);
+    }
+
     /// Give the page a receiver to ask for the position.
     pub(crate) fn follow_clock(&self, clock: Arc<Mutex<ClockState>>) {
         let _ = self.clock.set(clock);

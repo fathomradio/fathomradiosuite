@@ -90,6 +90,8 @@ struct Tune {
     hz: u64,
     #[serde(default)]
     mode: Option<String>,
+    #[serde(default)]
+    filter_hz: Option<i32>,
     /// The `stamp` of the newest status the page had.
     stamp: u64,
 }
@@ -106,6 +108,8 @@ struct Status {
     may_tune: bool,
     tuning: bool,
     may_listen: bool,
+    /// It can stop the station, as every device the operator accepted.
+    may_stop: bool,
     /// The receiver answers. It is asked only while someone listens.
     receiver: bool,
     stamp: u64,
@@ -134,6 +138,7 @@ impl Devices {
             may_tune: false,
             tuning: false,
             may_listen: false,
+            may_stop: false,
             receiver: false,
             stamp: self.stamp(),
             station: None,
@@ -150,6 +155,7 @@ impl Devices {
                 access.heard(&id, now);
                 status.state = "in";
                 status.name = Some(name);
+                status.may_stop = true;
                 status.may_tune = access.may_tune(&id);
                 status.tuning = access.is_tuning(&id, now);
                 if let Some(receive) = &self.shared.receive {
@@ -217,8 +223,8 @@ impl Devices {
     fn tune(&self, request: &Request) -> Result<Reply, Reply> {
         let id = self.device(request)?;
         let tune: Tune = body(request)?;
-        let order =
-            Order::new(tune.hz, tune.mode.as_deref()).map_err(|text| Reply::say(BAD, &text))?;
+        let order = Order::new(tune.hz, tune.mode.as_deref(), tune.filter_hz)
+            .map_err(|text| Reply::say(BAD, &text))?;
         // It was held up on the way, or the page has not heard from the
         // station for too long. The operator may have moved the dial since.
         let life = u64::try_from(ORDER_LIFE.as_millis()).unwrap_or(u64::MAX);
@@ -245,6 +251,23 @@ impl Devices {
             .station
             .tune(order, Box::new(allowed))
             .map_err(|text| Reply::say("409 Conflict", &text))?;
+        Ok(Reply::done())
+    }
+
+    /// Stop everything. It needs no permission beyond being accepted, no
+    /// fresh stamp and no turning on, because it only ends things. Someone
+    /// with the shared password cannot: guests should not end a contest.
+    fn stop(&self, request: &Request, from: IpAddr) -> Result<Reply, Reply> {
+        let Some(Guest::Device { name, .. }) = self.guest(request) else {
+            return Err(Reply::say(FORBIDDEN, "This device can only view"));
+        };
+        self.shared
+            .station
+            .stop(&name)
+            .map_err(|text| Reply::say("409 Conflict", &text))?;
+        lock(&self.shared.access)
+            .devices
+            .log("stopped the station", &name, Some(from));
         Ok(Reply::done())
     }
 
@@ -302,6 +325,7 @@ impl Site for Devices {
             (true, "/password") => self.password(request, from),
             (true, "/tuning") => self.tuning(request),
             (true, "/tune") => self.tune(request),
+            (true, "/stop") => self.stop(request, from),
             (true, "/leave") => Ok(self.leave(request)),
             (false, path) => match path.trim_start_matches('/').split_once('/') {
                 Some((what, from)) => self.receive(request, what, from),

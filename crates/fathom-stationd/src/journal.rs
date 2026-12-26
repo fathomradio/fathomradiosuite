@@ -21,6 +21,9 @@ pub(crate) struct Journal {
     last: Option<StationReport>,
     /// Newest first.
     events: VecDeque<Entry>,
+    /// Who asked for the stop that the next report shows, when it was not the
+    /// operator on the panel.
+    pub(crate) stopped_by: String,
 }
 
 struct Entry {
@@ -103,23 +106,21 @@ impl Journal {
         if report.watchdog_trips > old.watchdog_trips {
             self.note(now, EventKind::Watchdog, None, "");
         }
-        for (was, is, on, off) in [
-            (
-                old.tx_stopped,
-                report.tx_stopped,
-                EventKind::TransmitStopped,
-                EventKind::TransmitAllowed,
-            ),
-            (
-                stale(&old),
-                stale(report),
-                EventKind::ClockLost,
-                EventKind::ClockBack,
-            ),
-        ] {
-            if was != is {
-                self.note(now, if is { on } else { off }, None, "");
+        if old.tx_stopped != report.tx_stopped {
+            let by = std::mem::take(&mut self.stopped_by);
+            if report.tx_stopped {
+                self.note(now, EventKind::TransmitStopped, None, &by);
+            } else {
+                self.note(now, EventKind::TransmitAllowed, None, "");
             }
+        }
+        if stale(&old) != stale(report) {
+            let kind = if stale(report) {
+                EventKind::ClockLost
+            } else {
+                EventKind::ClockBack
+            };
+            self.note(now, kind, None, "");
         }
         if report.audio_fault.is_some() && old.audio_fault != report.audio_fault {
             self.note(now, EventKind::AudioFault, None, "");
