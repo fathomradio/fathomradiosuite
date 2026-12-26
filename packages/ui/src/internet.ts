@@ -15,6 +15,7 @@ export const INTERNET: readonly InternetUse[] = [
   { app: "FathomLogger", feature: "What is heard around you", asks: "PSK Reporter", tells: "Your grid square, four characters" },
   { app: "FathomLogger", feature: "DX cluster", asks: "The cluster you enter", tells: "Your call, and the spots you send" },
   { app: "FathomLogger", feature: "Alerts on a phone", asks: "Pushover or ntfy", tells: "The words of the alert" },
+  { app: "FathomLogger", feature: "Live contest score", asks: "Contest Online ScoreBoard", tells: "Your account, and the score, categories and place of your entry" },
   { app: "FathomLogger", feature: "Space weather, aurora and the picture of the sun", asks: "NOAA", tells: "Nothing about you" },
   { app: "FathomLogger", feature: "New versions", asks: "GitHub", tells: "Nothing about you" },
   { app: "FathomSatellite", feature: "Orbital elements and transmitters", asks: "CelesTrak, AMSAT, SatNOGS, or an address you add", tells: "Your account where one is needed" },

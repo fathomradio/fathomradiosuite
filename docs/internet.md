@@ -12,6 +12,7 @@ Everything the suite needs to receive, decode, send, log and show a map is on th
 | FathomLogger | What is heard around you | PSK Reporter | Your grid square, four characters |
 | FathomLogger | DX cluster | The cluster you enter | Your call, and the spots you send |
 | FathomLogger | Alerts on a phone | Pushover or ntfy | The words of the alert |
+| FathomLogger | Live contest score | Contest Online ScoreBoard | Your account, and the score, categories and place of your entry |
 | FathomLogger | Space weather, aurora and the picture of the sun | NOAA | Nothing about you |
 | FathomLogger | New versions | GitHub | Nothing about you |
 | FathomSatellite, its local app | Orbital elements and transmitters | CelesTrak, AMSAT, SatNOGS, or an address you add | Your account where one is needed |
