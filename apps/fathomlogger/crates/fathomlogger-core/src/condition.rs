@@ -192,6 +192,9 @@ pub struct Condition {
     /// Mode groups: `CW`, `PH`, `FM`, `RY` or `DG`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub modes: Vec<String>,
+    /// ADIF modes or submodes, such as `FT8`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub only_modes: Vec<String>,
     /// The other station is on the water or in the air, in no country.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at_sea: Option<bool>,
@@ -289,6 +292,8 @@ pub struct Facts<'a> {
     pub received: &'a str,
     pub band: Option<&'a str>,
     pub mode: &'a str,
+    /// The ADIF mode and submode.
+    pub adif_modes: [Option<&'a str>; 2],
     pub call: &'a str,
     /// The entrant's call, or nothing when it is not known.
     pub my_call: &'a str,
@@ -420,6 +425,10 @@ impl Condition {
         }
         if !self.modes.is_empty() {
             answers.push((!facts.mode.is_empty()).then(|| names(&self.modes, facts.mode)));
+        }
+        if !self.only_modes.is_empty() {
+            let mut known = facts.adif_modes.iter().flatten();
+            answers.push(Some(known.any(|mode| names(&self.only_modes, mode))));
         }
         if let Some(wanted) = self.at_sea {
             answers.push(match facts.theirs {
@@ -698,6 +707,7 @@ mod tests {
             received,
             band: Some("20M"),
             mode: "CW",
+            adif_modes: [Some("CW"), None],
             call: "K1ABC/M",
             my_call: "N0CALL",
             may_be_silent: false,
@@ -735,6 +745,8 @@ mod tests {
         assert_eq!(ask(r#"{"continent":"other"}"#, &Place::AtSea), Some(true));
         assert_eq!(ask(r#"{"bands":["20m"],"modes":["CW"]}"#, &us), Some(true));
         assert_eq!(ask(r#"{"modes":["PH"]}"#, &us), Some(false));
+        assert_eq!(ask(r#"{"onlyModes":["cw"]}"#, &us), Some(true));
+        assert_eq!(ask(r#"{"onlyModes":["FT8"]}"#, &us), Some(false));
         assert_eq!(ask(r#"{"signs":["m"],"months":[2]}"#, &us), Some(true));
         assert_eq!(ask(r#"{"signs":["QRP"]}"#, &us), Some(false));
         assert_eq!(ask(r#"{"endings":["EPC"]}"#, &us), Some(false));

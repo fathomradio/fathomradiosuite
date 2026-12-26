@@ -1,0 +1,38 @@
+{
+  "id": "LDA-40M",
+  "name": "40m Log de Argentina",
+  "rules": "LDA rules and date for 2025",
+  "exchange": ["RS or report", "grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "pointsPerQso": 10,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest",
+      "name": "grid square"
+    }
+  ],
+  "sums": [
+    {
+      "modes": ["PH"]
+    },
+    {
+      "modes": ["DG"]
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["40M"],
+  "modes": ["PH", "DG"],
+  "onlyModes": ["SSB", "USB", "LSB", "FT4"],
+  "dates": [
+    {
+      "date": "2025-11-08",
+      "start": "1800",
+      "hours": 2
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "id": "SP-OTC",
+  "name": "SP Old Timers Club Contest",
+  "rules": "SP OTC rules for 2025, date of 2026",
+  "exchange": ["RS(T)", "years licensed, with OT for a member, such as 45OT"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number", "ot"],
+      "name": "years, such as 27 or 45OT"
+    }
+  ],
+  "lists": {
+    "ot": ["#OT"]
+  },
+  "scoring": [
+    {
+      "perNumber": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "mode",
+      "name": "member of the club",
+      "bonus": 25,
+      "when": {
+        "received": ["ot"]
+      }
+    }
+  ],
+  "bonusStations": [
+    {
+      "calls": ["SP0OTC"],
+      "points": 100,
+      "per": "mode"
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "Years of your own licence",
+      "value": 1,
+      "most": 99
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["80M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-01-18",
+      "start": "0600",
+      "hours": 1
+    }
+  ]
+}

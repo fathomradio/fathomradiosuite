@@ -1,0 +1,117 @@
+{
+  "id": "QRP-ARCI-HOLIDAY-HOMEBREW",
+  "name": "QRP ARCI Holiday Spirits Homebrew Sprint",
+  "rules": "QRP ARCI rules for 2025",
+  "exchange": ["RS(T)", "state, province or country", "member number, or power with a W"],
+  "parts": [
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    },
+    {
+      "kind": "word",
+      "name": "member number, or power such as 5W"
+    }
+  ],
+  "lists": {
+    "power": ["#W", "#MW", "#.#W", "#.#MW"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["power"],
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "received": ["power"]
+      },
+      "points": 4
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["states", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "power": [
+    {
+      "name": "More than 5 watts",
+      "value": 1
+    },
+    {
+      "name": "More than 1 watt, up to 5 watts",
+      "value": 7
+    },
+    {
+      "name": "More than 250 milliwatts, up to 1 watt",
+      "value": 10
+    },
+    {
+      "name": "More than 55 milliwatts, up to 250 milliwatts",
+      "value": 15
+    },
+    {
+      "name": "55 milliwatts or less",
+      "value": 20
+    }
+  ],
+  "dates": [
+    {
+      "weekday": "sunday",
+      "week": 2,
+      "months": [
+        12
+      ],
+      "start": "2000",
+      "hours": 3
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "Homebrew transmitter, for each band",
+      "value": 2000,
+      "most": 6
+    },
+    {
+      "name": "Homebrew receiver, for each band",
+      "value": 3000,
+      "most": 6
+    },
+    {
+      "name": "Homebrew transceiver, for each band",
+      "value": 5000,
+      "most": 6
+    },
+    {
+      "name": "Portable, with battery power and a temporary antenna",
+      "value": 5000,
+      "most": 1
+    }
+  ]
+}

@@ -404,3 +404,15 @@ test("the South African and Dutch contests run on the days of their rules", () =
   assert.deepEqual(next("sarl-field-day", "2027-04-01T00:00"), { since: "2027-09-04T08:00", until: "2027-09-05T10:00" });
   assert.deepEqual(next("sarl-80m-club", "2027-06-01T00:00")?.since, "2027-08-18T17:00");
 });
+
+test("the QRP clubs' sprints find their day from the rule", () => {
+  const next = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}:00Z`));
+  assert.deepEqual(next("qrp-arci-fall-qso", "2027-01-01T00:00"), { since: "2027-10-09T00:00", until: "2027-10-09T23:59" });
+  assert.deepEqual(next("qrp-arci-spring-qso", "2027-01-01T00:00"), { since: "2027-04-10T00:00", until: "2027-04-10T06:00" });
+  assert.deepEqual(next("qrp-arci-hoot-owl", "2027-01-01T00:00"), { since: "2027-05-24T00:00", until: "2027-05-24T01:00" });
+  assert.deepEqual(next("qrp-arci-summer-homebrew", "2027-01-01T00:00")?.since, "2027-07-11T20:00");
+  assert.deepEqual(next("qrp-arci-holiday-homebrew", "2027-01-01T00:00")?.since, "2027-12-12T20:00");
+  assert.deepEqual(next("qrp-arci-topband", "2027-01-01T00:00")?.since, "2027-12-02T00:00");
+  assert.deepEqual(next("mi-qrp-labor-day", "2027-01-01T00:00"), { since: "2027-09-06T23:00", until: "2027-09-07T03:00" });
+  assert.deepEqual(next("wwa", "2026-12-27T00:00"), { since: "2027-01-01T00:00", until: "2027-02-01T00:00" });
+});

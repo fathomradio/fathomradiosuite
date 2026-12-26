@@ -310,6 +310,7 @@ impl ContestRules {
             received: &self.listed_part(qso.srx.as_deref().unwrap_or("")),
             band: qso.band.map(|b| b.as_adif()),
             mode: self.group(qso),
+            adif_modes: [qso.mode.as_ref().map(Mode::as_adif), qso.submode.as_deref()],
             call: qso.call.as_str(),
             my_call: self.home.as_ref().map_or("", |home| &home.call),
             may_be_silent: self.may_be_silent(qso.srx.as_deref().unwrap_or("")),
@@ -2076,6 +2077,17 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/sarl-youth.json"),
         include_str!("../contests/sarl-yl.json"),
         include_str!("../contests/sarl-newbie.json"),
+        include_str!("../contests/qrp-arci-fall-qso.json"),
+        include_str!("../contests/qrp-arci-spring-qso.json"),
+        include_str!("../contests/qrp-arci-hoot-owl.json"),
+        include_str!("../contests/qrp-arci-summer-homebrew.json"),
+        include_str!("../contests/qrp-arci-holiday-homebrew.json"),
+        include_str!("../contests/qrp-arci-topband.json"),
+        include_str!("../contests/mi-qrp-labor-day.json"),
+        include_str!("../contests/sp-otc.json"),
+        include_str!("../contests/wwa.json"),
+        include_str!("../contests/13-colonies.json"),
+        include_str!("../contests/lda-40m.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))

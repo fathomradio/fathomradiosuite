@@ -182,6 +182,13 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | SRR | A. S. Popov Cup for Youth | 2026, date of 2027 |
 | SRR | Druzhba Youth Contest | 2026, date of 2027 |
 | Four States QRP Group | Second Sunday Sprint | February 2026, dates of 2027 |
+| QRP ARCI | Fall QSO Party | 2026 |
+| QRP ARCI | Spring QSO Party, Hoot Owl Shootout, Summer Homebrew, Holiday Spirits Homebrew and Top Band Sprints | 2025 |
+| Michigan QRP Club | Labor Day Sprint | read in December 2026 |
+| SP Old Timers Club | Contest | 2025, with the date of 2026 |
+| World Wide Award | January | 2027 |
+| 13 Colonies | Special Event | 2026 |
+| Log de Argentina | 40m Log de Argentina | 2025 |
 | DARC | WAE DX Contest, CW, SSB and RTTY | 17 June 2025, with the dates of 2026 |
 | Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
 | SRR | Ural Cup | 2026, date of 2027 |
@@ -331,6 +338,7 @@ A condition holds when everything it names holds:
 | `country`, `continent`, `exchange` | the two stations have the `same` one, or an `other` one |
 | `sent`, `received` | the exchange has a word of one of these lists |
 | `bands`, `modes` | the contact is on one of these bands, or in one of these mode groups |
+| `onlyModes` | the contact is in one of these ADIF modes or submodes: `["FT8"]` |
 | `atSea` | `true` for a station on the water or in the air |
 | `calls` | the other station is one of these calls, signing portable or not |
 | `areas` | the last figure of the other station's prefix is one of these: `["0"]` with `theirs` `UA9` is the far east of Russia |
@@ -547,6 +555,11 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - First Space Flight Cup: Russia counts as a country and each of its regions as well, read from the call as in the Russian Championship. The 30 changes of band are not counted.
 - Russia Youth Contest, Popov Cup and Druzhba: set the exchange to send to your age and `#`, such as `15#`. Three minutes must pass before the same station counts again on a band, also into a new round of half an hour: the logbook looks at the round alone. Regions are read from the call. The rules give no contest name.
 - Four States Second Sunday Sprint: a station without a member number sends its power, so log it with a W, such as `5W`. A contact with more than QRP power does not count, and the logbook cannot tell. The dates are those of the evening in central time, which is the next day in UTC.
+- QRP ARCI and Michigan QRP: log the power of a station that is no member with a W, such as `5W` or `500MW`. A bare number is a member's. Choose your power for QRP ARCI in the dialog, and give the homebrew and portable bonuses there. The clubs name no contest name for the Cabrillo file. QRP ARCI takes scores on its own page. The Winter Fireside sprint is not here, because the club shows no rules for it.
+- SP Old Timers Club: send your years with a licence, and `OT` after it as a member, such as `45OT`. Your own years are in the list of bonus points in the dialog.
+- World Wide Award: the list of special stations is still growing. The file has the ones named on 26 December 2026, and any call that ends in `WWA`. CW, phone and digital are three modes. The rules do not say whether FT8 and RTTY count apart on one day.
+- 13 Colonies: this has no points. The score is the number of colonies and bonus stations you worked. The dates are those of 2026.
+- Log de Argentina: the ten minutes between changes of mode are not checked. The rules and the date are those of 2025.
 - Mini-Test CW: the sponsor ranks 40 m and 80 m apart. The logbook shows both and adds them. The rules give no contest name.
 - Ural Cup: the sponsor takes the log on its own page, and the rules give no contest name. A part of a kilometre is left out.
 - TA VHF/UHF Contest: a station counts once on a band, by the first contact. When you work it again in a mode worth more, leave the first one out of the contest. Distances are to the nearest kilometre, and the second example of the rules comes out one kilometre longer than here. The sponsor wants one EDI file for all bands made by another program, so ask before you send the files of the logbook.

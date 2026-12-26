@@ -4911,3 +4911,120 @@ fn sarl_parties_for_the_young_the_new_and_yls() {
         (26, 0, 26)
     );
 }
+
+#[test]
+fn qrp_arci_contests_pay_five_points_for_a_member() {
+    for name in [
+        "Fall QSO Party",
+        "Spring QSO Party",
+        "Hoot Owl Shootout Sprint",
+        "Summer Homebrew Sprint",
+        "Holiday Spirits Homebrew Sprint",
+    ] {
+        let entry = Entry::new(&format!("QRP ARCI {name}"), "US", "NH 5W");
+        assert_eq!(
+            entry.scores(&[
+                (("K1ABC", "US", "40M", "CW", "MA 1234"), Ok(5)),
+                (("K2ABC", "US", "40M", "CW", "NJ 5W"), Ok(2)),
+                (("DL1ABC", "Germany", "40M", "CW", "DL 0.5W"), Ok(4)),
+                (("K1ABC", "US", "40M", "CW", "MA 1234"), Err("dupe")),
+                (("K1ABC", "US", "20M", "CW", "MA 1234"), Ok(5)),
+            ]),
+            (16, 4, 64),
+            "{name}"
+        );
+    }
+    let entry = Entry::new("QRP ARCI Top Band Sprint", "US", "NH 5W");
+    assert_eq!(
+        entry.scores(&[
+            (("K1ABC", "US", "160M", "CW", "MA 1234"), Ok(5)),
+            (("K1ABC", "US", "160M", "SSB", "MA 1234"), Ok(5)),
+            (("K2ABC", "US", "160M", "CW", "NJ 500MW"), Ok(2)),
+        ]),
+        (12, 3, 36)
+    );
+}
+
+#[test]
+fn michigan_qrp_multiplies_each_band_by_itself() {
+    let entry = Entry::new("Michigan QRP Club Labor Day Sprint", "US", "NH 5W");
+    // 16 points by 3 on 40 m, 5 by 1 on 20 m, and 25 for the club.
+    assert_eq!(
+        entry.scores(&[
+            (("K8ABC", "US", "40M", "CW", "MI 99"), Ok(5)),
+            (("K2ABC", "US", "40M", "CW", "NJ 5W"), Ok(2)),
+            (("DL1ABC", "Germany", "40M", "CW", "DL 5W"), Ok(4)),
+            (("WQ8RP", "US", "40M", "CW", "MI 1"), Ok(5)),
+            (("K8ABC", "US", "20M", "CW", "MI 99"), Ok(5)),
+        ]),
+        (21, 4, 78)
+    );
+}
+
+#[test]
+fn sp_old_timers_add_up_the_years() {
+    let entry = Entry::new("SP Old Timers Club Contest", "Poland", "30");
+    // 137 years, 25 for each contact with a member and 100 for the club.
+    assert_eq!(
+        entry.scores(&[
+            (("SP1ABC", "Poland", "80M", "CW", "27"), Ok(27)),
+            (("SP2ABC", "Poland", "80M", "SSB", "45OT"), Ok(45)),
+            (("SP2ABC", "Poland", "80M", "CW", "45OT"), Ok(45)),
+            (("SP0OTC", "Poland", "80M", "SSB", "20OT"), Ok(20)),
+        ]),
+        (137, 0, 312)
+    );
+}
+
+#[test]
+fn world_wide_award_counts_its_stations_every_day() {
+    let entry = Entry::new("World Wide Award", "US", "");
+    assert_eq!(
+        entry.scores(&[
+            (("DA0WWA", "Germany", "40M", "CW", ""), Ok(10)),
+            (("DA0WWA", "Germany", "40M", "SSB", ""), Ok(5)),
+            (("DA0WWA", "Germany", "40M", "FT8", ""), Ok(2)),
+            (("DA0WWA", "Germany", "20M", "RTTY", ""), Ok(5)),
+            (("DA0WWA", "Germany", "15M", "PSK", ""), Ok(5)),
+            (("N1W", "US", "40M", "SSB", ""), Ok(5)),
+            (("DA0WWA", "Germany", "40M", "CW", ""), Err("dupe")),
+            (("K1ABC", "US", "40M", "CW", ""), Err("special stations")),
+        ]),
+        (32, 0, 32)
+    );
+    let mut session = entry.session();
+    let contact = ("DA0WWA", "Germany", "40M", "CW", "");
+    session.log(on_day(&entry, contact, 2, "2359"));
+    assert!(!session.log(on_day(&entry, contact, 3, "0001")).dupe);
+}
+
+#[test]
+fn thirteen_colonies_counts_stations_and_not_contacts() {
+    let entry = Entry::new("13 Colonies Special Event", "US", "NH");
+    assert_eq!(
+        entry.scores(&[
+            (("K2A", "US", "40M", "SSB", "NY"), Ok(0)),
+            (("K2A", "US", "20M", "CW", "NY"), Ok(0)),
+            (("K2B", "US", "40M", "SSB", "VA"), Ok(0)),
+            (("GB13COL", "England", "20M", "SSB", ""), Ok(0)),
+            (("K1ABC", "US", "40M", "SSB", "MA"), Err("13 colonies")),
+        ]),
+        (0, 0, 3)
+    );
+}
+
+#[test]
+fn log_de_argentina_adds_its_two_modes() {
+    let entry = Entry::new("40m Log de Argentina", "Mexico", "EK09");
+    // 30 points by 2 squares in SSB, and 10 by 1 in FT4.
+    assert_eq!(
+        entry.scores(&[
+            (("LU1ABC", "Brazil", "40M", "SSB", "GF05"), Ok(10)),
+            (("LU2ABC", "Brazil", "40M", "SSB", "GF05"), Ok(10)),
+            (("LU3ABC", "Brazil", "40M", "SSB", "FF78"), Ok(10)),
+            (("LU1ABC", "Brazil", "40M", "FT4", "GF05"), Ok(10)),
+            (("LU1ABC", "Brazil", "40M", "FT8", "GF05"), Err("FT8")),
+        ]),
+        (40, 2, 70)
+    );
+}

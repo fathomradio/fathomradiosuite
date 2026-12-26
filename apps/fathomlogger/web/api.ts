@@ -107,7 +107,7 @@ export type Condition = {
   mine?: string[]; theirs?: string[]; myContinents?: string[]; theirContinents?: string[]
   country?: "same" | "other"; continent?: "same" | "other"; exchange?: "same" | "other"; sameWord?: string[]
   prefixes?: string[]; area?: "same" | "other"; portable?: boolean; myPortable?: boolean
-  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; atSea?: boolean; calls?: string[]; areas?: string[]; signs?: string[]; endings?: string[]; months?: number[]; days?: string[]; /** Metres. */ nearer?: number; hours?: { from: string; until: string }[]; not?: Condition; any?: Condition[]
+  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; onlyModes?: string[]; atSea?: boolean; calls?: string[]; areas?: string[]; signs?: string[]; endings?: string[]; months?: number[]; days?: string[]; /** Metres. */ nearer?: number; hours?: { from: string; until: string }[]; not?: Condition; any?: Condition[]
 }
 
 /** Points by the distance between two grid squares. */

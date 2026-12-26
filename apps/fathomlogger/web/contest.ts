@@ -174,6 +174,7 @@ function whenNote(c: Condition | undefined): string {
     c.received && `for ${list(c.received)}`,
     c.bands && `on ${list(c.bands).toLowerCase()}`,
     c.modes && list(c.modes),
+    c.onlyModes && list(c.onlyModes),
     c.atSea && "at sea",
     c.calls && `with ${c.calls.length > 3 ? `${c.calls.length} stations` : list(c.calls)}`,
     c.prefixes && `with ${list(c.prefixes)}`,
