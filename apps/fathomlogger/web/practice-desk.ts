@@ -76,7 +76,7 @@ export function practiceBackend(real: Backend, seed: PracticeSeed, now: () => nu
     myCall: seed.profile?.call ?? "N0CALL",
     contest,
     hear: (sounds) => sound.play(sounds),
-    told: (requestId, phase: MessagePhase) => say({ message: { requestId, phase, note: "" } }),
+    told: (requestId, phase: MessagePhase, note = "", text) => say({ message: { requestId, phase, note, ...(text === undefined ? {} : { text }) } }),
   })
   let awake = false
   const wake = () => {
@@ -122,8 +122,7 @@ export function practiceBackend(real: Backend, seed: PracticeSeed, now: () => nu
       wake()
       return { kind: "sent", requestId: band.send(text, wpm, now()) }
     },
-    // The practice sends a message as it was asked for.
-    changeMessage: async () => false,
+    changeMessage: async (id, text) => band.change(id, text, now()),
     async stopMessages(id) {
       if (id && bus.message?.requestId !== id) return false
       if (band.stop()) sound.hush()

@@ -168,9 +168,21 @@ pub struct BusView {
     pub gps_grid: Option<String>,
     /// The station picked last in another app of the suite (API 1.43).
     pub picked: Option<Picked>,
+    /// Somebody stopped the station from an app or a phone (API 1.38).
+    pub stopped: Option<Stopped>,
     /// Receivers that hear many stations at once, and at which of the listed
     /// ones there is a signal now (API 1.47).
     pub receivers: Vec<EarReport>,
+}
+
+/// The last stop of the station.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stopped {
+    /// Who wished it, or the app that asked.
+    pub by: String,
+    /// Tells two stops apart.
+    pub at_ms: i64,
 }
 
 /// What one receiver, such as FathomSDR, hears of the listed stations.
@@ -1195,6 +1207,13 @@ impl Bus {
                         at_ms: now_ms,
                     });
                 }
+            }
+            SuiteEvent::StationStop { client, by } => {
+                let by = if by.trim().is_empty() { client } else { by };
+                self.view.stopped = Some(Stopped {
+                    by: by.trim().into(),
+                    at_ms: now_ms,
+                });
             }
             SuiteEvent::SignalsHeard { heard } => self.listen(heard, now_ms),
             SuiteEvent::MapObservation { observation } => {
@@ -3411,6 +3430,19 @@ mod tests {
         assert!(!bus.expire(now + 70_000));
         assert!(bus.expire(now + 80_000));
         assert!(bus.view().overhead.is_empty());
+    }
+
+    #[test]
+    fn a_stop_of_the_station_is_shown_with_who_wished_it() {
+        let mut bus = Bus::new(true);
+        let mut stop = |by: &str, at| {
+            let (client, by) = ("gateway".into(), by.into());
+            bus.apply(&SuiteEvent::StationStop { client, by }, at);
+            let stopped = bus.view().stopped.clone().unwrap();
+            (stopped.by, stopped.at_ms)
+        };
+        assert_eq!(stop("Phone", 1_000), ("Phone".into(), 1_000));
+        assert_eq!(stop(" ", 2_000), ("gateway".into(), 2_000));
     }
 
     #[test]

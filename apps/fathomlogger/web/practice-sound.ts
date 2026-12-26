@@ -43,19 +43,23 @@ export class PracticeSound {
       const { down, ms } = keying(sound.text, sound.wpm)
       if (!down.length) continue
       const from = c.currentTime + 0.02 + sound.inMs / 1000
+      // A message that goes on is under way already.
+      const soonest = c.currentTime + 0.005
       const tone = new OscillatorNode(c, { frequency: PITCH_HZ + sound.offsetHz })
       const key = new GainNode(c, { gain: 0 })
       const loud = 0.35 * sound.level
       for (const [start, end] of down) {
-        key.gain.setValueAtTime(0, from + start / 1000)
-        key.gain.linearRampToValueAtTime(loud, from + start / 1000 + EDGE_S)
+        const on = Math.max(from + start / 1000, soonest)
+        if (from + end / 1000 < on + 2 * EDGE_S) continue
+        key.gain.setValueAtTime(0, on)
+        key.gain.linearRampToValueAtTime(loud, on + EDGE_S)
         key.gain.setValueAtTime(loud, from + end / 1000 - EDGE_S)
         key.gain.linearRampToValueAtTime(0, from + end / 1000)
       }
       tone.connect(key).connect(c.destination)
       tone.onended = () => this.playing.delete(tone)
-      tone.start(from)
-      tone.stop(from + ms / 1000 + 0.05)
+      tone.start(Math.max(from, soonest))
+      tone.stop(Math.max(from + ms / 1000, soonest) + 0.05)
       this.playing.add(tone)
     }
   }

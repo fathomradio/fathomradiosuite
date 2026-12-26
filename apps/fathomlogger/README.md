@@ -162,6 +162,9 @@ own that listens to it, such as another FathomCW, or it only steps. A call in th
 holds the scan of the logger's own radio only. A radio that follows another one's dial cannot
 scan.
 
+When somebody stops the station, in an app or on a phone, every scan and a repeated CQ end here,
+and nothing starts them again by itself.
+
 **FathomSDR** can listen in the background. With `fathomsdr hunt` running on this computer, its
 receiver listens at all listed stations in its piece of the band at once, while your radio stays
 where it is. The round then leaves out the ones where it hears nothing now. **Scan these stations**
@@ -822,7 +825,8 @@ keeps its own contest mode and its place in the contact.
 your messages and your call files. Made-up stations answer your CQ there, or call CQ
 themselves, in Morse on the computer's usual sound output. Work them on the entry line as in
 the contest. The line at the top sets the speed, how many call at once and the noise, and
-says after each contact whether the call and the exchange were copied right.
+says after each contact whether the call and the exchange were copied right. A call that you
+finish or correct while its message is sounding goes into the message, as it does on the air.
 
 Nothing is sent. The practice has no connection to the station, the radio or the internet,
 and its log is deleted with the window. The stations send what the contest exchanges. Their

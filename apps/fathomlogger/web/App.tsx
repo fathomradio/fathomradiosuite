@@ -1553,6 +1553,16 @@ export function App({ backend }: { backend: Backend }) {
   scanNow.current = () => {
     for (const [radio, scan] of Object.entries(scansNow.current)) takeStep(radio, stepScan(scan, scanSettings, scanSeen(radio)))
   }
+  // Who stops the station wants nothing to move or send by itself. Only what comes after the window opened counts.
+  const stoppedAt = useRef(Date.now())
+  useEffect(() => {
+    const stopped = bus.stopped
+    if (!stopped || stopped.atMs <= stoppedAt.current) return
+    stoppedAt.current = stopped.atMs
+    endCqs()
+    for (const radio of Object.keys(scansNow.current)) setScan(radio, null)
+    setStatus(`${stopped.by} stopped the station. Nothing scans or calls CQ now, and the panel of the station lets it transmit again`)
+  }, [bus.stopped])
   const scanning = Object.keys(scans).length > 0
   useEffect(() => {
     if (!scanning) return

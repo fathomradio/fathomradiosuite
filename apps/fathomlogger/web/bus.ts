@@ -129,6 +129,8 @@ export type BusView = {
   rig: RigView | null
   /** The other radios on this computer whose stations run. */
   radios?: OtherRadio[]
+  /** Somebody stopped the station from an app or a phone. */
+  stopped?: { by: string; atMs: number } | null
   /** Receivers that listen at many of the listed stations at once. */
   receivers?: EarReport[]
   /** The radio as a contest logger tells it, used while there is no other. */

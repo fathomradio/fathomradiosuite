@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import type { ContestSetup } from "./api.ts"
-import { countsMorse, exchangeOf, keying, madeUp, PracticeBand, practiceLine, PRACTICE_START, sameExchange, type Heard, type PracticeWay } from "./practice.ts"
+import { begun, countsMorse, exchangeOf, keying, madeUp, PracticeBand, practiceLine, PRACTICE_START, sameExchange, type Heard, type PracticeWay } from "./practice.ts"
 
 /** Dice that fall the same way each time. */
 function dice(seed: number) {
@@ -40,6 +40,34 @@ test("keying follows the usual lengths", () => {
   assert.equal(Math.round(ms / 60), 93)
   assert.deepEqual(keying("E", 12), { down: [[0, 100]], ms: 100 })
   assert.equal(keying("", 20).ms, 0)
+})
+
+test("a call that is corrected goes into the message on the air", () => {
+  assert.equal(begun("K1AB 5NN", 30, 0), 1)
+  assert.equal(begun("K1AB 5NN", 30, 1e6), 8)
+  // Between the call and the report nothing new has begun.
+  const call = keying("K1AB", 30).ms
+  assert.equal(begun("K1AB 5NN", 30, call + 40), 4)
+  const { b, heard, phases, wait } = band("run")
+  const id = b.send("K1AB 5NN 05", 30, 0)
+  wait(call - 100)
+  assert.equal(b.change("another", "K1ABC 5NN 05", call - 100), false)
+  assert.ok(b.change(id, "K1ABC 5NN 05", call - 100))
+  const on = heard.at(-1)!
+  assert.deepEqual([on.from, on.text, on.inMs], ["me", "K1ABC 5NN 05", 100 - call])
+  wait(keying("K1ABC 5NN 05", 30).ms - call)
+  assert.equal(phases.at(-1), `${id} sending`)
+  wait(400)
+  assert.equal(phases.at(-1), `${id} sent`)
+  assert.equal(b.change(id, "K1ABD", 1e6), false, "it is over")
+})
+
+test("a letter that went out cannot be changed", () => {
+  const said: unknown[] = []
+  const b = new PracticeBand({ myCall: "N0CALL", contest: null, dice: dice(3), hear: () => {}, told: (...all) => said.push(all) })
+  const id = b.send("K1AB 5NN", 30, 0)
+  b.change(id, "W1AB 5NN", 100)
+  assert.deepEqual(said.at(-1), [id, "sending", "that part has been sent", "K1AB 5NN"])
 })
 
 test("a run goes from the CQ to a contact that is checked", () => {

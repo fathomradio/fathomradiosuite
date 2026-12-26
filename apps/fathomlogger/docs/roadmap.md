@@ -8,10 +8,10 @@ The [multi-operator roadmap](#multi-operator-pota-and-club-stations) starts with
 
 ## Where things stand
 
-On 2026-12-25.
+On 2026-12-26.
 
-- **To build, first:** what a contest entry still needs, in [#214](https://github.com/fathomradio/fathomlogger/issues/214), and the [list of contests to offer by name](https://github.com/fathomradio/fathomlogger/issues/226): 9 of 674 are built.
-- **To build, after that:** the goals for [parks and field operation](https://github.com/fathomradio/fathomlogger/issues/222) and [propagation](https://github.com/fathomradio/fathomlogger/issues/223). The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
+- **To build:** what a contest entry still needs, in [#214](https://github.com/fathomradio/fathomlogger/issues/214), and the [list of contests to offer by name](https://github.com/fathomradio/fathomlogger/issues/226): 9 of 674 are built.
+- **Open in the goals:** terms for spots from SOTA and WWFF ([#221](https://github.com/fathomradio/fathomlogger/issues/221)), the site's file of hunted parks and spotting to Parks on the Air ([#222](https://github.com/fathomradio/fathomlogger/issues/222)), and a public source for the highest usable frequency ([#223](https://github.com/fathomradio/fathomlogger/issues/223)). Each waits for something from outside. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
 - **Waits for data:** the status of QSL bureaus, for which no public list was found (L016).
 - **Decided against for now:** a live SOTA feed, and roles in a shared club log.
 - **Needs real accounts, programs or equipment:** [#144](https://github.com/fathomradio/fathomlogger/issues/144).

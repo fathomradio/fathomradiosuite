@@ -35,8 +35,17 @@ export function keying(text: string, wpm: number): { down: [number, number][]; m
   return { down, ms: down.length ? down.at(-1)![1] : 0 }
 }
 
+/** How many letters of `text` are out or have begun, `ms` after its start. The one that sounds is finished in any case. */
+export function begun(text: string, wpm: number, ms: number): number {
+  for (let n = text.length; n > 0; n--) {
+    // Any letter in its place starts when that one does.
+    if (text[n - 1] !== " " && keying(`${text.slice(0, n - 1)}E`, wpm).down.at(-1)![0] <= ms) return n
+  }
+  return 0
+}
+
 /** Something to hear: the operator's own sending, or a station. */
-export type Heard = { from: "me" | string; text: string; wpm: number; /** From the operator's pitch. */ offsetHz: number; /** 0 to 1. */ level: number; /** From now, in ms. */ inMs: number }
+export type Heard = { from: "me" | string; text: string; wpm: number; /** From the operator's pitch. */ offsetHz: number; /** 0 to 1. */ level: number; /** From now, in ms. Below zero for a message that goes on with another end. */ inMs: number }
 
 export type PracticeWay = "run" | "search"
 export type PracticeSettings = {
@@ -133,8 +142,12 @@ function apart(a: string, b: string): number {
   return row[b.length]!
 }
 
+const tidy = (text: string) => text.trim().toUpperCase().replace(/\s+/g, " ")
+
 type Station = Home & { exchange: string; wpm: number; offsetHz: number; level: number; /** How often it still calls or repeats by itself. */ patience: number }
-type Own = { id: string; text: string; endsAt: number }
+type Own = { id: string; text: string; wpm: number; from: number; endsAt: number }
+/** What became of a message. After a change `text` is what goes out, and `note` why it was not taken. */
+export type Told = (id: string, phase: "sending" | "sent" | "stopped", note?: string, text?: string) => void
 
 /** Whether a contest counts Morse, so that it can be practised here. */
 export function countsMorse(definition: ContestSetup["definition"]): boolean {
@@ -151,7 +164,7 @@ export class PracticeBand {
   contest: ContestSetup | null
   private readonly dice: Dice
   private readonly hear: (sounds: Heard[]) => void
-  private readonly told: (id: string, phase: "sending" | "sent" | "stopped") => void
+  private readonly told: Told
   private own: Own | null = null
   private sent = 0
   /** Those who call, or in search the one who calls CQ. */
@@ -162,7 +175,7 @@ export class PracticeBand {
   private nextAt: number | null = null
   private worked: Station[] = []
 
-  constructor(o: { myCall: string; contest: ContestSetup | null; settings?: PracticeSettings; dice?: Dice; hear: (sounds: Heard[]) => void; told: (id: string, phase: "sending" | "sent" | "stopped") => void }) {
+  constructor(o: { myCall: string; contest: ContestSetup | null; settings?: PracticeSettings; dice?: Dice; hear: (sounds: Heard[]) => void; told: Told }) {
     this.myCall = o.myCall.trim().toUpperCase()
     this.contest = o.contest
     this.settings = o.settings ?? PRACTICE_START
@@ -189,11 +202,27 @@ export class PracticeBand {
     if (this.own) this.told(this.own.id, "stopped")
     const speed = wpm ?? this.settings.wpm
     const id = `practice-${++this.sent}`
-    this.own = { id, text: text.toUpperCase(), endsAt: now + keying(text, speed).ms }
+    const whole = tidy(text)
+    this.own = { id, text: whole, wpm: speed, from: now, endsAt: now + keying(whole, speed).ms }
     this.nextAt = null
-    this.hear([{ from: "me", text, wpm: speed, offsetHz: 0, level: 0.5, inMs: 0 }])
+    this.hear([{ from: "me", text: whole, wpm: speed, offsetHz: 0, level: 0.5, inMs: 0 }])
     this.told(id, "sending")
     return id
+  }
+
+  /** Give the message on the air another end, as a sender of the suite does. False when it is not on the air. */
+  change(id: string, text: string, now: number): boolean {
+    const own = this.own
+    if (own?.id !== id) return false
+    const next = tidy(text)
+    if (next.startsWith(own.text.slice(0, begun(own.text, own.wpm, now - own.from)))) {
+      this.own = { ...own, text: next, endsAt: own.from + keying(next, own.wpm).ms }
+      this.hear([{ from: "me", text: next, wpm: own.wpm, offsetHz: 0, level: 0.5, inMs: own.from - now }])
+      this.told(id, "sending", "", next)
+    } else {
+      this.told(id, "sending", "that part has been sent", own.text)
+    }
+    return true
   }
 
   /** False when nothing was being sent. */
