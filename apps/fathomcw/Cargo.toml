@@ -23,16 +23,16 @@ license = "MIT"
 # src-tauri is outside this workspace and reaches them through its path
 # dependencies.
 [workspace.dependencies]
-fathom-callsign = { git = "https://github.com/fathomradio/fathom", rev = "9914c6cb32c1092ca5b94ebc9a6ec91147b89acd" }
-fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "9914c6cb32c1092ca5b94ebc9a6ec91147b89acd" }
-fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "9914c6cb32c1092ca5b94ebc9a6ec91147b89acd" }
-fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "9914c6cb32c1092ca5b94ebc9a6ec91147b89acd" }
-fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "9914c6cb32c1092ca5b94ebc9a6ec91147b89acd" }
-fathom-pairing = { git = "https://github.com/fathomradio/fathom", rev = "9914c6cb32c1092ca5b94ebc9a6ec91147b89acd" }
-fathom-pskreporter = { git = "https://github.com/fathomradio/fathom", rev = "9914c6cb32c1092ca5b94ebc9a6ec91147b89acd" }
-fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "9914c6cb32c1092ca5b94ebc9a6ec91147b89acd" }
-fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "9914c6cb32c1092ca5b94ebc9a6ec91147b89acd" }
-fathom-stream = { git = "https://github.com/fathomradio/fathom", rev = "9914c6cb32c1092ca5b94ebc9a6ec91147b89acd" }
+fathom-callsign = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
+fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
+fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
+fathom-pairing = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
+fathom-pskreporter = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
+fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
+fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
+fathom-stream = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
 
 [profile.release]
 lto = "thin"

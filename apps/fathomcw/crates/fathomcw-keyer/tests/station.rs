@@ -11,7 +11,9 @@ use fathom_client::{
     connect, ChosenRadio, Identity, Session, StationAt, StationLink, SuiteEvent, SuitePeer,
 };
 use fathom_core::{score_practice, SendEvent, SendSpeed, Sender};
-use fathom_ipc::{MessageKind, MessagePhase, MessageRequest, MessageStop};
+use fathom_ipc::{
+    MessageChange, MessageKind, MessagePhase, MessageRequest, MessageState, MessageStop,
+};
 use fathom_rig::ptt::FakePtt;
 use fathom_rig::Ptt;
 use fathom_stationd::{start_with, Config, RadiosConfig, Running};
@@ -187,6 +189,30 @@ impl Bench {
             .unwrap();
     }
 
+    fn change(&mut self, id: &str, text: &str) {
+        let change = MessageChange {
+            request_id: id.into(),
+            text: text.into(),
+            client: String::new(),
+        };
+        self.logger
+            .send(&SuiteEvent::MessageChange { change })
+            .unwrap();
+    }
+
+    /// The next word about request `id`, with its text.
+    fn word(&mut self, id: &str) -> MessageState {
+        let mut found = None;
+        until("a word about the request", || {
+            let event = self.logger.recv_timeout(Duration::from_millis(20));
+            if let Some(SuiteEvent::MessageState { state }) = event.unwrap() {
+                found = Some(state).filter(|s| s.request_id == id);
+            }
+            found.is_some()
+        });
+        found.unwrap()
+    }
+
     fn stop(&mut self, id: &str) {
         let stop = MessageStop {
             request_id: id.into(),
@@ -285,6 +311,76 @@ fn an_armed_keyer_keys_once_for_a_request_and_gives_the_lease_back() {
         fathom_client::LeasePtt::request(addr, &who, Duration::from_secs(1)).is_ok()
     });
     assert_eq!(b.keys(), 1);
+}
+
+#[test]
+fn a_message_on_the_air_gets_the_corrected_text() {
+    let mut b = Bench::armed("retext");
+    b.ask("1", "TEST TEST TEST K1AB 5NN 001");
+    b.ask("2", "TU");
+    b.wait_sending("1");
+    assert_eq!(b.word("1").text, "TEST TEST TEST K1AB 5NN 001");
+    let right = "TEST TEST TEST K1ABC 5NN 001";
+    // Another app may not change it.
+    let mut other = app(b.station.as_ref().unwrap().addr(), "other");
+    let change = MessageChange {
+        request_id: "1".into(),
+        text: "TEST TEST TEST W1AMXY".into(),
+        client: "logger".into(),
+    };
+    other.send(&SuiteEvent::MessageChange { change }).unwrap();
+    b.change("1", right);
+    let state = b.word("1");
+    assert_eq!(
+        (state.phase, state.note.as_str()),
+        (MessagePhase::Sending, "")
+    );
+    assert_eq!(state.text, right);
+    // Too late for its beginning, too long, and not Morse.
+    for (text, why) in [
+        ("CQ TEST", "has been sent"),
+        (&*format!("{right} {}", "TEST ".repeat(12)), "longer than"),
+    ] {
+        b.change("1", text);
+        let state = b.word("1");
+        assert!(state.note.contains(why), "{state:?}");
+        assert_eq!(state.text, right);
+    }
+    // One that waits, and one that nobody knows.
+    b.change("2", "TU N0CALL");
+    b.change("77", "TU");
+    let state = b.word("1");
+    assert_eq!((state.phase, &*state.text), (MessagePhase::Sent, right));
+    b.wait(|e| matches!(e, Event::Sent(m) if m.id == "2"));
+    assert_eq!(b.word("2").text, "TU N0CALL");
+    assert_eq!(b.text(), format!("{right} TU N0CALL"));
+    until("unkey", || !b.ptt.is_keyed());
+    assert_eq!(b.keys(), 2, "a change keys nothing");
+}
+
+#[test]
+fn a_message_that_gets_shorter_ends_sooner_at_the_key_jack() {
+    let bench = KeyBench::new("shorter", None);
+    let keyer = bench.keyer.as_ref().unwrap();
+    keyer.send(Message {
+        client: "logger".into(),
+        id: "1".into(),
+        text: "TTTTTTTTTTTTTTTT".into(),
+        ..Message::default()
+    });
+    bench.wait_down();
+    keyer.change("logger", "1", "TTT");
+    let Event::Sent(message) = bench.ended() else {
+        panic!("it was stopped");
+    };
+    assert_eq!(message.text, "TTT");
+    bench.opened_first();
+    let dashes = elements(&bench.moves);
+    assert_eq!(dashes.len(), 3);
+    assert!(dashes.iter().all(|d| d.as_millis() >= 116), "{dashes:?}");
+    // What it asked the transmitter for is not used up.
+    let log = bench.ptt.log();
+    assert!(log.last().unwrap().1 - log[0].1 < Duration::from_millis(1_500));
 }
 
 #[test]

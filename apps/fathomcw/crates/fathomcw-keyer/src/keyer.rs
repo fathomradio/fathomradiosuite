@@ -140,6 +140,10 @@ pub enum Event {
     /// Shown only. The keyer is not armed.
     Unarmed(Message),
     Queued(Message),
+    /// The message on the air has this text now.
+    Changed(Message),
+    /// The message on the air keeps its text, for this reason.
+    Unchanged(Message, String),
     /// Not sent, for this reason.
     Refused(Message, String),
     /// The transmitter is keyed.
@@ -156,7 +160,8 @@ impl Event {
         let (message, phase, note) = match self {
             Self::Unarmed(m) => (m, MessagePhase::Refused, "sending is not armed in FathomCW"),
             Self::Refused(m, why) => (m, MessagePhase::Refused, why.as_str()),
-            Self::Sending(m) => (m, MessagePhase::Sending, ""),
+            Self::Sending(m) | Self::Changed(m) => (m, MessagePhase::Sending, ""),
+            Self::Unchanged(m, why) => (m, MessagePhase::Sending, why.as_str()),
             Self::Sent(m) => (m, MessagePhase::Sent, ""),
             Self::Stopped(m, why) => (m, MessagePhase::Stopped, why.as_str()),
             _ => return None,
@@ -165,6 +170,7 @@ impl Event {
             request_id: message.id.clone(),
             phase,
             note: note.into(),
+            text: message.text.clone(),
             client: String::new(),
         })
     }
@@ -192,6 +198,8 @@ impl fmt::Display for Event {
             Self::NotArmed(why) => write!(f, "not armed: {why}"),
             Self::Unarmed(m) => write!(f, "not armed, not sent: {m}"),
             Self::Queued(m) => write!(f, "waiting: {m}"),
+            Self::Changed(m) => write!(f, "changed: {m}"),
+            Self::Unchanged(m, why) => write!(f, "not changed, {why}: {m}"),
             Self::Refused(m, why) => write!(f, "refused, {why}: {m}"),
             Self::Sending(m) => write!(f, "sending: {m}"),
             Self::Sent(m) => write!(f, "sent: {m}"),
@@ -204,6 +212,12 @@ enum Command {
     Arm(bool),
     Speed(SendSpeed),
     Send(Message),
+    /// Give one request of a client another text.
+    Change {
+        client: String,
+        id: String,
+        text: String,
+    },
     /// Stop one request of a client, or all of them when the id is empty.
     Stop {
         client: String,
@@ -226,6 +240,10 @@ pub(crate) struct Link(Channel<Command>, News);
 impl Link {
     pub(crate) fn send(&self, message: Message) {
         let _ = self.0.send(Command::Send(message));
+    }
+
+    pub(crate) fn change(&self, client: String, id: String, text: String) {
+        let _ = self.0.send(Command::Change { client, id, text });
     }
 
     pub(crate) fn stop(&self, client: &str, id: &str) {
@@ -303,6 +321,7 @@ impl Keyer {
                     seen: VecDeque::new(),
                     ending: false,
                     respeed: None,
+                    retext: None,
                 }
                 .run();
             })
@@ -337,6 +356,14 @@ impl Keyer {
 
     pub fn send(&self, message: Message) {
         self.link.send(message);
+    }
+
+    /// Give the message `id` of `client` the text `text` while it waits or is
+    /// on the air. It keeps its text when what went out already is not the
+    /// start of the new one, or when that would take longer than the
+    /// transmitter was asked for.
+    pub fn change(&self, client: &str, id: &str, text: &str) {
+        self.link.change(client.into(), id.into(), text.into());
     }
 
     /// Stop at once and drop everything waiting.
@@ -381,6 +408,8 @@ struct Worker {
     ending: bool,
     /// The operator changed the speed while a message went out.
     respeed: Option<SendSpeed>,
+    /// Another text was asked for while a message went out.
+    retext: Option<String>,
 }
 
 /// When the last element ends, or none without any left.
@@ -394,15 +423,15 @@ fn last_edge(sender: &Sender) -> Option<Duration> {
 
 /// The message being sent.
 struct Current<'a> {
-    message: &'a Message,
+    message: &'a mut Message,
     lease: Option<u64>,
 }
 
 impl Worker {
     fn run(&mut self) {
         loop {
-            if let Some(message) = self.queue.pop_front() {
-                let end = match self.send(&message) {
+            if let Some(mut message) = self.queue.pop_front() {
+                let end = match self.send(&mut message) {
                     Ok(()) => Event::Sent(message),
                     Err(why) => Event::Stopped(message, why),
                 };
@@ -478,6 +507,24 @@ impl Worker {
                 self.offer(message);
                 None
             }
+            // One that waits, or the one on the air. One that nobody knows is
+            // over, and its sender has heard so.
+            Command::Change { client, id, text } => {
+                let hit = |m: &Message| !id.is_empty() && m.client == client && m.id == id;
+                if current.is_some_and(|c| hit(c.message)) {
+                    self.retext = Some(text);
+                } else if let Some(at) = self.queue.iter().position(hit) {
+                    // Its sender hears the text when it goes on the air.
+                    let new = Message {
+                        text,
+                        ..self.queue[at].clone()
+                    };
+                    if self.check(&new).is_none() {
+                        self.queue[at] = new;
+                    }
+                }
+                None
+            }
             Command::Stop { client, id } => {
                 let hit = |m: &Message| m.client == client && (id.is_empty() || m.id == id);
                 let why = format!("stopped by {client}");
@@ -539,10 +586,8 @@ impl Worker {
         }
         let problem = if self.queue.len() >= QUEUE {
             Some("too many messages are waiting".to_string())
-        } else if message.text.chars().count() > MAX_TEXT {
-            Some(format!("longer than {MAX_TEXT} characters"))
         } else {
-            self.plan(&message).err()
+            self.check(&message)
         };
         (self.report)(match problem {
             Some(why) => Event::Refused(message, why),
@@ -551,6 +596,14 @@ impl Worker {
                 Event::Queued(message)
             }
         });
+    }
+
+    /// Why `message` cannot be sent as it is.
+    fn check(&self, message: &Message) -> Option<String> {
+        if message.text.chars().count() > MAX_TEXT {
+            return Some(format!("longer than {MAX_TEXT} characters"));
+        }
+        self.plan(message).err()
     }
 
     /// Key timing for `message`, and how long the transmitter is keyed.
@@ -588,10 +641,48 @@ impl Worker {
         })
     }
 
+    /// Give the message another text, when that was asked for. `now` is the time
+    /// since its beginning. Returns its new length.
+    fn retext(
+        &mut self,
+        sender: &mut Sender,
+        current: &mut Current<'_>,
+        now: Duration,
+        most: Duration,
+    ) -> Option<Duration> {
+        let text = self.retext.take()?;
+        let mut next = sender.clone();
+        let new = Message {
+            text,
+            ..current.message.clone()
+        };
+        let mut length = Duration::ZERO;
+        let why = match next.change_text(&current.message.text, &new.text) {
+            _ if new.text.chars().count() > MAX_TEXT => {
+                Some(format!("longer than {MAX_TEXT} characters"))
+            }
+            Err(err) => Some(err.to_string()),
+            Ok(false) => Some("that part has been sent".into()),
+            Ok(true) => {
+                length = last_edge(&next).unwrap_or(now) + FALL + self.config.tail;
+                (length > most).then(|| "it would take longer than the transmitter is keyed".into())
+            }
+        };
+        if let Some(why) = why {
+            (self.report)(Event::Unchanged(current.message.clone(), why));
+            return None;
+        }
+        *sender = next;
+        *current.message = new;
+        (self.report)(Event::Changed(current.message.clone()));
+        Some(length)
+    }
+
     /// Take the transmitter, key once and play the message. Every way out
     /// unkeys and gives the lease back.
-    fn send(&mut self, message: &Message) -> Result<(), String> {
+    fn send(&mut self, message: &mut Message) -> Result<(), String> {
         self.respeed = None;
+        self.retext = None;
         let (sender, length) = self.plan(message)?;
         let max_key = self.config.max_key.min(length + KEY_MARGIN);
         let mut current = Current {
@@ -633,10 +724,10 @@ impl Worker {
             return Err(why);
         }
         let guard = taken.switch.key().map_err(|err| err.to_string())?;
-        (self.report)(Event::Sending(message.clone()));
+        (self.report)(Event::Sending(current.message.clone()));
 
         if self.out.as_mut().ok_or("disarmed")?.key().is_some() {
-            let sent = self.close_and_open(sender, length, most, &current, &guard);
+            let sent = self.close_and_open(sender, length, most, &mut current, &guard);
             // However it ended, the key opens before the radio is unkeyed.
             let opened = self.set_key(false);
             sent.and(opened)?;
@@ -657,8 +748,13 @@ impl Worker {
             if !guard.holds() {
                 return Err("the transmit time limit".into());
             }
-            if let Some(length) = self.respeed(tone.sender(), most) {
-                let done = whole - left;
+            let done = whole - left;
+            let now = Duration::from_secs_f64(done as f64 / f64::from(rate));
+            let faster = self.respeed(tone.sender(), most);
+            if let Some(length) = self
+                .retext(tone.sender(), &mut current, now, most)
+                .or(faster)
+            {
                 whole = samples(length.as_secs_f64()).max(done);
                 left = whole - done;
             }
@@ -700,7 +796,7 @@ impl Worker {
         mut sender: Sender,
         mut length: Duration,
         most: Duration,
-        current: &Current<'_>,
+        current: &mut Current<'_>,
         guard: &KeyGuard,
     ) -> Result<(), String> {
         // What is to come, soonest first. `None` is the end of the message.
@@ -723,8 +819,10 @@ impl Worker {
                 if !guard.holds() {
                     return Err("the transmit time limit".into());
                 }
-                if let Some(longer) = self.respeed(&mut sender, most) {
-                    length = longer;
+                let faster = self.respeed(&mut sender, most);
+                let changed = self.retext(&mut sender, current, start.elapsed(), most);
+                if let Some(new) = changed.or(faster) {
+                    length = new;
                     moves = ahead(&sender, length);
                     if let Some(first) = moves.front() {
                         (at, down) = *first;

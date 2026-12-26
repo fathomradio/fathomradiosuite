@@ -141,6 +141,7 @@ A raised line closes the key. `--key-line` is `dtr` or `rts`, and the other line
 - The transmitter is keyed once for each message. Messages longer than `--max-tx-s` (60) are refused before keying.
 - If the station, its lease or the sound card goes away, the message ends. It is never resumed or sent again.
 - Prosigns are written like `<SK>`. `/wpm 25` changes the speed, also of the message being sent, from its next character on. A slower speed waits for the next message when it would take longer than the transmitter was asked for.
+- The app that asked for a message can correct it while it waits or is sent, such as FathomLogger when you finish typing a call. What went out already must be the start of the new text, and the new text must fit into the time the transmitter was asked for: up to about a second and a half longer. Otherwise the message goes on as it was.
 
 This has been tested with a simulated station only. Try it into a dummy load first.
 

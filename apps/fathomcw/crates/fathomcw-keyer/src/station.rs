@@ -146,6 +146,9 @@ fn hear(
                 wpm: request.wpm,
             });
         }
+        Some(SuiteEvent::MessageChange { change }) if take => {
+            keyer.change(change.client, change.request_id, change.text);
+        }
         Some(SuiteEvent::MessageStop { stop }) => keyer.stop(&stop.client, &stop.request_id),
         Some(SuiteEvent::PttReleased { client, lease, .. }) if client == lease_client => {
             keyer.lease_ended(lease);

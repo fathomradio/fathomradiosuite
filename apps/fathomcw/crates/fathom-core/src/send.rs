@@ -384,6 +384,29 @@ impl Sender {
         Ok(())
     }
 
+    /// Make the message `was`, which this sender was given, the message `to`.
+    /// The character in progress is finished. False, and nothing changes, when
+    /// what went out already is not the start of `to`, or all of it is out.
+    ///
+    /// # Errors
+    ///
+    /// [`SendError::Unsendable`] lists characters with no code; nothing
+    /// changes then.
+    pub fn change_text(&mut self, was: &str, to: &str) -> Result<bool, SendError> {
+        let items = |text: &str| -> Result<VecDeque<Item>, SendError> {
+            let mut whole = Self::new(self.default)?;
+            whole.type_text(text, 0)?;
+            Ok(whole.queue)
+        };
+        let (was, mut to) = (items(was)?, items(to)?);
+        let out = was.len().saturating_sub(self.queue.len());
+        if self.state == State::Idle || !to.iter().take(out).eq(was.iter().take(out)) {
+            return Ok(false);
+        }
+        self.queue = to.split_off(out);
+        Ok(true)
+    }
+
     /// Stop after the character in progress, or at once between
     /// characters. Already-queued text stays.
     pub fn pause(&mut self) {
@@ -520,6 +543,42 @@ mod tests {
                 _ => None,
             })
             .expect("finished")
+    }
+
+    #[test]
+    fn a_message_changes_from_the_next_character_on() {
+        // Changed once `after` characters are out and the next is on the air
+        // (`begun`) or not yet.
+        let sent = |after: usize, begun: bool, to: &str, taken: bool| {
+            let mut s = Sender::new(SendSpeed::standard(20.0)).unwrap();
+            s.type_text("K1AB 5NN", 0).unwrap();
+            let (mut text, mut at, mut asked) = (String::new(), 0, false);
+            while !s.is_idle() {
+                if !asked && text.len() == after && s.key_down() == begun {
+                    asked = true;
+                    assert_eq!(s.change_text("K1AB 5NN", to), Ok(taken), "{to}");
+                }
+                for event in s.advance(at) {
+                    if let SendEvent::Sent { text: t, .. } = event {
+                        text.push_str(&t);
+                    }
+                }
+                at += 1_000;
+            }
+            text
+        };
+        assert_eq!(sent(1, true, "K1ABC 5NN", true), "K1ABC5NN");
+        assert_eq!(sent(2, false, "K1", true), "K1");
+        assert_eq!(sent(2, true, "K1", false), "K1AB5NN", "A has begun");
+        assert_eq!(sent(3, true, "K1ABC 5NN", true), "K1ABC5NN");
+        assert_eq!(sent(4, false, "K1ABC 5NN", false), "K1AB5NN");
+        assert_eq!(sent(4, false, "K1AB 599", true), "K1AB599");
+        assert_eq!(sent(6, true, "K1AB 5NN MA", true), "K1AB5NNMA");
+        let mut s = Sender::new(SendSpeed::standard(20.0)).unwrap();
+        s.type_text("E", 0).unwrap();
+        assert!(s.change_text("E", "E%").is_err());
+        s.advance(u64::MAX);
+        assert_eq!(s.change_text("E", "EE"), Ok(false), "it is over");
     }
 
     #[test]

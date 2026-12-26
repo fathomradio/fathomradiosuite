@@ -49,6 +49,7 @@ impl SendStatus {
                 self.waiting = self.waiting.saturating_sub(1);
                 self.sending = Some(m.to_string());
             }
+            Event::Changed(m) => self.sending = Some(m.to_string()),
             // One that never started was still waiting.
             Event::Sent(_) | Event::Stopped(..) if self.sending.take().is_none() => {
                 self.waiting = self.waiting.saturating_sub(1);
