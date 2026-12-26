@@ -530,6 +530,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-recordings"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fathom-rig"
 version = "0.1.0"
 dependencies = [
@@ -551,6 +559,7 @@ dependencies = [
  "fathom-instance",
  "fathom-ipc",
  "fathom-pairing",
+ "fathom-recordings",
  "fathom-rig",
  "fathom-stream",
  "libc",

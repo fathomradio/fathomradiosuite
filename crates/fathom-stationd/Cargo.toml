@@ -13,6 +13,7 @@ fathom-gateway = { workspace = true }
 fathom-instance = { workspace = true }
 fathom-ipc = { workspace = true }
 fathom-pairing = { workspace = true }
+fathom-recordings = { workspace = true }
 fathom-rig = { workspace = true, features = ["native"] }
 fathom-stream = { workspace = true }
 libc = { workspace = true }

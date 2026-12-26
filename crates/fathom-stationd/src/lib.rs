@@ -139,6 +139,8 @@ pub struct Config {
     pub rules: Option<std::path::PathBuf>,
     /// Where the streams of this computer are listed, for the panel to show.
     pub streams: Option<std::path::PathBuf>,
+    /// The list of recordings that the suite's apps made, for the panel.
+    pub recordings: Option<std::path::PathBuf>,
     /// The radio's antenna sockets that the panel can choose from.
     pub antennas: Vec<extras::Socket>,
     /// What `DATA` means on this radio.
@@ -208,6 +210,7 @@ impl Default for Config {
             memories: None,
             rules: None,
             streams: None,
+            recordings: None,
             antennas: Vec::new(),
             data_mode: datamode::DataMode::default(),
         }

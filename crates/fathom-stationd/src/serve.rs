@@ -227,6 +227,9 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     if let (Some(shown), Some(dir)) = (&shown, &config.streams) {
         shown.follow_streams(dir.clone());
     }
+    if let (Some(shown), Some(dir)) = (&shown, &config.recordings) {
+        shown.follow_recordings(dir.clone());
+    }
     if let (Some(shown), Some(file)) = (&shown, &config.memories) {
         shown.follow_memories(file.clone());
     }

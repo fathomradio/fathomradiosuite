@@ -96,6 +96,7 @@ fn build(args: Vec<String>) -> Result<Option<Config>, String> {
                     fathom_stationd::rules::file_beside(file, radio)
                 }),
                 streams: fathom_stream::streams_dir(),
+                recordings: fathom_recordings::library_dir(),
                 setups: file?,
                 ..config
             }),

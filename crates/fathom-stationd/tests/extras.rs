@@ -330,3 +330,38 @@ fn the_radio_says_what_it_can_do_and_is_not_asked_for_the_rest() {
     let times = |c: &str| state.commands.iter().filter(|x| *x == c).count();
     assert_eq!((times("l ?"), times("l VD_METER")), (1, 0));
 }
+
+#[test]
+fn the_recordings_of_the_apps_are_listed_and_never_touched() {
+    use fathom_recordings::{add, Kind, Recording};
+    let dir = std::env::temp_dir().join(format!("fathom-recorded-{}", std::process::id()));
+    let library = dir.join("library");
+    std::fs::create_dir_all(&dir).unwrap();
+    let wav = dir.join("pass.wav");
+    std::fs::write(&wav, b"RIFF").unwrap();
+    add(&library, &Recording::new(&wav, Kind::Audio)).unwrap();
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        panel: Some("127.0.0.1:0".parse().unwrap()),
+        passive_rx: true,
+        open_audio: false,
+        recordings: Some(library),
+        ..Config::default()
+    };
+    let bench = Bench {
+        rig: FakeRigctld::start(),
+        station: start_with(config, None).unwrap(),
+        dir,
+    };
+    // It says where files are, so a plain look at the address gets nothing.
+    assert_eq!(bench.http("GET /recordings", "").0, "404");
+    let (status, list) = bench.http("POST /recordings", r#"{"do":"list"}"#);
+    let list: Value = serde_json::from_str(&list).unwrap();
+    assert_eq!((status.as_str(), &list[0]["bytes"]), ("200", &4.into()));
+    let forget = format!(r#"{{"do":"forget","id":{}}}"#, list[0]["id"]);
+    let (status, rest) = bench.http("POST /recordings", &forget);
+    assert_eq!((status.as_str(), rest.as_str()), ("200", "[]"));
+    let (status, _) = bench.http("POST /recordings", r#"{"do":"forget","id":"../pass"}"#);
+    assert_eq!(status, "409");
+    assert!(wav.is_file());
+}

@@ -94,6 +94,8 @@ pub(crate) struct Board {
     corrections: Corrections,
     /// Where the streams of this computer are listed.
     streams: OnceLock<PathBuf>,
+    /// The list of the apps' recordings.
+    recordings: OnceLock<PathBuf>,
     /// When the page last asked for the report.
     looked: Mutex<Option<Instant>>,
 }
@@ -244,6 +246,15 @@ pub(crate) enum Order {
     StopScan,
 }
 
+/// Read the list of recordings, or take one off it. No file is touched. The
+/// list tells where files are, so it is only for the page itself.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields, tag = "do", rename_all = "snake_case")]
+enum Recorded {
+    List,
+    Forget { id: String },
+}
+
 /// Change the kept frequencies, or only read them. Each answer is the list.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields, tag = "do", rename_all = "snake_case")]
@@ -366,6 +377,21 @@ impl Board {
     /// Let the page list the streams of this computer.
     pub(crate) fn follow_streams(&self, dir: PathBuf) {
         let _ = self.streams.set(dir);
+    }
+
+    /// Let the page list the recordings of this computer.
+    pub(crate) fn follow_recordings(&self, dir: PathBuf) {
+        let _ = self.recordings.set(dir);
+    }
+
+    /// The recordings after the change that is wanted.
+    fn recorded(&self, wants: Recorded) -> Result<Vec<fathom_recordings::Found>, String> {
+        let dir = self.recordings.get().ok_or("no list is kept")?;
+        let text = |e: io::Error| e.to_string();
+        if let Recorded::Forget { id } = wants {
+            fathom_recordings::forget(dir, &id).map_err(text)?;
+        }
+        fathom_recordings::list(dir).map_err(text)
     }
 
     /// Let the page show and change the rules.
@@ -723,6 +749,15 @@ fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Repl
             Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
         };
     }
+    if path == "/recordings" {
+        return match serde_json::from_str::<Recorded>(body) {
+            Ok(wants) => match shared.recorded(wants) {
+                Ok(list) => json(Some(list), ""),
+                Err(why) => ("409 Conflict", text, why, ""),
+            },
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
+    }
     if path == "/radio" {
         return match serde_json::from_str::<Control>(body) {
             Ok(control) => match shared.order(control) {
@@ -848,8 +883,8 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
         Some(host),
         "POST",
         "/tracking" | "/transmit" | "/point" | "/position" | "/radios" | "/follow" | "/start"
-        | "/connect" | "/try" | "/quit" | "/second" | "/identity" | "/memories" | "/radio"
-        | "/clock" | "/rules",
+        | "/connect" | "/recordings" | "/try" | "/quit" | "/second" | "/identity" | "/memories"
+        | "/radio" | "/clock" | "/rules",
     ) = (host, method, path)
     {
         take(head, path, sent, host, shared)

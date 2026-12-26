@@ -691,6 +691,60 @@ $("memory-keep").addEventListener("click", async () => {
 });
 void memories({ do: "list" });
 
+let recorded = [];
+const LENGTH = (s) => (s < 59.5 ? `${Math.round(s)} s` : s < 3570 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
+const RECORDED = { audio: "Audio", iq: "I/Q", contact: "Contact" };
+/** The list tells where files are, so the page asks for it with a POST. */
+async function recordings(wants = { do: "list" }) {
+  try {
+    const got = await fetch("recordings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(wants),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!got.ok) return void ($("recordings-problem").textContent = `${await got.text()}.`);
+    recorded = await got.json();
+    $("recordings-problem").textContent = "";
+    showRecordings();
+  } catch {
+    $("recordings-problem").textContent = "The station is not answering.";
+  }
+}
+function showRecordings() {
+  const words = $("recordings-find").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const told = recorded.map((r) => {
+    const file = r.file.split(/[/\\]/).pop();
+    const when = r.start_ms > 0 ? `${new Date(r.start_ms).toISOString().slice(0, 16).replace("T", " ")} UTC` : "";
+    const what = [r.freq_hz && `${(r.freq_hz / 1e6).toFixed(3)} MHz`, r.mode, RECORDED[r.kind], r.seconds > 0 && LENGTH(r.seconds), r.from].filter(Boolean).join(" · ");
+    return { r, file, lines: [when, what, r.file], text: [file, r.call, r.note, when, what].join(" ").toLowerCase() };
+  });
+  const fits = told.filter((t) => words.every((w) => t.text.includes(w)));
+  $("recordings-none").textContent = !recorded.length ? "Nothing is recorded yet." : !fits.length ? "None has all of these words." : fits.length > 50 ? `The newest 50 of ${fits.length}.` : "";
+  $("recordings").replaceChildren(
+    ...fits.slice(0, 50).map(({ r, file, lines }) => {
+      const item = document.createElement("li");
+      const what = document.createElement("p");
+      what.className = "name";
+      what.textContent = r.call || r.note || file;
+      for (const line of [...lines, r.bytes === null && "The file cannot be reached now."].filter(Boolean)) {
+        const small = document.createElement("small");
+        small.textContent = line;
+        what.append(small);
+      }
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "Take off the list";
+      b.setAttribute("aria-label", `Take ${file} off the list. The file stays`);
+      b.addEventListener("click", () => recordings({ do: "forget", id: r.id }));
+      item.append(what, b);
+      return item;
+    }),
+  );
+}
+$("recordings-box").addEventListener("toggle", (e) => e.target.open && recordings());
+$("recordings-find").addEventListener("input", showRecordings);
+
 /** The words that say something to an operator. The others are left out. */
 const ABILITIES = {
   STRENGTH: "signal", SWR: "SWR", RFPOWER_METER_WATTS: "power in watts", VD_METER: "supply", TEMP_METER: "temperature", ALC: "ALC", ID_METER: "current",

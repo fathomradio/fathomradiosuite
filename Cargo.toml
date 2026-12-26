@@ -13,6 +13,7 @@ members = [
     "crates/fathom-client",
     "crates/fathom-voice",
     "crates/fathom-stream",
+    "crates/fathom-recordings",
     "crates/fathom-gateway",
     "crates/fathom-pairing",
     "crates/fathom-netaudio",
@@ -38,6 +39,7 @@ fathom-gateway = { path = "crates/fathom-gateway" }
 fathom-instance = { path = "crates/fathom-instance" }
 fathom-ipc = { path = "crates/fathom-ipc" }
 fathom-pairing = { path = "crates/fathom-pairing" }
+fathom-recordings = { path = "crates/fathom-recordings" }
 fathom-rig = { path = "crates/fathom-rig" }
 fathom-stream = { path = "crates/fathom-stream" }
 cpal = "0.18"
