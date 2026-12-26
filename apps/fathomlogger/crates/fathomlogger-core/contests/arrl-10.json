@@ -1,0 +1,116 @@
+{
+  "id": "ARRL-10",
+  "name": "ARRL 10-Meter Contest",
+  "rules": "ARRL rules for 2026, version 2.0",
+  "exchange": [
+    "RS or RST",
+    "state, province or serial number"
+  ],
+  "parts": [
+    {
+      "kind": "list",
+      "list": [
+        "states",
+        "dc",
+        "canada",
+        "mexico"
+      ],
+      "name": "state, province or number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "canada": [
+      "AB",
+      "BC",
+      "LB",
+      "MB",
+      "NB",
+      "NF",
+      "NL=NF",
+      "NS",
+      "NT",
+      "NU",
+      "ON",
+      "PE",
+      "QC",
+      "SK",
+      "YT"
+    ],
+    "region": [
+      "1",
+      "2",
+      "3"
+    ]
+  },
+  "points": {
+    "CW": 4,
+    "PH": 2
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": [
+        "states",
+        "dc",
+        "canada",
+        "mexico"
+      ],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "mode",
+      "when": {
+        "not": {
+          "theirs": [
+            "K",
+            "KL",
+            "KH6",
+            "VE",
+            "XE"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": [
+        "region"
+      ],
+      "name": "ITU region",
+      "when": {
+        "atSea": true
+      }
+    }
+  ],
+  "bands": [
+    "10M"
+  ],
+  "modes": [
+    "CW",
+    "PH"
+  ],
+  "threeModes": true,
+  "offMinutes": 31,
+  "onTime": [
+    {
+      "categories": [],
+      "hours": 36
+    }
+  ],
+  "dates": [
+    {
+      "month": 12,
+      "saturday": "2",
+      "start": "0000",
+      "hours": 48
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 // The contest the entry line is logging into, kept by the page between runs.
 // The logbook scores it; this file only stores the setup and words the readouts.
 
-import type { BandChangeLimit, Claims, ContestCheck, ContestDates, ContestDefinition, ContestRates, ContestSetup, ContestView, Multiplier, PlacePoints } from "./api.ts"
+import type { BandChangeLimit, Claims, Condition, ContestCheck, ContestDates, ContestDefinition, ContestRates, ContestSetup, ContestView, Multiplier, PlacePoints, ScoreRule } from "./api.ts"
 
 export const CONTEST_KEY = "fathomlogger.contest"
 
@@ -26,6 +26,11 @@ const MULTIPLIER_WORDS: Record<Multiplier, string> = {
   section: "section",
   location: "state, province or country",
   prefix: "prefix",
+  list: "place",
+  field: "grid field",
+  itu: "ITU zone",
+  call: "station",
+  "own-grid": "each square you operate from",
 }
 
 export const NO_CLAIMS: Claims = { power: null, objectives: [], bonuses: {} }
@@ -48,16 +53,22 @@ export function wholeDefinition(d: Partial<ContestDefinition> & { id: string }):
 /** The start and end of a contest in one year, in milliseconds. */
 function running(d: ContestDates, year: number): [number, number] {
   const DAY = 86_400_000
-  const first = Date.UTC(year, d.month - 1, 1)
+  const from = (midnight: number): [number, number] => {
+    const start = midnight + (d.days ?? 0) * DAY + Number(d.start.slice(0, 2)) * 3_600_000 + Number(d.start.slice(2)) * 60_000
+    return [start, start + d.hours * 3_600_000]
+  }
+  if (d.date) return from(Date.parse(`${d.date}T00:00Z`))
+  const month = d.month ?? 1
+  if (d.day) return from(Date.UTC(year, month - 1, d.day))
+  const first = Date.UTC(year, month - 1, 1)
   const toSaturday = (6 - new Date(first).getUTCDay() + 7) % 7
-  const days = new Date(Date.UTC(year, d.month, 0)).getUTCDate()
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate()
   let day = 1 + toSaturday
   if (d.saturday === "last" || d.saturday === "last-full") {
     const latest = d.saturday === "last" ? days : days - 1
     while (day + 7 <= latest) day += 7
   } else day += 7 * (Number(d.saturday) - 1)
-  const start = first + (day - 1) * DAY + Number(d.start.slice(0, 2)) * 3_600_000 + Number(d.start.slice(2)) * 60_000
-  return [start, start + d.hours * 3_600_000]
+  return from(first + (day - 1) * DAY)
 }
 
 /**
@@ -103,15 +114,50 @@ export function multiplied(setup: ContestSetup): boolean {
 const placeNote = (p: PlacePoints) =>
   `own country ${p.sameCountry}, own continent ${p.sameContinent}${p.northAmerica == null ? "" : `, within North America ${p.northAmerica}`}, else ${p.otherContinent}`
 
+const list = (words: string[] | undefined) => (words ?? []).join("/")
+const places = (codes: string[]) => (codes.length > 3 ? `${codes.length} countries` : list(codes))
+
+/** A condition in a few words: `DX`, `2 m`, `own country`. */
+function whenNote(c: Condition | undefined): string {
+  if (!c) return ""
+  const words = [
+    c.mine && `from ${places(c.mine)}`,
+    c.theirs && `with ${places(c.theirs)}`,
+    c.myContinents && `from ${list(c.myContinents)}`,
+    c.theirContinents && `with ${list(c.theirContinents)}`,
+    c.country && `${c.country} country`,
+    c.continent && `${c.continent} continent`,
+    c.exchange && `${c.exchange} exchange`,
+    c.sent && `sending ${list(c.sent)}`,
+    c.received && `for ${list(c.received)}`,
+    c.bands && `on ${list(c.bands).toLowerCase()}`,
+    c.modes && list(c.modes),
+    c.atSea && "at sea",
+    c.not && `not ${whenNote(c.not)}`,
+  ]
+  return words.filter(Boolean).join(" ")
+}
+
+function ruleNote(r: ScoreRule, others: number): string {
+  const d = r.distance
+  const distance = d && `${d.base ? `${d.base} + ` : ""}1 per ${d.perKm} km${(d.times ?? 1) !== 1 ? `, × ${d.times}` : ""}`
+  return [whenNote(r.when) || (others ? "else" : ""), distance ?? `${r.points ?? 0}`].filter(Boolean).join(" ")
+}
+
 /** `Example QSO party · CW 2, DG 2, else 1 pt · county per band · dupe per band · rover`. */
 export function definitionNote(d: ContestDefinition): string {
   const groups = Object.entries(d.points).map(([g, p]) => `${g} ${p}`)
   const p = d.placePoints
-  const points = p
+  const points = d.scoring?.length
+    ? `${d.scoring.map(ruleNote).join(", ")} pts`
+    : p
     ? [`${placeNote(p)} pts`, ...(d.bandPoints ?? []).map((b) => `on ${b.bands.map((x) => x.toLowerCase()).join(", ")}: ${placeNote(b.points)} pts`)].join("; ")
     : groups.length ? `${groups.join(", ")}, else ${d.pointsPerQso} pt` : `${d.pointsPerQso} pt`
   const mults = d.multipliers.length
-    ? d.multipliers.map((m) => (m.per === "contest" ? MULTIPLIER_WORDS[m.kind] : `${MULTIPLIER_WORDS[m.kind]} per ${m.per}`)).join(" + ")
+    ? d.multipliers.map((m) => {
+        const name = m.name ?? MULTIPLIER_WORDS[m.kind]
+        return m.per === "contest" ? name : `${name} per ${m.per === "band-mode" ? "band and mode" : m.per}`
+      }).filter((note, i, all) => all.indexOf(note) === i).join(" + ")
     : "no multiplier"
   const dupe = d.dupe === "band-mode" ? "dupe per band and mode" : d.dupe === "band" ? "dupe per band" : "one contact per station"
   return [d.name ?? d.id, points, mults, dupe, d.rover ? "rover" : null].filter(Boolean).join(" · ")
@@ -157,7 +203,7 @@ export function readContest(store: Store): ContestSetup | null {
     }
     const text = (v: unknown) => (typeof v === "string" ? v : null)
     return { id: saved.id, points, multiplier, since: text(saved.since), offMinutes, definition, category, until: text(saved.until), claims, sentExchange: text(saved.sentExchange) ?? "",
-      transmitters: text(saved.transmitters), overlay: text(saved.overlay), transmitter: saved.transmitter === 0 || saved.transmitter === 1 ? saved.transmitter : null,
+      transmitters: text(saved.transmitters), overlay: text(saved.overlay), station: text(saved.station), transmitter: saved.transmitter === 0 || saved.transmitter === 1 ? saved.transmitter : null,
       goal: Number.isInteger(saved.goal) && saved.goal! > 0 ? saved.goal! : null }
   } catch {
     return null
@@ -211,7 +257,7 @@ export function setupFrom(form: {
 export function scoreLine(id: string, v: Omit<ContestView, "rates">, multiplies: boolean): string {
   const contacts = `${v.qsos} contact${v.qsos === 1 ? "" : "s"}`
   const dupes = v.dupes ? ` (+${v.dupes} dupe${v.dupes === 1 ? "" : "s"})` : ""
-  const factors = [multiplies ? v.multipliers : null, (v.factor ?? 1) !== 1 ? v.factor : null].filter((f) => f != null)
+  const factors = [multiplies ? v.multipliers : null, (v.factor ?? 1) !== 1 ? (v.factor ?? 1) / (v.factorOver ?? 1) : null].filter((f) => f != null)
   const bonus = v.bonus ? ` + ${v.bonus}` : ""
   const score = !factors.length && !bonus ? `${v.total} pts` : `${v.points} pts${factors.map((f) => ` × ${f}`).join("")}${bonus} = ${v.total}`
   const aside = [v.notCounted ? `${v.notCounted} not counted` : null, v.unplaced ? `${v.unplaced} with no points yet` : null].filter(Boolean)

@@ -1,0 +1,116 @@
+{
+  "id": "ARRL-RTTY",
+  "name": "ARRL RTTY Roundup",
+  "rules": "ARRL rules, version 3.0b",
+  "exchange": [
+    "RST",
+    "state, province or serial number"
+  ],
+  "parts": [
+    {
+      "kind": "list",
+      "list": [
+        "states48",
+        "dc",
+        "canada"
+      ],
+      "name": "state, province or number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "canada": [
+      "AB",
+      "BC",
+      "LB",
+      "MB",
+      "NB",
+      "NF",
+      "NL=NF",
+      "NS",
+      "NT",
+      "NU",
+      "ON",
+      "PE",
+      "QC",
+      "SK",
+      "YT"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": [
+        "states48",
+        "dc",
+        "canada"
+      ],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "not": {
+          "theirs": [
+            "K",
+            "VE"
+          ]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": [
+    "80M",
+    "40M",
+    "20M",
+    "15M",
+    "10M"
+  ],
+  "modes": [
+    "RY"
+  ],
+  "bandChanges": [
+    {
+      "categories": [
+        "MULTI-OP"
+      ],
+      "transmitters": [
+        "ONE"
+      ],
+      "perHour": 10
+    },
+    {
+      "categories": [
+        "MULTI-OP"
+      ],
+      "transmitters": [
+        "TWO"
+      ],
+      "perHour": 6
+    }
+  ],
+  "offMinutes": 31,
+  "onTime": [
+    {
+      "categories": [
+        "SINGLE-OP"
+      ],
+      "hours": 24
+    }
+  ],
+  "dates": [
+    {
+      "month": 1,
+      "saturday": "1",
+      "start": "1800",
+      "hours": 30
+    }
+  ]
+}

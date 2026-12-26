@@ -126,6 +126,12 @@ test("each contest finds its published dates", () => {
   assert.equal(next("cq-ww-cw", "2026-12-05")?.since, "2026-11-28T00:00");
   assert.equal(next("cq-ww-cw", "2026-12-20")?.since, "2027-11-27T00:00");
   assert.equal(nextRunning([], 0), null);
+  // The Friday before the first Saturday of December, and announced days.
+  assert.deepEqual(next("arrl-160", "2027-11-01"), { since: "2027-12-03T22:00", until: "2027-12-05T16:00" });
+  assert.deepEqual(next("arrl-rr-cw", "2027-11-01"), { since: "2027-12-19T18:00", until: "2027-12-20T00:00" });
+  assert.deepEqual(next("na-sprint-ssb", "2027-04-10"), { since: "2027-11-14T00:00", until: "2027-11-14T04:00" });
+  assert.equal(next("cq-160-cw", "2026-03-01"), null);
+  assert.deepEqual(nextRunning([{ month: 7, day: 1, start: "0000", hours: 24 }], Date.parse("2027-01-01")), { since: "2027-07-01T00:00", until: "2027-07-02T00:00" });
 });
 
 test("the sent exchange comes from the setup, counts serials and yields to typing", () => {
@@ -183,8 +189,12 @@ test("a setup keeps its times and claims, and refuses an end before the start", 
 });
 
 test("the score line shows power, bonus and what does not count", () => {
+  assert.equal(scoreLine("X", { qsos: 3, dupes: 0, points: 18, multipliers: 0, total: 27, factor: 3, factorOver: 2, bonus: 0, notCounted: 0, unplaced: 0 } as unknown as Parameters<typeof scoreLine>[1], false), "X · 3 contacts · 18 pts × 1.5 = 27");
   const view = { qsos: 3, dupes: 0, points: 5, multipliers: 0, total: 375, factor: 5, bonus: 350, notCounted: 1, unplaced: 2 };
   assert.equal(scoreLine("ARRL-FIELD-DAY", view, false), "ARRL-FIELD-DAY · 3 contacts · 5 pts × 5 + 350 = 375 · 1 not counted · 2 with no points yet");
+  assert.equal(definitionNote(builtin("arrl-160")), "ARRL 160-Meter Contest · from 18 countries with 18 countries 2, else 5 pts · section + DXCC · one contact per station");
+  assert.equal(definitionNote(builtin("cq-ww-rtty")), "CQ World Wide DX Contest, RTTY · own country 1, own continent 2, else 3 pts · CQ zone per band + country per band + state or province per band · dupe per band");
+  assert.equal(definitionNote(builtin("ww-digi")), "World Wide Digi DX Contest · 1 + 1 per 3000 km pts · grid field per band · dupe per band");
   assert.equal(definitionNote(builtin("cq-ww-cw")), "CQ World Wide DX Contest, CW · own country 0, own continent 1, within North America 2, else 3 pts · CQ zone per band + country per band · dupe per band");
   const place = { sameCountry: 1, sameContinent: 2, northAmerica: null, otherContinent: 4 };
   const banded = wholeDefinition({ id: "X", placePoints: place, bandPoints: [{ bands: ["80M", "40M"], points: { ...place, northAmerica: 3 } }], multipliers: [{ kind: "prefix", per: "contest" }], dupe: "band" });

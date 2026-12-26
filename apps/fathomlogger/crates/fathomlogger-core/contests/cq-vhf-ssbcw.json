@@ -1,0 +1,56 @@
+{
+  "id": "CQ-VHF",
+  "name": "CQ World Wide VHF Contest, SSB, CW and FM",
+  "rules": "CQ WW VHF rules for 2026",
+  "exchange": [
+    "grid square"
+  ],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "cabrillo": "CQ-VHF-SSBCW",
+  "report": false,
+  "scoring": [
+    {
+      "when": {
+        "bands": [
+          "6M"
+        ]
+      },
+      "points": 1
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band",
+      "perPlace": true
+    }
+  ],
+  "dupe": "band",
+  "rover": true,
+  "theirPlace": [
+    "grid"
+  ],
+  "bands": [
+    "6M",
+    "2M"
+  ],
+  "modes": [
+    "CW",
+    "PH",
+    "FM"
+  ],
+  "dates": [
+    {
+      "date": "2026-07-04",
+      "start": "1400",
+      "hours": 24
+    }
+  ]
+}

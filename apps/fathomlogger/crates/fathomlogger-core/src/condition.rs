@@ -1,0 +1,483 @@
+//! Conditions a contest definition puts on points, multipliers and contacts,
+//! and the lists of places its exchange is read against.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::exchange::{PROVINCES, SECTIONS};
+use crate::grid::Grid;
+use crate::was::US_STATES;
+
+/// The Mexican states and Mexico City, as the ARRL lists them for its
+/// contests (version 1.2.0 of its multiplier page).
+pub const MEXICAN_STATES: &[&str] = &[
+    "AGS", "BAC", "BCS", "CAM", "CHI", "CHH", "CMX", "COA", "COL", "DGO", "EMX", "GTO", "GRO",
+    "HGO", "JAL", "MIC", "MOR", "NAY", "NLE", "OAX", "PUE", "QRO", "QUI", "SLP", "SIN", "SON",
+    "TAB", "TAM", "TLX", "VER", "YUC", "ZAC",
+];
+
+/// The names of the lists every definition can use.
+const OWN: &[&str] = &[
+    "states",
+    "states48",
+    "dc",
+    "provinces",
+    "mexico",
+    "sections",
+    "grid",
+    "number",
+    "letters",
+];
+
+/// The lists of a definition, each word with what it counts as.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Lists(BTreeMap<String, BTreeMap<String, String>>);
+
+impl Lists {
+    /// Reads the lists of a definition. `PQ=QC` takes `PQ` and counts it as
+    /// `QC`.
+    pub fn new(lists: &BTreeMap<String, Vec<String>>) -> Self {
+        Self(
+            lists
+                .iter()
+                .map(|(name, words)| {
+                    let words = words.iter().map(|word| {
+                        let (typed, counted) = word.split_once('=').unwrap_or((word, word));
+                        let upper = |s: &str| s.trim().to_ascii_uppercase();
+                        (upper(typed), upper(counted))
+                    });
+                    (name.clone(), words.collect())
+                })
+                .collect(),
+        )
+    }
+
+    /// Whether `name` is a list a definition can name.
+    pub fn knows(&self, name: &str) -> bool {
+        OWN.contains(&name) || self.0.contains_key(name)
+    }
+
+    /// Whether `name` is one of the lists every definition has.
+    pub fn is_reserved(name: &str) -> bool {
+        OWN.contains(&name)
+    }
+
+    /// What `word` counts as in the list `name`, or `None` when it is not
+    /// there.
+    fn find(&self, name: &str, word: &str) -> Option<String> {
+        let word = word.trim().to_ascii_uppercase();
+        let listed = |list: &[&str]| list.contains(&word.as_str());
+        let there = match name {
+            "states" => listed(US_STATES),
+            "states48" => listed(US_STATES) && !listed(&["AK", "HI"]),
+            "dc" => word == "DC",
+            "provinces" => listed(PROVINCES),
+            "mexico" => listed(MEXICAN_STATES),
+            "sections" => listed(SECTIONS),
+            "grid" => return Some(Grid::parse(&word).ok()?.square().to_string()),
+            "number" => !word.is_empty() && word.chars().all(|c| c.is_ascii_digit()),
+            "letters" => word.chars().any(|c| c.is_ascii_alphabetic()),
+            _ => return self.0.get(name)?.get(&word).cloned(),
+        };
+        there.then_some(word)
+    }
+
+    /// What `word` counts as in the first of `names` that has it.
+    pub fn place(&self, names: &[String], word: &str) -> Option<String> {
+        names.iter().find_map(|name| self.find(name, word))
+    }
+
+    /// The first word of an exchange that is in one of `names`, and what it
+    /// counts as.
+    pub fn in_exchange(&self, names: &[String], exchange: &str) -> Option<String> {
+        exchange
+            .split_whitespace()
+            .find_map(|word| self.place(names, word))
+    }
+}
+
+/// Whether two things are the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Likeness {
+    Same,
+    Other,
+}
+
+/// When a rule applies. Everything it names must hold; an empty condition
+/// always does.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct Condition {
+    /// The entrant is in one of these countries, by the country file's
+    /// prefix, such as `K`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub mine: Vec<String>,
+    /// The other station is in one of these countries.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub theirs: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub my_continents: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub their_continents: Vec<String>,
+    /// The two stations are in the same country, or in different ones.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub country: Option<Likeness>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub continent: Option<Likeness>,
+    /// The two stations sent the same exchange, such as a zone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exchange: Option<Likeness>,
+    /// The exchange sent has a word of one of these lists.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sent: Vec<String>,
+    /// The exchange received has a word of one of these lists.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub received: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bands: Vec<String>,
+    /// Mode groups: `CW`, `PH`, `FM`, `RY` or `DG`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<String>,
+    /// The other station is on the water or in the air, in no country.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at_sea: Option<bool>,
+    /// This must not hold.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not: Option<Box<Condition>>,
+}
+
+/// Where a station is, as far as it is known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    Unknown,
+    /// On the water or in the air.
+    AtSea,
+    In {
+        prefix: String,
+        continent: Option<String>,
+    },
+}
+
+/// What a condition is asked about. An empty exchange is one not known yet.
+pub struct Facts<'a> {
+    pub mine: &'a Place,
+    pub theirs: &'a Place,
+    pub sent: &'a str,
+    pub received: &'a str,
+    pub band: Option<&'a str>,
+    pub mode: &'a str,
+    pub lists: &'a Lists,
+}
+
+fn names(list: &[String], word: &str) -> bool {
+    list.iter().any(|n| n.trim().eq_ignore_ascii_case(word))
+}
+
+/// An exchange for comparing: `08` is the same zone as `8`.
+fn plain(exchange: &str) -> String {
+    let words = exchange.split_whitespace().map(|word| {
+        if word.chars().all(|c| c.is_ascii_digit()) {
+            word.trim_start_matches('0').to_string()
+        } else {
+            word.to_ascii_uppercase()
+        }
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
+impl Condition {
+    /// Every condition inside this one, itself first.
+    pub fn each(&self) -> Vec<&Condition> {
+        let mut all = vec![self];
+        if let Some(not) = &self.not {
+            all.extend(not.each());
+        }
+        all
+    }
+
+    /// Whether the condition holds, or `None` when that depends on something
+    /// not known.
+    pub fn holds(&self, facts: &Facts<'_>) -> Option<bool> {
+        let country = |place: &Place, list: &[String]| match place {
+            Place::Unknown => None,
+            Place::AtSea => Some(false),
+            Place::In { prefix, .. } => Some(names(list, prefix)),
+        };
+        let on = |place: &Place, list: &[String]| match place {
+            Place::AtSea => Some(false),
+            Place::In {
+                continent: Some(continent),
+                ..
+            } => Some(names(list, continent)),
+            _ => None,
+        };
+        let text = |exchange: &str, lists: &[String]| {
+            (!exchange.trim().is_empty())
+                .then(|| facts.lists.in_exchange(lists, exchange).is_some())
+        };
+        let like = |same: Option<bool>, wanted: Likeness| {
+            same.map(|same| same == (wanted == Likeness::Same))
+        };
+        let mut answers = Vec::new();
+        if !self.mine.is_empty() {
+            answers.push(country(facts.mine, &self.mine));
+        }
+        if !self.theirs.is_empty() {
+            answers.push(country(facts.theirs, &self.theirs));
+        }
+        if !self.my_continents.is_empty() {
+            answers.push(on(facts.mine, &self.my_continents));
+        }
+        if !self.their_continents.is_empty() {
+            answers.push(on(facts.theirs, &self.their_continents));
+        }
+        if let Some(wanted) = self.country {
+            let same = match (facts.mine, facts.theirs) {
+                (Place::Unknown, _) | (_, Place::Unknown) => None,
+                (Place::In { prefix: a, .. }, Place::In { prefix: b, .. }) => {
+                    Some(a.eq_ignore_ascii_case(b))
+                }
+                _ => Some(false),
+            };
+            answers.push(like(same, wanted));
+        }
+        if let Some(wanted) = self.continent {
+            let same = match (facts.mine, facts.theirs) {
+                (
+                    Place::In {
+                        continent: Some(a), ..
+                    },
+                    Place::In {
+                        continent: Some(b), ..
+                    },
+                ) => Some(a.eq_ignore_ascii_case(b)),
+                (Place::AtSea, _) | (_, Place::AtSea) => Some(false),
+                _ => None,
+            };
+            answers.push(like(same, wanted));
+        }
+        if let Some(wanted) = self.exchange {
+            let known = !facts.sent.trim().is_empty() && !facts.received.trim().is_empty();
+            let same = known.then(|| plain(facts.sent) == plain(facts.received));
+            answers.push(like(same, wanted));
+        }
+        if !self.sent.is_empty() {
+            answers.push(text(facts.sent, &self.sent));
+        }
+        if !self.received.is_empty() {
+            answers.push(text(facts.received, &self.received));
+        }
+        if !self.bands.is_empty() {
+            answers.push(facts.band.map(|band| names(&self.bands, band)));
+        }
+        if !self.modes.is_empty() {
+            answers.push((!facts.mode.is_empty()).then(|| names(&self.modes, facts.mode)));
+        }
+        if let Some(wanted) = self.at_sea {
+            answers.push(match facts.theirs {
+                Place::Unknown => None,
+                place => Some((*place == Place::AtSea) == wanted),
+            });
+        }
+        if let Some(not) = &self.not {
+            answers.push(not.holds(facts).map(|held| !held));
+        }
+        if answers.contains(&Some(false)) {
+            Some(false)
+        } else if answers.contains(&None) {
+            None
+        } else {
+            Some(true)
+        }
+    }
+}
+
+/// How a part of a kilometre step counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Rounding {
+    Up,
+    #[default]
+    Down,
+    Nearest,
+}
+
+/// Points by the distance between the middles of two grid squares.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DistancePoints {
+    /// Kilometres for one point.
+    pub per_km: u32,
+    /// Points besides those for the distance.
+    #[serde(default)]
+    pub base: u32,
+    /// The least the distance gives.
+    #[serde(default)]
+    pub least: u32,
+    #[serde(default)]
+    pub round: Rounding,
+    /// What it is all multiplied by, such as a factor for the band.
+    #[serde(default = "one")]
+    pub times: u32,
+    /// Measure between the middles of six-character locators, not of the
+    /// four-character squares.
+    #[serde(default)]
+    pub six: bool,
+}
+
+fn one() -> u32 {
+    1
+}
+
+impl DistancePoints {
+    pub fn points(&self, mine: &Grid, theirs: &Grid) -> u32 {
+        let km = if self.six {
+            mine.km_to(theirs)
+        } else {
+            let middle = |g: &Grid| Grid::parse(g.square()).map(|g| g.centre());
+            match (middle(mine), middle(theirs)) {
+                (Ok(a), Ok(b)) => crate::grid::km_between(a, b),
+                _ => mine.km_to(theirs),
+            }
+        };
+        let steps = km / f64::from(self.per_km.max(1));
+        let steps = match self.round {
+            Rounding::Up => steps.ceil(),
+            Rounding::Down => steps.floor(),
+            Rounding::Nearest => steps.round(),
+        };
+        // At most 20016 km, so it fits.
+        (self.base + (steps as u32).max(self.least)).saturating_mul(self.times)
+    }
+}
+
+/// Points for the contacts a condition holds for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ScoreRule {
+    #[serde(default)]
+    pub when: Condition,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub points: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance: Option<DistancePoints>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(prefix: &str, continent: &str) -> Place {
+        Place::In {
+            prefix: prefix.into(),
+            continent: Some(continent.into()),
+        }
+    }
+
+    fn holds(json: &str, mine: &Place, theirs: &Place, sent: &str, received: &str) -> Option<bool> {
+        let condition: Condition = serde_json::from_str(json).unwrap();
+        let lists = Lists::new(&BTreeMap::from([(
+            "areas".to_string(),
+            vec!["PQ=QC".to_string(), "QC".to_string()],
+        )]));
+        condition.holds(&Facts {
+            mine,
+            theirs,
+            sent,
+            received,
+            band: Some("20M"),
+            mode: "CW",
+            lists: &lists,
+        })
+    }
+
+    #[test]
+    fn a_condition_holds_fails_or_waits_for_what_is_not_known() {
+        let (us, canada, france) = (at("K", "NA"), at("VE", "NA"), at("F", "EU"));
+        let ask = |json: &str, theirs: &Place| holds(json, &us, theirs, "8", "");
+        assert_eq!(ask("{}", &Place::Unknown), Some(true));
+        assert_eq!(ask(r#"{"theirs":["VE"]}"#, &canada), Some(true));
+        assert_eq!(ask(r#"{"theirs":["VE"]}"#, &france), Some(false));
+        assert_eq!(ask(r#"{"theirs":["VE"]}"#, &Place::Unknown), None);
+        assert_eq!(ask(r#"{"not":{"theirs":["VE"]}}"#, &france), Some(true));
+        assert_eq!(ask(r#"{"not":{"theirs":["VE"]}}"#, &Place::Unknown), None);
+        assert_eq!(
+            ask(r#"{"country":"other","continent":"same"}"#, &canada),
+            Some(true)
+        );
+        assert_eq!(ask(r#"{"country":"same"}"#, &us), Some(true));
+        assert_eq!(
+            ask(r#"{"mine":["VE"],"theirs":["F"]}"#, &Place::Unknown),
+            Some(false)
+        );
+        assert_eq!(ask(r#"{"theirContinents":["EU"]}"#, &france), Some(true));
+        assert_eq!(ask(r#"{"atSea":true}"#, &Place::AtSea), Some(true));
+        assert_eq!(ask(r#"{"atSea":true}"#, &france), Some(false));
+        assert_eq!(ask(r#"{"continent":"other"}"#, &Place::AtSea), Some(true));
+        assert_eq!(ask(r#"{"bands":["20m"],"modes":["CW"]}"#, &us), Some(true));
+        assert_eq!(ask(r#"{"modes":["PH"]}"#, &us), Some(false));
+        assert!(serde_json::from_str::<Condition>(r#"{"their":["VE"]}"#).is_err());
+    }
+
+    #[test]
+    fn a_condition_reads_the_exchanges() {
+        let us = at("K", "NA");
+        let ask = |json: &str, received: &str| holds(json, &us, &us, "08 MA", received);
+        assert_eq!(ask(r#"{"received":["areas"]}"#, "5 pq"), Some(true));
+        assert_eq!(ask(r#"{"received":["areas"]}"#, "5 MA"), Some(false));
+        assert_eq!(ask(r#"{"received":["areas"]}"#, ""), None);
+        assert_eq!(ask(r#"{"sent":["states"]}"#, ""), Some(true));
+        assert_eq!(ask(r#"{"sent":["provinces"]}"#, ""), Some(false));
+        assert_eq!(ask(r#"{"exchange":"same"}"#, "8 ma"), Some(true));
+        assert_eq!(ask(r#"{"exchange":"other"}"#, "9 MA"), Some(true));
+        assert_eq!(ask(r#"{"exchange":"same"}"#, ""), None);
+    }
+
+    #[test]
+    fn the_lists_every_definition_has() {
+        let lists = Lists::default();
+        let place = |name: &str, word: &str| lists.place(&[name.to_string()], word);
+        assert_eq!(place("states", "hi").as_deref(), Some("HI"));
+        assert_eq!(place("states48", "HI"), None);
+        assert_eq!(place("states", "DC"), None);
+        assert_eq!(place("dc", "DC").as_deref(), Some("DC"));
+        assert_eq!(place("mexico", "CMX").as_deref(), Some("CMX"));
+        assert_eq!(place("grid", "fn31pr").as_deref(), Some("FN31"));
+        assert_eq!(place("number", "FN31"), None);
+        assert_eq!(place("letters", "R1").as_deref(), Some("R1"));
+        assert_eq!(MEXICAN_STATES.len(), 32);
+        assert!(OWN.iter().all(|name| lists.knows(name)) && !lists.knows("areas"));
+    }
+
+    #[test]
+    fn distances_give_the_points_of_the_sponsors_own_examples() {
+        let rule = |json: &str| serde_json::from_str::<DistancePoints>(json).unwrap();
+        let grid = |s: &str| Grid::parse(s).unwrap();
+        // The ARRL's example log for its 222 MHz and up contest, from EN44xa.
+        for (there, times, points) in [
+            ("EN44bc", 2, 294),
+            ("EN43xx", 6, 30),
+            ("EN74de", 1, 346),
+            ("EN73aa", 1, 347),
+            ("EN73aa", 4, 1388),
+            ("EN44xa", 2, 2),
+        ] {
+            let by_band = rule(&format!(
+                r#"{{"perKm":1,"least":1,"round":"nearest","times":{times},"six":true}}"#
+            ));
+            assert_eq!(
+                by_band.points(&grid("EN44xa"), &grid(there)),
+                points,
+                "{there}"
+            );
+        }
+        // The same square is no distance, and one step up from it is one.
+        let up = rule(r#"{"perKm":500,"base":1,"least":1,"round":"up"}"#);
+        assert_eq!(up.points(&grid("FN31"), &grid("FN31pr")), 2);
+        assert_eq!(up.points(&grid("FN31"), &grid("FN42")), 2);
+        let down = rule(r#"{"perKm":500,"base":1}"#);
+        assert_eq!(down.points(&grid("FN31"), &grid("FN42")), 1);
+    }
+}

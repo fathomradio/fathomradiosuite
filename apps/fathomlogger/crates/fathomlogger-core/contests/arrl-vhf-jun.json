@@ -1,0 +1,107 @@
+{
+  "id": "ARRL-VHF-JUN",
+  "name": "ARRL June VHF Contest",
+  "rules": "ARRL rules, version 1.2",
+  "exchange": [
+    "grid square"
+  ],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "scoring": [
+    {
+      "when": {
+        "bands": [
+          "6M",
+          "2M"
+        ]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "bands": [
+          "1.25M",
+          "70CM"
+        ]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "bands": [
+          "33CM",
+          "23CM"
+        ]
+      },
+      "points": 3
+    },
+    {
+      "points": 4
+    }
+  ],
+  "counts": [
+    {
+      "mine": [
+        "K",
+        "VE"
+      ]
+    },
+    {
+      "theirs": [
+        "K",
+        "VE"
+      ]
+    }
+  ],
+  "countsNote": "DX stations work only W/VE stations",
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band"
+    },
+    {
+      "kind": "own-grid",
+      "per": "contest",
+      "categories": [
+        "ROVER",
+        "ROVER-LIMITED",
+        "ROVER-UNLIMITED"
+      ]
+    }
+  ],
+  "dupe": "band",
+  "rover": true,
+  "theirPlace": [
+    "grid"
+  ],
+  "bands": [
+    "6M",
+    "2M",
+    "1.25M",
+    "70CM",
+    "33CM",
+    "23CM",
+    "13CM",
+    "9CM",
+    "6CM",
+    "3CM",
+    "1.25CM",
+    "6MM",
+    "4MM",
+    "2.5MM",
+    "2MM",
+    "1MM"
+  ],
+  "dates": [
+    {
+      "month": 6,
+      "saturday": "2",
+      "start": "1800",
+      "hours": 33
+    }
+  ]
+}

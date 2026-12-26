@@ -94,25 +94,43 @@ export type ContestCheck = {
 }
 
 /** A band-change limit for some Cabrillo CATEGORY-OPERATOR values, or for all when `categories` is empty. */
-export type BandChangeLimit = { categories: string[]; /** CATEGORY-TRANSMITTER values. Empty binds any number. */ transmitters?: string[]; perHour: number | null; minutesOnBand: number | null }
+export type BandChangeLimit = { categories: string[]; /** CATEGORY-TRANSMITTER values. Empty binds any number. */ transmitters?: string[]; perHour?: number | null; minutesOnBand?: number | null }
 
 /** In a contest, `dupe` is the contest's: the same call, band and mode anywhere in the session. */
 export type Check = { band: string | null; dupe: Row | null; problems: Problem[]; ready: boolean; contest: ContestCheck | null }
 
 export type PlacePoints = { sameCountry: number; sameContinent: number; otherContinent: number; northAmerica: number | null }
-export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location" | "prefix"
+export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location" | "prefix" | "list" | "field" | "own-grid" | "itu" | "call"
+
+/** When a rule of a contest applies: everything it names must hold. The logbook judges it. */
+export type Condition = {
+  mine?: string[]; theirs?: string[]; myContinents?: string[]; theirContinents?: string[]
+  country?: "same" | "other"; continent?: "same" | "other"; exchange?: "same" | "other"
+  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; atSea?: boolean; not?: Condition
+}
+
+/** Points by the distance between two grid squares. */
+export type DistancePoints = { perKm: number; base?: number; least?: number; round?: "up" | "down" | "nearest"; times?: number; six?: boolean }
+export type ScoreRule = { when?: Condition; points?: number; distance?: DistancePoints }
+
+/** One part of an exchange, and the other forms it may take. */
+export type ExchangePart = {
+  kind: "class" | "section" | "zone" | "serial" | "precedence" | "check" | "name" | "location" | "list" | "grid" | "itu" | "power" | "word"
+  letters?: string; also?: string[]; list?: string[]; name?: string; or?: ExchangePart[]; optional?: boolean; blank?: string
+}
+export type MultiplierRule = { kind: Multiplier; per: MultiplierScope; list?: string[]; name?: string; when?: Condition; worth?: number; categories?: string[]; perPlace?: boolean }
 
 /** Something an entrant may claim, what it is worth and how often at most. */
-export type Claim = { name: string; value: number; most: number }
+export type Claim = { name: string; value: number; most: number; /** What the value is divided by. */ over?: number }
 
-/** When a contest runs: from `start` UTC on a Saturday of `month`, for `hours`. */
-export type ContestDates = { month: number; saturday: "1" | "2" | "3" | "4" | "last" | "last-full"; start: string; hours: number }
+/** When a contest runs: from `start` UTC, `days` from a Saturday of `month`, or on the same `day` of it, or on one announced `date`, for `hours`. */
+export type ContestDates = { month?: number; saturday?: "1" | "2" | "3" | "4" | "last" | "last-full"; days?: number; day?: number; date?: string; start: string; hours: number }
 
 /** What the entrant claims, by the names in the definition. */
 export type Claims = { power: string | null; objectives: string[]; bonuses: Record<string, number> }
 
 /** Where a multiplier counts again: once in the contest, on each band or in each mode group. */
-export type MultiplierScope = "contest" | "band" | "mode"
+export type MultiplierScope = "contest" | "band" | "mode" | "band-mode"
 
 /**
  * A contest's rules from a definition file (docs/contest-definitions.md).
@@ -124,7 +142,7 @@ export type ContestDefinition = {
   exchange: string[]
   pointsPerQso: number
   points: Record<string, number>
-  multipliers: { kind: Multiplier; per: MultiplierScope }[]
+  multipliers: MultiplierRule[]
   dupe: "band-mode" | "band" | "contest"
   rover: boolean
   offMinutes: number | null
@@ -134,7 +152,7 @@ export type ContestDefinition = {
   /** Which running of the sponsor's rules this follows. */
   rules: string | null
   /** The parts of the exchange, for checking a typed one. */
-  parts: { kind: "class" | "section" | "zone" | "serial" | "precedence" | "check" | "name" | "location" | "word"; letters: string; also: string[] }[]
+  parts: ExchangePart[]
   report: boolean
   placePoints: PlacePoints | null
   /** Points by place on some bands, in place of `placePoints` there. */
@@ -142,7 +160,16 @@ export type ContestDefinition = {
   bands: string[]
   modes: string[]
   notModes: string[]
+  onlyModes?: string[]
   threeModes: boolean
+  /** Words the exchange is read against, by the name of the list. */
+  lists?: Record<string, string[]>
+  /** Points by condition; the first that holds gives them. */
+  scoring?: ScoreRule[]
+  counts?: Condition[]
+  countsNote?: string
+  theirPlace?: string[]
+  cabrillo?: string
   dates: ContestDates[]
   onTime: { categories: string[]; overlays?: string[]; hours: number }[]
   power: Claim[]
@@ -168,6 +195,8 @@ export type ContestSetup = {
   category?: string | null
   /** The entry's Cabrillo CATEGORY-TRANSMITTER, which picks limits and how serial numbers count. */
   transmitters?: string | null
+  /** The entry's Cabrillo CATEGORY-STATION, such as ROVER. */
+  station?: string | null
   /** The entry's Cabrillo CATEGORY-OVERLAY, which picks a limit of the time on the air. */
   overlay?: string | null
   /** Which of the entry's two transmitters this computer logs for. */
@@ -198,6 +227,8 @@ export type ContestView = { qsos: number; dupes: number; points: number; multipl
   unplaced?: number
   /** What power and objectives multiply the score by, and the points added after. */
   factor?: number
+  /** What `factor` is divided by. */
+  factorOver?: number
   bonus?: number
   /** The most minutes on the air for the entry's category. */
   onLimit?: number | null

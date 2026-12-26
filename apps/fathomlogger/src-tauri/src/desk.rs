@@ -746,6 +746,9 @@ pub struct ContestSetup {
     /// time on the air.
     #[serde(default)]
     pub overlay: Option<String>,
+    /// The entry's Cabrillo `CATEGORY-STATION`, such as `ROVER`.
+    #[serde(default)]
+    pub station: Option<String>,
     /// Which of the entry's transmitters this computer logs for, 0 or 1.
     #[serde(default)]
     pub transmitter: Option<u8>,
@@ -780,6 +783,7 @@ impl ContestSetup {
                 id,
                 home,
                 serial_at,
+                sent: Some(self.sent_exchange.clone()),
                 ..definition.rules_claiming(self.class(), &self.claims)
             },
             None => ContestRules {
@@ -793,6 +797,7 @@ impl ContestSetup {
         EntryClass {
             operator: self.category.as_deref(),
             transmitters: self.transmitters.as_deref(),
+            station: self.station.as_deref(),
         }
     }
 
@@ -867,6 +872,8 @@ pub struct ContestView {
     /// Contacts with no points yet, because their country is not known.
     pub unplaced: usize,
     pub factor: u64,
+    /// What `factor` is divided by.
+    pub factor_over: u64,
     pub bonus: u64,
     pub total: u64,
     /// The most minutes on the air for the entry's category.
@@ -2330,6 +2337,7 @@ impl Desk {
                 not_counted: score.not_counted,
                 unplaced: score.unplaced,
                 factor: score.factor,
+                factor_over: score.factor_over,
                 bonus: score.bonus,
                 total: score.total,
                 on_limit: setup.definition.as_ref().and_then(|d| {
@@ -2429,7 +2437,11 @@ impl Desk {
             .ok_or("set the station call in Settings first")?;
         let id = setup.id()?;
         let text = self.with_session(setup, |session| {
-            let qsos = session.qsos();
+            let written = setup.definition.as_ref().map_or_else(
+                || session.qsos().to_vec(),
+                |d| d.for_cabrillo(session.qsos()),
+            );
+            let qsos = written.as_slice();
             let left_out = session.not_counted();
             let given = |tag: &str| {
                 let typed = header.more.get(tag).map(|v| v.trim().to_string());
@@ -2458,7 +2470,11 @@ impl Desk {
             let operators = if typed.is_empty() { &logged } else { typed };
             write_cabrillo(&CabrilloLog {
                 callsign: profile.call.as_str(),
-                contest: &id,
+                contest: setup
+                    .definition
+                    .as_ref()
+                    .filter(|d| d.id.trim().eq_ignore_ascii_case(&id))
+                    .map_or(id.as_str(), |d| d.cabrillo_name()),
                 category_operator: header.category_operator.trim(),
                 category_band: header.category_band.trim(),
                 category_power: header.category_power.trim(),
@@ -3248,7 +3264,7 @@ impl Desk {
                 *exchange = exchange.take().map(|text| text.to_uppercase());
             }
             if let Some(definition) = &setup.definition {
-                fill_exchange_fields(&mut qso, &definition.parts);
+                fill_exchange_fields(&mut qso, definition);
             }
         } else {
             // In a contest only what was sent counts.
@@ -6270,6 +6286,7 @@ mod tests {
             category: None,
             transmitters: None,
             overlay: None,
+            station: None,
             transmitter: None,
             until: None,
             claims: Claims::default(),
@@ -6341,6 +6358,7 @@ mod tests {
             category: None,
             transmitters: None,
             overlay: None,
+            station: None,
             transmitter: None,
             until: Some("2026-12-18T21:00".into()),
             claims: Claims {
@@ -6433,6 +6451,7 @@ mod tests {
             category: None,
             transmitters: None,
             overlay: None,
+            station: None,
             transmitter: None,
             until: None,
             claims: Claims::default(),
@@ -6482,6 +6501,7 @@ mod tests {
             category: None,
             transmitters: None,
             overlay: None,
+            station: None,
             transmitter: None,
             until: None,
             claims: Claims::default(),
@@ -6649,6 +6669,7 @@ mod tests {
             category: Some("MULTI-OP".into()),
             transmitters: Some("TWO".into()),
             overlay: None,
+            station: None,
             transmitter: Some(0),
             until: None,
             claims: Claims::default(),
@@ -7231,6 +7252,7 @@ mod tests {
             category: None,
             transmitters: None,
             overlay: None,
+            station: None,
             transmitter: None,
             until: None,
             claims: Claims::default(),

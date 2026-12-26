@@ -39,13 +39,42 @@
   "modes": [
     "CW"
   ],
-  "offMinutes": 60,
+  "offMinutes": 61,
   "dates": [
     {
       "month": 11,
       "saturday": "last-full",
       "start": "0000",
       "hours": 48
+    }
+  ],
+  "bandChanges": [
+    {
+      "categories": [
+        "MULTI-OP"
+      ],
+      "transmitters": [
+        "ONE"
+      ],
+      "minutesOnBand": 10
+    },
+    {
+      "categories": [
+        "MULTI-OP"
+      ],
+      "transmitters": [
+        "TWO"
+      ],
+      "perHour": 8
+    }
+  ],
+  "onTime": [
+    {
+      "categories": [],
+      "overlays": [
+        "CLASSIC"
+      ],
+      "hours": 24
     }
   ]
 }

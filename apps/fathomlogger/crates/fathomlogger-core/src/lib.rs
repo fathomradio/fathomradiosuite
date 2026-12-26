@@ -16,6 +16,7 @@ mod callaids;
 mod callsign;
 mod chances;
 mod chaser;
+mod condition;
 mod confirm;
 mod contest;
 mod counted;
@@ -72,7 +73,7 @@ pub use entry::{
     build_qso, check_entry, EntryCheck, EntryLine, EntryProblem, DEFAULT_DUPE_MINUTES,
 };
 pub use error::{DomainError, StoreError};
-pub use exchange::{read_exchange, ExchangePart, PartKind, SECTIONS};
+pub use exchange::{read_exchange, read_listed, ExchangePart, PartKind, SECTIONS};
 pub use field::{
     FieldBundle, FieldChoice, FieldConflict, FieldContact, FieldDifference, FieldHolding,
     FieldPass, FieldReview, FieldStanding, FieldTaken,

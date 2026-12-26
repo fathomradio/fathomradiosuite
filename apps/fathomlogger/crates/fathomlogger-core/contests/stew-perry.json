@@ -1,0 +1,73 @@
+{
+  "id": "STEW-PERRY",
+  "name": "Stew Perry Topband Distance Challenge",
+  "rules": "Boring Amateur Radio Club rules for 2026",
+  "exchange": [
+    "grid square"
+  ],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 500,
+        "base": 1
+      }
+    }
+  ],
+  "dupe": "contest",
+  "bands": [
+    "160M"
+  ],
+  "modes": [
+    "CW"
+  ],
+  "offMinutes": 31,
+  "onTime": [
+    {
+      "categories": [],
+      "hours": 14
+    }
+  ],
+  "power": [
+    {
+      "name": "More than 100 watts",
+      "value": 1
+    },
+    {
+      "name": "More than 5 and up to 100 watts",
+      "value": 3,
+      "over": 2
+    },
+    {
+      "name": "5 watts or less",
+      "value": 3
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-03-14",
+      "start": "1500",
+      "hours": 24
+    },
+    {
+      "date": "2026-06-20",
+      "start": "1500",
+      "hours": 24
+    },
+    {
+      "date": "2026-10-17",
+      "start": "1500",
+      "hours": 24
+    },
+    {
+      "date": "2026-12-26",
+      "start": "1500",
+      "hours": 24
+    }
+  ]
+}

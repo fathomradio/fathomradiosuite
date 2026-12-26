@@ -1,0 +1,112 @@
+{
+  "id": "ARRL-RR-SSB",
+  "name": "ARRL Rookie Roundup, Phone",
+  "rules": "ARRL rules, rookies of 2027",
+  "exchange": [
+    "name",
+    "check",
+    "state, province, Mexican call area or DX"
+  ],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "check"
+    },
+    {
+      "kind": "list",
+      "list": [
+        "states",
+        "dc",
+        "provinces",
+        "xe",
+        "dx"
+      ],
+      "name": "state, province, Mexican call area or DX"
+    }
+  ],
+  "lists": {
+    "rookie": [
+      "27",
+      "26",
+      "25",
+      "24"
+    ],
+    "xe": [
+      "XE1",
+      "XE2",
+      "XE3",
+      "XF1",
+      "XF4"
+    ],
+    "dx": [
+      "DX"
+    ]
+  },
+  "report": false,
+  "scoring": [
+    {
+      "when": {
+        "sent": [
+          "rookie"
+        ],
+        "received": [
+          "rookie"
+        ]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "counts": [
+    {
+      "sent": [
+        "rookie"
+      ]
+    },
+    {
+      "received": [
+        "rookie"
+      ]
+    }
+  ],
+  "countsNote": "a contact needs a rookie on one side",
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": [
+        "states",
+        "dc",
+        "provinces",
+        "xe",
+        "dx"
+      ],
+      "name": "place"
+    }
+  ],
+  "dupe": "band",
+  "bands": [
+    "80M",
+    "40M",
+    "20M",
+    "15M",
+    "10M"
+  ],
+  "modes": [
+    "PH"
+  ],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 4,
+      "saturday": "3",
+      "start": "1800",
+      "hours": 6,
+      "days": 1
+    }
+  ]
+}

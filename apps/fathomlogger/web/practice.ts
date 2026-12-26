@@ -4,7 +4,7 @@
 //
 // The band only says what is to be heard. practice-sound.ts plays it.
 
-import type { ContestSetup } from "./api.ts"
+import type { ContestSetup, ExchangePart } from "./api.ts"
 import type { EntryFields } from "./entry.ts"
 
 const MORSE: Record<string, string> = {
@@ -66,38 +66,47 @@ type Dice = () => number
 const pick = <T,>(dice: Dice, list: readonly T[]): T => list[Math.min(list.length - 1, Math.floor(dice() * list.length))]!
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-/** For each US call district: a CQ zone, some sections and some states. */
-const DISTRICTS: Record<string, { zone: number; sections: string[]; states: string[] }> = {
-  1: { zone: 5, sections: ["CT", "EMA", "ME", "NH"], states: ["CT", "MA", "ME", "NH"] },
-  2: { zone: 5, sections: ["NLI", "NNJ", "WNY", "ENY"], states: ["NY", "NJ"] },
-  3: { zone: 5, sections: ["EPA", "WPA", "MDC"], states: ["PA", "MD", "DE"] },
-  4: { zone: 5, sections: ["GA", "NC", "VA", "TN"], states: ["GA", "NC", "VA", "TN"] },
-  5: { zone: 4, sections: ["NTX", "STX", "LA", "OK"], states: ["TX", "LA", "OK"] },
-  6: { zone: 3, sections: ["LAX", "SV", "SDG", "SCV"], states: ["CA"] },
-  7: { zone: 3, sections: ["WWA", "AZ", "OR", "UT"], states: ["WA", "AZ", "OR", "UT"] },
-  8: { zone: 4, sections: ["OH", "MI", "WV"], states: ["OH", "MI", "WV"] },
-  9: { zone: 4, sections: ["IL", "IN", "WI"], states: ["IL", "IN", "WI"] },
-  0: { zone: 4, sections: ["CO", "IA", "MN", "MO"], states: ["CO", "IA", "MN", "MO"] },
+/** For each US call district: the zones, a grid square, some sections and some states. */
+const DISTRICTS: Record<string, { zone: number; itu: number; grid: string; sections: string[]; states: string[] }> = {
+  1: { zone: 5, itu: 8, grid: "FN42", sections: ["CT", "EMA", "ME", "NH"], states: ["CT", "MA", "ME", "NH"] },
+  2: { zone: 5, itu: 8, grid: "FN20", sections: ["NLI", "NNJ", "WNY", "ENY"], states: ["NY", "NJ"] },
+  3: { zone: 5, itu: 8, grid: "FN10", sections: ["EPA", "WPA", "MDC"], states: ["PA", "MD", "DE"] },
+  4: { zone: 5, itu: 8, grid: "EM84", sections: ["GA", "NC", "VA", "TN"], states: ["GA", "NC", "VA", "TN"] },
+  5: { zone: 4, itu: 7, grid: "EM12", sections: ["NTX", "STX", "LA", "OK"], states: ["TX", "LA", "OK"] },
+  6: { zone: 3, itu: 6, grid: "DM04", sections: ["LAX", "SV", "SDG", "SCV"], states: ["CA"] },
+  7: { zone: 3, itu: 6, grid: "CN87", sections: ["WWA", "AZ", "OR", "UT"], states: ["WA", "AZ", "OR", "UT"] },
+  8: { zone: 4, itu: 7, grid: "EN81", sections: ["OH", "MI", "WV"], states: ["OH", "MI", "WV"] },
+  9: { zone: 4, itu: 7, grid: "EN52", sections: ["IL", "IN", "WI"], states: ["IL", "IN", "WI"] },
+  0: { zone: 4, itu: 7, grid: "EN34", sections: ["CO", "IA", "MN", "MO"], states: ["CO", "IA", "MN", "MO"] },
 }
-const ABROAD: { prefix: string; zone: number }[] = [
-  { prefix: "DL", zone: 14 }, { prefix: "G", zone: 14 }, { prefix: "F", zone: 14 }, { prefix: "EA", zone: 14 }, { prefix: "I", zone: 15 }, { prefix: "OH", zone: 15 },
-  { prefix: "JA", zone: 25 }, { prefix: "PY", zone: 11 }, { prefix: "ZL", zone: 32 }, { prefix: "VK", zone: 30 }, { prefix: "ZS", zone: 38 },
+const ABROAD: { prefix: string; zone: number; itu: number; grid: string }[] = [
+  { prefix: "DL", zone: 14, itu: 28, grid: "JO62" },
+  { prefix: "G", zone: 14, itu: 27, grid: "IO91" },
+  { prefix: "F", zone: 14, itu: 27, grid: "JN18" },
+  { prefix: "EA", zone: 14, itu: 37, grid: "IN80" },
+  { prefix: "I", zone: 15, itu: 28, grid: "JN61" },
+  { prefix: "OH", zone: 15, itu: 18, grid: "KP20" },
+  { prefix: "JA", zone: 25, itu: 45, grid: "PM95" },
+  { prefix: "PY", zone: 11, itu: 15, grid: "GG66" },
+  { prefix: "ZL", zone: 32, itu: 60, grid: "RE78" },
+  { prefix: "VK", zone: 30, itu: 59, grid: "QF56" },
+  { prefix: "ZS", zone: 38, itu: 57, grid: "KG33" },
 ]
 const NAMES = ["ALEX", "ANN", "AVERY", "BOB", "CHRIS", "DAVE", "ED", "JIM", "JO", "KIM", "LEE", "MIKE", "PAT", "ROBIN", "SAM", "TOM"]
 
-type Home = { call: string; zone: number; section: string; place: string }
+type Home = { call: string; zone: number; itu: number; grid: string; section: string; place: string }
 
 /** A made-up station, most often from the United States. */
 export function madeUp(dice: Dice): Home {
   const suffix = (long: number) => Array.from({ length: long }, () => pick(dice, [...LETTERS])).join("")
   if (dice() < 0.3) {
-    const { prefix, zone } = pick(dice, ABROAD)
-    return { call: `${prefix}${Math.floor(dice() * 10)}${suffix(dice() < 0.3 ? 2 : 3)}`, zone, section: "DX", place: "DX" }
+    const { prefix, zone, itu, grid } = pick(dice, ABROAD)
+    return { call: `${prefix}${Math.floor(dice() * 10)}${suffix(dice() < 0.3 ? 2 : 3)}`, zone, itu, grid, section: "DX", place: "DX" }
   }
   const digit = String(Math.floor(dice() * 10))
-  const { zone, sections, states } = DISTRICTS[digit]!
+  const { zone, itu, grid, sections, states } = DISTRICTS[digit]!
   const prefix = pick(dice, ["K", "N", "W"]) + (dice() < 0.4 ? pick(dice, [..."ABCDEFG"]) : "")
-  return { call: `${prefix}${digit}${suffix(prefix.length === 2 ? 2 : pick(dice, [2, 3]))}`, zone, section: pick(dice, sections), place: pick(dice, states) }
+  return { call: `${prefix}${digit}${suffix(prefix.length === 2 ? 2 : pick(dice, [2, 3]))}`, zone, itu, grid, section: pick(dice, sections), place: pick(dice, states) }
 }
 
 /** What a station from there sends in this contest, without the report. */
@@ -105,19 +114,32 @@ export function exchangeOf(home: Home, contest: ContestSetup | null, dice: Dice)
   const parts = contest?.definition?.parts ?? []
   const number = () => String(1 + Math.floor(dice() ** 2 * 1500)).padStart(3, "0")
   if (!parts.length) return number()
-  return parts.map((part) => {
+  const abroad = home.place === "DX"
+  const words = (part: ExchangePart): string => {
+    const taken = (part.also ?? []).includes("DX")
     switch (part.kind) {
       case "class": return `${1 + Math.floor(dice() ** 2 * 8)}${pick(dice, [...(part.letters || "A")])}`
-      case "section": return home.section === "DX" && !part.also.includes("DX") ? pick(dice, DISTRICTS[1]!.sections) : home.section
+      case "section": return !abroad || taken ? home.section : part.optional ? "" : pick(dice, DISTRICTS[1]!.sections)
       case "zone": return String(home.zone).padStart(2, "0")
+      case "itu": return String(home.itu)
+      case "grid": return home.grid
+      case "power": return pick(dice, ["100", "KW", "5"])
       case "serial": return number()
       case "precedence": return pick(dice, [...(part.letters || "A")])
       case "check": return String(Math.floor(dice() * 100)).padStart(2, "0")
       case "name": return pick(dice, NAMES)
       case "location": return home.place
       case "word": return pick(dice, NAMES)
+      case "list": {
+        if (!abroad && part.list?.some((name) => name.startsWith("states"))) return home.place
+        if (abroad && part.optional) return ""
+        if (abroad && part.or?.length) return words(part.or[0]!)
+        const own = (part.list ?? []).flatMap((name) => contest?.definition?.lists?.[name] ?? []).map((word) => word.split("=")[0]!)
+        return abroad && own.includes("DX") ? "DX" : own.length ? pick(dice, own) : home.place
+      }
     }
-  }).join(" ")
+  }
+  return parts.map(words).filter(Boolean).join(" ")
 }
 
 /** The same exchange however its numbers are written: `5` is `005`, and `T` and `N` in a number are 0 and 9. */
@@ -151,6 +173,8 @@ export type Told = (id: string, phase: "sending" | "sent" | "stopped", note?: st
 
 /** Whether a contest counts Morse, so that it can be practised here. */
 export function countsMorse(definition: ContestSetup["definition"]): boolean {
+  const only = definition?.onlyModes ?? []
+  if (only.length) return only.includes("CW")
   const modes = definition?.modes ?? []
   return !modes.length || modes.includes("CW")
 }

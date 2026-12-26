@@ -6,6 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::condition::Lists;
 use crate::was::US_STATES;
 
 /// The ARRL and RAC sections.
@@ -50,6 +51,15 @@ pub enum PartKind {
     Name,
     /// A state, a province, `DX` or a country prefix.
     Location,
+    /// A word of the part's `list`.
+    List,
+    /// A Maidenhead locator of at least four characters.
+    Grid,
+    /// An ITU zone, 1 to 90.
+    Itu,
+    /// Transmit power as a number or an abbreviation, such as `100`, `KW` or
+    /// `1K`.
+    Power,
     /// One word of anything.
     Word,
 }
@@ -66,12 +76,54 @@ pub struct ExchangePart {
     /// Values taken besides the list, such as `DX` for a section.
     #[serde(default)]
     pub also: Vec<String>,
+    /// The lists a `list` part takes its words from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub list: Vec<String>,
+    /// What to call the part, such as `county`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Other forms the part may take, such as a serial number from a station
+    /// that has no state.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub or: Vec<ExchangePart>,
+    /// A station may leave the part out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub optional: bool,
+    /// What a Cabrillo file has where an optional part was left out, such as
+    /// `DX`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blank: Option<String>,
 }
 
+/// A word read, and which kind of part it is.
+type Read = (PartKind, String);
+
 impl ExchangePart {
+    /// The part and its other forms.
+    pub fn forms(&self) -> Vec<&ExchangePart> {
+        let mut all = vec![self];
+        all.extend(self.or.iter().flat_map(ExchangePart::forms));
+        all
+    }
+
+    /// Reads `word` as one of the part's forms.
+    fn read(&self, lists: &Lists, word: &str, prefix: Option<&str>) -> Result<Read, String> {
+        let forms = self.forms();
+        for form in &forms {
+            if form.problem(lists, word, prefix).is_none() {
+                return Ok((form.kind, word.to_string()));
+            }
+        }
+        if forms.len() == 1 {
+            Err(self.problem(lists, word, prefix).unwrap_or_default())
+        } else {
+            Err(format!("{word} is not a {}", self.name()))
+        }
+    }
+
     /// Why `word` is not this part, or `None` when it is. `prefix` is the
     /// country prefix of the station, when known.
-    fn problem(&self, word: &str, prefix: Option<&str>) -> Option<String> {
+    fn problem(&self, lists: &Lists, word: &str, prefix: Option<&str>) -> Option<String> {
         if self
             .also
             .iter()
@@ -128,12 +180,29 @@ impl ExchangePart {
                 (!(word == "DX" || country || is_state_or_province(word)))
                     .then(|| format!("{word} is not a state, a province or DX"))
             }
+            PartKind::List => lists
+                .place(&self.list, word)
+                .is_none()
+                .then(|| format!("{word} is not a {}", self.name())),
+            PartKind::Grid => crate::grid::Grid::parse(word)
+                .is_err()
+                .then(|| format!("{word} is not a grid square such as FN31")),
+            PartKind::Itu => (!(digits && word.parse::<u8>().is_ok_and(|z| (1..=90).contains(&z))))
+                .then(|| format!("{word} is not an ITU zone from 1 to 90")),
+            PartKind::Power => {
+                let number = word.trim_end_matches('W').trim_end_matches('K');
+                let listed = number.chars().all(|c| c.is_ascii_digit()) && word != "W";
+                (!listed).then(|| format!("{word} is not a power such as 100 or KW"))
+            }
             PartKind::Word => None,
         }
     }
 
-    fn name(&self) -> &'static str {
-        match self.kind {
+    fn name(&self) -> String {
+        if let Some(name) = &self.name {
+            return name.clone();
+        }
+        let own = match self.kind {
             PartKind::Class => "class",
             PartKind::Section => "section",
             PartKind::Zone => "zone",
@@ -142,8 +211,17 @@ impl ExchangePart {
             PartKind::Check => "check",
             PartKind::Name => "name",
             PartKind::Location => "state, province or DX",
+            PartKind::List => "place on the list",
+            PartKind::Grid => "grid square",
+            PartKind::Itu => "ITU zone",
+            PartKind::Power => "power",
             PartKind::Word => "exchange",
-        }
+        };
+        let others = self.or.iter().map(ExchangePart::name);
+        std::iter::once(own.to_string())
+            .chain(others)
+            .collect::<Vec<_>>()
+            .join(" or ")
     }
 }
 
@@ -151,7 +229,8 @@ fn last_len(word: &str) -> usize {
     word.chars().next_back().map_or(0, char::len_utf8)
 }
 
-/// Read a received exchange into its parts, upper case and in order.
+/// Read a received exchange into its parts, upper case and in order. Only the
+/// lists every definition has are known.
 ///
 /// # Errors
 ///
@@ -160,24 +239,98 @@ pub fn read_exchange(
     parts: &[ExchangePart],
     typed: &str,
     prefix: Option<&str>,
-) -> Result<Vec<(PartKind, String)>, String> {
+) -> Result<Vec<Read>, String> {
+    read_listed(parts, &Lists::default(), typed, prefix)
+}
+
+/// As [`read_exchange`], with the lists of a contest's definition.
+///
+/// # Errors
+///
+/// What is missing or wrong, worded for the operator.
+pub fn read_listed(
+    parts: &[ExchangePart],
+    lists: &Lists,
+    typed: &str,
+    prefix: Option<&str>,
+) -> Result<Vec<Read>, String> {
     let words: Vec<String> = typed
         .split_whitespace()
         .map(str::to_ascii_uppercase)
         .collect();
+    // Each way of leaving out as many optional parts as there are words too
+    // few, the last ones first. The first that reads is the exchange.
+    let spare = parts.iter().filter(|p| p.optional).count();
+    let short = parts.len().saturating_sub(words.len());
+    if short > 0 && short <= spare {
+        let mut why = None;
+        for kept in without(parts, short) {
+            match read_all(&kept, lists, &words, prefix) {
+                Ok(read) => return Ok(read),
+                Err(reason) => why = why.or(Some(reason)),
+            }
+        }
+        return Err(why.unwrap_or_default());
+    }
+    let needed = if short > 0 {
+        parts.iter().filter(|p| !p.optional).cloned().collect()
+    } else {
+        parts.to_vec()
+    };
+    read_all(&needed, lists, &words, prefix)
+}
+
+/// An exchange with the word a Cabrillo file wants for each optional part
+/// left out. Any other exchange stays as it is.
+pub fn fill_blanks(parts: &[ExchangePart], lists: &Lists, exchange: &str) -> String {
+    let mut words = exchange.split_whitespace().peekable();
+    let mut filled = Vec::new();
+    for part in parts {
+        let next = words.peek().map(|w| w.to_ascii_uppercase());
+        let there = next.is_some_and(|w| part.read(lists, &w, None).is_ok());
+        match &part.blank {
+            Some(blank) if part.optional && !there => filled.push(blank.as_str()),
+            _ => filled.extend(words.next()),
+        }
+    }
+    filled.extend(words);
+    filled.join(" ")
+}
+
+/// `parts` without `count` of the optional ones, in each way there is.
+fn without(parts: &[ExchangePart], count: usize) -> Vec<Vec<ExchangePart>> {
+    if count == 0 {
+        return vec![parts.to_vec()];
+    }
+    let mut ways = Vec::new();
+    for at in (0..parts.len()).rev().filter(|&at| parts[at].optional) {
+        for mut way in without(&parts[..at], count - 1) {
+            way.extend_from_slice(&parts[at + 1..]);
+            ways.push(way);
+        }
+    }
+    ways
+}
+
+fn read_all(
+    parts: &[ExchangePart],
+    lists: &Lists,
+    words: &[String],
+    prefix: Option<&str>,
+) -> Result<Vec<Read>, String> {
     if words.len() < parts.len() {
         // Name the first part that is not there: `CT` alone lacks the class.
         let mut words = words.iter().map(String::as_str).peekable();
         let missing = parts
             .iter()
             .find(|part| match words.peek() {
-                Some(word) if part.problem(word, prefix).is_none() => {
+                Some(word) if part.read(lists, word, prefix).is_ok() => {
                     words.next();
                     false
                 }
                 _ => true,
             })
-            .map_or("exchange", ExchangePart::name);
+            .map_or("exchange".to_string(), ExchangePart::name);
         return Err(match words.next() {
             Some(word) => format!("the {missing} is missing before {word}"),
             None => format!("the {missing} is missing"),
@@ -193,10 +346,7 @@ pub fn read_exchange(
     parts
         .iter()
         .zip(words)
-        .map(|(part, word)| match part.problem(&word, prefix) {
-            Some(problem) => Err(problem),
-            None => Ok((part.kind, word)),
-        })
+        .map(|(part, word)| part.read(lists, word, prefix))
         .collect()
 }
 
@@ -209,6 +359,11 @@ mod tests {
             kind,
             letters: letters.into(),
             also: also.iter().map(|s| s.to_string()).collect(),
+            list: Vec::new(),
+            name: None,
+            or: Vec::new(),
+            optional: false,
+            blank: None,
         }
     }
 
@@ -298,5 +453,67 @@ mod tests {
             read_exchange(&party, "AVERY", None).unwrap_err(),
             "the state, province or DX is missing"
         );
+    }
+
+    #[test]
+    fn a_part_may_take_other_forms_or_be_left_out() {
+        let parts: Vec<ExchangePart> = serde_json::from_str(
+            r#"[{"kind":"zone"},
+                {"kind":"list","list":["states48","dc","area"],"name":"state or area","optional":true}]"#,
+        )
+        .unwrap();
+        let lists = Lists::new(&[("area".to_string(), vec!["LB".to_string()])].into());
+        let read = |text: &str| read_listed(&parts, &lists, text, None);
+        assert_eq!(read("05").unwrap(), [(PartKind::Zone, "05".into())]);
+        let mut parts = parts.clone();
+        parts[1].blank = Some("DX".into());
+        assert_eq!(fill_blanks(&parts, &lists, "13"), "13 DX");
+        assert_eq!(fill_blanks(&parts, &lists, "5 MA"), "5 MA");
+        parts[1].also = vec!["DX".into()];
+        assert_eq!(fill_blanks(&parts, &lists, "13 DX"), "13 DX");
+        assert_eq!(read("2 lb").unwrap()[1], (PartKind::List, "LB".into()));
+        assert_eq!(read("31 HI").unwrap_err(), "HI is not a state or area");
+        assert_eq!(read("MA").unwrap_err(), "MA is not a CQ zone from 1 to 40");
+        assert_eq!(read("").unwrap_err(), "the zone is missing");
+        assert!(read("5 MA MA").unwrap_err().starts_with("too much"));
+
+        let either: Vec<ExchangePart> = serde_json::from_str(
+            r#"[{"kind":"list","list":["states","provinces"],"name":"state, province or number",
+                 "or":[{"kind":"serial"}]}]"#,
+        )
+        .unwrap();
+        let read = |text: &str| read_exchange(&either, text, None);
+        assert_eq!(read("ma").unwrap()[0].0, PartKind::List);
+        assert_eq!(read("014").unwrap()[0].0, PartKind::Serial);
+        assert_eq!(
+            read("ZZ").unwrap_err(),
+            "ZZ is not a state, province or number"
+        );
+        assert_eq!(
+            read("").unwrap_err(),
+            "the state, province or number is missing"
+        );
+    }
+
+    #[test]
+    fn squares_and_itu_zones() {
+        let parts: Vec<ExchangePart> =
+            serde_json::from_str(r#"[{"kind":"grid"},{"kind":"itu"}]"#).unwrap();
+        assert!(read_exchange(&parts, "FN31pr 8", None).is_ok());
+        assert!(read_exchange(&parts, "FN3 8", None).is_err());
+        assert!(read_exchange(&parts, "FN31 91", None).is_err());
+        let power: Vec<ExchangePart> = serde_json::from_str(r#"[{"kind":"power"}]"#).unwrap();
+        for (word, good) in [
+            ("100", true),
+            ("5W", true),
+            ("KW", true),
+            ("1K", true),
+            ("k", true),
+            ("W", false),
+            ("MA", false),
+            ("1KX", false),
+        ] {
+            assert_eq!(read_exchange(&power, word, None).is_ok(), good, "{word}");
+        }
     }
 }

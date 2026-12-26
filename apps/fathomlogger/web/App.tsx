@@ -3866,14 +3866,14 @@ const today = () => new Date().toISOString().slice(0, 10)
 
 const CABRILLO_KEY = "fathomlogger.cabrillo"
 const CATEGORY_OPERATORS = ["SINGLE-OP", "MULTI-OP", "CHECKLOG"]
-const CATEGORY_BANDS = ["ALL", "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "432"]
+const CATEGORY_BANDS = ["ALL", "160M", "80M", "40M", "20M", "15M", "10M", "6M", "4M", "2M", "222", "432", "902", "1.2G", "2.3G", "3.4G", "5.7G", "10G", "24G", "47G", "75G", "122G", "134G", "241G", "VHF-3-BAND", "VHF-FM-ONLY"]
 const CATEGORY_POWERS = ["HIGH", "LOW", "QRP"]
 
 /** Header lines with a fixed list of values. A sponsor names those it takes. */
 const CABRILLO_PICKS: readonly (readonly [string, string, readonly string[]])[] = [
   ["CATEGORY-ASSISTED", "Assisted", ["NON-ASSISTED", "ASSISTED"]],
   ["CATEGORY-TRANSMITTER", "Transmitters", ["ONE", "TWO", "LIMITED", "UNLIMITED", "SWL"]],
-  ["CATEGORY-STATION", "Station", ["FIXED", "MOBILE", "PORTABLE", "ROVER", "EXPEDITION", "HQ", "SCHOOL"]],
+  ["CATEGORY-STATION", "Station", ["FIXED", "MOBILE", "PORTABLE", "ROVER", "ROVER-LIMITED", "ROVER-UNLIMITED", "DISTRIBUTED", "EXPEDITION", "HQ", "SCHOOL", "EXPLORER"]],
   ["CATEGORY-OVERLAY", "Overlay", ["CLASSIC", "ROOKIE", "TB-WIRES", "YOUTH"]],
 ]
 const CABRILLO_TEXTS: readonly (readonly [string, string])[] = [
@@ -3904,7 +3904,7 @@ function ClaimFields({ definition, claims, onClaims }: { definition: ContestDefi
           Power, the highest used for any contact
           <select name="contest-power" className={cn(FIELD, "font-sans")} value={claims.power ?? ""} onChange={(e) => onClaims({ ...claims, power: e.target.value || null })}>
             <option value="">Not claimed (× 1)</option>
-            {definition.power.map((p) => <option key={p.name} value={p.name}>{p.name} (× {p.value})</option>)}
+            {definition.power.map((p) => <option key={p.name} value={p.name}>{p.name} (× {p.value / (p.over ?? 1)})</option>)}
           </select>
         </label>
       )}
@@ -4015,6 +4015,7 @@ function ContestPanel({
     // The number of transmitters picks limits and how serial numbers count.
     if (tag === "CATEGORY-TRANSMITTER" && contest) onRun({ ...contest, transmitters: value || null })
     if (tag === "CATEGORY-OVERLAY" && contest) onRun({ ...contest, overlay: value || null })
+    if (tag === "CATEGORY-STATION" && contest) onRun({ ...contest, station: value || null })
   }
   const limits = form.definition && bandLimitNote(form.definition, header.categoryOperator, header.more?.["CATEGORY-TRANSMITTER"])
   const pick = (name: Exclude<keyof CabrilloHeader, "more">, text: string, options: string[]) => (
@@ -4039,7 +4040,7 @@ function ContestPanel({
   /** What the form says, or what is wrong with it. */
   const filled = (): ContestSetup | string => {
     const setup = setupFrom(form)
-    return typeof setup === "string" ? setup : { ...setup, category: header.categoryOperator, transmitters: header.more?.["CATEGORY-TRANSMITTER"] || null, overlay: header.more?.["CATEGORY-OVERLAY"] || null, transmitter: contest?.transmitter ?? null }
+    return typeof setup === "string" ? setup : { ...setup, category: header.categoryOperator, transmitters: header.more?.["CATEGORY-TRANSMITTER"] || null, overlay: header.more?.["CATEGORY-OVERLAY"] || null, station: header.more?.["CATEGORY-STATION"] || null, transmitter: contest?.transmitter ?? null }
   }
   return (
     <div className="flex flex-col gap-4 text-sm">
@@ -4058,15 +4059,15 @@ function ContestPanel({
           <select
             name="contest-builtin"
             className={cn(FIELD, "font-sans")}
-            value={builtins.some((d) => d.id === form.definition?.id) ? form.definition!.id : ""}
+            value={builtins.find((d) => d.id === form.definition?.id && d.name === form.definition.name)?.name ?? ""}
             onChange={(e) => {
-              const d = builtins.find((b) => b.id === e.target.value)
+              const d = builtins.find((b) => b.name === e.target.value)
               if (d) take(d)
               else setForm({ ...form, definition: null, until: "" })
             }}
           >
             <option value="">Another contest, set up below</option>
-            {builtins.map((d) => <option key={d.id} value={d.id}>{d.name ?? d.id}</option>)}
+            {[...builtins].sort((a, b) => (a.name ?? a.id).localeCompare(b.name ?? b.id)).map((d) => <option key={d.name} value={d.name ?? ""}>{d.name}</option>)}
           </select>
         </label>
         <label className={label}>

@@ -1,0 +1,55 @@
+{
+  "id": "CQ-VHF",
+  "name": "CQ World Wide VHF Contest, digital",
+  "rules": "CQ WW VHF rules for 2026",
+  "exchange": [
+    "grid square"
+  ],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "cabrillo": "CQ-VHF-DIGI",
+  "report": false,
+  "scoring": [
+    {
+      "when": {
+        "bands": [
+          "6M"
+        ]
+      },
+      "points": 1
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band",
+      "perPlace": true
+    }
+  ],
+  "dupe": "band",
+  "rover": true,
+  "theirPlace": [
+    "grid"
+  ],
+  "bands": [
+    "6M",
+    "2M"
+  ],
+  "modes": [
+    "DG"
+  ],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-07-18",
+      "start": "1400",
+      "hours": 24
+    }
+  ]
+}

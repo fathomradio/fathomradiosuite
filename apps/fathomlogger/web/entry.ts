@@ -3,6 +3,7 @@
 // shape what the operator typed.
 
 import { draftRef, type Activation } from "./activations.ts"
+import { bandOf } from "./bandmap.ts"
 
 export type EntryFields = {
   grid?: string
@@ -69,21 +70,27 @@ export function nextLine(previous: Pick<EntryFields, "freqHz" | "mode" | "myRef"
 }
 
 /**
- * A typed frequency in hertz. Accepts MHz (`14.025`) or kHz (`14025`),
- * told apart by size, as loggers usually do. `1296` is 23 cm, since no
- * amateur band lies at 1.24 to 1.3 MHz. Empty or unreadable is null.
+ * A typed frequency in hertz. Accepts MHz (`14.025`), kHz (`14025`) or, with
+ * a `G`, GHz (`10.368G`). MHz and kHz are told apart by size, as loggers
+ * usually do. `1296` is 23 cm and `10368` is 3 cm, since no amateur band lies
+ * at that many kHz. Empty or unreadable is null.
  */
 export function parseFrequency(text: string): number | null {
-  const value = Number(text.trim().replace(",", "."))
-  if (!text.trim() || !Number.isFinite(value) || value <= 0) return null
-  const hz = value < 1000 || (value >= 1240 && value <= 1300) ? value * 1_000_000 : value * 1000
-  return Math.round(hz)
+  const typed = text.trim().replace(",", ".")
+  const giga = /g$/i.test(typed)
+  const value = Number(giga ? typed.slice(0, -1) : typed)
+  if (!typed || !Number.isFinite(value) || value <= 0) return null
+  if (giga) return Math.round(value * 1_000_000_000)
+  const mega = value < 1000 || (!bandOf(value * 1000) && value >= 1240 && !!bandOf(value * 1_000_000))
+  return Math.round(value * (mega ? 1_000_000 : 1000))
 }
 
-/** Hertz as MHz for the frequency field: `14.025`, `7.0305`. */
+/** Hertz as MHz for the frequency field: `14.025`, `7.0305`. In GHz where MHz would read as kHz. */
 export function formatFrequency(hz: number | null): string {
   if (hz === null) return ""
-  return (hz / 1_000_000).toFixed(6).replace(/0+$/, "").replace(/\.$/, "")
+  const plain = (n: number, places: number) => n.toFixed(places).replace(/0+$/, "").replace(/\.$/, "")
+  const text = plain(hz / 1_000_000, 6)
+  return hz >= 1_000_000_000 && parseFrequency(text) !== hz ? `${plain(hz / 1_000_000_000, 9)}G` : text
 }
 
 /** Calls are typed in upper case; references too. */

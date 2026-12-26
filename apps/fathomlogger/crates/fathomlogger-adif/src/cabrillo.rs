@@ -41,7 +41,7 @@ impl LineShape {
     pub fn of(definition: &ContestDefinition) -> Self {
         Self {
             report: definition.report,
-            exchange: !definition.parts.is_empty(),
+            exchange: definition.parts.iter().any(|p| !p.optional),
             three_modes: definition.three_modes,
             transmitter: false,
         }
@@ -149,14 +149,8 @@ fn push(out: &mut String, key: &str, value: &str) {
 /// The `freq` field: kilohertz on HF, and the band's name above that.
 pub(crate) fn frequency(qso: &Qso) -> Option<String> {
     let band = qso.band.or_else(|| qso.freq_hz.and_then(Band::from_hz));
-    match band {
-        Some(Band::M6) => return Some("50".into()),
-        Some(Band::M2) => return Some("144".into()),
-        Some(Band::M1_25) => return Some("222".into()),
-        Some(Band::Cm70) => return Some("432".into()),
-        Some(Band::Cm33) => return Some("902".into()),
-        Some(Band::Cm23) => return Some("1.2G".into()),
-        _ => {}
+    if let Some(name) = band.and_then(Band::cabrillo_name) {
+        return Some(name.into());
     }
     qso.freq_hz
         .map(|hz| hz.saturating_add(500) / 1000)
@@ -330,5 +324,26 @@ mod tests {
             "contact 1 (K1ABD): missing the exchange received"
         );
         assert_eq!(category_mode(&qsos[2..]), "DIGI");
+    }
+
+    #[test]
+    fn a_contest_that_may_have_a_report_alone_leaves_a_dash() {
+        let definitions = fathomlogger_core::builtin_contests();
+        let shape = |id: &str| LineShape::of(definitions.iter().find(|d| d.id == id).unwrap());
+        let mut qso = Qso::new(
+            Callsign::parse("F5ABC").unwrap(),
+            UtcDate::parse_adif("20261204").unwrap(),
+            UtcTime::parse_adif("2210").unwrap(),
+        );
+        qso.freq_hz = Some(1_825_000);
+        qso.mode = Some(Mode::Cw);
+        qso.rst_sent = Some("599".into());
+        qso.rst_rcvd = Some("579".into());
+        qso.stx = Some("CT".into());
+        assert_eq!(
+            qso_line("N0CALL", &qso, shape("ARRL-160")).unwrap(),
+            "QSO: 1825 CW 2026-12-04 2210 N0CALL 599 CT F5ABC 579 -"
+        );
+        assert!(qso_line("N0CALL", &qso, shape("CQ-160-CW")).is_err());
     }
 }

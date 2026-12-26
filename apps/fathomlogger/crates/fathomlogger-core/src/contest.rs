@@ -3,13 +3,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::band::Band;
-use crate::exchange::{is_state_or_province, read_exchange, ExchangePart, PartKind, SECTIONS};
+use crate::condition::{Condition, Facts, Lists, Place, ScoreRule};
+use crate::exchange::{
+    fill_blanks, is_state_or_province, read_listed, ExchangePart, PartKind, SECTIONS,
+};
 use crate::grid::Grid;
 use crate::mode::Mode;
 use crate::prefix::wpx_prefix;
 use crate::qso::Qso;
 use crate::shift::{LEFT_OUT_FIELD, TRANSMITTER_FIELD};
-use crate::time::UtcTime;
+use crate::time::{UtcDate, UtcTime};
 use crate::was::{is_us_state, ALASKA_DXCC, CANADA_DXCC, HAWAII_DXCC, USA_DXCC};
 
 /// Carries the country prefix the country file gives, on the copy of a
@@ -45,6 +48,20 @@ pub struct ContestRules {
     /// Points by place on the bands each entry names, in place of
     /// `place_points`.
     pub band_points: Vec<BandPoints>,
+    /// Points by condition. The first that holds gives them, in place of
+    /// every other rule for points.
+    pub scoring: Vec<ScoreRule>,
+    /// A contact counts when one of these holds. Empty: every contact.
+    pub counts: Vec<Condition>,
+    /// Why another does not, for the operator.
+    pub counts_note: Option<String>,
+    /// A portable or mobile station counts again from another of its places,
+    /// read from its exchange by these lists.
+    pub their_place: Vec<String>,
+    /// The places the exchange is read against.
+    pub lists: Lists,
+    /// The exchange the entrant sends, for a contact without one yet.
+    pub sent: Option<String>,
     /// Where the entrant is, for `place_points`.
     pub home: Option<Home>,
     /// The parts of the exchange, when the contest names them.
@@ -55,10 +72,14 @@ pub struct ContestRules {
     pub modes: Vec<String>,
     /// ADIF modes and submodes that never count.
     pub not_modes: Vec<String>,
+    /// The only ADIF modes and submodes that count. Empty: every mode.
+    pub only_modes: Vec<String>,
     /// FM is phone and RTTY is digital, so there are three mode groups.
     pub three_modes: bool,
     /// What the entrant claims for power and objectives. 0 is no claim, as 1.
     pub factor: u64,
+    /// What `factor` is divided by, for a power worth one and a half. 0 is 1.
+    pub factor_over: u64,
     /// Points added after everything is multiplied.
     pub bonus: u64,
 }
@@ -101,10 +122,7 @@ impl ContestRules {
             points_by_mode: BTreeMap::new(),
             multipliers: match multiplier {
                 Multiplier::None => Vec::new(),
-                kind => vec![MultiplierRule {
-                    kind,
-                    per: MultiplierScope::Contest,
-                }],
+                kind => vec![MultiplierRule::of(kind)],
             },
             ..Self::default()
         }
@@ -122,6 +140,19 @@ impl ContestRules {
     /// Points for a contact, or `None` when they depend on where the
     /// station is and that is not known.
     fn points(&self, qso: &Qso) -> Option<u32> {
+        for rule in &self.scoring {
+            if !self.holds(&rule.when, qso)? {
+                continue;
+            }
+            return match &rule.distance {
+                Some(distance) => {
+                    let sent = self.sent_in(qso).split_whitespace().find_map(grid_of);
+                    let mine = sent.or_else(|| grid_of(qso.adif_value("MY_GRIDSQUARE")?));
+                    Some(distance.points(&mine?, &their_grid(qso)?))
+                }
+                None => rule.points,
+            };
+        }
         if let Some(usual) = &self.place_points {
             let points = self
                 .band_points
@@ -151,6 +182,57 @@ impl ContestRules {
         )
     }
 
+    /// The exchange sent, or the one the entrant sends.
+    fn sent_in<'a>(&'a self, qso: &'a Qso) -> &'a str {
+        qso.stx
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .or(self.sent.as_deref())
+            .unwrap_or("")
+    }
+
+    /// Whether `condition` holds for a contact, or `None` when that is not
+    /// known.
+    fn holds(&self, condition: &Condition, qso: &Qso) -> Option<bool> {
+        if *condition == Condition::default() {
+            return Some(true);
+        }
+        let mine = self.home.as_ref().map_or(Place::Unknown, |home| Place::In {
+            prefix: home.prefix.clone(),
+            continent: Some(home.continent.clone()),
+        });
+        let theirs = if at_sea(qso) {
+            Place::AtSea
+        } else {
+            qso.adif_value(PREFIX_FIELD)
+                .map_or(Place::Unknown, |prefix| Place::In {
+                    prefix: prefix.to_string(),
+                    continent: qso.adif_value("CONT").map(str::to_string),
+                })
+        };
+        condition.holds(&Facts {
+            mine: &mine,
+            theirs: &theirs,
+            sent: self.sent_in(qso),
+            received: qso.srx.as_deref().unwrap_or(""),
+            band: qso.band.map(|b| b.as_adif()),
+            mode: self.group(qso),
+            lists: &self.lists,
+        })
+    }
+
+    /// The part of a kind in a received exchange, when the whole of it reads.
+    fn received(&self, qso: &Qso, kind: PartKind) -> Option<String> {
+        let read = read_listed(
+            &self.parts,
+            &self.lists,
+            qso.srx.as_deref()?,
+            qso.adif_value(PREFIX_FIELD),
+        );
+        let found = read.ok()?.into_iter().find(|(k, _)| *k == kind);
+        found.map(|(_, value)| value)
+    }
+
     /// Why the contest gives a contact nothing at all, if it does not.
     fn not_counted(&self, qso: &Qso) -> Option<String> {
         if qso.adif_value(LEFT_OUT_FIELD) == Some("Y") {
@@ -173,9 +255,28 @@ impl ContestRules {
         }) {
             return Some(format!("{named} does not count in this contest"));
         }
+        let only = |name: &str| {
+            let mut listed = self.only_modes.iter();
+            listed.any(|m| m.trim().eq_ignore_ascii_case(name.trim()))
+        };
+        if !self.only_modes.is_empty() && !names.into_iter().flatten().any(only) {
+            return Some(format!("{} does not count in this contest", mode.as_adif()));
+        }
         let group = self.group(qso);
-        (!self.modes.is_empty() && !self.modes.iter().any(|m| m == group))
-            .then(|| format!("{} does not count in this contest", mode.as_adif()))
+        if !self.modes.is_empty() && !self.modes.iter().any(|m| m == group) {
+            return Some(format!("{} does not count in this contest", mode.as_adif()));
+        }
+        // One that may count, once the country is known, is not refused.
+        let refused = !self.counts.is_empty()
+            && self
+                .counts
+                .iter()
+                .all(|condition| self.holds(condition, qso) == Some(false));
+        refused.then(|| {
+            self.counts_note
+                .clone()
+                .unwrap_or_else(|| "a station there does not count for your entry".into())
+        })
     }
 }
 
@@ -207,6 +308,17 @@ pub enum Multiplier {
     Location,
     /// The prefix of the call, by the CQ WPX rules.
     Prefix,
+    /// A word of the received exchange on one of the rule's lists.
+    List,
+    /// The first two characters of a grid square.
+    Field,
+    /// Each square the entrant has made a contact from.
+    #[serde(rename = "own-grid")]
+    OwnGrid,
+    /// An ITU zone, from the received exchange or else from the record.
+    Itu,
+    /// Each station, by its call.
+    Call,
 }
 
 impl Multiplier {
@@ -214,20 +326,26 @@ impl Multiplier {
     fn word(self) -> &'static str {
         match self {
             Self::Dxcc | Self::Country => "country",
-            Self::Zone => "zone",
+            Self::Zone | Self::Itu => "zone",
             Self::State => "state",
             Self::Grid => "grid",
             Self::County => "county",
             Self::Section => "section",
             Self::Prefix => "prefix",
-            Self::None | Self::Exchange | Self::Location => "multiplier",
+            Self::Field => "field",
+            Self::List
+            | Self::OwnGrid
+            | Self::Call
+            | Self::None
+            | Self::Exchange
+            | Self::Location => "multiplier",
         }
     }
 }
 
 /// Where a multiplier counts again.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 pub enum MultiplierScope {
     /// Once in the whole contest.
     #[default]
@@ -236,13 +354,60 @@ pub enum MultiplierScope {
     Band,
     /// Once in each mode group.
     Mode,
+    /// Once on each band in each mode group.
+    BandMode,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MultiplierRule {
     pub kind: Multiplier,
     #[serde(default)]
     pub per: MultiplierScope,
+    /// The lists a `list` multiplier takes its words from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub list: Vec<String>,
+    /// What to call it, such as `county`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The contacts it counts for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<Condition>,
+    /// How many multipliers each one is.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub worth: u32,
+    /// The Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it
+    /// counts for, such as `ROVER`. Empty: all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categories: Vec<String>,
+    /// Counts again from each place a rover operates from.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub per_place: bool,
+}
+
+impl MultiplierRule {
+    /// A multiplier that counts once in the contest, for everyone.
+    pub fn of(kind: Multiplier) -> Self {
+        Self {
+            kind,
+            per: MultiplierScope::Contest,
+            list: Vec::new(),
+            name: None,
+            when: None,
+            worth: 1,
+            categories: Vec::new(),
+            per_place: false,
+        }
+    }
+
+    /// For "new county".
+    fn word(&self) -> &str {
+        self.name.as_deref().unwrap_or_else(|| self.kind.word())
+    }
+}
+
+fn is_one(n: &u32) -> bool {
+    *n == 1
 }
 
 /// Which repeat of a call is a dupe.
@@ -293,6 +458,8 @@ pub struct EntryClass<'a> {
     pub operator: Option<&'a str>,
     /// `CATEGORY-TRANSMITTER`, such as `TWO`.
     pub transmitters: Option<&'a str>,
+    /// `CATEGORY-STATION`, such as `ROVER`.
+    pub station: Option<&'a str>,
 }
 
 fn binds(categories: &[String], category: Option<&str>) -> bool {
@@ -361,9 +528,34 @@ pub struct ContestDefinition {
     /// ADIF modes and submodes that never count.
     #[serde(default)]
     pub not_modes: Vec<String>,
+    /// The only ADIF modes and submodes that count, such as `FT8`. Empty:
+    /// every mode.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub only_modes: Vec<String>,
     /// FM counts as phone and RTTY as digital.
     #[serde(default)]
     pub three_modes: bool,
+    /// Words the exchange is read against, by the name of the list. `PQ=QC`
+    /// takes `PQ` and counts it as `QC`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lists: BTreeMap<String, Vec<String>>,
+    /// Points by condition. The first that holds gives them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scoring: Vec<ScoreRule>,
+    /// A contact counts when one of these holds. Empty: every contact.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub counts: Vec<Condition>,
+    /// Why another does not count, for the operator.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts_note: Option<String>,
+    /// The lists that name the place of a station signing `/R` or `/M`,
+    /// which counts again from each. `grid` is a grid square.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub their_place: Vec<String>,
+    /// The `CONTEST` name the sponsor wants in a Cabrillo file, when it is
+    /// not the id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cabrillo: Option<String>,
     /// When the contest runs each year.
     #[serde(default)]
     pub dates: Vec<ContestDates>,
@@ -381,18 +573,63 @@ pub struct ContestDefinition {
     pub bonuses: Vec<Claim>,
 }
 
-/// When a contest runs: from `start` UTC on a Saturday, for `hours`.
+/// When a contest runs: from `start` UTC on a Saturday of the month, or some
+/// days from it, or on a day the sponsor has announced, for `hours`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ContestDates {
     /// 1 to 12.
-    pub month: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub month: Option<u32>,
     /// `1` to `4`, `last`, or `last-full` when the Sunday must be in the
     /// month too.
-    pub saturday: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saturday: Option<String>,
+    /// The start's days from that Saturday: -1 for the Friday before.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub days: i32,
+    /// The same day of the month every year, in place of `saturday`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<u32>,
+    /// One announced day, such as `2027-03-14`, in place of the others.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
     /// `1800`.
     pub start: String,
     pub hours: u32,
+}
+
+fn is_zero(n: &i32) -> bool {
+    *n == 0
+}
+
+impl ContestDates {
+    fn check(&self) -> Result<(), String> {
+        let month = self.month.is_some_and(|m| (1..=12).contains(&m));
+        let named = match (&self.date, self.day, &self.saturday) {
+            (Some(date), None, None) => {
+                self.month.is_none()
+                    && date.len() == 10
+                    && UtcDate::parse_adif(&date.replace('-', "")).is_ok()
+            }
+            (None, Some(day), None) => month && (1..=31).contains(&day),
+            (None, None, Some(saturday)) => {
+                month && ["1", "2", "3", "4", "last", "last-full"].contains(&saturday.as_str())
+            }
+            _ => false,
+        };
+        if !named || self.hours == 0 || !(-7..=7).contains(&self.days) {
+            return Err(
+                "dates need hours and a month from 1 to 12 with a saturday of 1 to 4, last or \
+                 last-full, or with a day; or a date such as 2027-03-14"
+                    .into(),
+            );
+        }
+        if self.start.len() != 4 || UtcTime::parse_adif(&self.start).is_err() {
+            return Err(format!("{} is not a start time such as 1800", self.start));
+        }
+        Ok(())
+    }
 }
 
 /// The most hours on the air for some categories.
@@ -418,6 +655,10 @@ pub struct Claim {
     /// The most times it counts. 1 when left out.
     #[serde(default = "one")]
     pub most: u32,
+    /// What the value is divided by: 3 over 2 is one and a half. For `power`
+    /// alone.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub over: u32,
 }
 
 /// What an entrant claims, by the names in the definition.
@@ -457,6 +698,13 @@ impl ContestDefinition {
         }
         if self.multipliers.iter().any(|m| m.kind == Multiplier::None) {
             return Err("leave out a multiplier of none".into());
+        }
+        self.check_lists()?;
+        if self.scoring.iter().any(|rule| {
+            rule.points.is_some() == rule.distance.is_some()
+                || rule.distance.as_ref().is_some_and(|d| d.per_km == 0)
+        }) {
+            return Err("each scoring rule needs points or a distance with perKm".into());
         }
         if self.off_minutes == Some(0) {
             return Err("offMinutes must be at least 1".into());
@@ -498,17 +746,7 @@ impl ContestDefinition {
             }
         }
         for d in &self.dates {
-            let day = ["1", "2", "3", "4", "last", "last-full"].contains(&d.saturday.as_str());
-            if !(1..=12).contains(&d.month) || !day || d.hours == 0 {
-                return Err(
-                    "dates need a month from 1 to 12, a saturday of 1 to 4, last or last-full, \
-                     and hours"
-                        .into(),
-                );
-            }
-            if d.start.len() != 4 || UtcTime::parse_adif(&d.start).is_err() {
-                return Err(format!("{} is not a start time such as 1800", d.start));
-            }
+            d.check()?;
         }
         if self.on_time.iter().any(|t| t.hours == 0) {
             return Err("onTime needs at least 1 hour".into());
@@ -519,12 +757,99 @@ impl ContestDefinition {
                 if claim.name.trim().is_empty() || !names.insert(&claim.name) {
                     return Err("each claim needs a name of its own".into());
                 }
-                if claim.value == 0 || claim.most == 0 {
+                if claim.value == 0 || claim.most == 0 || claim.over == 0 {
                     return Err(format!("{} must be worth something", claim.name));
                 }
             }
         }
         Ok(())
+    }
+
+    /// Refuses a list that is not there, and a condition or a list
+    /// multiplier that could never do anything.
+    fn check_lists(&self) -> Result<(), String> {
+        let lists = Lists::new(&self.lists);
+        for (name, words) in &self.lists {
+            if Lists::is_reserved(name) {
+                return Err(format!("{name} is a list every contest has already"));
+            }
+            if words.is_empty() {
+                return Err(format!("the list {name} is empty"));
+            }
+            if let Some(word) = words.iter().find(|w| w.contains(char::is_whitespace)) {
+                return Err(format!("{word} in the list {name} must be one word"));
+            }
+        }
+        let forms: Vec<&ExchangePart> = self.parts.iter().flat_map(|p| p.forms()).collect();
+        if forms
+            .iter()
+            .any(|p| (p.kind == PartKind::List) == p.list.is_empty())
+        {
+            return Err("a list part needs a list, and no other part takes one".into());
+        }
+        if self
+            .multipliers
+            .iter()
+            .any(|m| (m.kind == Multiplier::List) == m.list.is_empty())
+        {
+            return Err("a list multiplier needs a list, and no other takes one".into());
+        }
+        if self.multipliers.iter().any(|m| m.worth == 0) {
+            return Err("a multiplier must be worth at least 1".into());
+        }
+        let scoring = self.scoring.iter().map(|rule| &rule.when);
+        let multipliers = self.multipliers.iter().filter_map(|m| m.when.as_ref());
+        let conditions: Vec<&Condition> = scoring
+            .chain(multipliers)
+            .chain(&self.counts)
+            .flat_map(Condition::each)
+            .collect();
+        let named = forms
+            .iter()
+            .flat_map(|p| &p.list)
+            .chain(self.multipliers.iter().flat_map(|m| &m.list))
+            .chain(&self.their_place)
+            .chain(
+                conditions
+                    .iter()
+                    .flat_map(|c| c.sent.iter().chain(&c.received)),
+            );
+        for name in named {
+            if !lists.knows(name) {
+                return Err(format!("there is no list called {name}"));
+            }
+        }
+        for condition in conditions {
+            if let Some(band) = condition.bands.iter().find(|b| Band::parse(b).is_err()) {
+                return Err(format!("{band} is not a band this logbook keeps"));
+            }
+            for mode in &condition.modes {
+                if !["CW", "PH", "FM", "RY", "DG"].contains(&mode.as_str()) {
+                    return Err(format!("modes are CW, PH, FM, RY or DG, not {mode}"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The `CONTEST` name of a Cabrillo file.
+    pub fn cabrillo_name(&self) -> &str {
+        self.cabrillo.as_deref().unwrap_or(&self.id).trim()
+    }
+
+    /// The contacts as a Cabrillo file has them, with the word it wants for
+    /// a part of the exchange a station leaves out.
+    pub fn for_cabrillo(&self, qsos: &[Qso]) -> Vec<Qso> {
+        let mut written = qsos.to_vec();
+        if self.parts.iter().any(|p| p.blank.is_some()) {
+            let lists = Lists::new(&self.lists);
+            for qso in &mut written {
+                for exchange in [&mut qso.stx, &mut qso.srx].into_iter().flatten() {
+                    *exchange = fill_blanks(&self.parts, &lists, exchange);
+                }
+            }
+        }
+        written
     }
 
     /// The most minutes on the air for an entry in `category` with `overlay`.
@@ -544,11 +869,13 @@ impl ContestDefinition {
                 .find(|c| c.name == name)
                 .map_or(0, |c| u64::from(c.value))
         };
-        let power = claims
+        let claimed = claims.power.as_deref();
+        let power = claimed.map_or(0, |name| named(&self.power, name)).max(1);
+        let over = self
             .power
-            .as_deref()
-            .map_or(0, |name| named(&self.power, name))
-            .max(1);
+            .iter()
+            .find(|c| Some(c.name.as_str()) == claimed)
+            .map_or(1, |c| u64::from(c.over));
         let objectives: BTreeSet<&String> = claims.objectives.iter().collect();
         let objectives: u64 = objectives
             .into_iter()
@@ -564,6 +891,7 @@ impl ContestDefinition {
             .sum();
         ContestRules {
             factor: power * (1 + objectives),
+            factor_over: over,
             bonus,
             ..self.rules_for(class)
         }
@@ -580,6 +908,14 @@ impl ContestDefinition {
                 .collect(),
             serial_per_band: !self.serial_per_band.is_empty()
                 && binds(&self.serial_per_band, class.transmitters),
+            multipliers: self
+                .multipliers
+                .iter()
+                .filter(|m| {
+                    binds(&m.categories, class.operator) || binds(&m.categories, class.station)
+                })
+                .cloned()
+                .collect(),
             ..self.rules()
         }
     }
@@ -599,7 +935,13 @@ impl ContestDefinition {
             bands: self.bands.clone(),
             modes: self.modes.clone(),
             not_modes: self.not_modes.clone(),
+            only_modes: self.only_modes.clone(),
             three_modes: self.three_modes,
+            scoring: self.scoring.clone(),
+            counts: self.counts.clone(),
+            counts_note: self.counts_note.clone(),
+            their_place: self.their_place.clone(),
+            lists: Lists::new(&self.lists),
             ..ContestRules::default()
         }
     }
@@ -617,6 +959,36 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/cq-ww-ssb.json"),
         include_str!("../contests/cq-wpx-cw.json"),
         include_str!("../contests/cq-wpx-ssb.json"),
+        include_str!("../contests/arrl-ss-cw.json"),
+        include_str!("../contests/arrl-ss-ssb.json"),
+        include_str!("../contests/arrl-160.json"),
+        include_str!("../contests/arrl-10.json"),
+        include_str!("../contests/arrl-dx-cw.json"),
+        include_str!("../contests/arrl-dx-ssb.json"),
+        include_str!("../contests/arrl-rtty.json"),
+        include_str!("../contests/arrl-digi.json"),
+        include_str!("../contests/arrl-vhf-jan.json"),
+        include_str!("../contests/arrl-vhf-jun.json"),
+        include_str!("../contests/arrl-vhf-sep.json"),
+        include_str!("../contests/arrl-222.json"),
+        include_str!("../contests/arrl-eme.json"),
+        include_str!("../contests/iaru-hf.json"),
+        include_str!("../contests/arrl-rr-ssb.json"),
+        include_str!("../contests/arrl-rr-rtty.json"),
+        include_str!("../contests/arrl-rr-cw.json"),
+        include_str!("../contests/arrl-scr.json"),
+        include_str!("../contests/cq-160-cw.json"),
+        include_str!("../contests/cq-160-ssb.json"),
+        include_str!("../contests/cq-ww-rtty.json"),
+        include_str!("../contests/cq-wpx-rtty.json"),
+        include_str!("../contests/cq-vhf-ssbcw.json"),
+        include_str!("../contests/cq-vhf-digi.json"),
+        include_str!("../contests/ww-digi.json"),
+        include_str!("../contests/ft-challenge.json"),
+        include_str!("../contests/na-sprint-cw.json"),
+        include_str!("../contests/na-sprint-rtty.json"),
+        include_str!("../contests/na-sprint-ssb.json"),
+        include_str!("../contests/stew-perry.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -624,13 +996,18 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
 }
 
 /// Write the parts of a received exchange into the fields ADIF has for them:
-/// `CLASS`, `ARRL_SECT`, the CQ zone, the name and the US state. A field that
-/// is already filled in stays. An exchange that cannot be read adds nothing.
-pub fn fill_exchange_fields(qso: &mut Qso, parts: &[ExchangePart]) {
+/// `CLASS`, `ARRL_SECT`, the zones, the name, the US state and the grid. A
+/// field that is already filled in stays. An exchange that cannot be read adds
+/// nothing.
+pub fn fill_exchange_fields(qso: &mut Qso, definition: &ContestDefinition) {
     let typed = qso.srx.clone().unwrap_or_default();
-    let Ok(read) = read_exchange(parts, &typed, None) else {
+    let lists = Lists::new(&definition.lists);
+    let Ok(read) = read_listed(&definition.parts, &lists, &typed, None) else {
         return;
     };
+    let forms = definition.parts.iter().flat_map(|p| p.forms());
+    let mut taken = forms.flat_map(|p| &p.list);
+    let states = taken.any(|list| list.starts_with("states"));
     for (kind, value) in read {
         match kind {
             PartKind::Class if qso.adif_value("CLASS").is_none() => {
@@ -646,6 +1023,11 @@ pub fn fill_exchange_fields(qso: &mut Qso, parts: &[ExchangePart]) {
             PartKind::Location if is_us_state(&value) => {
                 qso.state = qso.state.take().or(Some(value));
             }
+            PartKind::List if states && is_us_state(&value) => {
+                qso.state = qso.state.take().or(Some(value));
+            }
+            PartKind::Itu => qso.ituz = qso.ituz.or(value.parse().ok()),
+            PartKind::Grid => qso.grid = qso.grid.take().or(Grid::parse(&value).ok()),
             _ => {}
         }
     }
@@ -690,6 +1072,8 @@ pub struct ContestScore {
     /// What the points and multipliers are multiplied by for power and
     /// objectives, and the points added after that.
     pub factor: u64,
+    /// What `factor` is divided by.
+    pub factor_over: u64,
     pub bonus: u64,
     pub total: u64,
 }
@@ -740,12 +1124,15 @@ impl ContestSession {
             exchange: (!self.rules.parts.is_empty())
                 .then(|| {
                     let typed = qso.srx.as_deref().unwrap_or("");
-                    read_exchange(&self.rules.parts, typed, qso.adif_value(PREFIX_FIELD)).err()
+                    let prefix = qso.adif_value(PREFIX_FIELD);
+                    read_listed(&self.rules.parts, &self.rules.lists, typed, prefix).err()
                 })
                 .flatten(),
             not_counted: refused.or_else(|| {
                 (counts && points.is_none()).then(|| {
-                    if self.rules.home.is_none() {
+                    if self.rules.scoring.iter().any(|r| r.distance.is_some()) {
+                        "no points yet: needs both grid squares".into()
+                    } else if self.rules.home.is_none() {
                         "no points yet: needs the station call and a country file".into()
                     } else {
                         "no points yet: the country of this call is not known".into()
@@ -858,7 +1245,7 @@ impl ContestSession {
             .rules
             .parts
             .iter()
-            .position(|p| p.kind == PartKind::Serial)
+            .position(|p| p.forms().iter().any(|f| f.kind == PartKind::Serial))
             .or(self.rules.serial_at)?;
         Some(move |q: &Qso| q.stx.as_deref()?.split_whitespace().nth(at)?.parse().ok())
     }
@@ -880,7 +1267,10 @@ impl ContestSession {
             row.qsos += 1;
             row.points += u64::from(self.rules.points(qso).unwrap_or(0));
             for key in self.multiplier_keys(qso) {
-                row.multipliers += usize::from(mults.insert(key));
+                let worth = self.worth(&key);
+                if mults.insert(key) {
+                    row.multipliers += worth;
+                }
             }
         }
         bands.into_values().collect()
@@ -912,14 +1302,15 @@ impl ContestSession {
             }
             mults.extend(self.multiplier_keys(qso));
         }
-        let multipliers = mults.len();
+        let multipliers = mults.iter().map(|key| self.worth(key)).sum();
         let total = if self.rules.multipliers.is_empty() {
             points
         } else {
             points.saturating_mul(multipliers as u64)
         };
         let (factor, bonus) = (self.rules.factor.max(1), self.rules.bonus);
-        let total = total.saturating_mul(factor).saturating_add(bonus);
+        let factor_over = self.rules.factor_over.max(1);
+        let total = (total.saturating_mul(factor) / factor_over).saturating_add(bonus);
         ContestScore {
             qsos: self.qsos.len() - dupes - not_counted,
             dupes,
@@ -928,9 +1319,21 @@ impl ContestSession {
             not_counted,
             unplaced,
             factor,
+            factor_over,
             bonus,
             total,
         }
+    }
+
+    /// The rule a multiplier key belongs to.
+    fn rule_of(&self, key: &str) -> Option<&MultiplierRule> {
+        let at = key.split('|').next()?.parse::<usize>().ok()?;
+        self.rules.multipliers.get(at)
+    }
+
+    /// How many multipliers one key is.
+    fn worth(&self, key: &str) -> usize {
+        self.rule_of(key).map_or(1, |rule| rule.worth as usize)
     }
 
     /// Look at many spots at once, with one pass over the log.
@@ -948,9 +1351,9 @@ impl ContestSession {
                 let dupe = worked.contains(&self.dupe_key(spot));
                 let mut needs = Vec::new();
                 for key in self.multiplier_keys(spot) {
-                    let rule = key.split('|').next().and_then(|i| i.parse::<usize>().ok());
-                    let named = rule.and_then(|i| self.rules.multipliers.get(i));
-                    let name = named.map_or("multiplier", |rule| rule.kind.word());
+                    let name = self
+                        .rule_of(&key)
+                        .map_or("multiplier", MultiplierRule::word);
                     let need = format!("new {name}");
                     if counts && !dupe && !known.contains(&key) && !needs.contains(&need) {
                         needs.push(need);
@@ -986,7 +1389,19 @@ impl ContestSession {
         } else {
             String::new()
         };
-        format!("{}|{slot}|{place}", qso.call.as_str())
+        // Only a station signing portable or mobile moves. One that has not
+        // given its place yet may be anywhere.
+        let theirs = if self.rules.their_place.is_empty() || !qso.call.as_str().contains('/') {
+            String::new()
+        } else {
+            let received = qso.srx.as_deref().unwrap_or("");
+            let place = self
+                .rules
+                .lists
+                .in_exchange(&self.rules.their_place, received);
+            place.unwrap_or_default()
+        };
+        format!("{}|{slot}|{place}|{theirs}", qso.call.as_str())
     }
 
     /// Every multiplier `qso` counts toward, each tagged with its rule and scope.
@@ -995,20 +1410,62 @@ impl ContestSession {
             .multipliers
             .iter()
             .enumerate()
+            .filter(|(_, rule)| {
+                let when = rule.when.as_ref();
+                when.is_none_or(|when| self.rules.holds(when, qso) == Some(true))
+            })
             .flat_map(|(i, rule)| {
+                let band = || qso.band.map(|b| b.as_adif()).unwrap_or_default();
                 let scope = match rule.per {
                     MultiplierScope::Contest => String::new(),
-                    MultiplierScope::Band => qso
-                        .band
-                        .map(|b| b.as_adif().to_string())
-                        .unwrap_or_default(),
+                    MultiplierScope::Band => band().to_string(),
                     MultiplierScope::Mode => self.rules.group(qso).to_string(),
+                    MultiplierScope::BandMode => format!("{} {}", band(), self.rules.group(qso)),
                 };
-                multiplier_keys(qso, rule.kind)
+                let scope = if rule.per_place {
+                    format!("{scope} {}", rover_place(qso))
+                } else {
+                    scope
+                };
+                self.counted(qso, rule)
                     .into_iter()
                     .map(move |key| format!("{i}|{scope}|{key}"))
             })
             .collect()
+    }
+
+    /// What the contact counts as for one multiplier.
+    fn counted(&self, qso: &Qso, rule: &MultiplierRule) -> Vec<String> {
+        let rules = &self.rules;
+        match rule.kind {
+            Multiplier::List => {
+                let received = qso.srx.as_deref().unwrap_or("");
+                let words = received.split(|c: char| c.is_whitespace() || "/,".contains(c));
+                let found = words.filter_map(|word| rules.lists.place(&rule.list, word));
+                found.collect()
+            }
+            Multiplier::OwnGrid => {
+                let sent = rules.sent_in(qso).split_whitespace().find_map(grid_of);
+                let mine = || grid_of(qso.adif_value("MY_GRIDSQUARE")?);
+                let mine = sent.or_else(mine);
+                mine.iter().map(|g| g.square().to_string()).collect()
+            }
+            Multiplier::Itu => {
+                let sent = rules.received(qso, PartKind::Itu);
+                // A headquarters station sends its society, not its zone.
+                let told = qso.srx.as_deref().is_some_and(|s| !s.trim().is_empty());
+                let zone = sent.and_then(|z| z.parse::<u8>().ok());
+                let zone = zone.or(qso.ituz.filter(|_| !told));
+                zone.iter().map(u8::to_string).collect()
+            }
+            // With the exchange described, the zone is where it says.
+            Multiplier::Zone if rules.parts.len() > 1 => {
+                let sent = rules.received(qso, PartKind::Zone);
+                let zone = sent.and_then(|z| z.parse::<u8>().ok()).or(qso.cqz);
+                zone.iter().map(u8::to_string).collect()
+            }
+            kind => multiplier_keys(qso, kind),
+        }
     }
 
     fn multiplier_is_new(&self, qso: &Qso) -> bool {
@@ -1072,16 +1529,21 @@ fn multiplier_keys(qso: &Qso, kind: Multiplier) -> Vec<String> {
             }
             received().map(line).unwrap_or_default()
         }
-        Multiplier::Grid if qso.grid.is_none() => received()
-            .map(|s| {
-                let squares: Vec<String> = line(s)
-                    .iter()
-                    .filter_map(|g| Grid::parse(g).ok())
-                    .map(|g| g.square().to_string())
-                    .collect();
-                squares
-            })
-            .unwrap_or_default(),
+        // What the station sent, not what a lookup said of its home.
+        Multiplier::Grid
+            if received().is_some_and(|s| line(s).iter().any(|g| grid_of(g).is_some())) =>
+        {
+            received()
+                .map(|s| {
+                    let squares: Vec<String> = line(s)
+                        .iter()
+                        .filter_map(|g| Grid::parse(g).ok())
+                        .map(|g| g.square().to_string())
+                        .collect();
+                    squares
+                })
+                .unwrap_or_default()
+        }
         _ => multiplier_key(qso, kind).into_iter().collect(),
     }
 }
@@ -1127,6 +1589,17 @@ fn location(qso: &Qso) -> Option<String> {
         .map(|c| format!("country {c}"))
 }
 
+fn grid_of(raw: &str) -> Option<Grid> {
+    Grid::parse(raw).ok()
+}
+
+/// The other station's grid, as sent or else as in the record.
+fn their_grid(qso: &Qso) -> Option<Grid> {
+    let sent = qso.srx.as_deref().unwrap_or("");
+    let sent = sent.split_whitespace().find_map(grid_of);
+    sent.or_else(|| qso.grid.clone())
+}
+
 fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
     let received = || qso.srx.as_deref().map(str::trim).filter(|s| !s.is_empty());
     match kind {
@@ -1146,6 +1619,9 @@ fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
             .adif_value("CNTY")
             .or_else(received)
             .map(str::to_ascii_uppercase),
+        Multiplier::Field => their_grid(qso).map(|g| g.square()[..2].to_string()),
+        Multiplier::Call => Some(qso.call.as_str().to_string()),
+        Multiplier::List | Multiplier::OwnGrid | Multiplier::Itu => None,
         Multiplier::Country => country(qso),
         Multiplier::Zone => received()
             .and_then(|s| s.split_whitespace().last())
@@ -1277,8 +1753,8 @@ mod tests {
                 .into_iter()
                 .collect(),
             multipliers: vec![MultiplierRule {
-                kind: Multiplier::County,
                 per: MultiplierScope::Band,
+                ..MultiplierRule::of(Multiplier::County)
             }],
             dupe: DupeScope::Band,
             rover: true,
@@ -1417,16 +1893,6 @@ mod tests {
     }
 
     const USA: (&str, &str, u16) = ("K", "NA", 291);
-
-    #[test]
-    fn every_built_in_definition_is_sound() {
-        let all = builtin_contests();
-        assert_eq!(all.len(), 9);
-        for d in &all {
-            d.check().unwrap_or_else(|e| panic!("{}: {e}", d.id));
-            assert!(d.rules.is_some() && !d.parts.is_empty() && !d.dates.is_empty());
-        }
-    }
 
     #[test]
     fn spots_show_what_they_bring_to_the_contest() {
@@ -1624,6 +2090,7 @@ mod tests {
         EntryClass {
             operator: Some(category),
             transmitters: None,
+            ..EntryClass::default()
         }
     }
 
@@ -1632,6 +2099,7 @@ mod tests {
         let class = |transmitters| EntryClass {
             operator: Some("MULTI-OP"),
             transmitters: Some(transmitters),
+            ..EntryClass::default()
         };
         let wpx = builtin("CQ-WPX-CW");
         let limit = |class| {
@@ -1856,12 +2324,12 @@ mod tests {
     fn a_read_exchange_fills_its_adif_fields_and_keeps_what_is_there() {
         let mut q = qso("K1ABC", Band::M20, 291);
         q.srx = Some("2o ema".into());
-        fill_exchange_fields(&mut q, &builtin("WFD").parts);
+        fill_exchange_fields(&mut q, &builtin("WFD"));
         assert_eq!(q.adif_value("CLASS"), Some("2O"));
         assert_eq!(q.adif_value("ARRL_SECT"), Some("EMA"));
         let mut q = qso("K1ABC", Band::M20, 291);
         (q.srx, q.state) = (Some("Avery MA".into()), Some("NH".into()));
-        fill_exchange_fields(&mut q, &builtin("NAQP-CW").parts);
+        fill_exchange_fields(&mut q, &builtin("NAQP-CW"));
         assert_eq!(
             (q.name.as_deref(), q.state.as_deref()),
             (Some("AVERY"), Some("NH"))

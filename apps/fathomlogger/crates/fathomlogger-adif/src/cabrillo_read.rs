@@ -41,13 +41,17 @@ fn mode_for(code: &str, digital: Option<&str>) -> Result<String, String> {
     })
 }
 
-/// A Cabrillo frequency: kilohertz up to 30 MHz, or `50`, `144`, `222`,
-/// `432`, `902` and `1.2G` for the bands above. A frequency at the bottom
+/// A Cabrillo frequency: kilohertz up to 30 MHz, or a name such as `144` or
+/// `1.2G` for the bands above. A frequency at the bottom
 /// edge of its band is what writers put when they only knew the band, so it
 /// gives the band alone.
 fn frequency(raw: &str) -> Result<(Band, Option<u64>), String> {
-    if raw.eq_ignore_ascii_case("1.2G") {
-        return Ok((Band::Cm23, None));
+    let named = |band: &Band| {
+        band.cabrillo_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case(raw))
+    };
+    if let Some(band) = Band::ALL.into_iter().find(named) {
+        return Ok((band, None));
     }
     let number: u64 = raw
         .parse()
@@ -175,16 +179,9 @@ mod tests {
 
     #[test]
     fn the_bands_above_ten_meters_go_by_name() {
-        let names = ["50", "144", "222", "432", "902", "1.2G"];
-        let bands = [
-            Band::M6,
-            Band::M2,
-            Band::M1_25,
-            Band::Cm70,
-            Band::Cm33,
-            Band::Cm23,
-        ];
-        for (name, band) in names.into_iter().zip(bands) {
+        let above = Band::ALL.into_iter().filter(|b| *b > Band::M10);
+        for band in above {
+            let name = band.cabrillo_name().unwrap();
             assert_eq!(frequency(name), Ok((band, None)));
             // What is written for a band reads back as that band.
             let mut log = read_cabrillo(LOG, Some("FT8")).unwrap();
@@ -195,7 +192,8 @@ mod tests {
                 Some(name)
             );
         }
-        assert!(frequency("2.3G").is_err());
+        assert_eq!(frequency("10G"), Ok((Band::Cm3, None)));
+        assert!(frequency("LIGHT").is_err());
     }
     use crate::cabrillo::{write_cabrillo, CabrilloLog};
 
@@ -262,10 +260,10 @@ END-OF-LOG:
     fn a_line_that_cannot_be_read_refuses_the_file() {
         let err = read_cabrillo(LOG, None).unwrap_err();
         assert!(err.starts_with("line 8: DG"), "{err}");
-        let far = LOG.replace("QSO: 50 DG", "QSO: 70 DG");
+        let far = LOG.replace("QSO: 50 DG", "QSO: 99 DG");
         assert!(read_cabrillo(&far, Some("FT8"))
             .unwrap_err()
-            .contains("70 MHz"));
+            .contains("99 MHz"));
         assert!(
             read_cabrillo("QSO: 14025 CW 2026-12-17 1944 N0CALL 599 K1ABC 599\n", None).is_err()
         );

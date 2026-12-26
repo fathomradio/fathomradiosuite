@@ -57,7 +57,7 @@ fn band(band: Band) -> Option<&'static str> {
         Band::M6 => "50MHz",
         Band::M2 => "144MHz",
         Band::Cm70 => "433MHz",
-        Band::M1_25 | Band::Cm33 | Band::Cm23 => return None,
+        _ => return None,
     })
 }
 

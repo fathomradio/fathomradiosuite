@@ -12,7 +12,7 @@ function dice(seed: number) {
     return x / 2147483648
   }
 }
-const setup = (parts: { kind: string; letters?: string; also?: string[] }[], more = {}) =>
+const setup = (parts: { kind: string; letters?: string; also?: string[]; list?: string[]; or?: { kind: string }[]; optional?: boolean }[], more = {}) =>
   ({ id: "TEST", points: 1, multiplier: "none", since: null, definition: { report: true, modes: [], parts: parts.map((p) => ({ letters: "", also: [], ...p })), ...more } }) as unknown as ContestSetup
 
 function band(way: PracticeWay, contest: ContestSetup | null = null, seed = 3) {
@@ -134,6 +134,10 @@ test("stations send what the contest exchanges", () => {
     assert.match(exchangeOf(home, setup([{ kind: "class", letters: "ABCDEF" }, { kind: "section", also: ["DX"] }]), roll), /^[1-8][A-F] [A-Z]{2,3}$/)
     assert.match(exchangeOf(home, setup([{ kind: "serial" }, { kind: "precedence", letters: "AB" }, { kind: "check" }, { kind: "section" }]), roll), /^\d{3,4} [AB] \d\d (?!DX)[A-Z]{2,3}$/)
     assert.match(exchangeOf(home, null, roll), /^\d{3,4}$/)
+    const place = { kind: "list", list: ["states48"], or: [{ kind: "power" }] }
+    assert.match(exchangeOf(home, setup([place]), roll), home.place === "DX" ? /^(100|KW|5)$/ : /^[A-Z]{2}$/)
+    assert.match(exchangeOf(home, setup([{ kind: "zone" }, { ...place, optional: true }]), roll), home.place === "DX" ? /^\d\d$/ : /^\d\d [A-Z]{2}$/)
+    assert.match(exchangeOf(home, setup([{ kind: "grid" }, { kind: "itu" }]), roll), /^[A-R]{2}\d\d \d+$/)
   }
   assert.equal(countsMorse(setup([], { modes: ["PH"] }).definition), false)
   assert.equal(countsMorse(null), true)

@@ -1,0 +1,140 @@
+{
+  "id": "ARRL-222",
+  "name": "ARRL 222 MHz and Up Distance Contest",
+  "rules": "ARRL rules, version 1.03",
+  "exchange": [
+    "six-character grid square"
+  ],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "scoring": [
+    {
+      "when": {
+        "bands": [
+          "1.25M"
+        ]
+      },
+      "distance": {
+        "perKm": 1,
+        "least": 1,
+        "round": "nearest",
+        "times": 2,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": [
+          "70CM"
+        ]
+      },
+      "distance": {
+        "perKm": 1,
+        "least": 1,
+        "round": "nearest",
+        "times": 1,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": [
+          "33CM"
+        ]
+      },
+      "distance": {
+        "perKm": 1,
+        "least": 1,
+        "round": "nearest",
+        "times": 4,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": [
+          "23CM"
+        ]
+      },
+      "distance": {
+        "perKm": 1,
+        "least": 1,
+        "round": "nearest",
+        "times": 2,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": [
+          "13CM",
+          "3CM"
+        ]
+      },
+      "distance": {
+        "perKm": 1,
+        "least": 1,
+        "round": "nearest",
+        "times": 6,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": [
+          "9CM",
+          "6CM"
+        ]
+      },
+      "distance": {
+        "perKm": 1,
+        "least": 1,
+        "round": "nearest",
+        "times": 10,
+        "six": true
+      }
+    },
+    {
+      "distance": {
+        "perKm": 1,
+        "least": 1,
+        "round": "nearest",
+        "times": 20,
+        "six": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "rover": true,
+  "theirPlace": [
+    "grid"
+  ],
+  "bands": [
+    "1.25M",
+    "70CM",
+    "33CM",
+    "23CM",
+    "13CM",
+    "9CM",
+    "6CM",
+    "3CM",
+    "1.25CM",
+    "6MM",
+    "4MM",
+    "2.5MM",
+    "2MM",
+    "1MM"
+  ],
+  "dates": [
+    {
+      "month": 8,
+      "saturday": "1",
+      "start": "1800",
+      "hours": 24
+    }
+  ]
+}

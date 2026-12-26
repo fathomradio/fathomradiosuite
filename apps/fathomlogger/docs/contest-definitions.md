@@ -2,7 +2,36 @@
 
 A contest definition is a JSON file that tells FathomLogger how a contest scores. Load one from the Contest dialog with **Load definition…**. The window then scores, checks dupes and counts multipliers by the file, and a new contest needs no release.
 
-Nine definitions come with the logbook and are chosen by name in the same dialog: ARRL Field Day (2026 rules), Winter Field Day (2027 rules, version 3), the CW, SSB and RTTY North American QSO Parties (2027 rules), CQ World Wide CW and SSB (2026 rules), and CQ WPX CW and SSB (2026 rules). They are in [`crates/fathomlogger-core/contests/`](../crates/fathomlogger-core/contests/). Choosing one fills in its next dates. Check them against the sponsor's current rules before the contest.
+These definitions come with the logbook and are chosen by name in the same dialog. Choosing one fills in its next dates. Check it against the sponsor's current rules before the contest.
+
+| Sponsor | Contests | Rules followed |
+| --- | --- | --- |
+| ARRL | Field Day | 2026 |
+| ARRL | November Sweepstakes, CW and Phone | version 2.2 |
+| ARRL | International DX Contest, CW and Phone | version 2.0 |
+| ARRL | 160-Meter Contest | version 1.2b |
+| ARRL | 10-Meter Contest | 2026, version 2.0 |
+| ARRL | RTTY Roundup | version 3.0b |
+| ARRL | International Digital Contest | version 1.1 |
+| ARRL | January, June and September VHF Contests | version 1.2 |
+| ARRL | 222 MHz and Up Distance Contest | version 1.03 |
+| ARRL | EME Contest | version 2.0, dates for 2027 |
+| ARRL | Rookie Roundup, Phone, RTTY and CW | the rookies of 2027 |
+| ARRL | School Club Roundup | dates for 2027 |
+| ARRL and IARU | HF World Championship | version 1.21 |
+| CQ | World Wide DX Contest, CW, SSB and RTTY | 2026 |
+| CQ | WPX Contest, CW, SSB and RTTY | 2026 |
+| CQ | World Wide 160-Meter Contest, CW and SSB | 2026 |
+| CQ | World Wide VHF Contest, two weekends | 2026 |
+| World Wide Digi | DX Contest | 2026 |
+| NCJ | North American QSO Party, CW, SSB and RTTY | 2027 |
+| NCJ | North American Sprint, CW and RTTY | 2027 |
+| SSB Sprint | North American Sprint, SSB | 2027 |
+| RTTYops | FT Challenge | 2026 |
+| Boring Amateur Radio Club | Stew Perry Topband Distance Challenge | 2026 |
+| Winter Field Day Association | Winter Field Day | 2027, version 3 |
+
+They are in [`crates/fathomlogger-core/contests/`](../crates/fathomlogger-core/contests/). Some sponsors announce each date without a rule for the next year. Once the last date in the file has passed, the dialog leaves the dates blank and you type them.
 
 The files in [`contests/`](contests/) are fictional examples. Copy one and change it to match a sponsor's published rules.
 
@@ -13,7 +42,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `exchange` | What the contest exchanges, for the operator to read. | none |
 | `pointsPerQso` | Points for a contact in a mode group that `points` leaves out. | `1` |
 | `points` | Points by Cabrillo mode group: `CW`, `PH`, `FM`, `RY` or `DG`. | none |
-| `multipliers` | A list of `{ "kind": …, "per": … }`. | none |
+| `multipliers` | A list of `{ "kind": …, "per": … }`, described below. | none |
 | `dupe` | `band-mode`, `band` or `contest`: where working a call again is a dupe. | `band-mode` |
 | `rover` | When `true`, a rover may work a station again from each new location: its own county (`MY_CNTY`) or else its own grid square (`MY_GRIDSQUARE`). | `false` |
 | `offMinutes` | The shortest off period, in minutes, for the on-time readout. | none |
@@ -24,13 +53,20 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `report` | Whether a signal report belongs to the exchange and the log file. | `true` |
 | `placePoints` | Points by where the other station is, in place of `points`: `sameCountry`, `sameContinent`, `otherContinent` and, for two countries within North America, `northAmerica`. | none |
 | `bandPoints` | Points by place on some bands, each `{ "bands": ["40M"], "points": … }` with the keys of `placePoints`, which holds on the other bands. | none |
+| `scoring` | Points by condition, in place of every other rule for points, described below. | none |
+| `counts` | A list of [conditions](#conditions). A contact counts when one of them holds. | every contact |
+| `countsNote` | What to tell the operator about a contact that does not count. | a general note |
+| `lists` | Lists of words the exchange is read against, by name: `{ "counties": ["ESS", "MID"] }`. `PQ=QC` takes `PQ` and counts it as `QC`. | none |
+| `theirPlace` | The lists that name the place of a station signing portable or mobile, such as `N0CALL/R`. It counts again from each place. `grid` is a grid square. | none |
+| `cabrillo` | The `CONTEST` name for the Cabrillo file, when it is not the `id`. | the `id` |
 | `bands` | The bands that count, such as `["160M", "80M"]`. | every band |
 | `modes` | The mode groups that count: `CW`, `PH`, `FM`, `RY` or `DG`. | every mode |
 | `notModes` | ADIF modes and submodes that never count, such as `FT8`. | none |
+| `onlyModes` | The only ADIF modes and submodes that count, such as `FT8`. | every mode |
 | `threeModes` | When `true`, FM counts as phone and RTTY as digital. | `false` |
-| `dates` | When it runs: `{ "month": 6, "saturday": "4", "start": "1800", "hours": 27 }`. `saturday` is `1` to `4`, `last`, or `last-full` when the Sunday must be in the same month. | none |
+| `dates` | When it runs: `{ "month": 6, "saturday": "4", "start": "1800", "hours": 27 }`. `saturday` is `1` to `4`, `last`, or `last-full` when the Sunday must be in the same month. `days` moves the start from that Saturday, such as `-1` for the Friday before. In place of `saturday`, `day` is the same day of the month every year. An announced day is `{ "date": "2027-03-14", "start": "0000", "hours": 4 }`. | none |
 | `onTime` | The most time on the air: `{ "categories": ["SINGLE-OP"], "hours": 10 }`. `overlays` names the Cabrillo `CATEGORY-OVERLAY` values it binds, such as `CLASSIC`. The shortest limit that binds is shown beside the time on the air. | none |
-| `power` | Factors for the transmit power, of which an entry claims one: `{ "name": …, "value": … }`. | none |
+| `power` | Factors for the transmit power, of which an entry claims one: `{ "name": …, "value": … }`. `"value": 3, "over": 2` is one and a half. | none |
 | `objectives` | Objectives. The points are multiplied by the sum of those claimed, plus one. | none |
 | `bonuses` | Points added at the end, each `{ "name": …, "value": …, "most": … }`. `most` is how many times it may be claimed. | none |
 
@@ -38,24 +74,51 @@ A multiplier `kind` is one of:
 
 - `dxcc`: the DXCC entity;
 - `state`: the US state, from the record or else from the received exchange;
-- `grid`: the four-character grid square, from the record or else from the received exchange;
+- `grid`: the four-character grid square, from the received exchange or else from the record;
 - `county`: the county in `CNTY` (ADIF writes `MA,Middlesex`; the state is left out), or else the received exchange;
 - `country`: the country by the DXCC and WAE lists, as your country file has it;
 - `zone`: the CQ zone in the received exchange, or else in the record;
 - `section`: the ARRL or RAC section in the received exchange;
 - `location`: a US state, DC, a Canadian province or territory, or another North American country;
 - `prefix`: the prefix of the call by the CQ WPX rules, such as `K1` for `K1ABC` and `K4` for `K1ABC/4`;
+- `list`: a word of the received exchange on one of the lists in `list`, such as `["states", "provinces"]`;
+- `field`: the first two characters of the grid square;
+- `own-grid`: each square the entrant makes a contact from;
+- `itu`: the ITU zone in the received exchange, or else in the record;
+- `call`: each station;
 - `exchange`: each distinct received exchange that is not only digits, such as an ARRL section.
 
 A station on a county or grid line sends both sides, such as `ESS/MID` or `FN31/FN42`, and the contact counts for each.
 
-`per` is `contest` (the default), `band` or `mode`: where the same multiplier counts again.
+`per` is `contest` (the default), `band`, `mode` or `band-mode`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from.
 
 The score is the points times the sum of every multiplier's count. With no multipliers, the score is the points. The claims for power and objectives multiply that, and the bonuses are added last.
 
-A part of the exchange is `{ "kind": …, "letters": …, "also": […] }`, in the order it is sent. `kind` is `class` (a number and one of `letters`, such as `3A`), `precedence` (one of `letters`), `check` (the last two digits of a year), `section`, `zone`, `serial`, `name`, `location` or `word`. `also` names values taken besides the list, such as `DX`. When a received exchange is short or wrong, Enter says what is wrong and logs nothing. Enter once more logs it as typed. A good exchange also fills the ADIF fields `CLASS`, `ARRL_SECT`, `CQZ`, `NAME` and `STATE` where they are blank.
+A part of the exchange is `{ "kind": …, "letters": …, "also": […] }`, in the order it is sent. `kind` is `class` (a number and one of `letters`, such as `3A`), `precedence` (one of `letters`), `check` (the last two digits of a year), `section`, `zone`, `serial`, `name`, `location`, `grid`, `itu` (an ITU zone), `power` (such as `100` or `KW`), `list` (a word on one of the lists in `list`) or `word`. `also` names values taken besides the list, such as `DX`. `name` is what to call the part. `or` holds other parts it may be instead, such as a serial number from a station that has no state. An `optional` part may be left out, and `blank` is then what the Cabrillo file has there. When a received exchange is short or wrong, Enter says what is wrong and logs nothing. Enter once more logs it as typed. A good exchange also fills the ADIF fields `CLASS`, `ARRL_SECT`, `CQZ`, `ITUZ`, `NAME`, `STATE` and `GRIDSQUARE` where they are blank.
 
 `placePoints` and the `country` multiplier need a country file, and `placePoints` needs your station call. Until both are there, the contact logs with no points yet, and the score line counts it.
+
+### Lists
+
+Every definition has these lists: `states` (the 50), `states48` (without Alaska and Hawaii), `dc`, `provinces` (the 13 Canadian provinces and territories), `mexico` (the Mexican states and Mexico City), `sections` (ARRL and RAC), `grid`, `number` (digits only) and `letters` (a word with a letter). Its own go in `lists`.
+
+### Conditions
+
+A condition holds when everything it names holds:
+
+| Key | Holds when |
+| --- | --- |
+| `mine`, `theirs` | the entrant, or the other station, is in one of these countries, by the country file's prefix: `["K", "VE"]` |
+| `myContinents`, `theirContinents` | the same for continents: `["NA"]` |
+| `country`, `continent`, `exchange` | the two stations have the `same` one, or an `other` one |
+| `sent`, `received` | the exchange has a word of one of these lists |
+| `bands`, `modes` | the contact is on one of these bands, or in one of these mode groups |
+| `atSea` | `true` for a station on the water or in the air |
+| `not` | the condition inside it does not hold |
+
+A rule in `scoring` is `{ "when": …, "points": … }`. The first whose condition holds gives the points, and one without `when` holds for the rest. In place of `points`, `distance` counts the kilometres between the middles of the two grid squares: `{ "perKm": 500, "base": 1 }` is one point and another for each full 500 km. `round` is `down` (the default), `up` or `nearest`, `least` is the least the distance gives, `times` multiplies it all, and `"six": true` measures between six-character locators. Your own square comes from the exchange you send, or else from your station profile.
+
+A condition that depends on something not known yet, such as a country without a country file, leaves the contact with no points yet.
 
 A band-change limit is `{ "categories": […], "transmitters": […], "perHour": …, "minutesOnBand": … }`. `categories` names the Cabrillo `CATEGORY-OPERATOR` values it binds, such as `MULTI-OP`; left empty, it binds every entry. `transmitters` does the same with `CATEGORY-TRANSMITTER`, such as `ONE`. `perHour` is the most band changes in one UTC clock hour. `minutesOnBand` is how long the station stays on a band before it may change again. Both categories come from the Cabrillo section of the Contest dialog, where a multi-operator entry also says which transmitter this computer logs for, 0 or 1. Each transmitter has limits of its own, and the number is written at the end of its Cabrillo lines. Before a contact would break a limit, the entry line says so. The contact still logs, because the sponsor judges the log.
 
@@ -65,8 +128,20 @@ The contests that shall come with the logbook later are [on a list](https://gith
 
 ## What the built-in definitions leave to you
 
-- Bands above 23 cm are not bands of this logbook, so those contacts cannot be entered. Field Day counts them.
 - Field Day: the 24-hour limit for stations that set up early, the GOTA station's own call and the free VHF station are not checked.
 - North American QSO Party: the ten minutes on a band for a multi-operator entry are counted for each transmitter, so choose the transmitter on each computer. Two stations outside North America score as if one were inside. The 2027 rules want every exchange copied on the air, so use an offered exchange only as a hint.
 - CQ WPX: set the exchange to send to `#`, and the number counts up through the whole log. For multi-operator entries with two or more transmitters it counts up on each band: choose the number of transmitters in the Cabrillo section before the first contact. Computers that [share the log over the network](field-sync.md#serial-numbers-in-a-contest) do not send the same number twice. For the Classic overlay, choose it in the Cabrillo section: the time on the air is then shown against its 24 hours. Contacts after that still count for the entry itself, and the sponsor leaves them out of the overlay's score. The rules do not say what a maritime mobile station is worth: it counts for its prefix and gets no points here. The sponsor works out the prefixes again from the calls.
-- CQ World Wide: the 24-hour limit of the Classic overlay and the band-change rules for multi-operator entries are not checked.
+- CQ World Wide: the ten minutes on a band of a multi-single entry are counted for each transmitter, so choose the run or the multiplier transmitter on each computer. Whether the second one works only new multipliers is not checked.
+- CQ World Wide RTTY: stations outside the 48 states and Canada send no state or province, and the Cabrillo file then has `DX` there. Set your own exchange to your zone and, in those places, your state or province.
+- CQ 160-Meter: the rules do not say whether the United States and Canada count as countries too. The logbook counts their states and provinces, and not the two countries.
+- November Sweepstakes: set the exchange to send to `#`, your precedence, check and section, such as `# A 65 CT`. The clock stops counting at 24 hours, but the logbook still counts contacts after that. The sponsor leaves them out.
+- ARRL 160-Meter: a DX station sends only a report, so leave its exchange blank. The ITU region of a mobile station at sea is not a part of the exchange here.
+- ARRL VHF contests: a rover chooses a rover station category in the Cabrillo section, which adds a multiplier for each square of its own. The three categories by band, FM only and limited multi-operator are the sponsor's to judge.
+- ARRL 222 MHz and up: of two contacts between the same two squares on a band, the rules count the longer. The logbook counts the first.
+- ARRL EME: the first two weekends are for 2.3 GHz and up and the last two for 50 to 1296 MHz. The logbook takes every band on all four, and one session holds them all.
+- ARRL 10 GHz and Up is not here yet: it pays for each call once and for each distance again after a move of 16 km, which the logbook cannot tell from a grid square.
+- IARU HF: the ten minutes of a multi-operator entry hold for the band. The rules hold them for the mode too.
+- Rookie Roundup: the list of years that make a rookie is for 2027. Scores go in on the sponsor's page and not as a file.
+- School Club Roundup: the six hours in any 24 are not checked.
+- FT Challenge: the signal reports are part of the file, so log the ones sent and received.
+- Stew Perry: choose your power in the dialog. The sponsor also multiplies the points for each low-power and QRP station you work, which it only knows from their logs.

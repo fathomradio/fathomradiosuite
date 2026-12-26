@@ -552,6 +552,7 @@ mod tests {
             category: Some("MULTI-OP".into()),
             transmitters: Some("TWO".into()),
             overlay: None,
+            station: None,
             transmitter: Some(1),
             until: None,
             claims: Claims::default(),

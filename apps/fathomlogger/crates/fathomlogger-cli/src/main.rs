@@ -140,9 +140,16 @@ fathomlogger cabrillo FILE --call CALL --contest CONTEST",
     let text = fs::read_to_string(&path).map_err(|err| format!("{path}: {err}"))?;
     let file = fathomlogger_adif::parse(&text).map_err(|err| err.to_string())?;
     let qsos = file.qsos().map_err(|err| err.to_string())?;
+    let builtins = fathomlogger_core::builtin_contests();
+    // Two contests can share an ADIF name, and the Cabrillo name tells them apart.
+    let definition = builtins
+        .iter()
+        .find(|d| d.cabrillo_name().eq_ignore_ascii_case(contest))
+        .or_else(|| builtins.iter().find(|d| d.id.eq_ignore_ascii_case(contest)));
+    let qsos = definition.map_or_else(|| qsos.clone(), |d| d.for_cabrillo(&qsos));
     write_cabrillo(&CabrilloLog {
         callsign: call.as_str(),
-        contest,
+        contest: definition.map_or(contest, |d| d.cabrillo_name()),
         category_operator,
         category_band,
         category_power,
@@ -153,10 +160,7 @@ fathomlogger cabrillo FILE --call CALL --contest CONTEST",
         name: None,
         created_by: concat!("FathomLogger ", env!("CARGO_PKG_VERSION")),
         more: &[],
-        shape: fathomlogger_core::builtin_contests()
-            .iter()
-            .find(|d| d.id.eq_ignore_ascii_case(contest))
-            .map_or_else(LineShape::default, LineShape::of),
+        shape: definition.map_or_else(LineShape::default, LineShape::of),
         left_out: &[],
         qsos: &qsos,
     })
