@@ -1,0 +1,168 @@
+{
+  "id": "EA-QRP",
+  "name": "EA-QRP CW Contest",
+  "rules": "EA-QRP Club rules for 2026",
+  "exchange": ["RST", "A under 1 W, B to 5 W, C home-made, D old", "M from members"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["a", "b", "c", "d"],
+      "name": "letter A to D"
+    },
+    {
+      "kind": "list",
+      "list": ["m"],
+      "name": "M from a member",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "a": ["A", "AM"],
+    "b": ["B", "BM"],
+    "c": ["C", "CM"],
+    "d": ["D", "DM"],
+    "m": ["M", "AM", "BM", "CM", "DM"],
+    "spain": ["0=EA", "1=EA", "2=EA", "3=EA", "4=EA", "5=EA", "6=EA", "7=EA", "8=EA", "9=EA"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["c"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "received": ["a", "d"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "mine": ["EA", "EA6", "EA8", "EA9"],
+        "theirs": ["EA", "EA6", "EA8", "EA9"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "points": 4
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "band",
+      "name": "member",
+      "when": {
+        "received": ["m"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "not": {
+          "theirs": ["EA", "EA6", "EA8", "EA9"]
+        }
+      }
+    },
+    {
+      "kind": "region",
+      "per": "band",
+      "name": "Spain",
+      "regions": {
+        "EA": ["spain"],
+        "EA6": ["spain"],
+        "EA8": ["spain"],
+        "EA9": ["spain"]
+      }
+    }
+  ],
+  "dupe": "band",
+  "counts": [
+    {
+      "bands": ["80M"],
+      "hours": [
+        {
+          "from": "2100",
+          "until": "2300"
+        }
+      ]
+    },
+    {
+      "bands": ["40M"],
+      "hours": [
+        {
+          "from": "2000",
+          "until": "2100"
+        },
+        {
+          "from": "0700",
+          "until": "0900"
+        }
+      ]
+    },
+    {
+      "bands": ["20M"],
+      "hours": [
+        {
+          "from": "1900",
+          "until": "2000"
+        },
+        {
+          "from": "0900",
+          "until": "1000"
+        }
+      ]
+    },
+    {
+      "bands": ["15M"],
+      "hours": [
+        {
+          "from": "1800",
+          "until": "1900"
+        },
+        {
+          "from": "1000",
+          "until": "1100"
+        }
+      ]
+    },
+    {
+      "bands": ["10M"],
+      "hours": [
+        {
+          "from": "1700",
+          "until": "1800"
+        },
+        {
+          "from": "1100",
+          "until": "1200"
+        }
+      ]
+    }
+  ],
+  "countsNote": "each band has its own hours",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 4,
+      "saturday": "3",
+      "start": "1700",
+      "hours": 19
+    }
+  ]
+}

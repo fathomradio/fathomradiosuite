@@ -1,0 +1,52 @@
+{
+  "id": "ZAVOD-CAV",
+  "name": "Závod ČAV",
+  "rules": "ČAV rules, read in December 2026",
+  "exchange": ["RST", "CAV and member number, or serial number"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["cav"],
+      "name": "CAV number or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        },
+        {
+          "kind": "word"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "cav": ["CAV#"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "calls": ["OK5CAV"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "received": ["cav"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 9,
+      "day": 28,
+      "start": "1800",
+      "hours": 1
+    }
+  ]
+}

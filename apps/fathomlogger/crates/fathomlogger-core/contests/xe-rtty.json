@@ -1,0 +1,68 @@
+{
+  "id": "XE-RTTY",
+  "name": "Mexico RTTY International Contest",
+  "rules": "FMRE rules for 2026",
+  "exchange": ["RST", "state from Mexico, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["estados"],
+      "name": "state or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "estados": [
+      "AGS", "BC", "BCS", "CAM", "CHS", "CHH", "COA", "COL", "CDMX", "EMX", "DGO", "GTO",
+      "GRO", "HGO", "JAL", "MIC", "MOR", "NAY", "NL", "OAX", "PUE", "QRO", "QTR", "SLP",
+      "SIN", "SON", "TAB", "TMS", "TLX", "VER", "YUC", "ZAC"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "theirs": ["XE"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 2
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["estados"],
+      "name": "Mexican state",
+      "when": {
+        "theirs": ["XE"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "dates": [
+    {
+      "date": "2026-02-07",
+      "start": "1200",
+      "hours": 36
+    }
+  ]
+}

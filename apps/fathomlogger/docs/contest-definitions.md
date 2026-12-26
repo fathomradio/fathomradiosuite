@@ -224,6 +224,13 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | HRS | Zimski KV kup, Hrvatski radioamaterski kup, Kup Jadrana | 2026 |
 | OK1KHL | Holický pohár | 11 November 2026, for 2027 |
 | CRAO | Quebec QSO Party | 2026 |
+| EDR | Juletest and Nytårstest, CW and SSB | October 2024, with the dates of 2026 |
+| ČAV | Závod ČAV | read in December 2026 |
+| TA-WW-DX | TA World Wide DX Contest, CW, SSB and RTTY | 2026 |
+| FMRE | Mexico RTTY International Contest | 2026 |
+| URE Parla | Concurso Parla CW | 2026 |
+| EA-QRP Club | EA-QRP CW Contest | 2026 |
+| LRAL | Latvian VHF Activity Contest (YLAC), 50 to 1296 MHz | in force from 2025 |
 | DARC | WAE DX Contest, CW, SSB and RTTY | 17 June 2025, with the dates of 2026 |
 | Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
 | SRR | Ural Cup | 2026, date of 2027 |
@@ -629,6 +636,13 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - Zimski KV kup, Hrvatski radioamaterski kup and Kup Jadrana: the rules do not say that a station may be worked again in each of the four periods, but the sponsor's results show it. In the Kup Jadrana, stations that are not on the Adriatic leave the port empty. The sponsor's robot goes by the date and time, and the rules give no contest name.
 - Holický pohár: an entry in CW or SSB counts that mode alone, but contacts in the other mode belong in the log too. The logbook counts both, so its score is then too high. The sponsor takes the log on its own page and gives no contest name.
 - Quebec QSO Party: `NL` counts as `NF` and `NWT` as `NT`, and Labrador as `LB` of its own. A mobile claims 300 points for each region it made three contacts from. The rules give no contest name.
+- EDR Juletest and Nytårstest: CW and SSB are logs of their own, and numbers go on in the second period. The sponsor's sample names the contest `Juletest`, and `Nytaarstest` is the same for the other. An entrant whose prefix nobody else has gets one more multiplier in each period, which the sponsor adds.
+- Závod ČAV: a member sends `CAV` and the member number, such as `CAV021`, and others a serial number. There are no multipliers. The rules give no contest name.
+- TA World Wide DX Contest: the sponsor counts countries by the WAE list, where the European part of Türkiye stands alone. Only the dates of 2026 are known. The rules give no contest name.
+- Mexico RTTY International Contest: the English rules pay 2, 3 and 4 points, and an announcement in Spanish gives other figures. The logbook follows the English rules on the sponsor's page. The states are written as in those rules, such as `CDMX`, `NL` and `QTR`. The rules give no contest name.
+- Concurso Parla CW: a member sends `PA` in place of the province. The winner of the year before does so too. The rules give no contest name.
+- EA-QRP CW Contest: send `A`, `B`, `C` or `D` for your station, with `M` after it as a member. Points go by the letter of the other station. The Balearic and Canary Islands, Ceuta and Melilla are one country with Spain. The sponsor takes an ASCII log and a summary sheet.
+- Latvian VHF Activity Contest: each band in each month is a contest of its own, sent as an EDI file. A log from abroad needs one contact with Latvia. The rules do not say how to round a kilometre.
 - Mini-Test CW: the sponsor ranks 40 m and 80 m apart. The logbook shows both and adds them. The rules give no contest name.
 - Ural Cup: the sponsor takes the log on its own page, and the rules give no contest name. A part of a kilometre is left out.
 - TA VHF/UHF Contest: a station counts once on a band, by the first contact. When you work it again in a mode worth more, leave the first one out of the contest. Distances are to the nearest kilometre, and the second example of the rules comes out one kilometre longer than here. The sponsor wants one EDI file for all bands made by another program, so ask before you send the files of the logbook.

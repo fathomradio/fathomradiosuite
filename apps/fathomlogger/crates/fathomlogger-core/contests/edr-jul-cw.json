@@ -1,0 +1,48 @@
+{
+  "id": "EDR-JUL-CW",
+  "name": "EDR Juletest, CW",
+  "rules": "EDR rules of October 2024",
+  "exchange": ["RS(T)", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "pointsPerQso": 2,
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "slot"
+    }
+  ],
+  "slotMinutes": 720,
+  "dupe": "band",
+  "counts": [
+    {
+      "theirs": ["OZ", "OX", "OY"],
+      "hours": [
+        {
+          "from": "0930",
+          "until": "1030"
+        },
+        {
+          "from": "1545",
+          "until": "1645"
+        }
+      ]
+    }
+  ],
+  "countsNote": "only stations of Denmark, Greenland and the Faroes count, in the hours of the mode",
+  "bands": ["80M"],
+  "modes": ["CW"],
+  "cabrillo": "Juletest",
+  "dates": [
+    {
+      "month": 12,
+      "day": 26,
+      "start": "0930",
+      "hours": 7,
+      "minutes": 15
+    }
+  ]
+}

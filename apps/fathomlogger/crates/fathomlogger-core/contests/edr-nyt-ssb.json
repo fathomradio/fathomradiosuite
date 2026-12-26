@@ -1,0 +1,57 @@
+{
+  "id": "EDR-NYT-SSB",
+  "name": "EDR Nytårstest, SSB",
+  "rules": "EDR rules of October 2024",
+  "exchange": ["RS(T)", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "pointsPerQso": 2,
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "counts": [
+    {
+      "theirs": ["OZ", "OX", "OY"],
+      "bands": ["80M"],
+      "hours": [
+        {
+          "from": "1000",
+          "until": "1030"
+        }
+      ]
+    },
+    {
+      "theirs": ["OZ", "OX", "OY"],
+      "bands": ["40M"],
+      "hours": [
+        {
+          "from": "1030",
+          "until": "1100"
+        }
+      ]
+    }
+  ],
+  "countsNote": "only stations of Denmark, Greenland and the Faroes count, each band in its half hour",
+  "bands": ["80M", "40M"],
+  "modes": ["PH"],
+  "cabrillo": "Nytaarstest",
+  "dates": [
+    {
+      "date": "2026-12-27",
+      "start": "1000",
+      "hours": 1
+    },
+    {
+      "date": "2028-01-02",
+      "start": "1000",
+      "hours": 1
+    }
+  ]
+}

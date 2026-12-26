@@ -111,7 +111,7 @@ function running(d: ContestDates, year: number): [number, number] {
 export function nextRunning(dates: ContestDates[], now: number): { since: string; until: string } | null {
   const year = new Date(now).getUTCFullYear()
   const all = [year - 1, year, year + 1].flatMap((y) => dates.flatMap((d) => runnings(d, y).map(([from, end]) => [from, end, d.weekday ? end : end + 10 * DAY]))).sort((a, b) => a[0] - b[0])
-  const at = all.find(([, , kept]) => kept > now)
+  const at = all.find(([from, end]) => from <= now && now < end) ?? all.find(([, , kept]) => kept > now)
   const text = (ms: number) => new Date(ms).toISOString().slice(0, 16)
   return at ? { since: text(at[0]), until: text(at[1]) } : null
 }

@@ -5786,3 +5786,195 @@ fn quebec_qso_party_counts_regions_on_each_band() {
         (1, 1, 1)
     );
 }
+
+#[test]
+fn danish_holiday_contests_count_prefixes_in_each_period() {
+    let day = "20261226";
+    let jul = Entry::new("EDR Juletest, SSB", "Denmark", "001");
+    assert_eq!(
+        scores_over_time(
+            &jul,
+            &[
+                (day, "0731", ("OZ7ABC", "Denmark", "80M", "SSB", "3"), Ok(2)),
+                (day, "0732", ("5Q7ABC", "Denmark", "80M", "SSB", "1"), Ok(2)),
+                (day, "0733", ("OZ7BC", "Denmark", "80M", "SSB", "5"), Ok(2)),
+                (
+                    day,
+                    "0734",
+                    ("OZ7ABC", "Denmark", "80M", "SSB", "4"),
+                    Err("dupe")
+                ),
+                (
+                    day,
+                    "0735",
+                    ("SM7ABC", "Sweden", "80M", "SSB", "4"),
+                    Err("Faroes")
+                ),
+                (
+                    day,
+                    "0931",
+                    ("OZ1ABC", "Denmark", "80M", "SSB", "4"),
+                    Err("hours")
+                ),
+                (
+                    day,
+                    "1416",
+                    ("OZ7ABC", "Denmark", "80M", "SSB", "30"),
+                    Ok(2)
+                ),
+            ]
+        ),
+        (8, 3, 24)
+    );
+    let day = "20261227";
+    let new_year = Entry::new("EDR Nytårstest, CW", "Denmark", "001");
+    assert_eq!(
+        scores_over_time(
+            &new_year,
+            &[
+                (day, "1201", ("OZ7ABC", "Denmark", "80M", "CW", "3"), Ok(2)),
+                (
+                    day,
+                    "1202",
+                    ("OZ1ABC", "Denmark", "40M", "CW", "3"),
+                    Err("half hour")
+                ),
+                (day, "1231", ("OZ7ABC", "Denmark", "40M", "CW", "9"), Ok(2)),
+            ]
+        ),
+        (4, 2, 8)
+    );
+}
+
+#[test]
+fn zavod_cav_adds_points_for_members() {
+    let entry = Entry::new("Závod ČAV", "Czechia", "001");
+    assert_eq!(
+        entry
+            .scores(&[
+                (("OK5CAV", "Czechia", "80M", "CW", "CAVABC"), Ok(5)),
+                (("OK1ABC", "Czechia", "80M", "CW", "CAV021"), Ok(2)),
+                (("OM3ABC", "Slovakia", "80M", "CW", "023"), Ok(1)),
+                (("OM3ABC", "Slovakia", "80M", "CW", "024"), Err("dupe")),
+            ])
+            .2,
+        8
+    );
+}
+
+#[test]
+fn ta_world_wide_pays_five_for_a_turkish_station() {
+    let entry = Entry::new("TA World Wide DX Contest, CW", "Germany", "14");
+    assert_eq!(
+        entry.scores(&[
+            (("TA2ABC", "Türkiye", "20M", "CW", "20"), Ok(5)),
+            (("F5ABC", "France", "20M", "CW", "14"), Ok(2)),
+            (("DL2ABC", "Germany", "20M", "CW", "14"), Ok(1)),
+            (("JA1ABC", "Japan", "20M", "CW", "25"), Ok(3)),
+        ]),
+        (11, 7, 77)
+    );
+    let turkey = Entry::new("TA World Wide DX Contest, RTTY", "Türkiye", "20");
+    assert_eq!(
+        turkey.scores(&[
+            (("TA2ABC", "Türkiye", "20M", "RTTY", "20"), Ok(1)),
+            (("DL1ABC", "Germany", "20M", "RTTY", "14"), Ok(3)),
+            (("JA1ABC", "Japan", "20M", "RTTY", "25"), Ok(2)),
+        ]),
+        (6, 6, 36)
+    );
+}
+
+#[test]
+fn mexico_rtty_counts_states_and_countries_on_each_band() {
+    let entry = Entry::new("Mexico RTTY International Contest", "US", "001");
+    assert_eq!(
+        entry.scores(&[
+            (("XE1ABC", "Mexico", "20M", "RTTY", "CDMX"), Ok(4)),
+            (("XE2ABC", "Mexico", "20M", "RTTY", "NL"), Ok(4)),
+            (("K1ABC", "US", "20M", "RTTY", "12"), Ok(2)),
+            (("F5ABC", "France", "20M", "RTTY", "7"), Ok(3)),
+            (("XE1ABC", "Mexico", "40M", "RTTY", "CDMX"), Ok(4)),
+        ]),
+        (17, 7, 119)
+    );
+}
+
+#[test]
+fn parla_leaves_out_the_own_province_and_district() {
+    let mut entry = Entry::new("Concurso Parla CW", "Spain", "M");
+    entry.call = "EA4ABC";
+    let day = "20261114";
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                (day, "2001", ("EA4BC", "Spain", "80M", "CW", "M"), Ok(1)),
+                (day, "2002", ("EA4URP", "Spain", "80M", "CW", "PA"), Ok(5)),
+                (day, "2003", ("EA7ABC", "Spain", "80M", "CW", "PA"), Ok(3)),
+                (day, "2004", ("EA1ABC", "Spain", "80M", "CW", "LU"), Ok(1)),
+                (
+                    day,
+                    "2005",
+                    ("CT1ABC", "Portugal", "80M", "CW", "CT"),
+                    Ok(1)
+                ),
+                (
+                    day,
+                    "2006",
+                    ("F5ABC", "France", "80M", "CW", "M"),
+                    Err("Portugal")
+                ),
+                (
+                    "20261115",
+                    "0731",
+                    ("EA1ABC", "Spain", "40M", "CW", "LU"),
+                    Ok(1)
+                ),
+            ]
+        ),
+        // PA, CT and Lugo with districts 7 and 1, then Lugo with district 1.
+        (12, 7, 84)
+    );
+}
+
+#[test]
+fn ea_qrp_pays_by_the_kind_of_station_and_counts_spain_once() {
+    let entry = Entry::new("EA-QRP CW Contest", "Spain", "B");
+    let day = "20260418";
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                (day, "1901", ("EA1ABC", "Spain", "20M", "CW", "B M"), Ok(1)),
+                (
+                    day,
+                    "1902",
+                    ("EA8ABC", "Canary Islands", "20M", "CW", "BM"),
+                    Ok(1)
+                ),
+                (day, "1903", ("F5ABC", "France", "20M", "CW", "C"), Ok(10)),
+                (day, "1904", ("F6ABC", "France", "20M", "CW", "B"), Ok(2)),
+                (day, "1905", ("K1ABC", "US", "20M", "CW", "A"), Ok(5)),
+                (day, "1906", ("K2ABC", "US", "20M", "CW", "B"), Ok(4)),
+                (day, "1907", ("K2ABC", "US", "15M", "CW", "B"), Err("hours")),
+            ]
+        ),
+        // Two members, Spain, France and the United States.
+        (23, 5, 115)
+    );
+}
+
+#[test]
+fn latvian_activity_adds_500_for_each_square() {
+    let entry = Entry::new(
+        "Latvian VHF Activity Contest (YLAC), 144 MHz",
+        "Latvia",
+        "KO26AA",
+    );
+    let seen = entry.scores(&[
+        (("YL2ABC", "Latvia", "2M", "SSB", "KO26AA"), Ok(0)),
+        (("YL2ABC", "Latvia", "2M", "FM", "KO26AA"), Err("dupe")),
+    ]);
+    assert_eq!(seen.2, 500);
+}

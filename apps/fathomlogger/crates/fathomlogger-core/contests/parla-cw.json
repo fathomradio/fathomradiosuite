@@ -1,0 +1,101 @@
+{
+  "id": "PARLA-CW",
+  "name": "Concurso Parla CW",
+  "rules": "URE Parla rules for 2026",
+  "exchange": ["RST", "province, C3, CT, or PA from a member"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["provinces_ea", "pa", "abroad"],
+      "name": "province, C3, CT or PA"
+    }
+  ],
+  "lists": {
+    "provinces_ea": [
+      "AV", "BU", "C", "LE", "LO", "LU", "O", "OU", "P", "PO", "S", "SA", "SG", "SO", "VA",
+      "ZA", "BI", "HU", "NA", "SS", "TE", "VI", "Z", "B", "GI", "L", "T", "BA", "CC", "CR",
+      "CU", "GU", "M", "TO", "A", "AB", "CS", "MU", "V", "IB", "AL", "CA", "CO", "GR", "H",
+      "J", "MA", "SE", "GC", "TF", "CE", "ML"
+    ],
+    "pa": ["PA"],
+    "abroad": ["C3", "CT"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "calls": ["EA4URP"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "received": ["pa"]
+      },
+      "points": 3
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["provinces_ea"],
+      "name": "province",
+      "when": {
+        "not": {
+          "sameWord": ["provinces_ea"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["pa", "abroad"],
+      "name": "PA, C3 or CT"
+    },
+    {
+      "kind": "area",
+      "per": "band",
+      "name": "district",
+      "when": {
+        "theirs": ["EA", "EA6", "EA8", "EA9"],
+        "area": "other"
+      }
+    }
+  ],
+  "dupe": "band",
+  "counts": [
+    {
+      "theirs": ["EA", "EA6", "EA8", "EA9", "C3", "CT", "CT3", "CU"],
+      "bands": ["80M"],
+      "hours": [
+        {
+          "from": "2000",
+          "until": "2300"
+        }
+      ]
+    },
+    {
+      "theirs": ["EA", "EA6", "EA8", "EA9", "C3", "CT", "CT3", "CU"],
+      "bands": ["40M"],
+      "hours": [
+        {
+          "from": "0730",
+          "until": "1100"
+        }
+      ]
+    }
+  ],
+  "countsNote": "only Spain, Andorra and Portugal count, each band in its hours",
+  "bands": ["80M", "40M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "date": "2026-11-14",
+      "start": "2000",
+      "hours": 15
+    }
+  ]
+}

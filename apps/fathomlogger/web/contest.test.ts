@@ -488,3 +488,21 @@ test("the Croatian, Japanese, Swedish and Quebec contests run on their sponsors'
   assert.deepEqual(next("holicky-pohar", "2027-01-01T00:00"), { since: "2027-04-24T05:00", until: "2027-04-24T06:00" });
   assert.deepEqual(next("qc-qso-party", "2026-01-01T00:00"), { since: "2026-04-19T13:00", until: "2026-04-20T00:00" });
 });
+
+test("the Danish, Czech, Turkish, Mexican, Spanish and Latvian contests run on their sponsors' dates", () => {
+  const next = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}:00Z`));
+  assert.deepEqual(next("edr-jul-cw", "2026-12-26T16:00"), { since: "2026-12-26T09:30", until: "2026-12-26T16:45" });
+  assert.deepEqual(next("edr-nyt-ssb", "2026-12-27T10:15"), { since: "2026-12-27T10:00", until: "2026-12-27T11:00" });
+  assert.deepEqual(next("zavod-cav", "2026-01-01T00:00"), { since: "2026-09-28T18:00", until: "2026-09-28T19:00" });
+  assert.deepEqual(next("tawwdx-ssb", "2026-01-01T00:00"), { since: "2026-10-10T00:00", until: "2026-10-12T00:00" });
+  assert.deepEqual(next("xe-rtty", "2026-01-01T00:00"), { since: "2026-02-07T12:00", until: "2026-02-09T00:00" });
+  assert.deepEqual(next("parla-cw", "2026-11-15T08:00"), { since: "2026-11-14T20:00", until: "2026-11-15T11:00" });
+  assert.deepEqual(next("ea-qrp", "2026-04-19T08:00"), { since: "2026-04-18T17:00", until: "2026-04-19T12:00" });
+  assert.deepEqual(next("ylac-432", "2027-01-01T00:00"), { since: "2027-01-12T18:00", until: "2027-01-12T22:00" });
+});
+
+test("a session going on comes before one of the same day that ended", () => {
+  const next = (time: string) => nextRunning(builtin("cwops-cw-open").dates, Date.parse(`${time}:00Z`));
+  assert.deepEqual(next("2026-09-05T13:00"), { since: "2026-09-05T12:00", until: "2026-09-05T16:00" });
+  assert.deepEqual(next("2026-09-05T05:00"), { since: "2026-09-05T00:00", until: "2026-09-05T04:00" });
+});
