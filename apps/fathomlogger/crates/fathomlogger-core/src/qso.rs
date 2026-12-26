@@ -205,8 +205,8 @@ impl Qso {
         qso.comment = optional(fields, "COMMENT").map(str::to_string);
         qso.name = optional(fields, "NAME").map(str::to_string);
         qso.contest_id = optional(fields, "CONTEST_ID").map(str::to_string);
-        qso.stx = optional(fields, "STX").map(str::to_string);
-        qso.srx = optional(fields, "SRX").map(str::to_string);
+        qso.stx = exchange_read(fields, "STX", "STX_STRING");
+        qso.srx = exchange_read(fields, "SRX", "SRX_STRING");
         qso.tx_pwr = optional(fields, "TX_PWR").map(str::to_string);
         qso.adif_fields = fields.to_vec();
         qso.validate()?;
@@ -350,8 +350,10 @@ impl Qso {
             "COMMENT" => self.comment.clone(),
             "NAME" => self.name.clone(),
             "CONTEST_ID" => self.contest_id.clone(),
-            "STX" => self.stx.clone(),
-            "SRX" => self.srx.clone(),
+            "STX" => self.exchange_serial(&self.stx, name),
+            "SRX" => self.exchange_serial(&self.srx, name),
+            "STX_STRING" => self.exchange_words(&self.stx, "STX", name),
+            "SRX_STRING" => self.exchange_words(&self.srx, "SRX", name),
             "TX_PWR" => self.tx_pwr.clone(),
             "POTA_REF" | "SOTA_REF" => {
                 self.program_ref(&name[..4], &self.sig, &self.sig_info, "SIG", name)
@@ -392,6 +394,72 @@ impl Qso {
     }
 }
 
+/// Whether an exchange is a number alone, which ADIF keeps in `STX` and
+/// `SRX`. Any other goes in `STX_STRING` and `SRX_STRING`.
+fn is_number(exchange: &str) -> bool {
+    !exchange.is_empty() && exchange.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Whether one of the words of `exchange` is the serial number `serial`.
+fn has_serial(exchange: &str, serial: &str) -> bool {
+    let bare = |s: &str| is_number(s).then(|| s.trim_start_matches('0').to_string());
+    bare(serial).is_some_and(|n| {
+        exchange
+            .split_whitespace()
+            .any(|w| bare(w).as_ref() == Some(&n))
+    })
+}
+
+/// One side's exchange from the two ADIF fields that may hold it. Where the
+/// words leave out the serial number kept beside them, it goes in front.
+fn exchange_read(fields: &[AdifField], number: &str, words: &str) -> Option<String> {
+    let number = optional(fields, number);
+    let Some(words) = optional(fields, words) else {
+        return number.map(str::to_string);
+    };
+    Some(match number {
+        Some(n) if is_number(n) && !has_serial(words, n) => format!("{n} {words}"),
+        _ => words.to_string(),
+    })
+}
+
+impl Qso {
+    /// The serial number field: the exchange when it is a number alone, or
+    /// the number the record came with while the exchange still has it.
+    fn exchange_serial(&self, exchange: &Option<String>, name: &str) -> Option<String> {
+        let exchange = exchange.as_deref().map(str::trim)?;
+        if is_number(exchange) {
+            return Some(exchange.to_string());
+        }
+        field(&self.adif_fields, name)
+            .map(str::trim)
+            .filter(|n| has_serial(exchange, n))
+            .map(str::to_string)
+    }
+
+    /// The field for an exchange in words. The words a record came with stay
+    /// beside a number that has not changed since.
+    fn exchange_words(
+        &self,
+        exchange: &Option<String>,
+        number: &str,
+        name: &str,
+    ) -> Option<String> {
+        let exchange = exchange.as_deref().map(str::trim)?;
+        if exchange.is_empty() {
+            return None;
+        }
+        let words = field(&self.adif_fields, name);
+        // The record as read, unless the operator has changed the exchange.
+        let unchanged = exchange_read(&self.adif_fields, number, name).as_deref() == Some(exchange)
+            || field(&self.adif_fields, number).map(str::trim) == Some(exchange);
+        match words {
+            Some(words) if unchanged => Some(words.to_string()),
+            _ => (!is_number(exchange)).then(|| exchange.to_string()),
+        }
+    }
+}
+
 const KNOWN: &[&str] = &[
     "CALL",
     "STATION_CALLSIGN",
@@ -413,7 +481,9 @@ const KNOWN: &[&str] = &[
     "IOTA",
     "CONTEST_ID",
     "STX",
+    "STX_STRING",
     "SRX",
+    "SRX_STRING",
     "TX_PWR",
     "SIG",
     "SIG_INFO",
@@ -569,6 +639,54 @@ mod tests {
         assert!(qso.confirmed_by(QslSource::Eqsl));
         assert!(!qso.confirmed_by_any(&[QslSource::Card]));
         assert!(qso.confirmed_by_any(&[QslSource::Card, QslSource::Lotw]));
+    }
+
+    #[test]
+    fn an_exchange_goes_to_the_field_adif_has_for_it() {
+        let texts = |q: &Qso| {
+            let fields = q.to_fields();
+            ["STX", "STX_STRING", "SRX", "SRX_STRING"]
+                .map(|n| field(&fields, n).unwrap_or("-").to_string())
+        };
+        let mut qso = sample();
+        qso.stx = Some("045".into());
+        qso.srx = Some("12 A 65 CT".into());
+        assert_eq!(texts(&qso), ["045", "-", "-", "12 A 65 CT"]);
+        let back = Qso::from_fields(&qso.to_fields()).unwrap();
+        assert_eq!((&back.stx, &back.srx), (&qso.stx, &qso.srx));
+
+        // Another program's number and words are one exchange, and go back as
+        // they came.
+        let read = |stx: &str, words: &str| {
+            let mut fields = sample().to_fields();
+            fields.push(AdifField::new("STX", stx));
+            fields.push(AdifField::new("STX_STRING", words));
+            Qso::from_fields(&fields).unwrap()
+        };
+        let split = read("45", "NH");
+        assert_eq!(split.stx.as_deref(), Some("45 NH"));
+        assert_eq!(texts(&split)[..2], ["45", "NH"]);
+        let whole = read("45", "045 A 65 EMA");
+        assert_eq!(whole.stx.as_deref(), Some("045 A 65 EMA"));
+        assert_eq!(texts(&whole)[..2], ["45", "045 A 65 EMA"]);
+        let mut edited = whole.clone();
+        edited.stx = Some("46 A 65 EMA".into());
+        assert_eq!(texts(&edited)[..2], ["-", "46 A 65 EMA"]);
+        edited.stx = Some("46".into());
+        assert_eq!(texts(&edited)[..2], ["46", "-"]);
+        edited.stx = None;
+        assert_eq!(texts(&edited)[..2], ["-", "-"]);
+
+        // A log from before kept the words in the number's field.
+        let mut fields = sample().to_fields();
+        fields.push(AdifField::new("STX", "3O AL"));
+        let old = Qso::from_fields(&fields).unwrap();
+        assert_eq!(old.stx.as_deref(), Some("3O AL"));
+        assert_eq!(texts(&old)[..2], ["-", "3O AL"]);
+        // A row read before the words were understood holds the number alone.
+        let mut row = read("45", "NH");
+        row.stx = Some("45".into());
+        assert_eq!(texts(&row)[..2], ["45", "NH"]);
     }
 
     #[test]

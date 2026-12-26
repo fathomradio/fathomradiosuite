@@ -128,7 +128,9 @@ Two representations sit on the QSO:
 
 The database stores `adif_fields` as `adif_json` on the row. Export reads it back. The column values are a cache of the same record, not a second source of truth for fields the cache does not understand.
 
-Cabrillo 3.0 is a contest projection, not a lossless log. `write_cabrillo` returns an error for an empty log or a contact missing a recognized mode, frequency or band, or a part of the exchange the contest's definition asks for. Otherwise it emits the header and one `QSO:` line per contact, in time order. A contact on a band or in a mode the contest does not have becomes an `X-QSO:` line. Mode becomes `CW`, `PH`, `FM`, `RY`, or `DG`, and only `CW`, `PH` or `DG` where the contest has three mode groups. Frequency is kilohertz on HF and the band (`50`, `144`, `432`) above it. The exchange columns are the reports, where the contest has them, then `STX` and `SRX`.
+Cabrillo 3.0 is a contest projection, not a lossless log. `write_cabrillo` returns an error for an empty log or a contact missing a recognized mode, frequency or band, or a part of the exchange the contest's definition asks for. Otherwise it emits the header and one `QSO:` line per contact, in time order. A contact on a band or in a mode the contest does not have becomes an `X-QSO:` line. Mode becomes `CW`, `PH`, `FM`, `RY`, or `DG`, and only `CW`, `PH` or `DG` where the contest has three mode groups. Frequency is kilohertz on HF and the band (`50`, `144`, `432`) above it. The exchange columns are the reports, where the contest has them, then the exchange sent and received.
+
+ADIF keeps an exchange that is a number alone in `STX` and `SRX`, and any other in `STX_STRING` and `SRX_STRING`. The logbook holds each side as one text. A file with both fields reads as the words, with the number in front where the words leave it out. Logs from before this split kept words in `STX` and `SRX`, and still read.
 
 ## SQLite
 
