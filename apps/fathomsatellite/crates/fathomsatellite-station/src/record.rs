@@ -57,6 +57,8 @@ pub struct Recording {
     pub decoder: String,
     /// Put a recording of nothing but noise into [`ASIDE`].
     pub noise_aside: bool,
+    /// The list of recordings that the suite's apps share. None keeps this one off it.
+    pub library: Option<PathBuf>,
 }
 
 /// How the recording stands.
@@ -121,12 +123,16 @@ impl Recorder {
         lock(&shared.stands).running = true;
         let inside = Arc::clone(&shared);
         let thread = thread::spawn(move || {
-            let result = record(&wanted, notes, utc, &inside);
-            let mut stands = lock(&inside.stands);
-            stands.running = false;
-            if let Err(why) = result {
-                stands.error = why;
-            }
+            let result = record(&wanted, notes.clone(), utc, &inside);
+            let done = {
+                let mut stands = lock(&inside.stands);
+                stands.running = false;
+                if let Err(why) = result {
+                    stands.error = why;
+                }
+                stands.clone()
+            };
+            list(&wanted, notes, utc, &done);
         });
         Self {
             shared,
@@ -162,6 +168,27 @@ impl Recorder {
 impl Drop for Recorder {
     fn drop(&mut self) {
         self.finish();
+    }
+}
+
+/// Put a recording that holds something on the shared list.
+fn list(wanted: &Recording, notes: Notes, utc: f64, done: &Recorded) {
+    let Some(library) = &wanted.library else {
+        return;
+    };
+    if done.file.is_empty() || done.seconds <= 0.0 || done.holds == Holds::Noise.word() {
+        return;
+    }
+    let kind = fathom_recordings::Kind::Audio;
+    let mut entry = fathom_recordings::Recording::new(&wanted.folder.join(&done.file), kind);
+    entry.from = "FathomSatellite".into();
+    entry.start_ms = (utc * 1000.0) as i64;
+    entry.seconds = done.seconds;
+    entry.freq_hz = notes.downlink_hz.filter(|hz| *hz > 0.0).map(|hz| hz as u64);
+    entry.mode = notes.mode.unwrap_or_default();
+    entry.note = notes.satellite;
+    if let Err(e) = fathom_recordings::add(library, &entry) {
+        eprintln!("The recording is not on the shared list: {e}.");
     }
 }
 
@@ -634,6 +661,7 @@ mod tests {
             mute_keyed: true,
             decoder: "SSTV".into(),
             noise_aside: false,
+            library: Some(dir.join("list")),
         };
         let mut tape = Recorder::start(wanted.clone(), notes(), 1_222_038_000.0);
         assert!(server.wait_for_clients(1, Duration::from_secs(3)));
@@ -662,6 +690,16 @@ mod tests {
         assert_eq!(said["recording"]["running"], false);
         assert_eq!(said["recording"]["mutedS"], 0.1);
 
+        // It is on the list that the apps share.
+        let kept = fathom_recordings::list(&dir.join("list")).unwrap();
+        assert_eq!(kept.len(), 1);
+        let kept = &kept[0].recording;
+        assert_eq!(
+            (&*kept.note, kept.start_ms),
+            ("ISS (ZARYA)", 1_222_038_000_000)
+        );
+        assert!(kept.file.ends_with(&done.file) && kept.seconds > 0.29);
+
         // Another at the same second does not replace it, and a source that
         // goes away is told.
         let mut again = Recorder::start(wanted, notes(), 1_222_038_000.0);
@@ -687,6 +725,7 @@ mod tests {
             mute_keyed: true,
             decoder: String::new(),
             noise_aside: false,
+            library: None,
         };
         let notes = || Notes {
             sample_rate: 8_000,
@@ -766,6 +805,7 @@ mod tests {
             mute_keyed: true,
             decoder: String::new(),
             noise_aside: false,
+            library: None,
         };
         let tape = Recorder::start(wanted, notes(), 0.0);
         wait(|| !tape.stands().running);
@@ -783,6 +823,7 @@ mod tests {
             mute_keyed: false,
             decoder: String::new(),
             noise_aside: false,
+            library: None,
         };
         let at = |rate| Notes {
             sample_rate: rate,
@@ -832,6 +873,7 @@ mod tests {
                 mute_keyed: true,
                 decoder: String::new(),
                 noise_aside: aside,
+                library: None,
             };
             let notes = Notes {
                 satellite: name.into(),

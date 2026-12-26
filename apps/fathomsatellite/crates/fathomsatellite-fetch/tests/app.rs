@@ -14,6 +14,7 @@ fn records(dir: &std::path::Path) -> Records {
     Records {
         folder: dir.join("recordings"),
         stream: "127.0.0.1:1".parse().unwrap(),
+        library: Some(dir.join("list")),
     }
 }
 
@@ -126,6 +127,19 @@ fn only_the_page_of_this_app_gets_answers() {
     assert!(ask(daily).contains(r#""daily":true"#));
     assert!(ask(r#"{"do":"daily","on":false}"#).starts_with("HTTP/1.1 200"));
     assert!(ask(r#"{"do":"tune"}"#).starts_with("HTTP/1.1 400"));
+    // A recording that another app put on the shared list.
+    let wav = dir.join("made-up.wav");
+    std::fs::write(&wav, "x").unwrap();
+    let made = fathom_recordings::Recording::new(&wav, fathom_recordings::Kind::Audio);
+    fathom_recordings::add(&dir.join("list"), &made).unwrap();
+    let id = fathom_recordings::list(&dir.join("list"))
+        .unwrap()
+        .remove(0)
+        .id;
+    let listed = || send(at, "GET /data/recordings", &host, "");
+    assert!(listed().contains("made-up.wav"));
+    assert!(ask(&format!(r#"{{"do":"forgetRecording","id":"{id}"}}"#)).starts_with("HTTP/1.1 200"));
+    assert!(!listed().contains("made-up.wav") && wav.exists());
     assert!(ask(r#"{"do":"switch","id":"x","on":true}"#).starts_with("HTTP/1.1 409"));
 
     // Newer versions are asked for only when the operator says so.

@@ -643,6 +643,7 @@ fn a_pass_is_recorded_from_its_rise_and_the_history_is_told() {
         mute_keyed: true,
         decoder: "voice".into(),
         noise_aside: false,
+        library: None,
     });
     shack.follower.follow(Plan { record, ..plan() }).unwrap();
     answer(&shack, "allow");
@@ -708,6 +709,7 @@ fn a_key_pressed_at_the_radio_silences_the_recording() {
         mute_keyed: true,
         decoder: "voice".into(),
         noise_aside: false,
+        library: None,
     });
     shack.follower.follow(Plan { record, ..plan() }).unwrap();
     answer(&shack, "allow");

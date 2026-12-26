@@ -1,6 +1,7 @@
 // Downloads made by the local app, `fathomsatellite app`. The page itself
 // never asks another site. No DOM here.
 import type { RadioChoices, StationIdentity, UpdateView } from "@fathom/ui"
+import type { RecordingEntry } from "@fathom/ui/recordings"
 import type { Contact, Follow, WantedPass } from "./follow.ts"
 import type { Source } from "./sources.ts"
 import type { Transmitter } from "./transmitters.ts"
@@ -59,12 +60,18 @@ export type Ask =
   | { do: "log"; contact: Contact }
   /** Null is the usual station. */
   | { do: "chooseRadio"; name: string | null }
+  /** Takes it off the list that the suite's apps share. The file stays. */
+  | { do: "forgetRecording"; id: string }
   /** Shows that folder in the file manager. */
   | { do: "showFolder" }
 
 /** What a recording can come from, and where it goes. */
 export interface Inputs { inputs: { id: string; label: string }[]; error: string | null; stream: string; folder: string }
 export const inputs = async (get: typeof fetch = fetch) => await answered(await get("data/inputs")) as Inputs
+
+/** What the suite's apps recorded on this computer. */
+export const recordings = async (get: typeof fetch = fetch) => await answered(await get("data/recordings")) as RecordingEntry[]
+export const forgetRecording = (id: string) => ask({ do: "forgetRecording", id })
 
 /** What the operator wrote on the station panel. Null without a station. */
 export const stationIdentity = async (get: typeof fetch = fetch) => await answered(await get("data/identity")) as StationIdentity | null

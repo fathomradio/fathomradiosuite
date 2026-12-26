@@ -166,6 +166,7 @@ pub fn app(args: &[String]) -> Result<(), String> {
             })
             .ok_or("name a folder for the recordings with --recordings")?,
         stream: options.stream.unwrap_or_else(default_stream),
+        library: fathom_recordings::library_dir(),
     };
     let radio = options
         .data

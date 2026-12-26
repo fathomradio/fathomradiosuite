@@ -56,6 +56,10 @@ enum Ask {
     ChooseRadio {
         name: Option<String>,
     },
+    /// Off the shared list. The file stays.
+    ForgetRecording {
+        id: String,
+    },
     /// The folder of the downloads. The page cannot name another.
     ShowFolder {},
 }
@@ -107,6 +111,8 @@ struct WantedRecording {
 pub struct Records {
     pub folder: PathBuf,
     pub stream: SocketAddr,
+    /// The list of recordings that the suite's apps share.
+    pub library: Option<PathBuf>,
 }
 
 /// What the operator chose to transmit on.
@@ -161,6 +167,7 @@ impl Wanted {
                 },
                 mute_keyed: r.mute_keyed,
                 noise_aside: r.noise_aside,
+                library: records.library.clone(),
                 decoder: r
                     .decoder
                     .chars()
@@ -272,6 +279,7 @@ impl Site for Pages {
         match (&*request.method, &*request.path) {
             ("GET" | "HEAD", "/data/status") => self.status(),
             ("GET" | "HEAD", "/data/inputs") => self.inputs(),
+            ("GET" | "HEAD", "/data/recordings") => self.recordings(),
             ("GET" | "HEAD", "/data/radios") => Reply::json(&json!(self.follower.radios())),
             ("GET" | "HEAD", "/data/identity") => Reply::json(&json!(self.follower.identity())),
             ("GET" | "HEAD", "/data/versions") => Reply::json(&json!(self.keeper.versions())),
@@ -326,6 +334,15 @@ impl Pages {
             "stream": self.records.stream.to_string(),
             "folder": self.records.folder.display().to_string(),
         }))
+    }
+
+    /// What the suite's apps recorded on this computer.
+    fn recordings(&self) -> Reply {
+        match self.records.library.as_deref().map(fathom_recordings::list) {
+            Some(Ok(list)) => Reply::json(&json!(list)),
+            Some(Err(e)) => Reply::say("409 Conflict", &e.to_string()),
+            None => Reply::json(&json!([])),
+        }
     }
 
     fn status(&self) -> Reply {
@@ -390,6 +407,10 @@ impl Pages {
             }
             Ask::Log { contact } => contact.send(&self.follower),
             Ask::ChooseRadio { name } => self.follower.choose_radio(name.as_deref()),
+            Ask::ForgetRecording { id } => match &self.records.library {
+                Some(library) => fathom_recordings::forget(library, &id).map_err(|e| e.to_string()),
+                None => Err("There is no list of recordings.".into()),
+            },
             Ask::ShowFolder {} => crate::folder::show(keeper.folder())
                 .map_err(|e| format!("The folder was not opened: {e}")),
         };

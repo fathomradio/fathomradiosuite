@@ -1,6 +1,6 @@
 import { buildStationList, MapView, nextIndex, parseLocator, projectionChoiceId, projectionChoices, ProjectionSwitch, WHOLE_MAP } from "@fathom/map"
 import { applyTheme } from "@fathom/theme"
-import { Button, distanceText, orbitSpeedText, StationOffer, type Units } from "@fathom/ui"
+import { Button, distanceText, orbitSpeedText, RecordingList, StationOffer, type Units } from "@fathom/ui"
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import example from "../examples/iss-2008.tle?raw"
 import { Help } from "./Help.tsx"
@@ -28,7 +28,7 @@ import { Partners } from "./Partners.tsx"
 import { MAX_HZ, MAX_TRACKED, MIN_HZ, parseSettings, type Settings } from "./settings.ts"
 import { Downloads, useRemote } from "./Downloads.tsx"
 import { PushTo } from "./PushTo.tsx"
-import { ask, feedName, stationIdentity } from "./remote.ts"
+import { ask, feedName, forgetRecording, recordings, stationIdentity } from "./remote.ts"
 import { Sources } from "./Sources.tsx"
 import { Transmitters, WishList } from "./Transmitters.tsx"
 import { bySatellite, firstChoice, fits, KINDS, middle } from "./transmitters.ts"
@@ -84,6 +84,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export function App() {
+  const [showList, setShowList] = useState(false)
   const [settings, setSettings] = useState<Settings>(() => parseSettings(stored(SETTINGS)))
   const [sources, setSources] = useState<Source[]>(savedSources)
   const [message, setMessage] = useState("")
@@ -341,8 +342,8 @@ export function App() {
         {status && (
           <StationOffer
             // The header has no room to say that all is the same.
-            className="self-center text-xs not-has-[button]:hidden" ask={stationIdentity} own={{ call: settings.call, grid: settings.grid, height_m: settings.heightM }}
-            onUse={({ call, grid, height_m }) => set({ ...(call && { call }), ...(grid && { grid }), ...(height_m != null && { heightM: height_m }) })}
+            className="self-center text-xs not-has-[button]:hidden" ask={stationIdentity} own={{ call: settings.call, grid: settings.grid, height_m: settings.heightM, units: settings.units, theme: settings.theme }}
+            onUse={({ call, grid, height_m, units, theme }) => set({ ...(units && { units }), ...(theme && { theme }), ...(call && { call }), ...(grid && { grid }), ...(height_m != null && { heightM: height_m }) })}
           />
         )}
         <Field label="Horizon, °">{number("maskDeg", 0, 60)}</Field>
@@ -371,6 +372,12 @@ export function App() {
             <p className="text-xs text-muted">For planning. Nothing is announced, followed or logged at another time, and elements are only good within some days of their own.</p>
           </div>
         </details>
+        {status && (
+          <details className="text-sm" onToggle={e => setShowList(e.currentTarget.open)}>
+            <summary className="font-medium">Recordings</summary>
+            {showList && <div className="max-w-xl py-2"><RecordingList read={recordings} forget={forgetRecording} /></div>}
+          </details>
+        )}
         <Help known={own(settings)} folder={status && { path: status.folder, show: () => ask({ do: "showFolder" }) }} report={version => satelliteReport({
           version, settings, sources: sources.length, satellites: satellites.length, passes: found?.passes.length ?? null, example: exampleOn, lost: remote.lost, status: remote.status,
           problems: [message, ...problems, ...(found?.warnings ?? [])].filter(Boolean).slice(0, 20),
