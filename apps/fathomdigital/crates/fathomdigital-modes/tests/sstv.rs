@@ -10,14 +10,21 @@ use fathomdigital_core::SampleRate;
 use fathomdigital_modes::sstv::{encode, test_picture, PictureEvent, SstvMode, SstvReceiver};
 
 const RATE: SampleRate = SampleRate::HZ_8K;
-const SECONDS: usize = 6;
-const FAMILIES: [SstvMode; 6] = [
+/// Enough for some lines of the picture.
+fn seconds(mode: SstvMode) -> usize {
+    match mode {
+        SstvMode::Fax480 => 13,
+        _ => 6,
+    }
+}
+const FAMILIES: [SstvMode; 7] = [
     SstvMode::Martin2,
     SstvMode::Scottie2,
     SstvMode::Robot36,
     SstvMode::Pd50,
     SstvMode::P3,
     SstvMode::Wraase180,
+    SstvMode::Fax480,
 ];
 
 fn file(mode: SstvMode, end: &str) -> PathBuf {
@@ -29,15 +36,16 @@ fn file(mode: SstvMode, end: &str) -> PathBuf {
 fn sound(mode: SstvMode) -> Vec<i16> {
     let mut pcm = Vec::new();
     encode(mode, &test_picture(mode), RATE, &mut pcm).unwrap();
-    pcm.truncate(SECONDS * RATE.hz() as usize);
+    pcm.truncate(seconds(mode) * RATE.hz() as usize);
     pcm.iter().map(|s| (16_384.0 * s).round() as i16).collect()
 }
 
 fn about(mode: SstvMode) -> String {
     let (width, height) = mode.size();
     format!(
-        "{}, {width} by {height}, the first {SECONDS} s of the test picture\n",
-        mode.name()
+        "{}, {width} by {height}, the first {} s of the test picture\n",
+        mode.name(),
+        seconds(mode)
     )
 }
 

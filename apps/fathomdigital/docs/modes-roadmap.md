@@ -88,7 +88,7 @@ Keyboard transmit macros are built, on the command line and in the desktop windo
 
 ## Image
 
-Analog SSTV is written from "Proposal for SSTV Mode Specifications" by JL Barber, N7CXI, presented at the Dayton SSTV forum on 20 May 2000. It gives the line timings, the tones and the VIS codes. In tree: `sstv/`. The desktop window sends a picture at a press. The command line only makes test audio. MMSSTV and QSSTV are not the source of the constants. Not built, because that paper does not describe them: Robot 12 and 24, Wraase SC-2 120, and AVT. FAX480 is in the paper and is not built either.
+Analog SSTV is written from "Proposal for SSTV Mode Specifications" by JL Barber, N7CXI, presented at the Dayton SSTV forum on 20 May 2000. It gives the line timings, the tones and the VIS codes. In tree: `sstv/`. The desktop window sends a picture at a press. The command line only makes test audio. MMSSTV and QSSTV are not the source of the constants. Not built, because that paper does not describe them: Robot 12 and 24, Wraase SC-2 120, and AVT.
 
 | Family | Modes the operator expects | Catalog id |
 | --- | --- | --- |
@@ -98,6 +98,7 @@ Analog SSTV is written from "Proposal for SSTV Mode Specifications" by JL Barber
 | PD | 50, 90, 120, 160, 180, 240, 290 | `sstv-pd` |
 | Wraase | SC-2 180 (120 needs a description) | `sstv-wraase` |
 | Pasokon | P3, P5, P7 | `sstv-pasokon` |
+| FAX480 | 512 by 480 in shades of gray, with a start tone and phasing lines in the place of a code. Not a weather fax | `sstv-fax480` |
 | HamDRM | Amateur DRM parameter sets inside an SSB channel. Open image codec only | `hamdrm` |
 
 Analog SSTV is an FM subcarrier in an SSB channel. The catalog uses a 2400 Hz waterfall width for that channel. HamDRM uses 2500 Hz as the placeholder.

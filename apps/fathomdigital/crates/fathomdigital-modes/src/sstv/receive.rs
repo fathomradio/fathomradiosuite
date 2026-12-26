@@ -8,7 +8,10 @@ use fathomdigital_dsp::{lowpass_taps, Complex32};
 
 use super::header::HeaderFinder;
 use super::pulses::{Found, PulseFinder};
-use super::{joined, tone_power, Paint, Part, Picture, SstvMode, BLACK_HZ, SYNC_HZ, WHITE_HZ};
+use super::start::StartFinder;
+use super::{
+    joined, tone_power, Paint, Part, Picture, SstvMode, BLACK_HZ, PHASING, SYNC_HZ, WHITE_HZ,
+};
 
 /// Everything is worked out at about this rate.
 const WORK_HZ: u32 = 11_000;
@@ -21,6 +24,9 @@ const REACH_HZ: f64 = 650.0;
 const PULSE: f64 = 0.35;
 /// A picture is over when so much time has no pulses.
 const GONE_S: f64 = 8.0;
+/// A phasing line is white when its scan is as much one tone as this share of
+/// its pulse.
+const WHITE: f64 = 0.6;
 /// A clock may be off by this much.
 const DRIFT: f64 = 0.002;
 
@@ -111,6 +117,7 @@ pub struct SstvReceiver {
     audio: VecDeque<f32>,
     first: u64,
     headers: Option<HeaderFinder>,
+    starts: Option<StartFinder>,
     pulses: Option<PulseFinder>,
     drawing: Option<Drawing>,
     id: u32,
@@ -132,6 +139,7 @@ impl SstvReceiver {
             audio: VecDeque::new(),
             first: 0,
             headers: None,
+            starts: None,
             pulses: None,
             drawing: None,
             id: 0,
@@ -165,6 +173,7 @@ impl SstvReceiver {
         self.audio.clear();
         self.first = 0;
         self.headers = Some(HeaderFinder::new(self.rate));
+        self.starts = Some(StartFinder::new(self.rate));
         self.pulses = Some(PulseFinder::new(self.rate));
         self.input = Some(rate.hz());
         Ok(())
@@ -201,8 +210,16 @@ impl SstvReceiver {
             self.first += 1;
         }
         let now = self.first + self.audio.len() as u64;
+        if let Some(found) = self.starts.as_mut().and_then(|s| s.push(sample)) {
+            if let Some(drawing) = self.drawing.take() {
+                drawing.finish(out);
+            }
+            return self.draw(SstvMode::Fax480, found.at, found.off_hz, true, out);
+        }
         if let Some(found) = self.headers.as_mut().and_then(|h| h.push(sample)) {
-            let mode = SstvMode::ALL.into_iter().find(|m| m.code() == found.code);
+            let mode = SstvMode::ALL
+                .into_iter()
+                .find(|m| m.code() == Some(found.code));
             if let Some(mode) = mode {
                 if let Some(drawing) = self.drawing.take() {
                     drawing.finish(out);
@@ -223,7 +240,9 @@ impl SstvReceiver {
             }
             return Ok(());
         }
-        if let Some(mut found) = self.pulses.as_mut().and_then(|p| p.push(sample)) {
+        let waiting = self.starts.as_ref().is_some_and(StartFinder::is_waiting);
+        let found = self.pulses.as_mut().and_then(|p| p.push(sample));
+        if let Some(mut found) = found.filter(|_| !waiting) {
             found.off_hz = self.sharpened(&found);
             let line = found.mode.line_ms() / 1_000.0 * self.rate;
             let (sync_ms, _) = found.mode.sync();
@@ -298,6 +317,8 @@ impl SstvReceiver {
             ago_s: (now as f64 - start) / self.rate,
         });
         let mut drawing = Drawing::new(self.id, mode, self.rate, off_hz)?;
+        drawing.phasing = mode == SstvMode::Fax480;
+        drawing.header = header;
         // From a little before, for the filter and a clock that is off.
         let from = ((start - 0.05 * self.rate) as u64).max(self.first);
         drawing.start = start - from as f64;
@@ -330,6 +351,11 @@ struct Drawing {
     /// it was, and its tone.
     pulses: Vec<(f64, f64, f64)>,
     painted: usize,
+    /// The first lines may be phasing lines. Nothing is painted before that
+    /// is known.
+    phasing: bool,
+    /// It was heard from its beginning.
+    header: bool,
 }
 
 impl Drawing {
@@ -349,6 +375,8 @@ impl Drawing {
             line: mode.line_ms() / 1_000.0 * rate,
             pulses: Vec::new(),
             painted: 0,
+            phasing: false,
+            header: false,
         })
     }
 
@@ -373,6 +401,20 @@ impl Drawing {
         }
         self.measure(lines);
         self.fit();
+        if self.phasing {
+            let white = self.is_white(lines);
+            if white && lines + 1 < PHASING {
+                return false;
+            }
+            self.phasing = false;
+            // Some programs send the picture itself in the place of the
+            // phasing lines, so after a start all of them must be white.
+            let count = lines + usize::from(white);
+            if count == PHASING || !self.header {
+                self.pulses.drain(..count);
+                self.start = self.place(count as f64);
+            }
+        }
         self.paint(out);
         let (rate, line) = (self.rate, self.line);
         self.pulses.len() >= self.mode.lines() || {
@@ -450,6 +492,22 @@ impl Drawing {
         let off = turn * self.rate + MIDDLE_HZ - SYNC_HZ;
         let line_at = from as f64 + place - at_ms * ms - self.delay();
         self.pulses.push((line_at, clear, off));
+    }
+
+    /// Whether line `n` is white and nothing else.
+    fn is_white(&self, n: usize) -> bool {
+        let ms = self.rate / 1_000.0;
+        let (sync_ms, long_ms) = self.mode.sync();
+        let from = self.place(n as f64) + (sync_ms + long_ms) * ms + self.delay();
+        let to = self.place(n as f64 + 1.0) + self.delay();
+        let step = TAU * (WHITE_HZ - MIDDLE_HZ) / self.rate;
+        let part = self.signal.get(from as usize..to as usize);
+        let mut sum = (0.0, 0.0);
+        for piece in part.unwrap_or_default().chunks((long_ms * ms) as usize) {
+            let (tone, all) = share(piece, step);
+            sum = (sum.0 + tone / piece.len() as f64, sum.1 + all);
+        }
+        sum.0 > WHITE * self.pulses[n].1 * sum.1
     }
 
     /// The straight line through all pulses: where the first line starts, and
@@ -530,13 +588,14 @@ impl Drawing {
         // Black, for lines without color yet.
         let mut values = vec![[0.0f32, 128.0, 128.0]; (to - from) * rows * width];
         let mut rgb = false;
+        let gray = self.mode == SstvMode::Fax480;
         for line in from..to {
             let mut at = 0.0;
             for part in self.mode.parts(line) {
                 if let Part::Scan(ms, paint) = part {
                     let scan = self.scan(line, at, ms, width, off);
                     let (channel, covers) = match paint {
-                        Paint::Red | Paint::Bright(0) => (0, 0..1),
+                        Paint::Red | Paint::Gray | Paint::Bright(0) => (0, 0..1),
                         Paint::Green => (1, 0..1),
                         Paint::Blue => (2, 0..1),
                         Paint::Bright(row) => (0, row..row + 1),
@@ -563,7 +622,9 @@ impl Drawing {
         values
             .iter()
             .flat_map(|value| {
-                if rgb {
+                if gray {
+                    [value[0].round().clamp(0.0, 255.0) as u8; 3]
+                } else if rgb {
                     value.map(|v| v.round().clamp(0.0, 255.0) as u8)
                 } else {
                     joined(*value)
@@ -614,7 +675,7 @@ impl Drawing {
             lines &= !1;
         }
         // A few chance pulses are no picture.
-        if clear < 6 || clear * 5 < lines {
+        if self.phasing || clear < 6 || clear * 5 < lines {
             out.push(PictureEvent::Dropped { id: self.id });
             return;
         }
@@ -631,6 +692,19 @@ impl Drawing {
             off_hz: self.off_hz + self.fine_off(),
         });
     }
+}
+
+/// The power of the tone that turns by `step` a sample, and the sum of the
+/// power of all samples.
+fn share(part: &[Complex32], step: f64) -> (f64, f64) {
+    let (mut sum, mut all) = ((0.0, 0.0), 0.0);
+    for (k, s) in part.iter().enumerate() {
+        let (sin, cos) = (step * k as f64).sin_cos();
+        let (re, im) = (f64::from(s.re), f64::from(s.im));
+        sum = (sum.0 + re * cos + im * sin, sum.1 + im * cos - re * sin);
+        all += re * re + im * im;
+    }
+    (sum.0 * sum.0 + sum.1 * sum.1, all)
 }
 
 /// The mean of some turns between samples, stronger ones first, in cycles.

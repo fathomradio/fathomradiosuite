@@ -5,6 +5,9 @@
 //! presented at the Dayton SSTV forum on 20 May 2000. Every time and tone
 //! here is from that paper, and so are its color formulas.
 //!
+//! FAX480 is a gray picture from the same paper. A tone and phasing lines come
+//! before it, and no code.
+//!
 //! [`SstvReceiver`] finds pictures by their header, or by the regular pulses
 //! when the header was missed. [`encode`] makes the tones of a picture.
 
@@ -12,6 +15,7 @@ mod header;
 mod pulses;
 mod receive;
 mod send;
+mod start;
 
 pub use receive::{PictureEvent, SstvReceiver};
 pub use send::encode;
@@ -24,12 +28,17 @@ pub const WHITE_HZ: f64 = 2_300.0;
 /// The leader before a picture.
 const LEADER_HZ: f64 = 1_900.0;
 
+/// White lines with sync pulses, before a FAX480 picture.
+const PHASING: usize = 20;
+
 /// What one scan paints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Paint {
     Red,
     Green,
     Blue,
+    /// Gray from black to white.
+    Gray,
     /// The brightness of this row of the line.
     Bright(usize),
     /// Red less brightness, for every row of the line.
@@ -73,10 +82,11 @@ pub enum SstvMode {
     Pd180,
     Pd240,
     Pd290,
+    Fax480,
 }
 
 impl SstvMode {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Martin1,
         Self::Martin2,
         Self::Scottie1,
@@ -95,6 +105,7 @@ impl SstvMode {
         Self::Pd180,
         Self::Pd240,
         Self::Pd290,
+        Self::Fax480,
     ];
 
     /// Short name for commands and files.
@@ -119,6 +130,7 @@ impl SstvMode {
             Self::Pd180 => "pd-180",
             Self::Pd240 => "pd-240",
             Self::Pd290 => "pd-290",
+            Self::Fax480 => "fax480",
         }
     }
 
@@ -144,6 +156,7 @@ impl SstvMode {
             Self::Pd180 => "PD 180",
             Self::Pd240 => "PD 240",
             Self::Pd290 => "PD 290",
+            Self::Fax480 => "FAX480",
         }
     }
 
@@ -152,10 +165,10 @@ impl SstvMode {
         Self::ALL.into_iter().find(|mode| mode.id() == id)
     }
 
-    /// The code in the header.
+    /// The code in the header. FAX480 has none.
     #[must_use]
-    pub const fn code(self) -> u8 {
-        match self {
+    pub const fn code(self) -> Option<u8> {
+        Some(match self {
             Self::Martin1 => 44,
             Self::Martin2 => 40,
             Self::Scottie1 => 60,
@@ -174,7 +187,8 @@ impl SstvMode {
             Self::Pd180 => 96,
             Self::Pd240 => 97,
             Self::Pd290 => 94,
-        }
+            Self::Fax480 => return None,
+        })
     }
 
     /// Width and height in pixels, with the 16 rows of header.
@@ -185,6 +199,7 @@ impl SstvMode {
             Self::P3 | Self::P5 | Self::P7 | Self::Pd120 | Self::Pd180 | Self::Pd240 => (640, 496),
             Self::Pd160 => (512, 400),
             Self::Pd290 => (800, 616),
+            Self::Fax480 => (512, 480),
             _ => (320, 256),
         }
     }
@@ -215,10 +230,15 @@ impl SstvMode {
         }
     }
 
-    /// How long the picture takes, without its header.
+    /// How long the picture takes, without its header. The start tone and the
+    /// phasing lines of FAX480 count.
     #[must_use]
     pub fn seconds(self) -> f64 {
-        (self.first_ms() + self.line_ms() * self.lines() as f64) / 1_000.0
+        let before = match self {
+            Self::Fax480 => send::START_MS + self.line_ms() * PHASING as f64,
+            _ => self.first_ms(),
+        };
+        (before + self.line_ms() * self.lines() as f64) / 1_000.0
     }
 
     pub(crate) fn line_ms(self) -> f64 {
@@ -239,7 +259,7 @@ impl SstvMode {
 
     /// Everything in line `line`, in order.
     pub(crate) fn parts(self, line: usize) -> Vec<Part> {
-        use Paint::{Blue, BlueDiff, Bright, Green, Red, RedDiff};
+        use Paint::{Blue, BlueDiff, Bright, Gray, Green, Red, RedDiff};
         use Part::{Scan, Tone};
         let black = |ms| Tone(ms, BLACK_HZ);
         let martin = |scan| {
@@ -332,6 +352,7 @@ impl SstvMode {
             Self::Pd180 => pd(183.04),
             Self::Pd240 => pd(244.48),
             Self::Pd290 => pd(228.8),
+            Self::Fax480 => vec![Tone(5.12, SYNC_HZ), Scan(262.144, Gray)],
         }
     }
 }
@@ -375,6 +396,11 @@ fn split([r, g, b]: [u8; 3]) -> [f32; 3] {
         128.0 + 0.003_906 * (112.439 * r - 94.154 * g - 18.285 * b),
         128.0 + 0.003_906 * (-37.945 * r - 74.494 * g + 112.439 * b),
     ]
+}
+
+/// Brightness from black to white, 0 to 255.
+fn gray(color: [u8; 3]) -> u8 {
+    joined([split(color)[0], 128.0, 128.0])[0]
 }
 
 fn joined([y, ry, by]: [f32; 3]) -> [u8; 3] {
@@ -431,6 +457,10 @@ pub fn test_picture(mode: SstvMode) -> Picture {
                 } else {
                     [shade / 2, 60, 200 - shade / 2]
                 }
+            };
+            let color = match mode {
+                SstvMode::Fax480 => [gray(color); 3],
+                _ => color,
             };
             picture.set(x, y, color);
         }

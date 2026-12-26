@@ -2,9 +2,17 @@
 
 use fathomdigital_core::{ModeError, SampleRate};
 
-use super::{split, Paint, Part, Picture, SstvMode, BLACK_HZ, LEADER_HZ, SYNC_HZ, WHITE_HZ};
+use super::{
+    gray, split, Paint, Part, Picture, SstvMode, BLACK_HZ, LEADER_HZ, PHASING, SYNC_HZ, WHITE_HZ,
+};
 
 const LEVEL: f64 = 0.8;
+/// The start tone of FAX480: white and black for so long each, so many times.
+const TURN_MS: f64 = 2.05;
+const TURNS: usize = 1_220;
+pub(super) const START_MS: f64 = 2.0 * TURN_MS * TURNS as f64;
+/// How often it repeats in a second.
+pub(super) const START_HZ: f64 = 500.0 / TURN_MS;
 
 /// Milliseconds and tone of everything in the header.
 pub(crate) fn header(code: u8) -> Vec<(f64, f64)> {
@@ -50,8 +58,21 @@ pub fn encode(
         phase: 0.0,
         pcm,
     };
-    for (ms, hz) in header(mode.code()) {
-        tones.play(ms, |_| hz);
+    match mode.code() {
+        Some(code) => (header(code).into_iter()).for_each(|(ms, hz)| tones.play(ms, |_| hz)),
+        None => {
+            for _ in 0..TURNS {
+                tones.play(TURN_MS, |_| WHITE_HZ);
+                tones.play(TURN_MS, |_| BLACK_HZ);
+            }
+            for part in (0..PHASING).flat_map(|line| mode.parts(line)) {
+                let hz = match part {
+                    Part::Tone(_, hz) => hz,
+                    Part::Scan(..) => WHITE_HZ,
+                };
+                tones.play(part.ms(), |_| hz);
+            }
+        }
     }
     if mode.first_ms() > 0.0 {
         tones.play(mode.first_ms(), |_| SYNC_HZ);
@@ -115,6 +136,7 @@ fn scan(mode: SstvMode, picture: &Picture, line: usize, paint: Paint) -> Vec<f32
             Paint::Red => f32::from(picture.pixel(x, first)[0]),
             Paint::Green => f32::from(picture.pixel(x, first)[1]),
             Paint::Blue => f32::from(picture.pixel(x, first)[2]),
+            Paint::Gray => f32::from(gray(picture.pixel(x, first))),
             Paint::Bright(row) => split(picture.pixel(x, first + row))[0],
             Paint::RedDiff => diff(x, 1),
             Paint::BlueDiff => diff(x, 2),

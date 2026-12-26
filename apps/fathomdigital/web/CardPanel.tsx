@@ -286,6 +286,7 @@ export function CardPanel({ backend, shots, dialHz, whyNot, onSend, onTune, prog
         <select aria-label="Format" className={FIELD} value={format} onChange={(e) => setFormat(e.target.value)}>
           {Object.entries(FORMATS).map(([id, [label, , , s]]) => <option key={id} value={id}>{label}, {Math.round(s)} s</option>)}
         </select>
+        {format === "fax480" && <span className="text-muted">Sent in shades of gray</span>}
         {progress ? (
           <Button size="sm" variant="outline" title="Escape" onClick={() => backend.stopSending().catch(() => {})}>Stop sending</Button>
         ) : (

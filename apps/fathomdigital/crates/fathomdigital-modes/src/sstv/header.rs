@@ -160,7 +160,7 @@ impl HeaderFinder {
                 sure += one.max(zero) / 8.0;
             }
             let code = (word & 0x7F) as u8;
-            let known = SstvMode::ALL.iter().any(|mode| mode.code() == code);
+            let known = SstvMode::ALL.iter().any(|mode| mode.code() == Some(code));
             if !clear || !known || !word.count_ones().is_multiple_of(2) {
                 continue;
             }

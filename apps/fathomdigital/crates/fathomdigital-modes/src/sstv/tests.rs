@@ -143,6 +143,8 @@ fn every_mode_takes_as_long_as_its_paper_says() {
         (M::Pd180, 187.1),
         (M::Pd240, 248.0),
         (M::Pd290, 288.7),
+        // The start tone, 20 phasing lines and 480 lines of 267.264 ms.
+        (M::Fax480, 138.6),
     ] {
         let all = mode.seconds();
         assert!((all - seconds).abs() < 0.1, "{}: {all}", mode.name());
@@ -170,7 +172,7 @@ fn colors_survive_brightness_and_differences() {
 fn every_mode_paints_what_was_sent() {
     for mode in SstvMode::ALL {
         // The longest ones differ from others only in their times.
-        if cfg!(debug_assertions) && mode.seconds() > 130.0 {
+        if cfg!(debug_assertions) && mode.seconds() > 140.0 {
             continue;
         }
         let events = heard(&sent(mode, RATE), RATE);
@@ -315,4 +317,76 @@ fn a_picture_that_stops_is_kept_and_the_next_one_begins() {
         .collect();
     assert_eq!(done.len(), 2);
     assert!((120..135).contains(&done[0]) && done[1] == 240, "{done:?}");
+}
+
+#[test]
+fn a_gray_picture_is_found_off_frequency_and_in_noise() {
+    let mode = SstvMode::Fax480;
+    // The first quarter of it is enough.
+    let mut clean = sent(mode, RATE);
+    clean.truncate(12_000 * 45);
+    for (hz, speed, snr_db) in [
+        (0.0, 1.0, 5.0),
+        (0.0, 1.0, 0.0),
+        (-700.0, 1.000_3, 20.0),
+        (900.0, 0.999_7, 20.0),
+    ] {
+        let got = only(&heard(&with_noise(&moved(&clean, hz, speed), snr_db), RATE));
+        // In the most noise its lines are found, and not its start tone.
+        assert_eq!((got.mode, got.header), (mode, snr_db > 0.0));
+        // 0.5 s of silence, 5 of the tone and 20 lines come first.
+        assert!((126..=128).contains(&got.rows), "{hz}: {}", got.rows);
+        let error = miss(&got.picture, &test_picture(mode), 0..120, 0);
+        println!("{hz} Hz {snr_db} dB: {error:.1}, {:.0} Hz", got.off_hz);
+        let limit = if snr_db < 10.0 {
+            60.0
+        } else {
+            assert!((got.off_hz - hz).abs() < 8.0, "{hz}: {}", got.off_hz);
+            9.0
+        };
+        assert!(error < limit, "{hz} {snr_db}: {error}");
+    }
+}
+
+#[test]
+fn a_gray_picture_in_the_place_of_the_phasing_lines_is_whole() {
+    let mode = SstvMode::Fax480;
+    let line = mode.line_ms() * 12.0;
+    let all = sent(mode, RATE);
+    let phasing = 6_000 + (send::START_MS * 12.0) as usize;
+    let mut pcm = all[..phasing].to_vec();
+    pcm.extend(&all[phasing + (20.0 * line) as usize..12_000 * 45]);
+    let got = only(&heard(&pcm, RATE));
+    assert_eq!((got.mode, got.header), (mode, true));
+    let error = miss(&got.picture, &test_picture(mode), 0..120, 0);
+    assert!(error < 8.0, "{error}");
+}
+
+#[test]
+fn a_gray_picture_whose_start_was_missed_is_found() {
+    let mode = SstvMode::Fax480;
+    let all = sent(mode, RATE);
+    let from = 6_000 + ((send::START_MS + 50.4 * mode.line_ms()) * 12.0) as usize;
+    let got = only(&heard(&all[from..12_000 * 60], RATE));
+    assert_eq!((got.mode, got.header), (mode, false));
+    let error = miss(&got.picture, &test_picture(mode), 0..got.rows, 31);
+    assert!(error < 9.0, "{error}");
+}
+
+#[test]
+fn a_start_tone_alone_is_no_picture() {
+    let mut pcm = sent(SstvMode::Fax480, RATE);
+    pcm.truncate(6_000 + (send::START_MS * 12.0) as usize);
+    let mut dice = Dice(3);
+    pcm.extend((0..12_000 * 20).map(|_| 0.1 * dice.normal()));
+    assert_eq!(heard(&pcm, RATE), []);
+    // The start tone of a weather chart is another one: 300 turns a second.
+    let mut turn = 0.0f32;
+    let chart: Vec<f32> = (0..12_000 * 10)
+        .map(|n| {
+            turn += if n / 20 % 2 == 0 { 2_300.0 } else { 1_500.0 } / 12_000.0;
+            (std::f32::consts::TAU * turn.fract()).sin()
+        })
+        .collect();
+    assert_eq!(heard(&chart, RATE), []);
 }

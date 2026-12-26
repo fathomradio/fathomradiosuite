@@ -148,7 +148,7 @@ Use upper sideband with the dial 1.7 kHz below the station, for example 516.3 kH
 
 ### Slow-scan pictures
 
-`decode` and `listen` take `--mode sstv`. It is written from the mode specifications that JL Barber, N7CXI, presented at Dayton in 2000, and reads Martin 1 and 2, Scottie 1, 2 and DX, Robot 36 and 72, PD 50 to 290, Pasokon P3, P5 and P7, and SC2-180. The mode is found by itself, up to 1 kHz off, and also when the start of the picture was missed. `--pictures` names a folder for PNG files. No picture is written over another.
+`decode` and `listen` take `--mode sstv`. It is written from the mode specifications that JL Barber, N7CXI, presented at Dayton in 2000, and reads Martin 1 and 2, Scottie 1, 2 and DX, Robot 36 and 72, PD 50 to 290, Pasokon P3, P5 and P7, SC2-180, and FAX480, which has shades of gray only. The mode is found by itself, up to 1 kHz off, and also when the start of the picture was missed. `--pictures` names a folder for PNG files. No picture is written over another.
 
 ```bash
 cargo run -p fathomdigital-cli -- listen --mode sstv --pictures pictures

@@ -119,6 +119,7 @@ mod tests {
             "sstv-pd",
             "sstv-wraase",
             "sstv-pasokon",
+            "sstv-fax480",
             "wwv",
             "hamdrm",
             "winlink-b2f",

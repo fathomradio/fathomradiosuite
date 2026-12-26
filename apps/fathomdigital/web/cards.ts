@@ -25,6 +25,7 @@ export const FORMATS: Record<string, readonly [name: string, width: number, heig
   "pd-180": ["PD 180", 640, 496, 187.1],
   "pd-240": ["PD 240", 640, 496, 248.0],
   "pd-290": ["PD 290", 800, 616, 288.7],
+  "fax480": ["FAX480", 512, 480, 138.6],
 }
 export type Format = keyof typeof FORMATS
 

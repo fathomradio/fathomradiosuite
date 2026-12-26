@@ -505,6 +505,14 @@ const CATALOG: &[ModeInfo] = &[
         "Dayton SSTV mode paper, 2000",
     ),
     m(
+        "sstv-fax480",
+        ModeFamily::Image,
+        "FAX480",
+        ModeStatus::InTree,
+        2400.0,
+        "Dayton SSTV mode paper, 2000",
+    ),
+    m(
         "sstv-wraase",
         ModeFamily::Image,
         "SSTV Wraase",
