@@ -1262,6 +1262,13 @@ fn heard_me(
     desk.heard_me(&call, desk::now_ms() - 3_600_000)
 }
 
+/// The DXCC entities in which `call` was heard in the last hour, with the band
+/// and the number of stations.
+#[tauri::command(async)]
+fn heard_in(desk: State<'_, Arc<Desk>>, call: String) -> Result<Vec<(u16, String, usize)>, String> {
+    desk.heard_in(&call, desk::now_ms() - 3_600_000)
+}
+
 /// Who heard `call` in the last so many minutes, a day at most, from the kept
 /// reports.
 #[tauri::command(async)]
@@ -2483,6 +2490,7 @@ fn main() {
             aurora,
             sun,
             heard_me,
+            heard_in,
             heard_where,
             place_names,
             lists,

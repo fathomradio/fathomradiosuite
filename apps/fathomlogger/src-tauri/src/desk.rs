@@ -4070,6 +4070,22 @@ impl Desk {
             .collect())
     }
 
+    /// In which DXCC entities `call` was heard since `since_ms`, on which band
+    /// and by how many stations. Empty without a country file with numbers.
+    pub fn heard_in(&self, call: &str, since_ms: i64) -> Result<Vec<(u16, String, usize)>, String> {
+        let Some(countries) = self.countries() else {
+            return Ok(Vec::new());
+        };
+        let mut found: BTreeMap<(u16, String), usize> = BTreeMap::new();
+        for (reporter, band) in self.heard_me(call, since_ms)? {
+            let place = Callsign::parse(&reporter).ok();
+            if let Some(entity) = place.and_then(|c| countries.place(&c)?.number) {
+                *found.entry((entity, band)).or_default() += 1;
+            }
+        }
+        Ok(found.into_iter().map(|((e, b), n)| (e, b, n)).collect())
+    }
+
     /// The kept reports of `call` since then that say where it was heard,
     /// newest first.
     pub fn heard_where(
@@ -6648,6 +6664,52 @@ mod tests {
             [ChangeKind::Edit, ChangeKind::Delete, ChangeKind::Restore]
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_countries_that_heard_a_call_are_counted_by_band() {
+        let dir = scratch("heard-in");
+        let desk = Desk::open(&dir.join("log.db")).unwrap();
+        let now = now_ms();
+        let heard = |reporter: &str, freq_hz, minutes: i64| Heard {
+            source: "PSK Reporter".into(),
+            reporter: reporter.into(),
+            call: Callsign::parse("N0CALL").unwrap(),
+            freq_hz,
+            mode: None,
+            comment: String::new(),
+            first_ms: now - minutes * 60_000,
+            last_ms: now - minutes * 60_000,
+        };
+        let reports = vec![
+            heard("K1ABC", 14_075_000, 5),
+            heard("K1ABD", 14_075_000, 9),
+            heard("K1ABC", 7_075_000, 9),
+            heard("K1ABD", 21_075_000, 90),
+            heard("VE3/K1ABC", 14_075_000, 5),
+            heard("QQ0QQ", 14_075_000, 5),
+        ];
+        desk.keep_heard(reports, Vec::new()).unwrap();
+        let since = now - 3_600_000;
+        assert!(desk.heard_in("N0CALL", since).unwrap().is_empty());
+        let file = dir.join("cty.csv");
+        std::fs::write(
+            &file,
+            "K,United States,291,NA,5,8,37.60,91.87,5.0,K N W;\n\
+             VE,Canada,1,NA,5,9,44.35,78.75,5.0,VE;\n",
+        )
+        .unwrap();
+        desk.load_country_file(Some(&file)).unwrap();
+        assert_eq!(
+            desk.heard_in("N0CALL", since).unwrap(),
+            [
+                (1, "20M".to_string(), 1),
+                (291, "20M".into(), 2),
+                (291, "40M".into(), 1)
+            ]
+        );
+        drop(desk);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

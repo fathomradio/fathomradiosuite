@@ -9,6 +9,7 @@ import { countiesOf, COLUMNS, columnsFor, INKS, moved, reach, sorted, USUAL, typ
 import { memberText } from "./lists.ts"
 import { ageText, dtText, turnOf } from "./decodes.ts"
 import { utcClock } from "./entry.ts"
+import { reachText } from "./reach.ts"
 import { callsCq, isContest, type RosterRow } from "./rules.ts"
 import { UnitsContext } from "./units.ts"
 
@@ -32,6 +33,7 @@ function Cell({ column, spot: s, myRef, home }: { column: Column; spot: RosterRo
       return (
         <span className="text-xs">
           {s.exchange && <span className="mr-1 whitespace-nowrap rounded border border-accent px-1 font-medium">{s.exchange}</span>}
+          {!s.heardMe && s.reach && <span title={reachText(s)} className="mr-1 rounded border border-line px-1 text-xs text-muted">heard you there</span>}
           {s.heardMe && <span title="Reported your call on this band in the last hour" className="mr-1 rounded border border-line px-1 text-xs text-muted">heard you</span>}
           {s.watched.map((name) => (
             <span key={name} title="Matches a watch" className="mr-1 whitespace-nowrap rounded border border-amber px-1">{name}</span>

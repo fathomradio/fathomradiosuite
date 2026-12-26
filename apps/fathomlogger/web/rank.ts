@@ -5,6 +5,7 @@
 
 import { everNew } from "./alerts.ts"
 import { modeGroup, type SpotRow } from "./bus.ts"
+import { reachText } from "./reach.ts"
 import { isBeacon, type RosterRow } from "./rules.ts"
 
 const MIN = 60_000
@@ -87,6 +88,7 @@ function likely(s: RosterRow, all: Scene): [number, Chance, string[]] {
   const band = s.band?.toUpperCase() ?? s.mhz
   if (s.exchange === "calling you") points += 50
   if (s.heardMe) say(35, "it heard you in the last hour")
+  else if (s.reach) say(20, reachText(s))
   if (heardHere(s, all.now)) {
     say(25, "your receiver hears it")
     const db = s.decode?.snr

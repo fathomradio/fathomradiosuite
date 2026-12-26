@@ -1134,6 +1134,8 @@ export interface Backend {
   sun(view: string): Promise<Sun>
   /** Who heard `call` in the last hour, each with the band, from the kept reports. */
   heardMe(call: string): Promise<[string, string][]>
+  /** The DXCC number and band where `call` was heard in the last hour, and by how many stations. */
+  heardIn(call: string): Promise<[number, string, number][]>
   /** Who heard `call` in the last minutes and where, newest first, from the kept reports. */
   heardWhere(call: string, minutes: number): Promise<HeardWhere[]>
   phones(): Promise<PhoneView[]>
@@ -1467,6 +1469,7 @@ async function tauriBackend(): Promise<Backend> {
     aurora: () => invoke("aurora"),
     sun: (view) => invoke("sun", { view }),
     heardMe: (call) => invoke("heard_me", { call }),
+    heardIn: (call) => invoke("heard_in", { call }),
     heardWhere: (call, minutes) => invoke("heard_where", { call, minutes }),
     phones: () => invoke("phones"),
     setParks: (on) => invoke("set_parks", { on }),

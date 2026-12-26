@@ -386,7 +386,7 @@ export function watchLabel(w: Watch): string {
 }
 
 /** `mine` is a spot of the operator's own call. `heardMe` is a station that reported hearing it. */
-export type RosterRow = SpotRow & { watched: string[]; /** `park to park` while the operator is at one too. */ both?: string | null; mine?: boolean; heardMe?: boolean; /** From `rank.ts`. */ judged?: Judged }
+export type RosterRow = SpotRow & { watched: string[]; /** `park to park` while the operator is at one too. */ both?: string | null; mine?: boolean; heardMe?: boolean; /** Stations of its entity that reported hearing the operator on its band in the last hour. */ reach?: number; /** From `rank.ts`. */ judged?: Judged }
 
 const heardKey = (call: string, band: string | null) => `${plainSpotter(call).toUpperCase()} ${(band ?? "").toUpperCase()}`
 

@@ -1125,6 +1125,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       const one = (n: number, reporter: string, grid: string, band = "20M", db = -12): HeardWhere => ({ reporter, grid, db, freqHz: band === "20M" ? 14_075_210 : 7_075_000, band, mode: "FT8", atMs: at - n * 60_000 })
       return [one(2, "K1ABD", "FN31PR"), one(4, "K1ABD", "FN31PR", "40M", -3), one(5, "W1AMXT", "FN42"), one(9, "W1AMXY", "IO91", "20M", -20), one(12, "K1ABD", "FN31PR", "20M", -15)]
     },
+    heardIn: async () => [],
     heardMe: async (call) => heard.filter((r) => r.call === call).map((r) => [r.heardBy.split(" ")[0]!, r.band]),
     setParks: async (on) => {
       const at = now().getTime()

@@ -180,6 +180,7 @@ import { addWaiting, readWaiting, saveWaiting, stillWaiting, USUAL_WAIT, WAIT_MI
 import { PlannedParks } from "./PlannedParks.tsx"
 import { ReadyPanel } from "./ReadyPanel.tsx"
 import { ScreenFeed } from "./ScreenFeed.tsx"
+import { reachOf, withReach, type Reach } from "./reach.ts"
 import { readScreens, saveScreens, SCREENS_EVERY, screensLine, wantsMap, type ScreensSetup } from "./screens.ts"
 import { ScreensPanel } from "./ScreensPanel.tsx"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
@@ -412,10 +413,15 @@ export function App({ backend }: { backend: Backend }) {
   )
   // Who heard the operator, from the reports kept beside the log.
   const [reportedMe, setReportedMe] = useState<[string, string][]>([])
+  const [reach, setReach] = useState<Reach>(new Map())
   useEffect(() => {
-    if (!ownCall) return setReportedMe([])
+    if (!ownCall) {
+      setReach(new Map())
+      return setReportedMe([])
+    }
     let live = true
     backend.heardMe(ownCall).then((list) => live && setReportedMe(list), () => {})
+    backend.heardIn(ownCall).then((list) => live && setReach(reachOf(list)), () => {})
     return () => { live = false }
   }, [backend, ownCall, minuteNow, activity])
   // Who uses LoTW and the rest, by the lists in Settings.
@@ -482,10 +488,10 @@ export function App({ backend }: { backend: Backend }) {
     () => {
       const now = Date.now()
       const { rows, hidden } = applyRules(rules, listed, line.call, today(), ownCall, now, ownEntity, (s, confirmed) => goalsFor(s, tracked, confirmed), heardOwn)
-      const both = judged(rows, listed, ownPlace, ownCall, now).map((s) => ({ ...s, both: bothActive(s.activations, line.myRef) }))
+      const both = judged(withReach(rows, reach), listed, ownPlace, ownCall, now).map((s) => ({ ...s, both: bothActive(s.activations, line.myRef) }))
       return { rows: both, hidden }
     },
-    [rules, listed, line.call, line.myRef, ownCall, ownEntity, ownPlace, minuteNow, tracked, heardOwn],
+    [rules, listed, line.call, line.myRef, ownCall, ownEntity, ownPlace, minuteNow, tracked, heardOwn, reach],
   )
   // The other apps mark the same stations on their waterfalls.
   const dialHz = bus.rig?.freqHz ?? null

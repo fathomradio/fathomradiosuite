@@ -310,6 +310,10 @@ Alerts are off until you turn them on.
 
 - Choose watched stations, anything never worked before, other needed stations,
   and parks and summits. Each has its own sound.
+- **Needed countries where you are heard now** waits until a station in the country of
+  the spot reported hearing you on that band within the hour. It goes by the reports this app
+  has kept: turn on **Ask for both every 30 minutes** under **Activity** for it. A station that
+  already alerted for another reason alerts once more then. It needs the country file.
 - While **My ref** says you are at a park or summit, another activator gives an alert of
   its own: park to park or summit to summit.
 - **Highlight** puts a bar beside a spot in the list and band map, for the same
