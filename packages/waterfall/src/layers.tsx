@@ -2,7 +2,7 @@
 // an app needs no style sheet for them.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react"
 
-import { markerWords, ORIGIN_COLOR, originLine, originOf, placeMarkers, standingMark, type BandMarker } from "./markers.ts"
+import { labelText, markerWords, ORIGIN_COLOR, originLine, originOf, placeMarkers, type BandMarker } from "./markers.ts"
 import { IN_USE, type Occupancy } from "./occupancy.ts"
 
 const ROW_PX = 20
@@ -49,7 +49,7 @@ export function BandMarkerLayer({ markers, at, now, rows = 3, top = 0, onTune, o
           font: `${marker.standing === "new" ? 700 : 500} 11px/16px "IBM Plex Mono", monospace`,
           opacity: marker.standing === "dupe" ? 0.55 : 1, textDecoration: marker.standing === "dupe" ? "line-through" : "none", cursor: onTune ? "pointer" : "default",
         }
-        const text = `${standingMark(marker)}${marker.call}`
+        const text = labelText(marker)
         return (
           <div key={`${marker.call} ${marker.freq_hz} ${marker.mode ?? ""}`} style={{ position: "absolute", left: `${left * 100}%`, top: 0, bottom: 0 }}>
             <div style={{ position: "absolute", top: top + row * ROW_PX + 18, bottom: 0, borderLeft: `1px ${originLine(origin)} ${color}`, opacity: 0.35 }} />

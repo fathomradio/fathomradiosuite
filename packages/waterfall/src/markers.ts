@@ -52,6 +52,12 @@ export function markerWords(m: BandMarker, now: number): string {
   ].filter(Boolean).join(" · ")
 }
 
+/** The park or summit in its note, such as `US-9998` or `W1/AA-001`. */
+export const referenceOf = (m: Pick<BandMarker, "note">): string => /(?<![\w/-])(?:[A-Z0-9]{1,4}-\d{4,5}|[A-Z0-9]{1,4}\/[A-Z]{2}-\d{3})(?![\w-])/.exec(m.note ?? "")?.[0] ?? ""
+
+/** What the label says: what it is worth, the call, and its park or summit. */
+export const labelText = (m: BandMarker): string => [standingMark(m) + m.call, referenceOf(m)].filter(Boolean).join(" ")
+
 export type Placed = { marker: BandMarker; /** 0 to 1 from the left. */ left: number; /** 0 is the row nearest the top. */ row: number }
 
 const rank = (m: BandMarker) => (m.standing === "new" ? 0 : m.standing === "needed" ? 1 : m.standing === "dupe" ? 3 : 2)
@@ -61,7 +67,7 @@ const rank = (m: BandMarker) => (m.standing === "new" ? 0 : m.standing === "need
  * ones that matter most are placed first, and `hidden` counts those without
  * room. `at` gives the place of a frequency from 0 to 1, or null out of view.
  */
-export function placeMarkers(markers: BandMarker[], at: (hz: number) => number | null, widthPx: number, rows = 3, labelPx = (m: BandMarker) => (m.call.length + 2) * 7 + 10): { placed: Placed[]; hidden: number } {
+export function placeMarkers(markers: BandMarker[], at: (hz: number) => number | null, widthPx: number, rows = 3, labelPx = (m: BandMarker) => labelText(m).length * 7 + 14): { placed: Placed[]; hidden: number } {
   const taken: [number, number][][] = Array.from({ length: rows }, () => [])
   const placed: Placed[] = []
   let hidden = 0

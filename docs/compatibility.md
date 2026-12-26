@@ -8,7 +8,8 @@ Three foundation commits are in use. Later versions of the station API only add 
 
 | Commit | Apps |
 | --- | --- |
-| `64ebbe9154c12390efa4e92fef4b17f6d9e92e17` (API 1.36) | FathomLogger, FathomCW, FathomDigital ([#217](https://github.com/fathomradio/fathomlogger/pull/217), [#231](https://github.com/fathomradio/fathomcw/pull/231), [#143](https://github.com/fathomradio/fathomdigital/pull/143)) |
+| `662be2ec9feb7b1eabde15b24d3e24a811746b82` (API 1.37) | FathomCW ([#239](https://github.com/fathomradio/fathomcw/pull/239)), FathomDigital ([#145](https://github.com/fathomradio/fathomdigital/pull/145)) |
+| `6560aaef12c00c25488fd0bed7180b510107b96e` (API 1.37) | FathomLogger ([#242](https://github.com/fathomradio/fathomlogger/pull/242)) |
 | `807c10674a76e5fe0240be506607bb3895e8f57f` (API 1.32) | FathomModem ([#84](https://github.com/fathomradio/fathommodem/pull/84)) |
 | `af6b2967267d30a9fedbdee5abdf9e53eb96bee8` (API 1.30) | FathomSatellite ([#68](https://github.com/fathomradio/fathomsatellite/pull/68)), FathomSDR ([#48](https://github.com/fathomradio/fathomsdr/pull/48)) |
 

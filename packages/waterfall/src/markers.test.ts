@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { markerWords, originOf, originLine, placeMarkers, readMarkers, standingMark, type BandMarker } from "./markers.ts"
+import { labelText, markerWords, originOf, originLine, placeMarkers, readMarkers, referenceOf, standingMark, type BandMarker } from "./markers.ts"
 
 const at = (call: string, khz: number, more: Partial<BandMarker> = {}): BandMarker => ({ call, freq_hz: khz * 1000, heard_ms: 0, sources: ["cluster"], ...more })
 const view = (hz: number) => (hz - 14_000_000) / 100_000
@@ -31,4 +31,10 @@ test("the ones that matter get the room", () => {
   assert.equal(hidden, 1)
   assert.deepEqual(placed.map((p) => [p.marker.call, p.row]), [["K1ABD", 0], ["K1ABC", 1], ["W1AMXY", 0]])
   assert.deepEqual(placeMarkers(same, () => null, 1000), { placed: [], hidden: 0 })
+})
+
+test("a park or a summit stands behind the call", () => {
+  assert.equal(labelText(at("K1ABC", 14_025, { standing: "new", note: "new park, watched: DX, US-9998, US-9999" })), "★ K1ABC US-9998")
+  assert.equal(labelText(at("K1ABC", 14_025, { note: "W1/AA-001" })), "K1ABC W1/AA-001")
+  for (const note of ["new grid FN31 on 20M", "zone 5", "2026-12-25", ""]) assert.equal(referenceOf({ note }), "", note)
 })
