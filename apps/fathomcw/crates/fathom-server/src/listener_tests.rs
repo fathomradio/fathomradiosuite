@@ -1126,6 +1126,24 @@ async fn several_bands_share_one_spot_list() {
             .wait_for_clients(clients, Duration::from_secs(10))
     };
     assert!(ready(&forty, 2) && ready(&twenty, 1));
+    let lines = Arc::new(Mutex::new(std::collections::BTreeMap::new()));
+    let (mut live, kept) = (state.live.subscribe(), Arc::clone(&lines));
+    tokio::spawn(async move {
+        loop {
+            match live.recv().await {
+                Ok(text) => {
+                    let message: Value = serde_json::from_str(&text).unwrap();
+                    if message["type"] == "band" {
+                        let band = &message["band"];
+                        kept.lock()
+                            .insert(band["index"].as_u64().unwrap(), band.clone());
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => {}
+                Err(broadcast::error::RecvError::Closed) => return,
+            }
+        }
+    });
 
     // At least 1.5 s, so a spot that should not be there would show, and
     // longer when a busy computer has not made the expected ones yet.
@@ -1160,8 +1178,12 @@ async fn several_bands_share_one_spot_list() {
     let over: Vec<_> = (0..3).map(|n| &health[n]["overloaded"]).collect();
     assert_eq!(over, [true, false, true]);
     forty.clipped = 0;
-    // The page follows the first band.
+    // The page follows the first band, and gets small lines of the others.
     assert_eq!(*state.dial_khz.lock(), 7_030.0);
+    let lines = lines.lock().clone();
+    assert_eq!(lines.keys().copied().collect::<Vec<_>>(), [1, 2]);
+    let (low, high) = (lines[&1]["lowHz"].as_f64(), lines[&1]["highHz"].as_f64());
+    assert!(low.unwrap() < 14_030_000.0 && high.unwrap() > 14_030_000.0);
 
     // The 20 m radio retunes, and the 40 m one leaves its slices behind.
     std::thread::scope(|scope| {
@@ -1472,4 +1494,41 @@ async fn a_tci_radio_is_copied_and_never_tuned_or_keyed() {
     let health = bands_value(&state);
     assert_eq!(health[0]["address"], format!("tci://{addr}/1"));
     assert_eq!(health[0]["centerKhz"], 7_050.0);
+}
+
+#[test]
+fn a_small_line_keeps_the_strongest_signals_and_their_place() {
+    let column = |at: usize, level: u8| {
+        let mut db = vec![5; 2_000];
+        db[at] = level;
+        fathom_core::SpectrumColumn { t_sec: 0.0, db }
+    };
+    let update = fathom_core::MonitorUpdate {
+        columns: vec![column(500, 200), column(1_999, 90)],
+        channels: Vec::new(),
+        spots: Vec::new(),
+        bins: 2_000,
+        bin_hz: 10.0,
+        freq_min_hz: -10_000.0,
+        sample_rate: 24_000,
+        dial_khz: 7_030.0,
+        db_min: -120.0,
+        db_max: -20.0,
+    };
+    let line = band_line(&update, 3).unwrap()["band"].clone();
+    assert_eq!(
+        (&line["index"], &line["lowHz"]),
+        (&json!(3), &json!(7_020_000.0))
+    );
+    assert_eq!(line["highHz"], 7_040_000.0);
+    assert_eq!(line["levels"].as_array().unwrap().len(), 500);
+    assert_eq!(
+        (&line["levels"][125], &line["levels"][499]),
+        (&json!(200), &json!(90))
+    );
+    let empty = fathom_core::MonitorUpdate {
+        columns: Vec::new(),
+        ..update
+    };
+    assert!(band_line(&empty, 3).is_none());
 }

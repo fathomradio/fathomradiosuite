@@ -192,6 +192,38 @@ pub(super) fn band_links(
         .collect()
 }
 
+/// Bins of a small picture's line.
+const LINE_BINS: usize = 512;
+
+/// One line of the small picture of a band that is not drawn in full: the
+/// strongest of all lines in `update`, and of the bins that share a place.
+pub(super) fn band_line(update: &fathom_core::MonitorUpdate, index: usize) -> Option<Value> {
+    let bins = update.columns.iter().map(|column| column.db.len()).min()?;
+    if bins == 0 {
+        return None;
+    }
+    let group = bins.div_ceil(LINE_BINS);
+    let mut levels = vec![0_u8; bins.div_ceil(group)];
+    for column in &update.columns {
+        for (level, part) in levels.iter_mut().zip(column.db.chunks(group)) {
+            *level = part.iter().copied().fold(*level, u8::max);
+        }
+    }
+    let low_hz = update.dial_khz * 1_000.0 + f64::from(update.freq_min_hz);
+    let width = f64::from(update.bin_hz) * (levels.len() * group) as f64;
+    Some(json!({
+        "type": "band",
+        "band": {
+            "index": index,
+            "lowHz": low_hz,
+            "highHz": low_hz + width,
+            "dbMin": update.db_min,
+            "dbMax": update.db_max,
+            "levels": levels,
+        },
+    }))
+}
+
 pub(super) fn spawn_streams(state: &Arc<AppState>) {
     for band in &state.bands {
         let (state, band) = (Arc::clone(state), Arc::clone(band));

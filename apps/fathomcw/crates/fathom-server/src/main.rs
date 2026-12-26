@@ -14,7 +14,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use stream_input::{
-    band_links, bands_value, show_band, shown, spawn_streams, BandLink, STREAM_SOURCE,
+    band_line, band_links, bands_value, show_band, shown, spawn_streams, BandLink, STREAM_SOURCE,
 };
 
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Query, Request, State, WebSocketUpgrade};
@@ -1309,7 +1309,11 @@ fn publish_live(state: &AppState, mut update: fathom_core::MonitorUpdate, band: 
     }
     send_cluster(state, &judged.publish);
     if band.is_some_and(|band| !shown(state, band)) {
-        // The page draws one passband, so this band adds only its spots.
+        // The page draws one passband in full, so this band adds its spots and
+        // a small picture.
+        if let Some(line) = band.and_then(|band| band_line(&update, band.index)) {
+            let _ = state.live.send(line.to_string());
+        }
         let mut shown = state.bands_shown.lock();
         shown.extend(judged.spots);
         let extra = shown.len().saturating_sub(MAX_BAND_SPOTS);

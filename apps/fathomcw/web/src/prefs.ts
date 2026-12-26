@@ -46,6 +46,8 @@ export type Prefs = {
   labelDetail: boolean
   /** How much each frequency was in use, under the waterfall. */
   occupancy: boolean
+  /** A small waterfall for each other band of a listener that copies several. */
+  otherBands: boolean
   utcSeconds: boolean
   startMode: StartMode
   /** Start the input as soon as FathomCW opens in Live. */
@@ -105,6 +107,7 @@ export const DEFAULT_PREFS: Prefs = {
   markers: true,
   labelDetail: false,
   occupancy: true,
+  otherBands: true,
   utcSeconds: false,
   startMode: "last",
   autoStart: false,
@@ -184,6 +187,7 @@ export function readPrefs(raw: string | null, desktop = false): Prefs {
     markers: bool(parsed.markers, d.markers),
     labelDetail: bool(parsed.labelDetail, d.labelDetail),
     occupancy: bool(parsed.occupancy, d.occupancy),
+    otherBands: bool(parsed.otherBands, d.otherBands),
     usEdges: bool(parsed.usEdges, d.usEdges),
     planRegion: pick(parsed.planRegion, ["r1", "r2", "r3", "contest"] as const, d.planRegion),
     cwOnly: bool(parsed.cwOnly, d.cwOnly),

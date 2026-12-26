@@ -117,6 +117,8 @@ import { bandChoices, inputProblem, inputStoppedBanner, noAudioSummary, overload
 import { DOUBLE_CLICK_MS, clickAction, movedTooFar } from "./click-guard"
 import { hearBand, loggerMarkOf, readBandMarkers, sameMarkers, unheard, type BandMarker } from "./band-markers"
 import { agoText, scrolled, shownLines } from "./rewind"
+import { BandPictures } from "./band-pictures"
+import { BandStrips } from "./components/BandStrips"
 import { Occupancy, standingMark } from "@fathom/waterfall"
 import { BandMarkerLayer, OccupancyStrip } from "@fathom/waterfall/layers"
 import { HEALTH_POLL_MS, LISTENER_RETRY_MAX_MS, STATUS_HOLD_MS, describeSource, receiverSummary, statusLine } from "./status-line"
@@ -455,6 +457,7 @@ export default function App() {
   const followServer = useRef(savedPrefs().startMode !== "offline")
   const ringRef = useRef(new ColumnRing())
   const [occupancy] = useState(() => new Occupancy())
+  const otherBands = useRef(new BandPictures())
   const viewRef = useRef(waterfall)
   useSyncRef(viewRef, waterfall)
   const hiddenSpots = useRef(new Set<string>())
@@ -648,6 +651,10 @@ export default function App() {
             setDialKhz(message.analysis.dialKhz || body.dialKhz || 0)
             setMode("live")
             setSummary(`Live · ${describeSource(message.source ?? body.source ?? "server")}`)
+            return
+          }
+          if (message.type === "band") {
+            otherBands.current.add(message.band, Date.now())
             return
           }
           const update = message.type === "update" ? message.update : undefined
@@ -2930,6 +2937,12 @@ export default function App() {
     setMenu({ x, y, title: call ? `${call}  ${khz.toFixed(1)} kHz` : `${khz.toFixed(1)} kHz`, items })
   }
 
+  /** The band that the listener draws in full. */
+  function showBand(index: number) {
+    postListener({ showBand: index })
+    setListenerHealth((health) => health && { ...health, bands: health.bands?.map((band, n) => ({ ...band, shown: n === index })) })
+  }
+
   /** Only live reception goes to the log. A recording is a replay. */
   const canPick = mode === "live" && (shell || listener)
   async function pickToLogger(call: string, rf: number, heardMs: number, copy: string) {
@@ -3498,6 +3511,9 @@ export default function App() {
           </span>
         ))}
       </div>
+      {prefs.otherBands && mode === "live" && bandList.length > 1 ? (
+        <BandStrips pictures={otherBands} bands={bandList.filter((band) => !band.shown)} spots={spotRows} palette={paletteLut} onShow={showBand} />
+      ) : null}
       {player && mode === "offline" ? (
         <div className="flex items-center gap-3 border-t border-line px-3 py-1.5 text-xs text-muted" role="group" aria-label="Playback">
           <Button size="sm" variant={playing ? "default" : "outline"} aria-label={playing ? "Pause" : "Play"} title="Play or pause the recording (Space)" onClick={togglePlay}>
@@ -4526,11 +4542,7 @@ export default function App() {
                 className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
                 data-testid="shown-band"
                 value={bandList.find((band) => band.shown)?.index ?? 0}
-                onChange={(event) => {
-                  const index = Number(event.target.value)
-                  postListener({ showBand: index })
-                  setListenerHealth((health) => health && { ...health, bands: health.bands?.map((band, n) => ({ ...band, shown: n === index })) })
-                }}
+                onChange={(event) => showBand(Number(event.target.value))}
               >
                 {bandList.map((band) => (
                   <option key={band.index} value={band.index}>
@@ -4538,6 +4550,12 @@ export default function App() {
                   </option>
                 ))}
               </select>
+            </label>
+          ) : null}
+          {bandList.length > 1 ? (
+            <label className="flex min-h-8 items-center gap-1.5" title="A small live waterfall for each of the other bands, under the large one">
+              <input type="checkbox" checked={prefs.otherBands} onChange={(event) => setPref("otherBands", event.target.checked)} />
+              Other bands
             </label>
           ) : null}
           <label className="flex items-center gap-1.5" title="Width of the band on screen. The mouse wheel over the waterfall zooms around the pointer; Shift+wheel pans. Zoom stops at 64 FFT bins across; a larger FFT size (Settings → Display FFT) zooms deeper.">
@@ -5800,6 +5818,7 @@ type LiveMessage = {
     dbMin?: number
     dbMax?: number
   }
+  band?: unknown
 }
 
 function downloadText(name: string, text: string, type: string) {
