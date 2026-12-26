@@ -30,6 +30,7 @@ const OWN: &[&str] = &[
     "number",
     "letters",
     "polar",
+    "iota",
 ];
 
 /// The lists of a definition, each word with what it counts as.
@@ -80,6 +81,7 @@ impl Lists {
             "grid" => return Some(Grid::parse(&word).ok()?.square().to_string()),
             "number" => !word.is_empty() && word.chars().all(|c| c.is_ascii_digit()),
             "polar" => crate::exchange::degrees(&word).is_some_and(|(lat, _)| lat.abs() >= 66),
+            "iota" => return iota(&word),
             "letters" => word.chars().any(|c| c.is_ascii_alphabetic()),
             _ => {
                 let words = self.0.get(name)?;
@@ -112,6 +114,17 @@ impl Lists {
             .split_whitespace()
             .find_map(|word| self.place(names, word))
     }
+}
+
+/// The reference of an island group as `EU-005`, from `EU5`, `EU005` or
+/// `EU-005`.
+fn iota(word: &str) -> Option<String> {
+    let (continent, rest) = word.split_at_checked(2)?;
+    let number = rest.strip_prefix('-').unwrap_or(rest);
+    let known = ["AF", "AN", "AS", "EU", "NA", "OC", "SA"].contains(&continent);
+    let figures = (1..=3).contains(&number.len()) && number.bytes().all(|b| b.is_ascii_digit());
+    let number = number.parse::<u16>().ok().filter(|n| *n > 0)?;
+    (known && figures).then(|| format!("{continent}-{number:03}"))
 }
 
 /// Whether two things are the same.
@@ -171,12 +184,27 @@ pub struct Condition {
     /// far east of Russia.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub areas: Vec<String>,
+    /// The other station's prefix begins with one of these, such as `VO`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub prefixes: Vec<String>,
+    /// The two stations are in the same call area of one country, or not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub area: Option<Likeness>,
+    /// Whether the other station signs portable or mobile, such as `/P`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub portable: Option<bool>,
+    /// The same for the entrant.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub my_portable: Option<bool>,
     /// The contact is in one of these stretches of the UTC day.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hours: Vec<Hours>,
     /// This must not hold.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not: Option<Box<Condition>>,
+    /// At least one of these must hold.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub any: Vec<Condition>,
 }
 
 /// Whether `call` is one of `calls`, signing portable or not.
@@ -185,6 +213,24 @@ pub(crate) fn names_call(calls: &[String], call: &str) -> bool {
         call.split('/')
             .any(|part| part.eq_ignore_ascii_case(named.trim()))
     })
+}
+
+/// Whether a call signs portable or mobile, on land, at sea or in the air.
+fn signs_away(call: &str) -> bool {
+    call.split('/').skip(1).any(|part| {
+        ["P", "M", "MM", "AM"]
+            .iter()
+            .any(|sign| part.eq_ignore_ascii_case(sign))
+    })
+}
+
+/// The call area of a call: the last figure of its prefix. In Canada, `VO`
+/// and `VY` stand apart from the areas of `VE`.
+fn call_area(call: &str) -> Option<(Option<String>, char)> {
+    let prefix = crate::prefix::wpx_prefix(call)?;
+    let own = ["VO", "VY"].iter().find(|own| prefix.starts_with(**own));
+    let figure = prefix.chars().next_back().filter(char::is_ascii_digit)?;
+    Some((own.map(|own| own.to_string()), figure))
 }
 
 /// Where a station is, as far as it is known.
@@ -208,6 +254,8 @@ pub struct Facts<'a> {
     pub band: Option<&'a str>,
     pub mode: &'a str,
     pub call: &'a str,
+    /// The entrant's call, or nothing when it is not known.
+    pub my_call: &'a str,
     /// A station may send no exchange at all, so an empty one is not missing.
     pub may_be_silent: bool,
     /// The minute of the UTC day.
@@ -238,6 +286,7 @@ impl Condition {
         if let Some(not) = &self.not {
             all.extend(not.each());
         }
+        all.extend(self.any.iter().flat_map(Condition::each));
         all
     }
 
@@ -340,11 +389,46 @@ impl Condition {
             let area = |prefix: &String| self.areas.iter().any(|a| prefix.ends_with(a.as_str()));
             answers.push(Some(prefix.as_ref().is_some_and(area)));
         }
+        if !self.prefixes.is_empty() {
+            let prefix = crate::prefix::wpx_prefix(facts.call).unwrap_or_default();
+            let begins = |p: &String| prefix.starts_with(&p.to_ascii_uppercase());
+            answers.push(Some(self.prefixes.iter().any(begins)));
+        }
+        if let Some(wanted) = self.area {
+            let same = match (facts.mine, facts.theirs) {
+                (Place::Unknown, _) | (_, Place::Unknown) => None,
+                (Place::In { prefix: a, .. }, Place::In { prefix: b, .. })
+                    if a.eq_ignore_ascii_case(b) =>
+                {
+                    (!facts.my_call.is_empty())
+                        .then(|| call_area(facts.my_call) == call_area(facts.call))
+                }
+                _ => Some(false),
+            };
+            answers.push(like(same, wanted));
+        }
+        if let Some(wanted) = self.portable {
+            answers.push(Some(signs_away(facts.call) == wanted));
+        }
+        if let Some(wanted) = self.my_portable {
+            let known = !facts.my_call.is_empty();
+            answers.push(known.then(|| signs_away(facts.my_call) == wanted));
+        }
         if !self.hours.is_empty() {
             answers.push(Some(self.hours.iter().any(|h| h.hold(facts.minute))));
         }
         if let Some(not) = &self.not {
             answers.push(not.holds(facts).map(|held| !held));
+        }
+        if !self.any.is_empty() {
+            let each: Vec<_> = self.any.iter().map(|c| c.holds(facts)).collect();
+            answers.push(if each.contains(&Some(true)) {
+                Some(true)
+            } else if each.contains(&None) {
+                None
+            } else {
+                Some(false)
+            });
         }
         if answers.contains(&Some(false)) {
             Some(false)
@@ -461,6 +545,7 @@ mod tests {
             band: Some("20M"),
             mode: "CW",
             call: "K1ABC/M",
+            my_call: "N0CALL",
             may_be_silent: false,
             minute: 720,
             lists: &lists,

@@ -305,7 +305,7 @@ pub fn read_listed(
 }
 
 /// An exchange with the word a Cabrillo file wants for each optional part
-/// left out. Any other exchange stays as it is.
+/// left out, and an island group in full. Any other exchange stays as it is.
 pub fn fill_blanks(parts: &[ExchangePart], lists: &Lists, exchange: &str) -> String {
     let mut words = exchange.split_whitespace().peekable();
     let mut filled = Vec::new();
@@ -318,7 +318,18 @@ pub fn fill_blanks(parts: &[ExchangePart], lists: &Lists, exchange: &str) -> Str
         }
     }
     filled.extend(words);
-    filled.join(" ")
+    // Sponsors want an island as `EU-005`, however it was typed.
+    let iota = ["iota".to_string()];
+    let written = filled.into_iter().map(|word| {
+        let island = lists.place(&iota, word).filter(|_| has_iota(parts));
+        island.unwrap_or_else(|| word.to_string())
+    });
+    written.collect::<Vec<_>>().join(" ")
+}
+
+fn has_iota(parts: &[ExchangePart]) -> bool {
+    let mut lists = parts.iter().flat_map(|p| p.forms()).flat_map(|p| &p.list);
+    lists.any(|l| l == "iota")
 }
 
 /// `parts` without `count` of the optional ones, in each way there is.

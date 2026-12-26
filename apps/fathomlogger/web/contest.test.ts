@@ -182,6 +182,15 @@ test("each contest finds its published dates", () => {
   assert.equal(at("baltic-contest", "2026-05-01T00:00")?.since, "2026-05-16T21:00");
   assert.deepEqual(at("awt", "2026-12-26T00:00"), { since: "2026-12-30T11:45", until: "2026-12-30T13:00" });
   assert.equal(at("uba-psk63", "2027-01-01T00:00")?.since, "2027-01-09T12:00");
+  // The days on the calendar of the RSGB for 2027.
+  assert.deepEqual(at("rsgb-afs-cw", "2026-12-26T00:00"), { since: "2027-01-02T13:00", until: "2027-01-02T17:00" });
+  assert.equal(at("rsgb-afs-ssb", "2026-12-26T00:00")?.since, "2027-01-16T13:00");
+  assert.equal(at("rsgb-ft4", "2026-12-26T00:00")?.since, "2027-01-25T20:00");
+  assert.deepEqual(at("rsgb-80m-cc-ssb", "2027-01-20T00:00"), { since: "2027-02-01T20:00", until: "2027-02-01T21:30" });
+  assert.equal(at("rsgb-160-1st", "2027-02-01T00:00")?.since, "2027-02-13T20:00");
+  assert.deepEqual(at("rsgb-commonwealth", "2027-03-01T00:00"), { since: "2027-03-13T10:00", until: "2027-03-14T10:00" });
+  assert.deepEqual(at("rsgb-iota", "2027-07-01T00:00"), { since: "2027-07-24T12:00", until: "2027-07-25T12:00" });
+  assert.deepEqual(at("rsgb-nfd", "2027-06-01T00:00"), { since: "2027-06-05T15:00", until: "2027-06-06T15:00" });
   assert.equal(at("1010-winter-phone", "2027-01-01T00:00")?.since, "2027-02-06T00:01");
 });
 
@@ -195,6 +204,11 @@ test("the sent exchange comes from the setup, counts serials and yields to typin
   assert.ok(typeof timed !== "string");
   assert.equal(exchangeToSend("", timed, 156, Date.parse("2027-03-20T17:49:31Z")), "156 1749");
   assert.equal(exchangeToSend("", null, 7), "");
+  // Your own locator once, and then whatever the last station sent.
+  const passed = setupFrom({ id: "X", points: "1", multiplier: "none", since: "", sentExchange: "IO91WM>" });
+  assert.ok(typeof passed !== "string");
+  assert.equal(exchangeToSend("", passed, null), "IO91WM");
+  assert.equal(exchangeToSend("", passed, null, 0, "IO83AA"), "IO83AA");
 });
 
 test("serial numbers count through the log or on each band", () => {

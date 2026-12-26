@@ -1,0 +1,56 @@
+{
+  "id": "RSGB-80M-AUT",
+  "name": "RSGB 80 Meter Autumn Series, CW",
+  "rules": "RSGB rules for 2027",
+  "exchange": ["RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "calls": [
+          "G6XX", "GC6XX", "GD6XX", "GH6XX", "GI6XX", "GJ6XX", "GM6XX", "GN6XX",
+          "GP6XX", "GS6XX", "GT6XX", "GU6XX", "GW6XX", "GX6XX"
+        ]
+      },
+      "points": 5
+    },
+    {
+      "points": 1
+    }
+  ],
+  "counts": [
+    {
+      "mine": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
+    },
+    {
+      "theirs": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in the UK or the Crown Dependencies",
+  "bands": ["80M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "date": "2027-09-15",
+      "start": "1900",
+      "hours": 1,
+      "minutes": 30
+    },
+    {
+      "date": "2027-10-04",
+      "start": "1900",
+      "hours": 1,
+      "minutes": 30
+    },
+    {
+      "date": "2027-11-25",
+      "start": "2000",
+      "hours": 1,
+      "minutes": 30
+    }
+  ]
+}

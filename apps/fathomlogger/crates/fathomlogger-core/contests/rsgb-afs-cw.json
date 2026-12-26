@@ -1,0 +1,20 @@
+{
+  "id": "RSGB-AFS-CW",
+  "name": "RSGB Affiliated Societies Contest (AFS), CW",
+  "rules": "RSGB rules for 2027",
+  "exchange": ["RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "bands": ["80M", "40M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "date": "2027-01-02",
+      "start": "1300",
+      "hours": 4
+    }
+  ]
+}

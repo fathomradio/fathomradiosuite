@@ -883,6 +883,8 @@ pub struct ContestView {
     /// The same by band, when every band counts by itself. A band that is
     /// not here starts at 1.
     pub next_serials: Option<BTreeMap<&'static str, u32>>,
+    /// The exchange received last, for a contest that passes it on.
+    pub last_received: Option<String>,
     pub by_band: Vec<BandScore>,
     pub rates: ContestRates,
 }
@@ -2345,6 +2347,7 @@ impl Desk {
                 }),
                 next_serial: session.next_serial(),
                 next_serials: session.next_serials(),
+                last_received: session.last_received(),
                 by_band: session.by_band(),
                 rates,
             }

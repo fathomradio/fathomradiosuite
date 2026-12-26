@@ -34,6 +34,10 @@ pub struct LineShape {
     pub three_modes: bool,
     /// The number of the transmitter ends the line.
     pub transmitter: bool,
+    /// PSK is written as `PS`, and not as `DG`.
+    pub psk_as_ps: bool,
+    /// The report is the whole exchange, so nothing follows it.
+    pub report_alone: bool,
 }
 
 impl LineShape {
@@ -44,6 +48,8 @@ impl LineShape {
             exchange: definition.parts.iter().any(|p| !p.optional),
             three_modes: definition.three_modes,
             transmitter: false,
+            psk_as_ps: definition.psk_as_ps,
+            report_alone: definition.report && definition.exchange == ["report"],
         }
     }
 }
@@ -65,6 +71,8 @@ impl Default for LineShape {
             exchange: false,
             three_modes: false,
             transmitter: false,
+            psk_as_ps: false,
+            report_alone: false,
         }
     }
 }
@@ -159,6 +167,16 @@ pub(crate) fn frequency(qso: &Qso) -> Option<String> {
         .map(|khz| khz.to_string())
 }
 
+/// Whether a contact was on PSK31, PSK63 or another speed of it.
+fn psk(qso: &Qso) -> bool {
+    let names = [
+        qso.mode.as_ref().map(|m| m.as_adif()),
+        qso.submode.as_deref(),
+    ];
+    let mut named = names.into_iter().flatten();
+    named.any(|name| name.to_ascii_uppercase().contains("PSK"))
+}
+
 fn qso_line(entrant: &str, qso: &Qso, shape: LineShape) -> Result<String, String> {
     qso.validate().map_err(|e| e.to_string())?;
     let freq = frequency(qso).ok_or("missing frequency or band")?;
@@ -168,6 +186,7 @@ fn qso_line(entrant: &str, qso: &Qso, shape: LineShape) -> Result<String, String
         Some(mode) => match mode.cabrillo() {
             "FM" if shape.three_modes => "PH",
             "RY" if shape.three_modes => "DG",
+            "DG" if shape.psk_as_ps && psk(qso) => "PS",
             code => code,
         },
     };
@@ -182,6 +201,7 @@ fn qso_line(entrant: &str, qso: &Qso, shape: LineShape) -> Result<String, String
     let exchange = |value: &Option<String>, which: &str| match filled(value) {
         Some(text) => Ok(text),
         None if shape.exchange || !shape.report => Err(format!("missing the exchange {which}")),
+        None if shape.report_alone => Ok(String::new()),
         None => Ok("-".to_string()),
     };
     let stx = exchange(&qso.stx, "sent")?;
@@ -195,10 +215,12 @@ fn qso_line(entrant: &str, qso: &Qso, shape: LineShape) -> Result<String, String
         _ => " 0",
     };
     Ok(format!(
-        "QSO: {freq} {mode} {} {} {entrant} {sent}{stx} {} {rcvd}{srx}{transmitter}",
+        "QSO: {freq} {mode} {} {} {entrant} {} {} {}{transmitter}",
         qso.qso_date.to_cabrillo(),
         qso.time_on.to_cabrillo(),
-        qso.call.as_str()
+        format!("{sent}{stx}").trim_end(),
+        qso.call.as_str(),
+        format!("{rcvd}{srx}").trim_end()
     )
     .to_uppercase())
 }
@@ -298,6 +320,8 @@ mod tests {
                 exchange: true,
                 three_modes: true,
                 transmitter: true,
+                psk_as_ps: false,
+                report_alone: false,
             },
             qsos: &qsos,
             left_out: &[2],
@@ -345,5 +369,21 @@ mod tests {
             "QSO: 1825 CW 2026-12-04 2210 N0CALL 599 CT F5ABC 579 -"
         );
         assert!(qso_line("N0CALL", &qso, shape("CQ-160-CW")).is_err());
+        // Nothing but reports, and PSK by the sponsor's own letters.
+        (qso.stx, qso.mode) = (None, Some(Mode::parse("FT4")));
+        (qso.rst_sent, qso.rst_rcvd) = (Some("-16".into()), Some("+02".into()));
+        qso.freq_hz = Some(3_576_000);
+        assert_eq!(
+            qso_line("N0CALL", &qso, shape("RSGB-FT4")).unwrap(),
+            "QSO: 3576 DG 2026-12-04 2210 N0CALL -16 F5ABC +02"
+        );
+        let data = definitions.iter().filter(|d| d.id == "RSGB-80M-CC");
+        let data = LineShape::of(data.into_iter().find(|d| d.psk_as_ps).unwrap());
+        (qso.stx, qso.srx) = (Some("001".into()), Some("002".into()));
+        for (mode, code) in [("PSK", "PS"), ("RTTY", "RY")] {
+            qso.mode = Some(Mode::parse(mode));
+            let line = qso_line("N0CALL", &qso, data).unwrap();
+            assert!(line.starts_with(&format!("QSO: 3576 {code} ")), "{line}");
+        }
     }
 }

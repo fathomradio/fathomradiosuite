@@ -1,0 +1,66 @@
+{
+  "id": "RSGB-160",
+  "name": "RSGB First 160 Meter Contest",
+  "rules": "RSGB rules for 2027",
+  "exchange": ["RS or RST", "serial number", "district code from the UK"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["districts"],
+      "name": "district code",
+      "optional": true,
+      "blank": "--"
+    }
+  ],
+  "lists": {
+    "districts": [
+      "AB", "AL", "AN", "AR", "BA", "BB", "BD", "BH", "BL", "BM", "BN", "BR", "BS", "CA",
+      "CB", "CF", "CH", "CM", "CO", "CR", "CT", "CV", "CW", "DA", "DD", "DE", "DG", "DH",
+      "DL", "DN", "DR", "DT", "DW", "DY", "EC", "EH", "EL", "EN", "EX", "FE", "FK", "FY",
+      "GL", "GS", "GU", "GY", "HA", "HD", "HG", "HP", "HR", "HS", "HU", "HX", "IG", "IM",
+      "IP", "IV", "JE", "KA", "KT", "KW", "KY", "LA", "LD", "LE", "LL", "LN", "LP", "LS",
+      "LU", "ME", "MK", "ML", "MR", "NE", "NG", "NL", "NN", "NP", "NK", "NW", "OL", "OX",
+      "PA", "PE", "PH", "PL", "PO", "PR", "RG", "RH", "RM", "SA", "SD", "SE", "SG", "SK",
+      "SL", "SM", "SN", "SO", "SP", "SR", "SS", "ST", "SW", "SY", "TA", "TD", "TF", "TN",
+      "TQ", "TR", "TS", "TW", "TY", "UB", "WA", "WC", "WD", "WF", "WL", "WN", "WR", "WS",
+      "WV", "YO", "ZE"
+    ]
+  },
+  "pointsPerQso": 2,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["districts"],
+      "name": "district",
+      "when": {
+        "theirs": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
+      },
+      "bonus": 5
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "name": "country",
+      "when": {
+        "not": {
+          "theirs": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
+        }
+      },
+      "bonus": 5
+    }
+  ],
+  "bands": ["160M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-02-13",
+      "start": "2000",
+      "hours": 3
+    }
+  ]
+}

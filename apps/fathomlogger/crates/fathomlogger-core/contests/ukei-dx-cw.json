@@ -34,7 +34,7 @@
   "scoring": [
     {
       "when": {
-        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GU", "GW"],
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
         "theirContinents": ["EU"],
         "bands": ["80M", "40M"],
         "hours": [
@@ -48,7 +48,7 @@
     },
     {
       "when": {
-        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GU", "GW"],
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
         "theirContinents": ["EU"],
         "hours": [
           {
@@ -61,7 +61,7 @@
     },
     {
       "when": {
-        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GU", "GW"],
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
         "bands": ["80M", "40M"],
         "hours": [
           {
@@ -74,7 +74,7 @@
     },
     {
       "when": {
-        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GU", "GW"],
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
         "hours": [
           {
             "from": "0100",
@@ -86,7 +86,7 @@
     },
     {
       "when": {
-        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GU", "GW"],
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
         "theirContinents": ["EU"],
         "bands": ["80M", "40M"]
       },
@@ -94,27 +94,27 @@
     },
     {
       "when": {
-        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GU", "GW"],
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
         "theirContinents": ["EU"]
       },
       "points": 2
     },
     {
       "when": {
-        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GU", "GW"],
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
         "bands": ["80M", "40M"]
       },
       "points": 8
     },
     {
       "when": {
-        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GU", "GW"]
+        "mine": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
       },
       "points": 4
     },
     {
       "when": {
-        "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GU", "GW"],
+        "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
         "myContinents": ["EU"],
         "bands": ["80M", "40M"]
       },
@@ -122,21 +122,21 @@
     },
     {
       "when": {
-        "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GU", "GW"],
+        "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
         "myContinents": ["EU"]
       },
       "points": 2
     },
     {
       "when": {
-        "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GU", "GW"],
+        "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
         "bands": ["80M", "40M"]
       },
       "points": 8
     },
     {
       "when": {
-        "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GU", "GW"]
+        "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
       },
       "points": 4
     },
@@ -170,7 +170,7 @@
       "list": ["districts"],
       "name": "UK or Irish district",
       "when": {
-        "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GU", "GW"]
+        "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
       }
     },
     {
@@ -178,7 +178,7 @@
       "per": "band",
       "when": {
         "not": {
-          "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GU", "GW"]
+          "theirs": ["EI", "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
         }
       }
     }

@@ -108,11 +108,12 @@ export function nextRunning(dates: ContestDates[], now: number): { since: string
 /**
  * The exchange to send with the next contact: what was typed, or else the
  * one set up for the contest. `#` becomes the serial number, in three figures
- * at least, and `@` the UTC time, such as `1749`.
+ * at least, and `@` the UTC time, such as `1749`. A word that ends in `>` is
+ * sent once, and after that whatever the last station sent.
  */
-export function exchangeToSend(typed: string, setup: ContestSetup | null, nextSerial: number | null | undefined, now = Date.now()): string {
+export function exchangeToSend(typed: string, setup: ContestSetup | null, nextSerial: number | null | undefined, now = Date.now(), last?: string | null): string {
   if (typed.trim() || !setup?.sentExchange) return typed
-  return setup.sentExchange.replace("#", String(nextSerial ?? 1).padStart(3, "0")).replace("@", new Date(now).toISOString().slice(11, 16).replace(":", ""))
+  return setup.sentExchange.replace(/(\S+)>/, (_, first: string) => last || first).replace("#", String(nextSerial ?? 1).padStart(3, "0")).replace("@", new Date(now).toISOString().slice(11, 16).replace(":", ""))
 }
 
 /** The next serial number on `band`, from the log's one sequence or the band's own. */
@@ -130,7 +131,7 @@ function moment(raw: string): string | null {
 
 /** Whether the setup's score multiplies the points. */
 export function multiplied(setup: ContestSetup): boolean {
-  return setup.definition ? setup.definition.multipliers.length > 0 : setup.multiplier !== "none"
+  return setup.definition ? setup.definition.multipliers.some((m) => !m.bonus) : setup.multiplier !== "none"
 }
 
 const placeNote = (p: PlacePoints) =>
@@ -157,9 +158,14 @@ function whenNote(c: Condition | undefined): string {
     c.modes && list(c.modes),
     c.atSea && "at sea",
     c.calls && `with ${c.calls.length > 3 ? `${c.calls.length} stations` : list(c.calls)}`,
+    c.prefixes && `with ${list(c.prefixes)}`,
+    c.area && `${c.area} call area`,
+    c.portable != null && (c.portable ? "with portable stations" : "with fixed stations"),
+    c.myPortable != null && (c.myPortable ? "from portable stations" : "from fixed stations"),
     c.areas && `call area ${c.areas.join(", ")}`,
     c.hours && `from ${c.hours.map((h) => `${h.from} to ${h.until}`).join(" and ")} UTC`,
     c.not && `not ${whenNote(c.not)}`,
+    c.any && c.any.map(whenNote).join(" or "),
   ]
   return words.filter(Boolean).join(" ")
 }
@@ -189,7 +195,8 @@ export function definitionNote(d: ContestDefinition): string {
   const slot = slotNote(d.slotMinutes)
   const mults = d.multipliers.length
     ? d.multipliers.map((m) => {
-        const name = m.name ?? MULTIPLIER_WORDS[m.kind]
+        const word = m.name ?? MULTIPLIER_WORDS[m.kind]
+        const name = m.bonus ? `${m.bonus} points for each new ${word}${(m.times ?? 1) > 1 ? ` in the first ${m.times} contacts` : ""}` : word
         return m.per === "contest" ? name : `${name} per ${m.per === "band-mode" ? "band and mode" : m.per === "slot" ? slot : m.per}`
       }).filter((note, i, all) => all.indexOf(note) === i).join(" + ")
     : "no multiplier"

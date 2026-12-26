@@ -877,7 +877,7 @@ export function App({ backend }: { backend: Backend }) {
     return () => { live = false }
   }, [backend, contest, score === null, serialSlot, serialBand, calling, reservedNow, held?.slot])
   const serialNow = held && held.slot === serialSlot ? held.n : freeSerial(reservedNow ?? serialOn(score, serialBand), serialSlot, waiting?.serial ?? null)
-  const sending = exchangeToSend(line.exchangeSent, contest, serialNow)
+  const sending = exchangeToSend(line.exchangeSent, contest, serialNow, undefined, score?.lastReceived)
 
   /** Asked once whether spots may show again, which ends an unassisted entry. */
   const [showAgain, setShowAgain] = useState(false)

@@ -1,0 +1,35 @@
+{
+  "id": "RSGB-FT4",
+  "name": "RSGB FT4 International Contest",
+  "rules": "RSGB rules for 2027",
+  "exchange": ["report"],
+  "parts": [],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band"
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["DG"],
+  "onlyModes": ["FT4"],
+  "dates": [
+    {
+      "date": "2027-04-10",
+      "start": "1200",
+      "hours": 24
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 1
+    },
+    {
+      "points": 3
+    }
+  ],
+  "offMinutes": 60
+}

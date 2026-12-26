@@ -53,6 +53,8 @@ fn place(name: &str) -> (&'static str, &'static str, u16) {
         "Sweden" => ("SM", "EU", 284),
         "Russia" => ("UA", "EU", 54),
         "Australia" => ("VK", "OC", 150),
+        "Shetland" => ("GM/s", "EU", 279),
+        "Scotland" => ("GM", "EU", 279),
         "Aruba" => ("P4", "SA", 91),
         other => panic!("{other} is not a place of these tests"),
     }
@@ -71,6 +73,7 @@ struct Entry {
     contest: ContestDefinition,
     from: &'static str,
     sent: &'static str,
+    call: &'static str,
     station: Option<&'static str>,
     power: Option<&'static str>,
     time: &'static str,
@@ -82,6 +85,7 @@ impl Entry {
             contest: contest(name),
             from,
             sent,
+            call: "N0CALL",
             station: None,
             power: None,
             time: "1944",
@@ -100,6 +104,7 @@ impl Entry {
         let mut rules = self.contest.rules_claiming(class, &claims);
         let (prefix, continent, _) = place(self.from);
         rules.home = Some(Home {
+            call: self.call.into(),
             prefix: prefix.into(),
             continent: continent.into(),
         });
@@ -109,6 +114,12 @@ impl Entry {
     /// The same entry for contacts at another time of the day.
     fn at(mut self, time: &'static str) -> Self {
         self.time = time;
+        self
+    }
+
+    /// The same entry under another call.
+    fn signing(mut self, call: &'static str) -> Self {
+        self.call = call;
         self
     }
 
@@ -172,7 +183,8 @@ fn every_file_is_listed_once_and_names_its_rules() {
             rules.contains("202") || rules.contains("version"),
             "{name}: {rules}"
         );
-        assert!(!definition.parts.is_empty(), "{name}");
+        let report_alone = definition.exchange == ["report"];
+        assert_eq!(definition.parts.is_empty(), report_alone, "{name}");
         assert!(!definition.dates.is_empty(), "{name}");
         assert!(names.insert(name), "two contests share a name");
     }
@@ -582,6 +594,7 @@ fn every_qso_party_needs_a_station_of_its_area_and_counts_each_county() {
             contest: contest.clone(),
             from: "US",
             sent: sent(from),
+            call: "N0CALL",
             station: None,
             power: None,
             time: "1944",
@@ -2021,5 +2034,188 @@ fn islands_count_five_and_their_state_too() {
             (("KH2ABC", "Guam", "20M", "FT8", "GU003S"), Ok(5)),
         ]),
         (8, 2, 16)
+    );
+}
+
+#[test]
+fn rsgb_club_contests_count_contacts_and_the_society_station() {
+    let afs = Entry::new(
+        "RSGB Affiliated Societies Contest (AFS), CW",
+        "England",
+        "1",
+    );
+    assert_eq!(
+        afs.scores(&[
+            (("G4ABC", "England", "80M", "CW", "3"), Ok(1)),
+            (("G4ABC", "England", "40M", "CW", "17"), Ok(1)),
+            (("G4ABC", "England", "40M", "CW", "18"), Err("dupe")),
+            (("F5ABC", "France", "40M", "CW", "0"), Ok(1)),
+            (("M0ABC", "England", "20M", "CW", "1"), Err("20m")),
+        ]),
+        (3, 0, 3)
+    );
+    let data = "RSGB 80 Meter Club Championship, data modes";
+    let club = Entry::new(data, "Germany", "1");
+    let ends = "UK or the Crown";
+    assert_eq!(
+        club.scores(&[
+            (("G4ABC", "England", "80M", "RTTY", "3"), Ok(1)),
+            (("G4ABC", "England", "80M", "PSK63", "4"), Ok(1)),
+            (("GM6XX", "Scotland", "80M", "RTTY", "9"), Ok(5)),
+            (("GM4ABC", "Shetland", "80M", "RTTY", "9"), Ok(1)),
+            (("F5ABC", "France", "80M", "RTTY", "1"), Err(ends)),
+            (("G4ABD", "England", "80M", "FT8", "1"), Err("FT8")),
+        ]),
+        (8, 0, 8)
+    );
+    let calls = Entry::new("RSGB Club Calls Contest", "England", "1 CM TFDX");
+    assert_eq!(
+        calls.scores(&[
+            (("G4ABC", "England", "160M", "SSB", "3 CM ANDO"), Ok(8)),
+            (("G4ABC", "England", "160M", "CW", "4 C ANDO"), Ok(8)),
+            (("G4ABD", "England", "160M", "CW", "4 HQ ANDO"), Ok(28)),
+            (("F5ABC", "France", "160M", "CW", "7 NC"), Ok(3)),
+            (("G6XX", "England", "160M", "CW", "7 HQ RSGB"), Ok(53)),
+        ]),
+        (100, 0, 100)
+    );
+}
+
+#[test]
+fn districts_and_call_areas_add_points_and_multiply_nothing() {
+    let top = Entry::new("RSGB First 160 Meter Contest", "England", "1 NL");
+    assert_eq!(
+        top.scores(&[
+            (("G4ABC", "England", "160M", "CW", "3 NG"), Ok(2)),
+            // The same district and country again bring no bonus.
+            (("G4ABC", "England", "160M", "SSB", "4 NG"), Ok(2)),
+            (("F5ABC", "France", "160M", "CW", "2"), Ok(2)),
+            (("F5ABD", "France", "160M", "CW", "2"), Ok(2)),
+            (("G4ABD", "England", "160M", "CW", "4 QQ"), Err("district")),
+        ]),
+        (10, 0, 20)
+    );
+    let name = "RSGB Commonwealth Contest";
+    let own = "Commonwealth call areas";
+    let england = Entry::new(name, "England", "1").signing("G4XYZ");
+    assert_eq!(
+        england.scores(&[
+            (("VE3ABC", "Canada", "20M", "CW", "3"), Ok(10)),
+            (("VA3ABC", "Canada", "20M", "CW", "4"), Ok(10)),
+            (("VE3ABD", "Canada", "20M", "CW", "5"), Ok(10)),
+            // The fourth contact with an area has no bonus.
+            (("VE3ABX", "Canada", "20M", "CW", "6"), Ok(10)),
+            (("VO1ABC", "Canada", "20M", "CW", "6"), Ok(10)),
+            (("VE1ABC", "Canada", "20M", "CW", "6"), Ok(10)),
+            (("GM4ABC", "Scotland", "20M", "CW", "6"), Err(own)),
+            (("G5ABC", "England", "20M", "CW", "6 HQ"), Ok(5)),
+            (("F5ABC", "France", "20M", "CW", "6"), Err(own)),
+        ]),
+        (65, 0, 65 + 6 * 20)
+    );
+    let ontario = Entry::new(name, "Canada", "1").signing("VE3XYZ");
+    assert_eq!(
+        ontario.scores(&[
+            (("VA3ABC", "Canada", "20M", "CW", "3"), Err(own)),
+            (("VE7ABC", "Canada", "20M", "CW", "3"), Ok(5)),
+            (("VY2ABC", "Canada", "20M", "CW", "3"), Ok(5)),
+            (("GM4ABC", "Shetland", "20M", "CW", "6"), Ok(10)),
+        ]),
+        (20, 0, 80)
+    );
+}
+
+#[test]
+fn field_days_pay_for_portable_stations() {
+    let name = "RSGB National Field Day, CW";
+    let away = Entry::new(name, "England", "1").signing("G4XYZ/P");
+    assert_eq!(
+        away.scores(&[
+            (("DL1ABC/P", "Germany", "160M", "CW", "3"), Ok(8)),
+            (("G4ABC", "England", "160M", "CW", "3"), Ok(4)),
+            (("K1ABC", "US", "20M", "CW", "3"), Ok(3)),
+            (("K1ABD/M", "US", "20M", "CW", "3"), Ok(6)),
+        ]),
+        (21, 3, 63)
+    );
+    let fixed = Entry::new(name, "England", "1").signing("G4XYZ");
+    assert_eq!(
+        fixed.scores(&[
+            (("DL1ABC/P", "Germany", "160M", "CW", "3"), Ok(8)),
+            // A fixed station brings its country alone.
+            (("G4ABC", "England", "160M", "CW", "3"), Ok(0)),
+            (("K1ABC", "US", "20M", "CW", "3"), Ok(0)),
+        ]),
+        (8, 3, 24)
+    );
+    let qrp = Entry::new("RSGB International QRP Contest", "England", "1 5W").at("1330");
+    assert_eq!(
+        qrp.scores(&[
+            (("DL1ABC/P", "Germany", "40M", "CW", "3 5W"), Ok(15)),
+            (("DL1ABD", "Germany", "40M", "CW", "3 1W5"), Ok(10)),
+            (("DL1ABX", "Germany", "40M", "CW", "3 10W"), Ok(10)),
+            (("DL1ABX", "Germany", "40M", "SSB", "3 QRO"), Ok(5)),
+            (("DL1ABW", "Germany", "40M", "SSB", "3"), Ok(5)),
+            (("DL1ABV", "Germany", "40M", "SSB", "3 100W"), Err("power")),
+        ]),
+        (50, 0, 50)
+    );
+}
+
+#[test]
+fn island_groups_count_however_they_are_typed() {
+    let name = "RSGB Islands on the Air Contest (IOTA)";
+    let world = Entry::new(name, "Germany", "1");
+    assert_eq!(
+        world.scores(&[
+            (("G4ABC", "England", "20M", "CW", "EU5"), Ok(15)),
+            (("G4ABD", "England", "20M", "CW", "EU-005"), Ok(15)),
+            (("G4ABC", "England", "20M", "SSB", "EU005"), Ok(15)),
+            (("F5ABC", "France", "20M", "SSB", "17"), Ok(2)),
+            (("F5ABD", "France", "20M", "SSB", "EU"), Err("island")),
+        ]),
+        (49, 2, 98)
+    );
+    let island = Entry::new(name, "England", "EU-005").signing("G4XYZ");
+    assert_eq!(
+        island.scores(&[
+            (("G4ABC", "England", "20M", "CW", "EU5"), Ok(5)),
+            (("F5ABC", "France", "20M", "CW", "17"), Ok(5)),
+            (("EI2ABC", "England", "20M", "CW", "EU115"), Ok(15)),
+        ]),
+        (25, 2, 50)
+    );
+    let logged = world.qso(("G4ABC", "England", "20M", "CW", "eu5"));
+    let written = contest(name).for_cabrillo(&[logged]);
+    assert_eq!(written[0].srx.as_deref(), Some("EU-005"));
+}
+
+#[test]
+fn ft4_the_eclipse_and_the_rolo() {
+    let ft4 = Entry::new("RSGB FT4 International Contest", "England", "");
+    assert_eq!(
+        ft4.scores(&[
+            (("K1ABC", "US", "20M", "FT4", ""), Ok(3)),
+            (("DL1ABC", "Germany", "20M", "FT4", ""), Ok(1)),
+            (("DL1ABC", "Germany", "40M", "FT4", ""), Ok(1)),
+            (("DL1ABD", "Germany", "40M", "FT8", ""), Err("FT8")),
+        ]),
+        (5, 3, 15)
+    );
+    let eclipse = Entry::new("RSGB Eclipse CW Contest", "England", "1");
+    assert_eq!(
+        eclipse.scores(&[
+            (("K1ABC", "US", "80M", "CW", "3"), Ok(3)),
+            (("G4ABC", "England", "80M", "CW", "3"), Ok(1)),
+        ]),
+        (4, 2, 8)
+    );
+    let rolo = Entry::new("RSGB RoLo Contest, CW", "England", "IO91WM");
+    assert_eq!(
+        rolo.scores(&[
+            (("G4ABC", "England", "80M", "CW", "IO83AA"), Ok(10)),
+            (("G4ABD", "England", "80M", "CW", "3"), Err("grid square")),
+        ]),
+        (20, 0, 20)
     );
 }

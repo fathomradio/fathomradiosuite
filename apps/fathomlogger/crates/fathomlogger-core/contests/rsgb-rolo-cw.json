@@ -1,0 +1,23 @@
+{
+  "id": "RSGB-ROLO",
+  "name": "RSGB RoLo Contest, CW",
+  "rules": "RSGB rules for 2027",
+  "exchange": ["RST", "six-character locator, passed on from the station before"],
+  "parts": [
+    {
+      "kind": "grid",
+      "name": "six-character locator"
+    }
+  ],
+  "pointsPerQso": 10,
+  "bands": ["80M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "date": "2027-09-30",
+      "start": "1900",
+      "hours": 1,
+      "minutes": 30
+    }
+  ]
+}

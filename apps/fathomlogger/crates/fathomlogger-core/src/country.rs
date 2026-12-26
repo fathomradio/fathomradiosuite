@@ -86,6 +86,7 @@ impl Countries {
     pub fn home(&self, call: &Callsign) -> Option<crate::contest::Home> {
         let place = self.place(call)?;
         Some(crate::contest::Home {
+            call: call.as_str().to_string(),
             prefix: place.prefix,
             continent: place.continent,
         })

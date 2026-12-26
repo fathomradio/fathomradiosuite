@@ -101,8 +101,10 @@ pub struct ContestRules {
 }
 
 /// Where the entrant is, by the country file.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Home {
+    /// The call the entrant signs.
+    pub call: String,
     pub prefix: String,
     pub continent: String,
 }
@@ -248,22 +250,27 @@ impl ContestRules {
             band: qso.band.map(|b| b.as_adif()),
             mode: self.group(qso),
             call: qso.call.as_str(),
-            may_be_silent: !self.parts.is_empty() && self.parts.iter().all(|p| p.optional),
+            my_call: self.home.as_ref().map_or("", |home| &home.call),
+            may_be_silent: self.may_be_silent(qso),
             minute: minute_of(qso).rem_euclid(24 * 60) as u32,
             lists: &self.lists,
         })
     }
 
+    /// Whether nothing of a list in the exchange is an answer: the whole
+    /// exchange may be left out, or all of it but the name and the number.
+    fn may_be_silent(&self, qso: &Qso) -> bool {
+        let told = qso.srx.as_deref().is_some_and(|s| !s.trim().is_empty());
+        let optional = |p: &ExchangePart| p.optional || (told && is_plain(p));
+        !self.parts.is_empty() && self.parts.iter().all(optional)
+    }
+
     /// An exchange without the operator's name, which may read as a place:
     /// `BEN` is also Benton County.
     fn listed_part(&self, exchange: &str) -> String {
-        // A name or a serial number is never a word of a list.
-        let plain = |p: &ExchangePart| {
-            p.kind == PartKind::Name || (p.kind == PartKind::Serial && p.or.is_empty())
-        };
         let words = exchange.split_whitespace().enumerate();
         let kept: Vec<&str> = words
-            .filter(|(at, _)| !self.parts.get(*at).is_some_and(plain))
+            .filter(|(at, _)| !self.parts.get(*at).is_some_and(is_plain))
             .map(|(_, word)| word)
             .collect();
         kept.join(" ")
@@ -349,6 +356,11 @@ impl ContestRules {
                 .unwrap_or_else(|| "a station there does not count for your entry".into())
         })
     }
+}
+
+/// A name or a serial number, which is never a word of a list.
+fn is_plain(part: &ExchangePart) -> bool {
+    part.kind == PartKind::Name || (part.kind == PartKind::Serial && part.or.is_empty())
 }
 
 fn names_band(bands: &[String], band: Band) -> bool {
@@ -481,6 +493,13 @@ pub struct MultiplierRule {
     /// sum with the others.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub factor: bool,
+    /// Each one adds this many points at the end, and multiplies nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bonus: Option<u32>,
+    /// How many contacts bring each one, such as the first three with a call
+    /// area.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub times: u32,
 }
 
 /// A stretch of one UTC day, from `0200` up to and not including `1200`.
@@ -593,6 +612,8 @@ impl MultiplierRule {
             most: None,
             first_letter: false,
             factor: false,
+            bonus: None,
+            times: 1,
         }
     }
 
@@ -735,6 +756,9 @@ pub struct ContestDefinition {
     /// FM counts as phone and RTTY as digital.
     #[serde(default)]
     pub three_modes: bool,
+    /// PSK is written as `PS` in the Cabrillo file, and not as `DG`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub psk_as_ps: bool,
     /// RTTY and digital count as CW: a station counts once on a band for them
     /// all.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1064,6 +1088,20 @@ impl ContestDefinition {
         if self.multipliers.iter().any(|m| m.worth == 0) {
             return Err("a multiplier must be worth at least 1".into());
         }
+        if self
+            .multipliers
+            .iter()
+            .any(|m| m.times == 0 || m.bonus == Some(0) || (m.bonus.is_some() && m.factor))
+        {
+            return Err("a multiplier's bonus and times must be at least 1".into());
+        }
+        if self
+            .multipliers
+            .iter()
+            .any(|m| m.times > 1 && m.bonus.is_none())
+        {
+            return Err("times is for a multiplier with a bonus".into());
+        }
         let scoring = self.scoring.iter().map(|rule| &rule.when);
         let multipliers = self.multipliers.iter().filter_map(|m| m.when.as_ref());
         let conditions: Vec<&Condition> = scoring
@@ -1112,7 +1150,9 @@ impl ContestDefinition {
     /// a part of the exchange a station leaves out.
     pub fn for_cabrillo(&self, qsos: &[Qso]) -> Vec<Qso> {
         let mut written = qsos.to_vec();
-        if self.parts.iter().any(|p| p.blank.is_some()) {
+        let island = |p: &ExchangePart| p.list.iter().any(|l| l == "iota");
+        let forms = || self.parts.iter().flat_map(|p| p.forms());
+        if self.parts.iter().any(|p| p.blank.is_some()) || forms().any(island) {
             let lists = Lists::new(&self.lists);
             for qso in &mut written {
                 for exchange in [&mut qso.stx, &mut qso.srx].into_iter().flatten() {
@@ -1410,6 +1450,27 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/wia-harry-angel.json"),
         include_str!("../contests/usi-qso-party.json"),
         include_str!("../contests/rdac.json"),
+        include_str!("../contests/rsgb-afs-cw.json"),
+        include_str!("../contests/rsgb-afs-ssb.json"),
+        include_str!("../contests/rsgb-80m-cc-cw.json"),
+        include_str!("../contests/rsgb-80m-cc-ssb.json"),
+        include_str!("../contests/rsgb-80m-cc-data.json"),
+        include_str!("../contests/rsgb-80m-aut-cw.json"),
+        include_str!("../contests/rsgb-80m-aut-ssb.json"),
+        include_str!("../contests/rsgb-80m-aut-data.json"),
+        include_str!("../contests/rsgb-club-calls.json"),
+        include_str!("../contests/rsgb-160-1st.json"),
+        include_str!("../contests/rsgb-160-2nd.json"),
+        include_str!("../contests/rsgb-commonwealth.json"),
+        include_str!("../contests/rsgb-ft4.json"),
+        include_str!("../contests/rsgb-ft4-international.json"),
+        include_str!("../contests/rsgb-iota.json"),
+        include_str!("../contests/rsgb-low-power.json"),
+        include_str!("../contests/rsgb-nfd.json"),
+        include_str!("../contests/rsgb-ssb-fd.json"),
+        include_str!("../contests/rsgb-rolo-ssb.json"),
+        include_str!("../contests/rsgb-rolo-cw.json"),
+        include_str!("../contests/rsgb-eclipse-cw.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -1640,6 +1701,15 @@ impl ContestSession {
             .collect()
     }
 
+    /// The exchange of the latest contact that has one.
+    pub fn last_received(&self) -> Option<String> {
+        let told = self.qsos.iter().enumerate().filter_map(|(i, q)| {
+            let said = q.srx.as_deref().map(str::trim).filter(|s| !s.is_empty())?;
+            Some(((q.qso_date, q.time_on, i), said))
+        });
+        told.max().map(|(_, said)| said.to_ascii_uppercase())
+    }
+
     /// One more than the highest serial number sent, when the exchange has
     /// one.
     pub fn next_serial(&self) -> Option<u32> {
@@ -1725,7 +1795,7 @@ impl ContestSession {
             extra.extend(self.station_bonuses(qso));
         }
         let multipliers = mults.count.max(self.rules.least_multipliers as usize);
-        let total = if self.rules.multipliers.is_empty() {
+        let total = if self.rules.multipliers.iter().all(|m| m.bonus.is_some()) {
             points
         } else {
             points.saturating_mul(multipliers as u64)
@@ -1738,7 +1808,7 @@ impl ContestSession {
                 t.saturating_mul(u64::from(count * rule.worth))
             });
         let factor = self.rules.factor.max(1);
-        let bonus = self.rules.bonus + extra.values().sum::<u64>();
+        let bonus = self.rules.bonus + mults.bonus + extra.values().sum::<u64>();
         let factor_over = self.rules.factor_over.max(1);
         let total = (total.saturating_mul(factor) / factor_over).saturating_add(bonus);
         ContestScore {
@@ -1987,11 +2057,14 @@ fn rule_at<'a>(rules: &'a ContestRules, key: &str) -> Option<(usize, &'a Multipl
 /// The multipliers found, up to the most that count.
 #[derive(Default)]
 struct Multipliers {
-    keys: BTreeSet<String>,
+    /// Each with how many contacts brought it.
+    keys: BTreeMap<String, u32>,
     /// How many multipliers they are.
     count: usize,
     /// How many each rule has brought.
     by_rule: BTreeMap<usize, u32>,
+    /// The points of those that add points.
+    bonus: u64,
 }
 
 impl Multipliers {
@@ -2002,7 +2075,9 @@ impl Multipliers {
             let has = self.by_rule.get(&at).copied().unwrap_or(0);
             full(rule.most, has as usize)
         });
-        !self.keys.contains(key) && !rule_full && !full(rules.most_multipliers, self.count)
+        let times = rule_at(rules, key).map_or(1, |(_, rule)| rule.times);
+        let has = self.keys.get(key).copied().unwrap_or(0);
+        has < times && !rule_full && !full(rules.most_multipliers, self.count)
     }
 
     /// Adds a multiplier and says how many more there are.
@@ -2010,10 +2085,16 @@ impl Multipliers {
         if !self.wants(rules, &key) {
             return 0;
         }
-        let (at, worth) = rule_at(rules, &key).map_or((0, 1), |(at, rule)| {
-            (at, if rule.factor { 0 } else { rule.worth })
+        let (at, worth, bonus) = rule_at(rules, &key).map_or((0, 1, 0), |(at, rule)| {
+            let apart = rule.factor || rule.bonus.is_some();
+            (
+                at,
+                if apart { 0 } else { rule.worth },
+                rule.bonus.unwrap_or(0),
+            )
         });
-        self.keys.insert(key);
+        *self.keys.entry(key).or_insert(0) += 1;
+        self.bonus += u64::from(bonus);
         self.count += worth as usize;
         *self.by_rule.entry(at).or_insert(0) += 1;
         worth as usize
@@ -2600,6 +2681,7 @@ mod tests {
     fn cq_ww_scores_by_continent_and_counts_zones_and_countries() {
         let mut session = ContestSession::new(ContestRules {
             home: Some(Home {
+                call: "N0CALL".into(),
                 prefix: "K".into(),
                 continent: "NA".into(),
             }),
@@ -2763,6 +2845,7 @@ mod tests {
         let points = |home: (&str, &str), at, band| {
             let session = ContestSession::new(ContestRules {
                 home: Some(Home {
+                    call: "N0CALL".into(),
                     prefix: home.0.into(),
                     continent: home.1.into(),
                 }),
@@ -2790,6 +2873,7 @@ mod tests {
     fn a_prefix_counts_once_in_the_contest_on_any_band() {
         let mut session = ContestSession::new(ContestRules {
             home: Some(Home {
+                call: "N0CALL".into(),
                 prefix: "K".into(),
                 continent: "NA".into(),
             }),
@@ -2822,6 +2906,7 @@ mod tests {
         let at_home = |id: &str, prefix: &str, continent: &str| {
             ContestSession::new(ContestRules {
                 home: Some(Home {
+                    call: "N0CALL".into(),
                     prefix: prefix.into(),
                     continent: continent.into(),
                 }),
