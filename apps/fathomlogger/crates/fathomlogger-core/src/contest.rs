@@ -338,11 +338,15 @@ impl ContestRules {
     }
 
     /// An exchange without the operator's name, which may read as a place:
-    /// `BEN` is also Benton County.
+    /// `BEN` is also Benton County. The year of a
+    /// licence counts for a list that names it, not for one of any number.
     fn listed_part(&self, exchange: &str) -> String {
         let words = exchange.split_whitespace().enumerate();
+        let unlisted = |p: &ExchangePart, word: &str| {
+            is_plain(p) || (p.kind == PartKind::Check && !self.lists.have(word))
+        };
         let kept: Vec<&str> = words
-            .filter(|(at, _)| !self.parts.get(*at).is_some_and(is_plain))
+            .filter(|(at, word)| !self.parts.get(*at).is_some_and(|p| unlisted(p, word)))
             .map(|(_, word)| word)
             .collect();
         kept.join(" ")
@@ -2197,6 +2201,9 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/jt-dx.json"),
         include_str!("../contests/eu-sprint-cw.json"),
         include_str!("../contests/eu-sprint-ssb.json"),
+        include_str!("../contests/hvqp.json"),
+        include_str!("../contests/qcwa-qso-party.json"),
+        include_str!("../contests/seqp.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))

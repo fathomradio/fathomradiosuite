@@ -240,6 +240,9 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | Slovenia Contest Club | SCC RTTY Championship, no longer held | May 2017 |
 | MARS | Mongolian DX Contest, no longer held | 2009 |
 | EU Sprint Gang | European Sprints, CW and SSB, no longer held | 2005 |
+| QCWA | QCWA QSO Party, no longer held | 2021 |
+| Dayton Hamvention | Hamvention QSO Party, no longer held | 2021 |
+| HamSCI | Solar Eclipse QSO Party, no longer held | 2024 |
 | DARC | WAE DX Contest, CW, SSB and RTTY | 17 June 2025, with the dates of 2026 |
 | Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
 | SRR | Ural Cup | 2026, date of 2027 |
@@ -436,6 +439,9 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - RSGB 21/28 MHz: for old logs. The districts are those of the RSGB's rules today.
 - SCC RTTY Championship: for old logs. A contact between two provinces of Argentina, or two oblasts in one call area of Asiatic Russia, pays 2 points by the rules and 1 here.
 - Mongolian DX Contest: for old logs, by the rules of 2009. The year before had other points.
+- QCWA QSO Party: for old logs. The rules give no contest name for the log file.
+- Hamvention QSO Party: for old logs. The 10 points for W8BI on a band and mode are added to the 1 for the contact. The rules give no contest name.
+- Solar Eclipse QSO Party: for old logs, by the rules of 2024. The sponsor adds its own bonus points, for working outdoors or during totality and for spots, so they are not in the score here. A contact after exactly 10 minutes counts again.
 - European Sprints: for old logs, by the rules of 2005, the last on the sponsor's old page. The logbook does not check the move of 2 kHz after each contact. The rules do not say what a repeat is, so a station counts once on each band.
 - AMSAT Field Day: only contacts through a satellite count, so turn Satellite on and name it. Count one for each greeting sent, greeting received and picture as a bonus. The rules pay for each transponder, and the logbook tells two of one satellite apart by the uplink band. The score goes in on the sponsor's summary sheet by e-mail and not as a Cabrillo file.
 - IARU HF: the ten minutes of a multi-operator entry hold for the band. The rules hold them for the mode too.

@@ -6187,3 +6187,50 @@ fn mongolian_and_european_sprints_score_old_logs() {
     ]);
     assert_eq!(seen.2, 2);
 }
+
+#[test]
+fn ended_qso_parties_score_old_logs() {
+    let entry = Entry::new("QCWA QSO Party", "US", "82 TOM CT");
+    assert_eq!(
+        entry.scores(&[
+            (("K1ABC", "US", "20M", "CW", "75 BOB 62"), Ok(2)),
+            (("K1ABC", "US", "20M", "RTTY", "75 BOB 62"), Err("dupe")),
+            (("K1ABC", "US", "20M", "SSB", "75 BOB 62"), Ok(1)),
+            (("K2ABC", "US", "20M", "SSB", "90 ANN NY"), Ok(1)),
+            (("F5ABC", "France", "20M", "SSB", "90 JEAN FRANCE"), Ok(1)),
+            (("W2MM", "US", "20M", "SSB", "60 JOE 62"), Ok(1)),
+        ]),
+        (6, 3, 118)
+    );
+    let entry = Entry::new("Hamvention QSO Party", "US", "1998");
+    assert_eq!(
+        entry
+            .scores(&[
+                (("K1ABC", "US", "20M", "CW", "2021"), Ok(1)),
+                (("K1ABC", "US", "20M", "SSB", "2021"), Ok(1)),
+                (("K1ABC", "US", "20M", "SSB", "2021"), Err("dupe")),
+                (("W8BI", "US", "20M", "SSB", "1952"), Ok(1)),
+            ])
+            .2,
+        13
+    );
+    let entry = Entry::new("Solar Eclipse QSO Party", "US", "FN31");
+    let first = ("K1ABC", "US", "40M", "CW", "FN42");
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                ("20240408", "1401", first, Ok(2)),
+                ("20240408", "1405", first, Err("dupe")),
+                ("20240408", "1412", first, Ok(2)),
+                (
+                    "20240408",
+                    "1413",
+                    ("K1ABC", "US", "40M", "SSB", "FN42"),
+                    Ok(1)
+                ),
+            ]
+        ),
+        (5, 1, 5)
+    );
+}

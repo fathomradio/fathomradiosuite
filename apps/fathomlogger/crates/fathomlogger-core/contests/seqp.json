@@ -1,0 +1,34 @@
+{
+  "id": "SEQP",
+  "name": "Solar Eclipse QSO Party",
+  "rules": "HamSCI rules for 2024, version 1.07, no longer held",
+  "exchange": ["report", "grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "points": {
+    "PH": 1,
+    "CW": 2,
+    "RY": 2,
+    "DG": 2
+  },
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band"
+    }
+  ],
+  "dupe": "band-mode",
+  "againMinutes": 10,
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M"],
+  "modes": ["CW", "PH", "RY", "DG"],
+  "dates": [
+    {
+      "date": "2024-04-08",
+      "start": "1400",
+      "hours": 10
+    }
+  ]
+}

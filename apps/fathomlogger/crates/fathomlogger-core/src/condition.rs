@@ -125,6 +125,12 @@ impl Lists {
         names.iter().find_map(|name| self.find(name, word))
     }
 
+    /// Whether one of the contest's own lists has this very word.
+    pub fn have(&self, word: &str) -> bool {
+        let word = word.to_ascii_uppercase();
+        self.0.values().any(|list| list.contains_key(&word))
+    }
+
     /// The first word of an exchange that is in one of `names`, and what it
     /// counts as.
     pub fn in_exchange(&self, names: &[String], exchange: &str) -> Option<String> {

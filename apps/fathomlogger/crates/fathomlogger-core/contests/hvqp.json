@@ -1,0 +1,30 @@
+{
+  "id": "HVQP",
+  "name": "Hamvention QSO Party",
+  "rules": "Hamvention rules for 2021, no longer held",
+  "exchange": ["RS(T)", "year you first attended Hamvention"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "year of the first Hamvention"
+    }
+  ],
+  "bonusStations": [
+    {
+      "calls": ["W8BI"],
+      "points": 10,
+      "per": "band-mode"
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "dates": [
+    {
+      "date": "2021-05-22",
+      "start": "1200",
+      "hours": 12
+    }
+  ]
+}
