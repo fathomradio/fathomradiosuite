@@ -745,6 +745,12 @@ What the radio refuses three times is not shown and not asked for again until th
 
 `extras` in the diagnostics report (1.29) has `signal_db` in decibels over S9, `rit_hz`, `antenna` and `antennas`. Each is left out when the radio does not have it, and the whole of it when nothing was read for five seconds. A redacted report leaves out the antenna names. Apps cannot set any of them.
 
+### Starting the apps
+
+**Connected apps** has a button for each desktop app that is installed on this computer: FathomLogger, FathomCW and FathomDigital. An app that already runs shows its window. The station looks where the installers put them. For another place, such as an AppImage, start it with `--app logger=/home/op/FathomLogger.AppImage`; the names are `logger`, `cw` and `digital`. The page can only name one of the three. It cannot send a program or an option.
+
+An app that was started here goes on when the station stops.
+
 ### Meters
 
 For a radio connected through `rigctld`, the panel also shows the transmit power in watts and the SWR while the station transmits, and the supply voltage and the temperature of the radio at any time. A meter that the radio does not have is not shown. An SWR of zero is a radio that did not measure, and is left out.

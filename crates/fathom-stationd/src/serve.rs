@@ -255,6 +255,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     )?;
     if let Some(shown) = &shown {
         shown.follow_rules(Arc::clone(&rules));
+        shown.follow_apps(config.apps.clone());
     }
     let radio = Radio::open(&config)?;
     let reason = radio.reason().to_string();

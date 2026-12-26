@@ -1186,6 +1186,32 @@ function health({ clients }) {
   );
 }
 
+/** The desktop apps that can be started here. One that runs shows its window. */
+async function launcher() {
+  try {
+    const got = await fetch("apps.json", { signal: AbortSignal.timeout(3000) });
+    if (!got.ok) return;
+    const all = await got.json();
+    $("launch-box").hidden = !all.length;
+    $("launch").replaceChildren(
+      ...all.map(({ id, name }) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = `Open ${name}`;
+        b.addEventListener("click", async () => {
+          b.disabled = true;
+          await post("launch", { app: id }, "launch-problem");
+          b.disabled = false;
+        });
+        return b;
+      }),
+    );
+  } catch {
+    // The status line says when the station does not answer.
+  }
+}
+void launcher();
+
 function apps({ clients, api }) {
   $("no-apps").hidden = clients.length > 0;
   $("apps").hidden = clients.length === 0;

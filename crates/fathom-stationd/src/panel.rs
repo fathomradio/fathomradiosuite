@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
 use fathom_ipc::{StationIdentity, StationReport};
 use fathom_stream::Named;
 
+use crate::apps;
 use crate::clock::ClockState;
 use crate::connect::{self, Restart, Wanted};
 use crate::correct::{Corrections, Shown};
@@ -94,6 +95,8 @@ pub(crate) struct Board {
     corrections: Corrections,
     /// Where the streams of this computer are listed.
     streams: OnceLock<PathBuf>,
+    /// Apps that are somewhere else than usual.
+    apps: OnceLock<Vec<apps::Place>>,
     /// The list of the apps' recordings.
     recordings: OnceLock<PathBuf>,
     /// When the page last asked for the report.
@@ -246,6 +249,13 @@ pub(crate) enum Order {
     StopScan,
 }
 
+/// Start one of the suite's apps.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Launch {
+    app: String,
+}
+
 /// Read the list of recordings, or take one off it. No file is touched. The
 /// list tells where files are, so it is only for the page itself.
 #[derive(serde::Deserialize)]
@@ -377,6 +387,11 @@ impl Board {
     /// Let the page list the streams of this computer.
     pub(crate) fn follow_streams(&self, dir: PathBuf) {
         let _ = self.streams.set(dir);
+    }
+
+    /// Let the page start the apps of this computer.
+    pub(crate) fn follow_apps(&self, places: Vec<apps::Place>) {
+        let _ = self.apps.set(places);
     }
 
     /// Let the page list the recordings of this computer.
@@ -749,6 +764,18 @@ fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Repl
             Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
         };
     }
+    if path == "/launch" {
+        return match serde_json::from_str::<Launch>(body) {
+            Ok(wanted) => {
+                let places = shared.apps.get().map_or(&[][..], Vec::as_slice);
+                match apps::start(places, &wanted.app) {
+                    Ok(()) => ("204 No Content", text, String::new(), ""),
+                    Err(why) => ("409 Conflict", text, why, ""),
+                }
+            }
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
+    }
     if path == "/recordings" {
         return match serde_json::from_str::<Recorded>(body) {
             Ok(wants) => match shared.recorded(wants) {
@@ -883,8 +910,8 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
         Some(host),
         "POST",
         "/tracking" | "/transmit" | "/point" | "/position" | "/radios" | "/follow" | "/start"
-        | "/connect" | "/recordings" | "/try" | "/quit" | "/second" | "/identity" | "/memories"
-        | "/radio" | "/clock" | "/rules",
+        | "/connect" | "/launch" | "/recordings" | "/try" | "/quit" | "/second" | "/identity"
+        | "/memories" | "/radio" | "/clock" | "/rules",
     ) = (host, method, path)
     {
         take(head, path, sent, host, shared)
@@ -924,6 +951,10 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
                         .get()
                         .map_or_else(Vec::new, |file| setups::names(file).unwrap_or_default()),
                 ),
+                "",
+            ),
+            "/apps.json" => json(
+                Some(apps::here(shared.apps.get().map_or(&[][..], Vec::as_slice))),
                 "",
             ),
             // Asked for when the operator opens the form.

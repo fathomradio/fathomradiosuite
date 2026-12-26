@@ -571,6 +571,10 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                 config.panel = Some(address_or(&args, &mut index, DEFAULT_PANEL_PORT)?);
             }
             "--rotctld" => rotator = Some(parse_addr(&value(&args, &mut index, arg)?)?),
+            "--app" => {
+                let app = fathom_stationd::apps::place(&value(&args, &mut index, arg)?)?;
+                config.apps.push(app);
+            }
             "--ampctld" => {
                 config.ampctld = Some(parse_addr(&value(&args, &mut index, arg)?)?);
             }
@@ -1037,6 +1041,8 @@ PTT is not sent, and the rigctl t command is not sent.
   --panel [ADDR]       Show the station in a browser on this computer.
                        Default 127.0.0.1:7310. Off unless this flag is set.
                        You allow or stop an app that follows a satellite there
+  --app NAME=PATH      Where logger, cw or digital is, when the panel does
+                       not find it, such as an AppImage. Repeat for each
   --rotctld ADDR       Use a rotctld that is already running, such as
                        127.0.0.1:4533. It turns only for an app you allow
   --ampctld ADDR       Use an ampctld that is already running, such as

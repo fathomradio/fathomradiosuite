@@ -18,6 +18,7 @@
 //! transmitter.
 
 mod amplifier;
+pub mod apps;
 mod arbiter;
 pub mod clock;
 pub mod connect;
@@ -143,6 +144,8 @@ pub struct Config {
     pub recordings: Option<std::path::PathBuf>,
     /// The radio's antenna sockets that the panel can choose from.
     pub antennas: Vec<extras::Socket>,
+    /// Desktop apps that are somewhere else than usual, for the panel to start.
+    pub apps: Vec<apps::Place>,
     /// What `DATA` means on this radio.
     pub data_mode: datamode::DataMode,
 }
@@ -212,6 +215,7 @@ impl Default for Config {
             streams: None,
             recordings: None,
             antennas: Vec::new(),
+            apps: Vec::new(),
             data_mode: datamode::DataMode::default(),
         }
     }
