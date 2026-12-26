@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use fathom_audio::SpscRing;
+use fathom_recordings::{Kind, Recording};
 use serde::{Deserialize, Serialize};
 
 use crate::sound::{self, Convert, Level, Profile, RATE};
@@ -299,6 +300,8 @@ impl State {
 pub struct Voice {
     file: PathBuf,
     folder: PathBuf,
+    /// The suite's list of recordings, to put them on.
+    library: Option<PathBuf>,
     state: Mutex<State>,
 }
 
@@ -340,6 +343,7 @@ impl Voice {
         let voice = Self {
             file,
             folder,
+            library: None,
             state: Mutex::new(State {
                 settings: Settings {
                     minutes: settings.minutes.clamp(1, 10),
@@ -352,6 +356,12 @@ impl Voice {
         };
         let _ = voice.expire(crate::desk::now_ms());
         voice
+    }
+
+    /// Put what is kept on the suite's list of recordings in `library`.
+    pub fn listed_in(mut self, library: Option<PathBuf>) -> Self {
+        self.library = library;
+        self
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -609,6 +619,13 @@ impl Voice {
         std::fs::create_dir_all(&self.folder).map_err(problem_of("cannot keep recordings"))?;
         sound::write_wav(&self.clip_path(&clip.id)?, &samples)?;
         self.with_clips(|clips| clips.push(clip.clone()))?;
+        let mut entry = Recording::new(&self.clip_path(&clip.id)?, Kind::Audio);
+        entry.start_ms = clip.at_ms;
+        entry.seconds = f64::from(clip.seconds);
+        entry.freq_hz = clip.freq_hz;
+        entry.mode.clone_from(&clip.mode);
+        entry.call.clone_from(&clip.call);
+        list_it(self.library.as_deref(), entry);
         self.expire(end_ms)?;
         Ok(clip)
     }
@@ -841,18 +858,20 @@ fn last(past: &VecDeque<i16>, seconds: u32) -> Vec<i16> {
 
 /// A file that is not there yet. A card that comes back within the second
 /// must neither end the recording nor write over what there is.
-fn new_tape(folder: &Path, begins_ms: i64) -> Result<sound::Tape, String> {
+fn new_tape(folder: &Path, begins_ms: i64) -> Result<(sound::Tape, PathBuf), String> {
     let name = tape_name(begins_ms)?;
-    let mut tape = sound::Tape::create(&folder.join(format!("{name}.wav")));
+    let mut file = folder.join(format!("{name}.wav"));
+    let mut tape = sound::Tape::create(&file);
     for n in 2..100 {
         match &tape {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                tape = sound::Tape::create(&folder.join(format!("{name}-{n}.wav")));
+                file = folder.join(format!("{name}-{n}.wav"));
+                tape = sound::Tape::create(&file);
             }
             _ => break,
         }
     }
-    tape.map_err(|e| e.to_string())
+    Ok((tape.map_err(|e| e.to_string())?, file))
 }
 
 /// `20261128-000000Z`, by when it begins.
@@ -888,6 +907,31 @@ struct Output {
 struct Reel {
     tape: sound::Tape,
     hour: i64,
+    file: PathBuf,
+    begins: i64,
+    samples: u64,
+    /// The suite's list of recordings.
+    library: Option<PathBuf>,
+}
+
+impl Drop for Reel {
+    /// It is complete, so the other apps may find it.
+    fn drop(&mut self) {
+        let mut entry = Recording::new(&self.file, Kind::Audio);
+        entry.start_ms = self.begins;
+        entry.seconds = self.samples as f64 / f64::from(sound::TAPE_RATE);
+        entry.note = "Contest recording".into();
+        list_it(self.library.as_deref(), entry);
+    }
+}
+
+/// Put a recording on the suite's list. It is made either way.
+fn list_it(library: Option<&Path>, mut entry: Recording) {
+    let Some(library) = library else { return };
+    entry.from = "FathomLogger".into();
+    if let Err(e) = fathom_recordings::add(library, &entry) {
+        eprintln!("the shared list of recordings: {e}");
+    }
 }
 
 /// The thread that has the sound cards open.
@@ -1131,10 +1175,18 @@ impl<S: Sound> Engine<S> {
         let begins = now_ms - 1_000 * samples.len() as i64 / i64::from(sound::TAPE_RATE);
         let hour = begins.div_euclid(3_600_000);
         if self.reel.as_ref().is_none_or(|r| r.hour != hour) {
-            let tape = new_tape(&self.voice.tapes(), begins)?;
-            self.reel = Some(Reel { tape, hour });
+            let (tape, file) = new_tape(&self.voice.tapes(), begins)?;
+            self.reel = Some(Reel {
+                tape,
+                hour,
+                file,
+                begins,
+                samples: 0,
+                library: self.voice.library.clone(),
+            });
         }
         if let Some(reel) = &mut self.reel {
+            reel.samples += samples.len() as u64;
             reel.tape.add(&samples).map_err(|e| e.to_string())?;
         }
         let mut state = self.voice.state();
@@ -1301,7 +1353,8 @@ mod tests {
             std::env::temp_dir().join(format!("fathomlogger-voice-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let voice = Arc::new(Voice::open(&dir.join("log.sqlite")));
+        let voice =
+            Arc::new(Voice::open(&dir.join("log.sqlite")).listed_in(Some(dir.join("library"))));
         let fake = Fake::default();
         let engine = Engine::new(voice.clone(), fake.clone());
         Bench {
@@ -1503,6 +1556,13 @@ mod tests {
                 "20261128-010007Z.wav"
             ]
         );
+        // Each is on the list of the suite.
+        let listed = fathom_recordings::list(&b.dir.join("library")).unwrap();
+        let mut told: Vec<_> = listed.iter().map(|l| l.recording.file.clone()).collect();
+        told.sort();
+        assert_eq!(told, files);
+        let seconds: f64 = listed.iter().map(|l| l.recording.seconds).sum();
+        assert!((seconds - 4.0).abs() < 0.2, "{seconds}");
         let bytes = std::fs::read(&files[1]).unwrap();
         let told = u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize;
         assert_eq!(

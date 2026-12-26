@@ -3,6 +3,7 @@
 // browser (the dev server or the UI tests) the page uses a preview log that
 // lives in memory and says so on screen.
 
+import type { RecordingEntry } from "@fathom/ui/recordings"
 import type { SpotAsked, SpotStanding } from "./contest-spots.ts"
 import type { LogLines, RadioChoices, StationIdentity, UpdateView } from "@fathom/ui"
 
@@ -1261,6 +1262,14 @@ export interface Backend {
   /** Tell the other apps which contest this is, or none with an empty id. It keys and tunes nothing. */
   /** The stations to mark on the waterfalls of the other apps. */
   setMarkers(markers: BandMarker[]): Promise<void>
+  /** Say to the other apps which station the operator picked. */
+  stationPicked(call: string, grid: string, freqHz: number | null): Promise<void>
+  /** What the apps of the suite recorded on this computer. */
+  recordings(): Promise<RecordingEntry[]>
+  /** Take one off that list. The file stays. */
+  forgetRecording(id: string): Promise<void>
+  /** Show one in the file manager. */
+  showRecording(id: string): Promise<void>
   tellContest(contest: string, exchange: string, unassisted: boolean): Promise<void>
 }
 
@@ -1562,6 +1571,10 @@ async function tauriBackend(): Promise<Backend> {
     armVox: (on, renew, operator, byHand = false, talk = false) => invoke("arm_vox", { on, renew, operator, byHand, talk }),
     stopMessages: (requestId) => invoke("stop_messages", { requestId }),
     setMarkers: (markers) => invoke("set_markers", { markers }),
+    stationPicked: (call, grid, freqHz) => invoke("station_picked", { call, grid, freqHz }),
+    recordings: () => invoke("recordings"),
+    forgetRecording: (id) => invoke("forget_recording", { id }),
+    showRecording: (id) => invoke("show_recording", { id }),
     tellContest: (contest, exchange, unassisted) => invoke("tell_contest", { contest, exchange, unassisted }),
   }
 }

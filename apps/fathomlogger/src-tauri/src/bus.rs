@@ -28,8 +28,8 @@ use fathomlogger_core::{
 use fathomlogger_ipc::{
     draft_evidence, spot_evidence, station_as, ActivityNotice, ApiVersion, BandMarkers,
     ChosenRadio, ContestState, DecodeNotice, DecoderSetup, HealthItem, MapNotice, MessageKind,
-    MessagePhase, MessageRequest, MessageStop, PointRequest, RadioReport, RadioState, Session,
-    StationLink, SuiteEvent, SuitePeer, VoxArm, VoxState,
+    MessagePhase, MessageRequest, MessageStop, PointRequest, RadioReport, RadioState, Selection,
+    Session, StationLink, SuiteEvent, SuitePeer, VoxArm, VoxState,
 };
 use fathomlogger_spots::{standings, Aggregator, Home, Hunted, Spot, SpotSource};
 use serde::Serialize;
@@ -165,6 +165,19 @@ pub struct BusView {
     /// when the operator turned that on at the station (API 1.18). Offered for
     /// the station profile and never put in by itself.
     pub gps_grid: Option<String>,
+    /// The station picked last in another app of the suite (API 1.43).
+    pub picked: Option<Picked>,
+}
+
+/// A station that the operator picked in another app.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Picked {
+    pub call: String,
+    /// The app that says so.
+    pub app: String,
+    /// Tells two picks of one station apart.
+    pub at_ms: i64,
 }
 
 /// How far the computer's clock is off.
@@ -419,6 +432,8 @@ pub enum Request {
     },
     /// Stop one message, or with an empty id every one the logger asked for.
     StopMessage { request_id: String },
+    /// The operator picked a station here.
+    Picked { selection: Selection },
     /// A line for the station's list of changes.
     Tell { activity: ActivityNotice },
 }
@@ -1118,6 +1133,15 @@ impl Bus {
                     self.view.drafts.remove(0);
                 }
             }
+            SuiteEvent::StationSelected { selection } => {
+                if let Ok(call) = Callsign::parse(&selection.call) {
+                    self.view.picked = Some(Picked {
+                        call: call.as_str().into(),
+                        app: selection.client.clone(),
+                        at_ms: now_ms,
+                    });
+                }
+            }
             SuiteEvent::MapObservation { observation } => {
                 if let Some(name) = satellite_up(observation, now_ms) {
                     if self.overhead.len() < MAX_OVERHEAD || self.overhead.contains_key(&name) {
@@ -1558,6 +1582,16 @@ fn send_requests(session: &mut Session, others: &mut Others, requests: &Receiver
                 if session.peer_api().supports(ApiVersion::ACTIVITY)
                     && activity.problem().is_none()
                     && session.send(&SuiteEvent::Activity { activity }).is_err()
+                {
+                    return false;
+                }
+            }
+            Ok(Request::Picked { selection }) => {
+                if session.peer_api().supports(ApiVersion::SELECTIONS)
+                    && selection.problem().is_none()
+                    && session
+                        .send(&SuiteEvent::StationSelected { selection })
+                        .is_err()
                 {
                     return false;
                 }
@@ -2193,6 +2227,8 @@ mod tests {
                 events: Vec::new(),
                 radios: Vec::new(),
                 second: None,
+                meters: None,
+                amplifier: None,
             }),
         }
     }
@@ -3088,5 +3124,25 @@ mod tests {
         assert!(!bus.expire(now + 70_000));
         assert!(bus.expire(now + 80_000));
         assert!(bus.view().overhead.is_empty());
+    }
+
+    #[test]
+    fn a_station_picked_elsewhere_is_shown_and_changes_nothing_else() {
+        let mut bus = Bus::new(true);
+        let mut say = |call: &str, at| {
+            let selection = Selection {
+                call: call.into(),
+                client: "fathomcw".into(),
+                ..Selection::default()
+            };
+            bus.apply(&SuiteEvent::StationSelected { selection }, at)
+        };
+        assert!(say("k1abc", 1_000));
+        assert!(!say("SK DE", 2_000));
+        assert!(say("K1ABC", 3_000), "again is new");
+        let mut view = bus.view().clone();
+        let picked = view.picked.take().unwrap();
+        assert_eq!((&*picked.call, &*picked.app), ("K1ABC", "fathomcw"));
+        assert_eq!(view, Bus::new(true).view().clone());
     }
 }

@@ -4,6 +4,7 @@
 
 import type { Member } from "./api.ts"
 import type { Activation } from "./activations.ts"
+import { hasEntry, type EntryFields } from "./entry.ts"
 
 export type RigView = { freqHz: number; mode: string; stale: boolean }
 
@@ -163,6 +164,19 @@ export type BusView = {
   clock?: { source: "gps" | "manual" | "system"; offsetMs: number | null; stale: boolean } | null
   /** Where the station's GPS receiver is, while it has a fix. */
   gpsGrid?: string | null
+  /** The station picked last in another app of the suite. */
+  picked?: Picked | null
+}
+
+export type Picked = { call: string; /** The app that says so. */ app: string; atMs: number }
+
+/**
+ * What a station picked in another app does here: its call goes into an entry
+ * line that is empty or still holds the one before. Null leaves the line alone.
+ */
+export function followPick(line: EntryFields, picked: Picked, before: string): string | null {
+  const own = line.call.trim().toUpperCase()
+  return (own === "" || own === before) && own !== picked.call && !hasEntry({ ...line, call: "" }) ? picked.call : null
 }
 
 /** The GPS square, when the profile's grid is another one or empty. */

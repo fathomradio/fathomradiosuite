@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, rigDial, followedDecoder, following, type BusView, type Decoder } from "./bus.ts"
+import { nextLine } from "./entry.ts"
+import { dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, rigDial, followedDecoder, following, followPick, type BusView, type Decoder } from "./bus.ts"
 
 const live: BusView = {
   ...NO_BUS,
@@ -89,4 +90,14 @@ test("the decoder that transmits is followed, and stays until another one does",
   assert.equal(rigDial(following({ ...bus, rig }, "two"))?.freqHz, 14_025_000)
   assert.equal(rigDial(following({ ...bus, rig: { ...rig, stale: true } }, "two")), null)
   assert.equal(following(bus, null), bus)
+})
+
+test("a station picked elsewhere fills only a line nobody started", () => {
+  const line = nextLine({ freqHz: 14_025_000, mode: "CW", myRef: "" })
+  const picked = { call: "K1ABC", app: "fathomcw", atMs: 1 }
+  assert.equal(followPick(line, picked, ""), "K1ABC")
+  assert.equal(followPick({ ...line, call: "k1abd" }, picked, "K1ABD"), "K1ABC")
+  assert.equal(followPick({ ...line, call: "K1ABD" }, picked, ""), null)
+  assert.equal(followPick({ ...line, call: "K1ABD", exchangeRcvd: "001" }, picked, "K1ABD"), null)
+  assert.equal(followPick({ ...line, call: "K1ABC" }, picked, "K1ABC"), null)
 })

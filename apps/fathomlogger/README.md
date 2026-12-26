@@ -199,6 +199,16 @@ while the bars are shown, and tells PSK Reporter only your square. Nothing of it
 **Settings** has 30 themes, kilometres or miles, and the size of the window's contents, which Ctrl with
 +, - and 0 changes too.
 
+## In step with the other Fathom apps
+
+A station that you draft, tune to or look up here is told to the other Fathom apps on this
+computer. With **Settings**, **Fill in the station that I pick in another Fathom app**, this
+works the other way too: the call goes into the entry line, unless you have started one. It
+never tunes, sends or logs, and it stays out of an unassisted entry.
+
+The [station panel](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#station-panel)
+keeps a theme and units for all apps. **Use what the station has** under **Distances** takes them.
+
 ## The entry line
 
 **Settings**, then **Entry line**, shows, hides, orders and sizes the boxes. Tab
@@ -670,6 +680,8 @@ you switch it on, and it only receives.
   before the contest. Both ears share one channel. An hour takes 58 MB. It goes on after a
   restart, says how often it broke off, and ends after 60 hours. The files are never deleted
   for you.
+- **Recordings of all Fathom apps** lists what every Fathom app recorded on this computer,
+  such as a satellite pass. It finds by call, satellite, mode or date, and shows the file.
 - Recordings are deleted after 30 days, or as you choose, except those with **Hold**.
   They stay in a folder beside the logbook. Backups, shared logs and uploads leave them
   out. In some places you must tell the other station that you record.

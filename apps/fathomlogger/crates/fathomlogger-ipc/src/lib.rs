@@ -18,9 +18,9 @@ pub use fathom_ipc::{
     AudioMeta, BandMarker, BandMarkers, Bus, CatHealth, ChosenRadio, ClientReport, ContestState,
     DecodeNotice, DecoderSetup, DecoderState, DraftRequest, EventKind, HealthItem, LookupAnswer,
     LookupRequest, MapNotice, MessageKind, MessagePhase, MessageRequest, MessageState, MessageStop,
-    PointRequest, QsoNotice, RadioChoices, RadioReport, RadioState, RigHub, RigSnapshot, Server,
-    Session, SpotNotice, StationEvent, StationIdentity, StationLink, StationReport, SuiteEvent,
-    SuitePeer, VoiceState, VoxArm, VoxState, VERSION,
+    PointRequest, QsoNotice, RadioChoices, RadioReport, RadioState, RigHub, RigSnapshot, Selection,
+    Server, Session, SpotNotice, StationEvent, StationIdentity, StationLink, StationReport,
+    SuiteEvent, SuitePeer, VoiceState, VoxArm, VoxState, VERSION,
 };
 
 pub fn station() -> std::io::Result<StationLink> {

@@ -1003,6 +1003,46 @@ fn point_antenna(
         .map_err(|_| "No station is running that could point an antenna".into())
 }
 
+/// Say to the other apps which station the operator picked. Without a station
+/// nobody hears it.
+#[tauri::command]
+fn station_picked(link: State<'_, Link>, call: String, grid: String, freq_hz: Option<u64>) {
+    let selection = fathomlogger_ipc::Selection {
+        call,
+        grid,
+        freq_hz,
+        ..Default::default()
+    };
+    let requests = link.requests.lock().unwrap_or_else(|p| p.into_inner());
+    let _ = requests.send(Request::Picked { selection });
+}
+
+/// The recordings that the apps of the suite made on this computer.
+#[tauri::command(async)]
+fn recordings() -> Result<Vec<fathom_recordings::Found>, String> {
+    fathom_recordings::list(&recordings_dir()?).map_err(|e| e.to_string())
+}
+
+fn recordings_dir() -> Result<PathBuf, String> {
+    fathom_recordings::library_dir().ok_or_else(|| "this computer has no data folder".into())
+}
+
+/// Take one off the list. Its file stays.
+#[tauri::command(async)]
+fn forget_recording(id: String) -> Result<(), String> {
+    fathom_recordings::forget(&recordings_dir()?, &id).map_err(|e| e.to_string())
+}
+
+/// Show one in the file manager. The page can only name an entry of the list.
+#[tauri::command(async)]
+fn show_recording(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let found = fathom_recordings::find(&recordings_dir()?, &id).map_err(|e| e.to_string())?;
+    app.opener()
+        .reveal_item_in_dir(found.recording.file)
+        .map_err(|e| e.to_string())
+}
+
 /// Keep the window above the others, or not.
 #[tauri::command]
 fn set_on_top(window: tauri::WebviewWindow, on: bool) -> Result<(), String> {
@@ -2205,7 +2245,9 @@ fn main() {
         ))
         .manage(Arc::new(contestlog::ContestLog::open(&path)))
         .manage(Arc::new(holder::RadioHolder::open(&path)))
-        .manage(Arc::new(voice::Voice::open(&path)))
+        .manage(Arc::new(
+            voice::Voice::open(&path).listed_in(fathom_recordings::library_dir()),
+        ))
         .manage(uploads::Uploads::open(&path))
         .manage(Arc::new(phone::Phone::open(&path)))
         .manage(Arc::new(parks::Parks::default()))
@@ -2434,6 +2476,10 @@ fn main() {
             change_clip,
             read_out_clip,
             point_antenna,
+            station_picked,
+            recordings,
+            forget_recording,
+            show_recording,
             lotw_settings,
             auto_send,
             set_auto_send,

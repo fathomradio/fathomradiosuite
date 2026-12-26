@@ -186,7 +186,7 @@ import { readScreens, saveScreens, SCREENS_EVERY, screensLine, wantsMap, type Sc
 import { ScreensPanel } from "./ScreensPanel.tsx"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
 import { bothActive, parkSpotFor, placeGrid, plannedNow, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
-import { type Decode, followedDecoder, following, modeGroup, dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, PEERS, rigDial, type BusView, type ClusterLink, type DraftRow, type SpotRow } from "./bus.ts"
+import { type Decode, followedDecoder, followPick, following, modeGroup, dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, PEERS, rigDial, type BusView, type ClusterLink, type DraftRow, type SpotRow } from "./bus.ts"
 import { parseLocator } from "@fathom/map/geo"
 import {
   formatFrequency,
@@ -256,6 +256,7 @@ const PARKS_KEY = "fathomlogger.spots.parks"
 const KEEP_HEARD_KEY = "fathomlogger.spots.history"
 const LOCAL_TIME_KEY = "fathomlogger.pinned.times"
 const SPOT_FOLLOW_KEY = "fathomlogger.spots.follow"
+const PICK_FOLLOW_KEY = "fathomlogger.suite.follow"
 const DECODER_FOLLOW_KEY = "fathomlogger.decoders.follow"
 const MODE_GROUPS = ["CW", "Phone", "Digital"]
 const FIELD = "h-8 rounded-md border border-line bg-panel px-2 font-mono text-sm text-ink placeholder:text-muted"
@@ -1377,6 +1378,27 @@ export function App({ backend }: { backend: Backend }) {
     else setStatus(`${first.spot.reporter} sent ${first.spot.call}. It waits below the entry line.`)
   }, [bus.drafts])
 
+  // What another app picked. Only what comes after the window opened counts.
+  const [followPicks, setFollowPicks] = useState(() => localStorage.getItem(PICK_FOLLOW_KEY) === "on")
+  const pickedAt = useRef(Date.now())
+  const lastPicked = useRef("")
+  useEffect(() => {
+    const picked = bus.picked
+    if (!picked || picked.atMs <= pickedAt.current) return
+    pickedAt.current = picked.atMs
+    // An unassisted entry takes no help from what another app shows.
+    if (!followPicks || alone || capture || cqs.current) return
+    const call = followPick(line, picked, lastPicked.current)
+    if (!call) return
+    lastPicked.current = call
+    setUseGrid(false)
+    setLine((old) => ({ ...old, call }))
+    setConfirmDupe(false)
+    setStatus(`${call} was picked in ${PEERS.find((p) => p.id === picked.app)?.label ?? picked.app}. The radio has not moved.`)
+  }, [bus.picked])
+  /** Tell the other apps. Nobody has to listen. */
+  const sayPicked = (spot: SpotRow) => void backend.stationPicked(spot.call, spot.grid ?? "", spot.freqHz).catch(() => {})
+
   /** Put the spot's station into a decoder program. Its next report shows whether it took it. */
   const fillAt = (spot: SpotRow, program: string) => {
     filling.current = { program, call: spot.call }
@@ -1419,6 +1441,7 @@ export function App({ backend }: { backend: Backend }) {
       setStatus("Turn Satellite off before tuning to a spot")
       return
     }
+    sayPicked(spot)
     const way = destinationOf(spot, bus)
     if (way.to === "decoder" && !tuneOnly) {
       // That program logs the contact itself, so the entry line stays as it is.
@@ -1522,10 +1545,13 @@ export function App({ backend }: { backend: Backend }) {
       setStatus(said)
     }
     switch (action.kind) {
-      case "draft": draftSpot(spot); return
+      case "draft": if (draftSpot(spot)) sayPicked(spot); return
       case "correct": draftSpot({ ...spot, call: action.call, maybe: null, comment: "" }); return
       case "tune": qsyTo(spot, true).catch((e) => setStatus(String(e))); return
-      case "lookup": setAbout(action.call); return
+      case "lookup":
+        sayPicked({ ...spot, call: action.call })
+        setAbout(action.call)
+        return
       case "fill": fillAt(spot, action.program); return
       case "pass":
         backend.livePass(action.to, toPass(spot)).then(
@@ -2211,7 +2237,7 @@ export function App({ backend }: { backend: Backend }) {
                 {view.look === "list" && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("columns")}>Columns…</Button>}
                 <span className="text-xs text-muted">{spots.length} of {roster.rows.length + roster.hidden}{still.current && still.current !== roster && ", held"}</span>
                 {session.size > 0 && <Button variant="ghost" size="sm" onClick={() => setRulesOpen("session")}>Heard…</Button>}
-                <Button variant="outline" size="sm" disabled={spotSel < 0} onClick={() => draftSpot(spots[spotSel])}>Draft</Button>
+                <Button variant="outline" size="sm" disabled={spotSel < 0} onClick={() => draftSpot(spots[spotSel]) && sayPicked(spots[spotSel])}>Draft</Button>
                 <Button variant="ghost" size="sm" aria-haspopup="menu" disabled={spotSel < 0} onClick={(e) => openMenu(e, spotSel, "call")}>Actions…</Button>
                 <Button size="sm" disabled={!line.call.trim() || !line.freqHz || posting}
                   onClick={() => {
@@ -3159,6 +3185,30 @@ export function App({ backend }: { backend: Backend }) {
               <option value="metric">Kilometres</option>
               <option value="imperial">Miles</option>
             </select>
+            <StationOffer className="mb-6" ask={backend.stationIdentity} own={{ theme, units }} onUse={(take) => {
+              if (take.theme) {
+                localStorage.setItem(THEME_KEY, take.theme)
+                setTheme(applyTheme(take.theme))
+              }
+              if (take.units) {
+                keepUnits(take.units)
+                setUnits(take.units)
+              }
+            }} />
+            <label className="mb-6 flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                role="switch"
+                className="mt-1"
+                aria-checked={followPicks}
+                checked={followPicks}
+                onChange={(e) => {
+                  localStorage.setItem(PICK_FOLLOW_KEY, e.target.checked ? "on" : "off")
+                  setFollowPicks(e.target.checked)
+                }}
+              />
+              <span>Fill in the station that I pick in another Fathom app<span className="block text-xs text-muted">Only into an entry line that you have not started. It never tunes, sends or logs, and it stays out of an unassisted entry.</span></span>
+            </label>
             {zoom && (
               <>
                 <h3 className="mb-2 text-sm font-medium">Size of the contents</h3>

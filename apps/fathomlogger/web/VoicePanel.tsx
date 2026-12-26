@@ -1,5 +1,5 @@
 import { talkKeyProblem } from "./talk.ts"
-import { Button, cn } from "@fathom/ui"
+import { Button, cn, RecordingList } from "@fathom/ui"
 import { useCallback, useEffect, useState } from "react"
 
 import type { Backend } from "./api.ts"
@@ -176,6 +176,7 @@ export function VoicePanel({ backend, view, field, operator, names, talkKey, onT
 }) {
   const [cards, setCards] = useState<{ inputs: string[]; outputs: string[] }>({ inputs: [], outputs: [] })
   const [clips, setClips] = useState<Clip[]>([])
+  const [suite, setSuite] = useState(false)
   const [problem, setProblem] = useState("")
   const fail = useCallback((e: unknown) => setProblem(String(e)), [])
   const find = useCallback(() => backend.voiceDevices().then(setCards, fail), [backend, fail])
@@ -256,6 +257,10 @@ export function VoicePanel({ backend, view, field, operator, names, talkKey, onT
         </div>
         <p className="text-xs text-muted">Choose whisper.cpp's program and a model for it, or a program of your own that gets the file's name and prints the words. It runs only when you press Write down.</p>
       </section>
+      <details onToggle={(e) => setSuite(e.currentTarget.open)}>
+        <summary className="cursor-pointer font-medium">Recordings of all Fathom apps</summary>
+        {suite && <div className="mt-2"><RecordingList read={backend.recordings} forget={backend.forgetRecording} open={{ name: "Show the file", can: () => true, go: (r) => void backend.showRecording(r.id).catch(fail) }} /></div>}
+      </details>
       {operator
         ? <OwnVoice key={operator} backend={backend} view={view} field={field} operator={operator} names={names} mics={cards.inputs.filter((n) => n !== view.radio)} onView={onView} />
         : <p className="text-xs text-muted">Set the station call in Settings to record messages.</p>}

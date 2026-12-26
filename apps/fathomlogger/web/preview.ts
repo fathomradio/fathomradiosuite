@@ -1280,6 +1280,13 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     stopMessages: async () => false,
     async setMarkers() {},
+    async stationPicked() {},
+    recordings: async () => [
+      { id: "1", bytes: 13_230_044, file: "/home/op/Recordings/RS-44.wav", kind: "audio", from: "FathomSatellite", start_ms: Date.parse("2026-11-28T10:05:00Z"), seconds: 754, freq_hz: 435_640_000, mode: "USB", note: "RS-44" },
+      { id: "2", bytes: null, file: "/media/disk/20m.sigmf-data", kind: "iq", from: "FathomSDR", start_ms: Date.parse("2026-11-27T14:00:00Z"), seconds: 3600, freq_hz: 14_050_000 },
+    ],
+    async forgetRecording() {},
+    showRecording: async () => { throw "The preview shows no files" },
     async tellContest() {},
   }
   return backend
