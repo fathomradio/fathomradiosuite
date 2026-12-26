@@ -84,11 +84,11 @@ CW is not a row in this catalog. Keyboard Morse and the multi-channel skimmer bo
 | Feld-Hell | 17.5 columns a second of 14 half dots, on or off, 122.5 baud. From "Hellschreiber Modes - Technical Specifications" (Greenman, 1998). In tree: `hell`, with a font of its own. The multi-tone kinds in the same document are not built. Slow, FM, Duplo and PSK Hell are not described there | `hell` |
 | IFKP, FSQ | Published keyboard modes from the same author as DominoEX and Thor | `ifkp`, `fsq` |
 
-Keyboard transmit macros are planned with these modes. A macro is a saved message. When the operator triggers it, station and contact fields are substituted, including callsign, report, name, grid, and time. A macro runs only on that operator action. Automatic sending and scheduled sending stay out. This is separate from the SSTV card field substitution already listed on the operating checklist.
+Keyboard transmit macros are built, on the command line and in the desktop window. A macro is a saved message. When the operator triggers it, station and contact fields are substituted, including callsign, report, name, grid, and time. A macro runs only on that operator action. Automatic sending and scheduled sending stay out. This is separate from the SSTV card field substitution already listed on the operating checklist.
 
 ## Image
 
-Analog SSTV is written from "Proposal for SSTV Mode Specifications" by JL Barber, N7CXI, presented at the Dayton SSTV forum on 20 May 2000. It gives the line timings, the tones and the VIS codes. In tree: `sstv/`. Receive only so far: the encoder makes test audio, and no command or page sends a picture. MMSSTV and QSSTV are not the source of the constants. Not built, because that paper does not describe them: Robot 12 and 24, Wraase SC-2 120, and AVT. FAX480 is in the paper and is not built either.
+Analog SSTV is written from "Proposal for SSTV Mode Specifications" by JL Barber, N7CXI, presented at the Dayton SSTV forum on 20 May 2000. It gives the line timings, the tones and the VIS codes. In tree: `sstv/`. The desktop window sends a picture at a press. The command line only makes test audio. MMSSTV and QSSTV are not the source of the constants. Not built, because that paper does not describe them: Robot 12 and 24, Wraase SC-2 120, and AVT. FAX480 is in the paper and is not built either.
 
 | Family | Modes the operator expects | Catalog id |
 | --- | --- | --- |

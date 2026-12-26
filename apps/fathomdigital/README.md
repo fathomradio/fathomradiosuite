@@ -155,7 +155,7 @@ cargo run -p fathomdigital-cli -- listen --mode sstv --pictures pictures
 cargo run -p fathomdigital-cli -- picture test.wav --mode robot-36
 ```
 
-`picture` makes a WAV file of a test picture, or of a PNG named after it. It opens no radio, and FathomDigital cannot send pictures yet.
+`picture` makes a WAV file of a test picture, or of a PNG named after it. It opens no radio. The desktop window [sends pictures](#slow-scan-pictures), as described below.
 
 In the window, choose **SSTV**. A picture is painted as it comes, and the newest twelve are kept. Lightness, contrast, sharpness, specks and inversion change only what is shown, saved and copied. The picture that came stays as it was, and **Undo** takes back one change at a time.
 

@@ -2,10 +2,11 @@
 
 ## Where things stand
 
-On 2026-12-25.
+On 2026-12-26.
 
-- **To build:** FathomDigital's part of [remote operation](https://github.com/fathomradio/fathom/issues/231), where an authorized device may send digital modes since 2026-12-25, of [scanning](https://github.com/fathomradio/fathom/issues/229) and of the [waterfall](https://github.com/fathomradio/fathom/issues/230). More modes are listed in [#16](https://github.com/fathomradio/fathomdigital/issues/16). None of them has a published description that could be read. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
-- **Waits for a published description:** AX.100 and GENESIS telemetry, Olivia, Contestia, WSPR, MT63, SSDV, RSID, Winlink B2F and the amateur parameters of HamDRM.
+- **Built:** FathomDigital's part of [remote operation](https://github.com/fathomradio/fathom/issues/231), [scanning](https://github.com/fathomradio/fathom/issues/229), the [waterfall](https://github.com/fathomradio/fathom/issues/230) and [one suite](https://github.com/fathomradio/fathom/issues/233).
+- **Can still be built:** four small additions, in [#16](https://github.com/fathomradio/fathomdigital/issues/16). The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
+- **Waits for a published description:** AX.100 and GENESIS telemetry, Olivia, Contestia, WSPR, MFSK32, MT63, SSDV, RSID, Winlink B2F and the amateur parameters of HamDRM.
 - **Decided against for now:** slow-scan pictures that repeat by themselves.
 - **Needs equipment:** [#57](https://github.com/fathomradio/fathomdigital/issues/57).
 
@@ -13,7 +14,7 @@ On 2026-12-25.
 
 Follow [the implementation issue](https://github.com/fathomradio/fathomdigital/issues/16), [FathomMap](https://github.com/fathomradio/fathom/issues/27) and the [suite integration plan](https://github.com/fathomradio/fathom/issues/26). Most of it is built and tested with made-up signals.
 
-1. **Finish a complete contact.** Follow the [mode plan](modes-roadmap.md) for FT8, FT4, PSK31, RTTY, keyboard messaging and SSTV. Start receive-only with recorded signals. Show clock quality and require approval for scheduled exchanges. Cancel stale sends after a retune or reconnect. Send a completed exchange to Logger with a stable ID and retain it locally until acknowledged. Log storage and ADIF stay with the logger repository.
+1. **Finish a complete contact.** Follow the [mode plan](modes-roadmap.md) for FT8, FT4, PSK31, RTTY, keyboard messaging and SSTV. Start receive-only with recorded signals. Show clock quality and require approval for scheduled exchanges. Cancel stale sends after a retune or reconnect. Receiving and supervised sending are built for all of these. Send a completed exchange to Logger with a stable ID and retain it locally until acknowledged. Log storage and ADIF stay with the logger repository.
 2. **Build FathomPacket inside Digital.** Start with receive-only AX.25 frames from a compatible KISS TNC. Decode APRS positions, messages and status. Render reports on FathomMap with source, precision and age. Keep unknown positions in the station list. Add an offline inbox and outbox with separate queued, sent, acknowledged, expired and failed states.
 3. **Add optional paths separately.** Require explicit setup for RF transmission, APRS-IS access, position sharing, gating and digipeating. Default all forwarding off. Respect path limits and duplicate suppression. Messages are in place: `fathomdigital mail` and the desktop window send one only when the operator asks. Evaluate Winlink-compatible clients through documented interfaces and verify interoperability before claiming support. KISS framing alone does not establish over-the-air compatibility.
 4. **Own the file transfer window.** Use [Modem transfer events](https://github.com/fathomradio/fathommodem/issues/37) for peer history, link quality, progress, pause, resume, cancellation and verified delivery. Show unsupported actions as unavailable. Keep received files local until the operator chooses where to save them. [`fathomdigital files`](files.md) does this on the command line, and the desktop window has the same actions and states under Files. Pause and resume need FathomModem's draft session format.
