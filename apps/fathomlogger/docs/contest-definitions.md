@@ -213,6 +213,8 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | PGA team | PGA Test | 2026 |
 | SP2KJH | ARKi Polish Championship, VHF | 2026 |
 | DARC Nordrhein | HF and VHF | 9 September 2026 |
+| Mt. Airy VHF Radio Club, the Pack Rats | Fall Sprints on 50, 144, 222 and 432 MHz | 2026 |
+| Bavarian Contest Club | DL6RAI Memorial | 2024, the only time it is known to have been held |
 | DARC | WAE DX Contest, CW, SSB and RTTY | 17 June 2025, with the dates of 2026 |
 | Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
 | SRR | Ural Cup | 2026, date of 2027 |
@@ -606,6 +608,9 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - PGA Test: type the number and the code as one word, as the sponsor wants it in the file. Set the exchange to send to `#EL09` with your own code, or to `#` outside Poland. A code is checked by its two letters and not by its number.
 - ARKi VHF championship: send one file with the FT8 contacts and another with the rest. The sample files in the rules of the 20th edition still say `19. OMP ARKiI`; the number of the edition is `20.` here and must be changed for later years.
 - Nordrhein: each band and mode of the timetable is a class with a file of its own, so send one file for each. The total here adds the classes. Type `R33` for a call that gives a DOK such as `35R33`. No contest name is given for the file.
+- Fall Sprints: the Pack Rats run them now in place of the Southeastern VHF Society. Scores go in on the 3830 page, so there is no file to send. A rover chooses a rover category in the Cabrillo section. The one for 902 MHz and up is the Microwave Sprint.
+- NCCC Sprint Ladder: this is the CW sprint on six weeks in a row, with the best four counted, so choose the NCCC Sprint.
+- DL6RAI Memorial: CW and SSB come first, and RTTY, FT4 and FT8 from 1830 UTC. No contest name is given for the file.
 - Mini-Test CW: the sponsor ranks 40 m and 80 m apart. The logbook shows both and adds them. The rules give no contest name.
 - Ural Cup: the sponsor takes the log on its own page, and the rules give no contest name. A part of a kilometre is left out.
 - TA VHF/UHF Contest: a station counts once on a band, by the first contact. When you work it again in a mode worth more, leave the first one out of the contest. Distances are to the nearest kilometre, and the second example of the rules comes out one kilometre longer than here. The sponsor wants one EDI file for all bands made by another program, so ask before you send the files of the logbook.

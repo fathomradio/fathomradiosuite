@@ -453,3 +453,12 @@ test("the Italian moonbounce, Polish and Nordrhein contests run on their sponsor
   assert.deepEqual(next("darc-r-hf", "2026-12-26T00:00"), { since: "2027-01-09T08:00", until: "2027-01-09T13:00" });
   assert.deepEqual(next("darc-r-vhf", "2027-01-01T00:00"), { since: "2027-05-29T13:00", until: "2027-05-29T17:00" });
 });
+
+test("the fall sprints last until the evening in the west", () => {
+  const next = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}:00Z`));
+  assert.deepEqual(next("fall-sprint-50", "2026-01-01T00:00"), { since: "2026-10-03T18:00", until: "2026-10-03T22:00" });
+  assert.deepEqual(next("fall-sprint-144", "2026-01-01T00:00"), { since: "2026-09-21T23:00", until: "2026-09-22T06:00" });
+  assert.deepEqual(next("fall-sprint-222", "2026-01-01T00:00"), { since: "2026-09-29T23:00", until: "2026-09-30T06:00" });
+  assert.deepEqual(next("fall-sprint-432", "2026-01-01T00:00"), { since: "2026-10-07T23:00", until: "2026-10-08T06:00" });
+  assert.deepEqual(next("mrai", "2024-01-01T00:00"), { since: "2024-05-18T17:00", until: "2024-05-18T20:00" });
+});

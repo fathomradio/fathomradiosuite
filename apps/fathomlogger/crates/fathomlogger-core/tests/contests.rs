@@ -5410,3 +5410,45 @@ fn nordrhein_scores_each_class_by_itself() {
     assert!(session.log(on("DL1ABC", "R01", "1401")).dupe);
     assert_eq!(session.score().total, 4);
 }
+
+#[test]
+fn fall_sprints_pay_more_for_analog_contacts() {
+    for (mhz, band) in [
+        ("50", "6M"),
+        ("144", "2M"),
+        ("222", "1.25M"),
+        ("432", "70CM"),
+    ] {
+        let entry = Entry::new(&format!("Fall Sprint, {mhz} MHz"), "US", "FN31");
+        assert_eq!(
+            entry.scores(&[
+                (("K1ABC", "US", band, "SSB", "FN42"), Ok(2)),
+                (("K1ABC", "US", band, "FT8", "FN42"), Err("dupe")),
+                (("K2ABC", "US", band, "FT8", "FN42"), Ok(1)),
+                (("K3ABC", "US", band, "CW", "FN20"), Ok(2)),
+                // A rover counts again from another square.
+                (("K4ABC/R", "US", band, "SSB", "FM19"), Ok(2)),
+                (("K4ABC/R", "US", band, "SSB", "FM18"), Ok(2)),
+            ]),
+            (9, 4, 36),
+            "{mhz}"
+        );
+    }
+}
+
+#[test]
+fn dl6rai_memorial_counts_years_and_squares() {
+    let entry = Entry::new("DL6RAI Memorial Contest", "Germany", "NQ");
+    assert_eq!(
+        entry.scores(&[
+            (("DL1ABC", "Germany", "80M", "CW", "95"), Ok(1)),
+            (("DL1ABC", "Germany", "80M", "SSB", "95"), Ok(1)),
+            (("DL2ABC", "Germany", "80M", "SSB", "NQ"), Ok(1)),
+            (("DA0BCC", "Germany", "80M", "RTTY", "05"), Ok(5)),
+            (("DL1ABC", "Germany", "80M", "FT8", "JN58"), Ok(1)),
+            (("DL1ABC", "Germany", "80M", "FT4", "JN58"), Err("dupe")),
+            (("DL2ABC", "Germany", "80M", "PSK", "JN58"), Err("PSK")),
+        ]),
+        (9, 4, 36)
+    );
+}

@@ -1,0 +1,41 @@
+{
+  "id": "FALL-SPRINT-50",
+  "name": "Fall Sprint, 50 MHz",
+  "rules": "Pack Rats rules for 2026",
+  "exchange": ["grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "scoring": [
+    {
+      "when": {
+        "modes": ["RY", "DG"]
+      },
+      "points": 1
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest",
+      "perPlace": true
+    }
+  ],
+  "dupe": "band",
+  "rover": true,
+  "theirPlace": ["grid"],
+  "bands": ["6M"],
+  "dates": [
+    {
+      "date": "2026-10-03",
+      "start": "1800",
+      "hours": 4
+    }
+  ]
+}

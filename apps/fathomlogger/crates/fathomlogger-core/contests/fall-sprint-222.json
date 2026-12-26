@@ -1,0 +1,47 @@
+{
+  "id": "FALL-SPRINT-222",
+  "name": "Fall Sprint, 222 MHz",
+  "rules": "Pack Rats rules for 2026",
+  "exchange": ["grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "scoring": [
+    {
+      "when": {
+        "modes": ["RY", "DG"]
+      },
+      "points": 1
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest",
+      "perPlace": true
+    }
+  ],
+  "dupe": "band",
+  "rover": true,
+  "theirPlace": ["grid"],
+  "bands": ["1.25M"],
+  "dates": [
+    {
+      "date": "2026-09-29",
+      "start": "2300",
+      "hours": 7
+    }
+  ],
+  "onTime": [
+    {
+      "categories": [],
+      "hours": 4
+    }
+  ]
+}
