@@ -1,0 +1,184 @@
+{
+  "id": "SCRY",
+  "name": "RTTYops World Wide RTTY Contest (SCRY RTTY)",
+  "rules": "RTTYops rules for 2027",
+  "exchange": ["RST", "year of your first licence"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "year of the first licence"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "bands": ["160M", "80M"],
+        "any": [
+          {
+            "theirs": [
+              "ES", "JW", "JX", "LA", "LY", "OH", "OH0", "OJ0", "OX", "OY", "OZ",
+              "SM", "TF", "YL"
+            ]
+          },
+          {
+            "theirs": ["SP"],
+            "areas": ["1", "2"]
+          }
+        ]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "bands": ["160M", "80M"],
+        "country": "same"
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "bands": ["160M", "80M"],
+        "continent": "same"
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "bands": ["160M", "80M"]
+      },
+      "points": 15
+    },
+    {
+      "when": {
+        "bands": ["40M"],
+        "any": [
+          {
+            "theirs": [
+              "ES", "JW", "JX", "LA", "LY", "OH", "OH0", "OJ0", "OX", "OY", "OZ",
+              "SM", "TF", "YL"
+            ]
+          },
+          {
+            "theirs": ["SP"],
+            "areas": ["1", "2"]
+          }
+        ]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "bands": ["40M"],
+        "country": "same"
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "bands": ["40M"],
+        "continent": "same"
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "bands": ["40M"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "any": [
+          {
+            "theirs": [
+              "ES", "JW", "JX", "LA", "LY", "OH", "OH0", "OJ0", "OX", "OY", "OZ",
+              "SM", "TF", "YL"
+            ]
+          },
+          {
+            "theirs": ["SP"],
+            "areas": ["1", "2"]
+          }
+        ]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-slot",
+      "list": ["number"],
+      "name": "year"
+    },
+    {
+      "kind": "prefix",
+      "per": "band-slot",
+      "name": "Scandinavian or Baltic prefix",
+      "when": {
+        "any": [
+          {
+            "theirs": [
+              "ES", "JW", "JX", "LA", "LY", "OH", "OH0", "OJ0", "OX", "OY", "OZ",
+              "SM", "TF", "YL"
+            ]
+          },
+          {
+            "theirs": ["SP"],
+            "areas": ["1", "2"]
+          }
+        ],
+        "not": {
+          "mine": [
+            "ES", "JW", "JX", "LA", "LY", "OH", "OH0", "OJ0", "OX", "OY", "OZ", "SM",
+            "TF", "YL"
+          ]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "pauses": [
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "1200",
+        "until": "2400"
+      }
+    },
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0000",
+        "until": "1200"
+      }
+    }
+  ],
+  "againAfterPause": true,
+  "dates": [
+    {
+      "date": "2027-08-27",
+      "start": "2200",
+      "hours": 50
+    }
+  ]
+}

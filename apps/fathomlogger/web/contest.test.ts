@@ -219,6 +219,18 @@ test("each contest finds its published dates", () => {
   assert.equal(at("nrrl-winter-ssb", "2027-01-01T00:00")?.until, "2027-03-14T16:30");
   assert.equal(at("cnf", "2026-12-26T00:00")?.since, "2027-01-09T13:00");
   assert.deepEqual(at("cnus-cw", "2027-01-01T00:00"), { since: "2027-03-01T16:00", until: "2027-03-08T18:00" });
+  assert.deepEqual(at("gacw-wwsa-cw", "2027-01-01T00:00"), { since: "2027-06-12T15:00", until: "2027-06-13T15:00" });
+  assert.deepEqual(at("sp-dx-rtty", "2026-01-01T00:00"), { since: "2026-04-25T12:00", until: "2026-04-26T12:00" });
+  assert.deepEqual(at("ig-ww-ry", "2027-01-01T00:00"), { since: "2027-04-10T12:00", until: "2027-04-11T18:00" });
+  assert.deepEqual(at("scry", "2027-01-01T00:00"), { since: "2027-08-27T22:00", until: "2027-08-30T00:00" });
+  assert.deepEqual(at("rencontres-uft", "2026-01-01T00:00"), { since: "2026-12-05T05:00", until: "2026-12-06T10:00" });
+  assert.deepEqual(at("wrt", "2027-01-05T00:00"), { since: "2027-01-08T01:45", until: "2027-01-08T02:15" });
+  assert.deepEqual(at("darc-thr-2m", "2026-01-01T00:00"), { since: "2026-09-19T12:30", until: "2026-09-19T14:00" });
+  assert.equal(at("darc-thr-ft4", "2026-01-01T00:00")?.since, "2026-09-20T09:00");
+  assert.equal(at("darc-hessen", "2026-01-01T00:00")?.since, "2026-05-17T06:00");
+  assert.equal(at("darc-bb-hf", "2026-01-01T00:00")?.since, "2026-12-06T07:00");
+  assert.equal(at("darc-mvp-vhf", "2027-01-01T00:00")?.since, "2027-03-20T16:30");
+  assert.equal(at("darc-rga", "2027-06-01T00:00")?.since, "2027-06-16T17:00");
 });
 
 test("the sent exchange comes from the setup, counts serials and yields to typing", () => {

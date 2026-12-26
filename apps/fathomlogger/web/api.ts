@@ -153,6 +153,8 @@ export type ContestDefinition = {
   slotMinutes?: number
   /** Minutes after which a station counts again. */
   againMinutes?: number
+  /** A station counts again after one contact between. */
+  againAfterAnother?: boolean
   /** Which calls are one station, for repeats. */
   sameStation?: "call" | "plain" | "british"
   /** The sponsor takes the log as EDI files. */
@@ -183,10 +185,14 @@ export type ContestDefinition = {
   digitalAsCw?: boolean
   /** The letters of a mode in the Cabrillo file, such as `PS` for `PSK`. */
   cabrilloModes?: Record<string, string>
-  /** Hours between two periods in which contacts do not count. */
   /** Hours from the first contact, for an entry its name fits. */
   stretch?: { name: string; hours: number } | null
+  /** Hours between two periods in which contacts do not count. */
   pauses?: { day: string; hours: { from: string; until: string } }[]
+  /** A station may be worked again after each pause. */
+  againAfterPause?: boolean
+  /** The score is the sum of the scores of the bands. */
+  bandSums?: boolean
   /** Stations that bring points of their own at the end. */
   bonusStations?: { calls?: string[]; received?: string[]; points: number; per?: MultiplierScope; bands?: string[] }[]
   mostMultipliers?: number

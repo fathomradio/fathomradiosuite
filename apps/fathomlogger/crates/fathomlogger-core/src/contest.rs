@@ -45,6 +45,8 @@ pub struct ContestRules {
     pub slot_minutes: Option<u32>,
     /// Minutes after which a station may be worked again.
     pub again_minutes: Option<u32>,
+    /// A station may be worked again after a contact with another one.
+    pub again_after_another: bool,
     pub same_station: SameStation,
     /// Which word of the exchange sent is the serial number, when no part
     /// says so.
@@ -97,6 +99,10 @@ pub struct ContestRules {
     pub every_place: bool,
     /// Hours in which the contest rests.
     pub pauses: Vec<Pause>,
+    /// A station may be worked again after each pause.
+    pub again_after_pause: bool,
+    /// The score is the sum of the scores of the bands.
+    pub band_sums: bool,
     /// The hours the entry has from its first contact.
     pub stretch_hours: Option<u32>,
     /// The minute after those hours, once there is a first contact.
@@ -272,7 +278,8 @@ impl ContestRules {
             mode: self.group(qso),
             call: qso.call.as_str(),
             my_call: self.home.as_ref().map_or("", |home| &home.call),
-            may_be_silent: self.may_be_silent(qso),
+            may_be_silent: self.may_be_silent(qso.srx.as_deref().unwrap_or("")),
+            i_am_silent: self.may_be_silent(self.sent_in(qso)),
             minute: minute_of(qso).rem_euclid(24 * 60) as u32,
             month: qso.qso_date.month(),
             grids: (self.my_grid(qso), their_grid(qso)),
@@ -282,8 +289,8 @@ impl ContestRules {
 
     /// Whether nothing of a list in the exchange is an answer: the whole
     /// exchange may be left out, or all of it but the name and the number.
-    fn may_be_silent(&self, qso: &Qso) -> bool {
-        let told = qso.srx.as_deref().is_some_and(|s| !s.trim().is_empty());
+    fn may_be_silent(&self, exchange: &str) -> bool {
+        let told = !exchange.trim().is_empty();
         let optional = |p: &ExchangePart| p.optional || (told && is_plain(p));
         !self.parts.is_empty() && self.parts.iter().all(optional)
     }
@@ -626,6 +633,14 @@ impl Pause {
         minute.div_euclid(24 * 60).rem_euclid(7) == self.day as i64
             && self.hours.hold(minute.rem_euclid(24 * 60) as u32)
     }
+
+    /// The last minute before `minute` at which this pause ended.
+    fn ended_before(&self, minute: i64) -> i64 {
+        let week = 7 * 24 * 60;
+        let until = self.hours.minutes().map_or(0, |(_, until)| until);
+        let end = self.day as i64 * 24 * 60 + i64::from(until);
+        minute - (minute - end).rem_euclid(week)
+    }
 }
 
 /// A day of the UTC week.
@@ -837,6 +852,9 @@ pub struct ContestDefinition {
     /// it last counted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub again_minutes: Option<u32>,
+    /// A station may be worked again after one contact between.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub again_after_another: bool,
     /// Which calls are one station, for repeats.
     #[serde(default)]
     pub same_station: SameStation,
@@ -906,6 +924,13 @@ pub struct ContestDefinition {
     /// Hours between two periods in which contacts do not count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pauses: Vec<Pause>,
+    /// Each stretch between two pauses is a period of its own: a station may
+    /// be worked again in it, and `slot` counts multipliers in each.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub again_after_pause: bool,
+    /// Points are multiplied on each band by itself, and the results added.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub band_sums: bool,
     /// Hours from the first contact, for an entry its name fits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stretch: Option<Stretch>,
@@ -1121,6 +1146,9 @@ impl ContestDefinition {
             return Err(
                 "each scoring rule needs points, perNumber or a distance with perKm".into(),
             );
+        }
+        if self.again_after_pause && (self.pauses.is_empty() || self.slot_minutes.is_some()) {
+            return Err("againAfterPause needs pauses, and goes without slotMinutes".into());
         }
         if self.slot_minutes.is_some_and(|m| m == 0 || 1440 % m != 0) {
             return Err("slotMinutes must divide a day, such as 30, 60 or 1440".into());
@@ -1412,6 +1440,7 @@ impl ContestDefinition {
             dupe: self.dupe,
             rover: self.rover,
             again_minutes: self.again_minutes,
+            again_after_another: self.again_after_another,
             same_station: self.same_station,
             place_points: self.place_points.clone(),
             band_points: self.band_points.clone(),
@@ -1429,6 +1458,8 @@ impl ContestDefinition {
             their_place: self.their_place.clone(),
             every_place: self.every_place,
             pauses: self.pauses.clone(),
+            again_after_pause: self.again_after_pause,
+            band_sums: self.band_sums,
             stretch_hours: None,
             stretch_end: None,
             bonus_stations: self.bonus_stations.clone(),
@@ -1786,6 +1817,41 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/sp-rop.json"),
         include_str!("../contests/cnus-cw.json"),
         include_str!("../contests/cnus-ssb.json"),
+        include_str!("../contests/gacw-wwsa-cw.json"),
+        include_str!("../contests/sp-dx-rtty.json"),
+        include_str!("../contests/ig-ww-ry.json"),
+        include_str!("../contests/scry.json"),
+        include_str!("../contests/skmc.json"),
+        include_str!("../contests/tesla.json"),
+        include_str!("../contests/hsc-cw.json"),
+        include_str!("../contests/latvian-open-mkey.json"),
+        include_str!("../contests/rencontres-uft.json"),
+        include_str!("../contests/wrt.json"),
+        include_str!("../contests/nccc-sprint-rtty.json"),
+        include_str!("../contests/darc-rtty.json"),
+        include_str!("../contests/darc-hsw-cw.json"),
+        include_str!("../contests/darc-hsw-ssb.json"),
+        include_str!("../contests/darc-hsw-2m.json"),
+        include_str!("../contests/darc-hsw-70cm.json"),
+        include_str!("../contests/darc-thr-80-cw.json"),
+        include_str!("../contests/darc-thr-80-ssb.json"),
+        include_str!("../contests/darc-thr-2m.json"),
+        include_str!("../contests/darc-thr-2m-fm.json"),
+        include_str!("../contests/darc-thr-70cm.json"),
+        include_str!("../contests/darc-thr-70cm-fm.json"),
+        include_str!("../contests/darc-thr-micro.json"),
+        include_str!("../contests/darc-thr-rtty.json"),
+        include_str!("../contests/darc-thr-ft4.json"),
+        include_str!("../contests/darc-hessen.json"),
+        include_str!("../contests/darc-hessen-2m.json"),
+        include_str!("../contests/darc-hessen-uhf.json"),
+        include_str!("../contests/darc-bb-hf.json"),
+        include_str!("../contests/darc-bb-vhf.json"),
+        include_str!("../contests/darc-mvp-hf.json"),
+        include_str!("../contests/darc-mvp-vhf.json"),
+        include_str!("../contests/darc-rga.json"),
+        include_str!("../contests/iparc-cw.json"),
+        include_str!("../contests/iparc-ssb.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -2217,6 +2283,11 @@ impl ContestSession {
         let factor = self.rules.factor.max(1);
         let bonus = self.rules.bonus + mults.bonus + extra.values().sum::<u64>();
         let factor_over = self.rules.factor_over.max(1);
+        let total = if self.rules.band_sums {
+            self.sum_of_bands()
+        } else {
+            total
+        };
         let total = (total.saturating_mul(factor) / factor_over).saturating_add(bonus);
         ContestScore {
             qsos: self.qsos.len() - dupes - not_counted,
@@ -2230,6 +2301,20 @@ impl ContestSession {
             bonus,
             total,
         }
+    }
+
+    /// What the bands score by themselves, without claims and bonuses.
+    fn sum_of_bands(&self) -> u64 {
+        let bands: BTreeSet<Band> = self.qsos.iter().filter_map(|q| q.band).collect();
+        let alone = |band| {
+            let mut session = self.on_band(band);
+            session.rules.band_sums = false;
+            (session.rules.factor, session.rules.factor_over) = (0, 0);
+            session.rules.bonus = 0;
+            let score = session.score();
+            score.total - score.bonus
+        };
+        bands.into_iter().map(alone).sum()
     }
 
     /// The contacts of one band as an entry of their own, by the same rules.
@@ -2388,7 +2473,8 @@ impl ContestSession {
     pub fn dupe_of(&self, qso: &Qso) -> Option<&Qso> {
         let (key, place) = (self.dupe_key(qso), self.their_place(qso));
         let anywhere = place.is_empty() && !signs_portable(qso);
-        if self.rules.again_minutes.is_some() && !self.so_far().0.has(self, qso) {
+        let again = self.rules.again_minutes.is_some() || self.rules.again_after_another;
+        if again && !self.so_far().0.has(self, qso) {
             return None;
         }
         self.qsos.iter().find(|q| {
@@ -2412,8 +2498,14 @@ impl ContestSession {
         (worked, known)
     }
 
-    /// The stretch of `slotMinutes` the contact is in.
+    /// The stretch of `slotMinutes` the contact is in, or the period between
+    /// two pauses.
     fn time_slot(&self, qso: &Qso) -> String {
+        if self.rules.again_after_pause {
+            let minute = minute_of(qso);
+            let ends = self.rules.pauses.iter().map(|p| p.ended_before(minute));
+            return ends.max().map_or(String::new(), |end| end.to_string());
+        }
         self.rules.slot_minutes.map_or(String::new(), |minutes| {
             minute_of(qso).div_euclid(i64::from(minutes)).to_string()
         })
@@ -2484,6 +2576,10 @@ impl ContestSession {
             Multiplier::List => {
                 let received = rules.listed_part(qso.srx.as_deref().unwrap_or(""));
                 let words = received.split(|c: char| c.is_whitespace() || "/,".contains(c));
+                // A grid square has letters, but is no DOK or other word.
+                let squares = !rules.parts.iter().any(|p| p.kind == PartKind::Grid)
+                    || rule.list.iter().any(|name| name == "grid");
+                let words = words.filter(|word| squares || grid_of(word).is_none());
                 let found = words.filter_map(|word| rules.lists.place(&rule.list, word));
                 if rule.first_letter {
                     let first = |word: String| word.chars().find(char::is_ascii_alphabetic);
@@ -2533,13 +2629,21 @@ fn signs_portable(qso: &Qso) -> bool {
 /// The stations worked, each with the places it was worked in and the minute
 /// it last counted there.
 #[derive(Default)]
-struct Worked(BTreeMap<String, BTreeMap<String, i64>>);
+struct Worked {
+    stations: BTreeMap<String, BTreeMap<String, i64>>,
+    /// The station and band of the last contact.
+    last: String,
+}
 
 impl Worked {
     /// Whether a contact repeats one of these. A fixed station whose place is
     /// not typed yet repeats a contact with it from any place.
     fn has(&self, session: &ContestSession, qso: &Qso) -> bool {
-        let Some(places) = self.0.get(&session.dupe_key(qso)) else {
+        let key = session.dupe_key(qso);
+        if session.rules.again_after_another && self.last != key {
+            return false;
+        }
+        let Some(places) = self.stations.get(&key) else {
             return false;
         };
         let place = session.their_place(qso);
@@ -2552,7 +2656,9 @@ impl Worked {
     fn add(&mut self, session: &ContestSession, qso: &Qso) -> bool {
         let new = !self.has(session, qso);
         if new {
-            let places = self.0.entry(session.dupe_key(qso)).or_default();
+            let key = session.dupe_key(qso);
+            self.last.clone_from(&key);
+            let places = self.stations.entry(key).or_default();
             places.insert(session.their_place(qso), minute_of(qso));
         }
         new

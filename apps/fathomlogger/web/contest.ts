@@ -213,7 +213,7 @@ export function definitionNote(d: ContestDefinition): string {
     : p
     ? [`${placeNote(p)} pts`, ...(d.bandPoints ?? []).map((b) => `on ${b.bands.map((x) => x.toLowerCase()).join(", ")}: ${placeNote(b.points)} pts`)].join("; ")
     : groups.length ? `${groups.join(", ")}, else ${d.pointsPerQso} pt` : `${d.pointsPerQso} pt`
-  const slot = slotNote(d.slotMinutes)
+  const slot = d.againAfterPause ? "period" : slotNote(d.slotMinutes)
   const mults = d.multipliers.length
     ? d.multipliers.map((m) => {
         const word = m.name ?? MULTIPLIER_WORDS[m.kind]
@@ -222,11 +222,12 @@ export function definitionNote(d: ContestDefinition): string {
       }).filter((note, i, all) => all.indexOf(note) === i).join(" + ")
     : "no multiplier"
   const dupe = (d.dupe === "band-mode" ? "dupe per band and mode" : d.dupe === "band" ? "dupe per band" : d.dupe === "band-digital" ? "once per band on digital and once on the other modes" : "one contact per station")
-    + (d.slotMinutes ? `, again each ${slot}` : "")
+    + (d.slotMinutes || d.againAfterPause ? `, again each ${slot}` : "")
     + (d.againMinutes ? `, again after ${d.againMinutes} minutes` : "")
+    + (d.againAfterAnother ? ", again after one contact between" : "")
   const scope = { contest: "", band: " per band", mode: " per mode", "band-mode": " per band and mode", slot: ` per ${slot}`, "band-slot": ` per band and ${slot}` }
   const bonus = (d.bonusStations ?? []).map((b) => `${b.points} bonus points for ${b.calls?.join(", ") ?? `each ${list(b.received)}`}${scope[b.per ?? "contest"]}`)
-  return [d.name ?? d.id, points, mults, dupe, d.rover ? "rover" : null, ...bonus].filter(Boolean).join(" · ")
+  return [d.name ?? d.id, points, mults, d.bandSums ? "each band scored by itself" : null, dupe, d.rover ? "rover" : null, ...bonus].filter(Boolean).join(" · ")
 }
 
 /** The limits that bind an entry in `category` with so many `transmitters`, worded: `10 min on a band before changing · 8 band changes an hour`. */

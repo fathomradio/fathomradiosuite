@@ -1,0 +1,42 @@
+{
+  "id": "DARC-HSW",
+  "name": "HSW Contest of Lower Saxony, Saxony and Saxony-Anhalt, 70 cm",
+  "rules": "DARC rules of 14 February 2025",
+  "exchange": ["RS(T)", "serial number", "DOK or NM from Germany"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "word",
+      "name": "DOK or NM",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "hsw": [
+      "H#", "S#", "W#", "Z01", "Z08", "Z35", "Z47", "Z78", "Z84", "Z85", "Z91", "DN", "LMM",
+      "SAX", "DSA", "DVH", "DVS", "DVW", "YL", "YLH", "YLS", "YLW", "JR"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["hsw"],
+      "name": "DOK"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["70CM"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 8,
+      "saturday": "last",
+      "start": "1400",
+      "hours": 1
+    }
+  ]
+}

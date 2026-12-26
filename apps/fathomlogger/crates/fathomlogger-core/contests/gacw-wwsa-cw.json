@@ -1,0 +1,74 @@
+{
+  "id": "GACW-WWSA-CW",
+  "name": "GACW World Wide South America CW Contest",
+  "rules": "GACW rules of 6 February 2024",
+  "exchange": ["RST", "CQ zone"],
+  "parts": [
+    {
+      "kind": "zone"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "atSea": true
+      },
+      "points": 0
+    },
+    {
+      "when": {
+        "theirContinents": ["SA"],
+        "not": {
+          "myContinents": ["SA"]
+        }
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 0
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 1
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "zone",
+      "per": "band"
+    },
+    {
+      "kind": "country",
+      "per": "band",
+      "when": {
+        "atSea": false
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 10
+    }
+  ],
+  "dates": [
+    {
+      "month": 6,
+      "saturday": "2",
+      "start": "1500",
+      "hours": 24
+    }
+  ]
+}

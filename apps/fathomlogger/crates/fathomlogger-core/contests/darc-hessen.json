@@ -1,0 +1,53 @@
+{
+  "id": "DARC-HESSEN",
+  "name": "Hessen Contest, 80 and 40 m",
+  "rules": "DARC rules for 2026",
+  "exchange": ["RS(T)", "DOK or NM"],
+  "parts": [
+    {
+      "kind": "word",
+      "name": "DOK or NM"
+    }
+  ],
+  "lists": {
+    "hessen": ["F#", "Z05", "Z21", "Z25", "Z33", "Z54", "Z62"],
+    "ordinary": [
+      "#", "A#", "B#", "C#", "D#", "E#", "G#", "H#", "I#", "K#", "L#", "M#", "N#", "O#",
+      "P#", "Q#", "R#", "S#", "T#", "U#", "V#", "W#", "X#", "Y#", "Z#"
+    ],
+    "nm": ["NM"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["hessen"],
+      "name": "DOK of Hesse"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["letters"],
+      "name": "special DOK",
+      "when": {
+        "theirs": ["DL"],
+        "not": {
+          "received": ["hessen", "ordinary", "nm"]
+        }
+      }
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["80M", "40M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 5,
+      "saturday": "3",
+      "start": "0600",
+      "hours": 3,
+      "days": 1
+    }
+  ]
+}

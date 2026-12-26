@@ -1,0 +1,49 @@
+{
+  "id": "LATVIAN-OPEN-MKEY",
+  "name": "Latvian Mechanical Key Activity",
+  "rules": "YL1ZX rules for 2026",
+  "exchange": ["RST", "age", "key: S, B or C"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["keys"],
+      "name": "S for a straight key, B for a bug or C for a cootie"
+    }
+  ],
+  "lists": {
+    "keys": ["S", "B", "C"]
+  },
+  "scoring": [
+    {
+      "perNumber": 1
+    }
+  ],
+  "dupe": "contest",
+  "bands": ["80M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "date": "2026-02-06",
+      "start": "1800",
+      "hours": 1
+    },
+    {
+      "date": "2026-05-01",
+      "start": "1900",
+      "hours": 1
+    },
+    {
+      "date": "2026-10-09",
+      "start": "1800",
+      "hours": 1
+    },
+    {
+      "date": "2026-12-04",
+      "start": "1800",
+      "hours": 1
+    }
+  ]
+}

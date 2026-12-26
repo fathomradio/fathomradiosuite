@@ -1,0 +1,114 @@
+{
+  "id": "DARC-BBC",
+  "name": "Brandenburg-Berlin Contest, 80 and 40 m",
+  "rules": "DARC rules for 2026",
+  "exchange": ["RS or RST", "DOK or NM from Germany, serial number from others"],
+  "parts": [
+    {
+      "kind": "word",
+      "name": "DOK, NM or serial number"
+    }
+  ],
+  "lists": {
+    "bb": [
+      "D#", "Y#", "Z20", "Z86", "Z94", "BLN", "BRA", "DVD", "DVY", "NOTD", "NOTY", "YLD",
+      "YLY"
+    ],
+    "nm": ["NM"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["letters"],
+      "name": "DOK",
+      "when": {
+        "sent": ["bb"],
+        "theirs": ["DL"],
+        "not": {
+          "received": ["nm"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["bb"],
+      "name": "DOK of Berlin or Brandenburg",
+      "when": {
+        "not": {
+          "sent": ["bb"]
+        }
+      }
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "received": ["bb"]
+      },
+      "points": 3
+    },
+    {
+      "points": 1
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["80M", "40M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "counts": [
+    {
+      "bands": ["80M"],
+      "modes": ["CW"],
+      "hours": [
+        {
+          "from": "0700",
+          "until": "0800"
+        }
+      ]
+    },
+    {
+      "bands": ["80M"],
+      "modes": ["PH"],
+      "hours": [
+        {
+          "from": "0800",
+          "until": "0900"
+        }
+      ]
+    },
+    {
+      "bands": ["40M"],
+      "modes": ["CW"],
+      "hours": [
+        {
+          "from": "0900",
+          "until": "1000"
+        }
+      ]
+    },
+    {
+      "bands": ["40M"],
+      "modes": ["PH"],
+      "hours": [
+        {
+          "from": "1000",
+          "until": "1100"
+        }
+      ]
+    }
+  ],
+  "countsNote": "each hour has its own band and mode",
+  "dates": [
+    {
+      "weekday": "sunday",
+      "week": 1,
+      "months": [
+        12
+      ],
+      "start": "0700",
+      "hours": 4
+    }
+  ]
+}

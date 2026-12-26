@@ -1,0 +1,46 @@
+{
+  "id": "IG-WW-RY",
+  "name": "IG-RY World Wide RTTY Contest",
+  "rules": "IG-RY rules for 2027",
+  "exchange": ["RST", "year of your first licence"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "year of the first licence"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["number"],
+      "name": "year"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "bandChanges": [
+    {
+      "categories": [],
+      "minutesOnBand": 10
+    }
+  ],
+  "offMinutes": 60,
+  "onTime": [
+    {
+      "categories": ["SINGLE-OP"],
+      "hours": 24
+    }
+  ],
+  "dates": [
+    {
+      "month": 4,
+      "saturday": "2",
+      "start": "1200",
+      "hours": 30
+    }
+  ]
+}

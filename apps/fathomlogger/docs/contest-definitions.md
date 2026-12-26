@@ -132,7 +132,22 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | URE Granada | Spanish National Suffixes Contest | 2027 |
 | OT-31 PZK | SP Rybnicki Okręg Przemysłowy Contest | 2026 |
 | FRR | CN US Contest, CW and SSB | 1 January 2026 |
-
+| Grupo Argentino de Radiotelegrafía | World Wide South America CW Contest | 6 February 2024 |
+| PK RVG | SP DX RTTY Contest | 2026 |
+| Interest Group RTTY | IG-RY World Wide RTTY Contest | 2027 |
+| RTTYops | World Wide RTTY Contest (SCRY RTTY) | 2027 |
+| HA Silent Key Memorial Contest | Silent Key Memorial Contest | read in December 2026 |
+| Savez radio-amatera Srbije | Tesla Memorial HF CW Contest | 2026 |
+| High Speed Club | HSC CW Contest | 2027 |
+| YL1ZX | Latvian Mechanical Key Activity | 2026 |
+| Union Française des Télégraphistes | UFT Meet | 2026 |
+| Weekly RTTY Test | Weekly RTTY Test (WRT) | January 2024, read in December 2026 |
+| Northern California Contest Club | NCCC Sprint in RTTY | read in December 2026 |
+| Deutscher Amateur-Radio-Club | RTTY Short Contest | 2027 |
+| DARC districts | Thüringen, Hessen, Brandenburg-Berlin and Mecklenburg-Vorpommern Contests | 2026 |
+| DARC districts | HSW Contest | 14 February 2025 |
+| DARC district Ruhrgebiet | VHF/UHF Activity | read in December 2026 |
+| IPA Radio Club | IPARC Contest, CW and SSB | the edition on the DARC page in December 2026 |
 | Pro Radio Contest Club | Pro CW, Pro SSB and Pro Digi Contests | 2027 |
 | Amateur Radio Society of India | ARSI VU-DX Contest | 2027 |
 | Pizza Lovers 259 | Makrothen Contest | 2027 |
@@ -183,6 +198,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `dupe` | `band-mode`, `band` or `contest`: where working a call again is a dupe. With `band-digital` a station counts twice on a band, once in the digital modes and once in the others. | `band-mode` |
 | `sameStation` | Which calls are one station: `call` to the letter, `plain` without a prefix or suffix such as `/P`, or `british`, where the letter for the country does not matter either, as in `G3ABC` and `GW3ABC`. | `call` |
 | `againMinutes` | A station may be worked again when this many minutes have passed since it last counted. | none |
+| `againAfterAnother` | When `true`, a station may be worked again as soon as another contact is between the two. | `false` |
 | `rover` | When `true`, a rover may work a station again from each new location: its own county (`MY_CNTY`) or else its own grid square (`MY_GRIDSQUARE`). With `everyPlace`, the place of `theirPlace` it sends comes first. | `false` |
 | `offMinutes` | The shortest off period, in minutes, for the on-time readout. | none |
 | `bandChanges` | A list of band-change limits, described below. | none |
@@ -200,6 +216,8 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `theirPlace` | The lists that name the place of a station signing portable or mobile, such as `N0CALL/R`. It counts again from each place. `grid` is a grid square. | none |
 | `everyPlace` | When `true`, any station counts again from another place of `theirPlace`, not only one signing portable or mobile. | `false` |
 | `pauses` | Hours between two periods in which contacts do not count: `{ "day": "sunday", "hours": { "from": "0200", "until": "1200" } }`, in UTC on that day of the week. | none |
+| `againAfterPause` | When `true`, each stretch between two `pauses` is a period of its own. A station may be worked again in each, and a multiplier `per` `slot` or `band-slot` counts again in each. | `false` |
+| `bandSums` | When `true`, points are multiplied on each band by itself, and the score is the sum of the bands. | `false` |
 | `stretch` | A shorter time for some entries: `{ "name": …, "hours": 24 }`. The dialog asks whether the name fits the entry. Contacts then count for that many hours from the first one. | none |
 | `bonusStations` | Stations that bring points of their own, added after everything is multiplied: `{ "calls": ["K1ABC"], "points": 100, "per": "band-mode" }`. `per` is as for a multiplier, and `bands` limits them to some bands. In place of `calls`, `received` names lists: each station whose exchange has a word of one of them brings the points. | none |
 | `mostMultipliers` | The most multipliers that count in all. | no limit |
@@ -432,3 +450,20 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - Concurso Nacional de Fonía and Spanish National Suffixes Contest: the rules give no Cabrillo name. Whether a station is in enough logs to count is the sponsor's to judge.
 - Rybnicki Okręg Przemysłowy: the five points for each report with an `R` are bonus points here, once for each contact. The date is the one of 2026, and the rules give no Cabrillo name.
 - FRR CN US: the word you send is a number of three figures with a code of three behind it. The first code is the figure of your call area and your age, and each later one is the code you received last. For area 5 and 42 years, set the exchange to send to `#542>3`. The date in the file runs over both Mondays. The rules give no Cabrillo name.
+- World Wide South America CW: a ship at sea brings its zone alone and no points, which is how the rules' "count only as zone multiplier" is read. They give no Cabrillo name.
+- SP DX RTTY: any two letters a Polish station sends are taken as its poviat. Russia and Belarus bring no points, no country and no continent. The rules give no Cabrillo name.
+- IG-RY: a multi-operator station sends the year of its oldest licence.
+- SCRY RTTY: each station may be worked again on a band in the second period. A contact with Scandinavia or the Baltic countries always brings the points of that line, also from another continent. An entrant in the first or second call area of Poland is one of those stations too, which the logbook cannot tell: it counts the prefixes, and the sponsor takes them off. The date is only the one of 2027.
+- Silent Key Memorial: the one held on 1 November by the Hungarian organizers.
+- Tesla Memorial: a distance is cut to whole kilometres before the steps, so 600.9 km is still 600. The date is only the one of 2026, and the rules give no Cabrillo name.
+- HSC: the member number is the whole exchange. The rules give no Cabrillo name. The dates are those of 2027.
+- Latvian Mechanical Key Activity: set the exchange to send to your age and `S`, `B` or `C`. The dates are those of 2026.
+- UFT Meet: a member of the UFT is a station that sends a number.
+- Weekly RTTY Test and NCCC Sprint: each session is a contest of its own, as for the CWops Test. In the RTTY sprint a station may be worked again on a band once another contact is between the two.
+- DARC district contests: write the DOK as sent, `NM` for a German station that has none, and the serial number of other stations. The rules do not give the Cabrillo names, so look at what the upload page asks for.
+  - HSW and Thüringen: each class is a log of its own and a contest of its own here. Short-term special DOKs of the HSW districts are on the sponsor's page before the contest, and are not in the file. HSW follows the rules of 2025, the last ones on the page.
+  - Hessen: every special DOK brings a multiplier, so any word that is not an ordinary DOK is taken as one. The twenty changes of band are not watched. A kilometre is cut to a whole number, which the rules leave open.
+  - Brandenburg-Berlin: your own DOK decides which multipliers count, so set the exchange to send first. Short-term special DOKs of the two districts bring one point here and not three.
+  - Mecklenburg-Vorpommern: your own DOK decides here too. The first log is for 80 and 160 m and the second for 70 cm and 2 m.
+  - Ruhrgebiet: two hours in the evening by local time: the logbook changes to summer time with April and to winter time with November. Without a multiplier the score is zero, as the rules multiply by them.
+- IPARC: a member sends `IPA` after the number, and one in the United States its state after that. Each band is multiplied by itself, and the bands are added. The rules give no Cabrillo name.

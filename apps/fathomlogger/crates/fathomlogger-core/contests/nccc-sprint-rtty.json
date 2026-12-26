@@ -1,0 +1,59 @@
+{
+  "id": "NCCC-SPRINT-RTTY",
+  "name": "NCCC Sprint (NS), RTTY",
+  "rules": "NCCC rules, read in December 2026",
+  "exchange": ["serial number", "name", "state, province or country"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "location"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "location",
+      "per": "band"
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "name": "Trinidad, Aruba or the Netherlands Antilles",
+      "when": {
+        "theirs": ["9Y", "P4", "PJ2", "PJ4"]
+      }
+    }
+  ],
+  "dupe": "band",
+  "againAfterAnother": true,
+  "counts": [
+    {
+      "myContinents": ["NA"]
+    },
+    {
+      "theirContinents": ["NA"]
+    },
+    {
+      "mine": ["KH6"]
+    },
+    {
+      "theirs": ["KH6"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in North America",
+  "bands": ["160M", "80M", "40M", "20M", "15M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "dates": [
+    {
+      "weekday": "friday",
+      "start": "0145",
+      "minutes": 30
+    }
+  ]
+}

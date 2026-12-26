@@ -878,6 +878,7 @@ fn a_definition_with_a_rule_that_cannot_work_is_refused() {
     assert!(pause("0260", "1200").contains("not hours of a day"));
     assert!(pause("0200", "2430").contains("not hours of a day"));
     assert!(refused(r#""everyPlace": true"#).contains("theirPlace"));
+    assert!(refused(r#""againAfterPause": true"#).contains("needs pauses"));
     let bonus = r#""bonusStations": [{ "calls": [], "points": 5 }]"#;
     assert!(refused(bonus).contains("needs calls"));
     let both = r#""bonusStations": [{ "calls": ["K1ABC"], "received": ["number"], "points": 5 }]"#;
@@ -3420,4 +3421,348 @@ fn romanian_championships_pass_a_code_on() {
     session.log(entry.qso(with("001934")));
     assert_eq!(session.next_serial(), Some(2));
     assert_eq!(session.last_received().as_deref(), Some("001934"));
+}
+
+#[test]
+fn south_america_and_silent_keys_in_cw() {
+    let rules = "GACW World Wide South America CW Contest";
+    let entry = Entry::new(rules, "US", "05");
+    assert_eq!(
+        entry.scores(&[
+            (("PY2ABC", "Brazil", "20M", "CW", "11"), Ok(5)),
+            (("DL1ABC", "Germany", "20M", "CW", "14"), Ok(3)),
+            (("VE3ABC", "Canada", "20M", "CW", "04"), Ok(1)),
+            (("K1ABC", "US", "20M", "CW", "05"), Ok(0)),
+            (("K1ABC", "US", "20M", "CW", "05"), Err("dupe")),
+            (("DL1ABC/MM", "sea", "20M", "CW", "31"), Ok(0)),
+            (("K1ABC", "US", "160M", "CW", "05"), Err("not a band")),
+        ]),
+        // Five zones and four countries: a ship is in no country.
+        (9, 9, 81)
+    );
+    let south = Entry::new(rules, "Brazil", "11");
+    assert_eq!(
+        south.scores(&[
+            (("P40ABC", "Aruba", "20M", "CW", "09"), Ok(1)),
+            (("K1ABC", "US", "20M", "CW", "05"), Ok(3)),
+        ]),
+        (4, 4, 16)
+    );
+    let keys = Entry::new("Silent Key Memorial Contest", "Hungary", "HA0XYZ");
+    assert_eq!(
+        keys.scores(&[
+            (("HA5ABC", "Hungary", "80M", "CW", "N0CALL"), Ok(1)),
+            (("DL1ABC", "Germany", "80M", "CW", "N0CALL"), Ok(1)),
+            (("DL1ABC", "Germany", "40M", "CW", "N0CALL"), Ok(1)),
+            (
+                ("F5ABC", "France", "40M", "CW", "599"),
+                Err("call of a silent key")
+            ),
+        ])
+        .1,
+        2
+    );
+}
+
+#[test]
+fn rtty_contests_of_poland_and_the_interest_group() {
+    let entry = Entry::new("SP DX RTTY Contest", "Germany", "001");
+    assert_eq!(
+        entry.scores(&[
+            (("SP5ABC", "Poland", "80M", "RTTY", "WA"), Ok(5)),
+            (("SP5ABD", "Poland", "80M", "RTTY", "KA"), Ok(5)),
+            (("SP5ABC", "Poland", "40M", "RTTY", "WA"), Ok(5)),
+            (("DL2ABC", "Germany", "40M", "RTTY", "012"), Ok(2)),
+            (("K1ABC", "US", "20M", "RTTY", "044"), Ok(10)),
+            (("UA3ABC", "Russia", "20M", "RTTY", "044"), Err("Russia")),
+        ]),
+        // Three poviats and four countries by band, on two continents.
+        (27, 7, 27 * 7 * 2)
+    );
+    let entry = Entry::new("IG-RY World Wide RTTY Contest", "Germany", "1990");
+    assert_eq!(
+        entry.scores(&[
+            (("SP5ABC", "Poland", "80M", "RTTY", "1984"), Ok(1)),
+            (("DL2ABC", "Germany", "80M", "RTTY", "1984"), Ok(1)),
+            (("SP5ABC", "Poland", "40M", "RTTY", "1984"), Ok(1)),
+            (("K1ABC", "US", "40M", "RTTY", "2001"), Ok(1)),
+            (
+                ("K1ABD", "US", "40M", "RTTY", "XX"),
+                Err("year of the first licence")
+            ),
+        ]),
+        // The one without a year is logged as typed.
+        (5, 3, 15)
+    );
+}
+
+#[test]
+fn scry_begins_again_after_its_rest() {
+    let contest = "RTTYops World Wide RTTY Contest (SCRY RTTY)";
+    let entry = Entry::new(contest, "Germany", "1990");
+    let norway = |band| ("LA1ABC", "Norway", band, "RTTY", "1984");
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                ("20270827", "2200", norway("80M"), Ok(8)),
+                ("20270828", "1159", norway("80M"), Err("dupe")),
+                ("20270828", "1200", norway("40M"), Err("pauses")),
+                ("20270829", "1159", norway("40M"), Err("pauses")),
+                ("20270829", "1200", norway("80M"), Ok(8)),
+                ("20270829", "2359", norway("20M"), Ok(5)),
+                (
+                    "20270829",
+                    "2359",
+                    ("SP2ABC", "Poland", "20M", "RTTY", "1984"),
+                    Ok(5)
+                ),
+                (
+                    "20270829",
+                    "2359",
+                    ("SP9ABC", "Poland", "20M", "RTTY", "1984"),
+                    Ok(2)
+                ),
+                (
+                    "20270829",
+                    "2359",
+                    ("K1ABC", "US", "80M", "RTTY", "2001"),
+                    Ok(15)
+                ),
+                (
+                    "20270829",
+                    "2359",
+                    ("DL2ABC", "Germany", "40M", "RTTY", "2001"),
+                    Ok(6)
+                ),
+            ]
+        ),
+        // Years: 80 m three, 20 m one, 40 m one. Prefixes: LA1 on 80 m in
+        // each period and on 20 m, and SP2.
+        (49, 9, 441)
+    );
+    let north = Entry::new(contest, "Norway", "1990").at("0600");
+    assert_eq!(north.scores(&[(norway("20M"), Ok(5))]).1, 1);
+}
+
+#[test]
+fn clubs_and_keys_in_cw() {
+    let entry = Entry::new("HSC High Speed CW Contest", "Germany", "NM");
+    assert_eq!(
+        entry.scores(&[
+            (("DL1ABC", "Germany", "80M", "CW", "1688"), Ok(5)),
+            (("DL2ABC", "Germany", "80M", "CW", "NM"), Ok(2)),
+            (("F5ABC", "France", "80M", "CW", "NM"), Ok(2)),
+            (("F5ABC", "France", "40M", "CW", "NM"), Ok(2)),
+        ]),
+        (11, 3, 33)
+    );
+    let entry = Entry::new("UFT Meet (Rencontres UFT)", "France", "300").at("0600");
+    assert_eq!(
+        entry.scores(&[
+            (("F8UFT", "France", "80M", "CW", "001"), Ok(20)),
+            (("F8UFT", "France", "40M", "CW", "001"), Ok(20)),
+            (("F5ABC", "France", "40M", "CW", "12"), Ok(5)),
+            (("K1ABC", "US", "20M", "CW", "15"), Ok(10)),
+            (("DL1ABC", "Germany", "40M", "CW", "NM"), Ok(1)),
+            (("K1ABD", "US", "20M", "CW", "NM"), Ok(2)),
+        ]),
+        (58, 4, 232)
+    );
+    let entry = Entry::new("Latvian Mechanical Key Activity", "Latvia", "62 S");
+    assert_eq!(
+        entry
+            .scores(&[
+                (("YL2ABC", "Latvia", "80M", "CW", "64 S"), Ok(64)),
+                (("YL3ABC", "Latvia", "80M", "CW", "60 B"), Ok(60)),
+                (("YL3ABC", "Latvia", "80M", "CW", "60 B"), Err("dupe")),
+                (("YL4ABC", "Latvia", "80M", "CW", "60 X"), Err("bug")),
+            ])
+            // The one with a wrong key is logged as typed.
+            .0,
+        184
+    );
+}
+
+#[test]
+fn tesla_pays_by_steps_of_distance() {
+    let entry = Entry::new("Tesla Memorial HF CW Contest", "Germany", "001 JO31");
+    assert_eq!(
+        entry.scores(&[
+            (("DL1ABC", "Germany", "80M", "CW", "014 JO62"), Ok(10)),
+            (("DL1ABC", "Germany", "40M", "CW", "015 JO62"), Ok(10)),
+            (("YO3ABC", "Romania", "40M", "CW", "015 KN34"), Ok(16)),
+            (("K1ABC", "US", "40M", "CW", "015 FN31"), Ok(32)),
+            (("VK3ABC", "Australia", "40M", "CW", "015 QF22"), Ok(45)),
+        ]),
+        (113, 0, 113)
+    );
+}
+
+#[test]
+fn weekly_rtty_practice() {
+    let entry = Entry::new("Weekly RTTY Test (WRT)", "US", "PAT CT");
+    assert_eq!(
+        entry.scores(&[
+            (("K1ABC", "US", "80M", "RTTY", "SAM MA"), Ok(1)),
+            (("K1ABC", "US", "40M", "RTTY", "SAM MA"), Ok(1)),
+            (("K1ABC", "US", "40M", "RTTY", "SAM MA"), Err("dupe")),
+            (("DL1ABC", "Germany", "20M", "RTTY", "UWE DL"), Ok(1)),
+        ]),
+        (3, 2, 6)
+    );
+    let entry = Entry::new("NCCC Sprint (NS), RTTY", "US", "1 PAT CT");
+    assert_eq!(
+        entry.scores(&[
+            (("K1ABC", "US", "80M", "RTTY", "1 SAM MA"), Ok(1)),
+            (("K1ABC", "US", "80M", "RTTY", "1 SAM MA"), Err("dupe")),
+            (("K2ABC", "US", "80M", "RTTY", "4 KIM NY"), Ok(1)),
+            (("K1ABC", "US", "80M", "RTTY", "2 SAM MA"), Ok(1)),
+            (("P40ABC", "Aruba", "80M", "RTTY", "9 LEE P4"), Ok(1)),
+        ]),
+        (4, 3, 12)
+    );
+}
+
+#[test]
+fn german_districts_count_their_own_doks() {
+    let entry = Entry::new("DARC RTTY Short Contest", "Germany", "L04");
+    assert_eq!(
+        entry.scores(&[
+            (("DL1ABC", "Germany", "80M", "RTTY", "B12"), Ok(1)),
+            (("DL2ABC", "Germany", "80M", "RTTY", "NM"), Ok(1)),
+            (("F5ABC", "France", "40M", "RTTY", "017"), Ok(1)),
+        ]),
+        (3, 4, 12)
+    );
+    let name = "HSW Contest of Lower Saxony, Saxony and Saxony-Anhalt, 80 and 10 m CW";
+    let entry = Entry::new(name, "Germany", "001 W22");
+    let at = |time, contact, points| ("20270828", time, contact, points);
+    let dl = |call, band, dok| (call, "Germany", band, "CW", dok);
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                at("0700", dl("DL1ABC", "80M", "004 H08"), Ok(1)),
+                at("0759", dl("DL2ABC", "80M", "004 L04"), Ok(1)),
+                at("0759", dl("DL2ABC", "10M", "004 L04"), Err("own hour")),
+                at("0830", dl("DL3ABC", "10M", "004 SAX"), Err("own hour")),
+                at("0900", dl("DL3ABC", "10M", "004 SAX"), Ok(1)),
+                at("0901", ("F5ABC", "France", "10M", "CW", "004"), Ok(1)),
+            ]
+        ),
+        (4, 2, 8)
+    );
+    let entry = Entry::new("Thüringen Contest, 2 m CW and SSB", "Germany", "X01");
+    assert_eq!(
+        entry.scores(&[(("DL1ABC", "Germany", "2M", "SSB", "B12"), Ok(1))]),
+        (1, 1, 1)
+    );
+    assert_eq!(
+        entry.scores(&[
+            (("DL1ABC", "Germany", "2M", "SSB", "X12"), Ok(1)),
+            (("DL2ABC", "Germany", "2M", "SSB", "Z83"), Ok(1)),
+            (("DL2ABC", "Germany", "2M", "CW", "Z83"), Err("dupe")),
+        ]),
+        (2, 2, 4)
+    );
+    let entry = Entry::new("Thüringen Contest, 2 m FT4", "Germany", "X01");
+    assert_eq!(
+        entry.scores(&[
+            (("DL1ABC", "Germany", "2M", "FT4", "X12"), Ok(1)),
+            (("DL2ABC", "Germany", "2M", "FT4", "X00"), Ok(1)),
+        ]),
+        (2, 1, 2)
+    );
+}
+
+#[test]
+fn hesse_counts_its_doks_and_every_special_one() {
+    let entry = Entry::new("Hessen Contest, 80 and 40 m", "Germany", "F34");
+    assert_eq!(
+        entry.scores(&[
+            (("DL1ABC", "Germany", "80M", "CW", "F12"), Ok(1)),
+            (("DL1ABC", "Germany", "80M", "SSB", "F12"), Ok(1)),
+            (("DL2ABC", "Germany", "80M", "SSB", "B12"), Ok(1)),
+            (("DL3ABC", "Germany", "80M", "SSB", "DVF"), Ok(1)),
+            (("DL4ABC", "Germany", "40M", "SSB", "Z25"), Ok(1)),
+            (("DL5ABC", "Germany", "40M", "SSB", "NM"), Ok(1)),
+            (("F5ABC", "France", "40M", "SSB", "NM"), Ok(1)),
+        ]),
+        (7, 3, 21)
+    );
+    let entry = Entry::new("Hessen Contest, 144 MHz", "Germany", "F34 JO40OW");
+    let score = entry.scores(&[(("DL1ABC", "Germany", "2M", "SSB", "DVF JO40AA"), Ok(131))]);
+    assert_eq!(score.1, 1, "the locator is no DOK");
+}
+
+#[test]
+fn berlin_and_the_north_east_count_from_inside_and_outside() {
+    let name = "Brandenburg-Berlin Contest, 80 and 40 m";
+    let contacts = [
+        (("DL1ABC", "Germany", "80M", "CW", "D12"), Ok(3)),
+        (("DL2ABC", "Germany", "80M", "CW", "L04"), Ok(1)),
+        (("DL3ABC", "Germany", "80M", "CW", "NM"), Ok(1)),
+        (("F5ABC", "France", "80M", "CW", "007"), Ok(1)),
+        (("F5ABC", "France", "80M", "SSB", "007"), Err("own band")),
+    ];
+    let inside = Entry::new(name, "Germany", "Y11").at("0730");
+    assert_eq!(inside.scores(&contacts), (6, 2, 12));
+    let outside = Entry::new(name, "Germany", "L04").at("0730");
+    assert_eq!(outside.scores(&contacts), (6, 1, 6));
+
+    let name = "Mecklenburg-Vorpommern Contest, 80 and 160 m";
+    let contacts = [
+        (("DL1ABC", "Germany", "80M", "CW", "001 V12"), Ok(3)),
+        (("DL1ABC", "Germany", "80M", "SSB", "002 V12"), Ok(3)),
+        (("DL2ABC", "Germany", "80M", "CW", "001 L04"), Ok(1)),
+        (("DL3ABC", "Germany", "80M", "CW", "001 NM"), Ok(1)),
+        (("F5ABC", "France", "80M", "CW", "007"), Ok(1)),
+    ];
+    let inside = Entry::new(name, "Germany", "001 V22").at("1400");
+    assert_eq!(inside.scores(&contacts), (9, 3, 27));
+    let outside = Entry::new(name, "France", "001").at("1400");
+    assert_eq!(outside.scores(&contacts), (9, 1, 9));
+    let name = "Mecklenburg-Vorpommern Contest, 70 cm and 2 m";
+    let entry = Entry::new(name, "Germany", "V22 JO54WC").at("1800");
+    assert_eq!(
+        entry.scores(&[
+            (("DL1ABC", "Germany", "2M", "FM", "V06 JO54WC"), Ok(3)),
+            (("DL1ABC", "Germany", "2M", "SSB", "V06 JO54WC"), Ok(3)),
+            (("DL3ABC", "Germany", "2M", "SSB", "NM JO63SB"), Ok(1)),
+            (
+                ("DL3ABC", "Germany", "70CM", "SSB", "NM JO63SB"),
+                Err("own hour")
+            ),
+        ]),
+        (7, 1, 7)
+    );
+    let entry = Entry::new("Ruhrgebiet VHF/UHF Activity", "Germany", "L04");
+    assert_eq!(
+        entry.scores(&[
+            (("DL1ABC", "Germany", "2M", "FM", "L11"), Ok(1)),
+            (("DL1ABC", "Germany", "2M", "SSB", "L11"), Ok(2)),
+            (("DL1ABC", "Germany", "70CM", "CW", "L11"), Ok(4)),
+            (("DL2ABC", "Germany", "70CM", "CW", "DRG"), Ok(4)),
+            (("DL3ABC", "Germany", "70CM", "CW", "B12"), Ok(4)),
+        ]),
+        (15, 2, 30)
+    );
+}
+
+#[test]
+fn police_radio_club_adds_the_bands_up() {
+    let entry = Entry::new("IPA Radio Club Contest, CW", "Germany", "001 IPA");
+    assert_eq!(
+        entry.scores(&[
+            (("DL1ABC", "Germany", "80M", "CW", "014 IPA"), Ok(5)),
+            (("F5ABC", "France", "80M", "CW", "014 IPA"), Ok(5)),
+            (("F5ABD", "France", "80M", "CW", "014"), Ok(1)),
+            (("K1ABC", "US", "20M", "CW", "014 IPA CT"), Ok(5)),
+            (("DL2ABC", "Germany", "40M", "CW", "014"), Ok(1)),
+        ]),
+        // 80 m has 11 points and two countries, 20 m 5 points with a country
+        // and a state, and 40 m no multiplier.
+        (17, 4, 11 * 2 + 5 * 2)
+    );
 }

@@ -269,6 +269,8 @@ pub struct Facts<'a> {
     pub my_call: &'a str,
     /// A station may send no exchange at all, so an empty one is not missing.
     pub may_be_silent: bool,
+    /// The same for the entrant, such as one that sends only a number.
+    pub i_am_silent: bool,
     /// The minute of the UTC day.
     pub minute: u32,
     /// The month in UTC, January being 1.
@@ -377,7 +379,9 @@ impl Condition {
             answers.push(Some(sent.is_some() && sent == word(facts.received)));
         }
         if !self.sent.is_empty() {
-            answers.push(text(facts.sent, &self.sent));
+            let nothing = facts.i_am_silent && facts.sent.trim().is_empty();
+            let found = text(facts.sent, &self.sent);
+            answers.push(found.or(nothing.then_some(false)));
         }
         if !self.received.is_empty() {
             let nothing = facts.may_be_silent && facts.received.trim().is_empty();
@@ -634,6 +638,7 @@ mod tests {
             call: "K1ABC/M",
             my_call: "N0CALL",
             may_be_silent: false,
+            i_am_silent: false,
             minute: 720,
             month: 2,
             grids: (None, None),
