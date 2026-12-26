@@ -1,6 +1,7 @@
 // The page's requests, and where they go: the desktop shell, or a made-up
 // station when the page is opened in a browser.
 
+import type { RecordingEntry } from "@fathom/ui/recordings"
 import type { BandMarker } from "@fathom/waterfall"
 import type { Known } from "./cards.ts"
 import type { LogLines, RadioChoices, StationIdentity, UpdateView } from "@fathom/ui"
@@ -242,6 +243,8 @@ export type RadioView = {
   events: StationEvent[]
   /** The stations that the logger lists. None in an unassisted entry. */
   markers: BandMarker[]
+  /** The station picked last in another Fathom app. */
+  picked: { call: string; app: string; at_ms: number } | null
 }
 
 export type StationEvent = { at_ms: number; kind: string; peer: string | null; name: string }
@@ -280,7 +283,13 @@ export interface Backend {
   /** The window was closed and the app goes on, or it is back. */
   onHidden(show: (hidden: boolean) => void): Promise<() => void>
   /** Write what is received to a WAV file from now on, at most this long. Null ends it. */
-  record(path: string | null, longestS: number): Promise<void>
+  record(path: string | null, longestS: number, dialHz?: number | null, mode?: string): Promise<void>
+  /** What the Fathom apps recorded on this computer. */
+  recordings(): Promise<RecordingEntry[]>
+  /** Take one off that list. The file stays. */
+  forgetRecording(id: string): Promise<void>
+  /** Say to the other apps which station the operator picked. */
+  stationPicked(call: string, freqHz: number | null, mode: string): Promise<void>
   /** Write text to a file named by `pickSave`. */
   saveText(path: string, text: string): Promise<void>
   /** The app's log for diagnosis. */
@@ -370,7 +379,10 @@ export async function connect(): Promise<Backend> {
     stopListening: () => invoke("stop_listening"),
     keepListening: (on) => invoke("keep_listening", { on }),
     onHidden: (show) => listen<boolean>("hidden", (e) => show(e.payload)),
-    record: (path, longestS) => invoke("record", { path, longestS }),
+    record: (path, longestS, dialHz = null, mode = "") => invoke("record", { path, longestS, freqHz: dialHz, mode }),
+    recordings: () => invoke("recordings"),
+    forgetRecording: (id) => invoke("forget_recording", { id }),
+    stationPicked: (call, freqHz, mode) => invoke("station_picked", { call, freqHz, mode }),
     saveText: (path, text) => invoke("save_text", { path, text }),
     log: () => invoke("log_look"),
     logNote: (text) => invoke("log_note", { text }),

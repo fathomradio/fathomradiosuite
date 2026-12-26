@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react"
-import { Button, canPicture, cn, UpdatePanel, useWindowPicture, useZoom, ZoomControl, type Zoom } from "@fathom/ui"
-import { applyTheme, THEME_GROUPS, themeLabel } from "@fathom/theme"
+import { Button, canPicture, cn, RecordingList, StationOffer, UpdatePanel, useWindowPicture, useZoom, ZoomControl, type Zoom } from "@fathom/ui"
+import { applyTheme, isThemeName, THEME_GROUPS, themeLabel } from "@fathom/theme"
 import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes, type BandMarker } from "@fathom/waterfall"
 import { redact } from "@fathom/ui/support"
 
@@ -11,6 +11,7 @@ import { clockOff, EMPTY, hear, frameAbout, howText, isCq, khz, rawHex, rowLine,
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
+import { adifMode, appName, names } from "./contact.ts"
 import { topsOf, isBpsk, widthOf, DEPTHS, DETAILS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { HelpPanel } from "./HelpPanel.tsx"
@@ -78,7 +79,7 @@ export function App({ backend }: { backend: Backend }) {
   const [hidden, setHidden] = useState(false)
   const [files, setFiles] = useState<Transfers>({ call: null, entries: [], problem: null })
   const [mail, setMail] = useState<Mail>({ call: null, inbox: [], outbox: [], problem: null })
-  const [open, setOpen] = useState<"frequency" | "files" | "mail" | "stations" | "settings" | "help" | null>(null)
+  const [open, setOpen] = useState<"frequency" | "files" | "mail" | "stations" | "settings" | "help" | "recordings" | null>(null)
   const [stations, setStations] = useState<Stations>(() => (backend.preview ? NONE : readStations(Date.now())))
   // Written a moment after the last packet, not with each one.
   useEffect(() => {
@@ -363,12 +364,18 @@ export function App({ backend }: { backend: Backend }) {
   useEffect(() => {
     if (ready) backend.useSecondDial(settings.secondDial).catch((e) => setProblem(String(e)))
   }, [backend, ready, settings.secondDial])
+  // Picked in another app: marked here, and nothing is written or sent.
+  const elsewhere = settings.followPicks ? radio?.picked ?? null : null
+  const sayPicked = (call: string, hz: number | null) => void backend.stationPicked(call, hz, adifMode(settings.mode) ?? "").catch(() => {})
   const side = sideOf(radio?.mode ?? "")
   // A recording and the test signals were not received where the dial is.
   const air = dial.current !== null && side !== null && file === null && settings.source !== "test" ? { dialHz: dial.current, side } : null
   // The logger's stations, over the radio's own band only.
   const marked = settings.markers && radio?.markers.length && file === null && settings.source !== "test"
-    ? { markers: radio.markers, now, onLog: (m: BandMarker) => void backend.draft({ call: m.call, hz: m.freq_hz, mode: m.mode ?? "", utcMs: Date.now(), note: m.note ?? "" }).catch((e) => setProblem(String(e))) }
+    ? { markers: radio.markers, now, onLog: (m: BandMarker) => {
+        sayPicked(m.call, m.freq_hz)
+        backend.draft({ call: m.call, hz: m.freq_hz, mode: m.mode ?? "", utcMs: Date.now(), note: m.note ?? "" }).catch((e) => setProblem(String(e)))
+      } }
     : null
   // A pass that another app follows. A transmission or a recording that is played ends first.
   const pass = radio?.wanted ?? null
@@ -444,6 +451,7 @@ export function App({ backend }: { backend: Backend }) {
       setDraft(reply)
       setProblem(null)
       if (row) change({ turn: otherTurn(row.mode, row.atMs) })
+      if (row && file === null && settings.source !== "test") sayPicked(reply.to, row.radioHz ?? null)
     } catch (e) {
       setProblem(String(e))
     }
@@ -494,7 +502,7 @@ export function App({ backend }: { backend: Backend }) {
       if (recording !== null) return await backend.record(null, 0)
       const path = await backend.pickSave(recordingName(Date.now(), settings.recordSmall))
       // Exactly the name chosen: the dialog asked before writing over a file.
-      if (path) await backend.record(path, 60 * settings.recordMin)
+      if (path) await backend.record(path, 60 * settings.recordMin, radio?.connected && !radio.stale && radio.hz ? radio.hz : null, modeName(settings.mode) ?? "")
     } catch (e) {
       setProblem(String(e))
     }
@@ -599,6 +607,7 @@ export function App({ backend }: { backend: Backend }) {
             {recording === null ? "Record…" : `Stop recording ${clockText(recording.seconds)}`}
           </Button>
         )}
+        <Button size="sm" variant="ghost" title="What the Fathom apps recorded on this computer" onClick={() => setOpen("recordings")}>Recordings</Button>
         <Button size="sm" variant="ghost" title={file === null ? "Read a WAV or Opus file in place of the live audio" : "Go back to the live audio"} onClick={play}>{file === null ? "Play…" : "Stop playing"}</Button>
         <span role="status" className="min-w-0 truncate text-xs text-muted">
           {live && played ? `Playing ${live.source}, ${clockText(played.seconds)} of ${clockText(played.of)}` : live ? `${live.source}, ${live.rateHz} Hz` : away ? "Waiting for the input to come back" : settings.running ? "Not receiving" : "Receive is off"}
@@ -692,11 +701,12 @@ export function App({ backend }: { backend: Backend }) {
           />
         )}
         {letters && <HellPanel lines={strips} running={live !== null} onClear={() => setStrips([])} onSave={savePicture} />}
-        {!pictures && !time && !fax && !speech && !letters && <DecodeColumn decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
+        {!pictures && !time && !fax && !speech && !letters && <DecodeColumn elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
       </main>
       <Composer
         backend={sender} pictures={pictures} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
         periods={periods ? { contest: settings.contest, onContest: (contest) => change({ contest }), turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
+        elsewhere={elsewhere}
         log={{ rows: decodes.rows, mode: settings.mode, dialHz: file === null && radio?.connected && !radio.stale && radio.hz ? radio.hz : null, contest: radio?.contest ?? null }}
         taking={taking} onTake={take} progress={progress} now={now} onProblem={setProblem}
       />
@@ -706,6 +716,15 @@ export function App({ backend }: { backend: Backend }) {
             setPlan(next)
             savePlan(next)
           }} />
+        </Layer>
+      )}
+      {open === "recordings" && (
+        <Layer title="Recordings" onClose={() => setOpen(null)}>
+          <RecordingList read={backend.recordings} forget={backend.forgetRecording} open={{ name: "Play", can: (r) => r.kind !== "iq" && /\.(wav|opus)$/i.test(r.file), go: (r) => {
+            setNote(null)
+            setFile(r.file)
+            setOpen(null)
+          } }} />
         </Layer>
       )}
       {open === "files" && (
@@ -750,7 +769,7 @@ export function App({ backend }: { backend: Backend }) {
   )
 }
 
-function DecodeColumn({ decodes, shared, live, mode, clockMs, onClock, passband, pinned, onPin, onOld, periods, one, hover, onHover, onPick, onClear, onAnswer, onSave }: {
+function DecodeColumn({ elsewhere, decodes, shared, live, mode, clockMs, onClock, passband, pinned, onPin, onOld, periods, one, hover, onHover, onPick, onClear, onAnswer, onSave }: {
   /** Write text to a file, or null when it is not kept. */
   onSave: ((text: string, title?: string) => void) | null
   decodes: Decodes
@@ -774,6 +793,8 @@ function DecodeColumn({ decodes, shared, live, mode, clockMs, onClock, passband,
   hover: number | null
   onHover: (id: number | null) => void
   onPick: (signal: Signal) => void
+  /** The station that is picked in another app. */
+  elsewhere: RadioView["picked"]
   onClear: () => void
   onAnswer: (row: Row) => void
 }) {
@@ -840,7 +861,7 @@ function DecodeColumn({ decodes, shared, live, mode, clockMs, onClock, passband,
       >
         {!decodes.rows.length && <li className="font-sans text-muted">Decoded text appears here.</li>}
         {shown.map((row, n) => (
-          <DecodeRow key={row.key} row={row} first={row.atMs !== shown[n - 1]?.atMs} old={newest !== null && row.atMs < newest - PERIOD[mode]!.ms} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} pinned={pinned !== null} onPin={onPin} onAnswer={onAnswer} onSave={onSave} />
+          <DecodeRow key={row.key} row={row} first={row.atMs !== shown[n - 1]?.atMs} old={newest !== null && row.atMs < newest - PERIOD[mode]!.ms} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} elsewhere={elsewhere && names(row.text, elsewhere.call) ? `Picked in ${appName(elsewhere.app)}` : undefined} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} pinned={pinned !== null} onPin={onPin} onAnswer={onAnswer} onSave={onSave} />
         ))}
       </ol>
     </section>
@@ -873,7 +894,7 @@ function PeriodBar({ mode, clockMs, onClock }: { mode: string; clockMs: number; 
 /** One message of a period, and the headings above them. */
 const PERIOD_ROW = "grid grid-cols-[8ch_3ch_5ch_4ch_1fr_auto] gap-x-2 border-l-2 border-transparent pl-1 font-mono text-xs leading-5"
 
-function DecodeRow({ onSave, row, first, old, signal, marked, pinned, onHover, onPick, onPin, onAnswer }: { onSave: ((text: string, title?: string) => void) | null; pinned: boolean; onPin: (id: number) => void; row: Row; /** The first of its period. */ first: boolean; /** From before the last two periods. */ old: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void; onAnswer: (row: Row) => void }) {
+function DecodeRow({ elsewhere, onSave, row, first, old, signal, marked, pinned, onHover, onPick, onPin, onAnswer }: { /** Another app picked its station, in words. */ elsewhere?: string; onSave: ((text: string, title?: string) => void) | null; pinned: boolean; onPin: (id: number) => void; row: Row; /** The first of its period. */ first: boolean; /** From before the last two periods. */ old: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void; onAnswer: (row: Row) => void }) {
   if (row.kind === "note") return <li className="py-1 font-sans text-xs text-amber">{utcTime(row.atMs)} {row.text}</li>
   const cq = isCq(row.text) && row.kind !== "sent" && row.title === undefined
   if (isPeriods(row.mode)) {
@@ -881,7 +902,7 @@ function DecodeRow({ onSave, row, first, old, signal, marked, pinned, onHover, o
     const how = row.how && howText(row.how)
     return (
       <li
-        className={cn(PERIOD_ROW, first && "border-t border-t-line", marked && "border-l-foam bg-wash", out && "border-l-amber", old && "text-muted")}
+        className={cn(PERIOD_ROW, first && "border-t border-t-line", marked && "border-l-foam bg-wash", elsewhere && "bg-wash font-semibold", out && "border-l-amber", old && "text-muted")}
         onPointerEnter={() => signal && onHover(signal.id)}
         onPointerLeave={() => onHover(null)}
       >
@@ -890,7 +911,7 @@ function DecodeRow({ onSave, row, first, old, signal, marked, pinned, onHover, o
         <span className="text-right text-muted" title={out ? undefined : "Seconds later than usual"}>{out ? "" : signed(row.dtS!, 1)}</span>
         <span className="text-right text-muted" title="Lowest tone in Hz">{Math.round(row.hz!)}</span>
         {out ? <span className="break-words">{row.text}</span> : (
-          <button type="button" title="Write the answer" className={cn("text-left break-words hover:underline", cq && "font-medium text-amber")} onClick={() => onAnswer(row)}>{row.text}</button>
+          <button type="button" title={elsewhere ? `Write the answer. ${elsewhere}` : "Write the answer"} className={cn("text-left break-words hover:underline", cq && "font-medium text-amber")} onClick={() => onAnswer(row)}>{row.text}</button>
         )}
         {how && <span className="text-muted" title={how.words} aria-label={how.words}>{how.marks}</span>}
       </li>
@@ -898,7 +919,7 @@ function DecodeRow({ onSave, row, first, old, signal, marked, pinned, onHover, o
   }
   return (
     <li
-      className={cn("border-l-2 border-transparent py-1 pl-2", marked && "border-foam bg-wash", row.kind === "repeat" && "opacity-60", row.kind === "sent" && "border-amber")}
+      className={cn("border-l-2 border-transparent py-1 pl-2", marked && "border-foam bg-wash", elsewhere && "bg-wash font-semibold", row.kind === "repeat" && "opacity-60", row.kind === "sent" && "border-amber")}
       onPointerEnter={() => signal && onHover(signal.id)}
       onPointerLeave={() => onHover(null)}
     >
@@ -907,6 +928,7 @@ function DecodeRow({ onSave, row, first, old, signal, marked, pinned, onHover, o
         {row.radioHz !== undefined && <span title="Where the radio was tuned, with the place of the signal">{khz(row.radioHz)}</span>}
         {row.hz !== null && <span>{Math.round(row.hz)} Hz</span>}
         {row.snrDb !== null && <span>{Math.round(row.snrDb)} dB</span>}
+        {elsewhere && <span className="font-sans">{elsewhere}</span>}
         <span>{row.title ?? (row.kind === "repeat" ? "repeat" : row.kind === "sent" ? `${row.mode}, sent` : row.mode)}</span>
         {row.title && !row.open && <button type="button" className="ml-auto shrink-0 font-sans hover:text-ink" onClick={() => navigator.clipboard.writeText(rowLine(row)).catch(() => {})}>Copy</button>}
         {onSave && row.title && !row.open && <button type="button" className="shrink-0 font-sans hover:text-ink" onClick={() => onSave(rowLine(row), row.title)}>Save…</button>}
@@ -1114,6 +1136,11 @@ function SettingsPanel({ backend, settings, onSettings, zoom }: { backend: Backe
           ))}
         </select>
       </label>
+      <StationOffer ask={backend.stationIdentity} own={{ theme: isThemeName(settings.theme) ? settings.theme : "system", units: settings.units }} onUse={(take) => onSettings({ ...(take.theme && { theme: take.theme }), ...(take.units && { units: take.units }) })} />
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={settings.followPicks} disabled={!settings.radio} onChange={(e) => onSettings({ followPicks: e.target.checked })} />Mark the station that I pick in another Fathom app
+      </label>
+      <p className="text-xs text-muted">{settings.radio ? "Its messages stand out, and its call goes into an empty contact. Nothing is sent." : "Turn on the station's radio under Frequency first."}</p>
       {zoom && <div className={row}>Size of the contents<ZoomControl zoom={zoom} /></div>}
       <p className="text-xs text-muted">A radio is keyed only when you press Send, here, under Mail or under Files.</p>
     </>

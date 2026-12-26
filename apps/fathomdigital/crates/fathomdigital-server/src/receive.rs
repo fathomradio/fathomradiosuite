@@ -1552,10 +1552,45 @@ fn psk_at(id: u32, config: &PskConfig, snr_db: Option<f32>) -> Heard {
     }
 }
 
+/// How a recording is put on the list that the apps share.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listing {
+    /// The folder of the list.
+    pub library: PathBuf,
+    /// The dial when it began.
+    pub freq_hz: Option<u64>,
+    /// The mode that was read then. Empty for a search.
+    pub mode: String,
+}
+
+impl Listing {
+    /// Put every file of a finished recording on the list. One that cannot be
+    /// listed is still made.
+    fn add(&self, files: Vec<(PathBuf, i64, f64)>) {
+        for (file, start_ms, seconds) in files.into_iter().filter(|f| f.2 > 0.0) {
+            let entry = fathom_recordings::Recording {
+                from: "FathomDigital".into(),
+                start_ms,
+                seconds,
+                freq_hz: self.freq_hz,
+                mode: self.mode.clone(),
+                ..fathom_recordings::Recording::new(&file, fathom_recordings::Kind::Audio)
+            };
+            if let Err(e) = fathom_recordings::add(&self.library, &entry) {
+                eprintln!("the shared list of recordings: {e}");
+            }
+        }
+    }
+}
+
 /// What the operator wants recorded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Tape {
-    Start { path: PathBuf, longest: Duration },
+    Start {
+        path: PathBuf,
+        longest: Duration,
+        list: Option<Listing>,
+    },
     Stop,
 }
 
@@ -1682,9 +1717,13 @@ impl Receiver {
 impl Receiver {
     /// Write what is received from now on to a WAV file at `path`, for at most
     /// `longest`. A recording that runs is ended first.
-    pub fn record(&self, path: PathBuf, longest: Duration) {
+    pub fn record(&self, path: PathBuf, longest: Duration, list: Option<Listing>) {
         let longest = longest.min(LONGEST_RECORDING);
-        self.tape(Tape::Start { path, longest });
+        self.tape(Tape::Start {
+            path,
+            longest,
+            list,
+        });
     }
 
     /// Make what the decoders hear louder or quieter, by at most
@@ -1743,6 +1782,7 @@ struct Taping {
     told: u64,
     room_s: Option<f64>,
     looked: Instant,
+    list: Option<Listing>,
 }
 
 /// How often to ask how much room the disk has.
@@ -1818,7 +1858,12 @@ impl Run {
             self.end_recording(None, sink);
         }
         let mut full = false;
-        if let Some(Tape::Start { path, longest }) = tape {
+        if let Some(Tape::Start {
+            path,
+            longest,
+            list,
+        }) = tape
+        {
             let length_ms = samples.len() as i64 * 1_000 / i64::from(rate.hz());
             let started = if pages {
                 Err("pages are not recorded".into())
@@ -1834,6 +1879,7 @@ impl Run {
                         told: u64::MAX,
                         room_s: None,
                         looked: Instant::now(),
+                        list,
                     };
                     full = taping.look();
                     self.recorder = Some(taping);
@@ -1873,9 +1919,13 @@ impl Run {
     }
 
     fn end_recording(&mut self, why: Option<String>, sink: Sink<'_>) {
-        if let Some(Taping { to, .. }) = self.recorder.take() {
+        if let Some(Taping { to, list, .. }) = self.recorder.take() {
+            let files = to.files();
             let path = to.path().display().to_string();
             let why = to.finish().err().map(|e| e.to_string()).or(why);
+            if let Some(list) = list {
+                list.add(files);
+            }
             sink(Heard::Recorded { path, why });
         }
     }
@@ -2700,7 +2750,12 @@ mod tests {
             Some(Heard::Recorded { why, .. }) => why.clone(),
             _ => unreachable!(),
         };
-        receiver.record(dir.join("a.wav"), hour);
+        let listed = Listing {
+            library: dir.join("library"),
+            freq_hz: Some(14_070_000),
+            mode: "BPSK31".into(),
+        };
+        receiver.record(dir.join("a.wav"), hour, Some(listed));
         until(
             &news,
             |h| matches!(h, Heard::Recording { seconds, .. } if *seconds >= 1.0),
@@ -2710,25 +2765,30 @@ mod tests {
         let file = Recording::open(&dir.join("a.wav")).unwrap();
         assert!((1.0..3.0).contains(&file.seconds()));
         assert!((now_ms() - file.start_ms().unwrap()) < 20_000);
+        let list = fathom_recordings::list(&dir.join("library")).unwrap();
+        let entry = &list[0].recording;
+        assert_eq!((list.len(), &*entry.mode), (1, "BPSK31"));
+        assert_eq!(Some(entry.start_ms), file.start_ms());
+        assert!((entry.seconds - file.seconds()).abs() < 0.01);
 
-        receiver.record(dir.join("b.wav"), Duration::from_millis(500));
+        receiver.record(dir.join("b.wav"), Duration::from_millis(500), None);
         let said = why(&until(&news, ended)).unwrap();
         assert!(said.contains("as long as"), "{said}");
-        receiver.record(dir.join("no").join("c.wav"), hour);
+        receiver.record(dir.join("no").join("c.wav"), hour, None);
         assert!(why(&until(&news, ended)).is_some());
 
         // Paging ends a recording, and none starts.
-        receiver.record(dir.join("d.wav"), hour);
+        receiver.record(dir.join("d.wav"), hour, None);
         until(&news, |h| matches!(h, Heard::Recording { .. }));
         receiver.read(Reading::Pages).unwrap();
         assert!(why(&until(&news, ended)).unwrap().contains("not recorded"));
-        receiver.record(dir.join("e.wav"), hour);
+        receiver.record(dir.join("e.wav"), hour, None);
         assert!(why(&until(&news, ended)).unwrap().contains("not recorded"));
         assert!(!dir.join("e.wav").exists());
 
         // The window closes: the file is ended.
         receiver.read(Reading::FindPsk).unwrap();
-        receiver.record(dir.join("f.wav"), hour);
+        receiver.record(dir.join("f.wav"), hour, None);
         until(&news, |h| matches!(h, Heard::Recording { .. }));
         drop(receiver);
         assert_eq!(why(&until(&news, ended)), None);
@@ -3353,7 +3413,7 @@ mod tests {
             }
         };
         let path = dir.join("one.wav");
-        receiver.record(path.clone(), Duration::from_secs(60));
+        receiver.record(path.clone(), Duration::from_secs(60), None);
         for round in 0..3 {
             next(|h| matches!(h, Heard::Started { .. }));
             for n in 0..5 {

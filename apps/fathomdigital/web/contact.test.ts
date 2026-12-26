@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { adifMode, barred, exchanged } from "./contact.ts"
+import { adifMode, barred, exchanged, names } from "./contact.ts"
 import type { Row } from "./decodes.ts"
 
 const NOW = 1_767_225_600_000
@@ -40,4 +40,9 @@ test("modes go by ADIF's names, and Winter Field Day bars two", () => {
   assert.ok(barred("WFD", "ft8"))
   assert.equal(barred("WFD", "rtty-45"), null)
   assert.equal(barred("ARRL-FIELD-DAY", "ft8"), null)
+})
+
+test("a station is named only by its whole call", () => {
+  assert.ok(names("CQ N0CALL FN31", "N0CALL") && names("<n0call> de", "N0CALL"))
+  assert.ok(!names("CQ N0CALL/P FN31", "N0CALL") && !names("CQ", ""))
 })

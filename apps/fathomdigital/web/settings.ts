@@ -124,6 +124,8 @@ export type Settings = {
   mapMinutes: number
   mapProjection: string
   units: Units
+  /** Mark the station that is picked in another Fathom app. */
+  followPicks: boolean
 }
 
 /** A signal that is followed, and what was set before it. */
@@ -137,7 +139,7 @@ export const DEFAULTS: Settings = {
   pictureFolder: null,
   recordMin: 60, recordSmall: false, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, events: "off", scope: false, scopeName: null, scopeSpanHz: 0, scopeAll: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
-  mapMinutes: 60, mapProjection: "mercator", units: "metric",
+  mapMinutes: 60, mapProjection: "mercator", units: "metric", followPicks: false,
 }
 
 /** The modes the receiver has, by family. */
@@ -321,6 +323,7 @@ export function parseSettings(raw: string | null): Settings {
     mapMinutes: among("mapMinutes", AGES_MIN),
     mapProjection: text("mapProjection", DEFAULTS.mapProjection),
     units: v.units === "imperial" ? "imperial" : "metric",
+    followPicks: v.followPicks === true,
   }
 }
 

@@ -98,7 +98,7 @@ export function preview(): Backend {
   let at = 0
   let onSecond = false
   let [power, gain] = [35, 60]
-  let radio: RadioView = { connected: true, hz: 14_020_000, mode: "CW", stale: false, why: null, wanted: null, contest: null, second: { vfo: "VFOB", hz: 144_390_000, mode: "FM", problem: null }, events: [
+  let radio: RadioView = { connected: true, hz: 14_020_000, mode: "CW", stale: false, why: null, wanted: null, picked: null, contest: null, second: { vfo: "VFOB", hz: 144_390_000, mode: "FM", problem: null }, events: [
     { at_ms: Date.now() - 20_000, kind: "activity_failed", peer: "fathom_logger", name: "2 contacts were refused" },
     { at_ms: Date.now() - 65_000, kind: "app_joined", peer: "fathom_logger", name: "" },
   ], markers: [
@@ -198,6 +198,12 @@ export function preview(): Backend {
     async draft() {},
     async showFile() { throw new Error("The preview saves nothing") },
     keepPicture: async (folder, name) => `${folder}/${name}`,
+    recordings: async () => [
+      { id: "1", bytes: 13_230_044, file: "/home/op/Recordings/RS-44.wav", kind: "audio", from: "FathomSatellite", start_ms: Date.parse("2026-11-28T10:05:00Z"), seconds: 754, freq_hz: 435_640_000, mode: "USB", note: "RS-44" },
+      { id: "2", bytes: 3_600_000, file: "/media/disk/20m.sigmf-data", kind: "iq", from: "FathomSDR", start_ms: Date.parse("2026-11-27T14:00:00Z"), seconds: 3600, freq_hz: 14_050_000 },
+    ],
+    async forgetRecording() {},
+    async stationPicked() {},
     async record(path) {
       if (!path) {
         hear({ type: "recorded", path: taping?.path ?? "", why: null })

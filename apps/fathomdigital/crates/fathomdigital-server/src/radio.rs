@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use fathom_client::{Identity, Session, StationAt, StationLink, SuiteEvent, SuitePeer};
 use fathom_ipc::{
-    ApiVersion, BandMarker, BandMarkers, DecoderWanted, EventKind, SecondDial, StationEvent,
+    ApiVersion, BandMarker, BandMarkers, DecoderWanted, EventKind, SecondDial, Selection,
+    StationEvent,
 };
 use serde::Serialize;
 
@@ -53,6 +54,18 @@ pub struct RadioView {
     /// The stations that the logger lists, to mark on the waterfall. None in
     /// an unassisted entry.
     pub markers: Vec<BandMarker>,
+    /// The station picked last in another app of the suite.
+    pub picked: Option<Picked>,
+}
+
+/// A station that the operator picked in another app.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Picked {
+    pub call: String,
+    /// The app that says so.
+    pub app: String,
+    /// Tells two picks of one station apart.
+    pub at_ms: i64,
 }
 
 /// The logger's contest. It is no leave to send.
@@ -168,6 +181,12 @@ fn hear_wanted(view: &mut RadioView, said: Option<&DecoderWanted>, heard: &mut I
     }
 }
 
+enum Ask {
+    Tune(Order),
+    /// Say which station was picked here.
+    Say(Selection),
+}
+
 struct Order {
     second: bool,
     hz: u64,
@@ -176,7 +195,7 @@ struct Order {
 
 /// Follows the radio until it is dropped.
 pub struct Radio {
-    orders: Sender<Order>,
+    orders: Sender<Ask>,
 }
 
 impl Radio {
@@ -206,8 +225,22 @@ impl Radio {
             return Err("that is no mode of a radio".into());
         }
         self.orders
-            .send(Order { second, hz, mode })
+            .send(Ask::Tune(Order { second, hz, mode }))
             .map_err(|_| "the radio is no longer followed".into())
+    }
+
+    /// Say to the other apps which station the operator picked. Without a
+    /// station nobody hears it.
+    pub fn say_picked(&self, call: &str, freq_hz: Option<u64>, mode: &str) {
+        let selection = Selection {
+            call: call.trim_matches(['<', '>']).to_ascii_uppercase(),
+            freq_hz,
+            mode: mode.into(),
+            ..Selection::default()
+        };
+        if selection.problem().is_none() {
+            let _ = self.orders.send(Ask::Say(selection));
+        }
     }
 }
 
@@ -223,7 +256,7 @@ fn connect(at: impl Into<StationAt>) -> Result<Session, String> {
     }
 }
 
-fn run(at: &StationAt, inbox: &Receiver<Order>, mut show: impl FnMut(RadioView)) {
+fn run(at: &StationAt, inbox: &Receiver<Ask>, mut show: impl FnMut(RadioView)) {
     let mut session: Option<Session> = None;
     let mut retry_at = Instant::now();
     let mut view = RadioView::default();
@@ -255,13 +288,25 @@ fn run(at: &StationAt, inbox: &Receiver<Order>, mut show: impl FnMut(RadioView))
                 }
             }
         }
-        let order = match inbox.recv_timeout(POLL) {
-            Ok(order) => Some(order),
+        let ask = match inbox.recv_timeout(POLL) {
+            Ok(ask) => Some(ask),
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return,
         };
+        let (order, said) = match ask {
+            Some(Ask::Tune(order)) => (Some(order), None),
+            Some(Ask::Say(selection)) => (None, Some(selection)),
+            None => (None, None),
+        };
         if let Some(live) = &mut session {
             let mut lost = false;
+            if let Some(selection) = said {
+                if live.peer_api().supports(ApiVersion::SELECTIONS) {
+                    lost = live
+                        .send(&SuiteEvent::StationSelected { selection })
+                        .is_err();
+                }
+            }
             loop {
                 match live.recv_timeout(Duration::from_millis(1)) {
                     Ok(Some(SuiteEvent::DecoderWanted { wanted })) => {
@@ -358,6 +403,13 @@ fn hear(view: &mut RadioView, event: &SuiteEvent, asked: &mut Option<Instant>) {
             if state.unassisted {
                 view.markers.clear();
             }
+        }
+        SuiteEvent::StationSelected { selection } if selection.problem().is_none() => {
+            view.picked = Some(Picked {
+                call: selection.call.to_ascii_uppercase(),
+                app: selection.client.clone(),
+                at_ms: crate::receive::now_ms(),
+            });
         }
         SuiteEvent::CatHealth { health } => view.stale = health.stale,
         SuiteEvent::Fault { text } if asked.is_some_and(|at| at.elapsed() < ANSWER) => {
@@ -683,5 +735,38 @@ mod tests {
         assert!(view.why.unwrap().contains("second dial"));
         assert_eq!(fake.state().frequency, 14_074_000);
         assert!(!fake.state().commands.iter().any(|c| c.starts_with("T 1")));
+    }
+
+    #[test]
+    fn a_picked_station_goes_to_the_other_apps_and_comes_from_them() {
+        let config = Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            open_audio: false,
+            ..Config::default()
+        };
+        let station = fathom_stationd::start_with(config, None).unwrap();
+        let (radio, views) = follow(station.addr());
+        let mut logger = connect(station.addr()).unwrap();
+        until(&views, |v| {
+            v.why.as_deref() == Some("the station has no radio open")
+        });
+        radio.say_picked("<N0CALL>", Some(14_075_200), "FT8");
+        let end = Instant::now() + WAIT;
+        let said = loop {
+            assert!(Instant::now() < end);
+            if let Ok(Some(SuiteEvent::StationSelected { selection })) = logger.recv_timeout(POLL) {
+                break selection;
+            }
+        };
+        assert_eq!((&*said.call, said.freq_hz), ("N0CALL", Some(14_075_200)));
+        let selection = Selection {
+            call: "n0call/p".into(),
+            ..Selection::default()
+        };
+        logger
+            .send(&SuiteEvent::StationSelected { selection })
+            .unwrap();
+        let view = until(&views, |v| v.picked.is_some());
+        assert_eq!(view.picked.unwrap().call, "N0CALL/P");
     }
 }

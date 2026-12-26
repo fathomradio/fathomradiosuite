@@ -13,7 +13,9 @@ const CONTACT = [["call", "Call"], ["report", "Report"], ["name", "Name"], ["gri
 const STATION = [["mycall", "My callsign"], ["mygrid", "My grid"], ["myname", "My name"], ["myexchange", "My contest exchange"]] as const
 
 /** The row at the bottom. Text is sent by its Send button, and for other apps of the station while the operator turned that on here. */
-export function Composer({ backend, pictures, whyNot, orderOf, periods, log, taking, onTake, progress, now, onProblem }: {
+export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, periods, log, taking, onTake, progress, now, onProblem }: {
+  /** The station that is picked in another app, to put into an empty contact. */
+  elsewhere: { call: string } | null
   backend: Backend
   /** Pictures have their own panel, so only the saved texts are here. */
   pictures: boolean
@@ -63,6 +65,18 @@ export function Composer({ backend, pictures, whyNot, orderOf, periods, log, tak
   useEffect(() => {
     if (draft) setText(draft.text)
   }, [draft])
+
+  // Not over anything the operator wrote.
+  const filled = useRef("")
+  useEffect(() => {
+    if (!elsewhere) return
+    setContact((old) => {
+      const own = (old.call ?? "").trim().toUpperCase()
+      if ((own && own !== filled.current) || Object.entries(old).some(([field, v]) => field !== "call" && v.trim())) return old
+      filled.current = elsewhere.call
+      return { ...old, call: elsewhere.call }
+    })
+  }, [elsewhere])
 
   const why = whyNot(text)
   const send = () => {

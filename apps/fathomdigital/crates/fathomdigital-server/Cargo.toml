@@ -10,6 +10,7 @@ readme = "../../README.md"
 [dependencies]
 fathom-client = { workspace = true }
 fathom-ipc = { workspace = true }
+fathom-recordings = { workspace = true }
 fathom-stream = { workspace = true }
 fathomdigital-audio = { workspace = true }
 fathomdigital-core = { workspace = true }

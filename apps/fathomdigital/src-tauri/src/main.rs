@@ -24,7 +24,7 @@ use fathomdigital_server::compose::{Order, Sender};
 use fathomdigital_server::mail;
 use fathomdigital_server::radio::Radio;
 use fathomdigital_server::receive::{
-    audio_streams, band_streams, AudioStream, Detail, Heard, Reading, Receiver, Source,
+    audio_streams, band_streams, AudioStream, Detail, Heard, Listing, Reading, Receiver, Source,
 };
 use fathomdigital_server::requests::{self, Hear, Ready, Requests};
 use fathomdigital_server::scope::Scope;
@@ -329,14 +329,49 @@ fn read_as(ears: State<'_, Ears>, reading: Reading) -> Result<(), String> {
 /// Write what is received from now on to a WAV file the operator chose. None
 /// ends the recording.
 #[tauri::command(async)]
-fn record(ears: State<'_, Ears>, path: Option<PathBuf>, longest_s: u64) -> Result<(), String> {
+fn record(
+    ears: State<'_, Ears>,
+    path: Option<PathBuf>,
+    longest_s: u64,
+    freq_hz: Option<u64>,
+    mode: String,
+) -> Result<(), String> {
+    let list = fathom_recordings::library_dir().map(|library| Listing {
+        library,
+        freq_hz,
+        mode,
+    });
     let ears = ears.0.lock().unwrap_or_else(PoisonError::into_inner);
     let receiver = ears.as_ref().ok_or("nothing is being received")?;
     match path {
-        Some(path) => receiver.record(path, Duration::from_secs(longest_s)),
+        Some(path) => receiver.record(path, Duration::from_secs(longest_s), list),
         None => receiver.stop_recording(),
     }
     Ok(())
+}
+
+/// The recordings that the apps of the suite made on this computer.
+#[tauri::command(async)]
+fn recordings() -> Result<Vec<fathom_recordings::Found>, String> {
+    fathom_recordings::list(&recordings_dir()?).map_err(|e| e.to_string())
+}
+
+fn recordings_dir() -> Result<PathBuf, String> {
+    fathom_recordings::library_dir().ok_or_else(|| "this computer has no data folder".into())
+}
+
+/// Take one off the list. Its file stays.
+#[tauri::command(async)]
+fn forget_recording(id: String) -> Result<(), String> {
+    fathom_recordings::forget(&recordings_dir()?, &id).map_err(|e| e.to_string())
+}
+
+/// Say to the other apps which station the operator picked.
+#[tauri::command]
+fn station_picked(dial: State<'_, Dial>, call: String, freq_hz: Option<u64>, mode: String) {
+    if let Some(radio) = &*dial.0.lock().unwrap_or_else(PoisonError::into_inner) {
+        radio.say_picked(&call, freq_hz, &mode);
+    }
 }
 
 /// Write text that is shown to a file the operator named.
@@ -892,6 +927,9 @@ fn main() {
             stop_listening,
             keep_listening,
             record,
+            recordings,
+            forget_recording,
+            station_picked,
             save_text,
             save_picture,
             keep_picture,

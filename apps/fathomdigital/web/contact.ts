@@ -54,6 +54,12 @@ export function exchanged(rows: Row[], own: string, call: string, contest: boole
   }
 }
 
+/** The message names this station. */
+export const names = (text: string, call: string) => call !== "" && text.toUpperCase().split(/[\s<>;]+/).includes(call)
+
+const APPS: Record<string, string> = { fathomlogger: "FathomLogger", fathomcw: "FathomCW", fathomsatellite: "FathomSatellite", fathomsdr: "FathomSDR" }
+export const appName = (id: string) => APPS[id] ?? id
+
 /** ADIF's name for a mode that contacts are made in, or null for one the operator names in the logger. */
 export function adifMode(id: string): string | null {
   if (id === "ft8" || id === "ft4") return id.toUpperCase()

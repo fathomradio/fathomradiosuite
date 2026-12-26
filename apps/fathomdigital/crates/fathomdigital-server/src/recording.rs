@@ -25,7 +25,10 @@ const MOST_SILENCE_S: u64 = 600;
 
 /// Writes a recording. The file can be read after a crash, up to the last
 /// second.
-pub struct Recorder(Kept);
+pub struct Recorder {
+    kept: Kept,
+    start_ms: i64,
+}
 
 enum Kept {
     Wav(Wav),
@@ -45,25 +48,39 @@ impl Recorder {
     ///
     /// The file cannot be written, or Opus does not take this rate.
     pub fn start(path: &Path, rate: SampleRate, start_ms: i64) -> io::Result<Self> {
-        Ok(Self(if is_opus(path) {
+        let kept = if is_opus(path) {
             Kept::Opus(Box::new(opus::Writer::start(path, rate, start_ms)?))
         } else {
             Kept::Wav(Wav::start(path, rate, start_ms)?)
-        }))
+        };
+        Ok(Self { kept, start_ms })
     }
 
     /// Where it writes now.
     #[must_use]
     pub fn path(&self) -> &Path {
-        match &self.0 {
+        match &self.kept {
             Kept::Wav(file) => file.path(),
             Kept::Opus(file) => file.path(),
         }
     }
 
+    /// Every file so far: where it is, when it starts and its seconds. A long
+    /// WAV recording has several.
+    #[must_use]
+    pub fn files(&self) -> Vec<(PathBuf, i64, f64)> {
+        match &self.kept {
+            Kept::Wav(file) => {
+                let last = (file.path.clone(), file.file_start_ms(), file.file_seconds());
+                file.done.iter().cloned().chain([last]).collect()
+            }
+            Kept::Opus(file) => vec![(file.path().into(), self.start_ms, file.seconds())],
+        }
+    }
+
     #[must_use]
     pub fn seconds(&self) -> f64 {
-        match &self.0 {
+        match &self.kept {
             Kept::Wav(file) => file.seconds(),
             Kept::Opus(file) => file.seconds(),
         }
@@ -75,7 +92,7 @@ impl Recorder {
     pub fn room_s(&self) -> Option<f64> {
         let folder = self.path().parent().filter(|p| !p.as_os_str().is_empty());
         let free = fs4::available_space(folder.unwrap_or(Path::new("."))).ok()?;
-        let bytes_s = match &self.0 {
+        let bytes_s = match &self.kept {
             Kept::Wav(file) => 2 * file.rate.hz(),
             Kept::Opus(file) => file.bytes_s(),
         };
@@ -88,7 +105,7 @@ impl Recorder {
     ///
     /// The disk is full, or gone.
     pub fn push(&mut self, samples: &[f32]) -> io::Result<()> {
-        match &mut self.0 {
+        match &mut self.kept {
             Kept::Wav(file) => file.push(samples),
             Kept::Opus(file) => file.push(samples),
         }
@@ -101,7 +118,7 @@ impl Recorder {
     ///
     /// See [`push`](Self::push).
     pub fn skip(&mut self, samples: u64) -> io::Result<()> {
-        let hz = match &self.0 {
+        let hz = match &self.kept {
             Kept::Wav(file) => file.rate.hz(),
             Kept::Opus(file) => file.rate().hz(),
         };
@@ -120,7 +137,7 @@ impl Recorder {
     ///
     /// See [`push`](Self::push).
     pub fn finish(self) -> io::Result<()> {
-        match self.0 {
+        match self.kept {
             Kept::Wav(file) => file.finish(),
             Kept::Opus(file) => file.finish(),
         }
@@ -140,6 +157,8 @@ struct Wav {
     /// Samples in all files.
     samples: u64,
     files: u32,
+    /// The files before this one.
+    done: Vec<(PathBuf, i64, f64)>,
     most: u32,
 }
 
@@ -163,6 +182,7 @@ impl Wav {
             told: 0,
             samples: 0,
             files: 1,
+            done: Vec::new(),
             most,
         })
     }
@@ -216,8 +236,14 @@ impl Wav {
         self.start_ms + (before * 1_000 / u64::from(self.rate.hz())) as i64
     }
 
+    /// How long this file is.
+    fn file_seconds(&self) -> f64 {
+        f64::from(self.bytes / 2) / f64::from(self.rate.hz())
+    }
+
     fn next(&mut self) -> io::Result<()> {
         self.tell()?;
+        let full = (self.path.clone(), self.file_start_ms(), self.file_seconds());
         self.files += 1;
         let stem = self.first.file_stem().unwrap_or_default();
         let mut name = stem.to_os_string();
@@ -227,6 +253,7 @@ impl Wav {
         let file = File::options().write(true).create_new(true).open(&path)?;
         self.file = BufWriter::new(file);
         self.path = path;
+        self.done.push(full);
         (self.bytes, self.told) = (0, 0);
         self.file
             .write_all(&head(self.rate, self.file_start_ms(), 0))
