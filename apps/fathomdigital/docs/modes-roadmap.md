@@ -170,7 +170,7 @@ Decided on 2026-12-22. Planned:
 
 - **Text capture.** Done: `--save FILE` on `listen` and `send`. Off by default.
 - **Winlink position reports.** Send only a position the operator typed, only when they ask. This waits for a Winlink client.
-- **Structured message forms.** The first one is done: `form` writes and reads a general message in the layout of ICS form 213. The desktop window writes it too. Reading a received one is on the command line only.
+- **Structured message forms.** The first one is done: `form` writes and reads a general message in the layout of ICS form 213. The desktop window does both, too.
 - **Split operation.** Done: `split` asks the station owner. Not tried on a radio.
 - **FT contest messages and Fox/Hound.** Done: suggested answers for contests with grids, Field Day and roundups, and for the second station in an expedition message. European VHF exchanges are written by hand. Open: Fox/Hound with its own frequencies and several signals at once, which the names FT4 and FT8 allow only within a guide that has not been read.
 

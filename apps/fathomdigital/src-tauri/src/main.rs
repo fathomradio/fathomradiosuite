@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use fathom_instance::Instance;
-use fathomdigital_core::forms::GeneralMessage;
+use fathomdigital_core::forms::{GeneralMessage, FIELDS};
 use fathomdigital_core::macros::Macros;
 use fathomdigital_core::store::Store;
 use fathomdigital_files::{Ask, Worker};
@@ -780,6 +780,35 @@ fn form_text(fields: BTreeMap<String, String>) -> Result<String, String> {
     form.to_text().map_err(|e| e.to_string())
 }
 
+/// A form that was read from received text.
+#[derive(serde::Serialize)]
+struct ReceivedForm {
+    /// What each field is called on the form, and what it says. Empty ones
+    /// are left out.
+    fields: Vec<(&'static str, String)>,
+    message: String,
+    words: usize,
+    /// The sender's count, when it does not match.
+    expected: Option<usize>,
+}
+
+/// Read the first ICS 213 general message in `text`.
+#[tauri::command(async)]
+fn read_form(text: String) -> Result<ReceivedForm, String> {
+    let read = GeneralMessage::read(&text).map_err(|e| e.to_string())?;
+    let fields = FIELDS
+        .iter()
+        .map(|(name, label)| (*label, read.form.get(name).to_string()))
+        .filter(|(_, value)| !value.is_empty())
+        .collect();
+    Ok(ReceivedForm {
+        fields,
+        words: read.form.words(),
+        expected: read.words_expected,
+        message: read.form.message,
+    })
+}
+
 #[tauri::command(async)]
 fn mail(mail: State<'_, Mail>, hidden: State<'_, Hidden>, ask: mail::Ask) -> Result<(), String> {
     if !matches!(ask, mail::Ask::Tnc { addr: None, .. }) {
@@ -931,6 +960,7 @@ fn main() {
             fill_macro,
             period_text,
             form_text,
+            read_form,
             rehearse,
             mail,
             listen,

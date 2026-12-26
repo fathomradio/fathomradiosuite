@@ -736,7 +736,7 @@ export function App({ backend }: { backend: Backend }) {
         periods={periods ? { contest: settings.contest, onContest: (contest) => change({ contest }), turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
         elsewhere={elsewhere}
         log={{ rows: decodes.rows, mode: settings.mode, dialHz: file === null && radio?.connected && !radio.stale && radio.hz ? radio.hz : null, contest: radio?.contest ?? null }}
-        taking={taking} onTake={take} progress={progress} now={now} onProblem={setProblem}
+        taking={taking} onTake={take} progress={progress} now={now} onSave={saveText} onProblem={setProblem}
       />
       {open === "frequency" && (
         <Layer title="Frequencies" onClose={() => setOpen(null)}>

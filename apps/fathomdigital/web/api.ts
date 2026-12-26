@@ -261,6 +261,9 @@ export interface Contact {
   exchangeRcvd?: string
 }
 
+/** A form that was read. `expected` is the sender's count of words, when it does not match. */
+export type ReceivedForm = { fields: [string, string][]; message: string; words: number; expected: number | null }
+
 export interface Backend {
   /** The page runs in a browser, with made-up signals and files. */
   preview: boolean
@@ -320,6 +323,8 @@ export interface Backend {
   rehearse(mode: string, rgb: string): Promise<string>
   /** An ICS 213 general message as text. */
   formText(fields: Record<string, string>): Promise<string>
+  /** The first ICS 213 general message in a text. */
+  readForm(text: string): Promise<ReceivedForm>
   mail(ask: MailAsk): Promise<void>
   transfers(ask: Ask): Promise<void>
   pickFile(): Promise<string | null>
@@ -400,6 +405,7 @@ export async function connect(): Promise<Backend> {
     periodText: (heard, contest) => invoke("period_text", { heard: heard?.text ?? null, snrDb: heard?.snrDb ?? null, contest }),
     rehearse: (mode, rgb) => invoke("rehearse", { mode, rgb }),
     formText: (fields) => invoke("form_text", { fields }),
+    readForm: (text) => invoke("read_form", { text }),
     mail: (ask) => invoke("mail", { ask }),
     transfers: (ask) => invoke("transfers", { ask }),
     async pickFile() {

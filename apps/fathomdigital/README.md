@@ -444,6 +444,8 @@ cargo run -p fathomdigital-cli -- form read cots.txt
 
 The date and time are filled in as UTC. `--incident` and `--approved` can be left out. The text carries a count of the message's words, and `form read` warns when the count is wrong. `form read` also takes a file that `listen --save` made without `--find`. The form does not identify your station, so send your callsign as well.
 
+In the desktop window, **Form** beside the text to send writes a form too. When one was received, the button says so, and **Read a received one** shows its fields and message. It warns when the count of words is wrong or the end is missing. You can correct the text there, paste one that came another way, and save it.
+
 ### Split
 
 ```bash

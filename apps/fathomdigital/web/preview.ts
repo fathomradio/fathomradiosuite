@@ -326,6 +326,12 @@ export function preview(): Backend {
       const to = heard.text.replace("CQ TEST", "CQ").split(" ")[1]!
       return { to, text: `${to} N0CALL` }
     },
+    async readForm(text) {
+      const got = /MESSAGE:\n([^]*?)\nEND MESSAGE/.exec(text)
+      if (!got) throw "the form stops before END MESSAGE"
+      const to = /^TO: (.*)$/m.exec(text)?.[1] ?? ""
+      return { fields: [["TO", to]], message: got[1]!, words: got[1]!.split(/\s+/).length, expected: null }
+    },
     async formText(fields) {
       return `ICS 213 GENERAL MESSAGE\nTO: ${fields.to}\nMESSAGE:\n${fields.message}\nEND MESSAGE\n`
     },

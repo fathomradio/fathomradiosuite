@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { Button, cn, StationOffer } from "@fathom/ui"
 
-import type { Backend, Contest, MacroChange, Macros, Order, Turn } from "./api.ts"
+import type { Backend, Contest, MacroChange, Macros, Order, ReceivedForm, Turn } from "./api.ts"
 import { adifMode, barred, exchanged } from "./contact.ts"
-import type { Row } from "./decodes.ts"
+import { utcTime, type Row } from "./decodes.ts"
+import { formsIn, type Found } from "./forms.ts"
 import { FIELD, Layer } from "./Layer.tsx"
 import { CONTESTS } from "./settings.ts"
 
@@ -13,7 +14,7 @@ const CONTACT = [["call", "Call"], ["report", "Report"], ["name", "Name"], ["gri
 const STATION = [["mycall", "My callsign"], ["mygrid", "My grid"], ["myname", "My name"], ["myexchange", "My contest exchange"]] as const
 
 /** The row at the bottom. Text is sent by its Send button, and for other apps of the station while the operator turned that on here. */
-export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, periods, log, taking, onTake, progress, now, onProblem }: {
+export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, periods, log, taking, onTake, progress, now, onSave, onProblem }: {
   /** The station that is picked in another app, to put into an empty contact. */
   elsewhere: { call: string } | null
   backend: Backend
@@ -30,6 +31,8 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
   onTake: () => void
   progress: Progress
   now: number
+  /** Keep a text in a file of the operator's choice. */
+  onSave: (text: string, title?: string) => void
   onProblem: (why: string) => void
 }) {
   const [text, setText] = useState("")
@@ -39,6 +42,9 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
   const [logged, setLogged] = useState("")
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState(false)
+  /** The form dialog reads one that came in, instead of writing one. */
+  const [reading, setReading] = useState(false)
+  const forms = useMemo(() => formsIn(log.rows), [log.rows])
   const box = useRef<HTMLTextAreaElement>(null)
   const fail = (e: unknown) => onProblem(String(e))
 
@@ -159,7 +165,7 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
       <Button size="sm" variant={taking ? "default" : "ghost"} aria-pressed={taking} title="Send texts that an allowed device asks for through this computer's station, in the mode and place chosen here. It is off at each start." onClick={onTake}>{taking ? "Devices can send" : "Let devices send"}</Button>
       {!pictures && other && <Button size="sm" variant="ghost" title={`FathomLogger sends this exchange. Yours is ${own.trim() || "empty"}.`} onClick={() => backend.macros({ op: "station", field: "myexchange", value: other }).then(setMacros, fail)}>Use exchange {other}</Button>}
       {!pictures && bar && <span role="alert" className="text-xs text-amber">{bar}</span>}
-      {!periods && !pictures && <Button size="sm" variant="ghost" title="ICS 213 general message" onClick={() => setForm(true)}>Form</Button>}
+      {!periods && !pictures && <Button size="sm" variant="ghost" title={forms.length ? "ICS 213 general messages. Some were received." : "ICS 213 general message"} onClick={() => { setReading(forms.length > 0); setForm(true) }}>{forms.length ? `Form (${forms.length} received)` : "Form"}</Button>}
       {pictures ? <p className="text-xs text-muted">Your callsign and grid for the cards are here.</p> : <div className="flex min-w-80 flex-1 items-center gap-2">
       <textarea
         ref={box} rows={1} aria-label="Text to send" placeholder={periods ? "Click a message to answer it" : "Text to send"} maxLength={2000} spellCheck={false}
@@ -183,7 +189,11 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
       </div>}
       {form && (
         <Layer title="General message, ICS 213" onClose={() => setForm(false)}>
-          <FormPanel backend={backend} from={macros.station.mycall ?? ""} onText={(filled) => { setText(filled); setForm(false) }} />
+          <div role="group" aria-label="What to do" className="flex gap-1">
+            <Button size="sm" variant={reading ? "ghost" : "outline"} aria-pressed={!reading} onClick={() => setReading(false)}>Write</Button>
+            <Button size="sm" variant={reading ? "outline" : "ghost"} aria-pressed={reading} onClick={() => setReading(true)}>Read a received one</Button>
+          </div>
+          {reading ? <ReadPanel backend={backend} forms={forms} onSave={onSave} /> : <FormPanel backend={backend} from={macros.station.mycall ?? ""} onText={(filled) => { setText(filled); setForm(false) }} />}
         </Layer>
       )}
       {editing && (
@@ -263,6 +273,61 @@ function MessagesPanel({ macros, ask, onChange }: { macros: Macros; ask: Backend
 }
 
 const FORM = [["incident", "Incident (optional)"], ["to", "To"], ["from", "From"], ["subject", "Subject"], ["date", "Date"], ["time", "Time"], ["approved", "Approved by (optional)"]] as const
+
+/** Shows a form that came in, field by field. It sends nothing. */
+function ReadPanel({ backend, forms, onSave }: { backend: Backend; forms: Found[]; onSave: (text: string, title: string) => void }) {
+  const [picked, setPicked] = useState(forms[0]?.key ?? null)
+  /** The text as the operator changed it. Null follows what was received. */
+  const [own, setOwn] = useState<string | null>(null)
+  const [read, setRead] = useState<ReceivedForm | null>(null)
+  const [problem, setProblem] = useState<string | null>(null)
+  const form = forms.find((f) => f.key === picked)
+  const text = own ?? form?.text ?? ""
+  useEffect(() => {
+    if (!text.trim()) {
+      setRead(null)
+      setProblem(null)
+      return
+    }
+    let old = false
+    const show = (got: ReceivedForm | null, why: string | null) => {
+      if (old) return
+      setRead(got)
+      setProblem(why)
+    }
+    backend.readForm(text).then((got) => show(got, null), (why) => show(null, String(why)))
+    return () => { old = true }
+  }, [backend, text])
+  const words = (n: number) => `${n} ${n === 1 ? "word" : "words"}`
+  return (
+    <section aria-label="Received form" className="flex flex-col gap-3 text-sm">
+      {forms.length > 0 && (
+        <select aria-label="Which form" className={FIELD} value={picked ?? ""} onChange={(e) => { setPicked(Number(e.target.value)); setOwn(null) }}>
+          {!form && <option value={picked ?? ""} disabled>Choose a form…</option>}
+          {forms.map((f) => <option key={f.key} value={f.key}>{utcTime(f.atMs)} UTC, {Math.round(f.hz ?? 0)} Hz{f.whole ? "" : ", not whole"}</option>)}
+        </select>
+      )}
+      {read && (
+        <>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+            {read.fields.map(([label, value]) => <Fragment key={label}><dt className="text-muted">{label[0] + label.slice(1).toLowerCase()}</dt><dd className="min-w-0 font-mono break-words select-text">{value}</dd></Fragment>)}
+          </dl>
+          <p aria-label="Message" className="rounded-md border border-line p-2 font-mono break-words whitespace-pre-wrap select-text">{read.message}</p>
+          {read.expected === null
+            ? <p className="text-xs text-muted">{words(read.words)}</p>
+            : <p role="alert" className="text-amber">The message has {words(read.words)} and was sent with {read.expected}. Compare it with the text below.</p>}
+          <Button size="sm" variant="outline" className="self-start" onClick={() => onSave(text, "ICS 213")}>Save…</Button>
+        </>
+      )}
+      {problem && <p role="alert" className="text-amber">{problem[0]!.toUpperCase() + problem.slice(1)}.</p>}
+      <label className="flex flex-col gap-1">
+        {forms.length ? "Text as received. You can correct it here." : "No form was received yet. You can paste the text of one here."}
+        <textarea rows={8} maxLength={20_000} spellCheck={false} className={cn(FIELD, "h-auto py-2 font-mono")} value={text} onChange={(e) => setOwn(e.target.value)} />
+      </label>
+      {own !== null && form && <Button size="sm" variant="ghost" className="self-start" onClick={() => setOwn(null)}>Back to what was received</Button>}
+    </section>
+  )
+}
 
 function FormPanel({ backend, from, onText }: { backend: Backend; from: string; onText: (text: string) => void }) {
   const [fields, setFields] = useState<Record<string, string>>(() => {

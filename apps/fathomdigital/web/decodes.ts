@@ -16,6 +16,8 @@ export type Row = {
   kind: "text" | "packet" | "repeat" | "note" | "sent"
   /** More text of the same line may come. */
   open: boolean
+  /** What stood here when a long line was broken for the window. Absent where the sender ended the line. */
+  broken?: string
   /** The frame as it came. */
   octets?: number[]
   /** The kind and speed that read the frame. */
@@ -210,7 +212,11 @@ function say(state: Decodes, id: number, text: string, atMs: number): Decodes {
     const row = at < 0 ? null : next.rows[at]!
     const long = row && (row.text.length >= LONGEST || (row.text.length >= LINE && ch === " "))
     if (ch === "\r" || ch === "\n" || long || (row && atMs - row.atMs > PAUSE_MS && row.text.endsWith(" "))) {
-      if (row) next = { ...next, rows: close(next.rows, id) }
+      if (row) {
+        // After a pause it is as likely a new line, so only a long one counts as broken.
+        const broken = ch === "\r" || ch === "\n" || !long ? undefined : row.text.endsWith(" ") || ch === " " ? " " : ""
+        next = { ...next, rows: close(next.rows, id).map((r) => (broken !== undefined && r.key === row.key ? { ...r, broken } : r)) }
+      }
       if (ch === "\r" || ch === "\n" || ch === " ") continue
     }
     // Control characters are noise in every keyboard mode.
