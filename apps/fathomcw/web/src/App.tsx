@@ -2886,7 +2886,7 @@ export default function App() {
       return
     }
     await goBookmark(marker.freq_hz / 1000)
-    if (double && prefs.doubleClick === "log" && canPick) await pickToLogger(marker.call, marker.freq_hz, marker.heard_ms, "")
+    if (double && prefs.doubleClick === "log" && canPick) await pickToLogger(marker.call, marker.freq_hz, Date.now(), "")
   }
   const rewound = liveRing && anchor !== null && liveRing.length ? shownLines(liveRing, waterfall.history, anchor) : null
   // The time of the top line, and how far back the oldest one is.
