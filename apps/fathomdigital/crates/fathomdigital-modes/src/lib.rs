@@ -109,6 +109,8 @@ mod tests {
             "thor-22",
             "mt63-500",
             "hell",
+            "hell-smt",
+            "hell-cmt",
             "ifkp",
             "fsq",
             "sstv-martin",

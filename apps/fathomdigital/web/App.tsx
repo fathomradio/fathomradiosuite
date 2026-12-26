@@ -25,7 +25,7 @@ import { heardOn, modeFor, dialText, placeAt, placesFor, planMode, PLAN_MODES, r
 import { TimePanel } from "./TimePanel.tsx"
 import { VoicePanel } from "./VoicePanel.tsx"
 import { HellPanel } from "./HellPanel.tsx"
-import { takeColumns, type Line } from "./strips.ts"
+import { HELL, takeColumns, type Line } from "./strips.ts"
 import { hearVoice, NO_VOICE } from "./voice.ts"
 import type { TimeSecond } from "./timesignal.ts"
 import { ChartPanel } from "./ChartPanel.tsx"
@@ -93,7 +93,7 @@ export function App({ backend }: { backend: Backend }) {
   const time = settings.mode === "wwv"
   const fax = settings.mode === "wefax"
   const speech = settings.mode === "freedv"
-  const letters = settings.mode === "hell"
+  const letters = settings.mode in HELL
   const [voice, setVoice] = useState(NO_VOICE)
   // The grid is kept with the messages to send.
   useEffect(() => {
@@ -246,7 +246,7 @@ export function App({ backend }: { backend: Backend }) {
         if (heard.type.startsWith("picture") || heard.type === "started" || heard.type === "away" || heard.type === "ended") {
           setShots((all) => takePicture(all, heard, playing.current || testing.current ? null : dial.current, testing.current && !playing.current))
         }
-        if (heard.type === "columns" || heard.type === "started" || heard.type === "away" || heard.type === "ended") setStrips((all) => takeColumns(all, heard))
+        if (heard.type === "columns" || (heard.type === "signal" && heard.mode in HELL) || heard.type === "started" || heard.type === "away" || heard.type === "ended") setStrips((all) => takeColumns(all, heard))
         if (heard.type === "columns") return
         if (heard.type === "chart_waiting") return setWaiting(true)
         if (heard.type.startsWith("chart") || heard.type === "started" || heard.type === "away" || heard.type === "ended") {
@@ -607,7 +607,7 @@ export function App({ backend }: { backend: Backend }) {
           onFit={(key, fit) => setCharts((all) => all.map((c) => (c.key === key ? { ...c, fit } : c)))} onDelete={(key) => setCharts((all) => all.filter((c) => c.key !== key))}
         />
       )}
-      {letters && <HellPanel lines={strips} running={live !== null} onClear={() => setStrips([])} onSave={savePicture} />}
+      {letters && <HellPanel mode={settings.mode} lines={strips} running={live !== null} onClear={() => setStrips([])} onSave={savePicture} />}
       {!pictures && !time && !fax && !speech && !letters && <DecodeColumn elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
     </>
   )

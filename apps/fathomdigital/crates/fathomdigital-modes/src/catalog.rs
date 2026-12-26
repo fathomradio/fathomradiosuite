@@ -3,6 +3,7 @@ use fathomdigital_core::{ModeDecoder, ModeEncoder, ModeError, ModeFamily, ModeIn
 use crate::ale::{AleDecoder, AleEncoder};
 use crate::ft::{FtDecoder, FtEncoder, FtMode, USUAL_HZ};
 use crate::funcube::{FuncubeDecoder, FuncubeEncoder};
+use crate::hell::HellKind;
 use crate::packet::audio::{PacketDecoder, PacketEncoder, PacketSpeed};
 use crate::pocsag::{PocsagDecoder, PocsagEncoder, PocsagSpeed};
 use crate::psk::{PskConfig, PskDecoder, PskEncoder, PskSpeed};
@@ -432,6 +433,22 @@ const CATALOG: &[ModeInfo] = &[
         "Greenman, Hellschreiber Modes, 1998; font is original",
     ),
     m(
+        "hell-smt",
+        ModeFamily::Keyboard,
+        "S/MT-Hell",
+        ModeStatus::InTree,
+        180.0,
+        "Greenman, Hellschreiber Modes, 1998; font is original",
+    ),
+    m(
+        "hell-cmt",
+        ModeFamily::Keyboard,
+        "C/MT-Hell",
+        ModeStatus::InTree,
+        200.0,
+        "Greenman, Hellschreiber Modes, 1998; font is original",
+    ),
+    m(
         "ifkp",
         ModeFamily::Keyboard,
         "IFKP",
@@ -801,7 +818,8 @@ fn sitor_id(id: &str) -> Option<&'static str> {
 #[must_use]
 pub fn has_text(info: &ModeInfo) -> bool {
     ![ModeFamily::Image, ModeFamily::Voice].contains(&info.family)
-        && !["wwv", "wefax", "hell"].contains(&info.id)
+        && !["wwv", "wefax"].contains(&info.id)
+        && HellKind::named(info.id).is_none()
 }
 
 /// Speed of a packet audio row.

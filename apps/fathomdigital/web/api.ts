@@ -22,8 +22,8 @@ export type Reading =
   | { kind: "calls" }
   | { kind: "telemetry" }
   | { kind: "pictures" }
-  /** Feld-Hell. */
-  | { kind: "letters"; center_hz: number }
+  /** The kinds of Hell. */
+  | { kind: "letters"; mode: string; center_hz: number }
   /** Weather charts. A new `order` starts one that is being sent already, or without `start` ends the one under way. */
   | { kind: "fax"; order: number; start: { ioc: number; lpm: number } | null }
   /** Another place of the dial starts over. */
@@ -74,7 +74,7 @@ export type Heard =
   /** All of it once more, put straight. */
   | { type: "picture_done"; picture: number; rows: number; clock_ppm: number; off_hz: number; rgb: string }
   | { type: "picture_dropped"; picture: number }
-  /** Columns of Feld-Hell, oldest first: 28 shades each from the bottom to the top, 255 the darkest, in base64. */
+  /** Columns of Hell, oldest first: 28 shades each from the bottom to the top, 255 the darkest, in base64. */
   | { type: "columns"; shades: string; at_ms: number }
   /** The control signals before a weather chart are heard. */
   | { type: "chart_waiting" }

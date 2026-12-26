@@ -1,5 +1,6 @@
 // What the page keeps between visits, on this device only.
 
+import { HELL } from "./strips.ts"
 import { GUIDES_S, LOWS_HZ, SPEEDS } from "./raster.ts"
 import type { Contest, Depth, Detail, Order, Reading, Ready, Source, Turn } from "./api.ts"
 import { EVENT_SHOWS, type EventShow } from "./events.ts"
@@ -151,7 +152,7 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
       ["qpsk31", "QPSK31"], ["qpsk63", "QPSK63"], ["qpsk125", "QPSK125"], ["qpsk250", "QPSK250"], ["qpsk500", "QPSK500"],
       ["rtty-45", "RTTY 45"], ["rtty-50", "RTTY 50"], ["rtty-75", "RTTY 75"],
       ...["DominoEX", "THOR"].flatMap((name) => [4, 5, 8, 11, 16, 22].map((n) => [`${name.toLowerCase()}-${n}`, `${name} ${n}`])),
-      ["mfsk8", "MFSK8"], ["mfsk16", "MFSK16"], ["hell", "Feld-Hell"]].map(([id, name]) => ({ id: id!, name: name! })),
+      ["mfsk8", "MFSK8"], ["mfsk16", "MFSK16"], ["hell", "Feld-Hell"], ["hell-smt", "S/MT-Hell"], ["hell-cmt", "C/MT-Hell"]].map(([id, name]) => ({ id: id!, name: name! })),
   },
   { label: "Whole periods", modes: [{ id: "ft8", name: "FT8" }, { id: "ft4", name: "FT4" }] },
   { label: "Packet", modes: [{ id: "packet-1200", name: "Packet 1200" }, { id: "packet-300", name: "Packet 300 (HF)" }, { id: "packet-9600", name: "Packet 9600" }, { id: "packet-19200", name: "Packet 19200" }] },
@@ -414,7 +415,7 @@ export function readingOf(s: Settings, clockMs = 0, dialHz: number | null = null
   if (s.mode === "ale-2g") return { kind: "calls" }
   if (s.mode === "funcube") return { kind: "telemetry" }
   if (s.mode === "sstv") return { kind: "pictures" }
-  if (s.mode === "hell") return { kind: "letters", center_hz: Math.min(3800, Math.max(200, s.centerHz)) }
+  if (s.mode in HELL) return { kind: "letters", mode: s.mode, center_hz: Math.min(3800, Math.max(200, s.centerHz)) }
   if (s.mode === "wefax") return { kind: "fax", ...fax }
   if (s.mode === "freedv") return { kind: "voice", speaker: s.speaker, radio: s.output }
   if (s.mode === "wwv") return { kind: "time", dial_hz: dialHz }

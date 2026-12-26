@@ -221,7 +221,7 @@ cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vector
 
 With a mode of its own, a DominoEX or THOR signal is found up to 60 Hz from the chosen place, MFSK up to two tones. THOR and MFSK correct errors, so their text comes some seconds late: 3 s with MFSK16, 13 s with THOR 4. DominoEX has a second text for when nobody types. It is shown in brackets on a line of its own. The second text of THOR is not shown, since its alphabet is not described. While sending, FathomDigital has no second text.
 
-### Feld-Hell
+### Hell
 
 `decode`, `encode`, `listen` and `send` take `--mode hell`, with `--center` for the tone, 1000 Hz unless you say otherwise. It is written from "Hellschreiber Modes - Technical Specifications" (Murray Greenman, 1998).
 
@@ -233,6 +233,13 @@ cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vector
 Feld-Hell sends pictures of letters, and you read them by eye. FathomDigital does not turn them into text, so there are no marked calls. Each line is shown twice, one above the other, so that one of the two is whole. In the window, choose **Feld-Hell** and click the signal on the waterfall. **Save…** writes what came as one picture.
 
 You can send A to Z, digits, spaces and `. , ? ! / + - = : ( ) ' " @`, at 2.5 characters a second. The letters were drawn for this project. The usual frequencies are not in the document, so none are listed. Add your own under **Frequency**.
+
+The same document describes two kinds with a tone for each row of the letters. They hold up better against clicks and lightning, and each line is shown once.
+
+- `hell-smt`, **S/MT-Hell** in the window, sends one tone at a time: five rows 30 Hz apart, 30 dots a second, about 1.7 characters a second. The letters lean to the right. The transmitter need not be linear.
+- `hell-cmt`, **C/MT-Hell**, sends up to nine tones at once, 20 Hz apart, at 2 characters a second. The letters stand upright and look best, but the tones share the power, so it does not reach as far. The transmitter has to be linear: keep the level low enough that the ALC does not move.
+
+Other speeds and spacings are in use and show here too, as wider, narrower, higher or lower letters. By custom these two are sent on LSB, with the lowest audio tone at the bottom. Letters on their heads come from the other sideband.
 
 ### FUNcube telemetry
 

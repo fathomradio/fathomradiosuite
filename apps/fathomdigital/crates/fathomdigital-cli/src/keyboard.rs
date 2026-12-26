@@ -15,7 +15,7 @@ use crate::pocsag::PocsagReader;
 use crate::sstv::SstvReader;
 use crate::voice::VoiceReader;
 use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, ModeError, SampleRate};
-use fathomdigital_modes::hell::{HellConfig, HellEncoder};
+use fathomdigital_modes::hell::{HellConfig, HellEncoder, HellKind};
 use fathomdigital_modes::psk::{PskConfig, PskDecoder, PskEncoder};
 use fathomdigital_modes::psk_find::{PskFinder, PskSignal};
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder};
@@ -36,7 +36,7 @@ pub(crate) const MODE_USAGE: &str =
     "mode options: [--mode rtty-45] [--shift 170] [--center 2210] [--reverse]
               --mode psk31|qpsk31|... [--center 1000] [--reverse]
               --mode dominoex-11|thor-16|mfsk16|... [--center 1500] [--reverse]
-              --mode hell [--center 1000]
+              --mode hell|hell-smt|hell-cmt [--center 1000]
               --mode ft8|ft4 [--depth fast|normal|deep] [--up-to 9000], and [--center 1525] for encode
               --mode sitor-b [--center 1700] [--reverse], to receive only
               --mode navtex [--center 1700] [--reverse] [--messages FOLDER], to receive only
@@ -101,13 +101,13 @@ impl ModeOptions {
             config.centre_hz = center.unwrap_or(config.centre_hz);
             config.reverse = reverse;
             Self::Tones(config)
-        } else if mode == "hell" {
+        } else if let Some(kind) = HellKind::named(mode) {
             if shift.is_some() || reverse {
-                return Err("hell has no --shift or --reverse".into());
+                return Err(format!("{mode} has no --shift or --reverse"));
             }
-            Self::Hell(
-                center.map_or_else(HellConfig::default, |centre_hz| HellConfig { centre_hz }),
-            )
+            let mut config = HellConfig::of(kind);
+            config.centre_hz = center.unwrap_or(config.centre_hz);
+            Self::Hell(config)
         } else {
             return Err(match open_decoder(mode) {
                 Err(why) => why.to_string(),

@@ -88,11 +88,15 @@ fn spaced(text: &str) -> String {
     text.replace("\r\n", "\n")
 }
 
+/// The rows of each letter of `text`, from the top.
+pub(super) fn letters(text: &str) -> Option<Vec<&'static [&'static str; 5]>> {
+    spaced(text).chars().map(letter).collect()
+}
+
 /// The half dots of `text` by columns, the bottom one lowest.
 pub(super) fn columns(text: &str) -> Option<Vec<u16>> {
     let mut columns = Vec::new();
-    for ch in spaced(text).chars() {
-        let rows = letter(ch)?;
+    for rows in letters(text)? {
         columns.push(0);
         for at in 0..5 {
             let mut column = 0;

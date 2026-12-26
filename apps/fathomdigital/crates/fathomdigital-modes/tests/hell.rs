@@ -1,19 +1,26 @@
-//! Feld-Hell: what is sent comes back as the same picture of letters.
+//! Hell: what is sent comes back as the same picture of letters.
 
 use std::f64::consts::TAU;
 use std::path::PathBuf;
 
 use fathomdigital_core::{ModeEncoder, SampleRate};
 use fathomdigital_modes::hell::{
-    column_count, drawn, Column, HellConfig, HellEncoder, HellReceiver, ROWS,
+    column_count, drawn, Column, HellConfig, HellEncoder, HellKind, HellReceiver, ROWS,
 };
 
 const TEXT: &str = "CQ de N0CALL FN31";
 const RATE: SampleRate = SampleRate::HZ_12K;
 
+fn at(centre_hz: f64) -> HellConfig {
+    HellConfig {
+        centre_hz,
+        ..HellConfig::default()
+    }
+}
+
 fn signal(text: &str, centre_hz: f64, rate: SampleRate) -> Vec<f32> {
     let mut pcm = Vec::new();
-    HellEncoder::new(HellConfig { centre_hz })
+    HellEncoder::new(at(centre_hz))
         .encode(text, rate, &mut pcm)
         .unwrap();
     pcm
@@ -21,7 +28,7 @@ fn signal(text: &str, centre_hz: f64, rate: SampleRate) -> Vec<f32> {
 
 fn receive(pcm: &[f32], centre_hz: f64, rate: SampleRate) -> Vec<Column> {
     let mut out = Vec::new();
-    let mut receiver = HellReceiver::new(HellConfig { centre_hz });
+    let mut receiver = HellReceiver::new(at(centre_hz));
     for block in pcm.chunks(701) {
         receiver.push(block, rate, &mut out).unwrap();
     }
@@ -82,7 +89,7 @@ fn golden_recording_shows_its_letters() {
     let text = std::fs::read_to_string(golden().with_extension("txt")).unwrap();
     assert_eq!(
         text.trim_end(),
-        drawn(&receive(&pcm, 1_000.0, rate)).trim_end()
+        drawn(HellKind::Feld, &receive(&pcm, 1_000.0, rate)).trim_end()
     );
     let again = signal(TEXT, 1_000.0, rate);
     assert_eq!(pcm.len(), again.len());
@@ -106,7 +113,7 @@ fn write() {
             .unwrap();
     }
     wav.finalize().unwrap();
-    let text = drawn(&receive(&pcm, 1_000.0, rate));
+    let text = drawn(HellKind::Feld, &receive(&pcm, 1_000.0, rate));
     std::fs::write(golden().with_extension("txt"), text).unwrap();
 }
 
@@ -155,7 +162,7 @@ fn a_column_may_begin_anywhere_and_a_retune_keeps_it() {
         let got = receive(&pcm[skip..], 1_000.0, RATE);
         assert!(alike(&got, &best[1..best.len() - 1]) > 0.97, "{skip}");
     }
-    let mut receiver = HellReceiver::new(HellConfig { centre_hz: 1_100.0 });
+    let mut receiver = HellReceiver::new(at(1_100.0));
     let mut out = Vec::new();
     receiver.push(&pcm[..6_001], RATE, &mut out).unwrap();
     receiver.tune(HellConfig::default());
@@ -179,16 +186,146 @@ fn show() {
     let all = "ABCDEFGHIJKLM NOPQRSTUVWXYZ 0123456789 .,?!/+-=:()'\"@";
     let pcm = signal(all, 1_000.0, RATE);
     for part in receive(&pcm, 1_000.0, RATE).chunks(140) {
-        println!("{}", drawn(part));
+        println!("{}", drawn(HellKind::Feld, part));
     }
     for snr in [0.0, -6.0] {
         println!(
             "{snr} dB\n{}",
-            drawn(&receive(
-                &noisy(&signal(TEXT, 1_000.0, RATE), snr),
-                1_000.0,
-                RATE
-            ))
+            drawn(
+                HellKind::Feld,
+                &receive(&noisy(&signal(TEXT, 1_000.0, RATE), snr), 1_000.0, RATE)
+            )
         );
+    }
+}
+
+const TONES: [HellKind; 2] = [HellKind::Sequential, HellKind::Concurrent];
+
+fn tones(kind: HellKind, text: &str, centre_hz: f64, rate: SampleRate) -> Vec<f32> {
+    let mut pcm = Vec::new();
+    HellEncoder::new(HellConfig { kind, centre_hz })
+        .encode(text, rate, &mut pcm)
+        .unwrap();
+    pcm
+}
+
+fn seen(kind: HellKind, pcm: &[f32], centre_hz: f64, rate: SampleRate) -> Vec<Column> {
+    let mut out = Vec::new();
+    let mut receiver = HellReceiver::new(HellConfig { kind, centre_hz });
+    for block in pcm.chunks(701) {
+        receiver.push(block, rate, &mut out).unwrap();
+    }
+    out
+}
+
+fn tones_golden(kind: HellKind) -> PathBuf {
+    golden().with_file_name(format!("{}.wav", kind.id()))
+}
+
+#[test]
+fn golden_recordings_of_the_multi_tone_kinds_show_their_letters() {
+    for kind in TONES {
+        let mut wav = hound::WavReader::open(tones_golden(kind)).unwrap();
+        let rate = SampleRate::new(wav.spec().sample_rate).unwrap();
+        let pcm: Vec<f32> = (wav.samples::<i16>())
+            .map(|s| f32::from(s.unwrap()) / 32_768.0)
+            .collect();
+        let text = std::fs::read_to_string(tones_golden(kind).with_extension("txt")).unwrap();
+        assert_eq!(text, drawn(kind, &seen(kind, &pcm, 1_000.0, rate)));
+        let again = tones(kind, TEXT, 1_000.0, rate);
+        assert_eq!(pcm.len(), again.len());
+        assert!(pcm.iter().zip(&again).all(|(a, b)| (a - b).abs() < 1e-3));
+    }
+}
+
+#[test]
+#[ignore = "writes the golden recordings"]
+fn write_tones() {
+    let rate = SampleRate::new(8_000).unwrap();
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: rate.hz(),
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    for kind in TONES {
+        let pcm = tones(kind, TEXT, 1_000.0, rate);
+        let mut wav = hound::WavWriter::create(tones_golden(kind), spec).unwrap();
+        for sample in &pcm {
+            wav.write_sample((sample * 32_767.0).round() as i16)
+                .unwrap();
+        }
+        wav.finalize().unwrap();
+        let text = drawn(kind, &seen(kind, &pcm, 1_000.0, rate));
+        std::fs::write(tones_golden(kind).with_extension("txt"), text).unwrap();
+    }
+}
+
+/// Where most of the power is, from the bottom, in rows.
+fn height(columns: &[Column]) -> f64 {
+    let (mut sum, mut all) = (0.0, 0.0);
+    for (row, shade) in columns.iter().flat_map(|c| c.iter().enumerate()) {
+        let power = f64::from(*shade).powi(2);
+        sum += row as f64 * power;
+        all += power;
+    }
+    sum / all
+}
+
+#[test]
+fn multi_tone_letters_stand_upright_at_every_rate_and_place() {
+    for kind in TONES {
+        let best = seen(kind, &tones(kind, TEXT, 1_000.0, RATE), 1_000.0, RATE);
+        for (hz, centre) in [(8_000, 900.0), (44_100, 640.0), (48_000, 1_500.0)] {
+            let rate = SampleRate::new(hz).unwrap();
+            let got = seen(kind, &tones(kind, TEXT, centre, rate), centre, rate);
+            let same = alike(&got, &best[1..best.len() - 1]);
+            assert!(same > 0.97, "{kind:?} {hz}: {same}");
+        }
+        // The bottom row is the lowest tone, and a signal that is higher
+        // stands higher, 10 Hz for each row.
+        let of =
+            |text, centre| height(&seen(kind, &tones(kind, text, centre, RATE), 1_000.0, RATE));
+        assert!(
+            of("....", 1_000.0) < 10.0 && of("''''", 1_000.0) > 16.0,
+            "{kind:?}"
+        );
+        let higher = of(TEXT, 1_030.0) - height(&best);
+        assert!((higher - 3.0).abs() < 0.2, "{kind:?}: {higher}");
+        // A click is a vertical line, and the letters stay.
+        let mut struck = tones(kind, TEXT, 1_000.0, RATE);
+        for sample in struck.iter_mut().step_by(5_000) {
+            *sample += 4.0;
+        }
+        let same = alike(&seen(kind, &struck, 1_000.0, RATE), &best);
+        assert!(same > 0.9, "{kind:?}: {same}");
+    }
+}
+
+#[test]
+fn multi_tone_letters_stay_readable_in_noise() {
+    for kind in TONES {
+        let pcm = tones(kind, TEXT, 1_000.0, RATE);
+        let best = seen(kind, &pcm, 1_000.0, RATE);
+        // Tones together share the power of the transmitter.
+        let levels = match kind {
+            HellKind::Sequential => [(6.0, 0.95), (0.0, 0.9), (-6.0, 0.6)],
+            _ => [(12.0, 0.9), (6.0, 0.8), (0.0, 0.5)],
+        };
+        for (snr_db, least) in levels {
+            let got = alike(&seen(kind, &noisy(&pcm, snr_db), 1_000.0, RATE), &best);
+            assert!(got > least, "{kind:?} {snr_db} dB: {got}");
+        }
+        let bad = [0.0, f32::NAN, f32::INFINITY].repeat(4_000);
+        let got = seen(kind, &bad, 1_000.0, RATE);
+        assert!(got.iter().all(|column| *column == [0; ROWS]));
+        // Another kind starts over.
+        let mut receiver = HellReceiver::new(HellConfig::of(kind));
+        let mut out = Vec::new();
+        receiver.push(&pcm[..5_000], RATE, &mut out).unwrap();
+        receiver.tune(HellConfig::default());
+        out.clear();
+        receiver.push(&pcm[..12_000], RATE, &mut out).unwrap();
+        assert!((17..=18).contains(&out.len()), "{}", out.len());
     }
 }

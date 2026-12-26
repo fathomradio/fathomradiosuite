@@ -1,4 +1,5 @@
-//! Feld-Hell: text sent as a picture of its letters, to be read by eye.
+//! Hell: text sent as a picture of its letters, to be read by eye. Here is
+//! Feld-Hell. The multi-tone kinds are in `tones`.
 //!
 //! Written from "Hellschreiber Modes - Technical Specifications" (Greenman,
 //! 1998). 17.5 columns a second are scanned from the bottom to the top, with
@@ -8,6 +9,7 @@
 //! decides what a letter is. The letters here were drawn for this project.
 
 mod font;
+mod tones;
 
 use std::collections::VecDeque;
 use std::f64::consts::TAU;
@@ -17,34 +19,109 @@ use fathomdigital_dsp::Complex32;
 
 pub use font::{can_send, column_count};
 
-/// Columns in a second.
+/// Columns of Feld-Hell in a second.
 pub const COLUMNS_S: f64 = 17.5;
 /// Half dots in a column.
 const HALF_DOTS: usize = 14;
 /// Shades in a received column, from the bottom to the top.
 pub const ROWS: usize = 28;
-/// How wide the receiver listens, in hertz.
-pub const WIDTH_HZ: f64 = 245.0;
 /// Length of the receiver's filter in dots.
 const FILTER_DOTS: f64 = 1.6;
 /// The strongest shade follows a weaker signal in this time, seconds.
 const FADE_S: f64 = 4.0;
 
-/// Where the tone is.
+/// How the dots of the letters are sent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HellKind {
+    /// Feld-Hell: one tone on or off, dot after dot.
+    #[default]
+    Feld,
+    /// S/MT-Hell: a tone for each row, one at a time.
+    Sequential,
+    /// C/MT-Hell: a tone for each row, all of a column together.
+    Concurrent,
+}
+
+impl HellKind {
+    pub const ALL: [Self; 3] = [Self::Feld, Self::Sequential, Self::Concurrent];
+
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Feld => "hell",
+            Self::Sequential => "hell-smt",
+            Self::Concurrent => "hell-cmt",
+        }
+    }
+
+    #[must_use]
+    pub fn named(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.id() == id)
+    }
+
+    /// What the signal takes, in hertz.
+    #[must_use]
+    pub fn width_hz(self) -> f64 {
+        match self {
+            Self::Feld => 245.0,
+            Self::Sequential => 180.0,
+            Self::Concurrent => 200.0,
+        }
+    }
+
+    /// Received columns in a second.
+    #[must_use]
+    pub fn columns_s(self) -> f64 {
+        match self {
+            Self::Feld => COLUMNS_S,
+            // Twice for each dot.
+            _ => 2.0 * self.speed(),
+        }
+    }
+
+    /// Dots or columns in a second, and hertz between two rows.
+    fn speed(self) -> f64 {
+        match self {
+            Self::Feld => COLUMNS_S,
+            Self::Sequential => 30.0,
+            Self::Concurrent => 20.0,
+        }
+    }
+
+    /// What the receiver listens to, in hertz.
+    fn shown_hz(self) -> f64 {
+        match self {
+            Self::Feld => self.width_hz(),
+            _ => tones::SHOWN_HZ,
+        }
+    }
+}
+
+/// The kind and the middle of the signal.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HellConfig {
+    pub kind: HellKind,
     pub centre_hz: f64,
 }
 
 impl Default for HellConfig {
     fn default() -> Self {
-        Self { centre_hz: 1_000.0 }
+        Self::of(HellKind::Feld)
     }
 }
 
 impl HellConfig {
+    /// `kind` at its usual place.
+    #[must_use]
+    pub fn of(kind: HellKind) -> Self {
+        Self {
+            kind,
+            centre_hz: 1_000.0,
+        }
+    }
+
     fn check(self, rate: SampleRate) -> Result<(), ModeError> {
-        let (hz, half) = (f64::from(rate.hz()), WIDTH_HZ / 2.0);
+        let (hz, half) = (f64::from(rate.hz()), self.kind.shown_hz() / 2.0);
         // Negated so that a place that is not a number is refused too.
         if !(self.centre_hz - half > 0.0 && self.centre_hz + half < hz * 0.45) {
             return Err(ModeError::Invalid(
@@ -71,7 +148,7 @@ impl HellEncoder {
 
 impl ModeEncoder for HellEncoder {
     fn info(&self) -> ModeInfo {
-        crate::mode("hell").expect("the row is in the catalog")
+        crate::mode(self.config.kind.id()).expect("the row is in the catalog")
     }
 
     fn encode(
@@ -81,10 +158,15 @@ impl ModeEncoder for HellEncoder {
         out: &mut Vec<f32>,
     ) -> Result<(), ModeError> {
         self.config.check(rate)?;
-        let columns = font::columns(text).ok_or(ModeError::Invalid(
-            "Feld-Hell here has the letters A to Z, digits and . , ? ! / + - = : ( ) ' \" @",
-        ))?;
+        const UNKNOWN: ModeError = ModeError::Invalid(
+            "Hell here has the letters A to Z, digits and . , ? ! / + - = : ( ) ' \" @",
+        );
         let hz = f64::from(rate.hz());
+        if self.config.kind != HellKind::Feld {
+            return tones::encode(self.config.kind, text, self.config.centre_hz, hz, out)
+                .ok_or(UNKNOWN);
+        }
+        let columns = font::columns(text).ok_or(UNKNOWN)?;
         let dots: Vec<bool> = (columns.iter())
             .flat_map(|column| (0..HALF_DOTS).map(move |row| column >> row & 1 == 1))
             .collect();
@@ -116,12 +198,18 @@ pub type Column = [u8; ROWS];
 #[derive(Clone, Debug)]
 pub struct HellReceiver {
     config: HellConfig,
-    front: Option<Front>,
+    front: Option<(SampleRate, Listening)>,
+}
+
+#[derive(Clone, Debug)]
+enum Listening {
+    Feld(Front),
+    Tones(tones::Front),
 }
 
 #[derive(Clone, Debug)]
 struct Front {
-    rate: SampleRate,
+    hz: f64,
     filter: Vec<f32>,
     /// The signal turned to 0 Hz, newest last.
     recent: VecDeque<Complex32>,
@@ -153,20 +241,31 @@ impl HellReceiver {
         rate: SampleRate,
         out: &mut Vec<Column>,
     ) -> Result<(), ModeError> {
-        if self.front.as_ref().is_none_or(|front| front.rate != rate) {
+        if self.front.as_ref().is_none_or(|front| front.0 != rate) {
             self.config.check(rate)?;
-            self.front = Some(Front::new(rate));
+            let front = match self.config.kind {
+                HellKind::Feld => Listening::Feld(Front::new(rate)),
+                kind => Listening::Tones(tones::Front::new(kind, rate)),
+            };
+            self.front = Some((rate, front));
         }
-        if let Some(front) = &mut self.front {
+        if let Some((_, front)) = &mut self.front {
             for sample in samples {
-                front.push(*sample, self.config.centre_hz, out);
+                match front {
+                    Listening::Feld(front) => front.push(*sample, self.config.centre_hz, out),
+                    Listening::Tones(front) => front.push(*sample, self.config.centre_hz, out),
+                }
             }
         }
         Ok(())
     }
 
-    /// Listen at another place, and go on with the same column.
+    /// Listen at another place, and go on with the same column. Another kind
+    /// starts over.
     pub fn tune(&mut self, config: HellConfig) {
+        if config.kind != self.config.kind {
+            self.front = None;
+        }
         self.config = config;
     }
 
@@ -184,7 +283,7 @@ impl Front {
         let all: f64 = (0..length).map(shape).sum();
         let filter: Vec<f32> = (0..length).map(|n| (shape(n) / all) as f32).collect();
         Self {
-            rate,
+            hz: f64::from(rate.hz()),
             recent: VecDeque::from(vec![Complex32::default(); length]),
             filter,
             turn: 0.0,
@@ -196,7 +295,7 @@ impl Front {
     }
 
     fn push(&mut self, sample: f32, centre_hz: f64, out: &mut Vec<Column>) {
-        let hz = f64::from(self.rate.hz());
+        let hz = self.hz;
         let sample = if sample.is_finite() { sample } else { 0.0 };
         self.turn = (self.turn + centre_hz / hz).fract();
         let (sin, cos) = (TAU * self.turn).sin_cos();
@@ -230,10 +329,38 @@ impl Front {
     }
 }
 
-/// The columns as text for a screen that has only letters, each of them twice,
-/// one above the other.
+/// Columns in a line of [`drawn`] that is `places` letters of a screen wide.
 #[must_use]
-pub fn drawn(columns: &[Column]) -> String {
+pub fn columns_in(kind: HellKind, places: usize) -> usize {
+    places * columns_a_place(kind)
+}
+
+/// So that letters come out about as wide as they are high.
+fn columns_a_place(kind: HellKind) -> usize {
+    match kind {
+        HellKind::Feld => 1,
+        HellKind::Sequential => 5,
+        HellKind::Concurrent => 2,
+    }
+}
+
+/// Two places, one above the other, as one letter of a screen.
+fn block(upper: bool, lower: bool) -> char {
+    match (upper, lower) {
+        (true, true) => '█',
+        (true, false) => '▀',
+        (false, true) => '▄',
+        _ => ' ',
+    }
+}
+
+/// The columns as text for a screen that has only letters. Those of Feld-Hell
+/// are there twice, one above the other.
+#[must_use]
+pub fn drawn(kind: HellKind, columns: &[Column]) -> String {
+    if kind != HellKind::Feld {
+        return tones::drawn(columns, columns_a_place(kind));
+    }
     let dark = |column: &Column, row: usize| {
         // Two shades for each half dot.
         (u16::from(column[2 * row]) + u16::from(column[2 * row + 1])) > 255
@@ -242,12 +369,7 @@ pub fn drawn(columns: &[Column]) -> String {
     for line in (0..HALF_DOTS).rev() {
         let rows = [(2 * line + 1) % HALF_DOTS, 2 * line % HALF_DOTS];
         let row: String = (columns.iter())
-            .map(|column| match rows.map(|row| dark(column, row)) {
-                [true, true] => '█',
-                [true, false] => '▀',
-                [false, true] => '▄',
-                _ => ' ',
-            })
+            .map(|column| block(dark(column, rows[0]), dark(column, rows[1])))
             .collect();
         text.push_str(row.trim_end());
         text.push('\n');
