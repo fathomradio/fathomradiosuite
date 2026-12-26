@@ -8,7 +8,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use fathom_ipc::MessageKind;
+use fathom_ipc::{LogAdded, LogAsk, MessageKind};
 use fathom_pairing::http::{lock, Reply, Request, Site};
 use fathom_pairing::{secret, store};
 use qrcode::render::svg;
@@ -163,6 +163,7 @@ struct Status {
     /// It can stop the station, as every device the operator accepted.
     may_stop: bool,
     may_send: bool,
+    may_log: bool,
     /// It is armed to send.
     sending: bool,
     /// A program at the station sends the voice of a device.
@@ -206,6 +207,7 @@ impl Devices {
             may_listen: false,
             may_stop: false,
             may_send: false,
+            may_log: false,
             sending: false,
             voice: false,
             message: None,
@@ -231,6 +233,7 @@ impl Devices {
                 status.may_stop = true;
                 status.operator = access.operator_name(&id);
                 status.may_send = access.may(&id, May::Send);
+                status.may_log = access.may(&id, May::Log);
                 if status.may_send {
                     status.sending = access.is_armed(&id, now);
                     status.voice = self.shared.station.takes_voice();
@@ -501,6 +504,35 @@ impl Devices {
         Ok(Reply::done())
     }
 
+    /// The log, or one more contact in it. The logger has its own switch for
+    /// both, and says what became of it.
+    fn log(&self, request: &Request, from: IpAddr) -> Result<Reply, Reply> {
+        let id = self.device(request)?;
+        let ask: LogAsk = body(request)?;
+        let by = {
+            let mut access = lock(&self.shared.access);
+            let now = Instant::now();
+            access.heard(&id, now);
+            if !access.may(&id, May::Log) {
+                return Err(Reply::say(FORBIDDEN, "This device may not use the log"));
+            }
+            access.who_uses(&id)
+        };
+        let access = Arc::clone(&self.shared.access);
+        let allowed = move || lock(&access).may(&id, May::Log);
+        let answer = self
+            .shared
+            .station
+            .log(ask, Box::new(allowed))
+            .map_err(|text| Reply::say("409 Conflict", &text))?;
+        if matches!(answer.added, Some(LogAdded::Saved(_))) {
+            lock(&self.shared.access)
+                .devices
+                .log("logged a contact", &by, Some(from));
+        }
+        Ok(Reply::json(&answer))
+    }
+
     /// End its own text. It needs no arming.
     fn hush(&self, request: &Request) -> Result<Reply, Reply> {
         self.shared.station.hush(&self.device(request)?);
@@ -571,6 +603,7 @@ impl Site for Devices {
         let done = match (post, request.path.as_str()) {
             (false, "/") => Ok(Reply::file(HTML, include_str!("web/device.html"))),
             (false, "/device.js") => Ok(Reply::file(JS, include_str!("web/device.js"))),
+            (false, "/log.js") => Ok(Reply::file(JS, include_str!("web/log.js"))),
             (false, "/talk.js") => Ok(Reply::file(JS, include_str!("web/talk.js"))),
             (false, "/gateway.css") => Ok(Reply::file(CSS, STYLE)),
             (false, "/status.json") => Ok(self.status(self.guest(request))),
@@ -583,6 +616,7 @@ impl Site for Devices {
             (true, "/sending") => self.sending(request),
             (true, "/send") => self.send(request, from),
             (true, "/talk") => self.talk(request, from),
+            (true, "/log") => self.log(request, from),
             (true, "/hush") => self.hush(request),
             (true, "/leave") => Ok(self.leave(request)),
             (false, path) => match path.trim_start_matches('/').split_once('/') {

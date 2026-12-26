@@ -120,7 +120,7 @@ function show(s) {
   for (const el of document.querySelectorAll(".hear")) el.hidden = !s.receive;
   for (const el of document.querySelectorAll(".reach")) el.hidden = !s.aerial;
   for (const el of document.querySelectorAll(".staff")) el.hidden = !s.operators.length;
-  const can = [["tune", "may tune"], s.receive && ["listen", "may listen"], s.aerial && ["aerial", "may use the antenna"], ["send", "may send"]].filter(Boolean);
+  const can = [["tune", "may tune"], s.receive && ["listen", "may listen"], s.aerial && ["aerial", "may use the antenna"], ["send", "may send"], ["log", "may use the log"]].filter(Boolean);
   // What is offered changes the rows, too.
   const about = [can.length, s.receive, s.aerial, s.operators.map((o) => [o.id, o.name])];
   fill($("devices").tBodies[0], s.devices.map((d) => ({ ...d, about })), (d) => {

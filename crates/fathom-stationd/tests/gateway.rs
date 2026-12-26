@@ -7,15 +7,15 @@
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_gateway::Options;
 use fathom_ipc::{
-    open, ConnectOptions, MessageKind, MessagePhase, MessageState, ReleaseReason, StationLink,
-    SuiteEvent, SuitePeer, VoiceState,
+    open, ConnectOptions, LogAdded, LogAnswer, LogAsk, LogLine, MessageKind, MessagePhase,
+    MessageState, ReleaseReason, StationLink, SuiteEvent, SuitePeer, VoiceState,
 };
 use fathom_rig::ptt::FakePtt;
 use fathom_rig::rigctld::fake::FakeRigctld;
@@ -532,6 +532,8 @@ fn what_is_not_on_the_list_is_refused() {
         "message_state",
         "message_change",
         "voice_sound",
+        "log_request",
+        "log_answer",
         "contest_state",
         "band_markers",
         "point_request",
@@ -1228,4 +1230,105 @@ fn a_voice_goes_to_the_program_that_sends_it_and_never_late() {
     let guest = bench.lan("/password", "", Some(set)).cookie();
     assert_eq!(bench.lan("/talk", &guest, Some(body("AAAA"))).status, 403);
     bench.never_keyed();
+}
+
+#[test]
+fn the_log_is_the_loggers_to_show_and_only_for_a_device_that_may() {
+    let bench = bench("log");
+    let operator = bench.operator();
+    let (phone, id) = bench.device(&operator);
+    let find = json!({ "find": { "text": "", "most": 25 } });
+    let entry = json!({ "add": {
+        "key": "k1", "call": "K1ABC", "freq_hz": 14_025_000, "mode": "CW", "sent": "599",
+    }});
+    let ask = |who: &str, body: &serde_json::Value| bench.lan("/log", who, Some(body.clone()));
+    wait("the station answers", || {
+        bench.status(&phone)["station"]["radio"] == true
+    });
+    assert_eq!(ask(&phone, &find).status, 403, "not allowed");
+    assert_eq!(bench.status(&phone)["may_log"], false);
+    let may = json!({ "id": id, "may": "log", "yes": true });
+    bench.controls("/grant", &operator, Some(may.clone()));
+    assert_eq!(bench.status(&phone)["may_log"], true);
+    let none = ask(&phone, &find);
+    assert_eq!(none.status, 409);
+    assert!(none.body.contains("not open"), "{}", none.body);
+
+    let client = |peer, name: &str| {
+        let options = ConnectOptions {
+            addr: bench.station.as_ref().unwrap().addr(),
+            peer,
+            version: "0.1.0".into(),
+            client: name.into(),
+            timeout: Duration::from_secs(2),
+        };
+        match open(&options).unwrap() {
+            StationLink::Live(session) => session,
+            _ => panic!("no station"),
+        }
+    };
+    let mut other = client(SuitePeer::FathomCw, "cw");
+    let mut logger = client(SuitePeer::FathomLogger, "logger");
+    let done = Arc::new(AtomicBool::new(false));
+    let over = Arc::clone(&done);
+    let answers = std::thread::spawn(move || {
+        let mut asked = Vec::new();
+        while !over.load(Ordering::SeqCst) {
+            let got = logger.recv_timeout(Duration::from_millis(20));
+            let Ok(Some(SuiteEvent::LogRequest { request })) = got else {
+                continue;
+            };
+            let mut answer = LogAnswer {
+                request_id: request.request_id.clone(),
+                adds: true,
+                ..LogAnswer::default()
+            };
+            match &request.ask {
+                LogAsk::Find { .. } => answer.lines.push(LogLine {
+                    call: "K1ABD".into(),
+                    ..LogLine::default()
+                }),
+                LogAsk::Add(entry) => {
+                    answer.added = Some(LogAdded::Saved(entry.call.clone()));
+                }
+            }
+            asked.push(request);
+            logger.send(&SuiteEvent::LogAnswer { answer }).unwrap();
+        }
+        asked
+    });
+    let found = ask(&phone, &find);
+    assert_eq!(found.status, 200, "{}", found.body);
+    assert!(found.body.contains("K1ABD") && found.body.contains("\"adds\":true"));
+    let added = ask(&phone, &entry);
+    assert!(added.body.contains("\"saved\""), "{}", added.body);
+    let log = bench.controls("/state.json", &operator, None).body;
+    assert!(log.contains("logged a contact"));
+
+    // Nobody else hears of the log.
+    let mut heard = Vec::new();
+    while let Ok(Some(event)) = other.recv_timeout(Duration::from_millis(200)) {
+        heard.push(format!("{event:?}"));
+        if heard.len() > 50 {
+            break;
+        }
+    }
+    let about = |e: &String| e.contains("LogRequest") || e.contains("LogAnswer");
+    assert!(!heard.iter().any(about), "{heard:?}");
+
+    // Not a request, a contact without a call, and a guest with the password.
+    assert_eq!(ask(&phone, &json!({ "drop": 1 })).status, 400);
+    let mut empty = entry.clone();
+    empty["add"]["call"] = json!("");
+    assert_eq!(ask(&phone, &empty).status, 409);
+    let set = json!({ "password": "correct horse battery" });
+    bench.controls("/password", &operator, Some(set.clone()));
+    let guest = bench.lan("/password", "", Some(set)).cookie();
+    assert_eq!(ask(&guest, &find).status, 403);
+    let mut no = may;
+    no["yes"] = json!(false);
+    bench.controls("/grant", &operator, Some(no));
+    assert_eq!(ask(&phone, &find).status, 403);
+    done.store(true, Ordering::SeqCst);
+    assert_eq!(answers.join().unwrap().len(), 2);
 }

@@ -97,7 +97,7 @@ impl ApiVersion {
     /// [`EventKind::RuleStopped`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 45,
+        minor: 46,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -203,6 +203,12 @@ impl ApiVersion {
     pub const POWER: Self = Self {
         major: 1,
         minor: 33,
+    };
+
+    /// The first version that asks the logger for its log.
+    pub const LOGBOOK: Self = Self {
+        major: 1,
+        minor: 46,
     };
 
     /// The first version that passes lookups to the logger.
@@ -1079,7 +1085,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.45");
+        assert_eq!(current.to_string(), "1.46");
     }
 
     #[test]

@@ -18,10 +18,11 @@ use fathom_ipc::wsjtx::{self, WsjtxMessage};
 use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms, MessageKind, PointRequest};
 use fathom_ipc::{
     ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, DecodeNotice, DecoderReport,
-    DecoderSetup, DecoderState, EventKind, HealthItem, LeaseReport, LookupAnswer, LookupRequest,
-    PowerAnswer, QsoNotice, QsyRequest, RadioExtras, RadioMeters, ReleaseReason, RigHub,
-    RigSnapshot, RotatorState, SecondDial, Server, Session, SetupReport, SpotNotice, StationReport,
-    SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest, TrackingStep, VERSION,
+    DecoderSetup, DecoderState, EventKind, HealthItem, LeaseReport, LogAnswer, LogRequest,
+    LookupAnswer, LookupRequest, PowerAnswer, QsoNotice, QsyRequest, RadioExtras, RadioMeters,
+    ReleaseReason, RigHub, RigSnapshot, RotatorState, SecondDial, Server, Session, SetupReport,
+    SpotNotice, StationReport, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest,
+    TrackingStep, VERSION,
 };
 use fathom_rig::ptt::Ptt;
 
@@ -1346,18 +1347,16 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                 percent: request.percent,
             }),
         },
-        SuiteEvent::LookupAnswer { answer } => {
-            // Only the logger that was asked can answer, and only once.
-            let from = clients[index].serial;
-            let at = world
-                .lookups
-                .iter()
-                .position(|l| l.logger == from && l.request_id == answer.request_id);
-            if let (Some(at), None) = (at, answer.invalid()) {
-                let asker = world.lookups.remove(at).asker;
-                if let Some(to) = clients.iter().position(|c| c.serial == asker) {
-                    send_one(clients, to, &SuiteEvent::LookupAnswer { answer });
-                }
+        SuiteEvent::LogRequest { request } => ask_log(index, request, clients, world),
+        // Only the logger that was asked can answer, and only once.
+        SuiteEvent::LookupAnswer { answer } if answer.invalid().is_none() => {
+            if let Some(to) = asker(index, &answer.request_id, clients, world) {
+                send_one(clients, to, &SuiteEvent::LookupAnswer { answer });
+            }
+        }
+        SuiteEvent::LogAnswer { answer } if answer.invalid().is_none() => {
+            if let Some(to) = asker(index, &answer.request_id, clients, world) {
+                send_one(clients, to, &SuiteEvent::LogAnswer { answer });
             }
         }
         // It fills in the program's own form and never asks it to send.
@@ -3002,9 +3001,7 @@ fn is_report(event: &SuiteEvent) -> bool {
     )
 }
 
-/// Send to clients that announced `since` or later; older clients would not
-/// know the event.
-/// A lookup that a logger works on.
+/// A question that a logger works on.
 struct Lookup {
     request_id: String,
     asker: u64,
@@ -3018,30 +3015,85 @@ fn ask_logger(index: usize, request: LookupRequest, clients: &mut [Client], worl
         let text = text.to_string();
         return send_one(clients, index, &SuiteEvent::Fault { text });
     }
-    world.lookups.retain(|l| l.at.elapsed() < LOOKUP_KEPT);
-    let logger = clients.iter().position(|c| {
-        !c.dead
-            && !c.id.is_empty()
-            && c.peer == Some(SuitePeer::FathomLogger)
-            && c.api.supports(ApiVersion::LOOKUPS)
-    });
-    let refused = match logger {
-        _ if world.lookups.len() >= MOST_LOOKUPS => "too many lookups wait",
-        None => "FathomLogger is not open, or it is too old to look up a station",
-        Some(logger) => {
-            world.lookups.push(Lookup {
-                request_id: request.request_id.clone(),
-                asker: clients[index].serial,
-                logger: clients[logger].serial,
-                at: Instant::now(),
-            });
-            return send_one(clients, logger, &SuiteEvent::LookupRequest { request });
-        }
+    let id = &request.request_id;
+    let answer = match find_logger(index, id, ApiVersion::LOOKUPS, clients, world) {
+        Ok(to) => return send_one(clients, to, &SuiteEvent::LookupRequest { request }),
+        Err(Refused::Busy) => LookupAnswer::none(&request, "too many lookups wait"),
+        Err(Refused::Nobody) => LookupAnswer::none(
+            &request,
+            "FathomLogger is not open, or it is too old to look up a station",
+        ),
     };
-    let answer = LookupAnswer::none(&request, refused);
     send_one(clients, index, &SuiteEvent::LookupAnswer { answer });
 }
 
+/// The same for the log.
+fn ask_log(index: usize, request: LogRequest, clients: &mut [Client], world: &mut World) {
+    if let Some(text) = request.problem() {
+        let text = text.to_string();
+        return send_one(clients, index, &SuiteEvent::Fault { text });
+    }
+    let id = &request.request_id;
+    let answer = match find_logger(index, id, ApiVersion::LOGBOOK, clients, world) {
+        Ok(to) => return send_one(clients, to, &SuiteEvent::LogRequest { request }),
+        Err(Refused::Busy) => LogAnswer::none(&request, "The logger is busy. Try again"),
+        Err(Refused::Nobody) => LogAnswer::none(
+            &request,
+            "FathomLogger is not open, or it is too old to show its log here",
+        ),
+    };
+    send_one(clients, index, &SuiteEvent::LogAnswer { answer });
+}
+
+enum Refused {
+    Busy,
+    Nobody,
+}
+
+/// The logger that can answer, which is written down as the one that may.
+fn find_logger(
+    index: usize,
+    request_id: &str,
+    since: ApiVersion,
+    clients: &[Client],
+    world: &mut World,
+) -> Result<usize, Refused> {
+    world.lookups.retain(|l| l.at.elapsed() < LOOKUP_KEPT);
+    if world.lookups.len() >= MOST_LOOKUPS {
+        return Err(Refused::Busy);
+    }
+    let logger = clients
+        .iter()
+        .position(|c| {
+            !c.dead
+                && !c.id.is_empty()
+                && c.peer == Some(SuitePeer::FathomLogger)
+                && c.api.supports(since)
+        })
+        .ok_or(Refused::Nobody)?;
+    world.lookups.push(Lookup {
+        request_id: request_id.into(),
+        asker: clients[index].serial,
+        logger: clients[logger].serial,
+        at: Instant::now(),
+    });
+    Ok(logger)
+}
+
+/// Who asked, when the client at `index` is the logger that was asked. It can
+/// answer once.
+fn asker(index: usize, request_id: &str, clients: &[Client], world: &mut World) -> Option<usize> {
+    let from = clients[index].serial;
+    let at = world
+        .lookups
+        .iter()
+        .position(|l| l.logger == from && l.request_id == request_id)?;
+    let asker = world.lookups.remove(at).asker;
+    clients.iter().position(|c| c.serial == asker)
+}
+
+/// Send to clients that announced `since` or later; older clients would not
+/// know the event.
 fn broadcast_since(clients: &mut [Client], event: &SuiteEvent, since: ApiVersion) {
     for client in clients.iter_mut() {
         if client.dead

@@ -16,8 +16,9 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{
-    new_event_id, open, ConnectOptions, MessageKind, MessagePhase, MessageRequest, MessageStop,
-    Session, StationLink, StationReport, SuiteEvent, SuitePeer, VoiceSound,
+    new_event_id, open, ConnectOptions, LogAnswer, LogAsk, LogRequest, MessageKind, MessagePhase,
+    MessageRequest, MessageStop, Session, StationLink, StationReport, SuiteEvent, SuitePeer,
+    VoiceSound,
 };
 use fathom_pairing::http::lock;
 use serde::Serialize;
@@ -39,6 +40,8 @@ const UNANSWERED: Duration = Duration::from_secs(4);
 const GONE: &str = "The device was not heard any more, or was disarmed";
 /// A piece of a voice that waited longer than this is late.
 const PIECE_LIFE: Duration = Duration::from_millis(500);
+/// The logger has this long to answer. A page waits a little longer.
+const LOG_LIFE: Duration = Duration::from_secs(3);
 /// A voice sender that says nothing for this long is gone.
 const VOICE_GONE: Duration = Duration::from_secs(15);
 /// Texts off the air that are kept for the pages.
@@ -99,6 +102,7 @@ enum Wish {
     Tune(Order),
     Send(Text),
     Talk(Piece),
+    Log(LogRequest, SyncSender<LogAnswer>),
 }
 
 /// A text to send, or the name of a recorded message.
@@ -321,6 +325,15 @@ struct Board {
     heard: Arc<Mutex<VecDeque<Heard>>>,
     /// When a program last said that it sends a live voice.
     voice: Arc<Mutex<Option<Instant>>>,
+    /// Pages that wait for the logger.
+    asks: Arc<Mutex<Vec<Ask>>>,
+}
+
+/// A page that waits for an answer about the log.
+struct Ask {
+    request_id: String,
+    at: Instant,
+    answer: SyncSender<LogAnswer>,
 }
 
 impl Board {
@@ -462,6 +475,28 @@ impl Station {
         self.queue(Wish::Talk(piece), allowed)
     }
 
+    /// Ask the logger, and wait for it.
+    pub(crate) fn log(&self, ask: LogAsk, allowed: StillAllowed) -> Result<LogAnswer, String> {
+        let request = LogRequest {
+            request_id: new_event_id(),
+            ask,
+        };
+        if let Some(problem) = request.problem() {
+            return Err(problem.into());
+        }
+        self.view(None).ok_or("The station is not answering")?;
+        let (answer, comes) = sync_channel(1);
+        self.queue(Wish::Log(request, answer), allowed)?;
+        let answer = comes
+            .recv_timeout(LOG_LIFE)
+            .map_err(|_| "FathomLogger did not answer")?;
+        if answer.problem.is_empty() {
+            Ok(answer)
+        } else {
+            Err(answer.problem)
+        }
+    }
+
     /// End what `device` sends. Returns whether there was anything.
     pub(crate) fn hush(&self, device: &str) -> bool {
         let own = |m: &Message| m.device == device && m.phase.is_open();
@@ -590,6 +625,7 @@ fn serve(session: &mut Session, inbox: &Receiver<Queued>, board: &Board, stop: &
                 return;
             };
             *lock(&board.newest) = Some((Instant::now(), report));
+            lock(&board.asks).retain(|a| a.at.elapsed() < LOG_LIFE);
             let Ok(events) = session.drain() else {
                 return;
             };
@@ -600,6 +636,10 @@ fn serve(session: &mut Session, inbox: &Receiver<Queued>, board: &Board, stop: &
             if !lock(&board.message).as_ref().is_some_and(open) {
                 sending = None;
             }
+        }
+        // Somebody looks at an empty page meanwhile.
+        if !lock(&board.asks).is_empty() {
+            next = next.min(Instant::now() + Duration::from_millis(50));
         }
         let left = next.saturating_duration_since(Instant::now());
         match inbox.recv_timeout(left.min(Duration::from_millis(100))) {
@@ -647,6 +687,16 @@ fn serve(session: &mut Session, inbox: &Receiver<Queued>, board: &Board, stop: &
                         };
                         let sound = piece.sound(id);
                         SuiteEvent::VoiceSound { sound }
+                    }
+                    Wish::Log(request, answer) => {
+                        let mut asks = lock(&board.asks);
+                        asks.retain(|a| a.at.elapsed() < LOG_LIFE);
+                        asks.push(Ask {
+                            request_id: request.request_id.clone(),
+                            at: Instant::now(),
+                            answer,
+                        });
+                        SuiteEvent::LogRequest { request }
                     }
                     Wish::Send(text) => {
                         let (device, words) = (text.device.clone(), text.text.clone());
@@ -699,6 +749,13 @@ fn hear(event: SuiteEvent, board: &Board) {
                 MessagePhase::Refused => Phase::Refused,
             };
             message.note = state.note;
+        }
+        SuiteEvent::LogAnswer { answer } => {
+            let mut asks = lock(&board.asks);
+            let own = |a: &Ask| a.request_id == answer.request_id;
+            if let Some(at) = asks.iter().position(own) {
+                let _ = asks.remove(at).answer.try_send(answer);
+            }
         }
         SuiteEvent::VoiceState { state } => {
             // Of several, the one that can counts until it is silent.

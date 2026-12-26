@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.45`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.46`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -59,6 +59,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.43 | `station_selected`, see [Picked station](#picked-station), and `units` and `theme` in `station_identity` |
 | 1.44 | `message_change` and the `text` in `message_state`, see [Message requests](#message-requests) |
 | 1.45 | `voice_sound` and `takes_sound` in `voice_state`, see [A live voice](#a-live-voice) |
+| 1.46 | `log_request` and `log_answer`, see [The log](#the-log) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.40, it needs `meters: None`. With 1.41, a `RadioExtras` needs `can: None` or `..Default::default()`. With 1.42, a `StationReport` needs `amplifier: None` and a `RadioExtras` `tuner: None`. With 1.43, a `StationIdentity` needs `units` and `theme`; `..Default::default()` keeps both empty. With 1.31, a `ClockReport` needs `broadcast: None`.
 
@@ -309,6 +310,19 @@ From 1.45 `{"type": "voice_sound", "sound": {...}}` carries a piece of an operat
 | `client` | The asking client. The station sets it from the connection |
 
 Piece 0 is an explicit press of the operator. It keys, or is refused, like a message request, and `message_state` tells which. The over ends with the last piece. It ends at once when no piece came for 0.7 seconds, when one is missing, when the sound comes faster than it can be spoken, after 90 seconds, and on a `message_stop`. A `request_id` that ended is never taken up again. The station keeps none of the sound. It relays the pieces to every client at 1.45 or later, so other apps should leave them alone.
+
+## The log
+
+From 1.46 `{"type": "log_request", "request": {"request_id": "...", "ask": {...}}}` asks the logger for its log. The [gateway](#devices-on-your-network) does so for a paired device. The station passes it to one FathomLogger at 1.46 or later and to nobody else, and the answer to the client that asked. It keeps neither.
+
+| `ask` | Meaning |
+| --- | --- |
+| `{"find": {"text": "K1ABC", "most": 50}}` | The newest contacts that match, 1 to 200 of them. The text is searched as in the logger's window. An empty one matches all |
+| `{"add": {"key": "...", "call": "K1ABC", "freq_hz": 14025000, "mode": "CW", ...}}` | Add a contact that the operator typed and pressed a button for. Also `sent`, `received`, `place`, `note`, and `again` when it is another contact with a station that is in the log |
+
+`key` is the same for every try to add one contact, so a lost answer does not add it twice. The logger sets the time, the station and the operator. No field is longer than 80 characters.
+
+`{"type": "log_answer", "answer": {...}}` has `request_id`, `lines` with the contacts, newest first (`date`, `time`, `call`, `band`, `mode`, `sent`, `received`, `place`), `more` when others match, `adds` when contacts can be added from here, `added` with `{"kind": "saved" | "dupe" | "refused", "text": "..."}`, and `problem` when there is no answer. Names, notes and grids are not in it. The logger refuses everything until its operator allows it. There is no request that corrects or deletes a contact.
 
 ## Draft requests
 
@@ -871,6 +885,8 @@ The shared code is `fathom-instance`. The README of an app says whether it can d
 - The radio does not transmit, and the text before is over.
 
 What goes out is stopped when the device is not heard for 3 seconds, when it is disarmed or loses the permission, and by **Stop sending**. Nothing is sent again by itself. When no app takes a text within 4 seconds it is called back, so that it cannot go out later. The device also shows the last 30 texts that the apps read off the air. Allow it only to someone who may operate your station.
+
+**May use the log** shows the newest contacts of FathomLogger on the device, finds one, and can add a contact. FathomLogger has to be open, and its operator turns this on there, too: **Settings**, **TV or second screen…**, **On the station's page**. The frequency and the mode follow the radio until they are typed. Correct and delete contacts in FathomLogger.
 
 **Talking.** When `fathom-voice` runs with `--live`, the device also has **Use this device's microphone** and then **Hold to talk**. The radio transmits while the button is held. It stops when the button is let go, the page is left, the connection is lost or too slow, or after 90 seconds. It never goes on by itself: press again. The voice reaches the radio a little late, mostly under a second, so give the other station a moment. Try it into a dummy load first, and set the radio's drive as for a recorded message.
 

@@ -63,6 +63,7 @@ function show(status) {
     stopListening();
     stopWatching();
   }
+  showLog(status);
   if (status.state !== "in") return link(status.state === "waiting" ? "Waiting" : "Not joined");
   const s = status.station;
   link(!s ? "The station is not answering" : !s.radio ? "The radio is not answering" : "Connected", !s?.radio || s.stale);

@@ -54,6 +54,8 @@ pub(crate) enum May {
     Aerial,
     /// Ask the station's own apps to send a text, while its page is armed.
     Send,
+    /// Look at the log and add contacts, as far as the logger lets it.
+    Log,
 }
 
 impl May {
@@ -67,6 +69,8 @@ impl May {
             (Self::Aerial, false) => "antenna taken back",
             (Self::Send, true) => "sending allowed",
             (Self::Send, false) => "sending taken back",
+            (Self::Log, true) => "the log allowed",
+            (Self::Log, false) => "the log taken back",
         }
     }
 }
@@ -114,6 +118,9 @@ pub(crate) struct Extra {
     /// Devices that may send.
     #[serde(default)]
     send: BTreeSet<String>,
+    /// Devices that may use the log.
+    #[serde(default)]
+    log: BTreeSet<String>,
     #[serde(default)]
     operators: Vec<Operator>,
     /// Which operator a device belongs to.
@@ -155,6 +162,7 @@ struct DeviceView {
     listen: bool,
     aerial: bool,
     send: bool,
+    log: bool,
     /// It is armed now.
     sending: bool,
     /// The id of its operator.
@@ -215,6 +223,7 @@ impl Access {
             May::Listen => extra.listen.contains(id),
             May::Aerial => extra.aerial.contains(id),
             May::Send => extra.send.contains(id),
+            May::Log => extra.log.contains(id),
         })
     }
 
@@ -240,6 +249,7 @@ impl Access {
             May::Listen => Some(&mut extra.listen),
             May::Aerial => Some(&mut extra.aerial),
             May::Send => Some(&mut extra.send),
+            May::Log => Some(&mut extra.log),
         };
         match set {
             None => {
@@ -590,6 +600,7 @@ impl Access {
                     listen: self.ticked(&d.id, May::Listen),
                     aerial: self.ticked(&d.id, May::Aerial),
                     send: self.ticked(&d.id, May::Send),
+                    log: self.ticked(&d.id, May::Log),
                     sending: self.is_armed(&d.id, now),
                     whose: self.devices.extra().whose.get(&d.id).cloned(),
                     added: d.added.clone(),

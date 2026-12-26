@@ -26,6 +26,7 @@ mod health;
 pub mod hub;
 mod identity;
 pub mod link;
+mod logbook;
 mod lookup;
 mod markers;
 mod power;
@@ -52,6 +53,7 @@ pub use hub::{
 };
 pub use identity::StationIdentity;
 pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink};
+pub use logbook::{LogAdded, LogAnswer, LogAsk, LogEntry, LogLine, LogRequest};
 pub use lookup::{look_up, LookupAnswer, LookupRequest};
 pub use markers::{BandMarker, BandMarkers};
 pub use power::{radio_power, PowerAnswer, PowerRequest};
@@ -523,6 +525,18 @@ pub enum SuiteEvent {
     LookupAnswer {
         /// The answer, or why there is none.
         answer: LookupAnswer,
+    },
+    /// Ask the logger to show its log or to add a contact (API 1.46). It goes
+    /// to the logger alone.
+    LogRequest {
+        /// What is wanted.
+        request: LogRequest,
+    },
+    /// What the logger says to a [`LogRequest`]. Only the client that asked
+    /// gets it.
+    LogAnswer {
+        /// The answer.
+        answer: LogAnswer,
     },
     /// Read the radio's power or set it, on a press of the operator. It never
     /// keys. API 1.33.

@@ -6,14 +6,15 @@
     <title>Fathom Station</title>
     <link rel="stylesheet" href="gateway.css" />
     <script src="device.js" defer></script>
+    <script src="log.js" defer></script>
   </head>
-  <body class="narrow">
+  <body>
     <header>
       <h1>Fathom Station</h1>
       <p id="link" role="status">Connecting</p>
     </header>
     <noscript><p>This page needs JavaScript.</p></noscript>
-    <main id="out" hidden>
+    <main id="out" class="narrow" hidden>
       <form id="join">
         <h2>Add this device</h2>
         <p>Before you go on, compare the certificate your browser shows for this page with the fingerprint on the station computer. If they differ, stop: this may not be your station.</p>
@@ -29,7 +30,7 @@
         </form>
       </details>
     </main>
-    <main id="waiting" hidden>
+    <main id="waiting" class="narrow" hidden>
       <section>
         <h2>Waiting for the station</h2>
         <p>Accept this device on the station computer.</p>
@@ -126,6 +127,31 @@
           </label>
           <div class="row"><button>Set</button><button id="off" type="button">Turn off tuning</button></div>
         </form>
+      </section>
+      <section id="logbook" hidden>
+        <h2>Log</h2>
+        <form id="entry" hidden>
+          <label>Call <input id="logcall" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" /></label>
+          <div class="pair">
+            <label>Frequency, MHz <input id="logmhz" inputmode="decimal" autocomplete="off" /></label>
+            <label>Mode
+              <select id="logmode">
+                <option value="">Choose</option><option>CW</option><option>SSB</option><option>FM</option><option>AM</option>
+                <option>RTTY</option><option>FT8</option><option>FT4</option>
+              </select>
+            </label>
+            <label>Sent <input id="logsent" maxlength="10" autocomplete="off" /></label>
+            <label>Received <input id="logrcvd" maxlength="10" autocomplete="off" /></label>
+          </div>
+          <label>Their park or summit <input id="logplace" maxlength="40" autocomplete="off" autocapitalize="characters" /></label>
+          <label>Note <input id="lognote" maxlength="80" autocomplete="off" /></label>
+          <div class="row"><button id="logit">Log it</button><button id="logagain" type="button" hidden>Log it again</button></div>
+        </form>
+        <p id="wrote" role="status"></p>
+        <label>Search <input id="logfind" type="search" maxlength="80" autocomplete="off" /></label>
+        <ul id="contacts" class="log"></ul>
+        <p id="logsaid" class="muted" role="status"></p>
+        <button id="older" type="button" hidden>Show more</button>
       </section>
       <p><button id="leave" type="button" class="plain">Leave the station</button></p>
     </main>

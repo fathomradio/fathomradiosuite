@@ -70,6 +70,12 @@ The maintainer decided on 2026-12-25 that a device the operator authorized may s
 
 A text is refused when it is more than 2 seconds behind the station's stamp, while the radio transmits, and after **Stop the station**. The history names the device and its operator, and not the text.
 
+### The log
+
+Added on 2026-12-26, so that one page and one pairing are enough to operate from a phone, a tablet or a desktop browser: the radio, sending and the log. The screens of FathomLogger stay for a TV and for a second person who only writes.
+
+The gateway keeps no log and reads no file. It asks FathomLogger over the station API ([`log_request`](station-api.md#the-log)), and the station gives the answer to nobody else. Two people have to allow it: the operator of the station with **May use the log**, for the device and its operator, and the operator of FathomLogger, who chooses there whether the log is shown and whether contacts can be added. A guest with the shared password never sees it. Contacts can be added and not corrected or deleted. The logger checks each one as if it had been typed in its window.
+
 ### A live voice
 
 Added on 2026-12-26. An operator talks through the microphone of the device while they hold a button. The limits above hold as for a text. Three questions are new.
@@ -163,7 +169,7 @@ All of these run with `cargo test`. The transmitter is a fake that is allowed to
 - A wildcard, public or missing address is refused, and taking the address away closes everything.
 - A code is refused when used twice, after 10 minutes, after 5 wrong tries, and without the operator's approval.
 - A removed device is cut off during a request. A password session cannot tune, and it is never looked up in the registry file.
-- The network side has fourteen requests: join, password, turn on tuning, tune, antenna, turn on sending, send, talk, stop sending, stop, leave, status, audio and lines. Every other path is refused, also when it has the name of a station message.
+- The network side has fifteen requests: join, password, turn on tuning, tune, antenna, turn on sending, send, talk, log, stop sending, stop, leave, status, audio and lines. Every other path is refused, also when it has the name of a station message.
 - With a fake transmitter, no request from the network ever produces a PTT command. A text or a voice only reaches an app that sends, and a stop follows it when the device falls silent.
 - A voice ends when its pieces stop, when one is missing or late, and after 90 seconds, and it does not go on afterwards.
 - Oversized, slow and malformed requests, another `Host` or `Origin`, and a downgrade to an older TLS version are refused.
