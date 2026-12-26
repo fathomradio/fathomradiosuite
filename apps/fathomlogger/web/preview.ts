@@ -36,7 +36,7 @@ import type {
   LiveView,
   ScreenLine,
   ScreenShow,
-  ScreensView,
+  PageLog, ScreensView,
   Logged,
   Problem,
   Profile,
@@ -1311,6 +1311,7 @@ export function previewPractice(): PracticeSeed | null {
 /** One screen asks a few seconds after the code was opened. What it would show is kept on `window`. */
 function previewScreens() {
   let view: ScreensView | null = null
+  let page: PageLog = "nothing"
   let looks = 0
   return {
     async radiosLook() {
@@ -1318,6 +1319,10 @@ function previewScreens() {
     },
     async radiosChoose() {},
     stationIdentity: async () => ({ call: "N0CALL", grid: "FN31pr", height_m: 120 }),
+    pageLog: async () => page,
+    async pageLogAllow(may: PageLog) {
+      page = may
+    },
     async screensStart(address: string) {
       const own = address.startsWith("127.")
       view = { address: `${own ? "http" : "https"}://${address}/`, fingerprint: own ? null : "9F2C 41B7 0D3E 88A1 5C60 F7D2 1E94 B38A", problem: null, invitation: null, asking: [], screens: [] }

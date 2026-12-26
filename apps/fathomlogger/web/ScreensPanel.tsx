@@ -1,9 +1,9 @@
 import { Button } from "@fathom/ui"
 import { useEffect, useState } from "react"
 
-import type { Backend, ScreenShow, ScreensView } from "./api.ts"
+import type { Backend, PageLog, ScreenShow, ScreensView } from "./api.ts"
 import { readViews } from "./mapview.ts"
-import { screensLine, SHOWS, type ScreensSetup } from "./screens.ts"
+import { PAGE_LOGS, screensLine, SHOWS, type ScreensSetup } from "./screens.ts"
 import { spokenCode } from "./share.ts"
 
 /** Which screens show the map and the spots, and what each one shows. */
@@ -20,7 +20,14 @@ export function ScreensPanel({ backend, setup, view, problem, field, onSetup, on
 }) {
   const [addresses, setAddresses] = useState<string[]>([])
   const [said, setSaid] = useState("")
+  const [page, setPage] = useState<PageLog | null>(null)
   useEffect(() => { backend.screensAddresses().then(setAddresses, () => {}) }, [backend])
+  useEffect(() => { backend.pageLog().then(setPage, () => {}) }, [backend])
+  const allow = async (may: PageLog) => {
+    await act(backend.pageLogAllow(may))
+    // What holds now, also when it could not be saved.
+    await backend.pageLog().then(setPage, () => {})
+  }
   const address = setup.address || addresses[0] || ""
   const act = async (of: Promise<unknown>) => {
     setSaid("")
@@ -105,6 +112,12 @@ export function ScreensPanel({ backend, setup, view, problem, field, onSetup, on
           {views.map((v, i) => v && <option key={i} value={i}>{v.name || `View ${i + 1}`}</option>)}
         </select>
         <span className="text-xs text-muted">Views are kept on the map, under Display. The bands, modes, lines and colors are the ones chosen there. The spots are the ones in the list here.</span>
+      </label>
+      <label className="flex flex-col gap-1 border-t border-line pt-4">On the station's page
+        <select className={field} value={page ?? "nothing"} disabled={!page} onChange={(e) => void allow(e.target.value as PageLog)}>
+          {Object.entries(PAGE_LOGS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+        <span className="text-xs text-muted">The page that fathom-stationd serves to its paired devices, to operate from a phone or another room. A device also needs <strong>May use the log</strong> on the station's controls. This stays on while other screens are off.</span>
       </label>
       {said && <p role="alert" className="text-amber">{said}</p>}
     </div>

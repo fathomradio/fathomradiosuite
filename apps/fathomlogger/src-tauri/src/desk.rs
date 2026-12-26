@@ -13,6 +13,7 @@ use crate::lists::{self, Lists};
 use crate::logfiles::{self, FilesView, LogFile, LogFiles, Moment};
 use crate::lookup::Lookups;
 use crate::relay::{Origin, Relay};
+use crate::stationpage::StationPage;
 use crate::uploads::{Contact, Outcome, SERVICES};
 use fathomlogger_adif::AdifFile;
 use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog, LineShape};
@@ -247,6 +248,8 @@ pub struct Desk {
     pub lists: Arc<Lists>,
     /// Who calls belong to, from the lookup services.
     pub lookups: Lookups,
+    /// The log on the page of the station's paired devices.
+    pub page: StationPage,
     /// Other programs' logs, and the backup of new contacts.
     log_files: Mutex<LogFiles>,
     /// The antenna in use, as the operator said.
@@ -1593,6 +1596,7 @@ impl Desk {
             last_share: Mutex::new(None),
             relay: Relay::open(path),
             lookups: Lookups::open(path, Arc::clone(&lists)),
+            page: StationPage::open(path),
             lists,
             log_files: Mutex::new(LogFiles::open(path)),
             antenna: Mutex::default(),

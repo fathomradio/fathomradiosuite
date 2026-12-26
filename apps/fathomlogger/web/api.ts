@@ -797,6 +797,8 @@ export type ChancesView = {
   unplaced: number
 }
 
+export type PageLog = "nothing" | "log" | "write"
+
 /** The page for other screens. */
 export type ScreensView = {
   /** What to open there. */
@@ -966,6 +968,9 @@ export interface Backend {
   liveJoin(join: { address: string; fingerprint: string; code: string; label: string; direct: boolean }): Promise<void>
   /** Leave the joined log. The contacts stay. */
   liveLeave(direct: boolean): Promise<void>
+  /** What the page of the station's paired devices may do with the log. */
+  pageLog(): Promise<PageLog>
+  pageLogAllow(may: PageLog): Promise<void>
   /** Show the map and the spots on other screens, at this address of this computer. */
   screensStart(address: string): Promise<void>
   /** The radios of this computer, and the one the logger uses. */
@@ -1353,6 +1358,8 @@ async function tauriBackend(): Promise<Backend> {
     liveLook: (address) => invoke("live_look", { address }),
     liveJoin: (join) => invoke("live_join", { join }),
     liveLeave: (direct) => invoke("live_leave", { direct }),
+    pageLog: () => invoke("page_log"),
+    pageLogAllow: (may) => invoke("page_log_allow", { may }),
     screensStart: (address) => invoke("screens_start", { address }),
     radiosLook: () => invoke("radios_look"),
     stationIdentity: () => invoke("station_identity"),

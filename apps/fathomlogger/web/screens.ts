@@ -38,6 +38,9 @@ export function readScreens(store: Pick<Storage, "getItem">): ScreensSetup {
 
 export const saveScreens = (store: Pick<Storage, "setItem">, setup: ScreensSetup) => store.setItem(SCREENS_KEY, JSON.stringify(setup))
 
+/** What the station's page may do with the log. */
+export const PAGE_LOGS = { nothing: "Not shown", log: "Log", write: "Log, and new contacts" } as const
+
 export const SHOWS = { both: "Map and spots", map: "Map", spots: "Spots", log: "Log", write: "Log, and new contacts", nothing: "Nothing" } as const
 
 /** A screen that is on shows the map. */

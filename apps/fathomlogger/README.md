@@ -1031,6 +1031,14 @@ asked about first. When no answer comes, press again: the same contact is not ad
 Nothing waits on the screen while FathomLogger cannot be reached. Correct and delete contacts
 here. During a contest nothing is added, because the exchange and the score are kept here.
 
+**On the station's page** is for operating from away. `fathom-stationd` can serve one page to paired
+devices with the radio, sending and, if you choose it here, this log. It is off until you choose
+**Log** or **Log, and new contacts**, and the device needs **May use the log** on the station's
+controls as well. The rules are the same as for a screen: a contact is asked about when the log has
+it, is not added twice, and is not taken during a contest. FathomLogger has to be open.
+See [the station API](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#devices-on-your-network)
+for how to add a device.
+
 No request from a screen can tune, correct or delete anything. On a network the
 page is encrypted, at a private address only, and this computer makes the certificate itself.
 The browser warns about that once. Compare the fingerprint first. Some TVs refuse such a

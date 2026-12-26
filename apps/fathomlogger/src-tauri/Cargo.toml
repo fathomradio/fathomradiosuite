@@ -21,13 +21,13 @@ getrandom = "0.4"
 ureq = { version = "3", default-features = false, features = ["native-tls-no-default"] }
 keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 # The sound cards, for listening and replay. Needs ALSA's headers on Linux.
-fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "f4d98192a550d8c987590d5046fbf521ced87ae7" }
 # The log for diagnosis.
-fathom-recordings = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
-fathom-applog = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
-fathom-instance = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
-fathom-update = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
-fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af" }
+fathom-recordings = { git = "https://github.com/fathomradio/fathom", rev = "f4d98192a550d8c987590d5046fbf521ced87ae7" }
+fathom-applog = { git = "https://github.com/fathomradio/fathom", rev = "f4d98192a550d8c987590d5046fbf521ced87ae7" }
+fathom-instance = { git = "https://github.com/fathomradio/fathom", rev = "f4d98192a550d8c987590d5046fbf521ced87ae7" }
+fathom-update = { git = "https://github.com/fathomradio/fathom", rev = "f4d98192a550d8c987590d5046fbf521ced87ae7" }
+fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "f4d98192a550d8c987590d5046fbf521ced87ae7" }
 fathomlogger-core = { path = "../crates/fathomlogger-core" }
 fathomlogger-db = { path = "../crates/fathomlogger-db" }
 fathomlogger-adif = { path = "../crates/fathomlogger-adif" }

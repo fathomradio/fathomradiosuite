@@ -27,9 +27,10 @@ use fathomlogger_core::{
 };
 use fathomlogger_ipc::{
     draft_evidence, spot_evidence, station_as, ActivityNotice, ApiVersion, BandMarkers,
-    ChosenRadio, ContestState, DecodeNotice, DecoderSetup, HealthItem, MapNotice, MessageChange,
-    MessageKind, MessagePhase, MessageRequest, MessageStop, PointRequest, RadioReport, RadioState,
-    Selection, Session, StationLink, SuiteEvent, SuitePeer, VoxArm, VoxState,
+    ChosenRadio, ContestState, DecodeNotice, DecoderSetup, HealthItem, LogAdded, MapNotice,
+    MessageChange, MessageKind, MessagePhase, MessageRequest, MessageStop, PointRequest,
+    RadioReport, RadioState, Selection, Session, StationLink, SuiteEvent, SuitePeer, VoxArm,
+    VoxState,
 };
 use fathomlogger_spots::{standings, Aggregator, Home, Hunted, Spot, SpotSource};
 use serde::Serialize;
@@ -475,6 +476,9 @@ pub enum Note {
     /// A contact from another app was stored or completed. The text says how.
     Logged(String),
 }
+
+/// An answer for the station, and what the window is told about it.
+type Answer = (SuiteEvent, Option<String>);
 
 type Homes = Arc<dyn Fn(&str) -> Option<Home> + Send + Sync>;
 
@@ -1959,7 +1963,7 @@ pub fn run(
         if let Some(StationLink::Live(mut session)) = link {
             let mut others = Others::default();
             // Lookups can take a while, so each has a thread of its own.
-            let (answered, answers) = std::sync::mpsc::channel();
+            let (answered, answers) = std::sync::mpsc::channel::<Answer>();
             {
                 let mut b = lock(&bus);
                 b.set_connected(true, desk::now_ms());
@@ -2020,9 +2024,12 @@ pub fn run(
                         }
                     }
                 }
-                let sent = answers
-                    .try_iter()
-                    .all(|answer| session.send(&SuiteEvent::LookupAnswer { answer }).is_ok());
+                let sent = answers.try_iter().all(|(event, said)| {
+                    if let Some(text) = said {
+                        notify(Note::Logged(text));
+                    }
+                    session.send(&event).is_ok()
+                });
                 if !sent {
                     break;
                 }
@@ -2074,7 +2081,23 @@ pub fn run(
                 if let SuiteEvent::LookupRequest { request } = event {
                     let (desk, answered) = (Arc::clone(&desk), answered.clone());
                     thread::spawn(move || {
-                        let _ = answered.send(desk.answer(&request));
+                        let answer = desk.answer(&request);
+                        let _ = answered.send((SuiteEvent::LookupAnswer { answer }, None));
+                    });
+                    continue;
+                }
+                if let SuiteEvent::LogRequest { request } = event {
+                    let (desk, answered) = (Arc::clone(&desk), answered.clone());
+                    let contest = lock(&bus).in_contest();
+                    thread::spawn(move || {
+                        let answer = desk.page.answer(&desk, contest, &request);
+                        let said = match &answer.added {
+                            Some(LogAdded::Saved(text)) => {
+                                Some(format!("Logged from the station's page: {text}"))
+                            }
+                            _ => None,
+                        };
+                        let _ = answered.send((SuiteEvent::LogAnswer { answer }, said));
                     });
                     continue;
                 }
@@ -2138,11 +2161,13 @@ pub fn empty_report() -> fathomlogger_ipc::StationReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stationpage::PageLog;
     use fathomlogger_core::WorkedSet;
     use fathomlogger_ipc::{
         BandMarker, CatHealth, ClientReport, DraftRequest, QsoNotice, RigSnapshot, Server,
         SpotNotice, StationReport,
     };
+    use fathomlogger_ipc::{LogAsk, LogEntry, LogRequest};
     use std::sync::mpsc;
 
     fn spot(call: &str, freq_hz: u64, utc_ms: i64) -> SuiteEvent {
@@ -2930,6 +2955,67 @@ mod tests {
             [&answer.request_id, &answer.grid, &answer.source],
             ["who", "FN31", "your log"]
         );
+        // The station's page asks for the log, which is off until it is allowed.
+        let mut ask = |ask: LogAsk| {
+            let request = LogRequest {
+                request_id: fathomlogger_ipc::new_event_id(),
+                ask,
+            };
+            assert_eq!(request.problem(), None);
+            station.send(&SuiteEvent::LogRequest { request }).unwrap();
+            let end = Instant::now() + Duration::from_secs(5);
+            loop {
+                assert!(Instant::now() < end, "the log is answered");
+                if let Some(SuiteEvent::LogAnswer { answer }) =
+                    station.recv_timeout(Duration::from_millis(100)).unwrap()
+                {
+                    assert_eq!(answer.invalid(), None);
+                    break answer;
+                }
+            }
+        };
+        let find = |text: &str| LogAsk::Find {
+            text: text.into(),
+            most: 1,
+        };
+        let add = |key: &str, call: &str, again: bool| {
+            LogAsk::Add(Box::new(LogEntry {
+                key: key.into(),
+                call: call.into(),
+                freq_hz: 14_025_000,
+                mode: "CW".into(),
+                sent: "599".into(),
+                again,
+                ..LogEntry::default()
+            }))
+        };
+        assert!(ask(find("")).problem.contains("does not show"));
+        desk.page.allow(PageLog::Log).unwrap();
+        let found = ask(find("K1ABC"));
+        assert_eq!((found.lines[0].call.as_str(), found.adds), ("K1ABC", false));
+        assert!(ask(add("a", "K1ABD", false))
+            .problem
+            .contains("no contacts"));
+        desk.page.allow(PageLog::Write).unwrap();
+        assert!(matches!(
+            ask(add("a", "K1ABC", false)).added,
+            Some(LogAdded::Dupe(_))
+        ));
+        let first = ask(add("b", "K1ABD", false)).added;
+        assert!(matches!(first, Some(LogAdded::Saved(_))), "{first:?}");
+        let said = wait_for(&notes, |n| matches!(n, Note::Logged(_)));
+        assert!(matches!(said, Note::Logged(t) if t.contains("station's page: K1ABD")));
+        // Its answer was lost, so the page asks once more.
+        assert_eq!(ask(add("b", "K1ABD", false)).added, first);
+        assert_eq!(desk.search("K1ABD", 10).unwrap().len(), 1);
+        assert!(ask(find("")).more);
+        assert_eq!(
+            crate::stationpage::StationPage::open(&dir.join("log.sqlite")).may(),
+            PageLog::Write
+        );
+        desk.page.allow(PageLog::Nothing).unwrap();
+        assert!(ask(find("")).lines.is_empty());
+
         // K1ABC was just worked on 20 m CW, so the spot is a dupe.
         assert!(view.spots[0].dupe, "{view:?}");
 

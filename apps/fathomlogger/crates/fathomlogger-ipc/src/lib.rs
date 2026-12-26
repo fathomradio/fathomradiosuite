@@ -16,11 +16,12 @@ pub use fathom_ipc::diag::{ClockReport, ClockSource};
 pub use fathom_ipc::{
     derived_event_id, identity_of, new_event_id, wsjtx, ActivityNotice, ApiVersion, AudioDirection,
     AudioMeta, BandMarker, BandMarkers, Bus, CatHealth, ChosenRadio, ClientReport, ContestState,
-    DecodeNotice, DecoderSetup, DecoderState, DraftRequest, EventKind, HealthItem, LookupAnswer,
-    LookupRequest, MapNotice, MessageChange, MessageKind, MessagePhase, MessageRequest,
-    MessageState, MessageStop, PointRequest, QsoNotice, RadioChoices, RadioReport, RadioState,
-    RigHub, RigSnapshot, Selection, Server, Session, SpotNotice, StationEvent, StationIdentity,
-    StationLink, StationReport, SuiteEvent, SuitePeer, VoiceState, VoxArm, VoxState, VERSION,
+    DecodeNotice, DecoderSetup, DecoderState, DraftRequest, EventKind, HealthItem, LogAdded,
+    LogAnswer, LogAsk, LogEntry, LogLine, LogRequest, LookupAnswer, LookupRequest, MapNotice,
+    MessageChange, MessageKind, MessagePhase, MessageRequest, MessageState, MessageStop,
+    PointRequest, QsoNotice, RadioChoices, RadioReport, RadioState, RigHub, RigSnapshot, Selection,
+    Server, Session, SpotNotice, StationEvent, StationIdentity, StationLink, StationReport,
+    SuiteEvent, SuitePeer, VoiceState, VoxArm, VoxState, VERSION,
 };
 
 pub fn station() -> std::io::Result<StationLink> {

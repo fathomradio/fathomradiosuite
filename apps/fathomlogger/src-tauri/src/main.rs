@@ -31,6 +31,7 @@ mod share;
 mod sky;
 mod sound;
 mod speaker;
+mod stationpage;
 mod trail;
 mod updates;
 mod uploads;
@@ -411,6 +412,17 @@ fn screens_start(
         dial: Box::new(move || dial.state::<Link>().bus().dial().and_then(screens::dial_of)),
     };
     wall.start(&address, book)
+}
+
+/// What the station's page may do with the log.
+#[tauri::command(async)]
+fn page_log(desk: State<'_, Arc<Desk>>) -> stationpage::PageLog {
+    desk.page.may()
+}
+
+#[tauri::command(async)]
+fn page_log_allow(desk: State<'_, Arc<Desk>>, may: stationpage::PageLog) -> Result<(), String> {
+    desk.page.allow(may)
 }
 
 #[tauri::command(async)]
@@ -2505,6 +2517,8 @@ fn main() {
             screens_decide,
             screens_choose,
             screens_remove,
+            page_log,
+            page_log_allow,
             deleted_contacts,
             qsl_queue,
             contacts_with,
