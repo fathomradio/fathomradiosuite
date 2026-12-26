@@ -70,12 +70,15 @@ function show(status) {
   $("stops").hidden = $("stop").hidden;
   $("who").textContent = status.operator ? `Used by ${status.operator}` : "";
   $("aerial").hidden = !status.aerial || !s;
+  $("sender").hidden = !status.may_send || !s;
+  $("read").hidden = !status.heard.length;
   $("tuner").hidden = !status.may_tune;
   $("on").hidden = status.tuning;
   $("set").hidden = !status.tuning;
   if (!s) return;
   $("call").textContent = s.callsign ?? "";
   showAerial(status);
+  showSending(status);
   $("freq").textContent = dial(s.dial_hz);
   $("mode").textContent = s.mode;
   $("state").textContent = s.transmitting ? `Transmitting${s.by ? `, ${s.by}` : ""}` : "Receiving";
@@ -102,6 +105,27 @@ function showAerial({ aerial, aerial_said: said }) {
   $("halt").disabled = !aerial.turning;
   const text = said || aerial.note || "";
   if ($("aerialsaid").textContent !== text) $("aerialsaid").textContent = text;
+}
+
+const PHASES = { asked: "Asked", sending: "Sending", sent: "Sent", stopped: "Stopped", refused: "Not sent" };
+const wayOf = { cw: "Text", digital: "Text", voice: "Name of the message, such as cq" };
+
+function showSending({ sending, message, heard, station }) {
+  $("arm").hidden = sending;
+  $("send").hidden = !sending;
+  const open = message && ["asked", "sending"].includes(message.phase);
+  $("go").disabled = open || station.transmitting || station.stopped;
+  $("hush").disabled = !open;
+  const text = message ? `${PHASES[message.phase] ?? ""}: ${message.text}${message.note ? `. ${message.note}` : ""}` : "";
+  if ($("became").textContent !== text) $("became").textContent = text;
+  const key = JSON.stringify(heard);
+  if ($("heard").dataset.key === key) return;
+  $("heard").dataset.key = key;
+  $("heard").replaceChildren(...heard.map((h) => {
+    const li = document.createElement("li");
+    li.textContent = `${new Date(h.at_ms).toISOString().slice(11, 19)} ${h.mode} ${h.text}`;
+    return li;
+  }));
 }
 
 /** Read the station first, so an order is about the antenna as it is now. */
@@ -341,6 +365,26 @@ $("turn").addEventListener("submit", (e) => {
 for (const button of document.querySelectorAll("[data-bearing]")) {
   button.addEventListener("click", () => ($("bearing").value = button.dataset.bearing));
 }
+$("arm").addEventListener("click", async () => (await post("sending", { on: true })) && refresh());
+$("disarm").addEventListener("click", async () => (await post("sending", { on: false })) && refresh());
+$("kind").addEventListener("change", () => ($("what").textContent = wayOf[$("kind").value]));
+$("send").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  if (!text) return say("Type what to send");
+  try {
+    show(await read());
+  } catch {
+    return say("The station did not answer");
+  }
+  const kind = $("kind").value;
+  const ready = kind === "cw" ? text.toUpperCase() : text;
+  if (await post("send", { kind, text: ready, stamp: last.stamp })) {
+    $("text").value = "";
+    setTimeout(refresh, 300);
+  }
+});
+$("hush").addEventListener("click", async () => (await post("hush", {})) && setTimeout(refresh, 300));
 // A stop does not wait for the station to be read first.
 $("halt").addEventListener("click", async () => (await post("aerial", { do: "stop" })) && setTimeout(refresh, 500));
 // One press, without a question: whoever presses it is in a hurry.

@@ -60,6 +60,28 @@
           <figcaption><span id="low"></span><span id="mid"></span><span id="high"></span></figcaption>
         </figure>
       </section>
+      <section id="read" hidden>
+        <h2>Read off the air</h2>
+        <ul id="heard" class="log"></ul>
+      </section>
+      <section id="sender" hidden>
+        <h2>Send</h2>
+        <p class="muted">The app that sends has to run and be armed on the station computer. Whoever sends here is responsible for the transmission.</p>
+        <button id="arm" type="button">Turn on sending</button>
+        <form id="send" hidden>
+          <label>Send as
+            <select id="kind">
+              <option value="cw">CW, with FathomCW</option>
+              <option value="digital">Digital mode, with FathomDigital</option>
+              <option value="voice">Recorded voice message</option>
+            </select>
+          </label>
+          <label><span id="what">Text</span> <input id="text" maxlength="200" autocomplete="off" /></label>
+          <div class="row"><button id="go">Send</button><button id="hush" type="button" class="stop">Stop sending</button></div>
+          <button id="disarm" type="button">Turn off sending</button>
+        </form>
+        <p id="became" role="status"></p>
+      </section>
       <section id="aerial" hidden>
         <h2>Antenna</h2>
         <label id="sockets" hidden>In use <select id="socket"></select></label>

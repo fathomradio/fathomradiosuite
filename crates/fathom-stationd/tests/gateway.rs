@@ -13,7 +13,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_gateway::Options;
-use fathom_ipc::{open, ConnectOptions, ReleaseReason, StationLink, SuiteEvent, SuitePeer};
+use fathom_ipc::{
+    open, ConnectOptions, MessageKind, MessagePhase, MessageState, ReleaseReason, StationLink,
+    SuiteEvent, SuitePeer,
+};
 use fathom_rig::ptt::FakePtt;
 use fathom_rig::rigctld::fake::FakeRigctld;
 use fathom_rig::rotctld::fake::FakeRotctld;
@@ -886,6 +889,137 @@ fn a_device_turns_and_chooses_the_antenna_only_when_both_may() {
     assert_eq!(bench.status(&guest)["aerial"], Value::Null);
     let body = json!({ "do": "stop" });
     assert_eq!(bench.lan("/aerial", &guest, Some(body)).status, 403);
+}
+
+#[test]
+fn a_device_sends_only_while_allowed_armed_and_heard() {
+    let bench = bench("sends");
+    let operator = bench.operator();
+    let (phone, id) = bench.device(&operator);
+    let app = |name: &str| {
+        let options = ConnectOptions {
+            addr: bench.station.as_ref().unwrap().addr(),
+            peer: SuitePeer::FathomCw,
+            version: "0.1.0".into(),
+            client: name.into(),
+            timeout: Duration::from_secs(2),
+        };
+        match open(&options).unwrap() {
+            StationLink::Live(session) => session,
+            StationLink::Standalone { reason } => panic!("{reason}"),
+        }
+    };
+    let mut cw = app("sender");
+    let send = |kind: &str, text: &str| {
+        let stamp = bench.status(&phone)["stamp"].clone();
+        let body = json!({ "kind": kind, "text": text, "stamp": stamp });
+        bench.lan("/send", &phone, Some(body)).status
+    };
+    let arm = |on: bool| {
+        let body = json!({ "on": on });
+        bench.lan("/sending", &phone, Some(body)).status
+    };
+    wait("the station answers", || {
+        bench.status(&phone)["station"]["radio"] == true
+    });
+    assert_eq!((arm(true), send("cw", "TEST")), (403, 403));
+    let may = json!({ "id": id, "may": "send", "yes": true });
+    bench.controls("/grant", &operator, Some(may));
+    assert_eq!(send("cw", "TEST"), 403, "not armed");
+    assert_eq!(arm(true), 200);
+    assert_eq!((send("cw", "#"), send("cw", " ")), (409, 409));
+
+    // The app takes it, says so, and is told to stop when the device is gone.
+    let asked = |cw: &mut fathom_ipc::Session| {
+        let mut got = None;
+        wait("a request", || {
+            if let Ok(Some(SuiteEvent::MessageRequest { request })) =
+                cw.recv_timeout(Duration::from_millis(20))
+            {
+                got = Some(request);
+            }
+            got.is_some()
+        });
+        got.unwrap()
+    };
+    let tell = |cw: &mut fathom_ipc::Session, id: &str, phase: MessagePhase| {
+        let state = MessageState {
+            request_id: id.into(),
+            phase,
+            ..MessageState::default()
+        };
+        cw.send(&SuiteEvent::MessageState { state }).unwrap();
+    };
+    let phase = |want: &str| {
+        wait(want, || bench.status(&phone)["message"]["phase"] == want);
+    };
+    assert_eq!(send("cw", "TEST DE N0CALL"), 200);
+    let request = asked(&mut cw);
+    assert_eq!(
+        (request.text.as_str(), request.label.as_str()),
+        ("TEST DE N0CALL", "Phone")
+    );
+    tell(&mut cw, &request.request_id, MessagePhase::Sending);
+    phase("sending");
+    assert_eq!(send("cw", "AGAIN"), 409, "one at a time");
+    let mut stopped = String::new();
+    wait("a stop", || {
+        if let Ok(Some(SuiteEvent::MessageStop { stop })) =
+            cw.recv_timeout(Duration::from_millis(20))
+        {
+            stopped = stop.request_id;
+        }
+        !stopped.is_empty()
+    });
+    assert_eq!(stopped, request.request_id);
+    let status = bench.status(&phone);
+    assert_eq!(status["message"]["phase"], "stopped");
+    assert_eq!(status["sending"], false, "armed again by hand only");
+    assert_eq!(send("cw", "TEST"), 403);
+
+    // By the button on the page. A word that comes too late changes nothing.
+    assert_eq!((arm(true), send("digital", "test")), (200, 200));
+    let request = asked(&mut cw);
+    assert_eq!(request.kind, MessageKind::Digital);
+    tell(&mut cw, &request.request_id, MessagePhase::Sending);
+    phase("sending");
+    assert_eq!(bench.lan("/hush", &phone, Some(json!({}))).status, 200);
+    phase("stopped");
+    tell(&mut cw, &request.request_id, MessagePhase::Sent);
+    assert_eq!((arm(true), send("cw", "OK")), (200, 200));
+    let request = asked(&mut cw);
+    tell(&mut cw, &request.request_id, MessagePhase::Sent);
+    phase("sent");
+
+    // Nobody takes it: it is called back, so it cannot go out later.
+    assert_eq!(send("voice", "cq"), 200);
+    let request = asked(&mut cw);
+    let end = Instant::now() + Duration::from_secs(8);
+    let mut back = false;
+    while !back && Instant::now() < end {
+        bench.status(&phone);
+        back = matches!(
+            cw.recv_timeout(Duration::from_millis(200)),
+            Ok(Some(SuiteEvent::MessageStop { stop })) if stop.request_id == request.request_id
+        );
+    }
+    assert!(back);
+    assert_eq!(bench.status(&phone)["message"]["phase"], "refused");
+    // The gateway asked and never keyed by itself.
+    bench.never_keyed();
+
+    // Someone with the password can neither arm nor send, nor read along.
+    let set = json!({ "password": "correct horse battery" });
+    bench.controls("/password", &operator, Some(set.clone()));
+    let guest = bench.lan("/password", "", Some(set)).cookie();
+    for (path, body) in [
+        ("/sending", json!({ "on": true })),
+        ("/send", json!({ "kind": "cw", "text": "A", "stamp": 0 })),
+        ("/hush", json!({})),
+    ] {
+        assert_eq!(bench.lan(path, &guest, Some(body)).status, 403, "{path}");
+    }
+    assert_eq!(bench.status(&guest)["may_send"], false);
 }
 
 #[test]

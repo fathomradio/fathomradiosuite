@@ -8,6 +8,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use fathom_ipc::MessageKind;
 use fathom_pairing::http::{lock, Reply, Request, Site};
 use fathom_pairing::{secret, store};
 use qrcode::render::svg;
@@ -18,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::access::{Access, Guest, May, PASSWORD_LENGTH, SESSION_LIFE};
 use crate::aerial::AerialOrder;
 use crate::password;
-use crate::station::{AerialView, Order, Station, View, ORDER_LIFE};
+use crate::station::{AerialView, Heard, Message, Order, Station, Text, View, ORDER_LIFE};
 use crate::{Shared, LINK};
 
 const HTML: &str = "text/html; charset=utf-8";
@@ -119,6 +120,15 @@ enum AerialWish {
 }
 
 #[derive(Deserialize)]
+struct Send {
+    kind: MessageKind,
+    text: String,
+    #[serde(default)]
+    wpm: Option<u16>,
+    stamp: u64,
+}
+
+#[derive(Deserialize)]
 struct Switch {
     on: bool,
 }
@@ -134,6 +144,14 @@ struct Status {
     may_listen: bool,
     /// It can stop the station, as every device the operator accepted.
     may_stop: bool,
+    may_send: bool,
+    /// It is armed to send.
+    sending: bool,
+    /// Its last text, and what became of it.
+    message: Option<Message>,
+    /// What the station's apps read off the air, for a device that may listen
+    /// or send.
+    heard: Vec<Heard>,
     /// The receiver answers. It is asked only while someone listens.
     receiver: bool,
     stamp: u64,
@@ -167,6 +185,10 @@ impl Devices {
             tuning: false,
             may_listen: false,
             may_stop: false,
+            may_send: false,
+            sending: false,
+            message: None,
+            heard: Vec::new(),
             receiver: false,
             stamp: self.stamp(),
             station: None,
@@ -187,6 +209,14 @@ impl Devices {
                 status.name = Some(name);
                 status.may_stop = true;
                 status.operator = access.operator_name(&id);
+                status.may_send = access.may(&id, May::Send);
+                if status.may_send {
+                    status.sending = access.is_armed(&id, now);
+                    status.message = self.shared.station.message(&id);
+                }
+                if status.may_send || access.may_listen(&id) {
+                    status.heard = self.shared.station.heard();
+                }
                 if access.may(&id, May::Aerial) {
                     self.shared.aerials.look();
                     status.aerial = self.shared.station.aerial();
@@ -345,6 +375,64 @@ impl Devices {
         Ok(Reply::done())
     }
 
+    /// Arm or disarm the device. A text that goes out ends when it is disarmed.
+    fn sending(&self, request: &Request) -> Result<Reply, Reply> {
+        let id = self.device(request)?;
+        let switch: Switch = body(request)?;
+        let mut access = lock(&self.shared.access);
+        let now = Instant::now();
+        access.heard(&id, now);
+        if switch.on {
+            access
+                .arm(&id, now)
+                .map_err(|text| Reply::say(FORBIDDEN, text))?;
+        } else {
+            access.disarm(&id);
+        }
+        Ok(Reply::done())
+    }
+
+    /// Ask the station's apps to send one text. The app has to be armed at the
+    /// station, too, and takes the transmitter as for any other text. When the
+    /// device is not heard any more, the text is stopped.
+    fn send(&self, request: &Request, from: IpAddr) -> Result<Reply, Reply> {
+        let id = self.device(request)?;
+        let send: Send = body(request)?;
+        self.in_time(send.stamp)?;
+        let by = {
+            let now = Instant::now();
+            let mut access = lock(&self.shared.access);
+            if !access.is_armed(&id, now) {
+                return Err(Reply::say(FORBIDDEN, "Turn on sending first"));
+            }
+            access.sends(&id, now);
+            access.who_uses(&id)
+        };
+        let text = Text {
+            kind: send.kind,
+            text: send.text.trim().to_string(),
+            wpm: send.wpm,
+            device: id.clone(),
+            by: by.clone(),
+        };
+        let access = Arc::clone(&self.shared.access);
+        let allowed = move || lock(&access).is_armed(&id, Instant::now());
+        self.shared
+            .station
+            .send(text, Box::new(allowed))
+            .map_err(|text| Reply::say("409 Conflict", &text))?;
+        lock(&self.shared.access)
+            .devices
+            .log("sent a text", &by, Some(from));
+        Ok(Reply::done())
+    }
+
+    /// End its own text. It needs no arming.
+    fn hush(&self, request: &Request) -> Result<Reply, Reply> {
+        self.shared.station.hush(&self.device(request)?);
+        Ok(Reply::done())
+    }
+
     /// Stop everything. It needs no permission beyond being accepted, no
     /// fresh stamp and no turning on, because it only ends things. Someone
     /// with the shared password cannot: guests should not end a contest.
@@ -417,6 +505,9 @@ impl Site for Devices {
             (true, "/tune") => self.tune(request),
             (true, "/stop") => self.stop(request, from),
             (true, "/aerial") => self.aerial(request),
+            (true, "/sending") => self.sending(request),
+            (true, "/send") => self.send(request, from),
+            (true, "/hush") => self.hush(request),
             (true, "/leave") => Ok(self.leave(request)),
             (false, path) => match path.trim_start_matches('/').split_once('/') {
                 Some((what, from)) => self.receive(request, what, from),

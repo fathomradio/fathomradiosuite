@@ -2,9 +2,10 @@
 
 //! The gateway's session with the station: an ordinary client on loopback.
 //!
-//! [`Station::tune`] and [`Station::stop`] are the only ways in. [`Order`] can
-//! only name a dial, a mode and a filter, and a stop can only end things.
-//! Nothing here can ask for the lease or key.
+//! [`Station::tune`], [`Station::send`] and [`Station::stop`] are the only ways
+//! in. [`Order`] can only name a dial, a mode and a filter. A text is a
+//! message request, which an app that sends for the station takes only while
+//! the operator armed it there. Nothing here can ask for the lease or key.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,10 +15,12 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{
-    open, ConnectOptions, Session, StationLink, StationReport, SuiteEvent, SuitePeer,
+    new_event_id, open, ConnectOptions, MessageKind, MessagePhase, MessageRequest, MessageStop,
+    Session, StationLink, StationReport, SuiteEvent, SuitePeer,
 };
 use fathom_pairing::http::lock;
 use serde::Serialize;
+use std::collections::VecDeque;
 
 use crate::aerial::AerialOrder;
 
@@ -30,6 +33,11 @@ pub(crate) const ORDER_LIFE: Duration = Duration::from_secs(2);
 /// losing it ends every transmission too.
 const STOP_LIFE: Duration = Duration::from_secs(5);
 const RETRY: Duration = Duration::from_secs(1);
+/// An app that sends says within this time that it took a text.
+const UNANSWERED: Duration = Duration::from_secs(4);
+const GONE: &str = "The device was not heard any more, or was disarmed";
+/// Texts off the air that are kept for the pages.
+const HEARD: usize = 30;
 const LOWEST_HZ: u64 = 10_000;
 const HIGHEST_HZ: u64 = 250_000_000_000;
 const MODES: [&str; 11] = [
@@ -82,8 +90,75 @@ impl Order {
 /// Asked again just before the order goes to the station.
 type StillAllowed = Box<dyn Fn() -> bool + Send>;
 
+enum Wish {
+    Tune(Order),
+    Send(Text),
+}
+
+/// A text to send, or the name of a recorded message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Text {
+    pub kind: MessageKind,
+    pub text: String,
+    pub wpm: Option<u16>,
+    /// The id of the device, and what the operator calls it.
+    pub device: String,
+    pub by: String,
+}
+
+impl Text {
+    fn request(self) -> MessageRequest {
+        MessageRequest {
+            request_id: new_event_id(),
+            kind: self.kind,
+            text: self.text,
+            wpm: self.wpm,
+            label: self.by,
+            client: String::new(),
+        }
+    }
+}
+
+/// The last text of a device, and what became of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct Message {
+    #[serde(skip)]
+    id: String,
+    #[serde(skip)]
+    device: String,
+    text: String,
+    phase: Phase,
+    note: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Phase {
+    /// No app has answered yet.
+    Asked,
+    Sending,
+    Sent,
+    Stopped,
+    Refused,
+}
+
+impl Phase {
+    fn is_open(self) -> bool {
+        matches!(self, Self::Asked | Self::Sending)
+    }
+}
+
+/// A text that an app of the station read off the air.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct Heard {
+    at_ms: i64,
+    program: String,
+    mode: String,
+    text: String,
+}
+
 struct Queued {
-    order: Order,
+    wish: Wish,
     at: Instant,
     allowed: StillAllowed,
 }
@@ -199,13 +274,35 @@ fn aerial(report: &StationReport) -> Option<AerialView> {
 }
 
 type Newest = Arc<Mutex<Option<(Instant, StationReport)>>>;
+
+/// What the thread and the pages share.
+#[derive(Clone, Default)]
+struct Board {
+    newest: Newest,
+    halt: Halt,
+    message: Arc<Mutex<Option<Message>>>,
+    /// The device wants its text ended.
+    hush: Arc<Mutex<bool>>,
+    heard: Arc<Mutex<VecDeque<Heard>>>,
+}
+
+impl Board {
+    /// End the message that is open, if there is one, and say why. Returns its
+    /// id.
+    fn end(&self, phase: Phase, note: &str) -> Option<String> {
+        let mut message = lock(&self.message);
+        let message = message.as_mut().filter(|m| m.phase.is_open())?;
+        message.phase = phase;
+        message.note = note.into();
+        Some(message.id.clone())
+    }
+}
 /// Who wants everything stopped, and since when.
 type Halt = Arc<Mutex<Option<(Instant, String)>>>;
 
 pub(crate) struct Station {
-    newest: Newest,
+    board: Board,
     orders: SyncSender<Queued>,
-    halt: Halt,
     stop: Arc<AtomicBool>,
     join: Option<JoinHandle<()>>,
 }
@@ -213,25 +310,22 @@ pub(crate) struct Station {
 impl Station {
     pub(crate) fn start(addr: SocketAddr) -> std::io::Result<Self> {
         let (orders, inbox) = sync_channel(16);
-        let newest = Newest::default();
-        let halt = Halt::default();
+        let board = Board::default();
         let stop = Arc::new(AtomicBool::new(false));
-        let (newest_thread, stop_thread) = (Arc::clone(&newest), Arc::clone(&stop));
-        let halt_thread = Arc::clone(&halt);
+        let (board_thread, stop_thread) = (board.clone(), Arc::clone(&stop));
         let join = thread::Builder::new()
             .name("gateway-station".into())
             .spawn(move || {
                 while !stop_thread.load(Ordering::SeqCst) {
                     if let Some(mut session) = connect(addr) {
-                        serve(
-                            &mut session,
-                            &inbox,
-                            &halt_thread,
-                            &newest_thread,
-                            &stop_thread,
-                        );
+                        serve(&mut session, &inbox, &board_thread, &stop_thread);
+                        // Whatever goes out by our wish ends with us. When the
+                        // station itself is gone, the app that sends stops.
+                        if let Some(request_id) = board_thread.end(Phase::Stopped, GONE) {
+                            let _ = session.send(&halt(request_id));
+                        }
                     }
-                    *lock(&newest_thread) = None;
+                    *lock(&board_thread.newest) = None;
                     let again = Instant::now() + RETRY;
                     // Orders given while there was no station are not kept.
                     while Instant::now() < again && !stop_thread.load(Ordering::SeqCst) {
@@ -240,9 +334,8 @@ impl Station {
                 }
             })?;
         Ok(Self {
-            newest,
+            board,
             orders,
-            halt,
             stop,
             join: Some(join),
         })
@@ -250,14 +343,14 @@ impl Station {
 
     /// None when the station is not answering.
     pub(crate) fn view(&self, callsign: Option<String>) -> Option<View> {
-        lock(&self.newest)
+        lock(&self.board.newest)
             .as_ref()
             .filter(|(at, _)| at.elapsed() < OLD)
             .map(|(_, report)| view(report, callsign))
     }
 
     pub(crate) fn aerial(&self) -> Option<AerialView> {
-        lock(&self.newest)
+        lock(&self.board.newest)
             .as_ref()
             .filter(|(at, _)| at.elapsed() < OLD)
             .and_then(|(_, report)| aerial(report))
@@ -267,8 +360,61 @@ impl Station {
     /// before every order, and is not kept while there is no station.
     pub(crate) fn stop(&self, by: &str) -> Result<(), String> {
         self.view(None).ok_or("The station is not answering")?;
-        *lock(&self.halt) = Some((Instant::now(), by.to_string()));
+        *lock(&self.board.halt) = Some((Instant::now(), by.to_string()));
         Ok(())
+    }
+
+    /// Ask the station's apps to send `text`. One at a time, and nothing is
+    /// asked twice. What became of it is in [`Station::message`].
+    pub(crate) fn send(&self, text: Text, allowed: StillAllowed) -> Result<(), String> {
+        let now = self.view(None).ok_or("The station is not answering")?;
+        if now.stopped {
+            return Err("The station is stopped".into());
+        }
+        if now.transmitting {
+            return Err("The radio is transmitting".into());
+        }
+        if let Some(problem) = text.clone().request().problem() {
+            return Err(problem.into());
+        }
+        let open = |m: &Message| m.phase.is_open();
+        if lock(&self.board.message).as_ref().is_some_and(open) {
+            return Err("Something is being sent already".into());
+        }
+        self.queue(Wish::Send(text), allowed)
+    }
+
+    /// End what `device` sends. Returns whether there was anything.
+    pub(crate) fn hush(&self, device: &str) -> bool {
+        let own = |m: &Message| m.device == device && m.phase.is_open();
+        let open = lock(&self.board.message).as_ref().is_some_and(own);
+        if open {
+            *lock(&self.board.hush) = true;
+        }
+        open
+    }
+
+    /// The last text of `device`, for its page only.
+    pub(crate) fn message(&self, device: &str) -> Option<Message> {
+        lock(&self.board.message)
+            .as_ref()
+            .filter(|m| m.device == device)
+            .cloned()
+    }
+
+    /// The last texts that the station's apps read, newest first.
+    pub(crate) fn heard(&self) -> Vec<Heard> {
+        lock(&self.board.heard).iter().cloned().collect()
+    }
+
+    fn queue(&self, wish: Wish, allowed: StillAllowed) -> Result<(), String> {
+        self.orders
+            .try_send(Queued {
+                wish,
+                at: Instant::now(),
+                allowed,
+            })
+            .map_err(|_| "The station is busy".into())
     }
 
     pub(crate) fn tune(&self, mut order: Order, allowed: StillAllowed) -> Result<(), String> {
@@ -288,13 +434,7 @@ impl Station {
                 order.mode = Some(known(&now.mode).ok_or("Choose a mode with the filter")?);
             }
         }
-        self.orders
-            .try_send(Queued {
-                order,
-                at: Instant::now(),
-                allowed,
-            })
-            .map_err(|_| "The station is busy".into())
+        self.queue(Wish::Tune(order), allowed)
     }
 }
 
@@ -322,16 +462,12 @@ fn connect(addr: SocketAddr) -> Option<Session> {
 }
 
 /// Until the station goes away or the gateway stops.
-fn serve(
-    session: &mut Session,
-    inbox: &Receiver<Queued>,
-    halt: &Halt,
-    newest: &Newest,
-    stop: &AtomicBool,
-) {
+fn serve(session: &mut Session, inbox: &Receiver<Queued>, board: &Board, stop: &AtomicBool) {
     let mut next = Instant::now();
+    // Whether the device that sends may go on, and when it asked.
+    let mut sending: Option<(StillAllowed, Instant)> = None;
     while !stop.load(Ordering::SeqCst) {
-        let wanted = lock(halt).take();
+        let wanted = lock(&board.halt).take();
         if let Some((_, by)) = wanted.filter(|(at, _)| at.elapsed() <= STOP_LIFE) {
             let client = String::new();
             if session
@@ -345,15 +481,46 @@ fn serve(
             while inbox.try_recv().is_ok() {}
             next = Instant::now();
         }
+        if let Some((allowed, asked)) = &sending {
+            let waits = lock(&board.message)
+                .as_ref()
+                .is_some_and(|m| m.phase == Phase::Asked);
+            let why = if std::mem::take(&mut *lock(&board.hush)) {
+                Some((Phase::Stopped, "You stopped it"))
+            } else if !allowed() {
+                Some((Phase::Stopped, GONE))
+            } else if waits && asked.elapsed() > UNANSWERED {
+                Some((
+                    Phase::Refused,
+                    "No app took it. The app that sends has to run and be armed at the station",
+                ))
+            } else {
+                None
+            };
+            if let Some((phase, note)) = why {
+                sending = None;
+                if let Some(request_id) = board.end(phase, note) {
+                    if session.send(&halt(request_id)).is_err() {
+                        return;
+                    }
+                }
+            }
+        }
         if Instant::now() >= next {
             next = Instant::now() + REFRESH;
             let Ok(report) = session.report(ORDER_LIFE) else {
                 return;
             };
-            *lock(newest) = Some((Instant::now(), report));
-            // Spots and messages of other apps are not for the gateway.
-            if session.drain().is_err() {
+            *lock(&board.newest) = Some((Instant::now(), report));
+            let Ok(events) = session.drain() else {
                 return;
+            };
+            for event in events {
+                hear(event, board);
+            }
+            let open = |m: &Message| m.phase.is_open();
+            if !lock(&board.message).as_ref().is_some_and(open) {
+                sending = None;
             }
         }
         let left = next.saturating_duration_since(Instant::now());
@@ -362,13 +529,71 @@ fn serve(
                 if queued.at.elapsed() > ORDER_LIFE || !(queued.allowed)() {
                     continue;
                 }
-                if session.send(&queued.order.event()).is_err() {
+                let event = match queued.wish {
+                    Wish::Tune(order) => order.event(),
+                    Wish::Send(_) if sending.is_some() => continue,
+                    Wish::Send(text) => {
+                        let (device, words) = (text.device.clone(), text.text.clone());
+                        let request = text.request();
+                        *lock(&board.hush) = false;
+                        *lock(&board.message) = Some(Message {
+                            id: request.request_id.clone(),
+                            device,
+                            text: words,
+                            phase: Phase::Asked,
+                            note: String::new(),
+                        });
+                        sending = Some((queued.allowed, Instant::now()));
+                        SuiteEvent::MessageRequest { request }
+                    }
+                };
+                if session.send(&event).is_err() {
                     return;
                 }
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
+    }
+}
+
+fn halt(request_id: String) -> SuiteEvent {
+    let client = String::new();
+    SuiteEvent::MessageStop {
+        stop: MessageStop { request_id, client },
+    }
+}
+
+/// Keep what the pages may show: what became of our own text, and what the
+/// station's apps read off the air. Everything else of other apps is not for
+/// the gateway.
+fn hear(event: SuiteEvent, board: &Board) {
+    match event {
+        SuiteEvent::MessageState { state } => {
+            let mut message = lock(&board.message);
+            let own = |m: &&mut Message| m.id == state.request_id && m.phase.is_open();
+            let Some(message) = message.as_mut().filter(own) else {
+                return;
+            };
+            message.phase = match state.phase {
+                MessagePhase::Sending => Phase::Sending,
+                MessagePhase::Sent => Phase::Sent,
+                MessagePhase::Stopped => Phase::Stopped,
+                MessagePhase::Refused => Phase::Refused,
+            };
+            message.note = state.note;
+        }
+        SuiteEvent::Decode { decode } if !decode.playback && !decode.repeated => {
+            let mut heard = lock(&board.heard);
+            heard.truncate(HEARD - 1);
+            heard.push_front(Heard {
+                at_ms: decode.utc_ms,
+                program: decode.program,
+                mode: decode.mode,
+                text: decode.message,
+            });
+        }
+        _ => {}
     }
 }
 

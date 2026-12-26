@@ -35,6 +35,7 @@ button { min-height: 40px; padding: 8px 16px; border: 1px solid var(--muted); bo
 button:disabled { opacity: 0.5; cursor: default; }
 .plain { border-color: transparent; background: none; color: var(--muted); text-decoration: underline; padding-left: 0; }
 .stop { width: 100%; min-height: 56px; border: 0; background: #b3261e; color: #fff; font-weight: 600; }
+.row .stop { width: auto; min-height: 40px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; }
 .row > * { flex: 1 1 auto; }
 .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

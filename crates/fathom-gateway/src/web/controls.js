@@ -120,11 +120,11 @@ function show(s) {
   for (const el of document.querySelectorAll(".hear")) el.hidden = !s.receive;
   for (const el of document.querySelectorAll(".reach")) el.hidden = !s.aerial;
   for (const el of document.querySelectorAll(".staff")) el.hidden = !s.operators.length;
-  const can = [["tune", "may tune"], s.receive && ["listen", "may listen"], s.aerial && ["aerial", "may use the antenna"]].filter(Boolean);
+  const can = [["tune", "may tune"], s.receive && ["listen", "may listen"], s.aerial && ["aerial", "may use the antenna"], ["send", "may send"]].filter(Boolean);
   // What is offered changes the rows, too.
   const about = [can.length, s.receive, s.aerial, s.operators.map((o) => [o.id, o.name])];
   fill($("devices").tBodies[0], s.devices.map((d) => ({ ...d, about })), (d) => {
-    const now = [d.tuning && "Tuning", d.listening && "Listening"].filter(Boolean).join(", ");
+    const now = [d.sending && "Armed to send", d.tuning && "Tuning", d.listening && "Listening"].filter(Boolean).join(", ");
     return row([d.name, now || (d.here ? "Viewing" : "Away"), clock(d.seen),
       ...can.map(([what, words]) => tick(`${d.name} ${words}`, d[what], (yes) => post("grant", { id: d.id, may: what, yes }))),
       ...(s.operators.length ? [people(d, s.operators)] : []),

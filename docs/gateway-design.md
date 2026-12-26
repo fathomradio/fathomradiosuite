@@ -41,16 +41,36 @@ The operator chose this over a separate program because there is one thing to ru
 | View | Any paired device, or anyone with the shared password | The redacted station report, dial, mode, split and who is transmitting |
 | Stop | Any code-paired device the operator accepted | Stop the transmitter, a turning antenna and tracking. Only the station computer allows transmitting again |
 | Tune | A code-paired device the operator granted | View, and set the dial, the mode and the receive filter |
+| Send | A code-paired device the operator allowed, one at a time, armed on its page | View, and ask the station's own apps to send one text. See [Sending](#sending) |
 | Antenna | A code-paired device the operator allowed | View, and turn the rotator once to a bearing, stop it, and choose a named socket |
 | Listen | A code-paired device the operator allowed, up to 4 at once, and only with `--gateway-receive` | View, and get receive audio and a waterfall |
 
-The gateway passes on only these. There is no message for PTT, the transmit lease, split, raw CAT, sending audio, files or settings, so a fault in checking a role cannot key the radio. Sending CW from a web page stays with the CW app, with its own approval and arming.
-
-Decided on 2026-12-25: a device that the operator authorized may send all modes. This is not built, and this page describes the gateway as it is. It needs a design of its own first, with the limits named in the [roadmap](roadmap.md#station-panel-pairing-and-discovery).
+The gateway passes on only these. There is no message for PTT, the transmit lease, split, raw CAT, sending audio, files or settings. A fault in checking a role could make an app that is armed at the station send a text, and nothing else.
 
 **Stop** was added on 2026-12-26. It needs no turning on and no fresh stamp, because it can only end things, and it goes before any order that waits. It is not kept while the station does not answer: losing the station ends a transmission too. A session with the shared password does not have it, so a guest cannot end a contest.
 
 A tuning request is checked again by the station, as from any other client. Every status carries a time from the station, and a request repeats the newest one. The gateway drops a request more than 2 seconds behind it, one made while the radio transmits, and one the station could not take in 2 seconds. It accepts at most 10 a second from a device. When a device has not been heard for 5 seconds it can only view, and nothing it sent earlier is used. It tunes again after its operator presses a button on it, or not at all if the grant was taken back.
+
+## Sending
+
+The maintainer decided on 2026-12-25 that a device the operator authorized may send all modes. This is the design for texts and recorded messages, of 2026-12-26.
+
+**The gateway does not transmit. It asks.** It sends the station API's [message request](station-api.md#message-requests), as FathomLogger does for its function keys. An app of the station computer then sends the text: FathomCW, FathomDigital or `fathom-voice`. FathomCW and FathomDigital have to be armed there by the operator, and `fathom-voice` is ready while the operator runs it. The app checks the band and the mode, takes the transmit lease, and stands under the key guard, the watchdog and the interlocks. The gateway still cannot ask for the lease. The other way, a sender inside the gateway, would have put audio and keying into the process that takes untrusted input.
+
+| Limit | How |
+|---|---|
+| A device paired by a code | A session with the shared password never sends |
+| A permission that starts off | **May send**, for the device and for its operator |
+| Arming each time | A button on the device's page. Not kept, and ended by 3 seconds of silence or 10 minutes without a text |
+| One owner of the transmitter | One armed device, one text at a time, and the station's lease above it |
+| The watchdog | The station's own, for every app |
+| A stop when the connection is lost | The gateway sends `message_stop` for the text after 3 seconds without the device, and when the gateway itself ends. A lost station stops the app by itself |
+| Nothing resumes | A text has a new number each time and is asked for once. One that no app takes in 4 seconds is called back |
+| Nothing sends unattended | There is no repeat, no timer and no queue. Each text is one press |
+
+A text is refused when it is more than 2 seconds behind the station's stamp, while the radio transmits, and after **Stop the station**. The history names the device and its operator, and not the text.
+
+**What is not built.** The live microphone of a device. It needs audio towards the station with little delay, a key that is held and is lost with the connection, and an answer to what happens to words that arrive late. Recorded messages do without all three.
 
 ## The antenna
 
@@ -135,8 +155,8 @@ All of these run with `cargo test`. The transmitter is a fake that is allowed to
 - A wildcard, public or missing address is refused, and taking the address away closes everything.
 - A code is refused when used twice, after 10 minutes, after 5 wrong tries, and without the operator's approval.
 - A removed device is cut off during a request. A password session cannot tune, and it is never looked up in the registry file.
-- The network side has ten requests: join, password, turn on tuning, tune, antenna, stop, leave, status, audio and lines. Every other path is refused, also when it has the name of a station message.
-- With a fake transmitter, no request from the network ever produces a PTT command.
+- The network side has thirteen requests: join, password, turn on tuning, tune, antenna, turn on sending, send, stop sending, stop, leave, status, audio and lines. Every other path is refused, also when it has the name of a station message.
+- With a fake transmitter, no request from the network ever produces a PTT command. A text only reaches an app that sends, and a stop follows it when the device falls silent.
 - Oversized, slow and malformed requests, another `Host` or `Origin`, and a downgrade to an older TLS version are refused.
 - A restart keeps devices and drops the open code.
 

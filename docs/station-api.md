@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.38`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.39`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -52,6 +52,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.36 | `contest_state`; see [Contest](#contest). `exchange_sent` and `exchange_rcvd` in a [draft request](#draft-requests) |
 | 1.37 | `band_markers`; see [Stations on the waterfalls](#stations-on-the-waterfalls) |
 | 1.38 | `station_stop`; see [Station panel](#station-panel) |
+| 1.39 | The `kind` `digital` of a `message_request`; see [Message requests](#message-requests) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.31, a `ClockReport` needs `broadcast: None`.
 
@@ -164,8 +165,8 @@ From 1.7 an app can ask the station owner to send a CW message or play a recorde
 | Field | Meaning |
 | --- | --- |
 | `request_id` | Stable identity, required. A retry keeps it |
-| `kind` | `cw` (the default) or `voice` |
-| `text` | Required, at most 200 characters, no control characters. For `cw`, the text to send with any substitution done: letters, digits, space, `.,?/=+-'():;@"!&_$`, and `<` `>` around a prosign such as `<AR>`. For `voice`, the name of a recorded message, such as `cq`, or `N0CALL/cq` for an operator's own |
+| `kind` | `cw` (the default) or `voice`. From 1.39 also `digital`, for the digital mode that the sending app is set to. The station relays that one only to clients at 1.39 or later |
+| `text` | Required, at most 200 characters, no control characters. For `cw`, the text to send with any substitution done: letters, digits, space, `.,?/=+-'():;@"!&_$`, and `<` `>` around a prosign such as `<AR>`. For `voice`, the name of a recorded message, such as `cq`, or `N0CALL/cq` for an operator's own. For `digital`, the text as it is; the sending app refuses what its mode cannot carry |
 | `wpm` | CW speed, 5 to 60. Absent keeps the sender's own |
 | `label` | The key or button that asked, such as `F2`, for the owner's display |
 | `client` | The asking client. The station sets it from the connection and ignores what the sender wrote |
@@ -764,7 +765,7 @@ The shared code is `fathom-instance`. The README of an app says whether it can d
 
 ## Devices on your network
 
-`fathom-stationd --gateway 192.168.1.20:7320` lets a phone or another computer see the dial, and tune when you allow that device. Use a private address this computer has. It is off unless asked for, a public address is refused, and no device can key the radio. To watch from elsewhere, see [your own private network](private-network.md). The [design](gateway-design.md) explains the rules.
+`fathom-stationd --gateway 192.168.1.20:7320` lets a phone or another computer see the dial, and tune when you allow that device. Use a private address this computer has. It is off unless asked for, and a public address is refused. A new device can only view and [stop the station](#stop-from-a-device). To watch from elsewhere, see [your own private network](private-network.md). The [design](gateway-design.md) explains the rules.
 
 1. Run `fathom-stationd gateway-link` on the station computer and open the link it prints. It opens the controls at `127.0.0.1:7321` and works once. Each use makes a new one.
 2. Choose **Show a code**, and scan the QR or type the address and code on the device.
@@ -777,10 +778,21 @@ The shared code is `fathom-instance`. The README of an app says whether it can d
 
 **Operators** are for a station with several people. Add each by name, tick what they may do, and say who uses a device. A device can then do only what is ticked for both, and its page and the history name the person. A new operator can only view, and so can the devices of one you remove, until you give them to somebody else.
 
+**May send** lets a device ask the apps of the station computer to transmit a text: FathomCW for CW, FathomDigital for a digital mode, `fathom-voice` for a recorded message. All of these have to hold:
+
+- The station runs with `--arm-tx`, and the app that sends runs and is armed there. `fathom-voice` has no arming of its own: it plays what is asked for while it runs.
+- You ticked **May send**, and for the operator of the device, too.
+- **Turn on sending** was pressed on the device. Only one is armed at a time. It ends when the device is not heard for 3 seconds or sends nothing for 10 minutes.
+- The radio does not transmit, and the text before is over.
+
+What goes out is stopped when the device is not heard for 3 seconds, when it is disarmed or loses the permission, and by **Stop sending**. Nothing is sent again by itself. When no app takes a text within 4 seconds it is called back, so that it cannot go out later. The device also shows the last 30 texts that the apps read off the air. Allow it only to someone who may operate your station. The live microphone of a device is not sent.
+
+### Stop from a device
+
 Every accepted device has **Stop the station**. One press ends a transmission, a turning antenna and tracking at once, whichever app is behind them. After that no app can transmit until **Let apps transmit again** is pressed on the [station panel](#station-panel), or until the station starts again when it has no panel. Nothing on the network can take a stop back, so think of that when nobody is at the station.
 
 A device that may tune also sets the width of the receive filter, when the radio tells its own. That is so with `rigctld` for most radios, and not with a radio the station reads by itself.
 
-A shared password lets people watch without a code. It is off until you set one, and it never allows tuning, listening or stopping. Viewers see the frequency, mode, split and whether the radio transmits. Your callsign is shown only if you type one in the controls.
+A shared password lets people watch without a code. It is off until you set one, and it never allows tuning, listening, sending or stopping. Viewers see the frequency, mode, split and whether the radio transmits. Your callsign is shown only if you type one in the controls.
 
 `--gateway-dir DIR` chooses where devices and the key are kept, and `gateway-link` takes the same option. The default is `fathom/gateway` in your data folder. `--gateway-controls ADDR` moves the controls to another loopback address. If the address goes away, the gateway closes and stays closed until you turn it on in the controls. The station carries on without it.

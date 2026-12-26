@@ -367,6 +367,10 @@ pub enum MessageKind {
     Cw,
     /// Play the recorded message named by `text`.
     Voice,
+    /// Send `text` in the digital mode that the sending app is set to
+    /// (station API 1.39). Older clients do not know this name, so the
+    /// station does not send it to them.
+    Digital,
 }
 
 /// A request to send a CW message or play a recorded voice message, from an
@@ -380,7 +384,8 @@ pub struct MessageRequest {
     pub request_id: String,
     pub kind: MessageKind,
     /// For CW, the text with any substitution already done. For voice, the
-    /// recorded message's name, such as `cq` or `f2`.
+    /// recorded message's name, such as `cq` or `f2`. For a digital mode,
+    /// the text as it is.
     pub text: String,
     /// CW speed in words per minute, 5 to 60. `None` keeps the sender's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]

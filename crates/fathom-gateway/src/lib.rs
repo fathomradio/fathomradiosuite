@@ -11,7 +11,8 @@
 //! The gateway reaches the station as a client on loopback, like any app. A
 //! device can see the dial and, when the operator allows it, set the dial and
 //! mode, turn the antenna, or hear a receiver of this computer and see its
-//! waterfall. There is no message for keying, so no fault here can ask for it.
+//! waterfall. It can ask the station's own apps to send a
+//! text. There is no message for keying, so no fault here can key by itself.
 
 mod access;
 mod aerial;

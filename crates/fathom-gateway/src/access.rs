@@ -16,6 +16,11 @@ use serde::{Deserialize, Serialize};
 pub(crate) const SESSION_LIFE: Duration = Duration::from_secs(12 * 60 * 60);
 /// A device not heard from for this long stops tuning until asked again.
 const QUIET: Duration = Duration::from_secs(5);
+/// The same for sending. What it sends is stopped then, and it has to be armed
+/// again.
+const SEND_QUIET: Duration = Duration::from_secs(3);
+/// A device that is armed and sends nothing for this long is disarmed.
+const SEND_IDLE: Duration = Duration::from_secs(10 * 60);
 const MAX_SESSIONS: usize = 64;
 pub(crate) const PASSWORD_LENGTH: std::ops::RangeInclusive<usize> = 12..=128;
 const FREE_TRIES: u32 = 5;
@@ -47,6 +52,8 @@ pub(crate) enum May {
     Listen,
     /// Turn the antenna and choose which one is used.
     Aerial,
+    /// Ask the station's own apps to send a text, while its page is armed.
+    Send,
 }
 
 impl May {
@@ -58,6 +65,8 @@ impl May {
             (Self::Listen, false) => "listening taken back",
             (Self::Aerial, true) => "antenna allowed",
             (Self::Aerial, false) => "antenna taken back",
+            (Self::Send, true) => "sending allowed",
+            (Self::Send, false) => "sending taken back",
         }
     }
 }
@@ -102,6 +111,9 @@ pub(crate) struct Extra {
     /// Devices that may use the antenna.
     #[serde(default)]
     aerial: BTreeSet<String>,
+    /// Devices that may send.
+    #[serde(default)]
+    send: BTreeSet<String>,
     #[serde(default)]
     operators: Vec<Operator>,
     /// Which operator a device belongs to.
@@ -115,6 +127,9 @@ pub(crate) struct Access {
     /// Hash of a password session's key, and when it ends.
     sessions: HashMap<String, Instant>,
     heard: HashMap<String, Heard>,
+    /// The one device that is armed to send, and when it last sent something
+    /// or was armed.
+    armed: Option<(String, Instant)>,
     guesses: Guesses,
 }
 
@@ -139,6 +154,9 @@ struct DeviceView {
     tune: bool,
     listen: bool,
     aerial: bool,
+    send: bool,
+    /// It is armed now.
+    sending: bool,
     /// The id of its operator.
     whose: Option<String>,
     added: String,
@@ -154,6 +172,7 @@ impl Access {
             devices,
             sessions: HashMap::new(),
             heard: HashMap::new(),
+            armed: None,
             guesses: Guesses::default(),
         }
     }
@@ -195,6 +214,7 @@ impl Access {
             May::Tune => d.granted,
             May::Listen => extra.listen.contains(id),
             May::Aerial => extra.aerial.contains(id),
+            May::Send => extra.send.contains(id),
         })
     }
 
@@ -219,6 +239,7 @@ impl Access {
             May::Tune => None,
             May::Listen => Some(&mut extra.listen),
             May::Aerial => Some(&mut extra.aerial),
+            May::Send => Some(&mut extra.send),
         };
         match set {
             None => {
@@ -254,6 +275,11 @@ impl Access {
         for id in gone {
             if let Some(heard) = self.heard.get_mut(&id) {
                 heard.tuning = false;
+            }
+        }
+        if let Some((id, _)) = &self.armed {
+            if !self.may(id, May::Send) {
+                self.armed = None;
             }
         }
     }
@@ -366,7 +392,9 @@ impl Access {
         let extra = self.devices.extra_mut();
         extra.listen.remove(id);
         extra.aerial.remove(id);
+        extra.send.remove(id);
         extra.whose.remove(id);
+        self.disarm(id);
         self.devices.remove(id)
     }
 
@@ -457,7 +485,11 @@ impl Access {
         if now.saturating_duration_since(heard.at) > QUIET {
             heard.tuning = false;
         }
+        let silent = now.saturating_duration_since(heard.at) > SEND_QUIET;
         heard.at = now;
+        if silent {
+            self.disarm(id);
+        }
         self.devices.seen(id, now);
     }
 
@@ -469,6 +501,49 @@ impl Access {
             heard.tuning = on && allowed;
         }
         allowed || !on
+    }
+
+    /// Arm a device to send, by the button on it. Only one is armed at a time.
+    pub(crate) fn arm(&mut self, id: &str, now: Instant) -> Result<(), &'static str> {
+        if !self.may(id, May::Send) {
+            return Err("This device may not send");
+        }
+        if let Some((other, _)) = &self.armed {
+            if other != id && self.is_armed(other, now) {
+                return Err("Another device is armed to send");
+            }
+        }
+        self.armed = Some((id.into(), now));
+        let name = self.who_uses(id);
+        self.devices.log("armed to send", &name, None);
+        Ok(())
+    }
+
+    pub(crate) fn disarm(&mut self, id: &str) {
+        if self.armed.as_ref().is_some_and(|(armed, _)| armed == id) {
+            self.armed = None;
+        }
+    }
+
+    /// Allowed, armed on the device, heard from just now, and used lately.
+    pub(crate) fn is_armed(&self, id: &str, now: Instant) -> bool {
+        self.may(id, May::Send)
+            && self.armed.as_ref().is_some_and(|(armed, used)| {
+                armed == id && now.saturating_duration_since(*used) <= SEND_IDLE
+            })
+            && self
+                .heard
+                .get(id)
+                .is_some_and(|h| now.saturating_duration_since(h.at) <= SEND_QUIET)
+    }
+
+    /// The armed device sends something, so somebody is there.
+    pub(crate) fn sends(&mut self, id: &str, now: Instant) {
+        if let Some((armed, used)) = &mut self.armed {
+            if armed == id {
+                *used = now;
+            }
+        }
     }
 
     pub(crate) fn may_tune(&self, id: &str) -> bool {
@@ -514,6 +589,8 @@ impl Access {
                     tune: d.granted,
                     listen: self.ticked(&d.id, May::Listen),
                     aerial: self.ticked(&d.id, May::Aerial),
+                    send: self.ticked(&d.id, May::Send),
+                    sending: self.is_armed(&d.id, now),
                     whose: self.devices.extra().whose.get(&d.id).cloned(),
                     added: d.added.clone(),
                     seen: d.seen.clone(),
@@ -684,6 +761,48 @@ mod tests {
         assert!(access.may(&id, May::Tune) && access.may(&id, May::Listen));
         assert!(access.remove(&id));
         assert!(!access.may(&id, May::Tune));
+    }
+
+    #[test]
+    fn sending_is_armed_on_one_device_and_ends_with_its_silence() {
+        let dir = folder("arming");
+        let mut access = open(&dir);
+        let now = Instant::now();
+        let (_, id) = device(&mut access, now);
+        let (_, other) = device(&mut access, now);
+        access.heard(&id, now);
+        access.heard(&other, now);
+        assert!(access.arm(&id, now).is_err(), "not allowed");
+        for id in [&id, &other] {
+            assert!(access.grant(id, May::Send, true));
+        }
+        assert!(!access.is_armed(&id, now), "never by itself");
+        access.arm(&id, now).unwrap();
+        assert!(access.is_armed(&id, now) && access.arm(&other, now).is_err());
+
+        // Silent for more than three seconds: it stays off when it is back.
+        assert!(!access.is_armed(&id, now + 4 * S));
+        access.heard(&id, now + 4 * S);
+        assert!(!access.is_armed(&id, now + 4 * S));
+
+        // Ten minutes without sending, while its page stays open.
+        let now = now + 4 * S;
+        access.arm(&id, now).unwrap();
+        for n in 1..=601 {
+            access.heard(&id, now + n * S);
+        }
+        assert!(!access.is_armed(&id, now + 601 * S));
+        let now = now + 601 * S;
+        access.arm(&id, now).unwrap();
+        access.grant(&id, May::Send, false);
+        access.grant(&id, May::Send, true);
+        assert!(!access.is_armed(&id, now));
+        access.heard(&other, now);
+        access.arm(&other, now).unwrap();
+        access.disarm(&id);
+        assert!(access.is_armed(&other, now));
+        access.disarm(&other);
+        assert!(!access.is_armed(&other, now));
     }
 
     #[test]

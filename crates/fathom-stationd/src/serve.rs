@@ -15,7 +15,7 @@ use fathom_audio::{AudioStream, Direction, SpscRing, StreamFormat};
 use fathom_gateway::{AerialOrder, Aerials, Gateway};
 use fathom_instance::Instance;
 use fathom_ipc::wsjtx::{self, WsjtxMessage};
-use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms, PointRequest};
+use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms, MessageKind, PointRequest};
 use fathom_ipc::{
     ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, DecodeNotice, DecoderReport,
     DecoderSetup, DecoderState, EventKind, HealthItem, LeaseReport, LookupAnswer, LookupRequest,
@@ -1276,11 +1276,11 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
         SuiteEvent::MessageRequest { mut request } => match request.problem() {
             None => {
                 request.client = clients[index].id.clone();
-                broadcast_since(
-                    clients,
-                    &SuiteEvent::MessageRequest { request },
-                    ApiVersion::MESSAGES,
-                );
+                let since = match request.kind {
+                    MessageKind::Digital => ApiVersion::DIGITAL_MESSAGES,
+                    MessageKind::Cw | MessageKind::Voice => ApiVersion::MESSAGES,
+                };
+                broadcast_since(clients, &SuiteEvent::MessageRequest { request }, since);
             }
             Some(text) => send_one(
                 clients,
