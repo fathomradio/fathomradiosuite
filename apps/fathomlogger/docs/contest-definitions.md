@@ -163,6 +163,15 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | South Jersey Radio Association | Club QSO Party | 2026 |
 | NJQRP Club | NJQRP Skeeter Hunt | 2025 |
 | European PSK Club | EPC QSO Party | read in December 2026 |
+| WIA | John Moyle Memorial Field Day | 2026 |
+| WIA | Remembrance Day Contest, by four local times | 2026, date of 2027 |
+| WIA | VK Shires Contest | 2026, date of 2027 |
+| ALARA | ALARA Contest | 2027 |
+| CQ-WE, CRES-ARC | CQ Western Electric Contest | 2026 |
+| Fulton County Amateur Radio Club | Masonic Lodges on the Air | read in December 2026, dates to 2029 |
+| WTZC Committee | World Time Zone Challenge | read in December 2026 |
+| UK Six Metre Group | UKSMG Summer Es Contest | 2027 |
+| AGCW | YL-CW Party | 2027 |
 | Pro Radio Contest Club | Pro CW, Pro SSB and Pro Digi Contests | 2027 |
 | Amateur Radio Society of India | ARSI VU-DX Contest | 2027 |
 | Pizza Lovers 259 | Makrothen Contest | 2027 |
@@ -218,7 +227,8 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `offMinutes` | The shortest off period, in minutes, for the on-time readout. | none |
 | `bandChanges` | A list of band-change limits, described below. | none |
 | `serialPerBand` | The Cabrillo `CATEGORY-TRANSMITTER` values, such as `TWO`, whose serial numbers count up on each band by itself. `ALL` is every entry. | one sequence for the log |
-| `slotMinutes` | A station may be worked again in each stretch of this many minutes of the UTC day: 60 for once each hour, 1440 for once each day. A multiplier `per` `slot` counts again in each, and `per` `band-slot` on each band in each. | none |
+| `slotMinutes` | A station may be worked again in each stretch of this many minutes of the UTC day: 60 for once each hour, 1440 for once each day. A multiplier `per` `slot` counts again in each, `per` `band-slot` on each band in each, and `per` `band-mode-slot` in each mode there too. | none |
+| `slotStart` | When one of those stretches starts, such as `"0100"`. | `"0000"` |
 | `rules` | Which running of the sponsor's rules the file follows, shown in the dialog. | none |
 | `parts` | The parts of the exchange, described below. A typed one is then checked. | none |
 | `report` | Whether a signal report belongs to the exchange and the log file. | `true` |
@@ -233,6 +243,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `pauses` | Hours between two periods in which contacts do not count: `{ "day": "sunday", "hours": { "from": "0200", "until": "1200" } }`, in UTC on that day of the week. | none |
 | `againAfterPause` | When `true`, each stretch between two `pauses` is a period of its own. A station may be worked again in each, and a multiplier `per` `slot` or `band-slot` counts again in each. | `false` |
 | `bandSums` | When `true`, points are multiplied on each band by itself, and the score is the sum of the bands. | `false` |
+| `sums` | A list of [conditions](#conditions). The contacts each holds for are scored by themselves, and the results added: `[{ "modes": ["CW"] }, { "modes": ["PH"] }]`. | none |
 | `stretch` | A shorter time for some entries: `{ "name": …, "hours": 24 }`. The dialog asks whether the name fits the entry. Contacts then count for that many hours from the first one. | none |
 | `bonusStations` | Stations that bring points of their own, added after everything is multiplied: `{ "calls": ["K1ABC"], "points": 100, "per": "band-mode" }`. `per` is as for a multiplier, and `bands` limits them to some bands. In place of `calls`, `received` names lists: each station whose exchange has a word of one of them brings the points. | none |
 | `mostMultipliers` | The most multipliers that count in all. | no limit |
@@ -278,7 +289,7 @@ A multiplier `kind` is one of:
 
 A station on a county or grid line sends both sides, such as `ESS/MID` or `FN31/FN42`, and the contact counts for each.
 
-`per` is `contest` (the default), `band`, `mode`, `band-mode`, `slot` or `band-slot`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from. `most` is how many of a multiplier count at the most. With `firstLetter`, a `list` multiplier is the first letter of the word, such as the German district `L` of `L04`. With `bonus`, each new one adds that many points at the end and multiplies nothing, and `times` is how many contacts bring each one: `"bonus": 20, "times": 3` pays 20 points for each of the first three. With `group`, so many different ones make one multiplier, such as 3 grid squares. What is left over counts for nothing, or for one more with `"roundUp": true`. A multiplier with `factor` is not part of the sum: the score is multiplied by its count apart, such as the continents of the BARTG contests.
+`per` is `contest` (the default), `band`, `mode`, `band-mode`, `slot`, `band-slot` or `band-mode-slot`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from. `most` is how many of a multiplier count at the most. With `firstLetter`, a `list` multiplier is the first letter of the word, such as the German district `L` of `L04`. With `bonus`, each new one adds that many points at the end and multiplies nothing, and `times` is how many contacts bring each one: `"bonus": 20, "times": 3` pays 20 points for each of the first three. With `own`, what the entrant sends counts as one too. With `pairs`, two words of a list that differ only in their last letter make one, such as `0300E` and `0300W`. With `group`, so many different ones make one multiplier, such as 3 grid squares. What is left over counts for nothing, or for one more with `"roundUp": true`. A multiplier with `factor` is not part of the sum: the score is multiplied by its count apart, such as the continents of the BARTG contests.
 
 The score is the points times the sum of every multiplier's count. With no multipliers, the score is the points. The claims for power and objectives multiply that, and the bonuses are added last.
 
@@ -310,13 +321,14 @@ A condition holds when everything it names holds:
 | `portable`, `myPortable` | `true` when the other station, or the entrant, signs portable or mobile, such as `/P` |
 | `signs` | the other station signs one of these after its call: `["QRP"]` for `/QRP` |
 | `endings` | the call of the other station, without what it signs after it, ends in one of these: `["EPC"]` for `DL0EPC` |
+| `days` | the contact is on one of these days of the UTC week, such as `["saturday"]` |
 | `months` | the contact is in one of these months, such as `[2]` for February |
 | `nearer` | the middles of the two four-character squares are less than this many metres apart, such as `2000000` for points by steps of distance |
 | `hours` | the contact is in one of these stretches of the UTC day: `[{ "from": "0100", "until": "0500" }]`, up to and not including the end |
 | `not` | the condition inside it does not hold |
 | `any` | at least one condition of this list holds |
 
-A rule in `scoring` is `{ "when": …, "points": … }`. The first whose condition holds gives the points, and one without `when` holds for the rest. In place of `points`, `distance` counts the kilometres between the middles of the two grid squares: `{ "perKm": 500, "base": 1 }` is one point and another for each full 500 km. `round` is `down` (the default), `up` or `nearest`, With `"degrees": true` beside `points`, each degree the two stations are apart in latitude and in longitude is one point more, by the coordinates they send. `least` is the least the distance gives and `most` the most, `times` multiplies it all, `over` then divides it and drops the fraction, and `"six": true` measures between six-character locators. `radius` is the Earth's in metres, when the sponsor names one. `beyond` makes far contacts worth less, such as `{ "km": 700, "perKm": 100 }`: past 700 km a point takes 100 km. With `"roundLast": true` the points are rounded once at the end and not before they are multiplied. `perNumber` is a third way: the number received, times this, such as the years the other operator has been on the air. Your own square comes from the exchange you send, or else from your station profile.
+A rule in `scoring` is `{ "when": …, "points": … }`. The first whose condition holds gives the points, and one without `when` holds for the rest. In place of `points`, `distance` counts the kilometres between the middles of the two grid squares: `{ "perKm": 500, "base": 1 }` is one point and another for each full 500 km. `round` is `down` (the default), `up` or `nearest`, With `"degrees": true` beside `points`, each degree the two stations are apart in latitude and in longitude is one point more, by the coordinates they send. `least` is the least the distance gives and `most` the most, `times` multiplies it all, `over` then divides it and drops the fraction, and `"six": true` measures between six-character locators. `radius` is the Earth's in metres, when the sponsor names one. `beyond` makes far contacts worth less, such as `{ "km": 700, "perKm": 100 }`: past 700 km a point takes 100 km. With `"roundLast": true` the points are rounded once at the end and not before they are multiplied. With `"clocks": true` beside `points`, each whole hour between the clocks of the two stations is one point more, the shorter way round, by offsets they send such as `0530E`. `perNumber` is a third way: the number received, times this, such as the years the other operator has been on the air. It takes the first number of the exchange, or the last with `"lastNumber": true`. Your own square comes from the exchange you send, or else from your station profile.
 
 A condition that depends on something not known yet, such as a country without a country file, leaves the contact with no points yet.
 
@@ -494,4 +506,13 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - YL/OM Contest: only contacts between a YL and an OM count, which the logbook cannot know. Leave the others out of the contest. RTTY and other digital modes belong to the CW log.
 - Club QSO Party: both ways the rules write the codes are taken, such as `R` and `RD`. The score goes in on the sponsor's page and not as a file.
 - NJQRP Skeeter Hunt: choose your station in the dialog. A number alone is a Skeeter, so log a power with its `W`, such as `5W`. Claim the Blackjack bonus there too. The date is the one of 2025, the last on the page.
+- John Moyle Memorial Field Day: HF is one entry and 50 MHz and up another, made from one log. The logbook shows the sum of the two scores. Choose the six hours in the dialog.
+- Remembrance Day Contest: contacts from 0100 to 0600 by your own clock count three times, so choose the contest for your time: eastern (also for Papua New Guinea), central or western time, or New Zealand time. Set the exchange to send to your years licensed. 33 cm counts with the bands below 23 cm.
+- VK Shires Contest: the list of shires is that of 2026. A station that sends another shire is a new contact, also when it does not sign portable.
+- ALARA Contest: send and log `ALARA`, `YL` or `OM` between the number and the name, such as `12 ALARA Eva`.
+- CQ Western Electric Contest: a contact is worth the years of service, and each mode is scored by itself. The logbook takes any location code. The 100 extra points are for a log made with the sponsor's own program.
+- Masonic Lodges on the Air: a lodge is known by its number alone, as in the rules' example. The rules give no Cabrillo name.
+- World Time Zone Challenge: send the offset your clock has on the day, with summer time, such as `0100E`.
+- UKSMG Summer Es Contest: a kilometre is cut to a whole number, which the rules leave open. The committee members are those the page names for 2027. For the sections of six hours set the time in the dialog.
+- AGCW YL-CW Party: send and log `YL` or `OM` between the number and the name, as in the rules' example.
 - EPC QSO Party: the list of contests has it as the EPC PSK63 QSO Party. A call that ends in `EPC` is five multipliers.

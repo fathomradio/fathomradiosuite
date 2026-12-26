@@ -885,6 +885,11 @@ fn a_definition_with_a_rule_that_cannot_work_is_refused() {
     assert!(refused(both).contains("needs calls"));
     let unknown = r#""bonusStations": [{ "received": ["knights"], "points": 5 }]"#;
     assert!(refused(unknown).contains("no list called knights"));
+    let pairs = r#""multipliers": [{ "kind": "grid", "pairs": true }]"#;
+    assert!(refused(pairs).contains("pairs is for"));
+    assert!(refused(r#""slotStart": "0100""#).contains("slotStart"));
+    let both = r#""bandSums": true, "sums": [{ "modes": ["CW"] }]"#;
+    assert!(refused(both).contains("do not go together"));
     let group = r#""multipliers": [{ "kind": "grid", "group": 3, "factor": true }]"#;
     assert!(refused(group).contains("group is for"));
     let up = r#""multipliers": [{ "kind": "grid", "roundUp": true }]"#;
@@ -4004,4 +4009,222 @@ fn a_club_station_of_the_epc_is_five_multipliers() {
         ]),
         (18, 9, 162)
     );
+}
+
+/// A contact on a day of January 2027, of which the 2nd is a Saturday.
+fn on_day(entry: &Entry, contact: Contact, day: u8, time: &str) -> Qso {
+    let mut qso = entry.qso(contact);
+    qso.qso_date = UtcDate::parse_adif(&format!("202701{day:02}")).unwrap();
+    qso.time_on = UtcTime::parse_adif(time).unwrap();
+    qso
+}
+
+#[test]
+fn john_moyle_counts_hf_and_vhf_apart_in_blocks_of_three_hours() {
+    let entry = Entry::new("John Moyle Memorial Field Day", "Australia", "1");
+    let mut session = entry.session();
+    let mut log = |contact: Contact, time: &str| {
+        let seen = session.log(on_day(&entry, contact, 2, time));
+        (seen.points, seen.dupe)
+    };
+    let cw = ("VK4ABC", "Australia", "40M", "CW", "1");
+    assert_eq!(log(cw, "0100"), (2, false));
+    assert!(log(cw, "0359").1);
+    // A new block starts at 0400, and the prefix counts again in it.
+    assert_eq!(log(cw, "0400"), (2, false));
+    let ssb = ("VK4ABC", "Australia", "40M", "SSB", "2");
+    assert_eq!(log(ssb, "0401"), (1, false));
+    let fm = ("VK4ABC", "Australia", "40M", "FM", "2");
+    assert!(log(fm, "0402").1);
+    let abroad = ("K1ABC", "US", "20M", "CW", "3");
+    assert_eq!(log(abroad, "0403"), (2, false));
+    let high = ("VK3ABC", "Australia", "2M", "FM", "4");
+    assert_eq!(log(high, "0404"), (1, false));
+    // HF: 7 points and 3 prefixes. VHF: 1 and 1.
+    let score = session.score();
+    assert_eq!((score.points, score.multipliers), (8, 4));
+    assert_eq!(score.total, 7 * 3 + 1);
+    let away = Entry::new("John Moyle Memorial Field Day", "US", "1");
+    let two = [
+        (("K1ABC", "US", "20M", "CW", "3"), Err("Australia")),
+        (("VK3ABC", "Australia", "20M", "CW", "3"), Ok(2)),
+    ];
+    assert_eq!(away.scores(&two), (2, 1, 2));
+}
+
+#[test]
+fn remembrance_day_pays_more_at_night_on_top_band_and_in_cw() {
+    let day = Entry::new("Remembrance Day Contest, eastern time", "Australia", "25");
+    let contacts = |times: u32| {
+        [
+            (("VK4ABC", "Australia", "40M", "SSB", "30"), Ok(times)),
+            (("VK4ABC", "Australia", "40M", "FM", "30"), Err("dupe")),
+            (("VK4ABC", "Australia", "40M", "CW", "30"), Ok(2 * times)),
+            (("VK4ABC", "Australia", "40M", "RTTY", "30"), Err("dupe")),
+            (("ZL1ABC", "New Zealand", "160M", "CW", "5"), Ok(4 * times)),
+            (("ZL1ABC", "New Zealand", "23CM", "FM", "5"), Ok(2 * times)),
+            (("VK4ABC", "Australia", "70CM", "FT8", "5"), Err("FT8")),
+            (("K1ABC", "US", "20M", "SSB", "5"), Err("only VK")),
+        ]
+    };
+    assert_eq!(day.at("0300").scores(&contacts(1)).2, 9);
+    let night = Entry::new("Remembrance Day Contest, eastern time", "Australia", "25");
+    assert_eq!(night.at("1500").scores(&contacts(3)).2, 27);
+    let west = Entry::new("Remembrance Day Contest, western time", "Australia", "25");
+    assert_eq!(west.at("1500").scores(&contacts(1)).2, 9);
+}
+
+#[test]
+fn shires_count_on_each_band_in_each_mode() {
+    let home = Entry::new("VK Shires Contest", "Australia", "BR4");
+    assert_eq!(
+        home.scores(&[
+            (("VK4ABC", "Australia", "40M", "SSB", "BN4"), Ok(1)),
+            (("VK4ABC", "Australia", "40M", "CW", "BN4"), Ok(1)),
+            (("K1ABC", "US", "20M", "CW", "05"), Ok(1)),
+            (("K1ABD", "US", "20M", "CW", "5"), Ok(1)),
+            // A rover in another shire is a new station.
+            (("VK4ABC", "Australia", "40M", "SSB", "RS4"), Ok(1)),
+            (("VK4ABC", "Australia", "40M", "SSB", "RS4"), Err("dupe")),
+        ]),
+        (5, 4, 20)
+    );
+    let away = Entry::new("VK Shires Contest", "US", "5");
+    assert_eq!(
+        away.scores(&[
+            (("VK4ABC", "Australia", "20M", "SSB", "BN4"), Ok(1)),
+            (("K1ABC", "US", "20M", "CW", "5"), Err("Australia")),
+        ]),
+        (1, 1, 1)
+    );
+}
+
+#[test]
+fn contests_of_the_ladies() {
+    let om = Entry::new("ALARA Contest", "Australia", "1 OM Otto");
+    assert_eq!(
+        om.scores(&[
+            (("VK4ABC", "Australia", "40M", "SSB", "2 ALARA Ada"), Ok(5)),
+            (
+                ("VK4ABC", "Australia", "40M", "SSB", "3 ALARA Ada"),
+                Err("dupe")
+            ),
+            (("VK4ABD", "Australia", "40M", "CW", "2 YL Eva"), Ok(8)),
+            (("VK4ABE", "Australia", "40M", "CW", "2 OM Max"), Err("YL")),
+        ]),
+        (13, 0, 13)
+    );
+    let party = "AGCW YL-CW Party";
+    let yl = Entry::new(party, "Germany", "1 YL Rosel");
+    assert_eq!(
+        yl.scores(&[
+            (("DL1ABC", "Germany", "80M", "CW", "4 YL Eva"), Ok(2)),
+            (("DL1ABD", "Germany", "80M", "CW", "5 OM Otto"), Ok(1)),
+            (("F5ABC", "France", "80M", "CW", "5 OM Luc"), Ok(1)),
+        ]),
+        (4, 0, 4 + 2)
+    );
+    let om = Entry::new(party, "Germany", "1 OM Otto");
+    let two = [
+        (("DL1ABD", "Germany", "80M", "CW", "5 OM Max"), Ok(0)),
+        (("DL1ABC", "Germany", "80M", "CW", "4 YL Eva"), Ok(1)),
+    ];
+    assert_eq!(om.scores(&two).0, 1);
+}
+
+#[test]
+fn western_electric_scores_each_mode_by_itself_in_its_own_periods() {
+    let entry = Entry::new("CQ Western Electric Contest", "US", "Ada ZZ 3");
+    let mut session = entry.session();
+    let mut log = |contact: Contact, day: u8, time: &str| {
+        let seen = session.log(on_day(&entry, contact, day, time));
+        seen.not_counted.is_none().then_some(seen.points)
+    };
+    let cw = ("K1ABC", "US", "20M", "CW", "Max MT 30");
+    let ssb = ("K1ABC", "US", "20M", "SSB", "Max MT 30");
+    assert_eq!(log(cw, 2, "1900"), Some(30));
+    assert_eq!(log(ssb, 2, "1910"), None);
+    assert_eq!(log(ssb, 3, "1910"), Some(30));
+    let other = ("K1ABD", "US", "20M", "CW", "Eva IH 12");
+    assert_eq!(log(other, 3, "0110"), None);
+    assert_eq!(log(other, 4, "0110"), Some(12));
+    let neither = ("K1ABE", "US", "20M", "CW", "Eva ZZ 12");
+    assert_eq!(log(neither, 4, "0111"), None);
+    // CW: 42 points from 2 places. Phone: 30 from 1.
+    let score = session.score();
+    assert_eq!((score.points, score.multipliers), (72, 3));
+    assert_eq!(score.total, 84 + 30);
+}
+
+#[test]
+fn a_lodge_counts_itself() {
+    let lodge = Entry::new("Masonic Lodges on the Air", "US", "248");
+    assert_eq!(
+        lodge.scores(&[
+            (("K1ABC", "US", "20M", "SSB", "OH"), Ok(1)),
+            (("K1ABD", "US", "20M", "SSB", "564"), Ok(1)),
+            (("K1ABD", "US", "40M", "SSB", "564"), Ok(1)),
+            (("VE3XYZ", "Canada", "40M", "SSB", "DX"), Ok(1)),
+        ]),
+        (4, 2, 8)
+    );
+    let home = Entry::new("Masonic Lodges on the Air", "US", "CT");
+    assert_eq!(
+        home.scores(&[
+            (("K1ABC", "US", "20M", "SSB", "OH"), Err("lodge")),
+            (("K1ABD", "US", "20M", "SSB", "564"), Ok(1)),
+        ]),
+        (1, 1, 1)
+    );
+}
+
+#[test]
+fn clocks_and_mirrors_in_the_time_zone_challenge() {
+    // The four examples of the rules.
+    for (mine, theirs, points) in [
+        ("0000Z", "0300E", 4),
+        ("0530E", "0800E", 3),
+        ("1100E", "1100W", 3),
+        ("1245E", "0345W", 8),
+        ("0900E", "0900W", 7),
+        ("0600W", "0600W", 1),
+    ] {
+        let mut entry = Entry::new("World Time Zone Challenge", "US", mine);
+        // One of the examples is an offset that nobody uses.
+        entry
+            .contest
+            .lists
+            .get_mut("offsets")
+            .unwrap()
+            .push("0345W".into());
+        let one = [(("K1ABC", "US", "20M", "CW", theirs), Ok(points))];
+        assert_eq!(entry.scores(&one).0, u64::from(points), "{mine} {theirs}");
+    }
+    let entry = Entry::new("World Time Zone Challenge", "US", "0400W");
+    let contacts = [
+        (("ZS1ABC", "South Africa", "20M", "CW", "0200E"), Ok(7)),
+        (("PY0F", "Fernando de Noronha", "20M", "CW", "0200W"), Ok(3)),
+        (("ZS1ABC", "South Africa", "40M", "CW", "0200E"), Ok(7)),
+        (("ZS1ABC", "South Africa", "40M", "SSB", "0200E"), Ok(7)),
+        (("G3ABC", "England", "40M", "SSB", "0000Z"), Ok(5)),
+    ];
+    // Four offsets on their bands, and one pair in the whole log.
+    assert_eq!(entry.scores(&contacts), (29, 5, 145));
+    let mut session = entry.session();
+    for (contact, _) in contacts {
+        session.log(entry.qso(contact));
+    }
+    let on_bands: usize = session.by_band().iter().map(|b| b.multipliers).sum();
+    assert_eq!(on_bands, 5);
+}
+
+#[test]
+fn the_six_metre_group_adds_points_for_what_is_new() {
+    let entry = Entry::new("UKSMG Summer Es Contest", "England", "1 IO90IR");
+    let (points, _, total) =
+        entry.scores(&[(("G5KW", "England", "6M", "SSB", "67 IO90IR 2952"), Ok(0))]);
+    // A country, a square, a member and one of the committee.
+    assert_eq!(total, points + 1500 + 1000);
+    let far = entry.scores(&[(("EA5NW", "Spain", "6M", "CW", "7 IM98AA"), Ok(1414))]);
+    assert_eq!(far.2, far.0 + 1000 + 1000);
 }

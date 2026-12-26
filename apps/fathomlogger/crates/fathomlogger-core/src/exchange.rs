@@ -84,6 +84,24 @@ pub(crate) fn degrees(word: &str) -> Option<(i32, i32)> {
     ))
 }
 
+/// The minutes a clock is ahead of UTC, from a word such as `0530E`, `0330W`
+/// or `0000Z`.
+pub(crate) fn clock_offset(word: &str) -> Option<i32> {
+    let word = word.to_ascii_uppercase();
+    let (figures, side) = word.split_at_checked(4)?;
+    if !figures.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (hours, minutes): (i32, i32) = (figures[..2].parse().ok()?, figures[2..].parse().ok()?);
+    let offset = hours * 60 + minutes;
+    match side {
+        "E" if minutes < 60 => Some(offset),
+        "W" if minutes < 60 => Some(-offset),
+        "Z" if offset == 0 => Some(0),
+        _ => None,
+    }
+}
+
 /// One part of a contest's exchange, in the order it is sent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

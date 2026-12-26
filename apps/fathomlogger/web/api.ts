@@ -107,19 +107,19 @@ export type Condition = {
   mine?: string[]; theirs?: string[]; myContinents?: string[]; theirContinents?: string[]
   country?: "same" | "other"; continent?: "same" | "other"; exchange?: "same" | "other"; sameWord?: string[]
   prefixes?: string[]; area?: "same" | "other"; portable?: boolean; myPortable?: boolean
-  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; atSea?: boolean; calls?: string[]; areas?: string[]; signs?: string[]; endings?: string[]; months?: number[]; /** Metres. */ nearer?: number; hours?: { from: string; until: string }[]; not?: Condition; any?: Condition[]
+  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; atSea?: boolean; calls?: string[]; areas?: string[]; signs?: string[]; endings?: string[]; months?: number[]; days?: string[]; /** Metres. */ nearer?: number; hours?: { from: string; until: string }[]; not?: Condition; any?: Condition[]
 }
 
 /** Points by the distance between two grid squares. */
 export type DistancePoints = { perKm: number; base?: number; least?: number; most?: number; round?: "up" | "down" | "nearest"; times?: number; /** What it is divided by at the end. */ over?: number; /** The radius of the Earth in metres. */ radius?: number; six?: boolean; /** Where a point starts to take more kilometres. */ beyond?: { km: number; perKm: number }; roundLast?: boolean }
-export type ScoreRule = { when?: Condition; points?: number; distance?: DistancePoints; degrees?: boolean; /** Points for each unit of the number received. */ perNumber?: number }
+export type ScoreRule = { when?: Condition; points?: number; distance?: DistancePoints; degrees?: boolean; clocks?: boolean; lastNumber?: boolean; /** Points for each unit of the number received. */ perNumber?: number }
 
 /** One part of an exchange, and the other forms it may take. */
 export type ExchangePart = {
   kind: "class" | "section" | "zone" | "serial" | "precedence" | "check" | "name" | "location" | "list" | "grid" | "itu" | "power" | "word" | "coordinates"
   letters?: string; also?: string[]; list?: string[]; name?: string; or?: ExchangePart[]; optional?: boolean; blank?: string
 }
-export type MultiplierRule = { kind: Multiplier; per: MultiplierScope; list?: string[]; name?: string; when?: Condition; worth?: number; categories?: string[]; perPlace?: boolean; most?: number; firstLetter?: boolean; factor?: boolean; /** Points each one adds, in place of multiplying. */ bonus?: number; /** How many contacts bring each one. */ times?: number; /** How many different ones make one. */ group?: number; roundUp?: boolean }
+export type MultiplierRule = { kind: Multiplier; per: MultiplierScope; list?: string[]; name?: string; when?: Condition; worth?: number; categories?: string[]; perPlace?: boolean; most?: number; firstLetter?: boolean; factor?: boolean; /** Points each one adds, in place of multiplying. */ bonus?: number; /** How many contacts bring each one. */ times?: number; /** How many different ones make one. */ group?: number; roundUp?: boolean; /** Words that differ in the last letter make one. */ pairs?: boolean; /** What the entrant sends counts too. */ own?: boolean }
 
 /** Something an entrant may claim, what it is worth and how often at most. */
 export type Claim = { name: string; value: number; most: number; /** What the value is divided by. */ over?: number; /** What every contact is worth with it. */ points?: number }
@@ -131,7 +131,7 @@ export type ContestDates = { month?: number; saturday?: "1" | "2" | "3" | "4" | 
 export type Claims = { power: string | null; objectives: string[]; bonuses: Record<string, number>; /** Whether what the definition's `stretch` names is so. */ stretch?: boolean }
 
 /** Where a multiplier counts again: once in the contest, on each band or in each mode group. */
-export type MultiplierScope = "contest" | "band" | "mode" | "band-mode" | "slot" | "band-slot"
+export type MultiplierScope = "contest" | "band" | "mode" | "band-mode" | "slot" | "band-slot" | "band-mode-slot"
 
 /**
  * A contest's rules from a definition file (docs/contest-definitions.md).
@@ -151,6 +151,7 @@ export type ContestDefinition = {
   /** CATEGORY-TRANSMITTER values whose serial numbers count up on each band by itself. */
   serialPerBand?: string[]
   slotMinutes?: number
+  slotStart?: string
   /** Minutes after which a station counts again. */
   againMinutes?: number
   /** A station counts again after one contact between. */
@@ -193,6 +194,8 @@ export type ContestDefinition = {
   againAfterPause?: boolean
   /** The score is the sum of the scores of the bands. */
   bandSums?: boolean
+  /** Parts scored by themselves and added. */
+  sums?: Condition[]
   /** Stations that bring points of their own at the end. */
   bonusStations?: { calls?: string[]; received?: string[]; points: number; per?: MultiplierScope; bands?: string[] }[]
   mostMultipliers?: number

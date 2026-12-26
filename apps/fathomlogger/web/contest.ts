@@ -184,6 +184,7 @@ function whenNote(c: Condition | undefined): string {
     c.endings && `with calls ending in ${list(c.endings)}`,
     c.nearer && `under ${Math.round(c.nearer / 1000)} km`,
     c.months && `in ${c.months.map((m) => MONTHS[m - 1]).join(" and ")}`,
+    c.days && `on ${c.days.map((day) => day[0].toUpperCase() + day.slice(1)).join(" and ")}`,
     c.hours && `from ${c.hours.map((h) => `${h.from} to ${h.until}`).join(" and ")} UTC`,
     c.not && `not ${whenNote(c.not)}`,
     c.any && c.any.map(whenNote).join(" or "),
@@ -195,7 +196,7 @@ function ruleNote(r: ScoreRule, others: number): string {
   const d = r.distance
   const distance = d && `${d.base ? `${d.base} + ` : ""}1 per ${d.perKm === 1 ? "" : `${d.perKm} `}km${d.most ? `, at most ${d.most}` : ""}${(d.times ?? 1) !== 1 ? `, × ${d.times! / (d.over ?? 1)}` : ""}`
   const number = r.perNumber && `${r.perNumber === 1 ? "" : `${r.perNumber} × `}the number received`
-  return [whenNote(r.when) || (others ? "else" : ""), distance ?? number ?? `${r.points ?? 0}${r.degrees ? " + 1 per degree" : ""}`].filter(Boolean).join(" ")
+  return [whenNote(r.when) || (others ? "else" : ""), distance ?? number ?? `${r.points ?? 0}${r.degrees ? " + 1 per degree" : ""}${r.clocks ? " + 1 per hour between the clocks" : ""}`].filter(Boolean).join(" ")
 }
 
 /** `day`, `hour`, `30 minutes`. */
@@ -220,16 +221,16 @@ export function definitionNote(d: ContestDefinition): string {
         const word = m.name ?? MULTIPLIER_WORDS[m.kind]
         const name = m.bonus ? `${m.bonus} points for each new ${word}${(m.times ?? 1) > 1 ? ` in the first ${m.times} contacts` : ""}`
           : (m.group ?? 1) > 1 ? `each ${m.group} of ${word}` : word
-        return m.per === "contest" ? name : `${name} per ${m.per === "band-mode" ? "band and mode" : m.per === "slot" ? slot : m.per === "band-slot" ? `band and ${slot}` : m.per}`
+        return m.per === "contest" ? name : `${name} per ${m.per === "band-mode" ? "band and mode" : m.per === "slot" ? slot : m.per === "band-slot" ? `band and ${slot}` : m.per === "band-mode-slot" ? `band, mode and ${slot}` : m.per}`
       }).filter((note, i, all) => all.indexOf(note) === i).join(" + ")
     : "no multiplier"
   const dupe = (d.dupe === "band-mode" ? "dupe per band and mode" : d.dupe === "band" ? "dupe per band" : d.dupe === "band-digital" ? "once per band on digital and once on the other modes" : "one contact per station")
     + (d.slotMinutes || d.againAfterPause ? `, again each ${slot}` : "")
     + (d.againMinutes ? `, again after ${d.againMinutes} minutes` : "")
     + (d.againAfterAnother ? ", again after one contact between" : "")
-  const scope = { contest: "", band: " per band", mode: " per mode", "band-mode": " per band and mode", slot: ` per ${slot}`, "band-slot": ` per band and ${slot}` }
+  const scope = { contest: "", band: " per band", mode: " per mode", "band-mode": " per band and mode", slot: ` per ${slot}`, "band-slot": ` per band and ${slot}`, "band-mode-slot": ` per band, mode and ${slot}` }
   const bonus = (d.bonusStations ?? []).map((b) => `${b.points} bonus points for ${b.calls?.join(", ") ?? `each ${list(b.received)}`}${scope[b.per ?? "contest"]}`)
-  return [d.name ?? d.id, points, mults, d.bandSums ? "each band scored by itself" : null, dupe, d.rover ? "rover" : null, ...bonus].filter(Boolean).join(" · ")
+  return [d.name ?? d.id, points, mults, d.bandSums ? "each band scored by itself" : d.sums?.length ? `scored by itself ${d.sums.map(whenNote).join(", ")}` : null, dupe, d.rover ? "rover" : null, ...bonus].filter(Boolean).join(" · ")
 }
 
 /** The limits that bind an entry in `category` with so many `transmitters`, worded: `10 min on a band before changing · 8 band changes an hour`. */

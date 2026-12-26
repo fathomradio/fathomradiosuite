@@ -1,0 +1,56 @@
+{
+  "id": "MLOTA",
+  "name": "Masonic Lodges on the Air",
+  "rules": "MLOTA rules, dates to 2029",
+  "exchange": ["lodge number, state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number", "states", "dc", "provinces", "dx"],
+      "name": "lodge number, state, province or DX"
+    }
+  ],
+  "report": false,
+  "lists": {
+    "dx": ["DX"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["number"],
+      "name": "lodge",
+      "own": true
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "counts": [
+    {
+      "sent": ["number"]
+    },
+    {
+      "received": ["number"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in a lodge",
+  "dates": [
+    {
+      "date": "2027-09-25",
+      "start": "1400",
+      "hours": 8
+    },
+    {
+      "date": "2028-09-23",
+      "start": "1400",
+      "hours": 8
+    },
+    {
+      "date": "2029-09-22",
+      "start": "1400",
+      "hours": 8
+    }
+  ]
+}

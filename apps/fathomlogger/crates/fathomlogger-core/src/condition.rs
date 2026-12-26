@@ -210,6 +210,9 @@ pub struct Condition {
     /// The contact is in one of these months, January being 1.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub months: Vec<u8>,
+    /// The contact is on one of these days of the UTC week.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub days: Vec<crate::contest::Weekday>,
     /// The middles of the two grid squares are less than this many metres
     /// apart.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -279,6 +282,8 @@ pub struct Facts<'a> {
     pub minute: u32,
     /// The month in UTC, January being 1.
     pub month: u8,
+    /// The day of the UTC week, Monday being 0.
+    pub day: u32,
     /// The grid squares of the two stations, the entrant's first.
     pub grids: (Option<Grid>, Option<Grid>),
     pub lists: &'a Lists,
@@ -456,6 +461,10 @@ impl Condition {
         if !self.months.is_empty() {
             answers.push(Some(self.months.contains(&facts.month)));
         }
+        if !self.days.is_empty() {
+            let mut days = self.days.iter();
+            answers.push(Some(days.any(|day| *day as u32 == facts.day)));
+        }
         if !self.hours.is_empty() {
             answers.push(Some(self.hours.iter().any(|h| h.hold(facts.minute))));
         }
@@ -607,18 +616,30 @@ pub struct ScoreRule {
     /// other operator has been on the air.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub per_number: Option<u32>,
+    /// `perNumber` is for the last number of the exchange, not the first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub last_number: bool,
+    /// One point more for each whole hour between the clocks of the two
+    /// stations, the shorter way round, by offsets they send such as `0530E`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clocks: bool,
 }
 
 impl ScoreRule {
     /// The points for the first number in an exchange, such as `25` or `25R`,
-    /// or `None` when it has none yet.
+    /// or the last. `None` when it has none yet.
     pub fn number_points(&self, received: &str) -> Option<u32> {
         let number = |w: &str| {
             w.trim_end_matches(|c: char| c.is_ascii_alphabetic())
                 .parse()
         };
         let mut numbers = received.split_whitespace().filter_map(|w| number(w).ok());
-        Some(self.per_number?.saturating_mul(numbers.next()?))
+        let found = if self.last_number {
+            numbers.next_back()
+        } else {
+            numbers.next()
+        };
+        Some(self.per_number?.saturating_mul(found?))
     }
 }
 
@@ -652,6 +673,7 @@ mod tests {
             i_am_silent: false,
             minute: 720,
             month: 2,
+            day: 5,
             grids: (None, None),
             lists: &lists,
         })
@@ -685,6 +707,8 @@ mod tests {
         assert_eq!(ask(r#"{"signs":["m"],"months":[2]}"#, &us), Some(true));
         assert_eq!(ask(r#"{"signs":["QRP"]}"#, &us), Some(false));
         assert_eq!(ask(r#"{"endings":["EPC"]}"#, &us), Some(false));
+        assert_eq!(ask(r#"{"days":["friday","saturday"]}"#, &us), Some(true));
+        assert_eq!(ask(r#"{"days":["sunday"]}"#, &us), Some(false));
         assert_eq!(ask(r#"{"months":[1,3]}"#, &us), Some(false));
         assert!(serde_json::from_str::<Condition>(r#"{"their":["VE"]}"#).is_err());
     }

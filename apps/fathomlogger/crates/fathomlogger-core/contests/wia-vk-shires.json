@@ -1,0 +1,113 @@
+{
+  "id": "WIA-VK-SHIRES",
+  "name": "VK Shires Contest",
+  "rules": "WIA rules for 2026, date of 2027",
+  "exchange": ["RS(T)", "shire, or CQ zone outside Australia"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["shires", "zones"],
+      "name": "shire or CQ zone"
+    }
+  ],
+  "cabrillo": "WIA-VK SHIRES",
+  "lists": {
+    "zones": [
+      "01=1", "02=2", "03=3", "04=4", "05=5", "06=6", "07=7", "08=8", "09=9", "1", "2", "3",
+      "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18",
+      "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "31", "32",
+      "33", "34", "35", "36", "37", "38", "39", "40"
+    ],
+    "shires": [
+      "AC2", "AC5", "AD5", "AE5", "AH5", "AK6", "AL5", "AL6", "AM6", "AP5", "AR2", "AR3",
+      "AS3", "AS6", "AS8", "AU4", "AX5", "BA2", "BA4", "BA5", "BA6", "BB3", "BB6", "BC3",
+      "BC4", "BC7", "BD2", "BE2", "BE5", "BE6", "BE8", "BG6", "BH2", "BK2", "BK3", "BK4",
+      "BK6", "BL2", "BL4", "BL6", "BM2", "BN2", "BN4", "BN6", "BO2", "BO3", "BO4", "BO6",
+      "BO7", "BQ2", "BR2", "BR3", "BR4", "BR6", "BS2", "BS3", "BS4", "BS8", "BT3", "BT4",
+      "BU2", "BU3", "BU4", "BU5", "BU7", "BV2", "BV6", "BW2", "BW5", "BW6", "BX2", "BY2",
+      "BY3", "BY6", "BZ4", "CA3", "CA5", "CA6", "CB2", "CB6", "CC2", "CC3", "CC4", "CC5",
+      "CC7", "CC8", "CD2", "CD6", "CD8", "CE2", "CE3", "CE5", "CG3", "CG4", "CG5", "CG6",
+      "CH2", "CH4", "CH6", "CH7", "CI6", "CI7", "CK2", "CK4", "CK6", "CL2", "CL5", "CL6",
+      "CL7", "CN2", "CN6", "CO2", "CO3", "CO5", "CO6", "CP4", "CP5", "CP6", "CQ6", "CR2",
+      "CR4", "CR6", "CS2", "CS3", "CS4", "CS5", "CS6", "CT1", "CT2", "CT4", "CT6", "CU2",
+      "CU6", "CV2", "CV6", "CW2", "CW6", "CY2", "CY4", "CZ2", "DB6", "DC3", "DC7", "DC8",
+      "DG2", "DG4", "DG6", "DI4", "DK6", "DN6", "DO4", "DO7", "DP6", "DR6", "DS6", "DU2",
+      "DU6", "DV7", "DW6", "DW8", "EA8", "ED2", "EF6", "EG3", "EH6", "EL5", "EP6", "ES2",
+      "ES6", "ET4", "FC2", "FC3", "FC4", "FC7", "FD2", "FH5", "FL4", "FM6", "FR5", "FS2",
+      "GA3", "GA5", "GB3", "GC4", "GC7", "GD3", "GD5", "GE3", "GF2", "GG3", "GG6", "GH2",
+      "GI2", "GI4", "GL3", "GM2", "GM6", "GP3", "GP6", "GR2", "GR4", "GR5", "GR6", "GR8",
+      "GS2", "GS3", "GS6", "GS7", "GT7", "GU2", "GW2", "GY4", "HB2", "HB3", "HB4", "HB5",
+      "HC2", "HC3", "HC6", "HC7", "HH2", "HI2", "HI3", "HR3", "HS2", "HS3", "HV4", "HV7",
+      "HY2", "HY6", "IN6", "IP4", "IR4", "IS2", "IS3", "IW2", "JO6", "JP6", "JU2", "KA2",
+      "KA6", "KB5", "KC3", "KC7", "KC8", "KD6", "KG6", "KH7", "KI5", "KI7", "KL6", "KM5",
+      "KM6", "KN6", "KO6", "KP6", "KR5", "KS2", "KT6", "KU2", "KU6", "KW6", "KX3", "KY2",
+      "KY4", "LA6", "LA7", "LC2", "LC3", "LC4", "LC7", "LE2", "LE5", "LG6", "LH4", "LI8",
+      "LK2", "LM2", "LO4", "LP2", "LR2", "LR5", "LS2", "LS3", "LS4", "LV2", "LV4", "LV6",
+      "LW2", "LW5", "MA2", "MA3", "MA5", "MB4", "MB5", "MC2", "MC3", "MC4", "MC5", "MC8",
+      "MD3", "MD6", "MG3", "MG4", "MG5", "MH3", "MH4", "MH6", "MI3", "MI4", "MK2", "MK4",
+      "MK6", "ML3", "ML6", "MM2", "MM3", "MM5", "MM6", "MN3", "MN6", "MO3", "MO6", "MP2",
+      "MP3", "MP4", "MP6", "MR2", "MR3", "MR4", "MR5", "MR6", "MS3", "MS4", "MS6", "MT5",
+      "MT6", "MU2", "MU3", "MU5", "MU6", "MV3", "MV6", "MV7", "MW2", "MW6", "MX3", "MY3",
+      "MY6", "MZ3", "MZ6", "NA2", "NA4", "NA5", "NB2", "NB4", "NC2", "NG3", "NH6", "NI2",
+      "NL5", "NL6", "NM2", "NM6", "NM7", "NN6", "NP4", "NP5", "NP6", "NR6", "NS2", "NS3",
+      "NS4", "NT6", "NU6", "NY2", "OC2", "OC5", "OR2", "OR5", "PC2", "PC5", "PC8", "PE6",
+      "PG6", "PH2", "PH5", "PH6", "PI4", "PJ6", "PK2", "PL5", "PM2", "PP3", "PP4", "PP5",
+      "PR5", "PS2", "PS3", "PS4", "PT6", "PY6", "QB3", "QG6", "QP2", "QS4", "RD5", "RE2",
+      "RG8", "RI4", "RK2", "RM6", "RP5", "RR4", "RS4", "RT6", "RV2", "RX5", "SB4", "SB5",
+      "SB6", "SC2", "SC3", "SC4", "SC5", "SC7", "SD4", "SG3", "SH2", "SH3", "SJ6", "SM2",
+      "SM4", "SM5", "SM7", "SP6", "SR2", "SR4", "SS2", "SS3", "SS6", "ST3", "ST6", "SU2",
+      "SU3", "SU6", "SV2", "SW6", "SY2", "TB5", "TC7", "TD2", "TD5", "TE2", "TG6", "TI4",
+      "TI8", "TM6", "TP6", "TR2", "TR4", "TS3", "TS4", "TS6", "TT5", "TV4", "TW2", "TW4",
+      "TY6", "UA2", "UC5", "UG6", "UH2", "UL2", "US2", "VD8", "VH5", "VK3", "VK8", "VP6",
+      "VS6", "VT6", "WA2", "WA3", "WA6", "WA8", "WB2", "WB4", "WB6", "WC7", "WD2", "WD4",
+      "WD5", "WD6", "WD8", "WE2", "WE6", "WG2", "WG6", "WH2", "WH3", "WH5", "WI4", "WI6",
+      "WK5", "WL3", "WL6", "WN6", "WO2", "WO3", "WO6", "WP4", "WR2", "WR3", "WR4", "WR5",
+      "WR6", "WS2", "WS3", "WS6", "WS8", "WT2", "WT5", "WT7", "WU5", "WU6", "WV2", "WW2",
+      "WW3", "WW4", "WW7", "WY2", "WY3", "WY6", "XX0", "XX5", "YA4", "YC3", "YD5", "YK6",
+      "YN6", "YO6", "YP5", "YR3", "YS3", "YV2"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["shires"],
+      "name": "shire",
+      "perPlace": true
+    },
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["zones"],
+      "name": "CQ zone",
+      "perPlace": true,
+      "when": {
+        "sent": ["shires"]
+      }
+    }
+  ],
+  "dupe": "band-mode",
+  "slotMinutes": 240,
+  "rover": true,
+  "theirPlace": ["shires"],
+  "everyPlace": true,
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "counts": [
+    {
+      "sent": ["shires"]
+    },
+    {
+      "received": ["shires"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Australia",
+  "dates": [
+    {
+      "date": "2027-06-12",
+      "start": "0000",
+      "hours": 24
+    }
+  ]
+}

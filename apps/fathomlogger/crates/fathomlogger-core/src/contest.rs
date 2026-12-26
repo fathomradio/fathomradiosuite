@@ -43,6 +43,8 @@ pub struct ContestRules {
     /// A station counts again in each stretch of this many minutes of the
     /// UTC day.
     pub slot_minutes: Option<u32>,
+    /// The minute of the UTC day at which one of those stretches starts.
+    pub slot_start: u32,
     /// Minutes after which a station may be worked again.
     pub again_minutes: Option<u32>,
     /// A station may be worked again after a contact with another one.
@@ -105,6 +107,8 @@ pub struct ContestRules {
     pub again_after_pause: bool,
     /// The score is the sum of the scores of the bands.
     pub band_sums: bool,
+    /// The score is the sum of the scores of the contacts of each of these.
+    pub sums: Vec<Condition>,
     /// The hours the entry has from its first contact.
     pub stretch_hours: Option<u32>,
     /// The minute after those hours, once there is a first contact.
@@ -189,6 +193,17 @@ impl ContestRules {
         for rule in &self.scoring {
             if !self.holds(&rule.when, qso)? {
                 continue;
+            }
+            if rule.clocks {
+                let clock = |exchange: &str| {
+                    exchange
+                        .split_whitespace()
+                        .find_map(crate::exchange::clock_offset)
+                };
+                let mine = clock(self.sent_in(qso))?;
+                let theirs = clock(qso.srx.as_deref().unwrap_or(""))?;
+                let around = mine.abs_diff(theirs) % (24 * 60);
+                return Some(rule.points? + around.min(24 * 60 - around) / 60);
             }
             if rule.per_number.is_some() {
                 return rule.number_points(qso.srx.as_deref().unwrap_or(""));
@@ -287,6 +302,8 @@ impl ContestRules {
             i_am_silent: self.may_be_silent(self.sent_in(qso)),
             minute: minute_of(qso).rem_euclid(24 * 60) as u32,
             month: qso.qso_date.month(),
+            // Julian day 0 was a Monday.
+            day: qso.qso_date.julian_day().rem_euclid(7) as u32,
             grids: (self.my_grid(qso), their_grid(qso)),
             lists: &self.lists,
         })
@@ -531,6 +548,8 @@ pub enum MultiplierScope {
     Slot,
     /// Once on each band in each of those stretches.
     BandSlot,
+    /// Once on each band in each mode group in each of those stretches.
+    BandModeSlot,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -583,6 +602,13 @@ pub struct MultiplierRule {
     /// A group that is not full yet counts as well.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub round_up: bool,
+    /// Two words that differ only in their last letter make one, such as
+    /// `0300E` and `0300W`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pairs: bool,
+    /// What the entrant sends counts as well, such as the lodge it is in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
 }
 
 /// A stretch of one UTC day, from `0200` up to and not including `1200`.
@@ -707,6 +733,8 @@ impl MultiplierRule {
             times: 1,
             group: 1,
             round_up: false,
+            pairs: false,
+            own: false,
         }
     }
 
@@ -862,6 +890,9 @@ pub struct ContestDefinition {
     /// counted from 0000 UTC: 1440 for once each day.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot_minutes: Option<u32>,
+    /// When one of those stretches starts, such as `0100`. 0000 when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot_start: Option<String>,
     /// A station may be worked again when this many minutes have passed since
     /// it last counted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -945,6 +976,10 @@ pub struct ContestDefinition {
     /// Points are multiplied on each band by itself, and the results added.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub band_sums: bool,
+    /// The contacts each of these holds for are scored by themselves, and the
+    /// results added. A contact none holds for brings nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sums: Vec<Condition>,
     /// Hours from the first contact, for an entry its name fits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stretch: Option<Stretch>,
@@ -1155,7 +1190,8 @@ impl ContestDefinition {
                 rule.per_number.is_some(),
             ];
             ways.into_iter().filter(|way| *way).count() != 1
-                || (rule.degrees && rule.points.is_none())
+                || ((rule.degrees || rule.clocks) && rule.points.is_none())
+                || (rule.last_number && rule.per_number.is_none())
                 || (rule.distance.as_ref()).is_some_and(|d| {
                     let beyond = d.beyond.as_ref().is_some_and(|b| b.per_km == 0);
                     d.per_km == 0 || d.over == 0 || beyond
@@ -1170,6 +1206,13 @@ impl ContestDefinition {
         }
         if self.slot_minutes.is_some_and(|m| m == 0 || 1440 % m != 0) {
             return Err("slotMinutes must divide a day, such as 30, 60 or 1440".into());
+        }
+        let started = self.slot_start.is_some();
+        if started && (self.slot_minutes.is_none() || self.slot_start_minute().is_none()) {
+            return Err("slotStart is a time such as 0100, for slotMinutes".into());
+        }
+        if self.band_sums && !self.sums.is_empty() {
+            return Err("bandSums and sums do not go together".into());
         }
         if self.off_minutes == Some(0) || self.again_minutes == Some(0) {
             return Err("offMinutes and againMinutes must be at least 1".into());
@@ -1301,6 +1344,12 @@ impl ContestDefinition {
         if self.multipliers.iter().any(letter) {
             return Err("firstLetter is for a list multiplier alone".into());
         }
+        let pairs = |m: &MultiplierRule| {
+            m.pairs && (m.kind != Multiplier::List || m.group != 1 || m.factor || m.bonus.is_some())
+        };
+        if self.multipliers.iter().any(pairs) {
+            return Err("pairs is for a list multiplier that is part of the sum".into());
+        }
         if self.multipliers.iter().any(|m| m.worth == 0) {
             return Err("a multiplier must be worth at least 1".into());
         }
@@ -1328,6 +1377,7 @@ impl ContestDefinition {
         let conditions: Vec<&Condition> = scoring
             .chain(multipliers)
             .chain(&self.counts)
+            .chain(&self.sums)
             .flat_map(Condition::each)
             .collect();
         let named = forms
@@ -1442,6 +1492,7 @@ impl ContestDefinition {
                 .cloned()
                 .collect(),
             slot_minutes: self.slot_minutes,
+            slot_start: self.slot_start_minute().unwrap_or(0),
             serial_per_band: !self.serial_per_band.is_empty()
                 && (binds(&self.serial_per_band, class.transmitters)
                     || self.serial_per_band.iter().any(|t| t == "ALL")),
@@ -1455,6 +1506,13 @@ impl ContestDefinition {
                 .collect(),
             ..self.rules()
         }
+    }
+
+    /// The minute of the day `slotStart` names, if it is a time.
+    fn slot_start_minute(&self) -> Option<u32> {
+        let from = self.slot_start.clone()?;
+        let until = "2400".to_string();
+        Hours { from, until }.minutes().map(|(start, _)| start)
     }
 
     /// The rules with no band-change limit.
@@ -1487,6 +1545,7 @@ impl ContestDefinition {
             pauses: self.pauses.clone(),
             again_after_pause: self.again_after_pause,
             band_sums: self.band_sums,
+            sums: self.sums.clone(),
             stretch_hours: None,
             stretch_end: None,
             bonus_stations: self.bonus_stations.clone(),
@@ -1895,6 +1954,18 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/club-qso-party.json"),
         include_str!("../contests/skeeter-hunt.json"),
         include_str!("../contests/epc-qso-party.json"),
+        include_str!("../contests/wia-jmmfd.json"),
+        include_str!("../contests/wia-rd-east.json"),
+        include_str!("../contests/wia-rd-central.json"),
+        include_str!("../contests/wia-rd-west.json"),
+        include_str!("../contests/wia-rd-zl.json"),
+        include_str!("../contests/wia-vk-shires.json"),
+        include_str!("../contests/alara.json"),
+        include_str!("../contests/cq-we.json"),
+        include_str!("../contests/mlota.json"),
+        include_str!("../contests/wtzc.json"),
+        include_str!("../contests/uksmg-summer-es.json"),
+        include_str!("../contests/agcw-yl.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -2327,8 +2398,8 @@ impl ContestSession {
         let factor = self.rules.factor.max(1);
         let bonus = self.rules.bonus + mults.bonus + extra.values().sum::<u64>();
         let factor_over = self.rules.factor_over.max(1);
-        let total = if self.rules.band_sums {
-            self.sum_of_bands()
+        let total = if self.rules.band_sums || !self.rules.sums.is_empty() {
+            self.sum_of_parts()
         } else {
             total
         };
@@ -2347,18 +2418,34 @@ impl ContestSession {
         }
     }
 
-    /// What the bands score by themselves, without claims and bonuses.
-    fn sum_of_bands(&self) -> u64 {
+    /// What the bands, or the parts the rules name, score by themselves,
+    /// without claims and bonuses.
+    fn sum_of_parts(&self) -> u64 {
         let bands: BTreeSet<Band> = self.qsos.iter().filter_map(|q| q.band).collect();
-        let alone = |band| {
-            let mut session = self.on_band(band);
+        let parts: Vec<Self> = if self.rules.band_sums {
+            bands.into_iter().map(|band| self.on_band(band)).collect()
+        } else {
+            let sums = self.rules.sums.iter();
+            sums.map(|sum| self.where_holds(sum)).collect()
+        };
+        let alone = |mut session: Self| {
             session.rules.band_sums = false;
+            session.rules.sums.clear();
             (session.rules.factor, session.rules.factor_over) = (0, 0);
             session.rules.bonus = 0;
             let score = session.score();
             score.total - score.bonus
         };
-        bands.into_iter().map(alone).sum()
+        parts.into_iter().map(alone).sum()
+    }
+
+    /// The contacts a condition holds for as an entry of their own.
+    fn where_holds(&self, condition: &Condition) -> Self {
+        let held = |q: &&Qso| self.rules.holds(condition, q) == Some(true);
+        Self {
+            rules: self.rules.clone(),
+            qsos: self.qsos.iter().filter(held).cloned().collect(),
+        }
     }
 
     /// The contacts of one band as an entry of their own, by the same rules.
@@ -2484,6 +2571,10 @@ impl ContestSession {
             MultiplierScope::BandMode => format!("{band} {}", self.rules.mode_key(qso)),
             MultiplierScope::Slot => self.time_slot(qso),
             MultiplierScope::BandSlot => format!("{band} {}", self.time_slot(qso)),
+            MultiplierScope::BandModeSlot => {
+                let mode = self.rules.mode_key(qso);
+                format!("{band} {mode} {}", self.time_slot(qso))
+            }
         }
     }
 
@@ -2551,7 +2642,8 @@ impl ContestSession {
             return ends.max().map_or(String::new(), |end| end.to_string());
         }
         self.rules.slot_minutes.map_or(String::new(), |minutes| {
-            minute_of(qso).div_euclid(i64::from(minutes)).to_string()
+            let minute = minute_of(qso) - i64::from(self.rules.slot_start);
+            minute.div_euclid(i64::from(minutes)).to_string()
         })
     }
 
@@ -2606,7 +2698,13 @@ impl ContestSession {
                 } else {
                     scope
                 };
-                self.counted(qso, rule)
+                let mut found = self.counted(qso, rule);
+                if rule.own {
+                    let mut mine = qso.clone();
+                    mine.srx = Some(self.rules.sent_in(qso).to_string());
+                    found.extend(self.counted(&mine, rule));
+                }
+                found
                     .into_iter()
                     .map(move |key| format!("{i}|{scope}|{key}"))
             })
@@ -2736,14 +2834,29 @@ impl Multipliers {
             let has = self.by_rule.get(&at).copied().unwrap_or(0);
             full(rule.most, has as usize)
         });
+        let paired = rule_at(rules, key).is_none_or(|(_, rule)| !rule.pairs || self.pairs(key));
         let times = rule_at(rules, key).map_or(1, |(_, rule)| rule.times);
         let has = self.keys.get(key).copied().unwrap_or(0);
-        has < times && !rule_full && !full(rules.most_multipliers, self.count)
+        has < times && paired && !rule_full && !full(rules.most_multipliers, self.count)
+    }
+
+    /// Whether the other half of a pair is there.
+    fn pairs(&self, key: &str) -> bool {
+        let Some((at, _)) = key.char_indices().next_back() else {
+            return false;
+        };
+        let halves = self.keys.range(key[..at].to_string()..);
+        let mut halves = halves.take_while(|(k, _)| k.starts_with(&key[..at]));
+        halves.any(|(k, _)| k != key && k.len() == key.len())
     }
 
     /// Adds a multiplier and says how many more there are.
     fn add(&mut self, rules: &ContestRules, key: String) -> usize {
         if !self.wants(rules, &key) {
+            // The first half of a pair waits for the other.
+            if rule_at(rules, &key).is_some_and(|(_, rule)| rule.pairs) {
+                self.keys.entry(key).or_insert(1);
+            }
             return 0;
         }
         let (at, worth, bonus) = rule_at(rules, &key).map_or((0, 1, 0), |(at, rule)| {

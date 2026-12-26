@@ -1,0 +1,120 @@
+{
+  "id": "WIA-REMEMBRANCE",
+  "name": "Remembrance Day Contest, eastern time",
+  "rules": "WIA rules for 2026, date of 2027",
+  "exchange": ["RS(T)", "years licensed"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "years licensed"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "hours": [
+          {
+            "from": "1500",
+            "until": "2000"
+          }
+        ],
+        "bands": [
+          "160M", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM",
+          "2MM", "1MM"
+        ],
+        "modes": ["CW"]
+      },
+      "points": 12
+    },
+    {
+      "when": {
+        "hours": [
+          {
+            "from": "1500",
+            "until": "2000"
+          }
+        ],
+        "bands": [
+          "160M", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM",
+          "2MM", "1MM"
+        ]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "hours": [
+          {
+            "from": "1500",
+            "until": "2000"
+          }
+        ],
+        "modes": ["CW"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "hours": [
+          {
+            "from": "1500",
+            "until": "2000"
+          }
+        ]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "bands": [
+          "160M", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM",
+          "2MM", "1MM"
+        ],
+        "modes": ["CW"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "bands": [
+          "160M", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM",
+          "2MM", "1MM"
+        ]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "modes": ["CW"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "dupe": "band-mode",
+  "againMinutes": 180,
+  "bands": [
+    "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "70CM", "23CM", "13CM", "9CM",
+    "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+  ],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "digitalAsCw": true,
+  "onlyModes": ["CW", "SSB", "USB", "LSB", "FM", "AM", "RTTY"],
+  "counts": [
+    {
+      "theirs": ["VK", "ZL", "P2"]
+    }
+  ],
+  "countsNote": "only VK, ZL and P2 count",
+  "dates": [
+    {
+      "date": "2027-08-14",
+      "start": "0300",
+      "hours": 24
+    }
+  ]
+}
