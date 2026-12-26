@@ -9,9 +9,17 @@ use fathom_stream::{Event, Payload, StreamClient, StreamRequest};
 
 const HOW: [&str; 4] = ["--center", "7100000", "--rate-in", "96000"];
 
+/// The list of recordings of these tests, not the user's own.
+fn home() -> PathBuf {
+    std::env::temp_dir().join(format!("fathomsdr-home-{}", std::process::id()))
+}
+
 fn run(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_fathomsdr"))
         .args(args)
+        .env("HOME", home())
+        .env("XDG_DATA_HOME", home())
+        .env("LOCALAPPDATA", home())
         .output()
         .unwrap()
 }
@@ -68,6 +76,14 @@ fn a_live_recording_is_read_back_like_any_other() {
         "{}",
         text(&out.stdout)
     );
+
+    // The other apps see it too.
+    let listed = text(&run(&["recordings"]).stdout);
+    assert!(
+        listed.contains("FathomSDR | 7100000 Hz | 1 s | "),
+        "{listed}"
+    );
+    assert!(listed.contains("night.sigmf-meta"), "{listed}");
 
     // Nothing is replaced.
     let again = run(&args);

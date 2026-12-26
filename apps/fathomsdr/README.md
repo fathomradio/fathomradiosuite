@@ -27,6 +27,8 @@ cargo run --locked -q -p fathomsdr-cli -- record live:test night.sigmf-meta --ce
 
 `live:test` makes its signals on this computer: a steady tone 10 kHz above the centre and a keyed one 5 kHz below it. With `--gain 34` or more they overload it. `pipe` and `serve` take a live source in place of a recording, with the same `--center`, `--rate-in`, `--gain` and `--seconds`. A gap in the samples is reported, marked in the recording and followed by the right time.
 
+`fathomsdr record` also puts the recording on the list that all Fathom apps on this computer share. `fathomsdr recordings` prints that list, with the files that the other apps recorded.
+
 Many radios and receivers give I and Q on a sound input, I on the left channel and Q on the right. `live:sound` reads the usual input and `live:sound=NAME` another one:
 
 ```sh

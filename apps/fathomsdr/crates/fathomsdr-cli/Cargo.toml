@@ -18,6 +18,7 @@ fathomsdr-core = { path = "../fathomsdr-core" }
 fathom-audio = { workspace = true }
 fathom-dsp = { workspace = true }
 fathom-ipc = { workspace = true }
+fathom-recordings = { workspace = true }
 fathom-stream = { workspace = true }
 
 [dev-dependencies]

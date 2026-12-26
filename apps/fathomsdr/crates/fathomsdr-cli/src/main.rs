@@ -36,6 +36,7 @@ const USAGE: &str = "Usage:
       [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
   fathomsdr radios FILE
   fathomsdr record live:test|live:sound[=NAME] OUT.sigmf-meta RECEIVER OPTIONS
+  fathomsdr recordings
   fathomsdr inputs
   fathomsdr simulate modes|fm OUT.sigmf-meta [--seconds N]
   fathomsdr draft RECORDING.sigmf-meta FREQ_HZ:MODE CALL [--at SECONDS]
@@ -50,7 +51,9 @@ with RECEIVER OPTIONS: --center HZ --rate-in HZ [--gain DB] [--seconds N]
 [--order iq|qi]. live:test makes signals on this computer. live:sound reads
 I and Q from the left and right channel of a sound input; inputs lists them
 with their rates. --center is where the radio is tuned, and --order qi
-swaps the channels when the band is mirrored. --center dial takes it from
+swaps the channels when the band is mirrored. record also puts the
+recording on the list that the Fathom apps on this computer share, and
+recordings prints that list. --center dial takes it from
 the radio of the station on this computer, also when the dial is turned;
 --offset HZ is how far the middle of the capture is above the dial, and
 --dial-of ADDR names another station than 127.0.0.1:7311.
@@ -133,6 +136,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, meta, rest @ ..] if cmd == "serve" => serve::serve(meta, rest)?,
         [cmd, file] if cmd == "radios" => serve::radios(file)?,
         [cmd, what, rest @ ..] if cmd == "simulate" => simulate::simulate(what, rest)?,
+        [cmd] if cmd == "recordings" => live::recordings()?,
         [cmd] if cmd == "inputs" => sound::list()?,
         [cmd, from, rest @ ..] if cmd == "record" => live::record(from, rest)?,
         [cmd, meta, rest @ ..] if cmd == "draft" => draft::draft(meta, rest)?,

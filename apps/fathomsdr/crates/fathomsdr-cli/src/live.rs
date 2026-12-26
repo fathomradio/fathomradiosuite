@@ -316,5 +316,48 @@ pub fn record(from: &str, args: &[String]) -> Result<(), String> {
         "recorded {:.2} s | {losses} gaps | {clipped} clipped samples",
         written as f64 / rate
     );
+    if written > 0 {
+        keep(out, &recording, written as f64 / rate);
+    }
     result
+}
+
+/// Put a recording on the list that the suite's apps share. The recording is
+/// whole without it, so a list that cannot be written is only told.
+fn keep(out: &str, recording: &Recording, seconds: f64) {
+    let Some(library) = fathom_recordings::library_dir() else {
+        return;
+    };
+    let mut entry =
+        fathom_recordings::Recording::new(std::path::Path::new(out), fathom_recordings::Kind::Iq);
+    entry.from = "FathomSDR".into();
+    entry.seconds = seconds;
+    let first = recording.segments.first();
+    entry.start_ms = first
+        .and_then(|s| s.utc_ns)
+        .map_or(0, |ns| (ns / 1_000_000) as i64);
+    entry.freq_hz = first.and_then(|s| s.frequency_hz).map(|hz| hz as u64);
+    if let Err(err) = fathom_recordings::add(&library, &entry) {
+        eprintln!("not on the shared list of recordings: {err}");
+    }
+}
+
+/// `fathomsdr recordings`: what the suite's apps recorded on this computer.
+pub fn recordings() -> Result<(), String> {
+    let library = fathom_recordings::library_dir().ok_or("this computer has no data folder")?;
+    let all = fathom_recordings::list(&library).map_err(|err| err.to_string())?;
+    if all.is_empty() {
+        println!("nothing is recorded yet");
+    }
+    for found in all {
+        let r = found.recording;
+        let hz = r.freq_hz.map_or("-".into(), |hz| format!("{hz} Hz"));
+        println!(
+            "{} | {hz} | {:.0} s | {}",
+            r.from,
+            r.seconds,
+            r.file.display()
+        );
+    }
+    Ok(())
 }

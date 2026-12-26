@@ -135,7 +135,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 [[package]]
 name = "fathom-audio"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=5e140917449f8ef17f12d3dafb021eb5246e544c#5e140917449f8ef17f12d3dafb021eb5246e544c"
+source = "git+https://github.com/fathomradio/fathom?rev=f970671dce1ead8758fecb02472c6cba89fd668b#f970671dce1ead8758fecb02472c6cba89fd668b"
 dependencies = [
  "cpal",
  "thiserror 2.0.21",
@@ -144,7 +144,7 @@ dependencies = [
 [[package]]
 name = "fathom-dsp"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=5e140917449f8ef17f12d3dafb021eb5246e544c#5e140917449f8ef17f12d3dafb021eb5246e544c"
+source = "git+https://github.com/fathomradio/fathom?rev=f970671dce1ead8758fecb02472c6cba89fd668b#f970671dce1ead8758fecb02472c6cba89fd668b"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -152,7 +152,7 @@ dependencies = [
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=5e140917449f8ef17f12d3dafb021eb5246e544c#5e140917449f8ef17f12d3dafb021eb5246e544c"
+source = "git+https://github.com/fathomradio/fathom?rev=f970671dce1ead8758fecb02472c6cba89fd668b#f970671dce1ead8758fecb02472c6cba89fd668b"
 dependencies = [
  "serde",
  "serde_json",
@@ -160,9 +160,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fathom-recordings"
+version = "0.1.0"
+source = "git+https://github.com/fathomradio/fathom?rev=f970671dce1ead8758fecb02472c6cba89fd668b#f970671dce1ead8758fecb02472c6cba89fd668b"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fathom-stream"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=5e140917449f8ef17f12d3dafb021eb5246e544c#5e140917449f8ef17f12d3dafb021eb5246e544c"
+source = "git+https://github.com/fathomradio/fathom?rev=f970671dce1ead8758fecb02472c6cba89fd668b#f970671dce1ead8758fecb02472c6cba89fd668b"
 dependencies = [
  "serde",
  "serde_json",
@@ -175,6 +184,7 @@ dependencies = [
  "fathom-audio",
  "fathom-dsp",
  "fathom-ipc",
+ "fathom-recordings",
  "fathom-stream",
  "fathomsdr-core",
  "serde_json",
