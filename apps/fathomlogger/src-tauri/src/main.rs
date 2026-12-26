@@ -2230,6 +2230,8 @@ fn main() {
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_filename(window::state_file())
+                // A panel's window has its place from the page.
+                .with_filter(|label| label == "main")
                 .build(),
         )
         .manage(window::Taken::default())

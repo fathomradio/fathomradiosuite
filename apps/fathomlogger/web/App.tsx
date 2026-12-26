@@ -1,6 +1,6 @@
 import { applyTheme, readTheme, THEME_GROUPS, themeLabel, type ThemeName } from "@fathom/theme"
 import { redact } from "@fathom/ui/support"
-import { Button, canPicture, cn, RadioPicker, readUnits, StationOffer, UpdatePanel, useWindowPicture, useZoom, ZoomControl } from "@fathom/ui"
+import { Button, canPicture, cn, RadioPicker, readUnits, StationOffer, UpdatePanel, useWindowPicture, useZoom, ZoomControl, WorkspaceView } from "@fathom/ui"
 import { ALL_COUNT, countedText, PLACES, readCounted, saveCounted, type PlaceFrom } from "./counted.ts"
 import { inOrder, readLayout, saveLayout, type Layout, type SortBy } from "./columns.ts"
 import { gridTime, noteGrid, readGrids } from "./gridlog.ts"
@@ -171,8 +171,9 @@ import type { LogTotals } from "./heardlist.ts"
 import { HeardEntities, Totals } from "./Totals.tsx"
 import { setupSteps, type StepPlace } from "./setup.ts"
 import { SetupPanel } from "./SetupPanel.tsx"
-import { change as changePanel, readButtons, readWorkspace, saveButtons, saveWorkspace, walk, type ButtonId, type PanelId } from "./workspace.ts"
-import { ArrangePanel, WorkspaceView } from "./Workspace.tsx"
+import { change as changePanel, walk } from "@fathom/ui/panels"
+import { PANELS, readButtons, saveButtons, type ButtonId, type PanelId } from "./workspace.ts"
+import { ArrangePanel } from "./Workspace.tsx"
 import { ConfirmPane } from "./ConfirmPane.tsx"
 import { DecoderStrip, SessionPanel } from "./Decoders.tsx"
 import { decoderProblem, destinationOf, destinationText } from "./destination.ts"
@@ -318,9 +319,9 @@ export function App({ backend }: { backend: Backend }) {
     const seen = following(heardBus, followed)
     return alone ? { ...seen, spots: [] } : contest ? { ...seen, spots: inContest(seen.spots, standings) } : seen
   }, [heardBus, followed, alone, contest, standings])
-  const [space, setSpaceNow] = useState(() => readWorkspace(localStorage))
+  const [space, setSpaceNow] = useState(() => PANELS.read(localStorage))
   const setSpace = useCallback((next: typeof space) => {
-    saveWorkspace(localStorage, next)
+    PANELS.save(localStorage, next)
     setSpaceNow(next)
   }, [])
   const [buttons, setButtonsNow] = useState(() => readButtons(localStorage))
@@ -2779,7 +2780,7 @@ export function App({ backend }: { backend: Backend }) {
             }}
             onHeardEntities={() => setRulesOpen("entities")} />
         )}
-        {space.on && !spotsOnly ? <WorkspaceView all={space} onChange={setSpace} draw={drawPanel} /> : (
+        {space.on && !spotsOnly ? <WorkspaceView set={PANELS} all={space} onChange={setSpace} draw={drawPanel} empty="Every panel is hidden. Arrange… at the top shows them." /> : (
           <div className="flex min-h-0 flex-1">
             {mapOpen ? mapPane : !spotsOnly && logPane}
             {!mapOpen && hasSpots && !alone && spotsPane}

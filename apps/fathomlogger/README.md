@@ -266,14 +266,20 @@ Press the clock to see the time here. Contacts are always logged in UTC.
 ## Several panels at once
 
 **Arrange…** shows the log, the map, spots, band activity, decodes, alerts and
-confirmations side by side, on the left, in the middle, on the right, at the bottom
-or floating over the others. Without it, the log or the map is shown, with the spots
+confirmations side by side, on the left, in the middle, on the right, at the bottom,
+floating over the others or in a window of their own. Without it, the log or the map is shown, with the spots
 beside the log.
 
 - Pull the border between two parts to change their size, and the heading of a
   floating panel to move it. The arrow keys do both. A floating panel is resized at
   its corner.
-- The heading of a panel moves it to another place, rolls it up or hides it.
+- Pull the heading of a panel to another part, or beside another panel. A box shows
+  where it will stand, and Escape leaves it where it was. The heading also has a list
+  of the places, and it rolls the panel up or hides it.
+- **Own window** puts a panel on another screen. It is still a part of Fathom Logger:
+  it goes back when you close it, and closes with the app. After a start, press
+  **Open it** once, because a window may not open by itself. The keys for the whole
+  app work only in the main window.
 - Alt+W goes to the next panel, and Alt+Shift+W to the one before.
 - **Alerts** keeps the last 100 since the window opened. **Confirmations** shows how
   many of what you worked for each award is confirmed, and what your logging services

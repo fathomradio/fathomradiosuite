@@ -15,8 +15,8 @@ fathomlogger-adif.workspace = true
 fathomlogger-db.workspace = true
 # The real station and its fake rigctld, at the same foundation commit as
 # fathom-ipc, for the end-to-end test.
-fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "f970671dce1ead8758fecb02472c6cba89fd668b" }
-fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "f970671dce1ead8758fecb02472c6cba89fd668b" }
+fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "f0f82dbeb878c4cc923d69be72b1b658273ec513" }
+fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "f0f82dbeb878c4cc923d69be72b1b658273ec513" }
 
 [lints]
 workspace = true

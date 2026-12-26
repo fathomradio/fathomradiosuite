@@ -1,37 +1,16 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { change, inPlace, moveButton, moved, PANELS, readButtons, readWorkspace, resize, saveWorkspace, shift, USUAL, USUAL_BUTTONS, walk } from "./workspace.ts"
+import { walk } from "@fathom/ui/panels"
+
+import { moveButton, PANELS, readButtons, USUAL_BUTTONS } from "./workspace.ts"
 
 const holding = (value: unknown) => ({ getItem: () => (typeof value === "string" ? value : JSON.stringify(value)) })
 
-test("a workspace is kept, and a broken one is put right", () => {
-  let kept = ""
-  const mine = change({ ...USUAL, on: true }, "alerts", { place: "float", rolled: true, x: 7 })
-  saveWorkspace({ setItem: (_, value) => { kept = value } }, mine)
-  assert.deepEqual(readWorkspace(holding(kept)), mine)
-  assert.deepEqual(readWorkspace(holding("{")), USUAL)
-  const odd = readWorkspace(holding({ on: 1, left: 900, panels: [{ id: "map", place: "roof", shown: true, w: 1, x: -50 }, { id: "map" }, { id: "gone" }, null] }))
-  assert.equal(odd.on, false)
-  assert.equal(odd.left, 45)
-  assert.equal(odd.panels.length, PANELS.length)
-  assert.deepEqual([odd.panels[0]!.place, odd.panels[0]!.w, odd.panels[0]!.x], ["middle", 220, 0])
-  // A panel that is new since then does not come up by itself.
-  assert.deepEqual(odd.panels.filter((p) => p.shown).map((p) => p.id), ["map"])
-})
-
-test("a panel moves within its column and the keys follow", () => {
-  assert.deepEqual(walk(USUAL), ["map", "log", "spots", "alerts"])
-  assert.deepEqual(walk(shift(USUAL, "log", -1)), ["log", "map", "spots", "alerts"])
-  assert.equal(shift(USUAL, "map", -1), USUAL)
-  assert.equal(shift(USUAL, "bands", 1), USUAL)
-  assert.deepEqual(inPlace(change(USUAL, "log", { place: "bottom" }), "bottom").map((p) => p.id), ["log"])
-})
-
-test("a panel cannot be lost outside or made too small", () => {
-  const at = moved(USUAL, "map", 5000, -20, { w: 1000, h: 600 }).panels.find((p) => p.id === "map")!
-  assert.deepEqual([at.x, at.y], [920, 0])
-  assert.equal(resize(USUAL, "right", 1).right, 12)
+test("the panels come as before, and what was kept is read", () => {
+  assert.deepEqual(walk(PANELS.usual), ["map", "log", "spots", "alerts"])
+  const kept = PANELS.read(holding({ on: true, panels: [{ id: "decodes", place: "bottom", shown: true, rolled: false, x: 1, y: 2, w: 300, h: 200 }], left: 20, right: 30, bottom: 25 }))
+  assert.deepEqual([kept.on, walk(kept), kept.left], [true, ["decodes"], 20])
 })
 
 test("buttons move and hide, and a new one is not lost", () => {
