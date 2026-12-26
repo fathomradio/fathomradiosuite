@@ -283,7 +283,7 @@ test("limits follow the number of transmitters", () => {
 });
 
 test("a setup keeps its times and claims, and refuses an end before the start", () => {
-  const form = { id: "WFD", points: "1", multiplier: "none" as const, since: "2027-01-23 1600", until: "2027-01-24T22:00", claims: { power: null, objectives: ["Away from home"], bonuses: { "Web submission": 1 } } };
+  const form = { id: "WFD", points: "1", multiplier: "none" as const, since: "2027-01-23 1600", until: "2027-01-24T22:00", claims: { power: null, objectives: ["Away from home"], bonuses: { "Web submission": 1 }, stretch: true } };
   const setup = setupFrom(form);
   assert.ok(typeof setup !== "string");
   assert.deepEqual([setup.since, setup.until], ["2027-01-23T16:00", "2027-01-24T22:00"]);

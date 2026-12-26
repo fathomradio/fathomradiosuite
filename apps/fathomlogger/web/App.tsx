@@ -3971,7 +3971,7 @@ function EdiExport({ backend, contest, onSaid }: { backend: Backend; contest: Co
 
 /** What the entrant claims: power, objectives and bonus points. */
 function ClaimFields({ definition, claims, onClaims }: { definition: ContestDefinition; claims: Claims; onClaims: (next: Claims) => void }) {
-  if (!definition.power.length && !definition.objectives.length && !definition.bonuses.length) return null
+  if (!definition.power.length && !definition.objectives.length && !definition.bonuses.length && !definition.stretch) return null
   const flip = (name: string, on: boolean) => onClaims({ ...claims, objectives: on ? [...claims.objectives, name] : claims.objectives.filter((o) => o !== name) })
   const count = (name: string, most: number, typed: number) => {
     const { [name]: _, ...rest } = claims.bonuses
@@ -3980,6 +3980,12 @@ function ClaimFields({ definition, claims, onClaims }: { definition: ContestDefi
   }
   return (
     <div className="col-span-2 flex flex-col gap-2 text-xs text-muted">
+      {definition.stretch && (
+        <label className="flex items-center gap-1">
+          <input type="checkbox" checked={!!claims.stretch} onChange={(e) => onClaims({ ...claims, stretch: e.target.checked })} />
+          {definition.stretch.name}: only {definition.stretch.hours} hours from your first contact count
+        </label>
+      )}
       {definition.power.length > 0 && (
         <label className="flex flex-col gap-1">
           Power, the highest used for any contact

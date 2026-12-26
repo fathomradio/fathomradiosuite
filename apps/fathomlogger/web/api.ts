@@ -128,7 +128,7 @@ export type Claim = { name: string; value: number; most: number; /** What the va
 export type ContestDates = { month?: number; saturday?: "1" | "2" | "3" | "4" | "last" | "last-full"; days?: number; day?: number; date?: string; weekday?: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday"; week?: number; months?: number[]; start: string; hours: number; minutes?: number }
 
 /** What the entrant claims, by the names in the definition. */
-export type Claims = { power: string | null; objectives: string[]; bonuses: Record<string, number> }
+export type Claims = { power: string | null; objectives: string[]; bonuses: Record<string, number>; /** Whether what the definition's `stretch` names is so. */ stretch?: boolean }
 
 /** Where a multiplier counts again: once in the contest, on each band or in each mode group. */
 export type MultiplierScope = "contest" | "band" | "mode" | "band-mode" | "slot" | "band-slot"
@@ -184,6 +184,8 @@ export type ContestDefinition = {
   /** The letters of a mode in the Cabrillo file, such as `PS` for `PSK`. */
   cabrilloModes?: Record<string, string>
   /** Hours between two periods in which contacts do not count. */
+  /** Hours from the first contact, for an entry its name fits. */
+  stretch?: { name: string; hours: number } | null
   pauses?: { day: string; hours: { from: string; until: string } }[]
   /** Stations that bring points of their own at the end. */
   bonusStations?: { calls?: string[]; received?: string[]; points: number; per?: MultiplierScope; bands?: string[] }[]

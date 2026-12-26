@@ -200,6 +200,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `theirPlace` | The lists that name the place of a station signing portable or mobile, such as `N0CALL/R`. It counts again from each place. `grid` is a grid square. | none |
 | `everyPlace` | When `true`, any station counts again from another place of `theirPlace`, not only one signing portable or mobile. | `false` |
 | `pauses` | Hours between two periods in which contacts do not count: `{ "day": "sunday", "hours": { "from": "0200", "until": "1200" } }`, in UTC on that day of the week. | none |
+| `stretch` | A shorter time for some entries: `{ "name": …, "hours": 24 }`. The dialog asks whether the name fits the entry. Contacts then count for that many hours from the first one. | none |
 | `bonusStations` | Stations that bring points of their own, added after everything is multiplied: `{ "calls": ["K1ABC"], "points": 100, "per": "band-mode" }`. `per` is as for a multiplier, and `bands` limits them to some bands. In place of `calls`, `received` names lists: each station whose exchange has a word of one of them brings the points. | none |
 | `mostMultipliers` | The most multipliers that count in all. | no limit |
 | `leastMultipliers` | What an entry with fewer multipliers counts as having. | `0` |
@@ -293,7 +294,7 @@ The contests that shall come with the logbook later are [on a list](https://gith
 
 ## What the built-in definitions leave to you
 
-- Field Day: the 24-hour limit for stations that set up early, the GOTA station's own call and the free VHF station are not checked.
+- Field Day: tick in the dialog when a Class A or B station began to set up before 1800 UTC on Saturday. Its contacts then count for 24 hours from the first one in the log. The GOTA station's own call and the free VHF station are not checked.
 - North American QSO Party: the ten minutes on a band for a multi-operator entry are counted for each transmitter, so choose the transmitter on each computer. Two stations outside North America score as if one were inside. The 2027 rules want every exchange copied on the air, so use an offered exchange only as a hint.
 - CQ WPX: set the exchange to send to `#`, and the number counts up through the whole log. For multi-operator entries with two or more transmitters it counts up on each band: choose the number of transmitters in the Cabrillo section before the first contact. Computers that [share the log over the network](field-sync.md#serial-numbers-in-a-contest) do not send the same number twice. For the Classic overlay, choose it in the Cabrillo section: the time on the air is then shown against its 24 hours. Contacts after that still count for the entry itself, and the sponsor leaves them out of the overlay's score. The rules do not say what a maritime mobile station is worth: it counts for its prefix and gets no points here. The sponsor works out the prefixes again from the calls.
 - CQ World Wide: the ten minutes on a band of a multi-single entry are counted for each transmitter, so choose the run or the multiplier transmitter on each computer. Whether the second one works only new multipliers is not checked.

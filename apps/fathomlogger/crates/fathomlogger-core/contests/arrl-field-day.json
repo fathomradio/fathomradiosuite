@@ -48,6 +48,10 @@
       "hours": 27
     }
   ],
+  "stretch": {
+    "name": "Class A or B that began to set up before 1800 UTC on Saturday",
+    "hours": 24
+  },
   "power": [
     {
       "name": "5 W or less, no mains or motor generator",

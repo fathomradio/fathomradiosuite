@@ -266,6 +266,7 @@ export function readContest(store: Store): ContestSetup | null {
       power: typeof c?.power === "string" ? c.power : null,
       objectives: Array.isArray(c?.objectives) ? c.objectives.filter((o) => typeof o === "string") : [],
       bonuses: Object.fromEntries(Object.entries(c?.bonuses ?? {}).filter(([, n]) => Number.isInteger(n) && n > 0)),
+      ...(c?.stretch === true && { stretch: true }),
     }
     const text = (v: unknown) => (typeof v === "string" ? v : null)
     return { id: saved.id, points, multiplier, since: text(saved.since), offMinutes, definition, category, until: text(saved.until), claims, sentExchange: text(saved.sentExchange) ?? "",

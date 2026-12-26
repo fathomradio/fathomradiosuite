@@ -97,6 +97,10 @@ pub struct ContestRules {
     pub every_place: bool,
     /// Hours in which the contest rests.
     pub pauses: Vec<Pause>,
+    /// The hours the entry has from its first contact.
+    pub stretch_hours: Option<u32>,
+    /// The minute after those hours, once there is a first contact.
+    pub stretch_end: Option<i64>,
     /// Stations that bring points of their own at the end.
     pub bonus_stations: Vec<BonusStation>,
     /// The most multipliers in all.
@@ -334,6 +338,12 @@ impl ContestRules {
     fn not_counted(&self, qso: &Qso) -> Option<String> {
         if qso.adif_value(LEFT_OUT_FIELD) == Some("Y") {
             return Some("you left it out of the contest".into());
+        }
+        if self.stretch_end.is_some_and(|end| minute_of(qso) >= end) {
+            let hours = self.stretch_hours.unwrap_or(0);
+            return Some(format!(
+                "the {hours} hours from your first contact are over"
+            ));
         }
         if let Some(pause) = self.pauses.iter().find(|p| p.holds(qso)) {
             return Some(format!(
@@ -896,6 +906,9 @@ pub struct ContestDefinition {
     /// Hours between two periods in which contacts do not count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pauses: Vec<Pause>,
+    /// Hours from the first contact, for an entry its name fits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stretch: Option<Stretch>,
     /// Stations that bring points of their own at the end.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bonus_stations: Vec<BonusStation>,
@@ -1050,6 +1063,20 @@ pub struct Claims {
     /// Each bonus and how many times.
     #[serde(default)]
     pub bonuses: BTreeMap<String, u32>,
+    /// Whether what `stretch` names is so.
+    #[serde(default)]
+    pub stretch: bool,
+}
+
+/// A shorter time for some entries, such as those of Field Day that set up
+/// early.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Stretch {
+    /// What the entrant says is so.
+    pub name: String,
+    /// How long contacts count, from the first one.
+    pub hours: u32,
 }
 
 fn yes() -> bool {
@@ -1167,6 +1194,10 @@ impl ContestDefinition {
             if let Some(band) = bonus.bands.iter().find(|b| Band::parse(b).is_err()) {
                 return Err(format!("{band} is not a band this logbook keeps"));
             }
+        }
+        let stretch = self.stretch.as_ref();
+        if stretch.is_some_and(|s| s.hours == 0 || s.name.trim().is_empty()) {
+            return Err("stretch needs a name and at least 1 hour".into());
         }
         if self.on_time.iter().any(|t| t.hours == 0) {
             return Err("onTime needs at least 1 hour".into());
@@ -1337,6 +1368,11 @@ impl ContestDefinition {
             factor: power * (1 + objectives),
             factor_over: over,
             bonus,
+            stretch_hours: self
+                .stretch
+                .as_ref()
+                .filter(|_| claims.stretch)
+                .map(|s| s.hours),
             ..self.rules_for(class)
         }
     }
@@ -1393,6 +1429,8 @@ impl ContestDefinition {
             their_place: self.their_place.clone(),
             every_place: self.every_place,
             pauses: self.pauses.clone(),
+            stretch_hours: None,
+            stretch_end: None,
             bonus_stations: self.bonus_stations.clone(),
             most_multipliers: self.most_multipliers,
             least_multipliers: self.least_multipliers.unwrap_or(0),
@@ -1903,6 +1941,18 @@ impl ContestSession {
         &self.rules
     }
 
+    fn push(&mut self, qso: Qso) {
+        if let Some(hours) = self.rules.stretch_hours {
+            // One that the operator left out did not start the entry.
+            if qso.adif_value(LEFT_OUT_FIELD) != Some("Y") {
+                let end = minute_of(&qso) + i64::from(hours) * 60;
+                let before = self.rules.stretch_end.unwrap_or(end);
+                self.rules.stretch_end = Some(before.min(end));
+            }
+        }
+        self.qsos.push(qso);
+    }
+
     pub fn qsos(&self) -> &[Qso] {
         &self.qsos
     }
@@ -2006,7 +2056,7 @@ impl ContestSession {
 
     /// Add a contact without looking at what it brings.
     pub fn add(&mut self, qso: Qso) {
-        self.qsos.push(qso);
+        self.push(qso);
     }
 
     /// The indexes of the contacts the contest gives nothing for, on a band
@@ -2125,7 +2175,7 @@ impl ContestSession {
 
     pub fn log(&mut self, qso: Qso) -> EntryPreview {
         let preview = self.check(&qso);
-        self.qsos.push(qso);
+        self.push(qso);
         preview
     }
 
@@ -3035,6 +3085,40 @@ mod tests {
     }
 
     #[test]
+    fn an_early_set_up_has_24_hours_from_the_first_contact() {
+        let fd = builtin("ARRL-FIELD-DAY");
+        let at = |call: &str, day: u8, hour: u8, minute: u8| {
+            let mut qso = placed(call, Band::M20, Mode::Cw, "3A CT", USA);
+            qso.qso_date = UtcDate::new(2026, 6, day).unwrap();
+            qso.time_on = UtcTime::new(hour, minute, 0).unwrap();
+            qso
+        };
+        let session = |stretch: bool| {
+            let claims = Claims {
+                stretch,
+                ..Claims::default()
+            };
+            ContestSession::new(fd.rules_claiming(EntryClass::default(), &claims))
+        };
+        let mut early = session(true);
+        // The log may bring them in any order.
+        assert!(early.log(at("K1ABD", 28, 18, 29)).not_counted.is_none());
+        early.log(at("K1ABC", 27, 18, 30));
+        assert!(early.check(&at("K1ABE", 28, 18, 29)).not_counted.is_none());
+        let late = early.log(at("K1ABE", 28, 18, 30));
+        assert_eq!(
+            late.not_counted.as_deref(),
+            Some("the 24 hours from your first contact are over")
+        );
+        let score = early.score();
+        assert_eq!((score.qsos, score.not_counted), (2, 1));
+        // Everyone else has all 27 hours.
+        let mut others = session(false);
+        others.log(at("K1ABC", 27, 18, 30));
+        assert!(others.log(at("K1ABE", 28, 20, 59)).not_counted.is_none());
+    }
+
+    #[test]
     fn field_day_counts_three_modes_power_and_bonuses() {
         let fd = builtin("ARRL-FIELD-DAY");
         let claims = Claims {
@@ -3046,6 +3130,7 @@ mod tests {
                 ("Not a bonus".to_string(), 1),
             ]
             .into(),
+            stretch: false,
         };
         let mut session = ContestSession::new(fd.rules_claiming(EntryClass::default(), &claims));
         session.log(placed("K1ABC", Band::M20, Mode::Ssb, "3A CT", USA));
