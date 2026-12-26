@@ -1,7 +1,7 @@
 // What the page keeps between visits, on this device only.
 
 import { GUIDES_S, LOWS_HZ, SPEEDS } from "./raster.ts"
-import type { Contest, Depth, Detail, Order, Reading, Source, Turn } from "./api.ts"
+import type { Contest, Depth, Detail, Order, Reading, Ready, Source, Turn } from "./api.ts"
 import { EVENT_SHOWS, type EventShow } from "./events.ts"
 import { isChart } from "./faxplan.ts"
 import { REGIONS, type Region } from "./plan.ts"
@@ -444,6 +444,13 @@ export function whyNotSend(s: Settings, text: string): string | null {
   if (s.secondDial) return ON_SECOND
   if (!s.output) return "To send, choose a sound output in Settings"
   return text.trim() ? null : "Nothing to send"
+}
+
+/** What a text of another app would be sent as. Its own text is put in later. */
+export function readyFor(s: Settings, clockMs: number, playing: boolean): Ready {
+  const why = playing ? "A recording is playing, so sending is off" : whyNotSend(s, "text")
+  const order = why ? null : orderOf(s, "text", clockMs)
+  return order ? { as: order } : { not: why ?? "Nothing can be sent now" }
 }
 
 /** Why a picture or a tone of so many seconds cannot be sent now, or null. */

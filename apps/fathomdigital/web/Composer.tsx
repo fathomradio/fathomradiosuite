@@ -12,8 +12,8 @@ export type Progress = { seconds: number; endsAt: number; through: string } | { 
 const CONTACT = [["call", "Call"], ["report", "Report"], ["name", "Name"], ["grid", "Grid"]] as const
 const STATION = [["mycall", "My callsign"], ["mygrid", "My grid"], ["myname", "My name"], ["myexchange", "My contest exchange"]] as const
 
-/** The row at the bottom. Its Send button is the only thing in the window that sends text. */
-export function Composer({ backend, pictures, whyNot, orderOf, periods, log, progress, now, onProblem }: {
+/** The row at the bottom. Text is sent by its Send button, and for other apps of the station while the operator turned that on here. */
+export function Composer({ backend, pictures, whyNot, orderOf, periods, log, taking, onTake, progress, now, onProblem }: {
   backend: Backend
   /** Pictures have their own panel, so only the saved texts are here. */
   pictures: boolean
@@ -23,6 +23,9 @@ export function Composer({ backend, pictures, whyNot, orderOf, periods, log, pro
   periods: { contest: Contest | null; onContest: (contest: Contest | null) => void; turn: Turn; onTurn: (turn: Turn) => void; draft: { to: string; text: string } | null; onCq: () => void } | null
   /** What a contact is logged from. The dial is null while it is not known. */
   log: { rows: Row[]; mode: string; dialHz: number | null; contest: { id: string; exchange: string } | null }
+  /** Texts of other apps of the station are sent, too. */
+  taking: boolean
+  onTake: () => void
   progress: Progress
   now: number
   onProblem: (why: string) => void
@@ -139,6 +142,7 @@ export function Composer({ backend, pictures, whyNot, orderOf, periods, log, pro
       )}
       {!pictures && adif && <Button size="sm" variant="ghost" disabled={whyNoLog !== null} title={whyNoLog ?? `Open ${partner} in FathomLogger, with the exchange. You check and save it there.`} onClick={logIt}>{logged ? `${logged} opened` : "Log"}</Button>}
       <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Messages</Button>
+      <Button size="sm" variant={taking ? "default" : "ghost"} aria-pressed={taking} title="Send texts that an allowed device asks for through this computer's station, in the mode and place chosen here. It is off at each start." onClick={onTake}>{taking ? "Devices can send" : "Let devices send"}</Button>
       {!pictures && other && <Button size="sm" variant="ghost" title={`FathomLogger sends this exchange. Yours is ${own.trim() || "empty"}.`} onClick={() => backend.macros({ op: "station", field: "myexchange", value: other }).then(setMacros, fail)}>Use exchange {other}</Button>}
       {!pictures && bar && <span role="alert" className="text-xs text-amber">{bar}</span>}
       {!periods && !pictures && <Button size="sm" variant="ghost" title="ICS 213 general message" onClick={() => setForm(true)}>Form</Button>}

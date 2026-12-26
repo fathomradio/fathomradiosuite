@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { topsOf, changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, passChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, sourceOf, percentOf, whyNotPicture, whyNotSend, type Settings } from "./settings.ts"
+import { topsOf, changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, passChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, readyFor, sourceOf, percentOf, whyNotPicture, whyNotSend, type Settings } from "./settings.ts"
 
 test("stored settings come back, and anything odd is the default", () => {
   assert.deepEqual(parseSettings(null), DEFAULTS)
@@ -204,4 +204,11 @@ test("a mode can listen on the radio's second dial, and sends nothing then", () 
 test("a power is 1 to 100 percent", () => {
   assert.deepEqual(["35", " 100 % ", "1"].map(percentOf), [35, 100, 1])
   for (const text of ["", "0", "101", "-5", "3.5", "5 W", "1e1"]) assert.equal(percentOf(text), null, text)
+})
+
+test("texts of other apps go out as the window sends, or are refused with its reason", () => {
+  const ready: Settings = { ...DEFAULTS, mode: "psk31", centerHz: 1200, output: { kind: "default" } }
+  assert.deepEqual(readyFor(ready, 0, false), { as: orderOf(ready, "text") })
+  assert.match((readyFor(ready, 0, true) as { not: string }).not, /recording/)
+  assert.match((readyFor({ ...ready, mode: "pocsag" }, 0, false) as { not: string }).not, /only received/)
 })

@@ -5,13 +5,13 @@ import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes, type Ba
 import { redact } from "@fathom/ui/support"
 
 import { eventsShown } from "./events.ts"
-import type { Backend, Depth, Detail, Mail, Order, RadioView, Transfers } from "./api.ts"
+import type { Backend, Depth, Detail, Mail, Order, RadioView, Ready, Transfers } from "./api.ts"
 import { Composer, type Progress } from "./Composer.tsx"
 import { clockOff, EMPTY, hear, frameAbout, howText, isCq, khz, rawHex, rowLine, sent, signed, slotsAt, slotsText, utcTime, withoutOld, type Decodes, type Row, type Signal } from "./decodes.ts"
 import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
-import { topsOf, isBpsk, widthOf, DEPTHS, DETAILS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
+import { topsOf, isBpsk, widthOf, DEPTHS, DETAILS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { HelpPanel } from "./HelpPanel.tsx"
 import { digitalReport } from "./report.ts"
@@ -204,6 +204,9 @@ export function App({ backend }: { backend: Backend }) {
   const [clockMs, setClockMs] = useState(0)
   const feed = useRef<Feed | null>(null)
   const [progress, setProgress] = useState<Progress>(null)
+  // Texts that other apps of the station ask for. Off at each start.
+  const [taking, setTaking] = useState(false)
+  const asReady = useRef<Ready | null>(null)
   const ordered = useRef<Order | null>(null)
   /** Pictures are being written, not looked at. */
   const [cards, setCards] = useState(false)
@@ -285,6 +288,17 @@ export function App({ backend }: { backend: Backend }) {
       backend.onUpdates((view) => !gone && view.newer && setNote({ text: `Version ${view.newer.version} is out. See Settings` })),
       backend.onHidden((now) => !gone && setHidden(now)),
       backend.onRadio((view) => !gone && setRadio(view)),
+      backend.onAsked((text) => {
+        if (gone || !asReady.current || !("as" in asReady.current)) return
+        ordered.current = { ...asReady.current.as, text }
+        setProblem(null)
+        setProgress("asking")
+      }),
+      backend.onTaking((why) => {
+        if (gone) return
+        setTaking(false)
+        setProblem(`Texts from devices are not taken any more: ${why}`)
+      }),
       backend.onSending((news) => {
         if (gone) return
         if (news.type === "waiting") return setProgress({ startsAt: news.starts_ms })
@@ -449,6 +463,21 @@ export function App({ backend }: { backend: Backend }) {
       }
     },
   }))
+  // Texts of other apps go out as this window would send them, while that is on.
+  const nowReady = JSON.stringify(readyFor(settings, clockMs, file !== null))
+  useEffect(() => {
+    asReady.current = JSON.parse(nowReady) as Ready
+    if (taking) backend.takeRequests(asReady.current, false).catch(() => {})
+  }, [backend, nowReady, taking])
+  const take = async () => {
+    try {
+      await backend.takeRequests(taking ? null : asReady.current, true)
+      setTaking(!taking)
+      setProblem(null)
+    } catch (e) {
+      setProblem(`Texts from devices cannot be taken: ${String(e)}`)
+    }
+  }
   const sendPicture = (order: Order | null) => {
     if (order && !progress && file === null && !whyNotPicture(settings, 0)) sender.send(order).catch((e) => setProblem(String(e)))
   }
@@ -669,7 +698,7 @@ export function App({ backend }: { backend: Backend }) {
         backend={sender} pictures={pictures} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
         periods={periods ? { contest: settings.contest, onContest: (contest) => change({ contest }), turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
         log={{ rows: decodes.rows, mode: settings.mode, dialHz: file === null && radio?.connected && !radio.stale && radio.hz ? radio.hz : null, contest: radio?.contest ?? null }}
-        progress={progress} now={now} onProblem={setProblem}
+        taking={taking} onTake={take} progress={progress} now={now} onProblem={setProblem}
       />
       {open === "frequency" && (
         <Layer title="Frequencies" onClose={() => setOpen(null)}>

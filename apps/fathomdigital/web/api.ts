@@ -149,6 +149,9 @@ export type Order = {
   max_tx_s: number
 }
 
+/** How a text of another app would be sent now, or why it cannot be. */
+export type Ready = { as: Order } | { not: string }
+
 export type Sending =
   | { type: "waiting"; text: string; starts_ms: number }
   | { type: "started"; text: string; seconds: number; through: string }
@@ -297,6 +300,8 @@ export interface Backend {
   draft(contact: Contact): Promise<void>
   /** Keys the radio. Only the Send button calls it. */
   send(order: Order): Promise<void>
+  /** Take texts of other apps, such as a paired device, or no more with null. Only `on`, a press of the operator, starts it. */
+  takeRequests(ready: Ready | null, on: boolean): Promise<void>
   stopSending(): Promise<void>
   macros(change: MacroChange | null): Promise<Macros>
   fillMacro(name: string, given: Record<string, string>): Promise<string>
@@ -339,6 +344,10 @@ export interface Backend {
   tune(hz: number, mode: string | null): Promise<void>
   onRadio(show: (view: RadioView) => void): Promise<() => void>
   onSending(hear: (news: Sending) => void): Promise<() => void>
+  /** The text of another app that is about to be sent. */
+  onAsked(hear: (text: string) => void): Promise<() => void>
+  /** Taking texts ended by itself, and why. */
+  onTaking(hear: (why: string) => void): Promise<() => void>
   onMail(show: (view: Mail) => void): Promise<() => void>
   onTransfers(show: (view: Transfers) => void): Promise<() => void>
 }
@@ -372,6 +381,7 @@ export async function connect(): Promise<Backend> {
     showFile: (path) => invoke("show_file", { path }),
     draft: (contact) => invoke("draft", { contact }),
     send: (order) => invoke("send", { order }),
+    takeRequests: (ready, on) => invoke("take_requests", { ready, on }),
     stopSending: () => invoke("stop_sending"),
     macros: (change) => invoke("macros", { change }),
     fillMacro: (name, given) => invoke("fill_macro", { name, given }),
@@ -411,6 +421,8 @@ export async function connect(): Promise<Backend> {
     tune: (hz, mode) => invoke("tune", { hz, mode }),
     onRadio: (show) => listen<RadioView>("radio", (e) => show(e.payload)),
     onSending: (hear) => listen<Sending>("sending", (e) => hear(e.payload)),
+    onAsked: (hear) => listen<string>("asked", (e) => hear(e.payload)),
+    onTaking: (hear) => listen<string>("taking", (e) => hear(e.payload)),
     onMail: (show) => listen<Mail>("mail", (e) => show(e.payload)),
     onTransfers: (show) => listen<Transfers>("transfers", (e) => show(e.payload)),
   }

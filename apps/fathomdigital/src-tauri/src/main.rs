@@ -26,6 +26,7 @@ use fathomdigital_server::radio::Radio;
 use fathomdigital_server::receive::{
     audio_streams, band_streams, AudioStream, Detail, Heard, Reading, Receiver, Source,
 };
+use fathomdigital_server::requests::{self, Hear, Ready, Requests};
 use fathomdigital_server::scope::Scope;
 use fathomdigital_server::share::{OtherDial, Sharer};
 use fathomdigital_server::{
@@ -79,6 +80,11 @@ struct Band(Mutex<Option<Scope>>);
 /// The transmission under way, if there is one.
 #[derive(Default)]
 struct Mouth(Mutex<Option<Sender>>);
+
+/// Takes texts that other apps of the station ask for, while the operator
+/// turned that on.
+#[derive(Default)]
+struct Taking(Mutex<Option<Requests>>);
 
 /// The APRS messages, or why they cannot be used.
 struct Mail(Mutex<Result<mail::Worker, String>>);
@@ -475,30 +481,79 @@ fn stop_listening(ears: State<'_, Ears>) {
     *ears.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
-/// Send one message, once. This is the only command here that keys a radio.
+/// Send one message, once.
 #[tauri::command(async)]
-fn send(
-    app: tauri::AppHandle,
-    mouth: State<'_, Mouth>,
-    chosen: State<'_, Arc<ChosenRadio>>,
-    hidden: State<'_, Hidden>,
-    second: State<'_, Second>,
-    order: Order,
-) -> Result<(), String> {
-    hidden.may_send()?;
-    if second.on() {
+fn send(app: tauri::AppHandle, order: Order) -> Result<(), String> {
+    begin(&app, order, None)
+}
+
+/// The only place here that keys a radio: for the Send button, and for a text
+/// of another app while the operator takes those. `hear` hears how it goes.
+fn begin(app: &tauri::AppHandle, order: Order, mut hear: Option<Hear>) -> Result<(), String> {
+    app.state::<Hidden>().may_send()?;
+    if app.state::<Second>().on() {
         return Err(
             "the radio sends on its first dial, and this mode listens on the second".into(),
         );
     }
+    let mouth = app.state::<Mouth>();
     let mut mouth = mouth.0.lock().unwrap_or_else(PoisonError::into_inner);
     if mouth.as_ref().is_some_and(|sender| !sender.is_over()) {
         return Err("a message is being sent".into());
     }
-    *mouth = Some(Sender::start(order, Arc::clone(&chosen), move |news| {
+    if hear.is_some() {
+        let _ = app.emit("asked", &order.text);
+    }
+    let chosen = Arc::clone(&app.state::<Arc<ChosenRadio>>());
+    let app = app.clone();
+    *mouth = Some(Sender::start(order, chosen, move |news| {
         trail::sending(&news);
+        if let Some(hear) = &mut hear {
+            hear(&news);
+        }
         let _ = app.emit("sending", news);
     }));
+    Ok(())
+}
+
+struct Voice(tauri::AppHandle);
+
+impl requests::Mouth for Voice {
+    fn send(&mut self, order: Order, hear: Hear) -> Result<(), String> {
+        begin(&self.0, order, Some(hear))
+    }
+
+    fn stop(&mut self) {
+        stop_sending(self.0.state::<Mouth>());
+    }
+}
+
+/// Take texts of other apps, in the mode and place of `ready`, or no more. It
+/// is off until the operator turns it on, and "taking" says when it ended by
+/// itself.
+#[tauri::command(async)]
+fn take_requests(
+    app: tauri::AppHandle,
+    taking: State<'_, Taking>,
+    chosen: State<'_, Arc<ChosenRadio>>,
+    ready: Option<Ready>,
+    on: bool,
+) -> Result<(), String> {
+    let mut taking = taking.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(ready) = ready else {
+        *taking = None;
+        return Ok(());
+    };
+    if let Some(requests) = taking.as_ref().filter(|r| !r.is_over()) {
+        requests.set(ready);
+    } else if on {
+        *taking = None;
+        let voice = Voice(app.clone());
+        let started = Requests::start(Arc::clone(&chosen), ready, voice, move |why| {
+            let _ = app.emit("taking", why);
+        })?;
+        *taking = Some(started);
+    }
     Ok(())
 }
 
@@ -748,6 +803,7 @@ fn main() {
         .manage(Ears::default())
         .manage(Sharing::default())
         .manage(Mouth::default())
+        .manage(Taking::default())
         .manage(Dial::default())
         .manage(Second::default())
         .manage(Band::default())
@@ -816,6 +872,7 @@ fn main() {
             sound_devices,
             send,
             stop_sending,
+            take_requests,
             radios_look,
             station_identity,
             look_up,
