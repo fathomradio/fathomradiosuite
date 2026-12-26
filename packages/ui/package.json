@@ -10,6 +10,7 @@
     "./support": "./src/support.ts",
     "./identity": "./src/identity.ts",
     "./recordings": "./src/recordings.ts",
+    "./panels": "./src/panels.ts",
     "./units": "./src/units.ts",
     "./updates": "./src/updates.ts"
   },
