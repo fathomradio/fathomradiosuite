@@ -1,6 +1,7 @@
 // The page's requests, and where they go: the desktop shell, or a made-up
 // station when the page is opened in a browser.
 
+import type { BandMarker } from "@fathom/waterfall"
 import type { Known } from "./cards.ts"
 import type { LogLines, RadioChoices, StationIdentity, UpdateView } from "@fathom/ui"
 import type { Station } from "./stations.ts"
@@ -236,6 +237,8 @@ export type RadioView = {
   contest: { id: string; exchange: string } | null
   /** What changed at the station lately, newest first. */
   events: StationEvent[]
+  /** The stations that the logger lists. None in an unassisted entry. */
+  markers: BandMarker[]
 }
 
 export type StationEvent = { at_ms: number; kind: string; peer: string | null; name: string }

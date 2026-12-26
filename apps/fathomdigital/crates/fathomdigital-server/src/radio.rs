@@ -10,7 +10,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fathom_client::{Identity, Session, StationAt, StationLink, SuiteEvent, SuitePeer};
-use fathom_ipc::{ApiVersion, DecoderWanted, EventKind, SecondDial, StationEvent};
+use fathom_ipc::{
+    ApiVersion, BandMarker, BandMarkers, DecoderWanted, EventKind, SecondDial, StationEvent,
+};
 use serde::Serialize;
 
 /// Try a station that is not there again after this long.
@@ -48,6 +50,9 @@ pub struct RadioView {
     pub contest: Option<ContestView>,
     /// What changed at the station lately, newest first.
     pub events: Vec<Happened>,
+    /// The stations that the logger lists, to mark on the waterfall. None in
+    /// an unassisted entry.
+    pub markers: Vec<BandMarker>,
 }
 
 /// The logger's contest. It is no leave to send.
@@ -227,6 +232,7 @@ fn run(at: &StationAt, inbox: &Receiver<Order>, mut show: impl FnMut(RadioView))
     // The last order was for the first dial.
     let mut waits = true;
     let mut heard = Instant::now();
+    let mut marked = Instant::now();
     let mut look_at = Instant::now();
     let mut chosen = at.name();
     loop {
@@ -260,6 +266,10 @@ fn run(at: &StationAt, inbox: &Receiver<Order>, mut show: impl FnMut(RadioView))
                 match live.recv_timeout(Duration::from_millis(1)) {
                     Ok(Some(SuiteEvent::DecoderWanted { wanted })) => {
                         hear_wanted(&mut view, Some(&wanted), &mut heard);
+                    }
+                    Ok(Some(SuiteEvent::BandMarkers { list })) => {
+                        view.markers = list.markers;
+                        marked = Instant::now();
                     }
                     Ok(Some(event)) => hear(&mut view, &event, &mut asked),
                     Ok(None) => break,
@@ -316,6 +326,10 @@ fn run(at: &StationAt, inbox: &Receiver<Order>, mut show: impl FnMut(RadioView))
             }
         }
         hear_wanted(&mut view, None, &mut heard);
+        // The logger says them again every few seconds while it runs.
+        if marked.elapsed() >= Duration::from_millis(BandMarkers::OVER_MS) {
+            view.markers.clear();
+        }
         if shown.as_ref() != Some(&view) {
             show(view.clone());
             shown = Some(view.clone());
@@ -341,6 +355,9 @@ fn hear(view: &mut RadioView, event: &SuiteEvent, asked: &mut Option<Instant>) {
                 id: state.contest.clone(),
                 exchange: state.exchange.clone(),
             });
+            if state.unassisted {
+                view.markers.clear();
+            }
         }
         SuiteEvent::CatHealth { health } => view.stale = health.stale,
         SuiteEvent::Fault { text } if asked.is_some_and(|at| at.elapsed() < ANSWER) => {
@@ -403,6 +420,49 @@ mod tests {
             ("ARRL-FIELD-DAY", "2A CT")
         );
         assert_eq!(tell(""), None);
+    }
+
+    #[test]
+    fn the_loggers_stations_are_marked_until_the_entry_is_unassisted() {
+        let station = fathom_stationd::start(Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            ..Config::default()
+        })
+        .unwrap();
+        let (_radio, views) = follow(station.addr());
+        let who = fathom_client::Identity::new(SuitePeer::FathomLogger, "fathomlogger", "0.1.0");
+        let Ok(fathom_client::StationLink::Live(mut log)) =
+            fathom_client::connect(station.addr(), &who)
+        else {
+            panic!("no station");
+        };
+        let marker = BandMarker {
+            call: "N0CALL".into(),
+            freq_hz: 14_075_500,
+            mode: "FT8".into(),
+            sources: vec!["pota".into()],
+            ..BandMarker::default()
+        };
+        let end = Instant::now() + WAIT;
+        loop {
+            assert!(Instant::now() < end, "the list was not heard");
+            let list = BandMarkers {
+                markers: vec![marker.clone()],
+                ..BandMarkers::default()
+            };
+            log.send(&SuiteEvent::BandMarkers { list }).unwrap();
+            let view = views.recv_timeout(Duration::from_millis(300));
+            if view.is_ok_and(|v| v.markers == [marker.clone()]) {
+                break;
+            }
+        }
+        let state = fathom_ipc::ContestState {
+            contest: "ARRL-DIGI".into(),
+            unassisted: true,
+            ..fathom_ipc::ContestState::default()
+        };
+        log.send(&SuiteEvent::ContestState { state }).unwrap();
+        until(&views, |v| v.contest.is_some() && v.markers.is_empty());
     }
 
     #[test]

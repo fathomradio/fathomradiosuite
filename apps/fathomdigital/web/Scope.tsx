@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Button, cn } from "@fathom/ui"
 import { paletteWords, type Palette } from "@fathom/waterfall"
+import { BandMarkerLayer } from "@fathom/waterfall/layers"
 
 import type { AudioStream, Backend, ScopeLine } from "./api.ts"
 import type { Plan, PlanMode, Region } from "./plan.ts"
 import { clickAt, hoverText, marksOf, noiseOf, outside, scopeColumns, scopeTicks, SPANS_HZ, viewOf, type View } from "./scope.ts"
 import type { Settings } from "./settings.ts"
+import { LOG_HINT, type Marked } from "./Waterfall.tsx"
 
 const TRACE = 56
 const ROWS = 56
@@ -16,7 +18,7 @@ const SPAN_DB = 50
 type Kept = { line: ScopeLine; levels: Uint8Array }
 
 /** The band around the radio, from the I/Q of another program on this computer. The waterfall below does not need it. */
-export function Scope({ backend, settings, onSettings, palette, plan, region, mode, dialHz, audioHz, side, onTune, onProblem }: {
+export function Scope({ backend, settings, onSettings, palette, plan, region, mode, dialHz, audioHz, side, onTune, onProblem, marked }: {
   backend: Backend
   settings: Pick<Settings, "scopeName" | "scopeSpanHz" | "scopeAll" | "centerHz">
   onSettings: (change: Partial<Settings>) => void
@@ -32,6 +34,7 @@ export function Scope({ backend, settings, onSettings, palette, plan, region, mo
   /** Null when a click may not move the radio. */
   onTune: ((hz: number, rig: string | null) => void) | null
   onProblem: (why: string) => void
+  marked: Omit<Marked, "air"> | null
 }) {
   const [streams, setStreams] = useState<AudioStream[]>([])
   const [why, setWhy] = useState<string | null>(null)
@@ -171,6 +174,7 @@ export function Scope({ backend, settings, onSettings, palette, plan, region, mo
             <span className="bg-black/60 px-0.5 text-[10px] text-white">{m.name}</span>
           </div>
         ))}
+        {known && marked && marked.markers.length > 0 && <BandMarkerLayer markers={marked.markers} now={marked.now} top={16} rows={3} at={(hz) => x(hz) / 100} onTune={() => {}} onDouble={marked.onLog} hint={LOG_HINT} />}
         {known && dialHz !== null && dialHz >= view.lowHz && dialHz <= view.highHz && (
           <div className="pointer-events-none absolute inset-y-0 border-x border-amber bg-amber/20" style={between(side ? { lowHz: Math.min(dialHz, dialHz + side * audioHz), highHz: Math.max(dialHz, dialHz + side * audioHz) } : { lowHz: dialHz, highHz: dialHz })} />
         )}

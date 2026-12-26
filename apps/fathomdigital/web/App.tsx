@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from "react"
 import { Button, canPicture, cn, UpdatePanel, useWindowPicture, useZoom, ZoomControl, type Zoom } from "@fathom/ui"
 import { applyTheme, THEME_GROUPS, themeLabel } from "@fathom/theme"
-import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes } from "@fathom/waterfall"
+import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes, type BandMarker } from "@fathom/waterfall"
 import { redact } from "@fathom/ui/support"
 
 import { eventsShown } from "./events.ts"
@@ -352,6 +352,10 @@ export function App({ backend }: { backend: Backend }) {
   const side = sideOf(radio?.mode ?? "")
   // A recording and the test signals were not received where the dial is.
   const air = dial.current !== null && side !== null && file === null && settings.source !== "test" ? { dialHz: dial.current, side } : null
+  // The logger's stations, over the radio's own band only.
+  const marked = settings.markers && radio?.markers.length && file === null && settings.source !== "test"
+    ? { markers: radio.markers, now, onLog: (m: BandMarker) => void backend.draft({ call: m.call, hz: m.freq_hz, mode: m.mode ?? "", utcMs: Date.now(), note: m.note ?? "" }).catch((e) => setProblem(String(e))) }
+    : null
   // A pass that another app follows. A transmission or a recording that is played ends first.
   const pass = radio?.wanted ?? null
   // Told with each frame. A recording and the test signals are not of the satellite that is up.
@@ -617,12 +621,13 @@ export function App({ backend }: { backend: Backend }) {
             <Scope
               backend={backend} settings={settings} onSettings={change} palette={palette} plan={plan} region={settings.region} mode={plans ?? null}
               dialHz={settings.radio && radio?.connected && !radio.stale && radio.hz ? radio.hz : null} audioHz={settings.topHz} side={side} onProblem={setProblem}
+              marked={marked}
               onTune={settings.radio && radio?.connected && !radio.stale && !settings.locked && !progress ? (hz, rig) => backend.tune(hz, rig && rigMode(rig, radio.mode)).catch((e) => setProblem(String(e))) : null}
             />
           )}
           <Waterfall
             feed={feed} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} tones={pictures ? tonesOf(shots) : fax ? FAX_TONES : NO_TONES} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
-            air={settings.airScale ? air : null}
+            air={settings.airScale ? air : null} marked={marked && air && { ...marked, air }}
             onTune={air && (one || periods) && !settings.locked && !progress && settings.running ? (hz) => backend.tune(Math.round(dialFor(air, hz, settings.centerHz)), null).catch((e) => setProblem(String(e))) : null}
             events={settings.radio ? eventsShown(radio?.events ?? [], settings.events, eventsClosed) : []}
             onEventsClose={() => {
@@ -1069,6 +1074,9 @@ function SettingsPanel({ backend, settings, onSettings, zoom }: { backend: Backe
       </label>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={settings.airScale} onChange={(e) => onSettings({ airScale: e.target.checked })} />Frequencies on the air above the waterfall, when the radio's dial is known
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={settings.markers} onChange={(e) => onSettings({ markers: e.target.checked })} />Stations of FathomLogger's list on the waterfall and the scope
       </label>
       <label className={row}>Theme
         <select className={cn(FIELD, "w-56")} value={settings.theme} onChange={(e) => onSettings({ theme: e.target.value })}>

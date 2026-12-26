@@ -101,6 +101,10 @@ export function preview(): Backend {
   let radio: RadioView = { connected: true, hz: 14_020_000, mode: "CW", stale: false, why: null, wanted: null, contest: null, second: { vfo: "VFOB", hz: 144_390_000, mode: "FM", problem: null }, events: [
     { at_ms: Date.now() - 20_000, kind: "activity_failed", peer: "fathom_logger", name: "2 contacts were refused" },
     { at_ms: Date.now() - 65_000, kind: "app_joined", peer: "fathom_logger", name: "" },
+  ], markers: [
+    { call: "N0CALL", freq_hz: 14_020_900, mode: "CW", heard_ms: Date.now() - 90_000, sources: ["suite", "pota"], standing: "new", note: "new park, US-9998" },
+    { call: "N0CALL", freq_hz: 14_021_500, mode: "CW", heard_ms: Date.now() - 300_000, sources: ["rbn"], standing: "needed", note: "new grid on 20M" },
+    { call: "N0CALL", freq_hz: 14_022_050, mode: "CW", heard_ms: Date.now() - 600_000, sources: ["cluster"], standing: "dupe" },
   ] }
   let showRadio: (view: RadioView) => void = () => {}
   let showBand: (seen: ScopeSeen) => void = () => {}

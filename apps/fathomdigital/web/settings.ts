@@ -73,6 +73,8 @@ export type Settings = {
   smooth: boolean
   /** The waterfall's scale shows frequencies on the air when the dial is known. */
   airScale: boolean
+  /** The stations of the logger's list are marked on the waterfall and the scope. */
+  markers: boolean
   /** Seconds between the times on the waterfall, or 0. */
   guideS: number
   /** How far one step moves the chosen place, in hertz. */
@@ -131,7 +133,7 @@ export const DEFAULTS: Settings = {
   own: {}, sounds: {}, gainDb: 0, secondDial: false,
   source: "device", device: null, stream: "127.0.0.1:7312", streamName: null, mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", contest: null, reverse: false, running: false,
   output: null, speaker: null, rigctld: null, maxTxS: 60,
-  theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, lowHz: 0, detail: "usual", dim: false, airScale: false, guideS: 0, stepHz: 1,
+  theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, lowHz: 0, detail: "usual", dim: false, airScale: false, markers: true, guideS: 0, stepHz: 1,
   pictureFolder: null,
   recordMin: 60, recordSmall: false, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, events: "off", scope: false, scopeName: null, scopeSpanHz: 0, scopeAll: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
@@ -289,6 +291,7 @@ export function parseSettings(raw: string | null): Settings {
     detail: DETAILS.some((d) => d.id === v.detail) ? (v.detail as Detail) : DEFAULTS.detail,
     dim: v.dim === true,
     airScale: v.airScale === true,
+    markers: v.markers !== false,
     guideS: among("guideS", GUIDES_S),
     stepHz: among("stepHz", STEPS_HZ),
     recordSmall: v.recordSmall === true,

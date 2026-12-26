@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react"
-import { GlBody, isSoftwareRenderer, paletteWords, probeGpu, type Palette } from "@fathom/waterfall"
+import { GlBody, isSoftwareRenderer, paletteWords, probeGpu, type BandMarker, type Palette } from "@fathom/waterfall"
+
+import { BandMarkerLayer } from "@fathom/waterfall/layers"
 
 import type { Line, StationEvent } from "./api.ts"
 import type { Signal } from "./decodes.ts"
@@ -58,13 +60,18 @@ function cpu(canvas: HTMLCanvasElement): Body | null {
   }
 }
 
+export const LOG_HINT = "Double-click opens it in FathomLogger for review."
+
 /** How the lines are drawn. */
 export type Look = { palette: Palette; topHz: number; speed: number; floorDb: number; spanDb: number; smooth: boolean; guideS: number; lowHz: number; dim: boolean }
+
+/** The logger's stations over a waterfall. */
+export type Marked = { markers: BandMarker[]; air: Air; now: number; onLog: (marker: BandMarker) => void }
 
 /** The page hands each new line over here, without a render of React. */
 export type Feed = { push(line: Line, atMs: number | null): void }
 
-export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb, smooth, guideS, lowHz, dim }, signals, tones, chosen, pinned, passband, locked, air, onTune, onSignal, onPlace, onHover, events, onEventsClose }: {
+export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb, smooth, guideS, lowHz, dim }, signals, tones, chosen, pinned, passband, locked, air, onTune, onSignal, onPlace, onHover, events, onEventsClose, marked }: {
   feed: RefObject<Feed | null>
   look: Look
   signals: Signal[]
@@ -88,6 +95,8 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
   /** What changed at the station, newest first. Empty shows no list. */
   events: StationEvent[]
   onEventsClose: () => void
+  /** The stations the logger lists, where on the air this is, and what a double click on one does. Null while the dial is not known. */
+  marked: Marked | null
 }) {
   const box = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -248,6 +257,11 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
             }}
           />
         ))}
+        {marked && marked.markers.length > 0 && (
+          // The click itself goes on to the waterfall, which chooses the place.
+          <BandMarkerLayer markers={marked.markers} now={marked.now} top={24} rows={2} onTune={() => {}} onDouble={marked.onLog} hint={LOG_HINT}
+            at={(hz) => (marked.air.side * (hz - marked.air.dialHz) - lowHz) / (topHz - lowHz)} />
+        )}
         {events.length > 0 && (
           // The pointer goes through the lines to the waterfall.
           <section aria-label="At the station" className="pointer-events-none absolute right-2 bottom-2 max-w-[min(26rem,90%)] rounded bg-black/70 px-2 py-1 text-xs text-white">

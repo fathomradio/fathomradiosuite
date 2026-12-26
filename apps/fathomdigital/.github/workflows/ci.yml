@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: fathomradio/fathom
-          ref: 64ebbe9154c12390efa4e92fef4b17f6d9e92e17
+          ref: 662be2ec9feb7b1eabde15b24d3e24a811746b82
           fetch-depth: 0
           path: .foundation
           token: ${{ secrets.FATHOM_READ_TOKEN }}
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: fathomradio/fathom
-          ref: 64ebbe9154c12390efa4e92fef4b17f6d9e92e17
+          ref: 662be2ec9feb7b1eabde15b24d3e24a811746b82
           fetch-depth: 0
           path: .foundation
           token: ${{ secrets.FATHOM_READ_TOKEN }}

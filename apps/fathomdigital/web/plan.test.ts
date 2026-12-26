@@ -86,7 +86,7 @@ test("the dial says which mode is read, unless it says nothing or two things", (
 })
 
 test("the second dial takes the place of the first only where it is asked for, and never the other way", () => {
-  const first: RadioView = { connected: true, hz: 14_074_000, mode: "USB", stale: false, why: null, wanted: null, contest: null, second: { vfo: "VFOB", hz: 7_040_000, mode: "LSB", problem: null }, events: [] }
+  const first: RadioView = { connected: true, hz: 14_074_000, mode: "USB", stale: false, why: null, wanted: null, contest: null, second: { vfo: "VFOB", hz: 7_040_000, mode: "LSB", problem: null }, events: [], markers: [] }
   assert.equal(heardOn(first, false), first)
   assert.equal(heardOn(null, true), null)
   const seen = heardOn(first, true)!
