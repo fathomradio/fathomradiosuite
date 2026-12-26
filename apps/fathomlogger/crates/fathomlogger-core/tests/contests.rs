@@ -6234,3 +6234,68 @@ fn ended_qso_parties_score_old_logs() {
         (5, 1, 5)
     );
 }
+
+#[test]
+fn ended_rsgb_contests_score_old_logs() {
+    let uk = Entry::new("RSGB DX Contest", "England", "1").signing("G3ABC");
+    assert_eq!(
+        uk.scores(&[
+            (("GM3ABC", "Scotland", "20M", "CW", "4"), Ok(1)),
+            (("F5ABC", "France", "20M", "CW", "5"), Ok(2)),
+            (("K1ABC", "US", "20M", "CW", "6"), Ok(6)),
+            (("K1ABC", "US", "20M", "SSB", "7"), Ok(6)),
+        ]),
+        (15, 3, 45)
+    );
+    let abroad = Entry::new("RSGB DX Contest", "France", "1").signing("F5ABC");
+    assert_eq!(
+        abroad.scores(&[
+            (("F5ABD", "France", "20M", "CW", "4"), Ok(1)),
+            (("G3ABC", "England", "20M", "CW", "5"), Ok(2)),
+            (("G3ABD", "England", "20M", "CW", "5"), Ok(2)),
+            (("GM3ABC", "Scotland", "20M", "CW", "5"), Ok(2)),
+            (("K1ABC", "US", "20M", "CW", "6"), Ok(6)),
+        ]),
+        (13, 2, 26)
+    );
+    let hope = Entry::new("RSGB Hope QSO Party", "England", "1").signing("G3ABC");
+    assert_eq!(
+        hope.scores(&[
+            (("F5ABC", "France", "20M", "CW", "4"), Ok(1)),
+            (("F5ABC", "France", "15M", "CW", "5"), Ok(2)),
+            (("K1ABC", "US", "20M", "CW", "6"), Ok(3)),
+            (("K1ABC", "US", "10M", "CW", "7"), Ok(6)),
+            (("K1ABC", "US", "10M", "CW", "8"), Err("dupe")),
+        ]),
+        (12, 4, 48)
+    );
+    let ft4 = Entry::new("RSGB Hope QSO Party, FT4", "England", "IO91").signing("G3ABC");
+    assert_eq!(
+        ft4.scores(&[
+            (("F5ABC", "France", "15M", "FT4", "JN18"), Ok(2)),
+            (("K1ABC", "US", "15M", "FT4", "FN42"), Ok(6)),
+            (("K1ABD", "US", "15M", "FT4", ""), Ok(1)),
+        ]),
+        (9, 2, 18)
+    );
+    let forty = Entry::new("RSGB 40m SSB QSO Party", "England", "TIM").signing("G3ABC");
+    let seen = forty.scores(&[
+        (("F5ABC", "France", "40M", "SSB", "JEAN"), Ok(10)),
+        (("GB3HQ", "England", "40M", "SSB", "ANN"), Ok(20)),
+    ]);
+    assert_eq!(seen.2, 30);
+}
+
+#[test]
+fn anatolian_rtty_counts_countries_and_call_areas() {
+    let entry = Entry::new("Anatolian RTTY Contest", "France", "1").signing("F5ABC");
+    assert_eq!(
+        entry.scores(&[
+            (("F5ABD", "France", "160M", "RTTY", "4"), Ok(5)),
+            (("DL1ABC", "Germany", "160M", "RTTY", "4"), Ok(10)),
+            (("K1ABC", "US", "160M", "RTTY", "4"), Ok(15)),
+            (("K2ABC", "US", "160M", "RTTY", "4"), Ok(15)),
+        ]),
+        (45, 5, 225)
+    );
+}

@@ -2204,6 +2204,11 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/hvqp.json"),
         include_str!("../contests/qcwa-qso-party.json"),
         include_str!("../contests/seqp.json"),
+        include_str!("../contests/anatolian-rtty.json"),
+        include_str!("../contests/rsgb-40qp.json"),
+        include_str!("../contests/rsgb-dx.json"),
+        include_str!("../contests/rsgb-hqp-ft4.json"),
+        include_str!("../contests/rsgb-hqp.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))

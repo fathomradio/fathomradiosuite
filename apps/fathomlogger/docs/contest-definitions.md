@@ -243,6 +243,10 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | QCWA | QCWA QSO Party, no longer held | 2021 |
 | Dayton Hamvention | Hamvention QSO Party, no longer held | 2021 |
 | HamSCI | Solar Eclipse QSO Party, no longer held | 2024 |
+| RSGB | RSGB DX Contest, no longer held | 2022 |
+| RSGB | RSGB Hope QSO Party, and its FT4 sessions, no longer held | January 2021 |
+| RSGB | RSGB 40m SSB QSO Party, no longer held | 2019 |
+| ANARAD | Anatolian RTTY Contest, no longer held | 2005 |
 | DARC | WAE DX Contest, CW, SSB and RTTY | 17 June 2025, with the dates of 2026 |
 | Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
 | SRR | Ural Cup | 2026, date of 2027 |
@@ -439,6 +443,9 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - RSGB 21/28 MHz: for old logs. The districts are those of the RSGB's rules today.
 - SCC RTTY Championship: for old logs. A contact between two provinces of Argentina, or two oblasts in one call area of Asiatic Russia, pays 2 points by the rules and 1 here.
 - Mongolian DX Contest: for old logs, by the rules of 2009. The year before had other points.
+- RSGB DX Contest: for old logs, by the rules of 2022. The year before had other points.
+- RSGB Hope QSO Party: for old logs, by the rules of the last series. Each session of 90 minutes is a contest of its own, so start a new log for each. FT4 sessions are a separate entry in the list. In FT4 the sponsor gives a station with a long call, such as one with a stroke, full points and a multiplier though it sends no square. The logbook gives it 1 point.
+- Anatolian RTTY Contest: for old logs, by the rules of 2005, when it was on 160 m only. The rules do not say what a repeat is, so a station counts once. They give no contest name.
 - QCWA QSO Party: for old logs. The rules give no contest name for the log file.
 - Hamvention QSO Party: for old logs. The 10 points for W8BI on a band and mode are added to the 1 for the contact. The rules give no contest name.
 - Solar Eclipse QSO Party: for old logs, by the rules of 2024. The sponsor adds its own bonus points, for working outdoors or during totality and for spots, so they are not in the score here. A contact after exactly 10 minutes counts again.
