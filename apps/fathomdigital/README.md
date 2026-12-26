@@ -373,6 +373,12 @@ A sound device that is unplugged, or a receive stream that ends, does not stop *
 
 Starting the same name again, or the usual window again, brings the one that runs to the front.
 
+### Several panels in the window
+
+**Several panels at once**, in Settings, is off at first. With it on, the waterfall, what is read and the band scope each have a heading. Pull the heading to another part of the window, or choose a place there: left, middle, right, bottom, floating or **Own window**, for another screen. The line to send stays under them.
+
+A panel in its own window is still a part of Fathom Digital. Escape there stops sending too. It closes with the main window, and when listening goes on in the background it comes back with the main window. After a start, press **Open it** once, because a window may not open by itself.
+
 ### A picture of the window
 
 **Ctrl+Shift+S** copies a picture of the window and asks where to save it. Nothing else on the screen is in it. It works on Linux; Windows and macOS follow.

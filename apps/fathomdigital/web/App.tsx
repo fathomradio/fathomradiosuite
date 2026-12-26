@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react"
-import { Button, canPicture, cn, RecordingList, StationOffer, UpdatePanel, useWindowPicture, useZoom, ZoomControl, type Zoom } from "@fathom/ui"
+import { ArrangePanels, Button, canPicture, cn, RecordingList, StationOffer, UpdatePanel, useWindowPicture, useZoom, WorkspaceView, ZoomControl, type Zoom } from "@fathom/ui"
 import { applyTheme, isThemeName, THEME_GROUPS, themeLabel } from "@fathom/theme"
 import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes, type BandMarker } from "@fathom/waterfall"
 import { redact } from "@fathom/ui/support"
@@ -37,7 +37,8 @@ import { CardPanel } from "./CardPanel.tsx"
 import { PicturePanel } from "./PicturePanel.tsx"
 import { isOpen, readShots, saveShots, shotName, takePicture, type Shot } from "./shots.ts"
 import { windowZoom } from "./zoom.ts"
-import { Waterfall, type Feed } from "./Waterfall.tsx"
+import { PANELS, type Workspace } from "./panels.ts"
+import { Waterfall, type Feed, type Kept } from "./Waterfall.tsx"
 import { dialFor, GUIDES_S, LOWS_HZ, sideOf, SPEEDS } from "./raster.ts"
 
 const reduce = (state: Decodes, act: Parameters<typeof hear>[1] | { type: "clear" } | { type: "old"; periodMs: number | null } | { type: "sent"; order: Order; text: string }) => {
@@ -204,6 +205,12 @@ export function App({ backend }: { backend: Backend }) {
   /** What this computer's clock lacks, by the signals. */
   const [clockMs, setClockMs] = useState(0)
   const feed = useRef<Feed | null>(null)
+  const lines = useRef<Kept[]>([])
+  const [space, setSpaceNow] = useState(() => PANELS.read(localStorage))
+  const setSpace = (next: Workspace) => {
+    PANELS.save(localStorage, next)
+    setSpaceNow(next)
+  }
   const [progress, setProgress] = useState<Progress>(null)
   // Texts that other apps of the station ask for. Off at each start.
   const [taking, setTaking] = useState(false)
@@ -552,6 +559,58 @@ export function App({ backend }: { backend: Backend }) {
   const plans = planMode(settings.mode)
   const offer = moved && plans && settings.radio && radio?.connected && !radio.stale && file === null ? placeAt(placesFor(plan, plans, settings.region), radio.hz).go : null
 
+  const scopePart = settings.scope && (
+    <Scope
+      backend={backend} settings={settings} onSettings={change} palette={palette} plan={plan} region={settings.region} mode={plans ?? null}
+      dialHz={settings.radio && radio?.connected && !radio.stale && radio.hz ? radio.hz : null} audioHz={settings.topHz} side={side} onProblem={setProblem}
+      marked={marked}
+      onTune={settings.radio && radio?.connected && !radio.stale && !settings.locked && !progress ? (hz, rig) => backend.tune(hz, rig && rigMode(rig, radio.mode)).catch((e) => setProblem(String(e))) : null}
+    />
+  )
+  const waterfallPart = (
+    <Waterfall
+      feed={feed} kept={lines} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} tones={pictures ? tonesOf(shots) : fax ? FAX_TONES : NO_TONES} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
+      air={settings.airScale ? air : null} marked={marked && air && { ...marked, air }}
+      onTune={air && (one || periods) && !settings.locked && !progress && settings.running ? (hz) => backend.tune(Math.round(dialFor(air, hz, settings.centerHz)), null).catch((e) => setProblem(String(e))) : null}
+      events={settings.radio ? eventsShown(radio?.events ?? [], settings.events, eventsClosed) : []}
+      onEventsClose={() => {
+        // Always goes on with the next problem, so closing it is no surprise later.
+        if (settings.events === "on") change({ events: "problems" })
+        setEventsClosed(Date.now())
+      }}
+      onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
+    />
+  )
+  const readingPart = (
+    <>
+      {pictures && !cards && <PicturePanel shots={shots} onSave={savePicture} onLog={backend.draft} onDelete={(key) => setShots((all) => all.filter((s) => s.key !== key))} onCards={() => setCards(true)} />}
+      {pictures && cards && (
+        <CardPanel
+          backend={backend} shots={shots} dialHz={radio?.connected && !radio.stale ? radio.hz : null} progress={progress} now={now} onBack={() => setCards(false)}
+          whyNot={(seconds) => (file === null ? whyNotPicture(settings, seconds) : "A recording is playing, so sending is off")}
+          onSend={(format, rgb, words) => sendPicture(pictureOrder(settings, format, words, rgb))} onTune={() => sendPicture(pictureOrder(settings, "tune", "Tune tone"))}
+        />
+      )}
+      {time && <TimePanel second={second} live={file === null && settings.source !== "test"} clockMs={clockMs} onClock={moveClock} radio={settings.radio && radio?.connected && !radio.stale ? radio : null} running={settings.running || file !== null} backend={backend} onForget={() => setSecond(null)} />}
+      {speech && <VoicePanel voice={voice} settings={settings} onSettings={change} running={live !== null} backend={backend} />}
+      {fax && (
+        <ChartPanel
+          charts={charts} waiting={waiting} live={live !== null}
+          plan={(open) => (
+            <FaxPlan
+              open={open} picks={settings.faxPicks} onPicks={(faxPicks) => change({ faxPicks })} here={homeOf(grid)} radio={settings.radio && radio?.connected && !radio.stale ? radio : null}
+              running={live !== null && file === null && settings.source !== "test"} newest={charts.at(-1)} backend={backend} now={now}
+            />
+          )}
+          crop={settings.cropCharts} onCrop={(cropCharts) => change({ cropCharts })}
+          onSave={savePicture} onOrder={(start) => setOrder((old) => ({ order: old.order + 1, start }))}
+          onFit={(key, fit) => setCharts((all) => all.map((c) => (c.key === key ? { ...c, fit } : c)))} onDelete={(key) => setCharts((all) => all.filter((c) => c.key !== key))}
+        />
+      )}
+      {letters && <HellPanel lines={strips} running={live !== null} onClear={() => setStrips([])} onSave={savePicture} />}
+      {!pictures && !time && !fax && !speech && !letters && <DecodeColumn elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
+    </>
+  )
   return (
     <div className="flex h-screen min-w-0 flex-col bg-abyss text-ink">
       <header className="flex min-h-12 flex-wrap items-center gap-2 border-b border-line bg-panel px-4 py-1">
@@ -653,56 +712,25 @@ export function App({ backend }: { backend: Backend }) {
           </span>
         </p>
       )}
-      <main className="flex min-h-0 flex-1 flex-col min-[960px]:flex-row">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {settings.scope && (
-            <Scope
-              backend={backend} settings={settings} onSettings={change} palette={palette} plan={plan} region={settings.region} mode={plans ?? null}
-              dialHz={settings.radio && radio?.connected && !radio.stale && radio.hz ? radio.hz : null} audioHz={settings.topHz} side={side} onProblem={setProblem}
-              marked={marked}
-              onTune={settings.radio && radio?.connected && !radio.stale && !settings.locked && !progress ? (hz, rig) => backend.tune(hz, rig && rigMode(rig, radio.mode)).catch((e) => setProblem(String(e))) : null}
-            />
-          )}
-          <Waterfall
-            feed={feed} look={{ ...settings, palette }} signals={one ? [] : decodes.signals} tones={pictures ? tonesOf(shots) : fax ? FAX_TONES : NO_TONES} chosen={hover} pinned={pinned} passband={passband} locked={settings.locked}
-            air={settings.airScale ? air : null} marked={marked && air && { ...marked, air }}
-            onTune={air && (one || periods) && !settings.locked && !progress && settings.running ? (hz) => backend.tune(Math.round(dialFor(air, hz, settings.centerHz)), null).catch((e) => setProblem(String(e))) : null}
-            events={settings.radio ? eventsShown(radio?.events ?? [], settings.events, eventsClosed) : []}
-            onEventsClose={() => {
-              // Always goes on with the next problem, so closing it is no surprise later.
-              if (settings.events === "on") change({ events: "problems" })
-              setEventsClosed(Date.now())
-            }}
-            onHover={setHover} onSignal={(s) => (periods ? undefined : settings.locked ? setPinned((old) => (old === s.id ? null : s.id)) : pick(s))} onPlace={(hz) => (one || periods) && change({ centerHz: Math.min(3900, Math.max(100, hz)) })}
+      {space.on ? (
+        <main className="flex min-h-0 flex-1 flex-col">
+          <WorkspaceView
+            set={PANELS} all={space} onChange={setSpace} empty="Every panel is hidden. Settings show them."
+            draw={(id) => id === "scope"
+              ? scopePart || <p className="p-3 text-sm text-muted">The band scope is off. Settings turn it on.</p>
+              // A panel fills its place, whatever the page is wide.
+              : <div className="flex h-full min-h-0 flex-col [&>section]:w-full! [&>section]:flex-1! [&>section]:border-0!">{id === "waterfall" ? waterfallPart : readingPart}</div>}
           />
-        </div>
-        {pictures && !cards && <PicturePanel shots={shots} onSave={savePicture} onLog={backend.draft} onDelete={(key) => setShots((all) => all.filter((s) => s.key !== key))} onCards={() => setCards(true)} />}
-        {pictures && cards && (
-          <CardPanel
-            backend={backend} shots={shots} dialHz={radio?.connected && !radio.stale ? radio.hz : null} progress={progress} now={now} onBack={() => setCards(false)}
-            whyNot={(seconds) => (file === null ? whyNotPicture(settings, seconds) : "A recording is playing, so sending is off")}
-            onSend={(format, rgb, words) => sendPicture(pictureOrder(settings, format, words, rgb))} onTune={() => sendPicture(pictureOrder(settings, "tune", "Tune tone"))}
-          />
-        )}
-        {time && <TimePanel second={second} live={file === null && settings.source !== "test"} clockMs={clockMs} onClock={moveClock} radio={settings.radio && radio?.connected && !radio.stale ? radio : null} running={settings.running || file !== null} backend={backend} onForget={() => setSecond(null)} />}
-        {speech && <VoicePanel voice={voice} settings={settings} onSettings={change} running={live !== null} backend={backend} />}
-        {fax && (
-          <ChartPanel
-            charts={charts} waiting={waiting} live={live !== null}
-            plan={(open) => (
-              <FaxPlan
-                open={open} picks={settings.faxPicks} onPicks={(faxPicks) => change({ faxPicks })} here={homeOf(grid)} radio={settings.radio && radio?.connected && !radio.stale ? radio : null}
-                running={live !== null && file === null && settings.source !== "test"} newest={charts.at(-1)} backend={backend} now={now}
-              />
-            )}
-            crop={settings.cropCharts} onCrop={(cropCharts) => change({ cropCharts })}
-            onSave={savePicture} onOrder={(start) => setOrder((old) => ({ order: old.order + 1, start }))}
-            onFit={(key, fit) => setCharts((all) => all.map((c) => (c.key === key ? { ...c, fit } : c)))} onDelete={(key) => setCharts((all) => all.filter((c) => c.key !== key))}
-          />
-        )}
-        {letters && <HellPanel lines={strips} running={live !== null} onClear={() => setStrips([])} onSave={savePicture} />}
-        {!pictures && !time && !fax && !speech && !letters && <DecodeColumn elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
-      </main>
+        </main>
+      ) : (
+        <main className="flex min-h-0 flex-1 flex-col min-[960px]:flex-row">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {scopePart}
+            {waterfallPart}
+          </div>
+          {readingPart}
+        </main>
+      )}
       <Composer
         backend={sender} pictures={pictures} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
         periods={periods ? { contest: settings.contest, onContest: (contest) => change({ contest }), turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
@@ -762,7 +790,7 @@ export function App({ backend }: { backend: Backend }) {
       )}
       {open === "settings" && (
         <Layer title="Settings" onClose={() => setOpen(null)}>
-          <SettingsPanel backend={backend} settings={settings} onSettings={change} zoom={zoom} />
+          <SettingsPanel backend={backend} settings={settings} onSettings={change} zoom={zoom} space={space} onSpace={setSpace} />
         </Layer>
       )}
     </div>
@@ -954,7 +982,7 @@ function DecodeRow({ elsewhere, onSave, row, first, old, signal, marked, pinned,
   )
 }
 
-function SettingsPanel({ backend, settings, onSettings, zoom }: { backend: Backend; settings: Settings; onSettings: (change: Partial<Settings>) => void; zoom: Zoom | null }) {
+function SettingsPanel({ backend, settings, onSettings, zoom, space, onSpace }: { space: Workspace; onSpace: (next: Workspace) => void; backend: Backend; settings: Settings; onSettings: (change: Partial<Settings>) => void; zoom: Zoom | null }) {
   const [{ inputs, outputs, streams }, setDevices] = useState<Awaited<ReturnType<Backend["soundDevices"]>>>({ inputs: [], outputs: [], streams: [] })
   const [rigctld, setRigctld] = useState(settings.rigctld ?? "127.0.0.1:4532")
   const chosen = settings.output?.kind === "device" ? settings.output.name : null
@@ -1137,6 +1165,7 @@ function SettingsPanel({ backend, settings, onSettings, zoom }: { backend: Backe
         </select>
       </label>
       <StationOffer ask={backend.stationIdentity} own={{ theme: isThemeName(settings.theme) ? settings.theme : "system", units: settings.units }} onUse={(take) => onSettings({ ...(take.theme && { theme: take.theme }), ...(take.units && { units: take.units }) })} />
+      <ArrangePanels set={PANELS} all={space} onChange={onSpace} without="Without it, the waterfall stands beside the text." />
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={settings.followPicks} disabled={!settings.radio} onChange={(e) => onSettings({ followPicks: e.target.checked })} />Mark the station that I pick in another Fathom app
       </label>

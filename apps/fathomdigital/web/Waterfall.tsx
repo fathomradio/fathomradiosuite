@@ -71,8 +71,13 @@ export type Marked = { markers: BandMarker[]; air: Air; now: number; onLog: (mar
 /** The page hands each new line over here, without a render of React. */
 export type Feed = { push(line: Line, atMs: number | null): void }
 
-export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb, smooth, guideS, lowHz, dim }, signals, tones, chosen, pinned, passband, locked, air, onTune, onSignal, onPlace, onHover, events, onEventsClose, marked }: {
+/** A line that was drawn, and when it was heard. */
+export type Kept = { line: Line; atMs: number | null }
+
+export function Waterfall({ feed, kept, look: { palette, topHz, speed, floorDb, spanDb, smooth, guideS, lowHz, dim }, signals, tones, chosen, pinned, passband, locked, air, onTune, onSignal, onPlace, onHover, events, onEventsClose, marked }: {
   feed: RefObject<Feed | null>
+  /** What was drawn, kept by the page for when the waterfall moves. */
+  kept: RefObject<Kept[]>
   look: Look
   signals: Signal[]
   /** Tones that say where to tune. */
@@ -105,7 +110,6 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
   const [at, setAt] = useState<number | null>(null)
   /** Where the menu is open, in hertz of the audio. */
   const [menu, setMenu] = useState<number | null>(null)
-  const kept = useRef<{ line: Line; atMs: number | null }[]>([])
   const look = useRef<Look>({ palette, topHz, speed, floorDb, spanDb, smooth, guideS, lowHz, dim })
   const again = useRef(() => {})
 
@@ -185,7 +189,7 @@ export function Waterfall({ feed, look: { palette, topHz, speed, floorDb, spanDb
       cancelAnimationFrame(frame)
       feed.current = null
     }
-  }, [feed])
+  }, [feed, kept])
 
   useEffect(() => {
     look.current = { palette, topHz, speed, floorDb, spanDb, smooth, guideS, lowHz, dim }

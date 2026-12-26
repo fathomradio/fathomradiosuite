@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod hidden;
+mod panels;
 mod picture;
 mod trail;
 mod updates;
@@ -467,6 +468,10 @@ fn hide(window: &tauri::Window) -> bool {
         return true;
     }
     let _ = app.emit("hidden", true);
+    // The panels in windows of their own go and come back with it.
+    for (_, panel) in app.webview_windows() {
+        let _ = panel.hide();
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         *app.state::<Mouth>()
@@ -486,8 +491,10 @@ fn hide(window: &tauri::Window) -> bool {
 /// Bring the window to the front, hidden or not.
 fn show(app: &tauri::AppHandle) {
     let was_hidden = app.state::<Hidden>().set(false);
-    if let Some(window) = app.get_webview_window("main") {
+    for (_, window) in app.webview_windows() {
         let _ = window.show();
+    }
+    if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
@@ -500,15 +507,18 @@ fn show(app: &tauri::AppHandle) {
 /// window stores in its own folder.
 fn open_window(app: &tauri::App) -> tauri::Result<()> {
     let config = app.config().app.windows[0].clone();
+    let handle = app.handle().clone();
     let instance = fathomdigital_core::instance();
-    let mut window = tauri::WebviewWindowBuilder::from_config(app, &config)?;
+    let mut window = tauri::WebviewWindowBuilder::from_config(app, &config)?
+        .on_new_window(move |url, features| panels::open(&handle, &url, features));
     if instance.name().is_some() {
         window = window.title(instance.title(&config.title));
         if let Some(folder) = fathomdigital_core::data_dir() {
             window = window.data_directory(folder.join("window"));
         }
     }
-    window.build().map(|_| ())
+    panels::close_with(&window.build()?);
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -833,6 +843,8 @@ fn main() {
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_filename(states)
+                // A panel's window has its place from the page.
+                .with_filter(|label| label == "main")
                 .build(),
         )
         .manage(Ears::default())
@@ -845,7 +857,7 @@ fn main() {
         .manage(Hidden::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if hide(window) {
+                if window.label() == "main" && hide(window) {
                     api.prevent_close();
                 }
             }
