@@ -17,7 +17,7 @@ On 2026-12-25.
 | Field use and recovery | Built. A trial activation is left: [#7](https://github.com/fathomradio/fathom/issues/7). Band conditions wait for a public domain source: [#26](https://github.com/fathomradio/fathom/issues/26) |
 | Voice, contests, several transmitters | Built, waits for a check with real radios: [#7](https://github.com/fathomradio/fathom/issues/7) |
 | Remote access and releases | Windows and macOS packages, signing and self-installing updates wait for certificates and keys: [#15](https://github.com/fathomradio/fathom/issues/15) |
-| Goals for the suite | 98 built, 10 partly there, 1 missing: [#227](https://github.com/fathomradio/fathom/issues/227) |
+| Goals for the suite | 100 built, 8 partly there, 1 missing: [#227](https://github.com/fathomradio/fathom/issues/227) |
 | Checks with equipment | [#7](https://github.com/fathomradio/fathom/issues/7) |
 
 The seven checklists have 246 rows:
@@ -70,8 +70,8 @@ The maintainer asked on 2026-12-25 that the suite can do everything in ten areas
 | Propagation intelligence | [FathomLogger #223](https://github.com/fathomradio/fathomlogger/issues/223) | 9 | 1 | 0 |
 | Advanced CW intelligence | [FathomCW #233](https://github.com/fathomradio/fathomcw/issues/233) | 10 | 0 | 0 |
 | Radio and station automation | [Fathom #232](https://github.com/fathomradio/fathom/issues/232) | 10 | 1 | 0 |
-| Unified experience | [Fathom #233](https://github.com/fathomradio/fathom/issues/233) | 8 | 3 | 0 |
-| **All 109** | | **98** | **10** | **1** |
+| Unified experience | [Fathom #233](https://github.com/fathomradio/fathom/issues/233) | 10 | 1 | 0 |
+| **All 109** | | **100** | **8** | **1** |
 
 Contests come first. The order proposed after that is spots and scanning, parks, the waterfall, remote operation and then the rest. It is not decided.
 

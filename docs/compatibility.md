@@ -8,8 +8,8 @@ Three foundation commits are in use. Later versions of the station API only add 
 
 | Commit | Apps |
 | --- | --- |
-| `ebf4afa307aba22cb0df0c615d6f4bfd525cc198` (API 1.43) | FathomCW ([#245](https://github.com/fathomradio/fathomcw/pull/245)) |
-| `f970671dce1ead8758fecb02472c6cba89fd668b` (API 1.43) | FathomLogger ([#249](https://github.com/fathomradio/fathomlogger/pull/249)), FathomDigital ([#147](https://github.com/fathomradio/fathomdigital/pull/147)), FathomSatellite ([#77](https://github.com/fathomradio/fathomsatellite/pull/77)), FathomSDR ([#55](https://github.com/fathomradio/fathomsdr/pull/55)) |
+| `9914c6cb32c1092ca5b94ebc9a6ec91147b89acd` (API 1.43) | FathomLogger ([#251](https://github.com/fathomradio/fathomlogger/pull/251)), FathomCW ([#246](https://github.com/fathomradio/fathomcw/pull/246)), FathomDigital ([#148](https://github.com/fathomradio/fathomdigital/pull/148)) |
+| `f970671dce1ead8758fecb02472c6cba89fd668b` (API 1.43) | FathomSatellite ([#77](https://github.com/fathomradio/fathomsatellite/pull/77)), FathomSDR ([#55](https://github.com/fathomradio/fathomsdr/pull/55)) |
 | `807c10674a76e5fe0240be506607bb3895e8f57f` (API 1.32) | FathomModem ([#84](https://github.com/fathomradio/fathommodem/pull/84)) |
 
 The suite check below passed all 16 scenarios on 2026-12-23 UTC on Linux x86_64 with the versions that FathomLogger, FathomCW, FathomModem and FathomDigital had that day, using its simulated radio. It does not start FathomSatellite or FathomSDR.
@@ -113,6 +113,8 @@ Run on Linux x86_64 on 2026-12-23 at `2720a47` with FathomLogger `9cb350a` and t
 
 Run on Linux x86_64 on 2026-12-23 at `515360c` with FathomLogger `9bac21b` and the same versions of the other three. All sixteen scenarios passed. `fathom-voice` also played a message through this station, keying and unkeying Hamlib's dummy radio, with a sound device that discards everything.
 
+Run on Linux x86_64 on 2026-12-26 at `9914c6c` with FathomLogger `fd5ba34`, FathomCW `4f3d5f9`, FathomModem `890587c` and FathomDigital `c543abf`. All sixteen scenarios passed. CW placed 4 spots on the bus. The Modem key lasted 131 ms. A stalled radio delayed a new client's welcome by 2 ms, and the radio was unkeyed 2.5 s after it answered again.
+
 A stalled radio used to stop the station from serving its clients. Polling and tuning now run on their own thread, and the watchdog, lease expiry and a disconnect send the unkey without waiting for the radio to answer. A client's own `ptt_key` or `ptt_unkey` still waits up to 2 s for the radio.
 
 ### Portable check
@@ -133,6 +135,8 @@ unshare -rn sh -c 'ip link set lo up && target/debug/fathom-suitecheck --portabl
 Logger imports, finds and exports a contact. CW copies a passband from a file and from live audio. Modem carries a file through audio. Digital reads its own RTTY. Satellite predicts passes from a stored file and serves its page. SDR records test signals. Each app gets an empty home folder, so your settings and logs stay as they are.
 
 Run on Linux x86_64 on 2026-12-23 with FathomLogger `7b5bb9e`, FathomCW `fc3c352`, FathomModem `8b7b43f`, FathomDigital `4a148b7`, FathomSatellite `5a1159d` and FathomSDR `27209a4`. All passed, with no packet for another computer and no name looked up. The desktop windows are not part of it.
+
+Run again on 2026-12-26 with FathomLogger `fd5ba34`, FathomCW `4f3d5f9`, FathomModem `890587c`, FathomDigital `c543abf`, FathomSatellite `643d73d` and FathomSDR `a9daef7`. All passed, with no packet for another computer and no name looked up.
 
 ## Not yet covered
 
