@@ -1,0 +1,107 @@
+{
+  "id": "IARU-R1-UHF",
+  "name": "IARU Region 1 UHF and Microwave Contest",
+  "rules": "IARU Region 1 VHF rules, General Conference 2023",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "bands": ["6MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "radius": 6371291,
+        "six": true,
+        "times": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["4MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "radius": 6371291,
+        "six": true,
+        "times": 3
+      }
+    },
+    {
+      "when": {
+        "bands": ["2.5MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "radius": 6371291,
+        "six": true,
+        "times": 4
+      }
+    },
+    {
+      "when": {
+        "bands": ["2MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "radius": 6371291,
+        "six": true,
+        "times": 8
+      }
+    },
+    {
+      "when": {
+        "bands": ["1MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "radius": 6371291,
+        "six": true,
+        "times": 10
+      }
+    },
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "radius": 6371291,
+        "six": true
+      }
+    }
+  ],
+  "bands": [
+    "70CM", "33CM", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM",
+    "2MM", "1MM"
+  ],
+  "modes": ["CW", "PH", "FM"],
+  "dupe": "band",
+  "sameStation": "plain",
+  "edi": true,
+  "serialPerBand": ["ALL"],
+  "dates": [
+    {
+      "month": 10,
+      "saturday": "1",
+      "start": "1400",
+      "hours": 24
+    }
+  ]
+}

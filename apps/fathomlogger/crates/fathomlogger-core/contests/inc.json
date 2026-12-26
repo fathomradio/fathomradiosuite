@@ -1,0 +1,57 @@
+{
+  "id": "INC",
+  "name": "International Naval Contest",
+  "rules": "HNARC rules for 2026",
+  "exchange": ["RS(T)", "club code and member number, or serial number"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["naval"],
+      "name": "member number such as MI300, or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "naval": [
+      "CA#", "CA", "FN#", "FN", "IN#", "IN", "MA#", "MA", "MF#", "MF", "MI#", "MI", "RN#",
+      "RN", "YO#", "YO", "PN#", "PN", "GR#", "GR"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["naval"]
+      },
+      "points": 10
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "contest",
+      "when": {
+        "received": ["naval"]
+      },
+      "name": "naval station"
+    }
+  ],
+  "leastMultipliers": 1,
+  "dupe": "band-mode",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-12-12",
+      "start": "1600",
+      "hours": 24
+    }
+  ]
+}

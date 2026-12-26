@@ -16,7 +16,9 @@ use crate::relay::{Origin, Relay};
 use crate::stationpage::StationPage;
 use crate::uploads::{Contact, Outcome, SERVICES};
 use fathomlogger_adif::AdifFile;
-use fathomlogger_adif::{category_mode, write_cabrillo, CabrilloLog, LineShape};
+use fathomlogger_adif::{
+    band_name, category_mode, write_cabrillo, write_edi, CabrilloLog, EdiLog, LineShape, EDI_FIELDS,
+};
 use fathomlogger_awards::{
     outing_contacts, outings, us_state, AwardId, AwardTracker, ListId, ListTracker, Marathon,
     MarathonGroup, MarathonScore, Outing, OutingKey, Reach, Scope, Scorecard, Slot, Tally,
@@ -904,6 +906,29 @@ pub struct CabrilloHeader {
     /// Those with no value are left out.
     #[serde(default)]
     pub more: BTreeMap<String, String>,
+}
+
+/// What the operator fills in for an EDI export. The call, the locator and the
+/// claimed score come from the profile and the session.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct EdiHeader {
+    /// Values by the format's own names, such as `PSect` and `SPowe`.
+    #[serde(default)]
+    pub fields: BTreeMap<String, String>,
+    #[serde(default)]
+    pub remarks: String,
+}
+
+/// Everyone who logged a contact, or those the operator typed.
+fn operators_of(qsos: &[Qso], typed: Option<&str>) -> Vec<String> {
+    let typed = typed.unwrap_or("").trim();
+    if !typed.is_empty() {
+        return typed.split_whitespace().map(str::to_string).collect();
+    }
+    let logged = qsos.iter().filter_map(|q| q.operator.as_ref());
+    let logged: BTreeSet<&str> = logged.map(|call| call.as_str()).collect();
+    logged.into_iter().map(str::to_string).collect()
 }
 
 /// The header lines the window may ask for besides the ones above, in the
@@ -2461,16 +2486,7 @@ impl Desk {
                     more.push(("X-EXCHANGE", class.to_string()));
                 }
             }
-            let mut logged: Vec<&str> = qsos
-                .iter()
-                .filter_map(|q| q.operator.as_ref())
-                .map(|call| call.as_str())
-                .collect();
-            logged.sort_unstable();
-            logged.dedup();
-            let logged = logged.join(" ");
-            let typed = header.operators.as_deref().unwrap_or("").trim();
-            let operators = if typed.is_empty() { &logged } else { typed };
+            let operators = operators_of(qsos, header.operators.as_deref()).join(" ");
             write_cabrillo(&CabrilloLog {
                 callsign: profile.call.as_str(),
                 contest: setup
@@ -2483,7 +2499,7 @@ impl Desk {
                 category_power: header.category_power.trim(),
                 category_mode: category_mode(qsos),
                 claimed_score: Some(session.score().total),
-                operators: Some(operators).filter(|o| !o.is_empty()),
+                operators: Some(operators.as_str()).filter(|o| !o.is_empty()),
                 grid: profile.grid.as_ref().map(|g| g.as_str()),
                 name: given("NAME").as_deref(),
                 created_by: concat!("FathomLogger ", env!("CARGO_PKG_VERSION")),
@@ -2504,6 +2520,104 @@ impl Desk {
             "Exported {count} {id} contacts to {}",
             file.display()
         ))
+    }
+
+    /// Write the session as the EDI files VHF contests take, one for each
+    /// band. With one band the file is `file` itself; with more, each has its
+    /// band in its name. The days are those of the contest, or else those of
+    /// the contacts.
+    pub fn export_edi(
+        &self,
+        setup: &ContestSetup,
+        header: &EdiHeader,
+        file: &Path,
+    ) -> Result<String, String> {
+        let profile = self
+            .logbook
+            .default_profile()
+            .map_err(err)?
+            .ok_or("set the station call in Settings first")?;
+        if let Some(tag) = header
+            .fields
+            .keys()
+            .find(|k| !EDI_FIELDS.contains(&k.as_str()))
+        {
+            return Err(format!("an EDI file has no field called {tag}"));
+        }
+        let id = setup.id()?;
+        let definition = setup.definition.as_ref();
+        let contest = definition.and_then(|d| d.name.as_deref()).unwrap_or(&id);
+        let window = setup.window()?;
+        let files = self.with_session(setup, |session| -> Result<Vec<_>, String> {
+            let qsos = session.qsos();
+            if qsos.is_empty() {
+                return Err("no contacts to export".into());
+            }
+            let mut bands = BTreeSet::new();
+            for qso in qsos {
+                let call = qso.call.as_str();
+                let none = || format!("the contact with {call} has no band");
+                bands.insert(qso.band.ok_or_else(none)?);
+            }
+            let days = qsos.iter().map(|q| q.qso_date);
+            let (first, last) = (days.clone().min(), days.max());
+            // One that ends at midnight ends the day before.
+            let ends = window.until.map(|(day, time)| {
+                let before = time.hour() == 0 && time.minute() == 0;
+                UtcDate::from_julian_day(day.julian_day() - i64::from(before)).unwrap_or(day)
+            });
+            let from = window.from.map(|(day, _)| day).or(first);
+            // An end that is not set is the last contact's day.
+            let days = from.zip(ends.or(last)).ok_or("no contacts to export")?;
+            let operators = operators_of(qsos, None);
+            let one = |band: Band| {
+                let log = EdiLog {
+                    contest,
+                    days,
+                    callsign: profile.call.as_str(),
+                    grid: profile.grid.as_ref(),
+                    band,
+                    fields: &header.fields,
+                    operators: &operators,
+                    remarks: &header.remarks,
+                };
+                Ok((band, write_edi(&log, session)?))
+            };
+            bands.into_iter().map(one).collect()
+        })??;
+        let many = files.len() > 1;
+        let mut written = Vec::new();
+        for (band, text) in files {
+            let path = if many {
+                let stem = file
+                    .file_stem()
+                    .map_or("log".into(), |s| s.to_string_lossy());
+                let name = band_name(band)
+                    .unwrap_or("")
+                    .replace(' ', "")
+                    .replace(',', "_");
+                file.with_file_name(format!("{stem}-{name}.edi"))
+            } else {
+                file.to_path_buf()
+            };
+            // The operator picked one name. The others may be anything.
+            let theirs = many && path.exists();
+            if theirs && !std::fs::read(&path).is_ok_and(|b| b.starts_with(b"[REG1TEST;1]")) {
+                return Err(format!(
+                    "{} is there already and is not an EDI file",
+                    path.display()
+                ));
+            }
+            written.push((path, text));
+        }
+        for (path, text) in &written {
+            write_atomically(path, text)?;
+        }
+        let names: Vec<String> = written
+            .iter()
+            .map(|(p, _)| p.display().to_string())
+            .collect();
+        Ok(format!("Exported {contest} to {}", names.join(", ")))
     }
 
     /// Clears the worked cache when dropped, on every way out of a write,
@@ -6488,6 +6602,71 @@ mod tests {
         .unwrap();
         assert_eq!(score(), (2, 2, 0));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_vhf_contest_exports_an_edi_file_for_each_band() {
+        let dir = scratch("edi");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let mut all = fathomlogger_core::builtin_contests().into_iter();
+        let definition = all.find(|d| d.id == "IARU-R1-UHF").unwrap();
+        let setup: ContestSetup = serde_json::from_value(serde_json::json!({
+            "id": definition.id,
+            "points": 1,
+            "multiplier": "none",
+            "since": "2026-12-17T14:00",
+            "until": "2026-12-19T00:00",
+            "definition": definition,
+        }))
+        .unwrap();
+        let log = |freq_hz| {
+            let entry = EntryLine {
+                freq_hz: Some(freq_hz),
+                exchange_sent: "001 FN31PR".into(),
+                exchange_rcvd: "002 FN31PR".into(),
+                ..line("K1ABC")
+            };
+            desk.log_in(&entry, false, at("194400"), Some(&setup))
+                .unwrap()
+        };
+        let header = EdiHeader {
+            fields: BTreeMap::from([("PSect".into(), "SO".into())]),
+            remarks: String::new(),
+        };
+        let out = dir.join("run.edi");
+        let export = |header: &EdiHeader| desk.export_edi(&setup, header, &out);
+        assert!(export(&header).is_err(), "no station yet");
+        desk.save_profile(&ProfileEdit {
+            call: Some("N0CALL".into()),
+            ..ProfileEdit::default()
+        })
+        .unwrap();
+        assert_eq!(export(&header).unwrap_err(), "no contacts to export");
+        assert!(matches!(log(432_100_000), Logged::Saved { .. }));
+        export(&header).unwrap();
+        let text = std::fs::read_to_string(&out).unwrap();
+        // It ends as the 19th begins, so the 18th is its last day.
+        assert!(text.contains("TDate=20261217;20261218\r\n"), "{text}");
+        assert!(text.contains("PSect=SO\r\nPBand=435 MHz\r\n"), "{text}");
+
+        assert!(matches!(log(1_296_100_000), Logged::Saved { .. }));
+        let theirs = dir.join("run-1_3GHz.edi");
+        std::fs::write(&theirs, "mine").unwrap();
+        assert!(export(&header).unwrap_err().contains("is there already"));
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "mine");
+        std::fs::remove_file(&theirs).unwrap();
+        export(&header).unwrap();
+        // Its own files may be written again.
+        let said = export(&header).unwrap();
+        assert!(said.contains("run-435MHz.edi") && said.contains("run-1_3GHz.edi"));
+        let text = std::fs::read_to_string(&theirs).unwrap();
+        assert!(text.contains("PBand=1,3 GHz") && text.contains("[QSORecords;1]"));
+        let odd = EdiHeader {
+            fields: BTreeMap::from([("PCall".into(), "K1ABC".into())]),
+            ..header
+        };
+        assert!(export(&odd).unwrap_err().contains("PCall"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

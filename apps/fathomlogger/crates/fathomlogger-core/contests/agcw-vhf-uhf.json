@@ -1,0 +1,85 @@
+{
+  "id": "AGCW-VHF-UHF",
+  "name": "AGCW VHF/UHF Contest",
+  "rules": "AGCW rules, read in December 2026",
+  "exchange": ["RST", "serial number", "class A, B or C", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["class"],
+      "name": "class A, B or C"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "lists": {
+    "class": ["A", "B", "C"]
+  },
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "radius": 6371291,
+        "six": true
+      }
+    }
+  ],
+  "bands": ["2M", "70CM"],
+  "modes": ["CW"],
+  "dupe": "band",
+  "edi": true,
+  "serialPerBand": ["ALL"],
+  "counts": [
+    {
+      "bands": ["2M"],
+      "hours": [
+        {
+          "from": "1400",
+          "until": "1700"
+        }
+      ]
+    },
+    {
+      "bands": ["70CM"],
+      "hours": [
+        {
+          "from": "1700",
+          "until": "1800"
+        }
+      ]
+    }
+  ],
+  "countsNote": "2 m is from 1400 to 1700 UTC and 70 cm from 1700 to 1800",
+  "dates": [
+    {
+      "month": 1,
+      "day": 1,
+      "start": "1400",
+      "hours": 4
+    },
+    {
+      "month": 3,
+      "saturday": "3",
+      "start": "1400",
+      "hours": 4
+    },
+    {
+      "month": 6,
+      "saturday": "2",
+      "start": "1400",
+      "hours": 4
+    },
+    {
+      "month": 9,
+      "saturday": "4",
+      "start": "1400",
+      "hours": 4
+    }
+  ]
+}

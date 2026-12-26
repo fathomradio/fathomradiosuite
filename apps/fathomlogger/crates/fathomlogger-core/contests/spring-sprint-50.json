@@ -1,0 +1,30 @@
+{
+  "id": "SPRING-SPRINT-50",
+  "name": "Spring Sprint, 50 MHz",
+  "rules": "Central States VHF Society rules for 2027",
+  "exchange": ["grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest",
+      "perPlace": true
+    }
+  ],
+  "dupe": "band-digital",
+  "rover": true,
+  "theirPlace": ["grid"],
+  "bands": ["6M"],
+  "dates": [
+    {
+      "date": "2027-05-08",
+      "start": "2300",
+      "hours": 4
+    }
+  ]
+}

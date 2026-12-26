@@ -43,6 +43,9 @@ pub struct ContestRules {
     /// A station counts again in each stretch of this many minutes of the
     /// UTC day.
     pub slot_minutes: Option<u32>,
+    /// Minutes after which a station may be worked again.
+    pub again_minutes: Option<u32>,
+    pub same_station: SameStation,
     /// Which word of the exchange sent is the serial number, when no part
     /// says so.
     pub serial_at: Option<usize>,
@@ -321,6 +324,12 @@ impl ContestRules {
         found.map(|(_, value)| value)
     }
 
+    /// Whether a contact at one minute is still a repeat of one at another.
+    fn too_soon(&self, last: i64, now: i64) -> bool {
+        self.again_minutes
+            .is_none_or(|wait| (now - last).abs() < i64::from(wait))
+    }
+
     /// Why the contest gives a contact nothing at all, if it does not.
     fn not_counted(&self, qso: &Qso) -> Option<String> {
         if qso.adif_value(LEFT_OUT_FIELD) == Some("Y") {
@@ -411,6 +420,8 @@ pub enum Multiplier {
     List,
     /// The first two characters of a grid square.
     Field,
+    /// A grid square of all six characters.
+    Subsquare,
     /// Each square the entrant has made a contact from.
     #[serde(rename = "own-grid")]
     OwnGrid,
@@ -443,6 +454,7 @@ impl Multiplier {
             Self::Section => "section",
             Self::Prefix => "prefix",
             Self::Field => "field",
+            Self::Subsquare => "locator",
             Self::Area | Self::FirstArea => "call area",
             Self::Continent => "continent",
             Self::List
@@ -652,8 +664,51 @@ pub enum DupeScope {
     BandMode,
     /// The same call and band, in any mode.
     Band,
+    /// The same call and band, once in the digital modes and once in the
+    /// others.
+    BandDigital,
     /// The same call anywhere in the contest.
     Contest,
+}
+
+/// Which calls are one station.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SameStation {
+    /// The same call to the letter.
+    #[default]
+    Call,
+    /// A call with any prefix or suffix, such as `N0CALL` and `N0CALL/P`.
+    Plain,
+    /// The same, and a British call with any letter for its country, such as
+    /// `G3ABC` and `GW3ABC`.
+    British,
+}
+
+impl SameStation {
+    fn of(self, call: &str) -> String {
+        if self == Self::Call {
+            return call.to_string();
+        }
+        // The longest part is the call itself, not `DL/` or `/P`.
+        let plain = call.split('/').max_by_key(|p| p.len()).unwrap_or(call);
+        if self == Self::Plain {
+            return plain.to_string();
+        }
+        let letters: Vec<char> = plain.chars().collect();
+        match letters.as_slice() {
+            // `2E0`, `2W0`: the letter is always there.
+            ['2', c, rest @ ..] if c.is_ascii_alphabetic() => {
+                format!("2{}", rest.iter().collect::<String>())
+            }
+            [first @ ('G' | 'M'), country, digit, rest @ ..]
+                if "CDEHIJMNPSTUWX".contains(*country) && digit.is_ascii_digit() =>
+            {
+                format!("{first}{digit}{}", rest.iter().collect::<String>())
+            }
+            _ => plain.to_string(),
+        }
+    }
 }
 
 /// A limit on band changes, such as a multi-operator category's changes per
@@ -742,6 +797,16 @@ pub struct ContestDefinition {
     /// counted from 0000 UTC: 1440 for once each day.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot_minutes: Option<u32>,
+    /// A station may be worked again when this many minutes have passed since
+    /// it last counted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again_minutes: Option<u32>,
+    /// Which calls are one station, for repeats.
+    #[serde(default)]
+    pub same_station: SameStation,
+    /// The sponsor takes the log as an EDI file, one for each band.
+    #[serde(default)]
+    pub edi: bool,
     /// Which running of the rules this follows, for the operator to read.
     #[serde(default)]
     pub rules: Option<String>,
@@ -995,7 +1060,10 @@ impl ContestDefinition {
             ];
             ways.into_iter().filter(|way| *way).count() != 1
                 || (rule.degrees && rule.points.is_none())
-                || (rule.distance.as_ref()).is_some_and(|d| d.per_km == 0 || d.over == 0)
+                || (rule.distance.as_ref()).is_some_and(|d| {
+                    let beyond = d.beyond.as_ref().is_some_and(|b| b.per_km == 0);
+                    d.per_km == 0 || d.over == 0 || beyond
+                })
         }) {
             return Err(
                 "each scoring rule needs points, perNumber or a distance with perKm".into(),
@@ -1004,8 +1072,8 @@ impl ContestDefinition {
         if self.slot_minutes.is_some_and(|m| m == 0 || 1440 % m != 0) {
             return Err("slotMinutes must divide a day, such as 30, 60 or 1440".into());
         }
-        if self.off_minutes == Some(0) {
-            return Err("offMinutes must be at least 1".into());
+        if self.off_minutes == Some(0) || self.again_minutes == Some(0) {
+            return Err("offMinutes and againMinutes must be at least 1".into());
         }
         for limit in &self.band_changes {
             if limit.per_hour.is_none() && limit.minutes_on_band.is_none() {
@@ -1258,7 +1326,8 @@ impl ContestDefinition {
                 .collect(),
             slot_minutes: self.slot_minutes,
             serial_per_band: !self.serial_per_band.is_empty()
-                && binds(&self.serial_per_band, class.transmitters),
+                && (binds(&self.serial_per_band, class.transmitters)
+                    || self.serial_per_band.iter().any(|t| t == "ALL")),
             multipliers: self
                 .multipliers
                 .iter()
@@ -1280,6 +1349,8 @@ impl ContestDefinition {
             multipliers: self.multipliers.clone(),
             dupe: self.dupe,
             rover: self.rover,
+            again_minutes: self.again_minutes,
+            same_station: self.same_station,
             place_points: self.place_points.clone(),
             band_points: self.band_points.clone(),
             parts: self.parts.clone(),
@@ -1546,6 +1617,66 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/ft8-activity-23cm.json"),
         include_str!("../contests/fobb.json"),
         include_str!("../contests/microwave-sprint.json"),
+        include_str!("../contests/iaru-r1-50.json"),
+        include_str!("../contests/iaru-r1-70.json"),
+        include_str!("../contests/iaru-r1-145.json"),
+        include_str!("../contests/iaru-r1-uhf.json"),
+        include_str!("../contests/iaru-r1-50-mgm.json"),
+        include_str!("../contests/iaru-r1-70-mgm.json"),
+        include_str!("../contests/marconi-memorial-vhf.json"),
+        include_str!("../contests/agcw-vhf-uhf.json"),
+        include_str!("../contests/rsgb-ukac-50.json"),
+        include_str!("../contests/rsgb-ukac-70.json"),
+        include_str!("../contests/rsgb-ukac-144.json"),
+        include_str!("../contests/rsgb-ukac-432.json"),
+        include_str!("../contests/rsgb-ukac-1296.json"),
+        include_str!("../contests/rsgb-ukac-shf.json"),
+        include_str!("../contests/rsgb-fmac-144.json"),
+        include_str!("../contests/rsgb-fmac-432.json"),
+        include_str!("../contests/rsgb-ftac-144.json"),
+        include_str!("../contests/rsgb-ftac-432.json"),
+        include_str!("../contests/rsgb-mgm.json"),
+        include_str!("../contests/rsgb-afs-432.json"),
+        include_str!("../contests/rsgb-afs-70.json"),
+        include_str!("../contests/rsgb-afs-50.json"),
+        include_str!("../contests/rsgb-afs-144.json"),
+        include_str!("../contests/rsgb-trophy-432.json"),
+        include_str!("../contests/rsgb-trophy-10g.json"),
+        include_str!("../contests/rsgb-trophy-50.json"),
+        include_str!("../contests/rsgb-trophy-70.json"),
+        include_str!("../contests/rsgb-trophy-144.json"),
+        include_str!("../contests/rsgb-trophy-1.2g.json"),
+        include_str!("../contests/rsgb-trophy-2.3g.json"),
+        include_str!("../contests/rsgb-cw-70.json"),
+        include_str!("../contests/rsgb-cw-50.json"),
+        include_str!("../contests/rsgb-cw-144.json"),
+        include_str!("../contests/rsgb-may-144.json"),
+        include_str!("../contests/rsgb-low-power-144.json"),
+        include_str!("../contests/rsgb-low-power-432.json"),
+        include_str!("../contests/rsgb-backpackers-1.json"),
+        include_str!("../contests/rsgb-backpackers-2.json"),
+        include_str!("../contests/rsgb-backpackers-3.json"),
+        include_str!("../contests/rsgb-backpackers-4.json"),
+        include_str!("../contests/rsgb-backpackers-5.json"),
+        include_str!("../contests/rsgb-christmas-50.json"),
+        include_str!("../contests/rsgb-christmas-70.json"),
+        include_str!("../contests/rsgb-christmas-144.json"),
+        include_str!("../contests/rsgb-christmas-432.json"),
+        include_str!("../contests/rsgb-march.json"),
+        include_str!("../contests/rsgb-may-uhf.json"),
+        include_str!("../contests/rsgb-october-uhf.json"),
+        include_str!("../contests/rsgb-vhf-nfd.json"),
+        include_str!("../contests/rsgb-vhf-fixed.json"),
+        include_str!("../contests/vrza-locator.json"),
+        include_str!("../contests/spring-sprint-144.json"),
+        include_str!("../contests/spring-sprint-222.json"),
+        include_str!("../contests/spring-sprint-432.json"),
+        include_str!("../contests/spring-sprint-50.json"),
+        include_str!("../contests/spring-sprint-microwave.json"),
+        include_str!("../contests/wia-vhf-uhf-fd.json"),
+        include_str!("../contests/ward-hf.json"),
+        include_str!("../contests/ward-vhf.json"),
+        include_str!("../contests/inc.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -1644,6 +1775,28 @@ pub struct BandScore {
     pub qsos: usize,
     pub points: u64,
     pub multipliers: usize,
+}
+
+/// One contact as a log for the sponsor has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Judged {
+    pub dupe: bool,
+    /// `None` when it does not count, or something for the points is missing.
+    pub points: Option<u32>,
+    pub new_square: bool,
+    pub new_country: bool,
+    pub new_exchange: bool,
+    pub sent: Told,
+    pub received: Told,
+}
+
+/// An exchange in its parts.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Told {
+    pub number: Option<u32>,
+    pub grid: Option<Grid>,
+    /// All but the report, the number and the locator.
+    pub rest: String,
 }
 
 #[derive(Clone, Debug)]
@@ -1902,6 +2055,97 @@ impl ContestSession {
         }
     }
 
+    /// The contacts of one band as an entry of their own, by the same rules.
+    pub fn on_band(&self, band: Band) -> Self {
+        let on = |q: &&Qso| q.band == Some(band);
+        Self {
+            rules: self.rules.clone(),
+            qsos: self.qsos.iter().filter(on).cloned().collect(),
+        }
+    }
+
+    /// What each contact is worth and what it was the first to bring, in the
+    /// order of the session.
+    pub fn judged(&self) -> Vec<Judged> {
+        let mut worked = Worked::default();
+        let (mut squares, mut countries) = (BTreeSet::new(), BTreeSet::new());
+        let mut exchanges = BTreeSet::new();
+        let judge = |qso: &Qso| {
+            let counts = self.rules.not_counted(qso).is_none();
+            let dupe = counts && !worked.add(self, qso);
+            let points = self.rules.points(qso).filter(|_| counts && !dupe);
+            let sent = self.told(self.rules.sent_in(qso), None);
+            let prefix = qso.adif_value(PREFIX_FIELD);
+            let received = self.told(qso.srx.as_deref().unwrap_or(""), prefix);
+            let first = |seen: &mut BTreeSet<String>, what: Option<String>| {
+                let what = what.filter(|w| !w.is_empty() && points.is_some());
+                what.is_some_and(|w| seen.insert(w))
+            };
+            let square = received.grid.as_ref().map(|g| g.square().to_string());
+            let country = qso.dxcc.map(|n| n.to_string());
+            Judged {
+                dupe,
+                points,
+                new_square: first(&mut squares, square),
+                new_country: first(&mut countries, country),
+                new_exchange: first(&mut exchanges, Some(received.rest.clone())),
+                sent,
+                received,
+            }
+        };
+        self.qsos.iter().map(judge).collect()
+    }
+
+    /// The points a new one of a kind of multiplier adds, when it adds
+    /// points.
+    pub fn bonus_for(&self, kinds: &[Multiplier]) -> u32 {
+        let mut rules = self.rules.multipliers.iter();
+        let rule = rules.find(|m| kinds.contains(&m.kind) && m.bonus.is_some());
+        rule.and_then(|m| m.bonus).unwrap_or(0)
+    }
+
+    /// What the kilometres of a band are multiplied by.
+    pub fn band_times(&self, band: Band) -> u32 {
+        let mut rules = self.rules.scoring.iter();
+        let on = |c: &Condition| c.bands.is_empty() || names_band(&c.bands, band);
+        let rule = rules.find(|r| on(&r.when) && r.distance.is_some());
+        let whole = rule.and_then(|r| r.distance.as_ref().filter(|d| d.over == 1));
+        whole.map_or(1, |d| d.times)
+    }
+
+    /// The number, the locator and the rest of an exchange.
+    fn told(&self, exchange: &str, prefix: Option<&str>) -> Told {
+        let mut told = Told::default();
+        let read = read_listed(&self.rules.parts, &self.rules.lists, exchange, prefix);
+        let words: Vec<(PartKind, String)> = read.unwrap_or_else(|_| {
+            // One that does not read whole still has its number and locator.
+            let kind = |word: &str| {
+                if grid_of(word).is_some() {
+                    PartKind::Grid
+                } else if word.bytes().all(|b| b.is_ascii_digit()) {
+                    PartKind::Serial
+                } else {
+                    PartKind::Word
+                }
+            };
+            let words = exchange.split_whitespace();
+            words.map(|w| (kind(w), w.to_ascii_uppercase())).collect()
+        });
+        for (kind, word) in words {
+            match kind {
+                PartKind::Serial if told.number.is_none() => told.number = word.parse().ok(),
+                PartKind::Grid if told.grid.is_none() => told.grid = grid_of(&word),
+                _ => {
+                    if !told.rest.is_empty() {
+                        told.rest.push(' ');
+                    }
+                    told.rest.push_str(&word);
+                }
+            }
+        }
+        told
+    }
+
     /// The bonus stations a contact is with, each as what it may count for
     /// only once, and its points.
     fn station_bonuses(&self, qso: &Qso) -> Vec<(String, u64)> {
@@ -1966,8 +2210,12 @@ impl ContestSession {
     pub fn dupe_of(&self, qso: &Qso) -> Option<&Qso> {
         let (key, place) = (self.dupe_key(qso), self.their_place(qso));
         let anywhere = place.is_empty() && !signs_portable(qso);
+        if self.rules.again_minutes.is_some() && !self.so_far().0.has(self, qso) {
+            return None;
+        }
         self.qsos.iter().find(|q| {
             self.dupe_key(q) == key
+                && self.rules.too_soon(minute_of(q), minute_of(qso))
                 && (anywhere || self.their_place(q) == place)
                 && self.rules.not_counted(q).is_none()
         })
@@ -2000,6 +2248,10 @@ impl ContestSession {
         let slot = match self.rules.dupe {
             DupeScope::BandMode => format!("{band}|{mode}"),
             DupeScope::Band => band.to_string(),
+            DupeScope::BandDigital => {
+                let digital = matches!(self.rules.group(qso), "DG" | "RY");
+                format!("{band}|{digital}")
+            }
             DupeScope::Contest => String::new(),
         };
         let place = if self.rules.rover {
@@ -2008,7 +2260,8 @@ impl ContestSession {
             String::new()
         };
         let time = self.time_slot(qso);
-        format!("{}|{slot}|{place}|{time}", qso.call.as_str())
+        let call = self.rules.same_station.of(qso.call.as_str());
+        format!("{call}|{slot}|{place}|{time}")
     }
 
     /// The place the other station counts from, when it may move. One
@@ -2099,9 +2352,10 @@ fn signs_portable(qso: &Qso) -> bool {
     qso.call.as_str().contains('/')
 }
 
-/// The stations worked, each with the places it was worked in.
+/// The stations worked, each with the places it was worked in and the minute
+/// it last counted there.
 #[derive(Default)]
-struct Worked(BTreeMap<String, BTreeSet<String>>);
+struct Worked(BTreeMap<String, BTreeMap<String, i64>>);
 
 impl Worked {
     /// Whether a contact repeats one of these. A fixed station whose place is
@@ -2111,7 +2365,9 @@ impl Worked {
             return false;
         };
         let place = session.their_place(qso);
-        places.contains(&place) || (place.is_empty() && !signs_portable(qso))
+        let soon = |last: &i64| session.rules.too_soon(*last, minute_of(qso));
+        let anywhere = place.is_empty() && !signs_portable(qso);
+        places.get(&place).is_some_and(soon) || (anywhere && places.values().any(soon))
     }
 
     /// Adds a contact, unless it is a repeat.
@@ -2119,7 +2375,7 @@ impl Worked {
         let new = !self.has(session, qso);
         if new {
             let places = self.0.entry(session.dupe_key(qso)).or_default();
-            places.insert(session.their_place(qso));
+            places.insert(session.their_place(qso), minute_of(qso));
         }
         new
     }
@@ -2324,6 +2580,9 @@ fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
             .or_else(received)
             .map(str::to_ascii_uppercase),
         Multiplier::Field => their_grid(qso).map(|g| g.square()[..2].to_string()),
+        Multiplier::Subsquare => their_grid(qso)
+            .map(|g| g.as_str().to_string())
+            .filter(|g| g.len() == 6),
         Multiplier::Call => Some(qso.call.as_str().to_string()),
         Multiplier::LastCharacter => {
             // The longest part is the call itself, not `OK1/` or `/P`.

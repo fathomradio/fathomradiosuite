@@ -508,6 +508,21 @@ pub struct DistancePoints {
     /// four-character squares.
     #[serde(default)]
     pub six: bool,
+    /// Beyond some distance the points come more slowly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beyond: Option<Beyond>,
+    /// Round at the end, after `times` and `over`, and not each step.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub round_last: bool,
+}
+
+/// The distance past which a point takes more kilometres.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Beyond {
+    pub km: u32,
+    /// Kilometres for one point from there on.
+    pub per_km: u32,
 }
 
 fn one() -> u32 {
@@ -533,12 +548,25 @@ impl DistancePoints {
         let km = self.radius.map_or(km, |metres| {
             km * f64::from(metres) / 1000.0 / crate::grid::EARTH_KM
         });
-        let steps = km / f64::from(self.per_km.max(1));
-        let steps = match self.round {
+        let steps = match &self.beyond {
+            Some(far) if km > f64::from(far.km) => {
+                let more = (km - f64::from(far.km)) / f64::from(far.per_km.max(1));
+                f64::from(far.km) / f64::from(self.per_km.max(1)) + more
+            }
+            _ => km / f64::from(self.per_km.max(1)),
+        };
+        let round = |steps: f64| match self.round {
             Rounding::Up => steps.ceil(),
             Rounding::Down => steps.floor(),
             Rounding::Nearest => steps.round(),
         };
+        if self.round_last {
+            let steps = steps.max(f64::from(self.least));
+            let steps = steps.min(self.most.map_or(f64::INFINITY, f64::from));
+            let all = (f64::from(self.base) + steps) * f64::from(self.times);
+            return round(all / f64::from(self.over.max(1))) as u32;
+        }
+        let steps = round(steps);
         // At most 20016 km, so it fits.
         let steps = (steps as u32).max(self.least);
         let steps = steps.min(self.most.unwrap_or(u32::MAX));

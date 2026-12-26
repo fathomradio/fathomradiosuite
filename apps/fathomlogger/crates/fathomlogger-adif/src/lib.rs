@@ -1,4 +1,4 @@
-//! ADIF 3.1.x import and export, and Cabrillo 3.0 contest logs.
+//! ADIF 3.1.x import and export, and Cabrillo 3.0 and EDI contest logs.
 //!
 //! Field length is a byte count, which is what ADIF specifies for both ASCII
 //! and `I` (IntlString) fields. Text between fields is ignored. Export writes
@@ -8,12 +8,14 @@
 
 mod cabrillo;
 mod cabrillo_read;
+mod edi;
 
 use fathomlogger_core::{AdifField, DomainError, Qso, UserDef};
 use thiserror::Error;
 
 pub use cabrillo::{category_mode, write_cabrillo, CabrilloLog, LineShape};
 pub use cabrillo_read::{read_cabrillo, CabrilloImport};
+pub use edi::{band_name, write_edi, EdiLog, EDI_FIELDS};
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum AdifError {

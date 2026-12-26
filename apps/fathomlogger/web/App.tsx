@@ -67,6 +67,7 @@ import {
   type ServiceTarget,
   type CountedView,
   type CabrilloHeader,
+  type EdiHeader,
   type AutoSend,
   type CallAids,
   type FoundStation,
@@ -3888,6 +3889,81 @@ const CABRILLO_TEXTS: readonly (readonly [string, string])[] = [
   ["ADDRESS-COUNTRY", "Country"],
 ]
 
+const EDI_KEY = "fathomlogger.edi"
+/** The fields of an EDI file most sponsors ask for, and then the others. */
+const EDI_ASKED: readonly (readonly [string, string])[] = [
+  ["PSect", "Section, by the sponsor's own code"],
+  ["SPowe", "Transmit power in watts, a number"],
+  ["SAnte", "Antenna"],
+  ["RHBBS", "Email"],
+]
+const EDI_MORE: readonly (readonly [string, string])[] = [
+  ["RName", "Name of the responsible operator"],
+  ["RCall", "Call of the responsible operator"],
+  ["PClub", "Club, its call or name"],
+  ["SAntH", "Antenna height above ground; above sea, in metres"],
+  ["STXEq", "Transmitter"],
+  ["SRXEq", "Receiver"],
+  ["PAdr1", "Address of the station"],
+  ["PAdr2", "Address of the station, second line"],
+  ["RAdr1", "Address of the operator"],
+  ["RAdr2", "Address of the operator, second line"],
+  ["RPoCo", "Postal code"],
+  ["RCity", "City"],
+  ["RCoun", "Country"],
+  ["RPhon", "Telephone"],
+]
+
+function readEdi(): EdiHeader {
+  try {
+    const kept = JSON.parse(localStorage.getItem(EDI_KEY) ?? "{}") as Partial<EdiHeader>
+    return { fields: kept.fields ?? {}, remarks: kept.remarks ?? "" }
+  } catch {
+    return { fields: {}, remarks: "" }
+  }
+}
+
+/** The EDI export, for the VHF contests whose sponsors take that file. */
+function EdiExport({ backend, contest, onSaid }: { backend: Backend; contest: ContestSetup; onSaid: (said: { ok: boolean; text: string }) => void }) {
+  const [header, setHeader] = useState<EdiHeader>(readEdi)
+  const field = ([tag, text]: readonly [string, string]) => (
+    <label key={tag} className="flex flex-col gap-1 text-xs text-muted">
+      {text}
+      <input name={`edi-${tag}`} className={cn(FIELD, "font-sans")} value={header.fields[tag] ?? ""} onChange={(e) => setHeader({ ...header, fields: { ...header.fields, [tag]: e.target.value } })} />
+    </label>
+  )
+  const write = async () => {
+    localStorage.setItem(EDI_KEY, JSON.stringify(header))
+    try {
+      const text = await backend.exportEdi(contest, header)
+      if (text) onSaid({ ok: true, text })
+    } catch (error) {
+      onSaid({ ok: false, text: error instanceof Error ? error.message : String(error) })
+    }
+  }
+  return (
+    <section aria-label="EDI export" className="flex flex-col gap-2 border-t border-line pt-3">
+      <h3 className="text-sm font-medium">EDI</h3>
+      <p className="text-xs text-muted">This sponsor takes EDI files, one for each band. The score is that of the band.</p>
+      <div className="grid grid-cols-2 gap-2">{EDI_ASKED.map(field)}</div>
+      <details>
+        <summary className="cursor-pointer text-xs text-muted">Name, club, equipment and address</summary>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          {EDI_MORE.map(field)}
+          <label className="col-span-2 flex flex-col gap-1 text-xs text-muted">
+            Remarks
+            <textarea name="edi-remarks" className={cn(FIELD, "h-16 font-sans")} value={header.remarks} onChange={(e) => setHeader({ ...header, remarks: e.target.value })} />
+          </label>
+        </div>
+      </details>
+      <div className="flex items-center gap-2">
+        <Button size="sm" variant="outline" onClick={write}>Export EDI…</Button>
+        <span className="text-xs text-muted">The call and grid come from the station profile.</span>
+      </div>
+    </section>
+  )
+}
+
 /** What the entrant claims: power, objectives and bonus points. */
 function ClaimFields({ definition, claims, onClaims }: { definition: ContestDefinition; claims: Claims; onClaims: (next: Claims) => void }) {
   if (!definition.power.length && !definition.objectives.length && !definition.bonuses.length) return null
@@ -4238,6 +4314,7 @@ function ContestPanel({
           </table>
         </section>
       )}
+      {contest?.definition?.edi && <EdiExport backend={backend} contest={contest} onSaid={setSaid} />}
       {contest && (
         <section aria-label="Cabrillo export" className="flex flex-col gap-2 border-t border-line pt-3">
           <h3 className="text-sm font-medium">Cabrillo</h3>

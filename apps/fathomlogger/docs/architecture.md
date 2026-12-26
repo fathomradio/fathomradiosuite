@@ -51,7 +51,7 @@ The engine has no UI dependency. SQLite access stays in `fathomlogger-db`. The s
 | Crate | Owns |
 | --- | --- |
 | `fathomlogger-core` | `Qso`, `StationProfile`, `AdifField`, band, mode, grid, call, POTA and SOTA classification, contest session, `LogbookStore`, `MemoryLogbook`, `spawn_logbook`, `WorkedSet` |
-| `fathomlogger-adif` | ADIF parse and write, `Qso::from_fields` via the core, Cabrillo 3.0 |
+| `fathomlogger-adif` | ADIF parse and write, `Qso::from_fields` via the core, Cabrillo 3.0, EDI |
 | `fathomlogger-db` | WAL connection, migrations, FTS5, parks, summits, `sync_jobs` |
 | `fathomlogger-awards` | DXCC, WAS, VUCC, WAZ, IOTA, POTA hunter and activator |
 | `fathomlogger-spots` | Spot de-duplication, needed-entity marks, `QsyRequest` |
@@ -131,6 +131,8 @@ The database stores `adif_fields` as `adif_json` on the row. Export reads it bac
 Cabrillo 3.0 is a contest projection, not a lossless log. `write_cabrillo` returns an error for an empty log or a contact missing a recognized mode, frequency or band, or a part of the exchange the contest's definition asks for. Otherwise it emits the header and one `QSO:` line per contact, in time order. A contact on a band or in a mode the contest does not have becomes an `X-QSO:` line. Mode becomes `CW`, `PH`, `FM`, `RY`, or `DG`, and only `CW`, `PH` or `DG` where the contest has three mode groups. Frequency is kilohertz on HF and the band (`50`, `144`, `432`) above it. The exchange columns are the reports, where the contest has them, then the exchange sent and received.
 
 ADIF keeps an exchange that is a number alone in `STX` and `SRX`, and any other in `STX_STRING` and `SRX_STRING`. The logbook holds each side as one text. A file with both fields reads as the words, with the number in front where the words leave it out. Logs from before this split kept words in `STX` and `SRX`, and still read.
+
+EDI (`REG1TEST;1`) is the log file of VHF contests in IARU Region 1, as section 15.3 of its VHF Handbook 11.01 describes it. `write_edi` writes one band: the header, the claimed score of that band alone, and one record for each contact in time order. A repeat has a `D` and no points, and a contact that does not count has no points. The points include the factor of a millimetre band. The file has only the characters from space to `~`, and `write_edi` returns an error that names any other. With several bands the desk writes a file for each beside the name the operator picked, and replaces another file there only when it is an EDI file.
 
 ## SQLite
 

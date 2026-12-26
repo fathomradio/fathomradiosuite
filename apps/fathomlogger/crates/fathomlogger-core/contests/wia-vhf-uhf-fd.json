@@ -1,0 +1,158 @@
+{
+  "id": "WIA-VHF-UHF-FD",
+  "name": "WIA VHF-UHF Field Day",
+  "rules": "WIA rules, Spring 2026, with the date of Summer 2027",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "bands": ["6M"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "times": 17,
+        "over": 10,
+        "roundLast": true,
+        "six": true,
+        "beyond": {
+          "km": 700,
+          "perKm": 100
+        }
+      }
+    },
+    {
+      "when": {
+        "bands": ["2M"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "times": 10,
+        "over": 10,
+        "roundLast": true,
+        "six": true,
+        "beyond": {
+          "km": 700,
+          "perKm": 100
+        }
+      }
+    },
+    {
+      "when": {
+        "bands": ["70CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "times": 27,
+        "over": 10,
+        "roundLast": true,
+        "six": true,
+        "beyond": {
+          "km": 700,
+          "perKm": 100
+        }
+      }
+    },
+    {
+      "when": {
+        "bands": ["23CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "times": 37,
+        "over": 10,
+        "roundLast": true,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["13CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "times": 44,
+        "over": 10,
+        "roundLast": true,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["9CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "times": 54,
+        "over": 10,
+        "roundLast": true,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["6CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "times": 64,
+        "over": 10,
+        "roundLast": true,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["3CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "times": 74,
+        "over": 10,
+        "roundLast": true,
+        "six": true
+      }
+    },
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "times": 10,
+        "roundLast": true,
+        "six": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "againMinutes": 120,
+  "rover": true,
+  "theirPlace": ["grid"],
+  "everyPlace": true,
+  "serialPerBand": ["TWO", "LIMITED", "UNLIMITED"],
+  "bands": [
+    "6M", "2M", "70CM", "33CM", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM",
+    "2.5MM", "2MM", "1MM"
+  ],
+  "dates": [
+    {
+      "date": "2027-01-09",
+      "start": "0100",
+      "hours": 24
+    }
+  ]
+}

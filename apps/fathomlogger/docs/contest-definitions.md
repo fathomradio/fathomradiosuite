@@ -143,6 +143,16 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | QRP Club of New England | QRP Afield | page with dates to 2024 |
 | Escola Naval, Brazil | Riachuelo Naval Battle Contest (CBNR) | 2026 |
 | DARC | IARU Region 1 Field Day, CW and SSB | 8 December 2026 |
+| IARU Region 1 | 50, 70 and 145 MHz, UHF and Microwave, 50 and 70 MHz MGM Contests | 2023 |
+| ARI, Bologna | Marconi Memorial Contest, 144 MHz CW | 2026 |
+| AGCW | VHF/UHF Contest | read in December 2026 |
+| RSGB | UK, FM, and FT4 and FT8 Activity Contests | 2027 |
+| RSGB | the VHF, UHF and SHF contests: trophies, CW, AFS, Low Power, Backpackers, March, May, October, Christmas, MGM, National Field Day and Fixed Station | 2027 |
+| VRZA | Nederlandse Locatorcontest | 2025 |
+| Central States VHF Society | Spring Sprints on 50, 144, 222 and 432 MHz, and 902 MHz and up | 2027 |
+| WIA | VHF-UHF Field Day | Spring 2026, with the date of Summer 2027 |
+| MRASZ | World Amateur Radio Day Contests, HF and VHF | read in December 2026 |
+| Hellenic Naval Amateur Radio Club | International Naval Contest | 2026 |
 
 They are in [`crates/fathomlogger-core/contests/`](../crates/fathomlogger-core/contests/). Some sponsors announce each date without a rule for the next year. Once the last date in the file has passed, the dialog leaves the dates blank and you type them.
 
@@ -156,11 +166,13 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `pointsPerQso` | Points for a contact in a mode group that `points` leaves out. | `1` |
 | `points` | Points by Cabrillo mode group: `CW`, `PH`, `FM`, `RY` or `DG`. | none |
 | `multipliers` | A list of `{ "kind": …, "per": … }`, described below. | none |
-| `dupe` | `band-mode`, `band` or `contest`: where working a call again is a dupe. | `band-mode` |
+| `dupe` | `band-mode`, `band` or `contest`: where working a call again is a dupe. With `band-digital` a station counts twice on a band, once in the digital modes and once in the others. | `band-mode` |
+| `sameStation` | Which calls are one station: `call` to the letter, `plain` without a prefix or suffix such as `/P`, or `british`, where the letter for the country does not matter either, as in `G3ABC` and `GW3ABC`. | `call` |
+| `againMinutes` | A station may be worked again when this many minutes have passed since it last counted. | none |
 | `rover` | When `true`, a rover may work a station again from each new location: its own county (`MY_CNTY`) or else its own grid square (`MY_GRIDSQUARE`). With `everyPlace`, the place of `theirPlace` it sends comes first. | `false` |
 | `offMinutes` | The shortest off period, in minutes, for the on-time readout. | none |
 | `bandChanges` | A list of band-change limits, described below. | none |
-| `serialPerBand` | The Cabrillo `CATEGORY-TRANSMITTER` values, such as `TWO`, whose serial numbers count up on each band by itself. | one sequence for the log |
+| `serialPerBand` | The Cabrillo `CATEGORY-TRANSMITTER` values, such as `TWO`, whose serial numbers count up on each band by itself. `ALL` is every entry. | one sequence for the log |
 | `slotMinutes` | A station may be worked again in each stretch of this many minutes of the UTC day: 60 for once each hour, 1440 for once each day. A multiplier `per` `slot` counts again in each. | none |
 | `rules` | Which running of the sponsor's rules the file follows, shown in the dialog. | none |
 | `parts` | The parts of the exchange, described below. A typed one is then checked. | none |
@@ -177,6 +189,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `bonusStations` | Stations that bring points of their own, added after everything is multiplied: `{ "calls": ["K1ABC"], "points": 100, "per": "band-mode" }`. `per` is as for a multiplier, and `bands` limits them to some bands. In place of `calls`, `received` names lists: each station whose exchange has a word of one of them brings the points. | none |
 | `mostMultipliers` | The most multipliers that count in all. | no limit |
 | `leastMultipliers` | What an entry with fewer multipliers counts as having. | `0` |
+| `edi` | The sponsor takes the log as EDI files. The Contest dialog then writes one for each band. | `false` |
 | `cabrillo` | The `CONTEST` name for the Cabrillo file, when it is not the `id`. | the `id` |
 | `bands` | The bands that count, such as `["160M", "80M"]`. | every band |
 | `modes` | The mode groups that count: `CW`, `PH`, `FM`, `RY` or `DG`. | every mode |
@@ -204,6 +217,7 @@ A multiplier `kind` is one of:
 - `prefix`: the prefix of the call by the CQ WPX rules, such as `K1` for `K1ABC` and `K4` for `K1ABC/4`;
 - `list`: a word of the received exchange on one of the lists in `list`, such as `["states", "provinces"]`;
 - `field`: the first two characters of the grid square;
+- `subsquare`: the grid square with all six characters;
 - `own-grid`: each square the entrant makes a contact from;
 - `itu`: the ITU zone in the received exchange, or else in the record;
 - `call`: each station;
@@ -252,7 +266,7 @@ A condition holds when everything it names holds:
 | `not` | the condition inside it does not hold |
 | `any` | at least one condition of this list holds |
 
-A rule in `scoring` is `{ "when": …, "points": … }`. The first whose condition holds gives the points, and one without `when` holds for the rest. In place of `points`, `distance` counts the kilometres between the middles of the two grid squares: `{ "perKm": 500, "base": 1 }` is one point and another for each full 500 km. `round` is `down` (the default), `up` or `nearest`, With `"degrees": true` beside `points`, each degree the two stations are apart in latitude and in longitude is one point more, by the coordinates they send. `least` is the least the distance gives and `most` the most, `times` multiplies it all, `over` then divides it and drops the fraction, and `"six": true` measures between six-character locators. `radius` is the Earth's in metres, when the sponsor names one. `perNumber` is a third way: the number received, times this, such as the years the other operator has been on the air. Your own square comes from the exchange you send, or else from your station profile.
+A rule in `scoring` is `{ "when": …, "points": … }`. The first whose condition holds gives the points, and one without `when` holds for the rest. In place of `points`, `distance` counts the kilometres between the middles of the two grid squares: `{ "perKm": 500, "base": 1 }` is one point and another for each full 500 km. `round` is `down` (the default), `up` or `nearest`, With `"degrees": true` beside `points`, each degree the two stations are apart in latitude and in longitude is one point more, by the coordinates they send. `least` is the least the distance gives and `most` the most, `times` multiplies it all, `over` then divides it and drops the fraction, and `"six": true` measures between six-character locators. `radius` is the Earth's in metres, when the sponsor names one. `beyond` makes far contacts worth less, such as `{ "km": 700, "perKm": 100 }`: past 700 km a point takes 100 km. With `"roundLast": true` the points are rounded once at the end and not before they are multiplied. `perNumber` is a third way: the number received, times this, such as the years the other operator has been on the air. Your own square comes from the exchange you send, or else from your station profile.
 
 A condition that depends on something not known yet, such as a country without a country file, leaves the contact with no points yet.
 
@@ -360,6 +374,19 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - AGCW-NTC Friendship QSO Party: log the club and the number as one word, such as `AGCW1234/NTC200`.
 - QRP Afield: choose your power and location in the dialog.
 - CBNR: a station that sends `YL`, `QRP` or `MIL` does not tell its state, so it brings no multiplier here. The islands count by their call, such as `PY0F`; the Rocas Atoll counts with Fernando de Noronha.
+- VHF contests that take EDI files: the Contest dialog has a part for them, which writes one file for each band. The section is the sponsor's own code, such as `SO-LP` or `AR`. The power is a number alone. In one of these files the score is that of the band.
+- IARU Region 1 VHF contests: set the exchange to send to `#` and your six-character locator. A kilometre is cut to a whole number, and one is added. The millimetre bands carry their factor. The six hours of the `6H` section are chosen by the robot. The MGM contests also take the ADIF file of some digital programs. The rules file has no 50 MHz part of the Marconi Memorial.
+- Marconi Memorial, 144 MHz: the section is a code of the ARI rules, such as `01` for a single operator, `LP`, `02`, `MS`, `59` for six hours or `QRP`.
+- AGCW VHF/UHF: send your class between the number and the locator, such as `# A JO31AA`. The rules do not say how a kilometre is rounded, so it is done as in the IARU contests. The sponsor wants each file named like `VHFUHF202701-N0CALL_VHF_A.edi`.
+- RSGB VHF contests: log the number, the locator and, where it belongs, the two letters of the postcode, such as `7 IO91WM EN`. Log `0` for a station that sends no number. The score of a contest on several bands is the plain sum, while the sponsor weighs each band by its best entry.
+  - The Scottish postcode areas and TD bring their bonus three times, and BT six times, as the list of postcodes says.
+  - National Field Day stations are worth a bonus in the Fixed Station Contest, which only the sponsor can add. For the six-hour sections set the time in the dialog.
+  - 1.2 GHz Trophy, 2.3 GHz Trophy and the October contest are at the same time. Enter each with its own log.
+- VRZA: numbers may run on over the bands. The score of the year is the sponsor's.
+- Spring Sprints: scores go in on the 3830 page, so there is no file to send. A rover chooses a rover category in the Cabrillo section. For the microwave sprint set your own local hours, 0800 to 1400.
+- WIA VHF-UHF Field Day: the rules do not give the Cabrillo name of the contest. In VK6 it runs from 0400 UTC. The best eight hours of an eight-hour entry are chosen by the log checker. A multi-operator entry chooses two or more transmitters in the Cabrillo section to have its numbers count up on each band.
+- World Amateur Radio Day: send your age on 1 January. The rules do not say how the kilometres of the VHF part are rounded, so they go to the nearest, and they do not give the Cabrillo name of the HF part.
+- International Naval Contest: log the club code and the number as one word, such as `MI300`. The rules do not give the Cabrillo name.
 - IARU Region 1 Field Day: sign `/P` in the station profile for a portable entry. Log `000` for a station that sends no number. The Cabrillo name of the SSB part follows that of the CW part, which is in the sponsor's example. The 18 hours are for single-operator stations.
 - K1USN: the District of Columbia is not in the rules' list of multipliers, so it brings points alone. For the Slow Speed Open choose your speed in the dialog. The bonus for K1USN is added after the speed factor, which the rules leave open.
 - BARTG HF RTTY: set the exchange to send to `# @`. `@` becomes the UTC time. Choose one transmitter in the Cabrillo section for a class with a single radio, whose five minutes on a band are then watched.

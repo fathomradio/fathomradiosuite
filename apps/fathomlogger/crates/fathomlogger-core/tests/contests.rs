@@ -2708,3 +2708,206 @@ fn the_microwave_sprint_adds_up_kilometres() {
         (72, 0, 72)
     );
 }
+
+#[test]
+fn a_region_1_vhf_contest_counts_kilometres_once_a_call() {
+    // 432.5 km at 111.2 km a degree, cut to 432, and one more.
+    let entry = Entry::new("IARU Region 1 145 MHz Contest", "England", "1 IO91WM");
+    assert_eq!(
+        entry.scores(&[
+            (("DL5ABC", "Germany", "2M", "SSB", "7 JO31AA"), Ok(433)),
+            (("DL5ABC/P", "Germany", "2M", "CW", "8 JO31AA"), Err("dupe")),
+            (("F5ABC", "France", "2M", "FM", "001 IO91WM"), Ok(1)),
+            (("F5ABD", "France", "2M", "FT8", "2 JN18"), Err("FT8")),
+            (("F5ABD", "France", "70CM", "CW", "2 JN18AA"), Err("70cm")),
+        ]),
+        (434, 0, 434)
+    );
+    let up = "IARU Region 1 UHF and Microwave Contest";
+    let entry = Entry::new(up, "England", "1 IO91WM");
+    assert_eq!(
+        entry.scores(&[
+            (("F5ABC", "France", "3CM", "SSB", "1 IO91WM"), Ok(1)),
+            (("F5ABC", "France", "6MM", "SSB", "1 IO91WM"), Ok(2)),
+            (("F5ABC", "France", "2MM", "SSB", "1 IO91WM"), Ok(8)),
+        ]),
+        (11, 0, 11)
+    );
+    let entry = Entry::new("IARU Region 1 50 MHz MGM Contest", "England", "IO91");
+    assert_eq!(
+        entry.scores(&[
+            (("G3ABC", "England", "6M", "FT8", "IO91"), Ok(50)),
+            (("F5ABC", "France", "6M", "FT8", "JN18"), Ok(440)),
+            (("F5ABD", "France", "6M", "FT8", "JN18"), Ok(440)),
+        ]),
+        (930, 2, 1860)
+    );
+}
+
+#[test]
+fn an_agcw_vhf_evening_has_an_hour_for_70_cm() {
+    let entry = Entry::new("AGCW VHF/UHF Contest", "Germany", "1 A JO31AA").at("1650");
+    let mut session = entry.session();
+    let two = session.log(entry.qso(("DL5ABC", "Germany", "2M", "CW", "001 B JO31AA")));
+    assert_eq!((two.points, two.not_counted), (1, None));
+    let seventy = ("DL5ABC", "Germany", "70CM", "CW", "001 B JO31AA");
+    assert!(session.log(entry.qso(seventy)).not_counted.is_some());
+    let mut later = entry.qso(seventy);
+    later.time_on = UtcTime::parse_adif("1710").unwrap();
+    assert_eq!(session.log(later).points, 1);
+}
+
+#[test]
+fn an_rsgb_activity_contest_adds_a_bonus_for_each_square() {
+    let entry = Entry::new("RSGB UK Activity Contest, 144 MHz", "England", "001 IO91WM");
+    let both = "must be in the UK";
+    assert_eq!(
+        entry.scores(&[
+            (("G3ABC", "England", "2M", "SSB", "001 IO91WM"), Ok(1)),
+            (
+                ("GW3ABC/P", "Scotland", "2M", "SSB", "9 IO85AA"),
+                Err("dupe")
+            ),
+            (("GM4ABC", "Scotland", "2M", "SSB", "002 IO91WN"), Ok(5)),
+            (("F5ABC", "France", "2M", "JT6M", "003 IO91WM"), Ok(1)),
+        ]),
+        (7, 0, 507)
+    );
+    let french = Entry::new("RSGB UK Activity Contest, 144 MHz", "France", "1 JN18AA");
+    let abroad = ("F5ABC", "France", "2M", "SSB", "001 JN18AA");
+    assert_eq!(french.scores(&[(abroad, Err(both))]).2, 0);
+}
+
+#[test]
+fn rsgb_postcodes_count_as_often_as_their_colour_says() {
+    let entry = Entry::new("RSGB 70 MHz Trophy", "England", "001 IO91WM EN");
+    let at = "4M";
+    // One country, one square, the postcode and then two more of Aberdeen.
+    assert_eq!(
+        entry
+            .scores(&[
+                (("GM3ABC", "Scotland", at, "SSB", "1 IO91WM AB"), Ok(1)),
+                (("GM3ABD", "Scotland", at, "SSB", "1 IO91WM AB"), Ok(1)),
+                (("GM3ABE", "Scotland", at, "SSB", "1 IO91WM AB"), Ok(1)),
+                (("GM3ABF", "Scotland", at, "SSB", "1 IO91WM AB"), Ok(1)),
+            ])
+            .2,
+        4 + 200 + 200 + 3 * 200
+    );
+    assert_eq!(
+        entry
+            .scores(&[
+                (("G3ABC", "England", at, "SSB", "1 IO91WM EN"), Ok(1)),
+                (("G3ABD", "England", at, "SSB", "1 IO91WM EN"), Ok(1)),
+                (("F5ABC", "France", at, "SSB", "1 IO91WM"), Ok(1)),
+            ])
+            .2,
+        3 + 2 * 200 + 200 + 200
+    );
+    let trophy = Entry::new("RSGB 50 MHz Trophy", "England", "001 IO91WM");
+    assert_eq!(
+        trophy.scores(&[
+            (("G3ABC", "England", "6M", "SSB", "1 IO91WM"), Ok(1)),
+            (("F5ABC", "France", "6M", "SSB", "1 IO91WM"), Ok(1)),
+        ]),
+        (2, 3, 6)
+    );
+}
+
+#[test]
+fn field_day_has_hours_of_its_own_for_six_and_four_metres() {
+    let entry = Entry::new("RSGB VHF National Field Day", "England", "001 IO91WM").at("1944");
+    let mut session = entry.session();
+    for (band, counts) in [("6M", true), ("4M", false), ("2M", true), ("23CM", true)] {
+        let seen = session.log(entry.qso(("G3ABC", "England", band, "SSB", "1 IO91WM")));
+        assert_eq!(seen.not_counted.is_none(), counts, "{band}");
+    }
+}
+
+#[test]
+fn dutch_locators_multiply() {
+    let name = "VRZA Nederlandse Locatorcontest";
+    let entry = Entry::new(name, "Netherlands", "001 JO22MM");
+    assert_eq!(
+        entry.scores(&[
+            (("PA3ABC", "Netherlands", "2M", "FM", "1 JO22MM"), Ok(1)),
+            (("PA3ABD", "Netherlands", "2M", "FM", "1 JO22MN"), Ok(1)),
+            (("PA3ABC", "Netherlands", "70CM", "FM", "2 JO22MM"), Ok(1)),
+            (("DL5ABC", "Germany", "2M", "FM", "2 JO31AA"), Ok(1)),
+        ]),
+        (4, 3, 12)
+    );
+}
+
+#[test]
+fn a_spring_sprint_counts_a_station_once_more_on_digital() {
+    let entry = Entry::new("Spring Sprint, 144 MHz", "US", "FN31");
+    assert_eq!(
+        entry.scores(&[
+            (("K1ABC", "US", "2M", "SSB", "FN42"), Ok(1)),
+            (("K1ABC", "US", "2M", "FM", "FN42"), Err("dupe")),
+            (("K1ABC", "US", "2M", "FT8", "FN42"), Ok(1)),
+            (("K1ABC/R", "US", "2M", "SSB", "FN42"), Ok(1)),
+            (("K1ABC/R", "US", "2M", "SSB", "FN43"), Ok(1)),
+        ]),
+        (4, 2, 8)
+    );
+}
+
+#[test]
+fn a_wia_field_day_works_a_station_again_after_two_hours() {
+    // VK2ABC is 1 h 59 min later a repeat, and 2 h later new.
+    let entry = Entry::new("WIA VHF-UHF Field Day", "Australia", "1 QF56OA");
+    let mut session = entry.session();
+    let mut log = |time: &str, received: &'static str| {
+        let mut qso = entry.qso(("VK2ABC", "Australia", "70CM", "SSB", received));
+        qso.time_on = UtcTime::parse_adif(time).unwrap();
+        let seen = session.log(qso);
+        (seen.dupe, seen.points)
+    };
+    let (dupe, points) = log("0100", "1 QF55AA");
+    assert!(!dupe && points > 300);
+    assert_eq!(log("0259", "2 QF55AA"), (true, 0));
+    // Another square counts at once, and going back waits for the old one.
+    assert!(!log("0230", "3 QF44AA").0);
+    assert!(!log("0300", "4 QF55AA").0);
+    // The same small square brings nothing.
+    assert_eq!(log("0301", "5 QF56OA"), (false, 0));
+}
+
+#[test]
+fn ages_bring_points_and_multiply_on_world_amateur_radio_day() {
+    let name = "World Amateur Radio Day Contest, HF";
+    let entry = Entry::new(name, "Hungary", "40").at("1605");
+    assert_eq!(
+        entry.scores(&[
+            (("HA5ABC", "Hungary", "80M", "SSB", "27"), Ok(1)),
+            (("HA5ABD", "Hungary", "80M", "SSB", "9"), Ok(5)),
+            (("HA5ABE", "Hungary", "80M", "SSB", "09"), Ok(5)),
+            (("HA5ABC", "Hungary", "80M", "CW", "27"), Ok(1)),
+            (("HA5ABC", "Hungary", "80M", "CW", "27"), Err("dupe")),
+        ]),
+        (12, 3, 36)
+    );
+    let name = "World Amateur Radio Day Contest, VHF";
+    let entry = Entry::new(name, "Hungary", "40 JN97DE").at("1735");
+    let near = ("HA5ABC", "Hungary", "2M", "SSB", "85 JN97DE");
+    assert_eq!(entry.scores(&[(near, Ok(500))]), (500, 1, 500));
+}
+
+#[test]
+fn naval_stations_multiply_once() {
+    let entry = Entry::new("International Naval Contest", "Germany", "001");
+    assert_eq!(
+        entry.scores(&[
+            (("I1ABC", "France", "40M", "CW", "MI300"), Ok(10)),
+            (("I1ABC", "France", "40M", "SSB", "MI300"), Ok(10)),
+            (("I1ABC", "France", "20M", "CW", "MI300"), Ok(10)),
+            (("PA3ABC", "Netherlands", "20M", "CW", "PN"), Ok(10)),
+            (("F5ABC", "France", "20M", "CW", "042"), Ok(1)),
+        ]),
+        (41, 2, 82)
+    );
+    let none = [(("F5ABC", "France", "20M", "CW", "042"), Ok(1))];
+    assert_eq!(entry.scores(&none).2, 1);
+}

@@ -1,0 +1,62 @@
+{
+  "id": "VRZA-LOCATOR",
+  "name": "VRZA Nederlandse Locatorcontest",
+  "rules": "VRZA rules for 2025",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "subsquare",
+      "per": "band",
+      "when": {
+        "theirs": ["PA", "PJ4", "PJ5"]
+      },
+      "name": "Dutch locator"
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "plain",
+  "edi": true,
+  "bands": [
+    "6M", "4M", "2M", "70CM", "33CM", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM",
+    "4MM", "2.5MM", "2MM", "1MM"
+  ],
+  "modes": ["CW", "PH", "FM"],
+  "dates": [
+    {
+      "weekday": "tuesday",
+      "week": 2,
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "start": "1900",
+      "hours": 3
+    },
+    {
+      "weekday": "tuesday",
+      "week": 2,
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "start": "1800",
+      "hours": 3
+    }
+  ]
+}

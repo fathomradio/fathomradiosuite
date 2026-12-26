@@ -100,7 +100,7 @@ export type BandChangeLimit = { categories: string[]; /** CATEGORY-TRANSMITTER v
 export type Check = { band: string | null; dupe: Row | null; problems: Problem[]; ready: boolean; contest: ContestCheck | null }
 
 export type PlacePoints = { sameCountry: number; sameContinent: number; otherContinent: number; northAmerica: number | null }
-export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location" | "prefix" | "list" | "field" | "own-grid" | "itu" | "call" | "area" | "first-area" | "continent" | "last-character"
+export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location" | "prefix" | "list" | "field" | "subsquare" | "own-grid" | "itu" | "call" | "area" | "first-area" | "continent" | "last-character"
 
 /** When a rule of a contest applies: everything it names must hold. The logbook judges it. */
 export type Condition = {
@@ -111,7 +111,7 @@ export type Condition = {
 }
 
 /** Points by the distance between two grid squares. */
-export type DistancePoints = { perKm: number; base?: number; least?: number; most?: number; round?: "up" | "down" | "nearest"; times?: number; /** What it is divided by at the end. */ over?: number; /** The radius of the Earth in metres. */ radius?: number; six?: boolean }
+export type DistancePoints = { perKm: number; base?: number; least?: number; most?: number; round?: "up" | "down" | "nearest"; times?: number; /** What it is divided by at the end. */ over?: number; /** The radius of the Earth in metres. */ radius?: number; six?: boolean; /** Where a point starts to take more kilometres. */ beyond?: { km: number; perKm: number }; roundLast?: boolean }
 export type ScoreRule = { when?: Condition; points?: number; distance?: DistancePoints; degrees?: boolean; /** Points for each unit of the number received. */ perNumber?: number }
 
 /** One part of an exchange, and the other forms it may take. */
@@ -144,13 +144,19 @@ export type ContestDefinition = {
   pointsPerQso: number
   points: Record<string, number>
   multipliers: MultiplierRule[]
-  dupe: "band-mode" | "band" | "contest"
+  dupe: "band-mode" | "band" | "band-digital" | "contest"
   rover: boolean
   offMinutes: number | null
   bandChanges: BandChangeLimit[]
   /** CATEGORY-TRANSMITTER values whose serial numbers count up on each band by itself. */
   serialPerBand?: string[]
   slotMinutes?: number
+  /** Minutes after which a station counts again. */
+  againMinutes?: number
+  /** Which calls are one station, for repeats. */
+  sameStation?: "call" | "plain" | "british"
+  /** The sponsor takes the log as EDI files. */
+  edi?: boolean
   /** Which running of the sponsor's rules this follows. */
   rules: string | null
   /** The parts of the exchange, for checking a typed one. */
@@ -253,6 +259,9 @@ export type ContestView = { qsos: number; dupes: number; points: number; multipl
   lastReceived?: string | null
   byBand?: { band: string; qsos: number; points: number; multipliers: number }[]
 }
+
+/** What the operator fills in for an EDI export, by the format's own names, such as `PSect`. */
+export type EdiHeader = { fields: Record<string, string>; remarks: string }
 
 /** Cabrillo categories for an export. The call and grid come from the station profile. */
 export type CabrilloHeader = {
@@ -975,6 +984,8 @@ export interface Backend {
   contestSpots(setup: ContestSetup, spots: SpotAsked[]): Promise<SpotStanding[]>
   /** Write the session as Cabrillo to a file the operator picks. Null when they cancel. */
   exportCabrillo(setup: ContestSetup, header: CabrilloHeader): Promise<string | null>
+  /** Write the session as EDI, one file for each band, beside the file the operator picks. Null when they cancel. */
+  exportEdi(setup: ContestSetup, header: EdiHeader): Promise<string | null>
   /** Newest first, or the whole result in the order asked for before it is cut short. */
   search(query: string, limit?: number, sort?: Sort<LogColumn>): Promise<Row[]>
   /** A saved contact and its history. Rejects when it is not in the log. */
@@ -1384,6 +1395,10 @@ async function tauriBackend(): Promise<Backend> {
       const name = `${setup.id.toLowerCase()}.log`
       const path = await dialog.save({ defaultPath: name, filters: [{ name: "Cabrillo", extensions: ["log", "cbr"] }] })
       return path ? invoke("export_cabrillo", { setup, header, path }) : null
+    },
+    async exportEdi(setup, header) {
+      const path = await dialog.save({ defaultPath: `${setup.id.toLowerCase()}.edi`, filters: [{ name: "EDI", extensions: ["edi"] }] })
+      return path ? invoke("export_edi", { setup, header, path }) : null
     },
     search: (query, limit, sort) => invoke("search_log", { query, limit, sort }),
     contact: (id) => invoke("open_contact", { id }),

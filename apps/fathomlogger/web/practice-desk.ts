@@ -17,7 +17,7 @@ export type PracticeSeed = { profile: Profile | null; kept: Record<string, strin
 /** How the page looks, the messages, and where the call files are. Nothing that opens a connection. */
 const KEPT = [
   MESSAGES_KEY, SCP_KEY, HISTORY_KEY, COUNTRIES_KEY,
-  "fathomlogger.theme", "fathomlogger.units", "fathomlogger.clock", "fathomlogger.cqPause", "fathomlogger.cabrillo", "fathomlogger.entry.tiles",
+  "fathomlogger.theme", "fathomlogger.units", "fathomlogger.clock", "fathomlogger.cqPause", "fathomlogger.cabrillo", "fathomlogger.edi", "fathomlogger.entry.tiles",
 ]
 
 /** The contest is the one that is set up, with every contact of the practice in it. */

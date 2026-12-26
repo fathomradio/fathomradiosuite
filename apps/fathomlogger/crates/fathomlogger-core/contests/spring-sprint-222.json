@@ -1,0 +1,36 @@
+{
+  "id": "SPRING-SPRINT-222",
+  "name": "Spring Sprint, 222 MHz",
+  "rules": "Central States VHF Society rules for 2027",
+  "exchange": ["grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest",
+      "perPlace": true
+    }
+  ],
+  "dupe": "band-digital",
+  "rover": true,
+  "theirPlace": ["grid"],
+  "bands": ["1.25M"],
+  "dates": [
+    {
+      "date": "2027-04-20",
+      "start": "2300",
+      "hours": 7
+    }
+  ],
+  "onTime": [
+    {
+      "categories": [],
+      "hours": 4
+    }
+  ]
+}

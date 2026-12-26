@@ -1,0 +1,39 @@
+{
+  "id": "IARU-R1-145",
+  "name": "IARU Region 1 145 MHz Contest",
+  "rules": "IARU Region 1 VHF rules, General Conference 2023",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "radius": 6371291,
+        "six": true
+      }
+    }
+  ],
+  "bands": ["2M"],
+  "modes": ["CW", "PH", "FM"],
+  "dupe": "band",
+  "sameStation": "plain",
+  "edi": true,
+  "serialPerBand": ["ALL"],
+  "dates": [
+    {
+      "month": 9,
+      "saturday": "1",
+      "start": "1400",
+      "hours": 24
+    }
+  ]
+}

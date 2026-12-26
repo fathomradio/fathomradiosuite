@@ -28,6 +28,7 @@ const MULTIPLIER_WORDS: Record<Multiplier, string> = {
   prefix: "prefix",
   list: "place",
   field: "grid field",
+  subsquare: "six-character locator",
   itu: "ITU zone",
   call: "station",
   area: "call area",
@@ -177,7 +178,7 @@ function whenNote(c: Condition | undefined): string {
 
 function ruleNote(r: ScoreRule, others: number): string {
   const d = r.distance
-  const distance = d && `${d.base ? `${d.base} + ` : ""}1 per ${d.perKm} km${d.most ? `, at most ${d.most}` : ""}${(d.times ?? 1) !== 1 ? `, × ${d.times! / (d.over ?? 1)}` : ""}`
+  const distance = d && `${d.base ? `${d.base} + ` : ""}1 per ${d.perKm === 1 ? "" : `${d.perKm} `}km${d.most ? `, at most ${d.most}` : ""}${(d.times ?? 1) !== 1 ? `, × ${d.times! / (d.over ?? 1)}` : ""}`
   const number = r.perNumber && `${r.perNumber === 1 ? "" : `${r.perNumber} × `}the number received`
   return [whenNote(r.when) || (others ? "else" : ""), distance ?? number ?? `${r.points ?? 0}${r.degrees ? " + 1 per degree" : ""}`].filter(Boolean).join(" ")
 }
@@ -206,8 +207,9 @@ export function definitionNote(d: ContestDefinition): string {
         return m.per === "contest" ? name : `${name} per ${m.per === "band-mode" ? "band and mode" : m.per === "slot" ? slot : m.per}`
       }).filter((note, i, all) => all.indexOf(note) === i).join(" + ")
     : "no multiplier"
-  const dupe = (d.dupe === "band-mode" ? "dupe per band and mode" : d.dupe === "band" ? "dupe per band" : "one contact per station")
+  const dupe = (d.dupe === "band-mode" ? "dupe per band and mode" : d.dupe === "band" ? "dupe per band" : d.dupe === "band-digital" ? "once per band on digital and once on the other modes" : "one contact per station")
     + (d.slotMinutes ? `, again each ${slot}` : "")
+    + (d.againMinutes ? `, again after ${d.againMinutes} minutes` : "")
   const scope = { contest: "", band: " per band", mode: " per mode", "band-mode": " per band and mode", slot: ` per ${slot}` }
   const bonus = (d.bonusStations ?? []).map((b) => `${b.points} bonus points for ${b.calls?.join(", ") ?? `each ${list(b.received)}`}${scope[b.per ?? "contest"]}`)
   return [d.name ?? d.id, points, mults, dupe, d.rover ? "rover" : null, ...bonus].filter(Boolean).join(" · ")

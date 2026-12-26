@@ -64,7 +64,7 @@ pub use confirm::{next_load, Confirmation, Matcher, PlaceFrom, PLACE_FIELDS};
 pub use contest::{
     builtin_contests, fill_exchange_fields, letters_for, BandChangeLimit, BandScore, Claims,
     ContestDefinition, ContestRules, ContestScore, ContestSession, DupeScope, EntryClass,
-    EntryPreview, Home, Multiplier, MultiplierRule, MultiplierScope, SpotStanding,
+    EntryPreview, Home, Judged, Multiplier, MultiplierRule, MultiplierScope, SpotStanding, Told,
 };
 pub use counted::{own_grid, Counted, CountedRule, Excluded};
 pub use country::{mobile_note, Countries};

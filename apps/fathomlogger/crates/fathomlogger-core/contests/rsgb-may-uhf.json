@@ -1,0 +1,100 @@
+{
+  "id": "RSGB-MAY-UHF",
+  "name": "RSGB May 432 MHz to 245 GHz",
+  "rules": "RSGB VHF rules for 2027",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "bands": ["6MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1,
+        "six": true,
+        "times": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["4MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1,
+        "six": true,
+        "times": 3
+      }
+    },
+    {
+      "when": {
+        "bands": ["2.5MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1,
+        "six": true,
+        "times": 4
+      }
+    },
+    {
+      "when": {
+        "bands": ["2MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1,
+        "six": true,
+        "times": 8
+      }
+    },
+    {
+      "when": {
+        "bands": ["1MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1,
+        "six": true,
+        "times": 10
+      }
+    },
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1,
+        "six": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "british",
+  "edi": true,
+  "bands": [
+    "70CM", "33CM", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM",
+    "2MM", "1MM"
+  ],
+  "dates": [
+    {
+      "date": "2027-05-01",
+      "start": "1400",
+      "hours": 24
+    }
+  ],
+  "onlyModes": ["SSB", "USB", "LSB", "CW", "FM", "AM", "JT6M", "FSK441"],
+  "serialPerBand": ["ALL"]
+}

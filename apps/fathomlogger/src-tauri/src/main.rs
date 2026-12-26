@@ -56,8 +56,9 @@ use tauri::{Emitter, Manager, RunEvent, State};
 use bus::{Bus, BusView, MessageSent, Note, Request};
 use desk::{
     ActivityRow, AwardBoard, AwardSlots, CabrilloHeader, CallAids, CallFiles, CardView, Check,
-    ContactView, ContestSetup, ContestView, Corrected, CountryFile, Desk, Edited, HeardDay, Info,
-    Logged, MarathonYear, OperatorTotal, QslAction, Row, Seat, SharedView, ShiftRow, TargetView,
+    ContactView, ContestSetup, ContestView, Corrected, CountryFile, Desk, EdiHeader, Edited,
+    HeardDay, Info, Logged, MarathonYear, OperatorTotal, QslAction, Row, Seat, SharedView,
+    ShiftRow, TargetView,
 };
 
 /// Rows the log table shows when nothing is searched.
@@ -204,6 +205,16 @@ fn export_cabrillo(
     path: PathBuf,
 ) -> Result<String, String> {
     desk.export_cabrillo(&setup, &header, &path)
+}
+
+#[tauri::command]
+fn export_edi(
+    desk: State<'_, Arc<Desk>>,
+    setup: ContestSetup,
+    header: EdiHeader,
+    path: PathBuf,
+) -> Result<String, String> {
+    desk.export_edi(&setup, &header, &path)
 }
 
 #[tauri::command]
@@ -2482,6 +2493,7 @@ fn main() {
             contest_serial,
             contest_spots,
             export_cabrillo,
+            export_edi,
             check_entry,
             log_entry,
             open_contact,

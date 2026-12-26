@@ -1,0 +1,37 @@
+{
+  "id": "RSGB-MARCH",
+  "name": "RSGB March 144 and 432 MHz",
+  "rules": "RSGB VHF rules for 2027",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1,
+        "six": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "british",
+  "edi": true,
+  "bands": ["2M", "70CM"],
+  "dates": [
+    {
+      "date": "2027-03-06",
+      "start": "1400",
+      "hours": 24
+    }
+  ],
+  "onlyModes": ["SSB", "USB", "LSB", "CW", "FM", "AM", "JT6M", "FSK441"],
+  "serialPerBand": ["ALL"]
+}

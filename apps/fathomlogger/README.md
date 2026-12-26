@@ -16,7 +16,7 @@ This repository contains the logbook engine, CLI and desktop window. See [docs/r
 
 - Stores QSOs in SQLite with WAL, FTS5 search, and ordered schema migrations.
 - Parses and writes ADIF 3.1.x, keeping application-defined and user-defined fields and the original text of a field that was not edited.
-- Writes Cabrillo 3.0 for a contest export.
+- Writes Cabrillo 3.0 for a contest export, and EDI files for the VHF contests that take them.
 - Scores a contest in memory: by default a dupe is the same call, band, and mode, with multipliers by DXCC entity, state, or grid. ARRL Field Day, Winter Field Day, the North American QSO Parties, CQ World Wide and CQ WPX are built in: choose one and it fills in the dates, checks the exchange and scores by its rules. A [contest definition](docs/contest-definitions.md) file adds points by mode group, county and exchange multipliers counted per band or mode, other dupe rules, and rovers.
 - Tracks DXCC, WAS, VUCC, WAZ, IOTA, and POTA activator and hunter credits.
 - Classifies POTA (activator, hunter, park-to-park, two-fer / N-fer) and SOTA (activator, chaser, summit-to-summit).
@@ -1221,7 +1221,7 @@ a receiver.
 
 ```
 crates/fathomlogger-core     QSOs, stations, contest entry, the logbook thread
-crates/fathomlogger-adif     ADIF 3.1.x and Cabrillo
+crates/fathomlogger-adif     ADIF 3.1.x, Cabrillo and EDI
 crates/fathomlogger-db       SQLite WAL, FTS5, parks, summits, sync rows
 crates/fathomlogger-awards   DXCC, WAS, VUCC, WAZ, IOTA, POTA
 crates/fathomlogger-spots    de-duplication, needed entities, QSY

@@ -1,0 +1,44 @@
+{
+  "id": "RSGB-MGM",
+  "name": "RSGB MGM Contest",
+  "rules": "RSGB VHF rules for 2027",
+  "exchange": ["report", "grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "nearer": 1
+      },
+      "points": 50
+    },
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up"
+      }
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band",
+      "bonus": 500
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "british",
+  "edi": true,
+  "bands": ["6M", "2M"],
+  "dates": [
+    {
+      "date": "2027-08-14",
+      "start": "1400",
+      "hours": 24
+    }
+  ],
+  "modes": ["DG", "RY"]
+}

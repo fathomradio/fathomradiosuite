@@ -1,0 +1,97 @@
+{
+  "id": "RSGB-LOW-POWER-144",
+  "name": "RSGB 144 MHz Low Power",
+  "rules": "RSGB VHF rules for 2027",
+  "exchange": [
+    "RS(T)", "serial number", "grid square of six characters",
+    "two postcode letters from the UK"
+  ],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    },
+    {
+      "kind": "list",
+      "list": ["areas", "scottish", "belfast"],
+      "name": "postcode area",
+      "optional": true
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1,
+        "six": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "british",
+  "edi": true,
+  "bands": ["2M"],
+  "dates": [
+    {
+      "date": "2027-08-07",
+      "start": "1400",
+      "hours": 4
+    }
+  ],
+  "lists": {
+    "areas": [
+      "AL", "BM", "BA", "BB", "BD", "BH", "BL", "BN", "BR", "BS", "CA", "CB", "CF", "CH",
+      "CM", "CO", "CR", "CT", "CV", "CW", "DA", "DE", "DH", "DL", "DN", "DT", "DY", "EL",
+      "EC", "EN", "EX", "FY", "GL", "GU", "GY", "HA", "HD", "HG", "HP", "HR", "HU", "HX",
+      "IG", "IM", "IP", "JE", "KT", "LP", "LA", "LD", "LE", "LL", "LN", "LS", "LU", "MR",
+      "ME", "MK", "NL", "NE", "NG", "NN", "NP", "NK", "NW", "OL", "OX", "PE", "PL", "PO",
+      "PR", "RG", "RH", "RM", "SD", "SA", "SE", "SG", "SK", "SL", "SM", "SN", "SO", "SP",
+      "SR", "SS", "ST", "SW", "SY", "TA", "TF", "TN", "TQ", "TR", "TS", "TW", "UB", "WL",
+      "WA", "WC", "WD", "WF", "WN", "WR", "WS", "WV", "YO"
+    ],
+    "scottish": [
+      "AB", "DD", "DG", "EH", "FK", "GS", "HS", "IV", "KA", "KW", "KY", "ML", "PA", "PH",
+      "TD", "ZE"
+    ],
+    "belfast": ["BT"]
+  },
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "bonus": 200
+    },
+    {
+      "kind": "grid",
+      "per": "band",
+      "bonus": 200
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["areas"],
+      "bonus": 200,
+      "name": "postcode area"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["scottish"],
+      "bonus": 200,
+      "times": 3,
+      "name": "Scottish postcode area"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["belfast"],
+      "bonus": 200,
+      "times": 6,
+      "name": "postcode area BT"
+    }
+  ],
+  "onlyModes": ["SSB", "USB", "LSB", "CW", "FM", "AM", "JT6M", "FSK441"]
+}

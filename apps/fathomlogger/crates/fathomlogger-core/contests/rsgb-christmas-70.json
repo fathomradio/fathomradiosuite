@@ -1,0 +1,48 @@
+{
+  "id": "RSGB-CHRISTMAS-70",
+  "name": "RSGB 70 MHz Christmas Contest",
+  "rules": "RSGB VHF rules for 2027",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "least": 1,
+        "six": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "british",
+  "edi": true,
+  "bands": ["4M"],
+  "dates": [
+    {
+      "date": "2027-12-28",
+      "start": "1500",
+      "hours": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "bonus": 200
+    },
+    {
+      "kind": "grid",
+      "per": "band",
+      "bonus": 200
+    }
+  ],
+  "onlyModes": ["SSB", "USB", "LSB", "CW", "FM", "AM", "JT6M", "FSK441"]
+}

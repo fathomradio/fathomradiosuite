@@ -290,3 +290,25 @@ test("the score line shows power, bonus and what does not count", () => {
   assert.equal(definitionNote(banded), "X · own country 1, own continent 2, else 4 pts; on 80m, 40m: own country 1, own continent 2, within North America 3, else 4 pts · prefix · dupe per band");
   assert.equal(checkNote({ points: 0, newMultiplier: false, notCounted: "FT8 does not count in this contest" }), "+0 pts · FT8 does not count in this contest");
 });
+
+test("activity contests keep to local time in summer and winter", () => {
+  const next = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}:00Z`));
+  assert.deepEqual(next("rsgb-ukac-144", "2027-01-01T00:00"), { since: "2027-01-05T20:00", until: "2027-01-05T22:30" });
+  assert.deepEqual(next("rsgb-ukac-144", "2027-03-03T00:00"), { since: "2027-04-06T19:00", until: "2027-04-06T21:30" });
+  assert.deepEqual(next("rsgb-ukac-shf", "2027-10-01T00:00"), { since: "2027-10-26T18:30", until: "2027-10-26T21:30" });
+  // There is none in December.
+  assert.deepEqual(next("rsgb-ukac-shf", "2027-12-01T00:00")?.since, "2028-01-25T19:30");
+  assert.deepEqual(next("rsgb-fmac-432", "2027-02-01T00:00"), { since: "2027-02-09T19:00", until: "2027-02-09T19:55" });
+  assert.deepEqual(next("agcw-vhf-uhf", "2026-12-27T00:00"), { since: "2027-01-01T14:00", until: "2027-01-01T18:00" });
+  assert.deepEqual(next("agcw-vhf-uhf", "2027-01-20T00:00")?.since, "2027-03-20T14:00");
+  assert.deepEqual(next("iaru-r1-145", "2027-08-01T00:00"), { since: "2027-09-04T14:00", until: "2027-09-05T14:00" });
+  assert.deepEqual(next("marconi-memorial-vhf", "2027-08-01T00:00"), { since: "2027-11-06T14:00", until: "2027-11-07T13:59" });
+  assert.deepEqual(next("vrza-locator", "2027-05-01T00:00"), { since: "2027-05-11T18:00", until: "2027-05-11T21:00" });
+  assert.deepEqual(next("ward-vhf", "2027-04-01T00:00"), { since: "2027-04-18T17:30", until: "2027-04-18T18:30" });
+});
+
+test("a VHF contest's note tells its bonus and its repeats", () => {
+  assert.equal(definitionNote(builtin("rsgb-ukac-144")), "RSGB UK Activity Contest, 144 MHz · 1 per km pts · 500 points for each new grid per band · dupe per band");
+  assert.match(definitionNote(builtin("spring-sprint-144")), /once per band on digital and once on the other modes/);
+  assert.match(definitionNote(builtin("wia-vhf-uhf-fd")), /again after 120 minutes/);
+});
