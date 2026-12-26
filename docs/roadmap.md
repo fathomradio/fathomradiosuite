@@ -33,7 +33,7 @@ The seven checklists have 246 rows:
 | [Satellite](https://github.com/fathomradio/fathomsatellite/blob/main/docs/operating-coverage.md) | 15 | 7 | 0 | 0 | 0 |
 | **All** | **54** | **152** | **0** | **37** | **3** |
 
-Each checklist starts with the rows of each state and what they need. A few small additions outside the checklists can still be built. [#26](https://github.com/fathomradio/fathom/issues/26) lists them.
+Each checklist starts with the rows of each state and what they need. What can still be built is in [#26](https://github.com/fathomradio/fathom/issues/26).
 
 ## What comes first
 
