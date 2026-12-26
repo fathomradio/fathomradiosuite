@@ -241,6 +241,7 @@ The spot list lasts up to 60 minutes. The page shows the last 30 unless the oper
 - `src-tauri/src/reception.rs` asks PSK Reporter for 24 hours of reports by or of one call, on a press or every 30 minutes when that is ticked, and stores them the same way under the source `PSK Reporter`. An answer that broke off is refused whole, and the same question waits five minutes.
 - The table never refers to a contact. Exports, uploads and shared field logs do not read it.
 - What other apps report as station activity (API 1.10), such as a file transfer, goes to the `happened` table (schema 011) under the same switch and the same 90 days. A later report with the same id brings its row up to date, so a transfer is one row from start to end. It holds the file's name and the other station's call, never the contents or a position.
+- While the operator names the antenna in use, a report by PSK Reporter that gives a signal also goes to `signals` with that antenna (schema 013), because a stay keeps only its last report. `antenna_stays` holds when each was in use, and is brought forward each minute while the window is open. `antenna.rs` in the core pairs them. Both go after 400 days.
 - `Desk::activity` runs one search over contacts, heard stations and these reports. A date or minute finds any stay that touches it. `station:` and `operator:` find contacts only.
 
 `expire` drops rows last heard more than the window ago.

@@ -41,6 +41,7 @@ use fathomlogger_spots::{Homes, Hunt, HuntScope, Hunted, OwnHunt, Part};
 use fathomlogger_sync::SyncQueue;
 use serde::{Deserialize, Serialize};
 
+use crate::antennas::{self, Antenna, AntennasView};
 use crate::chances::{self, ChancesView};
 use crate::share;
 
@@ -248,6 +249,8 @@ pub struct Desk {
     pub lookups: Lookups,
     /// Other programs' logs, and the backup of new contacts.
     log_files: Mutex<LogFiles>,
+    /// The antenna in use, as the operator said.
+    antenna: Mutex<Antenna>,
 }
 
 /// The upload targets the Sync settings offer, in order, and what each takes.
@@ -1588,6 +1591,7 @@ impl Desk {
             lookups: Lookups::open(path, Arc::clone(&lists)),
             lists,
             log_files: Mutex::new(LogFiles::open(path)),
+            antenna: Mutex::default(),
         })
     }
 
@@ -3847,6 +3851,90 @@ impl Desk {
                 .collect()
             })
             .collect()
+    }
+
+    /// Say which antenna is in use from now on, or with an empty name that
+    /// nobody says.
+    pub fn use_antenna(&self, name: &str, now_ms: i64) -> Result<(), String> {
+        let mut antenna = self.antenna.lock().unwrap_or_else(|p| p.into_inner());
+        // The one before was in use until now.
+        antenna.goes_on(now_ms);
+        let before = antenna.stay().cloned();
+        antenna.choose(name, now_ms);
+        let stays = [before, antenna.stay().cloned()];
+        for stay in stays.into_iter().flatten() {
+            self.logbook
+                .keep_antenna(Some(stay), Vec::new(), now_ms)
+                .map_err(err)?;
+        }
+        Ok(())
+    }
+
+    /// The antenna in use. The window asks while it is open, and that is what
+    /// keeps the antenna in use.
+    pub fn antenna(&self, now_ms: i64) -> Result<Option<String>, String> {
+        let mut antenna = self.antenna.lock().unwrap_or_else(|p| p.into_inner());
+        antenna.goes_on(now_ms);
+        let Some(stay) = antenna.stay().cloned() else {
+            return Ok(None);
+        };
+        let name = stay.antenna.clone();
+        self.logbook
+            .keep_antenna(Some(stay), Vec::new(), now_ms)
+            .map_err(err)?;
+        Ok(Some(name))
+    }
+
+    /// Keep how strongly the operator was received while an antenna was named.
+    pub fn keep_signals(&self, heard: &[Heard], now_ms: i64) -> Result<(), String> {
+        self.antenna(now_ms)?;
+        let calls = self.own_calls();
+        let is_own = |h: &&Heard| calls.iter().any(|c| c == h.call.as_str());
+        let own: Vec<Heard> = heard.iter().filter(is_own).cloned().collect();
+        let Some(oldest) = own.iter().map(|h| h.last_ms).min() else {
+            return Ok(());
+        };
+        let stays = self.logbook.antenna_stays(oldest).map_err(err)?;
+        let signals = antennas::signals(&own, &stays);
+        if signals.is_empty() {
+            return Ok(());
+        }
+        self.logbook
+            .keep_antenna(None, signals, now_ms)
+            .map_err(err)
+    }
+
+    /// What the reports say about two antennas.
+    pub fn compare_antennas(
+        &self,
+        first: &str,
+        second: &str,
+        now_ms: i64,
+    ) -> Result<AntennasView, String> {
+        let since = now_ms - antennas::NAMES_MS;
+        let current = self.antenna(now_ms)?;
+        let signals = self.logbook.signals(since).map_err(err)?;
+        let mut known: Vec<(String, usize)> = Vec::new();
+        for stay in self.logbook.antenna_stays(since).map_err(err)? {
+            if known.iter().all(|(name, _)| *name != stay.antenna) {
+                let reports = signals.iter().filter(|s| s.antenna == stay.antenna);
+                let count = reports.count();
+                known.push((stay.antenna, count));
+            }
+        }
+        let countries = self.countries();
+        Ok(AntennasView {
+            current,
+            known,
+            rows: antennas::compare(&signals, first, second, countries.as_deref()),
+        })
+    }
+
+    /// Delete the antennas and what was received from them. The log and the
+    /// heard stations stay.
+    pub fn forget_antennas(&self) -> Result<(), String> {
+        *self.antenna.lock().unwrap_or_else(|p| p.into_inner()) = Antenna::default();
+        self.logbook.forget_antennas().map_err(err)
     }
 
     /// Keep heard stations, and what other apps report, beside the log.
@@ -6664,6 +6752,66 @@ mod tests {
             [ChangeKind::Edit, ChangeKind::Delete, ChangeKind::Restore]
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reports_of_the_operator_go_with_the_antenna_that_was_named() {
+        let dir = scratch("antennas");
+        let path = dir.join("log.db");
+        let desk = Desk::open(&path).unwrap();
+        desk.save_profile(&ProfileEdit {
+            call: Some("N0CALL".into()),
+            ..ProfileEdit::default()
+        })
+        .unwrap();
+        let now = now_ms();
+        let ago = |minutes: i64| now - minutes * 60_000;
+        let heard = |call: &str, minutes: i64, db: i32| Heard {
+            source: "PSK Reporter".into(),
+            reporter: "K1ABC".into(),
+            call: Callsign::parse(call).unwrap(),
+            freq_hz: 14_075_000,
+            mode: Some(fathomlogger_core::Mode::parse("FT8")),
+            comment: format!("{db} dB"),
+            first_ms: ago(minutes),
+            last_ms: ago(minutes),
+        };
+        assert_eq!(desk.antenna(ago(60)).unwrap(), None);
+        // The page asks each minute.
+        let stays_on = |from: i64, to: i64| {
+            for minute in (to..from).rev() {
+                desk.antenna(ago(minute)).unwrap();
+            }
+        };
+        desk.use_antenna("Beam", ago(20)).unwrap();
+        stays_on(20, 10);
+        desk.use_antenna("Wire", ago(10)).unwrap();
+        stays_on(10, 1);
+        let reports = [
+            heard("N0CALL", 30, 9),
+            heard("N0CALL", 15, -5),
+            heard("N0CALL", 5, -12),
+            heard("K1ABD", 5, 20),
+        ];
+        desk.keep_signals(&reports, now).unwrap();
+        desk.keep_signals(&reports, now).unwrap();
+        let view = desk.compare_antennas("Beam", "Wire", now).unwrap();
+        assert_eq!(view.current.as_deref(), Some("Wire"));
+        assert_eq!(view.known, [("Wire".to_string(), 1), ("Beam".into(), 1)]);
+        assert_eq!((view.rows.len(), view.rows[0].median), (1, 7.0));
+        drop(desk);
+        // Nobody says after a restart, and what was kept is still there.
+        let desk = Desk::open(&path).unwrap();
+        let view = desk.compare_antennas("Beam", "Wire", now).unwrap();
+        assert_eq!((view.current, view.rows.len()), (None, 1));
+        desk.forget_antennas().unwrap();
+        assert!(desk
+            .compare_antennas("Beam", "Wire", now)
+            .unwrap()
+            .known
+            .is_empty());
+        drop(desk);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

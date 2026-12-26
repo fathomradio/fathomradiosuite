@@ -807,6 +807,27 @@ told beside it.
 through satellites, repeaters and the moon are left out, and so are those you made more than
 500 km from the grid of your profile. A country needs the country file from Settings.
 
+## Compare antennas
+
+**Settings**, **Compare antennas…** compares two antennas by how strongly others receive you.
+Give each antenna a name and press it when you change to it. The app never switches an
+antenna. While one is named, its name stands beside the mode, and pressing it opens the
+window for the next change.
+
+The reports come from PSK Reporter, so turn on **Ask for both every 30 minutes** under
+**Activity** or ask there. A report of your signal is kept with the antenna of its time. A
+station that reported both antennas on the same band and mode within 30 minutes makes a pair.
+Each station counts once, by the median of its pairs, and so one that reports often does not
+decide. The table gives the median over the stations and the middle half of them, for each
+band and for each continent when there are several.
+
+With fewer than five stations, or when the middle half has both signs, it says that it
+cannot tell. Keep the same power, and change back and forth: the band changes too, and a
+station that hears only one of the antennas is in no pair. The app forgets which antenna is in
+use when it closes or the computer sleeps for more than five minutes. The names and reports stay
+in the log file for 400 days, or until **Forget the antennas…**. Exports and uploads do
+not hold them.
+
 ## Offline map
 
 Choose **Map** to see the current search results and filtered spots. The map

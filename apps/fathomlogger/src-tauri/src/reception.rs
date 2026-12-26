@@ -190,6 +190,9 @@ impl Reception {
         heard.sort_by_key(|h| h.last_ms);
         let reports = heard.len();
         let oldest_ms = heard.first().map_or(0, |h| h.last_ms);
+        if side == Side::Of {
+            desk.keep_signals(&heard, now_ms)?;
+        }
         desk.keep_heard(heard, Vec::new())?;
         Ok(Fetched { reports, oldest_ms })
     }
@@ -272,18 +275,24 @@ pub struct HeardWhere {
     pub at_ms: i64,
 }
 
+/// The signal in decibels that [`report`] wrote.
+pub fn strength(comment: &str) -> Option<i32> {
+    let mut parts = comment.split(", ");
+    parts.find_map(|p| p.strip_suffix(" dB")?.parse().ok())
+}
+
 /// Read back from what [`report`] wrote. A report from another source has no
 /// place, and one without a place is no use on a map.
 pub fn heard_where(heard: &Heard) -> Option<HeardWhere> {
     if heard.source != SOURCE {
         return None;
     }
-    let parts = || heard.comment.split(", ");
-    let grid = parts().find_map(|p| p.strip_prefix("heard in "))?;
+    let mut parts = heard.comment.split(", ");
+    let grid = parts.find_map(|p| p.strip_prefix("heard in "))?;
     Some(HeardWhere {
         reporter: heard.reporter.clone(),
         grid: Grid::parse(grid).ok()?.as_str().to_string(),
-        db: parts().find_map(|p| p.strip_suffix(" dB")?.parse().ok()),
+        db: strength(&heard.comment),
         freq_hz: heard.freq_hz,
         band: heard
             .band()

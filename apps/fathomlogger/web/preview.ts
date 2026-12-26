@@ -323,6 +323,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     heard.push(own("message", "K1ABD", null, "Heard: N0CALL K1ABD -09"), own("frequency", "", "2026-12-17 1931", "The radio stayed here"), own("equipment", "", null, "The radio stopped answering"))
   }
   const heardFor = (query: string) => heard.filter((r) => finds(query, { ...r, date: r.at.slice(0, 10), time: r.at.slice(11) }))
+  let antenna: string | null = null
+  let antennas: [string, number][] = [["Beam", 212], ["Wire", 187]]
   let bus: BusView = { ...NO_BUS, connected: true, peers: ["fathomcw"], messages: true, gpsGrid: "FN31pr" }
   const decodeListeners = new Set<(rows: Decode[]) => void>()
   const busListeners = new Set<(view: BusView) => void>()
@@ -961,6 +963,20 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     async nearPlaces(_grid, km) {
       const at = (reference: string, name: string, lat: number, lon: number, away: number) => ({ reference, name, area: "US-CT", grid: null, altM: null, points: reference.includes("/") ? 4 : null, bonus: null, activations: null, closed: false, lat, lon, km: away, days: reference === "US-9998" ? 1 : 0, worked: 0 })
       return { rows: [at("US-9998", "Example Ridge", 41.55, -72.7, 3.1), at("US-9999", "Example Trail", 41.6, -72.65, 6.4), at("W1/AA-001", "Example Peak", 41.8, -72.9, 34)].filter((p) => p.km <= km), more: false }
+    },
+    antennaInUse: async () => antenna,
+    useAntenna: async (name) => {
+      antenna = name.trim() || null
+      if (antenna && !antennas.some(([n]) => n === antenna)) antennas = [[antenna, 0], ...antennas]
+    },
+    compareAntennas: async (first) => {
+      const row = (band: string, continent: string | null, stations: number, median: number, low: number, high: number) => ({ band, continent, stations, pairs: stations * 2 + 1, median: first === "Beam" ? median : -median, low: first === "Beam" ? low : -high, high: first === "Beam" ? high : -low })
+      const both = ["Beam", "Wire"].every((n) => antennas.some(([known]) => known === n))
+      return { current: antenna, known: antennas, rows: both ? [row("20M", null, 31, 4.5, 2, 7), row("20M", "EU", 19, 6, 4, 8), row("20M", "NA", 12, 0.5, -2, 3), row("40M", null, 4, -3, -5, -1)] : [] }
+    },
+    forgetAntennas: async () => {
+      antenna = null
+      antennas = []
     },
     async bestBands(to) {
       const hours = (peak: number, most: number) => Array.from({ length: 24 }, (_, h) => ({ worked: Math.max(0, most - 2 * Math.abs(h - peak)), active: h > 5 ? 14 : 3 }))

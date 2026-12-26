@@ -4,6 +4,7 @@ use std::thread::{self, JoinHandle};
 use std::collections::HashMap;
 
 use crate::adif_field::UserDef;
+use crate::antenna::{AntennaStay, Signal};
 use crate::error::{DomainError, StoreError};
 use crate::field::{FieldBundle, FieldHolding, FieldPass, FieldReview, FieldTaken};
 use crate::handoff::{reconcile, Reconcile, Saved, SourceKey};
@@ -142,6 +143,28 @@ pub trait LogbookStore: Send {
         _limit: usize,
     ) -> Result<Vec<Heard>, StoreError> {
         Ok(Vec::new())
+    }
+    /// Keep which antenna is in use and how strongly the operator was received
+    /// on it. A stay with the same beginning is brought up to date.
+    fn keep_antenna(
+        &mut self,
+        _stay: Option<&AntennaStay>,
+        _signals: &[Signal],
+        _now_ms: i64,
+    ) -> Result<(), StoreError> {
+        Err(StoreError::Storage("this log keeps no reports".into()))
+    }
+    /// The antennas in use since then, the newest first.
+    fn antenna_stays(&self, _since_ms: i64) -> Result<Vec<AntennaStay>, StoreError> {
+        Ok(Vec::new())
+    }
+    /// The signals since then, the oldest first.
+    fn signals(&self, _since_ms: i64) -> Result<Vec<Signal>, StoreError> {
+        Ok(Vec::new())
+    }
+    /// Delete every antenna and signal.
+    fn forget_antennas(&mut self) -> Result<(), StoreError> {
+        Ok(())
     }
     /// Keep what other apps say has happened, for as long as heard stations.
     fn keep_happened(&mut self, _happened: &[Happened], _now_ms: i64) -> Result<(), StoreError> {
@@ -595,6 +618,23 @@ enum Job {
         now_ms: i64,
         ack: Sender<Result<(), StoreError>>,
     },
+    KeepAntenna {
+        stay: Option<AntennaStay>,
+        signals: Vec<Signal>,
+        now_ms: i64,
+        ack: Sender<Result<(), StoreError>>,
+    },
+    AntennaStays {
+        since_ms: i64,
+        ack: Sender<Result<Vec<AntennaStay>, StoreError>>,
+    },
+    Signals {
+        since_ms: i64,
+        ack: Sender<Result<Vec<Signal>, StoreError>>,
+    },
+    ForgetAntennas {
+        ack: Sender<Result<(), StoreError>>,
+    },
     KeepHappened {
         happened: Vec<Happened>,
         now_ms: i64,
@@ -929,6 +969,44 @@ impl LogbookHandle {
         recv(rx)
     }
 
+    /// See [`LogbookStore::keep_antenna`].
+    pub fn keep_antenna(
+        &self,
+        stay: Option<AntennaStay>,
+        signals: Vec<Signal>,
+        now_ms: i64,
+    ) -> Result<(), StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::KeepAntenna {
+            stay,
+            signals,
+            now_ms,
+            ack,
+        })?;
+        recv(rx)
+    }
+
+    /// See [`LogbookStore::antenna_stays`].
+    pub fn antenna_stays(&self, since_ms: i64) -> Result<Vec<AntennaStay>, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::AntennaStays { since_ms, ack })?;
+        recv(rx)
+    }
+
+    /// See [`LogbookStore::signals`].
+    pub fn signals(&self, since_ms: i64) -> Result<Vec<Signal>, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::Signals { since_ms, ack })?;
+        recv(rx)
+    }
+
+    /// See [`LogbookStore::forget_antennas`].
+    pub fn forget_antennas(&self) -> Result<(), StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::ForgetAntennas { ack })?;
+        recv(rx)
+    }
+
     /// See [`LogbookStore::keep_happened`].
     pub fn keep_happened(&self, happened: Vec<Happened>, now_ms: i64) -> Result<(), StoreError> {
         let (ack, rx) = mpsc::channel();
@@ -1081,6 +1159,23 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             }
             Job::SaveSyncJobs { save, remove, ack } => {
                 let _ = ack.send(store.save_sync_jobs(&save, &remove));
+            }
+            Job::KeepAntenna {
+                stay,
+                signals,
+                now_ms,
+                ack,
+            } => {
+                let _ = ack.send(store.keep_antenna(stay.as_ref(), &signals, now_ms));
+            }
+            Job::AntennaStays { since_ms, ack } => {
+                let _ = ack.send(store.antenna_stays(since_ms));
+            }
+            Job::Signals { since_ms, ack } => {
+                let _ = ack.send(store.signals(since_ms));
+            }
+            Job::ForgetAntennas { ack } => {
+                let _ = ack.send(store.forget_antennas());
             }
             Job::KeepHappened {
                 happened,

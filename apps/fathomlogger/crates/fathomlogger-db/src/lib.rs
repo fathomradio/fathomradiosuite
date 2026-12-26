@@ -9,14 +9,16 @@ use std::path::Path;
 use std::time::Duration;
 
 use fathomlogger_core::{
-    reconcile, refused, AdifField, Band, Callsign, ChangeKind, Changed, DomainError, FieldBundle,
-    FieldHolding, FieldPass, FieldReview, FieldTaken, Grid, Happened, Heard, HistoryQuery,
-    LogbookStore, Mode, ParkRef, Qso, QsoChange, QsoId, QsoRevision, Reconcile, Saved, Shift,
-    SourceKey, StationProfile, StoreError, SummitRef, UserDef, UtcDate, UtcTime,
+    reconcile, refused, AdifField, AntennaStay, Band, Callsign, ChangeKind, Changed, DomainError,
+    FieldBundle, FieldHolding, FieldPass, FieldReview, FieldTaken, Grid, Happened, Heard,
+    HistoryQuery, LogbookStore, Mode, ParkRef, Qso, QsoChange, QsoId, QsoRevision, Reconcile,
+    Saved, Shift, Signal, SourceKey, StationProfile, StoreError, SummitRef, UserDef, UtcDate,
+    UtcTime,
 };
 use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
 use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
 
+mod antenna;
 pub mod field;
 mod heard;
 
@@ -33,6 +35,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../sql/010_heard.sql"),
     include_str!("../sql/011_happened.sql"),
     include_str!("../sql/012_shifts.sql"),
+    include_str!("../sql/013_antennas.sql"),
 ];
 
 const QSO_COLUMNS: &str = "\
@@ -898,6 +901,27 @@ impl LogbookStore for SqliteLogbook {
         limit: usize,
     ) -> Result<Vec<Heard>, StoreError> {
         heard::between(&self.conn, from_ms, to_ms, limit)
+    }
+
+    fn keep_antenna(
+        &mut self,
+        stay: Option<&AntennaStay>,
+        signals: &[Signal],
+        now_ms: i64,
+    ) -> Result<(), StoreError> {
+        antenna::keep(&mut self.conn, stay, signals, now_ms)
+    }
+
+    fn antenna_stays(&self, since_ms: i64) -> Result<Vec<AntennaStay>, StoreError> {
+        antenna::stays(&self.conn, since_ms)
+    }
+
+    fn signals(&self, since_ms: i64) -> Result<Vec<Signal>, StoreError> {
+        antenna::signals(&self.conn, since_ms)
+    }
+
+    fn forget_antennas(&mut self) -> Result<(), StoreError> {
+        antenna::forget(&self.conn)
     }
 
     fn keep_happened(&mut self, happened: &[Happened], now_ms: i64) -> Result<(), StoreError> {

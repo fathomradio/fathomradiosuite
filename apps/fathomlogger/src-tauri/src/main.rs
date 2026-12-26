@@ -4,6 +4,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod antennas;
 mod bus;
 mod chances;
 mod cluster;
@@ -749,6 +750,32 @@ fn near_places(
     km: f64,
 ) -> Result<desk::NearView, String> {
     desk.near_places(&grid, km)
+}
+
+/// Say which antenna is in use. It switches nothing.
+#[tauri::command(async)]
+fn use_antenna(desk: State<'_, Arc<Desk>>, name: String) -> Result<(), String> {
+    desk.use_antenna(&name, desk::now_ms())
+}
+
+#[tauri::command(async)]
+fn antenna_in_use(desk: State<'_, Arc<Desk>>) -> Result<Option<String>, String> {
+    desk.antenna(desk::now_ms())
+}
+
+/// Two antennas, by how strongly the same stations received each.
+#[tauri::command(async)]
+fn compare_antennas(
+    desk: State<'_, Arc<Desk>>,
+    first: String,
+    second: String,
+) -> Result<antennas::AntennasView, String> {
+    desk.compare_antennas(&first, &second, desk::now_ms())
+}
+
+#[tauri::command(async)]
+fn forget_antennas(desk: State<'_, Arc<Desk>>) -> Result<(), String> {
+    desk.forget_antennas()
 }
 
 /// Which band to try for a place, from this log and the kept reports.
@@ -2458,6 +2485,10 @@ fn main() {
             export_final,
             near_places,
             best_bands,
+            use_antenna,
+            antenna_in_use,
+            compare_antennas,
+            forget_antennas,
             outings,
             export_outings,
             summit_chases,

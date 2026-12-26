@@ -774,6 +774,9 @@ export type ScreenLine = { call: string; mhz: string; mode: string; place: strin
 
 /** Days on which a place was worked, of the days with any contact there and then. */
 export type Days = { worked: number; active: number }
+/** How much stronger the first antenna was, in dB: the median of the stations and the middle half of them. */
+export type Compared = { band: string; continent: string | null; stations: number; pairs: number; median: number; low: number; high: number }
+export type AntennasView = { current: string | null; /** The last used first, with the number of reports. */ known: [string, number][]; rows: Compared[] }
 export type BandChance = { band: string; hours: Days[]; sure: number; heardMe: number; heardMeMin: number | null; heardHere: number; heardHereMin: number | null }
 /** Which band to try for a place, the best for this UTC hour first. */
 export type ChancesView = {
@@ -1058,6 +1061,12 @@ export interface Backend {
   nearPlaces(grid: string, km: number): Promise<NearView>
   /** From the log and the kept reports of the last day. Asks nobody. */
   bestBands(to: string, season: boolean): Promise<ChancesView>
+  /** Say which antenna is in use, or with an empty name that nobody says. It switches nothing. */
+  useAntenna(name: string): Promise<void>
+  /** Asked while the window is open, which keeps the antenna in use. */
+  antennaInUse(): Promise<string | null>
+  compareAntennas(first: string, second: string): Promise<AntennasView>
+  forgetAntennas(): Promise<void>
   outings(): Promise<Outing[]>
   exportOutings(chosen: OutingId[]): Promise<string | null>
   /** The shared contacts and a list of them. Rejects with who is missing until every computer holds the same. */
@@ -1408,6 +1417,10 @@ async function tauriBackend(): Promise<Backend> {
     summitChases: (from, to) => invoke("summit_chases", { from, to }),
     nearPlaces: (grid, km) => invoke("near_places", { grid, km }),
     bestBands: (to, season) => invoke("best_bands", { to, season }),
+    useAntenna: (name) => invoke("use_antenna", { name }),
+    antennaInUse: () => invoke("antenna_in_use"),
+    compareAntennas: (first, second) => invoke("compare_antennas", { first, second }),
+    forgetAntennas: () => invoke("forget_antennas"),
     outings: () => invoke("outings"),
     async exportOutings(chosen) {
       const folder = await dialog.open({ multiple: false, directory: true })

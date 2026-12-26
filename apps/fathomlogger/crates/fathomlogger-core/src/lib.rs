@@ -9,6 +9,7 @@
 mod activation;
 mod activity;
 mod adif_field;
+mod antenna;
 mod band;
 mod bulk;
 mod callaids;
@@ -48,6 +49,10 @@ mod worked;
 pub use activation::{says_qrt, Activation, ActivationStatus, Chase, Program};
 pub use activity::{Activity, PotaActivity, PotaRole, SotaActivity, SotaRole};
 pub use adif_field::{app_field, AdifField, UserDef};
+pub use antenna::{
+    antenna_difference, antenna_pairs, AntennaDifference, AntennaStay, Signal, SignalPair,
+    PAIR_GAP_MS, SIGNAL_KEEP_MS,
+};
 pub use band::Band;
 pub use bulk::{find_duplicates, BulkFix};
 pub use callaids::{one_apart, CallHistory, CheckPartial, HistoryHint};
