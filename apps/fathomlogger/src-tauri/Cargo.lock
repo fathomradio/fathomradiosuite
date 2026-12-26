@@ -1227,7 +1227,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fathom-adif"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=f0f82dbeb878c4cc923d69be72b1b658273ec513#f0f82dbeb878c4cc923d69be72b1b658273ec513"
+source = "git+https://github.com/fathomradio/fathom?rev=9914c6cb32c1092ca5b94ebc9a6ec91147b89acd#9914c6cb32c1092ca5b94ebc9a6ec91147b89acd"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1235,7 +1235,7 @@ dependencies = [
 [[package]]
 name = "fathom-applog"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=f0f82dbeb878c4cc923d69be72b1b658273ec513#f0f82dbeb878c4cc923d69be72b1b658273ec513"
+source = "git+https://github.com/fathomradio/fathom?rev=9914c6cb32c1092ca5b94ebc9a6ec91147b89acd#9914c6cb32c1092ca5b94ebc9a6ec91147b89acd"
 dependencies = [
  "log",
  "serde",
@@ -1244,7 +1244,7 @@ dependencies = [
 [[package]]
 name = "fathom-audio"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=f0f82dbeb878c4cc923d69be72b1b658273ec513#f0f82dbeb878c4cc923d69be72b1b658273ec513"
+source = "git+https://github.com/fathomradio/fathom?rev=9914c6cb32c1092ca5b94ebc9a6ec91147b89acd#9914c6cb32c1092ca5b94ebc9a6ec91147b89acd"
 dependencies = [
  "cpal",
  "thiserror 2.0.21",
@@ -1253,7 +1253,7 @@ dependencies = [
 [[package]]
 name = "fathom-callsign"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=f0f82dbeb878c4cc923d69be72b1b658273ec513#f0f82dbeb878c4cc923d69be72b1b658273ec513"
+source = "git+https://github.com/fathomradio/fathom?rev=9914c6cb32c1092ca5b94ebc9a6ec91147b89acd#9914c6cb32c1092ca5b94ebc9a6ec91147b89acd"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1261,7 +1261,7 @@ dependencies = [
 [[package]]
 name = "fathom-dsp"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=f0f82dbeb878c4cc923d69be72b1b658273ec513#f0f82dbeb878c4cc923d69be72b1b658273ec513"
+source = "git+https://github.com/fathomradio/fathom?rev=9914c6cb32c1092ca5b94ebc9a6ec91147b89acd#9914c6cb32c1092ca5b94ebc9a6ec91147b89acd"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1269,12 +1269,12 @@ dependencies = [
 [[package]]
 name = "fathom-instance"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=f0f82dbeb878c4cc923d69be72b1b658273ec513#f0f82dbeb878c4cc923d69be72b1b658273ec513"
+source = "git+https://github.com/fathomradio/fathom?rev=9914c6cb32c1092ca5b94ebc9a6ec91147b89acd#9914c6cb32c1092ca5b94ebc9a6ec91147b89acd"
 
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=f0f82dbeb878c4cc923d69be72b1b658273ec513#f0f82dbeb878c4cc923d69be72b1b658273ec513"
+source = "git+https://github.com/fathomradio/fathom?rev=9914c6cb32c1092ca5b94ebc9a6ec91147b89acd#9914c6cb32c1092ca5b94ebc9a6ec91147b89acd"
 dependencies = [
  "serde",
  "serde_json",
@@ -1284,7 +1284,7 @@ dependencies = [
 [[package]]
 name = "fathom-pairing"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=f0f82dbeb878c4cc923d69be72b1b658273ec513#f0f82dbeb878c4cc923d69be72b1b658273ec513"
+source = "git+https://github.com/fathomradio/fathom?rev=9914c6cb32c1092ca5b94ebc9a6ec91147b89acd#9914c6cb32c1092ca5b94ebc9a6ec91147b89acd"
 dependencies = [
  "rcgen",
  "ring",
@@ -1298,7 +1298,7 @@ dependencies = [
 [[package]]
 name = "fathom-recordings"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=f0f82dbeb878c4cc923d69be72b1b658273ec513#f0f82dbeb878c4cc923d69be72b1b658273ec513"
+source = "git+https://github.com/fathomradio/fathom?rev=9914c6cb32c1092ca5b94ebc9a6ec91147b89acd#9914c6cb32c1092ca5b94ebc9a6ec91147b89acd"
 dependencies = [
  "serde",
  "serde_json",
@@ -1307,7 +1307,7 @@ dependencies = [
 [[package]]
 name = "fathom-update"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=f0f82dbeb878c4cc923d69be72b1b658273ec513#f0f82dbeb878c4cc923d69be72b1b658273ec513"
+source = "git+https://github.com/fathomradio/fathom?rev=9914c6cb32c1092ca5b94ebc9a6ec91147b89acd#9914c6cb32c1092ca5b94ebc9a6ec91147b89acd"
 dependencies = [
  "serde",
  "serde_json",

@@ -279,7 +279,7 @@ beside the log.
 - **Own window** puts a panel on another screen. It is still a part of Fathom Logger:
   it goes back when you close it, and closes with the app. After a start, press
   **Open it** once, because a window may not open by itself. The keys for the whole
-  app work only in the main window.
+  app, such as Escape to stop sending, work there too.
 - Alt+W goes to the next panel, and Alt+Shift+W to the one before.
 - **Alerts** keeps the last 100 since the window opened. **Confirmations** shows how
   many of what you worked for each award is confirmed, and what your logging services
