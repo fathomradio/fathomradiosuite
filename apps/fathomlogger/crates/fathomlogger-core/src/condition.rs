@@ -550,6 +550,10 @@ pub struct DistancePoints {
     /// Round at the end, after `times` and `over`, and not each step.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub round_last: bool,
+    /// Points by a table instead: each row is a distance in kilometres and the
+    /// points up to it, nearest first. The last row is for all beyond it too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub table: Vec<(u32, u32)>,
 }
 
 /// The distance past which a point takes more kilometres.
@@ -584,7 +588,11 @@ impl DistancePoints {
         let km = self.radius.map_or(km, |metres| {
             km * f64::from(metres) / 1000.0 / crate::grid::EARTH_KM
         });
+        let row = self.table.iter().find(|(end, _)| km <= f64::from(*end));
         let steps = match &self.beyond {
+            _ if !self.table.is_empty() => {
+                f64::from(row.or(self.table.last()).map_or(0, |(_, points)| *points))
+            }
             Some(far) if km > f64::from(far.km) => {
                 let more = (km - f64::from(far.km)) / f64::from(far.per_km.max(1));
                 f64::from(far.km) / f64::from(self.per_km.max(1)) + more

@@ -4393,3 +4393,95 @@ fn four_states_sprint_and_mini_test() {
     let early = session.check(&entry.qso(("RA3LBC", "Russia", "80M", "CW", "1")));
     assert!(early.not_counted.unwrap().contains("1800"));
 }
+
+#[test]
+fn vhf_contests_of_russia_turkiye_and_hungary() {
+    let ural = Entry::new("Ural Cup", "Asiatic Russia", "1 MO04OK").at("1405");
+    assert_eq!(
+        ural.scores(&[
+            // The next small square east, some 5 km away.
+            (("UA9ABC", "Asiatic Russia", "2M", "FM", "1 MO04PK"), Ok(5)),
+            (
+                ("UA9ABC", "Asiatic Russia", "70CM", "SSB", "1 MO04PK"),
+                Ok(10)
+            ),
+            (
+                ("UA9ABC", "Asiatic Russia", "23CM", "CW", "1 MO04PK"),
+                Ok(20)
+            ),
+            (
+                ("UA9ABC", "Asiatic Russia", "3CM", "CW", "1 MO04PK"),
+                Ok(30)
+            ),
+        ]),
+        (65, 0, 65)
+    );
+
+    // The sponsor's own example of 152 km.
+    let ta = Entry::new("TA VHF/UHF Contest", "Türkiye", "1 KN90UX");
+    assert_eq!(
+        ta.scores(&[
+            (("TA7ABC", "Türkiye", "2M", "SSB", "1 KN80XP"), Ok(608)),
+            (("TA7ABC", "Türkiye", "70CM", "FM", "1 KN80XP"), Ok(456)),
+            (("TA7ABC", "Türkiye", "6M", "CW", "1 KN80XP"), Ok(456)),
+        ]),
+        (1520, 0, 1520)
+    );
+
+    let mut ob = Entry::new("Hungarian VHF Championship (URH-OB)", "Hungary", "1 JN97LN");
+    let mut session = ob.session();
+    for (time, call, mode) in [
+        ("0805", "HA1ABC", "SSB"),
+        ("0815", "HA1ABC", "SSB"),
+        ("0905", "HA1ABC", "CW"),
+        ("1005", "HA1ABC", "CW"),
+        ("1006", "HA1ABC", "SSB"),
+    ] {
+        ob.time = time;
+        session.add(ob.qso((call, "Hungary", "2M", mode, "1 JN97LN")));
+    }
+    // 200 by one station, 100 by one, and 200 by one in two modes.
+    assert_eq!(session.score().total, 200 + 100 + 400);
+    ob.time = "0855";
+    let between = session.check(&ob.qso(("HA2ABC", "Hungary", "2M", "SSB", "1 JN97LN")));
+    assert!(between.not_counted.unwrap().contains("0849"));
+}
+
+#[test]
+fn uksmg_marathon_counts_squares() {
+    let entry = Entry::new("UKSMG Winter Marathon, legacy modes", "England", "IO91");
+    assert_eq!(
+        entry.scores(&[
+            (("F5ABC", "France", "6M", "SSB", "JN18"), Ok(0)),
+            (("F5ABD", "France", "6M", "CW", "JN18"), Ok(0)),
+            (("DL1ABC", "Germany", "6M", "CW", "JO62"), Ok(0)),
+        ]),
+        (0, 0, 2)
+    );
+}
+
+#[test]
+fn nzart_vhf_contests_score_by_a_table() {
+    let entry = Entry::new("NZART VHF DX Weekend Contest", "New Zealand", "1 RF80AA");
+    assert_eq!(
+        entry.scores(&[
+            // The same square, and one 1 degree north: 111 km.
+            (("ZL3ABC", "New Zealand", "2M", "SSB", "1 RF80AA"), Ok(1)),
+            (("ZL3ABD", "New Zealand", "2M", "FM", "1 RF81AA"), Ok(7)),
+            (("ZL3ABD", "New Zealand", "70CM", "CW", "1 RF81AA"), Ok(10)),
+            // A machine mode is worth half as much again: 1.5 rounds up.
+            (("ZL3ABE", "New Zealand", "2M", "RTTY", "1 RF80AA"), Ok(2)),
+            (("ZL3ABD", "New Zealand", "33CM", "CW", "1 RF81AA"), Ok(33)),
+            (("ZL3ABD", "New Zealand", "23CM", "CW", "1 RF81AA"), Ok(22)),
+            (("ZL3ABD", "New Zealand", "3CM", "CW", "1 RF81AA"), Ok(111)),
+        ]),
+        (186, 0, 186)
+    );
+    // The second day is another period.
+    let mut session = entry.session();
+    let qso = ("ZL3ABC", "New Zealand", "2M", "SSB", "1 RF80AA");
+    let first = on_day(&entry, qso, 2, "0500");
+    session.add(first);
+    assert!(session.check(&on_day(&entry, qso, 2, "0900")).dupe);
+    assert!(!session.check(&on_day(&entry, qso, 2, "1900")).dupe);
+}

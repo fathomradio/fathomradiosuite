@@ -1239,7 +1239,8 @@ impl ContestDefinition {
                 || (rule.last_number && rule.per_number.is_none())
                 || (rule.distance.as_ref()).is_some_and(|d| {
                     let beyond = d.beyond.as_ref().is_some_and(|b| b.per_km == 0);
-                    d.per_km == 0 || d.over == 0 || beyond
+                    let rising = d.table.windows(2).all(|rows| rows[0].0 < rows[1].0);
+                    d.per_km == 0 || d.over == 0 || beyond || !rising
                 })
         }) {
             return Err(
@@ -2029,6 +2030,15 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/cq-m.json"),
         include_str!("../contests/4sqrp-sss.json"),
         include_str!("../contests/minitest-cw.json"),
+        include_str!("../contests/ural-cup.json"),
+        include_str!("../contests/ta-vhf-uhf.json"),
+        include_str!("../contests/uksmg-winter-legacy.json"),
+        include_str!("../contests/uksmg-winter-digital.json"),
+        include_str!("../contests/hg-urh-ob.json"),
+        include_str!("../contests/nzart-vhf-dx.json"),
+        include_str!("../contests/nzart-vhf-low.json"),
+        include_str!("../contests/nzart-vhf-microwave.json"),
+        include_str!("../contests/nzart-vhf-field-day.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))

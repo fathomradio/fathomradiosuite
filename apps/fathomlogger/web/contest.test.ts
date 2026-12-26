@@ -263,6 +263,14 @@ test("each contest finds its published dates", () => {
   assert.deepEqual(at("4sqrp-sss", "2027-01-02T00:00"), { since: "2027-01-11T01:00", until: "2027-01-11T03:00" });
   assert.deepEqual(at("4sqrp-sss", "2027-03-12T00:00"), { since: "2027-03-15T00:00", until: "2027-03-15T02:00" });
   assert.deepEqual(at("minitest-cw", "2027-01-01T00:00"), { since: "2027-01-06T17:00", until: "2027-01-06T19:00" });
+  assert.deepEqual(at("ural-cup", "2027-01-01T00:00"), { since: "2027-08-07T14:00", until: "2027-08-08T12:00" });
+  assert.deepEqual(at("ta-vhf-uhf", "2027-01-01T00:00"), { since: "2027-07-03T12:00", until: "2027-07-04T12:00" });
+  assert.deepEqual(at("uksmg-winter-legacy", "2027-01-01T00:00"), { since: "2026-12-01T00:00", until: "2027-02-01T00:00" });
+  assert.deepEqual(at("hg-urh-ob", "2027-01-01T00:00"), { since: "2027-07-03T08:00", until: "2027-07-03T11:00" });
+  assert.deepEqual(at("nzart-vhf-dx", "2027-01-01T00:00"), { since: "2027-02-13T04:00", until: "2027-02-14T00:00" });
+  assert.deepEqual(at("nzart-vhf-low", "2027-01-01T00:00"), { since: "2027-04-03T04:00", until: "2027-04-04T01:00" });
+  assert.deepEqual(at("nzart-vhf-microwave", "2027-01-01T00:00"), { since: "2027-10-02T04:00", until: "2027-10-03T00:00" });
+  assert.deepEqual(at("nzart-vhf-field-day", "2027-01-01T00:00"), { since: "2027-12-04T04:00", until: "2027-12-05T00:00" });
   assert.deepEqual(at("yl-om-cw", "2027-01-01T00:00"), { since: "2027-02-13T00:00", until: "2027-02-15T00:00" });
 });
 

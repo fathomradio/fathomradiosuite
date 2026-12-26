@@ -1,0 +1,658 @@
+{
+  "id": "NZART-VHF-FIELD-DAY",
+  "name": "NZART VHF Field Day",
+  "rules": "NZART rules of 8 December 2026, date of 2027",
+  "exchange": ["RS(T)", "serial number", "location, or a grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid",
+      "optional": true
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "bands": ["6M"],
+        "modes": ["DG", "RY"]
+      },
+      "distance": {
+        "perKm": 1,
+        "table": [
+          [
+            25,
+            1
+          ],
+          [
+            50,
+            2
+          ],
+          [
+            75,
+            3
+          ],
+          [
+            100,
+            5
+          ],
+          [
+            150,
+            7
+          ],
+          [
+            200,
+            10
+          ],
+          [
+            300,
+            12
+          ],
+          [
+            400,
+            15
+          ],
+          [
+            500,
+            20
+          ],
+          [
+            600,
+            25
+          ],
+          [
+            800,
+            25
+          ],
+          [
+            1200,
+            25
+          ],
+          [
+            2000,
+            35
+          ],
+          [
+            3000,
+            50
+          ],
+          [
+            4000,
+            60
+          ],
+          [
+            5000,
+            80
+          ],
+          [
+            20100,
+            100
+          ]
+        ],
+        "six": true,
+        "round": "nearest",
+        "roundLast": true,
+        "times": 3,
+        "over": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["6M"]
+      },
+      "distance": {
+        "perKm": 1,
+        "table": [
+          [
+            25,
+            1
+          ],
+          [
+            50,
+            2
+          ],
+          [
+            75,
+            3
+          ],
+          [
+            100,
+            5
+          ],
+          [
+            150,
+            7
+          ],
+          [
+            200,
+            10
+          ],
+          [
+            300,
+            12
+          ],
+          [
+            400,
+            15
+          ],
+          [
+            500,
+            20
+          ],
+          [
+            600,
+            25
+          ],
+          [
+            800,
+            25
+          ],
+          [
+            1200,
+            25
+          ],
+          [
+            2000,
+            35
+          ],
+          [
+            3000,
+            50
+          ],
+          [
+            4000,
+            60
+          ],
+          [
+            5000,
+            80
+          ],
+          [
+            20100,
+            100
+          ]
+        ],
+        "six": true,
+        "round": "nearest",
+        "roundLast": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["2M"],
+        "modes": ["DG", "RY"]
+      },
+      "distance": {
+        "perKm": 1,
+        "table": [
+          [
+            25,
+            1
+          ],
+          [
+            50,
+            2
+          ],
+          [
+            75,
+            3
+          ],
+          [
+            100,
+            5
+          ],
+          [
+            150,
+            7
+          ],
+          [
+            200,
+            10
+          ],
+          [
+            300,
+            12
+          ],
+          [
+            400,
+            15
+          ],
+          [
+            500,
+            20
+          ],
+          [
+            600,
+            25
+          ],
+          [
+            800,
+            40
+          ],
+          [
+            1200,
+            50
+          ],
+          [
+            2000,
+            75
+          ],
+          [
+            3000,
+            125
+          ],
+          [
+            4000,
+            175
+          ],
+          [
+            5000,
+            225
+          ],
+          [
+            20100,
+            250
+          ]
+        ],
+        "six": true,
+        "round": "nearest",
+        "roundLast": true,
+        "times": 3,
+        "over": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["2M"]
+      },
+      "distance": {
+        "perKm": 1,
+        "table": [
+          [
+            25,
+            1
+          ],
+          [
+            50,
+            2
+          ],
+          [
+            75,
+            3
+          ],
+          [
+            100,
+            5
+          ],
+          [
+            150,
+            7
+          ],
+          [
+            200,
+            10
+          ],
+          [
+            300,
+            12
+          ],
+          [
+            400,
+            15
+          ],
+          [
+            500,
+            20
+          ],
+          [
+            600,
+            25
+          ],
+          [
+            800,
+            40
+          ],
+          [
+            1200,
+            50
+          ],
+          [
+            2000,
+            75
+          ],
+          [
+            3000,
+            125
+          ],
+          [
+            4000,
+            175
+          ],
+          [
+            5000,
+            225
+          ],
+          [
+            20100,
+            250
+          ]
+        ],
+        "six": true,
+        "round": "nearest",
+        "roundLast": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["70CM"],
+        "modes": ["DG", "RY"]
+      },
+      "distance": {
+        "perKm": 1,
+        "table": [
+          [
+            25,
+            2
+          ],
+          [
+            50,
+            3
+          ],
+          [
+            75,
+            5
+          ],
+          [
+            100,
+            7
+          ],
+          [
+            150,
+            10
+          ],
+          [
+            200,
+            15
+          ],
+          [
+            300,
+            20
+          ],
+          [
+            400,
+            30
+          ],
+          [
+            500,
+            40
+          ],
+          [
+            600,
+            50
+          ],
+          [
+            800,
+            75
+          ],
+          [
+            1200,
+            100
+          ],
+          [
+            2000,
+            150
+          ],
+          [
+            3000,
+            250
+          ],
+          [
+            4000,
+            350
+          ],
+          [
+            5000,
+            450
+          ],
+          [
+            20100,
+            500
+          ]
+        ],
+        "six": true,
+        "round": "nearest",
+        "roundLast": true,
+        "times": 3,
+        "over": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["70CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "table": [
+          [
+            25,
+            2
+          ],
+          [
+            50,
+            3
+          ],
+          [
+            75,
+            5
+          ],
+          [
+            100,
+            7
+          ],
+          [
+            150,
+            10
+          ],
+          [
+            200,
+            15
+          ],
+          [
+            300,
+            20
+          ],
+          [
+            400,
+            30
+          ],
+          [
+            500,
+            40
+          ],
+          [
+            600,
+            50
+          ],
+          [
+            800,
+            75
+          ],
+          [
+            1200,
+            100
+          ],
+          [
+            2000,
+            150
+          ],
+          [
+            3000,
+            250
+          ],
+          [
+            4000,
+            350
+          ],
+          [
+            5000,
+            450
+          ],
+          [
+            20100,
+            500
+          ]
+        ],
+        "six": true,
+        "round": "nearest",
+        "roundLast": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["33CM"],
+        "modes": ["DG", "RY"]
+      },
+      "distance": {
+        "perKm": 10,
+        "times": 9,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true,
+        "over": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["33CM"]
+      },
+      "distance": {
+        "perKm": 10,
+        "times": 3,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["23CM"],
+        "modes": ["DG", "RY"]
+      },
+      "distance": {
+        "perKm": 5,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true,
+        "times": 3,
+        "over": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["23CM"]
+      },
+      "distance": {
+        "perKm": 5,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["13CM"],
+        "modes": ["DG", "RY"]
+      },
+      "distance": {
+        "perKm": 2,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true,
+        "times": 3,
+        "over": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["13CM"]
+      },
+      "distance": {
+        "perKm": 2,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"],
+        "modes": ["DG", "RY"]
+      },
+      "distance": {
+        "perKm": 1,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true,
+        "times": 3,
+        "over": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "six": true,
+        "round": "nearest",
+        "roundLast": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "pauses": [
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "1000",
+        "until": "1800"
+      }
+    }
+  ],
+  "againAfterPause": true,
+  "bands": [
+    "6M", "2M", "70CM", "33CM", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM",
+    "2.5MM", "2MM", "1MM"
+  ],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "power": [
+    {
+      "name": "More than 5 watts, not a field station",
+      "value": 1
+    },
+    {
+      "name": "Field station, more than 5 watts",
+      "value": 6,
+      "over": 5
+    },
+    {
+      "name": "QRP, 5 watts or less",
+      "value": 3,
+      "over": 2
+    },
+    {
+      "name": "Field station with 5 watts or less",
+      "value": 9,
+      "over": 5
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-12-04",
+      "start": "0400",
+      "hours": 20
+    }
+  ]
+}
