@@ -9,7 +9,7 @@ use serde_json::json;
 use fathom_core::{
     analyze_audio, analyze_iq, fingering, load_offline, AnalyzeOptions, BlankerLevel,
     ConfirmConfig, CopyLedger, Lengths, MasterList, Monitor, MonitorConfig, SampleLayout, Spot,
-    Tune,
+    Style, Tune,
 };
 use wasm_bindgen::prelude::*;
 
@@ -184,6 +184,7 @@ pub fn keying(
     Some(
         json!({
             "ditS": found.dit_s,
+            "style": found.style().map(Style::label),
             "marks": marks,
             "dits": lengths(found.dits),
             "dahs": lengths(found.dahs),

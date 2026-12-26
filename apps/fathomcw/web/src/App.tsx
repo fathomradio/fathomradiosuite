@@ -75,6 +75,8 @@ import { Practice } from "./components/Practice"
 import { SendPanel } from "./components/SendPanel"
 import { sendPick } from "./pick"
 import { splitOf, splitText, whereToCall } from "./split"
+import { conversation, twoSides } from "./conversation"
+import { ConversationView } from "./components/ConversationView"
 import { RecentCopy } from "./components/RecentCopy"
 import { fetchListenerClips, readKeep, RECENT_KEY, RecentAudio } from "./recent"
 import { HelpOverlay } from "./components/HelpOverlay"
@@ -113,7 +115,7 @@ import { countDecode, squelchChannels, type LiveCounters, type SquelchState } fr
 import { diagnosticsText } from "./diagnostics"
 import { COPIES_MAX, DECODE_BAND_MAX_HZ, PITCH_MAX_HZ, PITCH_MIN_HZ, SNR_MAX_DB, SPOT_TTL_MAX_MIN, TRANSVERTER_MAX_KHZ, WPM_MAX, clampRit, rangeNote } from "./field-limits"
 import { NumberInput } from "./components/NumberInput"
-import { withFileTimes } from "./recording-time"
+import { fileClock, withFileTimes } from "./recording-time"
 import { bandChoices, inputProblem, inputStoppedBanner, noAudioSummary, overloadBanner, readListenerHealth, type ListenerHealth } from "./listener-health"
 import { DOUBLE_CLICK_MS, clickAction, movedTooFar } from "./click-guard"
 import { hearBand, loggerMarkOf, readBandMarkers, sameMarkers, unheard, type BandMarker } from "./band-markers"
@@ -344,6 +346,7 @@ export default function App() {
   const [newer, setNewer] = useState<string | null>(null)
   useEffect(() => onNewer(setNewer), [])
   /** The station being followed, by RF so it survives a retune. */
+  const [talkOpen, setTalkOpen] = useState(false)
   const [selectedRf, setSelectedRf] = useState<number | null>(null)
   const [occupied, setOccupied] = useState<{ lowHz: number; highHz: number } | null>(null)
   const [listening, setListening] = useState(false)
@@ -2480,6 +2483,13 @@ export default function App() {
       : focusCopy.length
   const confirmedCalls = spotRows.filter((spot) => spot.confirmed).map((spot) => spot.callsign)
   const focusSplit = focus && focusCopy ? splitOf({ call: focus.call, rfHz: focus.rfHz, text: focusCopy }, marks.filter((mark) => mark.id !== focus.id)) : null
+  // Only a recording has the time of each character. Live, Copy again has it.
+  const talk = mode === "offline" && focus && talkOpen
+    ? conversation((analysis?.channels ?? []).map((c) => {
+        const mark = marks.find((m) => m.id === c.id)
+        return { id: String(c.id), call: mark?.call ?? "", rfHz: mark?.rfHz ?? NaN, chars: (c.chars ?? []).map(({ ch, timeSec }) => ({ ch, atMs: timeSec * 1000 })) }
+      }), String(focus.id))
+    : []
   const focusUnsure = unsureCalls(focusCopy, confirmedCalls)
   const focusCalls = focus ? [focus.call, ...(analysis?.channels.find((channel) => channel.id === focus.id)?.callsigns ?? [])].filter(Boolean) : []
   const labels = (() => {
@@ -3794,6 +3804,12 @@ export default function App() {
                   })
                 : "…"}
             </p>
+            {mode === "offline" ? (
+              <div className="mt-2">
+                <button type="button" className="text-xs text-muted underline hover:text-ink" aria-expanded={talkOpen} onClick={() => setTalkOpen(!talkOpen)}>Conversation</button>
+                {talkOpen ? (twoSides(talk) ? <ConversationView overs={talk} clock={(ms) => fileClock(ms / 1000)} /> : <p className="text-sm text-muted">No other station was copied in contact with this one.</p>) : null}
+              </div>
+            ) : null}
           </>
         ) : (
           <p className="text-sm text-muted">

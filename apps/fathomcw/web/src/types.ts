@@ -10,6 +10,8 @@ export type Lengths = { count: number; mean: number; spread: number }
 
 /** How evenly a station is keyed. */
 export type Keying = {
+  /** How it seems to be keyed. Null when that is unclear. */
+  style?: "machine" | "keyer" | "semiAutomatic" | "straightKey" | null
   ditS: number
   /** Start and length of each key-down, in seconds of the audio. */
   marks: [number, number][]

@@ -142,7 +142,7 @@ export async function fetchListenerClips(seconds: number, token = "") {
 }
 
 /** One station copied again. */
-export type RecentRow = { key: string; atMs: number; rfHz: number; calls: string[]; confirmed: boolean; wpm: number; snrDb: number; text: string; keying: Keying | null }
+export type RecentRow = { key: string; atMs: number; rfHz: number; calls: string[]; confirmed: boolean; wpm: number; snrDb: number; text: string; keying: Keying | null; chars: { ch: string; atMs: number }[] }
 
 /** Rows for one clip, by time. `rfAt` turns an audio frequency into the one on the air. */
 export function recentRows(clip: Clip, channels: Channel[], spots: Spot[], rfAt: (offsetHz: number) => number): RecentRow[] {
@@ -160,6 +160,7 @@ export function recentRows(clip: Clip, channels: Channel[], spots: Spot[], rfAt:
         snrDb: channel.snrDb,
         text: channel.text.trim(),
         keying: channel.keying ?? null,
+        chars: (channel.chars ?? []).map(({ ch, timeSec }) => ({ ch, atMs: clip.startMs + timeSec * 1000 })),
       }
     })
     .sort((a, b) => a.atMs - b.atMs)

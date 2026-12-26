@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { keyingRows, kinds, ROW_S } from "./src/keying.ts"
+import { styleName, styleText, keyingRows, kinds, ROW_S } from "./src/keying.ts"
 import { doing, labelWidthPx, stationMarks } from "./src/stations.ts"
 import { readWaterfall } from "./src/waterfall-view.ts"
 
@@ -42,4 +42,13 @@ test("the click filter is off until chosen", () => {
   assert.equal(readWaterfall(null).hideClicks, false)
   assert.equal(readWaterfall('{"hideClicks":true}').hideClicks, true)
   assert.equal(readWaterfall('{"hideClicks":"yes"}').hideClicks, false)
+})
+
+test("the way of sending is put in words, with what stands out", () => {
+  const of = (count: number, mean: number, spread = 0.1) => ({ count, mean, spread })
+  const base: Keying = { ditS: 0.05, marks: [], style: "straightKey", dits: of(20, 1), dahs: of(20, 4), inside: of(20, 1), between: of(10, 2.2), words: of(4, 7) }
+  assert.equal(styleText(base), "Sounds like a straight key. Stands out: long dahs, letters close together.")
+  assert.equal(styleText({ ...base, style: "machine", dahs: of(20, 3), between: of(10, 3) }), "Sounds like a computer or a keyer's memory.")
+  assert.match(styleText({ ...base, style: null, dahs: of(20, 3), between: of(10, 3) }), /unclear/)
+  assert.deepEqual([styleName(base), styleName({ ...base, style: null })], ["straight key", ""])
 })

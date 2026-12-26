@@ -39,6 +39,57 @@ pub struct Fingering {
     pub words: Lengths,
 }
 
+/// What the evenness of the elements says about how they are made. A guess
+/// from one side: a very good hand looks like a keyer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Style {
+    /// Everything is even, the pauses between letters too: a computer or a
+    /// keyer's memory.
+    Machine,
+    /// Even dits and dahs, with the pauses of a hand: a keyer with paddles.
+    Keyer,
+    /// Even dits, and dahs made by hand.
+    SemiAutomatic,
+    /// Dits and dahs made by hand.
+    StraightKey,
+}
+
+impl Style {
+    #[must_use]
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Machine => "machine",
+            Self::Keyer => "keyer",
+            Self::SemiAutomatic => "semiAutomatic",
+            Self::StraightKey => "straightKey",
+        }
+    }
+}
+
+impl Fingering {
+    /// How it seems to be keyed. `None` when there is too little, or when the
+    /// spread could also come from noise. The limits come from made-up fists.
+    #[must_use]
+    pub fn style(&self) -> Option<Style> {
+        if self.dits.count < 12 || self.dahs.count < 12 || self.between.count < 8 {
+            return None;
+        }
+        let (dits, dahs) = (self.dits.spread, self.dahs.spread);
+        if dits < 0.1 && dahs < 0.18 {
+            let even = self.between.spread < 0.06 * self.between.mean;
+            return Some(if even { Style::Machine } else { Style::Keyer });
+        }
+        if dahs < 0.25 {
+            return None;
+        }
+        match dits {
+            d if d < 0.09 => Some(Style::SemiAutomatic),
+            d if d >= 0.11 => Some(Style::StraightKey),
+            _ => None,
+        }
+    }
+}
+
 /// Fewer marks than this say nothing about a fist.
 const FEWEST_MARKS: usize = 12;
 /// Marks and pauses shorter than this share of a dit are noise.
@@ -269,5 +320,84 @@ mod tests {
         let (i, q) = render_iq(&[station], 48_000, 20.0, 0.02, 6);
         let f = fingering(&i, Some(&q), 48_000, -1_200.0, 22.0).unwrap();
         assert!((f.dahs.mean - 3.0).abs() < 0.15, "{:?}", f.dahs);
+    }
+
+    /// A key-down for each dit and dah of `text`, lengths in dits by `mark` and
+    /// `gap`, with noise.
+    fn keyed(wpm: f32, snr_db: f32, seed: u64, bug: bool) -> Vec<f32> {
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut uniform = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 40) as f32 / (1u64 << 24) as f32
+        };
+        let dit = 1.2 / wpm;
+        let rate = 8_000.0_f32;
+        let mut audio = vec![0.0_f32; 2_000];
+        for sign in crate::morse::encode_morse(TEXT).chars() {
+            let (mark, gap) = match sign {
+                '.' => (1.0, 1.0),
+                '-' if bug => (2.6 + 1.6 * uniform(), 0.8 + 0.6 * uniform()),
+                '-' => (3.0, 1.0),
+                ' ' => (0.0, 1.6 + 1.5 * uniform()),
+                _ => (0.0, 1.0 + 2.0 * uniform()),
+            };
+            for (dits, level) in [(mark, 0.3), (gap, 0.0)] {
+                for _ in 0..(dits * dit * rate) as usize {
+                    let t = audio.len() as f32 / rate;
+                    audio.push(level * (std::f32::consts::TAU * 700.0 * t).sin());
+                }
+            }
+        }
+        let noise = 0.3 / 2.0_f32.sqrt() / 10.0_f32.powf(snr_db / 20.0);
+        for v in &mut audio {
+            let g: f32 = (0..12).map(|_| uniform()).sum::<f32>() - 6.0;
+            *v += noise * g;
+        }
+        audio
+    }
+
+    #[test]
+    fn the_way_of_sending_is_told_from_how_even_it_is() {
+        let known = [
+            ("machine", Style::Machine),
+            ("paddle", Style::Keyer),
+            ("hand gaps", Style::Keyer),
+            ("bug", Style::SemiAutomatic),
+            ("straight", Style::StraightKey),
+        ];
+        for (wpm, snr_db) in [(15.0, 30.0), (25.0, 10.0), (35.0, 0.0)] {
+            for (name, style) in known {
+                for seed in 1..=3 {
+                    let audio = match name {
+                        "bug" | "hand gaps" => keyed(wpm, snr_db, seed, name == "bug"),
+                        _ => {
+                            let mut station = Station::new(TEXT, 700.0, wpm, snr_db);
+                            station.seed = seed;
+                            station.fist = match name {
+                                "machine" => Fist::Machine,
+                                "paddle" => Fist::Paddle,
+                                _ => Fist::Straight,
+                            };
+                            render_audio(&[station], 8_000, 40.0, 0.02, seed)
+                        }
+                    };
+                    let f = fingering(&audio, None, 8_000, 700.0, wpm).unwrap();
+                    assert_eq!(f.style(), Some(style), "{name} {wpm} {snr_db} {seed}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn few_or_blurred_elements_have_no_style() {
+        let short = heard(Station::new("CQ DE K1ABC", 700.0, 22.0, 30.0), 1).unwrap();
+        assert_eq!(short.style(), None);
+        let mut blurred = heard(Station::new(TEXT, 700.0, 22.0, 30.0), 1).unwrap();
+        // Noise widens dits and dahs alike. A hand widens the dahs more.
+        blurred.dits.spread = 0.15;
+        blurred.dahs.spread = 0.15;
+        assert_eq!(blurred.style(), None);
     }
 }

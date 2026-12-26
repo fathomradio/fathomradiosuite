@@ -65,7 +65,7 @@ pub use spot::{
     activity_tag, band_name, format_cluster_spot, format_cluster_spot_now, hhmm_from_unix,
     parse_skimmer_spot, spotter_id, ParsedSpot, SkimQuality, Spot,
 };
-pub use timing::{fingering, Element, Fingering, Lengths};
+pub use timing::{fingering, Element, Fingering, Lengths, Style};
 pub use tune::{
     rig_mode_note, round_spot_khz, BandSource, DialChoice, DialReference, Sideband, Tune,
 };

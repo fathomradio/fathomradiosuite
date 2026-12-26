@@ -22,6 +22,28 @@ export function keyingRows(marks: Keying["marks"]): [number, number][][] {
   })
 }
 
+const STYLES = {
+  machine: "a computer or a keyer's memory",
+  keyer: "an electronic keyer, spaced by hand",
+  semiAutomatic: "a semi-automatic key: even dits, dahs by hand",
+  straightKey: "a straight key",
+}
+const SHORT = { machine: "machine", keyer: "keyer", semiAutomatic: "semi-automatic key", straightKey: "straight key" }
+
+/** For the button of a row. */
+export const styleName = (k: Keying) => (k.style ? SHORT[k.style] : "")
+
+/** How it seems to be sent, and what stands out in it. */
+export function styleText(k: Keying): string {
+  const traits: string[] = []
+  if (k.dahs.count >= 5 && k.dahs.mean > 3.7) traits.push("long dahs")
+  if (k.dahs.count >= 5 && k.dahs.mean < 2.5) traits.push("short dahs")
+  if (k.between.count >= 5 && k.between.mean > 4.2) traits.push("wide pauses between letters")
+  if (k.between.count >= 5 && k.between.mean < 2.5) traits.push("letters close together")
+  const way = k.style ? `Sounds like ${STYLES[k.style]}.` : "The way of sending is unclear: too little was heard, or noise blurs it."
+  return traits.length ? `${way} Stands out: ${traits.join(", ")}.` : way
+}
+
 /** What each kind is, how long the book has it, and what was measured. */
 export const kinds = (k: Keying): { name: string; book: number; heard: Lengths }[] =>
   [

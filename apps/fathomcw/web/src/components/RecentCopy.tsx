@@ -4,6 +4,9 @@ import { Fragment, useEffect, useRef, useState } from "react"
 import { KEEP_MINUTES, recentRows, type Clip, type RecentRow } from "../recent"
 import { rfHz } from "../tune"
 import type { Analysis } from "../types"
+import { conversation, twoSides } from "../conversation"
+import { styleName } from "../keying"
+import { ConversationView } from "./ConversationView"
 import { Field, inputClass } from "./Drawer"
 import { KeyingView } from "./KeyingView"
 import { useDialogFocus } from "./use-dialog-focus"
@@ -123,6 +126,8 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
   }
 
   const rows = result?.rows.filter((row) => !near || followedHz === null || Math.abs(row.rfHz - followedHz) <= NEAR_HZ) ?? []
+  const tracks = result?.rows.map((row) => ({ id: row.key, call: row.calls[0] ?? "", rfHz: row.rfHz, chars: row.chars })) ?? []
+  const toggle = (key: string) => setShown((old) => (old === key ? null : key))
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-2 sm:p-4">
       <section ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Copy again" className="flex max-h-full w-full max-w-4xl flex-col gap-2 overflow-auto rounded-lg border border-line bg-abyss p-4 text-sm shadow-2xl">
@@ -160,7 +165,9 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
                 <table className="w-full text-left">
                   <thead className="text-xs text-muted"><tr><th className="pr-3">UTC</th><th className="pr-3">kHz</th><th className="pr-3">Call</th><th className="pr-3">WPM</th><th className="pr-3">dB</th><th>Copy</th></tr></thead>
                   <tbody>
-                    {rows.map((row) => (
+                    {rows.map((row) => {
+                      const overs = conversation(tracks, row.key)
+                      return (
                       <Fragment key={row.key}>
                       <tr className="border-t border-line/60 align-top">
                         <td className="py-1 pr-3 font-mono">{clock(row.atMs)}</td>
@@ -168,11 +175,14 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
                         <td className="py-1 pr-3 font-mono">{row.calls.map((call) => <span key={call} className="block">{call}{liveCalls.has(call) ? "" : <span className="ml-1 text-xs text-amber">not spotted live</span>}</span>)}</td>
                         <td className="py-1 pr-3 font-mono">{Math.round(row.wpm)}</td>
                         <td className="py-1 pr-3 font-mono">{Math.round(row.snrDb)}</td>
-                        <td className="py-1 font-mono">{row.text}{row.keying ? <button type="button" className="ml-2 font-sans text-xs text-muted underline hover:text-ink" aria-expanded={shown === row.key} onClick={() => setShown((old) => (old === row.key ? null : row.key))}>Keying</button> : null}</td>
+                        <td className="py-1 font-mono">{row.text}{row.keying ? <button type="button" className="ml-2 font-sans text-xs text-muted underline hover:text-ink" aria-expanded={shown === row.key} onClick={() => toggle(row.key)}>Keying{styleName(row.keying) ? `: ${styleName(row.keying)}` : ""}</button> : null}
+                          {twoSides(overs) ? <button type="button" className="ml-2 font-sans text-xs text-muted underline hover:text-ink" aria-expanded={shown === `talk ${row.key}`} onClick={() => toggle(`talk ${row.key}`)}>Conversation</button> : null}</td>
                       </tr>
                       {shown === row.key && row.keying ? <tr><td colSpan={6} className="pb-3"><KeyingView keying={row.keying} /></td></tr> : null}
+                      {shown === `talk ${row.key}` ? <tr><td colSpan={6} className="pb-3"><ConversationView overs={overs} clock={clock} /></td></tr> : null}
                       </Fragment>
-                    ))}
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
