@@ -166,6 +166,7 @@ function whenNote(c: Condition | undefined): string {
     c.myPortable != null && (c.myPortable ? "from portable stations" : "from fixed stations"),
     c.areas && `call area ${c.areas.join(", ")}`,
     c.signs && `with stations signing ${c.signs.map((s) => `/${s}`).join(" or ")}`,
+    c.nearer && `under ${Math.round(c.nearer / 1000)} km`,
     c.months && `in ${c.months.map((m) => MONTHS[m - 1]).join(" and ")}`,
     c.hours && `from ${c.hours.map((h) => `${h.from} to ${h.until}`).join(" and ")} UTC`,
     c.not && `not ${whenNote(c.not)}`,

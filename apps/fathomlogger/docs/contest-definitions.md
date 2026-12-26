@@ -133,6 +133,13 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | ARI Fano | Marconi Memorial Contest HF | 2026 |
 | Netherlands Telegraphy Club, with AGCW | NTC QSO Party, AGCW-NTC Friendship QSO Party | 2027 |
 | Netherlands Telegraphy Club | NTC Anniversary Party | read in December 2026 |
+| Union of Radio Amateurs of Russia | Cup of Russia in SSB and CW | 2027 |
+| Union of Radio Amateurs of Russia | Eastern Siberia and Far East HF Contest | 2026 |
+| Marconi Club, ARI Loano | Marconi Club QSO Party Day | 2027 |
+| Contest Online ScoreBoard | Real Time Contest | read in December 2026 |
+| QSO Banat Association | VHF/UHF FT8 Activity on 2 m, 70 cm and 23 cm | 2026 |
+| Adventure Radio Society | Flight of the Bumblebees | September 2026 |
+| Mt. Airy VHF Radio Club, the Pack Rats | 902 MHz and Up Microwave Sprint | 2026 |
 | QRP Club of New England | QRP Afield | page with dates to 2024 |
 | Escola Naval, Brazil | Riachuelo Naval Battle Contest (CBNR) | 2026 |
 | DARC | IARU Region 1 Field Day, CW and SSB | 8 December 2026 |
@@ -240,6 +247,7 @@ A condition holds when everything it names holds:
 | `portable`, `myPortable` | `true` when the other station, or the entrant, signs portable or mobile, such as `/P` |
 | `signs` | the other station signs one of these after its call: `["QRP"]` for `/QRP` |
 | `months` | the contact is in one of these months, such as `[2]` for February |
+| `nearer` | the middles of the two four-character squares are less than this many metres apart, such as `2000000` for points by steps of distance |
 | `hours` | the contact is in one of these stretches of the UTC day: `[{ "from": "0100", "until": "0500" }]`, up to and not including the end |
 | `not` | the condition inside it does not hold |
 | `any` | at least one condition of this list holds |
@@ -340,6 +348,12 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - Tisza Cup: your own CQ zone goes in the exchange to send, because contacts within it bring two points.
 - Russian WW PSK, MultiMode and Digital: the three minutes before the same station in another mode on the same band are not watched. "The same country" is taken from the DXCC list, so European and Asiatic Russia are two.
 - Russian WW RTTY: Russian stations in the Antarctic get the points of their country, not the ten of Russia. The sponsor asks for the transmitter number on each line of a multi-operator log.
+- Cup of Russia and the Far East contest: the log goes in as an `Ermak` file, which has the same lines as Cabrillo 3. The `OPERATORS` line has more in it: surname, first name, patronymic, date of birth, class, call and licence category of each operator. Write that line yourself before you send the file. The factor of 1.1 for stations beyond the Arctic Circle is left to the sponsor. The Eastern Siberia and Far East contest is the one that the two lines of the Far Eastern Federal District became.
+- Marconi Club QSO Party Day: the rules ask for Cabrillo and give no contest name, so the file has `MCD`, the word of their call.
+- Real Time Contest: only a log sent live to the sponsor's server counts, which this logbook does not do yet.
+- VHF/UHF FT8 Activity: send the ADIF file of each evening by itself.
+- Flight of the Bumblebees: a Bumblebee is known by `/BB` after its call, so log it with that when it sends only its number.
+- Microwave Sprint: kilometres are rounded to the nearest, which the rules leave open.
 - R3A Cup Digi: any number is taken in an RDA area, such as `MO54`. A station may be worked again in each of the three hours.
 - Bogor Old and New: send your age. YLs send `00` and multi-operator stations `01`.
 - NTC QSO Party: the bonus points of February, April, June and October are counted. The three points of August, for running QRP yourself, and the one announced for December are not.

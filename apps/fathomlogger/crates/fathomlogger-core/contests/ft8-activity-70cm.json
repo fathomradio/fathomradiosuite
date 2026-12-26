@@ -1,0 +1,30 @@
+{
+  "id": "FT8-ACTIVITY-70CM",
+  "name": "VHF/UHF FT8 Activity, 70 cm",
+  "rules": "FT8 Activity rules for 2026",
+  "exchange": ["grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["70CM"],
+  "modes": ["DG"],
+  "onlyModes": ["FT8", "FT4"],
+  "dates": [
+    {
+      "weekday": "wednesday",
+      "week": 2,
+      "start": "1700",
+      "hours": 4
+    }
+  ]
+}

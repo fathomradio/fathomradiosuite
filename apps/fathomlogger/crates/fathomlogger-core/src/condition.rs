@@ -206,6 +206,10 @@ pub struct Condition {
     /// The contact is in one of these months, January being 1.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub months: Vec<u8>,
+    /// The middles of the two grid squares are less than this many metres
+    /// apart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nearer: Option<u32>,
     /// This must not hold.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not: Option<Box<Condition>>,
@@ -269,6 +273,8 @@ pub struct Facts<'a> {
     pub minute: u32,
     /// The month in UTC, January being 1.
     pub month: u8,
+    /// The grid squares of the two stations, the entrant's first.
+    pub grids: (Option<Grid>, Option<Grid>),
     pub lists: &'a Lists,
 }
 
@@ -427,6 +433,11 @@ impl Condition {
             let mut signed = facts.call.split('/').skip(1);
             answers.push(Some(signed.any(|sign| names(&self.signs, sign))));
         }
+        if let Some(metres) = self.nearer {
+            let far = |(mine, theirs): (&Grid, &Grid)| square_km(mine, theirs) * 1000.0;
+            let apart = facts.grids.0.as_ref().zip(facts.grids.1.as_ref()).map(far);
+            answers.push(apart.map(|apart| apart < f64::from(metres)));
+        }
         if !self.months.is_empty() {
             answers.push(Some(self.months.contains(&facts.month)));
         }
@@ -503,16 +514,21 @@ fn one() -> u32 {
     1
 }
 
+/// How far apart the middles of two four-character squares are.
+fn square_km(a: &Grid, b: &Grid) -> f64 {
+    let middle = |g: &Grid| Grid::parse(g.square()).map(|g| g.centre());
+    match (middle(a), middle(b)) {
+        (Ok(from), Ok(to)) => crate::grid::km_between(from, to),
+        _ => a.km_to(b),
+    }
+}
+
 impl DistancePoints {
     pub fn points(&self, mine: &Grid, theirs: &Grid) -> u32 {
         let km = if self.six {
             mine.km_to(theirs)
         } else {
-            let middle = |g: &Grid| Grid::parse(g.square()).map(|g| g.centre());
-            match (middle(mine), middle(theirs)) {
-                (Ok(a), Ok(b)) => crate::grid::km_between(a, b),
-                _ => mine.km_to(theirs),
-            }
+            square_km(mine, theirs)
         };
         let km = self.radius.map_or(km, |metres| {
             km * f64::from(metres) / 1000.0 / crate::grid::EARTH_KM
@@ -588,6 +604,7 @@ mod tests {
             may_be_silent: false,
             minute: 720,
             month: 2,
+            grids: (None, None),
             lists: &lists,
         })
     }

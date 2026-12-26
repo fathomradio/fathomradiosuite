@@ -1,0 +1,50 @@
+{
+  "id": "MCD",
+  "name": "Marconi Club QSO Party Day",
+  "rules": "Marconi Club rules for 2027",
+  "exchange": ["RST", "MC and member number, or serial number"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["mc"],
+      "name": "member number such as MC123, or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "mc": ["MC#"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["mc"]
+      },
+      "points": 5
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["mc"],
+      "name": "club member"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "date": "2027-01-02",
+      "start": "0700",
+      "hours": 14
+    }
+  ]
+}

@@ -2571,3 +2571,140 @@ fn afield_riachuelo_and_the_field_days_of_region_one() {
         assert_eq!(fixed.scores(&worth([4, 0, 0, 6])).0, 10);
     }
 }
+
+#[test]
+fn the_cups_of_russia_score_by_steps_of_distance() {
+    for (name, mode) in [("Cup of Russia, SSB", "SSB"), ("Cup of Russia, CW", "CW")] {
+        let entry = Entry::new(name, "Russia", "1 KO85").at("1300");
+        let contacts: [(Contact, Result<u32, &str>); 7] = [
+            (("UA1ABC", "Russia", "80M", mode, "1 KO59"), Ok(35)),
+            (("UA9ABC", "Asiatic Russia", "80M", mode, "7 NO15"), Ok(38)),
+            (("UA9ABD", "Asiatic Russia", "40M", mode, "8 NO66"), Ok(42)),
+            (("UA9ABE", "Asiatic Russia", "40M", mode, "9 OO33"), Ok(47)),
+            (("UA9ABF", "Asiatic Russia", "20M", mode, "10 QO59"), Ok(52)),
+            (("UA9ABG", "Asiatic Russia", "20M", mode, "11 PN68"), Ok(57)),
+            (
+                ("UA9ABG", "Asiatic Russia", "20M", mode, "12 PN68"),
+                Err("dupe"),
+            ),
+        ];
+        // Six fields on the bands they were worked, 100 points each.
+        let (points, _, total) = entry.scores(&contacts);
+        assert_eq!((points, total), (271, 871), "{name}");
+        // The second round is on the Sunday, and takes everyone again.
+        let mut session = entry.session();
+        let mut sunday = entry.qso(contacts[0].0);
+        session.log(sunday.clone());
+        sunday.time_on = UtcTime::parse_adif("0200").unwrap();
+        sunday.qso_date = UtcDate::parse_adif("20270103").unwrap();
+        assert!(session.log(sunday.clone()).not_counted.is_some(), "a pause");
+        sunday.time_on = UtcTime::parse_adif("0400").unwrap();
+        let seen = session.log(sunday);
+        assert_eq!(
+            (seen.points, seen.dupe, seen.new_multiplier),
+            (35, false, false)
+        );
+    }
+}
+
+#[test]
+fn the_real_time_contest_scores_by_distance_and_squares() {
+    // FN36 to DM18 is 3664.72 km in the sponsor's example.
+    let entry = Entry::new("Real Time Contest (RTC)", "Canada", "1 FN36");
+    assert_eq!(
+        entry.scores(&[
+            (("K9ABC", "US", "20M", "CW", "1 DM18"), Ok(2)),
+            (("K9ABC", "US", "20M", "SSB", "2 DM18"), Ok(2)),
+            (("K1ABC", "US", "20M", "CW", "3 FN42"), Ok(1)),
+            (("DL1ABC", "Germany", "20M", "CW", "4 JO62"), Ok(3)),
+            (("JA1ABC", "Japan", "20M", "CW", "5 PM95"), Ok(4)),
+            (("K9ABC", "US", "40M", "CW", "6 DM18"), Ok(2)),
+        ]),
+        (14, 5, 70)
+    );
+}
+
+#[test]
+fn club_members_multiply_in_the_marconi_club_day() {
+    let entry = Entry::new("Marconi Club QSO Party Day", "Germany", "1");
+    assert_eq!(
+        entry.scores(&[
+            (("F5ABD", "France", "40M", "CW", "MC260"), Ok(5)),
+            (("F5ABD", "France", "80M", "CW", "MC260"), Ok(5)),
+            (("F5ABE", "France", "40M", "CW", "MC123"), Ok(5)),
+            (("F5ABC", "France", "40M", "CW", "17"), Ok(1)),
+        ]),
+        (16, 3, 48)
+    );
+}
+
+#[test]
+fn districts_of_the_far_east_bring_four_points_a_band() {
+    let entry = Entry::new(
+        "Eastern Siberia and Far East HF Contest",
+        "Asiatic Russia",
+        "KT49 1",
+    );
+    let first = ("UA0ABC", "Asiatic Russia", "80M", "SSB", "HK06 1");
+    let (points, _, total) = entry.scores(&[
+        (first, Ok(1)),
+        (("UA0ABC", "Asiatic Russia", "80M", "CW", "HK06 2"), Ok(1)),
+        (("UA0ABC", "Asiatic Russia", "40M", "CW", "HK06 3"), Ok(1)),
+        (("UA0ABD", "Asiatic Russia", "40M", "CW", "BU22 4"), Ok(1)),
+    ]);
+    assert_eq!((points, total), (4, 16));
+}
+
+#[test]
+fn an_ft8_activity_evening_counts_a_station_once_in_either_mode() {
+    let entry = Entry::new("VHF/UHF FT8 Activity, 2 m", "Romania", "KN15");
+    let mut session = entry.session();
+    for (call, mode, submode, grid, dupe) in [
+        ("YO2ABC", "FT8", None, "KN05", false),
+        ("YO2ABC", "MFSK", Some("FT4"), "KN05", true),
+        ("YO2ABD", "MFSK", Some("FT4"), "KN05", false),
+        ("HA5ABC", "FT8", None, "JN97", false),
+    ] {
+        let mut qso = entry.qso((call, "Romania", "2M", mode, grid));
+        qso.submode = submode.map(str::to_string);
+        let seen = session.log(qso);
+        assert_eq!((seen.dupe, seen.not_counted), (dupe, None), "{call} {mode}");
+    }
+    let score = session.score();
+    assert_eq!((score.points, score.multipliers, score.total), (3, 2, 6));
+    // Any digital mode counts on 23 cm.
+    let entry = Entry::new("VHF/UHF FT8 Activity, 23 cm", "Romania", "KN15");
+    let contact = ("YO2ABC", "Romania", "23CM", "Q65", "KN05");
+    assert_eq!(entry.scores(&[(contact, Ok(1))]), (1, 1, 1));
+}
+
+#[test]
+fn bumblebees_multiply_by_three() {
+    let entry = Entry::new("Flight of the Bumblebees", "US", "CT 5W");
+    assert_eq!(
+        entry.scores(&[
+            (("K1ABC/BB", "US", "20M", "CW", "MA 12"), Ok(1)),
+            (("K1ABC/BB", "US", "40M", "CW", "MA 12"), Ok(1)),
+            (("K1ABD", "US", "40M", "CW", "NH 5W"), Ok(1)),
+        ]),
+        (3, 6, 18)
+    );
+    // Without a Bumblebee their number is taken as one.
+    let none = [(("K1ABD", "US", "40M", "CW", "NH 5W"), Ok(1))];
+    assert_eq!(entry.scores(&none).2, 3);
+}
+
+#[test]
+fn the_microwave_sprint_adds_up_kilometres() {
+    let entry = Entry::new("902 MHz and Up Microwave Sprint", "US", "FN31PR");
+    assert_eq!(
+        entry.scores(&[
+            (("K1ABC", "US", "33CM", "SSB", "FN31PR"), Ok(1)),
+            (("K1ABC", "US", "23CM", "CW", "FN31PR"), Ok(1)),
+            (("K1ABC", "US", "33CM", "CW", "FN31PR"), Err("dupe")),
+            // A rover is new from the next square.
+            (("K1ABC/R", "US", "33CM", "SSB", "FN42AA"), Ok(70)),
+        ]),
+        (72, 0, 72)
+    );
+}

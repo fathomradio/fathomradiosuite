@@ -1,0 +1,29 @@
+{
+  "id": "FT8-ACTIVITY-23CM",
+  "name": "VHF/UHF FT8 Activity, 23 cm",
+  "rules": "FT8 Activity rules for 2026",
+  "exchange": ["grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["23CM"],
+  "modes": ["DG", "RY"],
+  "dates": [
+    {
+      "weekday": "wednesday",
+      "week": 3,
+      "start": "1700",
+      "hours": 4
+    }
+  ]
+}

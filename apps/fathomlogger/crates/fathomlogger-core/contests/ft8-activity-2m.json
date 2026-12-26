@@ -1,0 +1,30 @@
+{
+  "id": "FT8-ACTIVITY-2M",
+  "name": "VHF/UHF FT8 Activity, 2 m",
+  "rules": "FT8 Activity rules for 2026",
+  "exchange": ["grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["2M"],
+  "modes": ["DG"],
+  "onlyModes": ["FT8", "FT4"],
+  "dates": [
+    {
+      "weekday": "wednesday",
+      "week": 1,
+      "start": "1700",
+      "hours": 4
+    }
+  ]
+}

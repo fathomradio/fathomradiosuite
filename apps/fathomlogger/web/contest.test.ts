@@ -199,6 +199,9 @@ test("each contest finds its published dates", () => {
   assert.deepEqual(at("ntc-qp", "2027-01-01T00:00"), { since: "2027-01-21T19:00", until: "2027-01-21T20:00" });
   assert.equal(at("ntc-qp", "2027-05-01T00:00")?.since, "2027-05-20T19:00");
   assert.deepEqual(at("ntc-ap", "2027-01-01T00:00"), { since: "2027-01-31T19:00", until: "2027-01-31T21:00" });
+  assert.deepEqual(at("rf-cup-ssb", "2027-01-01T00:00"), { since: "2027-01-02T13:00", until: "2027-01-03T08:00" });
+  assert.deepEqual(at("mcd", "2027-01-01T00:00"), { since: "2027-01-02T07:00", until: "2027-01-02T21:00" });
+  assert.equal(at("ft8-activity-70cm", "2027-01-01T00:00")?.since, "2027-01-13T17:00");
   assert.equal(at("popov-memorial", "2026-01-01T00:00")?.since, "2026-03-21T05:00");
   assert.equal(at("rcc-cup", "2026-01-01T00:00")?.since, "2026-05-02T03:00");
   assert.deepEqual(at("tisza-cup", "2026-01-01T00:00"), { since: "2026-06-06T00:00", until: "2026-06-06T15:00" });

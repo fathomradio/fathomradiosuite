@@ -176,11 +176,7 @@ impl ContestRules {
                 return rule.number_points(qso.srx.as_deref().unwrap_or(""));
             }
             return match &rule.distance {
-                Some(distance) => {
-                    let sent = self.sent_in(qso).split_whitespace().find_map(grid_of);
-                    let mine = sent.or_else(|| grid_of(qso.adif_value("MY_GRIDSQUARE")?));
-                    Some(distance.points(&mine?, &their_grid(qso)?))
-                }
+                Some(distance) => Some(distance.points(&self.my_grid(qso)?, &their_grid(qso)?)),
                 None if rule.degrees => {
                     let place = |exchange: &str| {
                         exchange
@@ -226,6 +222,12 @@ impl ContestRules {
         )
     }
 
+    /// The entrant's square, from the exchange sent or else the station.
+    fn my_grid(&self, qso: &Qso) -> Option<Grid> {
+        let sent = self.sent_in(qso).split_whitespace().find_map(grid_of);
+        sent.or_else(|| grid_of(qso.adif_value("MY_GRIDSQUARE")?))
+    }
+
     /// The exchange sent, or the one the entrant sends.
     fn sent_in<'a>(&'a self, qso: &'a Qso) -> &'a str {
         qso.stx
@@ -266,6 +268,7 @@ impl ContestRules {
             may_be_silent: self.may_be_silent(qso),
             minute: minute_of(qso).rem_euclid(24 * 60) as u32,
             month: qso.qso_date.month(),
+            grids: (self.my_grid(qso), their_grid(qso)),
             lists: &self.lists,
         })
     }
@@ -1533,6 +1536,16 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/iaru-fd-r1-darc-ssb.json"),
         include_str!("../contests/russian-rtty.json"),
         include_str!("../contests/ntc-ap.json"),
+        include_str!("../contests/rf-cup-ssb.json"),
+        include_str!("../contests/rf-cup-cw.json"),
+        include_str!("../contests/fareast-champ.json"),
+        include_str!("../contests/mcd.json"),
+        include_str!("../contests/rtc.json"),
+        include_str!("../contests/ft8-activity-2m.json"),
+        include_str!("../contests/ft8-activity-70cm.json"),
+        include_str!("../contests/ft8-activity-23cm.json"),
+        include_str!("../contests/fobb.json"),
+        include_str!("../contests/microwave-sprint.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -2305,11 +2318,7 @@ fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
             .as_deref()
             .or_else(|| received().filter(|s| is_us_state(s)))
             .map(str::to_ascii_uppercase),
-        Multiplier::Grid => qso
-            .grid
-            .clone()
-            .or_else(|| received().and_then(|s| Grid::parse(s).ok()))
-            .map(|g| g.square().to_string()),
+        Multiplier::Grid => their_grid(qso).map(|g| g.square().to_string()),
         Multiplier::County => qso
             .adif_value("CNTY")
             .or_else(received)
