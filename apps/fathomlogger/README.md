@@ -160,7 +160,14 @@ start button. The scans share the round, so no two radios go to the same station
 one can go on in the background while you work with another. A second radio needs an app of its
 own that listens to it, such as another FathomCW, or it only steps. A call in the entry line
 holds the scan of the logger's own radio only. A radio that follows another one's dial cannot
-scan. Receivers of FathomSDR are not used.
+scan.
+
+**FathomSDR** can listen in the background. With `fathomsdr hunt` running on this computer, its
+receiver listens at all listed stations in its piece of the band at once, while your radio stays
+where it is. The round then leaves out the ones where it hears nothing now. **Scan these stations**
+says how many have a signal, and you can turn this off there, for example when that receiver has a
+worse antenna. It covers CW, SSB, AM, FM and RTTY. It knows that a signal is there and not whose it
+is. See [how to start it](https://github.com/fathomradio/fathomsdr#hear-where-the-loggers-stations-are-on).
 
 To stop at any signal on frequencies you keep, use the scan on the station panel.
 

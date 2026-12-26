@@ -113,6 +113,9 @@ export type SpotRow = {
   activations: Activation[]
 }
 
+/** What one receiver, such as FathomSDR, hears of the listed stations. A station that is not in it was not listened to. */
+export type EarReport = { client: string; name: string; signals: { freqHz: number; mode: string; /** dB over the noise, or null without a signal. */ snr: number | null }[] }
+
 /** A radio beside the one that the logger uses. `follows` is the one whose dial it follows now. */
 export type OtherRadio = { name: string; freqHz: number; mode: string; answers: boolean; transmits: boolean; follows: string | null; /** Its station relays function-key messages. */ messages?: boolean }
 
@@ -126,6 +129,8 @@ export type BusView = {
   rig: RigView | null
   /** The other radios on this computer whose stations run. */
   radios?: OtherRadio[]
+  /** Receivers that listen at many of the listed stations at once. */
+  receivers?: EarReport[]
   /** The radio as a contest logger tells it, used while there is no other. */
   contestRig?: RigView | null
   /** Another program that holds the radio, when the operator follows one. */

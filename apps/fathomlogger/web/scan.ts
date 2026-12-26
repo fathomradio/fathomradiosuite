@@ -2,15 +2,15 @@
 // waiting where one of them is decoded. It only receives. A press starts it,
 // and it ends when anyone turns the dial or anything transmits.
 
-import { modeGroup, type SpotRow } from "./bus.ts"
+import { modeGroup, type EarReport, type SpotRow } from "./bus.ts"
 import type { RosterRow } from "./rules.ts"
 import { radioTarget } from "./tuning.ts"
 
 export const DWELLS = [5, 10, 15, 30, 60] as const
 /** Seconds to wait at a decoded station, or 0 until the operator goes on. */
 export const HOLDS = [0, 15, 30, 60, 120] as const
-export type ScanSettings = { dwellS: number; holdS: number; /** Only what the log needs or a watch names. */ needed: boolean; /** Only what the own receivers heard lately. */ heard: boolean }
-export const USUAL_SCAN: ScanSettings = { dwellS: 10, holdS: 0, needed: true, heard: false }
+export type ScanSettings = { dwellS: number; holdS: number; /** Only what the log needs or a watch names. */ needed: boolean; /** Only what the own receivers heard lately. */ heard: boolean; /** Leave out where the other receivers hear nothing now. */ silent: boolean }
+export const USUAL_SCAN: ScanSettings = { dwellS: 10, holdS: 0, needed: true, heard: false, silent: true }
 
 const KEY = "fathomlogger.spots.scan"
 export function readScan(store: Pick<Storage, "getItem">): ScanSettings {
@@ -21,6 +21,7 @@ export function readScan(store: Pick<Storage, "getItem">): ScanSettings {
       holdS: HOLDS.find((s) => s === saved?.holdS) ?? USUAL_SCAN.holdS,
       needed: saved?.needed !== false,
       heard: saved?.heard === true,
+      silent: saved?.silent !== false,
     }
   } catch {
     return USUAL_SCAN
@@ -47,12 +48,27 @@ export function placeOf(s: SpotRow): string {
   return modeGroup(s.mode) === "Digital" ? `${s.mode} ${Math.round(freqHz / CHANNEL_HZ)}` : `${s.call} ${s.band ?? ""}`
 }
 
+/** Whether a receiver hears a signal at a spot now: true, false, or null when none listened there. One that hears it is enough. */
+export function onAir(s: SpotRow, receivers: readonly EarReport[]): boolean | null {
+  const there = receivers.flatMap((r) => r.signals.filter((g) => g.freqHz === s.freqHz && g.mode === s.mode))
+  return there.length ? there.some((g) => g.snr !== null) : null
+}
+
+/** What the other receivers do for the round, or nothing without one. */
+export function earsText(rows: readonly SpotRow[], receivers: readonly EarReport[]): string {
+  if (!receivers.length) return ""
+  const listened = rows.map((s) => onAir(s, receivers)).filter((on) => on !== null)
+  const loud = listened.filter(Boolean).length
+  return `${receivers.map((r) => r.name).join(", ")}: a signal at ${loud} of ${listened.length} stations`
+}
+
 /** The spots to go to, the best first. */
-export function stops(rows: readonly RosterRow[], settings: ScanSettings, heardHere: (s: SpotRow) => boolean): RosterRow[] {
+export function stops(rows: readonly RosterRow[], settings: ScanSettings, heardHere: (s: SpotRow) => boolean, receivers: readonly EarReport[] = []): RosterRow[] {
   const fits = rows.filter((s) => s.judged && s.judged.rank > 0 && s.judged.chance !== "poor" && s.trust !== "doubtful" && !s.movedTo
     && (s.decode === undefined || s.decode.snr > WEAK_DB)
     && (!settings.needed || s.needs.length > 0 || s.watched.length > 0 || s.exchange === "calling you")
-    && (!settings.heard || heardHere(s)))
+    && (!settings.heard || heardHere(s))
+    && (!settings.silent || onAir(s, receivers) !== false))
   const best = [...fits].sort((a, b) => b.judged!.rank - a.judged!.rank)
   const seen = new Set<string>()
   return best.filter((s) => !seen.has(placeOf(s)) && seen.add(placeOf(s)))

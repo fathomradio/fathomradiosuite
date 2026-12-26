@@ -29,8 +29,8 @@ use fathomlogger_ipc::{
     draft_evidence, spot_evidence, station_as, ActivityNotice, ApiVersion, BandMarkers,
     ChosenRadio, ContestState, DecodeNotice, DecoderSetup, HealthItem, LogAdded, MapNotice,
     MessageChange, MessageKind, MessagePhase, MessageRequest, MessageStop, PointRequest,
-    RadioReport, RadioState, Selection, Session, StationLink, SuiteEvent, SuitePeer, VoxArm,
-    VoxState,
+    RadioReport, RadioState, Selection, Session, SignalsHeard, StationLink, SuiteEvent, SuitePeer,
+    VoxArm, VoxState,
 };
 use fathomlogger_spots::{standings, Aggregator, Home, Hunted, Spot, SpotSource};
 use serde::Serialize;
@@ -168,7 +168,33 @@ pub struct BusView {
     pub gps_grid: Option<String>,
     /// The station picked last in another app of the suite (API 1.43).
     pub picked: Option<Picked>,
+    /// Receivers that hear many stations at once, and at which of the listed
+    /// ones there is a signal now (API 1.47).
+    pub receivers: Vec<EarReport>,
 }
+
+/// What one receiver, such as FathomSDR, hears of the listed stations.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EarReport {
+    /// Its client id on the station.
+    pub client: String,
+    pub name: String,
+    pub signals: Vec<EarSignal>,
+}
+
+/// One frequency that a receiver listened to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EarSignal {
+    pub freq_hz: u64,
+    pub mode: String,
+    /// Whole decibels over the noise. None when there was no signal.
+    pub snr: Option<i32>,
+}
+
+/// More receivers than this are not listened to.
+const MOST_EARS: usize = 8;
 
 /// A station that the operator picked in another app.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -520,6 +546,8 @@ pub struct Bus {
     seen_drafts: VecDeque<(String, String)>,
     /// Satellites reported up, by name, and when each was last heard of.
     overhead: BTreeMap<String, i64>,
+    /// When each receiver last spoke, by its client id.
+    ears: BTreeMap<String, i64>,
     /// The last message from each call, for its row.
     decodes: BTreeMap<String, DecodeRow>,
     /// The latest messages, for a page that has just opened.
@@ -548,6 +576,7 @@ impl Bus {
             day: None,
             seen_drafts: VecDeque::new(),
             overhead: BTreeMap::new(),
+            ears: BTreeMap::new(),
             decodes: BTreeMap::new(),
             recent: VecDeque::new(),
             unsaid: Vec::new(),
@@ -840,6 +869,8 @@ impl Bus {
         self.view.connected = connected;
         if !connected {
             self.view.radios.clear();
+            self.view.receivers.clear();
+            self.ears.clear();
             self.view.peers.clear();
             self.view.owner = None;
             self.view.rig = None;
@@ -1165,6 +1196,7 @@ impl Bus {
                     });
                 }
             }
+            SuiteEvent::SignalsHeard { heard } => self.listen(heard, now_ms),
             SuiteEvent::MapObservation { observation } => {
                 if let Some(name) = satellite_up(observation, now_ms) {
                     if self.overhead.len() < MAX_OVERHEAD || self.overhead.contains_key(&name) {
@@ -1284,6 +1316,13 @@ impl Bus {
     /// Drop spots older than the window, and judge activations again on a new
     /// UTC day. True when either happened.
     pub fn expire(&mut self, now_ms: i64) -> bool {
+        let quiet = i64::try_from(SignalsHeard::OVER_MS).unwrap_or(i64::MAX);
+        let ears = self.ears.len();
+        self.ears.retain(|_, seen| (now_ms - *seen).abs() <= quiet);
+        self.view
+            .receivers
+            .retain(|r| self.ears.contains_key(&r.client));
+        let deaf = self.ears.len() != ears;
         let gone = self.view.voice.is_some() && (now_ms - self.voice_heard).abs() > VOICE_SILENT_MS;
         if gone {
             self.view.voice = None;
@@ -1295,13 +1334,43 @@ impl Bus {
         self.view.overhead = self.overhead.keys().cloned().collect();
         let new_day = self.day.is_some() && self.day != day_of(now_ms);
         if self.spots.expire(now_ms) == 0 && !new_day {
-            return gone || self.view.overhead.len() != set;
+            return gone || deaf || self.view.overhead.len() != set;
         }
         // A new day may have started a new year for the marathon, and a source
         // that is gone may have had a hunt of its own.
         self.spots.renew_needs(&self.hunted);
         self.refresh_spots(now_ms);
         true
+    }
+
+    /// A receiver says where it hears a signal.
+    fn listen(&mut self, heard: &SignalsHeard, now_ms: i64) {
+        let known = self.ears.contains_key(&heard.client);
+        if !known && self.ears.len() >= MOST_EARS {
+            return;
+        }
+        self.ears.insert(heard.client.clone(), now_ms);
+        let name = if heard.label.is_empty() {
+            &heard.client
+        } else {
+            &heard.label
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        let signals = heard.signals.iter().map(|s| EarSignal {
+            freq_hz: s.freq_hz,
+            mode: s.mode.clone(),
+            snr: s.snr_db.map(|db| db.round() as i32),
+        });
+        let report = EarReport {
+            client: heard.client.clone(),
+            name: name.clone(),
+            signals: signals.collect(),
+        };
+        let all = &mut self.view.receivers;
+        match all.iter_mut().find(|r| r.client == heard.client) {
+            Some(old) => *old = report,
+            None => all.push(report),
+        }
     }
 
     /// Use what the log has now worked. True when any spot's needs changed.
@@ -2167,7 +2236,7 @@ mod tests {
         BandMarker, CatHealth, ClientReport, DraftRequest, QsoNotice, RigSnapshot, Server,
         SpotNotice, StationReport,
     };
-    use fathomlogger_ipc::{LogAsk, LogEntry, LogRequest};
+    use fathomlogger_ipc::{LogAsk, LogEntry, LogRequest, SignalAt};
     use std::sync::mpsc;
 
     fn spot(call: &str, freq_hz: u64, utc_ms: i64) -> SuiteEvent {
@@ -3342,6 +3411,34 @@ mod tests {
         assert!(!bus.expire(now + 70_000));
         assert!(bus.expire(now + 80_000));
         assert!(bus.view().overhead.is_empty());
+    }
+
+    #[test]
+    fn a_receiver_that_falls_silent_is_forgotten() {
+        let mut bus = Bus::new(true);
+        let mut say = |snr_db, at| {
+            let signal = SignalAt {
+                freq_hz: 14_025_000,
+                mode: "CW".into(),
+                snr_db,
+            };
+            let heard = SignalsHeard {
+                low_hz: 14_000_000,
+                high_hz: 14_096_000,
+                signals: vec![signal],
+                client: "fathomsdr-hunt".into(),
+                ..SignalsHeard::default()
+            };
+            bus.apply(&SuiteEvent::SignalsHeard { heard }, at)
+        };
+        assert!(say(Some(12.4), 1_000));
+        assert!(!say(Some(12.2), 3_000), "a little louder is no news");
+        assert!(say(None, 5_000));
+        let ears = &bus.view().receivers;
+        assert_eq!((ears.len(), ears[0].signals[0].snr), (1, None));
+        assert_eq!(ears[0].name, "fathomsdr-hunt");
+        assert!(!bus.expire(14_000));
+        assert!(bus.expire(15_001) && bus.view().receivers.is_empty());
     }
 
     #[test]

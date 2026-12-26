@@ -3,7 +3,7 @@ import test from "node:test"
 
 import type { Judged } from "./rank.ts"
 import type { RosterRow } from "./rules.ts"
-import { goOn, readScan, start, step, stops, USUAL_SCAN, type Scan, type ScanSettings, type Seen, type Step } from "./scan.ts"
+import { earsText, goOn, onAir, readScan, start, step, stops, USUAL_SCAN, type Scan, type ScanSettings, type Seen, type Step } from "./scan.ts"
 
 const S = 1000
 const judged = (rank: number, chance: Judged["chance"] = "good"): Judged => ({ rank, chance, callers: null, busy: false, reasons: [] })
@@ -66,6 +66,21 @@ test("scans on two radios share the round", () => {
   assert.deepEqual([waits.at.call, waits.since], ["K1ABC", 30 * S])
 })
 
+test("a station where another receiver hears nothing is left out", () => {
+  const signal = (freqHz: number, snr: number | null) => ({ freqHz, mode: "CW", snr })
+  const ear = (...signals: ReturnType<typeof signal>[]) => ({ client: "sdr", name: "Loop", signals })
+  const calls = (...ears: ReturnType<typeof ear>[]) => stops([A, B], settings, () => true, ears).map((s) => s.call)
+  assert.deepEqual(calls(), ["K1ABC", "K1ABD"])
+  assert.deepEqual(calls(ear(signal(A.freqHz, null), signal(B.freqHz, 12))), ["K1ABD"])
+  // One that was not listened to stays, and so does one that a second receiver hears.
+  assert.deepEqual(calls(ear(signal(B.freqHz, null))), ["K1ABC"])
+  assert.deepEqual(calls(ear(signal(A.freqHz, null)), ear(signal(A.freqHz, 9))), ["K1ABC", "K1ABD"])
+  assert.equal(stops([A], { ...settings, silent: false }, () => true, [ear(signal(A.freqHz, null))]).length, 1)
+  assert.equal(onAir(A, []), null)
+  assert.equal(earsText([A, B], [ear(signal(A.freqHz, 12), signal(B.freqHz, null))]), "Loop: a signal at 1 of 2 stations")
+  assert.equal(earsText([A], []), "")
+})
+
 test("a turned dial, a transmission or a silent radio ends it", () => {
   const scan = listening()
   assert.equal(end(step(scan, settings, seen(4, 14_026_000))), "the dial was turned")
@@ -108,6 +123,6 @@ test("a digital channel is listened to for two periods", () => {
 })
 
 test("saved settings that make no sense give the usual ones", () => {
-  assert.deepEqual(readScan({ getItem: () => JSON.stringify({ dwellS: 7, holdS: 30, needed: false }) }), { dwellS: 10, holdS: 30, needed: false, heard: false })
+  assert.deepEqual(readScan({ getItem: () => JSON.stringify({ dwellS: 7, holdS: 30, needed: false }) }), { dwellS: 10, holdS: 30, needed: false, heard: false, silent: true })
   assert.deepEqual(readScan({ getItem: () => "{" }), USUAL_SCAN)
 })

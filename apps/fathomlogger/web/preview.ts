@@ -1086,7 +1086,9 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       // As if the operator picked the first one in FathomCW.
       const drafts = spots.slice(0, 1).map((spot) => ({ id: `fathomcw/${spot.heardMs}`, spot: { ...spot, reporter: "fathomcw" } }))
       const decoders = on ? [{ program: "WSJT-X", dialHz: 14_074_000, mode: "FT8", myCall: "N0CALL", dxCall: "W1AMXT", txEnabled: true, transmitting: false, txMessage: "W1AMXT N0CALL FN31", periodS: 0 }] : []
-      bus = { ...bus, spotsOn: on, spots, drafts, decoders }
+      const heard = spots.filter((s) => s.mode === "CW" || s.mode === "SSB").map((s, i) => ({ freqHz: s.freqHz, mode: s.mode, snr: i % 2 ? null : 14 }))
+      const receivers = on ? [{ client: "fathomsdr-hunt", name: "Loop", signals: heard }] : []
+      bus = { ...bus, spotsOn: on, spots, drafts, decoders, receivers }
       for (const listen of decodeListeners) listen(spots.flatMap((s) => (s.decode ? [s.decode] : [])))
       hear()
       showBus()

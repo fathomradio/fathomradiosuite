@@ -20,8 +20,8 @@ pub use fathom_ipc::{
     LogAnswer, LogAsk, LogEntry, LogLine, LogRequest, LookupAnswer, LookupRequest, MapNotice,
     MessageChange, MessageKind, MessagePhase, MessageRequest, MessageState, MessageStop,
     PointRequest, QsoNotice, RadioChoices, RadioReport, RadioState, RigHub, RigSnapshot, Selection,
-    Server, Session, SpotNotice, StationEvent, StationIdentity, StationLink, StationReport,
-    SuiteEvent, SuitePeer, VoiceState, VoxArm, VoxState, VERSION,
+    Server, Session, SignalAt, SignalsHeard, SpotNotice, StationEvent, StationIdentity,
+    StationLink, StationReport, SuiteEvent, SuitePeer, VoiceState, VoxArm, VoxState, VERSION,
 };
 
 pub fn station() -> std::io::Result<StationLink> {

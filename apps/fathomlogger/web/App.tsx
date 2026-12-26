@@ -18,7 +18,7 @@ import { follow as followBands, hintsFor, newTrack, readMuted, saveMuted } from 
 import { type Clip, clipLine, clipsOf, recordingFor, secondsSince } from "./voice.ts"
 import { heardFirst, heardHere, judged, nextBest, nextText, passKey, type OwnPlace } from "./rank.ts"
 import { ScanBar } from "./ScanBar.tsx"
-import { goOn, readScan, saveScan, start as startScan, step as stepScan, stops, type Scan, type ScanSettings, type Seen, type Step } from "./scan.ts"
+import { earsText, goOn, readScan, saveScan, start as startScan, step as stepScan, stops, type Scan, type ScanSettings, type Seen, type Step } from "./scan.ts"
 import { SpotMenu } from "./SpotMenu.tsx"
 import { SpotTiles } from "./SpotTiles.tsx"
 import { choiceOf, LOOKS, onRadio, readView, saveView, spotActions, TILE_ENTITY, withChoice, type Choice, type Choices, type SpotAction, type SpotView, type TileEntity } from "./spotview.ts"
@@ -638,7 +638,7 @@ export function App({ backend }: { backend: Backend }) {
   /** By the name of the radio, with "" for the one that the logger uses. */
   const [scans, setScans] = useState<Readonly<Record<string, Scan>>>({})
   const [scanSettings, setScanSettings] = useState(() => readScan(localStorage))
-  const scanStops = useMemo(() => stops(spots, scanSettings, (s) => heardHere(s, Date.now())), [spots, scanSettings, minuteNow])
+  const scanStops = useMemo(() => stops(spots, scanSettings, (s) => heardHere(s, Date.now()), bus.receivers), [spots, scanSettings, bus.receivers, minuteNow])
   const markOf = useCallback((s: RosterRow) => markFor(s, alerts), [alerts])
   const spotSel = spots.findIndex(s => spotKey(s) === selectedSpot)
   // Selects the station in the list or on the map. It never tunes or drafts.
@@ -2377,7 +2377,7 @@ export function App({ backend }: { backend: Backend }) {
                   <Button size="sm" variant="ghost" title="Leaves it out for 10 minutes" onClick={() => setPassed(new Map(passed).set(passKey(best), Date.now()))}>Pass over</Button>
                 </div>
               )}
-              <ScanBar scans={scans} radios={["", ...(bus.radios ?? []).map((r) => r.name)].map((name) => ({ name, stop: scanStop(name) }))} count={scanStops.length} settings={scanSettings} field={cn(FIELD, "h-7 font-sans")}
+              <ScanBar scans={scans} radios={["", ...(bus.radios ?? []).map((r) => r.name)].map((name) => ({ name, stop: scanStop(name) }))} count={scanStops.length} ears={earsText(spots, bus.receivers ?? [])} settings={scanSettings} field={cn(FIELD, "h-7 font-sans")}
                 onSettings={(change) => {
                   const next: ScanSettings = { ...scanSettings, ...change }
                   setScanSettings(next)

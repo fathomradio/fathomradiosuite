@@ -3,12 +3,14 @@ import { Button } from "@fathom/ui"
 import { DWELLS, HOLDS, scanText, type Scan, type ScanSettings } from "./scan.ts"
 
 /** Starts and shows the rounds through the ranked stations, one for each radio. */
-export function ScanBar({ scans, radios, count, settings, field, onSettings, onStart, onGoOn, onStop }: {
+export function ScanBar({ scans, radios, count, ears, settings, field, onSettings, onStart, onGoOn, onStop }: {
   scans: Readonly<Record<string, Scan>>
   /** The logger's own radio is "". `stop` says why it cannot scan, or is empty. */
   radios: { name: string; stop: string }[]
   /** Stations to go to. */
   count: number
+  /** What other receivers hear, or empty without one. */
+  ears: string
   settings: ScanSettings
   field: string
   onSettings: (change: Partial<ScanSettings>) => void
@@ -45,7 +47,9 @@ export function ScanBar({ scans, radios, count, settings, field, onSettings, onS
             </select></label>
             <label className="flex items-center gap-1"><input type="checkbox" checked={settings.needed} onChange={(e) => onSettings({ needed: e.target.checked })} />Only needed and watched</label>
             <label className="flex items-center gap-1"><input type="checkbox" checked={settings.heard} onChange={(e) => onSettings({ heard: e.target.checked })} />Only heard here</label>
+            {ears && <label className="flex items-center gap-1"><input type="checkbox" checked={settings.silent} onChange={(e) => onSettings({ silent: e.target.checked })} />Leave out where the other receiver hears nothing</label>}
           </div>
+          {ears && <p role="status">{ears}.</p>}
           <p className="text-muted">It turns the dial of the radio and only receives. It ends when anyone turns the dial or anything transmits.</p>
         </details>
       )}
