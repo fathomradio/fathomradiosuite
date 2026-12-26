@@ -1,0 +1,93 @@
+{
+  "id": "EUCW-160M",
+  "name": "EUCW/UFT ON5ME 160 Meter Contest",
+  "rules": "UFT rules for 2027",
+  "exchange": ["RST", "name", "club and member number, or NM"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "list",
+      "list": ["clubs", "nm"],
+      "name": "club or NM"
+    },
+    {
+      "kind": "word",
+      "name": "member number",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "clubs": [
+      "3ACWG", "9ACWG", "AGCWDL", "BQC", "BTC", "CFT", "CTC", "CTCW", "CWAS", "EACW",
+      "EAQRPC", "EHSC", "ESSEX", "FISTS", "FOC", "GACW", "GQRP", "GTC", "HACWG", "HCC",
+      "HSC", "HTC", "INORC", "ISQRP", "IQRP", "ITC", "LZCWC", "MARCONI", "MCWG", "OECWG",
+      "OHTC", "OKQRP", "QRPARCI", "RTC", "SCAG", "SHSC", "SPCWC", "RUQRP", "UCWC", "UFT",
+      "UQRQC", "VHSC", "YLCWG", "ARCI", "AGCW=AGCWDL"
+    ],
+    "nm": ["NM"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "calls": [
+          "DA0HSC", "DF0ACW", "DF0AGC", "DK0AG", "DK0HSC", "DK0RTC", "DL0CWG", "DL0CWW",
+          "DL0DA", "DL0HSC", "DL0RTC", "DL0XX", "DL0YL", "EA3HCC", "F8UFT", "EM0RSE",
+          "G4FOC", "GX0IPX", "HB9HC", "MX5IPX", "ON5CF"
+        ]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "slot",
+      "list": ["clubs"],
+      "name": "EUCW club"
+    }
+  ],
+  "slotHours": 24,
+  "dupe": "contest",
+  "bands": ["160M"],
+  "modes": ["CW"],
+  "pauses": [
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "2300",
+        "until": "2400"
+      }
+    },
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0000",
+        "until": "0400"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-01-02",
+      "start": "2000",
+      "hours": 11
+    }
+  ]
+}

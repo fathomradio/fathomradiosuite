@@ -1,0 +1,79 @@
+{
+  "id": "KCJ-TOPBAND",
+  "name": "KCJ Top Band Contest",
+  "rules": "KCJ rules for 2027",
+  "exchange": ["RST", "prefecture or district from Japan, CQ zone from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["ken"],
+      "name": "Japanese code or CQ zone",
+      "or": [
+        {
+          "kind": "zone"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "ken": [
+      "CB", "GM", "IB", "KN", "MT", "OG", "ST", "TG", "TK", "YN", "AC", "GF", "ME", "SO",
+      "HG", "KT", "NR", "OS", "SI", "WK", "HS", "OY", "SN", "TT", "YG", "EH", "KA", "KC",
+      "TS", "FO", "KG", "KM", "MZ", "NS", "ON", "OT", "SG", "AM", "AT", "FS", "IT", "MG",
+      "YM", "HD", "HY", "IR", "IS", "KK", "KR", "NM", "OH", "OM", "RM", "SB", "SC", "SY",
+      "TC", "FI", "IK", "TY", "NI", "NN"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "mine": ["JA", "JD/o", "JD/m"],
+        "theirs": ["JA", "JD/o", "JD/m"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "mine": ["JA", "JD/o", "JD/m"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "theirs": ["JA", "JD/o", "JD/m"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["ken"],
+      "name": "Japanese prefecture or district"
+    },
+    {
+      "kind": "zone",
+      "per": "contest",
+      "when": {
+        "mine": ["JA", "JD/o", "JD/m"],
+        "not": {
+          "theirs": ["JA", "JD/o", "JD/m"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "date": "2027-02-13",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

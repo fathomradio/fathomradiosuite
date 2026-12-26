@@ -1,0 +1,61 @@
+{
+  "id": "BALTIC-CONTEST",
+  "name": "Baltic Contest",
+  "rules": "Baltic Contest rules for 2026",
+  "exchange": ["RS or RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "counts": [
+    {
+      "not": {
+        "theirs": ["UA", "UA2", "UA9", "EU"]
+      }
+    }
+  ],
+  "countsNote": "contacts with Russia and Belarus do not count",
+  "scoring": [
+    {
+      "when": {
+        "mine": ["ES", "YL", "LY"],
+        "theirContinents": ["EU"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "mine": ["ES", "YL", "LY"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "theirs": ["ES", "YL", "LY"],
+        "myContinents": ["EU"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "theirs": ["ES", "YL", "LY"]
+      },
+      "points": 20
+    },
+    {
+      "points": 1
+    }
+  ],
+  "bands": ["80M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 5,
+      "saturday": "3",
+      "start": "2100",
+      "hours": 5
+    }
+  ]
+}

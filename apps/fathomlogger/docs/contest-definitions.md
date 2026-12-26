@@ -82,6 +82,26 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | UKEICC | UK/EI DX and 80 Meter Contests, CW and SSB | 2026 and 2026-2027 |
 | AGCW | Happy New Year, QRP and QRP/QRP Party contests, and with the HSC the German Telegraphy Contest | as read in December 2026 |
 | Wireless Institute of Australia | Australia Day Contest | as read in December 2026 |
+| European Union DX Contest Committee | EU-DX Contest | 2027 |
+| Federația Română de Radioamatorism | YO DX HF Contest | as read in December 2026 |
+| Bulgarian Federation of Radio Amateurs | LZ DX Contest | 2026 |
+| Slovenia Contest Club | European HF Championship | 30 June 2026 |
+| SA 10 meters Contest Committee | South America 10 Meter Contest | 2026 |
+| Türkiye HF Contest Committee | Türkiye HF Contest | 2026 |
+| CWJF Group | CQMM DX Contest | 2027 |
+| South African Radio League | Africa All Mode International DX Contest | 2027, version 1.0 |
+| A1 Club | A1 Club Weekly Contest | March 2026 |
+| Asia-Pacific Sprint Contest Committee | Asia-Pacific Sprint, CW and SSB | October 2026 |
+| IARU Region 1 Youth Working Group and MRASZ | YOTA Contest | 2026 |
+| European PSK Club | EPC WW DX Contest | 2027 |
+| Soyuz Radiolyubiteley Rossii | Russian DX Contest | 2027 |
+| Kazakhstan Federation of Radiosport | UN DX Contest | 2026 |
+| Thracian Rose Club | TRC DX and TRC Digi Contests | 2026 |
+| Diplom-Interessen-Gruppe | DIG QSO Party, CW and SSB | 2025 |
+| VERON | PACC and PACCdigi Contests | 2027 and 2026 |
+| Lithuanian Radio Sports Federation | Baltic Contest | 2026 |
+| Keymen's Club of Japan | KCJ and KCJ Top Band Contests | 2026 and 2027 |
+| Union Française des Télégraphistes | UFT QRP Contest, and with the EUCW the ON5ME 160 Meter Contest | 2026 and 2027 |
 
 They are in [`crates/fathomlogger-core/contests/`](../crates/fathomlogger-core/contests/). Some sponsors announce each date without a rule for the next year. Once the last date in the file has passed, the dialog leaves the dates blank and you type them.
 
@@ -100,6 +120,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `offMinutes` | The shortest off period, in minutes, for the on-time readout. | none |
 | `bandChanges` | A list of band-change limits, described below. | none |
 | `serialPerBand` | The Cabrillo `CATEGORY-TRANSMITTER` values, such as `TWO`, whose serial numbers count up on each band by itself. | one sequence for the log |
+| `slotHours` | A station may be worked again in each stretch of this many hours of the UTC day: 24 for once each day. A multiplier `per` `slot` counts again in each. | none |
 | `rules` | Which running of the sponsor's rules the file follows, shown in the dialog. | none |
 | `parts` | The parts of the exchange, described below. A typed one is then checked. | none |
 | `report` | Whether a signal report belongs to the exchange and the log file. | `true` |
@@ -151,7 +172,7 @@ A multiplier `kind` is one of:
 
 A station on a county or grid line sends both sides, such as `ESS/MID` or `FN31/FN42`, and the contact counts for each.
 
-`per` is `contest` (the default), `band`, `mode` or `band-mode`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from. `most` is how many of a multiplier count at the most. With `firstLetter`, a `list` multiplier is the first letter of the word, such as the German district `L` of `L04`. A multiplier with `factor` is not part of the sum: the score is multiplied by its count apart, such as the continents of the BARTG contests.
+`per` is `contest` (the default), `band`, `mode`, `band-mode` or `slot`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from. `most` is how many of a multiplier count at the most. With `firstLetter`, a `list` multiplier is the first letter of the word, such as the German district `L` of `L04`. A multiplier with `factor` is not part of the sum: the score is multiplied by its count apart, such as the continents of the BARTG contests.
 
 The score is the points times the sum of every multiplier's count. With no multipliers, the score is the points. The claims for power and objectives multiply that, and the bonuses are added last.
 
@@ -176,6 +197,7 @@ A condition holds when everything it names holds:
 | `bands`, `modes` | the contact is on one of these bands, or in one of these mode groups |
 | `atSea` | `true` for a station on the water or in the air |
 | `calls` | the other station is one of these calls, signing portable or not |
+| `areas` | the last figure of the other station's prefix is one of these: `["0"]` with `theirs` `UA9` is the far east of Russia |
 | `hours` | the contact is in one of these stretches of the UTC day: `[{ "from": "0100", "until": "0500" }]`, up to and not including the end |
 | `not` | the condition inside it does not hold |
 
@@ -231,6 +253,22 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - UBA DX: the sponsor adds a percentage of its own to the score. `XXX` is a Belgian station with no section.
 - UBA ON: at most ten contacts with one's own section count, which is not checked.
 - DARC: write the DOK as sent, or `NM` for a German station that has none. The limit of 20 changes of band or mode in the Christmas and Easter contests is not checked. The Christmas and Easter contests here are the mixed category, where multipliers count in each mode: a log in one mode scores the same.
+- EU-DX: a station counts as one of the European Union when it sends a region, such as French Guiana with `FR14`.
+- LZ DX and UN DX: the dates are only the ones of 2026.
+- European HF Championship: ten changes of band in a clock hour are watched, changes of mode are not.
+- South America 10 Meter: contacts in your own country bring no points but may bring a multiplier. Stations at sea bring two points, wherever they are.
+- Türkiye HF: a station in Türkiye gets five points for Europe and Asia and ten for the other continents. That is how the example in the rules' brackets is read here.
+- CQMM DX: send your continent with the letter for your class, such as `EUQ`. The rules do not say what the file must be called; `CQMMDX` follows the sponsor's own logging program.
+- Africa All Mode, Türkiye HF, SA 10 m, EU-DX, DIG, Baltic, KCJ, PACCdigi, UN DX, YO DX, LZ DX, YOTA and AWT: the rules do not give the Cabrillo name of the contest either. Look at what the sponsor's upload page asks for.
+- YOTA: the dates are those of 2026. The class with three bands is worked out by the sponsor.
+- EPC WW DX: in the 12-hour classes the sponsor counts your best twelve clock hours. The score here is that of all contacts.
+- Russian DX: penalties are not taken off. The list of oblasts is that of the sponsor's information page.
+- TRC: members send the number and `TRC` in one word, so set the exchange to send to `#TRC`.
+- DIG QSO Party: leave the exchange empty when a station sends no number. Each band counts only in its hours.
+- PACC: a station of another country counts only Dutch stations. For Dutch stations the call area comes from the call as it is sent.
+- Baltic Contest: there are no multipliers.
+- UFT QRP: log the member number first and `QRP` or `QRO` after it.
+- EUCW/UFT ON5ME: a station and a club count once on Saturday and once more on Sunday. The date is only the one of 2027.
 - K1USN: the District of Columbia is not in the rules' list of multipliers, so it brings points alone. For the Slow Speed Open choose your speed in the dialog. The bonus for K1USN is added after the speed factor, which the rules leave open.
 - BARTG HF RTTY: set the exchange to send to `# @`. `@` becomes the UTC time. Choose one transmitter in the Cabrillo section for a class with a single radio, whose five minutes on a band are then watched.
 - SARTG World Wide: three periods with a rest between. The Cabrillo name `SARTG-RTTY` is that of the sponsor's own example.

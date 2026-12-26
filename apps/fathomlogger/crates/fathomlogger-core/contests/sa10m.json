@@ -1,0 +1,68 @@
+{
+  "id": "SA10M",
+  "name": "South America 10 Meter Contest",
+  "rules": "SA 10 m rules for 2026",
+  "exchange": ["RS or RST", "CQ zone"],
+  "parts": [
+    {
+      "kind": "zone"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "atSea": true
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 0
+    },
+    {
+      "when": {
+        "myContinents": ["SA"],
+        "theirContinents": ["SA"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "myContinents": ["SA"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "theirContinents": ["SA"]
+      },
+      "points": 4
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "contest"
+    },
+    {
+      "kind": "zone",
+      "per": "contest"
+    }
+  ],
+  "bands": ["10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 3,
+      "saturday": "2",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "id": "PACC",
+  "name": "PACC Contest",
+  "rules": "PACC rules for 2027",
+  "exchange": ["RS or RST", "province from the Netherlands, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["provincies"],
+      "name": "province or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "provincies": ["DR", "FL", "FR", "GD", "GR", "LB", "NB", "NH", "OV", "UT", "ZH", "ZL"]
+  },
+  "counts": [
+    {
+      "mine": ["PA"]
+    },
+    {
+      "theirs": ["PA"]
+    }
+  ],
+  "countsNote": "outside the Netherlands only Dutch stations count",
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["provincies"],
+      "name": "Dutch province",
+      "when": {
+        "theirs": ["PA"],
+        "not": {
+          "mine": ["PA"]
+        }
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band-mode",
+      "when": {
+        "mine": ["PA"],
+        "not": {
+          "theirs": ["UA9", "CE", "JA", "LU", "PY", "VE", "K", "VK", "ZS", "ZL"]
+        }
+      }
+    },
+    {
+      "kind": "area",
+      "per": "band-mode",
+      "when": {
+        "mine": ["PA"],
+        "theirs": ["UA9", "CE", "JA", "LU", "PY", "VE", "K", "VK", "ZS", "ZL"]
+      }
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 10
+    }
+  ],
+  "serialPerBand": ["UNLIMITED"],
+  "dates": [
+    {
+      "month": 2,
+      "saturday": "2",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

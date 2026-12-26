@@ -161,6 +161,10 @@ pub struct Condition {
     /// The other station is one of these calls, signing portable or not.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub calls: Vec<String>,
+    /// The last figure of the other station's prefix, such as `0` for the
+    /// far east of Russia.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub areas: Vec<String>,
     /// The contact is in one of these stretches of the UTC day.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hours: Vec<Hours>,
@@ -198,6 +202,8 @@ pub struct Facts<'a> {
     pub band: Option<&'a str>,
     pub mode: &'a str,
     pub call: &'a str,
+    /// A station may send no exchange at all, so an empty one is not missing.
+    pub may_be_silent: bool,
     /// The minute of the UTC day.
     pub minute: u32,
     pub lists: &'a Lists,
@@ -299,7 +305,9 @@ impl Condition {
             answers.push(text(facts.sent, &self.sent));
         }
         if !self.received.is_empty() {
-            answers.push(text(facts.received, &self.received));
+            let nothing = facts.may_be_silent && facts.received.trim().is_empty();
+            let found = text(facts.received, &self.received);
+            answers.push(found.or(nothing.then_some(false)));
         }
         if !self.bands.is_empty() {
             answers.push(facts.band.map(|band| names(&self.bands, band)));
@@ -315,6 +323,11 @@ impl Condition {
         }
         if !self.calls.is_empty() {
             answers.push(Some(names_call(&self.calls, facts.call)));
+        }
+        if !self.areas.is_empty() {
+            let prefix = crate::prefix::wpx_prefix(facts.call);
+            let area = |prefix: &String| self.areas.iter().any(|a| prefix.ends_with(a.as_str()));
+            answers.push(Some(prefix.as_ref().is_some_and(area)));
         }
         if !self.hours.is_empty() {
             answers.push(Some(self.hours.iter().any(|h| h.hold(facts.minute))));
@@ -433,6 +446,7 @@ mod tests {
             band: Some("20M"),
             mode: "CW",
             call: "K1ABC/M",
+            may_be_silent: false,
             minute: 720,
             lists: &lists,
         })

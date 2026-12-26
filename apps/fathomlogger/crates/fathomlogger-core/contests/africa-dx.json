@@ -1,0 +1,32 @@
+{
+  "id": "AFRICA-DX",
+  "name": "Africa All Mode International DX Contest",
+  "rules": "SARL rules for 2027, version 1.0",
+  "exchange": ["RS or RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band-mode",
+      "name": "African country",
+      "when": {
+        "theirContinents": ["AF"]
+      }
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 3,
+      "saturday": "4",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

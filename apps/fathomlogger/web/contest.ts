@@ -155,6 +155,7 @@ function whenNote(c: Condition | undefined): string {
     c.modes && list(c.modes),
     c.atSea && "at sea",
     c.calls && `with ${c.calls.length > 3 ? `${c.calls.length} stations` : list(c.calls)}`,
+    c.areas && `call area ${c.areas.join(", ")}`,
     c.hours && `from ${c.hours.map((h) => `${h.from} to ${h.until}`).join(" and ")} UTC`,
     c.not && `not ${whenNote(c.not)}`,
   ]
@@ -176,14 +177,16 @@ export function definitionNote(d: ContestDefinition): string {
     : p
     ? [`${placeNote(p)} pts`, ...(d.bandPoints ?? []).map((b) => `on ${b.bands.map((x) => x.toLowerCase()).join(", ")}: ${placeNote(b.points)} pts`)].join("; ")
     : groups.length ? `${groups.join(", ")}, else ${d.pointsPerQso} pt` : `${d.pointsPerQso} pt`
+  const slot = !d.slotHours || d.slotHours === 24 ? "day" : `${d.slotHours} hours`
   const mults = d.multipliers.length
     ? d.multipliers.map((m) => {
         const name = m.name ?? MULTIPLIER_WORDS[m.kind]
-        return m.per === "contest" ? name : `${name} per ${m.per === "band-mode" ? "band and mode" : m.per}`
+        return m.per === "contest" ? name : `${name} per ${m.per === "band-mode" ? "band and mode" : m.per === "slot" ? slot : m.per}`
       }).filter((note, i, all) => all.indexOf(note) === i).join(" + ")
     : "no multiplier"
-  const dupe = d.dupe === "band-mode" ? "dupe per band and mode" : d.dupe === "band" ? "dupe per band" : "one contact per station"
-  const scope = { contest: "", band: " per band", mode: " per mode", "band-mode": " per band and mode" }
+  const dupe = (d.dupe === "band-mode" ? "dupe per band and mode" : d.dupe === "band" ? "dupe per band" : "one contact per station")
+    + (d.slotHours ? `, again each ${slot}` : "")
+  const scope = { contest: "", band: " per band", mode: " per mode", "band-mode": " per band and mode", slot: ` per ${slot}` }
   const bonus = (d.bonusStations ?? []).map((b) => `${b.points} bonus points for ${b.calls?.join(", ") ?? `each ${list(b.received)}`}${scope[b.per ?? "contest"]}`)
   return [d.name ?? d.id, points, mults, dupe, d.rover ? "rover" : null, ...bonus].filter(Boolean).join(" · ")
 }

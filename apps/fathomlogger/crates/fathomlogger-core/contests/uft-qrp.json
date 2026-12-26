@@ -1,0 +1,102 @@
+{
+  "id": "UFT-QRP",
+  "name": "UFT QRP Contest",
+  "rules": "UFT rules for 2026",
+  "exchange": ["RST", "member number or NM", "QRP or QRO"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["members", "nm"],
+      "name": "member number or NM"
+    },
+    {
+      "kind": "list",
+      "list": ["qrp", "qro"],
+      "name": "QRP or QRO"
+    }
+  ],
+  "lists": {
+    "qrp": ["QRP"],
+    "qro": ["QRO"],
+    "members": ["#"],
+    "nm": ["NM"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "calls": ["F8UFT"],
+        "continent": "other"
+      },
+      "points": 40
+    },
+    {
+      "when": {
+        "calls": ["F8UFT"]
+      },
+      "points": 20
+    },
+    {
+      "when": {
+        "sent": ["qro"],
+        "received": ["qro"]
+      },
+      "points": 0
+    },
+    {
+      "when": {
+        "sent": ["qrp"],
+        "received": ["qrp"],
+        "continent": "other"
+      },
+      "points": 20
+    },
+    {
+      "when": {
+        "sent": ["qrp"],
+        "received": ["qrp"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "continent": "other"
+      },
+      "points": 10
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "band",
+      "name": "UFT member",
+      "when": {
+        "not": {
+          "received": ["nm"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "pauses": [
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "0900",
+        "until": "1400"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 6,
+      "saturday": "last",
+      "start": "0600",
+      "hours": 11
+    }
+  ]
+}

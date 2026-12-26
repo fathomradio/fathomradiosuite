@@ -40,6 +40,9 @@ pub struct ContestRules {
     pub band_limits: Vec<BandChangeLimit>,
     /// Serial numbers count up on each band by itself.
     pub serial_per_band: bool,
+    /// A station counts again in each stretch of this many hours of the UTC
+    /// day.
+    pub slot_hours: Option<u32>,
     /// Which word of the exchange sent is the serial number, when no part
     /// says so.
     pub serial_at: Option<usize>,
@@ -232,6 +235,7 @@ impl ContestRules {
             band: qso.band.map(|b| b.as_adif()),
             mode: self.group(qso),
             call: qso.call.as_str(),
+            may_be_silent: !self.parts.is_empty() && self.parts.iter().all(|p| p.optional),
             minute: minute_of(qso).rem_euclid(24 * 60) as u32,
             lists: &self.lists,
         })
@@ -417,6 +421,8 @@ pub enum MultiplierScope {
     Mode,
     /// Once on each band in each mode group.
     BandMode,
+    /// Once in each of the stretches of `slotHours`.
+    Slot,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -675,6 +681,10 @@ pub struct ContestDefinition {
     /// up on each band by itself, such as `TWO`.
     #[serde(default)]
     pub serial_per_band: Vec<String>,
+    /// A station may be worked again in each stretch of this many hours,
+    /// counted from 0000 UTC: 24 for once each day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot_hours: Option<u32>,
     /// Which running of the rules this follows, for the operator to read.
     #[serde(default)]
     pub rules: Option<String>,
@@ -921,6 +931,9 @@ impl ContestDefinition {
         }) {
             return Err("each scoring rule needs points or a distance with perKm".into());
         }
+        if self.slot_hours.is_some_and(|h| h == 0 || 24 % h != 0) {
+            return Err("slotHours must divide a day, such as 3, 4 or 24".into());
+        }
         if self.off_minutes == Some(0) {
             return Err("offMinutes must be at least 1".into());
         }
@@ -1143,6 +1156,7 @@ impl ContestDefinition {
                 .filter(|l| l.binds(class))
                 .cloned()
                 .collect(),
+            slot_hours: self.slot_hours,
             serial_per_band: !self.serial_per_band.is_empty()
                 && binds(&self.serial_per_band, class.transmitters),
             multipliers: self
@@ -1335,6 +1349,32 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/dtc.json"),
         include_str!("../contests/wia-australia-day.json"),
         include_str!("../contests/wia-australia-day-digital.json"),
+        include_str!("../contests/eudx.json"),
+        include_str!("../contests/yodxhf.json"),
+        include_str!("../contests/lz-dx.json"),
+        include_str!("../contests/eu-hf.json"),
+        include_str!("../contests/sa10m.json"),
+        include_str!("../contests/turkiye-hf.json"),
+        include_str!("../contests/cqmmdx.json"),
+        include_str!("../contests/africa-dx.json"),
+        include_str!("../contests/awt.json"),
+        include_str!("../contests/ap-sprint-cw.json"),
+        include_str!("../contests/ap-sprint-ssb.json"),
+        include_str!("../contests/yota.json"),
+        include_str!("../contests/epc-ww-dx.json"),
+        include_str!("../contests/rdxc.json"),
+        include_str!("../contests/un-dx.json"),
+        include_str!("../contests/trc-dx.json"),
+        include_str!("../contests/trc-digi.json"),
+        include_str!("../contests/dig-qso-party-cw.json"),
+        include_str!("../contests/dig-qso-party-ssb.json"),
+        include_str!("../contests/pacc.json"),
+        include_str!("../contests/paccdigi.json"),
+        include_str!("../contests/baltic-contest.json"),
+        include_str!("../contests/kcj-topband.json"),
+        include_str!("../contests/kcj.json"),
+        include_str!("../contests/uft-qrp.json"),
+        include_str!("../contests/eucw-160m.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -1707,6 +1747,7 @@ impl ContestSession {
             MultiplierScope::Band => band.to_string(),
             MultiplierScope::Mode => self.rules.group(qso).to_string(),
             MultiplierScope::BandMode => format!("{band} {}", self.rules.group(qso)),
+            MultiplierScope::Slot => self.time_slot(qso),
         }
     }
 
@@ -1761,6 +1802,13 @@ impl ContestSession {
     }
 
     /// What makes a contact a repeat, before the other station's place.
+    /// The stretch of `slotHours` the contact is in.
+    fn time_slot(&self, qso: &Qso) -> String {
+        self.rules.slot_hours.map_or(String::new(), |hours| {
+            minute_of(qso).div_euclid(i64::from(hours) * 60).to_string()
+        })
+    }
+
     fn dupe_key(&self, qso: &Qso) -> String {
         let band = qso.band.map(|b| b.as_adif()).unwrap_or("");
         let mode = self.rules.group(qso);
@@ -1774,7 +1822,8 @@ impl ContestSession {
         } else {
             String::new()
         };
-        format!("{}|{slot}|{place}", qso.call.as_str())
+        let time = self.time_slot(qso);
+        format!("{}|{slot}|{place}|{time}", qso.call.as_str())
     }
 
     /// The place the other station counts from, when it may move. One

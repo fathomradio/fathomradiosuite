@@ -1,0 +1,55 @@
+{
+  "id": "AP-SPRINT",
+  "name": "Asia-Pacific Sprint, SSB",
+  "rules": "Asia-Pacific Sprint rules of October 2026",
+  "exchange": ["RS or RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "counts": [
+    {
+      "mine": [
+        "3D2", "3D2/c", "3D2/r", "4W", "1S", "9M2", "9M6", "9V", "BV", "BV9P", "BY",
+        "BS7", "C2", "DU", "FK", "FK/c", "FW", "H4", "H40", "HL", "HS", "JA", "JD/o",
+        "JD/m", "KH2", "KH9", "KH0", "P2", "T2", "T30", "T33", "T8", "V6", "V7", "V8",
+        "VK", "VK9L", "VK9M", "VK9N", "VK9W", "VR", "XU", "3W", "XX9", "YB", "YJ", "ZL"
+      ]
+    },
+    {
+      "mine": ["UA9"]
+    },
+    {
+      "theirs": [
+        "3D2", "3D2/c", "3D2/r", "4W", "1S", "9M2", "9M6", "9V", "BV", "BV9P", "BY",
+        "BS7", "C2", "DU", "FK", "FK/c", "FW", "H4", "H40", "HL", "HS", "JA", "JD/o",
+        "JD/m", "KH2", "KH9", "KH0", "P2", "T2", "T30", "T33", "T8", "V6", "V7", "V8",
+        "VK", "VK9L", "VK9M", "VK9N", "VK9W", "VR", "XU", "3W", "XX9", "YB", "YJ", "ZL"
+      ]
+    },
+    {
+      "theirs": ["UA9"],
+      "areas": ["0"]
+    }
+  ],
+  "countsNote": "outside the Asia-Pacific region only stations of that region count",
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["20M", "15M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 6,
+      "saturday": "2",
+      "start": "1100",
+      "hours": 2
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "id": "CQMMDX",
+  "name": "CQMM DX Contest",
+  "rules": "CQMM DX rules for 2027",
+  "exchange": ["RST", "continent, with M, Q, Y or C from some stations"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["special", "continents"],
+      "name": "continent, such as EU or EUM"
+    }
+  ],
+  "lists": {
+    "special": [
+      "AFM", "AFQ", "AFY", "SAM", "SAQ", "SAY", "NAM", "NAQ", "NAY", "ASM", "ASQ", "ASY",
+      "EUM", "EUQ", "EUY", "OCM", "OCQ", "OCY", "ANM", "ANQ", "ANY"
+    ],
+    "continents": [
+      "AF", "SA", "NA", "AS", "EU", "OC", "AN", "AFC", "SAC", "NAC", "ASC", "EUC", "OCC",
+      "ANC"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "atSea": true
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "received": ["special"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "continent": "same",
+        "bands": ["80M", "40M"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "bands": ["80M", "40M"]
+      },
+      "points": 6
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "band",
+      "name": "South American prefix",
+      "when": {
+        "theirContinents": ["SA"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "offMinutes": 60,
+  "onTime": [
+    {
+      "categories": ["SINGLE-OP"],
+      "hours": 33
+    }
+  ],
+  "dates": [
+    {
+      "month": 4,
+      "saturday": "3",
+      "start": "0900",
+      "hours": 39
+    }
+  ]
+}

@@ -106,7 +106,7 @@ export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchan
 export type Condition = {
   mine?: string[]; theirs?: string[]; myContinents?: string[]; theirContinents?: string[]
   country?: "same" | "other"; continent?: "same" | "other"; exchange?: "same" | "other"
-  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; atSea?: boolean; calls?: string[]; hours?: { from: string; until: string }[]; not?: Condition
+  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; atSea?: boolean; calls?: string[]; areas?: string[]; hours?: { from: string; until: string }[]; not?: Condition
 }
 
 /** Points by the distance between two grid squares. */
@@ -130,7 +130,7 @@ export type ContestDates = { month?: number; saturday?: "1" | "2" | "3" | "4" | 
 export type Claims = { power: string | null; objectives: string[]; bonuses: Record<string, number> }
 
 /** Where a multiplier counts again: once in the contest, on each band or in each mode group. */
-export type MultiplierScope = "contest" | "band" | "mode" | "band-mode"
+export type MultiplierScope = "contest" | "band" | "mode" | "band-mode" | "slot"
 
 /**
  * A contest's rules from a definition file (docs/contest-definitions.md).
@@ -149,6 +149,7 @@ export type ContestDefinition = {
   bandChanges: BandChangeLimit[]
   /** CATEGORY-TRANSMITTER values whose serial numbers count up on each band by itself. */
   serialPerBand?: string[]
+  slotHours?: number
   /** Which running of the sponsor's rules this follows. */
   rules: string | null
   /** The parts of the exchange, for checking a typed one. */
