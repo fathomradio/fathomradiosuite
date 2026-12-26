@@ -1,0 +1,53 @@
+{
+  "id": "WAB-1.8-PHONE",
+  "name": "Worked All Britain 1.8 MHz Phone Contest",
+  "rules": "WAB rules of 20 November 2025, dates of 2027",
+  "exchange": ["RS", "serial number", "WAB square, from stations in the British Isles"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["squares"],
+      "name": "WAB square",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "squares": [
+      "C#", "D#", "G#", "H#", "HP#", "HT#", "HU#", "HW#", "HX#", "HY#", "HZ#", "J#", "NA#",
+      "NB#", "NC#", "ND#", "NF#", "NG#", "NH#", "NJ#", "NK#", "NL#", "NM#", "NN#", "NO#",
+      "NR#", "NS#", "NT#", "NU#", "NW#", "NX#", "NY#", "NZ#", "OV#", "SC#", "SD#", "SE#",
+      "SH#", "SJ#", "SK#", "SM#", "SN#", "SO#", "SP#", "SR#", "SS#", "ST#", "SU#", "SV#",
+      "SW#", "SX#", "SY#", "SZ#", "TA#", "TF#", "TG#", "TL#", "TM#", "TQ#", "TR#", "TV#",
+      "WA#", "WV#"
+    ]
+  },
+  "pointsPerQso": 5,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["squares"],
+      "name": "WAB square"
+    },
+    {
+      "kind": "dxcc",
+      "per": "band"
+    }
+  ],
+  "theirPlace": ["squares"],
+  "dupe": "band",
+  "bands": ["160M"],
+  "modes": ["PH"],
+  "onlyModes": ["SSB", "USB", "LSB"],
+  "dates": [
+    {
+      "date": "2027-02-13",
+      "start": "1900",
+      "hours": 4,
+      "minutes": 59
+    }
+  ]
+}

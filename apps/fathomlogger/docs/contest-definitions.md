@@ -189,6 +189,12 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | World Wide Award | January | 2027 |
 | 13 Colonies | Special Event | 2026 |
 | Log de Argentina | 40m Log de Argentina | 2025 |
+| Worked All Britain | Six phone contests: 1.8, 3.5, 7, 50 and 144 MHz, and DX | November 2025, dates of 2027 |
+| OK2VBZ | MOON Contest on 50, 145 and 435 MHz and 1.3 GHz | 2026 |
+| Serbian CW Club | Short Wave Contest | read in December 2026 |
+| Radio club Bagdala | Vidovdan | 2024 |
+| Feld Hell Club | Monthly sprints, by the general rules | read in December 2026 |
+| ARRL | Kids Day | read in December 2026 |
 | DARC | WAE DX Contest, CW, SSB and RTTY | 17 June 2025, with the dates of 2026 |
 | Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
 | SRR | Ural Cup | 2026, date of 2027 |
@@ -560,6 +566,12 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - World Wide Award: the list of special stations is still growing. The file has the ones named on 26 December 2026, and any call that ends in `WWA`. CW, phone and digital are three modes. The rules do not say whether FT8 and RTTY count apart on one day.
 - 13 Colonies: this has no points. The score is the number of colonies and bonus stations you worked. The dates are those of 2026.
 - Log de Argentina: the ten minutes between changes of mode are not checked. The rules and the date are those of 2025.
+- Worked All Britain: a station in the British Isles sends its square, such as `SP87`. Set the exchange to send to `# SP87` there and to `#` elsewhere. A mobile station counts again from another square. Outside the DX contest it then brings only the square, and the logbook also adds the five points, so take those off. The squares a mobile entrant activates are not counted. The rules give no contest name.
+- MOON Contest: held from 20 to 22 hours by Prague time, on one Wednesday of the month for each band. The logbook changes to summer time with April and to winter time with November, so check the 1.3 GHz evening late in March and October yourself. In a year when that evening falls on 24 December, it is held on the 23rd. FM and SSB are one mode. The power limits are not checked.
+- Serbian CW Club: set the exchange to send to `#`, or to `M` and your number as a member. The rules give no contest name.
+- Vidovdan: set the exchange to send to `# NY` outside Serbia. The rules and the date are those of 2024, the latest shown.
+- Feld Hell Club: the club posts the hours, bands and any special rules of each sprint shortly before it. The logbook shows the whole third Saturday and scores by the general rules. Enter the month's bonus points in the dialog. A number alone counts as a member's. The club gives no contest name.
+- Kids Day: this has no score. A station may be worked again when another operator takes over there, so it is not a dupe once another contact is between.
 - Mini-Test CW: the sponsor ranks 40 m and 80 m apart. The logbook shows both and adds them. The rules give no contest name.
 - Ural Cup: the sponsor takes the log on its own page, and the rules give no contest name. A part of a kilometre is left out.
 - TA VHF/UHF Contest: a station counts once on a band, by the first contact. When you work it again in a mode worth more, leave the first one out of the contest. Distances are to the nearest kilometre, and the second example of the rules comes out one kilometre longer than here. The sponsor wants one EDI file for all bands made by another program, so ask before you send the files of the logbook.

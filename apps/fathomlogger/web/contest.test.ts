@@ -416,3 +416,14 @@ test("the QRP clubs' sprints find their day from the rule", () => {
   assert.deepEqual(next("mi-qrp-labor-day", "2027-01-01T00:00"), { since: "2027-09-06T23:00", until: "2027-09-07T03:00" });
   assert.deepEqual(next("wwa", "2026-12-27T00:00"), { since: "2027-01-01T00:00", until: "2027-02-01T00:00" });
 });
+
+test("the WAB, MOON and Feld Hell contests find their hours", () => {
+  const next = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}:00Z`));
+  assert.deepEqual(next("wab-1.8-phone", "2027-01-01T00:00"), { since: "2027-02-13T19:00", until: "2027-02-13T23:59" });
+  assert.deepEqual(next("wab-dx", "2027-01-01T00:00"), { since: "2027-10-30T12:00", until: "2027-10-31T12:00" });
+  assert.deepEqual(next("moon-145-mhz", "2027-01-01T00:00"), { since: "2027-01-06T19:00", until: "2027-01-06T21:00" });
+  assert.deepEqual(next("moon-435-mhz", "2027-07-01T00:00"), { since: "2027-07-14T18:00", until: "2027-07-14T20:00" });
+  assert.deepEqual(next("scwc", "2027-01-01T00:00"), { since: "2027-03-19T17:00", until: "2027-03-19T19:00" });
+  assert.deepEqual(next("feld-hell", "2027-01-01T00:00")?.since, "2027-01-16T00:00");
+  assert.deepEqual(next("arrl-kids-day", "2027-01-01T00:00"), { since: "2027-01-02T18:00", until: "2027-01-02T23:59" });
+});

@@ -1,0 +1,65 @@
+{
+  "id": "MOON-145-MHZ",
+  "name": "MOON Contest, 145 MHz",
+  "rules": "MOON contest rules for 2026",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters", "name of your place"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    },
+    {
+      "kind": "word",
+      "name": "place",
+      "optional": true
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "six": true,
+        "least": 1,
+        "round": "nearest",
+        "radius": 6371290
+      }
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["2M"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "edi": true,
+  "dates": [
+    {
+      "weekday": "wednesday",
+      "week": 1,
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "start": "1900",
+      "hours": 2
+    },
+    {
+      "weekday": "wednesday",
+      "week": 1,
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "start": "1800",
+      "hours": 2
+    }
+  ]
+}

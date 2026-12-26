@@ -1,0 +1,65 @@
+{
+  "id": "MOON-1.3-GHZ",
+  "name": "MOON Contest, 1.3 GHz",
+  "rules": "MOON contest rules for 2026",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters", "name of your place"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    },
+    {
+      "kind": "word",
+      "name": "place",
+      "optional": true
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "six": true,
+        "least": 1,
+        "round": "nearest",
+        "radius": 6371290
+      }
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["23CM"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "edi": true,
+  "dates": [
+    {
+      "weekday": "wednesday",
+      "week": 4,
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "start": "1900",
+      "hours": 2
+    },
+    {
+      "weekday": "wednesday",
+      "week": 4,
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "start": "1800",
+      "hours": 2
+    }
+  ]
+}

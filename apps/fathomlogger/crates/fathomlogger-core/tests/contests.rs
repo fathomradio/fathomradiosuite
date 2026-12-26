@@ -33,6 +33,7 @@ fn place(name: &str) -> (&'static str, &'static str, u16) {
         "Slovakia" => ("OM", "EU", 504),
         "Czechia" => ("OK", "EU", 503),
         "Croatia" => ("9A", "EU", 497),
+        "Serbia" => ("YU", "EU", 296),
         "Poland" => ("SP", "EU", 269),
         "Estonia" => ("ES", "EU", 52),
         "Netherlands" => ("PA", "EU", 263),
@@ -5026,5 +5027,115 @@ fn log_de_argentina_adds_its_two_modes() {
             (("LU1ABC", "Brazil", "40M", "FT8", "GF05"), Err("FT8")),
         ]),
         (40, 2, 70)
+    );
+}
+
+#[test]
+fn worked_all_britain_counts_squares_and_countries_on_each_band() {
+    let entry = Entry::new("Worked All Britain DX Contest", "US", "001");
+    // 20 points by 3 squares and 2 countries.
+    assert_eq!(
+        entry.scores(&[
+            (("G3ABC", "England", "40M", "SSB", "001 SP87"), Ok(5)),
+            (("G3ABD", "England", "40M", "SSB", "002 TQ12"), Ok(5)),
+            (("DL1ABC", "Germany", "40M", "SSB", "003"), Ok(5)),
+            (("G3ABC", "England", "40M", "SSB", "001 SP87"), Err("dupe")),
+            (("G3ABC/M", "England", "20M", "SSB", "004 SP87"), Ok(5)),
+        ]),
+        (20, 6, 120)
+    );
+    let entry = Entry::new("Worked All Britain 144 MHz Phone Contest", "England", "001");
+    assert_eq!(
+        entry.scores(&[
+            // A mobile station counts again from another square.
+            (("G3ABC/M", "England", "2M", "SSB", "001 SP87"), Ok(5)),
+            (("G3ABC/M", "England", "2M", "SSB", "009 SP88"), Ok(5)),
+            (("G3ABC/M", "England", "2M", "SSB", "010 SP88"), Err("dupe")),
+            (("G3ABD", "England", "2M", "FM", "001 SP87"), Err("FM")),
+        ]),
+        (10, 3, 30)
+    );
+}
+
+#[test]
+fn moon_contest_pays_a_point_a_kilometre_in_three_modes() {
+    for (name, band) in [
+        ("145 MHz", "2M"),
+        ("435 MHz", "70CM"),
+        ("50 MHz", "6M"),
+        ("1.3 GHz", "23CM"),
+    ] {
+        let entry = Entry::new(&format!("MOON Contest, {name}"), "Czechia", "001 JN78HP");
+        assert_eq!(
+            entry.scores(&[
+                (("OK1ABC", "Czechia", band, "SSB", "001 JN78HP"), Ok(1)),
+                (("OK1ABC", "Czechia", band, "FM", "002 JN78HP"), Err("dupe")),
+                (("OK1ABC", "Czechia", band, "CW", "003 JN78HP BRNO"), Ok(1)),
+                (("OK1ABC", "Czechia", band, "PSK", "004 JN78HP"), Ok(1)),
+                // The sponsor's own example gives 341 km.
+                (("DL1ABC", "Germany", band, "SSB", "001 JO71AQ"), Ok(341)),
+            ]),
+            (344, 0, 344),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn serbian_cw_club_counts_members_again_every_half_hour() {
+    let entry = Entry::new("Serbian CW Club Short Wave Contest", "Serbia", "001");
+    let mut session = entry.session();
+    let on =
+        |call, exchange, time| on_day(&entry, (call, "Serbia", "80M", "CW", exchange), 1, time);
+    session.log(on("YU1ABC", "M12", "1705"));
+    session.log(on("YU1ABD", "001", "1706"));
+    assert!(session.log(on("YU1ABC", "M12", "1729")).dupe);
+    assert!(!session.log(on("YU1ABC", "M12", "1730")).dupe);
+    // Two members' contacts at nine and one at three, by two multipliers.
+    assert_eq!(session.score().total, 42);
+}
+
+#[test]
+fn vidovdan_adds_its_two_periods() {
+    let entry = Entry::new("Vidovdan Contest", "US", "001 NY");
+    // CW: 9 points by BG and three for the organizer. SSB: 4 by 1.
+    assert_eq!(
+        entry.scores(&[
+            (("YU1ABC", "Serbia", "80M", "CW", "001 BG"), Ok(3)),
+            (("YU1ADO", "Serbia", "80M", "CW", "VD"), Ok(3)),
+            (("DL1ABC", "Germany", "80M", "CW", "002 NY"), Ok(3)),
+            (("YU1ABC", "Serbia", "80M", "SSB", "010 BG"), Ok(2)),
+            (("DL1ABC", "Germany", "80M", "SSB", "011 NY"), Ok(2)),
+        ]),
+        (13, 5, 40)
+    );
+}
+
+#[test]
+fn feld_hell_sprint_pays_for_members_and_low_power() {
+    let entry = Entry::new("Feld Hell Club Sprint", "US", "NONUM NH FN42");
+    assert_eq!(
+        entry.scores(&[
+            (("K1ABC", "US", "40M", "HELL", "FH123 MA FN42"), Ok(3)),
+            (("K2ABC", "US", "40M", "HELL", "FH99 NJ FN20 QRP"), Ok(5)),
+            (("K3ABC", "US", "40M", "HELL", "NONUM PA FN20 QRP"), Ok(3)),
+            (("DL1ABC", "Germany", "20M", "HELL", "NONUM DL JO50"), Ok(1)),
+            (("K1ABC", "US", "20M", "HELL", "FH123 MA FN42"), Ok(3)),
+            (("K1ABC", "US", "20M", "RTTY", "FH123 MA FN42"), Err("RTTY")),
+        ]),
+        (15, 4, 60)
+    );
+}
+
+#[test]
+fn kids_day_takes_a_station_again_with_another_operator() {
+    let entry = Entry::new("ARRL Kids Day", "US", "ANN 9 NH BLUE");
+    assert_eq!(
+        entry.scores(&[
+            (("K1ABC", "US", "20M", "SSB", "BOB 10 MA RED"), Ok(1)),
+            (("K2ABC", "US", "20M", "SSB", "EVE 8 NJ GREEN"), Ok(1)),
+            (("K1ABC", "US", "20M", "SSB", "SUE 7 MA PINK"), Ok(1)),
+        ]),
+        (3, 0, 3)
     );
 }

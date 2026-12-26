@@ -2088,6 +2088,20 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/wwa.json"),
         include_str!("../contests/13-colonies.json"),
         include_str!("../contests/lda-40m.json"),
+        include_str!("../contests/wab-1.8-phone.json"),
+        include_str!("../contests/wab-3.5-phone.json"),
+        include_str!("../contests/wab-7-phone.json"),
+        include_str!("../contests/wab-50-phone.json"),
+        include_str!("../contests/wab-144-phone.json"),
+        include_str!("../contests/wab-dx.json"),
+        include_str!("../contests/moon-145-mhz.json"),
+        include_str!("../contests/moon-435-mhz.json"),
+        include_str!("../contests/moon-50-mhz.json"),
+        include_str!("../contests/moon-1.3-ghz.json"),
+        include_str!("../contests/scwc.json"),
+        include_str!("../contests/vidovdan.json"),
+        include_str!("../contests/feld-hell.json"),
+        include_str!("../contests/arrl-kids-day.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
