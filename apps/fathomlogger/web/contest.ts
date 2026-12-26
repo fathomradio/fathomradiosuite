@@ -181,6 +181,7 @@ function whenNote(c: Condition | undefined): string {
     c.myPortable != null && (c.myPortable ? "from portable stations" : "from fixed stations"),
     c.areas && `call area ${c.areas.join(", ")}`,
     c.signs && `with stations signing ${c.signs.map((s) => `/${s}`).join(" or ")}`,
+    c.endings && `with calls ending in ${list(c.endings)}`,
     c.nearer && `under ${Math.round(c.nearer / 1000)} km`,
     c.months && `in ${c.months.map((m) => MONTHS[m - 1]).join(" and ")}`,
     c.hours && `from ${c.hours.map((h) => `${h.from} to ${h.until}`).join(" and ")} UTC`,
@@ -217,7 +218,8 @@ export function definitionNote(d: ContestDefinition): string {
   const mults = d.multipliers.length
     ? d.multipliers.map((m) => {
         const word = m.name ?? MULTIPLIER_WORDS[m.kind]
-        const name = m.bonus ? `${m.bonus} points for each new ${word}${(m.times ?? 1) > 1 ? ` in the first ${m.times} contacts` : ""}` : word
+        const name = m.bonus ? `${m.bonus} points for each new ${word}${(m.times ?? 1) > 1 ? ` in the first ${m.times} contacts` : ""}`
+          : (m.group ?? 1) > 1 ? `each ${m.group} of ${word}` : word
         return m.per === "contest" ? name : `${name} per ${m.per === "band-mode" ? "band and mode" : m.per === "slot" ? slot : m.per === "band-slot" ? `band and ${slot}` : m.per}`
       }).filter((note, i, all) => all.indexOf(note) === i).join(" + ")
     : "no multiplier"

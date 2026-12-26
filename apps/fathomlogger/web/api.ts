@@ -107,7 +107,7 @@ export type Condition = {
   mine?: string[]; theirs?: string[]; myContinents?: string[]; theirContinents?: string[]
   country?: "same" | "other"; continent?: "same" | "other"; exchange?: "same" | "other"; sameWord?: string[]
   prefixes?: string[]; area?: "same" | "other"; portable?: boolean; myPortable?: boolean
-  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; atSea?: boolean; calls?: string[]; areas?: string[]; signs?: string[]; months?: number[]; /** Metres. */ nearer?: number; hours?: { from: string; until: string }[]; not?: Condition; any?: Condition[]
+  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; atSea?: boolean; calls?: string[]; areas?: string[]; signs?: string[]; endings?: string[]; months?: number[]; /** Metres. */ nearer?: number; hours?: { from: string; until: string }[]; not?: Condition; any?: Condition[]
 }
 
 /** Points by the distance between two grid squares. */
@@ -119,10 +119,10 @@ export type ExchangePart = {
   kind: "class" | "section" | "zone" | "serial" | "precedence" | "check" | "name" | "location" | "list" | "grid" | "itu" | "power" | "word" | "coordinates"
   letters?: string; also?: string[]; list?: string[]; name?: string; or?: ExchangePart[]; optional?: boolean; blank?: string
 }
-export type MultiplierRule = { kind: Multiplier; per: MultiplierScope; list?: string[]; name?: string; when?: Condition; worth?: number; categories?: string[]; perPlace?: boolean; most?: number; firstLetter?: boolean; factor?: boolean; /** Points each one adds, in place of multiplying. */ bonus?: number; /** How many contacts bring each one. */ times?: number }
+export type MultiplierRule = { kind: Multiplier; per: MultiplierScope; list?: string[]; name?: string; when?: Condition; worth?: number; categories?: string[]; perPlace?: boolean; most?: number; firstLetter?: boolean; factor?: boolean; /** Points each one adds, in place of multiplying. */ bonus?: number; /** How many contacts bring each one. */ times?: number; /** How many different ones make one. */ group?: number; roundUp?: boolean }
 
 /** Something an entrant may claim, what it is worth and how often at most. */
-export type Claim = { name: string; value: number; most: number; /** What the value is divided by. */ over?: number }
+export type Claim = { name: string; value: number; most: number; /** What the value is divided by. */ over?: number; /** What every contact is worth with it. */ points?: number }
 
 /** When a contest runs: from `start` UTC, `days` from a Saturday of `month`, or on the same `day` of it, or on one announced `date`, or each week on a `weekday` (the `week`th of the `months` alone), for `hours` and `minutes`. */
 export type ContestDates = { month?: number; saturday?: "1" | "2" | "3" | "4" | "last" | "last-full"; days?: number; day?: number; date?: string; weekday?: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday"; week?: number; months?: number[]; start: string; hours: number; minutes?: number }

@@ -3991,7 +3991,7 @@ function ClaimFields({ definition, claims, onClaims }: { definition: ContestDefi
           Power, the highest used for any contact
           <select name="contest-power" className={cn(FIELD, "font-sans")} value={claims.power ?? ""} onChange={(e) => onClaims({ ...claims, power: e.target.value || null })}>
             <option value="">Not claimed (× 1)</option>
-            {definition.power.map((p) => <option key={p.name} value={p.name}>{p.name} (× {p.value / (p.over ?? 1)})</option>)}
+            {definition.power.map((p) => <option key={p.name} value={p.name}>{p.name} ({p.points ? `${p.points} points a contact` : `× ${p.value / (p.over ?? 1)}`})</option>)}
           </select>
         </label>
       )}

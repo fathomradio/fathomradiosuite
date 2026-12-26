@@ -148,6 +148,21 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | DARC districts | HSW Contest | 14 February 2025 |
 | DARC district Ruhrgebiet | VHF/UHF Activity | read in December 2026 |
 | IPA Radio Club | IPARC Contest, CW and SSB | the edition on the DARC page in December 2026 |
+| Grand Mesa Contesters | Colorado QSO Party | 2026 |
+| West Virginia QSO Party | West Virginia QSO Party | 2026 |
+| Illinois QSO Party | Illinois QSO Party | 2026 |
+| New Hampshire QSO Party | New Hampshire QSO Party | 2026 |
+| New Jersey QSO Party | New Jersey QSO Party | 2026, revision 0.5 |
+| Hawaii QSO Party | Hawaii QSO Party | 2026 |
+| South Dakota QSO Party | South Dakota QSO Party | 2027 |
+| Delaware QSO Party | Delaware QSO Party | file of 2024, linked from the page of 2026 |
+| Idaho QSO Party | Idaho QSO Party | 2026 |
+| Vermont QSO Party | Vermont QSO Party | 2027 |
+| Mississippi QSO Party | Mississippi QSO Party | 2026 |
+| Young Ladies' Radio League | YL/OM Contest, SSB, and CW and digital | 2027 |
+| South Jersey Radio Association | Club QSO Party | 2026 |
+| NJQRP Club | NJQRP Skeeter Hunt | 2025 |
+| European PSK Club | EPC QSO Party | read in December 2026 |
 | Pro Radio Contest Club | Pro CW, Pro SSB and Pro Digi Contests | 2027 |
 | Amateur Radio Society of India | ARSI VU-DX Contest | 2027 |
 | Pizza Lovers 259 | Makrothen Contest | 2027 |
@@ -233,7 +248,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `digitalAsCw` | When `true`, RTTY and digital are one mode with CW, so a station counts once on a band for them all. | `false` |
 | `dates` | When it runs: `{ "month": 6, "saturday": "4", "start": "1800", "hours": 27 }`. `saturday` is `1` to `4`, `last`, or `last-full` when the Sunday must be in the same month. `days` moves the start from that Saturday, such as `-1` for the Friday before. In place of `saturday`, `day` is the same day of the month every year. An announced day is `{ "date": "2027-03-14", "start": "0000", "hours": 4 }`. A contest held every week is `{ "weekday": "wednesday", "start": "1300", "hours": 1 }`. `week`, `1` to `4`, is the one weekday of that number in the month, and `months` lists the months it is held in. `minutes` counts besides the hours. | none |
 | `onTime` | The most time on the air: `{ "categories": ["SINGLE-OP"], "hours": 10 }`. `overlays` names the Cabrillo `CATEGORY-OVERLAY` values it binds, such as `CLASSIC`. The shortest limit that binds is shown beside the time on the air. | none |
-| `power` | Factors for the transmit power, of which an entry claims one: `{ "name": …, "value": … }`. `"value": 3, "over": 2` is one and a half. | none |
+| `power` | Factors for the transmit power, of which an entry claims one: `{ "name": …, "value": … }`. `"value": 3, "over": 2` is one and a half. With `"points": 5`, every contact is worth that and no other rule for points holds. | none |
 | `objectives` | Objectives. The points are multiplied by the sum of those claimed, plus one. | none |
 | `bonuses` | Points added at the end, each `{ "name": …, "value": …, "most": … }`. `most` is how many times it may be claimed. | none |
 
@@ -263,7 +278,7 @@ A multiplier `kind` is one of:
 
 A station on a county or grid line sends both sides, such as `ESS/MID` or `FN31/FN42`, and the contact counts for each.
 
-`per` is `contest` (the default), `band`, `mode`, `band-mode`, `slot` or `band-slot`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from. `most` is how many of a multiplier count at the most. With `firstLetter`, a `list` multiplier is the first letter of the word, such as the German district `L` of `L04`. With `bonus`, each new one adds that many points at the end and multiplies nothing, and `times` is how many contacts bring each one: `"bonus": 20, "times": 3` pays 20 points for each of the first three. A multiplier with `factor` is not part of the sum: the score is multiplied by its count apart, such as the continents of the BARTG contests.
+`per` is `contest` (the default), `band`, `mode`, `band-mode`, `slot` or `band-slot`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from. `most` is how many of a multiplier count at the most. With `firstLetter`, a `list` multiplier is the first letter of the word, such as the German district `L` of `L04`. With `bonus`, each new one adds that many points at the end and multiplies nothing, and `times` is how many contacts bring each one: `"bonus": 20, "times": 3` pays 20 points for each of the first three. With `group`, so many different ones make one multiplier, such as 3 grid squares. What is left over counts for nothing, or for one more with `"roundUp": true`. A multiplier with `factor` is not part of the sum: the score is multiplied by its count apart, such as the continents of the BARTG contests.
 
 The score is the points times the sum of every multiplier's count. With no multipliers, the score is the points. The claims for power and objectives multiply that, and the bonuses are added last.
 
@@ -294,6 +309,7 @@ A condition holds when everything it names holds:
 | `area` | the two stations are in the `same` call area of one country, or in an `other` one. `VO` and `VY` stand apart from the areas of `VE` |
 | `portable`, `myPortable` | `true` when the other station, or the entrant, signs portable or mobile, such as `/P` |
 | `signs` | the other station signs one of these after its call: `["QRP"]` for `/QRP` |
+| `endings` | the call of the other station, without what it signs after it, ends in one of these: `["EPC"]` for `DL0EPC` |
 | `months` | the contact is in one of these months, such as `[2]` for February |
 | `nearer` | the middles of the two four-character squares are less than this many metres apart, such as `2000000` for points by steps of distance |
 | `hours` | the contact is in one of these stretches of the UTC day: `[{ "from": "0100", "until": "0500" }]`, up to and not including the end |
@@ -467,3 +483,15 @@ The contests that shall come with the logbook later are [on a list](https://gith
   - Mecklenburg-Vorpommern: your own DOK decides here too. The first log is for 80 and 160 m and the second for 70 cm and 2 m.
   - Ruhrgebiet: two hours in the evening by local time: the logbook changes to summer time with April and to winter time with November. Without a multiplier the score is zero, as the rules multiply by them.
 - IPARC: a member sends `IPA` after the number, and one in the United States its state after that. Each band is multiplied by itself, and the bands are added. The rules give no Cabrillo name.
+- Colorado QSO Party: the rules put 128 multipliers at most in each mode, which is the sum of 64 counties, 50 states, 13 provinces and one DX. A contact within Colorado therefore counts for the state too. They give no Cabrillo name.
+- West Virginia, Illinois, New Hampshire, South Dakota, Delaware, Idaho, Vermont and Mississippi QSO Parties: the rules give no Cabrillo name, so the file has the usual one, such as `WV-QSO-PARTY`.
+- Hawaii QSO Party: the page gives 6 in the morning of Saturday in Hawaii, which is 1600 UTC, and 36 hours. Its dates are a day off in places. A digital station that sends its square instead of its district brings points and no multiplier.
+- Delaware QSO Party: on FT8 a station sends a Field Day exchange such as `1A DE`, so log its county instead.
+- Idaho QSO Party: choose 5 watts or less to have every contact count five points. The two parts of the page that give the hours differ. The logbook has 1600 to 0400 and 1400 to 0200 UTC. A county that was dormant is worth 500, 1000 or 1500 points by the sponsor's list, so enter 1, 2 or 3 steps for each.
+- Vermont and Mississippi QSO Parties: on FT8 set the exchange to send to your square. Squares count for your state's own stations in groups, of three in Vermont and four in Mississippi. A station on a county line is logged once for each county.
+  - Vermont wants the FT8 contacts as an ADIF file of their own.
+  - Mississippi adds up the score of a portable or mobile station county by county, which the logbook does not do.
+- YL/OM Contest: only contacts between a YL and an OM count, which the logbook cannot know. Leave the others out of the contest. RTTY and other digital modes belong to the CW log.
+- Club QSO Party: both ways the rules write the codes are taken, such as `R` and `RD`. The score goes in on the sponsor's page and not as a file.
+- NJQRP Skeeter Hunt: choose your station in the dialog. A number alone is a Skeeter, so log a power with its `W`, such as `5W`. Claim the Blackjack bonus there too. The date is the one of 2025, the last on the page.
+- EPC QSO Party: the list of contests has it as the EPC PSK63 QSO Party. A call that ends in `EPC` is five multipliers.

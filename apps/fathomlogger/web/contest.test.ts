@@ -231,6 +231,19 @@ test("each contest finds its published dates", () => {
   assert.equal(at("darc-bb-hf", "2026-01-01T00:00")?.since, "2026-12-06T07:00");
   assert.equal(at("darc-mvp-vhf", "2027-01-01T00:00")?.since, "2027-03-20T16:30");
   assert.equal(at("darc-rga", "2027-06-01T00:00")?.since, "2027-06-16T17:00");
+  assert.deepEqual(at("co-qso-party", "2027-01-01T00:00"), { since: "2027-09-11T14:00", until: "2027-09-12T04:00" });
+  assert.deepEqual(at("wv-qso-party", "2026-01-01T00:00"), { since: "2026-06-20T16:00", until: "2026-06-21T04:00" });
+  assert.deepEqual(at("il-qso-party", "2026-01-01T00:00"), { since: "2026-10-18T17:00", until: "2026-10-19T01:00" });
+  assert.deepEqual(at("nh-qso-party", "2026-01-01T00:00"), { since: "2026-09-19T16:00", until: "2026-09-20T22:00" });
+  assert.deepEqual(at("nj-qso-party", "2026-01-01T00:00"), { since: "2026-09-12T14:00", until: "2026-09-13T02:00" });
+  assert.deepEqual(at("vt-qso-party", "2027-01-01T00:00"), { since: "2027-02-06T00:00", until: "2027-02-08T00:00" });
+  assert.deepEqual(at("ms-qso-party", "2026-01-01T00:00"), { since: "2026-04-04T14:00", until: "2026-04-05T02:00" });
+  assert.deepEqual(at("hi-qso-party", "2026-01-01T00:00"), { since: "2026-08-22T16:00", until: "2026-08-24T04:00" });
+  assert.deepEqual(at("sd-qso-party", "2027-01-01T00:00"), { since: "2027-10-09T18:00", until: "2027-10-10T18:00" });
+  assert.deepEqual(at("de-qso-party", "2027-01-01T00:00"), { since: "2027-05-01T17:00", until: "2027-05-03T00:00" });
+  assert.deepEqual(at("id-qso-party", "2027-01-01T00:00"), { since: "2027-03-13T16:00", until: "2027-03-15T02:00" });
+  assert.deepEqual(at("epc-qso-party", "2027-01-01T00:00"), { since: "2027-11-20T12:00", until: "2027-11-21T12:00" });
+  assert.deepEqual(at("yl-om-cw", "2027-01-01T00:00"), { since: "2027-02-13T00:00", until: "2027-02-15T00:00" });
 });
 
 test("the sent exchange comes from the setup, counts serials and yields to typing", () => {

@@ -1,0 +1,160 @@
+{
+  "id": "EPC-QSO-PARTY",
+  "name": "EPC QSO Party",
+  "rules": "EPC QSO Party rules, read in December 2026, dates to 2031",
+  "exchange": ["RST", "EPC number"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "EPC number"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "atSea": true
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "bands": ["160M"],
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "bands": ["160M"],
+        "continent": "same"
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "bands": ["160M"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "bands": ["80M"],
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "bands": ["80M"],
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "bands": ["80M"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "bands": ["40M", "20M"],
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "bands": ["40M", "20M"],
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "bands": ["40M", "20M"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "bands": ["15M"],
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "bands": ["15M"],
+        "continent": "same"
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "bands": ["15M"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "bands": ["10M"],
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "bands": ["10M"],
+        "continent": "same"
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "bands": ["10M"]
+      },
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["number"],
+      "name": "EPC number",
+      "when": {
+        "not": {
+          "endings": ["EPC"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["number"],
+      "name": "EPC club station",
+      "worth": 5,
+      "when": {
+        "endings": ["EPC"]
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["DG"],
+  "onlyModes": ["BPSK63", "PSK63"],
+  "cabrilloModes": {
+    "PSK63": "PM",
+    "BPSK63": "PM"
+  },
+  "dates": [
+    {
+      "month": 11,
+      "saturday": "3",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

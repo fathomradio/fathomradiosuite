@@ -1,0 +1,110 @@
+{
+  "id": "WV-QSO-PARTY",
+  "name": "West Virginia QSO Party",
+  "rules": "West Virginia QSO Party rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in West Virginia",
+  "lists": {
+    "counties": [
+      "BAR", "BER", "BOO", "BRA", "BRO", "CAB", "CAL", "CLA", "DOD", "FAY", "GIL", "GRA",
+      "GRE", "HAM", "HAN", "HAR", "HDY", "JAC", "JEF", "KAN", "LEW", "LIN", "LOG", "MAR",
+      "MAS", "MCD", "MER", "MGO", "MIN", "MON", "MOR", "MRN", "MRO", "NIC", "OHI", "PEN",
+      "PLE", "POC", "PRE", "PUT", "RAL", "RAN", "RIT", "ROA", "SUM", "TAY", "TUC", "TYL",
+      "UPS", "WAY", "WEB", "WET", "WIR", "WOO", "WYO"
+    ],
+    "district": ["DC=MD"],
+    "home": [
+      "BAR=WV", "BER=WV", "BOO=WV", "BRA=WV", "BRO=WV", "CAB=WV", "CAL=WV", "CLA=WV",
+      "DOD=WV", "FAY=WV", "GIL=WV", "GRA=WV", "GRE=WV", "HAM=WV", "HAN=WV", "HAR=WV",
+      "HDY=WV", "JAC=WV", "JEF=WV", "KAN=WV", "LEW=WV", "LIN=WV", "LOG=WV", "MAR=WV",
+      "MAS=WV", "MCD=WV", "MER=WV", "MGO=WV", "MIN=WV", "MON=WV", "MOR=WV", "MRN=WV",
+      "MRO=WV", "NIC=WV", "OHI=WV", "PEN=WV", "PLE=WV", "POC=WV", "PRE=WV", "PUT=WV",
+      "RAL=WV", "RAN=WV", "RIT=WV", "ROA=WV", "SUM=WV", "TAY=WV", "TUC=WV", "TYL=WV",
+      "UPS=WV", "WAY=WV", "WEB=WV", "WET=WV", "WIR=WV", "WOO=WV", "WYO=WV"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces", "district", "home"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "PH": 1,
+    "CW": 2,
+    "DG": 2
+  },
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "bonusStations": [
+    {
+      "calls": ["W8WVA"],
+      "points": 100,
+      "per": "band-mode"
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "County a mobile made contacts from",
+      "value": 100,
+      "most": 55
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-06-20",
+      "start": "1600",
+      "hours": 12
+    },
+    {
+      "date": "2027-06-19",
+      "start": "1600",
+      "hours": 12
+    }
+  ]
+}

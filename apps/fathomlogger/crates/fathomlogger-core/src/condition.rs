@@ -200,6 +200,10 @@ pub struct Condition {
     /// in `/QRP`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub signs: Vec<String>,
+    /// The other station's call, without what it signs after it, ends in one
+    /// of these, such as the `EPC` of a club's own station.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub endings: Vec<String>,
     /// The contact is in one of these stretches of the UTC day.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hours: Vec<Hours>,
@@ -437,6 +441,13 @@ impl Condition {
             let mut signed = facts.call.split('/').skip(1);
             answers.push(Some(signed.any(|sign| names(&self.signs, sign))));
         }
+        if !self.endings.is_empty() {
+            // The longest part is the call itself, as in `DL/K1ABC/P`.
+            let call = facts.call.split('/').max_by_key(|part| part.len());
+            let call = call.unwrap_or("").to_ascii_uppercase();
+            let mut endings = self.endings.iter().map(|e| e.trim().to_ascii_uppercase());
+            answers.push(Some(endings.any(|end| call.ends_with(&end))));
+        }
         if let Some(metres) = self.nearer {
             let far = |(mine, theirs): (&Grid, &Grid)| square_km(mine, theirs) * 1000.0;
             let apart = facts.grids.0.as_ref().zip(facts.grids.1.as_ref()).map(far);
@@ -673,6 +684,7 @@ mod tests {
         assert_eq!(ask(r#"{"modes":["PH"]}"#, &us), Some(false));
         assert_eq!(ask(r#"{"signs":["m"],"months":[2]}"#, &us), Some(true));
         assert_eq!(ask(r#"{"signs":["QRP"]}"#, &us), Some(false));
+        assert_eq!(ask(r#"{"endings":["EPC"]}"#, &us), Some(false));
         assert_eq!(ask(r#"{"months":[1,3]}"#, &us), Some(false));
         assert!(serde_json::from_str::<Condition>(r#"{"their":["VE"]}"#).is_err());
     }

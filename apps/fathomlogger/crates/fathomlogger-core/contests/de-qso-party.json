@@ -1,0 +1,143 @@
+{
+  "id": "DE-QSO-PARTY",
+  "name": "Delaware QSO Party",
+  "rules": "Delaware QSO Party rules, read in December 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Delaware",
+  "lists": {
+    "counties": ["KDE", "NDE", "SDE"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["counties"],
+      "name": "county",
+      "when": {
+        "not": {
+          "sent": ["counties"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["states", "provinces"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "scoring": [
+    {
+      "when": {
+        "bands": [
+          "6M", "2M", "1.25M", "70CM", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM",
+          "6MM", "4MM", "2.5MM", "2MM", "1MM"
+        ],
+        "modes": ["PH"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "bands": [
+          "6M", "2M", "1.25M", "70CM", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM",
+          "6MM", "4MM", "2.5MM", "2MM", "1MM"
+        ]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "sent": ["counties"],
+        "modes": ["PH"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "sent": ["counties"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "modes": ["PH"]
+      },
+      "points": 10
+    },
+    {
+      "points": 20
+    }
+  ],
+  "bands": [
+    "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM", "23CM", "13CM",
+    "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+  ],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "power": [
+    {
+      "name": "More than 100 watts",
+      "value": 1
+    },
+    {
+      "name": "More than 5 and up to 100 watts",
+      "value": 2
+    },
+    {
+      "name": "5 watts or less",
+      "value": 3
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "Log sent in electronically",
+      "value": 50,
+      "most": 1
+    }
+  ],
+  "dates": [
+    {
+      "month": 5,
+      "saturday": "1",
+      "start": "1700",
+      "hours": 31
+    }
+  ]
+}

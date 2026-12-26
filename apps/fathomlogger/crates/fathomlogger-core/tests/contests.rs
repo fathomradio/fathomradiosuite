@@ -584,7 +584,7 @@ fn qso_parties() -> Vec<ContestDefinition> {
 #[test]
 fn every_qso_party_needs_a_station_of_its_area_and_counts_each_county() {
     let parties = qso_parties();
-    assert_eq!(parties.len(), 26);
+    assert_eq!(parties.len(), 37);
     for contest in parties {
         let name = contest.name.clone().unwrap();
         let counties = contest.lists["counties"].clone();
@@ -885,6 +885,12 @@ fn a_definition_with_a_rule_that_cannot_work_is_refused() {
     assert!(refused(both).contains("needs calls"));
     let unknown = r#""bonusStations": [{ "received": ["knights"], "points": 5 }]"#;
     assert!(refused(unknown).contains("no list called knights"));
+    let group = r#""multipliers": [{ "kind": "grid", "group": 3, "factor": true }]"#;
+    assert!(refused(group).contains("group is for"));
+    let up = r#""multipliers": [{ "kind": "grid", "roundUp": true }]"#;
+    assert!(refused(up).contains("group is for"));
+    let points = r#""bonuses": [{ "name": "A", "value": 1, "points": 5 }]"#;
+    assert!(refused(points).contains("for a power"));
     let letter = r#""multipliers": [{ "kind": "dxcc", "firstLetter": true }]"#;
     assert!(refused(letter).contains("firstLetter"));
     let hours = r#""scoring": [{ "when": { "hours": [{ "from": "5", "until": "6" }] } }]"#;
@@ -3764,5 +3770,238 @@ fn police_radio_club_adds_the_bands_up() {
         // 80 m has 11 points and two countries, 20 m 5 points with a country
         // and a state, and 40 m no multiplier.
         (17, 4, 11 * 2 + 5 * 2)
+    );
+}
+
+#[test]
+fn state_parties_with_bonuses_and_dx() {
+    // A county of Colorado is Colorado too, and all DX is one.
+    let colorado = Entry::new("Colorado QSO Party", "US", "DEN");
+    assert_eq!(
+        colorado.scores(&[
+            (("K0ABC", "US", "20M", "CW", "ELP"), Ok(2)),
+            (("K1ABC", "US", "20M", "CW", "CT"), Ok(2)),
+            (("K3ABC", "US", "20M", "SSB", "DC"), Ok(2)),
+            (("DL5ABC", "Germany", "20M", "CW", "DX"), Ok(2)),
+            (("F5ABC", "France", "20M", "CW", "DX"), Ok(2)),
+            (("K1ABD", "US", "20M", "RTTY", "MA"), Err("RTTY")),
+            (("K1ABC", "US", "160M", "CW", "CT"), Err("160m")),
+        ]),
+        (10, 5, 50)
+    );
+    let virginia = Entry::new("West Virginia QSO Party", "US", "CT");
+    assert_eq!(
+        virginia.scores(&[
+            (("W8WVA", "US", "20M", "CW", "KAN"), Ok(2)),
+            (("W8WVA", "US", "20M", "RTTY", "KAN"), Ok(2)),
+            (("W8WVA", "US", "20M", "FT8", "KAN"), Err("dupe")),
+            (("W8ABC", "US", "20M", "SSB", "WOO"), Ok(1)),
+        ]),
+        (5, 2, 10 + 200)
+    );
+    // In Illinois CW and digital are one mode, and no FT8 counts.
+    let illinois = Entry::new("Illinois QSO Party", "US", "COOK");
+    let dx = |call, at| ((call, at, "20M", "CW", "DX"), Ok(2));
+    assert_eq!(
+        illinois.scores(&[
+            dx("DL5ABC", "Germany"),
+            dx("F5ABC", "France"),
+            (("W9AWE", "US", "20M", "CW", "ADAM"), Ok(2)),
+            (("W9AWE", "US", "20M", "RTTY", "ADAM"), Err("dupe")),
+            (("W9OAB", "US", "20M", "SSB", "ADAM"), Ok(1)),
+            (("K9ABC", "US", "20M", "FT8", "WILL"), Err("FT8")),
+        ]),
+        (7, 3, 21 + 200)
+    );
+    // Counties count on each band from outside New Hampshire, once inside.
+    let twice = [
+        (("K1ABC", "US", "20M", "CW", "BEL"), Ok(2)),
+        (("K1ABC", "US", "40M", "CW", "BEL"), Ok(2)),
+    ];
+    let away = Entry::new("New Hampshire QSO Party", "US", "CT");
+    assert_eq!(away.scores(&twice), (4, 2, 8));
+    let home = Entry::new("New Hampshire QSO Party", "US", "COO");
+    assert_eq!(home.scores(&twice), (4, 1, 4));
+    // New Jersey writes NF for Newfoundland and Labrador.
+    let mut jersey = Entry::new("New Jersey QSO Party", "US", "BURL");
+    jersey.power = Some("QRP");
+    assert_eq!(
+        jersey.scores(&[
+            (("VO1ABC", "Canada", "20M", "SSB", "NF"), Ok(1)),
+            (("VO1ABD", "Canada", "20M", "SSB", "NL"), Ok(1)),
+            (("K2ABC", "US", "20M", "RTTY", "OCEA"), Ok(2)),
+            (("F5ABC", "France", "20M", "CW", "DX"), Ok(2)),
+        ]),
+        (6, 3, 18 * 4)
+    );
+}
+
+#[test]
+fn delaware_pays_more_to_those_outside_and_idaho_to_low_power() {
+    let away = Entry::new("Delaware QSO Party", "US", "CT");
+    assert_eq!(
+        away.scores(&[
+            (("K3ABC", "US", "20M", "SSB", "NDE"), Ok(10)),
+            (("K3ABC", "US", "20M", "RTTY", "NDE"), Ok(20)),
+            (("K3ABC", "US", "40M", "CW", "NDE"), Ok(20)),
+            (("K3ABC", "US", "2M", "FM", "NDE"), Ok(1)),
+        ]),
+        (51, 3, 153)
+    );
+    // A county is points and no multiplier for a station of Delaware.
+    let home = Entry::new("Delaware QSO Party", "US", "KDE");
+    assert_eq!(
+        home.scores(&[
+            (("K3ABC", "US", "20M", "SSB", "NDE"), Ok(1)),
+            (("K1ABC", "US", "20M", "CW", "CT"), Ok(2)),
+            (("F5ABC", "France", "20M", "CW", "DX"), Ok(2)),
+        ]),
+        (5, 2, 10)
+    );
+    let mut idaho = Entry::new("Idaho QSO Party", "US", "CT");
+    idaho.power = Some("5 watts or less");
+    assert_eq!(
+        idaho.scores(&[
+            (("K7ABC", "US", "20M", "SSB", "ADA"), Ok(5)),
+            (("K7ABC", "US", "20M", "CW", "ADA"), Ok(5)),
+            (("K7ABC", "US", "20M", "FT8", "ADA"), Err("FT8")),
+        ]),
+        (10, 2, 20)
+    );
+    idaho.power = None;
+    let usual = [(("K7ABC", "US", "20M", "SSB", "ADA"), Ok(1))];
+    assert_eq!(idaho.scores(&usual), (1, 1, 1));
+}
+
+#[test]
+fn grid_squares_count_in_groups_in_vermont_and_mississippi() {
+    let squares = ["FN31", "FN41", "EN53", "EM12", "DM43", "EL98", "FM18"];
+    let calls = [
+        "K1ABC", "K1ABD", "K1ABE", "K1ABF", "K1ABG", "K1ABH", "K1ABJ",
+    ];
+    let ft8 = |n: usize| -> Vec<(Contact, Result<u32, &'static str>)> {
+        let heard = calls.iter().zip(squares).take(n);
+        heard
+            .map(|(call, square)| ((*call, "US", "20M", "FT8", square), Ok(2)))
+            .collect()
+    };
+    // Three squares make one multiplier in Vermont, rounded down, and the
+    // entrant sends a square.
+    let vermont = Entry::new("Vermont QSO Party", "US", "FN34");
+    for (n, multipliers) in [(1, 0), (2, 0), (3, 1), (5, 1), (6, 2), (7, 2)] {
+        assert_eq!(vermont.scores(&ft8(n)).1, multipliers, "{n}");
+    }
+    // Four in Mississippi, rounded up.
+    let mississippi = Entry::new("Mississippi QSO Party", "US", "EM42");
+    for (n, multipliers) in [(1, 1), (4, 1), (5, 2), (7, 2)] {
+        assert_eq!(mississippi.scores(&ft8(n)).1, multipliers, "{n}");
+        let mut session = mississippi.session();
+        for (contact, _) in ft8(n) {
+            session.log(mississippi.qso(contact));
+        }
+        let board = session.board();
+        let on_board: usize = board.iter().flat_map(|r| r.multipliers.values()).sum();
+        let by_band: usize = session.by_band().iter().map(|b| b.multipliers).sum();
+        assert_eq!((on_board, by_band), (multipliers, multipliers), "{n}");
+    }
+    // From outside, each square of the state counts, on the bands of FT8.
+    let mut away = Entry::new("Vermont QSO Party", "US", "CT");
+    away.power = Some("More than 5 and up to 150 watts");
+    assert_eq!(
+        away.scores(&[
+            (("K1ABC", "US", "20M", "FT8", "FN34"), Ok(2)),
+            (("K1ABD", "US", "30M", "FT4", "FN33"), Ok(2)),
+            (("K1ABE", "US", "20M", "FT8", "FN31"), Err("Vermont")),
+            (("K1ABC", "US", "30M", "CW", "CHI"), Err("Vermont")),
+            (("K1ABC", "US", "20M", "RTTY", "CHI"), Ok(2)),
+            (("K1ABC", "US", "2M", "FM", "CHI"), Ok(1)),
+            (("K1ABC", "US", "2M", "SSB", "CHI"), Err("dupe")),
+            (("W1NVT", "US", "20M", "CW", "CHI"), Ok(3)),
+        ]),
+        // Two squares, the county in RTTY, phone and CW, and the club.
+        (10, 6, 90)
+    );
+}
+
+#[test]
+fn hawaii_and_south_dakota_take_squares_from_digital_stations() {
+    let away = Entry::new("Hawaii QSO Party", "US", "CT");
+    assert_eq!(
+        away.scores(&[
+            (("KH6ABC", "Hawaii", "20M", "SSB", "HON"), Ok(2)),
+            (("KH6ABC", "Hawaii", "40M", "SSB", "HON"), Ok(2)),
+            (("KH6ABD", "Hawaii", "20M", "FT8", "BL11"), Ok(3)),
+            (("K1ABC", "US", "20M", "FT8", "FN31"), Err("Hawaii")),
+        ]),
+        (7, 2, 14)
+    );
+    let dakota = Entry::new("South Dakota QSO Party", "US", "YANK");
+    assert_eq!(
+        dakota.scores(&[
+            (("W0OJY", "US", "20M", "CW", "YANK"), Ok(2)),
+            (("W0OJY", "US", "40M", "CW", "YANK"), Ok(2)),
+            (("K1ABC", "US", "20M", "FT8", "FN31"), Ok(1)),
+            (("K1ABD", "US", "20M", "FT8", "FN31"), Ok(1)),
+            (("K1ABC", "US", "20M", "SSB", "CT"), Ok(1)),
+        ]),
+        (7, 3, 21 + 100)
+    );
+}
+
+#[test]
+fn club_parties_and_the_skeeter_hunt() {
+    let mut yl = Entry::new("YL/OM Contest, CW and digital", "US", "1 CT");
+    yl.power = Some("More than 5 and up to 100 watts");
+    assert_eq!(
+        yl.scores(&[
+            (("K1ABC", "US", "20M", "CW", "4 EMA"), Ok(1)),
+            (("K1ABC", "US", "20M", "RTTY", "5 EMA"), Err("dupe")),
+            (("K1ABC", "US", "40M", "RTTY", "6 EMA"), Ok(1)),
+            (("VE3XYZ", "Canada", "20M", "CW", "7 ON"), Ok(1)),
+            (("F5ABC", "France", "20M", "CW", "8 F"), Ok(1)),
+            (("F5ABD", "France", "20M", "SSB", "8 F"), Err("SSB")),
+        ]),
+        (4, 3, 18)
+    );
+    let club = Entry::new("Club QSO Party", "US", "C");
+    assert_eq!(
+        club.scores(&[
+            (("K1ABC", "US", "20M", "SSB", "R"), Ok(100)),
+            (("K1ABH", "US", "20M", "SSB", "RD"), Ok(100)),
+            (("K1ABD", "US", "20M", "SSB", "U"), Ok(50)),
+            (("K1ABE", "US", "2M", "FM", "C"), Ok(5)),
+            (("K1ABF", "US", "20M", "CW", "N"), Ok(3)),
+            (("K1ABG", "US", "20M", "FT8", "Y"), Ok(20)),
+        ]),
+        (278, 0, 278)
+    );
+    let mut skeeter = Entry::new("NJQRP Skeeter Hunt", "US", "CT 7");
+    skeeter.power = Some("Portable, home brewed or kit");
+    assert_eq!(
+        skeeter.scores(&[
+            (("K2ABC", "US", "20M", "CW", "NJ 13"), Ok(3)),
+            (("K2ABC", "US", "40M", "CW", "NJ 13"), Ok(3)),
+            (("K1ABC", "US", "20M", "CW", "MA 5W"), Ok(2)),
+            (("K1ABD", "US", "20M", "SSB", "MA 10W"), Ok(2)),
+            (("K1ABE", "US", "20M", "CW", "MA 10W"), Ok(1)),
+            (("F5ABC", "France", "20M", "CW", "F 100W"), Ok(1)),
+        ]),
+        (12, 3, 36 * 4)
+    );
+}
+
+#[test]
+fn a_club_station_of_the_epc_is_five_multipliers() {
+    let entry = Entry::new("EPC QSO Party", "US", "123");
+    assert_eq!(
+        entry.scores(&[
+            (("DL5ABC", "Germany", "80M", "BPSK63", "4567"), Ok(6)),
+            (("DL5ABC", "Germany", "20M", "BPSK63", "4567"), Ok(4)),
+            (("DL0EPC/P", "Germany", "20M", "BPSK63", "89"), Ok(4)),
+            (("VE3XYZ", "Canada", "15M", "BPSK63", "90"), Ok(3)),
+            (("K1ABC", "US", "10M", "BPSK63", "91"), Ok(1)),
+            (("K1ABD", "US", "10M", "RTTY", "92"), Err("RTTY")),
+        ]),
+        (18, 9, 162)
     );
 }

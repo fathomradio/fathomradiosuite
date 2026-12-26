@@ -1,0 +1,126 @@
+{
+  "id": "MS-QSO-PARTY",
+  "name": "Mississippi QSO Party",
+  "rules": "Mississippi QSO Party rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        },
+        {
+          "kind": "grid"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    },
+    {
+      "modes": ["DG"],
+      "received": ["mississippi"]
+    },
+    {
+      "modes": ["DG"],
+      "sent": ["mississippi"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Mississippi",
+  "lists": {
+    "counties": [
+      "ADA", "ALC", "AMI", "ATT", "BEN", "BOL", "CAL", "CAR", "CHI", "CHO", "CLA", "CLB",
+      "CLK", "COA", "COP", "COV", "DES", "FOR", "FRA", "GEO", "GRE", "GRN", "HAN", "HAR",
+      "HIN", "HOL", "HUM", "ISS", "ITA", "JAC", "JAS", "JDV", "JEF", "JON", "KEM", "LAF",
+      "LAM", "LAU", "LAW", "LEA", "LEE", "LEF", "LIN", "LOW", "MAD", "MAR", "MGY", "MON",
+      "MRN", "NES", "NEW", "NOX", "OKT", "PAN", "PEA", "PER", "PIK", "PON", "PRE", "QUI",
+      "RAN", "SCO", "SHA", "SIM", "SMI", "STO", "SUN", "TAL", "TAT", "TIP", "TIS", "TUN",
+      "UNI", "WAL", "WAR", "WAS", "WAY", "WEB", "WIL", "WIN", "YAL", "YAZ"
+    ],
+    "mississippi": ["EM41", "EM42", "EM43", "EM44", "EM50", "EM51", "EM52", "EM53", "EM54"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties", "mississippi"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "sent": ["counties", "mississippi"],
+        "not": {
+          "any": [
+            {
+              "theirs": ["K", "KL", "KH6", "VE"]
+            },
+            {
+              "modes": ["DG"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "grid",
+      "per": "contest",
+      "name": "grid squares",
+      "group": 4,
+      "roundUp": true,
+      "when": {
+        "sent": ["counties", "mississippi"],
+        "modes": ["DG"]
+      }
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["mississippi"],
+      "name": "grid square",
+      "when": {
+        "modes": ["DG"],
+        "not": {
+          "sent": ["counties", "mississippi"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "PH": 1,
+    "CW": 2,
+    "RY": 2,
+    "DG": 2
+  },
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M"],
+  "modes": ["CW", "PH", "RY", "DG"],
+  "dates": [
+    {
+      "month": 4,
+      "saturday": "1",
+      "start": "1400",
+      "hours": 12
+    }
+  ]
+}

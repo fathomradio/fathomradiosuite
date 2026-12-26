@@ -1,0 +1,84 @@
+{
+  "id": "YLRL-YL-OM-CW",
+  "name": "YL/OM Contest, CW and digital",
+  "rules": "YLRL rules for 2027",
+  "exchange": ["serial number", "RS(T)", "section, province or country"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "section",
+      "name": "section, province or country",
+      "or": [
+        {
+          "kind": "location"
+        },
+        {
+          "kind": "word"
+        }
+      ]
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["sections", "provinces"],
+      "name": "section or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "not": {
+          "any": [
+            {
+              "theirs": ["K", "KL", "KH6", "VE"]
+            },
+            {
+              "received": ["sections", "provinces"]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": [
+    "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM", "23CM", "13CM",
+    "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+  ],
+  "modes": ["CW"],
+  "threeModes": true,
+  "digitalAsCw": true,
+  "power": [
+    {
+      "name": "More than 100 watts, or not stated",
+      "value": 1
+    },
+    {
+      "name": "More than 5 and up to 100 watts",
+      "value": 3,
+      "over": 2
+    },
+    {
+      "name": "5 watts or less",
+      "value": 3
+    }
+  ],
+  "offMinutes": 30,
+  "onTime": [
+    {
+      "categories": [],
+      "hours": 36
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-02-13",
+      "start": "0000",
+      "hours": 48
+    }
+  ]
+}

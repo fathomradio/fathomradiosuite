@@ -1,0 +1,102 @@
+{
+  "id": "SKEETER-HUNT",
+  "name": "NJQRP Skeeter Hunt",
+  "rules": "NJQRP rules for 2025",
+  "exchange": ["RS(T)", "state, province or country", "Skeeter number or power"],
+  "parts": [
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    },
+    {
+      "kind": "word",
+      "name": "Skeeter number or power"
+    }
+  ],
+  "lists": {
+    "qrp": ["1W", "2W", "3W", "4W", "5W", "500MW"],
+    "ssb": ["6W", "7W", "8W", "9W", "10W"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["number"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "received": ["qrp"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "received": ["ssb"],
+        "modes": ["PH"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "dc", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "power": [
+    {
+      "name": "Home, commercial radio",
+      "value": 1
+    },
+    {
+      "name": "Home, home brewed or kit",
+      "value": 2
+    },
+    {
+      "name": "Portable, commercial radio",
+      "value": 3
+    },
+    {
+      "name": "Portable, home brewed or kit",
+      "value": 4
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "Skeeter Hunt Blackjack: call areas that add up to 21",
+      "value": 1000,
+      "most": 1
+    }
+  ],
+  "dates": [
+    {
+      "date": "2025-08-17",
+      "start": "1700",
+      "hours": 4
+    }
+  ]
+}

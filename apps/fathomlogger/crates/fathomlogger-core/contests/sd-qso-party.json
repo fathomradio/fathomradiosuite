@@ -1,0 +1,106 @@
+{
+  "id": "SD-QSO-PARTY",
+  "name": "South Dakota QSO Party",
+  "rules": "South Dakota QSO Party rules for 2027",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        },
+        {
+          "kind": "grid"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    },
+    {
+      "modes": ["DG"],
+      "received": ["grid"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in South Dakota",
+  "lists": {
+    "counties": [
+      "AURO", "BEAD", "BENN", "BONH", "BROO", "BRUL", "BRWN", "BUFF", "BUTT", "CAMP",
+      "CHAR", "CLAY", "CLRK", "CODI", "CORS", "CUST", "DAVI", "DAY", "DEUE", "DEWY", "DGLS",
+      "EDMU", "FALL", "FAUL", "GRAN", "GREG", "HAAK", "HAML", "HAND", "HNSN", "HRDG",
+      "HUGH", "HUTC", "HYDE", "JERA", "JKSN", "JONE", "KING", "LAKE", "LAWR", "LINC",
+      "LYMA", "MCOO", "MCPH", "MEAD", "MELL", "MINE", "MINN", "MOOD", "MRSH", "OGLA",
+      "PENN", "PERK", "POTT", "ROBE", "SANB", "SPIN", "STAN", "SULL", "TODD", "TRIP",
+      "TURN", "UNIO", "WALW", "YANK", "ZIEB"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties", "grid"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "sent": ["counties", "grid"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    },
+    {
+      "kind": "grid",
+      "per": "contest",
+      "name": "grid square on digital",
+      "when": {
+        "modes": ["DG"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "PH": 1,
+    "CW": 2,
+    "DG": 1
+  },
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "bonusStations": [
+    {
+      "calls": ["W0OJY"],
+      "points": 100,
+      "per": "contest"
+    }
+  ],
+  "dates": [
+    {
+      "month": 10,
+      "saturday": "2",
+      "start": "1800",
+      "hours": 24
+    }
+  ]
+}

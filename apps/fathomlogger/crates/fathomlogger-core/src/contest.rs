@@ -92,6 +92,8 @@ pub struct ContestRules {
     pub factor: u64,
     /// What `factor` is divided by, for a power worth one and a half. 0 is 1.
     pub factor_over: u64,
+    /// What every contact is worth with the power claimed.
+    pub power_points: Option<u32>,
     /// Points added after everything is multiplied.
     pub bonus: u64,
     /// Any station may count again from another of its places, not only one
@@ -181,6 +183,9 @@ impl ContestRules {
     /// Points for a contact, or `None` when they depend on where the
     /// station is and that is not known.
     fn points(&self, qso: &Qso) -> Option<u32> {
+        if self.power_points.is_some() {
+            return self.power_points;
+        }
         for rule in &self.scoring {
             if !self.holds(&rule.when, qso)? {
                 continue;
@@ -571,6 +576,13 @@ pub struct MultiplierRule {
     /// area.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub times: u32,
+    /// How many different ones make one multiplier, such as three grid
+    /// squares.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub group: u32,
+    /// A group that is not full yet counts as well.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub round_up: bool,
 }
 
 /// A stretch of one UTC day, from `0200` up to and not including `1200`.
@@ -693,6 +705,8 @@ impl MultiplierRule {
             factor: false,
             bonus: None,
             times: 1,
+            group: 1,
+            round_up: false,
         }
     }
 
@@ -1075,6 +1089,10 @@ pub struct Claim {
     /// alone.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub over: u32,
+    /// What every contact is worth with it, in place of the usual points. For
+    /// `power` alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub points: Option<u32>,
 }
 
 /// What an entrant claims, by the names in the definition.
@@ -1230,6 +1248,12 @@ impl ContestDefinition {
         if self.on_time.iter().any(|t| t.hours == 0) {
             return Err("onTime needs at least 1 hour".into());
         }
+        let others = self.objectives.iter().chain(&self.bonuses);
+        if others.into_iter().any(|c| c.points.is_some())
+            || self.power.iter().any(|c| c.points == Some(0))
+        {
+            return Err("points of at least 1 are for a power".into());
+        }
         for claims in [&self.power, &self.objectives, &self.bonuses] {
             let mut names = BTreeSet::new();
             for claim in claims {
@@ -1293,6 +1317,11 @@ impl ContestDefinition {
             .any(|m| m.times > 1 && m.bonus.is_none())
         {
             return Err("times is for a multiplier with a bonus".into());
+        }
+        let grouped = |m: &MultiplierRule| m.group != 1 || m.round_up;
+        let alone = |m: &MultiplierRule| m.group > 1 && !m.factor && m.bonus.is_none();
+        if self.multipliers.iter().any(|m| grouped(m) && !alone(m)) {
+            return Err("group is for 2 or more of a multiplier that is part of the sum".into());
         }
         let scoring = self.scoring.iter().map(|rule| &rule.when);
         let multipliers = self.multipliers.iter().filter_map(|m| m.when.as_ref());
@@ -1374,11 +1403,8 @@ impl ContestDefinition {
         };
         let claimed = claims.power.as_deref();
         let power = claimed.map_or(0, |name| named(&self.power, name)).max(1);
-        let over = self
-            .power
-            .iter()
-            .find(|c| Some(c.name.as_str()) == claimed)
-            .map_or(1, |c| u64::from(c.over));
+        let chosen = self.power.iter().find(|c| Some(c.name.as_str()) == claimed);
+        let over = chosen.map_or(1, |c| u64::from(c.over));
         let objectives: BTreeSet<&String> = claims.objectives.iter().collect();
         let objectives: u64 = objectives
             .into_iter()
@@ -1395,6 +1421,7 @@ impl ContestDefinition {
         ContestRules {
             factor: power * (1 + objectives),
             factor_over: over,
+            power_points: chosen.and_then(|c| c.points),
             bonus,
             stretch_hours: self
                 .stretch
@@ -1852,6 +1879,22 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/darc-rga.json"),
         include_str!("../contests/iparc-cw.json"),
         include_str!("../contests/iparc-ssb.json"),
+        include_str!("../contests/co-qso-party.json"),
+        include_str!("../contests/wv-qso-party.json"),
+        include_str!("../contests/il-qso-party.json"),
+        include_str!("../contests/nh-qso-party.json"),
+        include_str!("../contests/hi-qso-party.json"),
+        include_str!("../contests/sd-qso-party.json"),
+        include_str!("../contests/de-qso-party.json"),
+        include_str!("../contests/nj-qso-party.json"),
+        include_str!("../contests/id-qso-party.json"),
+        include_str!("../contests/vt-qso-party.json"),
+        include_str!("../contests/ms-qso-party.json"),
+        include_str!("../contests/yl-om-ssb.json"),
+        include_str!("../contests/yl-om-cw.json"),
+        include_str!("../contests/club-qso-party.json"),
+        include_str!("../contests/skeeter-hunt.json"),
+        include_str!("../contests/epc-qso-party.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -2228,10 +2271,11 @@ impl ContestSession {
             for key in self.multiplier_keys(qso) {
                 let brought = rule_at(&self.rules, &key)
                     .filter(|(_, rule)| rule.bonus.is_none())
-                    .map(|(_, rule)| (rule.kind.board(), rule.worth as usize));
+                    .map(|(_, rule)| (rule.kind.board(), rule.worth as usize, rule.group));
                 let new = mults.wants(&self.rules, &key);
-                mults.add(&self.rules, key);
-                if let Some((kind, worth)) = brought.filter(|_| new) {
+                let more = mults.add(&self.rules, key);
+                let brought = brought.filter(|&(_, _, group)| new && (group == 1 || more > 0));
+                if let Some((kind, worth, _)) = brought {
                     *row.multipliers.entry(kind).or_insert(0) += worth;
                 }
             }
@@ -2704,9 +2748,17 @@ impl Multipliers {
         }
         let (at, worth, bonus) = rule_at(rules, &key).map_or((0, 1, 0), |(at, rule)| {
             let apart = rule.factor || rule.bonus.is_some();
+            // Of a group, the last one brings the multiplier, or the first
+            // when a group that is not full counts.
+            let has = self.by_rule.get(&at).copied().unwrap_or(0);
+            let brings = if rule.round_up { 0 } else { rule.group - 1 };
             (
                 at,
-                if apart { 0 } else { rule.worth },
+                if apart || has % rule.group != brings {
+                    0
+                } else {
+                    rule.worth
+                },
                 rule.bonus.unwrap_or(0),
             )
         });
