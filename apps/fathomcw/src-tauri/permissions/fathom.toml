@@ -42,7 +42,7 @@ commands.allow = ["send_outputs", "send_key_ports", "send_open", "send_close", "
 [[permission]]
 identifier = "allow-station"
 description = "Choose which radio's station on this computer to use, hear which contest the logger is in, and read the callsign and grid that the operator wrote on its panel."
-commands.allow = ["radios_look", "radios_choose", "station_identity", "contest_view", "contest_show_again", "band_markers", "station_picked", "station_picked_elsewhere"]
+commands.allow = ["radios_look", "radios_choose", "station_identity", "contest_view", "contest_show_again", "band_markers", "tell_station", "station_picked", "station_picked_elsewhere"]
 
 [[permission]]
 identifier = "allow-recordings"

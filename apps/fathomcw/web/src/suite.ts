@@ -43,6 +43,11 @@ export function sayPicked(call: string, freqHz: number) {
   void tauriInvoke()?.("station_picked", { call, freqHz: Math.round(freqHz) }).catch(() => {})
 }
 
+/** One line for the list of what happened on the station panel. */
+export function tellStation(kind: string, state: string, text: string, call = "", freqHz?: number) {
+  void tauriInvoke()?.("tell_station", { kind, state, text, call, freqHz: freqHz && freqHz > 0 ? Math.round(freqHz) : null }).catch(() => {})
+}
+
 export type Picked = { call: string; app: string; atMs: number }
 export async function readPicked(): Promise<Picked | null> {
   try {

@@ -383,6 +383,21 @@ fn station_picked(desk: State<'_, SpotDesk>, call: String, freq_hz: Option<u64>)
     desk.station.say_picked(&call, freq_hz);
 }
 
+/// Add a line to the station's list of what happened.
+#[tauri::command]
+fn tell_station(
+    desk: State<'_, SpotDesk>,
+    kind: String,
+    state: String,
+    text: String,
+    call: Option<String>,
+    freq_hz: Option<u64>,
+) {
+    let call = call.unwrap_or_default();
+    desk.station
+        .say_activity(&kind, &state, &text, &call, freq_hz);
+}
+
 /// The station picked last in another app.
 #[tauri::command]
 fn station_picked_elsewhere(desk: State<'_, SpotDesk>) -> Option<fathomcw_station::Picked> {
@@ -776,6 +791,7 @@ fn main() {
             contest_view,
             band_markers,
             station_picked,
+            tell_station,
             station_picked_elsewhere,
             recordings::recording_start,
             recordings::recording_add,

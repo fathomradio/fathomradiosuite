@@ -237,7 +237,7 @@ export function placeStationLabels<M extends Pick<StationMark, "id" | "call" | "
   widthPx: number,
   focusId: number | null = null,
   rows = LABEL_ROWS,
-): { mark: M; left: number; row: number }[] {
+): { mark: M; left: number; row: number; detail: string }[] {
   const gap = 4
   const taken: [number, number][][] = Array.from({ length: rows }, () => [])
   const order = [...items].sort((a, b) => {
@@ -245,7 +245,7 @@ export function placeStationLabels<M extends Pick<StationMark, "id" | "call" | "
     if (b.mark.id === focusId) return 1
     return b.mark.snrDb - a.mark.snrDb
   })
-  const out: { mark: M; left: number; row: number }[] = []
+  const out: { mark: M; left: number; row: number; detail: string }[] = []
   for (const item of order) {
     const center = item.left * widthPx
     const half = labelWidthPx(item.mark, item.star, item.detail) / 2
@@ -253,7 +253,7 @@ export function placeStationLabels<M extends Pick<StationMark, "id" | "call" | "
     const row = taken.findIndex((used) => used.every(([a, b]) => span[1] <= a || span[0] >= b))
     if (row < 0) continue
     taken[row].push(span)
-    out.push({ mark: item.mark, left: item.left, row })
+    out.push({ mark: item.mark, left: item.left, row, detail: item.detail ?? "" })
   }
   return out.sort((a, b) => a.left - b.left)
 }

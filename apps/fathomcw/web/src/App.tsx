@@ -120,12 +120,12 @@ import { NumberInput } from "./components/NumberInput"
 import { fileClock, withFileTimes } from "./recording-time"
 import { bandChoices, inputProblem, inputStoppedBanner, noAudioSummary, overloadBanner, readListenerHealth, type ListenerHealth } from "./listener-health"
 import { DOUBLE_CLICK_MS, clickAction, movedTooFar } from "./click-guard"
-import { appName, canCopy, forgetRecording, keepRecording, openRecording, readPicked, readRecordings, sayPicked } from "./suite"
+import { appName, canCopy, forgetRecording, keepRecording, openRecording, readPicked, readRecordings, sayPicked, tellStation } from "./suite"
 import { hearBand, loggerMarkOf, readBandMarkers, sameMarkers, unheard, type BandMarker } from "./band-markers"
 import { agoText, scrolled, shownLines } from "./rewind"
 import { BandPictures } from "./band-pictures"
 import { BandStrips } from "./components/BandStrips"
-import { Occupancy, standingMark } from "@fathom/waterfall"
+import { Occupancy, referenceOf, standingMark } from "@fathom/waterfall"
 import { BandMarkerLayer, OccupancyStrip } from "@fathom/waterfall/layers"
 import { HEALTH_POLL_MS, LISTENER_RETRY_MAX_MS, STATUS_HOLD_MS, describeSource, receiverSummary, statusLine } from "./status-line"
 import { parseDialKhz } from "./dial-input"
@@ -1318,6 +1318,7 @@ export default function App() {
     setLive(false)
     setInputLost(label)
     setError("")
+    tellStation("input", "problem", `The input ${label} was lost`)
     setStatus(`Input lost (${label}). Waiting for it to come back.`)
   }
 
@@ -1695,7 +1696,10 @@ export default function App() {
     if (shell) {
       const about = { startMs: recorder.startedAt.getTime(), seconds: recorder.seconds, khz: tuneRef.current.dialKhz, iq: recorder.channels === 2 }
       setStatus(`Saving ${name}`)
-      keepRecording(name, blob, about).then(saved, (err: unknown) => {
+      keepRecording(name, blob, about).then((where) => {
+        saved(where)
+        tellStation("recording", "stopped", `Recorded ${clock} to ${name}`)
+      }, (err: unknown) => {
         setError(`${String(err)}. The window saves the recording in place of the app.`)
         downloadRecording(blob, name)
       })
@@ -2380,6 +2384,7 @@ export default function App() {
       ...old.slice(-4),
       ...fresh.map((spot, n) => ({ id: Date.now() + n, call: spot.callsign, khz: spot.frequencyKhz, rfHz: spot.rfHz })),
     ])
+    for (const spot of fresh) tellStation("watch", "heard", `${spot.callsign} from the watch list is on ${spot.frequencyKhz.toFixed(1)} kHz`, spot.callsign, spot.rfHz)
     if (prefs.alertSound) beep()
     if (prefs.alertNotify && typeof Notification !== "undefined" && Notification.permission === "granted") {
       for (const spot of fresh) new Notification(`${spot.callsign} on ${spot.frequencyKhz.toFixed(1)} kHz`, { body: "FathomCW watch list" })
@@ -2556,7 +2561,7 @@ export default function App() {
       const left = fractionInView(mark.offsetHz, spec.freqMinHz, spec.binHz, spec.bins, shownView)
       if (left === null) continue
       const listed = loggerMarkOf(mark, bandMarkers)
-      items.push({ mark, left, star: Boolean(mark.call && watched(mark.call, watchRules)) || Boolean(listed && standingMark(listed)), detail: prefs.labelDetail ? labelDetail(mark) : "" })
+      items.push({ mark, left, star: Boolean(mark.call && watched(mark.call, watchRules)) || Boolean(listed && standingMark(listed)), detail: [listed && referenceOf(listed), prefs.labelDetail && labelDetail(mark)].filter(Boolean).join(" ") })
     }
     // Labels that would overlap stack into rows; past those, the weaker station's label is left out.
     return placeStationLabels(items, labelsWidth, focus?.id ?? null)
@@ -3551,7 +3556,7 @@ export default function App() {
               >
                 {star ? "★ " : listed ? standingMark(listed) : ""}
                 {label.mark.call || "?"}
-                {prefs.labelDetail ? <span className="ml-1 text-[10px] font-normal opacity-80">{labelDetail(label.mark)}</span> : null}
+                {label.detail ? <span className="ml-1 text-[10px] font-normal opacity-80">{label.detail}</span> : null}
                 {label.mark.doing ? <span className="ml-1 text-[9px] opacity-80"> {label.mark.doing}</span> : null}
               </button>
             )

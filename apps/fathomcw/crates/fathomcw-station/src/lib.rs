@@ -21,8 +21,8 @@ use fathom_client::{Identity, Session, StationAt, StationLink, SuiteEvent, Suite
 use fathom_core::{SkimQuality, Spot};
 pub use fathom_ipc::BandMarker;
 use fathom_ipc::{
-    new_event_id, utc_now_ms, ApiVersion, BandMarkers, ContestState, DraftRequest, Selection,
-    SpotNotice,
+    new_event_id, utc_now_ms, ActivityNotice, ApiVersion, BandMarkers, ContestState, DraftRequest,
+    Selection, SpotNotice,
 };
 
 /// The station's default loopback address, `127.0.0.1:7311`.
@@ -103,6 +103,7 @@ pub struct StationSpots {
 enum Say {
     Spot(Box<SpotNotice>),
     Picked(Selection),
+    Activity(ActivityNotice),
 }
 
 /// The station picked last in another app.
@@ -222,6 +223,35 @@ impl StationSpots {
         };
         if selection.problem().is_none() {
             let _ = self.tx.try_send(Say::Picked(selection));
+        }
+    }
+
+    /// Add a line to the station's list of what happened. Without a station
+    /// nobody hears it, and it is not sent later.
+    pub fn say_activity(
+        &self,
+        kind: &str,
+        state: &str,
+        text: &str,
+        call: &str,
+        freq_hz: Option<u64>,
+    ) {
+        let activity = ActivityNotice {
+            event_id: new_event_id(),
+            kind: kind.into(),
+            state: state.into(),
+            text: text
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(ActivityNotice::MAX_TEXT)
+                .collect(),
+            call: call.trim().to_ascii_uppercase(),
+            utc_ms: utc_now_ms(),
+            freq_hz,
+            source: "fathomcw".into(),
+        };
+        if activity.problem().is_none() {
+            let _ = self.tx.try_send(Say::Activity(activity));
         }
     }
 
@@ -406,6 +436,8 @@ fn run(
             let event = match say {
                 Say::Spot(spot) => SuiteEvent::Spot { spot: *spot },
                 Say::Picked(_) if !live.peer_api().supports(ApiVersion::SELECTIONS) => continue,
+                Say::Activity(_) if !live.peer_api().supports(ApiVersion::ACTIVITY) => continue,
+                Say::Activity(activity) => SuiteEvent::Activity { activity },
                 Say::Picked(selection) => SuiteEvent::StationSelected { selection },
             };
             if live.send(&event).is_err() {
@@ -666,6 +698,17 @@ mod tests {
             }
         };
         assert_eq!((&*said.call, said.freq_hz), ("K1AMXR", Some(7_030_100)));
+        spots.say_activity("Watch!", "heard", "x", "", None);
+        spots.say_activity("watch", "heard", "K1AMXR\n heard", "k1amxr", None);
+        let line = loop {
+            assert!(Instant::now() < until, "the line was not told");
+            if let Some(SuiteEvent::Activity { activity }) =
+                log.recv_timeout(Duration::from_millis(100)).unwrap()
+            {
+                break activity;
+            }
+        };
+        assert_eq!((&*line.text, &*line.call), ("K1AMXR heard", "K1AMXR"));
         *lock(&spots.contest) = Some((
             ContestState {
                 unassisted: true,
