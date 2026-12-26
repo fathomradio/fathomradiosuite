@@ -26,8 +26,8 @@ Most systems open a window only after a press, so after a start the page has a b
 
 An app in Tauri has to allow these windows, with `on_new_window` of its window's builder. FathomLogger's `src-tauri/src/window.rs` is the example. It has to:
 
-- open only `about:blank`, and refuse every other address;
+- open only `about:blank` with that ending, and refuse every other address;
 - give the window a label of its own, which no capability names, so that it can ask the program for nothing;
-- set the size and place from the features, because some systems do not;
+- set the size and place from the address, `about:blank#x,y,width,height`, because Linux does not hand over the features. `x` and `y` are empty at first; the new window itself opens `about:blank` without the ending, or Linux loads the page again and shows nothing;
 - close these windows when the main window is gone;
 - leave them out of the window state plugin.

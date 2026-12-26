@@ -50,7 +50,7 @@ type Now = Pick<Props, "box" | "onBox" | "onClose">
 /** Make the window ready, watch it, and return what ends it. */
 function begin(own: Window, title: string, setRoot: (root: HTMLElement | null) => void, now: () => Now): () => void {
   own.document.title = title
-  const undress = dress(document, own.document)
+  let undress = dress(document, own.document)
   const base = own.document.createElement("div")
   base.className = "flex h-screen min-w-0 flex-col overflow-hidden bg-abyss text-ink"
   own.document.body.append(base)
@@ -61,7 +61,16 @@ function begin(own: Window, title: string, setRoot: (root: HTMLElement | null) =
     if (next.w > 0 && (!old || old.x !== next.x || old.y !== next.y || old.w !== next.w || old.h !== next.h)) now().onBox(next)
   }
   const timer = window.setInterval(() => {
-    if (!own.closed) return look()
+    if (!own.closed) {
+      // A system that loads the empty page once more takes away what is on it.
+      if (own.document.body && !own.document.body.contains(base)) {
+        undress()
+        undress = dress(document, own.document)
+        own.document.title = title
+        own.document.body.append(base)
+      }
+      return look()
+    }
     window.clearInterval(timer)
     now().onClose()
   }, 500)
@@ -93,9 +102,11 @@ export function OwnWindow({ title, box, onBox, onClose, children }: Props) {
     let end = () => {}
     // A moment later, so that an effect that is only tried opens no window.
     const soon = window.setTimeout(() => {
-      const at = now.current.box
-      const place = at ? `,left=${Math.round(at.x)},top=${Math.round(at.y)},width=${Math.round(at.w)},height=${Math.round(at.h)}` : ",width=640,height=480"
-      const own = window.open("", "_blank", `popup${place}`)
+      const { x, y, w, h } = now.current.box ?? { x: null, y: null, w: 640, h: 480 }
+      const place = [x, y, w, h].map((n) => (n === null ? "" : Math.round(n)))
+      // The address says it once more, for an app whose system keeps the
+      // features to itself. The page stays an empty one.
+      const own = window.open(`about:blank#${place.join(",")}`, "_blank", `popup,width=${place[2]},height=${place[3]}${x === null ? "" : `,left=${place[0]},top=${place[1]}`}`)
       setBlocked(!own)
       if (own) end = begin(own, title, setRoot, () => now.current)
     })
