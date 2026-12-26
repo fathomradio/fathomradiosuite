@@ -57,7 +57,7 @@ pub use band::Band;
 pub use bulk::{find_duplicates, BulkFix};
 pub use callaids::{one_apart, CallHistory, CheckPartial, HistoryHint};
 pub use callsign::Callsign;
-pub use chances::{chances, same_season, Chances, Sample, Share, SEASON_DAYS};
+pub use chances::{chances, chances_at, same_season, Chances, Sample, Share, SEASON_DAYS};
 pub use chaser::{chaser_csv, summit_chases, SummitChase};
 pub use confirm::{next_load, Confirmation, Matcher, PlaceFrom, PLACE_FIELDS};
 pub use contest::{

@@ -777,6 +777,9 @@ export type Days = { worked: number; active: number }
 /** How much stronger the first antenna was, in dB: the median of the stations and the middle half of them. */
 export type Compared = { band: string; continent: string | null; stations: number; pairs: number; median: number; low: number; high: number }
 export type AntennasView = { current: string | null; /** The last used first, with the number of reports. */ known: [string, number][]; rows: Compared[] }
+export type ChanceSquare = { west: number; south: number; bands: (Days & { band: string; sure: number })[] }
+/** `rough` contacts stand at the middle of their country. */
+export type ChanceMap = { hour: number; squares: ChanceSquare[]; counted: number; rough: number }
 export type BandChance = { band: string; hours: Days[]; sure: number; heardMe: number; heardMeMin: number | null; heardHere: number; heardHereMin: number | null }
 /** Which band to try for a place, the best for this UTC hour first. */
 export type ChancesView = {
@@ -1061,6 +1064,8 @@ export interface Backend {
   nearPlaces(grid: string, km: number): Promise<NearView>
   /** From the log and the kept reports of the last day. Asks nobody. */
   bestBands(to: string, season: boolean): Promise<ChancesView>
+  /** How often the log has each part of the world at this hour. */
+  chanceMap(season: boolean): Promise<ChanceMap>
   /** Say which antenna is in use, or with an empty name that nobody says. It switches nothing. */
   useAntenna(name: string): Promise<void>
   /** Asked while the window is open, which keeps the antenna in use. */
@@ -1417,6 +1422,7 @@ async function tauriBackend(): Promise<Backend> {
     summitChases: (from, to) => invoke("summit_chases", { from, to }),
     nearPlaces: (grid, km) => invoke("near_places", { grid, km }),
     bestBands: (to, season) => invoke("best_bands", { to, season }),
+    chanceMap: (season) => invoke("chance_map", { season }),
     useAntenna: (name) => invoke("use_antenna", { name }),
     antennaInUse: () => invoke("antenna_in_use"),
     compareAntennas: (first, second) => invoke("compare_antennas", { first, second }),

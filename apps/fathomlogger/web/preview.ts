@@ -964,6 +964,10 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       const at = (reference: string, name: string, lat: number, lon: number, away: number) => ({ reference, name, area: "US-CT", grid: null, altM: null, points: reference.includes("/") ? 4 : null, bonus: null, activations: null, closed: false, lat, lon, km: away, days: reference === "US-9998" ? 1 : 0, worked: 0 })
       return { rows: [at("US-9998", "Example Ridge", 41.55, -72.7, 3.1), at("US-9999", "Example Trail", 41.6, -72.65, 6.4), at("W1/AA-001", "Example Peak", 41.8, -72.9, 34)].filter((p) => p.km <= km), more: false }
     },
+    chanceMap: async () => ({
+      hour: now().getUTCHours(), counted: 1204, rough: 310,
+      squares: [[-80, 40, 0.6], [-90, 40, 0.5], [-120, 35, 0.2], [0, 50, 0.4], [10, 50, 0.45], [10, 45, 0.2], [20, 60, 0.15], [130, 35, 0.12], [-50, -25, 0.05], [140, -35, 0.03]].map(([west, south, sure]) => ({ west: west!, south: south!, bands: [{ band: "20M", worked: Math.round(sure! * 40), active: 40, sure: sure! }] })),
+    }),
     antennaInUse: async () => antenna,
     useAntenna: async (name) => {
       antenna = name.trim() || null

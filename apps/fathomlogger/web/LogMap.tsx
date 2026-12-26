@@ -3,7 +3,7 @@ import { beaconMarks, BEACON_TURN_MS } from "@fathom/map/beacons"
 import { Button } from "@fathom/ui"
 import { distanceText } from "@fathom/ui/units"
 import { useCallback, useContext, useEffect, useMemo, useState, type MouseEvent } from "react"
-import type { Aurora, AwardSlots, Backend, NearRow, Row, HeardWhere, QslSource, Sun } from "./api.ts"
+import type { Aurora, AwardSlots, Backend, ChanceMap, NearRow, Row, HeardWhere, QslSource, Sun } from "./api.ts"
 import { activationNote } from "./activations.ts"
 import { BANDS } from "./bandmap.ts"
 import { placeMarks, RADII, readPlaces, savePlaces } from "./near.ts"
@@ -15,6 +15,7 @@ import type { RosterRow } from "./rules.ts"
 import { logMap } from "./map.ts"
 import { isInside } from "@fathom/map/places"
 import { cellsOf, projectionFor, readDisplay, readProjection, readViews, saveDisplay, saveProjection, saveViews } from "./mapview.ts"
+import { chanceMapText, chanceSquares, readChanceChoice, saveChanceChoice, STEPS, type ChanceChoice } from "./chancemap.ts"
 import { loadCounties, readRegions, REGION_AWARDS, REGION_STATES, regionCounts, regionRows, regionTitle, saveRegions, type Counties, type RegionAward, type RegionChoice, type RegionState } from "./regions.ts"
 
 import { giftRegions, giftsAt, giftText, inSeason, readGifts, saveGifts } from "./gifts.ts"
@@ -51,7 +52,7 @@ type Props = {
   /** The operator is at this one. */
   onAt: (reference: string) => void
   /** Asked only while its choice under Display is on. */
-  sky: Pick<Backend, "spaceWeather" | "aurora" | "sun" | "heardWhere">
+  sky: Pick<Backend, "chanceMap" | "spaceWeather" | "aurora" | "sun" | "heardWhere">
   /** Nothing is asked while this is true. */
   offline: boolean
   report: (problem: string) => void
@@ -126,6 +127,22 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
   }, [placesKm, here, allContacts, nearPlaces])
   const marks = useMemo(() => [...placeMarks(places, minute * 60_000), ...(heardOn.show === "stations" ? heardMarks(heardMe) : []), ...beacons], [heardOn.show, heardMe, beacons, places])
   const heat = useMemo(() => (heardOn.show === "heat" ? heardHeat(heardMe, whom) : []), [heardOn.show, heardMe, whom])
+  const [chanceOn, setChanceOn] = useState(readChanceChoice)
+  const [chance, setChance] = useState<ChanceMap | null>(null)
+  const hour = Math.floor(minute / 60)
+  useEffect(() => {
+    if (!chanceOn.on) return setChance(null)
+    let live = true
+    sky.chanceMap(chanceOn.season).then((found) => live && setChance(found), (e) => live && report(String(e)))
+    return () => { live = false }
+    // The counts change with the log and the hour.
+  }, [chanceOn, hour, allContacts, sky])
+  const chances = useMemo(() => chanceSquares(chance, band), [chance, band])
+  const chooseChance = (part: Partial<ChanceChoice>) => {
+    const next = { ...chanceOn, ...part }
+    setChanceOn(next)
+    saveChanceChoice(next)
+  }
   const chooseHeard = (part: Partial<HeardChoice>) => {
     const next = { ...heardOn, ...part }
     setHeardOn(next)
@@ -224,7 +241,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
   const regionColor: Record<RegionState, string> = { needed: NEEDED, worked: display.cells.colors.worked, confirmed: display.cells.colors.confirmed }
   const painted = useMemo(() => colored.filter((r) => r.region.rings.length).map((r) => ({ region: r.region, title: regionTitle(r), color: regionColor[r.state], opacity: 0.3 })), [colored, display])
   // The award is over the aurora, so that its names stay in reach.
-  const drawn = useMemo(() => [...lights, ...painted, ...heat, ...sleigh], [lights, painted, heat, sleigh])
+  const drawn = useMemo(() => [...lights, ...chances, ...painted, ...heat, ...sleigh], [lights, chances, painted, heat, sleigh])
   const chooseRegions = (part: Partial<RegionChoice>) => {
     const next = { ...regions, ...part }
     // The list of another award is not this one's.
@@ -363,6 +380,11 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
         {heardOn.show === "heat" && <label className="flex items-center gap-2"><input type="checkbox" checked={heardOn.alone} onChange={(e) => chooseHeard({ alone: e.target.checked })} />In place of the grid cells</label>}
         <p className="text-xs text-muted">From the reports of PSK Reporter that are kept here. Activity asks for new ones.</p>
       </fieldset>
+      <fieldset className="flex flex-col gap-1 text-sm">
+        <legend className="font-semibold">From your log</legend>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={chanceOn.on} onChange={(e) => chooseChance({ on: e.target.checked })} />How often you worked each part at this hour</label>
+        {chanceOn.on && <label className="flex items-center gap-2 pl-6"><input type="checkbox" checked={chanceOn.season} onChange={(e) => chooseChance({ season: e.target.checked })} />Only this time of the year</label>}
+      </fieldset>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={beaconsOn} onChange={(e) => {
         setBeaconsOn(e.target.checked)
         saveBeacons(e.target.checked)
@@ -446,6 +468,12 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
           {areas.length > 0 && (
             <p className="flex flex-wrap justify-center gap-x-3 text-xs">
               {areas.map((a) => <span key={a.title} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2.5 rounded-sm border-2" style={{ borderColor: a.color }} />{a.title}</span>)}
+            </p>
+          )}
+          {chance && (
+            <p role="status" className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
+              <span>{chanceMapText(chance, band)}</span>
+              {chances.length > 0 && STEPS.map((s) => <span key={s.text} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2.5 rounded-sm border border-line" style={{ background: s.color }} />{s.text}</span>)}
             </p>
           )}
           {heardOn.show && <p role="status" className="text-center text-xs tabular-nums">{heardCall ? heardText(heardMe, { ...heardOn, band: heardBand }, whom) : heardOn.other ? "Select a spot to see who heard it" : "Set the callsign of your profile to see who heard you"}</p>}

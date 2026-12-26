@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fathomlogger_core::{
-    chances, own_grid, same_season, Band, Callsign, Countries, Grid, Heard, Qso, Sample, Share,
-    UtcDate,
+    chances, chances_at, own_grid, same_season, Band, Callsign, Countries, Grid, Heard, Qso,
+    Sample, Share, UtcDate,
 };
 use serde::Serialize;
 
@@ -178,18 +178,28 @@ pub struct Now {
     pub hour: u8,
 }
 
-pub fn look(to: &To, known: &Known<'_>, season: bool, now: Now) -> ChancesView {
+fn sample(qso: &Qso, band: Band, there: bool) -> Sample {
+    Sample {
+        day: qso.qso_date.julian_day(),
+        year: qso.qso_date.year(),
+        hour: qso.time_on.hour(),
+        band,
+        there,
+    }
+}
+
+/// The contacts that say something about the bands from home, and how many
+/// were left out because they were made far from it.
+fn usable<'a>(known: &Known<'a>, season: bool, now: Now) -> (Vec<(&'a Qso, Band)>, usize) {
     let today = now.date.julian_day();
-    let (mut away, mut unplaced) = (0, 0);
-    let mut samples = Vec::new();
+    let (mut found, mut away) = (Vec::new(), 0);
     for qso in known.contacts {
         let Some(band) = qso.band.or_else(|| qso.freq_hz.and_then(Band::from_hz)) else {
             continue;
         };
         let way = qso.adif_value("PROP_MODE").map_or("", str::trim);
-        let day = qso.qso_date.julian_day();
         if OTHER_WAYS.iter().any(|w| way.eq_ignore_ascii_case(w))
-            || (season && !same_season(day, today))
+            || (season && !same_season(qso.qso_date.julian_day(), today))
         {
             continue;
         }
@@ -200,15 +210,89 @@ pub fn look(to: &To, known: &Known<'_>, season: bool, now: Now) -> ChancesView {
                 continue;
             }
         }
+        found.push((qso, band));
+    }
+    (found, away)
+}
+
+/// Squares of the map, as wide and as high as this in degrees.
+const SQUARE: (f64, f64) = (10.0, 5.0);
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SquareBand {
+    band: String,
+    worked: u32,
+    active: u32,
+    sure: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Square {
+    west: i32,
+    south: i32,
+    bands: Vec<SquareBand>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ChanceMap {
+    hour: u8,
+    squares: Vec<Square>,
+    /// Contacts counted at any hour, and those among them that stand at the
+    /// place the country file gives for their entity.
+    counted: usize,
+    rough: usize,
+}
+
+/// How often each square of the world was worked at this hour of the day.
+pub fn map(known: &Known<'_>, season: bool, now: Now) -> ChanceMap {
+    let mut rough = 0;
+    let (usable, _) = usable(known, season, now);
+    let samples: Vec<_> = usable
+        .into_iter()
+        .map(|(qso, band)| {
+            let grid = qso.grid.as_ref().map(Grid::centre);
+            let place = || {
+                let at = known.countries?.place(&qso.call)?;
+                // The record may say that the station was elsewhere.
+                let same = qso.dxcc.is_none() || qso.dxcc == at.number;
+                (same && !qso.in_no_entity()).then_some((at.lat, at.lon))
+            };
+            let at = grid.or_else(|| place().inspect(|_| rough += 1));
+            let square = at.map(|(lat, lon)| {
+                let edge = |of: f64, size: f64| ((of / size).floor() * size) as i32;
+                (edge(lon, SQUARE.0), edge(lat, SQUARE.1))
+            });
+            (square, sample(qso, band, false))
+        })
+        .collect();
+    let mut squares: BTreeMap<(i32, i32), Vec<SquareBand>> = BTreeMap::new();
+    for ((square, band), share) in chances_at(&samples, now.hour) {
+        squares.entry(square).or_default().push(SquareBand {
+            band: band.as_adif().into(),
+            worked: share.worked,
+            active: share.active,
+            sure: share.sure(),
+        });
+    }
+    ChanceMap {
+        hour: now.hour,
+        squares: squares
+            .into_iter()
+            .map(|((west, south), bands)| Square { west, south, bands })
+            .collect(),
+        counted: samples.len(),
+        rough,
+    }
+}
+
+pub fn look(to: &To, known: &Known<'_>, season: bool, now: Now) -> ChancesView {
+    let (usable, away) = usable(known, season, now);
+    let mut unplaced = 0;
+    let mut samples = Vec::new();
+    for (qso, band) in usable {
         let there = to.has(qso);
         unplaced += usize::from(there.is_none());
-        samples.push(Sample {
-            day,
-            year: qso.qso_date.year(),
-            hour: qso.time_on.hour(),
-            band,
-            there: there == Some(true),
-        });
+        samples.push(sample(qso, band, there == Some(true)));
     }
     let found = chances(&samples);
 
@@ -327,6 +411,43 @@ mod tests {
             home: Grid::parse("FN31").ok(),
             countries: None,
         }
+    }
+
+    #[test]
+    fn the_map_has_a_square_for_each_part_worked_at_this_hour() {
+        let countries = countries();
+        let grid = |mut q: Qso, grid: &str| {
+            q.grid = Grid::parse(grid).ok();
+            q
+        };
+        let mut japan = qso("20261225", "1200", Band::M20, None);
+        japan.call = Callsign::parse("JA1ABC").unwrap();
+        let mut elsewhere = japan.clone();
+        elsewhere.dxcc = Some(1);
+        let contacts = [
+            grid(qso("20261226", "1210", Band::M20, None), "FN42"),
+            grid(qso("20261226", "1100", Band::M40, None), "FN42"),
+            // At another hour, and at another time of the year.
+            grid(qso("20261226", "2000", Band::M10, None), "FN42"),
+            grid(qso("20260626", "1200", Band::M10, None), "FN42"),
+            japan,
+            elsewhere,
+        ];
+        let known = Known {
+            countries: Some(&countries),
+            ..known(&contacts, &[], &[])
+        };
+        let found = map(&known, true, now());
+        let short: Vec<_> = found
+            .squares
+            .iter()
+            .map(|s| (s.west, s.south, s.bands.len()))
+            .collect();
+        // FN42 is from 72 to 70 degrees west, and Japan stands at one point.
+        assert_eq!(short, [(-80, 40, 2), (130, 35, 1)]);
+        let japan = &found.squares[1].bands[0];
+        assert_eq!((japan.worked, japan.active), (1, 2));
+        assert_eq!((found.counted, found.rough), (5, 1));
     }
 
     #[test]

@@ -898,6 +898,10 @@ them back beside it.
   - **Picture of the sun**: the newest one from the solar telescope of the GOES satellites, at
     one of six wavelengths. The time it was taken is written in it. Click it to make it large.
     Each is up to about 1.5 MB.
+- **How often you worked each part at this hour**: your own log in squares of 10 by 5 degrees,
+  counted as in [Best bands](#best-bands), on the map's band or on the best one for each square.
+  Hold the pointer over a square for the days on each band. A contact without a grid stands at
+  the place the country file gives for its country.
 - **Who heard a station**: the stations that reported hearing you, or the station of the
   selected spot, each with its signal, band, mode
   and time, or a heat map of the reports in squares of 10 by 5 degrees. Choose how far back,

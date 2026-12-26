@@ -752,6 +752,12 @@ fn near_places(
     desk.near_places(&grid, km)
 }
 
+/// How often the log has each part of the world at this hour.
+#[tauri::command(async)]
+fn chance_map(desk: State<'_, Arc<Desk>>, season: bool) -> Result<chances::ChanceMap, String> {
+    desk.chance_map(season, desk::now_ms())
+}
+
 /// Say which antenna is in use. It switches nothing.
 #[tauri::command(async)]
 fn use_antenna(desk: State<'_, Arc<Desk>>, name: String) -> Result<(), String> {
@@ -2485,6 +2491,7 @@ fn main() {
             export_final,
             near_places,
             best_bands,
+            chance_map,
             use_antenna,
             antenna_in_use,
             compare_antennas,

@@ -4552,6 +4552,27 @@ impl Desk {
         Ok(chances::look(&to, &known, season, now))
     }
 
+    /// How often the log has each part of the world at this hour of the day.
+    pub fn chance_map(&self, season: bool, now_ms: i64) -> Result<chances::ChanceMap, String> {
+        let (date, time) = utc_from_ms(now_ms).map_err(err)?;
+        let (contacts, _) = self.placed_contacts()?;
+        let countries = self.countries();
+        let profile = self.logbook.default_profile().map_err(err)?;
+        let known = chances::Known {
+            contacts: &contacts,
+            heard: &[],
+            own: &[],
+            home: profile.and_then(|p| p.grid),
+            countries: countries.as_deref(),
+        };
+        let now = chances::Now {
+            ms: now_ms,
+            date,
+            hour: time.hour(),
+        };
+        Ok(chances::map(&known, season, now))
+    }
+
     /// Every activation in the log, the newest first.
     pub fn outings(&self) -> Result<Vec<OutingRow>, String> {
         let found = outings(&self.logbook.contacts().map_err(err)?);

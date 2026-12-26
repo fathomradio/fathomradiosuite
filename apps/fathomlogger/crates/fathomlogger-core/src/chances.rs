@@ -100,6 +100,40 @@ pub fn chances(samples: &[Sample]) -> Chances {
     }
 }
 
+/// How often each part of the world was worked at `hour`, with the hour before
+/// and after it, on each band. A part is any key, such as a square of a map.
+/// Every contact counts as a day on the band, also one without a part.
+#[must_use]
+pub fn chances_at<K: Ord + Copy>(
+    samples: &[(Option<K>, Sample)],
+    hour: u8,
+) -> BTreeMap<(K, Band), Share> {
+    let mut active: BTreeMap<Band, BTreeSet<i64>> = BTreeMap::new();
+    let mut worked: BTreeMap<(K, Band), BTreeSet<i64>> = BTreeMap::new();
+    for (part, s) in samples {
+        let slot = s.day * 24 + i64::from(s.hour);
+        let Some(near) = (slot - 1..=slot + 1).find(|n| n.rem_euclid(24) == i64::from(hour)) else {
+            continue;
+        };
+        let day = near.div_euclid(24);
+        active.entry(s.band).or_default().insert(day);
+        if let Some(part) = part {
+            worked.entry((*part, s.band)).or_default().insert(day);
+        }
+    }
+    let count = |d: &BTreeSet<i64>| u32::try_from(d.len()).unwrap_or(u32::MAX);
+    worked
+        .into_iter()
+        .map(|((part, band), days)| {
+            let share = Share {
+                worked: count(&days),
+                active: active.get(&band).map_or(0, count),
+            };
+            ((part, band), share)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,6 +146,31 @@ mod tests {
             band,
             there,
         }
+    }
+
+    #[test]
+    fn each_part_of_the_world_is_counted_against_all_days_of_the_band() {
+        let at = |day, hour, band| sample(day, hour, band, false);
+        let all = [
+            (Some('a'), at(10, 14, Band::M20)),
+            (Some('a'), at(10, 13, Band::M20)),
+            (Some('b'), at(11, 15, Band::M20)),
+            (None, at(12, 14, Band::M20)),
+            (Some('b'), at(12, 17, Band::M20)),
+            (Some('b'), at(12, 14, Band::M40)),
+        ];
+        let share = |worked, active| Share { worked, active };
+        let found = chances_at(&all, 14);
+        assert_eq!(found.len(), 3);
+        assert_eq!(found[&('a', Band::M20)], share(1, 3));
+        assert_eq!(found[&('b', Band::M20)], share(1, 3));
+        assert_eq!(found[&('b', Band::M40)], share(1, 1));
+        // Around midnight the day is that of the hour in question.
+        let late = [
+            (Some('a'), at(10, 23, Band::M20)),
+            (Some('a'), at(11, 1, Band::M20)),
+        ];
+        assert_eq!(chances_at(&late, 0)[&('a', Band::M20)], share(1, 1));
     }
 
     #[test]
