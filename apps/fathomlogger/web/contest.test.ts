@@ -271,6 +271,9 @@ test("each contest finds its published dates", () => {
   assert.deepEqual(at("nzart-vhf-low", "2027-01-01T00:00"), { since: "2027-04-03T04:00", until: "2027-04-04T01:00" });
   assert.deepEqual(at("nzart-vhf-microwave", "2027-01-01T00:00"), { since: "2027-10-02T04:00", until: "2027-10-03T00:00" });
   assert.deepEqual(at("nzart-vhf-field-day", "2027-01-01T00:00"), { since: "2027-12-04T04:00", until: "2027-12-05T00:00" });
+  assert.deepEqual(at("darc-waedc-cw", "2027-01-01T00:00"), { since: "2027-08-14T00:00", until: "2027-08-16T00:00" });
+  assert.deepEqual(at("darc-waedc-ssb", "2027-01-01T00:00"), { since: "2027-09-11T00:00", until: "2027-09-13T00:00" });
+  assert.deepEqual(at("darc-waedc-rtty", "2027-01-01T00:00"), { since: "2027-11-13T00:00", until: "2027-11-15T00:00" });
   assert.deepEqual(at("yl-om-cw", "2027-01-01T00:00"), { since: "2027-02-13T00:00", until: "2027-02-15T00:00" });
 });
 
@@ -385,3 +388,8 @@ test("a VHF contest's note tells its bonus and its repeats", () => {
   assert.match(definitionNote(builtin("spring-sprint-144")), /once per band on digital and once on the other modes/);
   assert.match(definitionNote(builtin("wia-vhf-uhf-fd")), /again after 120 minutes/);
 });
+
+test("QTCs are beside the points in the score line", () => {
+  const view = { qsos: 2, dupes: 0, points: 2, qtcs: 7, multipliers: 3, total: 27 }
+  assert.equal(scoreLine("WAE", view, true), "WAE · 2 contacts · (2 + 7 QTCs) × 3 = 27")
+})

@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use crate::qso::Qso;
+use crate::qtc::QtcSeries;
 use crate::time::{UtcDate, UtcTime};
 
 /// Contacts in one UTC hour.
@@ -39,7 +40,12 @@ fn minute_of(date: UtcDate, time: UtcTime) -> i64 {
 
 /// Rates for `qsos` at `now`. `min_off` is the contest's shortest off
 /// period in minutes, when it has one.
-pub fn contest_rates(qsos: &[Qso], now: (UtcDate, UtcTime), min_off: Option<u32>) -> ContestRates {
+pub fn contest_rates(
+    qsos: &[Qso],
+    qtcs: &[QtcSeries],
+    now: (UtcDate, UtcTime),
+    min_off: Option<u32>,
+) -> ContestRates {
     let mut order: Vec<&Qso> = qsos.iter().collect();
     order.sort_by_key(|q| (q.qso_date, q.time_on));
     let now = minute_of(now.0, now.1);
@@ -70,13 +76,21 @@ pub fn contest_rates(qsos: &[Qso], now: (UtcDate, UtcTime), min_off: Option<u32>
     let mut on = 0i64;
     let mut off_periods = 0;
     let mut band_changes = 0;
-    for pair in order.windows(2) {
-        let gap = minute_of(pair[1].qso_date, pair[1].time_on)
-            - minute_of(pair[0].qso_date, pair[0].time_on);
+    let series = qtcs.iter().map(|s| minute_of(s.date, s.time));
+    let mut busy: Vec<i64> = order
+        .iter()
+        .map(|q| minute_of(q.qso_date, q.time_on))
+        .chain(series)
+        .collect();
+    busy.sort_unstable();
+    for pair in busy.windows(2) {
+        let gap = pair[1] - pair[0];
         match min_off {
             Some(off) if gap >= i64::from(off) => off_periods += 1,
             _ => on += gap,
         }
+    }
+    for pair in order.windows(2) {
         if let (Some(a), Some(b)) = (pair[0].band, pair[1].band) {
             if a != b {
                 band_changes += 1;
@@ -132,7 +146,7 @@ mod tests {
 
     #[test]
     fn rates_and_hours_agree_with_a_hand_count() {
-        let r = contest_rates(&session(), at("195900"), Some(30));
+        let r = contest_rates(&session(), &[], at("195900"), Some(30));
         // 1955 is 4 minutes before 1959; 1904 is 55 minutes before.
         assert_eq!((r.last10, r.last60), (1, 4));
         assert_eq!(
@@ -154,15 +168,15 @@ mod tests {
     #[test]
     fn on_time_leaves_out_breaks_of_the_rules_length() {
         // Gaps: 5, 5, 50, 2, 2, 51. With a 30-minute rule: on 14, two breaks.
-        let r = contest_rates(&session(), at("195900"), Some(30));
+        let r = contest_rates(&session(), &[], at("195900"), Some(30));
         assert_eq!((r.on_minutes, r.off_periods), (Some(14), 2));
         // With a 60-minute rule nothing is a break.
-        let r = contest_rates(&session(), at("195900"), Some(60));
+        let r = contest_rates(&session(), &[], at("195900"), Some(60));
         assert_eq!((r.on_minutes, r.off_periods), (Some(115), 0));
-        let r = contest_rates(&session(), at("195900"), None);
+        let r = contest_rates(&session(), &[], at("195900"), None);
         assert_eq!((r.on_minutes, r.off_periods), (None, 0));
         assert_eq!(
-            contest_rates(&[], at("195900"), Some(30)).on_minutes,
+            contest_rates(&[], &[], at("195900"), Some(30)).on_minutes,
             Some(0)
         );
     }

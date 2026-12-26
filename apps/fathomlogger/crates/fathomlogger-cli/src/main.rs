@@ -162,6 +162,7 @@ fathomlogger cabrillo FILE --call CALL --contest CONTEST",
         more: &[],
         shape: definition.map_or_else(LineShape::default, LineShape::of),
         left_out: &[],
+        qtcs: &[],
         qsos: &qsos,
     })
 }

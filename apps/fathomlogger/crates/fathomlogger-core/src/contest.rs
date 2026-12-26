@@ -11,6 +11,7 @@ use crate::grid::Grid;
 use crate::mode::Mode;
 use crate::prefix::wpx_prefix;
 use crate::qso::Qso;
+use crate::qtc::{QtcRule, QtcSeries};
 use crate::shift::{LEFT_OUT_FIELD, TRANSMITTER_FIELD};
 use crate::time::{UtcDate, UtcTime};
 use crate::was::{is_us_state, ALASKA_DXCC, CANADA_DXCC, HAWAII_DXCC, USA_DXCC};
@@ -119,6 +120,8 @@ pub struct ContestRules {
     pub most_multipliers: Option<u32>,
     /// What an entry without that many multipliers counts as having.
     pub least_multipliers: u32,
+    /// Reports of contacts passed on to other stations.
+    pub qtc: Option<QtcRule>,
 }
 
 /// Where the entrant is, by the country file.
@@ -1056,6 +1059,9 @@ pub struct ContestDefinition {
     /// Points added at the end, each claimed a number of times.
     #[serde(default)]
     pub bonuses: Vec<Claim>,
+    /// Reports of contacts passed on to other stations, a point each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub qtc: Option<QtcRule>,
 }
 
 /// When a contest runs: from `start` UTC on a Saturday of the month, or some
@@ -1256,6 +1262,12 @@ impl ContestDefinition {
         let started = self.slot_start.is_some();
         if started && (self.slot_minutes.is_none() || self.slot_start_minute().is_none()) {
             return Err("slotStart is a time such as 0100, for slotMinutes".into());
+        }
+        if let Some(rule) = &self.qtc {
+            rule.check()?;
+            if self.band_sums || !self.sums.is_empty() {
+                return Err("qtc goes without bandSums and sums".into());
+            }
         }
         if self.band_sums && !self.sums.is_empty() {
             return Err("bandSums and sums do not go together".into());
@@ -1605,6 +1617,7 @@ impl ContestDefinition {
             bonus_stations: self.bonus_stations.clone(),
             most_multipliers: self.most_multipliers,
             least_multipliers: self.least_multipliers.unwrap_or(0),
+            qtc: self.qtc.clone(),
             lists: Lists::new(&self.lists),
             ..ContestRules::default()
         }
@@ -2039,6 +2052,9 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/nzart-vhf-low.json"),
         include_str!("../contests/nzart-vhf-microwave.json"),
         include_str!("../contests/nzart-vhf-field-day.json"),
+        include_str!("../contests/darc-waedc-cw.json"),
+        include_str!("../contests/darc-waedc-ssb.json"),
+        include_str!("../contests/darc-waedc-rtty.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -2113,6 +2129,8 @@ pub struct ContestScore {
     pub qsos: usize,
     pub dupes: usize,
     pub points: u64,
+    /// QTCs that count, a point each beside `points`.
+    pub qtcs: u32,
     pub multipliers: usize,
     /// Contacts on a band or in a mode the contest does not have.
     pub not_counted: usize,
@@ -2180,6 +2198,7 @@ pub struct Told {
 pub struct ContestSession {
     rules: ContestRules,
     qsos: Vec<Qso>,
+    qtcs: Vec<QtcSeries>,
 }
 
 impl ContestSession {
@@ -2187,6 +2206,7 @@ impl ContestSession {
         Self {
             rules,
             qsos: Vec::new(),
+            qtcs: Vec::new(),
         }
     }
 
@@ -2208,6 +2228,23 @@ impl ContestSession {
 
     pub fn qsos(&self) -> &[Qso] {
         &self.qsos
+    }
+
+    /// The QTC series sent and received.
+    pub fn qtcs(&self) -> &[QtcSeries] {
+        &self.qtcs
+    }
+
+    pub fn add_qtc(&mut self, series: QtcSeries) {
+        self.qtcs.push(series);
+    }
+
+    /// The contacts that count, without repeats.
+    pub(crate) fn countable(&self) -> impl Iterator<Item = &Qso> {
+        let mut worked = Worked::default();
+        self.qsos
+            .iter()
+            .filter(move |qso| self.rules.not_counted(qso).is_none() && worked.add(self, qso))
     }
 
     pub fn check(&self, qso: &Qso) -> EntryPreview {
@@ -2465,10 +2502,12 @@ impl ContestSession {
             extra.extend(self.station_bonuses(qso));
         }
         let multipliers = mults.count.max(self.rules.least_multipliers as usize);
+        let qtcs = self.qtc_points();
+        let worth = points + u64::from(qtcs);
         let total = if self.rules.multipliers.iter().all(|m| m.bonus.is_some()) {
-            points
+            worth
         } else {
-            points.saturating_mul(multipliers as u64)
+            worth.saturating_mul(multipliers as u64)
         };
         let apart = self.rules.multipliers.iter().enumerate();
         let total = apart
@@ -2490,6 +2529,7 @@ impl ContestSession {
             qsos: self.qsos.len() - dupes - not_counted,
             dupes,
             points,
+            qtcs,
             multipliers,
             not_counted,
             unplaced,
@@ -2527,6 +2567,7 @@ impl ContestSession {
         Self {
             rules: self.rules.clone(),
             qsos: self.qsos.iter().filter(held).cloned().collect(),
+            qtcs: Vec::new(),
         }
     }
 
@@ -2536,6 +2577,7 @@ impl ContestSession {
         Self {
             rules: self.rules.clone(),
             qsos: self.qsos.iter().filter(on).cloned().collect(),
+            qtcs: Vec::new(),
         }
     }
 

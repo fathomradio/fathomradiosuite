@@ -231,7 +231,7 @@ export function definitionNote(d: ContestDefinition): string {
     + (d.againAfterAnother ? ", again after one contact between" : "")
   const scope = { contest: "", band: " per band", mode: " per mode", "band-mode": " per band and mode", slot: ` per ${slot}`, "band-slot": ` per band and ${slot}`, "band-mode-slot": ` per band, mode and ${slot}` }
   const bonus = (d.bonusStations ?? []).map((b) => `${b.points} bonus points for ${b.calls?.join(", ") ?? `each ${list(b.received)}`}${scope[b.per ?? "contest"]}`)
-  return [d.name ?? d.id, points, mults, d.bandSums ? "each band scored by itself" : d.sums?.length ? `scored by itself ${d.sums.map(whenNote).join(", ")}` : null, dupe, d.rover ? "rover" : null, ...bonus].filter(Boolean).join(" · ")
+  return [d.name ?? d.id, points, mults, d.bandSums ? "each band scored by itself" : d.sums?.length ? `scored by itself ${d.sums.map(whenNote).join(", ")}` : null, dupe, d.rover ? "rover" : null, d.qtc ? `QTCs, ${d.qtc.most} at most with one station` : null, ...bonus].filter(Boolean).join(" · ")
 }
 
 /** The limits that bind an entry in `category` with so many `transmitters`, worded: `10 min on a band before changing · 8 band changes an hour`. */
@@ -331,7 +331,8 @@ export function scoreLine(id: string, v: Omit<ContestView, "rates">, multiplies:
   const dupes = v.dupes ? ` (+${v.dupes} dupe${v.dupes === 1 ? "" : "s"})` : ""
   const factors = [multiplies ? v.multipliers : null, (v.factor ?? 1) !== 1 ? (v.factor ?? 1) / (v.factorOver ?? 1) : null].filter((f) => f != null)
   const bonus = v.bonus ? ` + ${v.bonus}` : ""
-  const score = !factors.length && !bonus ? `${v.total} pts` : `${v.points} pts${factors.map((f) => ` × ${f}`).join("")}${bonus} = ${v.total}`
+  const points = v.qtcs ? `(${v.points} + ${v.qtcs} QTCs)` : `${v.points} pts`
+  const score = !factors.length && !bonus ? `${v.total} pts` : `${points}${factors.map((f) => ` × ${f}`).join("")}${bonus} = ${v.total}`
   const aside = [v.notCounted ? `${v.notCounted} not counted` : null, v.unplaced ? `${v.unplaced} with no points yet` : null].filter(Boolean)
   return [id, `${contacts}${dupes}`, score, ...aside].join(" · ")
 }
@@ -341,7 +342,7 @@ export function scoreLine(id: string, v: Omit<ContestView, "rates">, multiplies:
  * a new multiplier is worth 3.4 contacts`. A new multiplier adds the points
  * so far, and a contact adds its points times the multipliers.
  */
-export function planLine(setup: ContestSetup, v: Pick<ContestView, "qsos" | "multipliers">, now: number): string | null {
+export function planLine(setup: ContestSetup, v: Pick<ContestView, "qsos" | "multipliers" | "qtcs">, now: number): string | null {
   const parts: string[] = []
   if (setup.goal) {
     const left = setup.goal - v.qsos
@@ -354,7 +355,7 @@ export function planLine(setup: ContestSetup, v: Pick<ContestView, "qsos" | "mul
     else parts.push(`${left} short of ${setup.goal}`)
   }
   if (multiplied(setup) && v.multipliers > 0 && v.qsos > 0)
-    parts.push(`a new multiplier is worth ${(v.qsos / v.multipliers).toFixed(1)} contacts`)
+    parts.push(`a new multiplier is worth ${((v.qsos + (v.qtcs ?? 0)) / v.multipliers).toFixed(1)} contacts`)
   return parts.length ? parts.join(" · ") : null
 }
 

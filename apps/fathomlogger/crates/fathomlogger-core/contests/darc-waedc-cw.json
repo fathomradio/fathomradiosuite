@@ -1,0 +1,196 @@
+{
+  "id": "DARC-WAEDC-CW",
+  "name": "WAE DX Contest, CW",
+  "rules": "DARC rules of 17 June 2025, with the dates of 2026",
+  "exchange": ["RS(T)", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "country",
+      "per": "band",
+      "worth": 4,
+      "name": "European country",
+      "when": {
+        "bands": ["80M"],
+        "theirContinents": ["EU"],
+        "not": {
+          "myContinents": ["EU"]
+        }
+      }
+    },
+    {
+      "kind": "area",
+      "per": "band",
+      "worth": 4,
+      "name": "call area of a large country",
+      "when": {
+        "bands": ["80M"],
+        "theirs": ["K", "VE", "VK", "ZL", "ZS", "JA", "BY", "PY", "UA9"],
+        "myContinents": ["EU"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "worth": 4,
+      "name": "country outside Europe",
+      "when": {
+        "bands": ["80M"],
+        "myContinents": ["EU"],
+        "not": {
+          "any": [
+            {
+              "theirContinents": ["EU"]
+            },
+            {
+              "theirs": ["K", "VE", "VK", "ZL", "ZS", "JA", "BY", "PY", "UA9"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "country",
+      "per": "band",
+      "worth": 3,
+      "name": "European country",
+      "when": {
+        "bands": ["40M"],
+        "theirContinents": ["EU"],
+        "not": {
+          "myContinents": ["EU"]
+        }
+      }
+    },
+    {
+      "kind": "area",
+      "per": "band",
+      "worth": 3,
+      "name": "call area of a large country",
+      "when": {
+        "bands": ["40M"],
+        "theirs": ["K", "VE", "VK", "ZL", "ZS", "JA", "BY", "PY", "UA9"],
+        "myContinents": ["EU"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "worth": 3,
+      "name": "country outside Europe",
+      "when": {
+        "bands": ["40M"],
+        "myContinents": ["EU"],
+        "not": {
+          "any": [
+            {
+              "theirContinents": ["EU"]
+            },
+            {
+              "theirs": ["K", "VE", "VK", "ZL", "ZS", "JA", "BY", "PY", "UA9"]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "kind": "country",
+      "per": "band",
+      "worth": 2,
+      "name": "European country",
+      "when": {
+        "bands": ["20M", "15M", "10M"],
+        "theirContinents": ["EU"],
+        "not": {
+          "myContinents": ["EU"]
+        }
+      }
+    },
+    {
+      "kind": "area",
+      "per": "band",
+      "worth": 2,
+      "name": "call area of a large country",
+      "when": {
+        "bands": ["20M", "15M", "10M"],
+        "theirs": ["K", "VE", "VK", "ZL", "ZS", "JA", "BY", "PY", "UA9"],
+        "myContinents": ["EU"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "worth": 2,
+      "name": "country outside Europe",
+      "when": {
+        "bands": ["20M", "15M", "10M"],
+        "myContinents": ["EU"],
+        "not": {
+          "any": [
+            {
+              "theirContinents": ["EU"]
+            },
+            {
+              "theirs": ["K", "VE", "VK", "ZL", "ZS", "JA", "BY", "PY", "UA9"]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "offMinutes": 60,
+  "onTime": [
+    {
+      "categories": ["SINGLE-OP"],
+      "hours": 36
+    }
+  ],
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "minutesOnBand": 10
+    }
+  ],
+  "qtc": {
+    "most": 10,
+    "to": "EU"
+  },
+  "dates": [
+    {
+      "month": 8,
+      "saturday": "2",
+      "start": "0000",
+      "hours": 48
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "myContinents": ["EU"],
+        "not": {
+          "theirContinents": ["EU"]
+        }
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "theirContinents": ["EU"],
+        "not": {
+          "myContinents": ["EU"]
+        }
+      },
+      "points": 1
+    },
+    {
+      "points": 0
+    }
+  ]
+}

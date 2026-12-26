@@ -796,6 +796,14 @@ Cabrillo section, and each computer chooses the transmitter it logs for. Band-ch
 count for each transmitter, the serial number counts up on each band where the rules say so, and
 the number is written at the end of each Cabrillo line.
 
+In the WAE DX Contest, **QTC…** beside the score, or Alt+Q, opens the reports that stations pass
+on. To send, enter the station: the window offers up to ten contacts not reported yet, the oldest
+first, and none with that station itself. In CW each line has a button that sends it, and nothing
+goes out by itself. In SSB you read them out, and in RTTY you send them from your RTTY program. To
+take a series, type the number of the series and one report on each line, such as `1307 DA1AA 431`.
+A series is kept when you press its **Log** button. It counts in the score and in the time on the
+air, is written as `QTC` lines in the Cabrillo file, and can be corrected or deleted in the same window.
+
 To take one contact out of the entry, open it and tick **Leave out of the contest**. It stays
 in the log, brings no points and no dupe, and becomes an `X-QSO` line in the Cabrillo file.
 

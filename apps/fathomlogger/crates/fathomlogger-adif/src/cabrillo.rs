@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use fathomlogger_core::{letters_for, Band, ContestDefinition, Qso, TRANSMITTER_FIELD};
+use fathomlogger_core::{letters_for, Band, ContestDefinition, Qso, QtcSeries, TRANSMITTER_FIELD};
 
 /// Header fields for a Cabrillo 3.0 contest file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,6 +23,8 @@ pub struct CabrilloLog<'a> {
     pub qsos: &'a [Qso],
     /// Indexes into `qsos` the contest does not count, written as `X-QSO`.
     pub left_out: &'a [usize],
+    /// QTC series, written after the contacts.
+    pub qtcs: &'a [QtcSeries],
 }
 
 /// What a contest puts on a `QSO:` line.
@@ -126,6 +128,12 @@ pub fn write_cabrillo(log: &CabrilloLog<'_>) -> Result<String, String> {
         out.push_str(&line);
         out.push('\n');
     }
+    for series in log.qtcs {
+        for line in qtc_lines(log.callsign, series)? {
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
     out.push_str("END-OF-LOG:\n");
     Ok(out)
 }
@@ -216,6 +224,36 @@ fn qso_line(entrant: &str, qso: &Qso, shape: &LineShape) -> Result<String, Strin
     .to_uppercase())
 }
 
+/// One line for each QTC of a series, by the rules of the WAE DX Contest: the
+/// station that took it comes first, and then the one that sent it.
+fn qtc_lines(entrant: &str, series: &QtcSeries) -> Result<Vec<String>, String> {
+    series
+        .check()
+        .map_err(|e| format!("QTC series with {}: {e}", series.call))?;
+    let khz = series
+        .freq_hz
+        .map(|hz| hz.saturating_add(500) / 1000)
+        .or(series.band.map(Band::cabrillo_khz))
+        .unwrap_or(0);
+    let (taker, sender) = if series.sent {
+        (series.call.as_str(), entrant)
+    } else {
+        (entrant, series.call.as_str())
+    };
+    let head = format!(
+        "QTC: {khz} {} {} {} {taker} {}/{} {sender}",
+        series.mode,
+        series.date.to_cabrillo(),
+        series.time.to_cabrillo(),
+        series.number,
+        series.lines.len()
+    );
+    let lines = series.lines.iter();
+    Ok(lines
+        .map(|l| format!("{head} {} {} {}", l.time, l.call, l.number).to_uppercase())
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,6 +300,7 @@ mod tests {
             more: &[],
             shape: LineShape::default(),
             left_out: &[],
+            qtcs: &[],
             qsos: &[qso],
         })
         .unwrap();
@@ -316,6 +355,7 @@ mod tests {
             },
             qsos: &qsos,
             left_out: &[2],
+            qtcs: &[],
         };
         let text = write_cabrillo(&log).unwrap();
         assert!(

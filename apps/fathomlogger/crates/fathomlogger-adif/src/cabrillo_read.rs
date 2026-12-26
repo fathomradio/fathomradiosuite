@@ -287,6 +287,7 @@ END-OF-LOG:
             more: &[],
             shape: crate::cabrillo::LineShape::default(),
             left_out: &[],
+            qtcs: &[],
             qsos: &log.qsos[..2],
         })
         .unwrap();

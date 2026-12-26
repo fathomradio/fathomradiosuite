@@ -38,7 +38,9 @@ use fathomlogger_core::{
 use fathomlogger_core::{
     is_shift_field, position_name, Shift, StoreError, POSITION_FIELD, TRANSMITTER_FIELD,
 };
-use fathomlogger_core::{is_state_or_province, BandScore, EntryClass, SECTIONS};
+use fathomlogger_core::{
+    is_state_or_province, BandScore, EntryClass, Mode, QtcLine, QtcSeries, SECTIONS,
+};
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{HealthItem, Ingested, LookupAnswer, LookupRequest, QsoNotice, SuiteEvent};
 use fathomlogger_spots::{Homes, Hunt, HuntScope, Hunted, OwnHunt, Part};
@@ -850,7 +852,14 @@ impl Window {
 
     /// Why a contact is not in the contest's time.
     fn outside(&self, qso: &Qso) -> Option<String> {
-        let at = (qso.qso_date, qso.time_on);
+        self.away((qso.qso_date, qso.time_on))
+    }
+
+    fn holds(&self, at: (UtcDate, UtcTime)) -> bool {
+        self.away(at).is_none()
+    }
+
+    fn away(&self, at: (UtcDate, UtcTime)) -> Option<String> {
         let say = |(day, time): (UtcDate, UtcTime)| {
             format!("{} at {} UTC", day.to_cabrillo(), time.to_cabrillo())
         };
@@ -869,6 +878,8 @@ pub struct ContestView {
     pub qsos: usize,
     pub dupes: usize,
     pub points: u64,
+    /// QTCs that count, a point each beside `points`.
+    pub qtcs: u32,
     pub multipliers: usize,
     /// Contacts on a band or in a mode the contest does not have.
     pub not_counted: usize,
@@ -890,6 +901,39 @@ pub struct ContestView {
     pub last_received: Option<String>,
     pub by_band: Vec<BandScore>,
     pub rates: ContestRates,
+}
+
+/// Where the entry stands with QTCs, and with one station.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct QtcView {
+    /// How many more go to or come from the station.
+    pub left: u32,
+    /// The number of the next series sent.
+    pub next: u32,
+    /// The next contacts to report to the station.
+    pub offer: Vec<QtcLine>,
+    /// Why none are sent to the station, and why none are taken from it.
+    pub no_sending: Option<String>,
+    pub no_taking: Option<String>,
+    /// Every series so far, the newest first.
+    pub series: Vec<QtcSeries>,
+}
+
+/// A QTC series as the operator typed it.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct QtcEntry {
+    /// The series to correct, or 0 for a new one. One that is corrected keeps
+    /// its time, frequency and mode.
+    pub id: i64,
+    pub call: String,
+    pub sent: bool,
+    pub freq_hz: Option<u64>,
+    pub mode: String,
+    pub number: u32,
+    /// `1307 DA1AA 431` on each line.
+    pub lines: String,
 }
 
 /// The Cabrillo categories the operator picks for an export. The call,
@@ -2342,6 +2386,13 @@ impl Desk {
                     session.add(qso);
                 }
             }
+            if session.rules().qtc.is_some() {
+                for series in self.logbook.qtcs(id.clone()).map_err(err)? {
+                    if window.holds((series.date, series.time)) {
+                        session.add_qtc(series);
+                    }
+                }
+            }
             *cache = Some((setup.clone(), session));
         }
         let (_, session) = cache.as_ref().expect("filled above");
@@ -2356,11 +2407,12 @@ impl Desk {
     ) -> Result<ContestView, String> {
         self.with_session(setup, |session| {
             let score = session.score();
-            let rates = contest_rates(session.qsos(), now, setup.off_minutes);
+            let rates = contest_rates(session.qsos(), session.qtcs(), now, setup.off_minutes);
             ContestView {
                 qsos: score.qsos,
                 dupes: score.dupes,
                 points: score.points,
+                qtcs: score.qtcs,
                 multipliers: score.multipliers,
                 not_counted: score.not_counted,
                 unplaced: score.unplaced,
@@ -2378,6 +2430,115 @@ impl Desk {
                 rates,
             }
         })
+    }
+
+    /// Where the entry stands with QTCs, and with the station `call`.
+    pub fn qtcs(&self, setup: &ContestSetup, call: &str) -> Result<QtcView, String> {
+        let call = call.trim();
+        let theirs = Callsign::parse(call).ok();
+        let place = theirs.and_then(|call| self.countries()?.place(&call));
+        self.with_session(setup, |session| {
+            let rule = session.rules().qtc.as_ref();
+            let home = session.rules().home.as_ref();
+            let refused = |sent: bool| {
+                let (rule, home, place) = (rule?, home?, place.as_ref()?);
+                rule.refuses(sent, &home.continent, &place.continent)
+            };
+            QtcView {
+                left: session.qtc_left(call),
+                next: session.next_qtc(),
+                offer: session.qtc_offer(call),
+                no_sending: refused(true),
+                no_taking: refused(false),
+                series: session.qtcs().iter().rev().cloned().collect(),
+            }
+        })
+    }
+
+    /// Store or correct a QTC series.
+    pub fn save_qtc(
+        &self,
+        setup: &ContestSetup,
+        entry: &QtcEntry,
+        (date, time): (UtcDate, UtcTime),
+    ) -> Result<String, String> {
+        let mut lines: Vec<QtcLine> = Vec::new();
+        for text in entry.lines.lines().filter(|l| !l.trim().is_empty()) {
+            lines.push(QtcLine::read(text, lines.last())?);
+        }
+        let mut series = QtcSeries {
+            id: entry.id,
+            contest_id: setup.id()?,
+            call: entry.call.trim().to_ascii_uppercase(),
+            sent: entry.sent,
+            date,
+            time,
+            freq_hz: entry.freq_hz,
+            band: entry.freq_hz.and_then(Band::from_hz),
+            mode: match entry.mode.trim() {
+                "" => String::new(),
+                mode => match Mode::parse(mode).cabrillo() {
+                    "FM" => "PH".into(),
+                    letters => letters.into(),
+                },
+            },
+            number: entry.number,
+            lines,
+        };
+        let own = self.logbook.default_profile().map_err(err)?;
+        if let Some(own) = own.filter(|_| !series.sent) {
+            let own = own.call.as_str().to_string();
+            if series.lines.iter().any(|l| l.call == own) {
+                return Err("a contact with you is not reported to you".into());
+            }
+        }
+        if entry.id == 0 && setup.window()?.away((date, time)).is_some() {
+            return Err("the contest is not on now".into());
+        }
+        let view = self.qtcs(setup, &series.call)?;
+        let refused = if series.sent {
+            view.no_sending
+        } else {
+            view.no_taking
+        };
+        if let Some(why) = refused {
+            return Err(why);
+        }
+        if entry.id != 0 {
+            let before = view.series.into_iter().find(|s| s.id == entry.id);
+            let before = before.ok_or("that series is not in this contest any more")?;
+            series = QtcSeries {
+                lines: series.lines,
+                number: series.number,
+                call: series.call,
+                sent: series.sent,
+                ..before
+            };
+        }
+        if let Some(why) = self.with_session(setup, |session| {
+            if session.rules().qtc.is_none() {
+                return Some("this contest has no QTCs".to_string());
+            }
+            session.qtc_problem(&series)
+        })? {
+            return Err(why);
+        }
+        let said = format!(
+            "QTC {}/{} {} {}",
+            series.number,
+            series.lines.len(),
+            if series.sent { "sent to" } else { "taken from" },
+            series.call
+        );
+        self.logbook.save_qtc(series).map_err(err)?;
+        *self.contest.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        Ok(said)
+    }
+
+    pub fn delete_qtc(&self, id: i64) -> Result<(), String> {
+        self.logbook.delete_qtc(id).map_err(err)?;
+        *self.contest.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        Ok(())
     }
 
     /// The sequence that the next serial number on `band` belongs to, and the
@@ -2511,6 +2672,7 @@ impl Desk {
                     .map_or_else(LineShape::default, LineShape::of)
                     .numbered(qsos),
                 left_out: &left_out,
+                qtcs: session.qtcs(),
                 qsos,
             })
             .map(|text| (text, qsos.len()))
@@ -6716,6 +6878,102 @@ mod tests {
         })
         .unwrap();
         assert_eq!(score(), (2, 2, 0));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn qtcs_are_logged_scored_corrected_and_exported() {
+        let dir = scratch("qtc");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let file = dir.join("cty.csv");
+        std::fs::write(
+            &file,
+            "K,United States,291,NA,5,8,37.60,91.87,5.0,K N W;\n\
+             DL,Germany,230,EU,14,28,51.00,-10.00,-1.0,DL;\n",
+        )
+        .unwrap();
+        desk.load_country_file(Some(&file)).unwrap();
+        desk.save_profile(&ProfileEdit {
+            call: Some("N0CALL".into()),
+            ..ProfileEdit::default()
+        })
+        .unwrap();
+        let mut all = fathomlogger_core::builtin_contests().into_iter();
+        let definition = all.find(|d| d.id == "DARC-WAEDC-CW").unwrap();
+        let setup: ContestSetup = serde_json::from_value(serde_json::json!({
+            "id": definition.id,
+            "points": 1,
+            "multiplier": "none",
+            "since": "2026-12-17",
+            "until": "2026-12-19",
+            "offMinutes": 60,
+            "definition": definition,
+        }))
+        .unwrap();
+        for (call, time, number) in [("DL1ABC", "100000", "12"), ("DL2ABC", "100100", "7")] {
+            let entry = EntryLine {
+                exchange_sent: "1".into(),
+                exchange_rcvd: number.into(),
+                ..line(call)
+            };
+            desk.log_in(&entry, false, at(time), Some(&setup)).unwrap();
+        }
+        let view = desk.qtcs(&setup, "DL1ABC").unwrap();
+        assert_eq!((view.left, view.next, view.offer.len()), (10, 1, 1));
+        assert_eq!(view.no_sending, None);
+        assert!(view.no_taking.is_some());
+        assert!(desk.qtcs(&setup, "K1ABC").unwrap().no_sending.is_some());
+
+        let entry = QtcEntry {
+            id: 0,
+            call: "dl1abc".into(),
+            sent: true,
+            freq_hz: Some(14_025_300),
+            mode: "CW".into(),
+            number: 1,
+            lines: "1001 dl2abc 7\n".into(),
+        };
+        let taken = QtcEntry {
+            sent: false,
+            ..entry.clone()
+        };
+        assert!(desk.save_qtc(&setup, &taken, at("103000")).is_err());
+        let late = (UtcDate::parse_adif("20261220").unwrap(), at("103000").1);
+        assert!(desk.save_qtc(&setup, &entry, late).is_err());
+        let said = desk.save_qtc(&setup, &entry, at("103000")).unwrap();
+        assert_eq!(said, "QTC 1/1 sent to DL1ABC");
+        let score = desk.contest(&setup, at("110000")).unwrap();
+        assert_eq!((score.points, score.qtcs, score.multipliers), (2, 1, 2));
+        assert_eq!(score.total, 6);
+        // Half an hour from the last contact to the series is time on the air.
+        assert_eq!(score.rates.on_minutes, Some(30));
+
+        let id = desk.qtcs(&setup, "").unwrap().series[0].id;
+        let corrected = QtcEntry {
+            id,
+            lines: "1001 DL2ABC 8".into(),
+            ..entry
+        };
+        desk.save_qtc(&setup, &corrected, at("120000")).unwrap();
+        let out = dir.join("run.cbr");
+        let header = CabrilloHeader {
+            category_operator: "SINGLE-OP".into(),
+            category_band: "ALL".into(),
+            category_power: "LOW".into(),
+            operators: None,
+            more: BTreeMap::new(),
+        };
+        desk.export_cabrillo(&setup, &header, &out).unwrap();
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert!(
+            text.contains(
+                "\nQTC: 14025 CW 2026-12-17 1030 DL1ABC 1/1 N0CALL 1001 DL2ABC 8\nEND-OF-LOG:"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("CONTEST: DARC-WAEDC-CW"), "{text}");
+        desk.delete_qtc(id).unwrap();
+        assert_eq!(desk.contest(&setup, at("110000")).unwrap().total, 4);
         let _ = std::fs::remove_dir_all(dir);
     }
 

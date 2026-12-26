@@ -10,6 +10,7 @@ use crate::field::{FieldBundle, FieldHolding, FieldPass, FieldReview, FieldTaken
 use crate::handoff::{reconcile, Reconcile, Saved, SourceKey};
 use crate::heard::{Happened, Heard};
 use crate::qso::{Qso, QsoId};
+use crate::qtc::QtcSeries;
 use crate::revision::{now_ms, Changed, QsoChange, QsoRevision};
 use crate::search::HistoryQuery;
 use crate::shift::Shift;
@@ -164,6 +165,18 @@ pub trait LogbookStore: Send {
     }
     /// Delete every antenna and signal.
     fn forget_antennas(&mut self) -> Result<(), StoreError> {
+        Ok(())
+    }
+    /// Store a QTC series, or change the one with its id. The id it has now.
+    fn save_qtc(&mut self, _series: &QtcSeries) -> Result<i64, StoreError> {
+        Err(StoreError::Storage("this log keeps no QTCs".into()))
+    }
+    /// Every QTC series of a contest, the oldest first.
+    fn qtcs(&self, _contest_id: &str) -> Result<Vec<QtcSeries>, StoreError> {
+        Ok(Vec::new())
+    }
+    /// Delete one QTC series.
+    fn delete_qtc(&mut self, _id: i64) -> Result<(), StoreError> {
         Ok(())
     }
     /// Keep what other apps say has happened, for as long as heard stations.
@@ -635,6 +648,18 @@ enum Job {
     ForgetAntennas {
         ack: Sender<Result<(), StoreError>>,
     },
+    SaveQtc {
+        series: QtcSeries,
+        ack: Sender<Result<i64, StoreError>>,
+    },
+    Qtcs {
+        contest_id: String,
+        ack: Sender<Result<Vec<QtcSeries>, StoreError>>,
+    },
+    DeleteQtc {
+        id: i64,
+        ack: Sender<Result<(), StoreError>>,
+    },
     KeepHappened {
         happened: Vec<Happened>,
         now_ms: i64,
@@ -1007,6 +1032,27 @@ impl LogbookHandle {
         recv(rx)
     }
 
+    /// See [`LogbookStore::save_qtc`].
+    pub fn save_qtc(&self, series: QtcSeries) -> Result<i64, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::SaveQtc { series, ack })?;
+        recv(rx)
+    }
+
+    /// See [`LogbookStore::qtcs`].
+    pub fn qtcs(&self, contest_id: String) -> Result<Vec<QtcSeries>, StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::Qtcs { contest_id, ack })?;
+        recv(rx)
+    }
+
+    /// See [`LogbookStore::delete_qtc`].
+    pub fn delete_qtc(&self, id: i64) -> Result<(), StoreError> {
+        let (ack, rx) = mpsc::channel();
+        self.send(Job::DeleteQtc { id, ack })?;
+        recv(rx)
+    }
+
     /// See [`LogbookStore::keep_happened`].
     pub fn keep_happened(&self, happened: Vec<Happened>, now_ms: i64) -> Result<(), StoreError> {
         let (ack, rx) = mpsc::channel();
@@ -1176,6 +1222,15 @@ fn worker<S: LogbookStore>(mut store: S, rx: Receiver<Job>) {
             }
             Job::ForgetAntennas { ack } => {
                 let _ = ack.send(store.forget_antennas());
+            }
+            Job::SaveQtc { series, ack } => {
+                let _ = ack.send(store.save_qtc(&series));
+            }
+            Job::Qtcs { contest_id, ack } => {
+                let _ = ack.send(store.qtcs(&contest_id));
+            }
+            Job::DeleteQtc { id, ack } => {
+                let _ = ack.send(store.delete_qtc(id));
             }
             Job::KeepHappened {
                 happened,

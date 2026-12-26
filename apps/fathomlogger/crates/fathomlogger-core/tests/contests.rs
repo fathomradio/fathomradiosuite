@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use fathomlogger_core::{
     builtin_contests, Band, Callsign, Claims, ContestDefinition, ContestSession, EntryClass, Home,
-    Mode, Qso, UtcDate, UtcTime,
+    Mode, Qso, QtcLine, QtcSeries, UtcDate, UtcTime,
 };
 
 fn contest(name: &str) -> ContestDefinition {
@@ -4484,4 +4484,119 @@ fn nzart_vhf_contests_score_by_a_table() {
     session.add(first);
     assert!(session.check(&on_day(&entry, qso, 2, "0900")).dupe);
     assert!(!session.check(&on_day(&entry, qso, 2, "1900")).dupe);
+}
+
+/// A series on 20 m at 10:28 UTC, on the day of `on_day(.., 2, ..)`.
+fn series(call: &str, sent: bool, number: u32, lines: &[&str]) -> QtcSeries {
+    QtcSeries {
+        id: i64::from(number),
+        contest_id: "DARC-WAEDC-CW".into(),
+        call: call.into(),
+        sent,
+        date: UtcDate::parse_adif("20270102").unwrap(),
+        time: UtcTime::parse_adif("102800").unwrap(),
+        freq_hz: Some(14_011_000),
+        band: Some(Band::M20),
+        mode: "CW".into(),
+        number,
+        lines: lines
+            .iter()
+            .map(|l| QtcLine::read(l, None).unwrap())
+            .collect(),
+    }
+}
+
+#[test]
+fn wae_goes_between_europe_and_the_others() {
+    let us = Entry::new("WAE DX Contest, CW", "US", "1");
+    assert_eq!(
+        us.scores(&[
+            (("DL1ABC", "Germany", "80M", "CW", "1"), Ok(1)),
+            (("DL1ABC", "Germany", "40M", "CW", "2"), Ok(1)),
+            (("DL1ABC", "Germany", "20M", "CW", "3"), Ok(1)),
+            (("F5ABC", "France", "20M", "CW", "4"), Ok(1)),
+            (("JA1ABC", "Japan", "20M", "CW", "5"), Ok(0)),
+        ]),
+        // Four, three, and twice two.
+        (4, 4 + 3 + 2 + 2, 44)
+    );
+    let german = Entry::new("WAE DX Contest, CW", "Germany", "1");
+    assert_eq!(
+        german.scores(&[
+            (("K1ABC", "US", "80M", "CW", "1"), Ok(1)),
+            (("W1ABC", "US", "80M", "CW", "2"), Ok(1)),
+            (("K1ABC/3", "US", "80M", "CW", "2"), Ok(1)),
+            (("VO1ABC", "Canada", "40M", "CW", "2"), Ok(1)),
+            (("VE1ABC", "Canada", "40M", "CW", "2"), Ok(1)),
+            (("7M4ABC", "Japan", "20M", "CW", "2"), Ok(1)),
+            (("JR4ABC", "Japan", "20M", "CW", "2"), Ok(1)),
+            (("XE1ABC", "Mexico", "20M", "CW", "2"), Ok(1)),
+            (("XE2ABC", "Mexico", "20M", "CW", "2"), Ok(1)),
+            (("F5ABC", "France", "20M", "CW", "2"), Ok(0)),
+        ]),
+        // Areas 1 and 3, area 1, area 4 and Mexico.
+        (9, 4 + 4 + 3 + 2 + 2, 135)
+    );
+    // In RTTY everybody works everybody.
+    let rtty = Entry::new("WAE DX Contest, RTTY", "Germany", "1");
+    assert_eq!(
+        rtty.scores(&[
+            (("F5ABC", "France", "20M", "RTTY", "1"), Ok(1)),
+            (("K1ABC", "US", "20M", "RTTY", "1"), Ok(1)),
+        ]),
+        (2, 4, 8)
+    );
+}
+
+#[test]
+fn wae_qtcs_bring_a_point_each_and_ten_with_one_station() {
+    let entry = Entry::new("WAE DX Contest, CW", "US", "1");
+    let mut session = entry.session();
+    let calls = [
+        "DL1ABC", "F5ABC", "G3ABC", "I2ABC", "EA1ABC", "OK1ABC", "SP1ABC", "SM1ABC", "OH1ABC",
+        "LA1ABC", "PA1ABC", "ON4ABC", "HA1ABC",
+    ];
+    for (minute, call) in calls.iter().enumerate() {
+        let number = if minute == 12 { "000" } else { "8" };
+        let contact = (*call, "Germany", "20M", "CW", number);
+        session.add(on_day(&entry, contact, 2, &format!("10{minute:02}")));
+    }
+    // Not the station itself, and ten at most, the oldest first.
+    let offer = session.qtc_offer("dl1abc");
+    assert_eq!(offer.len(), 10);
+    assert_eq!(
+        (offer[0].time.as_str(), offer[0].call.as_str()),
+        ("1001", "F5ABC")
+    );
+    assert_eq!((session.qtc_left("DL1ABC"), session.next_qtc()), (10, 1));
+
+    let before = session.score();
+    let mut first = series("DL1ABC", true, 1, &["1001 F5ABC 8"]);
+    first.lines = offer[..7].to_vec();
+    assert_eq!(session.qtc_problem(&first), None);
+    session.add_qtc(first.clone());
+    let after = session.score();
+    assert_eq!((after.points, after.qtcs), (before.points, 7));
+    assert_eq!(after.total, before.total + 7 * before.multipliers as u64);
+    assert_eq!((session.qtc_left("DL1ABC"), session.next_qtc()), (3, 2));
+    assert_eq!(session.qtc_offer("DL1ABC").len(), 3);
+    // A correction does not stand in its own way.
+    assert_eq!(session.qtc_problem(&first), None);
+
+    // A contact without a number makes no QTC.
+    let next = session.qtc_offer("F5ABC");
+    assert_eq!(next[0].call, "DL1ABC");
+    assert!(next.iter().all(|l| l.call != "HA1ABC"));
+    let again = session.qtc_problem(&series("F5ABC", true, 2, &["1002 G3ABC 08"]));
+    assert!(again.unwrap().contains("reported already"));
+    let four = [
+        "1100 K1ABC 1",
+        "1101 K1ABD 2",
+        "1102 K1ABE 3",
+        "1103 K1ABF 4",
+    ];
+    let many = session.qtc_problem(&series("DL1ABC", true, 2, &four));
+    assert!(many.unwrap().contains("3 more"));
+    let own = session.qtc_problem(&series("G3ABC", true, 2, &["1002 G3ABC 8"]));
+    assert!(own.unwrap().contains("own contact"));
 }

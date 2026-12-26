@@ -206,7 +206,43 @@ export type ContestDefinition = {
   power: Claim[]
   objectives: Claim[]
   bonuses: Claim[]
+  /** Reports of contacts passed on: the most between two stations, and the continent that takes them. */
+  qtc?: { most: number; to?: string }
 }
+
+/** One reported contact, `1307 DA1AA 431`. */
+export type QtcLine = { time: string; call: string; number: string }
+
+/** Reports passed on at one time. `number` is the 3 of `QTC 3/7`. */
+export type QtcSeries = {
+  id: number
+  contestId: string
+  call: string
+  sent: boolean
+  date: string
+  time: string
+  freqHz: number | null
+  band: string | null
+  mode: string
+  number: number
+  lines: QtcLine[]
+}
+
+/** Where the entry stands with QTCs, and with one station. */
+export type QtcView = {
+  /** How many more go to or come from the station. */
+  left: number
+  /** The number of the next series sent. */
+  next: number
+  offer: QtcLine[]
+  noSending: string | null
+  noTaking: string | null
+  /** The newest first. */
+  series: QtcSeries[]
+}
+
+/** A series as it is typed. `id` is 0 for a new one. */
+export type QtcEntry = { id: number; call: string; sent: boolean; freqHz: number | null; mode: string; number: number; lines: string }
 
 /**
  * The contest the entry line logs into. Its contacts carry `id` as `CONTEST_ID`;
@@ -254,7 +290,7 @@ export type ContestRates = {
   bandChanges: number
 }
 
-export type ContestView = { qsos: number; dupes: number; points: number; multipliers: number; total: number; rates: ContestRates
+export type ContestView = { qsos: number; dupes: number; points: number; /** QTCs that count, a point each beside `points`. */ qtcs?: number; multipliers: number; total: number; rates: ContestRates
   /** Contacts on a band or in a mode the contest does not have. */
   notCounted?: number
   /** Contacts with no points yet, because their country is not known. */
@@ -992,6 +1028,10 @@ export interface Backend {
   log(line: EntryFields, confirmDupe: boolean, contest?: ContestSetup | null): Promise<Logged>
   /** The live score of a contest session. */
   contestScore(setup: ContestSetup): Promise<ContestView>
+  /** Where the entry stands with QTCs, and with the station `call`. */
+  contestQtcs(setup: ContestSetup, call: string): Promise<QtcView>
+  saveQtc(setup: ContestSetup, entry: QtcEntry): Promise<string>
+  deleteQtc(id: number): Promise<void>
   /** What each spot would bring to the contest, in the order given. */
   /** Reserve the next serial number with the computer that hands them out. Null while the log is not shared. */
   contestSerial(setup: ContestSetup, band: string | null): Promise<number | null>
@@ -1407,6 +1447,9 @@ async function tauriBackend(): Promise<Backend> {
     check: (line, contest) => invoke("check_entry", { line, contest: contest ?? null }),
     log: (line, confirmDupe, contest) => invoke("log_entry", { line, confirmDupe, contest: contest ?? null }),
     contestScore: (setup) => invoke("contest_score", { setup }),
+    contestQtcs: (setup, call) => invoke("contest_qtcs", { setup, call }),
+    saveQtc: (setup, entry) => invoke("save_qtc", { setup, entry }),
+    deleteQtc: (id) => invoke("delete_qtc", { id }),
     contestSerial: (setup, band) => invoke("contest_serial", { setup, band }),
     contestSpots: (setup, spots) => invoke("contest_spots", { setup, spots }),
     async exportCabrillo(setup, header) {

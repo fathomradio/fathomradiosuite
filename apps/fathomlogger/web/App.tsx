@@ -193,6 +193,7 @@ import { ReadyPanel } from "./ReadyPanel.tsx"
 import { ScreenFeed } from "./ScreenFeed.tsx"
 import { reachOf, withReach, type Reach } from "./reach.ts"
 import { readScreens, saveScreens, SCREENS_EVERY, screensLine, wantsMap, type ScreensSetup } from "./screens.ts"
+import { QtcPanel } from "./QtcPanel.tsx"
 import { ScreensPanel } from "./ScreensPanel.tsx"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
 import { bothActive, parkSpotFor, placeGrid, plannedNow, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
@@ -236,6 +237,7 @@ const KEYS: [string, string][] = [
   ["Ctrl+Enter", "QSY to the selected spot: the radio tunes, or with no radio the frequency is copied"],
   ["Alt+W", "Go to the next panel, when several are shown. With Shift, the one before"],
   ["Alt+P", "Pin a phone contact: the radio's frequency and the time now"],
+  ["Alt+Q", "QTCs, in a contest that has them"],
   ["Alt+M, right click", "What can be done with the selected spot"],
   ["Alt+N", "Mute every sound of this window, or let them be heard again"],
   ["Alt+S", "Switch the alert script off or on, once one is chosen"],
@@ -306,6 +308,7 @@ export function App({ backend }: { backend: Backend }) {
   const [qslOpen, setQslOpen] = useState(false)
   const [sharedOpen, setSharedOpen] = useState(false)
   const [contestOpen, setContestOpen] = useState(false)
+  const [qtcOpen, setQtcOpen] = useState(false)
   const [activity, setActivity] = useState(false)
   const [seatOpen, setSeatOpen] = useState(false)
   const [parked, setParked] = useState<ParkedDraft[]>(() => readParked(localStorage))
@@ -1779,7 +1782,7 @@ export function App({ backend }: { backend: Backend }) {
     )
     return true
   }
-  const outOfSight = spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || filesOpen || programsOpen || voiceOpen || rulesOpen !== null || about !== null
+  const outOfSight = spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || qtcOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || filesOpen || programsOpen || voiceOpen || rulesOpen !== null || about !== null
   /** Why no CQ may follow the last one, or null. */
   const whyNoCq = (): string | null => {
     const from = cqs.current
@@ -2184,7 +2187,7 @@ export function App({ backend }: { backend: Backend }) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
         // A browser would open a file.
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || sharedOpen || rulesOpen || about !== null) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || qtcOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || sharedOpen || rulesOpen || about !== null) return
         if (info?.profile) setSeatOpen(true)
         else setStatus("Set the station call in Settings before choosing an operator")
         return
@@ -2211,7 +2214,7 @@ export function App({ backend }: { backend: Backend }) {
       }
       if (e.altKey && e.code === "KeyP" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || qtcOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
         if (!e.repeat) pinPhoneRef.current()
         return
       }
@@ -2225,15 +2228,20 @@ export function App({ backend }: { backend: Backend }) {
         if (!e.repeat && !outOfSight) changeRadioRef.current()
         return
       }
+      if (e.altKey && e.code === "KeyQ" && !e.ctrlKey && !e.metaKey && contest?.definition?.qtc) {
+        e.preventDefault()
+        if (!e.repeat && !outOfSight) setQtcOpen(true)
+        return
+      }
       if (e.altKey && e.code === "KeyL" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || qtcOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen) return
         if (!e.repeat) setAbout((now) => now ?? callNow.current.trim().toUpperCase())
         return
       }
       if (e.altKey && e.code === "KeyF" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || qtcOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
         if (!e.repeat) setFilesOpen(true)
         return
       }
@@ -2266,7 +2274,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen, programsOpen, voiceOpen, about, space, outOfSight, contestMode, second])
+  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, qtcOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen, programsOpen, voiceOpen, about, space, outOfSight, contestMode, second])
 
   pinPhoneRef.current = pinPhone
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
@@ -2871,6 +2879,7 @@ export function App({ backend }: { backend: Backend }) {
               {score ? scoreLine(contest.id, score, multiplied(contest)) : `${contest.id} · counting…`}
               {score ? <span className="ml-3">{rateLine(score.rates, score.onLimit)}</span> : null}
               {score && planLine(contest, score, Date.now()) && <span className="ml-3">{planLine(contest, score, Date.now())}</span>}
+              {contest.definition?.qtc && <Button size="sm" variant="outline" className="ml-3 font-sans" title="Send or take QTCs (Alt+Q)" onClick={() => setQtcOpen(true)}>QTC…</Button>}
               <label className="ml-3 inline-flex items-center gap-1 font-sans" title="Hide spots in every app, and calls copied from CW. Many contests count both as assistance">
                 <input type="checkbox" checked={alone} onChange={(e) => turnAlone(e.target.checked)} />
                 Unassisted
@@ -3217,6 +3226,28 @@ export function App({ backend }: { backend: Backend }) {
               onRun={(setup) => {
                 runContest(setup)
                 setContestOpen(false)
+              }}
+            />
+          </Layer>
+        )}
+
+        {qtcOpen && contest?.definition?.qtc && (
+          <Layer label="QTCs" onClose={() => setQtcOpen(false)}>
+            <QtcPanel
+              backend={backend}
+              contest={contest}
+              call={line.call.trim().toUpperCase()}
+              freqHz={line.freqHz}
+              mode={line.mode}
+              field={FIELD}
+              onSend={messageKindFor(line.mode) !== "cw" ? null : (text) => {
+                endCqs()
+                void transmit({ key: "QTC", kind: "cw", text, label: "QTC", wpm: messages.cw.wpm })
+              }}
+              onStop={() => void backend.stopMessages(lastMessage.current?.id ?? null).catch((e) => setStatus(String(e)))}
+              onSaid={(said) => {
+                setStatus(said)
+                changed()
               }}
             />
           </Layer>

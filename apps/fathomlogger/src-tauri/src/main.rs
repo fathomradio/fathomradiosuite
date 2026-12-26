@@ -170,6 +170,30 @@ fn contest_score(desk: State<'_, Arc<Desk>>, setup: ContestSetup) -> Result<Cont
     desk.contest(&setup, desk::now())
 }
 
+/// Where the entry stands with QTCs, and with one station.
+#[tauri::command]
+fn contest_qtcs(
+    desk: State<'_, Arc<Desk>>,
+    setup: ContestSetup,
+    call: String,
+) -> Result<desk::QtcView, String> {
+    desk.qtcs(&setup, &call)
+}
+
+#[tauri::command]
+fn save_qtc(
+    desk: State<'_, Arc<Desk>>,
+    setup: ContestSetup,
+    entry: desk::QtcEntry,
+) -> Result<String, String> {
+    desk.save_qtc(&setup, &entry, desk::now())
+}
+
+#[tauri::command]
+fn delete_qtc(desk: State<'_, Arc<Desk>>, id: i64) -> Result<(), String> {
+    desk.delete_qtc(id)
+}
+
 /// The serial number to send next, reserved with the computer that hands them
 /// out. None while the log is not shared over the network.
 #[tauri::command(async)]
@@ -2655,6 +2679,9 @@ fn main() {
             antenna_in_use,
             compare_antennas,
             forget_antennas,
+            contest_qtcs,
+            save_qtc,
+            delete_qtc,
             outings,
             export_outings,
             summit_chases,

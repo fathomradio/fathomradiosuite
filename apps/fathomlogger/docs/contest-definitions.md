@@ -180,6 +180,7 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | SRR | A. S. Popov Cup for Youth | 2026, date of 2027 |
 | SRR | Druzhba Youth Contest | 2026, date of 2027 |
 | Four States QRP Group | Second Sunday Sprint | February 2026, dates of 2027 |
+| DARC | WAE DX Contest, CW, SSB and RTTY | 17 June 2025, with the dates of 2026 |
 | Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
 | SRR | Ural Cup | 2026, date of 2027 |
 | TRAC | TA VHF/UHF Contest | 2026, date of 2027 |
@@ -275,6 +276,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `onTime` | The most time on the air: `{ "categories": ["SINGLE-OP"], "hours": 10 }`. `overlays` names the Cabrillo `CATEGORY-OVERLAY` values it binds, such as `CLASSIC`. The shortest limit that binds is shown beside the time on the air. | none |
 | `power` | Factors for the transmit power, of which an entry claims one: `{ "name": …, "value": … }`. `"value": 3, "over": 2` is one and a half. With `"points": 5`, every contact is worth that and no other rule for points holds. | none |
 | `objectives` | Objectives. The points are multiplied by the sum of those claimed, plus one. | none |
+| `qtc` | Reports of contacts passed on to other stations, a point each: `{ "most": 10, "to": "EU" }`. `most` is how many two stations exchange. `to` is the continent that takes them from all others. Without it, every station does both with other continents. | none |
 | `bonuses` | Points added at the end, each `{ "name": …, "value": …, "most": … }`. `most` is how many times it may be claimed. | none |
 
 A multiplier `kind` is one of:
@@ -542,4 +544,5 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - Hungarian VHF Championship: the number sent starts at 001 again in each of the three rounds, so type it yourself in the second and third. The score line adds the three rounds, and the sponsor ranks by the percentages of each. Points taken off for errors are not counted.
 - UKSMG Winter Marathon: there is one contest for each of the two tables. The sponsor sorts the modes, and the rules do not name them: here CW, SSB, AM and FM are legacy modes and all others are digital. Send the ADIF file on the sponsor's page.
 - NZART VHF contests: claim QRP and field station as the power. The rules multiply each contact by them, and the logbook the whole score, so rounding can differ a little. The first day and the second are the two periods. Send the location as a grid square of six characters, or the points stay open. Light has no band in the logbook.
+- WAE DX Contest: a contact logged with the number `000`, because none was sent, counts only when it brings a new multiplier. The logbook gives it a point all the same, so its score can be a little high. The rules give no contest name, so the file has the usual `DARC-WAEDC-CW`, `-SSB` and `-RTTY`. QTC lines are in kilohertz with the time of the series. A series is in the log of the computer it was typed on, and is not passed to others that share the log, so log all QTCs of an entry on one computer.
 - EPC QSO Party: the list of contests has it as the EPC PSK63 QSO Party. A call that ends in `EPC` is five multipliers.

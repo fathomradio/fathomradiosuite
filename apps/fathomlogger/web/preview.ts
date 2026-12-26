@@ -585,6 +585,9 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     check,
     contestScore,
+    contestQtcs: async () => ({ left: 10, next: 1, offer: [], noSending: null, noTaking: null, series: [] }),
+    saveQtc: async () => { throw new Error("The preview keeps no QTCs") },
+    deleteQtc: async () => {},
     async contestSerial() {
       return null
     },

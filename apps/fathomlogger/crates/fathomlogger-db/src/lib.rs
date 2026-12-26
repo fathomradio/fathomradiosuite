@@ -11,9 +11,9 @@ use std::time::Duration;
 use fathomlogger_core::{
     reconcile, refused, AdifField, AntennaStay, Band, Callsign, ChangeKind, Changed, DomainError,
     FieldBundle, FieldHolding, FieldPass, FieldReview, FieldTaken, Grid, Happened, Heard,
-    HistoryQuery, LogbookStore, Mode, ParkRef, Qso, QsoChange, QsoId, QsoRevision, Reconcile,
-    Saved, Shift, Signal, SourceKey, StationProfile, StoreError, SummitRef, UserDef, UtcDate,
-    UtcTime,
+    HistoryQuery, LogbookStore, Mode, ParkRef, Qso, QsoChange, QsoId, QsoRevision, QtcSeries,
+    Reconcile, Saved, Shift, Signal, SourceKey, StationProfile, StoreError, SummitRef, UserDef,
+    UtcDate, UtcTime,
 };
 use fathomlogger_sync::{ConflictNote, SyncJob, SyncState, SyncSubject, SyncTarget};
 use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
@@ -21,6 +21,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
 mod antenna;
 pub mod field;
 mod heard;
+mod qtc;
 
 const MIGRATIONS: &[&str] = &[
     include_str!("../sql/001_init.sql"),
@@ -36,6 +37,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../sql/011_happened.sql"),
     include_str!("../sql/012_shifts.sql"),
     include_str!("../sql/013_antennas.sql"),
+    include_str!("../sql/014_qtcs.sql"),
 ];
 
 const QSO_COLUMNS: &str = "\
@@ -922,6 +924,18 @@ impl LogbookStore for SqliteLogbook {
 
     fn forget_antennas(&mut self) -> Result<(), StoreError> {
         antenna::forget(&self.conn)
+    }
+
+    fn save_qtc(&mut self, series: &QtcSeries) -> Result<i64, StoreError> {
+        qtc::save(&self.conn, series)
+    }
+
+    fn qtcs(&self, contest_id: &str) -> Result<Vec<QtcSeries>, StoreError> {
+        qtc::all(&self.conn, contest_id)
+    }
+
+    fn delete_qtc(&mut self, id: i64) -> Result<(), StoreError> {
+        qtc::delete(&self.conn, id)
     }
 
     fn keep_happened(&mut self, happened: &[Happened], now_ms: i64) -> Result<(), StoreError> {
