@@ -41,6 +41,7 @@ use fathomlogger_spots::{Homes, Hunt, HuntScope, Hunted, OwnHunt, Part};
 use fathomlogger_sync::SyncQueue;
 use serde::{Deserialize, Serialize};
 
+use crate::chances::{self, ChancesView};
 use crate::share;
 
 /// The dashboard's awards, in order, and whether QSLs confirm them. POTA
@@ -4406,6 +4407,45 @@ impl Desk {
             rows: rows.collect(),
             more,
         })
+    }
+
+    /// Which band to try for the place `to`, from this log and the reports of
+    /// the last day. With `season`, only contacts at this time of the year.
+    pub fn best_bands(&self, to: &str, season: bool, now_ms: i64) -> Result<ChancesView, String> {
+        let countries = self.countries();
+        let to = chances::To::read(to, countries.as_deref())?;
+        let (date, time) = utc_from_ms(now_ms).map_err(err)?;
+        let (mut contacts, _) = self.placed_contacts()?;
+        if let Some(countries) = &countries {
+            for qso in &mut contacts {
+                countries.fill_region(qso);
+            }
+        }
+        let since = now_ms - chances::LATELY_MS;
+        let own = self.own_calls();
+        let kept = self.logbook.heard_between(since, now_ms + 1, MAX_DAY);
+        let mut heard = kept.map_err(err)?;
+        // Among very many, the reports of the operator are not to be cut off.
+        for call in &own {
+            let of = self.logbook.heard(&format!("call:{call}"), 5_000);
+            let mine = of.map_err(err)?.into_iter();
+            heard.retain(|h| h.call.as_str() != call.as_str());
+            heard.extend(mine.filter(|h| h.call.as_str() == call && h.last_ms >= since));
+        }
+        let profile = self.logbook.default_profile().map_err(err)?;
+        let known = chances::Known {
+            contacts: &contacts,
+            heard: &heard,
+            own: &own,
+            home: profile.and_then(|p| p.grid),
+            countries: countries.as_deref(),
+        };
+        let now = chances::Now {
+            ms: now_ms,
+            date,
+            hour: time.hour(),
+        };
+        Ok(chances::look(&to, &known, season, now))
     }
 
     /// Every activation in the log, the newest first.

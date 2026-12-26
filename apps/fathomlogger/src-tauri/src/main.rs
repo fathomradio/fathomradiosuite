@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bus;
+mod chances;
 mod cluster;
 mod contestlog;
 mod desk;
@@ -748,6 +749,16 @@ fn near_places(
     km: f64,
 ) -> Result<desk::NearView, String> {
     desk.near_places(&grid, km)
+}
+
+/// Which band to try for a place, from this log and the kept reports.
+#[tauri::command(async)]
+fn best_bands(
+    desk: State<'_, Arc<Desk>>,
+    to: String,
+    season: bool,
+) -> Result<chances::ChancesView, String> {
+    desk.best_bands(&to, season, desk::now_ms())
 }
 
 #[tauri::command(async)]
@@ -2439,6 +2450,7 @@ fn main() {
             export_adif,
             export_final,
             near_places,
+            best_bands,
             outings,
             export_outings,
             summit_chases,

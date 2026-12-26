@@ -772,6 +772,21 @@ export type ScreenShow = "both" | "map" | "spots" | "log" | "write" | "nothing"
 /** One spot on another screen, as text. */
 export type ScreenLine = { call: string; mhz: string; mode: string; place: string; why: string; heardMs: number }
 
+/** Days on which a place was worked, of the days with any contact there and then. */
+export type Days = { worked: number; active: number }
+export type BandChance = { band: string; hours: Days[]; sure: number; heardMe: number; heardMeMin: number | null; heardHere: number; heardHereMin: number | null }
+/** Which band to try for a place, the best for this UTC hour first. */
+export type ChancesView = {
+  place: string
+  hour: number
+  bands: BandChance[]
+  years: { year: number; bands: Record<string, Days> }[]
+  counted: number
+  there: number
+  away: number
+  unplaced: number
+}
+
 /** The page for other screens. */
 export type ScreensView = {
   /** What to open there. */
@@ -1041,6 +1056,8 @@ export interface Backend {
   exportChases(lines: ChaseLine[]): Promise<string | null>
   /** The listed parks and summits within `km` of the middle of a grid, the nearest first. */
   nearPlaces(grid: string, km: number): Promise<NearView>
+  /** From the log and the kept reports of the last day. Asks nobody. */
+  bestBands(to: string, season: boolean): Promise<ChancesView>
   outings(): Promise<Outing[]>
   exportOutings(chosen: OutingId[]): Promise<string | null>
   /** The shared contacts and a list of them. Rejects with who is missing until every computer holds the same. */
@@ -1388,6 +1405,7 @@ async function tauriBackend(): Promise<Backend> {
     },
     summitChases: (from, to) => invoke("summit_chases", { from, to }),
     nearPlaces: (grid, km) => invoke("near_places", { grid, km }),
+    bestBands: (to, season) => invoke("best_bands", { to, season }),
     outings: () => invoke("outings"),
     async exportOutings(chosen) {
       const folder = await dialog.open({ multiple: false, directory: true })

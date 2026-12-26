@@ -30,6 +30,7 @@ import { joined, logFileNote } from "./logfiles.ts"
 import { SortHead } from "./SortHead.tsx"
 import { LOG_COLUMNS, qslNames, sortRows, type LogColumn, type Sort } from "./sorting.ts"
 import { FilterBar } from "./FilterBar.tsx"
+import { ChancesPanel } from "./ChancesPanel.tsx"
 import { ChaserPanel } from "./ChaserPanel.tsx"
 import { NearPanel } from "./NearPanel.tsx"
 import { OutingsPanel } from "./OutingsPanel.tsx"
@@ -275,6 +276,7 @@ export function App({ backend }: { backend: Backend }) {
   const [chaserOpen, setChaserOpen] = useState(false)
   const [outingsOpen, setOutingsOpen] = useState(false)
   const [nearOpen, setNearOpen] = useState(false)
+  const [chancesOpen, setChancesOpen] = useState(false)
   /** The listed places close to the operator, while at a park. */
   const [beside, setBeside] = useState<NearRow[]>([])
   const [outingGoal, setOutingGoal] = useState<OutingGoal>(() => readGoal(localStorage))
@@ -1678,7 +1680,7 @@ export function App({ backend }: { backend: Backend }) {
     )
     return true
   }
-  const outOfSight = spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || seatOpen || filesOpen || programsOpen || voiceOpen || rulesOpen !== null || about !== null
+  const outOfSight = spotsOnly || keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || seatOpen || filesOpen || programsOpen || voiceOpen || rulesOpen !== null || about !== null
   /** Why no CQ may follow the last one, or null. */
   const whyNoCq = (): string | null => {
     const from = cqs.current
@@ -2010,7 +2012,7 @@ export function App({ backend }: { backend: Backend }) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
         // A browser would open a file.
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || sharedOpen || rulesOpen || about !== null) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || sharedOpen || rulesOpen || about !== null) return
         if (info?.profile) setSeatOpen(true)
         else setStatus("Set the station call in Settings before choosing an operator")
         return
@@ -2037,7 +2039,7 @@ export function App({ backend }: { backend: Backend }) {
       }
       if (e.altKey && e.code === "KeyP" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
         if (!e.repeat) pinPhoneRef.current()
         return
       }
@@ -2048,13 +2050,13 @@ export function App({ backend }: { backend: Backend }) {
       }
       if (e.altKey && e.code === "KeyL" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen) return
         if (!e.repeat) setAbout((now) => now ?? callNow.current.trim().toUpperCase())
         return
       }
       if (e.altKey && e.code === "KeyF" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
-        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
+        if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen || about !== null) return
         if (!e.repeat) setFilesOpen(true)
         return
       }
@@ -3046,6 +3048,12 @@ export function App({ backend }: { backend: Backend }) {
           </Layer>
         )}
 
+        {chancesOpen && (
+          <Layer label="Best bands" wide onClose={() => setChancesOpen(false)}>
+            <ChancesPanel backend={backend} field={cn(FIELD, "h-7")} call={line.call} />
+          </Layer>
+        )}
+
         {outingsOpen && (
           <Layer label="Activations" wide onClose={() => setOutingsOpen(false)}>
             <label className="mb-3 flex flex-wrap items-center gap-2 text-sm">
@@ -3331,6 +3339,9 @@ export function App({ backend }: { backend: Backend }) {
               </Button>
               <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setNearOpen(true) }}>
                 Parks and summits near me…
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setChancesOpen(true) }}>
+                Best bands…
               </Button>
             </div>
             <h3 className="mb-2 mt-6 text-sm font-medium">Recently deleted</h3>

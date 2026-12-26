@@ -46,7 +46,7 @@ import type {
   SyncTarget,
   TargetView,
   Seat,
-  ShiftRow, HeardWhere } from "./api.ts"
+  ShiftRow, HeardWhere, Days } from "./api.ts"
 import { parseLocator, path } from "@fathom/map/geo"
 import { ratesOf, wholeDefinition } from "./contest.ts"
 import { ownRefs } from "./outings.ts"
@@ -961,6 +961,18 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     async nearPlaces(_grid, km) {
       const at = (reference: string, name: string, lat: number, lon: number, away: number) => ({ reference, name, area: "US-CT", grid: null, altM: null, points: reference.includes("/") ? 4 : null, bonus: null, activations: null, closed: false, lat, lon, km: away, days: reference === "US-9998" ? 1 : 0, worked: 0 })
       return { rows: [at("US-9998", "Example Ridge", 41.55, -72.7, 3.1), at("US-9999", "Example Trail", 41.6, -72.65, 6.4), at("W1/AA-001", "Example Peak", 41.8, -72.9, 34)].filter((p) => p.km <= km), more: false }
+    },
+    async bestBands(to) {
+      const hours = (peak: number, most: number) => Array.from({ length: 24 }, (_, h) => ({ worked: Math.max(0, most - 2 * Math.abs(h - peak)), active: h > 5 ? 14 : 3 }))
+      return {
+        place: to, hour: 14, counted: 1204, there: 61, away: 12, unplaced: 0,
+        bands: [
+          { band: "15M", hours: hours(14, 9), sure: 0.5, heardMe: 2, heardMeMin: 25, heardHere: 4, heardHereMin: 3 },
+          { band: "20M", hours: hours(17, 12), sure: 0.3, heardMe: 0, heardMeMin: null, heardHere: 1, heardHereMin: 190 },
+          { band: "40M", hours: hours(23, 7), sure: 0, heardMe: 0, heardMeMin: null, heardHere: 0, heardHereMin: null },
+        ],
+        years: [{ year: 2026, bands: <Record<string, Days>>{ "15M": { worked: 12, active: 60 }, "20M": { worked: 20, active: 90 } } }, { year: 2025, bands: <Record<string, Days>>{ "20M": { worked: 9, active: 88 }, "40M": { worked: 3, active: 30 } } }],
+      }
     },
     async outings() {
       const found = new Map<string, Row[]>()

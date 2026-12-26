@@ -784,6 +784,25 @@ spots themselves, and **Alerts…** can announce them.
 Choose **Band map** in the spot pane to see one band drawn to scale, with the
 radio's dial marked. Selecting a spot there never tunes the radio.
 
+## Best bands
+
+**Settings**, **Best bands…** answers which band to try for a place. Type a call, a country, a
+continent such as `EU`, or a grid, which stands for 1000 km around it. It starts with the
+call in the entry line.
+
+The answer comes from your own log and the reports this app has kept, and it is not a
+forecast. For each band and UTC hour it counts the days on which you worked the place, of the
+days on which you made any contact there and then. The hours before and after count with it.
+So a contest weekend counts as its days, and a band is not called good only because you use
+it a lot. One day of one weighs less than nine of ten. Above that stand the bands on which a
+station there reported hearing you within the last hour. What your own receivers heard is
+told beside it.
+
+**Only this time of the year** keeps to 45 days before and after today's date, in every year.
+**Year by year** compares the same band and time of the year with earlier years. Contacts
+through satellites, repeaters and the moon are left out, and so are those you made more than
+500 km from the grid of your profile. A country needs the country file from Settings.
+
 ## Offline map
 
 Choose **Map** to see the current search results and filtered spots. The map
