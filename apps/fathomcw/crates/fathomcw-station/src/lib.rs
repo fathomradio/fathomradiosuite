@@ -21,7 +21,8 @@ use fathom_client::{Identity, Session, StationAt, StationLink, SuiteEvent, Suite
 use fathom_core::{SkimQuality, Spot};
 pub use fathom_ipc::BandMarker;
 use fathom_ipc::{
-    new_event_id, utc_now_ms, ApiVersion, BandMarkers, ContestState, DraftRequest, SpotNotice,
+    new_event_id, utc_now_ms, ApiVersion, BandMarkers, ContestState, DraftRequest, Selection,
+    SpotNotice,
 };
 
 /// The station's default loopback address, `127.0.0.1:7311`.
@@ -92,9 +93,30 @@ pub fn notice(spot: &Spot) -> Option<SpotNotice> {
 /// session. [`StationSpots::offer`] never blocks the decoder.
 #[derive(Clone)]
 pub struct StationSpots {
-    tx: SyncSender<SpotNotice>,
+    tx: SyncSender<Say>,
     contest: Contest,
     marks: Marks,
+    picked: Elsewhere,
+}
+
+/// What goes on the bus.
+enum Say {
+    Spot(Box<SpotNotice>),
+    Picked(Selection),
+}
+
+/// The station picked last in another app.
+type Elsewhere = Arc<Mutex<Option<Picked>>>;
+
+/// A station that the operator picked in another app of the suite.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Picked {
+    pub call: String,
+    /// The app that says so.
+    pub app: String,
+    /// Tells two picks of one station apart.
+    pub at_ms: i64,
 }
 
 /// What the logger said last, and when.
@@ -136,11 +158,21 @@ impl StationSpots {
         let (tx, rx) = mpsc::sync_channel(QUEUE);
         let contest = Contest::default();
         let marks = Marks::default();
-        let heard = (Arc::clone(&contest), Arc::clone(&marks));
+        let picked = Elsewhere::default();
+        let heard = (
+            Arc::clone(&contest),
+            Arc::clone(&marks),
+            Arc::clone(&picked),
+        );
         let _ = thread::Builder::new()
             .name("station-spots".into())
             .spawn(move || run(&at, &rx, follow, &heard));
-        Self { tx, contest, marks }
+        Self {
+            tx,
+            contest,
+            marks,
+            picked,
+        }
     }
 
     /// The logger's contest. It stays after the logger went silent, so that a
@@ -170,6 +202,29 @@ impl StationSpots {
             .map_or_else(Vec::new, |(markers, _)| markers.clone())
     }
 
+    /// The station picked last in another app. None in an unassisted entry.
+    #[must_use]
+    pub fn picked_elsewhere(&self) -> Option<Picked> {
+        if self.contest().unassisted {
+            return None;
+        }
+        lock(&self.picked).clone()
+    }
+
+    /// Tell the other apps which station the operator picked here. Without a
+    /// station nobody hears it.
+    pub fn say_picked(&self, call: &str, freq_hz: Option<u64>) {
+        let selection = Selection {
+            call: call.trim().to_ascii_uppercase(),
+            freq_hz,
+            mode: "CW".into(),
+            ..Selection::default()
+        };
+        if selection.problem().is_none() {
+            let _ = self.tx.try_send(Say::Picked(selection));
+        }
+    }
+
     /// The operator wants spots again although the logger never said so.
     ///
     /// # Errors
@@ -195,7 +250,8 @@ impl StationSpots {
         for mut spot in spots.iter().filter_map(notice) {
             spot.event_id = new_event_id();
             spot.utc_ms = Some(utc_now_ms());
-            if let Err(TrySendError::Disconnected(_)) = self.tx.try_send(spot) {
+            if let Err(TrySendError::Disconnected(_)) = self.tx.try_send(Say::Spot(Box::new(spot)))
+            {
                 return;
             }
         }
@@ -301,9 +357,9 @@ pub fn send_pick(at: impl Into<StationAt>, pick: &Pick) -> Result<(), String> {
 
 fn run(
     at: &StationAt,
-    rx: &Receiver<SpotNotice>,
+    rx: &Receiver<Say>,
     follow: Option<Duration>,
-    heard: &(Contest, Marks),
+    heard: &(Contest, Marks, Elsewhere),
 ) {
     let who = identity();
     let retry = follow.unwrap_or(RETRY);
@@ -311,8 +367,8 @@ fn run(
     let mut radio = at.name();
     let mut retry_at = Instant::now();
     loop {
-        let spot = match rx.recv_timeout(TICK) {
-            Ok(spot) => Some(spot),
+        let say = match rx.recv_timeout(TICK) {
+            Ok(say) => Some(say),
             Err(RecvTimeoutError::Timeout) => None,
             Err(RecvTimeoutError::Disconnected) => return,
         };
@@ -327,7 +383,7 @@ fn run(
                 retry_at = Instant::now() + retry;
             }
         }
-        if spot.is_none() && follow.is_none() {
+        if !matches!(say, Some(Say::Spot(_))) && session.is_none() && follow.is_none() {
             continue;
         }
         if session.is_none() && Instant::now() >= retry_at {
@@ -346,8 +402,13 @@ fn run(
                 }
             }
         }
-        if let (Some(live), Some(spot)) = (session.as_mut(), spot) {
-            if live.send(&SuiteEvent::Spot { spot }).is_err() {
+        if let (Some(live), Some(say)) = (session.as_mut(), say) {
+            let event = match say {
+                Say::Spot(spot) => SuiteEvent::Spot { spot: *spot },
+                Say::Picked(_) if !live.peer_api().supports(ApiVersion::SELECTIONS) => continue,
+                Say::Picked(selection) => SuiteEvent::StationSelected { selection },
+            };
+            if live.send(&event).is_err() {
                 session = None;
                 retry_at = Instant::now() + retry;
             }
@@ -355,8 +416,12 @@ fn run(
     }
 }
 
-/// Read what the station broadcast to us. Only what the logger says counts.
-fn read_all(session: &mut Session, (contest, marks): &(Contest, Marks)) -> std::io::Result<()> {
+/// Read what the station broadcast to us: the logger's contest and stations,
+/// and what was picked in another app.
+fn read_all(
+    session: &mut Session,
+    (contest, marks, picked): &(Contest, Marks, Elsewhere),
+) -> std::io::Result<()> {
     while let Some(event) = session.recv_timeout(Duration::from_millis(1))? {
         match event {
             SuiteEvent::ContestState { state } => {
@@ -364,6 +429,13 @@ fn read_all(session: &mut Session, (contest, marks): &(Contest, Marks)) -> std::
             }
             SuiteEvent::BandMarkers { list } => {
                 *lock(marks) = Some((list.markers, Instant::now()));
+            }
+            SuiteEvent::StationSelected { selection } if selection.problem().is_none() => {
+                *lock(picked) = Some(Picked {
+                    call: selection.call.to_ascii_uppercase(),
+                    app: selection.client,
+                    at_ms: utc_now_ms(),
+                });
             }
             _ => {}
         }
@@ -560,6 +632,48 @@ mod tests {
             .unwrap();
         *lock(&spots.marks) = Some((vec![marker], long_ago));
         assert!(spots.markers().is_empty(), "the logger went away");
+    }
+
+    #[test]
+    fn a_picked_station_is_told_both_ways_but_not_in_an_unassisted_entry() {
+        let station = fathom_stationd::start(fathom_stationd::Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            ..fathom_stationd::Config::default()
+        })
+        .unwrap();
+        let spots = StationSpots::following(station.addr());
+        let mut log = logger(station.addr());
+        let until = Instant::now() + Duration::from_secs(8);
+        while spots.picked_elsewhere().is_none() {
+            assert!(Instant::now() < until, "the pick was not heard");
+            let selection = Selection {
+                call: "k1amxt".into(),
+                ..Selection::default()
+            };
+            log.send(&SuiteEvent::StationSelected { selection })
+                .unwrap();
+            thread::sleep(Duration::from_millis(200));
+        }
+        assert_eq!(spots.picked_elsewhere().unwrap().call, "K1AMXT");
+        spots.say_picked("not a call", None);
+        spots.say_picked("k1amxr", Some(7_030_100));
+        let said = loop {
+            assert!(Instant::now() < until, "the pick was not told");
+            if let Some(SuiteEvent::StationSelected { selection }) =
+                log.recv_timeout(Duration::from_millis(100)).unwrap()
+            {
+                break selection;
+            }
+        };
+        assert_eq!((&*said.call, said.freq_hz), ("K1AMXR", Some(7_030_100)));
+        *lock(&spots.contest) = Some((
+            ContestState {
+                unassisted: true,
+                ..ContestState::default()
+            },
+            Instant::now(),
+        ));
+        assert_eq!(spots.picked_elsewhere(), None);
     }
 
     #[test]

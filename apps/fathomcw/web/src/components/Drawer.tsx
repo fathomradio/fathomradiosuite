@@ -8,17 +8,18 @@ export type DrawerTab = { id: string; label: string }
 export function Drawer({
   open,
   title,
-  tabs,
-  tab,
+  tabs = [],
+  tab = "",
   onTab,
   onClose,
   children,
 }: {
   open: boolean
   title: string
-  tabs: DrawerTab[]
-  tab: string
-  onTab: (id: string) => void
+  /** Without tabs it is one page. */
+  tabs?: DrawerTab[]
+  tab?: string
+  onTab?: (id: string) => void
   onClose: () => void
   children: ReactNode
 }) {
@@ -46,7 +47,7 @@ export function Drawer({
     else if (event.key === "End") next = tabs.length - 1
     if (next < 0) return
     event.preventDefault()
-    onTab(tabs[next].id)
+    onTab?.(tabs[next].id)
     const buttons = event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')
     buttons[next]?.focus()
   }
@@ -66,13 +67,14 @@ export function Drawer({
           <button
             type="button"
             className="ml-auto rounded-md p-1 text-muted hover:bg-white/5 hover:text-ink"
-            aria-label="Close settings"
+            aria-label={`Close ${title.toLowerCase()}`}
             title="Close (Esc)"
             onClick={onClose}
           >
             <X size={18} />
           </button>
         </div>
+        {tabs.length ? (
         <nav className="flex flex-wrap gap-1 border-b border-line px-3 py-2" role="tablist" aria-label={`${title} sections`} onKeyDown={onTabKey}>
           {tabs.map((item) => (
             <button
@@ -84,13 +86,14 @@ export function Drawer({
               className={`rounded-md px-3 py-1.5 text-xs font-medium ${
                 tab === item.id ? "bg-amber text-abyss" : "text-muted hover:bg-white/5 hover:text-ink"
               }`}
-              onClick={() => onTab(item.id)}
+              onClick={() => onTab?.(item.id)}
             >
               {item.label}
             </button>
           ))}
         </nav>
-        <div className="min-h-0 flex-1 overflow-auto px-4 py-4 text-sm" role="tabpanel">
+        ) : null}
+        <div className="min-h-0 flex-1 overflow-auto px-4 py-4 text-sm" role={tabs.length ? "tabpanel" : undefined}>
           {children}
         </div>
       </section>

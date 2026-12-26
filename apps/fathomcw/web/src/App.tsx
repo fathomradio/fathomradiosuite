@@ -6,8 +6,9 @@ import { savedSettings, savedWaterfall, savedInputFormat, INPUT_FORMAT_KEY, save
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
 import { useSyncRef } from "./latest-ref"
 import { CircleHelp, GraduationCap, Pause, Play, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
-import { Button, StationOffer, UpdatePanel, useWindowPicture, useZoom, ZoomControl } from "@fathom/ui"
-import { THEME_GROUPS, themeLabel } from "@fathom/theme/names"
+import type { RecordingEntry } from "@fathom/ui/recordings"
+import { Button, RecordingList, StationOffer, UpdatePanel, useWindowPicture, useZoom, ZoomControl } from "@fathom/ui"
+import { isThemeName, THEME_GROUPS, themeLabel } from "@fathom/theme/names"
 import { DecodeCancelled, decodeFile, isRawName, startDecoder, type DecodeUpdate } from "./decoder"
 import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
 import type { Analysis, Mode, Spot } from "./types"
@@ -119,6 +120,7 @@ import { NumberInput } from "./components/NumberInput"
 import { fileClock, withFileTimes } from "./recording-time"
 import { bandChoices, inputProblem, inputStoppedBanner, noAudioSummary, overloadBanner, readListenerHealth, type ListenerHealth } from "./listener-health"
 import { DOUBLE_CLICK_MS, clickAction, movedTooFar } from "./click-guard"
+import { appName, canCopy, forgetRecording, keepRecording, openRecording, readPicked, readRecordings, sayPicked } from "./suite"
 import { hearBand, loggerMarkOf, readBandMarkers, sameMarkers, unheard, type BandMarker } from "./band-markers"
 import { agoText, scrolled, shownLines } from "./rewind"
 import { BandPictures } from "./band-pictures"
@@ -315,6 +317,8 @@ export default function App() {
   /** The last recording saved this session, to open again with Play last. */
   const lastRecordingRef = useRef<File | null>(null)
   const [hasLastRecording, setHasLastRecording] = useState(false)
+  /** The recordings of all Fathom apps are shown. */
+  const [listOpen, setListOpen] = useState(false)
   const [live, setLive] = useState(false)
   const [resolved, setResolved] = useState({ sideband: "cw", dial: "carrier" })
   const [inputLost, setInputLost] = useState<string | null>(null)
@@ -1685,13 +1689,41 @@ export default function App() {
     const blob = recorder.toBlob({ call: spotterCall, qth: pskSettings.grid, qrgKhz: tuneRef.current.dialKhz })
     lastRecordingRef.current = new File([blob], name, { type: "audio/wav" })
     setHasLastRecording(true)
+    const clock = formatClock(recorder.seconds)
+    const saved = (where: string) => setStatus(`Saved ${where} (${clock}). Play last opens it in Recording mode to copy it again.`)
+    // The desktop app writes the file itself, so it can go on the shared list.
+    if (shell) {
+      const about = { startMs: recorder.startedAt.getTime(), seconds: recorder.seconds, khz: tuneRef.current.dialKhz, iq: recorder.channels === 2 }
+      setStatus(`Saving ${name}`)
+      keepRecording(name, blob, about).then(saved, (err: unknown) => {
+        setError(`${String(err)}. The window saves the recording in place of the app.`)
+        downloadRecording(blob, name)
+      })
+      return
+    }
+    downloadRecording(blob, name)
+    saved(name)
+  }
+
+  function downloadRecording(blob: Blob, name: string) {
     const url = URL.createObjectURL(blob)
     const link = document.createElement("a")
     link.href = url
     link.download = name
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    setStatus(`Saved ${name} (${formatClock(recorder.seconds)}). Play last opens it in Recording mode to copy it again.`)
+  }
+
+  /** Copy a recording of any Fathom app here. */
+  function openListed(entry: RecordingEntry) {
+    openRecording(entry).then((file) => {
+      setListOpen(false)
+      if (live) {
+        stopMic()
+        setLive(false)
+      }
+      return takeFile(file)
+    }).catch((err: unknown) => setError(String(err)))
   }
 
   /** Open the recording saved last in Offline, without a trip through Downloads. */
@@ -2322,6 +2354,7 @@ export default function App() {
   /** The skimmer click line for loggers on the spot port. Quiet when there is no port. */
   function tellLogger(call: string, khz: number) {
     if (call) void announceClick(call, khz, listener, apiToken())
+    if (call && canPick) sayPicked(call, khz * 1000)
   }
 
   /** A word in the copy: a call goes to the logger, anything else to the clipboard, cut numbers spelled out. */
@@ -2419,6 +2452,25 @@ export default function App() {
       setLoggerList([])
     }
   }, [shell, prefs.markers])
+  // What another app picked is followed here. The radio stays where it is.
+  const pickedAt = useRef(0)
+  const followPickRef = useRef<(call: string, app: string) => void>(() => {})
+  useEffect(() => {
+    if (!shell || !prefs.followPicks) return
+    pickedAt.current = Date.now()
+    const timer = window.setInterval(() => void readPicked().then((picked) => {
+      if (!picked || picked.atMs <= pickedAt.current) return
+      pickedAt.current = picked.atMs
+      followPickRef.current(picked.call, appName(picked.app))
+    }), 500)
+    return () => window.clearInterval(timer)
+  }, [shell, prefs.followPicks])
+  useSyncRef(followPickRef, (call: string, app: string) => {
+    if (hideCopy || mode !== "live") return
+    const mark = marks.find((m) => m.call === call)
+    if (mark) setSelectedRf(mark.rfHz)
+    setStatus(mark ? `${call} was picked in ${app}. The radio has not moved.` : `${call} was picked in ${app}. It is not copied here now.`)
+  })
   const bandMarkers = hideCopy || mode !== "live" ? [] : loggerList
   // What was listed before goes as well.
   const [hidSeen, setHidSeen] = useState(hideCopy)
@@ -4568,6 +4620,11 @@ export default function App() {
                 <Button size="sm" variant="outline" disabled={!live || hideCopy} title={hideCopy ? "Off in an unassisted entry" : live ? "Decode the last minutes again while Live carries on" : "Start the input first"} onClick={() => setRecentOpen(true)}>
                   Copy again
                 </Button>
+                {shell && !recording ? (
+                  <Button size="sm" variant="outline" title="What the Fathom apps recorded on this computer" onClick={() => setListOpen(true)}>
+                    Recordings
+                  </Button>
+                ) : null}
                 {hasLastRecording && !recording ? (
                   <Button size="sm" variant="outline" title="Open the last recording in Recording mode and copy it again" onClick={playLast}>
                     Play last
@@ -4765,6 +4822,10 @@ export default function App() {
           </>
         )}
       </main>
+
+      <Drawer open={listOpen} title="Recordings" onClose={() => setListOpen(false)}>
+        {listOpen ? <RecordingList read={readRecordings} forget={forgetRecording} open={{ name: "Copy it", can: canCopy, go: openListed }} /> : null}
+      </Drawer>
 
       <Drawer open={settingsOpen} title="Settings" tabs={settingsTabs} tab={settingsTab} onTab={setSettingsTab} onClose={closeSettings}>
         {settingsTab === "station" ? (
@@ -5421,6 +5482,9 @@ export default function App() {
             <Field label="Stations from FathomLogger" hint="Marks the logger's spots on the waterfall: green for a station heard here, blue with a dashed line for one that others reported. ★ is new and • is needed. Only in the desktop app.">
               <input type="checkbox" aria-label="Stations from FathomLogger" checked={prefs.markers} onChange={(event) => setPref("markers", event.target.checked)} />
             </Field>
+            <Field label="Follow the station I pick in another Fathom app" hint="Selects it on the waterfall when it is copied here. It never tunes or sends, and it is off in an unassisted entry. Only in the desktop app.">
+              <input type="checkbox" aria-label="Follow the station I pick in another Fathom app" checked={prefs.followPicks} onChange={(event) => setPref("followPicks", event.target.checked)} />
+            </Field>
             <Field label="Speed and strength on labels">
               <input type="checkbox" aria-label="Speed and strength on labels" checked={prefs.labelDetail} onChange={(event) => setPref("labelDetail", event.target.checked)} />
             </Field>
@@ -5675,6 +5739,7 @@ export default function App() {
                   ))}
                 </select>
               </Field>
+              {shell ? <StationOffer className="mb-3" ask={stationIdentity} own={{ theme: isThemeName(prefs.theme) ? prefs.theme : "system" }} onUse={({ theme }) => theme && setPref("theme", theme)} /> : null}
               {zoom ? (
                 <Field label="Size of the contents" hint="Ctrl with +, - and 0 does the same.">
                   <ZoomControl zoom={zoom} />

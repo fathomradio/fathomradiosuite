@@ -42,6 +42,8 @@ export type Prefs = {
   doubleClick: "tune" | "log"
   /** Mark the stations FathomLogger lists on the waterfall. */
   markers: boolean
+  /** Follow the station that is picked in another Fathom app. */
+  followPicks: boolean
   /** Speed and strength on the waterfall's own labels. */
   labelDetail: boolean
   /** How much each frequency was in use, under the waterfall. */
@@ -105,6 +107,7 @@ export const DEFAULT_PREFS: Prefs = {
   click: "follow",
   doubleClick: "tune",
   markers: true,
+  followPicks: false,
   labelDetail: false,
   occupancy: true,
   otherBands: true,
@@ -185,6 +188,7 @@ export function readPrefs(raw: string | null, desktop = false): Prefs {
     bandPlan: bool(parsed.bandPlan, d.bandPlan),
     doubleClick: pick(parsed.doubleClick, ["tune", "log"] as const, d.doubleClick),
     markers: bool(parsed.markers, d.markers),
+    followPicks: bool(parsed.followPicks, d.followPicks),
     labelDetail: bool(parsed.labelDetail, d.labelDetail),
     occupancy: bool(parsed.occupancy, d.occupancy),
     otherBands: bool(parsed.otherBands, d.otherBands),

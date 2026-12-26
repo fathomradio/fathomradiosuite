@@ -14,6 +14,7 @@ mod contact_log;
 mod managed_rig;
 mod native_audio;
 mod net;
+mod recordings;
 mod sending;
 mod spots;
 mod theme;
@@ -374,6 +375,18 @@ fn contest_view(desk: State<'_, SpotDesk>) -> fathomcw_station::ContestView {
 #[tauri::command]
 fn band_markers(desk: State<'_, SpotDesk>) -> Vec<fathomcw_station::BandMarker> {
     desk.station.markers()
+}
+
+/// Tell the other apps which station the operator picked.
+#[tauri::command]
+fn station_picked(desk: State<'_, SpotDesk>, call: String, freq_hz: Option<u64>) {
+    desk.station.say_picked(&call, freq_hz);
+}
+
+/// The station picked last in another app.
+#[tauri::command]
+fn station_picked_elsewhere(desk: State<'_, SpotDesk>) -> Option<fathomcw_station::Picked> {
+    desk.station.picked_elsewhere()
 }
 
 /// Show spots again after the logger went away in an unassisted entry.
@@ -744,6 +757,7 @@ fn main() {
             }
             Ok(())
         })
+        .manage(recordings::Keeping::default())
         .invoke_handler(tauri::generate_handler![
             tune_qsy,
             cat_presets,
@@ -761,6 +775,14 @@ fn main() {
             publish_spots,
             contest_view,
             band_markers,
+            station_picked,
+            station_picked_elsewhere,
+            recordings::recording_start,
+            recordings::recording_add,
+            recordings::recording_end,
+            recordings::recordings,
+            recordings::recording_forget,
+            recordings::recording_read,
             contest_show_again,
             send_pick,
             sending::radios_look,
