@@ -15,7 +15,7 @@ type Props = {
 }
 
 /**
- * Offers the callsign, grid and height that the operator wrote on the station
+ * Offers the callsign, grid, height, units and theme that the operator wrote on the station
  * panel. The app keeps its own until the button is pressed. Shows nothing
  * without a station.
  */

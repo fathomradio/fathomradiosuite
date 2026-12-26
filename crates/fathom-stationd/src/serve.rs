@@ -1529,6 +1529,21 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                 );
             }
         }
+        SuiteEvent::StationSelected { mut selection } => {
+            if let Some(text) = selection.problem() {
+                let text = text.to_string();
+                send_one(clients, index, &SuiteEvent::Fault { text });
+            } else {
+                selection.client = clients[index].id.clone();
+                let event = SuiteEvent::StationSelected { selection };
+                // The app that says it knows it already.
+                for other in (0..clients.len()).filter(|other| *other != index) {
+                    if clients[other].api.supports(ApiVersion::SELECTIONS) {
+                        send_one(clients, other, &event);
+                    }
+                }
+            }
+        }
         // It can only make things stop, so any app may ask, also while it has
         // no name yet.
         SuiteEvent::StationStop { by, .. } => stop_all(index, &by, clients, world),

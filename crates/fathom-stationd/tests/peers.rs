@@ -162,3 +162,46 @@ fn new_peer_names_stay_away_from_older_readers() {
         .iter()
         .any(|c| c.peer == SuitePeer::FathomSatellite));
 }
+
+#[test]
+fn a_picked_station_is_told_to_the_other_apps_only() {
+    use fathom_ipc::Selection;
+    let station = start_with(
+        Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            open_audio: false,
+            ..Config::default()
+        },
+        None,
+    )
+    .unwrap();
+    let mut old = Old::connect(station.addr());
+    let mut cw = connect(station.addr(), SuitePeer::FathomCw, "cw");
+    let mut logger = connect(station.addr(), SuitePeer::FathomLogger, "logger");
+    let pick = |call: &str| SuiteEvent::StationSelected {
+        selection: Selection {
+            call: call.into(),
+            freq_hz: Some(7_020_000),
+            client: "somebody else".into(),
+            ..Selection::default()
+        },
+    };
+    let hears = |app: &mut Session| {
+        let end = Instant::now() + Duration::from_millis(600);
+        while Instant::now() < end {
+            match app.recv_timeout(Duration::from_millis(50)).unwrap() {
+                Some(SuiteEvent::StationSelected { selection }) => return Some(selection),
+                Some(SuiteEvent::Fault { text }) => panic!("{text}"),
+                _ => {}
+            }
+        }
+        None
+    };
+    cw.send(&pick("K1ABC")).unwrap();
+    let got = hears(&mut logger).unwrap();
+    assert_eq!((&*got.call, &*got.client), ("K1ABC", "cw"));
+    assert_eq!(hears(&mut cw), None);
+    old.send(&pick("K1ABC"));
+    let told = |e: &SuiteEvent| matches!(e, SuiteEvent::StationSelected { .. });
+    assert!(!old.events(300).iter().any(told));
+}

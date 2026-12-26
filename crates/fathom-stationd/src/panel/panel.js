@@ -1296,6 +1296,8 @@ async function owner(keep, said) {
     $("owner-call").value = kept.call;
     $("owner-grid").value = kept.grid;
     $("owner-height").value = kept.height_m ?? "";
+    $("owner-units").value = kept.units ?? "";
+    $("owner-theme").value = kept.theme ?? "";
     $("owner-said").textContent = said;
   } catch {
     $("owner-said").textContent = "The station is not answering.";
@@ -1308,7 +1310,7 @@ $("owner-save").addEventListener("click", () => {
     return;
   }
   const height_m = height.value === "" ? null : Number(height.value);
-  void owner({ call: $("owner-call").value, grid: $("owner-grid").value, height_m }, "Saved. The apps hear of it now.");
+  void owner({ call: $("owner-call").value, grid: $("owner-grid").value, height_m, units: $("owner-units").value, theme: $("owner-theme").value }, "Saved. The apps hear of it now.");
 });
 $("owner-forget").addEventListener("click", () => void owner({}, "Forgotten here. The apps keep what they took."));
 void owner(null, "");

@@ -29,6 +29,7 @@ pub mod link;
 mod lookup;
 mod markers;
 mod power;
+mod selection;
 pub mod tracking;
 mod voice;
 mod wanted;
@@ -54,6 +55,7 @@ pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink}
 pub use lookup::{look_up, LookupAnswer, LookupRequest};
 pub use markers::{BandMarker, BandMarkers};
 pub use power::{radio_power, PowerAnswer, PowerRequest};
+pub use selection::Selection;
 pub use tracking::{
     ActivityNotice, Band, DialStep, PointStep, PointingReport, RotatorLimits, RotatorState,
     TrackingEnd, TrackingGrant, TrackingReport, TrackingRequest, TrackingStep, UplinkStep,
@@ -557,6 +559,12 @@ pub enum SuiteEvent {
     BandMarkers {
         /// The whole list. It takes the place of the one before.
         list: BandMarkers,
+    },
+    /// The operator picked a station in one app. Relayed to the other 1.43
+    /// clients. API 1.43.
+    StationSelected {
+        /// Which one.
+        selection: Selection,
     },
     /// Stop the whole station: the transmitter, a turning antenna and tracking.
     /// Any app may ask, since it only ever makes things stop. No message

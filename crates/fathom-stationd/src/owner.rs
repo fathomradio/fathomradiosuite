@@ -119,6 +119,7 @@ mod tests {
             call: " n0call ".into(),
             grid: "fn31PR".into(),
             height_m: Some(12.0),
+            ..StationIdentity::default()
         };
         let kept = write(&file, &mine).unwrap();
         assert_eq!(

@@ -1069,6 +1069,23 @@ mod tests {
     }
 
     #[test]
+    fn the_themes_are_those_of_the_apps() {
+        let names = include_str!("../../../packages/theme/src/names.ts");
+        let groups = names.split("themes: [").skip(1);
+        let themes: Vec<&str> = groups
+            .flat_map(|g| g[..g.find(']').unwrap()].split(", "))
+            .map(|t| t.trim_matches('"'))
+            .collect();
+        assert!(themes.contains(&"night") && themes.len() > 20);
+        let select = &PAGE[PAGE.find("owner-theme").unwrap()..];
+        let select = &select[..select.find("</select>").unwrap()];
+        for theme in &themes {
+            assert!(select.contains(&format!("value=\"{theme}\"")), "{theme}");
+        }
+        assert_eq!(select.matches("<option").count(), themes.len() + 1);
+    }
+
+    #[test]
     fn a_public_address_is_refused() {
         let err = Panel::start("0.0.0.0:0".parse().unwrap()).err().unwrap();
         assert!(err.to_string().contains("loopback only"), "{err}");

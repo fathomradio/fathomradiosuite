@@ -84,7 +84,7 @@ fn what_the_operator_writes_reaches_the_apps_of_every_station() {
     assert_eq!(here.hears(short), None, "nothing is kept yet");
     assert_eq!(identity_of(one.addr(), SuitePeer::FathomCw).unwrap(), None);
 
-    let mine = r#"{"keep":{"call":"n0call","grid":"FN31PR","height_m":120}}"#;
+    let mine = r#"{"keep":{"call":"n0call","grid":"FN31PR","height_m":120,"units":"imperial","theme":"night"}}"#;
     assert!(ask(page, "example.org", mine).starts_with("HTTP/1.1 403"));
     assert!(ask(page, &own, r#"{"keep":{"call":"nobody"}}"#).starts_with("HTTP/1.1 409"));
     let said = ask(page, &own, mine);
@@ -93,6 +93,8 @@ fn what_the_operator_writes_reaches_the_apps_of_every_station() {
         call: "N0CALL".into(),
         grid: "FN31pr".into(),
         height_m: Some(120.0),
+        units: "imperial".into(),
+        theme: "night".into(),
     };
     assert_eq!(here.hears(long).as_ref(), Some(&want));
     // The other station looks at the file now and then.

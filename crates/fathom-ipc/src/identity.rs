@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The operator's callsign, grid square and height. An empty text or `None`
+/// The operator's callsign, grid square, height, units and theme. An empty text or `None`
 /// was not given. API 1.28.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -16,6 +16,12 @@ pub struct StationIdentity {
     /// Height of the ground above mean sea level, in meters.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub height_m: Option<f64>,
+    /// `metric` or `imperial`, from API 1.43.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub units: String,
+    /// The look of the apps, by its name in `@fathom/theme`, from API 1.43.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub theme: String,
 }
 
 impl std::fmt::Debug for StationIdentity {
@@ -29,7 +35,11 @@ impl StationIdentity {
     /// Nothing was given.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.call.is_empty() && self.grid.is_empty() && self.height_m.is_none()
+        self.call.is_empty()
+            && self.grid.is_empty()
+            && self.height_m.is_none()
+            && self.units.is_empty()
+            && self.theme.is_empty()
     }
 
     /// The same in its usual form, or what is wrong with it.
@@ -54,10 +64,23 @@ impl StationIdentity {
         {
             return Err("the height is between -450 and 9000 meters".into());
         }
+        if !["", "metric", "imperial"].contains(&self.units.as_str()) {
+            return Err("the units are metric or imperial".into());
+        }
+        // An app that does not know a theme keeps its own.
+        let named = self
+            .theme
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b == b'-');
+        if !named || self.theme.len() > 24 {
+            return Err("that is not a theme".into());
+        }
         Ok(Self {
             call,
             grid,
             height_m: self.height_m,
+            units: self.units,
+            theme: self.theme,
         })
     }
 }
@@ -92,6 +115,7 @@ mod tests {
             call: call.into(),
             grid: grid.into(),
             height_m,
+            ..StationIdentity::default()
         }
         .checked()
     }
@@ -103,6 +127,21 @@ mod tests {
         assert_eq!(of("", "fn31", None).unwrap().grid, "FN31");
         assert!(of("", " ", None).unwrap().is_empty());
         assert_eq!(format!("{mine:?}"), "StationIdentity(hidden)");
+    }
+
+    #[test]
+    fn units_and_theme_are_names() {
+        let look = |units: &str, theme: &str| {
+            StationIdentity {
+                units: units.into(),
+                theme: theme.into(),
+                ..StationIdentity::default()
+            }
+            .checked()
+        };
+        assert!(!look("", "night").unwrap().is_empty());
+        assert!(!look("imperial", "").unwrap().is_empty());
+        assert!(look("feet", "").is_err() && look("", "Night, red").is_err());
     }
 
     #[test]

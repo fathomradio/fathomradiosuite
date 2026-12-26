@@ -87,14 +87,17 @@ impl ApiVersion {
     /// exchanges of a [`DraftRequest`](crate::DraftRequest). 1.37 adds
     /// [`SuiteEvent::BandMarkers`](crate::SuiteEvent::BandMarkers). 1.38 adds
     /// [`SuiteEvent::StationStop`](crate::SuiteEvent::StationStop). 1.39 adds
-    /// [`MessageKind::Digital`](crate::MessageKind::Digital). 1.42
+    /// [`MessageKind::Digital`](crate::MessageKind::Digital). 1.43
+    /// adds [`SuiteEvent::StationSelected`](crate::SuiteEvent::StationSelected)
+    /// and the theme and units of
+    /// [`StationIdentity`](crate::StationIdentity). 1.42
     /// adds [`StationReport::amplifier`] and [`RadioExtras::tuner`]. 1.41
     /// adds [`RadioExtras::can`]. 1.40 adds
     /// [`StationReport::meters`], [`EventKind::RuleDone`] and
     /// [`EventKind::RuleStopped`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 42,
+        minor: 43,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -149,6 +152,12 @@ impl ApiVersion {
     pub const STATION_STOP: Self = Self {
         major: 1,
         minor: 38,
+    };
+
+    /// The first version that says which station the operator picked.
+    pub const SELECTIONS: Self = Self {
+        major: 1,
+        minor: 43,
     };
 
     /// The first version with contact draft requests.
@@ -1058,7 +1067,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.42");
+        assert_eq!(current.to_string(), "1.43");
     }
 
     #[test]

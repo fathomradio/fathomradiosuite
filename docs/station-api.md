@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.42`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.43`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -56,8 +56,9 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.40 | `meters` in the diagnostics report, and the events `rule_done` and `rule_stopped`; see [Rules](#rules) |
 | 1.41 | `can` in the `extras` of the report; see [What the radio can do](#what-the-radio-can-do) |
 | 1.42 | `amplifier` in the report and `tuner` in its `extras`; see [Amplifier and tuner](#amplifier-and-tuner) |
+| 1.43 | `station_selected`, see [Picked station](#picked-station), and `units` and `theme` in `station_identity` |
 
-When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.40, it needs `meters: None`. With 1.41, a `RadioExtras` needs `can: None` or `..Default::default()`. With 1.42, a `StationReport` needs `amplifier: None` and a `RadioExtras` `tuner: None`. With 1.31, a `ClockReport` needs `broadcast: None`.
+When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.40, it needs `meters: None`. With 1.41, a `RadioExtras` needs `can: None` or `..Default::default()`. With 1.42, a `StationReport` needs `amplifier: None` and a `RadioExtras` `tuner: None`. With 1.43, a `StationIdentity` needs `units` and `theme`; `..Default::default()` keeps both empty. With 1.31, a `ClockReport` needs `broadcast: None`.
 
 ## Event identity
 
@@ -134,6 +135,15 @@ From 1.3 an app publishes items for FathomMap as `{"type": "map_observation", "o
 A position comes only from what the source reported or from a locator. A callsign never places an item. The station answers a notice with an empty `event_id`, `layer`, `label` or `source`, half a coordinate, a coordinate or path point out of range, a path over 1024 points, or a footprint without a position or out of range with a `fault` to the sender and relays nothing. `MapNotice::problem` gives the same answer before sending. A 1.3 or 1.4 reader ignores `path` and `footprint_km` and still shows the point.
 
 A satellite that is above the operator's horizon is reported as a `satellite` item with `predicted` set, `utc_ms` at the present, a `footprint_km`, no `path`, and the satellite's plain name as its `label`. Send it again at least every 30 seconds while the satellite is up, with the same `event_id`. FathomLogger offers such names for a contact and drops one after a minute without a report. An item with a `path` is a whole pass and is never taken as up now.
+
+## Picked station
+
+From 1.43 an app says which station the operator picked with `{"type": "station_selected", "selection": {"call": "K1ABC", "grid": "FN42", "freq_hz": 7020000, "mode": "CW"}}`. Only `call` is required. The station fills in `client` and relays it to every other client at 1.43 or later.
+
+- Send one when the operator picks a station, such as a spot, a decoded call or a pin on the map. A call that was only heard, or that a program chose by itself, is not picked.
+- An app that gets one may show what it knows of that station. It does not tune, log, call, turn an antenna or write over what the operator typed.
+- Never say again what came from another app. Two apps would answer each other without end.
+- Following is a choice of the operator in each app.
 
 ## Pointing requests
 
@@ -563,7 +573,7 @@ An app must say where its grid comes from, let the operator use another one, and
 
 ## Station identity
 
-The operator can write a callsign, a grid square and the height above sea level once, under **Your station** on the [station panel](#station-panel). It is kept in `station.json` beside the saved setups, and every station of this computer reads the same file. From 1.28 an app gets this after the welcome when something is kept, and on each change:
+The operator can write a callsign, a grid square, the height above sea level, the units and a theme once, under **Your station** on the [station panel](#station-panel). It is kept in `station.json` beside the saved setups, and every station of this computer reads the same file. From 1.28 an app gets this after the welcome when something is kept, and on each change:
 
 ```json
 {"type": "station_identity", "identity": {"call": "N0CALL", "grid": "FN31pr", "height_m": 120.0}}
@@ -571,6 +581,7 @@ The operator can write a callsign, a grid square and the height above sea level 
 
 - An empty text, or no `height_m`, was not given. An identity with nothing in it takes back what was said.
 - The callsign has capital letters. The grid has four or six characters.
+- From 1.43 there can also be `units`, `metric` or `imperial`, and `theme`, a name of `@fathom/theme` such as `night`. Both are empty when each app keeps its own. An app that does not know the theme keeps its own.
 - An app offers it, for example at the first start. It does not overwrite what the operator chose in the app, and says where a value comes from. Without the station the app goes on with its own values.
 - A [grid from a GPS receiver](#station-grid) is newer than the one written here. An app that uses the receiver goes back to its own or this one when the fix is lost.
 - The report, the gateway and the log file do not hold it. The page asks for it apart from the report. An app does not send it to anyone without the operator's consent.

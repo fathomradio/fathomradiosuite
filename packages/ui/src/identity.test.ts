@@ -11,6 +11,12 @@ test("only what the app uses and has otherwise is taken", () => {
   assert.deepEqual(identityOffer(kept, { call: " n0call " })?.take, {})
 })
 
+test("units and theme are offered to an app that has them", () => {
+  const look = { call: "N0CALL", grid: "", units: "imperial", theme: "night" }
+  assert.deepEqual(identityOffer(look, { units: "metric", theme: "night" }), { text: "imperial units, the theme Night, red", take: { units: "imperial" } })
+  assert.equal(identityOffer({ ...look, units: "feet", theme: "later" }, { units: "metric", theme: "deep" }), null)
+})
+
 test("nothing is offered when nothing was written", () => {
   assert.equal(identityOffer(null, { call: "" }), null)
   assert.equal(identityOffer({ call: "", grid: "" }, { call: "N0CALL", grid: "FN31", height_m: null }), null)
