@@ -321,6 +321,14 @@ impl Board {
         Ok(())
     }
 
+    /// Whether the radio in the form answers.
+    fn try_out(&self, wanted: &connect::Try) -> Result<connect::Answer, String> {
+        let Some(restart) = self.restart.get() else {
+            return Err("this station cannot try a radio".into());
+        };
+        connect::try_out(restart, wanted, |uses| self.radios.get()?.taken(uses))
+    }
+
     /// Let the page show and change whose station this is.
     pub(crate) fn follow_identity(&self, file: PathBuf) {
         let _ = self.identity.set(file);
@@ -737,6 +745,15 @@ fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Repl
             Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
         };
     }
+    if path == "/try" {
+        return match serde_json::from_str::<connect::Try>(body) {
+            Ok(wanted) => match shared.try_out(&wanted) {
+                Ok(answer) => json(Some(answer), ""),
+                Err(why) => ("409 Conflict", text, why, ""),
+            },
+            Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
+        };
+    }
     if path == "/quit" {
         return match serde_json::from_str::<Quit>(body) {
             Ok(_) => {
@@ -805,8 +822,8 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
         Some(host),
         "POST",
         "/tracking" | "/transmit" | "/point" | "/position" | "/radios" | "/follow" | "/start"
-        | "/connect" | "/quit" | "/second" | "/identity" | "/memories" | "/radio" | "/clock"
-        | "/rules",
+        | "/connect" | "/try" | "/quit" | "/second" | "/identity" | "/memories" | "/radio"
+        | "/clock" | "/rules",
     ) = (host, method, path)
     {
         take(head, path, sent, host, shared)

@@ -14,7 +14,7 @@
 use std::io;
 use std::time::Instant;
 
-use fathom_ipc::{RadioExtras, RadioMeters};
+use fathom_ipc::{RadioAbilities, RadioExtras, RadioMeters};
 use fathom_rig::rigctld::Client;
 
 use crate::rules::Meter;
@@ -103,6 +103,7 @@ impl Extras {
             return false;
         }
         self.read = Some(Instant::now());
+        self.abilities(client);
         self.now.signal_db = ask(&mut self.signal, || {
             let line = one(client, "l STRENGTH")?;
             line.parse().map_err(io::Error::other)
@@ -117,19 +118,61 @@ impl Extras {
         true
     }
 
+    /// Ask the radio once what it can do. What it cannot is then never asked
+    /// for. A list that it refuses says nothing, and each thing is tried.
+    fn abilities(&mut self, client: &mut Client) {
+        if self.now.can.is_some() {
+            return;
+        }
+        let mut list = |command: &str, lines: usize| match client.command(command, lines) {
+            Ok(got) => Some(words(&got[0])),
+            // `Other` is an answer that says no. The rest are breaks of the line.
+            Err(e) if e.kind() == io::ErrorKind::Other => Some(Vec::new()),
+            Err(_) => None,
+        };
+        // A list for setting ends with a line that says how it went.
+        let (Some(tells), Some(sets), Some(switches), Some(modes)) = (
+            list("l ?", 1),
+            list("L ?", 2),
+            list("U ?", 2),
+            list("M ?", 2),
+        ) else {
+            return;
+        };
+        if !tells.is_empty() {
+            let lacks = |name: &str| !tells.iter().any(|t| t == name);
+            if lacks("STRENGTH") {
+                self.signal = Has::No;
+            }
+            for (meter, has) in Meter::ALL.into_iter().zip(&mut self.meters) {
+                if lacks(level(meter)) {
+                    *has = Has::No;
+                }
+            }
+        }
+        self.now.can = Some(RadioAbilities {
+            tells,
+            sets,
+            switches,
+            modes,
+        });
+    }
+
     /// Read these meters. A radio that answers with a value that makes no
     /// sense, such as an SWR of zero, did not measure.
     pub(crate) fn meters(&mut self, client: &mut Client, asked: &[Meter]) -> RadioMeters {
         let mut read = RadioMeters::default();
+        self.abilities(client);
         for (meter, has) in Meter::ALL.into_iter().zip(&mut self.meters) {
             if !asked.contains(&meter) {
                 continue;
             }
-            let (level, lowest, most, times) = match meter {
-                Meter::Swr => ("SWR", 1.0, 999.0, 100.0),
-                Meter::Power => ("RFPOWER_METER_WATTS", 0.0, 100_000.0, 1.0),
-                Meter::Volts => ("VD_METER", 1.0, 1000.0, 1000.0),
-                Meter::Temperature => ("TEMP_METER", -100.0, 500.0, 1.0),
+            let level = level(meter);
+            let (lowest, most, times) = match meter {
+                Meter::Swr => (1.0, 999.0, 100.0),
+                Meter::Power => (0.0, 100_000.0, 1.0),
+                Meter::Volts => (1.0, 1000.0, 1000.0),
+                Meter::Temperature => (-100.0, 500.0, 1.0),
             };
             let value: Option<f64> = ask(has, || {
                 let line = one(client, &format!("l {level}"))?;
@@ -221,6 +264,26 @@ impl Extras {
     pub(crate) fn forget(&mut self) {
         *self = Self::new(std::mem::take(&mut self.sockets));
     }
+}
+
+/// What Hamlib calls a meter.
+fn level(meter: Meter) -> &'static str {
+    match meter {
+        Meter::Swr => "SWR",
+        Meter::Power => "RFPOWER_METER_WATTS",
+        Meter::Volts => "VD_METER",
+        Meter::Temperature => "TEMP_METER",
+    }
+}
+
+/// The words of a list, when it looks like one. It is shown and sent on.
+fn words(line: &str) -> Vec<String> {
+    let fits = |w: &&str| {
+        let plain = |c: char| c.is_ascii_alphanumeric() || "_-".contains(c);
+        w.len() <= 32 && w.starts_with(|c: char| c.is_ascii_alphabetic()) && w.chars().all(plain)
+    };
+    let all = line.split_whitespace().filter(fits);
+    all.take(80).map(String::from).collect()
 }
 
 /// `read`, unless the radio said before that it has no such thing.

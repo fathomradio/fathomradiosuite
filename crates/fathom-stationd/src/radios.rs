@@ -728,6 +728,17 @@ pub enum RadiosChange {
 pub(crate) struct RadiosBoard(Weak<Shared>);
 
 impl RadiosBoard {
+    /// The other station that uses one of these, and what.
+    pub(crate) fn taken(&self, uses: &[String]) -> Option<String> {
+        let radios = self.0.upgrade()?;
+        let others = known(&radios.dir).ok()?;
+        others.iter().filter(|k| k.alive).find_map(|other| {
+            let entry = other.entry.as_ref().ok()?;
+            let both = uses.iter().find(|u| entry.uses.contains(u))?;
+            Some(format!("{} uses {both} now", entry.name))
+        })
+    }
+
     pub(crate) fn change(&self, name: &str, what: RadiosChange) -> Result<(), String> {
         let radios = self.0.upgrade().ok_or("the station is stopping")?;
         if what == RadiosChange::Clear && same(name, &lock(&radios.own).entry.name) {

@@ -691,6 +691,24 @@ $("memory-keep").addEventListener("click", async () => {
 });
 void memories({ do: "list" });
 
+/** The words that say something to an operator. The others are left out. */
+const ABILITIES = {
+  STRENGTH: "signal", SWR: "SWR", RFPOWER_METER_WATTS: "power in watts", VD_METER: "supply", TEMP_METER: "temperature", ALC: "ALC", ID_METER: "current",
+  RFPOWER: "power", AF: "volume", RF: "RF gain", SQL: "squelch", MICGAIN: "microphone gain", KEYSPD: "keyer speed", CWPITCH: "CW pitch", PREAMP: "preamplifier", ATT: "attenuator", AGC: "AGC", COMP: "compressor", NR: "noise reduction", NB: "noise blanker", MONITOR_GAIN: "monitor",
+  TUNER: "tuner", VOX: "VOX", FBKIN: "full break-in", SBKIN: "semi break-in", ANF: "automatic notch", MN: "manual notch", TONE: "tone", TSQL: "tone squelch", LOCK: "dial lock", RIT: "clarifier", XIT: "transmit clarifier", SATMODE: "satellite mode",
+};
+let canShown = "";
+function abilities({ extras }) {
+  const can = extras?.can;
+  const mark = JSON.stringify(can ?? null);
+  if (mark === canShown) return;
+  canShown = mark;
+  const known = (list = []) => list.map((w) => ABILITIES[w]).filter(Boolean).join(", ");
+  const all = can ? [["Tells", known(can.tells)], ["Can be set", known(can.sets)], ["Switches", known(can.switches)], ["Modes", (can.modes ?? []).join(", ")]].filter(([, what]) => what) : [];
+  $("can-box").hidden = !all.length;
+  rows($("can"), all);
+}
+
 /** What the radio's other meters say. */
 function meters({ meters: m = {} }) {
   rows($("meters"), [
@@ -921,6 +939,24 @@ async function choices() {
     const options = (names) => names.map((name) => Object.assign(document.createElement("option"), { value: name }));
     $("models").replaceChildren(...options(models.map(([, name]) => name)));
     $("ports").replaceChildren(...options(c.ports));
+    $("found").replaceChildren(
+      ...c.found.map((f) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = f.name;
+        b.title = f.port;
+        b.addEventListener("click", () => {
+          $("connect-model").value = models.find(([id]) => id === f.model)?.[1] ?? "";
+          $("connect-port").value = f.port;
+          $("connect-baud").value = "";
+          $("connect-name").value ||= f.name.slice(0, 32);
+          $("tried").textContent = "Press Try it to ask the radio.";
+          $("try").focus();
+        });
+        return b;
+      }),
+    );
+    kinds();
     $("connect-problem").textContent = c.problem ?? c.no_models ?? "";
   } catch {
     $("connect-problem").textContent = "The station is not answering.";
@@ -929,7 +965,8 @@ async function choices() {
 
 function kinds() {
   const kind = $("connect-kind").value;
-  $("connect-managed").hidden = $("connect-more").hidden = kind !== "managed";
+  $("connect-found").hidden = kind !== "managed" || !$("found").childElementCount;
+  $("connect-managed").hidden = $("connect-more").hidden = $("connect-try").hidden = kind !== "managed";
   $("connect-rigctld").hidden = kind !== "rigctld";
 }
 $("connect-kind").addEventListener("change", kinds);
@@ -952,6 +989,54 @@ function wantedRadio() {
   const line = [...document.querySelectorAll("[data-line]")].filter((s) => s.value).map((s) => `${s.dataset.line}=${s.value}`);
   return { kind, model: model[0], port: $("connect-port").value, baud: Number($("connect-baud").value) || null, civ: $("connect-civ").value, line: line.join(",") };
 }
+
+let trying = false;
+/** Ask the radio in the form for its dial, at each speed until it answers. */
+async function tryRadio() {
+  if (trying) return void (trying = false);
+  const radio = wantedRadio();
+  const say = (text) => ($("tried").textContent = text);
+  if (typeof radio === "string") return void say(`${radio}.`);
+  trying = true;
+  $("try").textContent = "Stop trying";
+  const speeds = [...$("connect-baud").options].map((o) => Number(o.value) || null);
+  // A radio on the network has no speed.
+  const one = radio.baud || !radio.port || /^[^/]+:\d+$/.test(radio.port);
+  const wants = one ? [radio.baud] : [null, ...speeds.filter(Boolean).reverse()];
+  let why = "";
+  for (const baud of wants) {
+    say(baud ? `Trying ${baud} baud…` : "Trying…");
+    try {
+      const got = await fetch("try", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ radio: { ...radio, baud } }),
+        signal: AbortSignal.timeout(40_000),
+      });
+      if (got.ok) {
+        const { freq_hz, mode } = await got.json();
+        if (trying) $("connect-baud").value = baud ?? "";
+        say(`It answers: ${(freq_hz / 1e6).toFixed(5)} MHz, ${mode}. Is that what the radio shows? Then save it. If not, look at the model.`);
+        why = "";
+        break;
+      }
+      why = got.status === 409 ? await got.text() : "the station did not take that";
+      // Another speed does not help with these.
+      if (/ now$|still runs|cannot/.test(why)) break;
+    } catch {
+      why = "the station is not answering";
+      break;
+    }
+    if (!trying) {
+      why = "stopped";
+      break;
+    }
+  }
+  if (why) say(why === "stopped" ? "Stopped." : `No radio: ${why.slice(0, 200)}. Look at the cable, the model, the port and the CI-V address.`);
+  trying = false;
+  $("try").textContent = "Try it";
+}
+$("try").addEventListener("click", () => void tryRadio());
 
 $("connect").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1136,7 +1221,7 @@ async function refresh() {
     beside(more);
     rulesNow(kept_rules);
     void place();
-    [tracking, pointing, radios, stations, radio, extras, meters, second, transmit, rotator, decoders, forwards, events, setup, interlocks, audio, clock, health, apps].forEach((show) => show(report));
+    [tracking, pointing, radios, stations, radio, extras, abilities, meters, second, transmit, rotator, decoders, forwards, events, setup, interlocks, audio, clock, health, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;
     $("panel").hidden = false;
     if (age_ms > OLD_MS) say("The station has stopped updating. These values are old.", true);

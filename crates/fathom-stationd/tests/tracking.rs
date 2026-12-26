@@ -698,6 +698,8 @@ fn nothing_about_the_uplink_changes_while_the_radio_transmits() {
         commands
             .iter()
             .filter(|c| c.starts_with(['S', 'I', 'X', 'V', 'C', 'U']))
+            // `U ?` asks for a list.
+            .filter(|c| !c.ends_with('?'))
             .count()
     };
     // Keyed by hand, which only the radio can tell.

@@ -107,6 +107,10 @@
           <p class="line" id="antenna-title">Antenna</p>
           <p id="antennas" class="buttons" role="group" aria-labelledby="antenna-title"></p>
         </div>
+        <details id="can-box" hidden>
+          <summary>What this radio can do</summary>
+          <dl id="can"></dl>
+        </details>
         <p id="radio-problem" role="alert"></p>
         <p class="buttons"><button id="connect-open" type="button" aria-expanded="false" aria-controls="connect">Choose the radio…</button></p>
         <form id="connect" hidden>
@@ -118,6 +122,10 @@
                 <option value="none">not connected</option>
               </select>
             </label>
+          </div>
+          <div id="connect-found" hidden>
+            <p class="line" id="found-title">Found on USB</p>
+            <p id="found" class="buttons" role="group" aria-labelledby="found-title"></p>
           </div>
           <div id="connect-managed" class="fields">
             <label>Model <input id="connect-model" list="models" autocomplete="off" placeholder="Type a maker or a model" /></label>
@@ -140,6 +148,11 @@
               <label>DTR line <select data-line="dtr"><option value="">Usual</option><option value="ON">On</option><option value="OFF">Off</option></select></label>
             </div>
           </details>
+          <div id="connect-try">
+            <p class="buttons"><button id="try" type="button">Try it</button></p>
+            <p>This asks the radio for its frequency and changes nothing. Opening a serial port can key a radio that is keyed by its RTS or DTR line, so use a dummy load the first time, or set those lines to Off above.</p>
+            <p id="tried" role="status"></p>
+          </div>
           <div id="connect-rigctld" class="fields" hidden>
             <label>Address on this computer <input id="connect-at" autocomplete="off" spellcheck="false" value="127.0.0.1:4532" /></label>
             <label>Password, if it asks for one <input id="connect-password" type="password" autocomplete="off" maxlength="128" /></label>

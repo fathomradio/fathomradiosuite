@@ -87,12 +87,13 @@ impl ApiVersion {
     /// exchanges of a [`DraftRequest`](crate::DraftRequest). 1.37 adds
     /// [`SuiteEvent::BandMarkers`](crate::SuiteEvent::BandMarkers). 1.38 adds
     /// [`SuiteEvent::StationStop`](crate::SuiteEvent::StationStop). 1.39 adds
-    /// [`MessageKind::Digital`](crate::MessageKind::Digital). 1.40 adds
+    /// [`MessageKind::Digital`](crate::MessageKind::Digital). 1.41 adds
+    /// [`RadioExtras::can`]. 1.40 adds
     /// [`StationReport::meters`], [`EventKind::RuleDone`] and
     /// [`EventKind::RuleStopped`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 40,
+        minor: 41,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -477,6 +478,27 @@ pub struct RadioExtras {
     /// The antennas that can be chosen.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub antennas: Vec<String>,
+    /// What the radio can do, from station API 1.41. None until it was asked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub can: Option<RadioAbilities>,
+}
+
+/// What the control program of a radio says that it can do (station API
+/// 1.41). The words are Hamlib's, such as `SWR`, `RFPOWER` and `TUNER`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RadioAbilities {
+    /// Levels and meters that it tells.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tells: Vec<String>,
+    /// Levels that can be set.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sets: Vec<String>,
+    /// Functions that can be switched on and off.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub switches: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<String>,
 }
 
 /// The other dial of the radio (station API 1.26), such as VFO B or the sub
@@ -987,6 +1009,7 @@ mod tests {
                 rit_hz: Some(50),
                 antenna: Some("Hill beam".into()),
                 antennas: vec!["Hill beam".into(), "Vertical".into()],
+                can: None,
             }),
             second: Some(SecondDial {
                 vfo: "VFOB".into(),
@@ -1004,7 +1027,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.40");
+        assert_eq!(current.to_string(), "1.41");
     }
 
     #[test]

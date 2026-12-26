@@ -314,3 +314,19 @@ fn the_dial_is_turned_from_the_panel_but_not_under_a_transmission() {
     });
     assert!(at(14_200_000));
 }
+
+#[test]
+fn the_radio_says_what_it_can_do_and_is_not_asked_for_the_rest() {
+    let bench = bench("can", false);
+    until("it is told", || {
+        let page = bench.page();
+        let can = &page["report"]["extras"]["can"];
+        can["tells"] == serde_json::json!(["STRENGTH"])
+            && can["modes"][0] == "CW"
+            && can["sets"].is_null()
+    });
+    std::thread::sleep(Duration::from_millis(1200));
+    let state = bench.rig.state();
+    let times = |c: &str| state.commands.iter().filter(|x| *x == c).count();
+    assert_eq!((times("l ?"), times("l VD_METER")), (1, 0));
+}

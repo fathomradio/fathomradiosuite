@@ -205,7 +205,8 @@ impl Client {
             }
             let line = line.trim().to_string();
             if let Some(code) = line.strip_prefix("RPRT ") {
-                if code.trim() == "0" && lines == 1 && out.is_empty() {
+                // It ends a set, and the list of what can be set.
+                if code.trim() == "0" && out.len() + 1 == lines {
                     out.push(line);
                     return Ok(Some(out));
                 }
@@ -1014,6 +1015,17 @@ pub mod fake {
                         state.tx_frequency = value.parse().unwrap_or(0);
                         "RPRT 0\n".to_string()
                     }
+                    (Some("l"), Some("?")) => {
+                        let meters = state.meters.iter().map(|m| m.0);
+                        let signal = state.strength.map(|_| "STRENGTH");
+                        let power = state.power.map(|_| "RFPOWER");
+                        let all: Vec<_> = signal.into_iter().chain(power).chain(meters).collect();
+                        format!("{} \n", all.join(" "))
+                    }
+                    (Some("L"), Some("?")) if state.power.is_some() => {
+                        "RFPOWER \nRPRT 0\n".to_string()
+                    }
+                    (Some("M"), Some("?")) => "CW USB LSB FM \nRPRT 0\n".to_string(),
                     (Some("l"), Some("STRENGTH")) if state.strength.is_some() => {
                         format!("{}\n", state.strength.unwrap_or(0))
                     }
