@@ -1,4 +1,5 @@
-//! Tell the station how each transfer goes, for the logger's activity list.
+//! Tell the station what happened, for the logger's activity list: here how each
+//! transfer goes. [`Notices`] also carries what others have to say.
 //!
 //! It says that something happened: the file's name, its size and the other
 //! station. Never what the file contains, and never a position.
@@ -67,13 +68,47 @@ fn notice(entry: &Entry) -> ActivityNotice {
     }
 }
 
-/// Tells one station, on a thread of its own. Drop tries once more with
-/// whatever is left.
-pub struct Teller {
-    /// What was last said of each transfer. None before the first look.
-    told: Option<HashMap<u32, &'static str>>,
-    notices: Option<Sender<ActivityNotice>>,
+/// Hands notices to the station on a thread of its own, and waits for one that
+/// is not there.
+pub struct Notices {
+    waiting: Option<Sender<ActivityNotice>>,
     thread: Option<JoinHandle<()>>,
+}
+
+impl Notices {
+    /// `station` is a loopback address or the chosen radio. It does not have
+    /// to run yet. `client` is what the station calls this connection.
+    #[must_use]
+    pub fn start(station: impl Into<StationAt>, client: &'static str) -> Self {
+        let station = station.into();
+        let (to, waiting) = channel();
+        Self {
+            waiting: Some(to),
+            thread: Some(thread::spawn(move || run(&station, client, &waiting))),
+        }
+    }
+
+    pub fn send(&self, notice: ActivityNotice) {
+        if let Some(waiting) = &self.waiting {
+            let _ = waiting.send(notice);
+        }
+    }
+}
+
+impl Drop for Notices {
+    fn drop(&mut self) {
+        self.waiting = None;
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Tells the station of each transfer that began or ended.
+pub struct Teller {
+    /// What each transfer was when it was last looked at.
+    told: Option<HashMap<u32, &'static str>>,
+    notices: Notices,
 }
 
 impl Teller {
@@ -81,12 +116,9 @@ impl Teller {
     /// to run yet.
     #[must_use]
     pub fn start(station: impl Into<StationAt>) -> Self {
-        let station = station.into();
-        let (notices, waiting) = channel();
         Self {
             told: None,
-            notices: Some(notices),
-            thread: Some(thread::spawn(move || run(&station, &waiting))),
+            notices: Notices::start(station, "fathomdigital-files"),
         }
     }
 
@@ -97,9 +129,7 @@ impl Teller {
         if let Some(told) = told {
             for entry in entries {
                 if told.get(&entry.number) != now.get(&entry.number) {
-                    if let Some(notices) = &self.notices {
-                        let _ = notices.send(notice(entry));
-                    }
+                    self.notices.send(notice(entry));
                 }
             }
         }
@@ -107,16 +137,7 @@ impl Teller {
     }
 }
 
-impl Drop for Teller {
-    fn drop(&mut self) {
-        self.notices = None;
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-    }
-}
-
-fn run(station: &StationAt, waiting: &Receiver<ActivityNotice>) {
+fn run(station: &StationAt, client: &str, waiting: &Receiver<ActivityNotice>) {
     let mut queue = VecDeque::new();
     loop {
         let next = if queue.is_empty() {
@@ -130,7 +151,7 @@ fn run(station: &StationAt, waiting: &Receiver<ActivityNotice>) {
         while queue.len() > MOST {
             queue.pop_front();
         }
-        if !queue.is_empty() && pass_on(station, &queue) {
+        if !queue.is_empty() && pass_on(station, client, &queue) {
             queue.clear();
         }
         if over {
@@ -140,7 +161,7 @@ fn run(station: &StationAt, waiting: &Receiver<ActivityNotice>) {
 }
 
 /// False when they have to be sent again. A repeated one changes nothing.
-fn pass_on(station: &StationAt, queue: &VecDeque<ActivityNotice>) -> bool {
+fn pass_on(station: &StationAt, client: &str, queue: &VecDeque<ActivityNotice>) -> bool {
     // The chosen radio is off: try again later.
     let Ok(addr) = station.now() else {
         return false;
@@ -149,7 +170,7 @@ fn pass_on(station: &StationAt, queue: &VecDeque<ActivityNotice>) -> bool {
         addr,
         peer: SuitePeer::FathomDigital,
         version: env!("CARGO_PKG_VERSION").into(),
-        client: fathomdigital_core::instance().title("fathomdigital-files"),
+        client: fathomdigital_core::instance().title(client),
         timeout: ANSWER,
     };
     let Ok(StationLink::Live(mut session)) = open(&options) else {

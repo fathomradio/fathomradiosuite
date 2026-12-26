@@ -527,6 +527,7 @@ cargo run -p fathomdigital-cli -- mail ack 1 --kiss 127.0.0.1:8302
 - An outgoing message is queued, sent, acknowledged, expired after ten minutes with no answer, or failed. If a command is killed while handing a message over, the list says it may have gone out.
 - A message that is heard again stays one message in the inbox.
 - There is no digipeater path unless you add `--path`, and nothing is forwarded to the internet.
+- While `fathom-stationd` runs, the logger's **Activity** says that a message came, was handed over, was acknowledged, got no answer or could not be sent. It names the other station, never what the message says. The desktop window tells it always, `mail listen` and `mail send` while they run.
 - Messages are kept in `fathomdigital/mail.json` in your user data folder. Choose another file with `--file`.
 
 Release builds use thin LTO and one codegen unit. Tests compile at `opt-level = 2`, matching FathomCW.

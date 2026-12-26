@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use fathomdigital_core::store::Store;
 use fathomdigital_modes::packet::mailbox::{Mailbox, State};
 use fathomdigital_rig::{default_kiss, TncEndpoint, TncKind};
-use fathomdigital_server::mail::{self, connect, Listener, CLOSED};
+use fathomdigital_server::mail::{self, connect, Listener, Teller, CLOSED};
 
 use crate::keyboard::io_err;
 
@@ -84,12 +84,19 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             let stream = connect(tnc.addr)?;
             writeln!(out, "listening at {} for {call}; receive only", tnc.addr).map_err(io_err)?;
             let limit = options.seconds.map(Duration::from_secs);
-            watch(stream, &store, call, limit, None, out)
+            watch(stream, &store, call, limit, None, &mut teller(&store)?, out)
         }
         ["send", n] => send(&store, number(n)?, &options, out),
         ["ack", n] => acknowledge(&store, number(n)?, &options, out),
         _ => Err(USAGE.into()),
     }
+}
+
+/// Tells the station of this computer, when it runs, what changes from now on.
+fn teller(store: &Store<Mailbox>) -> Result<Teller, String> {
+    let mut teller = Teller::start(fathomdigital_rig::default_addr());
+    teller.tell(&store.read()?);
+    Ok(teller)
 }
 
 fn send(
@@ -103,10 +110,21 @@ fn send(
     };
     // Without a TNC the message stays queued.
     let mut stream = connect(tnc.addr)?;
-    mail::send(store, &mut stream, number, call, &options.path)?;
+    let mut teller = teller(store)?;
+    let sent = mail::send(store, &mut stream, number, call, &options.path);
+    teller.tell(&store.read()?);
+    sent?;
     writeln!(out, "message {number} handed to the TNC at {}", tnc.addr).map_err(io_err)?;
     let wait = Duration::from_secs(options.wait.unwrap_or(30));
-    watch(stream, store, call, Some(wait), Some(number), out)?;
+    watch(
+        stream,
+        store,
+        call,
+        Some(wait),
+        Some(number),
+        &mut teller,
+        out,
+    )?;
     let mailbox = store.read()?;
     let state = mailbox.outbox.iter().rev().find(|m| m.number == number);
     match state.map(|message| &message.state) {
@@ -138,6 +156,7 @@ fn watch(
     call: &str,
     limit: Option<Duration>,
     awaited: Option<u32>,
+    teller: &mut Teller,
     out: &mut dyn Write,
 ) -> Result<(), String> {
     let started = Instant::now();
@@ -149,6 +168,7 @@ fn watch(
             Err(why) if why == CLOSED => return writeln!(out, "{why}").map_err(io_err),
             Err(why) => return Err(why),
         };
+        teller.tell(&mailbox);
         for change in changes {
             writeln!(out, "{change}").map_err(io_err)?;
         }

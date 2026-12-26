@@ -15,6 +15,7 @@ fathom-stream = { workspace = true }
 fathomdigital-audio = { workspace = true }
 fathomdigital-core = { workspace = true }
 fathomdigital-dsp = { workspace = true }
+fathomdigital-files = { workspace = true }
 fathomdigital-modes = { workspace = true }
 fathomdigital-rig = { workspace = true }
 fs4 = "1.1"

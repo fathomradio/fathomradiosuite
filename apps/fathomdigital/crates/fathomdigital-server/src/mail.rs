@@ -4,14 +4,17 @@
 //! hand one frame to the TNC, which keys its own radio. Each is one operator
 //! action. Nothing is sent again or acknowledged by itself.
 
+use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use fathom_ipc::{ActivityNotice, StationAt};
 use fathomdigital_core::store::Store;
-use fathomdigital_modes::packet::mailbox::{Change, Mailbox};
+use fathomdigital_files::Notices;
+use fathomdigital_modes::packet::mailbox::{Change, Incoming, Mailbox, Outgoing, State};
 use fathomdigital_modes::packet::stations::Stations;
 use fathomdigital_modes::packet::{kiss, Frame, Receiver as Frames};
 use fathomdigital_rig::{TncEndpoint, TncKind};
@@ -171,6 +174,103 @@ impl Listener {
     }
 }
 
+fn activity(
+    id: String,
+    state: &str,
+    said: String,
+    with: &str,
+    at_ms: i64,
+) -> (String, ActivityNotice) {
+    // The logger knows a station by its call, without the SSID.
+    let call = with.split('-').next().unwrap_or_default();
+    let call = if call.len() <= 20 && call.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        call.to_string()
+    } else {
+        String::new()
+    };
+    let notice = ActivityNotice {
+        event_id: id.clone(),
+        kind: "message".into(),
+        state: state.into(),
+        text: said
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .take(ActivityNotice::MAX_TEXT)
+            .collect(),
+        call,
+        utc_ms: at_ms,
+        freq_hz: None,
+        source: "fathomdigital".into(),
+    };
+    (id, notice)
+}
+
+/// What is said of a message that was sent. Nothing while it only waits here.
+fn outgoing(message: &Outgoing) -> Option<(String, ActivityNotice)> {
+    let (state, words, at_ms) = match &message.state {
+        State::Queued | State::Sending { .. } => return None,
+        State::Sent { at_ms } => ("sent", "sent, no answer yet", *at_ms),
+        State::Acknowledged { at_ms } => ("acknowledged", "acknowledged", *at_ms),
+        State::Expired { at_ms } => ("expired", "no answer came", *at_ms),
+        State::Failed { at_ms, why } => ("failed", why.as_str(), *at_ms),
+    };
+    let (number, to) = (message.number, &message.to);
+    // A message sent by an older version has no time of its first sending.
+    let id = format!(
+        "mail-sent-{}-{number}",
+        message.first_sent_ms.unwrap_or_default()
+    );
+    let said = format!("APRS message {number} to {to}: {words}");
+    Some(activity(id, state, said, to, at_ms))
+}
+
+fn incoming(message: &Incoming) -> (String, ActivityNotice) {
+    let from = &message.from;
+    activity(
+        format!(
+            "mail-received-{}-{}",
+            message.first_heard_ms, message.number
+        ),
+        "received",
+        format!("APRS message from {from}"),
+        from,
+        message.first_heard_ms,
+    )
+}
+
+/// Tells the station that a message came or what became of one that was sent,
+/// for the logger's activity list. Never what a message says.
+pub struct Teller {
+    /// The state of each message when it was last looked at.
+    told: Option<HashMap<String, String>>,
+    notices: Notices,
+}
+
+impl Teller {
+    /// `station` does not have to run yet.
+    #[must_use]
+    pub fn start(station: impl Into<StationAt>) -> Self {
+        Self {
+            told: None,
+            notices: Notices::start(station, "fathomdigital-mail"),
+        }
+    }
+
+    /// Look at the mailbox. The first look says nothing: those are old.
+    pub fn tell(&mut self, mailbox: &Mailbox) {
+        let sent = mailbox.outbox.iter().filter_map(outgoing);
+        let mut now = HashMap::new();
+        for (id, notice) in sent.chain(mailbox.inbox.iter().map(incoming)) {
+            let old = self.told.as_ref().map(|told| told.get(&id));
+            if old.is_some_and(|old| old != Some(&notice.state)) {
+                self.notices.send(notice.clone());
+            }
+            now.insert(id, notice.state);
+        }
+        self.told = Some(now);
+    }
+}
+
 /// What the window can ask. Only `send` and `acknowledge` lead to a
 /// transmission, each once.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -221,16 +321,19 @@ pub struct Worker {
 
 impl Worker {
     /// Use the mailbox in `store` and pass each change to `show`, and what
-    /// the TNC hears of stations to `heard`.
+    /// the TNC hears of stations to `heard`. The station at `station` hears
+    /// what became of each message, when it runs.
     #[must_use]
     pub fn start(
         store: Store<Mailbox>,
+        station: Option<StationAt>,
         show: impl FnMut(View) + Send + 'static,
         heard: impl FnMut(StationNews) + Send + 'static,
     ) -> Self {
         let (to, jobs) = channel();
         let desk = Desk {
             store,
+            teller: station.map(Teller::start),
             show,
             heard,
             shown: None,
@@ -269,6 +372,7 @@ impl Drop for Worker {
 
 struct Desk<S, H> {
     store: Store<Mailbox>,
+    teller: Option<Teller>,
     show: S,
     heard: H,
     shown: Option<View>,
@@ -332,6 +436,10 @@ impl<S: FnMut(View), H: FnMut(StationNews)> Desk<S, H> {
             Ok(mailbox) => (mailbox, None),
             Err(why) => (Mailbox::default(), Some(why)),
         };
+        // A file that cannot be read says nothing of what happened.
+        if let (Some(teller), None) = (&mut self.teller, &unreadable) {
+            teller.tell(&mailbox);
+        }
         let connected = self.stream.as_ref().and(self.wanted.as_ref());
         let view = View {
             call: connected.map(|(_, call)| call.clone()),
@@ -441,6 +549,7 @@ mod tests {
         let (tell_station, stations) = channel();
         let worker = Worker::start(
             store(),
+            None,
             move |view| {
                 let _ = tell.send(view);
             },
@@ -518,5 +627,83 @@ mod tests {
         drop(radio);
         let view = until(&views, |v| v.call.is_none());
         assert!(view.problem.is_some());
+    }
+
+    #[test]
+    fn a_logger_hears_what_became_of_a_message_and_not_what_it_says() {
+        let station = fathom_stationd::start(fathom_stationd::Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            ..fathom_stationd::Config::default()
+        })
+        .unwrap();
+        let options = fathom_ipc::ConnectOptions {
+            addr: station.addr(),
+            peer: fathom_ipc::SuitePeer::FathomLogger,
+            timeout: Duration::from_secs(5),
+            ..fathom_ipc::ConnectOptions::default()
+        };
+        let fathom_ipc::StationLink::Live(mut logger) = fathom_ipc::open(&options).unwrap() else {
+            panic!("the station did not answer");
+        };
+        let mut teller = Teller::start(station.addr());
+        let mut mailbox = Mailbox::default();
+        let old = mailbox.queue("K1ABD", "SECRET").unwrap();
+        mailbox.start(old, "N0CALL", &[], 500).unwrap();
+        mailbox.handed_over(old, Ok(()), 600).unwrap();
+        teller.tell(&mailbox);
+
+        let number = mailbox.queue("K1ABC-7", "SECRET").unwrap();
+        teller.tell(&mailbox);
+        mailbox.start(number, "N0CALL", &[], 1_000).unwrap();
+        teller.tell(&mailbox);
+        mailbox.handed_over(number, Ok(()), 1_001).unwrap();
+        teller.tell(&mailbox);
+        teller.tell(&mailbox);
+        // Sent again, and then answered.
+        mailbox.start(number, "N0CALL", &[], 2_000).unwrap();
+        mailbox
+            .handed_over(number, Err("the TNC did not take it".into()), 2_001)
+            .unwrap();
+        teller.tell(&mailbox);
+        let frame = Frame::ui("K1ABC-7", "APZ001", &[], b":N0CALL   :SECRET{4").unwrap();
+        let report = Frames::default()
+            .push(&kiss::encode(0, kiss::DATA, &frame.encode()), 3_000)
+            .remove(0)
+            .unwrap();
+        mailbox.receive(&report, "N0CALL").unwrap();
+        teller.tell(&mailbox);
+        drop(teller);
+
+        let mut said = Vec::new();
+        while said.len() < 3 {
+            if let Some(fathom_ipc::SuiteEvent::Activity { activity }) =
+                logger.recv_timeout(Duration::from_secs(5)).unwrap()
+            {
+                assert_eq!((&*activity.kind, &*activity.call), ("message", "K1ABC"));
+                assert!(!activity.text.contains("SECRET"));
+                said.push((activity.event_id, activity.state, activity.text));
+            }
+        }
+        let row = |id: &str, state: &str, text: &str| (id.into(), state.into(), text.into());
+        assert_eq!(
+            said,
+            [
+                row(
+                    "mail-sent-1000-2",
+                    "sent",
+                    "APRS message 2 to K1ABC-7: sent, no answer yet"
+                ),
+                row(
+                    "mail-sent-1000-2",
+                    "failed",
+                    "APRS message 2 to K1ABC-7: the TNC did not take it"
+                ),
+                row(
+                    "mail-received-3000-1",
+                    "received",
+                    "APRS message from K1ABC-7"
+                ),
+            ]
+        );
     }
 }

@@ -895,6 +895,7 @@ fn main() {
                 let window = app.handle().clone();
                 mail::Worker::start(
                     store,
+                    Some(StationAt::from(Arc::clone(&radio))),
                     move |view| {
                         trail::problem(Part::Mail, view.problem.as_deref());
                         let _ = handle.emit("mail", view);

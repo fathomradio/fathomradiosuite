@@ -1247,6 +1247,7 @@ dependencies = [
  "fathomdigital-audio",
  "fathomdigital-core",
  "fathomdigital-dsp",
+ "fathomdigital-files",
  "fathomdigital-modes",
  "fathomdigital-rig",
  "fs4",

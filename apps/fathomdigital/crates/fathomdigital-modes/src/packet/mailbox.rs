@@ -72,6 +72,9 @@ pub struct Outgoing {
     pub text: String,
     /// Times it was handed over.
     pub transmissions: u32,
+    /// When it was handed over first. Numbers are used again, and this is not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_sent_ms: Option<i64>,
     #[serde(flatten)]
     pub state: State,
 }
@@ -141,6 +144,7 @@ impl Mailbox {
             from: None,
             text: text.into(),
             transmissions: 0,
+            first_sent_ms: None,
             state: State::Queued,
         });
         Ok(self.last_out)
@@ -168,6 +172,7 @@ impl Mailbox {
         let frame = frame(&from, path, &info)?;
         message.from = Some(from);
         message.transmissions += 1;
+        message.first_sent_ms.get_or_insert(now_ms);
         message.state = State::Sending { at_ms: now_ms };
         Ok(frame)
     }
