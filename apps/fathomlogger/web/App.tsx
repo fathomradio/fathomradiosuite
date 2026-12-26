@@ -1842,6 +1842,15 @@ export function App({ backend }: { backend: Backend }) {
     setStatus(`You type for ${radioName(to)}${armed ? ". Voice keying was switched off" : ""}`)
     setTimeout(focusCall, 0)
   }
+  // The ears of a headset with two radios follow the line and the message.
+  const sender = ownBus.message?.phase === "sending" && lastMessage.current?.id === ownBus.message.requestId ? (lastMessage.current.radio ? 1 : 0)
+    : ownBus.voice?.sending || ownBus.voice?.vox === "open" ? 0
+    : second !== null && ownBus.radios?.some((r) => r.name === second && r.transmits) ? 1 : null
+  const typed = radio ? 1 : 0
+  const twoEars = !!voice?.on && voice.second !== ""
+  useEffect(() => {
+    if (twoEars) backend.voiceAttend(typed, sender).catch((e) => setStatus(String(e)))
+  }, [backend, twoEars, typed, sender])
   const changeRadioRef = useRef(changeRadio)
   changeRadioRef.current = changeRadio
   /** Give another radio an entry line, or take it away again. */

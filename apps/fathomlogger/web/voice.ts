@@ -12,6 +12,10 @@ export type VoiceEdit = {
   on: boolean
   /** The sound card the radio's receiver is on. */
   radio: string
+  /** The card of the second radio's receiver, or empty. It is only played, never remembered. */
+  second: string
+  /** With two radios: each on its own ear, or the one of the line that is typed on in both. */
+  ears: "own" | "typed"
   /** The operator's own speaker. */
   speaker: string
   /** Play the radio on the speaker as it comes. */
@@ -64,7 +68,7 @@ export type VoiceMessage = { name: string; seconds: number }
 export type Play = { kind: "last"; seconds: number } | { kind: "clip"; id: string } | { kind: "take"; operator: string } | { kind: "message"; operator: string; name: string }
 
 /** The part of the view the page may set. */
-export const editOf = ({ on, radio, speaker, monitor, minutes, withContacts, keepDays }: VoiceView): VoiceEdit => ({ on, radio, speaker, monitor, minutes, withContacts, keepDays })
+export const editOf = ({ on, radio, second, ears, speaker, monitor, minutes, withContacts, keepDays }: VoiceView): VoiceEdit => ({ on, radio, second, ears, speaker, monitor, minutes, withContacts, keepDays })
 
 /** How an operator's profile and messages are named: `K1ABC-P` for `K1ABC/P`. */
 export const operatorKey = (call: string) => call.trim().toUpperCase().replaceAll("/", "-")

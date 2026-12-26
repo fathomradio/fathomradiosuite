@@ -207,8 +207,8 @@ export function VoicePanel({ backend, view, field, operator, names, talkKey, onT
         </label>
         <p className="text-xs text-muted">The last minutes stay in memory so you can hear them again. Nothing is saved until you keep it or record a contest, and listening never keys the radio.</p>
         <div className="flex flex-wrap items-end gap-3">
-          {card("The radio's sound card", view.radio, cards.inputs, (radio) => set({ radio }))}
-          {card("Your speaker", view.speaker, cards.outputs.filter((n) => n !== view.radio), (speaker) => set({ speaker }))}
+          {card("The radio's sound card", view.radio, cards.inputs.filter((n) => n !== view.second), (radio) => set({ radio }))}
+          {card("Your speaker", view.speaker, cards.outputs.filter((n) => n !== view.radio && n !== view.second), (speaker) => set({ speaker }))}
           <Button size="sm" variant="ghost" onClick={find}>Look again</Button>
         </div>
         <p className="text-xs text-muted">Your speaker must not be a card that feeds the radio: a radio with VOX would send what you play. The radio's own card is left out.</p>
@@ -221,6 +221,19 @@ export function VoicePanel({ backend, view, field, operator, names, talkKey, onT
             </select>
           </label>
         </div>
+        <details open={view.second !== ""}>
+          <summary className="cursor-pointer text-xs">A second radio on the other ear</summary>
+          <div className="mt-2 flex flex-wrap items-end gap-3">
+            {card("The second radio's sound card", view.second, cards.inputs.filter((n) => n !== view.radio), (second) => set({ second }))}
+            <label className="flex flex-col gap-1 text-xs text-muted">Heard
+              <select className={`${field} font-sans`} value={view.ears} onChange={(e) => set({ ears: e.target.value as VoiceEdit["ears"] })}>
+                <option value="own">First radio left, second right</option>
+                <option value="typed">The radio I type for, on both ears</option>
+              </select>
+            </label>
+          </div>
+          <p className="mt-1 text-xs text-muted">{!view.monitor && "Switch on “Play the radio on my speaker” to hear them. "}While one radio sends a message, both ears hear the other. The second radio is only played: the last minutes, recordings and the contest recording are of the first.</p>
+        </details>
       </section>
       <section aria-label="Contest recording" className="flex flex-col gap-2">
         <h3 className="font-medium">Contest recording</h3>

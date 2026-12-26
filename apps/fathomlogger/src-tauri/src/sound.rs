@@ -1,6 +1,7 @@
 //! Sound as the voice panel keeps it: one channel at 16 kHz, how loud it is,
 //! a microphone's own settings, and WAV files. Nothing here opens a device.
 
+use std::collections::VecDeque;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 
@@ -88,6 +89,80 @@ impl Convert {
             }
             None => self.rate.process(input, out),
         }
+    }
+}
+
+/// Which radio is heard in which ear, when there are two.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Ears {
+    /// The first radio on the left, the second on the right.
+    #[default]
+    Own,
+    /// The radio of the line that is typed on, in both.
+    Typed,
+}
+
+impl Ears {
+    /// The radio for the left and the right ear. While one of them `sends`,
+    /// both hear the other.
+    pub fn radios(self, typed: usize, sends: Option<usize>) -> [usize; 2] {
+        match (sends, self) {
+            (Some(sender), _) => [1 - sender.min(1); 2],
+            (None, Self::Own) => [0, 1],
+            (None, Self::Typed) => [typed.min(1); 2],
+        }
+    }
+}
+
+/// One or two radios at [`RATE`] into two ears. Two sound cards never run
+/// alike, so each has a queue, and one that is late is not waited for.
+#[derive(Default)]
+pub struct Mixer {
+    waiting: [VecDeque<f32>; 2],
+    /// How much of each radio is in each ear now.
+    gain: [[f32; 2]; 2],
+}
+
+impl Mixer {
+    /// A card may be this far behind the other one before it counts as silent.
+    const LATE: usize = RATE as usize / 10;
+    /// Changing over takes this many samples, so that it does not click.
+    const FADE: f32 = 80.0;
+
+    pub fn add(&mut self, radio: usize, sound: &[f32]) {
+        self.waiting[radio].extend(sound);
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// What can be heard now, left and right. `radios` as from [`Ears::radios`].
+    /// `two` says that the second radio is there to be waited for.
+    pub fn take(&mut self, radios: [usize; 2], two: bool) -> [Vec<f32>; 2] {
+        let [a, b] = [self.waiting[0].len(), self.waiting[1].len()];
+        let most = a.max(b);
+        let ready = if !two || most - a.min(b) > Self::LATE {
+            most
+        } else {
+            a.min(b)
+        };
+        let mut out = [Vec::with_capacity(ready), Vec::with_capacity(ready)];
+        for _ in 0..ready {
+            let sound = [0, 1].map(|r| self.waiting[r].pop_front().unwrap_or(0.0));
+            for ear in 0..2 {
+                let mut heard = 0.0;
+                for radio in 0..2 {
+                    let gain = &mut self.gain[radio][ear];
+                    let to = f32::from(u8::from(radios[ear] == radio));
+                    *gain += (to - *gain).clamp(-1.0 / Self::FADE, 1.0 / Self::FADE);
+                    heard += *gain * sound[radio];
+                }
+                out[ear].push(heard);
+            }
+        }
+        out
     }
 }
 
@@ -394,6 +469,36 @@ mod tests {
             .collect();
         assert!(level(&hard).clipped > 100);
         assert_eq!(level(&[]).peak_db, SILENT_DB);
+    }
+
+    #[test]
+    fn two_radios_go_to_the_ears_they_belong_to() {
+        assert_eq!(Ears::Own.radios(1, None), [0, 1]);
+        assert_eq!(Ears::Typed.radios(1, None), [1, 1]);
+        for ears in [Ears::Own, Ears::Typed] {
+            assert_eq!(ears.radios(0, Some(0)), [1, 1], "the one that receives");
+            assert_eq!(ears.radios(0, Some(1)), [0, 0]);
+        }
+        let mut mixer = Mixer::default();
+        mixer.add(0, &[0.5; 1_000]);
+        mixer.add(1, &[0.25; 900]);
+        let [left, right] = mixer.take([0, 1], true);
+        assert_eq!((left.len(), right.len()), (900, 900));
+        assert!(left[0] < 0.01 && (left[899] - 0.5).abs() < 1e-3);
+        assert!((right[899] - 0.25).abs() < 1e-3);
+        // Changing over is a short slope and no jump.
+        mixer.add(0, &[0.5; 900]);
+        mixer.add(1, &[0.25; 1_000]);
+        let [left, _] = mixer.take([1, 1], true);
+        assert!(left.windows(2).all(|w| (w[0] - w[1]).abs() < 0.02));
+        assert!((left[900] - 0.25).abs() < 1e-3);
+        // A card that stopped does not stop the other.
+        mixer.add(0, &[0.5; 1_000]);
+        assert!(mixer.take([0, 1], true)[0].is_empty());
+        mixer.add(0, &[0.5; 1_000]);
+        assert_eq!(mixer.take([0, 1], true)[0].len(), 2_000);
+        mixer.add(0, &[0.5; 10]);
+        assert_eq!(mixer.take([0, 0], false)[0].len(), 10);
     }
 
     #[test]

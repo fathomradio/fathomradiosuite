@@ -1246,6 +1246,8 @@ export interface Backend {
   forgetVoiceReader(): Promise<VoiceView>
   /** On the operator's speaker, never on the radio's sound card. */
   voicePlay(play: Play): Promise<void>
+  /** Which radio is typed for and which one sends, 0 or 1. The ears follow. */
+  voiceAttend(typed: number, sends: number | null): Promise<void>
   /** Stop playing and recording. */
   voiceStop(): Promise<void>
   /** Open the operator's microphone for a check or a message. */
@@ -1578,6 +1580,7 @@ async function tauriBackend(): Promise<Backend> {
     chooseVoiceReader: (model) => invoke("choose_voice_reader", { model }),
     forgetVoiceReader: () => invoke("forget_voice_reader"),
     voicePlay: (play) => invoke("voice_play", { play }),
+    voiceAttend: (typed, sends) => invoke("voice_attend", { typed, sends }),
     voiceStop: () => invoke("voice_stop"),
     voiceRecord: (operator) => invoke("voice_record", { operator }),
     voiceMessages: (operator) => invoke("voice_messages", { operator }),

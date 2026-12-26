@@ -676,6 +676,10 @@ you switch it on, and it only receives.
 - Playback goes to your speaker only. The radio's card, and any card the station plays
   to its radio on, is refused, since a radio with VOX would send what you hear. Do not
   choose another card that feeds the radio.
+- With two radios on two sound cards, **A second radio on the other ear** puts the first on
+  the left ear and the second on the right, or the radio you type for on both. While one
+  sends a message, both ears hear the other. The second radio is only played: the last
+  minutes and all recordings are of the first.
 - **Keep the last minute** saves a recording. **Keep the sound of each phone contact I
   log** does it for each contact, from a little before its start. An opened contact
   shows its recordings.
@@ -795,6 +799,7 @@ keeps its own contest mode and its place in the contact.
 - A repeated CQ goes on while you type on the other line, until you send there. `Esc` stops
   the messages of both radios.
 - A contact that waits keeps the serial number it was given, and the other line takes the next.
+- Each radio can have [an ear of its own](#voice).
 - Voice keying and talking belong to the first radio. Changing the line switches them off.
 - Clicking a spot tunes the radio of the line you type on.
 

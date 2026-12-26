@@ -2090,6 +2090,12 @@ fn set_voice(
     voice.set(settings)
 }
 
+/// Which radio the operator types for and which one sends, for the ears.
+#[tauri::command]
+fn voice_attend(voice: State<'_, Arc<voice::Voice>>, typed: usize, sends: Option<usize>) {
+    voice.attend(typed, sends);
+}
+
 /// Record everything the radio gives until it is switched off.
 #[tauri::command(async)]
 fn set_voice_tape(
@@ -2494,6 +2500,7 @@ fn main() {
             forget_voice_reader,
             voice_play,
             voice_stop,
+            voice_attend,
             voice_record,
             voice_messages,
             voice_message,

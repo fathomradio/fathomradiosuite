@@ -244,7 +244,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   let lists: ListView[] = (["lotw", "eqsl", "clublog", "parks", "summits", "us", "canada", "zips"] as const).map((kind) => ({ kind, rows: 0, fetchedMs: 0, fresh: false, busy: false, problem: "" }))
   const quiet = { peakDb: -120, meanDb: -120, clipped: 0 }
   let voice: VoiceView = {
-    on: false, radio: "", speaker: "", monitor: false, minutes: 5, withContacts: false, keepDays: 30, reader: null, model: null, profiles: {},
+    on: false, radio: "", second: "", ears: "own", speaker: "", monitor: false, minutes: 5, withContacts: false, keepDays: 30, reader: null, model: null, profiles: {},
     listening: false, level: quiet, past: 0, playing: null, recording: null, micLevel: quiet, take: null, clips: 0, folder: "~/fathomlogger/log.voice", messages: "~/fathomlogger/log.voice/messages", problem: "", tapeSince: null, tape: { running: false, seconds: 0, breaks: 0, folder: "~/fathomlogger/log.voice/contest" },
   }
   let clips: Clip[] = []
@@ -1247,6 +1247,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     voicePlay: async () => {
       throw "The preview has no sound"
     },
+    async voiceAttend() {},
     voiceStop: async () => {
       if (voice.recording !== null) voice = { ...voice, recording: null, take: 3.2 }
     },

@@ -22,7 +22,7 @@ use fathom_audio::SpscRing;
 use fathom_recordings::{Kind, Recording};
 use serde::{Deserialize, Serialize};
 
-use crate::sound::{self, Convert, Level, Profile, RATE};
+use crate::sound::{self, Convert, Ears, Level, Mixer, Profile, RATE};
 
 /// The longest message or microphone check.
 const LONGEST_TAKE_S: usize = 60;
@@ -43,6 +43,10 @@ pub struct Settings {
     pub on: bool,
     /// The sound card the radio's receiver is on.
     pub radio: String,
+    /// The card of the second radio's receiver, or empty. It is only played.
+    pub second: String,
+    /// Which radio is heard where, when there are two.
+    pub ears: Ears,
     /// The operator's own speaker.
     pub speaker: String,
     /// Play the radio on the speaker as it comes.
@@ -68,6 +72,8 @@ impl Default for Settings {
         Self {
             on: false,
             radio: String::new(),
+            second: String::new(),
+            ears: Ears::Own,
             speaker: String::new(),
             monitor: false,
             minutes: 5,
@@ -87,6 +93,10 @@ impl Default for Settings {
 pub struct Edit {
     on: bool,
     radio: String,
+    #[serde(default)]
+    second: String,
+    #[serde(default)]
+    ears: Ears,
     speaker: String,
     monitor: bool,
     minutes: u32,
@@ -194,6 +204,7 @@ pub trait Open {
 /// The sound cards. Tests have their own.
 pub trait Sound {
     fn input(&self, name: &str, ring: Arc<SpscRing<f32>>) -> Result<(u32, Box<dyn Open>), String>;
+    /// `ring` holds pairs, one sample for each ear.
     fn output(&self, name: &str, ring: Arc<SpscRing<f32>>) -> Result<(u32, Box<dyn Open>), String>;
 }
 
@@ -214,7 +225,7 @@ impl Sound for Cards {
 
     fn output(&self, name: &str, ring: Arc<SpscRing<f32>>) -> Result<(u32, Box<dyn Open>), String> {
         let stream =
-            fathom_audio::device::open_output(Some(name), ring).map_err(|e| e.to_string())?;
+            fathom_audio::device::open_output_pairs(Some(name), ring).map_err(|e| e.to_string())?;
         Ok((stream.format().sample_rate_hz, Box::new(stream)))
     }
 }
@@ -267,6 +278,9 @@ struct State {
     tape: TapeView,
     /// Until then a voice may key the radio, so this computer is silent.
     hushed: Option<Instant>,
+    /// The radio that is typed for, 0 or 1, and the one that sends.
+    typed: usize,
+    sends: Option<usize>,
 }
 
 impl State {
@@ -288,7 +302,9 @@ impl State {
         if speaker.is_empty() {
             return Err("choose your speaker first".into());
         }
-        if *speaker == self.settings.radio || self.station.contains(speaker) {
+        if [&self.settings.radio, &self.settings.second].contains(&speaker)
+            || self.station.contains(speaker)
+        {
             return Err(format!(
                 "{speaker} is the radio's sound card. Choose your own speaker"
             ));
@@ -461,19 +477,32 @@ impl Voice {
         Ok(())
     }
 
+    /// Which radio the operator types for and which one sends, 0 or 1. The
+    /// ears follow it.
+    pub fn attend(&self, typed: usize, sends: Option<usize>) {
+        let mut state = self.state();
+        state.typed = typed;
+        state.sends = sends;
+    }
+
     pub fn set(&self, edit: Edit) -> Result<VoiceView, String> {
-        for name in [&edit.radio, &edit.speaker] {
+        for name in [&edit.radio, &edit.second, &edit.speaker] {
             if name.len() > 200 || name.chars().any(char::is_control) {
                 return Err("that is not a sound card".into());
             }
         }
-        let same = !edit.speaker.is_empty() && edit.speaker == edit.radio;
+        let same = !edit.speaker.is_empty() && [&edit.radio, &edit.second].contains(&&edit.speaker);
+        if !edit.second.is_empty() && edit.second == edit.radio {
+            return Err("both radios have that sound card. Choose another for the second".into());
+        }
         if same || self.state().station.contains(&edit.speaker) {
             return Err("that speaker is the radio's sound card. Choose your own".into());
         }
         self.change(|s| {
             s.on = edit.on;
             s.radio = edit.radio;
+            s.second = edit.second;
+            s.ears = edit.ears;
             s.speaker = edit.speaker;
             s.monitor = edit.monitor;
             s.minutes = edit.minutes.clamp(1, 10);
@@ -899,8 +928,32 @@ struct Output {
     name: String,
     ring: Arc<SpscRing<f32>>,
     rate: u32,
-    convert: Convert,
+    /// For each ear.
+    convert: [Convert; 2],
     open: Box<dyn Open>,
+}
+
+impl Output {
+    /// Play `ears`, left and right, which are equally long.
+    fn push(&mut self, ears: [&[f32]; 2]) {
+        let [mut left, mut right] = [Vec::new(), Vec::new()];
+        self.convert[0].add(ears[0], &mut left);
+        self.convert[1].add(ears[1], &mut right);
+        let pairs: Vec<f32> = left
+            .iter()
+            .zip(&right)
+            .flat_map(|(l, r)| [*l, *r])
+            .collect();
+        // Whole or not at all, or the ears would change over.
+        if self.ring.capacity() - self.ring.len() >= pairs.len() {
+            let _ = self.ring.push_slice(&pairs);
+        }
+    }
+
+    /// Seconds that wait to be played.
+    fn ahead(&self) -> f32 {
+        self.ring.len() as f32 / 2.0 / self.rate as f32
+    }
 }
 
 /// The file of this hour.
@@ -939,6 +992,8 @@ pub struct Engine<S> {
     voice: Arc<Voice>,
     sound: S,
     radio: Option<Input>,
+    second: Option<Input>,
+    mixer: Mixer,
     mic: Option<Input>,
     speaker: Option<Output>,
     /// Device names that failed, and when they may be tried again.
@@ -955,6 +1010,8 @@ impl<S: Sound> Engine<S> {
             voice,
             sound,
             radio: None,
+            second: None,
+            mixer: Mixer::default(),
             mic: None,
             speaker: None,
             failed: BTreeMap::new(),
@@ -1009,13 +1066,16 @@ impl<S: Sound> Engine<S> {
     /// Says whether anything is open.
     pub fn step(&mut self, now_ms: i64) -> bool {
         let voice = self.voice.clone();
-        let (radio, mic, speaker) = {
+        let (radio, second, mic, speaker) = {
             let state = voice.state();
             let on = state.settings.on;
             let radio = &state.settings.radio;
             let sounds = state.playing.is_some() || state.settings.monitor;
             (
                 (on && !radio.is_empty()).then(|| radio.clone()),
+                // Nobody hears it otherwise, and nothing remembers it.
+                Some(state.settings.second.clone())
+                    .filter(|name| on && state.settings.monitor && !name.is_empty()),
                 state.mic.clone().filter(|_| on),
                 state.speaker().ok().filter(|_| on && sounds),
             )
@@ -1027,6 +1087,10 @@ impl<S: Sound> Engine<S> {
             self.end_reel(true);
             self.radio = None;
             self.radio = radio.and_then(|name| self.input(RADIO, &name));
+        }
+        if self.second.as_ref().map(|i| &i.name) != second.as_ref() {
+            self.second = None;
+            self.second = second.and_then(|name| self.input(SECOND, &name));
         }
         if self.mic.as_ref().map(|i| &i.name) != mic.as_ref() {
             self.mic = None;
@@ -1045,10 +1109,15 @@ impl<S: Sound> Engine<S> {
             }
         }
         self.hear(now_ms);
+        self.hear_second();
+        self.play_radios();
         self.record();
         self.speak();
         voice.state().listening = self.radio.is_some();
-        self.radio.is_some() || self.mic.is_some() || self.speaker.is_some()
+        self.radio.is_some()
+            || self.second.is_some()
+            || self.mic.is_some()
+            || self.speaker.is_some()
     }
 
     fn open_speaker(&mut self, name: &str) -> Option<Output> {
@@ -1063,7 +1132,10 @@ impl<S: Sound> Engine<S> {
         let opened = self
             .sound
             .output(name, ring.clone())
-            .and_then(|(rate, open)| Ok((rate, Convert::new(RATE, rate)?, open)));
+            .and_then(|(rate, open)| {
+                let convert = [Convert::new(RATE, rate)?, Convert::new(RATE, rate)?];
+                Ok((rate, convert, open))
+            });
         match opened {
             Ok((rate, convert, open)) => {
                 self.failed.remove(SPEAKER);
@@ -1121,15 +1193,42 @@ impl<S: Sound> Engine<S> {
         state.past_ms = now_ms;
         let over = state.past.len().saturating_sub(state.most());
         state.past.drain(..over);
-        let monitor = state.settings.monitor && state.playing.is_none() && state.mic.is_none();
         drop(state);
-        if let Some(out) = self.speaker.as_mut().filter(|_| monitor) {
-            // Two clocks never agree. What is late is dropped, not queued up.
-            if out.ring.len() < out.rate as usize / 3 {
-                let mut played = Vec::new();
-                out.convert.add(&self.ours, &mut played);
-                let _ = out.ring.push_slice(&played);
-            }
+        self.mixer.add(0, &self.ours);
+    }
+
+    fn hear_second(&mut self) {
+        let Some(input) = &mut self.second else {
+            return;
+        };
+        Self::drain(input, &mut self.raw, &mut self.ours);
+        if let Some(why) = input.open.fault() {
+            self.second = None;
+            self.fail(SECOND, &why);
+            return;
+        }
+        self.mixer.add(1, &self.ours);
+    }
+
+    /// The radios on the speaker, while nothing else is played there.
+    fn play_radios(&mut self) {
+        let state = self.voice.state();
+        let monitor = state.settings.monitor && state.playing.is_none() && state.mic.is_none();
+        let radios = match (&self.radio, &self.second) {
+            (_, None) => [0; 2],
+            (None, _) => [1; 2],
+            _ => state.settings.ears.radios(state.typed, state.sends),
+        };
+        drop(state);
+        let Some(out) = self.speaker.as_mut().filter(|_| monitor) else {
+            self.mixer.clear();
+            return;
+        };
+        let two = self.radio.is_some() && self.second.is_some();
+        let [left, right] = self.mixer.take(radios, two);
+        // Two clocks never agree. What is late is dropped, not queued up.
+        if out.ahead() < 1.0 / 3.0 {
+            out.push([&left, &right]);
         }
     }
 
@@ -1231,21 +1330,18 @@ impl<S: Sound> Engine<S> {
             self.fail(SPEAKER, &why);
             return;
         }
-        // A fifth of a second ahead, so that Stop is heard at once.
-        let ahead = out.rate as usize / 5;
         let mut state = self.voice.state();
         let Some(play) = &mut state.playing else {
             return;
         };
-        while out.ring.len() < ahead && play.at < play.samples.len() {
+        // A fifth of a second ahead, so that Stop is heard at once.
+        while out.ahead() < 0.2 && play.at < play.samples.len() {
             let to = (play.at + RATE as usize / 50).min(play.samples.len());
             let piece: Vec<f32> = play.samples[play.at..to]
                 .iter()
                 .map(|s| sound::from_i16(*s))
                 .collect();
-            let mut played = Vec::new();
-            out.convert.add(&piece, &mut played);
-            let _ = out.ring.push_slice(&played);
+            out.push([&piece, &piece]);
             play.at = to;
         }
         if play.at >= play.samples.len() && out.ring.is_empty() {
@@ -1255,6 +1351,7 @@ impl<S: Sound> Engine<S> {
 }
 
 const RADIO: &str = "The radio's sound card";
+const SECOND: &str = "The second radio's sound card";
 const MIC: &str = "The microphone";
 const SPEAKER: &str = "The speaker";
 
@@ -1333,6 +1430,8 @@ mod tests {
         Edit {
             on: true,
             radio: "rig in".into(),
+            second: String::new(),
+            ears: Ears::Own,
             speaker: "desk".into(),
             monitor: false,
             minutes: 1,
@@ -1424,7 +1523,7 @@ mod tests {
             peak = out[..n].iter().fold(peak, |m, s| m.max(s.abs()));
             b.engine.step(0);
         }
-        assert!((heard as i32 - 48_000).abs() < 1_500, "{heard}");
+        assert!((heard as i32 / 2 - 48_000).abs() < 1_500, "{heard}");
         assert!((peak - 0.25).abs() < 0.03, "{peak}");
         assert!(b.voice.view().playing.is_none());
         b.engine.step(0);
@@ -1434,6 +1533,54 @@ mod tests {
         b.voice.set_station(vec!["desk".into()]);
         b.engine.step(0);
         assert!(b.voice.view().playing.is_none() && b.fake.ring("desk").is_none());
+        std::fs::remove_dir_all(b.dir).unwrap();
+    }
+
+    #[test]
+    fn two_radios_are_heard_in_two_ears() {
+        let mut b = bench("ears");
+        let two = |monitor| Edit {
+            second: "rig 2".into(),
+            monitor,
+            ..edit()
+        };
+        for (second, speaker) in [("rig in", "desk"), ("desk", "desk")] {
+            let wrong = Edit {
+                second: second.into(),
+                speaker: speaker.into(),
+                ..edit()
+            };
+            assert!(b.voice.set(wrong).is_err());
+        }
+        b.voice.set(two(false)).unwrap();
+        b.engine.step(0);
+        assert!(b.fake.ring("rig 2").is_none(), "nobody would hear it");
+        b.voice.set(two(true)).unwrap();
+        b.engine.step(0);
+        // Loud on the first radio and quiet on the second.
+        let hear = |b: &mut Bench| {
+            let _ = b.fake.ring("rig in").unwrap().push_slice(&[0.5; 9_600]);
+            let _ = b.fake.ring("rig 2").unwrap().push_slice(&[0.25; 9_600]);
+            b.engine.step(0);
+            let mut out = vec![0.0; 48_000];
+            let n = b.fake.ring("desk").unwrap().pop_slice(&mut out);
+            assert!(n > 18_000 && n.is_multiple_of(2), "{n}");
+            [out[n - 202], out[n - 201]].map(|s| (s * 100.0).round() / 100.0)
+        };
+        hear(&mut b);
+        assert_eq!(hear(&mut b), [0.5, 0.25]);
+        b.voice.attend(0, Some(0));
+        assert_eq!(hear(&mut b), [0.25, 0.25], "the first one sends");
+        b.voice.attend(0, None);
+        assert_eq!(hear(&mut b), [0.5, 0.25]);
+        b.voice
+            .set(Edit {
+                ears: Ears::Typed,
+                ..two(true)
+            })
+            .unwrap();
+        b.voice.attend(1, None);
+        assert_eq!(hear(&mut b), [0.25, 0.25]);
         std::fs::remove_dir_all(b.dir).unwrap();
     }
 
