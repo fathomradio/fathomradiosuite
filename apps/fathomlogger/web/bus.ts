@@ -153,7 +153,7 @@ export type BusView = {
   /** The station relays function-key messages (API 1.7). */
   messages: boolean
   /** What became of the message this logger asked for last (API 1.35). */
-  message?: { requestId: string; phase: MessagePhase; note: string } | null
+  message?: { requestId: string; phase: MessagePhase; note: string; /** What really goes out, when the sender tells (API 1.44). */ text?: string } | null
   /** The program that sends the operator's voice, while there is one (API 1.13). */
   voice?: VoiceSender | null
   /** Contacts picked in another app, oldest first, waiting for review. Not in the log. */

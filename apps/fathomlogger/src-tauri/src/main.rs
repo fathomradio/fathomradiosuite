@@ -1162,6 +1162,35 @@ fn arm_vox(
         .map_err(|_| "no station on this computer".to_string())
 }
 
+/// Give the message `request_id` another text while it waits or is on the
+/// air. It never starts one: the app that sends decides, and tells what goes
+/// out. False when it was not handed to the station.
+#[tauri::command]
+fn change_message(
+    link: State<'_, Link>,
+    radio: Option<String>,
+    request_id: String,
+    text: String,
+) -> Result<bool, String> {
+    let change = fathomlogger_ipc::MessageChange {
+        request_id,
+        text,
+        client: String::new(),
+    };
+    if let Some(problem) = change.problem() {
+        return Err(problem.into());
+    }
+    if !link.bus().can_message() {
+        return Ok(false);
+    }
+    Ok(link
+        .requests
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .send(Request::ChangeMessage { radio, change })
+        .is_ok())
+}
+
 /// Esc while a message may be playing: stop it, or with no id every message
 /// the logger asked for. True when the stop was handed to the station.
 #[tauri::command]
@@ -2552,6 +2581,7 @@ fn main() {
             set_programs,
             tell_again,
             set_on_top,
+            change_message,
             stop_messages,
             tell_contest,
             set_markers,

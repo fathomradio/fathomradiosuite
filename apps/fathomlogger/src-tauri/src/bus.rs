@@ -27,9 +27,9 @@ use fathomlogger_core::{
 };
 use fathomlogger_ipc::{
     draft_evidence, spot_evidence, station_as, ActivityNotice, ApiVersion, BandMarkers,
-    ChosenRadio, ContestState, DecodeNotice, DecoderSetup, HealthItem, MapNotice, MessageKind,
-    MessagePhase, MessageRequest, MessageStop, PointRequest, RadioReport, RadioState, Selection,
-    Session, StationLink, SuiteEvent, SuitePeer, VoxArm, VoxState,
+    ChosenRadio, ContestState, DecodeNotice, DecoderSetup, HealthItem, MapNotice, MessageChange,
+    MessageKind, MessagePhase, MessageRequest, MessageStop, PointRequest, RadioReport, RadioState,
+    Selection, Session, StationLink, SuiteEvent, SuitePeer, VoxArm, VoxState,
 };
 use fathomlogger_spots::{standings, Aggregator, Home, Hunted, Spot, SpotSource};
 use serde::Serialize;
@@ -396,6 +396,9 @@ pub struct MessageView {
     pub request_id: String,
     pub phase: MessagePhase,
     pub note: String,
+    /// What really goes out. Empty when the sender does not tell.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub text: String,
 }
 
 /// What the page asks the link to send.
@@ -431,6 +434,11 @@ pub enum Request {
         radio: Option<String>,
         request: MessageRequest,
         asked: Instant,
+    },
+    /// Give a message another text, on the station of `radio`.
+    ChangeMessage {
+        radio: Option<String>,
+        change: MessageChange,
     },
     /// Stop one message, or with an empty id every one the logger asked for.
     StopMessage { request_id: String },
@@ -966,6 +974,7 @@ impl Bus {
                     request_id: state.request_id.clone(),
                     phase: state.phase,
                     note: state.note.clone(),
+                    text: state.text.clone(),
                 });
             }
             SuiteEvent::RigState { snapshot } => {
@@ -1613,6 +1622,14 @@ fn send_requests(session: &mut Session, others: &mut Others, requests: &Receiver
                         .send(&SuiteEvent::StationSelected { selection })
                         .is_err()
                 {
+                    return false;
+                }
+            }
+            Ok(Request::ChangeMessage { radio, change }) => {
+                let change = SuiteEvent::MessageChange { change };
+                if let Some(radio) = radio {
+                    others.send(&radio, &change);
+                } else if session.send(&change).is_err() {
                     return false;
                 }
             }
@@ -2940,6 +2957,16 @@ mod tests {
             })
             .unwrap();
         requests
+            .send(Request::ChangeMessage {
+                radio: None,
+                change: MessageChange {
+                    request_id: "fresh".into(),
+                    text: "K1ABD 5NN MA".into(),
+                    client: String::new(),
+                },
+            })
+            .unwrap();
+        requests
             .send(Request::StopMessage {
                 request_id: String::new(),
             })
@@ -2973,6 +3000,7 @@ mod tests {
         // the stop, the contest, the marked stations, the QSY, then a bye. Never a lease or a key.
         let mut sent_messages = Vec::new();
         let mut stopped = false;
+        let mut changed = String::new();
         let mut qsy = false;
         let mut bye = false;
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -2993,6 +3021,10 @@ mod tests {
                 Ok(Some(SuiteEvent::MessageRequest { request })) => {
                     sent_messages.push(request.request_id)
                 }
+                Ok(Some(SuiteEvent::MessageChange { change })) => {
+                    assert_eq!(change.request_id, "fresh");
+                    changed = change.text;
+                }
                 Ok(Some(SuiteEvent::MessageStop { stop })) => {
                     assert!(stop.request_id.is_empty());
                     stopped = true;
@@ -3007,6 +3039,7 @@ mod tests {
         assert_eq!(contests, [contest]);
         assert_eq!(marked, Some(list));
         assert_eq!(sent_messages, vec!["fresh".to_string()]);
+        assert_eq!(changed, "K1ABD 5NN MA");
         let _ = std::fs::remove_dir_all(dir);
     }
 

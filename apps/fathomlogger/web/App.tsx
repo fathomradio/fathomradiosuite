@@ -37,6 +37,7 @@ import { NearPanel } from "./NearPanel.tsx"
 import { OutingsPanel } from "./OutingsPanel.tsx"
 import { seedOf } from "./practice-desk.ts"
 import { countsMorse } from "./practice.ts"
+import { CallFollower } from "./follow-call.ts"
 import { busOf, freeSerial, onDial, radioName, type Held, type WaitingLine } from "./two-radios.ts"
 import { OtherLine } from "./OtherLine.tsx"
 import { PracticeBar } from "./PracticeBar.tsx"
@@ -153,6 +154,7 @@ import {
   saveMessages,
   type MessageKind,
   type Messages,
+  type Filled,
 } from "./messages.ts"
 import { readUnassisted, turnUnassisted, type Unassisted, unassistedLine } from "./unassisted.ts"
 import { askedOf, inContest, slotKey, type SpotStanding } from "./contest-spots.ts"
@@ -248,7 +250,7 @@ const NEXT_RADIO_MS = 2_000
 const CQ_PAUSE_KEY = "fathomlogger.cqPause"
 
 /** A message ready for the station. */
-type Outgoing = { key: string; kind: MessageKind; text: string; label: string; wpm: number | null }
+type Outgoing = { key: string; kind: MessageKind; text: string; label: string; wpm: number | null; /** The same with another call, for a message that follows it. */ fill?: (call: string) => Filled }
 
 function readCqPause(): number {
   const kept = Number(localStorage.getItem(CQ_PAUSE_KEY) || NaN)
@@ -706,6 +708,9 @@ export function App({ backend }: { backend: Backend }) {
   const [cqPause, setCqPause] = useState(readCqPause)
   /** The call that got the first message of this contact. */
   const [told, setTold] = useState<string | null>(null)
+  /** The message on the air that follows the call, and a change of it that waits for more typing. */
+  const follower = useRef(new CallFollower())
+  const correction = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** The CQs that go on, the message they repeat, and where they began. */
   const cqs = useRef<{ run: CqRun; out: Outgoing; id: string; freqHz: number | null; mode: string; operator: string; radio: string } | null>(null)
   const [cqLine, setCqLine] = useState("")
@@ -1627,15 +1632,17 @@ export function App({ backend }: { backend: Backend }) {
       setStatus(`${key} has no ${kind === "cw" ? "CW" : "voice"} message`)
       return null
     }
+    const template = change(message.text)
+    const fill = (call: string) => fillMessage(template, { myCall: info?.profile?.call ?? "", call, rst: line.rstSent, exch: sending }, set.cut)
     const filled =
       kind === "cw"
-        ? fillMessage(change(message.text), { myCall: info?.profile?.call ?? "", call: line.call, rst: line.rstSent, exch: sending }, set.cut)
+        ? fill(line.call)
         : { text: recordingFor(message.text.trim(), operator, await backend.voiceMessages(operator).catch(() => [])) }
     if ("problem" in filled) {
       setStatus(`${key}: ${filled.problem}`)
       return null
     }
-    return { key, kind, text: filled.text, label: `${key} ${message.label}`, wpm: kind === "cw" ? set.wpm : null }
+    return { key, kind, text: filled.text, label: `${key} ${message.label}`, wpm: kind === "cw" ? set.wpm : null, ...(kind === "cw" && set.follow && { fill }) }
   }
 
   /** Hand a message to the station. Its id, or null after saying why it did not go. */
@@ -1665,6 +1672,9 @@ export function App({ backend }: { backend: Backend }) {
       const sent = await backend.sendMessage(out.kind, out.text, out.label, out.wpm, to)
       if (sent.kind === "sent") {
         lastMessage.current = { id: sent.requestId, at: Date.now(), key, radio: to }
+        clearTimeout(correction.current)
+        if (out.fill) follower.current.start(sent.requestId, to, line.call, out.text, out.fill)
+        else follower.current.stop()
         say(`${key} to ${second === null ? "the station" : radioName(to)}: ${out.text}${out.kind === "voice" && !to && !ownBus.voice ? ". No voice sender is running here" : ""}`)
         return sent.requestId
       }
@@ -1851,6 +1861,15 @@ export function App({ backend }: { backend: Backend }) {
   useEffect(() => {
     if (twoEars) backend.voiceAttend(typed, sender).catch((e) => setStatus(String(e)))
   }, [backend, twoEars, typed, sender])
+  const correctedRef = useRef((_: BusView["message"]) => {})
+  correctedRef.current = (word) => {
+    const heard = follower.current.heard(word)
+    if (!heard) return
+    // The next Enter goes by the call that really went out.
+    if (heard.call && heard.radio === radio && told !== null) setTold(heard.call)
+    setStatus(heard.why ? `The message goes on with ${heard.call || heard.text}: ${heard.why}` : `The message goes out as ${heard.text}`)
+  }
+  useEffect(() => correctedRef.current(ownBus.message), [ownBus.message])
   const changeRadioRef = useRef(changeRadio)
   changeRadioRef.current = changeRadio
   /** Give another radio an entry line, or take it away again. */
@@ -1926,7 +1945,17 @@ export function App({ backend }: { backend: Backend }) {
 
   const edit = (field: EntryField, value: string) => {
     if (cqs.current?.radio === radio) endCqs("you are typing")
-    if (field === "call") setUseGrid(false)
+    if (field === "call") {
+      setUseGrid(false)
+      clearTimeout(correction.current)
+      const change = follower.current.typed(radio, line.call, normalize(field, value))
+      if (change) {
+        correction.current = setTimeout(() => {
+          follower.current.asked(change)
+          backend.changeMessage(change.id, change.text, change.radio).catch((e) => setStatus(String(e)))
+        }, change.waitMs)
+      }
+    }
     setLine((old) => ({ ...old, [field]: normalize(field, value) }))
     setConfirmDupe(false)
     setClearArmed(false)
@@ -4788,6 +4817,10 @@ function MessagesSection({ messages, onChange }: { messages: Messages; onChange:
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={set.cut} onChange={(e) => put({ cut: e.target.checked })} />
               Cut numbers (5NN, T for 0)
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={set.follow} onChange={(e) => put({ follow: e.target.checked })} />
+              Correct the call in a message while it is sent
             </label>
           </>
         )}

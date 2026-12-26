@@ -15,6 +15,8 @@ export type MessageSet = {
   wpm: number | null
   /** Send 9 as N and 0 as T in the report and exchange: `5NN`, `T01`. */
   cut: boolean
+  /** A message on the air follows the call while it is typed. */
+  follow: boolean
 }
 
 export type Messages = { cw: MessageSet; voice: MessageSet }
@@ -30,6 +32,7 @@ export const DEFAULT_MESSAGES: Messages = {
   cw: {
     wpm: null,
     cut: true,
+    follow: false,
     keys: keys([
       ["CQ", "CQ TEST {MYCALL} {MYCALL} TEST"],
       ["Exch", "{CALL} {RST} {EXCH}"],
@@ -54,6 +57,7 @@ export const DEFAULT_MESSAGES: Messages = {
   voice: {
     wpm: null,
     cut: false,
+    follow: false,
     keys: keys([
       ["CQ", "cq"],
       ["Exch", "exchange"],
@@ -103,6 +107,7 @@ function readSet(saved: unknown, fallback: MessageSet): MessageSet {
   return {
     wpm,
     cut: typeof s.cut === "boolean" ? s.cut : fallback.cut,
+    follow: s.follow === true,
     keys: over(s.keys, fallback.keys),
     search: over(s.search, fallback.search),
   }

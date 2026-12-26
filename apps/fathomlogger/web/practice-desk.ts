@@ -122,6 +122,8 @@ export function practiceBackend(real: Backend, seed: PracticeSeed, now: () => nu
       wake()
       return { kind: "sent", requestId: band.send(text, wpm, now()) }
     },
+    // The practice sends a message as it was asked for.
+    changeMessage: async () => false,
     async stopMessages(id) {
       if (id && bus.message?.requestId !== id) return false
       if (band.stop()) sound.hush()

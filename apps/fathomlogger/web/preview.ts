@@ -1280,6 +1280,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       bus = { ...bus, voice: { sending: "", vox: renew ? (talk ? "open" : "armed") : on ? "armed" : "off", microphone: true, problem: "", byHand: renew || (on && byHand), takesHand: true } }
       showBus()
     },
+    changeMessage: async () => false,
     stopMessages: async () => false,
     async setMarkers() {},
     async stationPicked() {},

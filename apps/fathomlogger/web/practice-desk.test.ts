@@ -31,7 +31,7 @@ test("messages go to the made-up stations and never to the real backend", async 
   try {
     const asked: string[] = []
     const real = new Proxy({} as Backend, {
-      ownKeys: () => ["log", "sendMessage", "stopMessages", "qsy", "setMarkers", "tellContest", "stationPicked", "armVox", "liveStart", "connectCluster"],
+      ownKeys: () => ["log", "sendMessage", "changeMessage", "stopMessages", "qsy", "setMarkers", "tellContest", "stationPicked", "armVox", "liveStart", "connectCluster"],
       getOwnPropertyDescriptor: () => ({ configurable: true, enumerable: true }),
       get: (_, name) => async () => {
         asked.push(String(name))

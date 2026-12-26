@@ -744,6 +744,12 @@ each time the logger starts.
 - Nothing is sent when the contact is not saved, such as a dupe or an exchange that the
   contest cannot read. `Shift+Enter` logs and sends nothing.
 - When you corrected the call after sending the exchange, the TU begins with it.
+- With **Correct the call in a message while it is sent** under Settings → Messages, a CW
+  message follows the call while you finish or correct it, so you can start to send before
+  you copied all of it. What went out stays: when the change comes too late, or needs more
+  than about a second and a half longer, the message goes on as it was, and the line below
+  says so. Only typing changes a message, never a click on a spot. It is off until you turn
+  it on, and needs a station with API 1.44 and a FathomCW that knows it.
 - **Repeat CQ** sends the same CQ again after a pause of 1 to 15 seconds, also after each
   contact. It stops when you type, press Esc or a function key, open another view, or
   change frequency, mode or operator. It also stops when the station or the sender says

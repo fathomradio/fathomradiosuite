@@ -1268,6 +1268,8 @@ export interface Backend {
   /** Arm voice keying, keep it armed, or switch it off. The program that sends the voice keys the radio, never the logger. */
   armVox(on: boolean, renew: boolean, operator: string, byHand?: boolean, talk?: boolean): Promise<void>
   /** Esc: stop one message, or with null every message the logger asked for, on every radio. True when the stop reached the station. */
+  /** Give a CW message that waits or is on the air another text. The app that sends decides, and says what goes out. */
+  changeMessage(requestId: string, text: string, radio: string): Promise<boolean>
   stopMessages(requestId: string | null): Promise<boolean>
   /** Tell the other apps which contest this is, or none with an empty id. It keys and tunes nothing. */
   /** The stations to mark on the waterfalls of the other apps. */
@@ -1591,6 +1593,7 @@ async function tauriBackend(): Promise<Backend> {
     readOutClip: (id) => invoke("read_out_clip", { id }),
     sendMessage: (kind, text, label, wpm, radio) => invoke("send_message", { kind, text, label, wpm, radio: radio || null }),
     armVox: (on, renew, operator, byHand = false, talk = false) => invoke("arm_vox", { on, renew, operator, byHand, talk }),
+    changeMessage: (requestId, text, radio) => invoke("change_message", { requestId, text, radio: radio || null }),
     stopMessages: (requestId) => invoke("stop_messages", { requestId }),
     setMarkers: (markers) => invoke("set_markers", { markers }),
     stationPicked: (call, grid, freqHz) => invoke("station_picked", { call, grid, freqHz }),
