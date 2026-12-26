@@ -12,7 +12,7 @@ Five foundation commits are in use. Later versions of the station API only add t
 | `d32b8b5d32a80f90ebf52a7e90ba70d408ddf7af` (API 1.44) | FathomCW ([#247](https://github.com/fathomradio/fathomcw/pull/247)) |
 | `9914c6cb32c1092ca5b94ebc9a6ec91147b89acd` (API 1.43) | FathomDigital ([#148](https://github.com/fathomradio/fathomdigital/pull/148)) |
 | `f970671dce1ead8758fecb02472c6cba89fd668b` (API 1.43) | FathomSatellite ([#77](https://github.com/fathomradio/fathomsatellite/pull/77)) |
-| `807c10674a76e5fe0240be506607bb3895e8f57f` (API 1.32) | FathomModem ([#84](https://github.com/fathomradio/fathommodem/pull/84)) |
+| `5e140917449f8ef17f12d3dafb021eb5246e544c` (API 1.36) | FathomModem ([#86](https://github.com/fathomradio/fathommodem/pull/86)) |
 
 The suite check below passed all 16 scenarios on 2026-12-26 UTC on Linux x86_64 with the versions that FathomLogger, FathomCW, FathomModem and FathomDigital had that day, using its simulated radio. It does not start FathomSatellite or FathomSDR.
 

@@ -6,7 +6,7 @@ Work is sorted by area, and areas can move at the same time. Close an issue only
 
 ## Where things stand
 
-On 2026-12-25.
+On 2026-12-26.
 
 | Area | State |
 | --- | --- |
@@ -16,7 +16,7 @@ On 2026-12-25.
 | Station, workspace and radio control | Built, waits for checks: [#7](https://github.com/fathomradio/fathom/issues/7) |
 | Field use and recovery | Built. A trial activation is left: [#7](https://github.com/fathomradio/fathom/issues/7). Band conditions wait for a public domain source: [#26](https://github.com/fathomradio/fathom/issues/26) |
 | Voice, contests, several transmitters | Built, waits for a check with real radios: [#7](https://github.com/fathomradio/fathom/issues/7) |
-| Remote access and releases | Windows and macOS packages, signing and self-installing updates wait for certificates and keys: [#15](https://github.com/fathomradio/fathom/issues/15) |
+| Remote access and releases | Remote operation is built, waits for checks with phones: [#7](https://github.com/fathomradio/fathom/issues/7). Linux has Debian, RPM and Arch packages of the station. Windows and macOS packages, signing and self-installing updates wait for certificates and keys: [#15](https://github.com/fathomradio/fathom/issues/15) |
 | Goals for the suite | 103 built, 5 partly there, 1 missing: [#227](https://github.com/fathomradio/fathom/issues/227) |
 | Checks with equipment | [#7](https://github.com/fathomradio/fathom/issues/7) |
 
@@ -33,7 +33,7 @@ The seven checklists have 246 rows:
 | [Satellite](https://github.com/fathomradio/fathomsatellite/blob/main/docs/operating-coverage.md) | 15 | 7 | 0 | 0 | 0 |
 | **All** | **54** | **152** | **0** | **37** | **3** |
 
-Each checklist starts with the rows of each state and what they need.
+Each checklist starts with the rows of each state and what they need. A few small additions outside the checklists can still be built. [#26](https://github.com/fathomradio/fathom/issues/26) lists them.
 
 ## What comes first
 
@@ -42,7 +42,7 @@ Decided by the maintainer on 2026-12-25:
 1. **Receive.** Finish the receive checks with real radios and real signals: the parts "Receive only" of the checks in each repository, listed in [#26](https://github.com/fathomradio/fathom/issues/26).
 2. **Contests, with sending.** After that the suite puts contest operation first and becomes a suite that transmits. Contest sessions, message keys, voice keying, several radios and interlocks are built and wait for a dummy load: see [Voice, contests and several transmitters](#voice-contests-and-several-transmitters). ARRL Field Day, Winter Field Day, the North American QSO Party and CQ World Wide come first. What a serious entry still lacks is listed in [FathomLogger #214](https://github.com/fathomradio/fathomlogger/issues/214).
 
-Built for these four contests, and waiting for a dummy load:
+Built for these four contests and CQ WPX, and waiting for a dummy load:
 
 - Their scoring, checks and Cabrillo files, in FathomLogger.
 - Contest mode: Enter goes through a contact one step at a time, and a CQ that the operator started can repeat. The limits are in the [station API](station-api.md#a-repeated-cq).
@@ -51,7 +51,8 @@ Built for these four contests, and waiting for a dummy load:
 - One switch for an unassisted entry, which hides spots and copied CW in FathomLogger and FathomCW.
 - Spots that show what a station brings to the contest, in FathomLogger.
 - One continuous recording of a contest, in FathomLogger.
-- A change of CW speed in the middle of a message, in FathomCW.
+- A change of CW speed, and a corrected call, in the middle of a message, in FathomCW.
+- Two radios with an entry line and an ear each, and practice against made-up stations, in FathomLogger.
 
 The safety rules do not change with this. An operator starts each transmission, the station has one owner of the transmitter, and the watchdog and the stop control stay. The first sending is into a dummy load.
 
@@ -73,7 +74,14 @@ The maintainer asked on 2026-12-25 that the suite can do everything in ten areas
 | Unified experience | [Fathom #233](https://github.com/fathomradio/fathom/issues/233) | 10 | 1 | 0 |
 | **All 109** | | **103** | **5** | **1** |
 
-Contests come first. The order proposed after that is spots and scanning, parks, the waterfall, remote operation and then the rest. It is not decided.
+Contests come first. Of the goals, only six are open, and each waits for something from outside:
+
+- **Spots from SOTA and WWFF:** terms that allow it. The SOTA site does not.
+- **Import of hunted parks:** a sample of the file that the Parks on the Air site gives its users.
+- **Spotting at the Parks on the Air site:** its permission. Spots go out through a cluster until then.
+- **The highest usable frequency on the map:** a public domain source.
+- **More radios without Hamlib:** documents that may be read.
+- **Updates that install themselves:** signing keys.
 
 ## Ownership
 
@@ -135,7 +143,7 @@ The [suite tracker](https://github.com/fathomradio/fathom/issues/26) follows the
 
 [Station and workspace requirements](station-coverage.md) cover radio, audio, location, displays and lifecycle management.
 
-[FathomRig](fathomrig.md#parity-and-rollout) tracks native CAT coverage, controller interoperability and the per-model checks required before changing defaults. Remaining native model coverage, meters, memories, scope, split and XIT, network radios, rotator control, spectrum, IF routing and PTT methods are rows of the [station checklist](station-coverage.md), and [#26](https://github.com/fathomradio/fathom/issues/26) lists what they wait for. `fathom-rig` now has one passive read and tune API for every transport (`Link::read`, `Link::tune`) and `CatWatch`, a background poller with reconnect backoff, a change feed and `QsyRadio`. Link strings (`fathom_rig::link`, `fathom-stationd --cat`) and Kenwood CAT on a serial port (feature `serial`) are in as well. `RigctldManager` supervises an opt-in loopback `rigctld`: it restarts it with backoff, explains failures from its log, and uses one that already runs without stopping it. That completes [#41](https://github.com/fathomradio/fathom/issues/41) on the foundation side; FathomCW moves to these with a pin update.
+[FathomRig](fathomrig.md#parity-and-rollout) tracks native CAT coverage, controller interoperability and the per-model checks required before changing defaults. Remaining native model coverage, meters, memories, scope, split and XIT, network radios, rotator control, spectrum, IF routing and PTT methods are rows of the [station checklist](station-coverage.md), and [#26](https://github.com/fathomradio/fathom/issues/26) lists what they wait for. `fathom-rig` now has one passive read and tune API for every transport (`Link::read`, `Link::tune`) and `CatWatch`, a background poller with reconnect backoff, a change feed and `QsyRadio`. Link strings (`fathom_rig::link`, `fathom-stationd --cat`) and Kenwood CAT on a serial port (feature `serial`) are in as well. `RigctldManager` supervises an opt-in loopback `rigctld`: it restarts it with backoff, explains failures from its log, and uses one that already runs without stopping it. That completed [#41](https://github.com/fathomradio/fathom/issues/41). FathomCW uses the shared radio list, `rigctld` helpers and tuning, and supervises `rigctld` itself.
 
 1. **Station setup and recovery.** Add first-run setup and an app launcher to the station panel. Share home, portable and club profiles for radio, CAT, audio routing, antenna, amplifier and rotator. Expose input meters, clipping, clock accuracy, device changes, owner, transmit status, reconnect state and local emergency stop. Profile changes must disarm pending transmissions. `fathom-audio` labels sound-server devices, refuses a rate a sound server would resample, waits for a busy device and has separate first-audio and between-callback stall limits. The `alsa-direct` feature reads a card through `plughw` without resampling ([#40](https://github.com/fathomradio/fathom/issues/40)).
 2. **SDR and replay.** FathomSDR owns receiver drivers, channelization, demodulation, memories, scanning, detection, signal classification and its multi-receiver UI. Start with RTL-SDR and recorded input. Add Airspy, SDRplay and receive-only HackRF adapters. Monitor AM, FM, SSB and CW audio. Fathom owns reusable DSP, bounded replay buffers, device ownership, stream metadata and routing contracts. Route selected streams to CW and Digital over the [receive stream contract](receive-streams.md) in `fathom-stream` ([#82](https://github.com/fathomradio/fathom/issues/82)). Measure dropped samples and Pi 5 load before increasing bandwidth. Replay preserves original UTC, tuning and sample rate and cannot enter a transmit path.
@@ -156,7 +164,7 @@ Use the shared UI for remappable shortcuts, keyboard navigation, screen reader l
 Own shared crates, station daemon and UI contracts. Publish a tested revision and compatibility table. The current pin and results are in [compatibility.md](compatibility.md).
 
 - Pin and document the reviewed foundation revision and local overrides.
-- Verify the merged Logger migration and finish the three remaining app migrations.
+- Done: all six apps use the shared crates.
 - Run all apps with the daemon present and absent. Preserve standalone logging, passive receive and existing modem ports. Record supported app and daemon versions.
 
 Follow the [CW](https://github.com/fathomradio/fathomcw/issues/114), [Digital](https://github.com/fathomradio/fathomdigital/issues/5), [Modem](https://github.com/fathomradio/fathommodem/issues/22) and [Logger](https://github.com/fathomradio/fathomlogger/pull/8) migrations. Verify [private dependency access](https://github.com/fathomradio/fathom/issues/8) without embedding credentials.
@@ -185,7 +193,7 @@ Own the control panel, device registry, clock health, pairing and versioned API.
 
 Decided on 2026-12-25:
 
-- **Sending from another device.** A device may send all modes, CW, digital and voice, when the operator authorized it. This widens the decision of 2026-12-22 below, which allowed CW only. Only CW is built. For every mode the device was paired by a code, its permission starts off, it is armed each time, the station keeps one owner of the transmitter and the watchdog, and a lost connection stops the transmission, which never resumes. A device that joined with the shared password never sends. Nothing sends unattended. Tracked in [#227](https://github.com/fathomradio/fathom/issues/227).
+- **Sending from another device.** A device may send all modes, CW, digital and voice, when the operator authorized it. This widens the decision of 2026-12-22 below, which allowed CW only. All three are built and tested with a simulated transmitter: texts in CW and digital modes, recorded voice messages, and a live microphone while a button is held. For every mode the device was paired by a code, its permission starts off, it is armed each time, the station keeps one owner of the transmitter and the watchdog, and a lost connection stops the transmission, which never resumes. A device that joined with the shared password never sends. Nothing sends unattended. Tracked in [#227](https://github.com/fathomradio/fathom/issues/227).
 
 Decided on 2026-12-24:
 
@@ -197,7 +205,7 @@ Decided on 2026-12-22:
 
 - **Panel.** The station serves the panel as a page on this computer. Any app can open it, and it works on a Pi without a screen. There is no separate panel app.
 - **Pairing.** There are two ways to join. A one-time code or QR expires after 10 minutes, shows a fingerprint to check, and registers one device that can be revoked alone. A shared password is off until the operator sets one, and a device that joins with it can only view, always.
-- **Permissions.** Every paired device starts as view only. The operator can grant tuning to each code-paired device separately. Remote transmit is not built, with one exception, tested only with a simulated transmitter: the operator can allow a code-paired device to send CW from a listener's page ([fathomcw#171](https://github.com/fathomradio/fathomcw/issues/171)).
+- **Permissions.** Every paired device starts as view only. The operator can grant tuning to each code-paired device separately. Sending was limited to CW from a listener's page: the operator can allow a code-paired device to send CW from a listener's page ([fathomcw#171](https://github.com/fathomradio/fathomcw/issues/171)). The decision of 2026-12-25 above widened this.
 - **Rotator and tracking.** The station owns the rotator and receiver tuning. An app asks for a short tracking lease that the operator approves. A pointing request from a map or roster turns the antenna only when the operator presses **Turn** on the station panel, once, by the shortest way within the limits (API 1.19). The lease ends on any lost link, stale reading or local stop, and never resumes by itself. Built for receiving as the [tracking lease](station-api.md#tracking-lease), answered on the panel. It has been used with a stand-in radio and Hamlib's dummy rotator only. Transmit frequencies and tones are not part of it.
 
 Done: `fathom-stationd --panel` serves a [page](station-api.md#station-panel) on this computer with the radio, transmit state, audio, clock and connected apps, saves the redacted report, and stops transmitting at a press. `--gateway` lets devices the operator accepted see the dial from a private address, and tune when allowed, with one-time codes, a view-only shared password and removal one by one. Options can be [saved as a named setup](station-api.md#saved-setups) for a radio, sound card, antenna and amplifier, and an app can report contacts that wait and its last backup. `--gateway-announce` lets [other computers find the gateway](gateway-design.md#finding-the-station). `--gateway-receive` lets devices the operator chose [hear a receiver and see its waterfall](gateway-design.md#receive-audio-and-waterfall). Still open: a [check with real phones](gateway-design.md#checklist-with-real-devices). The [pairing and gateway design](gateway-design.md) was reviewed on 2026-12-22.
@@ -274,7 +282,7 @@ Both modes use the station's device registry, authenticated encrypted sessions a
 
 1. **Pair.** The local operator approves an expiring invitation, verifies the device fingerprint and grants a named user access to specific stations. Network membership alone grants nothing. Audit grants, commands and revocation. Reject revoked devices even after reconnect.
 2. **Observe.** Start with a read-only browser and mobile dashboard. Show station health, latency, audio freshness and connection state. Authorize receive audio, spectrum and waterfall streams separately from log access.
-3. **Control.** After review, add mediated tuning and low-latency bidirectional audio. Require separate permission for station control, microphone audio and transmit. Keep remote transmit disabled by default. The exceptions are CW from a FathomCW listener's page and [texts through the gateway](gateway-design.md#sending), each for a device the operator approved by itself. The local station owner enforces exclusive leases, hardware interlocks, a watchdog and immediate local override.
+3. **Control.** After review, add mediated tuning and low-latency bidirectional audio. Require separate permission for station control, microphone audio and transmit. Keep remote transmit disabled by default. The exceptions are CW from a FathomCW listener's page, and [texts, recorded messages and a live microphone through the gateway](gateway-design.md#sending), each for a device the operator approved by itself. The local station owner enforces exclusive leases, hardware interlocks, a watchdog and immediate local override.
 4. **Recover.** On link loss, revoke remote control, release transmit locally and discard queued commands, keying and microphone buffers. Reauthenticate before restoring permitted status streams. Require a new grant to control and a fresh explicit action to transmit. Never replay a transmit request.
 
 **Release checks.** Run a field activation without internet or VPN. Separately exercise two operator-managed network providers, an unauthorized peer, interface removal, a revoked device and simulated link loss while keyed into a dummy load. Verify local release without a remote acknowledgement, continued local logging and zero automatic retransmissions of control commands.
