@@ -100,22 +100,22 @@ export type BandChangeLimit = { categories: string[]; /** CATEGORY-TRANSMITTER v
 export type Check = { band: string | null; dupe: Row | null; problems: Problem[]; ready: boolean; contest: ContestCheck | null }
 
 export type PlacePoints = { sameCountry: number; sameContinent: number; otherContinent: number; northAmerica: number | null }
-export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location" | "prefix" | "list" | "field" | "own-grid" | "itu" | "call" | "area" | "first-area" | "continent"
+export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location" | "prefix" | "list" | "field" | "own-grid" | "itu" | "call" | "area" | "first-area" | "continent" | "last-character"
 
 /** When a rule of a contest applies: everything it names must hold. The logbook judges it. */
 export type Condition = {
   mine?: string[]; theirs?: string[]; myContinents?: string[]; theirContinents?: string[]
-  country?: "same" | "other"; continent?: "same" | "other"; exchange?: "same" | "other"
+  country?: "same" | "other"; continent?: "same" | "other"; exchange?: "same" | "other"; sameWord?: string[]
   sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; atSea?: boolean; calls?: string[]; areas?: string[]; hours?: { from: string; until: string }[]; not?: Condition
 }
 
 /** Points by the distance between two grid squares. */
 export type DistancePoints = { perKm: number; base?: number; least?: number; most?: number; round?: "up" | "down" | "nearest"; times?: number; six?: boolean }
-export type ScoreRule = { when?: Condition; points?: number; distance?: DistancePoints }
+export type ScoreRule = { when?: Condition; points?: number; distance?: DistancePoints; degrees?: boolean }
 
 /** One part of an exchange, and the other forms it may take. */
 export type ExchangePart = {
-  kind: "class" | "section" | "zone" | "serial" | "precedence" | "check" | "name" | "location" | "list" | "grid" | "itu" | "power" | "word"
+  kind: "class" | "section" | "zone" | "serial" | "precedence" | "check" | "name" | "location" | "list" | "grid" | "itu" | "power" | "word" | "coordinates"
   letters?: string; also?: string[]; list?: string[]; name?: string; or?: ExchangePart[]; optional?: boolean; blank?: string
 }
 export type MultiplierRule = { kind: Multiplier; per: MultiplierScope; list?: string[]; name?: string; when?: Condition; worth?: number; categories?: string[]; perPlace?: boolean; most?: number; firstLetter?: boolean; factor?: boolean }
@@ -149,7 +149,7 @@ export type ContestDefinition = {
   bandChanges: BandChangeLimit[]
   /** CATEGORY-TRANSMITTER values whose serial numbers count up on each band by itself. */
   serialPerBand?: string[]
-  slotHours?: number
+  slotMinutes?: number
   /** Which running of the sponsor's rules this follows. */
   rules: string | null
   /** The parts of the exchange, for checking a typed one. */

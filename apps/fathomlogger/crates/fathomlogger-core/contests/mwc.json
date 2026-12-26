@@ -1,0 +1,28 @@
+{
+  "id": "MWC",
+  "name": "OK1WC Memorial Contest (MWC)",
+  "rules": "MWC rules as of July 2020",
+  "exchange": ["RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "last-character",
+      "per": "band",
+      "name": "last letter or figure of the call"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "weekday": "monday",
+      "start": "1630",
+      "hours": 1
+    }
+  ]
+}

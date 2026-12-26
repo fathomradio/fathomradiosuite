@@ -1,0 +1,91 @@
+{
+  "id": "YB-DX",
+  "name": "YB DX Contest, SSB",
+  "rules": "YB DX rules for 2027",
+  "exchange": ["RS", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "mine": ["YB"],
+        "theirs": ["YB"]
+      },
+      "points": 0
+    },
+    {
+      "when": {
+        "mine": ["YB"],
+        "continent": "same"
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "mine": ["YB"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "theirs": ["YB"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "band",
+      "name": "prefix",
+      "when": {
+        "mine": ["YB"]
+      }
+    },
+    {
+      "kind": "prefix",
+      "per": "band",
+      "name": "Indonesian prefix",
+      "when": {
+        "theirs": ["YB"],
+        "not": {
+          "mine": ["YB"]
+        }
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 1,
+      "saturday": "2",
+      "start": "0000",
+      "hours": 24
+    }
+  ]
+}

@@ -29,6 +29,7 @@ const OWN: &[&str] = &[
     "grid",
     "number",
     "letters",
+    "polar",
 ];
 
 /// The lists of a definition, each word with what it counts as.
@@ -78,6 +79,7 @@ impl Lists {
             "sections" => listed(SECTIONS),
             "grid" => return Some(Grid::parse(&word).ok()?.square().to_string()),
             "number" => !word.is_empty() && word.chars().all(|c| c.is_ascii_digit()),
+            "polar" => crate::exchange::degrees(&word).is_some_and(|(lat, _)| lat.abs() >= 66),
             "letters" => word.chars().any(|c| c.is_ascii_alphabetic()),
             _ => {
                 let words = self.0.get(name)?;
@@ -144,6 +146,10 @@ pub struct Condition {
     /// The two stations sent the same exchange, such as a zone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exchange: Option<Likeness>,
+    /// Both stations sent the same word of one of these lists, such as the
+    /// number of their club branch.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub same_word: Vec<String>,
     /// The exchange sent has a word of one of these lists.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub sent: Vec<String>,
@@ -301,6 +307,11 @@ impl Condition {
             let same = known.then(|| plain(facts.sent) == plain(facts.received));
             answers.push(like(same, wanted));
         }
+        if !self.same_word.is_empty() {
+            let word = |exchange| facts.lists.in_exchange(&self.same_word, exchange);
+            let sent = word(facts.sent);
+            answers.push(Some(sent.is_some() && sent == word(facts.received)));
+        }
         if !self.sent.is_empty() {
             answers.push(text(facts.sent, &self.sent));
         }
@@ -419,6 +430,10 @@ pub struct ScoreRule {
     pub points: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distance: Option<DistancePoints>,
+    /// One point more for each degree the two stations are apart in
+    /// latitude, and for each in longitude, by the coordinates they send.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub degrees: bool,
 }
 
 #[cfg(test)]

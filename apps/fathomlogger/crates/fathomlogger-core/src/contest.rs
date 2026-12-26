@@ -40,9 +40,9 @@ pub struct ContestRules {
     pub band_limits: Vec<BandChangeLimit>,
     /// Serial numbers count up on each band by itself.
     pub serial_per_band: bool,
-    /// A station counts again in each stretch of this many hours of the UTC
-    /// day.
-    pub slot_hours: Option<u32>,
+    /// A station counts again in each stretch of this many minutes of the
+    /// UTC day.
+    pub slot_minutes: Option<u32>,
     /// Which word of the exchange sent is the serial number, when no part
     /// says so.
     pub serial_at: Option<usize>,
@@ -167,6 +167,19 @@ impl ContestRules {
                     let mine = sent.or_else(|| grid_of(qso.adif_value("MY_GRIDSQUARE")?));
                     Some(distance.points(&mine?, &their_grid(qso)?))
                 }
+                None if rule.degrees => {
+                    let place = |exchange: &str| {
+                        exchange
+                            .split_whitespace()
+                            .find_map(crate::exchange::degrees)
+                    };
+                    let mine = place(self.sent_in(qso))?;
+                    let (lat, lon) = place(qso.srx.as_deref().unwrap_or(""))?;
+                    // The shorter way round the world.
+                    let around = mine.1.abs_diff(lon);
+                    let apart = mine.0.abs_diff(lat) + around.min(360 - around);
+                    Some(rule.points? + apart)
+                }
                 None => rule.points,
             };
         }
@@ -230,8 +243,8 @@ impl ContestRules {
         condition.holds(&Facts {
             mine: &mine,
             theirs: &theirs,
-            sent: &self.without_name(self.sent_in(qso)),
-            received: &self.without_name(qso.srx.as_deref().unwrap_or("")),
+            sent: &self.listed_part(self.sent_in(qso)),
+            received: &self.listed_part(qso.srx.as_deref().unwrap_or("")),
             band: qso.band.map(|b| b.as_adif()),
             mode: self.group(qso),
             call: qso.call.as_str(),
@@ -243,11 +256,14 @@ impl ContestRules {
 
     /// An exchange without the operator's name, which may read as a place:
     /// `BEN` is also Benton County.
-    fn without_name(&self, exchange: &str) -> String {
-        let name = self.parts.iter().position(|p| p.kind == PartKind::Name);
+    fn listed_part(&self, exchange: &str) -> String {
+        // A name or a serial number is never a word of a list.
+        let plain = |p: &ExchangePart| {
+            p.kind == PartKind::Name || (p.kind == PartKind::Serial && p.or.is_empty())
+        };
         let words = exchange.split_whitespace().enumerate();
         let kept: Vec<&str> = words
-            .filter(|(at, _)| Some(*at) != name)
+            .filter(|(at, _)| !self.parts.get(*at).is_some_and(plain))
             .map(|(_, word)| word)
             .collect();
         kept.join(" ")
@@ -255,7 +271,7 @@ impl ContestRules {
 
     /// The place in a received exchange that a station counts again from.
     fn their_place_in(&self, qso: &Qso) -> String {
-        let received = self.without_name(qso.srx.as_deref().unwrap_or(""));
+        let received = self.listed_part(qso.srx.as_deref().unwrap_or(""));
         let place = self.lists.in_exchange(&self.their_place, &received);
         place.unwrap_or_default()
     }
@@ -264,7 +280,7 @@ impl ContestRules {
     /// else its own county or grid square in the record.
     fn my_place(&self, qso: &Qso) -> String {
         let sent = self.every_place.then(|| {
-            let sent = self.without_name(self.sent_in(qso));
+            let sent = self.listed_part(self.sent_in(qso));
             self.lists.in_exchange(&self.their_place, &sent)
         });
         sent.flatten().unwrap_or_else(|| rover_place(qso))
@@ -382,6 +398,9 @@ pub enum Multiplier {
     #[serde(rename = "first-area")]
     FirstArea,
     Continent,
+    /// The last letter or figure of the call, before any `/P`.
+    #[serde(rename = "last-character")]
+    LastCharacter,
 }
 
 impl Multiplier {
@@ -401,6 +420,7 @@ impl Multiplier {
             Self::List
             | Self::OwnGrid
             | Self::Call
+            | Self::LastCharacter
             | Self::None
             | Self::Exchange
             | Self::Location => "multiplier",
@@ -421,7 +441,7 @@ pub enum MultiplierScope {
     Mode,
     /// Once on each band in each mode group.
     BandMode,
-    /// Once in each of the stretches of `slotHours`.
+    /// Once in each of the stretches of `slotMinutes`.
     Slot,
 }
 
@@ -681,10 +701,10 @@ pub struct ContestDefinition {
     /// up on each band by itself, such as `TWO`.
     #[serde(default)]
     pub serial_per_band: Vec<String>,
-    /// A station may be worked again in each stretch of this many hours,
-    /// counted from 0000 UTC: 24 for once each day.
+    /// A station may be worked again in each stretch of this many minutes,
+    /// counted from 0000 UTC: 1440 for once each day.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub slot_hours: Option<u32>,
+    pub slot_minutes: Option<u32>,
     /// Which running of the rules this follows, for the operator to read.
     #[serde(default)]
     pub rules: Option<String>,
@@ -927,12 +947,13 @@ impl ContestDefinition {
         self.check_lists()?;
         if self.scoring.iter().any(|rule| {
             rule.points.is_some() == rule.distance.is_some()
+                || (rule.degrees && rule.points.is_none())
                 || rule.distance.as_ref().is_some_and(|d| d.per_km == 0)
         }) {
             return Err("each scoring rule needs points or a distance with perKm".into());
         }
-        if self.slot_hours.is_some_and(|h| h == 0 || 24 % h != 0) {
-            return Err("slotHours must divide a day, such as 3, 4 or 24".into());
+        if self.slot_minutes.is_some_and(|m| m == 0 || 1440 % m != 0) {
+            return Err("slotMinutes must divide a day, such as 30, 60 or 1440".into());
         }
         if self.off_minutes == Some(0) {
             return Err("offMinutes must be at least 1".into());
@@ -1156,7 +1177,7 @@ impl ContestDefinition {
                 .filter(|l| l.binds(class))
                 .cloned()
                 .collect(),
-            slot_hours: self.slot_hours,
+            slot_minutes: self.slot_minutes,
             serial_per_band: !self.serial_per_band.is_empty()
                 && binds(&self.serial_per_band, class.transmitters),
             multipliers: self
@@ -1375,6 +1396,20 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/kcj.json"),
         include_str!("../contests/uft-qrp.json"),
         include_str!("../contests/eucw-160m.json"),
+        include_str!("../contests/raem.json"),
+        include_str!("../contests/yb-dx-ssb.json"),
+        include_str!("../contests/yb-dx-rtty.json"),
+        include_str!("../contests/mwc.json"),
+        include_str!("../contests/rep-portugal-day-hf.json"),
+        include_str!("../contests/labre-dx.json"),
+        include_str!("../contests/batalha-do-jenipapo.json"),
+        include_str!("../contests/gagarin.json"),
+        include_str!("../contests/sangster-shield.json"),
+        include_str!("../contests/nzart-memorial.json"),
+        include_str!("../contests/jock-white-fd.json"),
+        include_str!("../contests/wia-harry-angel.json"),
+        include_str!("../contests/usi-qso-party.json"),
+        include_str!("../contests/rdac.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -1518,6 +1553,9 @@ impl ContestSession {
                 (counts && points.is_none()).then(|| {
                     if self.rules.scoring.iter().any(|r| r.distance.is_some()) {
                         "no points yet: needs both grid squares".into()
+                    } else if self.rules.scoring.iter().any(|r| r.degrees) {
+                        "no points yet: needs the coordinates of both stations, such as 57N85O"
+                            .into()
                     } else if self.rules.home.is_none() {
                         "no points yet: needs the station call and a country file".into()
                     } else {
@@ -1728,7 +1766,7 @@ impl ContestSession {
         for (i, bonus) in self.rules.bonus_stations.iter().enumerate() {
             let mut calls = bonus.calls.iter().map(String::as_str);
             let named = calls.find(|c| names_call(&[c.to_string()], call));
-            let received = self.rules.without_name(qso.srx.as_deref().unwrap_or(""));
+            let received = self.rules.listed_part(qso.srx.as_deref().unwrap_or(""));
             let sent = self.rules.lists.in_exchange(&bonus.received, &received);
             let named = named.or(sent.map(|_| call));
             if let Some(named) = named.filter(|_| on(&bonus.bands)) {
@@ -1801,14 +1839,14 @@ impl ContestSession {
         (worked, known)
     }
 
-    /// What makes a contact a repeat, before the other station's place.
-    /// The stretch of `slotHours` the contact is in.
+    /// The stretch of `slotMinutes` the contact is in.
     fn time_slot(&self, qso: &Qso) -> String {
-        self.rules.slot_hours.map_or(String::new(), |hours| {
-            minute_of(qso).div_euclid(i64::from(hours) * 60).to_string()
+        self.rules.slot_minutes.map_or(String::new(), |minutes| {
+            minute_of(qso).div_euclid(i64::from(minutes)).to_string()
         })
     }
 
+    /// What makes a contact a repeat, before the other station's place.
     fn dupe_key(&self, qso: &Qso) -> String {
         let band = qso.band.map(|b| b.as_adif()).unwrap_or("");
         let mode = self.rules.group(qso);
@@ -1866,7 +1904,7 @@ impl ContestSession {
         let rules = &self.rules;
         match rule.kind {
             Multiplier::List => {
-                let received = rules.without_name(qso.srx.as_deref().unwrap_or(""));
+                let received = rules.listed_part(qso.srx.as_deref().unwrap_or(""));
                 let words = received.split(|c: char| c.is_whitespace() || "/,".contains(c));
                 let found = words.filter_map(|word| rules.lists.place(&rule.list, word));
                 if rule.first_letter {
@@ -2119,6 +2157,12 @@ fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
             .map(str::to_ascii_uppercase),
         Multiplier::Field => their_grid(qso).map(|g| g.square()[..2].to_string()),
         Multiplier::Call => Some(qso.call.as_str().to_string()),
+        Multiplier::LastCharacter => {
+            // The longest part is the call itself, not `OK1/` or `/P`.
+            let parts = qso.call.as_str().split('/');
+            let own = parts.max_by_key(|part| part.len())?;
+            own.chars().next_back().map(String::from)
+        }
         Multiplier::Continent => qso.adif_value("CONT").map(str::to_ascii_uppercase),
         Multiplier::Area | Multiplier::FirstArea => {
             let prefix = wpx_prefix(qso.call.as_str())?;

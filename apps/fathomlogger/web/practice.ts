@@ -123,6 +123,7 @@ export function exchangeOf(home: Home, contest: ContestSetup | null, dice: Dice)
       case "zone": return String(home.zone).padStart(2, "0")
       case "itu": return String(home.itu)
       case "grid": return home.grid
+      case "coordinates": return `${10 + Math.floor(dice() * 55)}N${10 + Math.floor(dice() * 140)}O`
       case "power": return pick(dice, ["100", "KW", "5"])
       case "serial": return number()
       case "precedence": return pick(dice, [...(part.letters || "A")])

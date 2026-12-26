@@ -42,6 +42,11 @@ fn place(name: &str) -> (&'static str, &'static str, u16) {
         "Kazakhstan" => ("UN", "AS", 130),
         "Asiatic Russia" => ("UA9", "AS", 15),
         "Brazil" => ("PY", "SA", 108),
+        "Norway" => ("LA", "EU", 266),
+        "Guam" => ("KH2", "OC", 103),
+        "Indonesia" => ("YB", "OC", 327),
+        "New Zealand" => ("ZL", "OC", 170),
+        "Portugal" => ("CT", "EU", 272),
         "South Africa" => ("ZS", "AF", 462),
         "Belgium" => ("ON", "EU", 209),
         "Denmark" => ("OZ", "EU", 221),
@@ -1801,4 +1806,220 @@ fn the_on5me_contest_starts_again_on_sunday() {
     assert_eq!((stranger.points, stranger.new_multiplier), (2, false));
     let score = session.score();
     assert_eq!((score.points, score.multipliers, score.total), (14, 3, 42));
+}
+
+#[test]
+fn raem_counts_the_degrees_between_two_stations() {
+    let entry = Entry::new("RAEM International HF Contest", "France", "1 49N2O");
+    assert_eq!(
+        entry.scores(&[
+            // 8 degrees of latitude and 83 of longitude.
+            (
+                ("RW9ABC", "Asiatic Russia", "20M", "CW", "001 57N85O"),
+                Ok(50 + 8 + 83)
+            ),
+            // East is O or E, and west and south are the other way.
+            (
+                ("ZL2ABC", "New Zealand", "20M", "CW", "1 40S175E"),
+                Ok(50 + 89 + 173)
+            ),
+            (("K1ABC", "US", "20M", "CW", "7 42N71W"), Ok(50 + 7 + 73)),
+            (("K1ABC", "US", "40M", "CW", "8 42N71W"), Ok(50 + 7 + 73)),
+            // Within the polar circle, and the memorial station.
+            (
+                ("LA1ABC", "Norway", "20M", "CW", "9 70N25O"),
+                Ok(150 + 21 + 23)
+            ),
+            (
+                ("RAEM", "Russia", "20M", "CW", "10 56N38O"),
+                Ok(350 + 7 + 36)
+            ),
+        ]),
+        (1300, 0, 1300)
+    );
+    // The shorter way round.
+    let fiji = Entry::new("RAEM International HF Contest", "New Zealand", "1 40S175O");
+    assert_eq!(
+        fiji.scores(&[(("K6ABC", "US", "20M", "CW", "1 38N122W"), Ok(50 + 78 + 63))]),
+        (191, 0, 191)
+    );
+    let session = fiji.session();
+    let typed = session.check(&fiji.qso(("K6ABC", "US", "20M", "CW", "1 38N")));
+    assert!(typed.exchange.unwrap().contains("57N85O"));
+}
+
+#[test]
+fn contests_of_indonesia_portugal_and_brazil() {
+    let away = Entry::new("YB DX Contest, SSB", "France", "1");
+    assert_eq!(
+        away.scores(&[
+            (("YB1ABC", "Indonesia", "20M", "SSB", "1"), Ok(10)),
+            (("YB2ABC", "Indonesia", "20M", "SSB", "1"), Ok(10)),
+            (("DL5ABC", "Germany", "20M", "SSB", "1"), Ok(2)),
+            (("F5ABD", "France", "20M", "SSB", "1"), Ok(1)),
+            (("K1ABC", "US", "20M", "SSB", "1"), Ok(3)),
+        ]),
+        // Two Indonesian prefixes and four countries.
+        (26, 6, 156)
+    );
+    let home = Entry::new("YB DX Contest, RTTY", "Indonesia", "1");
+    assert_eq!(
+        home.scores(&[
+            (("YB2ABC", "Indonesia", "20M", "RTTY", "1"), Ok(0)),
+            (("VK2ABC", "Australia", "20M", "RTTY", "1"), Ok(5)),
+            (("K1ABC", "US", "20M", "RTTY", "1"), Ok(10)),
+        ]),
+        (15, 6, 90)
+    );
+    let portugal = Entry::new("Portugal Day Contest", "France", "1");
+    assert_eq!(
+        portugal.scores(&[
+            (("CT1ABC", "Portugal", "20M", "CW", "LX"), Ok(10)),
+            (("CT1ABC", "Portugal", "20M", "SSB", "LX"), Ok(10)),
+            (("K1ABC", "US", "20M", "CW", "1"), Ok(2)),
+            (("DL5ABC", "Germany", "20M", "CW", "1"), Ok(1)),
+        ]),
+        // The district counts five, each country one.
+        (23, 8, 184)
+    );
+    let brazil = Entry::new("LABRE DX Contest", "France", "EU");
+    assert_eq!(
+        brazil.scores(&[
+            (("PY2ABC", "Brazil", "20M", "CW", "SP"), Ok(3)),
+            (("PY2ABC", "Brazil", "40M", "CW", "SP"), Ok(6)),
+            (("PT2AA", "Brazil", "20M", "CW", "HQ"), Ok(3)),
+            (("DL5ABC", "Germany", "40M", "SSB", "EU"), Ok(4)),
+        ]),
+        (16, 6, 96)
+    );
+    let river = Entry::new("Battle of Jenipapo Contest", "Brazil", "12");
+    assert_eq!(
+        river.scores(&[
+            (("PY2ABC", "Brazil", "20M", "CW", "15"), Ok(3)),
+            (("PY2ABC", "Brazil", "20M", "SSB", "15"), Ok(3)),
+        ]),
+        (6, 2, 12)
+    );
+}
+
+#[test]
+fn gagarin_cup_and_russian_districts() {
+    let space = Entry::new("Yuri Gagarin International DX Contest", "France", "27");
+    assert_eq!(
+        space.scores(&[
+            // The sponsor's own example.
+            (("K1ABC", "US", "80M", "SSB", "8"), Ok(24)),
+            (("DL5ABC", "Germany", "40M", "CW", "28"), Ok(6)),
+            (("R3HP", "Russia", "20M", "CW", "CG"), Ok(3)),
+            (("RT2C", "Russia", "20M", "CW", "CU"), Ok(3)),
+        ]),
+        // Two zones, a special station and a cosmonaut who counts twice.
+        (36, 5, 180)
+    );
+    let districts = Entry::new("Russian District Award Contest", "France", "1");
+    assert_eq!(
+        districts.scores(&[
+            (("RA3ABC", "Russia", "20M", "CW", "TB02"), Ok(10)),
+            (("RA3ABC", "Russia", "40M", "CW", "TB02"), Ok(10)),
+            (("K1ABC", "US", "20M", "CW", "1"), Err("Russia")),
+        ]),
+        (20, 1, 20)
+    );
+    let inside = Entry::new("Russian District Award Contest", "Russia", "TB02");
+    assert_eq!(
+        inside.scores(&[
+            (("RA9ABC", "Asiatic Russia", "20M", "CW", "SV12"), Ok(2)),
+            (("DL5ABC", "Germany", "20M", "CW", "1"), Ok(3)),
+        ]),
+        (5, 3, 15)
+    );
+}
+
+#[test]
+fn contests_of_new_zealand_and_the_monday_contest() {
+    const SHIELD: &str = "NZART Sangster Shield";
+    let shield = Entry::new(SHIELD, "New Zealand", "1 50");
+    let mut session = shield.session();
+    let mut log = |time: &'static str, call, place, received| {
+        let entry = Entry::new(SHIELD, "New Zealand", "1 50").at(time);
+        let entry = session.log(entry.qso((call, place, "80M", "CW", received)));
+        (entry.points, entry.dupe, entry.new_multiplier)
+    };
+    assert_eq!(
+        log("0800", "ZL1ABC", "New Zealand", "001 3"),
+        (5, false, true)
+    );
+    assert!(log("0829", "ZL1ABC", "New Zealand", "002 3").1);
+    assert_eq!(
+        log("0830", "ZL1ABC", "New Zealand", "003 03"),
+        (5, false, false)
+    );
+    // Your own branch brings points and no multiplier.
+    assert_eq!(
+        log("0831", "ZL2ABC", "New Zealand", "001 50"),
+        (5, false, false)
+    );
+    assert_eq!(
+        log("0832", "VK2ABC", "Australia", "001"),
+        (10, false, false)
+    );
+    let memorial = Entry::new("NZART Memorial Contest", "New Zealand", "1").at("0800");
+    assert_eq!(
+        memorial.scores(&[
+            (("ZL1ABC", "New Zealand", "80M", "CW", "1"), Ok(2)),
+            (("ZL1ABC", "New Zealand", "80M", "SSB", "2"), Ok(1)),
+            (("K1ABC", "US", "80M", "CW", "1"), Ok(2)),
+        ]),
+        (5, 2, 10)
+    );
+    let field = Entry::new("Jock White Memorial Field Day", "New Zealand", "1 50").at("0300");
+    assert_eq!(
+        field.scores(&[
+            (("ZL1ABC", "New Zealand", "80M", "CW", "1 3"), Ok(5)),
+            (("ZL1ABC", "New Zealand", "80M", "SSB", "2 3"), Ok(3)),
+            (("ZL3ABC", "New Zealand", "80M", "SSB", "1 00"), Ok(3)),
+        ]),
+        (11, 2, 22)
+    );
+    let angel = Entry::new("WIA Harry Angel Memorial Sprint", "Australia", "1");
+    assert_eq!(
+        angel.scores(&[
+            (("ZL1ABC", "New Zealand", "80M", "CW", "1"), Ok(2)),
+            (("ZL1ABC", "New Zealand", "80M", "SSB", "2"), Ok(1)),
+        ]),
+        (3, 0, 3)
+    );
+    let monday = Entry::new("OK1WC Memorial Contest (MWC)", "Czechia", "1");
+    assert_eq!(
+        monday.scores(&[
+            (("OK1ABC", "Czechia", "80M", "CW", "1"), Ok(1)),
+            (("OK2XYC/P", "Czechia", "80M", "CW", "1"), Ok(1)),
+            (("DL/OK1ABX", "Germany", "80M", "CW", "1"), Ok(1)),
+            (("OK1ABC", "Czechia", "40M", "CW", "2"), Ok(1)),
+        ]),
+        // C and X on 80 m, C on 40 m.
+        (4, 3, 12)
+    );
+}
+
+#[test]
+fn islands_count_five_and_their_state_too() {
+    let mainland = Entry::new("U.S. Islands QSO Party", "US", "OH");
+    assert_eq!(
+        mainland.scores(&[
+            (("K1ABC", "US", "20M", "CW", "ME ME012S"), Ok(5)),
+            (("K1ABC", "US", "20M", "SSB", "ME ME012S"), Ok(5)),
+            (("K2ABC", "US", "20M", "SSB", "NY"), Err("island")),
+        ]),
+        (10, 4, 40)
+    );
+    let island = Entry::new("U.S. Islands QSO Party", "US", "ME ME012S");
+    assert_eq!(
+        island.scores(&[
+            (("K2ABC", "US", "20M", "SSB", "NY"), Ok(1)),
+            (("F5ABC", "France", "20M", "CW", "DX"), Ok(2)),
+            (("KH2ABC", "Guam", "20M", "FT8", "GU003S"), Ok(5)),
+        ]),
+        (8, 2, 16)
+    );
 }

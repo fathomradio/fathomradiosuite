@@ -1,0 +1,27 @@
+{
+  "id": "WIA-HARRY-ANGEL",
+  "name": "WIA Harry Angel Memorial Sprint",
+  "rules": "WIA rules, page of 22 July 2026",
+  "exchange": ["RS or RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "points": {
+    "CW": 2,
+    "PH": 1
+  },
+  "bands": ["80M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 5,
+      "saturday": "1",
+      "start": "1000",
+      "hours": 1,
+      "minutes": 46
+    }
+  ]
+}

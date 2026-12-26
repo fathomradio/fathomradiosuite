@@ -1,0 +1,178 @@
+{
+  "id": "GAGARIN",
+  "name": "Yuri Gagarin International DX Contest",
+  "rules": "Gagarin Cup rules for 2026",
+  "exchange": ["RS or RST", "ITU zone, or two letters from the special stations"],
+  "parts": [
+    {
+      "kind": "itu",
+      "or": [
+        {
+          "kind": "list",
+          "list": ["special", "cosmonauts"],
+          "name": "letters of a special station"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "special": [
+      "KP", "CU", "CP", "AL", "RG", "YG", "MP", "RK", "LA", "SA", "KV", "PC", "AU", "SS",
+      "VZ", "TB", "AT", "RV", "PL", "SP", "MK", "FI", "YR", "ZM", "IR", "BZ", "RA", "PG",
+      "AM", "HA", "FA", "PM", "SZ", "PR"
+    ],
+    "cosmonauts": ["CG", "CV"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "country": "same",
+        "bands": ["160M", "80M"],
+        "modes": ["PH"]
+      },
+      "points": 12
+    },
+    {
+      "when": {
+        "country": "same",
+        "bands": ["160M", "80M"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "country": "same",
+        "bands": ["40M"],
+        "modes": ["PH"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "country": "same",
+        "bands": ["40M"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "country": "same",
+        "modes": ["PH"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "continent": "same",
+        "bands": ["160M", "80M"],
+        "modes": ["PH"]
+      },
+      "points": 18
+    },
+    {
+      "when": {
+        "continent": "same",
+        "bands": ["160M", "80M"]
+      },
+      "points": 9
+    },
+    {
+      "when": {
+        "continent": "same",
+        "bands": ["40M"],
+        "modes": ["PH"]
+      },
+      "points": 12
+    },
+    {
+      "when": {
+        "continent": "same",
+        "bands": ["40M"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "continent": "same",
+        "modes": ["PH"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "bands": ["160M", "80M"],
+        "modes": ["PH"]
+      },
+      "points": 24
+    },
+    {
+      "when": {
+        "bands": ["160M", "80M"]
+      },
+      "points": 12
+    },
+    {
+      "when": {
+        "bands": ["40M"],
+        "modes": ["PH"]
+      },
+      "points": 16
+    },
+    {
+      "when": {
+        "bands": ["40M"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "modes": ["PH"]
+      },
+      "points": 8
+    },
+    {
+      "points": 4
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "itu",
+      "per": "band"
+    },
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["special"],
+      "name": "special station"
+    },
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["cosmonauts"],
+      "name": "cosmonaut",
+      "worth": 2
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-04-11",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

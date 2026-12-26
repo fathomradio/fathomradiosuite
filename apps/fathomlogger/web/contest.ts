@@ -33,6 +33,7 @@ const MULTIPLIER_WORDS: Record<Multiplier, string> = {
   area: "call area",
   "first-area": "call area",
   continent: "continent",
+  "last-character": "last letter of the call",
   "own-grid": "each square you operate from",
 }
 
@@ -149,6 +150,7 @@ function whenNote(c: Condition | undefined): string {
     c.country && `${c.country} country`,
     c.continent && `${c.continent} continent`,
     c.exchange && `${c.exchange} exchange`,
+    c.sameWord && "with the same exchange",
     c.sent && `sending ${list(c.sent)}`,
     c.received && `for ${list(c.received)}`,
     c.bands && `on ${list(c.bands).toLowerCase()}`,
@@ -165,7 +167,14 @@ function whenNote(c: Condition | undefined): string {
 function ruleNote(r: ScoreRule, others: number): string {
   const d = r.distance
   const distance = d && `${d.base ? `${d.base} + ` : ""}1 per ${d.perKm} km${d.most ? `, at most ${d.most}` : ""}${(d.times ?? 1) !== 1 ? `, × ${d.times}` : ""}`
-  return [whenNote(r.when) || (others ? "else" : ""), distance ?? `${r.points ?? 0}`].filter(Boolean).join(" ")
+  return [whenNote(r.when) || (others ? "else" : ""), distance ?? `${r.points ?? 0}${r.degrees ? " + 1 per degree" : ""}`].filter(Boolean).join(" ")
+}
+
+/** `day`, `hour`, `30 minutes`. */
+function slotNote(minutes: number | undefined): string {
+  if (!minutes || minutes === 1440) return "day"
+  if (minutes === 60) return "hour"
+  return minutes % 60 ? `${minutes} minutes` : `${minutes / 60} hours`
 }
 
 /** `Example QSO party · CW 2, DG 2, else 1 pt · county per band · dupe per band · rover`. */
@@ -177,7 +186,7 @@ export function definitionNote(d: ContestDefinition): string {
     : p
     ? [`${placeNote(p)} pts`, ...(d.bandPoints ?? []).map((b) => `on ${b.bands.map((x) => x.toLowerCase()).join(", ")}: ${placeNote(b.points)} pts`)].join("; ")
     : groups.length ? `${groups.join(", ")}, else ${d.pointsPerQso} pt` : `${d.pointsPerQso} pt`
-  const slot = !d.slotHours || d.slotHours === 24 ? "day" : `${d.slotHours} hours`
+  const slot = slotNote(d.slotMinutes)
   const mults = d.multipliers.length
     ? d.multipliers.map((m) => {
         const name = m.name ?? MULTIPLIER_WORDS[m.kind]
@@ -185,7 +194,7 @@ export function definitionNote(d: ContestDefinition): string {
       }).filter((note, i, all) => all.indexOf(note) === i).join(" + ")
     : "no multiplier"
   const dupe = (d.dupe === "band-mode" ? "dupe per band and mode" : d.dupe === "band" ? "dupe per band" : "one contact per station")
-    + (d.slotHours ? `, again each ${slot}` : "")
+    + (d.slotMinutes ? `, again each ${slot}` : "")
   const scope = { contest: "", band: " per band", mode: " per mode", "band-mode": " per band and mode", slot: ` per ${slot}` }
   const bonus = (d.bonusStations ?? []).map((b) => `${b.points} bonus points for ${b.calls?.join(", ") ?? `each ${list(b.received)}`}${scope[b.per ?? "contest"]}`)
   return [d.name ?? d.id, points, mults, dupe, d.rover ? "rover" : null, ...bonus].filter(Boolean).join(" · ")

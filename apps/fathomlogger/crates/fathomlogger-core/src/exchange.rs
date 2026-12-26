@@ -62,6 +62,26 @@ pub enum PartKind {
     Power,
     /// One word of anything.
     Word,
+    /// Latitude and longitude in whole degrees, such as `57N85O`: `O` or `E`
+    /// is east.
+    Coordinates,
+}
+
+/// Latitude and longitude of a word such as `57N85O`, north and east up.
+pub(crate) fn degrees(word: &str) -> Option<(i32, i32)> {
+    let word = word.to_ascii_uppercase();
+    let (lat, rest) = word.split_once(['N', 'S'])?;
+    let lon = rest.strip_suffix(['O', 'E', 'W'])?;
+    let number = |text: &str, most: i32| {
+        let figures = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+        let value = text.parse::<i32>().ok().filter(|_| figures)?;
+        (value <= most).then_some(value)
+    };
+    let (lat, lon) = (number(lat, 90)?, number(lon, 180)?);
+    Some((
+        if word.contains('S') { -lat } else { lat },
+        if rest.ends_with('W') { -lon } else { lon },
+    ))
 }
 
 /// One part of a contest's exchange, in the order it is sent.
@@ -195,6 +215,9 @@ impl ExchangePart {
                 (!listed).then(|| format!("{word} is not a power such as 100 or KW"))
             }
             PartKind::Word => None,
+            PartKind::Coordinates => degrees(word)
+                .is_none()
+                .then(|| format!("{word} is not a place such as 57N85O")),
         }
     }
 
@@ -216,6 +239,7 @@ impl ExchangePart {
             PartKind::Itu => "ITU zone",
             PartKind::Power => "power",
             PartKind::Word => "exchange",
+            PartKind::Coordinates => "latitude and longitude",
         };
         let others = self.or.iter().map(ExchangePart::name);
         std::iter::once(own.to_string())

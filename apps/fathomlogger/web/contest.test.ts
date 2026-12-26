@@ -155,6 +155,17 @@ test("each contest finds its published dates", () => {
   assert.equal(at("ea-majestad-ssb", "2026-06-01T00:00")?.since, "2026-06-27T12:00");
   assert.deepEqual(at("nrau-baltic-cw", "2027-01-01T00:00"), { since: "2027-01-10T08:30", until: "2027-01-10T10:30" });
   assert.equal(at("k1usn-sso", "2026-09-01T00:00")?.since, "2026-09-11T20:00");
+  assert.deepEqual(at("raem", "2026-12-26T00:00"), { since: "2026-12-27T00:00", until: "2026-12-27T12:00" });
+  assert.deepEqual(at("mwc", "2026-12-26T00:00"), { since: "2026-12-28T16:30", until: "2026-12-28T17:30" });
+  assert.equal(at("yb-dx-ssb", "2027-01-01T00:00")?.since, "2027-01-09T00:00");
+  assert.equal(at("yb-dx-ssb", "2029-01-01T00:00")?.since, "2029-01-13T00:00");
+  assert.equal(at("yb-dx-rtty", "2027-03-01T00:00")?.since, "2027-03-13T00:00");
+  assert.equal(at("rep-portugal-day-hf", "2027-06-01T00:00")?.since, "2027-06-12T12:00");
+  assert.deepEqual(at("labre-dx", "2026-07-01T00:00"), { since: "2026-07-18T00:00", until: "2026-07-20T00:00" });
+  assert.deepEqual(at("sangster-shield", "2027-05-01T00:00"), { since: "2027-05-15T08:00", until: "2027-05-15T11:00" });
+  assert.equal(at("nzart-memorial", "2027-06-20T00:00")?.since, "2027-07-03T08:00");
+  assert.deepEqual(at("wia-harry-angel", "2027-04-20T00:00"), { since: "2027-05-01T10:00", until: "2027-05-01T11:46" });
+  assert.deepEqual(at("usi-qso-party", "2026-08-01T00:00"), { since: "2026-08-29T12:00", until: "2026-08-30T03:00" });
   assert.deepEqual(at("yota", "2026-12-26T00:00"), { since: "2026-12-28T10:00", until: "2026-12-28T22:00" });
   assert.deepEqual(at("eucw-160m", "2026-12-26T00:00"), { since: "2027-01-02T20:00", until: "2027-01-03T07:00" });
   assert.equal(at("eudx", "2027-01-01T00:00")?.since, "2027-02-06T12:00");

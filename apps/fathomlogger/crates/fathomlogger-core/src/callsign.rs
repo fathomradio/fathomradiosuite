@@ -6,10 +6,15 @@ use crate::error::DomainError;
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Callsign(String);
 
+/// Real calls without a figure. `RAEM` is the memorial station of Ernst
+/// Krenkel, which is on the air in the RAEM contest.
+const WITHOUT_FIGURE: &[&str] = &["RAEM"];
+
 impl Callsign {
     pub fn parse(raw: &str) -> Result<Self, DomainError> {
         let s = raw.trim().to_ascii_uppercase();
-        if (3..=20).contains(&s.len()) && fathom_callsign::is_plausible(&s) {
+        let known = WITHOUT_FIGURE.contains(&s.as_str());
+        if known || ((3..=20).contains(&s.len()) && fathom_callsign::is_plausible(&s)) {
             Ok(Self(s))
         } else {
             Err(DomainError::Callsign(raw.trim().to_string()))
@@ -47,7 +52,7 @@ mod tests {
     #[test]
     fn accepts_the_fictional_set_and_a_portable() {
         for call in [
-            "N0CALL", "k1abc", "K1AMXT", "W1AMXY", "K1AMXT/P", "K1AMXT/7",
+            "N0CALL", "k1abc", "K1AMXT", "W1AMXY", "K1AMXT/P", "K1AMXT/7", "raem",
         ] {
             assert!(Callsign::parse(call).is_ok(), "{call}");
         }

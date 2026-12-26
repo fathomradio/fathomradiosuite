@@ -102,6 +102,17 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | Lithuanian Radio Sports Federation | Baltic Contest | 2026 |
 | Keymen's Club of Japan | KCJ and KCJ Top Band Contests | 2026 and 2027 |
 | Union Française des Télégraphistes | UFT QRP Contest, and with the EUCW the ON5ME 160 Meter Contest | 2026 and 2027 |
+| Soyuz Radiolyubiteley Rossii | RAEM International HF Contest | 2026 |
+| YB DX Contest Committee | YB DX Contest, SSB and RTTY | 2027 |
+| OK1WC Memorial organizers | OK1WC Memorial Contest (MWC) | July 2020, as read in December 2026 |
+| Rede dos Emissores Portugueses | Portugal Day Contest | 2025 to 2030 |
+| LABRE | LABRE DX Contest | 2026 |
+| Associação de Radioamadores do Piauí | Battle of Jenipapo Contest | 2026 |
+| Planet of Radio | Yuri Gagarin International DX Contest | 2026 |
+| NZART | Sangster Shield, Memorial Contest and Jock White Memorial Field Day | 7 December 2026 |
+| Wireless Institute of Australia | Harry Angel Memorial Sprint | 22 July 2026 |
+| U.S. Islands Awards Program | U.S. Islands QSO Party | 2026 |
+| Tambov Award Group | Russian District Award Contest | 2025 |
 
 They are in [`crates/fathomlogger-core/contests/`](../crates/fathomlogger-core/contests/). Some sponsors announce each date without a rule for the next year. Once the last date in the file has passed, the dialog leaves the dates blank and you type them.
 
@@ -120,7 +131,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `offMinutes` | The shortest off period, in minutes, for the on-time readout. | none |
 | `bandChanges` | A list of band-change limits, described below. | none |
 | `serialPerBand` | The Cabrillo `CATEGORY-TRANSMITTER` values, such as `TWO`, whose serial numbers count up on each band by itself. | one sequence for the log |
-| `slotHours` | A station may be worked again in each stretch of this many hours of the UTC day: 24 for once each day. A multiplier `per` `slot` counts again in each. | none |
+| `slotMinutes` | A station may be worked again in each stretch of this many minutes of the UTC day: 60 for once each hour, 1440 for once each day. A multiplier `per` `slot` counts again in each. | none |
 | `rules` | Which running of the sponsor's rules the file follows, shown in the dialog. | none |
 | `parts` | The parts of the exchange, described below. A typed one is then checked. | none |
 | `report` | Whether a signal report belongs to the exchange and the log file. | `true` |
@@ -167,6 +178,7 @@ A multiplier `kind` is one of:
 - `call`: each station;
 - `area`: the call area, which is the country and the last figure of the prefix, such as area 0 of Japan for `8J20ABC`;
 - `continent`: the continent of the other station;
+- `last-character`: the last letter or figure of the call, before any `/P`;
 - `first-area`: the same with the first figure of the number, such as area 1 of Denmark for `OZ150ABC`;
 - `exchange`: each distinct received exchange that is not only digits, such as an ARRL section.
 
@@ -176,13 +188,13 @@ A station on a county or grid line sends both sides, such as `ESS/MID` or `FN31/
 
 The score is the points times the sum of every multiplier's count. With no multipliers, the score is the points. The claims for power and objectives multiply that, and the bonuses are added last.
 
-A part of the exchange is `{ "kind": …, "letters": …, "also": […] }`, in the order it is sent. `kind` is `class` (a number and one of `letters`, such as `3A`), `precedence` (one of `letters`), `check` (the last two digits of a year), `section`, `zone`, `serial`, `name`, `location`, `grid`, `itu` (an ITU zone), `power` (such as `100` or `KW`), `list` (a word on one of the lists in `list`) or `word`. `also` names values taken besides the list, such as `DX`. `name` is what to call the part. `or` holds other parts it may be instead, such as a serial number from a station that has no state. An `optional` part may be left out, and `blank` is then what the Cabrillo file has there. When a received exchange is short or wrong, Enter says what is wrong and logs nothing. Enter once more logs it as typed. A good exchange also fills the ADIF fields `CLASS`, `ARRL_SECT`, `CQZ`, `ITUZ`, `NAME`, `STATE` and `GRIDSQUARE` where they are blank.
+A part of the exchange is `{ "kind": …, "letters": …, "also": […] }`, in the order it is sent. `kind` is `class` (a number and one of `letters`, such as `3A`), `precedence` (one of `letters`), `check` (the last two digits of a year), `section`, `zone`, `serial`, `name`, `location`, `grid`, `itu` (an ITU zone), `power` (such as `100` or `KW`), `list` (a word on one of the lists in `list`), `coordinates` (whole degrees, such as `57N85O`, where `O` or `E` is east) or `word`. `also` names values taken besides the list, such as `DX`. `name` is what to call the part. `or` holds other parts it may be instead, such as a serial number from a station that has no state. An `optional` part may be left out, and `blank` is then what the Cabrillo file has there. When a received exchange is short or wrong, Enter says what is wrong and logs nothing. Enter once more logs it as typed. A good exchange also fills the ADIF fields `CLASS`, `ARRL_SECT`, `CQZ`, `ITUZ`, `NAME`, `STATE` and `GRIDSQUARE` where they are blank.
 
 `placePoints` and the `country` multiplier need a country file, and `placePoints` needs your station call. Until both are there, the contact logs with no points yet, and the score line counts it.
 
 ### Lists
 
-Every definition has these lists: `states` (the 50), `states48` (without Alaska and Hawaii), `dc`, `provinces` (the 13 Canadian provinces and territories), `mexico` (the Mexican states and Mexico City), `sections` (ARRL and RAC), `grid`, `number` (digits only) and `letters` (a word with a letter). Its own go in `lists`.
+Every definition has these lists: `states` (the 50), `states48` (without Alaska and Hawaii), `dc`, `provinces` (the 13 Canadian provinces and territories), `mexico` (the Mexican states and Mexico City), `sections` (ARRL and RAC), `grid`, `number` (digits only) `letters` (a word with a letter) and `polar` (coordinates within the polar circles, 66 degrees or more). Its own go in `lists`.
 
 ### Conditions
 
@@ -198,10 +210,11 @@ A condition holds when everything it names holds:
 | `atSea` | `true` for a station on the water or in the air |
 | `calls` | the other station is one of these calls, signing portable or not |
 | `areas` | the last figure of the other station's prefix is one of these: `["0"]` with `theirs` `UA9` is the far east of Russia |
+| `sameWord` | both stations sent the same word of one of these lists, such as the number of their club branch |
 | `hours` | the contact is in one of these stretches of the UTC day: `[{ "from": "0100", "until": "0500" }]`, up to and not including the end |
 | `not` | the condition inside it does not hold |
 
-A rule in `scoring` is `{ "when": …, "points": … }`. The first whose condition holds gives the points, and one without `when` holds for the rest. In place of `points`, `distance` counts the kilometres between the middles of the two grid squares: `{ "perKm": 500, "base": 1 }` is one point and another for each full 500 km. `round` is `down` (the default), `up` or `nearest`, `least` is the least the distance gives and `most` the most, `times` multiplies it all, and `"six": true` measures between six-character locators. Your own square comes from the exchange you send, or else from your station profile.
+A rule in `scoring` is `{ "when": …, "points": … }`. The first whose condition holds gives the points, and one without `when` holds for the rest. In place of `points`, `distance` counts the kilometres between the middles of the two grid squares: `{ "perKm": 500, "base": 1 }` is one point and another for each full 500 km. `round` is `down` (the default), `up` or `nearest`, With `"degrees": true` beside `points`, each degree the two stations are apart in latitude and in longitude is one point more, by the coordinates they send. `least` is the least the distance gives and `most` the most, `times` multiplies it all, and `"six": true` measures between six-character locators. Your own square comes from the exchange you send, or else from your station profile.
 
 A condition that depends on something not known yet, such as a country without a country file, leaves the contact with no points yet.
 
@@ -269,6 +282,17 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - Baltic Contest: there are no multipliers.
 - UFT QRP: log the member number first and `QRP` or `QRO` after it.
 - EUCW/UFT ON5ME: a station and a club count once on Saturday and once more on Sunday. The date is only the one of 2027.
+- RAEM: put your own coordinates in the exchange to send, such as `# 49N2O`. The degrees between two longitudes go the shorter way round the world, which the rules do not spell out. The factor of 1.1 for an entrant within the polar circles is left to the sponsor.
+- YB DX, LABRE DX, Battle of Jenipapo, Yuri Gagarin, U.S. Islands and the three New Zealand contests: the rules do not give the Cabrillo name of the contest. Look at what the sponsor's upload page asks for.
+- Portugal Day: a contact between two other countries of one continent brings one point. The rules name only two stations of the same country.
+- LABRE DX: each LABRE station that sends `HQ` is a multiplier on each band.
+- Yuri Gagarin: contacts through satellites are not scored, and countries are those of the DXCC list. The sponsor uses the P-150-C list.
+- Sangster Shield: a station may be worked again in each half hour, but not twice running. The logbook does not watch for that.
+- NZART Memorial Contest: contacts one after the other with the same station are not watched for either.
+- Jock White Memorial Field Day: a branch counts for others only when its station makes enough contacts, which the sponsor finds out.
+- Harry Angel Sprint: the sponsor may move the date away from the first Saturday in May.
+- U.S. Islands: log the state and then the island number, such as `ME ME012S`. A rover sends one log for each island.
+- Russian District Award: the ten points a station in Russia gets for a field station are left to the sponsor. The rules and the date are those of 2025.
 - K1USN: the District of Columbia is not in the rules' list of multipliers, so it brings points alone. For the Slow Speed Open choose your speed in the dialog. The bonus for K1USN is added after the speed factor, which the rules leave open.
 - BARTG HF RTTY: set the exchange to send to `# @`. `@` becomes the UTC time. Choose one transmitter in the Cabrillo section for a class with a single radio, whose five minutes on a band are then watched.
 - SARTG World Wide: three periods with a rest between. The Cabrillo name `SARTG-RTTY` is that of the sponsor's own example.

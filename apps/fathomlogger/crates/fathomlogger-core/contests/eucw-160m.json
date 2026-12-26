@@ -63,7 +63,7 @@
       "name": "EUCW club"
     }
   ],
-  "slotHours": 24,
+  "slotMinutes": 1440,
   "dupe": "contest",
   "bands": ["160M"],
   "modes": ["CW"],
