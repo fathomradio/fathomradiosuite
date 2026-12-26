@@ -99,6 +99,8 @@ pub struct ContestRules {
     pub power_points: Option<u32>,
     /// Points added after everything is multiplied.
     pub bonus: u64,
+    /// Multipliers the entrant claims, on top of those worked.
+    pub claimed_multipliers: u32,
     /// Any station may count again from another of its places, not only one
     /// signing portable or mobile.
     pub every_place: bool,
@@ -1180,6 +1182,10 @@ pub struct Claim {
     /// `power` alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub points: Option<u32>,
+    /// The value is added to the multipliers, in place of a factor for a
+    /// power or points for a bonus.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multiplier: bool,
 }
 
 /// What an entrant claims, by the names in the definition.
@@ -1356,6 +1362,11 @@ impl ContestDefinition {
         {
             return Err("points of at least 1 are for a power".into());
         }
+        let added = |claims: &[Claim]| claims.iter().any(|c| c.multiplier);
+        let parts = self.band_sums || !self.sums.is_empty();
+        if added(&self.objectives) || parts && (added(&self.power) || added(&self.bonuses)) {
+            return Err("multiplier is for a power or bonus, in a score with no parts".into());
+        }
         for claims in [&self.power, &self.objectives, &self.bonuses] {
             let mut names = BTreeSet::new();
             for claim in claims {
@@ -1519,27 +1530,34 @@ impl ContestDefinition {
                 .map_or(0, |c| u64::from(c.value))
         };
         let claimed = claims.power.as_deref();
-        let power = claimed.map_or(0, |name| named(&self.power, name)).max(1);
         let chosen = self.power.iter().find(|c| Some(c.name.as_str()) == claimed);
+        let factor = chosen.filter(|c| !c.multiplier);
+        let power = factor.map_or(1, |c| u64::from(c.value).max(1));
         let over = chosen.map_or(1, |c| u64::from(c.over));
         let objectives: BTreeSet<&String> = claims.objectives.iter().collect();
         let objectives: u64 = objectives
             .into_iter()
             .map(|name| named(&self.objectives, name))
             .sum();
-        let bonus = self
-            .bonuses
-            .iter()
-            .filter_map(|b| {
-                let times = (*claims.bonuses.get(&b.name)?).min(b.most);
-                Some(u64::from(times) * u64::from(b.value))
-            })
+        let times = |b: &Claim| {
+            let times = claims.bonuses.get(&b.name).copied().unwrap_or(0);
+            times.min(b.most)
+        };
+        let points = self.bonuses.iter().filter(|b| !b.multiplier);
+        let bonus = points
+            .map(|b| u64::from(times(b)) * u64::from(b.value))
             .sum();
+        let added = self.bonuses.iter().filter(|b| b.multiplier);
+        let by_power = chosen.filter(|c| c.multiplier).map_or(0, |c| c.value);
+        let claimed_multipliers = added
+            .map(|b| times(b).saturating_mul(b.value))
+            .fold(by_power, u32::saturating_add);
         ContestRules {
             factor: power * (1 + objectives),
             factor_over: over,
             power_points: chosen.and_then(|c| c.points),
             bonus,
+            claimed_multipliers,
             stretch_hours: self
                 .stretch
                 .as_ref()
@@ -2126,6 +2144,9 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/fall-sprint-222.json"),
         include_str!("../contests/fall-sprint-432.json"),
         include_str!("../contests/mrai.json"),
+        include_str!("../contests/tspota.json"),
+        include_str!("../contests/wipota.json"),
+        include_str!("../contests/qo100-sprint.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -2572,7 +2593,8 @@ impl ContestSession {
             }
             extra.extend(self.station_bonuses(qso));
         }
-        let multipliers = mults.count.max(self.rules.least_multipliers as usize);
+        let multipliers = mults.count.max(self.rules.least_multipliers as usize)
+            + self.rules.claimed_multipliers as usize;
         let qtcs = self.qtc_points();
         let worth = points + u64::from(qtcs);
         let total = if self.rules.multipliers.iter().all(|m| m.bonus.is_some()) {

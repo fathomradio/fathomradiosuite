@@ -5452,3 +5452,78 @@ fn dl6rai_memorial_counts_years_and_squares() {
         (9, 4, 36)
     );
 }
+
+#[test]
+fn texas_parks_add_power_and_parks_activated_to_the_multipliers() {
+    let entry = Entry::new("Texas State Parks on the Air", "US", "US-3051");
+    let name = |i: usize| entry.contest.bonuses[i].name.clone();
+    let claims = Claims {
+        power: Some(entry.contest.power[1].name.clone()),
+        bonuses: [(name(0), 2), (name(1), 1)].into(),
+        ..Claims::default()
+    };
+    let mut rules = entry.contest.rules_claiming(EntryClass::default(), &claims);
+    rules.home = entry.session().rules().home.clone();
+    let mut session = ContestSession::new(rules);
+    let contacts = [
+        (("K1ABC", "US", "20M", "CW", "MA"), 2, false),
+        (("K1ABC", "US", "20M", "FT8", ""), 1, false),
+        (("K1ABC", "US", "20M", "FT4", ""), 1, false),
+        (("K1ABC", "US", "20M", "FT8", ""), 0, true),
+        (("K2ABC", "US", "40M", "SSB", "US-3042"), 1, false),
+        // The same station in another park.
+        (("K2ABC", "US", "40M", "SSB", "US3004"), 1, false),
+        (("K5LRK", "US", "40M", "SSB", "US-3051"), 1, false),
+    ];
+    for (contact, points, dupe) in contacts {
+        let seen = session.log(entry.qso(contact));
+        assert_eq!(seen.dupe, dupe, "{contact:?}");
+        if !dupe {
+            assert_eq!(seen.points, points, "{contact:?}");
+        }
+    }
+    // 7 points by 3 parks worked, 2 for low power and 2 activated, with 5 for
+    // the host club and 50 for the parks.
+    assert_eq!(session.score().multipliers, 7);
+    assert_eq!(session.score().total, 7 * 7 + 55);
+
+    let hunter = Entry::new("Texas State Parks on the Air", "US", "ID");
+    assert_eq!(
+        hunter.scores(&[
+            (("K2ABC", "US", "40M", "SSB", "US-3042"), Ok(1)),
+            (("K1ABC", "US", "20M", "CW", "MA"), Err("Texas")),
+        ]),
+        (1, 1, 1)
+    );
+}
+
+#[test]
+fn wisconsin_parks_count_parks_of_wisconsin_alone() {
+    let entry = Entry::new("Wisconsin Parks on the Air", "US", "US-5579");
+    assert_eq!(
+        entry.scores(&[
+            (("K9ABC", "US", "40M", "SSB", "US-0598"), Ok(1)),
+            (("K9ABC", "US", "40M", "AM", "US0598"), Ok(1)),
+            (("K9ABC", "US", "40M", "FM", "US-0598"), Ok(1)),
+            (("K9ABC", "US", "40M", "SSB", "US-0598"), Err("dupe")),
+            (("K5ABC", "US", "40M", "SSB", "US-3051"), Ok(1)),
+            (("K1ABC", "US", "40M", "CW", ""), Ok(1)),
+        ]),
+        (5, 1, 5)
+    );
+}
+
+#[test]
+fn qo100_sprint_pays_ten_for_a_member_in_the_mode_of_the_month() {
+    // The contacts of these tests are in January, the month for SSB.
+    let entry = Entry::new("QO-100 Dx Club Sprint", "Germany", "JN58");
+    assert_eq!(
+        entry.scores(&[
+            (("F5ABC", "France", "13CM", "SSB", "JN18 123"), Ok(10)),
+            (("G4ABC", "England", "13CM", "SSB", "IO91"), Ok(1)),
+            (("G4ABC", "England", "13CM", "SSB", "IO92"), Err("dupe")),
+            (("DL1ABC", "Germany", "13CM", "CW", "JN58"), Err("month")),
+        ]),
+        (11, 4, 44)
+    );
+}

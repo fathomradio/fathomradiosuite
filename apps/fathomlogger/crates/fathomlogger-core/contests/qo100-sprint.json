@@ -1,0 +1,84 @@
+{
+  "id": "QO100-SPRINT",
+  "name": "QO-100 Dx Club Sprint",
+  "rules": "QO-100 Dx Club rules for 2026",
+  "exchange": ["RS(T)", "grid square", "club number, if a member"],
+  "parts": [
+    {
+      "kind": "grid"
+    },
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "club number",
+      "optional": true
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "received": ["number"]
+      },
+      "points": 10
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    }
+  ],
+  "dupe": "contest",
+  "bands": ["13CM"],
+  "onlyModes": ["CW", "SSB", "USB", "LSB", "RTTY", "FT4"],
+  "counts": [
+    {
+      "modes": ["PH"],
+      "months": [
+        1,
+        5,
+        9
+      ]
+    },
+    {
+      "modes": ["CW"],
+      "months": [
+        2,
+        6,
+        10
+      ]
+    },
+    {
+      "modes": ["RY"],
+      "months": [
+        3,
+        7,
+        11
+      ]
+    },
+    {
+      "modes": ["DG"],
+      "months": [
+        4,
+        8,
+        12
+      ]
+    }
+  ],
+  "countsNote": "each month has its own mode",
+  "dates": [
+    {
+      "weekday": "saturday",
+      "week": 2,
+      "start": "1500",
+      "hours": 1
+    }
+  ]
+}

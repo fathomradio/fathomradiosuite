@@ -167,7 +167,7 @@ import { BESIDE_KM, maybeAlso, withPlace } from "./near.ts"
 import { BatteryNote } from "./BatteryNote.tsx"
 import { FIELD_KEY, FIELD_MODES, fieldGap, huntable, readFieldMode, type FieldMode } from "./fieldmode.ts"
 import { GOAL_KEY, progressLine, readGoal, underway, type OutingGoal } from "./outings.ts"
-import { exchangeToSend, planLine, serialOn, nextRunning, NO_CLAIMS, bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
+import { claimedBonus, exchangeToSend, planLine, serialOn, nextRunning, NO_CLAIMS, bandLimitNote, checkNote, definitionNote, multiplied, MULTIPLIERS, rateLine, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts"
 import { AlertsPanel } from "./AlertsPanel.tsx"
 import { outputsChanged } from "./speech.ts"
 import { phoneLines, alertText, choiceFor, hushAlerts, markFor, muteSounds, newAlerts, playAlert, playLogged, playOn, readAlerts, saveAlerts, speakAlert, spokenText, type Fired, type Notice } from "./alerts.ts"
@@ -4021,8 +4021,8 @@ function ClaimFields({ definition, claims, onClaims }: { definition: ContestDefi
         <label className="flex flex-col gap-1">
           Power, the highest used for any contact
           <select name="contest-power" className={cn(FIELD, "font-sans")} value={claims.power ?? ""} onChange={(e) => onClaims({ ...claims, power: e.target.value || null })}>
-            <option value="">Not claimed (× 1)</option>
-            {definition.power.map((p) => <option key={p.name} value={p.name}>{p.name} ({p.points ? `${p.points} points a contact` : `× ${p.value / (p.over ?? 1)}`})</option>)}
+            <option value="">{definition.power.some((p) => p.multiplier) ? "Not claimed" : "Not claimed (× 1)"}</option>
+            {definition.power.map((p) => <option key={p.name} value={p.name}>{p.name} ({p.multiplier ? `+${p.value} multipliers` : p.points ? `${p.points} points a contact` : `× ${p.value / (p.over ?? 1)}`})</option>)}
           </select>
         </label>
       )}
@@ -4041,14 +4041,14 @@ function ClaimFields({ definition, claims, onClaims }: { definition: ContestDefi
       )}
       {definition.bonuses.length > 0 && (
         <details>
-          <summary className="cursor-pointer">Bonus points claimed: {definition.bonuses.reduce((sum, b) => sum + b.value * (claims.bonuses[b.name] ?? 0), 0)}</summary>
+          <summary className="cursor-pointer">{claimedBonus(definition.bonuses, claims)}</summary>
           <div className="mt-1 grid grid-cols-2 gap-1">
             {definition.bonuses.map((b) => (
               <label key={b.name} className="flex items-center gap-1">
                 {b.most === 1
                   ? <input type="checkbox" checked={!!claims.bonuses[b.name]} onChange={(e) => count(b.name, 1, e.target.checked ? 1 : 0)} />
                   : <input type="number" min={0} max={b.most} className={cn(FIELD, "h-7 w-16")} value={claims.bonuses[b.name] ?? 0} onChange={(e) => count(b.name, b.most, Number(e.target.value))} />}
-                {b.name} ({b.value})
+                {b.name} ({b.multiplier ? `+${b.value} multiplier` : b.value})
               </label>
             ))}
           </div>

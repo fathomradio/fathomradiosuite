@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 
-import { exchangeToSend, planLine, serialOn, nextRunning, NO_CLAIMS, wholeDefinition, bandLimitNote, checkNote, definitionNote, multiplied, rateLine, ratesOf, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts";
+import { claimedBonus, exchangeToSend, planLine, serialOn, nextRunning, NO_CLAIMS, wholeDefinition, bandLimitNote, checkNote, definitionNote, multiplied, rateLine, ratesOf, readContest, saveContest, scoreLine, setupFrom } from "./contest.ts";
 import { previewBackend } from "./preview.ts";
 
 function memory() {
@@ -461,4 +461,18 @@ test("the fall sprints last until the evening in the west", () => {
   assert.deepEqual(next("fall-sprint-222", "2026-01-01T00:00"), { since: "2026-09-29T23:00", until: "2026-09-30T06:00" });
   assert.deepEqual(next("fall-sprint-432", "2026-01-01T00:00"), { since: "2026-10-07T23:00", until: "2026-10-08T06:00" });
   assert.deepEqual(next("mrai", "2024-01-01T00:00"), { since: "2024-05-18T17:00", until: "2024-05-18T20:00" });
+});
+
+test("the parks contests and the QO-100 sprint run on their sponsors' dates", () => {
+  const next = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}:00Z`));
+  assert.deepEqual(next("tspota", "2027-01-01T00:00"), { since: "2027-04-17T00:00", until: "2027-04-19T00:00" });
+  assert.deepEqual(next("wipota", "2026-01-01T00:00"), { since: "2026-09-19T16:00", until: "2026-09-19T23:00" });
+  assert.deepEqual(next("qo100-sprint", "2027-01-01T00:00"), { since: "2027-01-09T15:00", until: "2027-01-09T16:00" });
+});
+
+test("claimed multipliers are told apart from bonus points", () => {
+  const { bonuses } = builtin("tspota");
+  const claims = { power: null, objectives: [], bonuses: { [bonuses[0].name]: 2, [bonuses[1].name]: 1 } };
+  assert.equal(claimedBonus(bonuses, claims), "Bonus points claimed: 50, multipliers claimed: 2");
+  assert.equal(claimedBonus([bonuses[1]], claims), "Bonus points claimed: 50");
 });

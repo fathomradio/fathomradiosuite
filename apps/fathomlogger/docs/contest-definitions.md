@@ -215,6 +215,9 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | DARC Nordrhein | HF and VHF | 9 September 2026 |
 | Mt. Airy VHF Radio Club, the Pack Rats | Fall Sprints on 50, 144, 222 and 432 MHz | 2026 |
 | Bavarian Contest Club | DL6RAI Memorial | 2024, the only time it is known to have been held |
+| TSPOTA | Texas State Parks on the Air | 2026, with the dates of 2027 |
+| Fox Cities Amateur Radio Club | Wisconsin Parks on the Air | 27 January 2026 |
+| QO-100 Dx Club | Sprint | 2026 |
 | DARC | WAE DX Contest, CW, SSB and RTTY | 17 June 2025, with the dates of 2026 |
 | Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
 | SRR | Ural Cup | 2026, date of 2027 |
@@ -309,10 +312,10 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `digitalAsCw` | When `true`, RTTY and digital are one mode with CW, so a station counts once on a band for them all. | `false` |
 | `dates` | When it runs: `{ "month": 6, "saturday": "4", "start": "1800", "hours": 27 }`. `saturday` is `1` to `4`, `last`, or `last-full` when the Sunday must be in the same month. `days` moves the start from that Saturday, such as `-1` for the Friday before. In place of `saturday`, `day` is the same day of the month every year. An announced day is `{ "date": "2027-03-14", "start": "0000", "hours": 4 }`. A contest held every week is `{ "weekday": "wednesday", "start": "1300", "hours": 1 }`. `week`, `1` to `4`, is the one weekday of that number in the month, and `months` lists the months it is held in. `minutes` counts besides the hours. | none |
 | `onTime` | The most time on the air: `{ "categories": ["SINGLE-OP"], "hours": 10 }`. `overlays` names the Cabrillo `CATEGORY-OVERLAY` values it binds, such as `CLASSIC`. The shortest limit that binds is shown beside the time on the air. | none |
-| `power` | Factors for the transmit power, of which an entry claims one: `{ "name": …, "value": … }`. `"value": 3, "over": 2` is one and a half. With `"points": 5`, every contact is worth that and no other rule for points holds. | none |
+| `power` | Factors for the transmit power, of which an entry claims one: `{ "name": …, "value": … }`. `"value": 3, "over": 2` is one and a half. With `"points": 5`, every contact is worth that and no other rule for points holds. With `"multiplier": true`, the value is added to the multipliers in place of being a factor. | none |
 | `objectives` | Objectives. The points are multiplied by the sum of those claimed, plus one. | none |
 | `qtc` | Reports of contacts passed on to other stations, a point each: `{ "most": 10, "to": "EU" }`. `most` is how many two stations exchange. `to` is the continent that takes them from all others. Without it, every station does both with other continents. | none |
-| `bonuses` | Points added at the end, each `{ "name": …, "value": …, "most": … }`. `most` is how many times it may be claimed. | none |
+| `bonuses` | Points added at the end, each `{ "name": …, "value": …, "most": … }`. `most` is how many times it may be claimed. With `"multiplier": true`, they are multipliers and not points. | none |
 
 A multiplier `kind` is one of:
 
@@ -611,6 +614,9 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - Fall Sprints: the Pack Rats run them now in place of the Southeastern VHF Society. Scores go in on the 3830 page, so there is no file to send. A rover chooses a rover category in the Cabrillo section. The one for 902 MHz and up is the Microwave Sprint.
 - NCCC Sprint Ladder: this is the CW sprint on six weeks in a row, with the best four counted, so choose the NCCC Sprint.
 - DL6RAI Memorial: CW and SSB come first, and RTTY, FT4 and FT8 from 1830 UTC. No contest name is given for the file.
+- Texas State Parks on the Air: type the other station's park as `US-3051` or `US3051`, and send yours the same way. The parks are the 80 of the sponsor's directory in December 2026. Choose your power in the dialog, because it is one of the multipliers. The dialog also takes the parks you activated and the bonuses. The sponsor wants an ADIF file with the park numbers and no Cabrillo file, and its text still names the dates of 2026.
+- Wisconsin Parks on the Air: type the park as for Texas, and nothing for a station in no park. The parks are those the POTA program lists for Wisconsin. A park you made ten contacts from is a multiplier only if you did not work it, so claim only those in the dialog. The sponsor takes an ADIF file on its page. The 10 miles between two parks are not checked.
+- QO-100 Dx Club Sprint: this is the club's contest on the second Saturday of the month. In 2024 it was on every Saturday. A station that gives a club number brings 10 points. FT4 has no room for the number, so type it yourself when you know it. The club takes an ADIF file.
 - Mini-Test CW: the sponsor ranks 40 m and 80 m apart. The logbook shows both and adds them. The rules give no contest name.
 - Ural Cup: the sponsor takes the log on its own page, and the rules give no contest name. A part of a kilometre is left out.
 - TA VHF/UHF Contest: a station counts once on a band, by the first contact. When you work it again in a mode worth more, leave the first one out of the contest. Distances are to the nearest kilometre, and the second example of the rules comes out one kilometre longer than here. The sponsor wants one EDI file for all bands made by another program, so ask before you send the files of the logbook.

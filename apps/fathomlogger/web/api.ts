@@ -122,7 +122,7 @@ export type ExchangePart = {
 export type MultiplierRule = { kind: Multiplier; per: MultiplierScope; list?: string[]; name?: string; when?: Condition; worth?: number; categories?: string[]; perPlace?: boolean; most?: number; firstLetter?: boolean; factor?: boolean; /** Points each one adds, in place of multiplying. */ bonus?: number; /** How many contacts bring each one. */ times?: number; /** How many different ones make one. */ group?: number; roundUp?: boolean; /** Words that differ in the last letter make one. */ pairs?: boolean; /** What the entrant sends counts too. */ own?: boolean; /** Lists that name the parts of a country by the call. */ regions?: Record<string, string[]> }
 
 /** Something an entrant may claim, what it is worth and how often at most. */
-export type Claim = { name: string; value: number; most: number; /** What the value is divided by. */ over?: number; /** What every contact is worth with it. */ points?: number }
+export type Claim = { name: string; value: number; most: number; /** What the value is divided by. */ over?: number; /** What every contact is worth with it. */ points?: number; /** The value is added to the multipliers. */ multiplier?: boolean }
 
 /** When a contest runs: from `start` UTC, `days` from a Saturday of `month`, or on the same `day` of it, or on one announced `date`, or each week on a `weekday` (the `week`th of the `months` alone), for `hours` and `minutes`. */
 export type ContestDates = { month?: number; saturday?: "1" | "2" | "3" | "4" | "last" | "last-full"; days?: number; day?: number; date?: string; weekday?: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday"; week?: number; months?: number[]; start: string; hours: number; minutes?: number }

@@ -1,7 +1,7 @@
 // The contest the entry line is logging into, kept by the page between runs.
 // The logbook scores it; this file only stores the setup and words the readouts.
 
-import type { BandChangeLimit, Claims, Condition, ContestCheck, ContestDates, ContestDefinition, ContestRates, ContestSetup, ContestView, Multiplier, PlacePoints, ScoreRule } from "./api.ts"
+import type { BandChangeLimit, Claim, Claims, Condition, ContestCheck, ContestDates, ContestDefinition, ContestRates, ContestSetup, ContestView, Multiplier, PlacePoints, ScoreRule } from "./api.ts"
 
 export const CONTEST_KEY = "fathomlogger.contest"
 
@@ -55,6 +55,14 @@ export function wholeDefinition(d: Partial<ContestDefinition> & { id: string }):
     objectives: (d.objectives ?? []).map((c) => ({ ...c, most: c.most ?? 1 })),
     bonuses: (d.bonuses ?? []).map((c) => ({ ...c, most: c.most ?? 1 })),
   }
+}
+
+/** What the bonuses claimed come to, points and multipliers apart. */
+export function claimedBonus(bonuses: Claim[], claims: Claims): string {
+  const sum = (multiplier: boolean) =>
+    bonuses.filter((b) => !!b.multiplier === multiplier).reduce((n, b) => n + b.value * (claims.bonuses[b.name] ?? 0), 0)
+  const multipliers = bonuses.some((b) => b.multiplier) ? `, multipliers claimed: ${sum(true)}` : ""
+  return `Bonus points claimed: ${sum(false)}${multipliers}`
 }
 
 const DAY = 86_400_000
