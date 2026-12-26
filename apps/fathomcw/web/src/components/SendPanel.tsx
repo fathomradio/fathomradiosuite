@@ -6,6 +6,7 @@ import { sendFromPage } from "../page-send"
 import { tauriInvoke } from "../rig-client"
 import { chooseRadio, lookAtRadios } from "../radios"
 import { fillMemory, modeProblem, readSend, SEND_KEY, SEND_LIMITS, type SendSettings, type SendStatus } from "../send"
+import { splitText, type Split } from "../split"
 import { Field, inputClass } from "./Drawer"
 import { NumberInput } from "./NumberInput"
 
@@ -28,7 +29,7 @@ async function shell(command: string, args?: object) {
 }
 
 /** Send CW through the station. The keyer lives as long as this panel and starts unarmed every time. */
-export function SendPanel({ onPage, call, myCall, rigMode, onClose }: { /** Served by a listener, where the operator sets the sound output and its level. */ onPage: boolean; call: string; myCall: string; rigMode: string | null; onClose: () => void }) {
+export function SendPanel({ onPage, split, call, myCall, rigMode, onClose }: { /** Served by a listener, where the operator sets the sound output and its level. */ onPage: boolean; /** Of the followed station. */ split: Split | null; call: string; myCall: string; rigMode: string | null; onClose: () => void }) {
   const [settings, setSettings] = useState(load)
   const [status, setStatus] = useState<SendStatus | null>(null)
   const [outputs, setOutputs] = useState<string[]>([])
@@ -158,6 +159,7 @@ export function SendPanel({ onPage, call, myCall, rigMode, onClose }: { /** Serv
         {status && status.station && !status.connected ? ` Station: ${status.station}.` : ""}
       </p>
       {wrongMode ? <p className="text-amber">{wrongMode}</p> : null}
+      {split ? <p role="status" className="text-amber">{splitText(split)} This panel does not set the split of your radio.</p> : null}
       {error ? <p role="alert" className="text-amber">{error}</p> : null}
       {lines.length > 0 ? <p className="truncate text-xs text-muted" title={lines.slice(-10).join("\n")}>Last: {lines[lines.length - 1]}</p> : null}
       {setup ? (

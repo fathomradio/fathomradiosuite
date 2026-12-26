@@ -74,6 +74,7 @@ import { ContextMenu, type MenuAt, type MenuItem } from "./components/ContextMen
 import { Practice } from "./components/Practice"
 import { SendPanel } from "./components/SendPanel"
 import { sendPick } from "./pick"
+import { splitOf, splitText, whereToCall } from "./split"
 import { RecentCopy } from "./components/RecentCopy"
 import { fetchListenerClips, readKeep, RECENT_KEY, RecentAudio } from "./recent"
 import { HelpOverlay } from "./components/HelpOverlay"
@@ -2478,6 +2479,7 @@ export default function App() {
       ? playedLength(focusChannel.chars, focusChannel.text.length, focusCopy, playSec)
       : focusCopy.length
   const confirmedCalls = spotRows.filter((spot) => spot.confirmed).map((spot) => spot.callsign)
+  const focusSplit = focus && focusCopy ? splitOf({ call: focus.call, rfHz: focus.rfHz, text: focusCopy }, marks.filter((mark) => mark.id !== focus.id)) : null
   const focusUnsure = unsureCalls(focusCopy, confirmedCalls)
   const focusCalls = focus ? [focus.call, ...(analysis?.channels.find((channel) => channel.id === focus.id)?.callsigns ?? [])].filter(Boolean) : []
   const labels = (() => {
@@ -3740,6 +3742,12 @@ export default function App() {
                 </span>
               ) : null}
             </div>
+            {focusSplit ? (
+              <p className="mt-1 text-sm" role="status" data-testid="split">
+                {splitText(focusSplit)}
+                {whereToCall(focusSplit) !== null ? <span className="text-muted"> Call near {((focus.rfHz + whereToCall(focusSplit)!) / 1000).toFixed(1)} kHz.</span> : null}
+              </p>
+            ) : null}
             <p
               className="mt-2 max-h-24 overflow-auto font-mono leading-relaxed text-foam"
               style={{ fontSize: `${prefs.copyPx + 2}px` }}
@@ -4372,7 +4380,7 @@ export default function App() {
         ) : null}
       </header>
 
-      {sendOpen && canSend ? <SendPanel onPage={!shell} call={focus?.call ?? ""} myCall={spotterCall} rigMode={rig?.mode ?? null} onClose={closeSend} /> : null}
+      {sendOpen && canSend ? <SendPanel onPage={!shell} split={focusSplit} call={focus?.call ?? ""} myCall={spotterCall} rigMode={rig?.mode ?? null} onClose={closeSend} /> : null}
 
       <section className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-panel/60 px-4 py-2 text-sm" aria-label="Toolbar">
         {mode === "offline" ? (

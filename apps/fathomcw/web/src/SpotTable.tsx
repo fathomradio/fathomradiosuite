@@ -1,8 +1,18 @@
-import { spotActivity, type SpotQuery, type SpotSort } from "./spots-view"
+import { splitOf, splitText } from "./split"
+import { spotActivity, type SpotActivity, type SpotQuery, type SpotSort } from "./spots-view"
 
 /** What the station is doing: calling CQ, answering someone, a beacon. */
-export function ActivityTag({ spot }: { spot: { text: string; callsign: string } }) {
-  const activity = spotActivity(spot)
+export function ActivityTag({ spot }: { spot: { text: string; callsign: string; rfHz?: number; frequencyKhz: number } }) {
+  const split = splitOf({ call: spot.callsign, rfHz: spot.rfHz ?? spot.frequencyKhz * 1000, text: spot.text }, [])
+  return (
+    <>
+      <Activity activity={spotActivity(spot)} />
+      {split ? <span className="ml-1.5 text-[9px] text-amber" title={splitText(split)}><span className="sr-only"> works split, sent </span><span> {split.said}</span></span> : null}
+    </>
+  )
+}
+
+function Activity({ activity }: { activity: SpotActivity }) {
   if (!activity.tag) return null
   if (activity.tag === "QSO") {
     return (
