@@ -231,6 +231,8 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | URE Parla | Concurso Parla CW | 2026 |
 | EA-QRP Club | EA-QRP CW Contest | 2026 |
 | LRAL | Latvian VHF Activity Contest (YLAC), 50 to 1296 MHz | in force from 2025 |
+| AMSAT | Field Day | 2026 |
+| ARRL | 10 GHz and Up Contest | version 3.0, dates for 2027 and 2028 |
 | DARC | WAE DX Contest, CW, SSB and RTTY | 17 June 2025, with the dates of 2026 |
 | Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
 | SRR | Ural Cup | 2026, date of 2027 |
@@ -285,10 +287,11 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `pointsPerQso` | Points for a contact in a mode group that `points` leaves out. | `1` |
 | `points` | Points by Cabrillo mode group: `CW`, `PH`, `FM`, `RY` or `DG`. | none |
 | `multipliers` | A list of `{ "kind": …, "per": … }`, described below. | none |
-| `dupe` | `band-mode`, `band` or `contest`: where working a call again is a dupe. With `band-digital` a station counts twice on a band, once in the digital modes and once in the others. | `band-mode` |
+| `dupe` | `band-mode`, `band` or `contest`: where working a call again is a dupe. With `band-digital` a station counts twice on a band, once in the digital modes and once in the others. With `satellite` it counts once on each satellite, band and mode, and each satellite and band once in FM, whoever the contact is with. | `band-mode` |
 | `sameStation` | Which calls are one station: `call` to the letter, `plain` without a prefix or suffix such as `/P`, or `british`, where the letter for the country does not matter either, as in `G3ABC` and `GW3ABC`. | `call` |
 | `againMinutes` | A station may be worked again when this many minutes have passed since it last counted. | none |
 | `againAfterAnother` | When `true`, a station may be worked again as soon as another contact is between the two. | `false` |
+| `movedKm` | A station may be worked again once either of the two is at least this many kilometres from where it was, by the grid squares sent and received. Not together with `rover` or `theirPlace`. | |
 | `rover` | When `true`, a rover may work a station again from each new location: its own county (`MY_CNTY`) or else its own grid square (`MY_GRIDSQUARE`). With `everyPlace`, the place of `theirPlace` it sends comes first. | `false` |
 | `offMinutes` | The shortest off period, in minutes, for the on-time readout. | none |
 | `bandChanges` | A list of band-change limits, described below. | none |
@@ -382,6 +385,7 @@ A condition holds when everything it names holds:
 | `bands`, `modes` | the contact is on one of these bands, or in one of these mode groups |
 | `onlyModes` | the contact is in one of these ADIF modes or submodes: `["FT8"]` |
 | `atSea` | `true` for a station on the water or in the air |
+| `satellite` | `true` for a contact through a satellite |
 | `calls` | the other station is one of these calls, signing portable or not |
 | `areas` | the last figure of the other station's prefix is one of these: `["0"]` with `theirs` `UA9` is the far east of Russia |
 | `sameWord` | both stations sent the same word of one of these lists, such as the number of their club branch |
@@ -420,7 +424,8 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - ARRL VHF contests: a rover chooses a rover station category in the Cabrillo section, which adds a multiplier for each square of its own. The three categories by band, FM only and limited multi-operator are the sponsor's to judge.
 - ARRL 222 MHz and up: of two contacts between the same two squares on a band, the rules count the longer. The logbook counts the first.
 - ARRL EME: the first two weekends are for 2.3 GHz and up and the last two for 50 to 1296 MHz. The logbook takes every band on all four, and one session holds them all.
-- ARRL 10 GHz and Up is not here yet: it pays for each call once and for each distance again after a move of 16 km, which the logbook cannot tell from a grid square.
+- ARRL 10 GHz and Up: one session holds both weekends. When you move, change the locator you send in the contest setup. The logbook reads a move of 16 km from the middles of the six-character locators. The rules do not say how to round a kilometre, so it counts whole ones. It has no band above 300 GHz, and it takes every contact on a weekend between the two, so set those aside. The 42 hours, the least distance of 1 km and the two categories by band are the sponsor's to judge.
+- AMSAT Field Day: only contacts through a satellite count, so turn Satellite on and name it. Count one for each greeting sent, greeting received and picture as a bonus. The rules pay for each transponder, and the logbook tells two of one satellite apart by the uplink band. The score goes in on the sponsor's summary sheet by e-mail and not as a Cabrillo file.
 - IARU HF: the ten minutes of a multi-operator entry hold for the band. The rules hold them for the mode too.
 - Rookie Roundup: the list of years that make a rookie is for 2027. Scores go in on the sponsor's page and not as a file.
 - School Club Roundup: the six hours in any 24 are not checked.

@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use fathomlogger_core::{
-    builtin_contests, Band, Callsign, Claims, ContestDefinition, ContestSession, EntryClass, Home,
-    Mode, Qso, QtcLine, QtcSeries, UtcDate, UtcTime,
+    builtin_contests, Band, Callsign, Claims, ContestDefinition, ContestSession, EntryClass, Grid,
+    Home, Mode, Qso, QtcLine, QtcSeries, UtcDate, UtcTime,
 };
 
 fn contest(name: &str) -> ContestDefinition {
@@ -5977,4 +5977,87 @@ fn latvian_activity_adds_500_for_each_square() {
         (("YL2ABC", "Latvia", "2M", "FM", "KO26AA"), Err("dupe")),
     ]);
     assert_eq!(seen.2, 500);
+}
+
+#[test]
+fn arrl_10_ghz_counts_a_station_again_after_a_move_of_16_km() {
+    let entry = Entry::new("ARRL 10 GHz and Up Contest", "US", "FN31PR");
+    let mut session = entry.session();
+    let mut log = |day: &str, time: &str, sent: &str, contact: Contact| {
+        let mut qso = entry.qso(contact);
+        qso.stx = Some(sent.into());
+        qso.qso_date = UtcDate::parse_adif(day).unwrap();
+        qso.time_on = UtcTime::parse_adif(time).unwrap();
+        let seen = session.log(qso);
+        let told = if seen.dupe {
+            Err("dupe".to_string())
+        } else {
+            seen.not_counted.map_or(Ok(seen.points), Err)
+        };
+        (told, session.score().total)
+    };
+    let km = |a: &str, b: &str| {
+        let [a, b] = [a, b].map(|g| Grid::parse(g).unwrap());
+        a.km_to(&b) as u32
+    };
+    let far = km("FN31PR", "FN42AA");
+    let (first, second) = ("20270821", "20270919");
+    let at = |call, grid| (call, "US", "3CM", "SSB", grid);
+    assert_eq!(
+        log(first, "0900", "FN31PR", at("K1ABC", "FN42AA")),
+        (Ok(far), u64::from(far) + 100)
+    );
+    // The next locator is some 7 km away, and the one after that 28 km.
+    let dupe = || Err("dupe".to_string());
+    assert_eq!(
+        log(first, "0910", "FN31PR", at("K1ABC", "FN42BA")).0,
+        dupe()
+    );
+    assert_eq!(
+        log(second, "0900", "FN31QR", at("K1ABC/P", "FN42AA")).0,
+        dupe()
+    );
+    let (moved, total) = log(second, "0905", "FN31PR", at("K1ABC/P", "FN42EA"));
+    let further = km("FN31PR", "FN42EA");
+    assert_eq!(moved, Ok(further));
+    // The call brings its 100 points only once on the band.
+    assert_eq!(total, u64::from(far + further) + 100);
+    // The entrant moves instead.
+    let own = log(second, "0910", "FN32PR", at("K1ABC", "FN42AA"));
+    assert_eq!(own.0, Ok(km("FN32PR", "FN42AA")));
+    // 24 GHz pays twice the distance.
+    let k = log(
+        second,
+        "0915",
+        "FN31PR",
+        ("K1ABC", "US", "1.25CM", "CW", "FN42AA"),
+    );
+    assert_eq!(k.0, Ok(2 * far));
+    let late = log("20270920", "0800", "FN31PR", at("K2ABC", "FN42AA"));
+    assert!(late.0.unwrap_err().contains("0759"));
+}
+
+#[test]
+fn amsat_field_day_counts_one_fm_contact_for_each_satellite() {
+    let entry = Entry::new("AMSAT Field Day", "US", "1A CT");
+    let mut session = entry.session();
+    let mut log = |satellite: &str, call: &'static str, mode: &'static str| {
+        let mut qso = entry.qso((call, "US", "2M", mode, "2A EMA"));
+        if !satellite.is_empty() {
+            qso.set_adif_value("PROP_MODE", Some("SAT"));
+            qso.set_adif_value("SAT_NAME", Some(satellite));
+        }
+        let seen = session.log(qso);
+        (seen.points, seen.dupe, seen.not_counted.is_some())
+    };
+    assert_eq!(log("SO-50", "K1ABC", "FM"), (1, false, false));
+    assert_eq!(log("SO-50", "K2ABC", "FM"), (0, true, false));
+    assert_eq!(log("ISS", "K2ABC", "FM"), (1, false, false));
+    assert_eq!(log("AO-7", "K1ABC", "SSB"), (1, false, false));
+    assert_eq!(log("AO-7", "K1ABC", "CW"), (3, false, false));
+    assert_eq!(log("RS-44", "K1ABC", "SSB"), (1, false, false));
+    assert_eq!(log("AO-7", "K1ABC", "SSB"), (0, true, false));
+    assert_eq!(log("AO-7", "K2ABC", "SSB"), (1, false, false));
+    assert_eq!(log("", "K3ABC", "SSB"), (0, false, true));
+    assert_eq!(session.score().total, 8);
 }

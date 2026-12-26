@@ -107,7 +107,7 @@ export type Condition = {
   mine?: string[]; theirs?: string[]; myContinents?: string[]; theirContinents?: string[]
   country?: "same" | "other"; continent?: "same" | "other"; exchange?: "same" | "other"; sameWord?: string[]
   prefixes?: string[]; area?: "same" | "other"; portable?: boolean; myPortable?: boolean
-  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; onlyModes?: string[]; atSea?: boolean; calls?: string[]; areas?: string[]; signs?: string[]; endings?: string[]; months?: number[]; days?: string[]; /** Metres. */ nearer?: number; hours?: { from: string; until: string }[]; not?: Condition; any?: Condition[]
+  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; onlyModes?: string[]; atSea?: boolean; satellite?: boolean; calls?: string[]; areas?: string[]; signs?: string[]; endings?: string[]; months?: number[]; days?: string[]; /** Metres. */ nearer?: number; hours?: { from: string; until: string }[]; not?: Condition; any?: Condition[]
 }
 
 /** Points by the distance between two grid squares. */
@@ -144,7 +144,7 @@ export type ContestDefinition = {
   pointsPerQso: number
   points: Record<string, number>
   multipliers: MultiplierRule[]
-  dupe: "band-mode" | "band" | "band-digital" | "contest"
+  dupe: "band-mode" | "band" | "band-digital" | "contest" | "satellite"
   rover: boolean
   offMinutes: number | null
   bandChanges: BandChangeLimit[]
@@ -156,6 +156,8 @@ export type ContestDefinition = {
   againMinutes?: number
   /** A station counts again after one contact between. */
   againAfterAnother?: boolean
+  /** A station counts again once either of the two has moved this many kilometres. */
+  movedKm?: number
   /** Which calls are one station, for repeats. */
   sameStation?: "call" | "plain" | "british"
   /** The sponsor takes the log as EDI files. */

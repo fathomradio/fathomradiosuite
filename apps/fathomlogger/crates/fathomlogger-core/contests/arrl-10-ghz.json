@@ -1,0 +1,137 @@
+{
+  "id": "ARRL-10-GHZ",
+  "name": "ARRL 10 GHz and Up Contest",
+  "rules": "ARRL rules, version 3.0, dates for 2027 and 2028",
+  "exchange": ["grid square of six characters"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "scoring": [
+    {
+      "when": {
+        "bands": ["3CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["1.25CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "six": true,
+        "times": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["6MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "six": true,
+        "times": 3
+      }
+    },
+    {
+      "when": {
+        "bands": ["4MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "six": true,
+        "times": 4
+      }
+    },
+    {
+      "when": {
+        "bands": ["2.5MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "six": true,
+        "times": 5
+      }
+    },
+    {
+      "when": {
+        "bands": ["2MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "six": true,
+        "times": 5
+      }
+    },
+    {
+      "when": {
+        "bands": ["1MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "six": true,
+        "times": 5
+      }
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "band",
+      "bonus": 100,
+      "name": "station"
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "plain",
+  "movedKm": 16,
+  "counts": [
+    {
+      "myContinents": ["NA"],
+      "theirContinents": ["NA"],
+      "days": ["saturday"],
+      "hours": [
+        {
+          "from": "0900",
+          "until": "2400"
+        }
+      ]
+    },
+    {
+      "myContinents": ["NA"],
+      "theirContinents": ["NA"],
+      "days": ["sunday"]
+    },
+    {
+      "myContinents": ["NA"],
+      "theirContinents": ["NA"],
+      "days": ["monday"],
+      "hours": [
+        {
+          "from": "0000",
+          "until": "0800"
+        }
+      ]
+    }
+  ],
+  "countsNote": "only contacts between North American stations count, from 0900 UTC on Saturday to 0759 on Monday",
+  "bands": ["3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"],
+  "dates": [
+    {
+      "date": "2027-08-21",
+      "start": "0900",
+      "hours": 719
+    },
+    {
+      "date": "2028-08-19",
+      "start": "0900",
+      "hours": 719
+    }
+  ]
+}

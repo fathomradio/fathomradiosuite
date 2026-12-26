@@ -104,6 +104,8 @@ pub struct ContestRules {
     /// Any station may count again from another of its places, not only one
     /// signing portable or mobile.
     pub every_place: bool,
+    /// Any contact counts again once either station has moved this far.
+    pub moved_km: Option<u32>,
     /// Hours in which the contest rests.
     pub pauses: Vec<Pause>,
     /// A station may be worked again after each pause.
@@ -312,6 +314,7 @@ impl ContestRules {
             received: &self.listed_part(qso.srx.as_deref().unwrap_or("")),
             band: qso.band.map(|b| b.as_adif()),
             mode: self.group(qso),
+            satellite: qso.via_satellite(),
             adif_modes: [qso.mode.as_ref().map(Mode::as_adif), qso.submode.as_deref()],
             call: qso.call.as_str(),
             my_call: self.home.as_ref().map_or("", |home| &home.call),
@@ -813,6 +816,9 @@ pub enum DupeScope {
     BandDigital,
     /// The same call anywhere in the contest.
     Contest,
+    /// The same call, satellite, band and mode. In FM any contact through
+    /// the same satellite and band, whoever it is with.
+    Satellite,
 }
 
 /// Which calls are one station.
@@ -1017,6 +1023,10 @@ pub struct ContestDefinition {
     /// `/M`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub every_place: bool,
+    /// A station counts again once either of the two has moved this many
+    /// kilometres, by the squares sent and received.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_km: Option<u32>,
     /// Hours between two periods in which contacts do not count.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pauses: Vec<Pause>,
@@ -1341,6 +1351,10 @@ impl ContestDefinition {
         if self.every_place && self.their_place.is_empty() {
             return Err("everyPlace needs theirPlace".into());
         }
+        let places = self.rover || !self.their_place.is_empty();
+        if self.moved_km == Some(0) || (self.moved_km.is_some() && places) {
+            return Err("movedKm is a distance, without rover or theirPlace".into());
+        }
         for bonus in &self.bonus_stations {
             if bonus.calls.is_empty() == bonus.received.is_empty() || bonus.points == 0 {
                 return Err("a bonus station needs calls or received, and points".into());
@@ -1627,6 +1641,7 @@ impl ContestDefinition {
             counts_note: self.counts_note.clone(),
             their_place: self.their_place.clone(),
             every_place: self.every_place,
+            moved_km: self.moved_km,
             pauses: self.pauses.clone(),
             again_after_pause: self.again_after_pause,
             band_sums: self.band_sums,
@@ -2172,6 +2187,8 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/ylac-144.json"),
         include_str!("../contests/ylac-432.json"),
         include_str!("../contests/ylac-1296.json"),
+        include_str!("../contests/amsat-field-day.json"),
+        include_str!("../contests/arrl-10-ghz.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -2849,7 +2866,6 @@ impl ContestSession {
     /// The earlier contact `qso` would repeat under the contest's dupe rule.
     pub fn dupe_of(&self, qso: &Qso) -> Option<&Qso> {
         let (key, place) = (self.dupe_key(qso), self.their_place(qso));
-        let anywhere = place.is_empty() && !signs_portable(qso);
         let again = self.rules.again_minutes.is_some() || self.rules.again_after_another;
         if again && !self.so_far().0.has(self, qso) {
             return None;
@@ -2857,7 +2873,7 @@ impl ContestSession {
         self.qsos.iter().find(|q| {
             self.dupe_key(q) == key
                 && self.rules.too_soon(minute_of(q), minute_of(qso))
-                && (anywhere || self.their_place(q) == place)
+                && self.same_place(&self.their_place(q), &place, qso)
                 && self.rules.not_counted(q).is_none()
         })
     }
@@ -2901,6 +2917,13 @@ impl ContestSession {
                 format!("{band}|{digital}")
             }
             DupeScope::Contest => String::new(),
+            DupeScope::Satellite => {
+                let name = qso.satellite().unwrap_or("").to_ascii_uppercase();
+                if qso.mode.as_ref().is_some_and(|m| m.as_adif() == "FM") {
+                    return format!("|{name} {band}|FM");
+                }
+                format!("{name} {band}|{mode}")
+            }
         };
         let place = if self.rules.rover {
             self.rules.my_place(qso)
@@ -2916,11 +2939,31 @@ impl ContestSession {
     /// signing portable or mobile that has not given its place yet may be
     /// anywhere.
     fn their_place(&self, qso: &Qso) -> String {
+        if self.rules.moved_km.is_some() {
+            let square = |grid: Option<Grid>| grid.map_or(String::new(), |g| g.as_str().into());
+            let (mine, theirs) = (self.rules.my_grid(qso), their_grid(qso));
+            return format!("{}|{}", square(mine), square(theirs));
+        }
         let moves = self.rules.every_place || signs_portable(qso);
         if self.rules.their_place.is_empty() || !moves {
             return String::new();
         }
         self.rules.their_place_in(qso)
+    }
+
+    /// Whether a contact from `place` is from where an earlier one was. A
+    /// fixed station whose place is not typed yet may be in any of them.
+    fn same_place(&self, worked: &str, place: &str, qso: &Qso) -> bool {
+        let anywhere = |place: &str| place.is_empty() && !signs_portable(qso);
+        let Some(km) = self.rules.moved_km else {
+            return worked == place || anywhere(place);
+        };
+        let near = |(worked, now): (&str, &str)| match (grid_of(worked), grid_of(now)) {
+            (Some(worked), Some(now)) => worked.km_to(&now) < f64::from(km),
+            _ => worked == now || anywhere(now),
+        };
+        let both = worked.split_once('|').zip(place.split_once('|'));
+        both.is_some_and(|(w, p)| near((w.0, p.0)) && near((w.1, p.1)))
     }
 
     /// Every multiplier `qso` counts toward, each tagged with its rule and scope.
@@ -2992,6 +3035,7 @@ impl ContestSession {
                 zone.iter().map(u8::to_string).collect()
             }
             Multiplier::Region => rules.region(qso, rule).into_iter().collect(),
+            Multiplier::Call => vec![rules.same_station.of(qso.call.as_str())],
             Multiplier::Dxcc | Multiplier::Country if !rule.regions.is_empty() => {
                 match rules.region(qso, rule) {
                     Some(region) => vec![format!("region {region}")],
@@ -3038,9 +3082,9 @@ impl Worked {
             return false;
         };
         let place = session.their_place(qso);
-        let soon = |last: &i64| session.rules.too_soon(*last, minute_of(qso));
-        let anywhere = place.is_empty() && !signs_portable(qso);
-        places.get(&place).is_some_and(soon) || (anywhere && places.values().any(soon))
+        places.iter().any(|(worked, last)| {
+            session.same_place(worked, &place, qso) && session.rules.too_soon(*last, minute_of(qso))
+        })
     }
 
     /// Adds a contact, unless it is a repeat.

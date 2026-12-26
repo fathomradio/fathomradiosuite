@@ -506,3 +506,9 @@ test("a session going on comes before one of the same day that ended", () => {
   assert.deepEqual(next("2026-09-05T13:00"), { since: "2026-09-05T12:00", until: "2026-09-05T16:00" });
   assert.deepEqual(next("2026-09-05T05:00"), { since: "2026-09-05T00:00", until: "2026-09-05T04:00" });
 });
+
+test("the 10 GHz contest is one running over both weekends", () => {
+  const next = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}:00Z`));
+  assert.deepEqual(next("arrl-10-ghz", "2027-08-25T00:00"), { since: "2027-08-21T09:00", until: "2027-09-20T08:00" });
+  assert.deepEqual(next("amsat-field-day", "2027-01-01T00:00"), { since: "2027-06-26T18:00", until: "2027-06-27T21:00" });
+});

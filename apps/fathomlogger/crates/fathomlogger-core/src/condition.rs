@@ -198,6 +198,9 @@ pub struct Condition {
     /// The other station is on the water or in the air, in no country.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at_sea: Option<bool>,
+    /// The contact goes through a satellite, or not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub satellite: Option<bool>,
     /// The other station is one of these calls, signing portable or not.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub calls: Vec<String>,
@@ -292,6 +295,7 @@ pub struct Facts<'a> {
     pub received: &'a str,
     pub band: Option<&'a str>,
     pub mode: &'a str,
+    pub satellite: bool,
     /// The ADIF mode and submode.
     pub adif_modes: [Option<&'a str>; 2],
     pub call: &'a str,
@@ -429,6 +433,9 @@ impl Condition {
         if !self.only_modes.is_empty() {
             let mut known = facts.adif_modes.iter().flatten();
             answers.push(Some(known.any(|mode| names(&self.only_modes, mode))));
+        }
+        if let Some(wanted) = self.satellite {
+            answers.push(Some(facts.satellite == wanted));
         }
         if let Some(wanted) = self.at_sea {
             answers.push(match facts.theirs {
@@ -710,6 +717,7 @@ mod tests {
             adif_modes: [Some("CW"), None],
             call: "K1ABC/M",
             my_call: "N0CALL",
+            satellite: false,
             may_be_silent: false,
             i_am_silent: false,
             minute: 720,

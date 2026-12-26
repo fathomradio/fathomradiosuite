@@ -184,6 +184,7 @@ function whenNote(c: Condition | undefined): string {
     c.modes && list(c.modes),
     c.onlyModes && list(c.onlyModes),
     c.atSea && "at sea",
+    c.satellite && "through a satellite",
     c.calls && `with ${c.calls.length > 3 ? `${c.calls.length} stations` : list(c.calls)}`,
     c.prefixes && `with ${list(c.prefixes)}`,
     c.area && `${c.area} call area`,
@@ -234,7 +235,7 @@ export function definitionNote(d: ContestDefinition): string {
         return m.per === "contest" ? name : `${name} per ${m.per === "band-mode" ? "band and mode" : m.per === "slot" ? slot : m.per === "band-slot" ? `band and ${slot}` : m.per === "band-mode-slot" ? `band, mode and ${slot}` : m.per}`
       }).filter((note, i, all) => all.indexOf(note) === i).join(" + ")
     : "no multiplier"
-  const dupe = (d.dupe === "band-mode" ? "dupe per band and mode" : d.dupe === "band" ? "dupe per band" : d.dupe === "band-digital" ? "once per band on digital and once on the other modes" : "one contact per station")
+  const dupe = (d.dupe === "band-mode" ? "dupe per band and mode" : d.dupe === "band" ? "dupe per band" : d.dupe === "band-digital" ? "once per band on digital and once on the other modes" : d.dupe === "satellite" ? "once per satellite, band and mode, and one FM contact per satellite" : "one contact per station")
     + (d.slotMinutes || d.againAfterPause ? `, again each ${slot}` : "")
     + (d.againMinutes ? `, again after ${d.againMinutes} minutes` : "")
     + (d.againAfterAnother ? ", again after one contact between" : "")
