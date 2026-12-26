@@ -14,7 +14,7 @@ Five foundation commits are in use. Later versions of the station API only add t
 | `f970671dce1ead8758fecb02472c6cba89fd668b` (API 1.43) | FathomSatellite ([#77](https://github.com/fathomradio/fathomsatellite/pull/77)) |
 | `807c10674a76e5fe0240be506607bb3895e8f57f` (API 1.32) | FathomModem ([#84](https://github.com/fathomradio/fathommodem/pull/84)) |
 
-The suite check below passed all 16 scenarios on 2026-12-23 UTC on Linux x86_64 with the versions that FathomLogger, FathomCW, FathomModem and FathomDigital had that day, using its simulated radio. It does not start FathomSatellite or FathomSDR.
+The suite check below passed all 16 scenarios on 2026-12-26 UTC on Linux x86_64 with the versions that FathomLogger, FathomCW, FathomModem and FathomDigital had that day, using its simulated radio. It does not start FathomSatellite or FathomSDR.
 
 | Item | Version |
 | --- | --- |
@@ -116,6 +116,8 @@ Run on Linux x86_64 on 2026-12-23 at `2720a47` with FathomLogger `9cb350a` and t
 Run on Linux x86_64 on 2026-12-23 at `515360c` with FathomLogger `9bac21b` and the same versions of the other three. All sixteen scenarios passed. `fathom-voice` also played a message through this station, keying and unkeying Hamlib's dummy radio, with a sound device that discards everything.
 
 Run on Linux x86_64 on 2026-12-26 at `9914c6c` with FathomLogger `fd5ba34`, FathomCW `4f3d5f9`, FathomModem `890587c` and FathomDigital `c543abf`. All sixteen scenarios passed. CW placed 4 spots on the bus. The Modem key lasted 131 ms. A stalled radio delayed a new client's welcome by 2 ms, and the radio was unkeyed 2.5 s after it answered again.
+
+Run on Linux x86_64 on 2026-12-26 at `bd190d6` (API 1.47) with FathomLogger `3b6285c`, FathomCW `0a50312`, FathomModem `890587c` and FathomDigital `c543abf`. All 16 scenarios passed. The Modem key lasted 131 ms. A stalled radio delayed a new client's welcome by 4 ms, and the radio was unkeyed 2.3 s after it answered again.
 
 A stalled radio used to stop the station from serving its clients. Polling and tuning now run on their own thread, and the watchdog, lease expiry and a disconnect send the unkey without waiting for the radio to answer. A client's own `ptt_key` or `ptt_unkey` still waits up to 2 s for the radio.
 
