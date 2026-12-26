@@ -14,7 +14,7 @@ use fathomsdr_core::{
 
 use crate::dial::Dial;
 use crate::sound::{Center, SoundSource};
-use crate::{number, open_recording, split_flags, write_new, Flag, USAGE};
+use crate::{number, open_recording, split_flags, tell, write_new, Flag, USAGE};
 
 /// Options of a receiver, which each take a value.
 pub const OPTIONS: [&str; 7] = [
@@ -249,7 +249,9 @@ fn receiver(name: &str, setup: &Setup) -> Result<Box<dyn LiveSource>, String> {
 /// The metadata is written again whenever an epoch starts, so a recording
 /// that is cut off by a power failure can still be read.
 pub fn record(from: &str, args: &[String]) -> Result<(), String> {
-    let (positional, mut flags) = split_flags(args, &OPTIONS, &[])?;
+    let known = [&OPTIONS[..], &["--station"]].concat();
+    let (positional, mut flags) = split_flags(args, &known, &[])?;
+    let station = tell::station_option(&mut flags)?;
     let [out] = positional.as_slice() else {
         return Err(USAGE.into());
     };
@@ -316,6 +318,13 @@ pub fn record(from: &str, args: &[String]) -> Result<(), String> {
         "recorded {:.2} s | {losses} gaps | {clipped} clipped samples",
         written as f64 / rate
     );
+    let text = match &result {
+        Ok(()) => format!("Recorded {:.0} s to {out}", written as f64 / rate),
+        Err(why) => format!("The recording {out} ended early: {why}"),
+    };
+    let first = recording.segments.first();
+    let hz = first.and_then(|s| s.frequency_hz).map(|hz| hz as u64);
+    tell::recording(station, result.is_ok(), &text, hz);
     if written > 0 {
         keep(out, &recording, written as f64 / rate);
     }

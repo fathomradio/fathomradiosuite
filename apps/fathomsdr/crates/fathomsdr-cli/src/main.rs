@@ -13,6 +13,7 @@ mod pipe;
 mod serve;
 mod simulate;
 mod sound;
+mod tell;
 
 const USAGE: &str = "Usage:
   fathomsdr plan CENTER_HZ SAMPLE_RATE GUARD_HZ CHANNEL_HZ:WIDTH_HZ [...]
@@ -28,6 +29,7 @@ const USAGE: &str = "Usage:
   fathomsdr broadcast RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ OUT.wav
       [--75us] [--mono]
   fathomsdr schedule RECORDING.sigmf-meta [RECORDING.sigmf-data] SCHEDULE OUT_DIR [--check]
+      [--station 127.0.0.1:7311]
   fathomsdr pipe RECORDING.sigmf-meta [RECORDING.sigmf-data] FREQ_HZ:WIDTH_HZ:MODE
       [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
       [--speed TIMES] [--rate HZ] [--udp 127.0.0.1:7355]
@@ -36,6 +38,7 @@ const USAGE: &str = "Usage:
       [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
   fathomsdr radios FILE
   fathomsdr record live:test|live:sound[=NAME] OUT.sigmf-meta RECEIVER OPTIONS
+      [--station 127.0.0.1:7311]
   fathomsdr recordings
   fathomsdr inputs
   fathomsdr simulate modes|fm OUT.sigmf-meta [--seconds N]
@@ -53,7 +56,8 @@ I and Q from the left and right channel of a sound input; inputs lists them
 with their rates. --center is where the radio is tuned, and --order qi
 swaps the channels when the band is mirrored. record also puts the
 recording on the list that the Fathom apps on this computer share, and
-recordings prints that list. --center dial takes it from
+recordings prints that list. With --station it also adds a line to the list
+of what happened on the panel of that station, as schedule does. --center dial takes it from
 the radio of the station on this computer, also when the dial is turned;
 --offset HZ is how far the middle of the capture is above the dial, and
 --dial-of ADDR names another station than 127.0.0.1:7311.
@@ -894,7 +898,8 @@ fn utc(ns: i128) -> String {
 
 /// Copy scheduled windows of a recording into separate recordings.
 fn schedule(meta: &str, args: &[String]) -> Result<(), String> {
-    let (positional, flags) = split_flags(args, &[], &["--check"])?;
+    let (positional, mut flags) = split_flags(args, &["--station"], &["--check"])?;
+    let station = tell::station_option(&mut flags)?;
     let check = !flags.is_empty();
     let (data, plan_path, dir) = match positional.as_slice() {
         [plan, dir] => (None, *plan, *dir),
@@ -954,13 +959,16 @@ fn schedule(meta: &str, args: &[String]) -> Result<(), String> {
     });
     let reader = BlockReader::new(recording, std::io::BufReader::new(file), 4096);
     let mut outcomes = Vec::new();
+    let mut faulty = 0;
     for block in reader {
         let block = block.map_err(|err| format!("{data_path}: {err}"))?;
         outcomes.extend(recorder.process_block(&block).map_err(|e| e.to_string())?);
     }
     outcomes.extend(recorder.finish().map_err(|e| e.to_string())?);
     outcomes.sort_by_key(|o| (o.occurrence.start_ns, o.occurrence.entry));
+    let all = outcomes.len();
     for outcome in outcomes {
+        faulty += usize::from(!outcome.issues.is_empty());
         let label = name(&outcome.occurrence);
         let status = if outcome.issues.is_empty() {
             "complete".to_owned()
@@ -990,6 +998,11 @@ fn schedule(meta: &str, args: &[String]) -> Result<(), String> {
         ));
     }
     println!("{}", lines.join("\n"));
+    let text = format!(
+        "Schedule into {dir}: {} of {all} recordings are complete",
+        all - faulty
+    );
+    tell::recording(station, faulty == 0, &text, None);
     Ok(())
 }
 
