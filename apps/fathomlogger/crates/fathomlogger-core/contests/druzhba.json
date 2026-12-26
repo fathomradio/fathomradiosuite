@@ -1,0 +1,77 @@
+{
+  "id": "DRUZHBA",
+  "name": "Druzhba Youth Contest",
+  "rules": "SRR rules for 2026, date of 2027",
+  "exchange": ["RS", "age and serial number together, such as 14001"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "age and serial number, such as 14001"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "region",
+      "per": "contest",
+      "name": "Russian region",
+      "regions": {
+        "UA": ["russia"],
+        "UA9": ["russia"],
+        "UA2": ["russia"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "not": {
+          "theirs": ["UA", "UA9", "UA2"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "slotMinutes": 30,
+  "bands": ["40M", "20M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "lists": {
+    "russia": [
+      "0A=KK", "0B=KK", "0C=HK", "0D=EA", "0E=SL", "0F=SL", "0H=KK", "0I=MG", "0J=AM",
+      "0K=CK", "0L=PK", "0M=PK", "0N=PK", "0O=BU", "0Q=YA", "0S=IR", "0T=IR", "0U=ZK",
+      "0V=ZK", "0W=HA", "0X=KT", "0Y=TU", "0Z=KT", "1A=SP", "1B=SP", "1C=LO", "1D=SP",
+      "1F=SP", "1G=SP", "1H=HE", "1I=KO", "1J=SP", "1L=SP", "1M=SP", "1N=KL", "1O=AR",
+      "1P=NO", "1Q=VO", "1R=VO", "1S=VO", "1T=NV", "1V=HE", "1W=PS", "1Z=MU", "2A=MA",
+      "2B=MA", "2C=MA", "2D=MO", "2E=OR", "2F=KA", "2G=LP", "2H=MO", "2I=TV", "2K=KA",
+      "2L=SM", "2M=YR", "2N=KS", "2O=VR", "2P=TL", "2Q=VR", "2R=TB", "2S=RA", "2T=NN",
+      "2U=IV", "2V=VL", "2W=KU", "2X=KG", "2Y=BR", "2Z=BO", "3A=MA", "3B=MA", "3C=MA",
+      "3D=MO", "3E=OR", "3F=MO", "3G=LP", "3H=MO", "3I=TV", "3K=VR", "3L=SM", "3M=YR",
+      "3N=KS", "3O=VR", "3P=TL", "3Q=VR", "3R=TB", "3S=RA", "3T=NN", "3U=IV", "3V=VL",
+      "3W=KU", "3X=KG", "3Y=BR", "3Z=BO", "4A=VG", "4B=VG", "4C=SA", "4D=SA", "4F=PE",
+      "4H=SR", "4I=SR", "4L=UL", "4M=UL", "4N=KI", "4O=KI", "4P=TA", "4Q=TA", "4R=TA",
+      "4S=MR", "4T=MR", "4U=MD", "4W=UD", "4Y=CU", "4Z=CU", "5A=MA", "5B=MA", "5C=MA",
+      "5D=MO", "5E=OR", "5F=MO", "5G=LP", "5H=MO", "5I=TV", "5K=VR", "5L=SM", "5M=YR",
+      "5N=KS", "5O=VR", "5P=TL", "5Q=VR", "5R=TB", "5S=RA", "5T=NN", "5U=IV", "5V=VL",
+      "5W=KU", "5X=KG", "5Y=BR", "5Z=BO", "6A=KR", "6B=KR", "6C=KR", "6D=KR", "6E=KC",
+      "6F=ST", "6G=ST", "6H=ST", "6I=KM", "6J=SO", "6K=RK", "6L=RO", "6M=RO", "6N=RO",
+      "6O=DO", "6P=CN", "6Q=IN", "6R=SE", "6S=ZP", "6T=ST", "6U=AO", "6V=AO", "6W=DA",
+      "6X=KB", "6Y=AD", "6Z=LU", "7A=KR", "7B=KR", "7C=KR", "7D=KR", "7E=KC", "7F=ST",
+      "7G=ST", "7H=ST", "7I=KM", "7J=SO", "7K=RK", "7L=RO", "7M=RO", "7N=RO", "7O=DO",
+      "7P=CN", "7Q=IN", "7R=SE", "7S=ZP", "7T=ST", "7U=AO", "7V=AO", "7W=DA", "7X=KB",
+      "7Y=AD", "7Z=LU", "8A=CB", "8B=CB", "8C=SV", "8D=SV", "8E=SV", "8F=PM", "8G=PM",
+      "8H=TO", "8I=TO", "8J=HM", "8K=YN", "8L=TN", "8M=OM", "8N=OM", "8O=NS", "8P=NS",
+      "8Q=KN", "8R=KN", "8S=OB", "8T=OB", "8U=KE", "8V=KE", "8W=BA", "8X=KO", "8Y=AL",
+      "9A=CB", "9B=CB", "9C=SV", "9D=SV", "9E=SV", "9F=PM", "9G=PM", "9H=TO", "9I=TO",
+      "9J=HM", "9K=YN", "9L=TN", "9M=OM", "9N=OM", "9O=NS", "9P=NS", "9Q=KN", "9R=KN",
+      "9S=OB", "9T=OB", "9U=KE", "9V=KE", "9W=BA", "9X=KO", "9Y=AL", "9Z=GA"
+    ]
+  },
+  "dates": [
+    {
+      "date": "2027-11-06",
+      "start": "0700",
+      "hours": 4
+    }
+  ]
+}

@@ -223,6 +223,17 @@ impl ContestRules {
                     let apart = mine.0.abs_diff(lat) + around.min(360 - around);
                     Some(rule.points? + apart)
                 }
+                None if rule.tens => {
+                    let place = |exchange: &str| {
+                        exchange
+                            .split_whitespace()
+                            .find_map(crate::exchange::tens_of_degrees)
+                    };
+                    let mine = place(self.sent_in(qso))?;
+                    let theirs = place(qso.srx.as_deref().unwrap_or(""))?;
+                    let apart = mine.0.abs_diff(theirs.0) + mine.1.abs_diff(theirs.1);
+                    Some(rule.points? + apart)
+                }
                 None => rule.points,
             };
         }
@@ -358,6 +369,26 @@ impl ContestRules {
     }
 
     /// Whether a contact at one minute is still a repeat of one at another.
+    /// The part of its country a call belongs to, by the lists of `rule`. A
+    /// call signed from another area says the figure alone, and a number of
+    /// more than one figure says nothing.
+    fn region(&self, qso: &Qso, rule: &MultiplierRule) -> Option<String> {
+        let home = country(qso)?;
+        let mut countries = rule.regions.iter();
+        let (_, lists) = countries.find(|(prefix, _)| prefix.eq_ignore_ascii_case(&home))?;
+        let call = qso.call.as_str();
+        let prefix = wpx_prefix(call)?;
+        let letters = prefix.trim_end_matches(|c: char| c.is_ascii_digit());
+        let figure = &prefix[letters.len()..];
+        if figure.len() != 1 {
+            return None;
+        }
+        let after = call.split('/').find_map(|part| part.strip_prefix(&prefix));
+        let after = after.and_then(|rest| rest.chars().next());
+        let whole = after.and_then(|c| self.lists.place(lists, &format!("{figure}{c}")));
+        whole.or_else(|| self.lists.place(lists, figure))
+    }
+
     fn too_soon(&self, last: i64, now: i64) -> bool {
         self.again_minutes
             .is_none_or(|wait| (now - last).abs() < i64::from(wait))
@@ -483,6 +514,8 @@ pub enum Multiplier {
     /// for `EA7XYZ`.
     #[serde(rename = "area-character")]
     AreaCharacter,
+    /// The part of its country a call belongs to, by the rule's `regions`.
+    Region,
 }
 
 impl Multiplier {
@@ -493,7 +526,11 @@ impl Multiplier {
             Self::Dxcc | Self::Country | Self::Continent => "country",
             Self::Grid | Self::Field | Self::Subsquare | Self::OwnGrid => "gridsquare",
             Self::Prefix => "wpxprefix",
-            Self::Area | Self::FirstArea | Self::LastCharacter | Self::AreaCharacter => "prefix",
+            Self::Area
+            | Self::FirstArea
+            | Self::LastCharacter
+            | Self::AreaCharacter
+            | Self::Region => "prefix",
             Self::None
             | Self::State
             | Self::County
@@ -519,6 +556,7 @@ impl Multiplier {
             Self::Subsquare => "locator",
             Self::Area | Self::FirstArea => "call area",
             Self::Continent => "continent",
+            Self::Region => "region",
             Self::List
             | Self::OwnGrid
             | Self::Call
@@ -609,6 +647,12 @@ pub struct MultiplierRule {
     /// What the entrant sends counts as well, such as the lodge it is in.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub own: bool,
+    /// By the country file's prefix, the lists that name the parts of a
+    /// country by the figure of the call and the letter after it, such as
+    /// `3L=SM`, or by the figure alone. With a country multiplier, a part
+    /// counts in place of its country.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub regions: BTreeMap<String, Vec<String>>,
 }
 
 /// A stretch of one UTC day, from `0200` up to and not including `1200`.
@@ -735,6 +779,7 @@ impl MultiplierRule {
             round_up: false,
             pairs: false,
             own: false,
+            regions: BTreeMap::new(),
         }
     }
 
@@ -1190,7 +1235,7 @@ impl ContestDefinition {
                 rule.per_number.is_some(),
             ];
             ways.into_iter().filter(|way| *way).count() != 1
-                || ((rule.degrees || rule.clocks) && rule.points.is_none())
+                || ((rule.degrees || rule.clocks || rule.tens) && rule.points.is_none())
                 || (rule.last_number && rule.per_number.is_none())
                 || (rule.distance.as_ref()).is_some_and(|d| {
                     let beyond = d.beyond.as_ref().is_some_and(|b| b.per_km == 0);
@@ -1343,6 +1388,14 @@ impl ContestDefinition {
         let letter = |m: &MultiplierRule| m.first_letter && m.kind != Multiplier::List;
         if self.multipliers.iter().any(letter) {
             return Err("firstLetter is for a list multiplier alone".into());
+        }
+        let regions = |m: &MultiplierRule| match m.kind {
+            Multiplier::Region => m.regions.is_empty(),
+            Multiplier::Dxcc | Multiplier::Country => false,
+            _ => !m.regions.is_empty(),
+        };
+        if self.multipliers.iter().any(regions) {
+            return Err("regions is for a region multiplier, or for a dxcc or country one".into());
         }
         let pairs = |m: &MultiplierRule| {
             m.pairs && (m.kind != Multiplier::List || m.group != 1 || m.factor || m.bonus.is_some())
@@ -1966,6 +2019,16 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/wtzc.json"),
         include_str!("../contests/uksmg-summer-es.json"),
         include_str!("../contests/agcw-yl.json"),
+        include_str!("../contests/srr-jr.json"),
+        include_str!("../contests/popov-cup-youth.json"),
+        include_str!("../contests/druzhba.json"),
+        include_str!("../contests/ff.json"),
+        include_str!("../contests/rus-champ-ssb.json"),
+        include_str!("../contests/rus-champ-cw.json"),
+        include_str!("../contests/asia-rus-champ.json"),
+        include_str!("../contests/cq-m.json"),
+        include_str!("../contests/4sqrp-sss.json"),
+        include_str!("../contests/minitest-cw.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -2161,6 +2224,8 @@ impl ContestSession {
                     } else if self.rules.scoring.iter().any(|r| r.degrees) {
                         "no points yet: needs the coordinates of both stations, such as 57N85O"
                             .into()
+                    } else if self.rules.scoring.iter().any(|r| r.tens) {
+                        "no points yet: needs the number of both stations, such as 69001".into()
                     } else if self.rules.scoring.iter().any(|r| r.per_number.is_some()) {
                         "no points yet: needs the number the other station sends".into()
                     } else if self.rules.home.is_none() {
@@ -2289,8 +2354,15 @@ impl ContestSession {
             .or(self.rules.serial_at)?;
         let forms = self.rules.parts.get(at).map(|p| p.forms());
         let figures = forms.and_then(|f| f.iter().find_map(|f| f.figures));
+        // Figures of the entrant's own before the number, as the zone in `3#`.
+        let sent = self.rules.sent.as_deref().unwrap_or("");
+        let sent = sent.split_whitespace().nth(at).unwrap_or("");
+        let own = sent.split_once('#').map_or("", |(own, _)| own);
+        let own = own.bytes().all(|b| b.is_ascii_digit()).then_some(own);
+        let own = own.unwrap_or("").to_string();
         Some(move |q: &Qso| {
             let word = q.stx.as_deref()?.split_whitespace().nth(at)?;
+            let word = word.strip_prefix(own.as_str())?;
             word.get(..figures.unwrap_or(word.len()))?.parse().ok()
         })
     }
@@ -2749,6 +2821,13 @@ impl ContestSession {
                 let zone = sent.and_then(|z| z.parse::<u8>().ok()).or(qso.cqz);
                 zone.iter().map(u8::to_string).collect()
             }
+            Multiplier::Region => rules.region(qso, rule).into_iter().collect(),
+            Multiplier::Dxcc | Multiplier::Country if !rule.regions.is_empty() => {
+                match rules.region(qso, rule) {
+                    Some(region) => vec![format!("region {region}")],
+                    None => multiplier_keys(qso, rule.kind),
+                }
+            }
             kind => multiplier_keys(qso, kind),
         }
     }
@@ -3055,7 +3134,7 @@ fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
             };
             Some(format!("{} {}", country(qso)?, figure?))
         }
-        Multiplier::List | Multiplier::OwnGrid | Multiplier::Itu => None,
+        Multiplier::List | Multiplier::OwnGrid | Multiplier::Itu | Multiplier::Region => None,
         Multiplier::Country => country(qso),
         Multiplier::Zone => received()
             .and_then(|s| s.split_whitespace().last())

@@ -252,6 +252,17 @@ test("each contest finds its published dates", () => {
   assert.deepEqual(at("wtzc", "2026-01-01T00:00"), { since: "2026-04-18T12:00", until: "2026-04-19T12:00" });
   assert.deepEqual(at("uksmg-summer-es", "2027-01-01T00:00"), { since: "2027-06-19T13:00", until: "2027-06-20T13:00" });
   assert.deepEqual(at("agcw-yl", "2027-01-01T00:00"), { since: "2027-03-02T19:00", until: "2027-03-02T21:00" });
+  assert.deepEqual(at("asia-rus-champ", "2027-01-01T00:00"), { since: "2027-01-16T13:00", until: "2027-01-16T17:00" });
+  assert.deepEqual(at("ff", "2027-01-01T00:00"), { since: "2027-03-07T04:00", until: "2027-03-07T07:00" });
+  assert.deepEqual(at("rus-champ-ssb", "2027-01-01T00:00"), { since: "2027-03-13T17:00", until: "2027-03-14T09:00" });
+  assert.deepEqual(at("rus-champ-cw", "2027-01-01T00:00"), { since: "2027-04-17T17:00", until: "2027-04-18T09:00" });
+  assert.deepEqual(at("srr-jr", "2027-01-01T00:00"), { since: "2027-04-03T07:00", until: "2027-04-03T11:00" });
+  assert.deepEqual(at("popov-cup-youth", "2027-01-01T00:00"), { since: "2027-10-02T07:00", until: "2027-10-02T11:00" });
+  assert.deepEqual(at("druzhba", "2027-01-01T00:00"), { since: "2027-11-06T07:00", until: "2027-11-06T11:00" });
+  assert.deepEqual(at("cq-m", "2027-01-01T00:00"), { since: "2027-05-08T12:00", until: "2027-05-09T12:00" });
+  assert.deepEqual(at("4sqrp-sss", "2027-01-02T00:00"), { since: "2027-01-11T01:00", until: "2027-01-11T03:00" });
+  assert.deepEqual(at("4sqrp-sss", "2027-03-12T00:00"), { since: "2027-03-15T00:00", until: "2027-03-15T02:00" });
+  assert.deepEqual(at("minitest-cw", "2027-01-01T00:00"), { since: "2027-01-06T17:00", until: "2027-01-06T19:00" });
   assert.deepEqual(at("yl-om-cw", "2027-01-01T00:00"), { since: "2027-02-13T00:00", until: "2027-02-15T00:00" });
 });
 

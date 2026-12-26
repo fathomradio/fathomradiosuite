@@ -36,6 +36,7 @@ const MULTIPLIER_WORDS: Record<Multiplier, string> = {
   continent: "continent",
   "last-character": "last letter of the call",
   "area-character": "call area with the last letter of the call",
+  region: "region, by the call",
   "own-grid": "each square you operate from",
 }
 
@@ -196,7 +197,7 @@ function ruleNote(r: ScoreRule, others: number): string {
   const d = r.distance
   const distance = d && `${d.base ? `${d.base} + ` : ""}1 per ${d.perKm === 1 ? "" : `${d.perKm} `}km${d.most ? `, at most ${d.most}` : ""}${(d.times ?? 1) !== 1 ? `, × ${d.times! / (d.over ?? 1)}` : ""}`
   const number = r.perNumber && `${r.perNumber === 1 ? "" : `${r.perNumber} × `}the number received`
-  return [whenNote(r.when) || (others ? "else" : ""), distance ?? number ?? `${r.points ?? 0}${r.degrees ? " + 1 per degree" : ""}${r.clocks ? " + 1 per hour between the clocks" : ""}`].filter(Boolean).join(" ")
+  return [whenNote(r.when) || (others ? "else" : ""), distance ?? number ?? `${r.points ?? 0}${r.degrees ? " + 1 per degree" : ""}${r.clocks ? " + 1 per hour between the clocks" : ""}${r.tens ? " + 1 per ten degrees" : ""}`].filter(Boolean).join(" ")
 }
 
 /** `day`, `hour`, `30 minutes`. */

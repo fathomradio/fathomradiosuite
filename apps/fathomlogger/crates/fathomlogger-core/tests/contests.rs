@@ -4228,3 +4228,168 @@ fn the_six_metre_group_adds_points_for_what_is_new() {
     let far = entry.scores(&[(("EA5NW", "Spain", "6M", "CW", "7 IM98AA"), Ok(1414))]);
     assert_eq!(far.2, far.0 + 1000 + 1000);
 }
+
+#[test]
+fn contests_of_the_russian_union_count_regions_by_the_call() {
+    for name in [
+        "Russia Youth Contest (SRR Junior)",
+        "A. S. Popov Cup for Youth",
+        "Druzhba Youth Contest",
+    ] {
+        let entry = Entry::new(name, "Russia", "15001").at("0705");
+        assert_eq!(
+            entry.scores(&[
+                (("RA3LBC", "Russia", "40M", "SSB", "14001"), Ok(1)),
+                // The same region under another figure, and a new band.
+                (("R2LAB", "Russia", "40M", "SSB", "16002"), Ok(1)),
+                (("RA3LBC", "Russia", "20M", "SSB", "14003"), Ok(1)),
+                (("UA9ABC", "Asiatic Russia", "40M", "SSB", "17004"), Ok(1)),
+                (("UN7ABC", "Kazakhstan", "40M", "SSB", "18005"), Ok(1)),
+                // Another area after the call, or an anniversary number, does
+                // not say the region.
+                (("RA3LBC/9", "Asiatic Russia", "40M", "SSB", "14006"), Ok(1)),
+                (("R90AB", "Russia", "40M", "SSB", "14007"), Ok(1)),
+            ]),
+            (7, 3, 21)
+        );
+        let session = entry.session();
+        assert!(session
+            .check(&entry.qso(("K1ABC", "US", "40M", "CW", "14001")))
+            .not_counted
+            .is_some());
+    }
+
+    let entry = Entry::new("First Space Flight Cup", "France", "1").at("0405");
+    assert_eq!(
+        entry.scores(&[
+            (("RA3LBC", "Russia", "40M", "CW", "1"), Ok(1)),
+            (("RA3LBC", "Russia", "40M", "SSB", "2"), Ok(1)),
+            (("R3LAB", "Russia", "80M", "CW", "3"), Ok(1)),
+            (("R3AAB", "Russia", "80M", "CW", "4"), Ok(1)),
+            (("F5ABC", "France", "80M", "CW", "5"), Ok(1)),
+        ]),
+        // Russia and a region on 40 m; Russia, two regions and France on 80 m.
+        (5, 6, 30)
+    );
+}
+
+#[test]
+fn rounds_let_a_station_count_again() {
+    let mut entry = Entry::new("Druzhba Youth Contest", "Russia", "15001");
+    let mut session = entry.session();
+    let same = ("RA3LBC", "Russia", "40M", "SSB", "14001");
+    for (time, dupe) in [("0705", false), ("0729", true), ("0733", false)] {
+        entry.time = time;
+        let qso = entry.qso(same);
+        assert_eq!(session.check(&qso).dupe, dupe, "{time}");
+        session.add(qso);
+    }
+}
+
+#[test]
+fn russian_championship_counts_zones_by_the_number_sent() {
+    let entry = Entry::new("Russian Championship, CW", "Russia", "2#").at("1705");
+    assert_eq!(
+        entry.scores(&[
+            (("UA0ZBC", "Asiatic Russia", "40M", "CW", "7001"), Ok(23)),
+            (("RA3LBC", "Russia", "40M", "CW", "21001"), Ok(11)),
+            (("RA3LBC", "Russia", "80M", "CW", "21002"), Ok(11)),
+            (("RA1ABC", "Russia", "80M", "CW", "1003"), Ok(12)),
+        ]),
+        // Four zones by band and three regions, at 50 points each.
+        (57, 0, 57 + 350)
+    );
+    let session = entry.session();
+    let wrong = session.check(&entry.qso(("RA3LBC", "Russia", "40M", "CW", "9001")));
+    assert!(wrong.exchange.is_some());
+
+    // The zone in front of the number is not part of it.
+    let entry = Entry::new("Russian Championship, SSB", "Russia", "2#").at("1705");
+    let mut rules = entry.session().rules().clone();
+    rules.sent = Some("2#".into());
+    rules.serial_at = Some(0);
+    let mut session = ContestSession::new(rules);
+    let mut qso = entry.qso(("RA3LBC", "Russia", "40M", "SSB", "2001"));
+    qso.stx = Some("2017".into());
+    session.add(qso);
+    assert_eq!(session.next_serial(), Some(18));
+}
+
+#[test]
+fn asiatic_championship_counts_tens_of_degrees() {
+    let entry = Entry::new(
+        "Championship of the Asiatic Part of Russia",
+        "Asiatic Russia",
+        "69#",
+    )
+    .at("1305");
+    assert_eq!(
+        entry.scores(&[
+            // The sponsor's example: 6 less 4 and 13 less 9.
+            (
+                ("RX0LBC", "Asiatic Russia", "80M", "CW", "413001"),
+                Ok(5 + 6)
+            ),
+            (
+                ("RX0LBC", "Asiatic Russia", "80M", "SSB", "413002"),
+                Ok(5 + 6)
+            ),
+            (("RW9HBC", "Asiatic Russia", "40M", "CW", "69003"), Ok(5)),
+        ]),
+        (27, 0, 27)
+    );
+    let session = entry.session();
+    let short = session.check(&entry.qso(("RX0LBC", "Asiatic Russia", "80M", "CW", "41")));
+    assert!(short.not_counted.unwrap().contains("69001"));
+}
+
+#[test]
+fn cq_m_counts_the_countries_of_the_russian_award() {
+    let entry = Entry::new("CQ-M International DX Contest", "France", "1").at("1205");
+    assert_eq!(
+        entry.scores(&[
+            (("RA3LBC", "Russia", "20M", "CW", "1"), Ok(2)),
+            // Tatarstan is a country of its own, and Siberia is Russia.
+            (("RA4PBC", "Russia", "20M", "CW", "2"), Ok(2)),
+            (("UA9OBC", "Asiatic Russia", "20M", "CW", "3"), Ok(2)),
+            (("JA1ABC", "Japan", "20M", "CW", "4"), Ok(2)),
+            (("K1ABC", "US", "20M", "SSB", "5"), Ok(3)),
+            (("VK2ABC", "Australia", "20M", "CW", "6"), Ok(3)),
+            (("VK7ABC", "Australia", "20M", "CW", "7"), Ok(3)),
+            (("SM1ABC", "Sweden", "20M", "CW", "8"), Ok(2)),
+            (("SM5ABC", "Sweden", "20M", "CW", "9"), Ok(2)),
+        ]),
+        (21, 8, 168)
+    );
+}
+
+#[test]
+fn four_states_sprint_and_mini_test() {
+    let entry = Entry::new("Four States QRP Group Second Sunday Sprint", "US", "MO 123");
+    assert_eq!(
+        entry.scores(&[
+            (("K1ABC", "US", "40M", "CW", "CT 456"), Ok(2)),
+            (("K1ABC", "US", "40M", "SSB", "CT 456"), Ok(2)),
+            (("K2ABC", "US", "40M", "CW", "NY 5W"), Ok(1)),
+            (("F5ABC", "France", "20M", "CW", "F 500MW"), Ok(1)),
+        ]),
+        (6, 0, 6)
+    );
+
+    let mut entry = Entry::new("Mini-Test CW (Wednesdays)", "Russia", "1");
+    let mut session = entry.session();
+    for (time, call, band) in [
+        ("1705", "RA3LBC", "40M"),
+        ("1715", "RA3LBC", "40M"),
+        ("1716", "R3AAB", "40M"),
+        ("1801", "RA3LBC", "80M"),
+    ] {
+        entry.time = time;
+        session.add(entry.qso((call, "Russia", band, "CW", "1")));
+    }
+    // 3 contacts with 2 stations, and 1 with 1.
+    assert_eq!(session.score().total, 7);
+    entry.time = "1701";
+    let early = session.check(&entry.qso(("RA3LBC", "Russia", "80M", "CW", "1")));
+    assert!(early.not_counted.unwrap().contains("1800"));
+}

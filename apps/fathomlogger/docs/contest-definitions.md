@@ -172,6 +172,15 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | WTZC Committee | World Time Zone Challenge | read in December 2026 |
 | UK Six Metre Group | UKSMG Summer Es Contest | 2027 |
 | AGCW | YL-CW Party | 2027 |
+| SRR | CQ-M International DX Contest | 2026, date of 2027 |
+| SRR | Russian Championship, SSB and CW | 2026, dates of 2027 |
+| SRR | Championship of the Asiatic Part of Russia | 2026, date of 2027 |
+| SRR | First Space Flight Cup | 2026, date of 2027 |
+| SRR | Russia Youth Contest (SRR Junior) | 2026, date of 2027 |
+| SRR | A. S. Popov Cup for Youth | 2026, date of 2027 |
+| SRR | Druzhba Youth Contest | 2026, date of 2027 |
+| Four States QRP Group | Second Sunday Sprint | February 2026, dates of 2027 |
+| Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
 | Pro Radio Contest Club | Pro CW, Pro SSB and Pro Digi Contests | 2027 |
 | Amateur Radio Society of India | ARSI VU-DX Contest | 2027 |
 | Pizza Lovers 259 | Makrothen Contest | 2027 |
@@ -284,12 +293,13 @@ A multiplier `kind` is one of:
 - `continent`: the continent of the other station;
 - `last-character`: the last letter or figure of the call, before any `/P`;
 - `area-character`: the figure of the call area with that last letter, such as `7Z` for `EA7XYZ` and `1Z` for `EA7XYZ/1`;
+- `region`: the part of its country the call belongs to, by `regions`;
 - `first-area`: the same with the first figure of the number, such as area 1 of Denmark for `OZ150ABC`;
 - `exchange`: each distinct received exchange that is not only digits, such as an ARRL section.
 
 A station on a county or grid line sends both sides, such as `ESS/MID` or `FN31/FN42`, and the contact counts for each.
 
-`per` is `contest` (the default), `band`, `mode`, `band-mode`, `slot`, `band-slot` or `band-mode-slot`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from. `most` is how many of a multiplier count at the most. With `firstLetter`, a `list` multiplier is the first letter of the word, such as the German district `L` of `L04`. With `bonus`, each new one adds that many points at the end and multiplies nothing, and `times` is how many contacts bring each one: `"bonus": 20, "times": 3` pays 20 points for each of the first three. With `own`, what the entrant sends counts as one too. With `pairs`, two words of a list that differ only in their last letter make one, such as `0300E` and `0300W`. With `group`, so many different ones make one multiplier, such as 3 grid squares. What is left over counts for nothing, or for one more with `"roundUp": true`. A multiplier with `factor` is not part of the sum: the score is multiplied by its count apart, such as the continents of the BARTG contests.
+`per` is `contest` (the default), `band`, `mode`, `band-mode`, `slot`, `band-slot` or `band-mode-slot`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from. `most` is how many of a multiplier count at the most. With `firstLetter`, a `list` multiplier is the first letter of the word, such as the German district `L` of `L04`. With `bonus`, each new one adds that many points at the end and multiplies nothing, and `times` is how many contacts bring each one: `"bonus": 20, "times": 3` pays 20 points for each of the first three. `regions` names, by the country file's prefix, the lists that tell the parts of a country from the figure of the call and the letter after it, or the figure alone: `{ "UA": ["russia"] }` with `3L=SM` in the list. A `dxcc` or `country` multiplier may have it too: a part on the list then counts in place of the country. With `own`, what the entrant sends counts as one too. With `pairs`, two words of a list that differ only in their last letter make one, such as `0300E` and `0300W`. With `group`, so many different ones make one multiplier, such as 3 grid squares. What is left over counts for nothing, or for one more with `"roundUp": true`. A multiplier with `factor` is not part of the sum: the score is multiplied by its count apart, such as the continents of the BARTG contests.
 
 The score is the points times the sum of every multiplier's count. With no multipliers, the score is the points. The claims for power and objectives multiply that, and the bonuses are added last.
 
@@ -299,7 +309,7 @@ A part of the exchange is `{ "kind": …, "letters": …, "also": […] }`, in t
 
 ### Lists
 
-Every definition has these lists: `states` (the 50), `states48` (without Alaska and Hawaii), `dc`, `provinces` (the 13 Canadian provinces and territories), `mexico` (the Mexican states and Mexico City), `sections` (ARRL and RAC), `grid`, `number` (digits only), `letters` (a word with a letter), `polar` (coordinates within the polar circles, 66 degrees or more) and `iota` (island groups, where `EU5` counts as `EU-005`). Its own go in `lists`.
+Every definition has these lists: `states` (the 50), `states48` (without Alaska and Hawaii), `dc`, `provinces` (the 13 Canadian provinces and territories), `mexico` (the Mexican states and Mexico City), `sections` (ARRL and RAC), `grid`, `number` (digits only), `letters` (a word with a letter), `polar` (coordinates within the polar circles, 66 degrees or more) and `iota` (island groups, where `EU5` counts as `EU-005`). Its own go in `lists`. A `*` at the end of a word takes more figures, so `3*=3` takes `3001` and counts it as `3`.
 
 ### Conditions
 
@@ -328,7 +338,7 @@ A condition holds when everything it names holds:
 | `not` | the condition inside it does not hold |
 | `any` | at least one condition of this list holds |
 
-A rule in `scoring` is `{ "when": …, "points": … }`. The first whose condition holds gives the points, and one without `when` holds for the rest. In place of `points`, `distance` counts the kilometres between the middles of the two grid squares: `{ "perKm": 500, "base": 1 }` is one point and another for each full 500 km. `round` is `down` (the default), `up` or `nearest`, With `"degrees": true` beside `points`, each degree the two stations are apart in latitude and in longitude is one point more, by the coordinates they send. `least` is the least the distance gives and `most` the most, `times` multiplies it all, `over` then divides it and drops the fraction, and `"six": true` measures between six-character locators. `radius` is the Earth's in metres, when the sponsor names one. `beyond` makes far contacts worth less, such as `{ "km": 700, "perKm": 100 }`: past 700 km a point takes 100 km. With `"roundLast": true` the points are rounded once at the end and not before they are multiplied. With `"clocks": true` beside `points`, each whole hour between the clocks of the two stations is one point more, the shorter way round, by offsets they send such as `0530E`. `perNumber` is a third way: the number received, times this, such as the years the other operator has been on the air. It takes the first number of the exchange, or the last with `"lastNumber": true`. Your own square comes from the exchange you send, or else from your station profile.
+A rule in `scoring` is `{ "when": …, "points": … }`. The first whose condition holds gives the points, and one without `when` holds for the rest. In place of `points`, `distance` counts the kilometres between the middles of the two grid squares: `{ "perKm": 500, "base": 1 }` is one point and another for each full 500 km. `round` is `down` (the default), `up` or `nearest`, With `"tens": true` beside `points`, each ten degrees apart is one point more, by numbers such as `69001`: the tens of latitude and longitude, and then three figures of serial number. With `"degrees": true` beside `points`, each degree the two stations are apart in latitude and in longitude is one point more, by the coordinates they send. `least` is the least the distance gives and `most` the most, `times` multiplies it all, `over` then divides it and drops the fraction, and `"six": true` measures between six-character locators. `radius` is the Earth's in metres, when the sponsor names one. `beyond` makes far contacts worth less, such as `{ "km": 700, "perKm": 100 }`: past 700 km a point takes 100 km. With `"roundLast": true` the points are rounded once at the end and not before they are multiplied. With `"clocks": true` beside `points`, each whole hour between the clocks of the two stations is one point more, the shorter way round, by offsets they send such as `0530E`. `perNumber` is a third way: the number received, times this, such as the years the other operator has been on the air. It takes the first number of the exchange, or the last with `"lastNumber": true`. Your own square comes from the exchange you send, or else from your station profile.
 
 A condition that depends on something not known yet, such as a country without a country file, leaves the contact with no points yet.
 
@@ -515,4 +525,11 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - World Time Zone Challenge: send the offset your clock has on the day, with summer time, such as `0100E`.
 - UKSMG Summer Es Contest: a kilometre is cut to a whole number, which the rules leave open. The committee members are those the page names for 2027. For the sections of six hours set the time in the dialog.
 - AGCW YL-CW Party: send and log `YL` or `OM` between the number and the name, as in the rules' example.
+- CQ-M: the multipliers are the countries of the award R-150-S on the sponsor's list. The logbook takes the DXCC countries, and tells the Russian republics, Kaliningrad and Sakhalin, European Turkey, Pantelleria, Tasmania and Gotland from the call. It cannot tell the islands of Russia, Baikonur, the Sinai, Bear Island and the rest of that list from one, so the sponsor may count a few more. The rules leave the contest name open: the file has `CQ-M`.
+- Russian Championship: set the exchange to send to your zone and `#`, such as `2#`. It is for stations in Russia, so only a number that begins with a zone counts. The logbook takes the region from the call, by the list of the sponsor. A call signed from another area, such as `/9`, or one with a longer number brings no region here, and the sponsor may count one. The rules give no contest name, so the file has the logbook's own.
+- Championship of the Asiatic Part of Russia: set the exchange to send to the tens of degrees of your latitude and longitude and `#`, such as `69#` for 57 north and 85 east. The number after them has three figures. The rules give no contest name.
+- First Space Flight Cup: Russia counts as a country and each of its regions as well, read from the call as in the Russian Championship. The 30 changes of band are not counted.
+- Russia Youth Contest, Popov Cup and Druzhba: set the exchange to send to your age and `#`, such as `15#`. Three minutes must pass before the same station counts again on a band, also into a new round of half an hour: the logbook looks at the round alone. Regions are read from the call. The rules give no contest name.
+- Four States Second Sunday Sprint: a station without a member number sends its power, so log it with a W, such as `5W`. A contact with more than QRP power does not count, and the logbook cannot tell. The dates are those of the evening in central time, which is the next day in UTC.
+- Mini-Test CW: the sponsor ranks 40 m and 80 m apart. The logbook shows both and adds them. The rules give no contest name.
 - EPC QSO Party: the list of contests has it as the EPC PSK63 QSO Party. A call that ends in `EPC` is five multipliers.

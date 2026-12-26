@@ -84,6 +84,20 @@ pub(crate) fn degrees(word: &str) -> Option<(i32, i32)> {
     ))
 }
 
+/// The tens of degrees of latitude and longitude at the start of a number such
+/// as `69001`: 6 and 9, before a serial number of three figures. `69#` is one
+/// whose number is not filled in yet.
+pub(crate) fn tens_of_degrees(word: &str) -> Option<(u32, u32)> {
+    let word = &word.replace('#', "001");
+    let figures = word.bytes().all(|b| b.is_ascii_digit());
+    if !figures || !(5..=6).contains(&word.len()) {
+        return None;
+    }
+    let (lat, lon) = word[..word.len() - 3].split_at(1);
+    let (lat, lon) = (lat.parse().ok()?, lon.parse().ok()?);
+    (lat <= 9 && lon <= 18).then_some((lat, lon))
+}
+
 /// The minutes a clock is ahead of UTC, from a word such as `0530E`, `0330W`
 /// or `0000Z`.
 pub(crate) fn clock_offset(word: &str) -> Option<i32> {

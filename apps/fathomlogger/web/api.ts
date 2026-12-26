@@ -100,7 +100,7 @@ export type BandChangeLimit = { categories: string[]; /** CATEGORY-TRANSMITTER v
 export type Check = { band: string | null; dupe: Row | null; problems: Problem[]; ready: boolean; contest: ContestCheck | null }
 
 export type PlacePoints = { sameCountry: number; sameContinent: number; otherContinent: number; northAmerica: number | null }
-export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location" | "prefix" | "list" | "field" | "subsquare" | "own-grid" | "itu" | "call" | "area" | "first-area" | "continent" | "last-character" | "area-character"
+export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location" | "prefix" | "list" | "field" | "subsquare" | "own-grid" | "itu" | "call" | "area" | "first-area" | "continent" | "last-character" | "area-character" | "region"
 
 /** When a rule of a contest applies: everything it names must hold. The logbook judges it. */
 export type Condition = {
@@ -112,14 +112,14 @@ export type Condition = {
 
 /** Points by the distance between two grid squares. */
 export type DistancePoints = { perKm: number; base?: number; least?: number; most?: number; round?: "up" | "down" | "nearest"; times?: number; /** What it is divided by at the end. */ over?: number; /** The radius of the Earth in metres. */ radius?: number; six?: boolean; /** Where a point starts to take more kilometres. */ beyond?: { km: number; perKm: number }; roundLast?: boolean }
-export type ScoreRule = { when?: Condition; points?: number; distance?: DistancePoints; degrees?: boolean; clocks?: boolean; lastNumber?: boolean; /** Points for each unit of the number received. */ perNumber?: number }
+export type ScoreRule = { when?: Condition; points?: number; distance?: DistancePoints; degrees?: boolean; clocks?: boolean; tens?: boolean; lastNumber?: boolean; /** Points for each unit of the number received. */ perNumber?: number }
 
 /** One part of an exchange, and the other forms it may take. */
 export type ExchangePart = {
   kind: "class" | "section" | "zone" | "serial" | "precedence" | "check" | "name" | "location" | "list" | "grid" | "itu" | "power" | "word" | "coordinates"
   letters?: string; also?: string[]; list?: string[]; name?: string; or?: ExchangePart[]; optional?: boolean; blank?: string
 }
-export type MultiplierRule = { kind: Multiplier; per: MultiplierScope; list?: string[]; name?: string; when?: Condition; worth?: number; categories?: string[]; perPlace?: boolean; most?: number; firstLetter?: boolean; factor?: boolean; /** Points each one adds, in place of multiplying. */ bonus?: number; /** How many contacts bring each one. */ times?: number; /** How many different ones make one. */ group?: number; roundUp?: boolean; /** Words that differ in the last letter make one. */ pairs?: boolean; /** What the entrant sends counts too. */ own?: boolean }
+export type MultiplierRule = { kind: Multiplier; per: MultiplierScope; list?: string[]; name?: string; when?: Condition; worth?: number; categories?: string[]; perPlace?: boolean; most?: number; firstLetter?: boolean; factor?: boolean; /** Points each one adds, in place of multiplying. */ bonus?: number; /** How many contacts bring each one. */ times?: number; /** How many different ones make one. */ group?: number; roundUp?: boolean; /** Words that differ in the last letter make one. */ pairs?: boolean; /** What the entrant sends counts too. */ own?: boolean; /** Lists that name the parts of a country by the call. */ regions?: Record<string, string[]> }
 
 /** Something an entrant may claim, what it is worth and how often at most. */
 export type Claim = { name: string; value: number; most: number; /** What the value is divided by. */ over?: number; /** What every contact is worth with it. */ points?: number }

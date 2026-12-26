@@ -39,7 +39,9 @@ pub struct Lists(BTreeMap<String, BTreeMap<String, String>>);
 
 impl Lists {
     /// Reads the lists of a definition. `PQ=QC` takes `PQ` and counts it as
-    /// `QC`. A `#` takes any number, so `#S` takes `1234S`.
+    /// `QC`. A `#` takes any number, so `#S` takes `1234S`. A `*` at the end
+    /// takes more figures, so `3*` takes `3001`.
+    /// The `#` of an exchange to send stands for figures too.
     pub fn new(lists: &BTreeMap<String, Vec<String>>) -> Self {
         Self(
             lists
@@ -96,7 +98,17 @@ impl Lists {
                     }
                     words.contains_key(&pattern).then(|| word.clone())
                 };
-                return words.get(&word).cloned().or_else(pattern);
+                let begins = || {
+                    let mut starts = words
+                        .iter()
+                        .filter_map(|(w, as_)| Some((w.strip_suffix('*')?, as_)));
+                    let found = starts.find(|(start, _)| {
+                        let rest = word.strip_prefix(start).unwrap_or("");
+                        !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit() || b == b'#')
+                    });
+                    found.map(|(_, counted)| counted.clone())
+                };
+                return words.get(&word).cloned().or_else(pattern).or_else(begins);
             }
         };
         there.then_some(word)
@@ -623,6 +635,11 @@ pub struct ScoreRule {
     /// stations, the shorter way round, by offsets they send such as `0530E`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub clocks: bool,
+    /// One point more for each ten degrees the two stations are apart in
+    /// latitude, and for each in longitude, by the numbers they send: tens of
+    /// degrees of both and then a serial number of three figures, as `69001`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tens: bool,
 }
 
 impl ScoreRule {
