@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::contest::Hours;
 use crate::exchange::{PROVINCES, SECTIONS};
 use crate::grid::Grid;
 use crate::was::US_STATES;
@@ -36,7 +37,7 @@ pub struct Lists(BTreeMap<String, BTreeMap<String, String>>);
 
 impl Lists {
     /// Reads the lists of a definition. `PQ=QC` takes `PQ` and counts it as
-    /// `QC`. `#S` takes any number followed by `S`.
+    /// `QC`. A `#` takes any number, so `#S` takes `1234S`.
     pub fn new(lists: &BTreeMap<String, Vec<String>>) -> Self {
         Self(
             lists
@@ -80,11 +81,15 @@ impl Lists {
             "letters" => word.chars().any(|c| c.is_ascii_alphabetic()),
             _ => {
                 let words = self.0.get(name)?;
-                let figures = |c: char| c.is_ascii_digit();
                 let pattern = || {
-                    let start = word.find(figures)?;
-                    let rest = word[start..].trim_start_matches(figures);
-                    let pattern = format!("{}#{rest}", &word[..start]);
+                    let mut pattern = String::new();
+                    for c in word.chars() {
+                        match c.is_ascii_digit() {
+                            true if pattern.ends_with('#') => {}
+                            true => pattern.push('#'),
+                            false => pattern.push(c),
+                        }
+                    }
                     words.contains_key(&pattern).then(|| word.clone())
                 };
                 return words.get(&word).cloned().or_else(pattern);
@@ -156,6 +161,9 @@ pub struct Condition {
     /// The other station is one of these calls, signing portable or not.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub calls: Vec<String>,
+    /// The contact is in one of these stretches of the UTC day.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hours: Vec<Hours>,
     /// This must not hold.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not: Option<Box<Condition>>,
@@ -190,6 +198,8 @@ pub struct Facts<'a> {
     pub band: Option<&'a str>,
     pub mode: &'a str,
     pub call: &'a str,
+    /// The minute of the UTC day.
+    pub minute: u32,
     pub lists: &'a Lists,
 }
 
@@ -306,6 +316,9 @@ impl Condition {
         if !self.calls.is_empty() {
             answers.push(Some(names_call(&self.calls, facts.call)));
         }
+        if !self.hours.is_empty() {
+            answers.push(Some(self.hours.iter().any(|h| h.hold(facts.minute))));
+        }
         if let Some(not) = &self.not {
             answers.push(not.holds(facts).map(|held| !held));
         }
@@ -343,6 +356,9 @@ pub struct DistancePoints {
     pub least: u32,
     #[serde(default)]
     pub round: Rounding,
+    /// The most the distance gives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub most: Option<u32>,
     /// What it is all multiplied by, such as a factor for the band.
     #[serde(default = "one")]
     pub times: u32,
@@ -374,7 +390,9 @@ impl DistancePoints {
             Rounding::Nearest => steps.round(),
         };
         // At most 20016 km, so it fits.
-        (self.base + (steps as u32).max(self.least)).saturating_mul(self.times)
+        let steps = (steps as u32).max(self.least);
+        let steps = steps.min(self.most.unwrap_or(u32::MAX));
+        (self.base + steps).saturating_mul(self.times)
     }
 }
 
@@ -415,6 +433,7 @@ mod tests {
             band: Some("20M"),
             mode: "CW",
             call: "K1ABC/M",
+            minute: 720,
             lists: &lists,
         })
     }

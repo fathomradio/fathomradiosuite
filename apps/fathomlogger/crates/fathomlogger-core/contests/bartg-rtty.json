@@ -1,0 +1,61 @@
+{
+  "id": "BARTG-RTTY",
+  "name": "BARTG HF RTTY Contest",
+  "rules": "BARTG rules for 2027, version 1",
+  "exchange": ["RST", "serial number", "UTC time in four figures"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "UTC time"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band"
+    },
+    {
+      "kind": "area",
+      "per": "band",
+      "name": "call area of JA, W, VE or VK",
+      "when": {
+        "theirs": ["JA", "K", "VE", "VK"]
+      }
+    },
+    {
+      "kind": "continent",
+      "per": "contest",
+      "factor": true
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "bandChanges": [
+    {
+      "categories": [],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 5
+    }
+  ],
+  "offMinutes": 180,
+  "onTime": [
+    {
+      "categories": ["SINGLE-OP"],
+      "hours": 30
+    }
+  ],
+  "dates": [
+    {
+      "month": 3,
+      "saturday": "3",
+      "start": "0200",
+      "hours": 48
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+{
+  "id": "OK-OM-DX",
+  "name": "OK/OM DX Contest, CW",
+  "rules": "OK-OM DX rules for 2026",
+  "exchange": ["RS or RST", "county from OK and OM, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["districts"],
+      "name": "county or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "districts": [
+      "APA", "APB", "APC", "APD", "APE", "APF", "APG", "APH", "API", "APJ", "BBN", "BBE",
+      "BKD", "BKO", "BKH", "BME", "BMB", "BNY", "BPZ", "BPV", "BPB", "BRA", "CBU", "CCK",
+      "CJH", "CPE", "CPI", "CPR", "CST", "CTA", "DDO", "DCH", "DKV", "DKL", "DPM", "DPJ",
+      "DPS", "DRO", "DSO", "DTA", "ECL", "EDE", "ECH", "EJA", "ELI", "ELT", "ELO", "EMO",
+      "ETE", "EUL", "FHB", "FHK", "FCR", "FJI", "FNA", "FPA", "FRK", "FSE", "FSV", "FTR",
+      "FUO", "GBL", "GBM", "GBV", "GBR", "GHO", "GJI", "GKR", "GPR", "GTR", "GUH", "GVY",
+      "GZL", "GZN", "GZS", "HBR", "HFM", "HJE", "HKA", "HNJ", "HOL", "HOP", "HOS", "HPR",
+      "HSU", "HVS", "BAA", "BAB", "BAC", "BAD", "BAE", "MAL", "PEZ", "SEN", "TRN", "DST",
+      "GAL", "HLO", "PIE", "SEA", "SKA", "TNC", "BAN", "ILA", "MYJ", "NMV", "PAR", "PBY",
+      "PRI", "PUC", "NIT", "KOM", "LVC", "NZA", "SAL", "TOP", "ZMO", "ZIL", "BYT", "CAD",
+      "DKU", "KNM", "LMI", "MAR", "NAM", "RUZ", "TTE", "TVR", "BBY", "BRE", "DET", "KRU",
+      "LUC", "POL", "REV", "RSO", "VKR", "ZVO", "ZAR", "ZIH", "BST", "KEA", "KEB", "KEC",
+      "KED", "KEO", "GEL", "MIC", "ROZ", "SOB", "SNV", "TRE", "PRE", "BAR", "HUM", "KEZ",
+      "LEV", "MED", "POP", "SAB", "SNI", "SLU", "STR", "SVI", "VRT"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "atSea": true
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "mine": ["OK", "OM"],
+        "country": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "theirs": ["OK", "OM"],
+        "not": {
+          "mine": ["OK", "OM"]
+        }
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 3
+    },
+    {
+      "points": 5
+    }
+  ],
+  "counts": [
+    {
+      "not": {
+        "theirs": ["UA", "UA2", "UA9", "EU"]
+      }
+    }
+  ],
+  "countsNote": "contacts with Russia and Belarus are annulled",
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["districts"],
+      "name": "Czech or Slovak county",
+      "when": {
+        "theirs": ["OK", "OM"]
+      }
+    },
+    {
+      "kind": "country",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 10
+    },
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["TWO"],
+      "perHour": 8
+    }
+  ],
+  "serialPerBand": ["TWO"],
+  "dates": [
+    {
+      "month": 11,
+      "saturday": "2",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

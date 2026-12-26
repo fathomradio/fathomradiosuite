@@ -100,17 +100,17 @@ export type BandChangeLimit = { categories: string[]; /** CATEGORY-TRANSMITTER v
 export type Check = { band: string | null; dupe: Row | null; problems: Problem[]; ready: boolean; contest: ContestCheck | null }
 
 export type PlacePoints = { sameCountry: number; sameContinent: number; otherContinent: number; northAmerica: number | null }
-export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location" | "prefix" | "list" | "field" | "own-grid" | "itu" | "call" | "area" | "first-area"
+export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location" | "prefix" | "list" | "field" | "own-grid" | "itu" | "call" | "area" | "first-area" | "continent"
 
 /** When a rule of a contest applies: everything it names must hold. The logbook judges it. */
 export type Condition = {
   mine?: string[]; theirs?: string[]; myContinents?: string[]; theirContinents?: string[]
   country?: "same" | "other"; continent?: "same" | "other"; exchange?: "same" | "other"
-  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; atSea?: boolean; calls?: string[]; not?: Condition
+  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; atSea?: boolean; calls?: string[]; hours?: { from: string; until: string }[]; not?: Condition
 }
 
 /** Points by the distance between two grid squares. */
-export type DistancePoints = { perKm: number; base?: number; least?: number; round?: "up" | "down" | "nearest"; times?: number; six?: boolean }
+export type DistancePoints = { perKm: number; base?: number; least?: number; most?: number; round?: "up" | "down" | "nearest"; times?: number; six?: boolean }
 export type ScoreRule = { when?: Condition; points?: number; distance?: DistancePoints }
 
 /** One part of an exchange, and the other forms it may take. */
@@ -118,7 +118,7 @@ export type ExchangePart = {
   kind: "class" | "section" | "zone" | "serial" | "precedence" | "check" | "name" | "location" | "list" | "grid" | "itu" | "power" | "word"
   letters?: string; also?: string[]; list?: string[]; name?: string; or?: ExchangePart[]; optional?: boolean; blank?: string
 }
-export type MultiplierRule = { kind: Multiplier; per: MultiplierScope; list?: string[]; name?: string; when?: Condition; worth?: number; categories?: string[]; perPlace?: boolean; most?: number; firstLetter?: boolean }
+export type MultiplierRule = { kind: Multiplier; per: MultiplierScope; list?: string[]; name?: string; when?: Condition; worth?: number; categories?: string[]; perPlace?: boolean; most?: number; firstLetter?: boolean; factor?: boolean }
 
 /** Something an entrant may claim, what it is worth and how often at most. */
 export type Claim = { name: string; value: number; most: number; /** What the value is divided by. */ over?: number }

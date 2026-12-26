@@ -1,0 +1,70 @@
+{
+  "id": "SARTG-RTTY",
+  "name": "SARTG World Wide RTTY Contest",
+  "rules": "SARTG rules for 2026",
+  "exchange": ["RS or RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 10
+    },
+    {
+      "points": 15
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band"
+    },
+    {
+      "kind": "area",
+      "per": "band",
+      "name": "call area of JA, W, VE or VK",
+      "when": {
+        "theirs": ["JA", "K", "VE", "VK"]
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "pauses": [
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "0800",
+        "until": "1600"
+      }
+    },
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0000",
+        "until": "0800"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 8,
+      "saturday": "3",
+      "start": "0000",
+      "hours": 40
+    }
+  ]
+}

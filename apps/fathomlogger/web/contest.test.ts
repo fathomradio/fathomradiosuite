@@ -145,6 +145,16 @@ test("each contest finds its published dates", () => {
   assert.deepEqual(at("darc-10", "2026-12-25T00:00"), { since: "2027-01-10T09:00", until: "2027-01-10T11:00" });
   assert.deepEqual(at("darc-wag", "2026-10-01T00:00"), { since: "2026-10-17T15:00", until: "2026-10-18T15:00" });
   assert.equal(at("jidx-cw", "2027-03-01T00:00")?.since, "2027-04-10T07:00");
+  assert.deepEqual(at("bartg-rtty", "2027-01-01T00:00"), { since: "2027-03-20T02:00", until: "2027-03-22T02:00" });
+  assert.equal(at("bartg-sprint75", "2027-01-01T00:00")?.since, "2027-04-25T17:00");
+  assert.equal(at("bartg-sprint-psk63", "2027-01-01T00:00")?.since, "2027-09-19T17:00");
+  assert.equal(at("ha-dx", "2027-01-01T00:00")?.since, "2027-01-16T12:00");
+  assert.equal(at("ok-om-dx-cw", "2026-11-01T00:00")?.since, "2026-11-14T12:00");
+  assert.equal(at("9a-dx", "2026-12-01T00:00")?.since, "2026-12-19T14:00");
+  assert.equal(at("sartg-rtty", "2026-08-01T00:00")?.since, "2026-08-15T00:00");
+  assert.equal(at("ea-majestad-ssb", "2026-06-01T00:00")?.since, "2026-06-27T12:00");
+  assert.deepEqual(at("nrau-baltic-cw", "2027-01-01T00:00"), { since: "2027-01-10T08:30", until: "2027-01-10T10:30" });
+  assert.equal(at("k1usn-sso", "2026-09-01T00:00")?.since, "2026-09-11T20:00");
   assert.equal(at("uba-psk63", "2027-01-01T00:00")?.since, "2027-01-09T12:00");
   assert.equal(at("1010-winter-phone", "2027-01-01T00:00")?.since, "2027-02-06T00:01");
 });
@@ -155,6 +165,9 @@ test("the sent exchange comes from the setup, counts serials and yields to typin
   assert.equal(exchangeToSend("", setup, 7), "007 MA");
   assert.equal(exchangeToSend("", setup, null), "001 MA");
   assert.equal(exchangeToSend("9 CT", setup, 7), "9 CT");
+  const timed = setupFrom({ id: "X", points: "1", multiplier: "none", since: "", sentExchange: "# @" });
+  assert.ok(typeof timed !== "string");
+  assert.equal(exchangeToSend("", timed, 156, Date.parse("2027-03-20T17:49:31Z")), "156 1749");
   assert.equal(exchangeToSend("", null, 7), "");
 });
 

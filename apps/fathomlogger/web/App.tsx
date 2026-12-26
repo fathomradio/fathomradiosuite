@@ -4087,7 +4087,7 @@ function ContestPanel({
         <label className={label}>
           Exchange sent with every contact
           <input name="contest-sent" className={cn(FIELD, "uppercase")} autoComplete="off" spellCheck={false}
-            placeholder={form.definition?.exchange.join(", ") || "# for a serial number"}
+            placeholder={form.definition?.exchange.join(", ") || "# for a serial number, @ for the UTC time"}
             value={form.sentExchange} onChange={(e) => setForm({ ...form, sentExchange: e.target.value })} />
         </label>
         <label className={label}>

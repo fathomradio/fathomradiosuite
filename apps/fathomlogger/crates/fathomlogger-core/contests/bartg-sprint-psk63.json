@@ -1,0 +1,53 @@
+{
+  "id": "BARTG-SPRINT-PSK63",
+  "name": "BARTG Sprint PSK63 Contest",
+  "rules": "BARTG rules for 2027, version 1",
+  "exchange": ["serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    },
+    {
+      "kind": "area",
+      "per": "contest",
+      "name": "call area of JA, W, VE or VK",
+      "when": {
+        "theirs": ["JA", "K", "VE", "VK"]
+      }
+    },
+    {
+      "kind": "continent",
+      "per": "contest",
+      "factor": true
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["DG"],
+  "onlyModes": ["PSK63", "BPSK63"],
+  "bandChanges": [
+    {
+      "categories": [],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 5
+    }
+  ],
+  "dates": [
+    {
+      "weekday": "sunday",
+      "week": 3,
+      "months": [
+        9
+      ],
+      "start": "1700",
+      "hours": 4
+    }
+  ]
+}

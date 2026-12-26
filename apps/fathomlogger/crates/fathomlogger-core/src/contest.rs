@@ -232,6 +232,7 @@ impl ContestRules {
             band: qso.band.map(|b| b.as_adif()),
             mode: self.group(qso),
             call: qso.call.as_str(),
+            minute: minute_of(qso).rem_euclid(24 * 60) as u32,
             lists: &self.lists,
         })
     }
@@ -376,6 +377,7 @@ pub enum Multiplier {
     /// Denmark.
     #[serde(rename = "first-area")]
     FirstArea,
+    Continent,
 }
 
 impl Multiplier {
@@ -391,6 +393,7 @@ impl Multiplier {
             Self::Prefix => "prefix",
             Self::Field => "field",
             Self::Area | Self::FirstArea => "call area",
+            Self::Continent => "continent",
             Self::List
             | Self::OwnGrid
             | Self::Call
@@ -448,6 +451,10 @@ pub struct MultiplierRule {
     /// `L` of `L04`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub first_letter: bool,
+    /// The score is multiplied by the count of this one apart, and not by its
+    /// sum with the others.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub factor: bool,
 }
 
 /// A stretch of one UTC day, from `0200` up to and not including `1200`.
@@ -559,6 +566,7 @@ impl MultiplierRule {
             per_place: false,
             most: None,
             first_letter: false,
+            factor: false,
         }
     }
 
@@ -1054,6 +1062,9 @@ impl ContestDefinition {
                     return Err(format!("modes are CW, PH, FM, RY or DG, not {mode}"));
                 }
             }
+            for hours in &condition.hours {
+                hours.check()?;
+            }
         }
         Ok(())
     }
@@ -1295,6 +1306,35 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/darc-xmas.json"),
         include_str!("../contests/darc-wag.json"),
         include_str!("../contests/darc-ft4.json"),
+        include_str!("../contests/k1usn-sst.json"),
+        include_str!("../contests/k1usn-sso.json"),
+        include_str!("../contests/bartg-rtty.json"),
+        include_str!("../contests/bartg-sprint.json"),
+        include_str!("../contests/bartg-sprint75.json"),
+        include_str!("../contests/bartg-sprint-psk63.json"),
+        include_str!("../contests/sartg-rtty.json"),
+        include_str!("../contests/sartg-ny-rtty.json"),
+        include_str!("../contests/ea-psk63.json"),
+        include_str!("../contests/ea-ww-rtty.json"),
+        include_str!("../contests/ea-majestad-cw.json"),
+        include_str!("../contests/ea-majestad-ssb.json"),
+        include_str!("../contests/ha-dx.json"),
+        include_str!("../contests/ok-om-dx-cw.json"),
+        include_str!("../contests/ok-om-dx-ssb.json"),
+        include_str!("../contests/nrau-baltic-ssb.json"),
+        include_str!("../contests/nrau-baltic-cw.json"),
+        include_str!("../contests/9a-dx.json"),
+        include_str!("../contests/spdxcontest.json"),
+        include_str!("../contests/ukei-dx-cw.json"),
+        include_str!("../contests/ukei-dx-ssb.json"),
+        include_str!("../contests/ukeicc-80mssb.json"),
+        include_str!("../contests/ukeicc-80mcw.json"),
+        include_str!("../contests/agcw-hnyc.json"),
+        include_str!("../contests/agcw-qrp-party.json"),
+        include_str!("../contests/agcw-qrp.json"),
+        include_str!("../contests/dtc.json"),
+        include_str!("../contests/wia-australia-day.json"),
+        include_str!("../contests/wia-australia-day-digital.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -1612,6 +1652,13 @@ impl ContestSession {
         } else {
             points.saturating_mul(multipliers as u64)
         };
+        let apart = self.rules.multipliers.iter().enumerate();
+        let total = apart
+            .filter(|(_, rule)| rule.factor)
+            .fold(total, |t, (i, rule)| {
+                let count = mults.by_rule.get(&i).copied().unwrap_or(0);
+                t.saturating_mul(u64::from(count * rule.worth))
+            });
         let factor = self.rules.factor.max(1);
         let bonus = self.rules.bonus + extra.values().sum::<u64>();
         let factor_over = self.rules.factor_over.max(1);
@@ -1876,7 +1923,9 @@ impl Multipliers {
         if !self.wants(rules, &key) {
             return 0;
         }
-        let (at, worth) = rule_at(rules, &key).map_or((0, 1), |(at, rule)| (at, rule.worth));
+        let (at, worth) = rule_at(rules, &key).map_or((0, 1), |(at, rule)| {
+            (at, if rule.factor { 0 } else { rule.worth })
+        });
         self.keys.insert(key);
         self.count += worth as usize;
         *self.by_rule.entry(at).or_insert(0) += 1;
@@ -2021,6 +2070,7 @@ fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
             .map(str::to_ascii_uppercase),
         Multiplier::Field => their_grid(qso).map(|g| g.square()[..2].to_string()),
         Multiplier::Call => Some(qso.call.as_str().to_string()),
+        Multiplier::Continent => qso.adif_value("CONT").map(str::to_ascii_uppercase),
         Multiplier::Area | Multiplier::FirstArea => {
             let prefix = wpx_prefix(qso.call.as_str())?;
             let letters = prefix.trim_end_matches(|c: char| c.is_ascii_digit());

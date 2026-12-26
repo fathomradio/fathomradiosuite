@@ -1,0 +1,340 @@
+{
+  "id": "9A-DX",
+  "name": "9A DX Contest",
+  "rules": "9A DX rules of October 2026",
+  "exchange": ["RS or RST", "plate code from Croatia, ITU zone from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["plates"],
+      "name": "plate code or ITU zone",
+      "or": [
+        {
+          "kind": "itu"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "plates": [
+      "BJ", "KT", "SL", "BM", "KZ", "ST", "CK", "MA", "SI", "DA", "NA", "VK", "DE", "NG",
+      "VT", "DU", "OG", "VU", "DJ", "OS", "VZ", "GS", "PU", "ZD", "IM", "PZ", "ZG", "KA",
+      "RI", "ZU", "KC", "SB", "KR", "SK"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "mine": ["9A"],
+        "theirs": ["9A"],
+        "hours": [
+          {
+            "from": "2300",
+            "until": "2400"
+          },
+          {
+            "from": "0000",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "mine": ["9A"],
+        "theirContinents": ["EU"],
+        "bands": ["160M", "80M"],
+        "hours": [
+          {
+            "from": "2300",
+            "until": "2400"
+          },
+          {
+            "from": "0000",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "mine": ["9A"],
+        "theirContinents": ["EU"],
+        "hours": [
+          {
+            "from": "2300",
+            "until": "2400"
+          },
+          {
+            "from": "0000",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "mine": ["9A"],
+        "bands": ["160M", "80M"],
+        "hours": [
+          {
+            "from": "2300",
+            "until": "2400"
+          },
+          {
+            "from": "0000",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 12
+    },
+    {
+      "when": {
+        "mine": ["9A"],
+        "bands": ["40M"],
+        "hours": [
+          {
+            "from": "2300",
+            "until": "2400"
+          },
+          {
+            "from": "0000",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "mine": ["9A"],
+        "hours": [
+          {
+            "from": "2300",
+            "until": "2400"
+          },
+          {
+            "from": "0000",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "theirs": ["9A"],
+        "bands": ["160M", "80M", "40M"],
+        "hours": [
+          {
+            "from": "2300",
+            "until": "2400"
+          },
+          {
+            "from": "0000",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 12
+    },
+    {
+      "when": {
+        "theirs": ["9A"],
+        "hours": [
+          {
+            "from": "2300",
+            "until": "2400"
+          },
+          {
+            "from": "0000",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "continent": "other",
+        "bands": ["160M", "80M", "40M"],
+        "hours": [
+          {
+            "from": "2300",
+            "until": "2400"
+          },
+          {
+            "from": "0000",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "continent": "other",
+        "hours": [
+          {
+            "from": "2300",
+            "until": "2400"
+          },
+          {
+            "from": "0000",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "bands": ["160M", "80M", "40M"],
+        "hours": [
+          {
+            "from": "2300",
+            "until": "2400"
+          },
+          {
+            "from": "0000",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "hours": [
+          {
+            "from": "2300",
+            "until": "2400"
+          },
+          {
+            "from": "0000",
+            "until": "0500"
+          }
+        ]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "mine": ["9A"],
+        "theirs": ["9A"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "mine": ["9A"],
+        "theirContinents": ["EU"],
+        "bands": ["160M", "80M"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "mine": ["9A"],
+        "theirContinents": ["EU"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "mine": ["9A"],
+        "bands": ["160M", "80M"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "mine": ["9A"],
+        "bands": ["40M"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "mine": ["9A"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "theirs": ["9A"],
+        "bands": ["160M", "80M", "40M"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "theirs": ["9A"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "continent": "other",
+        "bands": ["160M", "80M", "40M"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "continent": "other"
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "bands": ["160M", "80M", "40M"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["plates"],
+      "name": "Croatian plate code",
+      "when": {
+        "theirs": ["9A"]
+      }
+    },
+    {
+      "kind": "itu",
+      "per": "band-mode"
+    },
+    {
+      "kind": "country",
+      "per": "band-mode"
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 10
+    }
+  ],
+  "dates": [
+    {
+      "month": 12,
+      "saturday": "3",
+      "start": "1400",
+      "hours": 24
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "id": "K1USN-SST",
+  "name": "K1USN Slow Speed Test (SST)",
+  "rules": "K1USN rules, read in December 2026",
+  "exchange": ["name", "state, province or DX"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "location",
+      "name": "state, province or DX"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states48", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "not": {
+          "theirs": ["K", "VE"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "weekday": "monday",
+      "start": "0000",
+      "hours": 1
+    },
+    {
+      "weekday": "friday",
+      "start": "2000",
+      "hours": 1
+    }
+  ]
+}

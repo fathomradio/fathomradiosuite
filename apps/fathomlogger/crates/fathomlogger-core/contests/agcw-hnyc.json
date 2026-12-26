@@ -1,0 +1,42 @@
+{
+  "id": "AGCW-HNYC",
+  "name": "AGCW Happy New Year Contest",
+  "rules": "AGCW rules, read in December 2026",
+  "exchange": ["RST", "serial number, and member number after a stroke"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["members"],
+      "name": "serial number, such as 067 or 067/2583",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "members": ["#/#"]
+  },
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "band",
+      "name": "AGCW member",
+      "when": {
+        "received": ["members"]
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 1,
+      "day": 1,
+      "start": "0900",
+      "hours": 3
+    }
+  ]
+}

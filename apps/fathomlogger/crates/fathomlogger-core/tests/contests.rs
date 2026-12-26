@@ -27,6 +27,14 @@ fn place(name: &str) -> (&'static str, &'static str, u16) {
         "Germany" => ("DL", "EU", 230),
         "Japan" => ("JA", "AS", 339),
         "Korea" => ("HL", "AS", 137),
+        "England" => ("G", "EU", 223),
+        "Spain" => ("EA", "EU", 281),
+        "Hungary" => ("HA", "EU", 239),
+        "Slovakia" => ("OM", "EU", 504),
+        "Czechia" => ("OK", "EU", 503),
+        "Croatia" => ("9A", "EU", 497),
+        "Poland" => ("SP", "EU", 269),
+        "Estonia" => ("ES", "EU", 52),
         "Belgium" => ("ON", "EU", 209),
         "Denmark" => ("OZ", "EU", 221),
         "Sweden" => ("SM", "EU", 284),
@@ -52,6 +60,7 @@ struct Entry {
     sent: &'static str,
     station: Option<&'static str>,
     power: Option<&'static str>,
+    time: &'static str,
 }
 
 impl Entry {
@@ -62,6 +71,7 @@ impl Entry {
             sent,
             station: None,
             power: None,
+            time: "1944",
         }
     }
 
@@ -83,12 +93,18 @@ impl Entry {
         ContestSession::new(rules)
     }
 
+    /// The same entry for contacts at another time of the day.
+    fn at(mut self, time: &'static str) -> Self {
+        self.time = time;
+        self
+    }
+
     fn qso(&self, contact: Contact) -> Qso {
         let (call, at, band, mode, received) = contact;
         let mut qso = Qso::new(
             Callsign::parse(call).unwrap(),
             UtcDate::parse_adif("20270102").unwrap(),
-            UtcTime::parse_adif("1944").unwrap(),
+            UtcTime::parse_adif(self.time).unwrap(),
         );
         qso.band = Some(Band::parse(band).unwrap());
         qso.mode = Some(Mode::parse(mode));
@@ -555,6 +571,7 @@ fn every_qso_party_needs_a_station_of_its_area_and_counts_each_county() {
             sent: sent(from),
             station: None,
             power: None,
+            time: "1944",
         };
         let got = |place: &str| ("K1ABC", "US", band, "SSB", sent(place));
         let points = |entry: &Entry, contact| entry.session().check(&entry.qso(contact)).points;
@@ -825,6 +842,8 @@ fn a_definition_with_a_rule_that_cannot_work_is_refused() {
     assert!(refused(unknown).contains("no list called knights"));
     let letter = r#""multipliers": [{ "kind": "dxcc", "firstLetter": true }]"#;
     assert!(refused(letter).contains("firstLetter"));
+    let hours = r#""scoring": [{ "when": { "hours": [{ "from": "5", "until": "6" }] } }]"#;
+    assert!(refused(hours).contains("not hours of a day"));
     let date = |rest: &str| refused(&format!(r#""dates": [{{ "start": "1300", {rest} }}]"#));
     assert!(date(r#""weekday": "monday""#).contains("dates need hours"));
     assert!(date(r#""weekday": "monday", "week": 5, "hours": 1"#).contains("dates need"));
@@ -1190,4 +1209,288 @@ fn german_contests() {
         ]),
         (2, 2, 4)
     );
+}
+
+#[test]
+fn slow_speed_tests() {
+    let test = Entry::new("K1USN Slow Speed Test (SST)", "US", "PAT CT");
+    assert_eq!(
+        test.scores(&[
+            (("K1ABC", "US", "20M", "CW", "SAM MA"), Ok(1)),
+            (("K1ABC", "US", "40M", "CW", "SAM MA"), Ok(1)),
+            (("VE3ABC", "Canada", "20M", "CW", "KIM ON"), Ok(1)),
+            (("KH6ABC", "Hawaii", "20M", "CW", "LOU DX"), Ok(1)),
+        ]),
+        (4, 3, 12)
+    );
+    let mut open = Entry::new("K1USN Slow Speed Open (SSO)", "US", "PAT CT");
+    open.power = Some("15 words a minute or slower");
+    assert_eq!(
+        open.scores(&[
+            (("K1USN", "US", "20M", "CW", "SAM MA"), Ok(1)),
+            (("K1USN", "US", "40M", "CW", "SAM MA"), Ok(1)),
+        ]),
+        (2, 1, 4 + 100)
+    );
+}
+
+#[test]
+fn bartg_multiplies_by_the_continents_too() {
+    let hf = Entry::new("BARTG HF RTTY Contest", "England", "1 1944");
+    assert_eq!(
+        hf.scores(&[
+            // The country and its call area on each band, and two continents.
+            (("K1ABC", "US", "20M", "RTTY", "12 1944"), Ok(1)),
+            (("K1ABC", "US", "40M", "RTTY", "12 1950"), Ok(1)),
+            (("F5ABC", "France", "20M", "RTTY", "8 1944"), Ok(1)),
+        ]),
+        (3, 5, 3 * 5 * 2)
+    );
+    let sprint = Entry::new("BARTG Sprint Contest", "England", "1");
+    assert_eq!(
+        sprint.scores(&[
+            (("K1ABC", "US", "20M", "RTTY", "12"), Ok(1)),
+            (("K1ABC", "US", "40M", "RTTY", "12"), Ok(1)),
+        ]),
+        (2, 2, 4)
+    );
+    let mut session = sprint.session();
+    let first = session.log(sprint.qso(("F5ABC", "France", "20M", "RTTY", "1")));
+    assert!(first.new_multiplier);
+    assert_eq!(
+        session
+            .by_band()
+            .iter()
+            .map(|b| b.multipliers)
+            .sum::<usize>(),
+        1
+    );
+    let psk = Entry::new("BARTG Sprint PSK63 Contest", "England", "1");
+    assert_eq!(
+        psk.scores(&[(("F5ABC", "France", "20M", "PSK63", "1"), Ok(1))]),
+        (1, 1, 1)
+    );
+}
+
+#[test]
+fn sartg_contests() {
+    let world = Entry::new("SARTG World Wide RTTY Contest", "England", "1").at("0400");
+    assert_eq!(
+        world.scores(&[
+            (("G4ABC", "England", "20M", "RTTY", "1"), Ok(5)),
+            (("F5ABC", "France", "20M", "RTTY", "1"), Ok(10)),
+            (("K1ABC", "US", "20M", "RTTY", "1"), Ok(15)),
+        ]),
+        (30, 4, 120)
+    );
+    // 2 January 2027 is a Saturday: a rest from 0800 to 1600.
+    let rest = Entry::new("SARTG World Wide RTTY Contest", "England", "1").at("0930");
+    let mut session = rest.session();
+    let seen = session.log(rest.qso(("F5ABC", "France", "20M", "RTTY", "1")));
+    assert!(seen.not_counted.is_some());
+    let year = Entry::new("SARTG New Year RTTY Contest", "England", "1 PAT");
+    assert_eq!(
+        year.scores(&[
+            (("SM3ABC", "Sweden", "80M", "RTTY", "1 SAM"), Ok(1)),
+            (("SM4ABC", "Sweden", "80M", "RTTY", "1 KIM"), Ok(1)),
+            (("7S3ABC", "Sweden", "80M", "RTTY", "1 LOU"), Ok(1)),
+            (("F5ABC", "France", "80M", "RTTY", "1 ALEX"), Ok(1)),
+        ]),
+        (4, 3, 12)
+    );
+}
+
+#[test]
+fn spanish_contests() {
+    let rtty = Entry::new("EA RTTY Contest", "US", "1");
+    assert_eq!(
+        rtty.scores(&[
+            // The province and the country.
+            (("EA4ABC", "Spain", "20M", "RTTY", "M"), Ok(3)),
+            (("EA4URE", "Spain", "20M", "RTTY", "HQ"), Ok(3)),
+            // The country and the call area.
+            (("JA1ABC", "Japan", "20M", "RTTY", "3"), Ok(1)),
+        ]),
+        (7, 5, 35)
+    );
+    let psk = Entry::new("EA PSK63 Contest", "Spain", "M");
+    assert_eq!(
+        psk.scores(&[
+            (("EA4ABC", "Spain", "20M", "PSK63", "M"), Ok(2)),
+            (("F5ABC", "France", "20M", "PSK63", "3"), Ok(1)),
+        ]),
+        (3, 3, 9)
+    );
+    for (name, mode) in [("CW", "CW"), ("SSB", "SSB")] {
+        let king = Entry::new(&format!("King of Spain Contest, {name}"), "US", "1");
+        assert_eq!(
+            king.scores(&[
+                (("EA4ABC", "Spain", "160M", mode, "M"), Ok(3)),
+                (("EF0F", "Spain", "20M", mode, "SMR"), Ok(3)),
+                (("F5ABC", "France", "20M", mode, "3"), Ok(1)),
+            ]),
+            (7, 3, 21)
+        );
+    }
+}
+
+#[test]
+fn contests_of_central_europe() {
+    let hungary = Entry::new("HA-DX Contest", "France", "1");
+    assert_eq!(
+        hungary.scores(&[
+            (("HA5ABC", "Hungary", "20M", "CW", "BP"), Ok(10)),
+            (("HA5ABC", "Hungary", "20M", "SSB", "BP"), Ok(10)),
+            (("DL5ABC", "Germany", "20M", "CW", "4"), Ok(2)),
+            (("K1ABC", "US", "20M", "CW", "4"), Ok(5)),
+        ]),
+        (27, 3, 81)
+    );
+    let czech = Entry::new("OK/OM DX Contest, CW", "France", "1");
+    assert_eq!(
+        czech.scores(&[
+            (("OK1ABC", "Czechia", "20M", "CW", "APA"), Ok(10)),
+            (("OM3ABC", "Slovakia", "20M", "CW", "BAA"), Ok(10)),
+            (("F5ABD", "France", "20M", "CW", "4"), Ok(1)),
+            (("DL5ABC", "Germany", "20M", "CW", "4"), Ok(3)),
+            (("K1ABC", "US", "20M", "CW", "4"), Ok(5)),
+            (("UA1ABC", "Russia", "20M", "CW", "4"), Err("annulled")),
+        ]),
+        (29, 7, 203)
+    );
+    let home = Entry::new("OK/OM DX Contest, SSB", "Czechia", "APA");
+    assert_eq!(
+        home.scores(&[
+            (("OK1ABC", "Czechia", "20M", "SSB", "APA"), Ok(2)),
+            (("OM3ABC", "Slovakia", "20M", "SSB", "BAA"), Ok(3)),
+        ]),
+        (5, 4, 20)
+    );
+    let poland = Entry::new("SP DX Contest", "France", "1");
+    assert_eq!(
+        poland.scores(&[
+            (("SP1ABC", "Poland", "20M", "CW", "Z"), Ok(3)),
+            (("SP1ABC", "Poland", "20M", "SSB", "Z"), Ok(3)),
+            (("DL5ABC", "Germany", "20M", "CW", "4"), Err("Poland")),
+        ]),
+        (6, 1, 6)
+    );
+    let inside = Entry::new("SP DX Contest", "Poland", "Z");
+    assert_eq!(
+        inside.scores(&[
+            (("F5ABC", "France", "20M", "CW", "3"), Ok(1)),
+            (("K1ABC", "US", "20M", "CW", "4"), Ok(3)),
+        ]),
+        (4, 2, 8)
+    );
+    let croatia = [
+        (("9A1ABC", "Croatia", "80M", "CW", "ZG"), Ok(10)),
+        (("K1ABC", "US", "80M", "CW", "8"), Ok(6)),
+        (("DL5ABC", "Germany", "20M", "CW", "28"), Ok(1)),
+    ];
+    // The plate, two zones and three countries.
+    let day = Entry::new("9A DX Contest", "France", "27");
+    assert_eq!(day.scores(&croatia), (17, 6, 102));
+    let night = croatia.map(|(contact, points)| (contact, points.map(|p: u32| p + 2)));
+    let entry = Entry::new("9A DX Contest", "France", "27").at("2300");
+    assert_eq!(entry.scores(&night), (23, 6, 138));
+}
+
+#[test]
+fn nordic_and_british_contests() {
+    let baltic = Entry::new("NRAU-Baltic Contest, CW", "Estonia", "1 TL");
+    assert_eq!(
+        baltic.scores(&[
+            (("SM5ABC", "Sweden", "80M", "CW", "3 SL"), Ok(2)),
+            (("ES1ABC", "Estonia", "80M", "CW", "3 TL"), Ok(2)),
+            (("F5ABC", "France", "80M", "CW", "3"), Err("Nordic")),
+        ]),
+        (4, 2, 8)
+    );
+    let contacts = [
+        (("K1ABC", "US", "80M", "CW", "3"), Ok(8)),
+        (("F5ABC", "France", "20M", "CW", "3"), Ok(2)),
+        (("G4ABC", "England", "20M", "CW", "3 OX"), Ok(2)),
+    ];
+    let home = Entry::new("UK/EI DX Contest, CW", "England", "1 OX");
+    assert_eq!(home.scores(&contacts), (12, 3, 36));
+    let night = contacts.map(|(contact, points)| (contact, points.map(|p: u32| 2 * p)));
+    let late = Entry::new("UK/EI DX Contest, CW", "England", "1 OX").at("0459");
+    assert_eq!(late.scores(&night), (24, 3, 72));
+    let away = Entry::new("UK/EI DX Contest, SSB", "US", "1");
+    assert_eq!(
+        away.scores(&[
+            (("G4ABC", "England", "80M", "SSB", "3 OX"), Ok(8)),
+            (("F5ABC", "France", "80M", "SSB", "3"), Ok(4)),
+            (("K1ABC", "US", "20M", "SSB", "3"), Ok(1)),
+        ]),
+        (13, 3, 39)
+    );
+    let hour = Entry::new("UKEICC 80 Meter Contest, CW", "England", "IO91WM");
+    assert_eq!(
+        hour.scores(&[
+            (("G4ABC", "England", "80M", "CW", "IO91WM"), Ok(1)),
+            (("DL5ABC", "Germany", "80M", "CW", "JO62QM"), Ok(2)),
+            // 5500 km, and ten points at the most.
+            (("K1ABC", "US", "80M", "CW", "FN31PR"), Ok(10)),
+            (("GM5GEI", "England", "80M", "CW", "IO85AA"), Ok(15)),
+        ]),
+        (28, 0, 28)
+    );
+}
+
+#[test]
+fn german_telegraphy_and_australia_day() {
+    let year = Entry::new("AGCW Happy New Year Contest", "Germany", "1/9999");
+    assert_eq!(
+        year.scores(&[
+            (("DL5ABC", "Germany", "80M", "CW", "067/2583"), Ok(1)),
+            (("DL5ABC", "Germany", "40M", "CW", "070/2583"), Ok(1)),
+            (("F5ABC", "France", "40M", "CW", "3"), Ok(1)),
+        ]),
+        (3, 2, 6)
+    );
+    let party = Entry::new("AGCW QRP/QRP Party", "Germany", "1 A");
+    assert_eq!(
+        party.scores(&[
+            (("DL5ABC", "Germany", "80M", "CW", "4 A"), Ok(2)),
+            (("F5ABC", "France", "80M", "CW", "4 B"), Ok(1)),
+        ]),
+        (3, 2, 6)
+    );
+    let qrp = Entry::new("AGCW QRP Contest", "Germany", "1 QRP 9999");
+    assert_eq!(
+        qrp.scores(&[
+            (("DL5ABC", "Germany", "80M", "CW", "4 VLP 1234"), Ok(3)),
+            (("DL5ABD", "Germany", "80M", "CW", "4 QRO NM"), Ok(2)),
+            (("DL5ABE", "Germany", "80M", "CW", "4 MP 12"), Ok(2)),
+        ]),
+        (7, 2, 14)
+    );
+    let loud = Entry::new("AGCW QRP Contest", "Germany", "1 QRO NM");
+    let mut session = loud.session();
+    let seen = session.log(loud.qso(("DL5ABC", "Germany", "80M", "CW", "4 QRO 12")));
+    assert_eq!(seen.points, 0);
+    let dtc = Entry::new("German Telegraphy Contest (DTC)", "France", "");
+    assert_eq!(
+        dtc.scores(&[
+            (("DL5ABC", "Germany", "80M", "CW", "HH"), Ok(1)),
+            (("DL0AGC", "Germany", "80M", "CW", "MZ"), Ok(2)),
+            (("F5ABC", "France", "80M", "CW", ""), Err("Germany")),
+        ]),
+        (3, 0, 3)
+    );
+    let day = Entry::new("WIA Australia Day Contest", "Australia", "QF56");
+    assert_eq!(
+        day.scores(&[
+            (("VK2ABC", "Australia", "40M", "CW", "QF56"), Ok(1)),
+            // The next square, 2 degrees west at 33.5 degrees south: 185.4 km.
+            (("VK2ABD", "Australia", "40M", "CW", "QF46"), Ok(185)),
+        ]),
+        (186, 0, 186)
+    );
+    let digital = Entry::new("WIA Australia Day Contest, FT8 and FT4", "US", "FN31");
+    let mut session = digital.session();
+    let seen = session.log(digital.qso(("K1ABC", "US", "20M", "FT8", "FN42")));
+    assert!(seen.not_counted.unwrap().contains("Australia"));
 }

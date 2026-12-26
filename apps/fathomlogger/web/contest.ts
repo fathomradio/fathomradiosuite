@@ -32,6 +32,7 @@ const MULTIPLIER_WORDS: Record<Multiplier, string> = {
   call: "station",
   area: "call area",
   "first-area": "call area",
+  continent: "continent",
   "own-grid": "each square you operate from",
 }
 
@@ -106,11 +107,11 @@ export function nextRunning(dates: ContestDates[], now: number): { since: string
 /**
  * The exchange to send with the next contact: what was typed, or else the
  * one set up for the contest. `#` becomes the serial number, in three figures
- * at least.
+ * at least, and `@` the UTC time, such as `1749`.
  */
-export function exchangeToSend(typed: string, setup: ContestSetup | null, nextSerial: number | null | undefined): string {
+export function exchangeToSend(typed: string, setup: ContestSetup | null, nextSerial: number | null | undefined, now = Date.now()): string {
   if (typed.trim() || !setup?.sentExchange) return typed
-  return setup.sentExchange.replace("#", String(nextSerial ?? 1).padStart(3, "0"))
+  return setup.sentExchange.replace("#", String(nextSerial ?? 1).padStart(3, "0")).replace("@", new Date(now).toISOString().slice(11, 16).replace(":", ""))
 }
 
 /** The next serial number on `band`, from the log's one sequence or the band's own. */
@@ -154,6 +155,7 @@ function whenNote(c: Condition | undefined): string {
     c.modes && list(c.modes),
     c.atSea && "at sea",
     c.calls && `with ${c.calls.length > 3 ? `${c.calls.length} stations` : list(c.calls)}`,
+    c.hours && `from ${c.hours.map((h) => `${h.from} to ${h.until}`).join(" and ")} UTC`,
     c.not && `not ${whenNote(c.not)}`,
   ]
   return words.filter(Boolean).join(" ")
@@ -161,7 +163,7 @@ function whenNote(c: Condition | undefined): string {
 
 function ruleNote(r: ScoreRule, others: number): string {
   const d = r.distance
-  const distance = d && `${d.base ? `${d.base} + ` : ""}1 per ${d.perKm} km${(d.times ?? 1) !== 1 ? `, × ${d.times}` : ""}`
+  const distance = d && `${d.base ? `${d.base} + ` : ""}1 per ${d.perKm} km${d.most ? `, at most ${d.most}` : ""}${(d.times ?? 1) !== 1 ? `, × ${d.times}` : ""}`
   return [whenNote(r.when) || (others ? "else" : ""), distance ?? `${r.points ?? 0}`].filter(Boolean).join(" ")
 }
 

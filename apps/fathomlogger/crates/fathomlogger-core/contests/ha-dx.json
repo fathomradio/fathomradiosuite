@@ -1,0 +1,85 @@
+{
+  "id": "HA-DX",
+  "name": "HA-DX Contest",
+  "rules": "HA-DX rules for 2027",
+  "exchange": ["RS or RST", "county from Hungary, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["megyek"],
+      "name": "county or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "megyek": [
+      "BA", "BE", "BN", "BO", "BP", "CS", "FE", "GY", "HB", "HE", "SZ", "KO", "NG", "PE",
+      "SO", "SA", "TO", "VA", "VE", "ZA"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "atSea": true
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "theirs": ["HA"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "country",
+      "per": "band",
+      "when": {
+        "not": {
+          "theirs": ["HA"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["megyek"],
+      "name": "Hungarian county",
+      "when": {
+        "theirs": ["HA"]
+      }
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 10
+    }
+  ],
+  "dates": [
+    {
+      "month": 1,
+      "saturday": "3",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

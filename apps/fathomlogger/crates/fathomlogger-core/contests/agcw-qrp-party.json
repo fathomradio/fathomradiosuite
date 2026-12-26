@@ -1,0 +1,54 @@
+{
+  "id": "AGCW-QRP-PARTY",
+  "name": "AGCW QRP/QRP Party",
+  "rules": "AGCW rules, read in December 2026",
+  "exchange": ["RST", "serial number", "category A or B"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["a", "b"],
+      "name": "category A or B"
+    }
+  ],
+  "lists": {
+    "a": ["A"],
+    "b": ["B"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["a"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "counts": [
+    {
+      "received": ["a", "b"]
+    }
+  ],
+  "countsNote": "only stations with 20 watts or less count, which send A or B",
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 5,
+      "day": 1,
+      "start": "1300",
+      "hours": 6
+    }
+  ]
+}

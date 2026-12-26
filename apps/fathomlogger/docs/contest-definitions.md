@@ -70,6 +70,18 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | Japan Amateur Radio League | All Asian DX Contest, CW and Phone, and World Wide RTTY Contest | the 67th All Asian of 2026, the RTTY as read in December 2026 |
 | Royal Belgian Amateur Radio Union | UBA DX Contest, PSK63 Prefix Contest, ON Contest and Spring Contest | 2027 for the first two, 2026 for the others |
 | Deutscher Amateur-Radio-Club | 10-Meter, Easter, Christmas, FT4 and Worked All Germany Contests | the 10-Meter January 2027, the others 2026 |
+| K1USN Radio Club | Slow Speed Test (SST) and Slow Speed Open (SSO) | the SST as read in December 2026, the SSO 2026 |
+| British Amateur Radio Teledata Group | HF RTTY, Sprint, Sprint75 and Sprint PSK63 Contests | 2027, version 1 |
+| Scandinavian Amateur Radio Teleprinter Group | World Wide RTTY and New Year RTTY Contests | 2026 and 2027 |
+| Unión de Radioaficionados Españoles | EA PSK63, EA RTTY and King of Spain Contests | 2026 |
+| Magyar Rádióamatőr Szövetség | HA-DX Contest | 2027 |
+| Czech Radio Club | OK/OM DX Contest, CW and SSB | 2026 |
+| NRAU | NRAU-Baltic Contest, CW and SSB | as read in December 2026 |
+| Hrvatski radioamaterski savez | 9A DX Contest | October 2026 |
+| Polski Związek Krótkofalowców and SP DX Club | SP DX Contest | 2026 |
+| UKEICC | UK/EI DX and 80 Meter Contests, CW and SSB | 2026 and 2026-2027 |
+| AGCW | Happy New Year, QRP and QRP/QRP Party contests, and with the HSC the German Telegraphy Contest | as read in December 2026 |
+| Wireless Institute of Australia | Australia Day Contest | as read in December 2026 |
 
 They are in [`crates/fathomlogger-core/contests/`](../crates/fathomlogger-core/contests/). Some sponsors announce each date without a rule for the next year. Once the last date in the file has passed, the dialog leaves the dates blank and you type them.
 
@@ -96,7 +108,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `scoring` | Points by condition, in place of every other rule for points, described below. | none |
 | `counts` | A list of [conditions](#conditions). A contact counts when one of them holds. | every contact |
 | `countsNote` | What to tell the operator about a contact that does not count. | a general note |
-| `lists` | Lists of words the exchange is read against, by name: `{ "counties": ["ESS", "MID"] }`. `PQ=QC` takes `PQ` and counts it as `QC`. `#C` takes any number followed by `C`. | none |
+| `lists` | Lists of words the exchange is read against, by name: `{ "counties": ["ESS", "MID"] }`. `PQ=QC` takes `PQ` and counts it as `QC`. `#C` takes any number followed by `C`, and `#/#` two numbers with a stroke between. | none |
 | `theirPlace` | The lists that name the place of a station signing portable or mobile, such as `N0CALL/R`. It counts again from each place. `grid` is a grid square. | none |
 | `everyPlace` | When `true`, any station counts again from another place of `theirPlace`, not only one signing portable or mobile. | `false` |
 | `pauses` | Hours between two periods in which contacts do not count: `{ "day": "sunday", "hours": { "from": "0200", "until": "1200" } }`, in UTC on that day of the week. | none |
@@ -133,12 +145,13 @@ A multiplier `kind` is one of:
 - `itu`: the ITU zone in the received exchange, or else in the record;
 - `call`: each station;
 - `area`: the call area, which is the country and the last figure of the prefix, such as area 0 of Japan for `8J20ABC`;
+- `continent`: the continent of the other station;
 - `first-area`: the same with the first figure of the number, such as area 1 of Denmark for `OZ150ABC`;
 - `exchange`: each distinct received exchange that is not only digits, such as an ARRL section.
 
 A station on a county or grid line sends both sides, such as `ESS/MID` or `FN31/FN42`, and the contact counts for each.
 
-`per` is `contest` (the default), `band`, `mode` or `band-mode`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from. `most` is how many of a multiplier count at the most. With `firstLetter`, a `list` multiplier is the first letter of the word, such as the German district `L` of `L04`.
+`per` is `contest` (the default), `band`, `mode` or `band-mode`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from. `most` is how many of a multiplier count at the most. With `firstLetter`, a `list` multiplier is the first letter of the word, such as the German district `L` of `L04`. A multiplier with `factor` is not part of the sum: the score is multiplied by its count apart, such as the continents of the BARTG contests.
 
 The score is the points times the sum of every multiplier's count. With no multipliers, the score is the points. The claims for power and objectives multiply that, and the bonuses are added last.
 
@@ -163,9 +176,10 @@ A condition holds when everything it names holds:
 | `bands`, `modes` | the contact is on one of these bands, or in one of these mode groups |
 | `atSea` | `true` for a station on the water or in the air |
 | `calls` | the other station is one of these calls, signing portable or not |
+| `hours` | the contact is in one of these stretches of the UTC day: `[{ "from": "0100", "until": "0500" }]`, up to and not including the end |
 | `not` | the condition inside it does not hold |
 
-A rule in `scoring` is `{ "when": …, "points": … }`. The first whose condition holds gives the points, and one without `when` holds for the rest. In place of `points`, `distance` counts the kilometres between the middles of the two grid squares: `{ "perKm": 500, "base": 1 }` is one point and another for each full 500 km. `round` is `down` (the default), `up` or `nearest`, `least` is the least the distance gives, `times` multiplies it all, and `"six": true` measures between six-character locators. Your own square comes from the exchange you send, or else from your station profile.
+A rule in `scoring` is `{ "when": …, "points": … }`. The first whose condition holds gives the points, and one without `when` holds for the rest. In place of `points`, `distance` counts the kilometres between the middles of the two grid squares: `{ "perKm": 500, "base": 1 }` is one point and another for each full 500 km. `round` is `down` (the default), `up` or `nearest`, `least` is the least the distance gives and `most` the most, `times` multiplies it all, and `"six": true` measures between six-character locators. Your own square comes from the exchange you send, or else from your station profile.
 
 A condition that depends on something not known yet, such as a country without a country file, leaves the contact with no points yet.
 
@@ -217,4 +231,15 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - UBA DX: the sponsor adds a percentage of its own to the score. `XXX` is a Belgian station with no section.
 - UBA ON: at most ten contacts with one's own section count, which is not checked.
 - DARC: write the DOK as sent, or `NM` for a German station that has none. The limit of 20 changes of band or mode in the Christmas and Easter contests is not checked. The Christmas and Easter contests here are the mixed category, where multipliers count in each mode: a log in one mode scores the same.
+- K1USN: the District of Columbia is not in the rules' list of multipliers, so it brings points alone. For the Slow Speed Open choose your speed in the dialog. The bonus for K1USN is added after the speed factor, which the rules leave open.
+- BARTG HF RTTY: set the exchange to send to `# @`. `@` becomes the UTC time. Choose one transmitter in the Cabrillo section for a class with a single radio, whose five minutes on a band are then watched.
+- SARTG World Wide: three periods with a rest between. The Cabrillo name `SARTG-RTTY` is that of the sponsor's own example.
+- EA PSK63 and EA RTTY: the list of countries of the URE is taken to be the DXCC list. 50 watts are the most in the PSK63 contest. The date of the RTTY contest is only the one of 2026.
+- HA-DX: serial numbers and counties share one place in the exchange.
+- UK/EI DX: log a `0` when a station sends no serial number.
+- UKEICC 80 Meter: the sponsor also multiplies the points for each low-power and QRP station you work, which it only knows from their logs. The Cabrillo name of the SSB contest follows that of the CW contest, which is in the rules.
+- 9A DX: the two extra points for a contact from 2300 to 0459 UTC count each night of the contest, which has only one.
+- AGCW Happy New Year: a member number follows the serial number after a stroke, such as `067/2583`.
+- AGCW QRP and the QRP/QRP Party: send and log the category as its own word, such as `003 QRP 1234`.
+- Australia Day: contacts on FT8 and FT4 are a contest of their own here, because the sponsor scores them apart.
 - Stew Perry: choose your power in the dialog. The sponsor also multiplies the points for each low-power and QRP station you work, which it only knows from their logs.

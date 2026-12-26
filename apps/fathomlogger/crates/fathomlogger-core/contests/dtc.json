@@ -1,0 +1,47 @@
+{
+  "id": "DTC",
+  "name": "German Telegraphy Contest (DTC)",
+  "rules": "AGCW and HSC rules, read in December 2026",
+  "exchange": ["RST", "car plate code from Germany"],
+  "parts": [
+    {
+      "kind": "word",
+      "name": "German plate code",
+      "optional": true
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "calls": [
+          "DA0HSC", "DF0HSC", "DK0HSC", "DL0HSC", "DF0ACW", "DF0AGC", "DL0AGC", "DK0AG",
+          "DL0DA", "DL0SLW"
+        ]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "counts": [
+    {
+      "mine": ["DL"]
+    },
+    {
+      "theirs": ["DL"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Germany",
+  "dupe": "band",
+  "bands": ["80M", "40M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 10,
+      "day": 3,
+      "start": "0700",
+      "hours": 3
+    }
+  ]
+}

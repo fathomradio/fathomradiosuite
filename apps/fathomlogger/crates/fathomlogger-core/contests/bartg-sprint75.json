@@ -1,0 +1,53 @@
+{
+  "id": "BARTG-SPRINT75",
+  "name": "BARTG Sprint75 Contest",
+  "rules": "BARTG rules for 2027, version 1",
+  "exchange": ["serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    },
+    {
+      "kind": "area",
+      "per": "contest",
+      "name": "call area of JA, W, VE or VK",
+      "when": {
+        "theirs": ["JA", "K", "VE", "VK"]
+      }
+    },
+    {
+      "kind": "continent",
+      "per": "contest",
+      "factor": true
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "bandChanges": [
+    {
+      "categories": [],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 5
+    }
+  ],
+  "dates": [
+    {
+      "weekday": "sunday",
+      "week": 4,
+      "months": [
+        4
+      ],
+      "start": "1700",
+      "hours": 4
+    }
+  ]
+}

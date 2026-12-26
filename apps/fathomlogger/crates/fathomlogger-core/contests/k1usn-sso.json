@@ -1,0 +1,68 @@
+{
+  "id": "K1USN-SSO",
+  "name": "K1USN Slow Speed Open (SSO)",
+  "rules": "K1USN rules for 2026",
+  "exchange": ["name", "state, province or DX"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "location",
+      "name": "state, province or DX"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states48", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "not": {
+          "theirs": ["K", "VE"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "bonusStations": [
+    {
+      "calls": ["K1USN"],
+      "points": 50,
+      "per": "band"
+    }
+  ],
+  "power": [
+    {
+      "name": "20 words a minute or slower",
+      "value": 1
+    },
+    {
+      "name": "15 words a minute or slower",
+      "value": 2
+    },
+    {
+      "name": "10 words a minute or slower",
+      "value": 3
+    }
+  ],
+  "dates": [
+    {
+      "weekday": "friday",
+      "week": 2,
+      "months": [
+        9
+      ],
+      "start": "2000",
+      "hours": 4
+    }
+  ]
+}
