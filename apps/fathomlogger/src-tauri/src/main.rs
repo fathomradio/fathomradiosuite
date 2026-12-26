@@ -1059,6 +1059,7 @@ fn set_on_top(window: tauri::WebviewWindow, on: bool) -> Result<(), String> {
 #[tauri::command]
 fn send_message(
     link: State<'_, Link>,
+    radio: Option<String>,
     kind: fathomlogger_ipc::MessageKind,
     text: String,
     label: String,
@@ -1070,7 +1071,10 @@ fn send_message(
         desk::now_ms(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     );
-    let request = match link.bus().message_request(id, kind, &text, &label, wpm) {
+    let request = link
+        .bus()
+        .message_request(radio.as_deref(), id, kind, &text, &label, wpm);
+    let request = match request {
         Ok(request) => request,
         Err(why) => return why,
     };
@@ -1081,6 +1085,7 @@ fn send_message(
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .send(Request::Message {
+            radio,
             request,
             asked: std::time::Instant::now(),
         });

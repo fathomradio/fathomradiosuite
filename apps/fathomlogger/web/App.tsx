@@ -37,6 +37,8 @@ import { NearPanel } from "./NearPanel.tsx"
 import { OutingsPanel } from "./OutingsPanel.tsx"
 import { seedOf } from "./practice-desk.ts"
 import { countsMorse } from "./practice.ts"
+import { busOf, freeSerial, onDial, radioName, type Held, type WaitingLine } from "./two-radios.ts"
+import { OtherLine } from "./OtherLine.tsx"
 import { PracticeBar } from "./PracticeBar.tsx"
 import { Playback } from "./Playback.tsx"
 import { ColumnsPanel, SpotPane } from "./SpotPane.tsx"
@@ -154,7 +156,7 @@ import {
 } from "./messages.ts"
 import { readUnassisted, turnUnassisted, type Unassisted, unassistedLine } from "./unassisted.ts"
 import { askedOf, inContest, slotKey, type SpotStanding } from "./contest-spots.ts"
-import { closing, type ContestMode, CqRun, keysOf, nextStep, PAUSE, SAME_SPOT_HZ, stepWords } from "./contest-mode.ts"
+import { closing, type ContestMode, CqRun, keysOf, nextStep, PAUSE, SAME_SPOT_HZ, stepWords, TOO_LONG_MS } from "./contest-mode.ts"
 import { addParked, operatorName, park, parkedLabel, readParked, saveParked, seatLabel, shiftTimes, type OperatorTotal, type ParkedDraft } from "./operator.ts"
 import { markersOf } from "./markers.ts"
 import { BESIDE_KM, maybeAlso, withPlace } from "./near.ts"
@@ -214,6 +216,7 @@ const KEYS: [string, string][] = [
   ["Enter", "Log the contact, then return to the call field"],
   ["Enter in contest mode", "Send the next message of the contact, and log at its end. Shift+Enter logs and sends nothing"],
   ["Alt+R", "In contest mode, change between running and searching"],
+  ["Alt+X", "With an entry line for a second radio, change to the other line"],
   ["Enter on a dupe", "Asks first; Enter again logs it"],
   ["Esc", "Close the top layer; in the entry line, press twice to clear it"],
   ["Ctrl+F", "Search the log"],
@@ -240,6 +243,8 @@ const KEYS: [string, string][] = [
 
 /** How long after a message Esc stops it rather than clearing the line. */
 const STOP_WINDOW_MS = 60_000
+/** How long the other radio gets to end its message before this one may send. */
+const NEXT_RADIO_MS = 2_000
 const CQ_PAUSE_KEY = "fathomlogger.cqPause"
 
 /** A message ready for the station. */
@@ -318,10 +323,20 @@ export function App({ backend }: { backend: Backend }) {
   /** What the spots bring to the contest, by call, band and mode. */
   const [standings, setStandings] = useState<ReadonlyMap<string, SpotStanding>>(new Map())
   // The one place that every list, map, alert and total takes the spots from.
-  const bus = useMemo(() => {
+  const ownBus = useMemo(() => {
     const seen = following(heardBus, followed)
     return alone ? { ...seen, spots: [] } : contest ? { ...seen, spots: inContest(seen.spots, standings) } : seen
   }, [heardBus, followed, alone, contest, standings])
+  /** The radio of the line that is typed on. Empty is the logger's own. */
+  const [radio, setRadio] = useState("")
+  /** The other radio with an entry line, and the line that waits. */
+  const [second, setSecond] = useState<string | null>(null)
+  const [waiting, setWaiting] = useState<WaitingLine | null>(null)
+  /** The serial number that this contact had before the line changed. */
+  const [held, setHeld] = useState<Held>(null)
+  const bus = useMemo(() => busOf(ownBus, radio), [ownBus, radio])
+  const messageNow = useRef(ownBus.message)
+  messageNow.current = ownBus.message
   const [space, setSpaceNow] = useState(() => PANELS.read(localStorage))
   const setSpace = useCallback((next: typeof space) => {
     PANELS.save(localStorage, next)
@@ -684,7 +699,7 @@ export function App({ backend }: { backend: Backend }) {
   /** This window keeps voice keying armed. */
   const [voxKept, setVoxKept] = useState(false)
   /** The last message handed to the station, for Esc to stop. */
-  const lastMessage = useRef<{ id: string; at: number; key: string } | null>(null)
+  const lastMessage = useRef<{ id: string; at: number; key: string; radio: string } | null>(null)
   // Contest mode is off at every start, and so is the repeated CQ.
   const [contestMode, setContestMode] = useState<ContestMode>("off")
   const [repeatCq, setRepeatCq] = useState(false)
@@ -692,7 +707,7 @@ export function App({ backend }: { backend: Backend }) {
   /** The call that got the first message of this contact. */
   const [told, setTold] = useState<string | null>(null)
   /** The CQs that go on, the message they repeat, and where they began. */
-  const cqs = useRef<{ run: CqRun; out: Outgoing; id: string; freqHz: number | null; mode: string; operator: string } | null>(null)
+  const cqs = useRef<{ run: CqRun; out: Outgoing; id: string; freqHz: number | null; mode: string; operator: string; radio: string } | null>(null)
   const [cqLine, setCqLine] = useState("")
   const working = useRef(false)
   const [found, setFound] = useState<FoundStation | null>(null)
@@ -842,7 +857,7 @@ export function App({ backend }: { backend: Backend }) {
   const reservedNow = serialSlot ? reserved[serialSlot] : undefined
   const calling = line.call.trim() !== ""
   useEffect(() => {
-    if (!contest || !score || !serialSlot || !calling || reservedNow !== undefined) return
+    if (!contest || !score || !serialSlot || !calling || reservedNow !== undefined || held?.slot === serialSlot) return
     let live = true
     // The number must not change while it is sent, so a late one is not used.
     const late = new Promise<never>((_, no) => setTimeout(() => no("it did not answer in time"), 1500))
@@ -855,8 +870,9 @@ export function App({ backend }: { backend: Backend }) {
       },
     )
     return () => { live = false }
-  }, [backend, contest, score === null, serialSlot, serialBand, calling, reservedNow])
-  const sending = exchangeToSend(line.exchangeSent, contest, reservedNow ?? serialOn(score, serialBand))
+  }, [backend, contest, score === null, serialSlot, serialBand, calling, reservedNow, held?.slot])
+  const serialNow = held && held.slot === serialSlot ? held.n : freeSerial(reservedNow ?? serialOn(score, serialBand), serialSlot, waiting?.serial ?? null)
+  const sending = exchangeToSend(line.exchangeSent, contest, serialNow)
 
   /** Asked once whether spots may show again, which ends an unassisted entry. */
   const [showAgain, setShowAgain] = useState(false)
@@ -1447,14 +1463,15 @@ export function App({ backend }: { backend: Backend }) {
     }
     sayPicked(spot)
     const way = destinationOf(spot, bus)
-    if (way.to === "decoder" && !tuneOnly) {
+    // The decoder programs listen to the logger's own radio.
+    if (way.to === "decoder" && !tuneOnly && !radio) {
       // That program logs the contact itself, so the entry line stays as it is.
       fillAt(spot, way.program)
       return
     }
     const target = radioTarget(spot)
     const asked: Asked = { call: spot.call, mode: spot.mode, from: rigDial(bus)?.freqHz ?? null, to: target.freqHz, at: Date.now() }
-    const how = await backend.qsy(spot, target)
+    const how = !radio ? await backend.qsy(spot, target) : (await backend.tuneOther(radio, spot, target)) ? "sent" : "copied"
     // Another program is told the spot's own frequency.
     askedTune.current = how === "sent" ? asked : null
     // Another station: it has heard nothing yet.
@@ -1480,15 +1497,15 @@ export function App({ backend }: { backend: Backend }) {
   const scanStop = (radio: string): string => {
     if (alone) return "this entry is unassisted"
     if (radio) {
-      const other = bus.radios?.find((r) => r.name === radio)
+      const other = ownBus.radios?.find((r) => r.name === radio)
       return !other ? "its station is gone" : !other.answers ? "the radio does not answer" : other.transmits ? "it transmits" : other.follows ? `it follows ${other.follows}` : ""
     }
-    const armed = bus.decoders?.find((d) => d.transmitting || d.txEnabled)
-    return !bus.connected || !bus.owner ? "no radio is open at the station"
+    const armed = ownBus.decoders?.find((d) => d.transmitting || d.txEnabled)
+    return !ownBus.connected || !ownBus.owner ? "no radio is open at the station"
       : satellite ? "Satellite is on"
       : armed ? `${armed.program} is set to transmit`
-      : bus.voice && bus.voice.vox !== "off" ? "the voice sender is set to transmit"
-      : cqs.current || bus.message?.phase === "sending" || bus.voice?.sending ? "something transmits"
+      : ownBus.voice && ownBus.voice.vox !== "off" ? "the voice sender is set to transmit"
+      : cqs.current || ownBus.message?.phase === "sending" || ownBus.voice?.sending ? "something transmits"
       : ""
   }
   /** The scans as they are now, also between two drawings of the page. */
@@ -1498,14 +1515,14 @@ export function App({ backend }: { backend: Backend }) {
     scansNow.current = scan ? { ...rest, [radio]: scan } : rest
     setScans(scansNow.current)
   }
-  const scanSeen = (radio: string): Seen => {
-    const other = bus.radios?.find((r) => r.name === radio)
+  const scanSeen = (scanned: string): Seen => {
+    const other = ownBus.radios?.find((r) => r.name === scanned)
     return {
-      now: Date.now(), rows: spots, stops: scanStops, stop: scanStop(radio),
-      dial: !radio ? rigDial(bus) : other?.answers ? { freqHz: other.freqHz } : null,
-      // The entry line belongs to the radio that the logger uses.
-      entry: !radio && (hasEntry(line) || !!capture),
-      others: Object.entries(scansNow.current).flatMap(([name, scan]) => (name === radio ? [] : [scan])),
+      now: Date.now(), rows: spots, stops: scanStops, stop: scanStop(scanned),
+      dial: !scanned ? rigDial(ownBus) : other?.answers ? { freqHz: other.freqHz } : null,
+      // A line belongs to its radio, also while it waits.
+      entry: scanned === radio ? hasEntry(line) || !!capture : !!waiting && (scanned || "") === (radio ? "" : second) && hasEntry(waiting.line),
+      others: Object.entries(scansNow.current).flatMap(([name, scan]) => (name === scanned ? [] : [scan])),
     }
   }
   const endScan = (radio: string, why: string) => {
@@ -1622,10 +1639,10 @@ export function App({ backend }: { backend: Backend }) {
   }
 
   /** Hand a message to the station. Its id, or null after saying why it did not go. */
-  const transmit = async (out: Outgoing, before = ""): Promise<string | null> => {
-    const scan = scansNow.current[""]
+  const transmit = async (out: Outgoing, before = "", to = radio): Promise<string | null> => {
+    const scan = scansNow.current[to]
     if (scan) {
-      endScan("", "a message is sent")
+      endScan(to, "a message is sent")
       if (scan.phase === "going") {
         setStatus("The scan was moving the dial, so nothing was sent. Look at the frequency and press again")
         return null
@@ -1633,14 +1650,25 @@ export function App({ backend }: { backend: Backend }) {
     }
     const { key } = out
     const say = (text: string) => setStatus(`${before}${text}`)
+    const last = lastMessage.current
+    if (last && last.radio !== to && !messageOver(last.id) && Date.now() - last.at < TOO_LONG_MS) {
+      // One radio at a time: the press on this one ends the other.
+      await backend.stopMessages(last.id).catch(() => false)
+      const until = Date.now() + NEXT_RADIO_MS
+      while (going(last.id) && Date.now() < until) await new Promise((wake) => setTimeout(wake, 25))
+      if (going(last.id)) {
+        say(`${radioName(last.radio)} still sends, so ${key} was not sent`)
+        return null
+      }
+    }
     try {
-      const sent = await backend.sendMessage(out.kind, out.text, out.label, out.wpm)
+      const sent = await backend.sendMessage(out.kind, out.text, out.label, out.wpm, to)
       if (sent.kind === "sent") {
-        lastMessage.current = { id: sent.requestId, at: Date.now(), key }
-        say(`${key} to the station: ${out.text}${out.kind === "voice" && !bus.voice ? ". No voice sender is running here" : ""}`)
+        lastMessage.current = { id: sent.requestId, at: Date.now(), key, radio: to }
+        say(`${key} to ${second === null ? "the station" : radioName(to)}: ${out.text}${out.kind === "voice" && !to && !ownBus.voice ? ". No voice sender is running here" : ""}`)
         return sent.requestId
       }
-      if (sent.kind === "noStation") say(`No station on this computer; ${key} was not sent`)
+      if (sent.kind === "noStation") say(`${to ? `The station of ${to} is gone` : "No station on this computer"}; ${key} was not sent`)
       else if (sent.kind === "oldStation") say(`The station cannot relay messages yet (it needs station API 1.7); ${key} was not sent`)
       else say(`${key}: ${sent.problem}`)
     } catch (e) {
@@ -1650,13 +1678,15 @@ export function App({ backend }: { backend: Backend }) {
   }
 
   /** The app that sends said that this message ended. */
-  const messageOver = (id: string) => bus.message?.requestId === id && bus.message.phase !== "sending"
+  const messageOver = (id: string) => messageNow.current?.requestId === id && messageNow.current.phase !== "sending"
+  /** It said that this message is on the air, and not yet that it ended. */
+  const going = (id: string) => messageNow.current?.requestId === id && messageNow.current.phase === "sending"
 
   /** CQs go on after message `id`, which a key press sent. */
   const keepCalling = (out: Outgoing, id: string) => {
     const run = new CqRun(cqPause)
     run.start(id, Date.now())
-    cqs.current = { run, out, id, freqHz: line.freqHz, mode: line.mode, operator }
+    cqs.current = { run, out, id, freqHz: line.freqHz, mode: line.mode, operator, radio }
   }
   /** No CQ goes out by itself any more. True when some would have. */
   const endCqs = (why = ""): boolean => {
@@ -1730,11 +1760,15 @@ export function App({ backend }: { backend: Backend }) {
   const whyNoCq = (): string | null => {
     const from = cqs.current
     if (!from) return null
-    if (contestMode !== "run" || !contest || !repeatCq) return "it was switched off"
-    if (!bus.connected) return "the station went away"
-    if (line.call.trim() || capture) return "there is a call in the entry line"
+    // It may go on while the operator works on the other line.
+    const here = from.radio === radio
+    const mode = here ? contestMode : waiting?.mode
+    const at = here ? line : waiting && onDial(waiting.line, busOf(ownBus, from.radio))
+    if (mode !== "run" || !at || !contest || !repeatCq) return "it was switched off"
+    if (!ownBus.connected || (from.radio && !ownBus.radios?.some((r) => r.name === from.radio))) return "the station went away"
+    if (at.call.trim() || (here && capture)) return "there is a call in the entry line"
     if (outOfSight) return "the entry line is out of sight"
-    if (Math.abs((line.freqHz ?? 0) - (from.freqHz ?? 0)) > SAME_SPOT_HZ || line.mode !== from.mode) return "the frequency or mode changed"
+    if (Math.abs((at.freqHz ?? 0) - (from.freqHz ?? 0)) > SAME_SPOT_HZ || at.mode !== from.mode) return "the frequency or mode changed"
     if (operator !== from.operator) return "the operator changed"
     return null
   }
@@ -1743,9 +1777,9 @@ export function App({ backend }: { backend: Backend }) {
     if (!from?.run.on || working.current) return
     const why = whyNoCq()
     if (why) return void endCqs(why)
-    const next = from.run.step(bus.message, Date.now())
+    const next = from.run.step(ownBus.message, Date.now())
     if (next === "cq") {
-      const id = await transmit(from.out)
+      const id = await transmit(from.out, "", from.radio)
       // Stopped meanwhile: then this one must not go on either.
       if (!from.run.on) return void (id && backend.stopMessages(id).catch(() => {}))
       if (id) {
@@ -1760,8 +1794,9 @@ export function App({ backend }: { backend: Backend }) {
   }
   const callAgainRef = useRef(callAgain)
   callAgainRef.current = callAgain
+  const calls = (contestMode === "run" || waiting?.mode === "run") && repeatCq
   useEffect(() => {
-    if (contestMode !== "run" || !repeatCq) return
+    if (!calls) return
     const every = setInterval(() => void callAgainRef.current(), 100)
     return () => {
       clearInterval(every)
@@ -1770,13 +1805,52 @@ export function App({ backend }: { backend: Backend }) {
       cqs.current = null
       setCqLine("")
     }
-  }, [contestMode, repeatCq])
+  }, [calls])
   useEffect(() => {
-    if (!line.call.trim()) setTold(null)
+    if (line.call.trim()) return
+    setTold(null)
+    setHeld(null)
   }, [line.call])
   useEffect(() => {
-    if (!contest) setContestMode("off")
+    if (contest) return
+    setContestMode("off")
+    setWaiting((other) => other && { ...other, mode: "off", told: null, serial: null })
   }, [contest])
+  /** Type on the line of the other radio. This one waits as it is. */
+  const changeRadio = () => {
+    if (second === null || !waiting || working.current) return
+    if (capture || satellite) return setStatus(capture ? "Log or clear the held contact before you change the radio" : "Switch Satellite off before you change the radio")
+    // The voice sender keys the logger's own radio and must not stay open for another.
+    const armed = voxKept || (bus.voice && bus.voice.vox !== "off")
+    if (armed) armVox(false)
+    const to = radio ? "" : second
+    const next = onDial(waiting.line, busOf(ownBus, to))
+    const call = line.call.trim() !== ""
+    setWaiting({ line: call ? { ...line, operator: line.operator ?? operator } : line, mode: contestMode, told, serial: call && serialSlot && typeof serialNow === "number" ? { slot: serialSlot, n: serialNow } : null })
+    // The number is this contact's now. The next one asks for its own.
+    if (call && serialSlot) setReserved(({ [serialSlot]: _taken, ...rest }) => rest)
+    askedTune.current = null
+    setRadio(to)
+    setLine(next)
+    setFreqText(formatFrequency(next.freqHz))
+    setContestMode(waiting.mode)
+    setTold(waiting.told)
+    setHeld(waiting.serial)
+    setConfirmDupe(false)
+    setClearArmed(false)
+    setUseGrid(false)
+    setStatus(`You type for ${radioName(to)}${armed ? ". Voice keying was switched off" : ""}`)
+    setTimeout(focusCall, 0)
+  }
+  const changeRadioRef = useRef(changeRadio)
+  changeRadioRef.current = changeRadio
+  /** Give another radio an entry line, or take it away again. */
+  const giveLine = (name: string | null) => {
+    if (radio || (waiting && hasEntry(waiting.line))) return setStatus(radio ? "Change back to the first radio first" : `Log or clear the contact on ${second} first`)
+    if (cqs.current?.radio) endCqs()
+    setSecond(name)
+    setWaiting(name === null ? null : { line: nextLine(line), mode: "off", told: null, serial: null })
+  }
   /** Voice keying stays armed only while this window says so. */
   const armVox = (on: boolean, byHand = false) => {
     setVoxKept(on)
@@ -1842,7 +1916,7 @@ export function App({ backend }: { backend: Backend }) {
   }
 
   const edit = (field: EntryField, value: string) => {
-    endCqs("you are typing")
+    if (cqs.current?.radio === radio) endCqs("you are typing")
     if (field === "call") setUseGrid(false)
     setLine((old) => ({ ...old, [field]: normalize(field, value) }))
     setConfirmDupe(false)
@@ -1887,7 +1961,8 @@ export function App({ backend }: { backend: Backend }) {
       fieldAsked.current = ""
       setLine(nextLine(line))
       setConfirmDupe(false)
-      if (serialSlot) setReserved(({ [serialSlot]: _sent, ...rest }) => rest)
+      setHeld(null)
+      if (serialSlot && held?.slot !== serialSlot) setReserved(({ [serialSlot]: _sent, ...rest }) => rest)
       if (alerts.logged) playLogged(alerts.volume).catch((e) => setStatus(String(e)))
       tellBackup()
       refresh()
@@ -2093,6 +2168,11 @@ export function App({ backend }: { backend: Backend }) {
         if (!e.repeat) setContestMode(contestMode === "run" ? "search" : "run")
         return
       }
+      if (e.altKey && e.code === "KeyX" && !e.ctrlKey && !e.metaKey && second !== null) {
+        e.preventDefault()
+        if (!e.repeat && !outOfSight) changeRadioRef.current()
+        return
+      }
       if (e.altKey && e.code === "KeyL" && !e.ctrlKey && !e.metaKey) {
         e.preventDefault()
         if (keys || drawer || contactId !== null || correcting || qslOpen || contestOpen || activity || awards || chaserOpen || outingsOpen || nearOpen || chancesOpen || antennasOpen || seatOpen || sharedOpen || filesOpen || programsOpen || voiceOpen || rulesOpen) return
@@ -2134,7 +2214,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen, programsOpen, voiceOpen, about, space, outOfSight, contestMode])
+  }, [keys, drawer, searching, refresh, capture, mapOpen, spots, post, spotSel, undo, restore, contactId, correcting, qslOpen, contestOpen, activity, awards, sharedOpen, seatOpen, rulesOpen, info, spotsOnly, filesOpen, programsOpen, voiceOpen, about, space, outOfSight, contestMode, second])
 
   pinPhoneRef.current = pinPhone
   const problemFor = (field: string) => check?.problems.find((p) => p.field === field)
@@ -2314,6 +2394,10 @@ export function App({ backend }: { backend: Backend }) {
     }
   }
 
+  const otherLine = second !== null && waiting && (
+    <OtherLine name={radio ? "" : second} waiting={waiting} bus={busOf(ownBus, radio ? "" : second)} sends={ownBus.message?.phase === "sending" && lastMessage.current?.id === ownBus.message.requestId && lastMessage.current.radio === (radio ? "" : second)} onChange={changeRadio} onClose={radio ? null : () => giveLine(null)} />
+  )
+
   return (
     <UnitsContext value={units}>
       <div className="flex h-full flex-col print:hidden">
@@ -2437,6 +2521,8 @@ export function App({ backend }: { backend: Backend }) {
         </header>
 
         <section aria-label="Entry line" className="border-b border-line px-4 py-3">
+          {radio && !spotsOnly && otherLine}
+          {second !== null && !spotsOnly && <p className="mb-1 text-xs font-medium">{radioName(radio)}{radio && !rigDial(bus) && <span className="ml-2 font-normal text-amber">Its station or radio does not answer</span>}</p>}
           <div className={cn("flex flex-wrap items-end gap-2", spotsOnly && "hidden")}>
             {shownTiles.map((field) => (
               <label key={field} style={{ [field === "comment" ? "minWidth" : "width"]: `${tiles.widths[field]}rem` }} className={cn("flex max-w-full flex-col gap-1 text-xs text-muted", field === "comment" && "flex-1")}>
@@ -2468,6 +2554,7 @@ export function App({ backend }: { backend: Backend }) {
               </label>
             ))}
           </div>
+          {!radio && !spotsOnly && otherLine}
           {voice?.on && !spotsOnly && <VoiceBar backend={backend} view={voice} onKeep={(seconds) => keepHeard(seconds, null)} onOpen={() => setVoiceOpen(true)} onSaid={setStatus} />}
           {line.startMs !== undefined && !spotsOnly && (
             <PinnedContact
@@ -2677,7 +2764,7 @@ export function App({ backend }: { backend: Backend }) {
           {!spotsOnly && <ListedLine backend={backend} call={line.call} reference={line.theirRef} renew={drawer} />}
           {!spotsOnly && messageKindFor(line.mode) && (
             <p className="mt-1 font-mono text-xs text-muted" aria-label="Function keys">
-              {keyStrip(keysOf(messages[messageKindFor(line.mode)!], contestMode))}
+              {second !== null && `${radioName(radio)}: `}{keyStrip(keysOf(messages[messageKindFor(line.mode)!], contestMode))}
               {bus.connected && !bus.messages ? " · the station cannot relay messages yet" : ""}
             </p>
           )}
@@ -2715,7 +2802,16 @@ export function App({ backend }: { backend: Backend }) {
                   {stepWords(nextStep(contestMode, line.call, line.exchangeRcvd, told), messages[messageKindFor(line.mode)!], contestMode, repeatCq)}
                 </span>
               )}
-              {cqLine && <span className="font-mono text-amber">{cqLine}</span>}
+              {cqLine && <span className="font-mono text-amber">{second !== null && cqs.current ? `${radioName(cqs.current.radio)}: ` : ""}{cqLine}</span>}
+              {((ownBus.radios?.length ?? 0) > 0 || second !== null) && (
+                <label className="ml-2 flex items-center gap-1">
+                  Second line for
+                  <select className={cn(FIELD, "h-7 font-sans")} value={second ?? ""} onChange={(e) => giveLine(e.target.value || null)}>
+                    <option value="">no radio</option>
+                    {[...new Set([...(second ? [second] : []), ...(ownBus.radios ?? []).map((r) => r.name)])].map((name) => <option key={name}>{name}</option>)}
+                  </select>
+                </label>
+              )}
             </div>
           )}
           {contest && (

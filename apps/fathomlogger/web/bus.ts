@@ -114,7 +114,7 @@ export type SpotRow = {
 }
 
 /** A radio beside the one that the logger uses. `follows` is the one whose dial it follows now. */
-export type OtherRadio = { name: string; freqHz: number; mode: string; answers: boolean; transmits: boolean; follows: string | null }
+export type OtherRadio = { name: string; freqHz: number; mode: string; answers: boolean; transmits: boolean; follows: string | null; /** Its station relays function-key messages. */ messages?: boolean }
 
 /** One connection. `posts` is where the operator's own spots go. */
 export type ClusterLink = { session: number; label: string; kind: "cluster" | "rbn"; posts: boolean }

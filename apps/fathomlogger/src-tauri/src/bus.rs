@@ -425,8 +425,10 @@ pub enum Request {
     },
     /// Arm, renew or disarm voice keying, asked for at `asked`.
     Vox { arm: VoxArm, asked: Instant },
-    /// A function-key message, asked for at `asked`.
+    /// A function-key message, asked for at `asked`. `radio` names one that
+    /// the logger does not use, for its second entry line.
     Message {
+        radio: Option<String>,
         request: MessageRequest,
         asked: Instant,
     },
@@ -661,6 +663,7 @@ impl Bus {
     /// go out later.
     pub fn message_request(
         &self,
+        radio: Option<&str>,
         id: String,
         kind: MessageKind,
         text: &str,
@@ -683,7 +686,14 @@ impl Bus {
         if !self.view.connected {
             return Err(MessageSent::NoStation);
         }
-        if !self.view.messages {
+        let relays = match radio {
+            None => self.view.messages,
+            Some(name) => {
+                let there = self.view.radios.iter().find(|r| r.name == name);
+                there.ok_or(MessageSent::NoStation)?.messages
+            }
+        };
+        if !relays {
             return Err(MessageSent::OldStation);
         }
         Ok(request)
@@ -1541,8 +1551,18 @@ fn send_requests(session: &mut Session, others: &mut Others, requests: &Receiver
                     return false;
                 }
             }
-            Ok(Request::Message { request, asked }) => {
+            Ok(Request::Message {
+                radio,
+                request,
+                asked,
+            }) => {
                 if asked.elapsed() > MESSAGE_FRESH {
+                    continue;
+                }
+                if let Some(radio) = radio {
+                    // Never on this radio instead. The page hears nothing
+                    // back then, and says so.
+                    others.send(&radio, &SuiteEvent::MessageRequest { request });
                     continue;
                 }
                 if session
@@ -1603,6 +1623,10 @@ fn send_requests(session: &mut Session, others: &mut Others, requests: &Receiver
                         client: String::new(),
                     },
                 };
+                // On whichever radio it is.
+                for (_, other) in &mut others.links {
+                    let _ = other.send(&stop);
+                }
                 if session.send(&stop).is_err() {
                     return false;
                 }
@@ -1755,9 +1779,9 @@ pub fn line_for_station(kind: &str, state: &str, text: &str, now_ms: i64) -> Act
 }
 
 /// The stations of the radios that the logger does not use. Their apps report
-/// contacts, drafts and spots there, and none of them is to be missed. The
-/// only thing ever asked of these stations is to tune, for a scan that the
-/// operator started on that radio.
+/// contacts, drafts and spots there, and none of them is to be missed. These
+/// stations are only asked to tune, for a scan that the operator started on
+/// that radio, and for what the operator does on a second entry line.
 #[derive(Default)]
 struct Others {
     links: Vec<(SocketAddr, Session)>,
@@ -1776,6 +1800,8 @@ pub struct OtherRadio {
     pub transmits: bool,
     /// The radio whose dial it follows now.
     pub follows: Option<String>,
+    /// Its station relays function-key messages.
+    pub messages: bool,
     #[serde(skip)]
     at: Option<SocketAddr>,
 }
@@ -1789,6 +1815,7 @@ impl From<&RadioReport> for OtherRadio {
             answers: matches!(radio.state, RadioState::Receives | RadioState::Transmits),
             transmits: radio.state == RadioState::Transmits,
             follows: radio.follows.clone().filter(|_| radio.paused.is_none()),
+            messages: false,
             at: radio.station,
         }
     }
@@ -1813,28 +1840,39 @@ impl Others {
                 }
             }
         }
-        let linked = |r: &&RadioReport| self.links.iter().any(|(at, _)| r.station == Some(*at));
-        self.radios = radios.iter().filter(linked).map(OtherRadio::from).collect();
+        self.radios = radios
+            .iter()
+            .filter_map(|r| {
+                let (_, session) = self.links.iter().find(|(at, _)| r.station == Some(*at))?;
+                Some(OtherRadio {
+                    messages: session.peer_api().supports(ApiVersion::MESSAGES),
+                    ..OtherRadio::from(r)
+                })
+            })
+            .collect();
     }
 
     /// Tune one of these radios. False when it is not there any more.
     fn tune(&mut self, name: &str, freq_hz: u64, mode: Option<String>, call: String) -> bool {
+        let qsy = SuiteEvent::Qsy {
+            freq_hz,
+            mode,
+            call,
+        };
+        self.send(name, &qsy)
+    }
+
+    /// Tell the station of the radio `name`. False when it is not there.
+    fn send(&mut self, name: &str, event: &SuiteEvent) -> bool {
         let radio = self.radios.iter().find(|r| r.name == name);
         let Some(at) = radio.and_then(|r| r.at) else {
             return false;
         };
         let link = self.links.iter_mut().find(|(known, _)| *known == at);
-        link.is_some_and(|(_, session)| {
-            let qsy = SuiteEvent::Qsy {
-                freq_hz,
-                mode,
-                call,
-            };
-            session.send(&qsy).is_ok()
-        })
+        link.is_some_and(|(_, session)| session.send(event).is_ok())
     }
 
-    /// The next thing that the log or the spot list takes.
+    /// The next thing that the log, the spot list or a message key takes.
     fn next(&mut self) -> Option<SuiteEvent> {
         let mut found = None;
         let radios = &mut self.radios;
@@ -1844,6 +1882,7 @@ impl Others {
                     Ok(Some(
                         event @ (SuiteEvent::QsoLogged { .. }
                         | SuiteEvent::DraftRequest { .. }
+                        | SuiteEvent::MessageState { .. }
                         | SuiteEvent::Spot { .. }),
                     )) => found = Some(event),
                     // The report comes only every few seconds.
@@ -2714,6 +2753,64 @@ mod tests {
             ),
             "{asked:?}"
         );
+        // A message key of the second entry line goes there too, and what
+        // became of it comes back.
+        let mut bus = Bus::new(false);
+        bus.set_connected(true, 0);
+        bus.view.radios.clone_from(&others.radios);
+        let key = |bus: &Bus, name| {
+            bus.message_request(Some(name), "m1".into(), MessageKind::Cw, "TU", "F3", None)
+        };
+        assert_eq!(key(&bus, "Third"), Err(MessageSent::NoStation));
+        let request = key(&bus, "Second").unwrap();
+        assert!(others.send("Second", &SuiteEvent::MessageRequest { request }));
+        let asked = station.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(matches!(asked, Some(SuiteEvent::MessageRequest { .. })));
+        bus.asked("m1");
+        let state = fathomlogger_ipc::MessageState {
+            request_id: "m1".into(),
+            phase: MessagePhase::Sent,
+            ..fathomlogger_ipc::MessageState::default()
+        };
+        station.send(&SuiteEvent::MessageState { state }).unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        while !others.next().is_some_and(|event| bus.apply(&event, 0)) {
+            assert!(Instant::now() < until, "nothing became of it");
+        }
+        assert_eq!(
+            bus.view().message.as_ref().unwrap().phase,
+            MessagePhase::Sent
+        );
+
+        // A stop goes to every radio, and a message for a lost one nowhere.
+        let mut session = {
+            let answers = thread::spawn(move || welcome(&main));
+            let Ok(StationLink::Live(session)) = station_as(own, "test") else {
+                panic!("no station");
+            };
+            (session, answers.join().unwrap())
+        };
+        let (requests, waiting) = std::sync::mpsc::channel();
+        requests
+            .send(Request::StopMessage {
+                request_id: String::new(),
+            })
+            .unwrap();
+        requests
+            .send(Request::Message {
+                radio: Some("Third".into()),
+                request: MessageRequest::default(),
+                asked: Instant::now(),
+            })
+            .unwrap();
+        assert!(send_requests(&mut session.0, &mut others, &waiting));
+        for at in [&mut session.1, &mut station] {
+            let heard = at.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(matches!(heard, Some(SuiteEvent::MessageStop { .. })));
+        }
+        let more = session.1.recv_timeout(Duration::from_millis(100));
+        assert!(matches!(more, Ok(None)), "{more:?}");
+
         drop(station);
         thread::sleep(Duration::from_millis(50));
         assert!(others.next().is_none());
@@ -2830,12 +2927,14 @@ mod tests {
         // A request that waited too long is dropped, never sent late.
         requests
             .send(Request::Message {
+                radio: None,
                 request: message("stale", "CQ TEST N0CALL"),
                 asked: Instant::now() - MESSAGE_FRESH * 2,
             })
             .unwrap();
         requests
             .send(Request::Message {
+                radio: None,
                 request: message("fresh", "K1ABC 5NN MA"),
                 asked: Instant::now(),
             })
@@ -2956,7 +3055,7 @@ mod tests {
     fn a_message_goes_only_to_a_station_that_relays_it() {
         let mut bus = Bus::new(false);
         let ask = |bus: &Bus, text: &str| {
-            bus.message_request("m1".into(), MessageKind::Cw, text, "F2", Some(28))
+            bus.message_request(None, "m1".into(), MessageKind::Cw, text, "F2", Some(28))
         };
         assert_eq!(ask(&bus, "K1ABC 5NN MA"), Err(MessageSent::NoStation));
         bus.set_connected(true, 0);

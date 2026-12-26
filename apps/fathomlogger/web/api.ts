@@ -1261,10 +1261,11 @@ export interface Backend {
   changeClip(id: string, keep: boolean | null): Promise<Clip[]>
   /** Have the operator's program write it down. */
   readOutClip(id: string): Promise<string>
-  sendMessage(kind: MessageKind, text: string, label: string, wpm: number | null): Promise<MessageSent>
+  /** `radio` names one that the logger does not use, or is empty for its own. */
+  sendMessage(kind: MessageKind, text: string, label: string, wpm: number | null, radio?: string): Promise<MessageSent>
   /** Arm voice keying, keep it armed, or switch it off. The program that sends the voice keys the radio, never the logger. */
   armVox(on: boolean, renew: boolean, operator: string, byHand?: boolean, talk?: boolean): Promise<void>
-  /** Esc: stop one message, or with null every message the logger asked for. True when the stop reached the station. */
+  /** Esc: stop one message, or with null every message the logger asked for, on every radio. True when the stop reached the station. */
   stopMessages(requestId: string | null): Promise<boolean>
   /** Tell the other apps which contest this is, or none with an empty id. It keys and tunes nothing. */
   /** The stations to mark on the waterfalls of the other apps. */
@@ -1585,7 +1586,7 @@ async function tauriBackend(): Promise<Backend> {
     keepClip: (seconds, about) => invoke("keep_clip", { seconds, about }),
     changeClip: (id, keep) => invoke("change_clip", { id, keep }),
     readOutClip: (id) => invoke("read_out_clip", { id }),
-    sendMessage: (kind, text, label, wpm) => invoke("send_message", { kind, text, label, wpm }),
+    sendMessage: (kind, text, label, wpm, radio) => invoke("send_message", { kind, text, label, wpm, radio: radio || null }),
     armVox: (on, renew, operator, byHand = false, talk = false) => invoke("arm_vox", { on, renew, operator, byHand, talk }),
     stopMessages: (requestId) => invoke("stop_messages", { requestId }),
     setMarkers: (markers) => invoke("set_markers", { markers }),

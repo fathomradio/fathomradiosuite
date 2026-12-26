@@ -779,6 +779,25 @@ the number is written at the end of each Cabrillo line.
 To take one contact out of the entry, open it and tick **Leave out of the contest**. It stays
 in the log, brings no points and no dupe, and becomes an `X-QSO` line in the Cabrillo file.
 
+### Two radios
+
+With [several radios](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#several-radios)
+on this computer, **Second line for** beside the contest mode gives another radio an entry
+line of its own. Both lines log into this logbook. You type on one, and the other shows its
+dial, call, exchange and serial number. `Alt+X`, or **Type here**, changes over. Each line
+keeps its own contest mode and its place in the contact.
+
+- Message keys and `Enter` go to the radio of the line you type on. Its name is in front of
+  the list of keys. A program that sends must run at the station of that radio.
+- Only one radio sends at a time. A key pressed for one radio first stops the message of the
+  other. While that one says that it still sends, nothing goes out here. The stations let
+  only one radio transmit in any case, unless both were started with `--tx-together`.
+- A repeated CQ goes on while you type on the other line, until you send there. `Esc` stops
+  the messages of both radios.
+- A contact that waits keeps the serial number it was given, and the other line takes the next.
+- Voice keying and talking belong to the first radio. Changing the line switches them off.
+- Clicking a spot tunes the radio of the line you type on.
+
 ### Practice
 
 **Practice…** in the Contest dialog opens a second window with the contest the dialog shows,
