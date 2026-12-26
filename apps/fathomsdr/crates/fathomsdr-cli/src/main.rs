@@ -8,6 +8,7 @@ use std::process::ExitCode;
 mod broadcast;
 mod dial;
 mod draft;
+mod hunt;
 mod live;
 mod pipe;
 mod serve;
@@ -36,6 +37,8 @@ const USAGE: &str = "Usage:
   fathomsdr serve RECORDING.sigmf-meta [RECORDING.sigmf-data] [FREQ_HZ:WIDTH_HZ:MODE]
       [--listen 127.0.0.1:7312] [--as NAME] [--clients N] [--speed TIMES]
       [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
+  fathomsdr hunt live:test|live:sound[=NAME] RECEIVER OPTIONS
+      [--as NAME] [--station 127.0.0.1:7311]
   fathomsdr radios FILE
   fathomsdr record live:test|live:sound[=NAME] OUT.sigmf-meta RECEIVER OPTIONS
       [--station 127.0.0.1:7311]
@@ -95,6 +98,9 @@ serve offers the capture's I/Q, and one receiver's audio when given, to
 Fathom programs on this computer. It waits for N clients (1 unless told),
 then sends the recording in real time or at --speed times that. --as gives
 the stream a name that the programs list, at any free port.
+hunt listens at every station that FathomLogger lists, as far as the receiver
+hears it, and tells the logger where there is a signal. Its scan can then
+leave out the silent ones.
 radios serves several at once. Each line of FILE is NAME = and what would
 follow serve. None starts unless all can; one that fails later leaves the
 others running.
@@ -143,6 +149,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd] if cmd == "recordings" => live::recordings()?,
         [cmd] if cmd == "inputs" => sound::list()?,
         [cmd, from, rest @ ..] if cmd == "record" => live::record(from, rest)?,
+        [cmd, from, rest @ ..] if cmd == "hunt" => hunt::hunt(from, rest)?,
         [cmd, meta, rest @ ..] if cmd == "draft" => draft::draft(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "schedule" => schedule(meta, rest)?,
         _ => return Err(USAGE.into()),

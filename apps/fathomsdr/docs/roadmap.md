@@ -6,7 +6,7 @@
 
 On 2026-12-25.
 
-- **To build:** FathomSDR's part of [scanning with further receivers](https://github.com/fathomradio/fathom/issues/229) and of the [waterfall](https://github.com/fathomradio/fathom/issues/230). It only receives. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
+- **For the goals of the suite:** `fathomsdr hunt` listens for the logger's stations in the background ([scanning with further receivers](https://github.com/fathomradio/fathom/issues/229)). It only receives. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
 - **On hold:** real receivers through SoapySDR, because the Boost license is not allowed. The other way, `rtl_tcp`, waits for an independent description ([#2](https://github.com/fathomradio/fathomsdr/issues/2)).
 - **Waits for a published description:** C-QUAM AM stereo, and network receivers.
 - **Decided against:** tagged artist and title in RDS (RadioText+).

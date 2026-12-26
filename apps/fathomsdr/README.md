@@ -96,6 +96,23 @@ Each memory is `FREQ_HZ:WIDTH_HZ:MODE`, where the mode is `am`, `fm`, `usb`, `ls
 
 Add a Maidenhead grid as a fourth field, such as `7106000:3000:am:FN31`, to place a memory on the map. With `--publish [127.0.0.1:7311]` the scan sends each opening on a memory with a grid to `fathom-stationd` as an `sdr` map observation, then prints how many it sent. Memories without a grid are never published, the station address must be on loopback, and publishing sends nothing to a radio. A station older than API 1.4 refuses the hello and the scan still prints its report.
 
+### Hear where the logger's stations are on
+
+FathomLogger ranks the stations worth a call. A receiver that runs now can tell which of them have a signal at this moment, all at once, while your radio stays where it is:
+
+```bash
+fathomsdr hunt live:sound --center dial --rate-in 96000 --as "Loop"
+fathomsdr hunt live:test --center 14050000 --rate-in 96000
+```
+
+- It needs `fathom-stationd` and FathomLogger open on this computer. The logger's list comes over the station, and with **Scan these stations** in the logger the scan leaves out the ones where this receiver hears nothing.
+- It listens where a signal of that mode would be, for CW, SSB, AM, FM and RTTY, and calls 8 dB over the noise of that width a signal. One is kept for 10 seconds, so a pause between two calls does not count as silence.
+- It knows that something is there, and not whose signal it is. Digital modes are left out, because their stations share a channel and only a decoder tells them apart.
+- It hears only the piece of the band that the receiver gives, without the outer 5 % on each side and 60 Hz around the middle. The logger knows nothing about stations outside.
+- While a Fathom app transmits, and for half a second after, it listens to nothing. Nothing is tuned, logged or sent on the air.
+
+Tried so far only with the made-up signals of `live:test`.
+
 ### Keep memories in a bank
 
 ```sh

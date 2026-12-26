@@ -91,6 +91,8 @@ A new capture centre or a gap restarts the floor and the current memory, and clo
 
 `fathomsdr scan` runs the scanner over a SigMF recording and prints the events. `examples/scan-net` is its synthetic test recording, and the core test `the_scan_example_is_reproducible` rebuilds it from a description, to within one 8-bit step. Set `FATHOMSDR_WRITE_EXAMPLES=1` to rewrite it.
 
+`Hunt` listens at many stations of one capture at once, for `fathomsdr hunt`. It averages spectra with bins of at most 25 Hz over 0.2 s. The median bin is the noise, and the bins where a mode has its signal, over that noise, are its SNR. The best of the last 10 s counts, from 8 dB up. A hundred stations cost the same spectrum as one. The command takes the logger's list from the station (`band_markers`) and answers with `signals_heard`, both described in the [station API](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#signals-a-receiver-hears).
+
 ## Memory banks
 
 A `Bank` is a CSV file whose first row names its columns, in any order. `label`, `frequency_hz`, `width_hz` and `mode` (`am`, `fm`, `usb`, `lsb`, `cw`) are required. `deviation_hz` (FM, default a fifth of the width), `pitch_hz` (CW, default 600), `grid`, `group` and `lockout` (`yes` or `no`) are optional. Fields holding a comma or quote are quoted, with quotes doubled. A label is unique within its group. An unknown column, wrong field count or invalid value refuses the whole file and names the line. Writing a bank and reading it back gives the same bank.
