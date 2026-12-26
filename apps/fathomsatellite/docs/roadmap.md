@@ -4,9 +4,9 @@
 
 ## Where things stand
 
-On 2026-12-25.
+On 2026-12-26.
 
-- **To build:** nothing here. The [goals for the suite](https://github.com/fathomradio/fathom/issues/227) that touch this app are shared: [equipment](https://github.com/fathomradio/fathom/issues/232) and [one suite](https://github.com/fathomradio/fathom/issues/233).
+- **To build:** nothing here. The [goals for the suite](https://github.com/fathomradio/fathom/issues/227) that touch this app are built: shared recordings, units and theme.
 - **Needs a radio, a rotator and real passes:** [#50](https://github.com/fathomradio/fathomsatellite/issues/50).
 
 ## 1. Offline foundation
