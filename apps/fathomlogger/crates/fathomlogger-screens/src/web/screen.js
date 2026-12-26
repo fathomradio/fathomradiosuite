@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Only looks. Written for the browser of an older TV: no newer syntax here.
+// Looks, and adds a contact when the operator chose that. Written for the browser of an older TV: no newer syntax here.
 (function () {
   "use strict";
   var EVERY = 2000;
@@ -105,9 +105,64 @@
     asked++;
     clearTimeout(soon);
     $("find").value = "";
+    $("wrote").textContent = "";
+    fresh();
     var list = $("contacts");
     while (list.firstChild) list.removeChild(list.firstChild);
   }
+
+  function logs(name) { return name === "log" || name === "write"; }
+
+  // The radio fills these in until the operator types there.
+  var typed = { mhz: false, mode: false, sent: false, received: false };
+  var key = "";
+  function dial(d) {
+    if (d && !typed.mhz && $("mhz").value !== d.mhz) $("mhz").value = d.mhz;
+    if (d && d.mode && !typed.mode && $("mode").value !== d.mode) $("mode").value = d.mode;
+    reports();
+  }
+  function reports() {
+    var mode = $("mode").value;
+    var usual = mode === "CW" || mode === "RTTY" ? "599" : mode === "FT8" || mode === "FT4" ? "" : "59";
+    ["sent", "received"].forEach(function (id) { if (!typed[id]) $(id).value = usual; });
+  }
+  function fresh() {
+    key = "";
+    ["call", "place", "note"].forEach(function (id) { $(id).value = ""; });
+    Object.keys(typed).forEach(function (id) { typed[id] = false; });
+    $("again").hidden = true;
+    if (last) dial(last.dial);
+    reports();
+  }
+  function write(again) {
+    if (!$("call").value.trim()) { $("call").focus(); return; }
+    // One key for one contact. When no answer came, the same one is asked for again.
+    if (!key) key = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+    var entry = { key: key, again: again };
+    ["call", "mhz", "mode", "sent", "received", "place", "note"].forEach(function (id) { entry[id] = $(id).value.trim(); });
+    $("save").disabled = $("again").disabled = true;
+    $("wrote").textContent = "";
+    ask("POST", "write", entry, function (status, got) {
+      $("save").disabled = $("again").disabled = false;
+      $("again").hidden = !(got && got.kind === "dupe");
+      if (status !== 200 || !got) {
+        $("wrote").textContent = got && got.error ? got.error : "No answer. Press Log it once more. It is not added twice.";
+        return;
+      }
+      $("wrote").textContent = (got.kind === "saved" ? "Logged: " : got.kind === "dupe" ? "Already in the log: " : "") + got.text;
+      if (got.kind !== "saved") return;
+      fresh();
+      $("call").focus();
+      readLog();
+    });
+  }
+  ["mhz", "mode", "sent", "received"].forEach(function (id) {
+    $(id).oninput = $(id).onchange = function () { typed[id] = $(id).value !== ""; if (id === "mode") reports(); };
+  });
+  // Another call is another contact.
+  $("call").oninput = function () { key = ""; $("again").hidden = true; };
+  $("add").onsubmit = function (event) { event.preventDefault(); write(false); };
+  $("again").onclick = function () { write(true); };
 
   function readLog() {
     var mine = ++asked;
@@ -117,7 +172,7 @@
       if (mine !== asked) return;
       if (status === 200 && got) contacts(got);
       else if (got && got.error) $("empty").textContent = got.error;
-      soon = setTimeout(function () { if (document.body.className === "log") readLog(); }, 10000);
+      soon = setTimeout(function () { if (logs(document.body.className)) readLog(); }, 10000);
     });
   }
 
@@ -146,7 +201,7 @@
   function show(s) {
     last = s;
     if (s.state !== "in" || s.show === "nothing") {
-      if (document.body.className === "log") forget();
+      if (logs(document.body.className)) forget();
       document.body.className = "";
     }
     if (s.state === "out") {
@@ -165,13 +220,14 @@
     var before = document.body.className;
     document.body.className = s.show;
     only("in");
-    if (s.show === "log") {
+    if (logs(s.show)) {
       $("more").textContent = "";
-      if (before !== "log") readLog();
+      if (s.show === "write") dial(s.dial);
+      if (before !== s.show) readLog();
       return;
     }
     // Nothing of the log stays on a screen that no longer shows it.
-    if (before === "log") forget();
+    if (logs(before)) forget();
     map(s.map);
     if (s.show !== "map") lines(s);
     else $("more").textContent = "";
@@ -186,7 +242,7 @@
       if (status === 200 && s) {
         show(s);
         // The log is read as it is now, and does not wait for the window.
-        old(s.show !== "log" && (s.age_ms === null || s.age_ms > OLD) ? "FathomLogger does not update this now" : "");
+        old(!logs(s.show) && (s.age_ms === null || s.age_ms > OLD) ? "FathomLogger does not update this now" : "");
       } else if (last) {
         old("FathomLogger does not answer. This is old");
       }

@@ -5,15 +5,16 @@
 //! The window hands over what is to be seen: a picture of the map and the lines
 //! of the list. A screen opens one page in its browser, shows a code to the
 //! operator once, and then only looks. A screen that shows the log reads it a
-//! page at a time and can search it. There is no request that changes the
-//! log, the filters or the radio, and nothing here could carry one out.
+//! page at a time and can search it. A screen that the operator chose for it
+//! can also add a contact to the log. Nothing here corrects or deletes one, or
+//! changes the filters or the radio.
 //!
 //! It listens at one address the operator chose: a private one, over TLS and
 //! only while this computer has it, or loopback for another screen of the same
 //! computer. Each screen is accepted by the operator and shown the map, the
 //! list, both, the log or nothing.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::ErrorKind;
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
@@ -39,6 +40,8 @@ const MAX_TEXT: usize = 80;
 pub const MAX_CONTACTS: usize = 500;
 /// How many it is sent when it asks for no more.
 const CONTACTS: usize = 50;
+/// The keys of added contacts that are remembered.
+const KEYS: usize = 200;
 /// A screen asks every two seconds. One this quiet is gone.
 const GONE: Duration = Duration::from_secs(15);
 /// How often the network address is looked at.
@@ -59,6 +62,8 @@ pub enum Show {
     Spots,
     /// The contacts in the log, and nothing else.
     Log,
+    /// The contacts in the log, and a form that adds one.
+    Write,
     /// Nothing for now.
     Nothing,
 }
@@ -99,6 +104,49 @@ pub struct Contact {
 /// Finds the newest contacts that match a text, at most so many. An empty text
 /// matches all.
 pub type Log = Box<dyn Fn(&str, usize) -> Result<Vec<Contact>, String> + Send + Sync>;
+
+/// A contact that a screen wants to add, as typed there.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Entry {
+    /// Made by the page for each contact. The same one is never added twice.
+    pub key: String,
+    pub call: String,
+    pub mhz: String,
+    pub mode: String,
+    pub sent: String,
+    pub received: String,
+    /// The park or summit of the other station.
+    pub place: String,
+    pub note: String,
+    /// Add it although the log has this station on the band and in the mode.
+    pub again: bool,
+}
+
+/// What became of an [`Entry`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "kind", content = "text")]
+pub enum Written {
+    Saved(String),
+    /// The log has it. The operator has to say that it is another contact.
+    Dupe(String),
+    Refused(String),
+}
+
+/// The radio as it stands, for a screen that adds contacts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Dial {
+    pub mhz: String,
+    pub mode: String,
+}
+
+/// The logbook behind the page.
+pub struct Book {
+    pub log: Log,
+    pub write: Box<dyn Fn(&Entry) -> Written + Send + Sync>,
+    /// None while the radio is not known.
+    pub dial: Box<dyn Fn() -> Option<Dial> + Send + Sync>,
+}
 
 /// A screen that was accepted.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -165,7 +213,9 @@ struct Inner {
     seen: Mutex<HashMap<String, Instant>>,
     shown: Mutex<Shown>,
     problem: Mutex<Option<String>>,
-    log: Log,
+    book: Book,
+    /// The keys of the newest contacts that were added, and what was said.
+    written: Mutex<VecDeque<(String, Written)>>,
 }
 
 /// The running page. Drop closes it on every screen.
@@ -176,25 +226,25 @@ pub struct Screens {
 }
 
 impl Screens {
-    /// Listen at `listen` and keep the accepted screens in `dir`. `log` is asked
+    /// Listen at `listen` and keep the accepted screens in `dir`. `book` is asked
     /// only for a screen that shows the log.
     ///
     /// # Errors
     ///
     /// The text says why it cannot: the address is public or not here, or the
     /// folder cannot be used.
-    pub fn start(listen: SocketAddr, dir: &Path, log: Log) -> Result<Self, String> {
+    pub fn start(listen: SocketAddr, dir: &Path, book: Book) -> Result<Self, String> {
         let own = listen.ip().is_loopback();
         if let Some(problem) = address::problem(listen).filter(|_| !own) {
             return Err(problem);
         }
-        Self::start_where(listen, dir, log, own, address::present)
+        Self::start_where(listen, dir, book, own, address::present)
     }
 
     fn start_where(
         listen: SocketAddr,
         dir: &Path,
-        log: Log,
+        book: Book,
         // Another screen of this computer: no certificate, and always here.
         own: bool,
         present: fn(IpAddr) -> bool,
@@ -215,7 +265,8 @@ impl Screens {
             seen: Mutex::default(),
             shown: Mutex::default(),
             problem: Mutex::default(),
-            log,
+            book,
+            written: Mutex::default(),
         });
         let listener =
             Listener::start(listen, tls, Arc::clone(&inner) as _).map_err(|e| match e.kind() {
@@ -424,6 +475,8 @@ struct Status {
     /// How long ago each line was heard goes by the clock of this computer.
     now_ms: i64,
     spots: Vec<Line>,
+    /// For a screen that adds contacts.
+    dial: Option<Dial>,
 }
 
 fn utc_ms() -> i64 {
@@ -487,6 +540,10 @@ impl Inner {
                 if matches!(show, Show::Both | Show::Spots) {
                     status.spots.clone_from(&shown.spots);
                 }
+                drop(shown);
+                if show == Show::Write {
+                    status.dial = (self.book.dial)();
+                }
             }
             None if self.holder(request) == Some(Holder::Waiting) => status.state = "waiting",
             None => {}
@@ -513,7 +570,7 @@ impl Inner {
     }
 
     fn contacts(&self, request: &Request) -> Reply {
-        if !matches!(self.screen(request), Some((_, Show::Log))) {
+        if !matches!(self.screen(request), Some((_, Show::Log | Show::Write))) {
             return Reply::say("403 Forbidden", "This screen does not show the log");
         }
         let Ok(find) = serde_json::from_slice::<Find>(&request.body) else {
@@ -521,7 +578,7 @@ impl Inner {
         };
         let text: String = find.text.chars().take(MAX_TEXT).collect();
         let most = find.most.clamp(CONTACTS, MAX_CONTACTS);
-        match (self.log)(text.trim(), most + 1) {
+        match (self.book.log)(text.trim(), most + 1) {
             Ok(mut contacts) => {
                 let more = contacts.len() > most;
                 contacts.truncate(most);
@@ -529,6 +586,42 @@ impl Inner {
             }
             Err(_) => Reply::say("500 Internal Server Error", "The log could not be read"),
         }
+    }
+
+    /// Add one contact. A page that did not hear the answer asks again with the
+    /// same key, and gets the same answer.
+    fn write(&self, request: &Request) -> Reply {
+        if !matches!(self.screen(request), Some((_, Show::Write))) {
+            return Reply::say("403 Forbidden", "This screen does not add contacts");
+        }
+        let Ok(entry) = serde_json::from_slice::<Entry>(&request.body) else {
+            return Reply::say("400 Bad Request", "This request was not understood");
+        };
+        let long = |t: &String| t.chars().count() > MAX_TEXT || t.chars().any(char::is_control);
+        let texts = [
+            &entry.key,
+            &entry.call,
+            &entry.mhz,
+            &entry.mode,
+            &entry.sent,
+            &entry.received,
+            &entry.place,
+            &entry.note,
+        ];
+        if entry.key.is_empty() || texts.into_iter().any(long) {
+            return Reply::say("400 Bad Request", "A field is too long");
+        }
+        // Held while it is added, so two requests with one key add one.
+        let mut written = lock(&self.written);
+        if let Some((_, said)) = written.iter().find(|(key, _)| *key == entry.key) {
+            return Reply::json(said);
+        }
+        let said = (self.book.write)(&entry);
+        if matches!(said, Written::Saved(_)) {
+            written.truncate(KEYS - 1);
+            written.push_front((entry.key, said.clone()));
+        }
+        Reply::json(&said)
     }
 
     fn join(&self, request: &Request, from: IpAddr) -> Reply {
@@ -579,6 +672,14 @@ impl Site for Inner {
             }
             ("GET", "/status.json") => self.status(request),
             ("GET", "/map.svg") => self.map(request),
+            ("POST", "/write") => {
+                let own = format!("{}://{}", self.scheme(), request.host);
+                if request.origin.as_deref() == Some(&own) && request.json {
+                    self.write(request)
+                } else {
+                    Reply::say("403 Forbidden", "This did not come from this page")
+                }
+            }
             // Changes nothing. A search stays out of the address this way.
             ("POST", "/log.json") => {
                 let own = format!("{}://{}", self.scheme(), request.host);

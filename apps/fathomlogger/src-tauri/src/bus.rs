@@ -687,6 +687,20 @@ impl Bus {
         Ok(())
     }
 
+    /// The window has a contest open.
+    pub fn in_contest(&self) -> bool {
+        self.contest != ContestState::default()
+    }
+
+    /// The radio that fills in a contact, as in the window.
+    pub fn dial(&self) -> Option<&RigView> {
+        let view = &self.view;
+        view.rig
+            .as_ref()
+            .or(view.held_rig.as_deref())
+            .or(view.contest_rig.as_deref())
+    }
+
     /// The stations the window lists now.
     ///
     /// # Errors

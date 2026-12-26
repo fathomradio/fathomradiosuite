@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use fathomlogger_screens::{Contact, Screens, Show, DEFAULT_PORT};
+use fathomlogger_screens::{Book, Contact, Screens, Show, Written, DEFAULT_PORT};
 
 fn made_up(text: &str, most: usize) -> Result<Vec<Contact>, String> {
     let calls = ["K1ABC", "K1ABD", "N0CALL/P"];
@@ -36,7 +36,12 @@ fn main() -> Result<(), String> {
     let read = |path: &str| std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"));
     let at = std::env::var("SCREEN_AT").unwrap_or_else(|_| format!("127.0.0.1:{DEFAULT_PORT}"));
     let at = at.parse().map_err(|e| format!("{at}: {e}"))?;
-    let screens = Screens::start(at, Path::new(folder), Box::new(made_up))?;
+    let book = Book {
+        log: Box::new(made_up),
+        write: Box::new(|entry| Written::Saved(format!("{}, not really", entry.call))),
+        dial: Box::new(|| None),
+    };
+    let screens = Screens::start(at, Path::new(folder), book)?;
     screens.invite(true)?;
     let view = screens.view();
     println!(

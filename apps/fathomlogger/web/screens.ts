@@ -38,7 +38,7 @@ export function readScreens(store: Pick<Storage, "getItem">): ScreensSetup {
 
 export const saveScreens = (store: Pick<Storage, "setItem">, setup: ScreensSetup) => store.setItem(SCREENS_KEY, JSON.stringify(setup))
 
-export const SHOWS = { both: "Map and spots", map: "Map", spots: "Spots", log: "Log", nothing: "Nothing" } as const
+export const SHOWS = { both: "Map and spots", map: "Map", spots: "Spots", log: "Log", write: "Log, and new contacts", nothing: "Nothing" } as const
 
 /** A screen that is on shows the map. */
 export const wantsMap = (view: ScreensView | null) => !!view?.screens.some((s) => s.here && (s.show === "both" || s.show === "map"))

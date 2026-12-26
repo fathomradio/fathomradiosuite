@@ -5,9 +5,13 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use fathomlogger_screens::{Contact, Line, Log, Screens, Show, View, DEFAULT_PORT};
+use fathomlogger_core::EntryLine;
+use fathomlogger_screens::{
+    Book, Contact, Dial, Entry, Line, Log, Screens, Show, View, Written, DEFAULT_PORT,
+};
 
-use crate::desk::{Desk, Row};
+use crate::bus::RigView;
+use crate::desk::{self, Desk, Logged, Row};
 
 /// The running page, and the folder that remembers the accepted screens.
 pub struct Wall {
@@ -65,6 +69,78 @@ pub fn log_of(desk: Arc<Desk>) -> Log {
     })
 }
 
+/// What a screen typed, as an entry line of the window.
+fn line_of(entry: &Entry) -> Result<EntryLine, String> {
+    let mhz = entry.mhz.replace(',', ".");
+    let hz = mhz
+        .parse::<f64>()
+        .ok()
+        .map(|mhz| (mhz * 1e6).round())
+        .filter(|hz| (100_000.0..1e12).contains(hz))
+        .ok_or("Type the frequency in MHz, such as 14.025")?;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let hz = hz as u64;
+    Ok(EntryLine {
+        call: entry.call.clone(),
+        freq_hz: Some(hz),
+        mode: entry.mode.clone(),
+        rst_sent: entry.sent.clone(),
+        rst_rcvd: entry.received.clone(),
+        their_ref: entry.place.clone(),
+        comment: entry.note.clone(),
+        ..EntryLine::default()
+    })
+}
+
+/// Add what a screen typed to the logbook of `desk`, as the window would.
+/// During a contest the exchange, the serial numbers and the score are the
+/// window's, so nothing is added then.
+pub fn write(desk: &Desk, contest: bool, entry: &Entry) -> Written {
+    if contest {
+        return Written::Refused(
+            "A contest is open in FathomLogger. Log this contact there".into(),
+        );
+    }
+    let about = |row: Row| {
+        let time = row
+            .time
+            .get(..4)
+            .map_or(row.time.clone(), |t| format!("{}:{}z", &t[..2], &t[2..]));
+        format!("{} {} {} {} {time}", row.call, row.band, row.mode, row.date)
+    };
+    let logged = line_of(entry).and_then(|line| desk.log_in(&line, entry.again, desk::now(), None));
+    match logged {
+        Ok(Logged::Saved { row }) => Written::Saved(about(row)),
+        Ok(Logged::Dupe { of }) => Written::Dupe(about(of)),
+        Ok(Logged::Unsure { problem } | Logged::Refused { problem }) => {
+            Written::Refused(problem.message)
+        }
+        Err(why) => Written::Refused(why),
+    }
+}
+
+/// The radio for the form. A mode that names no contact mode stays empty.
+pub fn dial_of(rig: &RigView) -> Option<Dial> {
+    if rig.stale || rig.freq_hz == 0 {
+        return None;
+    }
+    let mode = rig.mode.to_ascii_uppercase();
+    let mode = match mode.as_str() {
+        "USB" | "LSB" | "SSB" => "SSB",
+        "FM" | "FMN" | "WFM" => "FM",
+        "AM" => "AM",
+        m if m.starts_with("CW") => "CW",
+        m if m.starts_with("RTTY") => "RTTY",
+        _ => "",
+    };
+    #[allow(clippy::cast_precision_loss)]
+    let mhz = rig.freq_hz as f64 / 1e6;
+    Some(Dial {
+        mhz: format!("{mhz:.4}"),
+        mode: mode.into(),
+    })
+}
+
 impl Wall {
     /// `path` is the log's file.
     pub fn open(path: &std::path::Path) -> Self {
@@ -87,11 +163,11 @@ impl Wall {
     }
 
     /// Listen at `at`, in place of what ran.
-    pub fn start(&self, at: &str, log: Log) -> Result<(), String> {
+    pub fn start(&self, at: &str, book: Book) -> Result<(), String> {
         let at = address(at)?;
         let mut running = self.lock();
         *running = None;
-        *running = Some(Screens::start(at, &self.dir, log)?);
+        *running = Some(Screens::start(at, &self.dir, book)?);
         Ok(())
     }
 
@@ -136,8 +212,39 @@ impl Wall {
 mod tests {
     use super::*;
 
-    fn none() -> Log {
-        Box::new(|_, _| Ok(Vec::new()))
+    fn none() -> Book {
+        Book {
+            log: Box::new(|_, _| Ok(Vec::new())),
+            write: Box::new(|_| panic!("nothing is added")),
+            dial: Box::new(|| None),
+        }
+    }
+
+    #[test]
+    fn what_a_screen_typed_becomes_an_entry_line() {
+        let entry = |mhz: &str| Entry {
+            call: "K1ABC".into(),
+            mhz: mhz.into(),
+            mode: "CW".into(),
+            place: "US-9999".into(),
+            ..Entry::default()
+        };
+        let line = line_of(&entry("14,0253")).unwrap();
+        assert_eq!(line.freq_hz, Some(14_025_300));
+        assert_eq!(line.their_ref, "US-9999");
+        for bad in ["", "20m", "-14", "0.05", "NaN", "inf"] {
+            assert!(line_of(&entry(bad)).is_err(), "{bad}");
+        }
+        let rig = |mode: &str, stale| RigView {
+            freq_hz: 14_025_300,
+            mode: mode.into(),
+            stale,
+        };
+        let dial = dial_of(&rig("CW-R", false)).unwrap();
+        assert_eq!((dial.mhz.as_str(), dial.mode.as_str()), ("14.0253", "CW"));
+        assert_eq!(dial_of(&rig("LSB", false)).unwrap().mode, "SSB");
+        assert_eq!(dial_of(&rig("PKTUSB", false)).unwrap().mode, "");
+        assert!(dial_of(&rig("CW", true)).is_none());
     }
 
     #[test]

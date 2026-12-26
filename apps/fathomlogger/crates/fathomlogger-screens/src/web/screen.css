@@ -13,6 +13,12 @@ main { display: flex; height: 95vh; }
 #contacts li { padding: 1vh 0; border-top: 1px solid #263340; overflow-wrap: anywhere; }
 #contacts strong { margin-right: 1.5vh; }
 #contacts small { display: block; color: #9fb0c0; font-size: 2vh; }
+.write #log { display: block; width: 100%; max-width: 120vh; margin: 0 auto; padding: 1vh 3vw; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.write #map, .write #list, .log #add { display: none; }
+#add { display: flex; flex-wrap: wrap; justify-content: space-between; width: auto; max-width: none; margin: 0 0 2vh; }
+#add label, #add button, #add p { width: 48.5%; margin: 0 0 1.2vh; }
+#add .wide { width: 100%; }
+#call { font-size: 3.4vh; text-transform: uppercase; }
 .map #map { width: 100vw; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 th { padding: 0 1vh 1vh 0; color: #9fb0c0; font-size: 2vh; font-weight: 500; text-align: left; }
@@ -31,14 +37,14 @@ footer { display: flex; justify-content: space-between; height: 5vh; padding: 0 
 form { max-width: 90vw; width: 70vh; margin: 12vh auto 0; }
 h1 { font-size: 4vh; }
 label { display: block; margin: 0 0 2vh; }
-input, button { display: block; width: 100%; margin-top: 0.8vh; padding: 1.4vh; border: 2px solid #5b6c7c; border-radius: 1vh; background: #131b24; color: inherit; font: inherit; }
+input, select, button { display: block; width: 100%; margin-top: 0.8vh; padding: 1.4vh; border: 2px solid #5b6c7c; border-radius: 1vh; background: #131b24; color: inherit; font: inherit; }
 button { background: #e8edf2; color: #0b1016; font-weight: 600; }
-input:focus, button:focus { outline: 0.6vh solid #f0b429; }
+input:focus, select:focus, button:focus { outline: 0.6vh solid #f0b429; }
 .middle { margin: 42vh 0 0; font-size: 4vh; text-align: center; }
 @media (max-aspect-ratio: 1/1) {
   main { display: block; }
   #map { width: 100vw; height: 100vw; max-height: 60vh; }
   .both #list { height: auto; }
   .map #map { height: 95vh; max-height: none; }
-  .log #log { height: 95vh; }
+  .log #log, .write #log { height: 95vh; }
 }

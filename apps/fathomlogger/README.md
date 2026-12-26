@@ -896,7 +896,7 @@ phone, a tablet or a second monitor, in its web browser. It is off until you tur
 3. Open the page it names on the screen, and type a name and the code there.
 4. Choose **Accept** here.
 
-Each screen shows the map and the spots, one of them, the log, or nothing. You choose that here for
+Each screen shows the map and the spots, one of them, the log, the log with a form for new contacts, or nothing. You choose that here for
 each one. Turning the switch off, or closing FathomLogger, stops every screen at once. Accepted screens
 are remembered and go on when it is on again. **Remove** makes one ask for a new code.
 
@@ -912,7 +912,16 @@ words as the search here. It reads the log every 10 seconds and shows at most 50
 once. Names, notes, grids and your accounts are not sent. The log is off for each screen
 until you choose it.
 
-A screen only looks. No request from it can tune, log or change anything. On a network the
+**Log, and new contacts** also lets that screen add contacts, for example from a chair in the
+garden or for a second person who writes. Choose it only for someone who may write in your
+log. The frequency and the mode follow the radio until you type there. The contact gets the
+time at which you press **Log it**, your station and your operator, and goes the same way as
+one from the window, with its backups and uploads. A station that is already in the log is
+asked about first. When no answer comes, press again: the same contact is not added twice.
+Nothing waits on the screen while FathomLogger cannot be reached. Correct and delete contacts
+here. During a contest nothing is added, because the exchange and the score are kept here.
+
+No request from a screen can tune, correct or delete anything. On a network the
 page is encrypted, at a private address only, and this computer makes the certificate itself.
 The browser warns about that once. Compare the fingerprint first. Some TVs refuse such a
 page or have no browser. Connect a small computer to the TV then, or use a tablet.

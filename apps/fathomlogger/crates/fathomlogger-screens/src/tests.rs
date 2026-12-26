@@ -18,7 +18,7 @@ fn dir(name: &str) -> Folder {
 }
 
 fn start(dir: &Folder) -> Screens {
-    Screens::start("127.0.0.1:0".parse().unwrap(), &dir.0, log()).unwrap()
+    Screens::start("127.0.0.1:0".parse().unwrap(), &dir.0, book()).unwrap()
 }
 
 /// A log of 60 contacts, newest first.
@@ -33,6 +33,14 @@ fn log() -> Log {
         });
         Ok(all.filter(|c| c.call.contains(text)).take(most).collect())
     })
+}
+
+fn book() -> Book {
+    Book {
+        log: log(),
+        write: Box::new(|_| panic!("this screen adds nothing")),
+        dial: Box::new(|| None),
+    }
 }
 
 fn find(screens: &Screens, cookie: &str, origin: &str, body: &str) -> (String, String) {
@@ -192,7 +200,7 @@ fn other_pages_and_addresses_get_nothing() {
         assert!(get(&screens, &format!("/{file}"), "").0.contains("200 OK"));
     }
     for public in ["0.0.0.0:0", "203.0.113.5:7340", "8.8.8.8:7340"] {
-        assert!(Screens::start(public.parse().unwrap(), &folder.0, log()).is_err());
+        assert!(Screens::start(public.parse().unwrap(), &folder.0, book()).is_err());
     }
 }
 
@@ -215,7 +223,7 @@ fn what_is_shown_is_limited() {
 fn on_a_network_it_is_encrypted_and_closes_with_the_address() {
     let folder = dir("network");
     let at = "127.0.0.1:0".parse().unwrap();
-    let screens = Screens::start_where(at, &folder.0, log(), false, |_| true).unwrap();
+    let screens = Screens::start_where(at, &folder.0, book(), false, |_| true).unwrap();
     let first = screens.view();
     assert!(first.address.starts_with("https://") && first.problem.is_none());
     // No plain reply.
@@ -226,7 +234,7 @@ fn on_a_network_it_is_encrypted_and_closes_with_the_address() {
     assert!(!reply.starts_with(b"HTTP"));
     drop(screens);
     // The same certificate again, so that a screen warns once.
-    let screens = Screens::start_where(at, &folder.0, log(), false, |_| false).unwrap();
+    let screens = Screens::start_where(at, &folder.0, book(), false, |_| false).unwrap();
     assert_eq!(screens.view().fingerprint, first.fingerprint);
     let end = Instant::now() + Duration::from_secs(5);
     while screens.view().problem.is_none() && Instant::now() < end {
@@ -271,4 +279,62 @@ fn the_log_is_read_only_by_a_screen_that_shows_it() {
     assert!(find(&screens, &cookie, &from, "nonsense").0.contains("400"));
     assert!(screens.remove(&id));
     assert!(find(&screens, &cookie, &from, "{}").0.contains("403"));
+}
+
+#[test]
+fn only_a_screen_chosen_for_it_adds_contacts_and_each_once() {
+    let folder = dir("write");
+    let added = Arc::new(Mutex::new(Vec::new()));
+    let list = Arc::clone(&added);
+    let book = Book {
+        log: log(),
+        write: Box::new(move |entry| {
+            if entry.call == "K1ABC" && !entry.again {
+                return Written::Dupe("K1ABC at 19:44".into());
+            }
+            lock(&list).push(entry.clone());
+            Written::Saved(entry.call.clone())
+        }),
+        dial: Box::new(|| {
+            Some(Dial {
+                mhz: "14.0250".into(),
+                mode: "CW".into(),
+            })
+        }),
+    };
+    let screens = Screens::start("127.0.0.1:0".parse().unwrap(), &folder.0, book).unwrap();
+    let (cookie, id) = let_in(&screens);
+    let write = |cookie: &str, origin: &str, body: &str| {
+        let more = format!("Origin: {origin}\r\nContent-Type: application/json\r\n");
+        ask(&screens, "POST /write", cookie, &more, body)
+    };
+    let from = own(&screens);
+    let one = r#"{"key":"1","call":"W1AMXY","mhz":"14.025","mode":"CW"}"#;
+    for show in [Show::Both, Show::Map, Show::Spots, Show::Log, Show::Nothing] {
+        assert!(screens.choose(&id, show));
+        assert!(write(&cookie, &from, one).0.contains("403"), "{show:?}");
+        assert!(!get(&screens, "/status.json", &cookie).1.contains("14.0250"));
+    }
+    assert!(screens.choose(&id, Show::Write));
+    assert!(get(&screens, "/status.json", &cookie).1.contains("14.0250"));
+    assert!(find(&screens, &cookie, &from, "{}").0.contains("200"));
+    assert!(write("", &from, one).0.contains("403"));
+    assert!(write(&cookie, "https://example.com", one).0.contains("403"));
+    let long = format!(r#"{{"key":"2","call":"{}"}}"#, "A".repeat(81));
+    for bad in ["nonsense", r#"{"call":"W1AMXY"}"#, &long] {
+        assert!(write(&cookie, &from, bad).0.contains("400"), "{bad}");
+    }
+    assert!(lock(&added).is_empty());
+
+    for _ in 0..3 {
+        let (_, said) = write(&cookie, &from, one);
+        assert_eq!(said, r#"{"kind":"saved","text":"W1AMXY"}"#);
+    }
+    assert_eq!(lock(&added).len(), 1);
+    let dupe = r#"{"key":"3","call":"K1ABC"}"#;
+    assert!(write(&cookie, &from, dupe).1.contains("dupe"));
+    assert_eq!(lock(&added).len(), 1);
+    let again = r#"{"key":"3","call":"K1ABC","again":true}"#;
+    assert!(write(&cookie, &from, again).1.contains("saved"));
+    assert_eq!(lock(&added).len(), 2);
 }

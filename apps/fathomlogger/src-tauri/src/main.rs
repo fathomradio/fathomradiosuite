@@ -383,11 +383,28 @@ fn radios_choose(radio: State<'_, Arc<ChosenRadio>>, name: Option<String>) -> Re
 
 #[tauri::command(async)]
 fn screens_start(
+    app: tauri::AppHandle,
     wall: State<'_, screens::Wall>,
     desk: State<'_, Arc<Desk>>,
     address: String,
 ) -> Result<(), String> {
-    wall.start(&address, screens::log_of(Arc::clone(&desk)))
+    let (write, dial) = (app.clone(), app);
+    let book = fathomlogger_screens::Book {
+        log: screens::log_of(Arc::clone(&desk)),
+        write: Box::new(move |entry| {
+            let desk = write.state::<Arc<Desk>>();
+            let link = write.state::<Link>();
+            let contest = link.bus().in_contest();
+            let said = screens::write(&desk, contest, entry);
+            if let fathomlogger_screens::Written::Saved(text) = &said {
+                renew_needs(&write, &desk, &link);
+                let _ = write.emit("logged", format!("Logged from another screen: {text}"));
+            }
+            said
+        }),
+        dial: Box::new(move || dial.state::<Link>().bus().dial().and_then(screens::dial_of)),
+    };
+    wall.start(&address, book)
 }
 
 #[tauri::command(async)]

@@ -29,6 +29,18 @@
         <p id="none">No spot matches the filters.</p>
       </section>
       <section id="log" aria-label="Log">
+        <form id="add" autocomplete="off">
+          <label class="wide">Call <input id="call" maxlength="20" autocapitalize="characters" autocorrect="off" spellcheck="false" /></label>
+          <label>MHz <input id="mhz" maxlength="12" inputmode="decimal" /></label>
+          <label>Mode <select id="mode"><option>CW</option><option>SSB</option><option>FM</option><option>AM</option><option>RTTY</option><option>FT8</option><option>FT4</option></select></label>
+          <label>Sent <input id="sent" maxlength="10" /></label>
+          <label>Received <input id="received" maxlength="10" /></label>
+          <label>Park or summit <input id="place" maxlength="60" autocapitalize="characters" spellcheck="false" /></label>
+          <label>Note <input id="note" maxlength="80" /></label>
+          <button id="save" class="wide">Log it</button>
+          <button id="again" class="wide" type="button" hidden>Log it again</button>
+          <p id="wrote" class="wide" role="status"></p>
+        </form>
         <input id="find" type="search" maxlength="80" placeholder="Find a call" aria-label="Find in the log" autocomplete="off" autocapitalize="characters" spellcheck="false" />
         <ul id="contacts"></ul>
         <p id="empty" role="status"></p>
