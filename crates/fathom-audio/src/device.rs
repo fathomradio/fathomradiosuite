@@ -1081,6 +1081,27 @@ pub fn open_output(
     name: Option<&str>,
     ring: Arc<SpscRing<f32>>,
 ) -> Result<AudioStream, AudioError> {
+    play(name, ring, 1)
+}
+
+/// [`open_output`] with a sound of its own for each ear: the ring holds
+/// interleaved pairs, left first. See [`render_pairs`].
+///
+/// # Errors
+///
+/// Returns [`AudioError`] when the device or the format cannot be opened.
+pub fn open_output_pairs(
+    name: Option<&str>,
+    ring: Arc<SpscRing<f32>>,
+) -> Result<AudioStream, AudioError> {
+    play(name, ring, 2)
+}
+
+fn play(
+    name: Option<&str>,
+    ring: Arc<SpscRing<f32>>,
+    ring_channels: u16,
+) -> Result<AudioStream, AudioError> {
     let device = find(None, Direction::Output, name)?;
     let device_name = device_name(&device);
     let supported = device
@@ -1095,17 +1116,17 @@ pub fn open_output(
     let frames = move |len: usize| counter.count(len / channels, 0, 0);
     let stream = match format {
         SampleFormat::F32 => build_output::<f32, _>(&device, &config, &health, move |data| {
-            let _ = render_frames(&ring, data, channels, |sample| sample);
+            render(&ring, data, channels, ring_channels, |sample| sample);
             frames(data.len());
         })?,
         SampleFormat::I16 => build_output::<i16, _>(&device, &config, &health, move |data| {
-            let _ = render_frames(&ring, data, channels, |sample| {
+            render(&ring, data, channels, ring_channels, |sample| {
                 (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16
             });
             frames(data.len());
         })?,
         SampleFormat::U16 => build_output::<u16, _>(&device, &config, &health, move |data| {
-            let _ = render_frames(&ring, data, channels, |sample| {
+            render(&ring, data, channels, ring_channels, |sample| {
                 ((sample.clamp(-1.0, 1.0) + 1.0) * 0.5 * f32::from(u16::MAX)) as u16
             });
             frames(data.len());
@@ -1125,7 +1146,7 @@ pub fn open_output(
             sample_format: format.to_string(),
         },
         health,
-        ring_channels: 1,
+        ring_channels,
     })
 }
 
@@ -1296,6 +1317,52 @@ pub fn render_frames<T: Copy>(
         block[whole..].fill(convert(0.0));
     }
     played
+}
+
+/// Pop one interleaved pair per frame from `ring` and write it to the first
+/// two of `channels` channels. The others are silent, and a device with one
+/// channel gets the average. Frames with no pair are silence. The writer must
+/// store whole pairs. Returns how many pairs were available. Allocates nothing.
+#[must_use]
+pub fn render_pairs<T: Copy>(
+    ring: &SpscRing<f32>,
+    data: &mut [T],
+    channels: usize,
+    convert: impl Fn(f32) -> T,
+) -> usize {
+    let channels = channels.max(1);
+    let mut buf = [0.0_f32; 256];
+    let mut played = 0;
+    data.fill(convert(0.0));
+    for block in data.chunks_mut(buf.len() / 2 * channels) {
+        let frames = block.len() / channels;
+        // Never half a pair, which would change the ears over from then on.
+        let there = (ring.len() / 2).min(frames);
+        let n = ring.pop_slice(&mut buf[..there * 2]) / 2;
+        played += n;
+        for (frame, pair) in block.chunks_mut(channels).zip(buf[..n * 2].chunks(2)) {
+            match frame {
+                [one] => *one = convert(0.5 * (pair[0] + pair[1])),
+                [left, right, ..] => (*left, *right) = (convert(pair[0]), convert(pair[1])),
+                [] => {}
+            }
+        }
+    }
+    played
+}
+
+fn render<T: Copy>(
+    ring: &SpscRing<f32>,
+    data: &mut [T],
+    channels: usize,
+    ring_channels: u16,
+    convert: impl Fn(f32) -> T,
+) {
+    if ring_channels == 2 {
+        let _ = render_pairs(ring, data, channels, convert);
+    } else {
+        let _ = render_frames(ring, data, channels, convert);
+    }
 }
 
 fn build_input<T, F>(
@@ -1914,5 +1981,27 @@ mod tests {
                 let _ = err;
             }
         }
+    }
+
+    #[test]
+    fn each_ear_gets_its_own_sound() {
+        let ring = SpscRing::new(1_024);
+        let pairs: Vec<f32> = (0..300).flat_map(|n| [n as f32, -(n as f32)]).collect();
+        assert_eq!(ring.push_slice(&pairs), pairs.len());
+        let mut out = vec![9.0; 310 * 3];
+        assert_eq!(render_pairs(&ring, &mut out, 3, |s| s), 300);
+        for (n, frame) in out.chunks(3).enumerate() {
+            let n = if n < 300 { n as f32 } else { 0.0 };
+            assert_eq!(frame, [n, -n, 0.0]);
+        }
+        // Half a pair waits for the other half.
+        assert_eq!(ring.push_slice(&[1.0]), 1);
+        let mut out = [9.0; 2];
+        assert_eq!(render_pairs(&ring, &mut out, 2, |s| s), 0);
+        assert_eq!(out, [0.0; 2]);
+        assert_eq!(ring.push_slice(&[0.5]), 1);
+        let mut one = [9.0; 1];
+        assert_eq!(render_pairs(&ring, &mut one, 1, |s| s), 1);
+        assert_eq!(one, [0.75]);
     }
 }
