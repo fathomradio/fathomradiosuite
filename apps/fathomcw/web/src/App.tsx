@@ -75,6 +75,7 @@ import { Practice } from "./components/Practice"
 import { SendPanel } from "./components/SendPanel"
 import { sendPick } from "./pick"
 import { splitOf, splitText, whereToCall } from "./split"
+import { alternatives, alternativeText, knownCalls, trustText } from "./alternatives"
 import { conversation, twoSides } from "./conversation"
 import { ConversationView } from "./components/ConversationView"
 import { RecentCopy } from "./components/RecentCopy"
@@ -259,6 +260,7 @@ export default function App() {
   // once loaded. Never downloaded.
   const [masterText, setMasterText] = useState(() => savedText(MASTER_KEY) ?? "")
   const [masterName, setMasterName] = useState(() => (savedText(MASTER_KEY) ? savedText(MASTER_NAME_KEY) ?? "Master.scp" : ""))
+  const master = useMemo(() => knownCalls(masterText), [masterText])
   const masterCalls = useMemo(() => masterCallCount(masterText), [masterText])
   // Shown beside the button: the page's error line is under the Settings drawer.
   const [masterError, setMasterError] = useState("")
@@ -2482,7 +2484,10 @@ export default function App() {
       ? playedLength(focusChannel.chars, focusChannel.text.length, focusCopy, playSec)
       : focusCopy.length
   const confirmedCalls = spotRows.filter((spot) => spot.confirmed).map((spot) => spot.callsign)
+  const focusUnsure = unsureCalls(focusCopy, confirmedCalls)
   const focusSplit = focus && focusCopy ? splitOf({ call: focus.call, rfHz: focus.rfHz, text: focusCopy }, marks.filter((mark) => mark.id !== focus.id)) : null
+  // The newest unsure calls.
+  const doubts = [...focusUnsure].filter(looksLikeCall).slice(-3).map((word) => ({ word, others: alternatives(word, focusCopy, confirmedCalls, master) })).filter((doubt) => doubt.others.length > 0)
   // Only a recording has the time of each character. Live, Copy again has it.
   const talk = mode === "offline" && focus && talkOpen
     ? conversation((analysis?.channels ?? []).map((c) => {
@@ -2490,7 +2495,6 @@ export default function App() {
         return { id: String(c.id), call: mark?.call ?? "", rfHz: mark?.rfHz ?? NaN, chars: (c.chars ?? []).map(({ ch, timeSec }) => ({ ch, atMs: timeSec * 1000 })) }
       }), String(focus.id))
     : []
-  const focusUnsure = unsureCalls(focusCopy, confirmedCalls)
   const focusCalls = focus ? [focus.call, ...(analysis?.channels.find((channel) => channel.id === focus.id)?.callsigns ?? [])].filter(Boolean) : []
   const labels = (() => {
     if (!analysis) return []
@@ -3735,7 +3739,7 @@ export default function App() {
               <span className="font-mono text-sm text-ink">{(focus.rfHz / 1000).toFixed(1)} kHz</span>
               <span className="font-mono text-xs text-muted">
                 {focus.wpm.toFixed(0)} WPM · {focus.snrDb.toFixed(0)} dB{focus.doing ? ` · ${DOING[focus.doing]}` : ""}
-                {focus.confirmed ? " · confirmed" : ""}
+                {focus.call ? <span title="How far the call can be trusted"> · {trustText(focus.call, focusCopy, focus.confirmed, master)}</span> : null}
               </span>
               {focus.call && statusOf(focus.call, focus.rfHz / 1000) !== "unknown" ? (
                 <span
@@ -3804,6 +3808,21 @@ export default function App() {
                   })
                 : "…"}
             </p>
+            {doubts.length ? (
+              <div className="mt-2 text-xs text-muted" data-testid="alternatives">
+                {doubts.map(({ word, others }) => (
+                  <p key={word}>
+                    <span className="font-mono">{word}</span> may be{" "}
+                    {others.map((other, n) => (
+                      <span key={other.call}>{n ? ", " : ""}
+                        <button type="button" className="font-mono text-ink underline" title={`${alternativeText(other)}. Send it to your logger (and copy it)`} onClick={() => void takeWord(other.call, focus.rfHz / 1000)}>{other.call}</button>{" "}
+                        ({alternativeText(other)})
+                      </span>
+                    ))}
+                  </p>
+                ))}
+              </div>
+            ) : null}
             {mode === "offline" ? (
               <div className="mt-2">
                 <button type="button" className="text-xs text-muted underline hover:text-ink" aria-expanded={talkOpen} onClick={() => setTalkOpen(!talkOpen)}>Conversation</button>
