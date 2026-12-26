@@ -1,0 +1,92 @@
+{
+  "id": "AL-QSO-PARTY",
+  "name": "Alabama QSO Party",
+  "rules": "Alabama QSO Party rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Alabama",
+  "lists": {
+    "counties": [
+      "AUTA", "BALD", "BARB", "BIBB", "BLOU", "BULL", "BUTL", "CHIL", "CHMB", "CHOC",
+      "CHOU", "CKEE", "CLAY", "CLEB", "CLRK", "COFF", "COLB", "CONE", "COOS", "COVI",
+      "CREN", "CULM", "DALE", "DKLB", "DLLS", "ELMO", "ESCA", "ETOW", "FAYE", "FRNK",
+      "GENE", "GREE", "HALE", "HNRY", "HOUS", "JEFF", "JKSN", "LAMA", "LAUD", "LAWR", "LEE",
+      "LIME", "LOWN", "MACO", "MARI", "MDSN", "MGMY", "MNRO", "MOBI", "MORG", "MRGO",
+      "MRSH", "PERR", "PICK", "PIKE", "RAND", "RSSL", "SCLR", "SHEL", "SUMT", "TDEG",
+      "TPOO", "TUSC", "WASH", "WINS", "WLCX", "WLKR"
+    ],
+    "district": ["DC=MD"],
+    "home": [
+      "AUTA=AL", "BALD=AL", "BARB=AL", "BIBB=AL", "BLOU=AL", "BULL=AL", "BUTL=AL",
+      "CHIL=AL", "CHMB=AL", "CHOC=AL", "CHOU=AL", "CKEE=AL", "CLAY=AL", "CLEB=AL",
+      "CLRK=AL", "COFF=AL", "COLB=AL", "CONE=AL", "COOS=AL", "COVI=AL", "CREN=AL",
+      "CULM=AL", "DALE=AL", "DKLB=AL", "DLLS=AL", "ELMO=AL", "ESCA=AL", "ETOW=AL",
+      "FAYE=AL", "FRNK=AL", "GENE=AL", "GREE=AL", "HALE=AL", "HNRY=AL", "HOUS=AL",
+      "JEFF=AL", "JKSN=AL", "LAMA=AL", "LAUD=AL", "LAWR=AL", "LEE=AL", "LIME=AL", "LOWN=AL",
+      "MACO=AL", "MARI=AL", "MDSN=AL", "MGMY=AL", "MNRO=AL", "MOBI=AL", "MORG=AL",
+      "MRGO=AL", "MRSH=AL", "PERR=AL", "PICK=AL", "PIKE=AL", "RAND=AL", "RSSL=AL",
+      "SCLR=AL", "SHEL=AL", "SUMT=AL", "TDEG=AL", "TPOO=AL", "TUSC=AL", "WASH=AL",
+      "WINS=AL", "WLCX=AL", "WLKR=AL"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["states", "provinces", "district", "home"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "mode",
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "pointsPerQso": 2,
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-07-25",
+      "start": "1500",
+      "hours": 12
+    }
+  ]
+}

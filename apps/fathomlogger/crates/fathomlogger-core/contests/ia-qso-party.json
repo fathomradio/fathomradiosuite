@@ -1,0 +1,94 @@
+{
+  "id": "IA-QSO-PARTY",
+  "name": "Iowa QSO Party",
+  "rules": "Iowa QSO Party rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Iowa",
+  "lists": {
+    "counties": [
+      "ADM", "ADR", "ALL", "APP", "AUD", "BEN", "BKH", "BNV", "BOO", "BRE", "BTL", "BUC",
+      "CAL", "CAR", "CAS", "CED", "CEG", "CHE", "CHI", "CLA", "CLN", "CLR", "CLT", "CRF",
+      "DAL", "DAV", "DEC", "DEL", "DIC", "DSM", "DUB", "EMM", "FAY", "FLO", "FRA", "FRE",
+      "GRE", "GRU", "GUT", "HAM", "HAN", "HDN", "HEN", "HOW", "HRS", "HUM", "IDA", "IOW",
+      "JAC", "JAS", "JEF", "JOH", "JON", "KEO", "KOS", "LEE", "LIN", "LOU", "LUC", "LYN",
+      "MAD", "MAH", "MIL", "MIT", "MNA", "MOE", "MRN", "MSL", "MTG", "MUS", "OBR", "OSC",
+      "PAG", "PLA", "PLY", "POC", "POL", "POT", "POW", "RIN", "SAC", "SCO", "SHE", "SIO",
+      "STR", "TAM", "TAY", "UNI", "VAN", "WAP", "WAR", "WAS", "WAY", "WEB", "WNB", "WNS",
+      "WOO", "WOR", "WRI"
+    ],
+    "home": [
+      "ADM=IA", "ADR=IA", "ALL=IA", "APP=IA", "AUD=IA", "BEN=IA", "BKH=IA", "BNV=IA",
+      "BOO=IA", "BRE=IA", "BTL=IA", "BUC=IA", "CAL=IA", "CAR=IA", "CAS=IA", "CED=IA",
+      "CEG=IA", "CHE=IA", "CHI=IA", "CLA=IA", "CLN=IA", "CLR=IA", "CLT=IA", "CRF=IA",
+      "DAL=IA", "DAV=IA", "DEC=IA", "DEL=IA", "DIC=IA", "DSM=IA", "DUB=IA", "EMM=IA",
+      "FAY=IA", "FLO=IA", "FRA=IA", "FRE=IA", "GRE=IA", "GRU=IA", "GUT=IA", "HAM=IA",
+      "HAN=IA", "HDN=IA", "HEN=IA", "HOW=IA", "HRS=IA", "HUM=IA", "IDA=IA", "IOW=IA",
+      "JAC=IA", "JAS=IA", "JEF=IA", "JOH=IA", "JON=IA", "KEO=IA", "KOS=IA", "LEE=IA",
+      "LIN=IA", "LOU=IA", "LUC=IA", "LYN=IA", "MAD=IA", "MAH=IA", "MIL=IA", "MIT=IA",
+      "MNA=IA", "MOE=IA", "MRN=IA", "MSL=IA", "MTG=IA", "MUS=IA", "OBR=IA", "OSC=IA",
+      "PAG=IA", "PLA=IA", "PLY=IA", "POC=IA", "POL=IA", "POT=IA", "POW=IA", "RIN=IA",
+      "SAC=IA", "SCO=IA", "SHE=IA", "SIO=IA", "STR=IA", "TAM=IA", "TAY=IA", "UNI=IA",
+      "VAN=IA", "WAP=IA", "WAR=IA", "WAS=IA", "WAY=IA", "WEB=IA", "WNB=IA", "WNS=IA",
+      "WOO=IA", "WOR=IA", "WRI=IA"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces", "home"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "cabrillo": "IAQP",
+  "points": {
+    "PH": 1,
+    "CW": 2,
+    "DG": 2
+  },
+  "bands": [
+    "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM", "33CM", "23CM",
+    "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+  ],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-09-19",
+      "start": "1400",
+      "hours": 12
+    }
+  ]
+}

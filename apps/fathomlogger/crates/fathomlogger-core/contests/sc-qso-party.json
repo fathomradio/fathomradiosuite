@@ -1,0 +1,102 @@
+{
+  "id": "SC-QSO-PARTY",
+  "name": "South Carolina QSO Party",
+  "rules": "South Carolina QSO Party rules for 2026, revision 2.2.26",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in South Carolina",
+  "lists": {
+    "counties": [
+      "ABBE", "AIKE", "ALLE", "ANDE", "BAMB", "BARN", "BEAU", "BERK", "CHAR", "CHES",
+      "CHFD", "CHOU", "CKEE", "CLRN", "COLL", "DARL", "DILL", "DORC", "EDGE", "FAIR",
+      "FLOR", "GEOR", "GRWD", "GVIL", "HAMP", "HORR", "JASP", "KERS", "LAUR", "LEE", "LEXI",
+      "LNCS", "MARI", "MARL", "MCOR", "NEWB", "OCON", "ORNG", "PICK", "RICH", "SALU",
+      "SPAR", "SUMT", "UNIO", "WILL", "YORK"
+    ],
+    "home": [
+      "ABBE=SC", "AIKE=SC", "ALLE=SC", "ANDE=SC", "BAMB=SC", "BARN=SC", "BEAU=SC",
+      "BERK=SC", "CHAR=SC", "CHES=SC", "CHFD=SC", "CHOU=SC", "CKEE=SC", "CLRN=SC",
+      "COLL=SC", "DARL=SC", "DILL=SC", "DORC=SC", "EDGE=SC", "FAIR=SC", "FLOR=SC",
+      "GEOR=SC", "GRWD=SC", "GVIL=SC", "HAMP=SC", "HORR=SC", "JASP=SC", "KERS=SC",
+      "LAUR=SC", "LEE=SC", "LEXI=SC", "LNCS=SC", "MARI=SC", "MARL=SC", "MCOR=SC", "NEWB=SC",
+      "OCON=SC", "ORNG=SC", "PICK=SC", "RICH=SC", "SALU=SC", "SPAR=SC", "SUMT=SC",
+      "UNIO=SC", "WILL=SC", "YORK=SC"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["states", "provinces", "dc", "home"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "scoring": [
+    {
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "received": ["counties"]
+        }
+      },
+      "points": 4
+    },
+    {
+      "points": 2
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "bonusStations": [
+    {
+      "calls": ["W4CAE"],
+      "points": 350,
+      "per": "band-mode"
+    },
+    {
+      "calls": ["WW4SF", "K4YTZ"],
+      "points": 250,
+      "per": "band-mode"
+    }
+  ],
+  "dates": [
+    {
+      "month": 2,
+      "saturday": "4",
+      "start": "1500",
+      "hours": 11
+    }
+  ]
+}

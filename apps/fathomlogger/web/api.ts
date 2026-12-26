@@ -106,7 +106,7 @@ export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchan
 export type Condition = {
   mine?: string[]; theirs?: string[]; myContinents?: string[]; theirContinents?: string[]
   country?: "same" | "other"; continent?: "same" | "other"; exchange?: "same" | "other"
-  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; atSea?: boolean; not?: Condition
+  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; atSea?: boolean; calls?: string[]; not?: Condition
 }
 
 /** Points by the distance between two grid squares. */
@@ -118,7 +118,7 @@ export type ExchangePart = {
   kind: "class" | "section" | "zone" | "serial" | "precedence" | "check" | "name" | "location" | "list" | "grid" | "itu" | "power" | "word"
   letters?: string; also?: string[]; list?: string[]; name?: string; or?: ExchangePart[]; optional?: boolean; blank?: string
 }
-export type MultiplierRule = { kind: Multiplier; per: MultiplierScope; list?: string[]; name?: string; when?: Condition; worth?: number; categories?: string[]; perPlace?: boolean }
+export type MultiplierRule = { kind: Multiplier; per: MultiplierScope; list?: string[]; name?: string; when?: Condition; worth?: number; categories?: string[]; perPlace?: boolean; most?: number }
 
 /** Something an entrant may claim, what it is worth and how often at most. */
 export type Claim = { name: string; value: number; most: number; /** What the value is divided by. */ over?: number }
@@ -169,6 +169,16 @@ export type ContestDefinition = {
   counts?: Condition[]
   countsNote?: string
   theirPlace?: string[]
+  /** Any station may count again from another of its places, not only one signing portable or mobile. */
+  everyPlace?: boolean
+  /** RTTY and digital are one mode group with CW. */
+  digitalAsCw?: boolean
+  /** Hours between two periods in which contacts do not count. */
+  pauses?: { day: string; hours: { from: string; until: string } }[]
+  /** Stations that bring points of their own at the end. */
+  bonusStations?: { calls: string[]; points: number; per?: MultiplierScope; bands?: string[] }[]
+  mostMultipliers?: number
+  leastMultipliers?: number
   cabrillo?: string
   dates: ContestDates[]
   onTime: { categories: string[]; overlays?: string[]; hours: number }[]

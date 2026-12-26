@@ -1,0 +1,96 @@
+{
+  "id": "LA-QSO-PARTY",
+  "name": "Louisiana QSO Party",
+  "rules": "Louisiana QSO Party rules for 2025",
+  "exchange": ["RS or RST", "parish, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "parish, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Louisiana",
+  "lists": {
+    "counties": [
+      "ACAD", "ALLE", "ASCE", "ASSU", "AVOY", "BEAU", "BIEN", "BOSS", "CADD", "CALC",
+      "CALD", "CAME", "CATA", "CLAI", "CONC", "DESO", "EBR", "ECAR", "EFEL", "EVAN", "FRAN",
+      "GRAN", "IBER", "IBVL", "JACK", "JEFF", "JFDV", "LAFA", "LAFO", "LASA", "LINC",
+      "LIVI", "MADI", "MORE", "NATC", "ORLE", "OUAC", "PCP", "PLAQ", "RAPI", "REDR", "RICH",
+      "SABI", "SBND", "SCHL", "SHEL", "SJAM", "SJB", "SLAN", "SMAR", "SMT", "STAM", "TANG",
+      "TENS", "TERR", "UNIO", "VERM", "VERN", "WASH", "WBR", "WCAR", "WEBS", "WFEL", "WINN"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["counties"],
+      "name": "parish"
+    },
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["states", "provinces"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band-mode",
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "CW": 4,
+    "PH": 2
+  },
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "digitalAsCw": true,
+  "bonusStations": [
+    {
+      "calls": ["N5LCC"],
+      "points": 100,
+      "per": "contest"
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "Parish a rover made contacts from",
+      "value": 50,
+      "most": 64
+    }
+  ],
+  "dates": [
+    {
+      "date": "2025-04-05",
+      "start": "1400",
+      "hours": 12
+    }
+  ]
+}

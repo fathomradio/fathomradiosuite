@@ -143,9 +143,20 @@ pub struct Condition {
     /// The other station is on the water or in the air, in no country.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at_sea: Option<bool>,
+    /// The other station is one of these calls, signing portable or not.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<String>,
     /// This must not hold.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not: Option<Box<Condition>>,
+}
+
+/// Whether `call` is one of `calls`, signing portable or not.
+pub(crate) fn names_call(calls: &[String], call: &str) -> bool {
+    calls.iter().any(|named| {
+        call.split('/')
+            .any(|part| part.eq_ignore_ascii_case(named.trim()))
+    })
 }
 
 /// Where a station is, as far as it is known.
@@ -168,6 +179,7 @@ pub struct Facts<'a> {
     pub received: &'a str,
     pub band: Option<&'a str>,
     pub mode: &'a str,
+    pub call: &'a str,
     pub lists: &'a Lists,
 }
 
@@ -281,6 +293,9 @@ impl Condition {
                 place => Some((*place == Place::AtSea) == wanted),
             });
         }
+        if !self.calls.is_empty() {
+            answers.push(Some(names_call(&self.calls, facts.call)));
+        }
         if let Some(not) = &self.not {
             answers.push(not.holds(facts).map(|held| !held));
         }
@@ -389,6 +404,7 @@ mod tests {
             received,
             band: Some("20M"),
             mode: "CW",
+            call: "K1ABC/M",
             lists: &lists,
         })
     }

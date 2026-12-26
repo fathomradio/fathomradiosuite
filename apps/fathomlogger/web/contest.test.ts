@@ -196,6 +196,8 @@ test("the score line shows power, bonus and what does not count", () => {
   assert.equal(definitionNote(builtin("cq-ww-rtty")), "CQ World Wide DX Contest, RTTY · own country 1, own continent 2, else 3 pts · CQ zone per band + country per band + state or province per band · dupe per band");
   assert.equal(definitionNote(builtin("ww-digi")), "World Wide Digi DX Contest · 1 + 1 per 3000 km pts · grid field per band · dupe per band");
   assert.equal(definitionNote(builtin("cq-ww-cw")), "CQ World Wide DX Contest, CW · own country 0, own continent 1, within North America 2, else 3 pts · CQ zone per band + country per band · dupe per band");
+  assert.equal(definitionNote(builtin("tn-qso-party")), "Tennessee QSO Party · 3 pt · county per band + state or province per band + DXCC per band · dupe per band and mode · rover · 100 bonus points for K4TCG per band and mode");
+  assert.match(definitionNote(builtin("rac-canada-winter")), /with 15 stations 20, for provinces 10, with VE\/CY9\/CY0 10, else 2 pts/);
   const place = { sameCountry: 1, sameContinent: 2, northAmerica: null, otherContinent: 4 };
   const banded = wholeDefinition({ id: "X", placePoints: place, bandPoints: [{ bands: ["80M", "40M"], points: { ...place, northAmerica: 3 } }], multipliers: [{ kind: "prefix", per: "contest" }], dupe: "band" });
   assert.equal(definitionNote(banded), "X · own country 1, own continent 2, else 4 pts; on 80m, 40m: own country 1, own continent 2, within North America 3, else 4 pts · prefix · dupe per band");

@@ -133,6 +133,7 @@ function whenNote(c: Condition | undefined): string {
     c.bands && `on ${list(c.bands).toLowerCase()}`,
     c.modes && list(c.modes),
     c.atSea && "at sea",
+    c.calls && `with ${c.calls.length > 3 ? `${c.calls.length} stations` : list(c.calls)}`,
     c.not && `not ${whenNote(c.not)}`,
   ]
   return words.filter(Boolean).join(" ")
@@ -160,7 +161,9 @@ export function definitionNote(d: ContestDefinition): string {
       }).filter((note, i, all) => all.indexOf(note) === i).join(" + ")
     : "no multiplier"
   const dupe = d.dupe === "band-mode" ? "dupe per band and mode" : d.dupe === "band" ? "dupe per band" : "one contact per station"
-  return [d.name ?? d.id, points, mults, dupe, d.rover ? "rover" : null].filter(Boolean).join(" · ")
+  const scope = { contest: "", band: " per band", mode: " per mode", "band-mode": " per band and mode" }
+  const bonus = (d.bonusStations ?? []).map((b) => `${b.points} bonus points for ${b.calls.join(", ")}${scope[b.per ?? "contest"]}`)
+  return [d.name ?? d.id, points, mults, dupe, d.rover ? "rover" : null, ...bonus].filter(Boolean).join(" · ")
 }
 
 /** The limits that bind an entry in `category` with so many `transmitters`, worded: `10 min on a band before changing · 8 band changes an hour`. */

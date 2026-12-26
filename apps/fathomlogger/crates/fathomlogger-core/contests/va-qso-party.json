@@ -1,0 +1,129 @@
+{
+  "id": "VA-QSO-PARTY",
+  "name": "Virginia QSO Party",
+  "rules": "Virginia QSO Party rules for 2026",
+  "exchange": ["serial number", "county or city, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county or city, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Virginia",
+  "lists": {
+    "counties": [
+      "ACC", "ALB", "ALL", "ALX", "AME", "AMH", "APP", "ARL", "AUG", "BAT", "BCH", "BED",
+      "BHM", "BLA", "BOT", "BRU", "BRX", "BVX", "CAM", "CCY", "CHA", "CHE", "CHX", "CLA",
+      "CLN", "COX", "CPX", "CRA", "CRL", "CUL", "CUM", "CVX", "DAX", "DIC", "DIN", "EMX",
+      "ESS", "FAU", "FBX", "FCX", "FFX", "FLO", "FLU", "FRA", "FRE", "FRX", "FXX", "GAX",
+      "GIL", "GLO", "GOO", "GRA", "GRN", "GVL", "HAL", "HAN", "HAX", "HBX", "HCO", "HIG",
+      "HOX", "HRY", "IOW", "JAM", "KGE", "KQN", "KWM", "LAN", "LDN", "LEE", "LEX", "LSA",
+      "LUN", "LYX", "MAD", "MAT", "MAX", "MEC", "MID", "MON", "MPX", "MVX", "NEL", "NEW",
+      "NFX", "NHA", "NNX", "NOT", "NRX", "NUM", "ORG", "PAG", "PAT", "PBX", "PIT", "POW",
+      "POX", "PQX", "PRE", "PRG", "PRW", "PUL", "RAP", "RAX", "RBR", "RHM", "RIC", "RIX",
+      "ROA", "ROX", "RUS", "SAX", "SCO", "SHA", "SHE", "SMY", "SPO", "STA", "STX", "SUR",
+      "SUS", "SUX", "TAZ", "VBX", "WAR", "WAS", "WAX", "WES", "WIS", "WIX", "WMX", "WYT",
+      "YOR"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county or city"
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "report": false,
+  "scoring": [
+    {
+      "when": {
+        "calls": ["M", "R"],
+        "received": ["counties"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "modes": ["PH"]
+      },
+      "points": 1
+    },
+    {
+      "points": 2
+    }
+  ],
+  "bands": [
+    "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM", "33CM", "23CM",
+    "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+  ],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "bonuses": [
+    {
+      "name": "Bonus station worked",
+      "value": 50,
+      "most": 20
+    },
+    {
+      "name": "County or city a mobile, rover or expedition made contacts from",
+      "value": 100,
+      "most": 133
+    }
+  ],
+  "pauses": [
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0400",
+        "until": "1200"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-03-21",
+      "start": "1400",
+      "hours": 34
+    }
+  ]
+}

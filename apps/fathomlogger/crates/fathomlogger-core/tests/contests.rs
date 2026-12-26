@@ -514,3 +514,302 @@ fn the_sprints_need_one_station_in_north_america() {
         (2, 2, 4)
     );
 }
+
+/// Every contest where stations of one area work the rest: those with a list
+/// of counties.
+fn qso_parties() -> Vec<ContestDefinition> {
+    let mut all = builtin_contests();
+    all.retain(|d| d.lists.contains_key("counties"));
+    all
+}
+
+#[test]
+fn every_qso_party_needs_a_station_of_its_area_and_counts_each_county() {
+    let parties = qso_parties();
+    assert_eq!(parties.len(), 26);
+    for contest in parties {
+        let name = contest.name.clone().unwrap();
+        let counties = contest.lists["counties"].clone();
+        let (first, second) = (counties[0].as_str(), counties[1].as_str());
+        let before = match (contest.parts[0].kind, contest.parts.len()) {
+            (_, 1) => "",
+            (fathomlogger_core::PartKind::Serial, _) => "7 ",
+            _ => "BEN ",
+        };
+        let sent = |place: &str| -> &'static str { format!("{before}{place}").leak() };
+        let band = if contest.bands.iter().any(|b| b == "20M") {
+            "20M"
+        } else {
+            panic!("{name} has no 20 m")
+        };
+        let entry = |from: &str| Entry {
+            contest: contest.clone(),
+            from: "US",
+            sent: sent(from),
+            station: None,
+            power: None,
+        };
+        let got = |place: &str| ("K1ABC", "US", band, "SSB", sent(place));
+        let points = |entry: &Entry, contact| entry.session().check(&entry.qso(contact)).points;
+
+        // From outside: only the area counts, and the same call counts
+        // again from another county.
+        let away = entry("CT");
+        let one = points(&away, got(first));
+        assert!(one > 0, "{name}");
+        let (_, multipliers, _) = away.scores(&[
+            (got(first), Ok(one)),
+            (got(first), Err("dupe")),
+            (("K1ABC", "US", band, "SSB", ""), Err("dupe")),
+            (got(second), Ok(one)),
+            (
+                ("K1ABD", "US", band, "SSB", sent("MA")),
+                Err("one of the two stations must be in"),
+            ),
+        ]);
+        assert_eq!(multipliers, 2, "{name}");
+
+        // From inside, everyone counts, and a rover may work a station again
+        // from its next county.
+        let home = entry(first);
+        let one = points(&home, got("CT"));
+        assert!(one > 0, "{name}");
+        let mut session = home.session();
+        assert!(session.log(home.qso(got("CT"))).new_multiplier, "{name}");
+        let mut moved = home.qso(got("CT"));
+        assert!(session.check(&moved).dupe, "{name}");
+        moved.stx = Some(sent(second).into());
+        assert!(!session.check(&moved).dupe, "{name}");
+        assert_eq!(session.log(moved).points, one, "{name}");
+        assert_eq!(session.score().multipliers, 1, "{name}");
+    }
+}
+
+#[test]
+fn a_county_can_count_as_its_state_and_power_multiplies() {
+    let mut florida = Entry::new("Florida QSO Party", "US", "ALC");
+    florida.power = Some("More than 5 and less than 100 watts");
+    assert_eq!(
+        florida.scores(&[
+            (("K1ABC", "US", "20M", "CW", "CT"), Ok(2)),
+            (("K4ABC", "US", "20M", "CW", "DAD"), Ok(2)),
+            (("K4ABD", "US", "40M", "CW", "BRO"), Ok(2)),
+            (("DL5ABC", "Germany", "20M", "SSB", "DL"), Ok(1)),
+            (("K1ABC", "US", "20M", "SSB", "CT"), Ok(1)),
+            (("F5ABC/MM", "sea", "15M", "CW", "R1"), Ok(2)),
+            (("K1ABC", "US", "80M", "CW", "CT"), Err("80m")),
+            (("K1ABC", "US", "20M", "RTTY", "CT"), Err("RTTY")),
+            (("K1ABC", "US", "10M", "CW", "XX"), Err("county")),
+        ]),
+        // CT, Florida once and region 1 in CW, Germany and CT on phone. The
+        // unread exchange has points and no multiplier.
+        (12, 5, 120)
+    );
+    let mut wisconsin = Entry::new("Wisconsin QSO Party", "US", "CT");
+    wisconsin.power = Some("5 to 100 watts");
+    assert_eq!(
+        wisconsin.scores(&[
+            (("W9FK", "US", "20M", "CW", "MIL"), Ok(2)),
+            (("W9FK", "US", "20M", "SSB", "MIL"), Ok(1)),
+            (("W9FK", "US", "6M", "SSB", "MIL"), Ok(1)),
+            (("K9ABC", "US", "20M", "FT8", "DAN"), Err("FT8")),
+            (("K9ABC", "US", "20M", "RTTY", "DAN"), Ok(2)),
+        ]),
+        // 6 points, 2 counties and 1.5 for the power; W9FK on 20 m twice.
+        (6, 2, 18 + 200)
+    );
+}
+
+#[test]
+fn multipliers_stop_at_the_most_a_party_counts() {
+    let salmon = Entry::new("Washington State Salmon Run", "US", "KING");
+    let mut session = salmon.session();
+    for number in 1..=12u16 {
+        let mut qso = salmon.qso(("F5ABC", "France", "20M", "CW", "F"));
+        qso.call = Callsign::parse(&format!("F5AB{}", char::from(b'A' + number as u8))).unwrap();
+        qso.dxcc = Some(300 + number);
+        assert_eq!(session.log(qso).new_multiplier, number <= 10, "{number}");
+    }
+    // A state still counts, and so does DC, as Maryland.
+    session.log(salmon.qso(("K3ABC", "US", "20M", "CW", "DC")));
+    session.log(salmon.qso(("K3ABD", "US", "20M", "SSB", "MD")));
+    session.log(salmon.qso(("W7DX", "US", "20M", "SSB", "SNO")));
+    session.log(salmon.qso(("W7DX", "US", "40M", "SSB", "SNO")));
+    session.log(salmon.qso(("W7DX", "US", "40M", "CW", "SNO")));
+    let score = session.score();
+    // 13 in CW and 1 on phone, then W7DX three times.
+    assert_eq!((score.points, score.multipliers), (13 * 3 + 2 + 7, 12));
+    assert_eq!((score.bonus, score.total), (1000, 48 * 12 + 1000));
+    let by_band: usize = session.by_band().iter().map(|b| b.multipliers).sum();
+    assert_eq!(by_band, 12);
+
+    let california = Entry::new("California QSO Party", "US", "7 ALAM");
+    let mut session = california.session();
+    let provinces = ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE"];
+    let states = "AL AK AZ AR CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE \
+                  NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY";
+    for (i, place) in states.split_whitespace().chain(provinces).enumerate() {
+        let mut qso = california.qso(("K1ABC", "US", "20M", "CW", ""));
+        qso.call = Callsign::parse(&format!("K1A{}A", char::from(b'A' + (i % 26) as u8))).unwrap();
+        qso.srx = Some(format!("{i} {place}"));
+        qso.band = Some(Band::parse(["20M", "40M", "80M"][i / 26]).unwrap());
+        assert_eq!(session.log(qso).new_multiplier, i < 58, "{place}");
+    }
+    assert_eq!(session.score().multipliers, 58);
+}
+
+#[test]
+fn parties_with_rules_of_their_own() {
+    // CW and digital are one mode in Louisiana, and three in New York.
+    let louisiana = Entry::new("Louisiana QSO Party", "US", "CT");
+    assert_eq!(
+        louisiana.scores(&[
+            (("N5LCC", "US", "20M", "CW", "ORLE"), Ok(4)),
+            (("N5LCC", "US", "20M", "RTTY", "ORLE"), Err("dupe")),
+            (("N5LCC", "US", "20M", "SSB", "ORLE"), Ok(2)),
+        ]),
+        (6, 2, 12 + 100)
+    );
+    let york = Entry::new("New York QSO Party", "US", "ALB");
+    assert_eq!(
+        york.scores(&[
+            (("K2ABC", "US", "20M", "CW", "ERI"), Ok(2)),
+            (("K2ABC", "US", "20M", "RTTY", "ERI"), Ok(3)),
+            (("K2ABC", "US", "20M", "FT8", "ERI"), Err("dupe")),
+            (("K2ABD", "US", "20M", "SSB", "NAS"), Ok(1)),
+            (("F5ABC", "France", "20M", "SSB", "DX"), Ok(1)),
+        ]),
+        // Two counties, and New York once.
+        (7, 3, 21)
+    );
+    // Contacts between two stations of South Carolina are worth less.
+    let carolina = Entry::new("South Carolina QSO Party", "US", "AIKE");
+    assert_eq!(
+        carolina.scores(&[
+            (("K1ABC", "US", "20M", "CW", "CT"), Ok(4)),
+            (("WW4SF/M", "US", "20M", "CW", "CHAR"), Ok(2)),
+            (("WW4SF/M", "US", "20M", "CW", "GVIL"), Ok(2)),
+        ]),
+        // CT, two counties and South Carolina; the bonus once on a band.
+        (8, 4, 32 + 250)
+    );
+    let ontario = Entry::new("Ontario QSO Party", "US", "CT");
+    assert_eq!(
+        ontario.scores(&[
+            (("VE3CCO", "Canada", "20M", "CW", "TOR"), Ok(10)),
+            (("VE3XYZ", "Canada", "40M", "CW", "TOR"), Ok(2)),
+        ]),
+        (12, 2, 24)
+    );
+    let ohio = Entry::new("Ohio QSO Party", "US", "ADAM");
+    assert_eq!(
+        ohio.scores(&[
+            (("VY1ABC", "Canada", "20M", "CW", "YT"), Ok(2)),
+            (("VY0ABC", "Canada", "20M", "CW", "NU"), Ok(2)),
+            (("F5ABC", "France", "20M", "CW", "DX"), Ok(2)),
+            (("DL5ABC", "Germany", "20M", "CW", "DX"), Ok(2)),
+            (("K1ABC/M", "US", "20M", "SSB", "CT"), Ok(1)),
+            (("K1ABC/M", "US", "20M", "SSB", "MA"), Ok(1)),
+        ]),
+        (10, 4, 40)
+    );
+    let atlantic = Entry::new("Atlantic Canada QSO Party", "Canada", "NSHRM");
+    assert_eq!(
+        atlantic.scores(&[
+            (("VE1RAC", "Canada", "20M", "CW", "NSKGS"), Ok(1)),
+            (("VY2ABC", "Canada", "20M", "CW", "PEPRN"), Ok(1)),
+            (("K1ABC", "US", "20M", "CW", "CT"), Ok(1)),
+            (("K1ABC", "US", "40M", "CW", "CT"), Ok(1)),
+        ]),
+        (4, 4, 16 + 5)
+    );
+    let england = Entry::new("New England QSO Party", "US", "MAMID");
+    assert_eq!(
+        england.scores(&[
+            (("K1ABC", "US", "20M", "CW", "MAWOR"), Ok(2)),
+            (("K1ABD", "US", "20M", "CW", "MABER"), Ok(2)),
+            (("VO2ABC", "Canada", "20M", "SSB", "VO2"), Ok(1)),
+            (("VO1ABC", "Canada", "20M", "SSB", "VO1"), Ok(1)),
+        ]),
+        (6, 3, 18)
+    );
+}
+
+#[test]
+fn a_name_that_reads_as_a_county_is_still_a_name() {
+    // BEN is also Benton County.
+    let minnesota = Entry::new("Minnesota QSO Party", "US", "TOM CT");
+    assert_eq!(
+        minnesota.scores(&[
+            (("K1ABC", "US", "20M", "CW", "BEN MA"), Err("Minnesota")),
+            (("K0ABC", "US", "20M", "CW", "BEN DAK"), Ok(3)),
+            (("K0ABC", "US", "20M", "CW", "BEN"), Err("dupe")),
+        ]),
+        (3, 1, 3)
+    );
+    // An entrant called Ben is not in Minnesota for that.
+    let ben = Entry::new("Minnesota QSO Party", "US", "BEN CT");
+    let qso = ben.qso(("K1ABC", "US", "20M", "CW", "TOM MA"));
+    assert!(ben.session().check(&qso).not_counted.is_some());
+}
+
+#[test]
+fn a_contest_in_two_periods_rests_between_them() {
+    let texas = Entry::new("Texas QSO Party", "US", "HARR");
+    let mut qso = texas.qso(("K1ABC", "US", "20M", "CW", "CT"));
+    let mut at = |date: &str, time: &str| {
+        qso.qso_date = UtcDate::parse_adif(date).unwrap();
+        qso.time_on = UtcTime::parse_adif(time).unwrap();
+        texas.session().check(&qso)
+    };
+    // 19 and 20 September 2026 are a Saturday and a Sunday.
+    assert_eq!(at("20260919", "0300").points, 3);
+    assert_eq!(at("20260920", "0159").points, 3);
+    let pause = at("20260920", "0200");
+    assert_eq!(pause.points, 0);
+    assert_eq!(
+        pause.not_counted.as_deref(),
+        Some("the contest pauses from 0200 to 1400 UTC")
+    );
+    assert_eq!(at("20260920", "1400").points, 3);
+}
+
+#[test]
+fn rac_contests_pay_for_canada_and_its_own_stations() {
+    let entry = Entry::new("RAC Canada Winter Contest", "US", "1");
+    assert_eq!(
+        entry.scores(&[
+            (("VE3RHQ", "Canada", "20M", "CW", "ON"), Ok(20)),
+            (("VE3XYZ", "Canada", "20M", "SSB", "ON"), Ok(10)),
+            (("VE7XYZ", "Canada", "20M", "SSB", "BC"), Ok(10)),
+            (("VE0ABC", "Canada", "20M", "SSB", "12"), Ok(10)),
+            (("K1ABC", "US", "20M", "SSB", "34"), Ok(2)),
+        ]),
+        (52, 3, 156)
+    );
+    // Without a Canadian contact the entry still has one multiplier.
+    let abroad = [(("K1ABC", "US", "20M", "SSB", "34"), Ok(2))];
+    assert_eq!(entry.scores(&abroad), (2, 1, 2));
+}
+
+#[test]
+fn a_definition_with_a_rule_that_cannot_work_is_refused() {
+    let refused = |change: &str| {
+        let text = format!(r#"{{ "id": "X", {change} }}"#);
+        match serde_json::from_str::<ContestDefinition>(&text) {
+            Ok(definition) => definition.check().unwrap_err(),
+            Err(e) => e.to_string(),
+        }
+    };
+    let pause = |from: &str, until: &str| {
+        refused(&format!(
+            r#""pauses": [{{ "day": "sunday", "hours": {{ "from": "{from}", "until": "{until}" }} }}]"#
+        ))
+    };
+    assert!(pause("1200", "0200").contains("not hours of a day"));
+    assert!(pause("0260", "1200").contains("not hours of a day"));
+    assert!(pause("0200", "2430").contains("not hours of a day"));
+    assert!(refused(r#""everyPlace": true"#).contains("theirPlace"));
+    let bonus = r#""bonusStations": [{ "calls": [], "points": 5 }]"#;
+    assert!(refused(bonus).contains("needs calls"));
+}

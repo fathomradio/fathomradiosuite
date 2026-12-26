@@ -1,0 +1,86 @@
+{
+  "id": "NY-QSO-PARTY",
+  "name": "New York QSO Party",
+  "rules": "New York QSO Party rules for 2026, version 1.1",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in New York",
+  "lists": {
+    "counties": [
+      "ALB", "ALL", "BRM", "BRX", "CAT", "CAY", "CGO", "CHA", "CHE", "CLI", "COL", "COR",
+      "DEL", "DUT", "ERI", "ESS", "FRA", "FUL", "GEN", "GRE", "HAM", "HER", "JEF", "KIN",
+      "LEW", "LIV", "MAD", "MON", "MTG", "NAS", "NEW", "NIA", "ONE", "ONO", "ONT", "ORA",
+      "ORL", "OSW", "OTS", "PUT", "QUE", "REN", "RIC", "ROC", "SAR", "SCH", "SCO", "SCU",
+      "SEN", "STE", "STL", "SUF", "SUL", "TIO", "TOM", "ULS", "WAR", "WAS", "WAY", "WES",
+      "WYO", "YAT"
+    ],
+    "home": [
+      "ALB=NY", "ALL=NY", "BRM=NY", "BRX=NY", "CAT=NY", "CAY=NY", "CGO=NY", "CHA=NY",
+      "CHE=NY", "CLI=NY", "COL=NY", "COR=NY", "DEL=NY", "DUT=NY", "ERI=NY", "ESS=NY",
+      "FRA=NY", "FUL=NY", "GEN=NY", "GRE=NY", "HAM=NY", "HER=NY", "JEF=NY", "KIN=NY",
+      "LEW=NY", "LIV=NY", "MAD=NY", "MON=NY", "MTG=NY", "NAS=NY", "NEW=NY", "NIA=NY",
+      "ONE=NY", "ONO=NY", "ONT=NY", "ORA=NY", "ORL=NY", "OSW=NY", "OTS=NY", "PUT=NY",
+      "QUE=NY", "REN=NY", "RIC=NY", "ROC=NY", "SAR=NY", "SCH=NY", "SCO=NY", "SCU=NY",
+      "SEN=NY", "STE=NY", "STL=NY", "SUF=NY", "SUL=NY", "TIO=NY", "TOM=NY", "ULS=NY",
+      "WAR=NY", "WAS=NY", "WAY=NY", "WES=NY", "WYO=NY", "YAT=NY"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces", "home"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "PH": 1,
+    "CW": 2,
+    "DG": 3
+  },
+  "bands": [
+    "160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "1.25M", "70CM", "33CM", "23CM",
+    "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+  ],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 10,
+      "saturday": "3",
+      "start": "1400",
+      "hours": 12
+    }
+  ]
+}

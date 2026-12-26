@@ -1,0 +1,91 @@
+{
+  "id": "NC-QSO-PARTY",
+  "name": "North Carolina QSO Party",
+  "rules": "North Carolina QSO Party rules for 2027",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in North Carolina",
+  "lists": {
+    "counties": [
+      "ALA", "ALE", "ALL", "ANS", "ASH", "AVE", "BEA", "BER", "BLA", "BRU", "BUN", "BUR",
+      "CAB", "CAL", "CAM", "CAR", "CAS", "CAT", "CHA", "CHE", "CHO", "CLA", "CLE", "COL",
+      "CRA", "CUM", "CUR", "DAR", "DAV", "DUP", "DUR", "DVD", "EDG", "FOR", "FRA", "GAS",
+      "GAT", "GRA", "GRE", "GRM", "GUI", "HAL", "HAR", "HAY", "HEN", "HER", "HOK", "HYD",
+      "IRE", "JAC", "JOH", "JON", "LEE", "LEN", "LIN", "MAC", "MAD", "MAR", "MCD", "MEC",
+      "MIT", "MON", "MOO", "NAS", "NEW", "NOR", "ONS", "ORA", "PAM", "PAS", "PEN", "PEQ",
+      "PER", "PIT", "POL", "RAN", "RIC", "ROB", "ROC", "ROW", "RUT", "SAM", "SCO", "STA",
+      "STO", "SUR", "SWA", "TRA", "TYR", "UNI", "VAN", "WAK", "WAR", "WAS", "WAT", "WAY",
+      "WIL", "WLK", "YAD", "YAN"
+    ],
+    "dx": ["DX"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces", "dc", "dx"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "PH": 2,
+    "CW": 3,
+    "DG": 5
+  },
+  "bands": ["80M", "40M", "20M", "15M", "10M", "6M", "2M"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "notModes": ["FT8", "FT4"],
+  "bonusStations": [
+    {
+      "calls": ["N4H", "N4I", "N4K", "N4E", "N4N", "N4C"],
+      "points": 50,
+      "per": "contest"
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "All six HIKENC stations worked",
+      "value": 200,
+      "most": 1
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-02-28",
+      "start": "1500",
+      "hours": 10
+    }
+  ]
+}

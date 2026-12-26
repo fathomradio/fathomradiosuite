@@ -133,6 +133,8 @@ test("stations send what the contest exchanges", () => {
     assert.match(home.call, /^[A-Z]{1,2}\d[A-Z]{2,3}$/)
     assert.match(exchangeOf(home, setup([{ kind: "class", letters: "ABCDEF" }, { kind: "section", also: ["DX"] }]), roll), /^[1-8][A-F] [A-Z]{2,3}$/)
     assert.match(exchangeOf(home, setup([{ kind: "serial" }, { kind: "precedence", letters: "AB" }, { kind: "check" }, { kind: "section" }]), roll), /^\d{3,4} [AB] \d\d (?!DX)[A-Z]{2,3}$/)
+    const canada = { kind: "list" as const, list: ["provinces"], or: [{ kind: "serial" as const }] }
+    assert.match(exchangeOf(home, setup([canada]), roll), /^\d{3,4}$/)
     assert.match(exchangeOf(home, null, roll), /^\d{3,4}$/)
     const place = { kind: "list", list: ["states48"], or: [{ kind: "power" }] }
     assert.match(exchangeOf(home, setup([place]), roll), home.place === "DX" ? /^(100|KW|5)$/ : /^[A-Z]{2}$/)

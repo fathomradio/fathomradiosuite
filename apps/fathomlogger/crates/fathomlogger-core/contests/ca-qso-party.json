@@ -1,0 +1,97 @@
+{
+  "id": "CA-QSO-PARTY",
+  "name": "California QSO Party",
+  "rules": "California QSO Party rules for 2026",
+  "exchange": ["serial number", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in California",
+  "lists": {
+    "counties": [
+      "ALAM", "ALPI", "AMAD", "BUTT", "CALA", "CCOS", "COLU", "DELN", "ELDO", "FRES",
+      "GLEN", "HUMB", "IMPE", "INYO", "KERN", "KING", "LAKE", "LANG", "LASS", "MADE",
+      "MARN", "MARP", "MEND", "MERC", "MODO", "MONO", "MONT", "NAPA", "NEVA", "ORAN",
+      "PLAC", "PLUM", "RIVE", "SACR", "SBAR", "SBEN", "SBER", "SCLA", "SCRU", "SDIE",
+      "SFRA", "SHAS", "SIER", "SISK", "SJOA", "SLUI", "SMAT", "SOLA", "SONO", "STAN",
+      "SUTT", "TEHA", "TRIN", "TULA", "TUOL", "VENT", "YOLO", "YUBA"
+    ],
+    "district": ["DC=MD"],
+    "home": [
+      "ALAM=CA", "ALPI=CA", "AMAD=CA", "BUTT=CA", "CALA=CA", "CCOS=CA", "COLU=CA",
+      "DELN=CA", "ELDO=CA", "FRES=CA", "GLEN=CA", "HUMB=CA", "IMPE=CA", "INYO=CA",
+      "KERN=CA", "KING=CA", "LAKE=CA", "LANG=CA", "LASS=CA", "MADE=CA", "MARN=CA",
+      "MARP=CA", "MEND=CA", "MERC=CA", "MODO=CA", "MONO=CA", "MONT=CA", "NAPA=CA",
+      "NEVA=CA", "ORAN=CA", "PLAC=CA", "PLUM=CA", "RIVE=CA", "SACR=CA", "SBAR=CA",
+      "SBEN=CA", "SBER=CA", "SCLA=CA", "SCRU=CA", "SDIE=CA", "SFRA=CA", "SHAS=CA",
+      "SIER=CA", "SISK=CA", "SJOA=CA", "SLUI=CA", "SMAT=CA", "SOLA=CA", "SONO=CA",
+      "STAN=CA", "SUTT=CA", "TEHA=CA", "TRIN=CA", "TULA=CA", "TUOL=CA", "VENT=CA",
+      "YOLO=CA", "YUBA=CA"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county",
+      "when": {
+        "not": {
+          "sent": ["counties"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces", "district", "home"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "report": false,
+  "mostMultipliers": 58,
+  "pointsPerQso": 3,
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "onTime": [
+    {
+      "categories": ["SINGLE-OP"],
+      "hours": 24
+    }
+  ],
+  "offMinutes": 16,
+  "dates": [
+    {
+      "date": "2026-10-03",
+      "start": "1600",
+      "hours": 30
+    }
+  ]
+}

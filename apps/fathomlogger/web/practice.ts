@@ -135,6 +135,7 @@ export function exchangeOf(home: Home, contest: ContestSetup | null, dice: Dice)
         if (abroad && part.optional) return ""
         if (abroad && part.or?.length) return words(part.or[0]!)
         const own = (part.list ?? []).flatMap((name) => contest?.definition?.lists?.[name] ?? []).map((word) => word.split("=")[0]!)
+        if (!own.length && part.or?.length) return words(part.or[0]!)
         return abroad && own.includes("DX") ? "DX" : own.length ? pick(dice, own) : home.place
       }
     }

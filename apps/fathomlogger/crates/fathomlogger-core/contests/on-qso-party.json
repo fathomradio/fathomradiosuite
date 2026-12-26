@@ -1,0 +1,104 @@
+{
+  "id": "ON-QSO-PARTY",
+  "name": "Ontario QSO Party",
+  "rules": "Ontario QSO Party rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Ontario",
+  "lists": {
+    "counties": [
+      "ALG", "BFD", "BRA", "BRU", "CHK", "COC", "DUF", "DUR", "ELG", "ESX", "FRO", "GRY",
+      "HAL", "HAM", "HAS", "HLB", "HTN", "HUR", "KAW", "KEN", "LAM", "LAN", "LGR", "LXA",
+      "MAN", "MSX", "MUS", "NFK", "NIA", "NIP", "NOR", "OTT", "OXF", "PED", "PEL", "PER",
+      "PET", "PRU", "PSD", "RAI", "REN", "SDG", "SIM", "SUD", "TBY", "TIM", "TOR", "WAT",
+      "WEL", "YRK"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["states", "provinces", "dc"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "scoring": [
+    {
+      "when": {
+        "calls": ["VA3CCO", "VE3CCO", "VE3ODX", "VA3RAC", "VE3RHQ"]
+      },
+      "points": 10
+    },
+    {
+      "points": 2
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "bonuses": [
+    {
+      "name": "County a mobile or rover made 3 contacts from",
+      "value": 300,
+      "most": 50
+    }
+  ],
+  "pauses": [
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0300",
+        "until": "1200"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 4,
+      "saturday": "3",
+      "start": "1800",
+      "hours": 26
+    }
+  ]
+}

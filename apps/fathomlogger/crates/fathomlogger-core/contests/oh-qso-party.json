@@ -1,0 +1,79 @@
+{
+  "id": "OH-QSO-PARTY",
+  "name": "Ohio QSO Party",
+  "rules": "Ohio QSO Party rules, read in December 2026",
+  "exchange": ["RS or RST", "county, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or DX",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Ohio",
+  "lists": {
+    "counties": [
+      "ADAM", "ALLE", "ASHL", "ASHT", "ATHE", "AUGL", "BELM", "BROW", "BUTL", "CARR",
+      "CHAM", "CLAR", "CLER", "CLIN", "COLU", "COSH", "CRAW", "CUYA", "DARK", "DEFI",
+      "DELA", "ERIE", "FAIR", "FAYE", "FRAN", "FULT", "GALL", "GEAU", "GREE", "GUER",
+      "HAMI", "HANC", "HARD", "HARR", "HENR", "HIGH", "HOCK", "HOLM", "HURO", "JACK",
+      "JEFF", "KNOX", "LAKE", "LAWR", "LICK", "LOGA", "LORA", "LUCA", "MADI", "MAHO",
+      "MARI", "MEDI", "MEIG", "MERC", "MIAM", "MONR", "MONT", "MORG", "MORR", "MUSK",
+      "NOBL", "OTTA", "PAUL", "PERR", "PICK", "PIKE", "PORT", "PREB", "PUTN", "RICH",
+      "ROSS", "SAND", "SCIO", "SENE", "SHEL", "STAR", "SUMM", "TRUM", "TUSC", "UNIO",
+      "VANW", "VINT", "WARR", "WASH", "WAYN", "WILL", "WOOD", "WYAN"
+    ],
+    "dx": ["DX"],
+    "canada": [
+      "AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU=NT", "ON", "PE", "QC", "SK", "YT=NT"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "mode",
+      "list": ["states", "canada", "dc", "dx"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties", "states", "canada"],
+  "everyPlace": true,
+  "points": {
+    "CW": 2,
+    "PH": 1
+  },
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 8,
+      "saturday": "4",
+      "start": "1600",
+      "hours": 12
+    }
+  ]
+}

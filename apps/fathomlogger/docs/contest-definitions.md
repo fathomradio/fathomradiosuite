@@ -30,6 +30,32 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | RTTYops | FT Challenge | 2026 |
 | Boring Amateur Radio Club | Stew Perry Topband Distance Challenge | 2026 |
 | Winter Field Day Association | Winter Field Day | 2027, version 3 |
+| Florida QSO Party | Florida QSO Party | 2026 |
+| Georgia QSO Party | Georgia QSO Party | 2026 |
+| Kentucky QSO Party | Kentucky QSO Party | 2027 |
+| Louisiana Contest Club | Louisiana QSO Party | 2025 |
+| North Carolina QSO Party | North Carolina QSO Party | 2027 |
+| New England QSO Party | New England QSO Party | 2026 |
+| New York QSO Party | New York QSO Party | 2026, version 1.1 |
+| Western Washington DX Club | Washington State Salmon Run | 2026 |
+| South Carolina QSO Party | South Carolina QSO Party | 2026, revision 2.2.26 |
+| Tennessee Contest Group | Tennessee QSO Party | 2026 |
+| Atlantic Canada QSO Party | Atlantic Canada QSO Party | 2027 |
+| Arizona QSO Party | Arizona QSO Party | 2026 |
+| Northern California Contest Club | California QSO Party | 2026 |
+| New Mexico QSO Party | New Mexico QSO Party | 2026 |
+| Orca DX and Contest Club | British Columbia QSO Party | 2027 |
+| Contest Club Ontario | Ontario QSO Party | 2026 |
+| Texas QSO Party | Texas QSO Party | 2026 |
+| Minnesota QSO Party | Minnesota QSO Party | 2027 |
+| Pennsylvania QSO Party Association | Pennsylvania QSO Party | 2026 |
+| Mad River Radio Club | Ohio and Michigan QSO Parties | as read in December 2026 |
+| Iowa QSO Party | Iowa QSO Party | 2026 |
+| Alabama Contest Group | Alabama QSO Party | 2026 |
+| Virginia QSO Party | Virginia QSO Party | 2026 |
+| West Allis Radio Amateur Club | Wisconsin QSO Party | 2026 |
+| Missouri QSO Party | Missouri QSO Party | 2026 |
+| Radio Amateurs of Canada | Canada Day and Canada Winter Contests | 2026 |
 
 They are in [`crates/fathomlogger-core/contests/`](../crates/fathomlogger-core/contests/). Some sponsors announce each date without a rule for the next year. Once the last date in the file has passed, the dialog leaves the dates blank and you type them.
 
@@ -44,7 +70,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `points` | Points by Cabrillo mode group: `CW`, `PH`, `FM`, `RY` or `DG`. | none |
 | `multipliers` | A list of `{ "kind": …, "per": … }`, described below. | none |
 | `dupe` | `band-mode`, `band` or `contest`: where working a call again is a dupe. | `band-mode` |
-| `rover` | When `true`, a rover may work a station again from each new location: its own county (`MY_CNTY`) or else its own grid square (`MY_GRIDSQUARE`). | `false` |
+| `rover` | When `true`, a rover may work a station again from each new location: its own county (`MY_CNTY`) or else its own grid square (`MY_GRIDSQUARE`). With `everyPlace`, the place of `theirPlace` it sends comes first. | `false` |
 | `offMinutes` | The shortest off period, in minutes, for the on-time readout. | none |
 | `bandChanges` | A list of band-change limits, described below. | none |
 | `serialPerBand` | The Cabrillo `CATEGORY-TRANSMITTER` values, such as `TWO`, whose serial numbers count up on each band by itself. | one sequence for the log |
@@ -58,12 +84,18 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `countsNote` | What to tell the operator about a contact that does not count. | a general note |
 | `lists` | Lists of words the exchange is read against, by name: `{ "counties": ["ESS", "MID"] }`. `PQ=QC` takes `PQ` and counts it as `QC`. | none |
 | `theirPlace` | The lists that name the place of a station signing portable or mobile, such as `N0CALL/R`. It counts again from each place. `grid` is a grid square. | none |
+| `everyPlace` | When `true`, any station counts again from another place of `theirPlace`, not only one signing portable or mobile. | `false` |
+| `pauses` | Hours between two periods in which contacts do not count: `{ "day": "sunday", "hours": { "from": "0200", "until": "1200" } }`, in UTC on that day of the week. | none |
+| `bonusStations` | Stations that bring points of their own, added after everything is multiplied: `{ "calls": ["K1ABC"], "points": 100, "per": "band-mode" }`. `per` is as for a multiplier, and `bands` limits them to some bands. | none |
+| `mostMultipliers` | The most multipliers that count in all. | no limit |
+| `leastMultipliers` | What an entry with fewer multipliers counts as having. | `0` |
 | `cabrillo` | The `CONTEST` name for the Cabrillo file, when it is not the `id`. | the `id` |
 | `bands` | The bands that count, such as `["160M", "80M"]`. | every band |
 | `modes` | The mode groups that count: `CW`, `PH`, `FM`, `RY` or `DG`. | every mode |
 | `notModes` | ADIF modes and submodes that never count, such as `FT8`. | none |
 | `onlyModes` | The only ADIF modes and submodes that count, such as `FT8`. | every mode |
 | `threeModes` | When `true`, FM counts as phone and RTTY as digital. | `false` |
+| `digitalAsCw` | When `true`, RTTY and digital are one mode with CW, so a station counts once on a band for them all. | `false` |
 | `dates` | When it runs: `{ "month": 6, "saturday": "4", "start": "1800", "hours": 27 }`. `saturday` is `1` to `4`, `last`, or `last-full` when the Sunday must be in the same month. `days` moves the start from that Saturday, such as `-1` for the Friday before. In place of `saturday`, `day` is the same day of the month every year. An announced day is `{ "date": "2027-03-14", "start": "0000", "hours": 4 }`. | none |
 | `onTime` | The most time on the air: `{ "categories": ["SINGLE-OP"], "hours": 10 }`. `overlays` names the Cabrillo `CATEGORY-OVERLAY` values it binds, such as `CLASSIC`. The shortest limit that binds is shown beside the time on the air. | none |
 | `power` | Factors for the transmit power, of which an entry claims one: `{ "name": …, "value": … }`. `"value": 3, "over": 2` is one and a half. | none |
@@ -90,7 +122,7 @@ A multiplier `kind` is one of:
 
 A station on a county or grid line sends both sides, such as `ESS/MID` or `FN31/FN42`, and the contact counts for each.
 
-`per` is `contest` (the default), `band`, `mode` or `band-mode`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from.
+`per` is `contest` (the default), `band`, `mode` or `band-mode`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from. `most` is how many of a multiplier count at the most.
 
 The score is the points times the sum of every multiplier's count. With no multipliers, the score is the points. The claims for power and objectives multiply that, and the bonuses are added last.
 
@@ -114,6 +146,7 @@ A condition holds when everything it names holds:
 | `sent`, `received` | the exchange has a word of one of these lists |
 | `bands`, `modes` | the contact is on one of these bands, or in one of these mode groups |
 | `atSea` | `true` for a station on the water or in the air |
+| `calls` | the other station is one of these calls, signing portable or not |
 | `not` | the condition inside it does not hold |
 
 A rule in `scoring` is `{ "when": …, "points": … }`. The first whose condition holds gives the points, and one without `when` holds for the rest. In place of `points`, `distance` counts the kilometres between the middles of the two grid squares: `{ "perKm": 500, "base": 1 }` is one point and another for each full 500 km. `round` is `down` (the default), `up` or `nearest`, `least` is the least the distance gives, `times` multiplies it all, and `"six": true` measures between six-character locators. Your own square comes from the exchange you send, or else from your station profile.
@@ -144,4 +177,18 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - Rookie Roundup: the list of years that make a rookie is for 2027. Scores go in on the sponsor's page and not as a file.
 - School Club Roundup: the six hours in any 24 are not checked.
 - FT Challenge: the signal reports are part of the file, so log the ones sent and received.
+- State and Canadian QSO parties:
+  - Set the exchange to send first. A county of the party's area in it makes yours a station of that area, and the multipliers follow. A mobile station changes it at each county line, and may then work everyone again.
+  - A station may be worked again from another county, signing mobile or not. Before its county is typed, a call worked before is shown as a dupe, unless it signs portable or mobile.
+  - Log a contact with a station on a county line once for each county.
+  - Points for the counties you activated, and for what the logbook cannot see, are in the list of bonus points in the dialog. A multiplier for a county you activated without working it is not counted.
+  - A sponsor that names no contest name for the Cabrillo file gets the usual one, such as `OH-QSO-PARTY`. Read the sponsor's page before you send the log.
+  - Atlantic Canada: one part of the rules counts multipliers on each band and another on each band in each mode. The logbook counts them on each band.
+  - Louisiana: the rules on the sponsor's page are for 2025.
+  - Missouri: the points for contacts on 40 and 80 m by day are a bonus you enter. The rules allow 49 states and do not say that the District of Columbia counts, so it brings points alone. The same holds for New York, Arizona, Iowa, Virginia and Wisconsin.
+  - New England: log Newfoundland as `VO1` and Labrador as `VO2`, which count apart. `NL` has points alone.
+  - North Carolina: FT8 and FT4 are a competition of their own there, with a log of their own, and do not count here.
+  - Pennsylvania: the sponsor adds the multipliers for its own two sections.
+  - Virginia: a mobile or rover is known by `/M` or `/R` on its call. One that signs without gets the usual points here.
+- RAC contests: stations outside Canada send a serial number, so set the exchange to send to `#`.
 - Stew Perry: choose your power in the dialog. The sponsor also multiplies the points for each low-power and QRP station you work, which it only knows from their logs.
