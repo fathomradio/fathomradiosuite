@@ -1,0 +1,48 @@
+{
+  "id": "RUSSIAN-YL-OM",
+  "name": "Russian YL/OM Contest",
+  "rules": "Russian YL/OM rules for 2026",
+  "exchange": ["RS or RST", "88 from a YL, 73 from an OM"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["yl", "om"],
+      "name": "88 or 73"
+    }
+  ],
+  "lists": {
+    "yl": ["88"],
+    "om": ["73"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["yl"]
+      },
+      "points": 5
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "band-mode",
+      "name": "YL station",
+      "when": {
+        "received": ["yl"]
+      }
+    }
+  ],
+  "bands": ["40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-03-07",
+      "start": "0700",
+      "hours": 4
+    }
+  ]
+}

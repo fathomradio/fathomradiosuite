@@ -1,4 +1,6 @@
-use fathomlogger_core::{Band, ContestDefinition, Qso, TRANSMITTER_FIELD};
+use std::collections::BTreeMap;
+
+use fathomlogger_core::{letters_for, Band, ContestDefinition, Qso, TRANSMITTER_FIELD};
 
 /// Header fields for a Cabrillo 3.0 contest file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,7 +26,7 @@ pub struct CabrilloLog<'a> {
 }
 
 /// What a contest puts on a `QSO:` line.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LineShape {
     /// A signal report comes before each exchange.
     pub report: bool,
@@ -34,8 +36,8 @@ pub struct LineShape {
     pub three_modes: bool,
     /// The number of the transmitter ends the line.
     pub transmitter: bool,
-    /// PSK is written as `PS`, and not as `DG`.
-    pub psk_as_ps: bool,
+    /// What is written for a mode, when it is not the usual letters.
+    pub modes: BTreeMap<String, String>,
     /// The report is the whole exchange, so nothing follows it.
     pub report_alone: bool,
 }
@@ -48,7 +50,7 @@ impl LineShape {
             exchange: definition.parts.iter().any(|p| !p.optional),
             three_modes: definition.three_modes,
             transmitter: false,
-            psk_as_ps: definition.psk_as_ps,
+            modes: definition.cabrillo_modes.clone(),
             report_alone: definition.report && definition.exchange == ["report"],
         }
     }
@@ -71,7 +73,7 @@ impl Default for LineShape {
             exchange: false,
             three_modes: false,
             transmitter: false,
-            psk_as_ps: false,
+            modes: BTreeMap::new(),
             report_alone: false,
         }
     }
@@ -112,7 +114,7 @@ pub fn write_cabrillo(log: &CabrilloLog<'_>) -> Result<String, String> {
     for index in order {
         let qso = &log.qsos[index];
         let left_out = log.left_out.contains(&index);
-        let line = match qso_line(log.callsign, qso, log.shape) {
+        let line = match qso_line(log.callsign, qso, &log.shape) {
             Ok(line) => line,
             // What does not count need not be complete.
             Err(_) if left_out => continue,
@@ -167,28 +169,17 @@ pub(crate) fn frequency(qso: &Qso) -> Option<String> {
         .map(|khz| khz.to_string())
 }
 
-/// Whether a contact was on PSK31, PSK63 or another speed of it.
-fn psk(qso: &Qso) -> bool {
-    let names = [
-        qso.mode.as_ref().map(|m| m.as_adif()),
-        qso.submode.as_deref(),
-    ];
-    let mut named = names.into_iter().flatten();
-    named.any(|name| name.to_ascii_uppercase().contains("PSK"))
-}
-
-fn qso_line(entrant: &str, qso: &Qso, shape: LineShape) -> Result<String, String> {
+fn qso_line(entrant: &str, qso: &Qso, shape: &LineShape) -> Result<String, String> {
     qso.validate().map_err(|e| e.to_string())?;
     let freq = frequency(qso).ok_or("missing frequency or band")?;
     let mode = match &qso.mode {
         None => return Err("missing MODE".into()),
         Some(fathomlogger_core::Mode::Other(_)) => return Err("unknown MODE".into()),
-        Some(mode) => match mode.cabrillo() {
+        Some(mode) => letters_for(&shape.modes, qso).unwrap_or_else(|| match mode.cabrillo() {
             "FM" if shape.three_modes => "PH",
             "RY" if shape.three_modes => "DG",
-            "DG" if shape.psk_as_ps && psk(qso) => "PS",
             code => code,
-        },
+        }),
     };
     let filled = |v: &'_ Option<String>| v.clone().filter(|v| !v.trim().is_empty());
     let report = |value: &Option<String>, name: &str| match filled(value) {
@@ -237,20 +228,20 @@ mod tests {
             UtcDate::parse_adif("20261217").unwrap(),
             UtcTime::parse_adif("194400").unwrap(),
         );
-        assert!(qso_line("N0CALL", &qso, LineShape::default())
+        assert!(qso_line("N0CALL", &qso, &LineShape::default())
             .unwrap_err()
             .contains("frequency"));
         qso.band = Some(Band::M20);
-        assert!(qso_line("N0CALL", &qso, LineShape::default())
+        assert!(qso_line("N0CALL", &qso, &LineShape::default())
             .unwrap_err()
             .contains("MODE"));
         qso.mode = Some(Mode::Cw);
         qso.freq_hz = Some(14_025_000);
-        assert!(qso_line("N0CALL", &qso, LineShape::default())
+        assert!(qso_line("N0CALL", &qso, &LineShape::default())
             .unwrap_err()
             .contains("RST_SENT"));
         qso.rst_sent = Some("599".into());
-        assert!(qso_line("N0CALL", &qso, LineShape::default())
+        assert!(qso_line("N0CALL", &qso, &LineShape::default())
             .unwrap_err()
             .contains("RST_RCVD"));
         qso.rst_rcvd = Some("599".into());
@@ -320,7 +311,7 @@ mod tests {
                 exchange: true,
                 three_modes: true,
                 transmitter: true,
-                psk_as_ps: false,
+                modes: BTreeMap::new(),
                 report_alone: false,
             },
             qsos: &qsos,
@@ -365,24 +356,35 @@ mod tests {
         qso.rst_rcvd = Some("579".into());
         qso.stx = Some("CT".into());
         assert_eq!(
-            qso_line("N0CALL", &qso, shape("ARRL-160")).unwrap(),
+            qso_line("N0CALL", &qso, &shape("ARRL-160")).unwrap(),
             "QSO: 1825 CW 2026-12-04 2210 N0CALL 599 CT F5ABC 579 -"
         );
-        assert!(qso_line("N0CALL", &qso, shape("CQ-160-CW")).is_err());
+        assert!(qso_line("N0CALL", &qso, &shape("CQ-160-CW")).is_err());
         // Nothing but reports, and PSK by the sponsor's own letters.
         (qso.stx, qso.mode) = (None, Some(Mode::parse("FT4")));
         (qso.rst_sent, qso.rst_rcvd) = (Some("-16".into()), Some("+02".into()));
         qso.freq_hz = Some(3_576_000);
         assert_eq!(
-            qso_line("N0CALL", &qso, shape("RSGB-FT4")).unwrap(),
+            qso_line("N0CALL", &qso, &shape("RSGB-FT4")).unwrap(),
             "QSO: 3576 DG 2026-12-04 2210 N0CALL -16 F5ABC +02"
         );
         let data = definitions.iter().filter(|d| d.id == "RSGB-80M-CC");
-        let data = LineShape::of(data.into_iter().find(|d| d.psk_as_ps).unwrap());
+        let data = LineShape::of(
+            data.into_iter()
+                .find(|d| !d.cabrillo_modes.is_empty())
+                .unwrap(),
+        );
         (qso.stx, qso.srx) = (Some("001".into()), Some("002".into()));
         for (mode, code) in [("PSK", "PS"), ("RTTY", "RY")] {
             qso.mode = Some(Mode::parse(mode));
-            let line = qso_line("N0CALL", &qso, data).unwrap();
+            let line = qso_line("N0CALL", &qso, &data).unwrap();
+            assert!(line.starts_with(&format!("QSO: 3576 {code} ")), "{line}");
+        }
+        // Letters by the speed of PSK, which is an ADIF submode.
+        qso.mode = Some(Mode::parse("PSK"));
+        for (submode, code) in [("PSK31", "PS"), ("PSK63", "PM"), ("PSK125", "PO")] {
+            qso.submode = Some(submode.into());
+            let line = qso_line("N0CALL", &qso, &shape("RUS-WW-PSK")).unwrap();
             assert!(line.starts_with(&format!("QSO: 3576 {code} ")), "{line}");
         }
     }

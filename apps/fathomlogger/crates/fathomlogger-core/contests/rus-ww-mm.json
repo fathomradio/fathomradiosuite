@@ -1,0 +1,104 @@
+{
+  "id": "RUS-WW-MM",
+  "name": "Russian WW MultiMode Contest",
+  "rules": "Russian Digital Radio Club rules for 2026",
+  "exchange": ["report", "oblast from Russia, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["oblasts"],
+      "name": "oblast or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "oblasts": [
+      "SP", "LO", "KL", "AR", "NO", "VO", "NV", "PS", "MU", "KA", "KO", "MA", "MO", "OR",
+      "LP", "TV", "SM", "YR", "KS", "TL", "VR", "TB", "RA", "IV", "VL", "KU", "KG", "BR",
+      "BO", "VG", "KR", "KM", "RK", "RO", "SE", "AO", "AD", "DO", "LU", "ZP", "HE", "KC",
+      "ST", "SO", "CN", "IN", "DA", "KB", "NN", "SA", "PE", "SR", "UL", "KI", "TA", "MR",
+      "MD", "UD", "CU", "PM", "OB", "BA", "CB", "SV", "HM", "YN", "TN", "KN", "TO", "OM",
+      "NS", "KE", "AL", "GA", "KK", "IR", "HA", "TU", "HK", "EA", "SL", "MG", "AM", "CK",
+      "PK", "BU", "YA", "ZK", "KT", "AN", "FJ"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "country": "same",
+        "bands": ["160M", "80M", "40M"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "continent": "same",
+        "bands": ["160M", "80M", "40M"]
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "bands": ["160M", "80M", "40M"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 3
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band-mode"
+    },
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["oblasts"],
+      "name": "Russian oblast"
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH", "RY", "DG"],
+  "onlyModes": ["CW", "SSB", "USB", "LSB", "RTTY", "PSK63", "BPSK63"],
+  "cabrilloModes": {
+    "PSK63": "PM",
+    "BPSK63": "PM"
+  },
+  "bandChanges": [
+    {
+      "categories": [],
+      "transmitters": [],
+      "perHour": 10
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-10-31",
+      "start": "1200",
+      "hours": 24
+    },
+    {
+      "date": "2027-07-31",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

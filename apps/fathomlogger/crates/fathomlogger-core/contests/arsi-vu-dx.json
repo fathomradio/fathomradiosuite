@@ -1,0 +1,77 @@
+{
+  "id": "ARSI-VU-DX",
+  "name": "ARSI VU-DX Contest",
+  "rules": "ARSI rules for 2027",
+  "exchange": ["RS or RST", "state code from India, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["vu"],
+      "name": "state code or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "vu": [
+      "AP", "MH", "AR", "MN", "AS", "ML", "BR", "MZ", "CH", "NL", "CG", "OD", "DD", "PY",
+      "DL", "PB", "DN", "RJ", "GA", "SK", "GJ", "TN", "HR", "TG", "HP", "TR", "JK", "UP",
+      "JH", "UK", "KA", "WB", "KL", "LD", "LA", "AN", "MP"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "mine": ["VU", "VU4", "VU7"],
+        "theirs": ["VU", "VU4", "VU7"]
+      },
+      "points": 1
+    },
+    {
+      "points": 3
+    }
+  ],
+  "counts": [
+    {
+      "mine": ["VU", "VU4", "VU7"]
+    },
+    {
+      "theirs": ["VU", "VU4", "VU7"]
+    }
+  ],
+  "countsNote": "outside India only Indian stations count",
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band-mode",
+      "when": {
+        "mine": ["VU", "VU4", "VU7"]
+      }
+    },
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["vu"],
+      "name": "Indian state",
+      "when": {
+        "theirs": ["VU", "VU4", "VU7"],
+        "not": {
+          "mine": ["VU", "VU4", "VU7"]
+        }
+      }
+    }
+  ],
+  "bands": ["40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-08-21",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

@@ -72,6 +72,9 @@ impl Grid {
     }
 }
 
+/// The mean radius of the Earth.
+pub const EARTH_KM: f64 = 6371.0;
+
 /// The great circle between two points in degrees north and east, on a round
 /// Earth.
 pub fn km_between(from: (f64, f64), to: (f64, f64)) -> f64 {
@@ -79,7 +82,7 @@ pub fn km_between(from: (f64, f64), to: (f64, f64)) -> f64 {
     let ((lat1, lon1), (lat2, lon2)) = (radians(from), radians(to));
     let half = |a: f64, b: f64| ((b - a) / 2.0).sin().powi(2);
     let h = half(lat1, lat2) + lat1.cos() * lat2.cos() * half(lon1, lon2);
-    2.0 * 6371.0 * h.sqrt().min(1.0).asin()
+    2.0 * EARTH_KM * h.sqrt().min(1.0).asin()
 }
 
 impl std::fmt::Display for Grid {

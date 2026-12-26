@@ -1,0 +1,62 @@
+{
+  "id": "AGCW-NTC-QP",
+  "name": "AGCW-NTC Friendship QSO Party",
+  "rules": "AGCW-NTC rules for 2027",
+  "exchange": ["RST", "name", "club and number, such as AGCW1234, or NM"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "list",
+      "list": ["both", "one", "nm"],
+      "name": "club and number, or NM"
+    }
+  ],
+  "lists": {
+    "both": ["AGCW#/NTC#", "NTC#/AGCW#"],
+    "one": ["AGCW#", "NTC#"],
+    "nm": ["NM"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "calls": [
+          "DF0ACW", "DK0AG", "DL0AGC", "DL0SLW", "DF0AGC", "DL0DA", "PF6NTC", "PG6NTC",
+          "PI4NTC"
+        ]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "received": ["both"]
+      },
+      "points": 8
+    },
+    {
+      "when": {
+        "received": ["one"]
+      },
+      "points": 4
+    },
+    {
+      "points": 2
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "date": "2027-04-20",
+      "start": "1900",
+      "hours": 1
+    },
+    {
+      "date": "2027-10-19",
+      "start": "1900",
+      "hours": 1
+    }
+  ]
+}

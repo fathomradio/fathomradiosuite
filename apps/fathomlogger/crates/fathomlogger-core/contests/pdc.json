@@ -1,0 +1,54 @@
+{
+  "id": "PDC",
+  "name": "Pro Digi Contest (PDC)",
+  "rules": "Pro Radio Contest Club rules for 2027",
+  "exchange": ["RSQ", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "band",
+      "when": {
+        "country": "other"
+      }
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY", "DG"],
+  "onlyModes": ["RTTY", "PSK63", "BPSK63", "FT4"],
+  "cabrilloModes": {
+    "PSK63": "PK",
+    "BPSK63": "PK",
+    "FT4": "FT4"
+  },
+  "bandChanges": [
+    {
+      "categories": [],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 5
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-01-16",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

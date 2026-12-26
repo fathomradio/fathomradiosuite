@@ -1,0 +1,29 @@
+{
+  "id": "POPOV-MEMORIAL",
+  "name": "A. S. Popov Memorial Contest",
+  "rules": "Popov Memorial rules for 2026",
+  "exchange": ["RS or RST", "years on the air"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "years on the air"
+    }
+  ],
+  "scoring": [
+    {
+      "perNumber": 1
+    }
+  ],
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 3,
+      "saturday": "3",
+      "start": "0500",
+      "hours": 4
+    }
+  ]
+}

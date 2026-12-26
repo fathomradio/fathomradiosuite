@@ -1,0 +1,65 @@
+{
+  "id": "QRP-AFIELD",
+  "name": "QRP Afield",
+  "rules": "QRP Club of New England rules, with dates to 2024",
+  "exchange": ["RS or RST", "state, province or country", "club number, or power"],
+  "parts": [
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    },
+    {
+      "kind": "word",
+      "name": "club number or power"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["states", "dc", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "when": {
+        "not": {
+          "theirs": ["K", "VE"]
+        }
+      }
+    }
+  ],
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "power": [
+    {
+      "name": "Over 5 watts, permanent location",
+      "value": 1
+    },
+    {
+      "name": "Over 5 watts, field or mobile",
+      "value": 2
+    },
+    {
+      "name": "5 watts or less, permanent location",
+      "value": 5
+    },
+    {
+      "name": "5 watts or less, field or mobile",
+      "value": 10
+    }
+  ],
+  "dates": [
+    {
+      "month": 9,
+      "saturday": "3",
+      "start": "1500",
+      "hours": 6
+    }
+  ]
+}

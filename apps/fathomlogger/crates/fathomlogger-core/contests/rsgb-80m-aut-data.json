@@ -34,7 +34,7 @@
   "bands": ["80M"],
   "modes": ["RY", "DG"],
   "onlyModes": ["RTTY", "PSK63", "BPSK63"],
-  "pskAsPs": true,
+  "cabrilloModes": { "PSK": "PS", "PSK63": "PS", "BPSK63": "PS" },
   "dates": [
     {
       "date": "2027-09-23",

@@ -140,6 +140,8 @@ const placeNote = (p: PlacePoints) =>
 const list = (words: string[] | undefined) => (words ?? []).join("/")
 const places = (codes: string[]) => (codes.length > 3 ? `${codes.length} countries` : list(codes))
 
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
 /** A condition in a few words: `DX`, `2 m`, `own country`. */
 function whenNote(c: Condition | undefined): string {
   if (!c) return ""
@@ -163,6 +165,8 @@ function whenNote(c: Condition | undefined): string {
     c.portable != null && (c.portable ? "with portable stations" : "with fixed stations"),
     c.myPortable != null && (c.myPortable ? "from portable stations" : "from fixed stations"),
     c.areas && `call area ${c.areas.join(", ")}`,
+    c.signs && `with stations signing ${c.signs.map((s) => `/${s}`).join(" or ")}`,
+    c.months && `in ${c.months.map((m) => MONTHS[m - 1]).join(" and ")}`,
     c.hours && `from ${c.hours.map((h) => `${h.from} to ${h.until}`).join(" and ")} UTC`,
     c.not && `not ${whenNote(c.not)}`,
     c.any && c.any.map(whenNote).join(" or "),
@@ -172,8 +176,9 @@ function whenNote(c: Condition | undefined): string {
 
 function ruleNote(r: ScoreRule, others: number): string {
   const d = r.distance
-  const distance = d && `${d.base ? `${d.base} + ` : ""}1 per ${d.perKm} km${d.most ? `, at most ${d.most}` : ""}${(d.times ?? 1) !== 1 ? `, × ${d.times}` : ""}`
-  return [whenNote(r.when) || (others ? "else" : ""), distance ?? `${r.points ?? 0}${r.degrees ? " + 1 per degree" : ""}`].filter(Boolean).join(" ")
+  const distance = d && `${d.base ? `${d.base} + ` : ""}1 per ${d.perKm} km${d.most ? `, at most ${d.most}` : ""}${(d.times ?? 1) !== 1 ? `, × ${d.times! / (d.over ?? 1)}` : ""}`
+  const number = r.perNumber && `${r.perNumber === 1 ? "" : `${r.perNumber} × `}the number received`
+  return [whenNote(r.when) || (others ? "else" : ""), distance ?? number ?? `${r.points ?? 0}${r.degrees ? " + 1 per degree" : ""}`].filter(Boolean).join(" ")
 }
 
 /** `day`, `hour`, `30 minutes`. */

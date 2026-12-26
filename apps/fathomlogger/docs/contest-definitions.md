@@ -119,6 +119,24 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | RSGB | Commonwealth, International QRP, FT4 and Eclipse CW Contests | 2027 |
 | RSGB | Islands on the Air (IOTA) Contest, National Field Day, SSB Field Day and RoLo | 2027 |
 
+| Pro Radio Contest Club | Pro CW, Pro SSB and Pro Digi Contests | 2027 |
+| Amateur Radio Society of India | ARSI VU-DX Contest | 2027 |
+| Pizza Lovers 259 | Makrothen Contest | 2027 |
+| HACWG | HA3NS Sprint Memorial Contest | 2026 |
+| Russian Contest Club and Radio magazine | Old New Year Contest | 2027 |
+| Russian Contest Club and Radio magazine | Popov Memorial, Russian YL/OM, Russian WW RTTY Contests | 2026 |
+| Russian Contest Club | RCC Cup | 2026 |
+| Debrecen University Radio Club | Tisza Cup | 2026 |
+| Russian Digital Radio Club | Russian WW PSK, R3A Cup Digi | 2027 |
+| Russian Digital Radio Club | Russian WW MultiMode, Russian WW Digital | 2026 |
+| ORARI Lokal Kota Bogor | Bogor Old and New Contest | 2026-2027 |
+| ARI Fano | Marconi Memorial Contest HF | 2026 |
+| Netherlands Telegraphy Club, with AGCW | NTC QSO Party, AGCW-NTC Friendship QSO Party | 2027 |
+| Netherlands Telegraphy Club | NTC Anniversary Party | read in December 2026 |
+| QRP Club of New England | QRP Afield | page with dates to 2024 |
+| Escola Naval, Brazil | Riachuelo Naval Battle Contest (CBNR) | 2026 |
+| DARC | IARU Region 1 Field Day, CW and SSB | 8 December 2026 |
+
 They are in [`crates/fathomlogger-core/contests/`](../crates/fathomlogger-core/contests/). Some sponsors announce each date without a rule for the next year. Once the last date in the file has passed, the dialog leaves the dates blank and you type them.
 
 The files in [`contests/`](contests/) are fictional examples. Copy one and change it to match a sponsor's published rules.
@@ -158,7 +176,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `notModes` | ADIF modes and submodes that never count, such as `FT8`. | none |
 | `onlyModes` | The only ADIF modes and submodes that count, such as `FT8`. | every mode |
 | `threeModes` | When `true`, FM counts as phone and RTTY as digital. | `false` |
-| `pskAsPs` | When `true`, the Cabrillo file has `PS` for PSK, which some sponsors want, and not `DG`. | `false` |
+| `cabrilloModes` | The letters the Cabrillo file has for an ADIF mode or submode, when the sponsor wants its own: `{ "PSK63": "PM", "BPSK63": "PM" }`. Each of these is then a mode by itself for repeats and multipliers. | none |
 | `digitalAsCw` | When `true`, RTTY and digital are one mode with CW, so a station counts once on a band for them all. | `false` |
 | `dates` | When it runs: `{ "month": 6, "saturday": "4", "start": "1800", "hours": 27 }`. `saturday` is `1` to `4`, `last`, or `last-full` when the Sunday must be in the same month. `days` moves the start from that Saturday, such as `-1` for the Friday before. In place of `saturday`, `day` is the same day of the month every year. An announced day is `{ "date": "2027-03-14", "start": "0000", "hours": 4 }`. A contest held every week is `{ "weekday": "wednesday", "start": "1300", "hours": 1 }`. `week`, `1` to `4`, is the one weekday of that number in the month, and `months` lists the months it is held in. `minutes` counts besides the hours. | none |
 | `onTime` | The most time on the air: `{ "categories": ["SINGLE-OP"], "hours": 10 }`. `overlays` names the Cabrillo `CATEGORY-OVERLAY` values it binds, such as `CLASSIC`. The shortest limit that binds is shown beside the time on the air. | none |
@@ -220,11 +238,13 @@ A condition holds when everything it names holds:
 | `prefixes` | the prefix of the other station begins with one of these: `["VO"]` |
 | `area` | the two stations are in the `same` call area of one country, or in an `other` one. `VO` and `VY` stand apart from the areas of `VE` |
 | `portable`, `myPortable` | `true` when the other station, or the entrant, signs portable or mobile, such as `/P` |
+| `signs` | the other station signs one of these after its call: `["QRP"]` for `/QRP` |
+| `months` | the contact is in one of these months, such as `[2]` for February |
 | `hours` | the contact is in one of these stretches of the UTC day: `[{ "from": "0100", "until": "0500" }]`, up to and not including the end |
 | `not` | the condition inside it does not hold |
 | `any` | at least one condition of this list holds |
 
-A rule in `scoring` is `{ "when": …, "points": … }`. The first whose condition holds gives the points, and one without `when` holds for the rest. In place of `points`, `distance` counts the kilometres between the middles of the two grid squares: `{ "perKm": 500, "base": 1 }` is one point and another for each full 500 km. `round` is `down` (the default), `up` or `nearest`, With `"degrees": true` beside `points`, each degree the two stations are apart in latitude and in longitude is one point more, by the coordinates they send. `least` is the least the distance gives and `most` the most, `times` multiplies it all, and `"six": true` measures between six-character locators. Your own square comes from the exchange you send, or else from your station profile.
+A rule in `scoring` is `{ "when": …, "points": … }`. The first whose condition holds gives the points, and one without `when` holds for the rest. In place of `points`, `distance` counts the kilometres between the middles of the two grid squares: `{ "perKm": 500, "base": 1 }` is one point and another for each full 500 km. `round` is `down` (the default), `up` or `nearest`, With `"degrees": true` beside `points`, each degree the two stations are apart in latitude and in longitude is one point more, by the coordinates they send. `least` is the least the distance gives and `most` the most, `times` multiplies it all, `over` then divides it and drops the fraction, and `"six": true` measures between six-character locators. `radius` is the Earth's in metres, when the sponsor names one. `perNumber` is a third way: the number received, times this, such as the years the other operator has been on the air. Your own square comes from the exchange you send, or else from your station profile.
 
 A condition that depends on something not known yet, such as a country without a country file, leaves the contact with no points yet.
 
@@ -312,6 +332,21 @@ The contests that shall come with the logbook later are [on a list](https://gith
   - IOTA: an island station sets the exchange to send to its reference, such as `EU-005`, and others to `#`. The sponsor also wants `CATEGORY-LOCATION` and, from islands, `IOTA-ISLAND-NAME` in the file, which you add by hand.
   - Field days: sign `/P` in the station profile for a portable entry. A fixed entry gets points for portable stations alone, and countries from everyone.
   - Eclipse CW: the sponsor asks for the Cabrillo name of the 80 Meter Club Championship. It is held on 2 August 2027.
+- Pro contests: the sponsor names no Cabrillo contest name, so the file has `PCC`, `PSC` or `PDC`, its own short names. Choose one transmitter in the Cabrillo section to have the five minutes on a band watched. The same five minutes between modes of the Pro Digi Contest are not.
+- Makrothen: the 2 minutes your clock may be wrong at most are yours to watch. Turn off grid lookup, because the sponsor refuses looked-up locators.
+- Old New Year and Popov Memorial: the numbers of a multi-operator station are averages, which you work out and type.
+- Russian YL/OM: the date is the one of 2026.
+- RCC Cup: a member sends `RCC` and the number as one word, such as `RCC23`.
+- Tisza Cup: your own CQ zone goes in the exchange to send, because contacts within it bring two points.
+- Russian WW PSK, MultiMode and Digital: the three minutes before the same station in another mode on the same band are not watched. "The same country" is taken from the DXCC list, so European and Asiatic Russia are two.
+- Russian WW RTTY: Russian stations in the Antarctic get the points of their country, not the ten of Russia. The sponsor asks for the transmitter number on each line of a multi-operator log.
+- R3A Cup Digi: any number is taken in an RDA area, such as `MO54`. A station may be worked again in each of the three hours.
+- Bogor Old and New: send your age. YLs send `00` and multi-operator stations `01`.
+- NTC QSO Party: the bonus points of February, April, June and October are counted. The three points of August, for running QRP yourself, and the one announced for December are not.
+- AGCW-NTC Friendship QSO Party: log the club and the number as one word, such as `AGCW1234/NTC200`.
+- QRP Afield: choose your power and location in the dialog.
+- CBNR: a station that sends `YL`, `QRP` or `MIL` does not tell its state, so it brings no multiplier here. The islands count by their call, such as `PY0F`; the Rocas Atoll counts with Fernando de Noronha.
+- IARU Region 1 Field Day: sign `/P` in the station profile for a portable entry. Log `000` for a station that sends no number. The Cabrillo name of the SSB part follows that of the CW part, which is in the sponsor's example. The 18 hours are for single-operator stations.
 - K1USN: the District of Columbia is not in the rules' list of multipliers, so it brings points alone. For the Slow Speed Open choose your speed in the dialog. The bonus for K1USN is added after the speed factor, which the rules leave open.
 - BARTG HF RTTY: set the exchange to send to `# @`. `@` becomes the UTC time. Choose one transmitter in the Cabrillo section for a class with a single radio, whose five minutes on a band are then watched.
 - SARTG World Wide: three periods with a rest between. The Cabrillo name `SARTG-RTTY` is that of the sponsor's own example.

@@ -1,0 +1,55 @@
+{
+  "id": "NTC-AP",
+  "name": "NTC Anniversary Party",
+  "rules": "NTC rules, read in December 2026",
+  "exchange": ["RST", "name", "NTC member number, or NM"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "list",
+      "list": ["members", "nm"],
+      "name": "member number or NM"
+    }
+  ],
+  "lists": {
+    "members": ["#"],
+    "nm": ["NM"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "calls": ["PF6NTC", "PG6NTC", "PI4NTC", "PA05NTC"]
+      },
+      "points": 15
+    },
+    {
+      "when": {
+        "received": ["members"],
+        "country": "other"
+      },
+      "points": 9
+    },
+    {
+      "when": {
+        "received": ["members"]
+      },
+      "points": 6
+    },
+    {
+      "points": 1
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 1,
+      "day": 31,
+      "start": "1900",
+      "hours": 2
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "id": "BOANC",
+  "name": "Bogor Old and New Contest",
+  "rules": "Bogor Old and New rules for 2026-2027",
+  "exchange": ["RS", "age, 00 from a YL, 01 from a multi-operator station"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "age"
+    }
+  ],
+  "cabrillo": "Bogor Old and New Contest",
+  "scoring": [
+    {
+      "when": {
+        "calls": ["7E1A"]
+      },
+      "points": 11
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 3
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "10M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-12-31",
+      "start": "0900",
+      "hours": 15
+    }
+  ]
+}

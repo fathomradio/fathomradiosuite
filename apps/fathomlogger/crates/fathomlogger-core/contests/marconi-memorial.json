@@ -1,0 +1,28 @@
+{
+  "id": "MARCONI-MEMORIAL",
+  "name": "Marconi Memorial Contest HF",
+  "rules": "ARI Fano rules for 2026",
+  "exchange": ["RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "country",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 7,
+      "saturday": "1",
+      "start": "1400",
+      "hours": 24
+    }
+  ]
+}

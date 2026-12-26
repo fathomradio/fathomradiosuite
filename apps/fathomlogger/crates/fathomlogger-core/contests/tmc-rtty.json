@@ -1,0 +1,76 @@
+{
+  "id": "TMC-RTTY",
+  "name": "Makrothen Contest",
+  "rules": "Makrothen rules for 2027",
+  "exchange": ["grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "cabrillo": "MAKROTHEN-RTTY",
+  "scoring": [
+    {
+      "when": {
+        "sameWord": ["grid"]
+      },
+      "points": 100
+    },
+    {
+      "when": {
+        "bands": ["40M"]
+      },
+      "distance": {
+        "perKm": 1,
+        "radius": 6378160,
+        "times": 3,
+        "over": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["80M"]
+      },
+      "distance": {
+        "perKm": 1,
+        "radius": 6378160,
+        "times": 2
+      }
+    },
+    {
+      "distance": {
+        "perKm": 1,
+        "radius": 6378160
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "pauses": [
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "0800",
+        "until": "1600"
+      }
+    },
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0000",
+        "until": "0800"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 10,
+      "saturday": "2",
+      "start": "0000",
+      "hours": 40
+    }
+  ]
+}

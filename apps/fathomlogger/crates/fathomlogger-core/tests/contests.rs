@@ -54,6 +54,9 @@ fn place(name: &str) -> (&'static str, &'static str, u16) {
         "Russia" => ("UA", "EU", 54),
         "Australia" => ("VK", "OC", 150),
         "Shetland" => ("GM/s", "EU", 279),
+        "Ukraine" => ("UR", "EU", 288),
+        "India" => ("VU", "AS", 324),
+        "Fernando de Noronha" => ("PY0F", "SA", 56),
         "Scotland" => ("GM", "EU", 279),
         "Aruba" => ("P4", "SA", 91),
         other => panic!("{other} is not a place of these tests"),
@@ -2218,4 +2221,353 @@ fn ft4_the_eclipse_and_the_rolo() {
         ]),
         (20, 0, 20)
     );
+}
+
+#[test]
+fn points_by_the_number_the_other_station_sends() {
+    let new_year = Entry::new("Old New Year Contest", "Germany", "95").at("0600");
+    assert_eq!(
+        new_year.scores(&[
+            (("UA4ABC", "Russia", "20M", "CW", "87"), Ok(87)),
+            (("UA4ABC", "Russia", "20M", "SSB", "87"), Ok(87)),
+            // A winner of the year before counts twice.
+            (("UA4M", "Russia", "20M", "SSB", "100"), Ok(200)),
+            (("K1ABD", "US", "30M", "CW", "87"), Err("not a band")),
+        ]),
+        (374, 0, 374)
+    );
+    let silent = new_year.qso(("K1ABC", "US", "20M", "SSB", ""));
+    let said = new_year.session().check(&silent).not_counted;
+    assert!(said.unwrap().contains("needs the number"));
+    let popov = Entry::new("A. S. Popov Memorial Contest", "Germany", "30");
+    assert_eq!(
+        popov.scores(&[(("UA4ABC", "Russia", "20M", "CW", "42"), Ok(42))]),
+        (42, 0, 42)
+    );
+}
+
+#[test]
+fn makrothen_scores_the_sponsors_example() {
+    // CM87 to EL49 is 3084 km: 3084 points, 4626 on 40 m and 6168 on 80 m.
+    let entry = Entry::new("Makrothen Contest", "US", "CM87").at("0100");
+    let contact = |band| ("K5ABC", "US", band, "RTTY", "EL49");
+    assert_eq!(
+        entry.scores(&[
+            (contact("20M"), Ok(3084)),
+            (contact("40M"), Ok(4626)),
+            (contact("80M"), Ok(6168)),
+            (contact("80M"), Err("dupe")),
+            (("K6ABC", "US", "80M", "RTTY", "CM87"), Ok(100)),
+        ]),
+        (13978, 0, 13978)
+    );
+    // The first of the three periods ends at 0800 on Saturday.
+    let rest = Entry::new("Makrothen Contest", "US", "CM87").at("0800");
+    rest.scores(&[(contact("20M"), Err("pauses"))]);
+}
+
+#[test]
+fn the_pro_contests_count_prefixes_abroad() {
+    for (name, mode) in [
+        ("Pro CW Contest (PCC)", "CW"),
+        ("Pro SSB Contest (PSC)", "SSB"),
+    ] {
+        let entry = Entry::new(name, "Germany", "1");
+        assert_eq!(
+            entry.scores(&[
+                (("DL1ABC", "Germany", "20M", mode, "3"), Ok(1)),
+                (("K1ABC", "US", "20M", mode, "3"), Ok(2)),
+                (("K1ABD", "US", "20M", mode, "3"), Ok(2)),
+                (("K1ABC", "US", "40M", mode, "3"), Ok(2)),
+            ]),
+            (7, 2, 14),
+            "{name}"
+        );
+    }
+    // Three digital modes on a band, and each prefix once on it.
+    let digi = Entry::new("Pro Digi Contest (PDC)", "Germany", "1");
+    let contact = |mode| ("K1ABC", "US", "20M", mode, "3");
+    let mut session = digi.session();
+    for (mode, submode) in [
+        ("RTTY", None),
+        ("PSK", Some("PSK63")),
+        ("MFSK", Some("FT4")),
+    ] {
+        let mut qso = digi.qso(contact(mode));
+        qso.submode = submode.map(str::to_string);
+        assert_eq!(session.log(qso.clone()).points, 2, "{mode}");
+        assert!(session.check(&qso).dupe, "{mode}");
+    }
+    let score = session.score();
+    assert_eq!((score.points, score.multipliers, score.total), (6, 1, 6));
+}
+
+#[test]
+fn indian_states_and_russian_oblasts() {
+    let abroad = Entry::new("ARSI VU-DX Contest", "Germany", "1");
+    assert_eq!(
+        abroad.scores(&[
+            (("VU2ABC", "India", "20M", "CW", "KA"), Ok(3)),
+            (("VU2ABC", "India", "20M", "SSB", "KA"), Ok(3)),
+            (("VU2ABD", "India", "20M", "SSB", "KA"), Ok(3)),
+            (("K1ABC", "US", "20M", "SSB", "5"), Err("only Indian")),
+        ]),
+        (9, 2, 18)
+    );
+    let india = Entry::new("ARSI VU-DX Contest", "India", "KA");
+    assert_eq!(
+        india.scores(&[
+            (("VU2ABC", "India", "20M", "CW", "DL"), Ok(1)),
+            (("K1ABC", "US", "20M", "CW", "5"), Ok(3)),
+        ]),
+        (4, 2, 8)
+    );
+    let many = Entry::new("Russian WW MultiMode Contest", "Germany", "1");
+    assert_eq!(
+        many.scores(&[
+            (("UA3ABC", "Russia", "20M", "CW", "MA"), Ok(3)),
+            (("UA3ABC", "Russia", "20M", "SSB", "MA"), Ok(3)),
+            (("UA9ABC", "Asiatic Russia", "40M", "CW", "CB"), Ok(10)),
+            (("DL1ABC", "Germany", "80M", "RTTY", "7"), Ok(2)),
+            (("DL1ABC", "Germany", "80M", "FT8", "7"), Err("FT8")),
+        ]),
+        (18, 7, 126)
+    );
+    let digital = Entry::new("Russian WW Digital Contest", "Germany", "1");
+    assert_eq!(
+        digital.scores(&[
+            (("DL1ABC/QRP", "Germany", "20M", "RTTY", "7"), Ok(5)),
+            (("DL1ABD/QRP", "Germany", "80M", "RTTY", "7"), Ok(10)),
+            (("DL1ABC/P", "Germany", "20M", "RTTY", "7"), Ok(1)),
+        ]),
+        (16, 2, 32)
+    );
+    let rtty = Entry::new("Russian WW RTTY Contest", "Germany", "1");
+    assert_eq!(
+        rtty.scores(&[
+            (("UA9ABC", "Asiatic Russia", "20M", "RTTY", "CB"), Ok(10)),
+            (("UA9ABD", "Asiatic Russia", "20M", "RTTY", "SV"), Ok(10)),
+            (("DL1ABC", "Germany", "20M", "RTTY", "7"), Ok(2)),
+            (("F5ABC", "France", "20M", "RTTY", "7"), Ok(3)),
+            (("K1ABC/MM", "sea", "20M", "RTTY", "7"), Ok(5)),
+        ]),
+        (30, 5, 150)
+    );
+    let siberia = Entry::new("Russian WW RTTY Contest", "Asiatic Russia", "CB");
+    assert_eq!(
+        siberia.scores(&[
+            (("UA9ABC", "Asiatic Russia", "20M", "RTTY", "SV"), Ok(2)),
+            (("UA3ABC", "Russia", "20M", "RTTY", "MA"), Ok(5)),
+        ]),
+        (7, 4, 28)
+    );
+    // Each speed of PSK is a mode of its own, but an oblast counts by band.
+    let psk = Entry::new("Russian WW PSK Contest", "Germany", "1");
+    let mut session = psk.session();
+    for speed in ["PSK31", "PSK63", "PSK125"] {
+        let mut qso = psk.qso(("UA3ABC", "Russia", "20M", "PSK", "MA"));
+        qso.submode = Some(speed.into());
+        assert_eq!(session.log(qso).points, 3, "{speed}");
+    }
+    let score = session.score();
+    assert_eq!((score.points, score.multipliers, score.total), (9, 2, 18));
+}
+
+#[test]
+fn the_cup_of_moscow_counts_again_in_each_round() {
+    let world = Entry::new("R3A Cup Digi (MSK Time Cup)", "Germany", "1").at("1710");
+    assert_eq!(
+        world.scores(&[
+            (("R3ABC", "Russia", "80M", "RTTY", "LF"), Ok(5)),
+            (("R3ABC", "Russia", "80M", "RTTY", "LF"), Err("dupe")),
+            (("R3DXX", "Russia", "80M", "RTTY", "MO54"), Ok(1)),
+            (("K1ABC", "US", "40M", "RTTY", "9"), Ok(1)),
+        ]),
+        (7, 2, 14)
+    );
+    let mut session = world.session();
+    session.log(world.qso(("R3ABC", "Russia", "80M", "RTTY", "LF")));
+    let later = Entry::new("R3A Cup Digi (MSK Time Cup)", "Germany", "1").at("1810");
+    let again = session.check(&later.qso(("R3ABC", "Russia", "80M", "RTTY", "LF")));
+    assert_eq!((again.dupe, again.new_multiplier), (false, false));
+    let moscow = Entry::new("R3A Cup Digi (MSK Time Cup)", "Russia", "AK");
+    assert_eq!(
+        moscow.scores(&[
+            (("R3ABC", "Russia", "80M", "RTTY", "LF"), Ok(1)),
+            (("K1ABC", "US", "40M", "RTTY", "9"), Ok(5)),
+        ]),
+        (6, 1, 6)
+    );
+}
+
+#[test]
+fn members_ladies_and_rivers() {
+    let rcc = Entry::new("RCC Cup", "Germany", "28").at("0400");
+    assert_eq!(
+        rcc.scores(&[
+            (("UA3ABC", "Russia", "20M", "CW", "RCC23"), Ok(10)),
+            (("UA3ABC", "Russia", "20M", "SSB", "RCC23"), Ok(10)),
+            (("UA3ABD", "Russia", "20M", "CW", "29"), Ok(3)),
+            (("K1ABC", "US", "20M", "CW", "8"), Ok(5)),
+        ]),
+        (28, 3, 84)
+    );
+    let ladies = Entry::new("Russian YL/OM Contest", "Germany", "73");
+    assert_eq!(
+        ladies.scores(&[
+            (("UA3ABC", "Russia", "20M", "CW", "88"), Ok(5)),
+            (("UA3ABC", "Russia", "20M", "SSB", "88"), Ok(5)),
+            (("UA3ABD", "Russia", "20M", "CW", "73"), Ok(1)),
+            (("UA3ABE", "Russia", "20M", "CW", "5"), Err("88 or 73")),
+        ]),
+        (12, 2, 24)
+    );
+    let tisza = Entry::new("Tisza Cup", "Germany", "14");
+    assert_eq!(
+        tisza.scores(&[
+            (("HA1ABC", "Hungary", "20M", "CW", "15"), Ok(10)),
+            (("HA1ABD", "Hungary", "20M", "CW", "15"), Ok(10)),
+            (("F5ABC", "France", "20M", "CW", "14"), Ok(2)),
+            (("SM5ABC", "Bulgaria", "20M", "CW", "20"), Ok(3)),
+            (("K1ABC", "US", "20M", "CW", "5"), Ok(5)),
+            (("K1ABC/MM", "sea", "20M", "CW", "14"), Ok(3)),
+        ]),
+        (33, 5, 165)
+    );
+    let river = Entry::new("Tisza Cup", "Ukraine", "16");
+    assert_eq!(
+        river.scores(&[
+            (("HA1ABC", "Hungary", "20M", "CW", "15"), Ok(1)),
+            (("K1ABC", "US", "20M", "CW", "5"), Ok(5)),
+        ]),
+        (6, 3, 18)
+    );
+}
+
+#[test]
+fn bogor_and_the_marconi_memorial() {
+    let bogor = Entry::new("Bogor Old and New Contest", "Indonesia", "35");
+    assert_eq!(
+        bogor.scores(&[
+            (("7E1A", "Indonesia", "40M", "SSB", "40"), Ok(11)),
+            (("YB1ABC", "Indonesia", "40M", "SSB", "00"), Ok(1)),
+            (("VK2ABC", "Australia", "40M", "SSB", "35"), Ok(3)),
+            (("K1ABC", "US", "10M", "SSB", "35"), Ok(5)),
+            (("K1ABC", "US", "20M", "SSB", "35"), Err("not a band")),
+        ]),
+        (20, 4, 80)
+    );
+    assert_eq!(bogor.contest.cabrillo_name(), "Bogor Old and New Contest");
+    let marconi = Entry::new("Marconi Memorial Contest HF", "Germany", "1");
+    assert_eq!(
+        marconi.scores(&[
+            (("K1ABC", "US", "20M", "CW", "3"), Ok(1)),
+            (("K1ABD", "US", "20M", "CW", "3"), Ok(1)),
+            (("GM4ABC/P", "Shetland", "20M", "CW", "3"), Ok(1)),
+            (("K1ABD", "US", "20M", "SSB", "3"), Err("does not count")),
+        ]),
+        (3, 2, 6)
+    );
+}
+
+#[test]
+fn telegraphy_clubs_give_points_by_member() {
+    let ntc = Entry::new("NTC QSO Party", "Germany", "ANNA NM");
+    let contacts = [
+        ("PI4NTC", "Netherlands", "40M", "CW", "BEN 200"),
+        ("PA3ABC", "Netherlands", "40M", "CW", "BEN 201"),
+        ("PA3ABD", "Netherlands", "40M", "CW", "BEN NM"),
+        ("DL1ABC", "Germany", "40M", "CW", "BEN NM"),
+        ("DL1ABD", "Germany", "40M", "CW", "BEN 7"),
+    ];
+    // The bonus of February, April, June and October.
+    for (month, expected) in [
+        ("01", [3, 2, 1, 1, 2]),
+        ("02", [4, 3, 2, 1, 2]),
+        ("04", [3, 2, 1, 2, 3]),
+        ("06", [3, 2, 6, 6, 2]),
+        ("10", [3, 2, 1, 2, 3]),
+    ] {
+        let mut session = ntc.session();
+        for (contact, points) in contacts.iter().zip(expected) {
+            let mut qso = ntc.qso(*contact);
+            qso.qso_date = UtcDate::parse_adif(&format!("2027{month}21")).unwrap();
+            assert_eq!(session.log(qso).points, points, "{month} {contact:?}");
+        }
+    }
+    let party = Entry::new("NTC Anniversary Party", "Germany", "ANNA NM");
+    let mut session = party.session();
+    for (contact, points) in contacts.iter().zip([15, 9, 1, 1, 6]) {
+        assert_eq!(session.log(party.qso(*contact)).points, points);
+    }
+    let friends = Entry::new("AGCW-NTC Friendship QSO Party", "Germany", "ANNA NM");
+    assert_eq!(
+        friends.scores(&[
+            (("PI4NTC", "Netherlands", "40M", "CW", "BEN NTC200"), Ok(10)),
+            (
+                ("PA3ABC", "Netherlands", "40M", "CW", "BEN AGCW12/NTC3"),
+                Ok(8)
+            ),
+            (("DL1ABC", "Germany", "40M", "CW", "BEN AGCW1234"), Ok(4)),
+            (("DL1ABC", "Germany", "80M", "CW", "BEN NM"), Ok(2)),
+            (
+                ("DL1ABC", "Germany", "20M", "CW", "BEN NM"),
+                Err("not a band")
+            ),
+        ]),
+        (24, 0, 24)
+    );
+    let memorial = Entry::new("HA3NS Sprint Memorial Contest", "Germany", "NM");
+    let sprint = memorial.at("1929");
+    sprint.scores(&[
+        (("HA3ABC", "Hungary", "40M", "CW", "124"), Ok(1)),
+        (("HA3ABC", "Hungary", "80M", "CW", "124"), Err("1930")),
+    ]);
+}
+
+#[test]
+fn afield_riachuelo_and_the_field_days_of_region_one() {
+    let mut afield = Entry::new("QRP Afield", "US", "MA 5W");
+    afield.power = Some("5 watts or less, field or mobile");
+    assert_eq!(
+        afield.scores(&[
+            (("K1ABC", "US", "20M", "CW", "CT 123"), Ok(1)),
+            (("K1ABC", "US", "20M", "SSB", "CT 123"), Ok(1)),
+            (("DL1ABC", "Germany", "20M", "CW", "DL 100W"), Ok(1)),
+        ]),
+        (3, 2, 60)
+    );
+    let riachuelo = Entry::new("Riachuelo Naval Battle Contest (CBNR)", "Brazil", "RJ");
+    assert_eq!(
+        riachuelo.scores(&[
+            (("PY1BJN", "Brazil", "20M", "CW", "MIL"), Ok(10)),
+            (("PY2ABC", "Brazil", "20M", "CW", "SP"), Ok(2)),
+            (("PY2ABC", "Brazil", "20M", "SSB", "SP"), Ok(2)),
+            (("PY2ABD", "Brazil", "20M", "SSB", "YL"), Ok(6)),
+            (("PY2ABE", "Brazil", "20M", "SSB", "MIL"), Ok(8)),
+            (("PY2ABF", "Brazil", "20M", "SSB", "QRP"), Ok(3)),
+            (
+                ("PY0FABC", "Fernando de Noronha", "20M", "SSB", "QRP"),
+                Ok(3)
+            ),
+        ]),
+        (34, 2, 68)
+    );
+    for (name, mode) in [("CW", "CW"), ("SSB", "SSB")] {
+        let name = format!("IARU Region 1 Field Day, {name}");
+        let contacts = [
+            ("DL1ABC/P", "Germany", "160M", mode, "3"),
+            ("G4ABC", "England", "20M", mode, "0"),
+            ("K1ABC", "US", "20M", mode, "3"),
+            ("K1ABD/P", "US", "20M", mode, "3"),
+        ];
+        let worth = |points: [u32; 4]| -> Vec<_> {
+            let each = contacts.into_iter().zip(points);
+            each.map(|(c, p)| (c, Ok(p))).collect()
+        };
+        let field = Entry::new(&name, "Germany", "1").signing("DL0XYZ/P");
+        assert_eq!(field.scores(&worth([4, 2, 3, 6])), (15, 3, 45));
+        let fixed = Entry::new(&name, "Germany", "1").signing("DL0XYZ");
+        assert_eq!(fixed.scores(&worth([4, 0, 0, 6])).0, 10);
+    }
 }

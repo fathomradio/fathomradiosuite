@@ -191,6 +191,22 @@ test("each contest finds its published dates", () => {
   assert.deepEqual(at("rsgb-commonwealth", "2027-03-01T00:00"), { since: "2027-03-13T10:00", until: "2027-03-14T10:00" });
   assert.deepEqual(at("rsgb-iota", "2027-07-01T00:00"), { since: "2027-07-24T12:00", until: "2027-07-25T12:00" });
   assert.deepEqual(at("rsgb-nfd", "2027-06-01T00:00"), { since: "2027-06-05T15:00", until: "2027-06-06T15:00" });
+  assert.deepEqual(at("boanc", "2026-12-26T00:00"), { since: "2026-12-31T09:00", until: "2027-01-01T00:00" });
+  assert.deepEqual(at("old-new-year", "2026-12-26T00:00"), { since: "2027-01-09T05:00", until: "2027-01-09T09:00" });
+  assert.deepEqual(at("pdc", "2026-12-26T00:00"), { since: "2027-01-16T12:00", until: "2027-01-17T12:00" });
+  assert.equal(at("pcc", "2027-01-01T00:00")?.since, "2027-12-04T12:00");
+  assert.equal(at("psc", "2027-01-01T00:00")?.since, "2027-11-06T12:00");
+  assert.deepEqual(at("ntc-qp", "2027-01-01T00:00"), { since: "2027-01-21T19:00", until: "2027-01-21T20:00" });
+  assert.equal(at("ntc-qp", "2027-05-01T00:00")?.since, "2027-05-20T19:00");
+  assert.deepEqual(at("ntc-ap", "2027-01-01T00:00"), { since: "2027-01-31T19:00", until: "2027-01-31T21:00" });
+  assert.equal(at("popov-memorial", "2026-01-01T00:00")?.since, "2026-03-21T05:00");
+  assert.equal(at("rcc-cup", "2026-01-01T00:00")?.since, "2026-05-02T03:00");
+  assert.deepEqual(at("tisza-cup", "2026-01-01T00:00"), { since: "2026-06-06T00:00", until: "2026-06-06T15:00" });
+  assert.equal(at("marconi-memorial", "2026-01-01T00:00")?.since, "2026-07-04T14:00");
+  assert.deepEqual(at("tmc-rtty", "2027-01-01T00:00"), { since: "2027-10-09T00:00", until: "2027-10-10T16:00" });
+  assert.equal(at("iaru-fd-r1-darc-cw", "2027-01-01T00:00")?.since, "2027-06-05T15:00");
+  assert.equal(at("iaru-fd-r1-darc-ssb", "2027-01-01T00:00")?.since, "2027-09-04T13:00");
+  assert.equal(at("qrp-afield", "2024-01-01T00:00")?.since, "2024-09-21T15:00");
   assert.equal(at("1010-winter-phone", "2027-01-01T00:00")?.since, "2027-02-06T00:01");
 });
 

@@ -1,0 +1,64 @@
+{
+  "id": "IARU-FD-R1-DARC-CW",
+  "name": "IARU Region 1 Field Day, CW",
+  "rules": "DARC rules of 8 December 2026",
+  "exchange": ["RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "portable": true,
+        "theirContinents": ["EU"]
+      },
+      "points": 4
+    },
+    {
+      "when": {
+        "portable": true
+      },
+      "points": 6
+    },
+    {
+      "when": {
+        "myPortable": false
+      },
+      "points": 0
+    },
+    {
+      "when": {
+        "theirContinents": ["EU"]
+      },
+      "points": 2
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "country",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "onTime": [
+    {
+      "categories": ["SINGLE-OP"],
+      "hours": 18
+    }
+  ],
+  "dates": [
+    {
+      "month": 6,
+      "saturday": "1",
+      "start": "1500",
+      "hours": 24
+    }
+  ]
+}

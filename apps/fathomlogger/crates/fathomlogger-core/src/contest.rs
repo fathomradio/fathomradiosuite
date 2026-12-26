@@ -77,6 +77,8 @@ pub struct ContestRules {
     pub not_modes: Vec<String>,
     /// The only ADIF modes and submodes that count. Empty: every mode.
     pub only_modes: Vec<String>,
+    /// The letters of a mode in the Cabrillo file, when they are its own.
+    pub cabrillo_modes: BTreeMap<String, String>,
     /// FM is phone and RTTY is digital, so there are three mode groups.
     pub three_modes: bool,
     /// A digital contact is in the same group as one in CW.
@@ -146,6 +148,13 @@ impl ContestRules {
         }
     }
 
+    /// The mode a contact counts in, for repeats and multipliers: its own
+    /// letters in the Cabrillo file, or else its mode group.
+    fn mode_key<'a>(&'a self, qso: &Qso) -> &'a str {
+        let own = letters_for(&self.cabrillo_modes, qso);
+        own.unwrap_or_else(|| self.group(qso))
+    }
+
     /// The mode group a contact counts in.
     pub fn group(&self, qso: &Qso) -> &'static str {
         match qso.mode.as_ref().map(Mode::cabrillo).unwrap_or("") {
@@ -162,6 +171,9 @@ impl ContestRules {
         for rule in &self.scoring {
             if !self.holds(&rule.when, qso)? {
                 continue;
+            }
+            if rule.per_number.is_some() {
+                return rule.number_points(qso.srx.as_deref().unwrap_or(""));
             }
             return match &rule.distance {
                 Some(distance) => {
@@ -253,6 +265,7 @@ impl ContestRules {
             my_call: self.home.as_ref().map_or("", |home| &home.call),
             may_be_silent: self.may_be_silent(qso),
             minute: minute_of(qso).rem_euclid(24 * 60) as u32,
+            month: qso.qso_date.month(),
             lists: &self.lists,
         })
     }
@@ -756,9 +769,11 @@ pub struct ContestDefinition {
     /// FM counts as phone and RTTY as digital.
     #[serde(default)]
     pub three_modes: bool,
-    /// PSK is written as `PS` in the Cabrillo file, and not as `DG`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub psk_as_ps: bool,
+    /// What the Cabrillo file has for an ADIF mode or submode, such as `PS`
+    /// for `PSK`. Each of these letters is a mode of its own for repeats and
+    /// multipliers.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub cabrillo_modes: BTreeMap<String, String>,
     /// RTTY and digital count as CW: a station counts once on a band for them
     /// all.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -970,11 +985,18 @@ impl ContestDefinition {
         }
         self.check_lists()?;
         if self.scoring.iter().any(|rule| {
-            rule.points.is_some() == rule.distance.is_some()
+            let ways = [
+                rule.points.is_some(),
+                rule.distance.is_some(),
+                rule.per_number.is_some(),
+            ];
+            ways.into_iter().filter(|way| *way).count() != 1
                 || (rule.degrees && rule.points.is_none())
-                || rule.distance.as_ref().is_some_and(|d| d.per_km == 0)
+                || (rule.distance.as_ref()).is_some_and(|d| d.per_km == 0 || d.over == 0)
         }) {
-            return Err("each scoring rule needs points or a distance with perKm".into());
+            return Err(
+                "each scoring rule needs points, perNumber or a distance with perKm".into(),
+            );
         }
         if self.slot_minutes.is_some_and(|m| m == 0 || 1440 % m != 0) {
             return Err("slotMinutes must divide a day, such as 30, 60 or 1440".into());
@@ -1017,6 +1039,20 @@ impl ContestDefinition {
             if !["CW", "PH", "FM", "RY", "DG"].contains(&mode.as_str()) {
                 return Err(format!("modes are CW, PH, FM, RY or DG, not {mode}"));
             }
+        }
+        for (mode, own) in &self.cabrillo_modes {
+            let word = !own.is_empty() && own.chars().all(|c| c.is_ascii_alphanumeric());
+            if mode.trim().is_empty() || !word {
+                return Err("cabrilloModes needs a mode and its letters, such as PS".into());
+            }
+        }
+        if self
+            .scoring
+            .iter()
+            .flat_map(|r| r.when.each())
+            .any(|c| c.months.iter().any(|m| !(1..=12).contains(m)))
+        {
+            return Err("months are 1 to 12".into());
         }
         for d in &self.dates {
             d.check()?;
@@ -1248,6 +1284,7 @@ impl ContestDefinition {
             modes: self.modes.clone(),
             not_modes: self.not_modes.clone(),
             only_modes: self.only_modes.clone(),
+            cabrillo_modes: self.cabrillo_modes.clone(),
             three_modes: self.three_modes,
             digital_as_cw: self.digital_as_cw,
             scoring: self.scoring.clone(),
@@ -1471,6 +1508,31 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/rsgb-rolo-ssb.json"),
         include_str!("../contests/rsgb-rolo-cw.json"),
         include_str!("../contests/rsgb-eclipse-cw.json"),
+        include_str!("../contests/pcc.json"),
+        include_str!("../contests/psc.json"),
+        include_str!("../contests/pdc.json"),
+        include_str!("../contests/arsi-vu-dx.json"),
+        include_str!("../contests/tmc-rtty.json"),
+        include_str!("../contests/ha3ns-sprint.json"),
+        include_str!("../contests/old-new-year.json"),
+        include_str!("../contests/popov-memorial.json"),
+        include_str!("../contests/russian-yl-om.json"),
+        include_str!("../contests/rcc-cup.json"),
+        include_str!("../contests/tisza-cup.json"),
+        include_str!("../contests/rus-ww-psk.json"),
+        include_str!("../contests/rus-ww-mm.json"),
+        include_str!("../contests/rus-ww-digi.json"),
+        include_str!("../contests/r3a-cup-digi.json"),
+        include_str!("../contests/boanc.json"),
+        include_str!("../contests/marconi-memorial.json"),
+        include_str!("../contests/ntc-qp.json"),
+        include_str!("../contests/agcw-ntc-qp.json"),
+        include_str!("../contests/qrp-afield.json"),
+        include_str!("../contests/cbnr.json"),
+        include_str!("../contests/iaru-fd-r1-darc-cw.json"),
+        include_str!("../contests/iaru-fd-r1-darc-ssb.json"),
+        include_str!("../contests/russian-rtty.json"),
+        include_str!("../contests/ntc-ap.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -1617,6 +1679,8 @@ impl ContestSession {
                     } else if self.rules.scoring.iter().any(|r| r.degrees) {
                         "no points yet: needs the coordinates of both stations, such as 57N85O"
                             .into()
+                    } else if self.rules.scoring.iter().any(|r| r.per_number.is_some()) {
+                        "no points yet: needs the number the other station sends".into()
                     } else if self.rules.home.is_none() {
                         "no points yet: needs the station call and a country file".into()
                     } else {
@@ -1853,8 +1917,8 @@ impl ContestSession {
         match per {
             MultiplierScope::Contest => String::new(),
             MultiplierScope::Band => band.to_string(),
-            MultiplierScope::Mode => self.rules.group(qso).to_string(),
-            MultiplierScope::BandMode => format!("{band} {}", self.rules.group(qso)),
+            MultiplierScope::Mode => self.rules.mode_key(qso).to_string(),
+            MultiplierScope::BandMode => format!("{band} {}", self.rules.mode_key(qso)),
             MultiplierScope::Slot => self.time_slot(qso),
         }
     }
@@ -1919,7 +1983,7 @@ impl ContestSession {
     /// What makes a contact a repeat, before the other station's place.
     fn dupe_key(&self, qso: &Qso) -> String {
         let band = qso.band.map(|b| b.as_adif()).unwrap_or("");
-        let mode = self.rules.group(qso);
+        let mode = self.rules.mode_key(qso);
         let slot = match self.rules.dupe {
             DupeScope::BandMode => format!("{band}|{mode}"),
             DupeScope::Band => band.to_string(),
@@ -2099,6 +2163,20 @@ impl Multipliers {
         *self.by_rule.entry(at).or_insert(0) += 1;
         worth as usize
     }
+}
+
+/// The letters a definition's `cabrilloModes` has for a contact, by its
+/// submode or else its mode.
+pub fn letters_for<'a>(letters: &'a BTreeMap<String, String>, qso: &Qso) -> Option<&'a str> {
+    let names = [
+        qso.submode.as_deref(),
+        qso.mode.as_ref().map(|m| m.as_adif()),
+    ];
+    let mut named = names.into_iter().flatten().filter_map(|name| {
+        let own = |(mode, _): &(&String, &String)| mode.trim().eq_ignore_ascii_case(name.trim());
+        letters.iter().find(own)
+    });
+    named.next().map(|(_, own)| own.trim())
 }
 
 fn minute_of(qso: &Qso) -> i64 {

@@ -1,0 +1,103 @@
+{
+  "id": "RUSSIAN-RTTY",
+  "name": "Russian WW RTTY Contest",
+  "rules": "Russian WW RTTY rules for 2026",
+  "exchange": ["RSQ", "oblast from Russia, serial number from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["oblasts"],
+      "name": "oblast or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "oblasts": [
+      "SP", "LO", "KO", "KL", "AR", "NO", "VO", "NV", "PS", "MU", "KA", "MA", "MO", "OR",
+      "LP", "TV", "VR", "SM", "YR", "KS", "TL", "TB", "RA", "NN", "IV", "VL", "KU", "KG",
+      "BR", "BO", "VG", "SA", "PE", "SR", "UL", "KI", "TA", "MR", "MD", "UD", "CU", "KR",
+      "KC", "ST", "KM", "SO", "RK", "RO", "CN", "IN", "SE", "AO", "DA", "KB", "AD", "DO",
+      "HE", "LU", "ZP", "CB", "SV", "PM", "TO", "HM", "YN", "TN", "OM", "NS", "KN", "OB",
+      "KE", "BA", "AL", "GA", "KK", "HK", "EA", "SL", "MG", "AM", "CK", "PK", "BU", "YA",
+      "IR", "ZK", "HA", "TU", "KT", "FJ", "AN"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "atSea": true
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "mine": ["UA", "UA2", "UA9", "R1FJ"],
+        "theirs": ["UA", "UA2", "UA9", "R1FJ"],
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "mine": ["UA", "UA2", "UA9", "R1FJ"],
+        "theirs": ["UA", "UA2", "UA9", "R1FJ"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "theirs": ["UA", "UA2", "UA9", "R1FJ"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 3
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "country",
+      "per": "band"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["oblasts"],
+      "name": "Russian oblast"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "minutesOnBand": 10
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-09-05",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

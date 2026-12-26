@@ -107,12 +107,12 @@ export type Condition = {
   mine?: string[]; theirs?: string[]; myContinents?: string[]; theirContinents?: string[]
   country?: "same" | "other"; continent?: "same" | "other"; exchange?: "same" | "other"; sameWord?: string[]
   prefixes?: string[]; area?: "same" | "other"; portable?: boolean; myPortable?: boolean
-  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; atSea?: boolean; calls?: string[]; areas?: string[]; hours?: { from: string; until: string }[]; not?: Condition; any?: Condition[]
+  sent?: string[]; received?: string[]; bands?: string[]; modes?: string[]; atSea?: boolean; calls?: string[]; areas?: string[]; signs?: string[]; months?: number[]; hours?: { from: string; until: string }[]; not?: Condition; any?: Condition[]
 }
 
 /** Points by the distance between two grid squares. */
-export type DistancePoints = { perKm: number; base?: number; least?: number; most?: number; round?: "up" | "down" | "nearest"; times?: number; six?: boolean }
-export type ScoreRule = { when?: Condition; points?: number; distance?: DistancePoints; degrees?: boolean }
+export type DistancePoints = { perKm: number; base?: number; least?: number; most?: number; round?: "up" | "down" | "nearest"; times?: number; /** What it is divided by at the end. */ over?: number; /** The radius of the Earth in metres. */ radius?: number; six?: boolean }
+export type ScoreRule = { when?: Condition; points?: number; distance?: DistancePoints; degrees?: boolean; /** Points for each unit of the number received. */ perNumber?: number }
 
 /** One part of an exchange, and the other forms it may take. */
 export type ExchangePart = {
@@ -175,8 +175,8 @@ export type ContestDefinition = {
   everyPlace?: boolean
   /** RTTY and digital are one mode group with CW. */
   digitalAsCw?: boolean
-  /** PSK is `PS` in the Cabrillo file. */
-  pskAsPs?: boolean
+  /** The letters of a mode in the Cabrillo file, such as `PS` for `PSK`. */
+  cabrilloModes?: Record<string, string>
   /** Hours between two periods in which contacts do not count. */
   pauses?: { day: string; hours: { from: string; until: string } }[]
   /** Stations that bring points of their own at the end. */
