@@ -1,0 +1,83 @@
+{
+  "id": "OCEANIA-DX-CW",
+  "name": "Oceania DX Contest, CW",
+  "rules": "OCDX rules for 2026",
+  "exchange": ["RS or RST", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "bands": ["160M"]
+      },
+      "points": 20
+    },
+    {
+      "when": {
+        "bands": ["80M"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "bands": ["40M"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "bands": ["15M"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "bands": ["10M"]
+      },
+      "points": 3
+    },
+    {
+      "points": 1
+    }
+  ],
+  "counts": [
+    {
+      "myContinents": ["OC"]
+    },
+    {
+      "theirContinents": ["OC"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Oceania",
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["ONE"],
+      "perHour": 10
+    },
+    {
+      "categories": ["MULTI-OP"],
+      "transmitters": ["TWO"],
+      "perHour": 8
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-10-10",
+      "start": "0600",
+      "hours": 24
+    }
+  ]
+}

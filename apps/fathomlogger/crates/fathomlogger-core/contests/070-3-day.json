@@ -1,0 +1,44 @@
+{
+  "id": "070-3-DAY",
+  "name": "PODXS 070 Club Three Day Weekend",
+  "rules": "PODXS 070 Club rules, read in December 2026, bonus stations of 2026",
+  "exchange": ["070 number, or 0000"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "070 number, or 0000"
+    }
+  ],
+  "modes": ["DG"],
+  "onlyModes": ["PSK", "PSK31", "BPSK31"],
+  "notModes": [
+    "PSK10", "PSK63", "PSK63F", "PSK125", "PSK250", "PSK500", "PSK1000", "BPSK63", "QPSK31",
+    "QPSK63", "QPSK125", "QPSK250", "QPSK500"
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["number"],
+      "name": "070 number"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M"],
+  "bonusStations": [
+    {
+      "calls": ["KC6ZTT", "VA7GEM", "N8TCP", "KC3VPB", "N3CHX", "W3HF"],
+      "points": 100,
+      "per": "band"
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-06-04",
+      "start": "0000",
+      "hours": 72
+    }
+  ]
+}

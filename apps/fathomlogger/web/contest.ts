@@ -30,6 +30,8 @@ const MULTIPLIER_WORDS: Record<Multiplier, string> = {
   field: "grid field",
   itu: "ITU zone",
   call: "station",
+  area: "call area",
+  "first-area": "call area",
   "own-grid": "each square you operate from",
 }
 
@@ -50,12 +52,29 @@ export function wholeDefinition(d: Partial<ContestDefinition> & { id: string }):
   }
 }
 
-/** The start and end of a contest in one year, in milliseconds. */
+const DAY = 86_400_000
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+
+/** Each start and end of a contest in one year, in milliseconds. */
+function runnings(d: ContestDates, year: number): [number, number][] {
+  const { weekday, week, months } = d
+  if (!weekday) return [running(d, year)]
+  const all: [number, number][] = []
+  for (let at = Date.UTC(year, 0, 1); at < Date.UTC(year + 1, 0, 1); at += DAY) {
+    const day = new Date(at)
+    if (day.getUTCDay() !== WEEKDAYS.indexOf(weekday)) continue
+    if (week && Math.ceil(day.getUTCDate() / 7) !== week) continue
+    if (months?.length && !months.includes(day.getUTCMonth() + 1)) continue
+    all.push(running({ date: day.toISOString().slice(0, 10), start: d.start, hours: d.hours, minutes: d.minutes }, year))
+  }
+  return all
+}
+
+/** The start and end in one year of a contest that is not held each week. */
 function running(d: ContestDates, year: number): [number, number] {
-  const DAY = 86_400_000
   const from = (midnight: number): [number, number] => {
     const start = midnight + (d.days ?? 0) * DAY + Number(d.start.slice(0, 2)) * 3_600_000 + Number(d.start.slice(2)) * 60_000
-    return [start, start + d.hours * 3_600_000]
+    return [start, start + (d.hours ?? 0) * 3_600_000 + (d.minutes ?? 0) * 60_000]
   }
   if (d.date) return from(Date.parse(`${d.date}T00:00Z`))
   const month = d.month ?? 1
@@ -73,12 +92,13 @@ function running(d: ContestDates, year: number): [number, number] {
 
 /**
  * The running of a contest to set up now: the one going on, one that ended
- * in the last ten days and may still need its log, or else the next.
+ * in the last ten days and may still need its log, or else the next. A
+ * contest held each week or month is over at its end.
  */
 export function nextRunning(dates: ContestDates[], now: number): { since: string; until: string } | null {
   const year = new Date(now).getUTCFullYear()
-  const all = [year - 1, year, year + 1].flatMap((y) => dates.map((d) => running(d, y))).sort((a, b) => a[0] - b[0])
-  const at = all.find(([, end]) => end + 10 * 86_400_000 > now)
+  const all = [year - 1, year, year + 1].flatMap((y) => dates.flatMap((d) => runnings(d, y).map(([from, end]) => [from, end, d.weekday ? end : end + 10 * DAY]))).sort((a, b) => a[0] - b[0])
+  const at = all.find(([, , kept]) => kept > now)
   const text = (ms: number) => new Date(ms).toISOString().slice(0, 16)
   return at ? { since: text(at[0]), until: text(at[1]) } : null
 }
@@ -162,7 +182,7 @@ export function definitionNote(d: ContestDefinition): string {
     : "no multiplier"
   const dupe = d.dupe === "band-mode" ? "dupe per band and mode" : d.dupe === "band" ? "dupe per band" : "one contact per station"
   const scope = { contest: "", band: " per band", mode: " per mode", "band-mode": " per band and mode" }
-  const bonus = (d.bonusStations ?? []).map((b) => `${b.points} bonus points for ${b.calls.join(", ")}${scope[b.per ?? "contest"]}`)
+  const bonus = (d.bonusStations ?? []).map((b) => `${b.points} bonus points for ${b.calls?.join(", ") ?? `each ${list(b.received)}`}${scope[b.per ?? "contest"]}`)
   return [d.name ?? d.id, points, mults, dupe, d.rover ? "rover" : null, ...bonus].filter(Boolean).join(" · ")
 }
 

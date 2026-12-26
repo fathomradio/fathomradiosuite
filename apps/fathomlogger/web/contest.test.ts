@@ -132,6 +132,21 @@ test("each contest finds its published dates", () => {
   assert.deepEqual(next("na-sprint-ssb", "2027-04-10"), { since: "2027-11-14T00:00", until: "2027-11-14T04:00" });
   assert.equal(next("cq-160-cw", "2026-03-01"), null);
   assert.deepEqual(nextRunning([{ month: 7, day: 1, start: "0000", hours: 24 }], Date.parse("2027-01-01")), { since: "2027-07-01T00:00", until: "2027-07-02T00:00" });
+  // Held each week or month: the one going on, or else the next.
+  const at = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}:00Z`));
+  assert.deepEqual(at("cwops-cwt", "2027-01-06T13:30"), { since: "2027-01-06T13:00", until: "2027-01-06T14:00" });
+  assert.equal(at("cwops-cwt", "2027-01-06T14:00")?.since, "2027-01-06T19:00");
+  assert.equal(at("cwops-cwt", "2027-01-07T12:00")?.since, "2027-01-13T13:00");
+  assert.deepEqual(at("nccc-sprint-cw", "2027-01-06T00:00"), { since: "2027-01-08T02:30", until: "2027-01-08T03:00" });
+  assert.deepEqual(at("skcc-wes", "2027-01-02T00:00"), { since: "2027-01-09T12:00", until: "2027-01-11T00:00" });
+  assert.equal(at("skcc-skse", "2027-03-10T00:00")?.since, "2027-04-01T19:00");
+  assert.equal(at("darc-ft4", "2027-01-01T00:00")?.until, "2027-02-09T20:30");
+  // The days the sponsors name for 2026 and 2027.
+  assert.deepEqual(at("darc-10", "2026-12-25T00:00"), { since: "2027-01-10T09:00", until: "2027-01-10T11:00" });
+  assert.deepEqual(at("darc-wag", "2026-10-01T00:00"), { since: "2026-10-17T15:00", until: "2026-10-18T15:00" });
+  assert.equal(at("jidx-cw", "2027-03-01T00:00")?.since, "2027-04-10T07:00");
+  assert.equal(at("uba-psk63", "2027-01-01T00:00")?.since, "2027-01-09T12:00");
+  assert.equal(at("1010-winter-phone", "2027-01-01T00:00")?.since, "2027-02-06T00:01");
 });
 
 test("the sent exchange comes from the setup, counts serials and yields to typing", () => {

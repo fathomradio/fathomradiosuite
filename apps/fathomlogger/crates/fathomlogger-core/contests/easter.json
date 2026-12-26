@@ -1,0 +1,44 @@
+{
+  "id": "EASTER",
+  "name": "DARC Easter Contest",
+  "rules": "DARC rules for 2026",
+  "exchange": ["RS or RST", "DOK or NM from Germany, serial number from others"],
+  "parts": [
+    {
+      "kind": "word",
+      "name": "DOK, NM or serial number"
+    }
+  ],
+  "lists": {
+    "nm": ["NM"]
+  },
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "band-mode"
+    },
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["letters"],
+      "name": "DOK",
+      "when": {
+        "theirs": ["DL"],
+        "not": {
+          "received": ["nm"]
+        }
+      }
+    }
+  ],
+  "bands": ["80M", "40M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-03-29",
+      "start": "1500",
+      "hours": 2,
+      "minutes": 30
+    }
+  ]
+}

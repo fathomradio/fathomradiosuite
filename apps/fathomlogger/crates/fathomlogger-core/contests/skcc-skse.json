@@ -1,0 +1,93 @@
+{
+  "id": "SKCC-SKSE",
+  "name": "SKCC Straight Key Sprint Europe (SKSE)",
+  "rules": "SKCC rules, read in December 2026",
+  "exchange": ["RST", "state, province or country", "name", "SKCC number or NONE"],
+  "parts": [
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    },
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "word",
+      "name": "SKCC number or NONE"
+    }
+  ],
+  "lists": {
+    "centurion": ["#C"],
+    "tribune": ["#T"],
+    "senator": ["#S"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M"],
+  "modes": ["CW"],
+  "bonusStations": [
+    {
+      "received": ["centurion"],
+      "points": 5
+    },
+    {
+      "received": ["tribune"],
+      "points": 10
+    },
+    {
+      "received": ["senator"],
+      "points": 15
+    }
+  ],
+  "dates": [
+    {
+      "weekday": "thursday",
+      "week": 1,
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "start": "2000",
+      "hours": 2
+    },
+    {
+      "weekday": "thursday",
+      "week": 1,
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "start": "1900",
+      "hours": 2
+    }
+  ]
+}

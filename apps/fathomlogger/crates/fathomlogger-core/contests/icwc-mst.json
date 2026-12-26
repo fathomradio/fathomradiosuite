@@ -1,0 +1,42 @@
+{
+  "id": "ICWC-MST",
+  "name": "ICWC Medium Speed Test (MST)",
+  "rules": "ICWC rules, read in December 2026",
+  "exchange": ["name", "serial number"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "serial"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "station"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "weekday": "monday",
+      "start": "1300",
+      "hours": 1
+    },
+    {
+      "weekday": "monday",
+      "start": "1900",
+      "hours": 1
+    },
+    {
+      "weekday": "tuesday",
+      "start": "0300",
+      "hours": 1
+    }
+  ]
+}

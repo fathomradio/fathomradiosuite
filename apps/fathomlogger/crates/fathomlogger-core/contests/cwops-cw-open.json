@@ -1,0 +1,45 @@
+{
+  "id": "CWOPS-CW-OPEN",
+  "name": "CWops CW Open",
+  "rules": "CWops rules for 2026",
+  "exchange": ["serial number", "name"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "name"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "station"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 9,
+      "saturday": "1",
+      "start": "0000",
+      "hours": 4
+    },
+    {
+      "month": 9,
+      "saturday": "1",
+      "start": "1200",
+      "hours": 4
+    },
+    {
+      "month": 9,
+      "saturday": "1",
+      "start": "2000",
+      "hours": 4
+    }
+  ]
+}

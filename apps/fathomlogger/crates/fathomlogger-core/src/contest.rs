@@ -369,6 +369,13 @@ pub enum Multiplier {
     Itu,
     /// Each station, by its call.
     Call,
+    /// A call area: the country and the last figure of the prefix, so `8J20`
+    /// is area 0 of Japan.
+    Area,
+    /// The same with the first figure of the number, so `OZ150` is area 1 of
+    /// Denmark.
+    #[serde(rename = "first-area")]
+    FirstArea,
 }
 
 impl Multiplier {
@@ -383,6 +390,7 @@ impl Multiplier {
             Self::Section => "section",
             Self::Prefix => "prefix",
             Self::Field => "field",
+            Self::Area | Self::FirstArea => "call area",
             Self::List
             | Self::OwnGrid
             | Self::Call
@@ -436,6 +444,10 @@ pub struct MultiplierRule {
     /// The most of them that count.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub most: Option<u32>,
+    /// Only the first letter of a listed word counts, such as the district
+    /// `L` of `L04`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub first_letter: bool,
 }
 
 /// A stretch of one UTC day, from `0200` up to and not including `1200`.
@@ -518,7 +530,12 @@ pub enum Weekday {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BonusStation {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub calls: Vec<String>,
+    /// In place of `calls`: every station whose exchange has a word of one of
+    /// these lists.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub received: Vec<String>,
     pub points: u32,
     /// How often each call brings them.
     #[serde(default)]
@@ -541,6 +558,7 @@ impl MultiplierRule {
             categories: Vec::new(),
             per_place: false,
             most: None,
+            first_letter: false,
         }
     }
 
@@ -738,7 +756,8 @@ pub struct ContestDefinition {
 }
 
 /// When a contest runs: from `start` UTC on a Saturday of the month, or some
-/// days from it, or on a day the sponsor has announced, for `hours`.
+/// days from it, or on a day the sponsor has announced, or on a day of the
+/// week, for `hours` and `minutes`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ContestDates {
@@ -758,9 +777,26 @@ pub struct ContestDates {
     /// One announced day, such as `2027-03-14`, in place of the others.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date: Option<String>,
+    /// A day of the week, such as `wednesday`, in place of the others.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weekday: Option<Weekday>,
+    /// Which one of the month, 1 to 4. Without it, every week.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub week: Option<u32>,
+    /// The months of a `weekday`. Empty: all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub months: Vec<u32>,
     /// `1800`.
     pub start: String,
+    #[serde(default)]
     pub hours: u32,
+    /// Besides the hours.
+    #[serde(default, skip_serializing_if = "is_none_left")]
+    pub minutes: u32,
+}
+
+fn is_none_left(n: &u32) -> bool {
+    *n == 0
 }
 
 fn is_zero(n: &i32) -> bool {
@@ -770,7 +806,14 @@ fn is_zero(n: &i32) -> bool {
 impl ContestDates {
     fn check(&self) -> Result<(), String> {
         let month = self.month.is_some_and(|m| (1..=12).contains(&m));
+        let weekly = self.week.is_none() && self.months.is_empty();
         let named = match (&self.date, self.day, &self.saturday) {
+            (None, None, None) if self.weekday.is_some() => {
+                self.month.is_none()
+                    && self.week.is_none_or(|w| (1..=4).contains(&w))
+                    && self.months.iter().all(|m| (1..=12).contains(m))
+            }
+            _ if self.weekday.is_some() || !weekly => false,
             (Some(date), None, None) => {
                 self.month.is_none()
                     && date.len() == 10
@@ -782,10 +825,10 @@ impl ContestDates {
             }
             _ => false,
         };
-        if !named || self.hours == 0 || !(-7..=7).contains(&self.days) {
+        if !named || self.hours + self.minutes == 0 || !(-7..=7).contains(&self.days) {
             return Err(
                 "dates need hours and a month from 1 to 12 with a saturday of 1 to 4, last or \
-                 last-full, or with a day; or a date such as 2027-03-14"
+                 last-full, or with a day; or a date such as 2027-03-14; or a weekday"
                     .into(),
             );
         }
@@ -919,8 +962,8 @@ impl ContestDefinition {
             return Err("everyPlace needs theirPlace".into());
         }
         for bonus in &self.bonus_stations {
-            if bonus.calls.is_empty() || bonus.points == 0 {
-                return Err("a bonus station needs calls and points".into());
+            if bonus.calls.is_empty() == bonus.received.is_empty() || bonus.points == 0 {
+                return Err("a bonus station needs calls or received, and points".into());
             }
             if let Some(band) = bonus.bands.iter().find(|b| Band::parse(b).is_err()) {
                 return Err(format!("{band} is not a band this logbook keeps"));
@@ -972,6 +1015,10 @@ impl ContestDefinition {
         {
             return Err("a list multiplier needs a list, and no other takes one".into());
         }
+        let letter = |m: &MultiplierRule| m.first_letter && m.kind != Multiplier::List;
+        if self.multipliers.iter().any(letter) {
+            return Err("firstLetter is for a list multiplier alone".into());
+        }
         if self.multipliers.iter().any(|m| m.worth == 0) {
             return Err("a multiplier must be worth at least 1".into());
         }
@@ -987,6 +1034,7 @@ impl ContestDefinition {
             .flat_map(|p| &p.list)
             .chain(self.multipliers.iter().flat_map(|m| &m.list))
             .chain(&self.their_place)
+            .chain(self.bonus_stations.iter().flat_map(|b| &b.received))
             .chain(
                 conditions
                     .iter()
@@ -1201,6 +1249,52 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/mo-qso-party.json"),
         include_str!("../contests/rac-canada-day.json"),
         include_str!("../contests/rac-canada-winter.json"),
+        include_str!("../contests/cwops-cwt.json"),
+        include_str!("../contests/cwops-cw-open.json"),
+        include_str!("../contests/icwc-mst.json"),
+        include_str!("../contests/nccc-sprint-cw.json"),
+        include_str!("../contests/nccc-sprint-ft4.json"),
+        include_str!("../contests/wwsac.json"),
+        include_str!("../contests/skcc-sks.json"),
+        include_str!("../contests/skcc-skse.json"),
+        include_str!("../contests/skcc-wes.json"),
+        include_str!("../contests/naqcc-sprint.json"),
+        include_str!("../contests/1010-winter-phone.json"),
+        include_str!("../contests/1010-summer-phone.json"),
+        include_str!("../contests/1010-sprint.json"),
+        include_str!("../contests/070-pskfest.json"),
+        include_str!("../contests/070-valentine-sprint.json"),
+        include_str!("../contests/070-st-pats-day.json"),
+        include_str!("../contests/070-3-day.json"),
+        include_str!("../contests/070-40m-sprint.json"),
+        include_str!("../contests/070-80m-sprint.json"),
+        include_str!("../contests/070-160m-sprint.json"),
+        include_str!("../contests/070-triple-play.json"),
+        include_str!("../contests/jidx-cw.json"),
+        include_str!("../contests/jidx-ssb.json"),
+        include_str!("../contests/sac-cw.json"),
+        include_str!("../contests/sac-ssb.json"),
+        include_str!("../contests/oceania-dx-cw.json"),
+        include_str!("../contests/oceania-dx-ssb.json"),
+        include_str!("../contests/all-asian-dx-cw.json"),
+        include_str!("../contests/all-asian-dx-phone.json"),
+        include_str!("../contests/jarl-ww-rtty.json"),
+        include_str!("../contests/uba-dx-ssb.json"),
+        include_str!("../contests/uba-dx-cw.json"),
+        include_str!("../contests/uba-psk63.json"),
+        include_str!("../contests/uba-on-2m.json"),
+        include_str!("../contests/uba-on-6m.json"),
+        include_str!("../contests/uba-on-cw.json"),
+        include_str!("../contests/uba-on-ssb.json"),
+        include_str!("../contests/uba-spring-2m.json"),
+        include_str!("../contests/uba-spring-6m.json"),
+        include_str!("../contests/uba-spring-cw.json"),
+        include_str!("../contests/uba-spring-ssb.json"),
+        include_str!("../contests/darc-10.json"),
+        include_str!("../contests/easter.json"),
+        include_str!("../contests/darc-xmas.json"),
+        include_str!("../contests/darc-wag.json"),
+        include_str!("../contests/darc-ft4.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -1545,8 +1639,11 @@ impl ContestSession {
         };
         let mut brought = Vec::new();
         for (i, bonus) in self.rules.bonus_stations.iter().enumerate() {
-            let mut calls = bonus.calls.iter();
-            let named = calls.find(|c| names_call(std::slice::from_ref(c), call));
+            let mut calls = bonus.calls.iter().map(String::as_str);
+            let named = calls.find(|c| names_call(&[c.to_string()], call));
+            let received = self.rules.without_name(qso.srx.as_deref().unwrap_or(""));
+            let sent = self.rules.lists.in_exchange(&bonus.received, &received);
+            let named = named.or(sent.map(|_| call));
             if let Some(named) = named.filter(|_| on(&bonus.bands)) {
                 let key = format!("{i}|{}|{named}", self.scope(qso, bonus.per));
                 brought.push((key, u64::from(bonus.points)));
@@ -1676,6 +1773,10 @@ impl ContestSession {
                 let received = rules.without_name(qso.srx.as_deref().unwrap_or(""));
                 let words = received.split(|c: char| c.is_whitespace() || "/,".contains(c));
                 let found = words.filter_map(|word| rules.lists.place(&rule.list, word));
+                if rule.first_letter {
+                    let first = |word: String| word.chars().find(char::is_ascii_alphabetic);
+                    return found.filter_map(first).map(String::from).collect();
+                }
                 found.collect()
             }
             Multiplier::OwnGrid => {
@@ -1920,6 +2021,16 @@ fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
             .map(str::to_ascii_uppercase),
         Multiplier::Field => their_grid(qso).map(|g| g.square()[..2].to_string()),
         Multiplier::Call => Some(qso.call.as_str().to_string()),
+        Multiplier::Area | Multiplier::FirstArea => {
+            let prefix = wpx_prefix(qso.call.as_str())?;
+            let letters = prefix.trim_end_matches(|c: char| c.is_ascii_digit());
+            let mut figures = prefix[letters.len()..].chars();
+            let figure = match kind {
+                Multiplier::FirstArea => figures.next(),
+                _ => figures.next_back(),
+            };
+            Some(format!("{} {}", country(qso)?, figure?))
+        }
         Multiplier::List | Multiplier::OwnGrid | Multiplier::Itu => None,
         Multiplier::Country => country(qso),
         Multiplier::Zone => received()

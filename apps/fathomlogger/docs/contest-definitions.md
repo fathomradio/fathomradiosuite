@@ -56,6 +56,20 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | West Allis Radio Amateur Club | Wisconsin QSO Party | 2026 |
 | Missouri QSO Party | Missouri QSO Party | 2026 |
 | Radio Amateurs of Canada | Canada Day and Canada Winter Contests | 2026 |
+| CWops | CWops Test (CWT) and CW Open | the CWT as read in December 2026, the CW Open 2026 |
+| International CW Council | Medium Speed Test (MST) | as read in December 2026 |
+| Northern California Contest Club | NCCC Sprint in CW and FT4 | as read in December 2026 |
+| Worldwide Sideband Activity Contest | Worldwide Sideband Activity Contest | 2020, as read in December 2026 |
+| Straight Key Century Club | Straight Key Sprint, its European sprint and the Weekend Sprintathon | as read in December 2026 |
+| North American QRP CW Club | NAQCC Sprint | February 2021, dates for 2027 |
+| 10-10 International | Winter and Summer Phone QSO Parties and Day Sprint | November 2025, dates for 2027 |
+| PODXS 070 Club | PSKFest, Valentine Sprint, St. Patrick's Day, Three Day Weekend, Firecracker, Jay Hudak, Great Pumpkin and Triple Play | as read in December 2026 |
+| JIDX Contest Committee | Japan International DX Contest, CW and Phone | October 2026 |
+| Scandinavian societies | Scandinavian Activity Contest, CW and SSB | 2026 |
+| Oceania DX Contest Committee | Oceania DX Contest, Phone and CW | 2026 |
+| Japan Amateur Radio League | All Asian DX Contest, CW and Phone, and World Wide RTTY Contest | the 67th All Asian of 2026, the RTTY as read in December 2026 |
+| Royal Belgian Amateur Radio Union | UBA DX Contest, PSK63 Prefix Contest, ON Contest and Spring Contest | 2027 for the first two, 2026 for the others |
+| Deutscher Amateur-Radio-Club | 10-Meter, Easter, Christmas, FT4 and Worked All Germany Contests | the 10-Meter January 2027, the others 2026 |
 
 They are in [`crates/fathomlogger-core/contests/`](../crates/fathomlogger-core/contests/). Some sponsors announce each date without a rule for the next year. Once the last date in the file has passed, the dialog leaves the dates blank and you type them.
 
@@ -82,11 +96,11 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `scoring` | Points by condition, in place of every other rule for points, described below. | none |
 | `counts` | A list of [conditions](#conditions). A contact counts when one of them holds. | every contact |
 | `countsNote` | What to tell the operator about a contact that does not count. | a general note |
-| `lists` | Lists of words the exchange is read against, by name: `{ "counties": ["ESS", "MID"] }`. `PQ=QC` takes `PQ` and counts it as `QC`. | none |
+| `lists` | Lists of words the exchange is read against, by name: `{ "counties": ["ESS", "MID"] }`. `PQ=QC` takes `PQ` and counts it as `QC`. `#C` takes any number followed by `C`. | none |
 | `theirPlace` | The lists that name the place of a station signing portable or mobile, such as `N0CALL/R`. It counts again from each place. `grid` is a grid square. | none |
 | `everyPlace` | When `true`, any station counts again from another place of `theirPlace`, not only one signing portable or mobile. | `false` |
 | `pauses` | Hours between two periods in which contacts do not count: `{ "day": "sunday", "hours": { "from": "0200", "until": "1200" } }`, in UTC on that day of the week. | none |
-| `bonusStations` | Stations that bring points of their own, added after everything is multiplied: `{ "calls": ["K1ABC"], "points": 100, "per": "band-mode" }`. `per` is as for a multiplier, and `bands` limits them to some bands. | none |
+| `bonusStations` | Stations that bring points of their own, added after everything is multiplied: `{ "calls": ["K1ABC"], "points": 100, "per": "band-mode" }`. `per` is as for a multiplier, and `bands` limits them to some bands. In place of `calls`, `received` names lists: each station whose exchange has a word of one of them brings the points. | none |
 | `mostMultipliers` | The most multipliers that count in all. | no limit |
 | `leastMultipliers` | What an entry with fewer multipliers counts as having. | `0` |
 | `cabrillo` | The `CONTEST` name for the Cabrillo file, when it is not the `id`. | the `id` |
@@ -96,7 +110,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `onlyModes` | The only ADIF modes and submodes that count, such as `FT8`. | every mode |
 | `threeModes` | When `true`, FM counts as phone and RTTY as digital. | `false` |
 | `digitalAsCw` | When `true`, RTTY and digital are one mode with CW, so a station counts once on a band for them all. | `false` |
-| `dates` | When it runs: `{ "month": 6, "saturday": "4", "start": "1800", "hours": 27 }`. `saturday` is `1` to `4`, `last`, or `last-full` when the Sunday must be in the same month. `days` moves the start from that Saturday, such as `-1` for the Friday before. In place of `saturday`, `day` is the same day of the month every year. An announced day is `{ "date": "2027-03-14", "start": "0000", "hours": 4 }`. | none |
+| `dates` | When it runs: `{ "month": 6, "saturday": "4", "start": "1800", "hours": 27 }`. `saturday` is `1` to `4`, `last`, or `last-full` when the Sunday must be in the same month. `days` moves the start from that Saturday, such as `-1` for the Friday before. In place of `saturday`, `day` is the same day of the month every year. An announced day is `{ "date": "2027-03-14", "start": "0000", "hours": 4 }`. A contest held every week is `{ "weekday": "wednesday", "start": "1300", "hours": 1 }`. `week`, `1` to `4`, is the one weekday of that number in the month, and `months` lists the months it is held in. `minutes` counts besides the hours. | none |
 | `onTime` | The most time on the air: `{ "categories": ["SINGLE-OP"], "hours": 10 }`. `overlays` names the Cabrillo `CATEGORY-OVERLAY` values it binds, such as `CLASSIC`. The shortest limit that binds is shown beside the time on the air. | none |
 | `power` | Factors for the transmit power, of which an entry claims one: `{ "name": …, "value": … }`. `"value": 3, "over": 2` is one and a half. | none |
 | `objectives` | Objectives. The points are multiplied by the sum of those claimed, plus one. | none |
@@ -118,11 +132,13 @@ A multiplier `kind` is one of:
 - `own-grid`: each square the entrant makes a contact from;
 - `itu`: the ITU zone in the received exchange, or else in the record;
 - `call`: each station;
+- `area`: the call area, which is the country and the last figure of the prefix, such as area 0 of Japan for `8J20ABC`;
+- `first-area`: the same with the first figure of the number, such as area 1 of Denmark for `OZ150ABC`;
 - `exchange`: each distinct received exchange that is not only digits, such as an ARRL section.
 
 A station on a county or grid line sends both sides, such as `ESS/MID` or `FN31/FN42`, and the contact counts for each.
 
-`per` is `contest` (the default), `band`, `mode` or `band-mode`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from. `most` is how many of a multiplier count at the most.
+`per` is `contest` (the default), `band`, `mode` or `band-mode`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from. `most` is how many of a multiplier count at the most. With `firstLetter`, a `list` multiplier is the first letter of the word, such as the German district `L` of `L04`.
 
 The score is the points times the sum of every multiplier's count. With no multipliers, the score is the points. The claims for power and objectives multiply that, and the bonuses are added last.
 
@@ -191,4 +207,14 @@ The contests that shall come with the logbook later are [on a list](https://gith
   - Pennsylvania: the sponsor adds the multipliers for its own two sections.
   - Virginia: a mobile or rover is known by `/M` or `/R` on its call. One that signs without gets the usual points here.
 - RAC contests: stations outside Canada send a serial number, so set the exchange to send to `#`.
+- CWops Test, CW Open, MST and the NCCC Sprint: each session is a contest of its own. Start it again from the Contest dialog for the next one, and serial numbers begin again at 1. The NCCC sometimes announces other rules for a week, and its limit of 100 watts and its rule on moving after a CQ are not checked.
+- Straight Key Century Club: end a member's number with its `C`, `T` or `S`, as it is sent. Bonuses for the month's theme and for the sprint's bonus station are in the list of bonus points in the dialog. The European sprint's quarter hours of slow contacts before and after are outside the times in the file: change the times in the dialog to use them.
+- NAQCC Sprint: choose your key in the dialog. A received power with a `W`, such as `5W`, is a station that is no member.
+- 10-10: a station that has no number sends `0`. The CW and digital parties of spring and fall are no longer in the sponsor's rules.
+- PODXS 070 Club: the Great Pumpkin and Valentine sprints count six hours that you choose, so set the times in the dialog. The bonus stations of the Three Day Weekend are those of 2026. Log PSK31 as `PSK` or `PSK31`.
+- Japan International DX: a station outside Japan sends its CQ zone, and one in Japan its prefecture number.
+- All Asian: age is two figures, and `01` is allowed in place of it. The country file says which stations are in Asia, and not the list in the rules. Ogasawara is in Asia and Minami-tori Shima in Oceania.
+- UBA DX: the sponsor adds a percentage of its own to the score. `XXX` is a Belgian station with no section.
+- UBA ON: at most ten contacts with one's own section count, which is not checked.
+- DARC: write the DOK as sent, or `NM` for a German station that has none. The limit of 20 changes of band or mode in the Christmas and Easter contests is not checked. The Christmas and Easter contests here are the mixed category, where multipliers count in each mode: a log in one mode scores the same.
 - Stew Perry: choose your power in the dialog. The sponsor also multiplies the points for each low-power and QRP station you work, which it only knows from their logs.

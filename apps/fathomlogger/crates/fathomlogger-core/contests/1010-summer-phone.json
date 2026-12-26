@@ -1,0 +1,52 @@
+{
+  "id": "1010-SUMMER-PHONE",
+  "name": "10-10 International Summer Phone QSO Party",
+  "rules": "10-10 rules of 25 November 2025, dates for 2027",
+  "exchange": ["name", "10-10 number, or 0", "state, province or country"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "list",
+      "list": ["number", "none"],
+      "name": "10-10 number, or 0 for none"
+    },
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "none": ["0", "00", "000", "0000", "00000", "NONE"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["none"]
+      },
+      "points": 1
+    },
+    {
+      "points": 2
+    }
+  ],
+  "dupe": "contest",
+  "bands": ["10M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 8,
+      "saturday": "1",
+      "start": "0001",
+      "hours": 47,
+      "minutes": 59
+    }
+  ]
+}

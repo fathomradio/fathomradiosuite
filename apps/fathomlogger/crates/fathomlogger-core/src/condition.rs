@@ -36,7 +36,7 @@ pub struct Lists(BTreeMap<String, BTreeMap<String, String>>);
 
 impl Lists {
     /// Reads the lists of a definition. `PQ=QC` takes `PQ` and counts it as
-    /// `QC`.
+    /// `QC`. `#S` takes any number followed by `S`.
     pub fn new(lists: &BTreeMap<String, Vec<String>>) -> Self {
         Self(
             lists
@@ -78,7 +78,17 @@ impl Lists {
             "grid" => return Some(Grid::parse(&word).ok()?.square().to_string()),
             "number" => !word.is_empty() && word.chars().all(|c| c.is_ascii_digit()),
             "letters" => word.chars().any(|c| c.is_ascii_alphabetic()),
-            _ => return self.0.get(name)?.get(&word).cloned(),
+            _ => {
+                let words = self.0.get(name)?;
+                let figures = |c: char| c.is_ascii_digit();
+                let pattern = || {
+                    let start = word.find(figures)?;
+                    let rest = word[start..].trim_start_matches(figures);
+                    let pattern = format!("{}#{rest}", &word[..start]);
+                    words.contains_key(&pattern).then(|| word.clone())
+                };
+                return words.get(&word).cloned().or_else(pattern);
+            }
         };
         there.then_some(word)
     }

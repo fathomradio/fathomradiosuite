@@ -1,0 +1,66 @@
+{
+  "id": "070-VALENTINE-SPRINT",
+  "name": "PODXS 070 Club Valentine Sprint",
+  "rules": "PODXS 070 Club rules, read in December 2026",
+  "exchange": ["OM or YL", "state, province or country"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["om", "yl"],
+      "name": "OM or YL"
+    },
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "om": ["OM"],
+    "yl": ["YL"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["yl"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "modes": ["DG"],
+  "onlyModes": ["PSK", "PSK31", "BPSK31"],
+  "notModes": [
+    "PSK10", "PSK63", "PSK63F", "PSK125", "PSK250", "PSK500", "PSK1000", "BPSK63", "QPSK31",
+    "QPSK63", "QPSK125", "QPSK250", "QPSK500"
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M"],
+  "dates": [
+    {
+      "month": 2,
+      "day": 14,
+      "start": "0000",
+      "hours": 24
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "id": "NCCC-SPRINT-FT4",
+  "name": "NCCC Sprint (NS), FT4",
+  "rules": "NCCC rules, read in December 2026",
+  "exchange": ["grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M"],
+  "modes": ["DG"],
+  "onlyModes": ["FT4"],
+  "dates": [
+    {
+      "weekday": "friday",
+      "start": "0100",
+      "minutes": 30
+    }
+  ]
+}

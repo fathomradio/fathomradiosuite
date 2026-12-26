@@ -1,0 +1,102 @@
+{
+  "id": "NAQCC-SPRINT",
+  "name": "NAQCC Sprint",
+  "rules": "NAQCC rules of February 2021, dates for 2027",
+  "exchange": ["RST", "state, province or DX", "member number, or power with a W"],
+  "parts": [
+    {
+      "kind": "location",
+      "name": "state, province or DX",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    },
+    {
+      "kind": "word",
+      "name": "member number, or power such as 5W"
+    }
+  ],
+  "lists": {
+    "power": ["#W", "#MW"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["power"]
+      },
+      "points": 1
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M"],
+  "modes": ["CW"],
+  "power": [
+    {
+      "name": "Keyer or keyboard",
+      "value": 1
+    },
+    {
+      "name": "Bug for every character",
+      "value": 3,
+      "over": 2
+    },
+    {
+      "name": "Straight key or sideswiper for every character",
+      "value": 2
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-01-21",
+      "start": "0130",
+      "hours": 2
+    },
+    {
+      "date": "2027-02-10",
+      "start": "0130",
+      "hours": 2
+    },
+    {
+      "date": "2027-03-18",
+      "start": "0030",
+      "hours": 2
+    },
+    {
+      "date": "2027-04-14",
+      "start": "0030",
+      "hours": 2
+    },
+    {
+      "date": "2027-05-20",
+      "start": "0030",
+      "hours": 2
+    },
+    {
+      "date": "2027-06-09",
+      "start": "0030",
+      "hours": 2
+    }
+  ]
+}

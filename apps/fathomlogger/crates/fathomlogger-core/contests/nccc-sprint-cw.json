@@ -1,0 +1,57 @@
+{
+  "id": "NCCC-SPRINT-CW",
+  "name": "NCCC Sprint (NS), CW",
+  "rules": "NCCC rules, read in December 2026",
+  "exchange": ["serial number", "name", "state, province or country"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "location"
+    }
+  ],
+  "report": false,
+  "multipliers": [
+    {
+      "kind": "location",
+      "per": "band"
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "name": "Trinidad, Aruba, Curaçao or Bonaire",
+      "when": {
+        "theirs": ["9Y", "P4", "PJ2", "PJ4"]
+      }
+    }
+  ],
+  "dupe": "band",
+  "counts": [
+    {
+      "myContinents": ["NA"]
+    },
+    {
+      "theirContinents": ["NA"]
+    },
+    {
+      "mine": ["KH6"]
+    },
+    {
+      "theirs": ["KH6"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in North America",
+  "bands": ["160M", "80M", "40M", "20M", "15M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "weekday": "friday",
+      "start": "0230",
+      "minutes": 30
+    }
+  ]
+}

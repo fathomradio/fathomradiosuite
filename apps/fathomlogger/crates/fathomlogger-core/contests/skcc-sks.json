@@ -1,0 +1,78 @@
+{
+  "id": "SKCC-SKS",
+  "name": "SKCC Straight Key Sprint (SKS)",
+  "rules": "SKCC rules, read in December 2026",
+  "exchange": ["RST", "state, province or country", "name", "SKCC number or NONE"],
+  "parts": [
+    {
+      "kind": "location",
+      "name": "state, province or country",
+      "or": [
+        {
+          "kind": "word"
+        }
+      ]
+    },
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "word",
+      "name": "SKCC number or NONE"
+    }
+  ],
+  "lists": {
+    "centurion": ["#C"],
+    "tribune": ["#T"],
+    "senator": ["#S"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M"],
+  "modes": ["CW"],
+  "bonusStations": [
+    {
+      "received": ["centurion"],
+      "points": 5
+    },
+    {
+      "received": ["tribune"],
+      "points": 10
+    },
+    {
+      "received": ["senator"],
+      "points": 15
+    }
+  ],
+  "bonuses": [
+    {
+      "name": "Band on which you worked the sprint's bonus station",
+      "value": 25,
+      "most": 7
+    }
+  ],
+  "dates": [
+    {
+      "weekday": "wednesday",
+      "week": 4,
+      "start": "0000",
+      "hours": 2
+    }
+  ]
+}
