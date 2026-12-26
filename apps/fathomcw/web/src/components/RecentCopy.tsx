@@ -1,9 +1,9 @@
 import { Button } from "@fathom/ui"
 import { X } from "lucide-react"
 import { Fragment, useEffect, useRef, useState } from "react"
-import { KEEP_MINUTES, recentRows, type Clip, type RecentRow } from "../recent"
+import { FILTER_WIDTHS, KEEP_MINUTES, recentRows, type Clip, type RecentRow } from "../recent"
 import { rfHz } from "../tune"
-import type { Analysis } from "../types"
+import type { Analysis, Channel } from "../types"
 import { conversation, twoSides } from "../conversation"
 import { styleName } from "../keying"
 import { ConversationView } from "./ConversationView"
@@ -16,7 +16,7 @@ export type RecentOptions = { copies: number; masterText: string; iqBalance: boo
 const NEAR_HZ = 200
 
 /** Copies clips on a worker of its own, so live decoding never waits. */
-function copyClip(worker: Worker, clip: Clip, sensitivity: number, options: RecentOptions, onDone: (share: number) => void): Promise<Analysis | null> {
+function copyClip(worker: Worker, id: number, clip: Clip, sensitivity: number, options: RecentOptions, onDone: (share: number) => void): Promise<Analysis | null> {
   return new Promise((resolve, reject) => {
     worker.onerror = () => reject(new Error("The decoder stopped."))
     worker.onmessage = (event: MessageEvent<{ kind: string; analysis?: Analysis; message?: string; doneSeconds?: number; totalSeconds?: number }>) => {
@@ -28,10 +28,29 @@ function copyClip(worker: Worker, clip: Clip, sensitivity: number, options: Rece
     }
     const { tune } = clip
     worker.postMessage({
-      kind: "file", id: 1, bytes: clip.wav, hint: clip.iq ? "wav-iq" : "wav", sampleRate: clip.sampleRate, dialKhz: tune.dialKhz,
+      kind: "file", id, bytes: clip.wav, hint: clip.iq ? "wav-iq" : "wav", sampleRate: clip.sampleRate, dialKhz: tune.dialKhz,
       pitchHz: tune.pitchHz, sideband: tune.sideband, dialReference: tune.dialReference, sensitivity,
-      copies: options.copies, masterCopies: 1, masterText: options.masterText, iqBalance: options.iqBalance, keying: true,
+      copies: options.copies, masterCopies: 1, masterText: options.masterText, iqBalance: options.iqBalance, keying: true, hold: true,
     }, [clip.wav.buffer])
+  })
+}
+
+/** One signal of a clip that `worker` holds, through a filter of the operator's choice. */
+type Filtered = { widthHz: number; text: string | null; error?: string }
+
+let filterJobs = 0
+function copyFiltered(worker: Worker, clip: number, frequencyHz: number, widthHz: number): Promise<Channel | null> {
+  const id = ++filterJobs
+  return new Promise((resolve, reject) => {
+    const onMessage = (event: MessageEvent<{ kind: string; id: number; channel?: Channel | null; message?: string }>) => {
+      const { kind, id: of, channel, message } = event.data
+      if (kind !== "filtered" || of !== id) return
+      worker.removeEventListener("message", onMessage)
+      if (message) reject(new Error(message))
+      else resolve(channel ?? null)
+    }
+    worker.addEventListener("message", onMessage)
+    worker.postMessage({ kind: "filter", id, of: clip, frequencyHz, widthHz })
   })
 }
 
@@ -58,10 +77,12 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
   const [near, setNear] = useState(false)
   const [held, setHeld] = useState(kept)
   const [progress, setProgress] = useState<number | null>(null)
-  const [result, setResult] = useState<{ rows: RecentRow[]; from: number; to: number; dials: number[] } | null>(null)
+  const [result, setResult] = useState<{ rows: (RecentRow & { clip: number })[]; from: number; to: number; dials: number[] } | null>(null)
   const [error, setError] = useState("")
   /** The row whose keying is open. */
   const [shown, setShown] = useState<string | null>(null)
+  /** Rows that were copied with a filter of the operator's choice, by key. A null text is still being copied. */
+  const [filtered, setFiltered] = useState<Record<string, Filtered>>({})
   useDialogFocus(true, dialogRef)
 
   useEffect(() => {
@@ -88,6 +109,7 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
     stop()
     setError("")
     setResult(null)
+    setFiltered({})
     const mine = new Worker(new URL("../decode.worker.ts", import.meta.url), { type: "module" })
     worker.current = mine
     setProgress(0)
@@ -112,17 +134,35 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
     const to = Math.max(...list.map((clip) => clip.startMs + clip.seconds * 1000))
     const dials = list.map((clip) => clip.tune.dialKhz).filter((khz, n, all) => khz !== all[n - 1])
     try {
-      const rows: RecentRow[] = []
+      const rows: (RecentRow & { clip: number })[] = []
       for (const [n, clip] of list.entries()) {
-        const analysis = await copyClip(mine, clip, sensitivity, { ...options, iqBalance }, (share) => setProgress((n + share) / list.length))
+        const analysis = await copyClip(mine, n + 1, clip, sensitivity, { ...options, iqBalance }, (share) => setProgress((n + share) / list.length))
         if (worker.current !== mine) return
-        if (analysis) rows.push(...recentRows(clip, analysis.channels, analysis.spots, (hz) => rfHz(clip.tune.dialKhz * 1000, hz, { ...clip.tune, iq: clip.iq })))
+        if (analysis) rows.push(...recentRows(clip, analysis.channels, analysis.spots, (hz) => rfHz(clip.tune.dialKhz * 1000, hz, { ...clip.tune, iq: clip.iq })).map((row) => ({ ...row, clip: n + 1 })))
       }
       setResult({ rows, from, to, dials })
+      // The worker stays, with the audio, for another filter.
+      setProgress(null)
     } catch (err) {
-      if (worker.current === mine) setError(err instanceof Error ? err.message : String(err))
+      if (worker.current !== mine) return
+      setError(err instanceof Error ? err.message : String(err))
+      stop()
     }
-    if (worker.current === mine) stop()
+  }
+  const filter = async (row: RecentRow & { clip: number }, widthHz: number) => {
+    const mine = worker.current
+    if (!mine) return
+    const put = (now: Filtered) => setFiltered((old) => ({ ...old, [row.key]: now }))
+    if (widthHz === 0) return setFiltered((old) => Object.fromEntries(Object.entries(old).filter(([key]) => key !== row.key)))
+    put({ widthHz, text: null })
+    let done: Filtered
+    try {
+      done = { widthHz, text: (await copyFiltered(mine, row.clip, row.offsetHz, widthHz))?.text.trim() ?? "" }
+    } catch (err) {
+      done = { widthHz, text: "", error: err instanceof Error ? err.message : String(err) }
+    }
+    // Not over a later choice, nor over another copy.
+    if (worker.current === mine) setFiltered((old) => (old[row.key]?.widthHz === widthHz ? { ...old, [row.key]: done } : old))
   }
 
   const rows = result?.rows.filter((row) => !near || followedHz === null || Math.abs(row.rfHz - followedHz) <= NEAR_HZ) ?? []
@@ -163,10 +203,11 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
             {rows.length > 0 ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-left">
-                  <thead className="text-xs text-muted"><tr><th className="pr-3">UTC</th><th className="pr-3">kHz</th><th className="pr-3">Call</th><th className="pr-3">WPM</th><th className="pr-3">dB</th><th>Copy</th></tr></thead>
+                  <thead className="text-xs text-muted"><tr><th className="pr-3">UTC</th><th className="pr-3">kHz</th><th className="pr-3">Call</th><th className="pr-3">WPM</th><th className="pr-3">dB</th><th className="pr-3">Filter</th><th>Copy</th></tr></thead>
                   <tbody>
                     {rows.map((row) => {
                       const overs = conversation(tracks, row.key)
+                      const other = filtered[row.key]
                       return (
                       <Fragment key={row.key}>
                       <tr className="border-t border-line/60 align-top">
@@ -175,11 +216,18 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
                         <td className="py-1 pr-3 font-mono">{row.calls.map((call) => <span key={call} className="block">{call}{liveCalls.has(call) ? "" : <span className="ml-1 text-xs text-amber">not spotted live</span>}</span>)}</td>
                         <td className="py-1 pr-3 font-mono">{Math.round(row.wpm)}</td>
                         <td className="py-1 pr-3 font-mono">{Math.round(row.snrDb)}</td>
+                        <td className="py-1 pr-3">
+                          <select className="rounded-md border border-line bg-panel text-xs" title="Copy this signal again through a filter of this width" aria-label={`Filter for ${(row.rfHz / 1000).toFixed(2)} kHz`} value={other?.widthHz ?? 0} onChange={(e) => void filter(row, Number(e.target.value))}>
+                            <option value={0}>Automatic</option>
+                            {FILTER_WIDTHS.map((hz) => <option key={hz} value={hz}>{hz} Hz</option>)}
+                          </select>
+                        </td>
                         <td className="py-1 font-mono">{row.text}{row.keying ? <button type="button" className="ml-2 font-sans text-xs text-muted underline hover:text-ink" aria-expanded={shown === row.key} onClick={() => toggle(row.key)}>Keying{styleName(row.keying) ? `: ${styleName(row.keying)}` : ""}</button> : null}
-                          {twoSides(overs) ? <button type="button" className="ml-2 font-sans text-xs text-muted underline hover:text-ink" aria-expanded={shown === `talk ${row.key}`} onClick={() => toggle(`talk ${row.key}`)}>Conversation</button> : null}</td>
+                          {twoSides(overs) ? <button type="button" className="ml-2 font-sans text-xs text-muted underline hover:text-ink" aria-expanded={shown === `talk ${row.key}`} onClick={() => toggle(`talk ${row.key}`)}>Conversation</button> : null}
+                          {other ? <p role="status" className="mt-1 border-l-2 border-line pl-2"><span className="font-sans text-xs text-muted">At {other.widthHz} Hz: </span>{other.text ? other.text : <span className="font-sans text-xs text-muted">{other.text === null ? "copying…" : other.error ?? "nothing copied."}</span>}</p> : null}</td>
                       </tr>
-                      {shown === row.key && row.keying ? <tr><td colSpan={6} className="pb-3"><KeyingView keying={row.keying} /></td></tr> : null}
-                      {shown === `talk ${row.key}` ? <tr><td colSpan={6} className="pb-3"><ConversationView overs={overs} clock={clock} /></td></tr> : null}
+                      {shown === row.key && row.keying ? <tr><td colSpan={7} className="pb-3"><KeyingView keying={row.keying} /></td></tr> : null}
+                      {shown === `talk ${row.key}` ? <tr><td colSpan={7} className="pb-3"><ConversationView overs={overs} clock={clock} /></td></tr> : null}
                       </Fragment>
                       )
                     })}

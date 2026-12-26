@@ -1,4 +1,4 @@
-import init, { SpotQuality, analyze_iq_pcm, analyze_pcm, keying, prepare_offline } from "./pkg/fathom_wasm.js"
+import init, { SpotQuality, analyze_iq_pcm, analyze_pcm, copy_at_width, keying, prepare_offline } from "./pkg/fathom_wasm.js"
 import wasmUrl from "./pkg/fathom_wasm_bg.wasm?url"
 import type { Analysis, Channel, Keying, Spectrogram, Spot } from "./types"
 import { SliceCopy, sliceStarts } from "./slices.ts"
@@ -23,6 +23,8 @@ type TuneJob = {
   iqBalance?: boolean
   /** Also measure how evenly each station is keyed, over the end of the audio. */
   keying?: boolean
+  /** Hold the samples here for `filter` jobs, instead of giving them back. */
+  hold?: boolean
 }
 
 type PcmJob = TuneJob & {
@@ -42,7 +44,12 @@ type FileJob = TuneJob & {
   dialKhz: number
 }
 
+/** Copy one signal of the held samples `of` once more, through a filter of this width. */
+type FilterJob = { kind: "filter"; id: number; of: number; frequencyHz: number; widthHz: number }
+
 type CancelJob = { kind: "cancel" }
+
+type Held = { samples: Float32Array; sampleRate: number; iq: boolean }
 
 type ColumnBuf = {
   bins: number
@@ -55,6 +62,7 @@ type ColumnBuf = {
 }
 
 let active = 0
+const held = new Map<number, Held>()
 let ready: Promise<void> | undefined
 
 function boot() {
@@ -66,10 +74,14 @@ function post(message: object, transfer: Transferable[] = []) {
   self.postMessage(message, { transfer })
 }
 
-self.onmessage = (event: MessageEvent<PcmJob | FileJob | CancelJob>) => {
+self.onmessage = (event: MessageEvent<PcmJob | FileJob | FilterJob | CancelJob>) => {
   const msg = event.data
   if (msg.kind === "cancel") {
     active = 0
+    return
+  }
+  if (msg.kind === "filter") {
+    void copyFiltered(msg)
     return
   }
   active = msg.id
@@ -86,6 +98,29 @@ async function run(msg: PcmJob | FileJob) {
     if (active !== msg.id) return
     const message = err instanceof Error ? err.message : "Could not decode that file."
     post({ kind: "error", id: msg.id, message })
+  }
+}
+
+async function copyFiltered(msg: FilterJob) {
+  try {
+    await boot()
+    const audio = held.get(msg.of)
+    if (!audio) throw new Error("That audio is gone.")
+    const { samples, sampleRate, iq } = audio
+    const stride = iq ? 2 : 1
+    const frames = Math.floor(samples.length / stride)
+    const length = Math.max(1, Math.round(CHUNK_SECONDS * sampleRate))
+    const copy = new SliceCopy()
+    let channel: Channel | null = null
+    for (const frame of sliceStarts(frames, length, Math.round(OVERLAP_SECONDS * sampleRate))) {
+      const end = Math.min(frames, frame + length)
+      const json = copy_at_width(samples.subarray(frame * stride, end * stride), iq, sampleRate, msg.frequencyHz, msg.widthHz)
+      channel = copy.add(json ? [JSON.parse(json) as Channel] : [], frame / sampleRate, end / sampleRate)[0] ?? null
+      await yieldThread()
+    }
+    post({ kind: "filtered", id: msg.id, channel })
+  } catch (err) {
+    post({ kind: "filtered", id: msg.id, channel: null, message: err instanceof Error ? err.message : "Could not copy that." })
   }
 }
 
@@ -153,6 +188,11 @@ async function copySamples(msg: PcmJob | FileJob, samples: Float32Array, sampleR
   const analysis = view(columns, dialKhz, sampleRate, channels, spots)
   if (!analysis) {
     post({ kind: "error", id, message: "The recording produced no audio." })
+    return
+  }
+  if (msg.hold) {
+    held.set(id, { samples, sampleRate, iq })
+    post({ kind: "done", id, analysis })
     return
   }
   // The samples go back for playback; this worker is done with them.

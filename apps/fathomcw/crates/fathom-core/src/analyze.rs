@@ -1607,7 +1607,7 @@ fn same_carrier(a: &Spot, b: &Spot) -> bool {
     a.callsign == b.callsign || crate::decode::levenshtein(&a.callsign, &b.callsign) <= 1
 }
 
-fn accept_channel(
+pub(crate) fn accept_channel(
     id: u32,
     freq: f32,
     decoded: DecodedStream,

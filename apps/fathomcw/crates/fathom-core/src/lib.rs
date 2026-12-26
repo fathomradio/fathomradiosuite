@@ -17,6 +17,7 @@ mod decode;
 mod detect;
 pub mod display;
 mod envelope;
+mod filtered;
 mod generate;
 mod ingest;
 mod iqbal;
@@ -43,6 +44,7 @@ pub use callsign::{
 };
 pub use dc::DcBlocker;
 pub use decode::{char_accuracy, levenshtein};
+pub use filtered::{copy_filtered, FILTER_HZ};
 pub use generate::{
     demo_recording, render_audio, render_iq, ExpectedStation, Fist, Station, MIX_PEAK,
 };

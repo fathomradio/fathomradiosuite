@@ -48,6 +48,8 @@ test("rows carry the time and frequency on the air", () => {
   const spot = { callsign: "K1ABC", frequencyKhz: 7030.1, frequencyHz: 700, wpm: 20, snrDb: 9, timeUtc: "0000", text: "", confirmed: true }
   const rows = recentRows(clip, [channel(1, 700, "DE K1ABC", 3, ["K1ABC"]), channel(2, 400, "CQ", 1, []), channel(3, 900, " ", 0, [])], [spot], (hz) => 7_030_000 + hz - 600)
   assert.deepEqual(rows.map((r) => [r.atMs, r.rfHz, r.calls, r.confirmed]), [[1000, 7_029_800, [], false], [3000, 7_030_100, ["K1ABC"], true]])
+  // Another filter is set at the place in the audio, not at the one on the air.
+  assert.deepEqual(rows.map((r) => r.offsetHz), [400, 700])
 })
 
 test("the saved length is one of the choices", () => {

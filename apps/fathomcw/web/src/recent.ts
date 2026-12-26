@@ -142,7 +142,11 @@ export async function fetchListenerClips(seconds: number, token = "") {
 }
 
 /** One station copied again. */
-export type RecentRow = { key: string; atMs: number; rfHz: number; calls: string[]; confirmed: boolean; wpm: number; snrDb: number; text: string; keying: Keying | null; chars: { ch: string; atMs: number }[] }
+/** Filters that one signal can be copied through again, in hertz. */
+export const FILTER_WIDTHS = [30, 50, 80, 120, 200]
+
+/** `offsetHz` is its place in the audio. */
+export type RecentRow = { key: string; atMs: number; rfHz: number; offsetHz: number; calls: string[]; confirmed: boolean; wpm: number; snrDb: number; text: string; keying: Keying | null; chars: { ch: string; atMs: number }[] }
 
 /** Rows for one clip, by time. `rfAt` turns an audio frequency into the one on the air. */
 export function recentRows(clip: Clip, channels: Channel[], spots: Spot[], rfAt: (offsetHz: number) => number): RecentRow[] {
@@ -154,6 +158,7 @@ export function recentRows(clip: Clip, channels: Channel[], spots: Spot[], rfAt:
         key: `${clip.startMs}:${channel.id}:${channel.frequencyHz}`,
         atMs: clip.startMs + (channel.chars?.[0]?.timeSec ?? 0) * 1000,
         rfHz: rfAt(channel.frequencyHz),
+        offsetHz: channel.frequencyHz,
         calls: [...new Set([...sure, ...channel.callsigns])],
         confirmed: sure.length > 0,
         wpm: channel.wpm,

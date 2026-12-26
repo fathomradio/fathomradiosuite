@@ -7,9 +7,9 @@ use fathom_core::display::{DisplayConfig, DisplayFft, DisplayNr, DisplayWindow};
 use serde_json::json;
 
 use fathom_core::{
-    analyze_audio, analyze_iq, fingering, load_offline, AnalyzeOptions, BlankerLevel,
-    ConfirmConfig, CopyLedger, Lengths, MasterList, Monitor, MonitorConfig, SampleLayout, Spot,
-    Style, Tune,
+    analyze_audio, analyze_iq, copy_filtered, fingering, load_offline, AnalyzeOptions,
+    BlankerLevel, ConfirmConfig, CopyLedger, Lengths, MasterList, Monitor, MonitorConfig,
+    SampleLayout, Spot, Style, Tune,
 };
 use wasm_bindgen::prelude::*;
 
@@ -157,6 +157,35 @@ pub fn analyze_iq_pcm(
     to_json(&analysis)
 }
 
+/// I and Q of interleaved samples.
+fn split_iq(samples: &[f32]) -> (Vec<f32>, Vec<f32>) {
+    let of = |first: usize| samples.iter().skip(first).step_by(2).copied().collect();
+    (of(0), of(1))
+}
+
+/// Copy the carrier at `freq_hz` through a filter `width_hz` wide, as the JSON
+/// of a channel. Nothing when it reads nothing there.
+///
+/// # Errors
+///
+/// The copy cannot be written as JSON.
+#[wasm_bindgen]
+pub fn copy_at_width(
+    samples: &[f32],
+    iq: bool,
+    sample_rate: u32,
+    freq_hz: f32,
+    width_hz: f32,
+) -> Result<Option<String>, JsValue> {
+    let copy = if iq {
+        let (i, q) = split_iq(samples);
+        copy_filtered(&i, Some(&q), sample_rate, freq_hz, width_hz)
+    } else {
+        copy_filtered(samples, None, sample_rate, freq_hz, width_hz)
+    };
+    copy.as_ref().map(to_json).transpose()
+}
+
 /// How evenly the carrier at `freq_hz` is keyed, as JSON. Nothing when the
 /// audio is too short or the keying does not stand clear of the noise.
 #[wasm_bindgen]
@@ -168,8 +197,7 @@ pub fn keying(
     wpm: f32,
 ) -> Option<String> {
     let found = if iq {
-        let i: Vec<f32> = samples.iter().step_by(2).copied().collect();
-        let q: Vec<f32> = samples.iter().skip(1).step_by(2).copied().collect();
+        let (i, q) = split_iq(samples);
         fingering(&i, Some(&q), sample_rate, freq_hz, wpm)
     } else {
         fingering(samples, None, sample_rate, freq_hz, wpm)
