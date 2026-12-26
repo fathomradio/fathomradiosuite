@@ -70,6 +70,9 @@ export class Occupancy {
     if (this.#bins.size > MOST_BINS) this.#bins.clear()
     // A third of a busy band is still noise.
     const noise = known[Math.floor(known.length / 3)]!
+    // Half of the band at once is no traffic: the input just started, a static
+    // crash, or the radio's own transmission.
+    if (known[Math.floor(known.length / 2)]! > noise + OVER_DB) return
     for (let i = 0; i < this.#loud.length; i++) {
       if (!(this.#loud[i]! > noise - DEAF_DB)) continue
       const bin = this.#first + i

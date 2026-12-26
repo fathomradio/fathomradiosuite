@@ -76,3 +76,11 @@ test("nothing is known beyond the filter of the receiver", () => {
   assert.equal(o.share(14_009_500), null)
   assert.ok(o.clear(LOW, HIGH, 500, HIGH).every((c) => c.toHz <= 14_009_000))
 })
+
+test("a crash over the whole band is no traffic", () => {
+  const o = heard(90, () => [14_005_000])
+  const crash = line().map((db, i) => (i > 450 ? -50 : db))
+  for (let n = 0; n < 100; n++) o.add(crash, LOW, HIGH, 100_000 + n * 100)
+  assert.equal(o.share(14_008_000), 0)
+  assert.ok(o.share(14_005_000)! > 0.99)
+})
