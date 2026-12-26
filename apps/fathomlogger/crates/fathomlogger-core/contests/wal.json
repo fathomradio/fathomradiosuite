@@ -1,0 +1,71 @@
+{
+  "id": "WAL",
+  "name": "Worked All Lithuania Contest",
+  "rules": "LRMD rules for 2026",
+  "exchange": ["RS(T)", "WAL square from Lithuania, DX from others"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["wal", "dx"],
+      "name": "WAL square such as E21, or DX"
+    }
+  ],
+  "lists": {
+    "wal": [
+      "A#", "B#", "C#", "D#", "E#", "F#", "G#", "H#", "I#", "J#", "K#", "L#", "M#", "N#",
+      "O#", "P#", "Q#", "R#", "S#", "T#", "U#", "V#", "W#", "X#", "Y#", "Z#"
+    ],
+    "dx": ["DX"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "signs": ["M"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "signs": ["P"]
+      },
+      "points": 3
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["wal"],
+      "name": "WAL square"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band-mode",
+  "slotMinutes": 60,
+  "theirPlace": ["wal"],
+  "bands": ["80M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "counts": [
+    {
+      "not": {
+        "theirs": ["UA", "UA2", "UA9", "EU"]
+      }
+    }
+  ],
+  "countsNote": "contacts with Russia and Belarus do not count",
+  "dates": [
+    {
+      "month": 6,
+      "saturday": "1",
+      "start": "0600",
+      "hours": 3
+    }
+  ]
+}

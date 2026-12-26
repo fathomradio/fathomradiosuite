@@ -1,0 +1,54 @@
+{
+  "id": "SRAL-AUTUMN-SSB",
+  "name": "Finnish Autumn Contest, SSB",
+  "rules": "SRAL rules for 2026, with the date of 2027",
+  "exchange": ["RS(T)", "serial number", "region"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["maakunnat"],
+      "name": "Finnish region"
+    }
+  ],
+  "lists": {
+    "maakunnat": [
+      "AL", "EK", "EP", "ES", "KE", "KL", "KP", "KT", "KU", "LA", "PH", "PK", "PM", "PO",
+      "PP", "PS", "SA", "UU", "VA"
+    ]
+  },
+  "pointsPerQso": 2,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["maakunnat"],
+      "name": "Finnish region",
+      "when": {
+        "not": {
+          "sameWord": ["maakunnat"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M"],
+  "modes": ["PH"],
+  "threeModes": true,
+  "counts": [
+    {
+      "theirs": ["OH", "OH0", "OJ0"]
+    }
+  ],
+  "countsNote": "only Finnish stations count",
+  "dates": [
+    {
+      "date": "2027-11-06",
+      "start": "0700",
+      "hours": 2
+    }
+  ],
+  "slotMinutes": 60
+}

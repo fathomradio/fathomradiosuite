@@ -1,0 +1,89 @@
+{
+  "id": "CNCW",
+  "name": "Spanish National CW Contest",
+  "rules": "URE rules for 2026",
+  "exchange": ["RST", "province, HQ or SU"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["provinces_ea", "hq", "su"],
+      "name": "province, HQ or SU"
+    }
+  ],
+  "lists": {
+    "provinces_ea": [
+      "AV", "BU", "C", "LE", "LO", "LU", "O", "OU", "P", "PO", "S", "SA", "SG", "SO", "VA",
+      "ZA", "BI", "HU", "NA", "SS", "TE", "VI", "Z", "B", "GI", "L", "T", "BA", "CC", "CR",
+      "CU", "GU", "M", "TO", "A", "AB", "CS", "MU", "V", "IB", "AL", "CA", "CO", "GR", "H",
+      "J", "MA", "SE", "GC", "TF", "CE", "ML"
+    ],
+    "hq": ["HQ"],
+    "su": ["SU"]
+  },
+  "counts": [
+    {
+      "theirs": ["EA", "EA6", "EA8", "EA9"]
+    },
+    {
+      "received": ["su"]
+    }
+  ],
+  "countsNote": "only Spanish stations and URE members abroad count",
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["provinces_ea"],
+      "name": "province",
+      "when": {
+        "theirs": ["EA", "EA6", "EA8", "EA9"],
+        "not": {
+          "sameWord": ["provinces_ea"]
+        }
+      }
+    },
+    {
+      "kind": "area",
+      "per": "band",
+      "name": "district",
+      "when": {
+        "theirs": ["EA", "EA6", "EA8", "EA9"],
+        "area": "other"
+      }
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["hq", "su"],
+      "name": "HQ or SU"
+    }
+  ],
+  "dupe": "band",
+  "slotMinutes": 720,
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW"],
+  "pauses": [
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "2300",
+        "until": "2400"
+      }
+    },
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0000",
+        "until": "0500"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 7,
+      "saturday": "3",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

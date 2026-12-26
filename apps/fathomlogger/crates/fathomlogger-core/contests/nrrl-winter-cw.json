@@ -1,0 +1,69 @@
+{
+  "id": "NRRLVINTER",
+  "name": "NRRL Winter Contest, CW",
+  "rules": "NRRL rules of 1 March 2026",
+  "exchange": ["RS(T)", "serial number", "grid square"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "pointsPerQso": 2,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band-slot",
+      "name": "square",
+      "when": {
+        "not": {
+          "sameWord": ["grid"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "slotMinutes": 360,
+  "bands": ["80M", "40M"],
+  "modes": ["CW"],
+  "counts": [
+    {
+      "theirs": ["LA", "JW", "JX"]
+    }
+  ],
+  "countsNote": "only Norwegian stations count",
+  "pauses": [
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "1430",
+        "until": "2400"
+      }
+    },
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0000",
+        "until": "0900"
+      }
+    },
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "1030",
+        "until": "1300"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "month": 3,
+      "saturday": "2",
+      "start": "1300",
+      "hours": 25,
+      "minutes": 30
+    }
+  ]
+}

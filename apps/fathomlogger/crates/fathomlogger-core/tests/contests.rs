@@ -59,6 +59,13 @@ fn place(name: &str) -> (&'static str, &'static str, u16) {
         "Fernando de Noronha" => ("PY0F", "SA", 56),
         "Scotland" => ("GM", "EU", 279),
         "Aruba" => ("P4", "SA", 91),
+        "Finland" => ("OH", "EU", 224),
+        "Ireland" => ("EI", "EU", 245),
+        "Northern Ireland" => ("GI", "EU", 265),
+        "Austria" => ("OE", "EU", 206),
+        "Lithuania" => ("LY", "EU", 146),
+        "Latvia" => ("YL", "EU", 145),
+        "Canary Islands" => ("EA8", "AF", 29),
         other => panic!("{other} is not a place of these tests"),
     }
 }
@@ -2910,4 +2917,499 @@ fn naval_stations_multiply_once() {
     );
     let none = [(("F5ABC", "France", "20M", "CW", "042"), Ok(1))];
     assert_eq!(entry.scores(&none).2, 1);
+}
+
+/// Contacts at times of their own: day, time, the contact and what it brings.
+type Timed = (
+    &'static str,
+    &'static str,
+    Contact,
+    Result<u32, &'static str>,
+);
+
+/// As [`Entry::scores`], for contacts that are not all at one time.
+fn scores_over_time(entry: &Entry, contacts: &[Timed]) -> (u64, usize, u64) {
+    let mut session = entry.session();
+    for (day, time, contact, expected) in contacts {
+        let mut qso = entry.qso(*contact);
+        qso.qso_date = UtcDate::parse_adif(day).unwrap();
+        qso.time_on = UtcTime::parse_adif(time).unwrap();
+        let seen = session.log(qso);
+        let told = match (&seen.not_counted, &seen.exchange) {
+            _ if seen.dupe => Err("dupe".to_string()),
+            (Some(why), _) | (None, Some(why)) => Err(why.clone()),
+            (None, None) => Ok(seen.points),
+        };
+        match (expected, &told) {
+            (Err(part), Err(why)) => assert!(why.contains(part), "{day} {time} {contact:?}: {why}"),
+            _ => assert_eq!(
+                told,
+                expected.map_err(str::to_string),
+                "{day} {time} {contact:?}"
+            ),
+        }
+    }
+    let score = session.score();
+    assert_eq!(score.unplaced, 0);
+    (score.points, score.multipliers, score.total)
+}
+
+#[test]
+fn finnish_contests_count_regions_other_than_your_own() {
+    let entry = Entry::new("Finnish Christmas Contest, CW", "Finland", "001 PS");
+    assert_eq!(
+        entry.scores(&[
+            (("OH1ABC", "Finland", "80M", "CW", "079 VA"), Ok(2)),
+            (("OH1ABC", "Finland", "40M", "CW", "080 VA"), Ok(2)),
+            (("OH7ABC", "Finland", "40M", "CW", "004 PS"), Ok(2)),
+            (("OH1ABC", "Finland", "40M", "CW", "081 VA"), Err("dupe")),
+            (
+                ("OH2ABC", "Finland", "40M", "CW", "004 XX"),
+                Err("Finnish region")
+            ),
+            (
+                ("SM5ABC", "Sweden", "40M", "CW", "004 UU"),
+                Err("only Finnish")
+            ),
+        ]),
+        (8, 2, 16)
+    );
+    // The Easter contest adds 40 points for a region on each band.
+    let entry = Entry::new("Finnish Easter Contest, RTTY", "Finland", "001 PS");
+    let (day, call) = ("20270329", "OH1ABC");
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                (
+                    day,
+                    "1300",
+                    (call, "Finland", "80M", "RTTY", "001 VA"),
+                    Ok(10)
+                ),
+                (
+                    day,
+                    "1314",
+                    (call, "Finland", "80M", "RTTY", "002 VA"),
+                    Err("dupe")
+                ),
+                (
+                    day,
+                    "1315",
+                    (call, "Finland", "80M", "RTTY", "003 VA"),
+                    Ok(10)
+                ),
+                (
+                    day,
+                    "1316",
+                    (call, "Finland", "40M", "RTTY", "004 VA"),
+                    Ok(10)
+                ),
+            ]
+        )
+        .2,
+        110
+    );
+}
+
+#[test]
+fn swedish_contests_follow_the_ssa() {
+    let entry = Entry::new("SSA Christmas Contest", "Sweden", "001 BCDEF");
+    assert_eq!(
+        entry
+            .scores(&[
+                (("SM5ABC", "Sweden", "80M", "CW", "017 LUCIA"), Ok(2)),
+                (("SM5ABC", "Sweden", "80M", "SSB", "018 GLOGG"), Ok(2)),
+                (("SM5ABC", "Sweden", "80M", "SSB", "019 GRANS"), Err("dupe")),
+            ])
+            .2,
+        4
+    );
+    let entry = Entry::new("SSA Swedish Monthly Test, CW", "Sweden", "001 JP75XX");
+    assert_eq!(
+        entry.scores(&[
+            (("SK2ABC", "Sweden", "80M", "CW", "01 KP18LA"), Ok(2)),
+            (("SK2ABD", "Sweden", "80M", "CW", "02 KP18AA"), Ok(2)),
+            (("SK2ABC", "Sweden", "40M", "CW", "02 KP18LA"), Ok(2)),
+        ]),
+        (6, 2, 12)
+    );
+}
+
+#[test]
+fn nordic_activity_counts_started_kilometres_and_squares() {
+    // 198.9, 195.0 and 1135.9 km from JO76JV. IM76 is beyond 2000 km.
+    let entry = Entry::new("Nordic Activity Contest, 144 MHz", "Sweden", "JO76JV").at("1905");
+    assert_eq!(
+        entry
+            .scores(&[
+                (("SM7ABC", "Sweden", "2M", "SSB", "JO65MJ"), Ok(199)),
+                (("SM7ABC/P", "Sweden", "2M", "CW", "JO65MJ"), Err("dupe")),
+                (("OZ1ABC", "Denmark", "2M", "FT8", "JO66AA"), Ok(195)),
+                (("G3ABC", "England", "2M", "SSB", "IO91WM"), Ok(1136)),
+                (("EA7ABC", "Spain", "2M", "SSB", "IM76AA"), Ok(2000)),
+            ])
+            .2,
+        199 + 195 + 1136 + 2000 + 4 * 500
+    );
+    let entry = Entry::new("Nordic Activity Contest, microwaves", "Sweden", "JO76JV");
+    assert_eq!(
+        entry
+            .scores(&[
+                (("SM7ABC", "Sweden", "13CM", "SSB", "JO65MJ"), Ok(199 * 4)),
+                (("SM7ABC", "Sweden", "3CM", "SSB", "JO65MJ"), Ok(199 * 25)),
+                (("SM7ABC", "Sweden", "4MM", "CW", "JO65MJ"), Ok(199 * 64)),
+            ])
+            .2,
+        199 * 93 + 1500
+    );
+}
+
+#[test]
+fn ten_metres_changes_mode_each_hour_in_the_nordic_activity() {
+    let entry = Entry::new("Nordic Activity Contest, 28 MHz", "Sweden", "JO76JV");
+    let with = |mode| ("SM7ABC", "Sweden", "10M", mode, "JO65MJ");
+    let not = Err("each hour has its own mode");
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                // Winter time in January, summer time in July.
+                ("20270107", "1759", with("CW"), not),
+                ("20270107", "1800", with("CW"), Ok(199)),
+                ("20270107", "1859", with("CW"), Err("dupe")),
+                ("20270107", "1901", with("CW"), not),
+                ("20270107", "1902", with("SSB"), Ok(199)),
+                ("20270107", "2030", with("FM"), Ok(199)),
+                ("20270107", "2130", with("FT8"), Ok(199)),
+                ("20270701", "1701", with("CW"), Ok(199)),
+                ("20270701", "2001", with("RTTY"), Ok(199)),
+            ]
+        )
+        .2,
+        6 * 199 + 6 * 500
+    );
+}
+
+#[test]
+fn danish_activity_lets_digital_modes_in_for_two_hours() {
+    let entry = Entry::new("OZ Activity Contest, 144 MHz", "Denmark", "JO45XX");
+    let from = |call, mode| (call, "Sweden", "2M", mode, "JO65MJ");
+    let not = Err("digital modes count only in the last two hours");
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                ("20270105", "1959", from("SM7ABC", "FT8"), not),
+                ("20270105", "1959", from("SM7ABC", "SSB"), Ok(204)),
+                ("20270105", "2000", from("SM7ABD", "FT8"), Ok(204)),
+                ("20270706", "1859", from("SM7ABE", "FT8"), not),
+                ("20270706", "1900", from("SM7ABE", "FT8"), Ok(204)),
+                ("20270706", "1901", from("SM7ABF", "FM"), Err("FM")),
+            ]
+        )
+        .2,
+        3 * 204 + 500
+    );
+    let entry = Entry::new("OZ Activity Contest, 50 MHz", "Denmark", "JO45XX");
+    let four = [(("SM7ABC", "Sweden", "6M", "FT8", "JO65"), Ok(198))];
+    assert_eq!(entry.scores(&four).2, 698);
+    let entry = Entry::new("OZ Activity Contest, microwaves", "Denmark", "JO45XX");
+    let ten = [(("SM7ABC", "Sweden", "3CM", "CW", "JO65MJ"), Ok(204 * 5))];
+    assert_eq!(entry.scores(&ten).2, 1520);
+}
+
+#[test]
+fn irish_counties_multiply_on_80_metres() {
+    let name = "IRTS 80 Meter Contest";
+    let entry = Entry::new(name, "Ireland", "001 WIC");
+    assert_eq!(
+        entry.scores(&[
+            (("EI2ABC", "Ireland", "80M", "SSB", "001 DUB"), Ok(4)),
+            (("EI2ABC", "Ireland", "80M", "CW", "002 DUB"), Ok(8)),
+            (
+                ("GI3ABC", "Northern Ireland", "80M", "CW", "004 ANT"),
+                Ok(8)
+            ),
+            (("G3ABC", "England", "80M", "SSB", "011"), Ok(1)),
+            (("G3ABD", "England", "80M", "CW", "012"), Ok(2)),
+        ]),
+        (23, 3, 69)
+    );
+    let entry = Entry::new(name, "England", "001");
+    assert_eq!(
+        entry.scores(&[
+            (("EI2ABC", "Ireland", "80M", "SSB", "001 DUB"), Ok(4)),
+            (("F5ABC", "France", "80M", "SSB", "001"), Err("EI or GI")),
+        ]),
+        (4, 1, 4)
+    );
+}
+
+#[test]
+fn austrian_districts_bring_their_province_too() {
+    let entry = Entry::new(
+        "All Austrian Emergency Exercise, 80 and 40 m",
+        "Austria",
+        "AM",
+    );
+    let (day, call) = ("20270501", "OE6ABC");
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                (day, "0530", (call, "Austria", "80M", "SSB", "GC"), Ok(1)),
+                (
+                    day,
+                    "0731",
+                    (call, "Austria", "80M", "SSB", "GC"),
+                    Err("dupe")
+                ),
+                (day, "0732", (call, "Austria", "80M", "CW", "GC"), Ok(1)),
+                (day, "1430", (call, "Austria", "80M", "SSB", "GC"), Ok(1)),
+                // Another district of Styria, and one of Vienna.
+                (
+                    day,
+                    "1431",
+                    ("OE6ABD", "Austria", "80M", "SSB", "LE"),
+                    Ok(1)
+                ),
+                (
+                    day,
+                    "1432",
+                    ("OE1ABC", "Austria", "80M", "SSB", "WC"),
+                    Ok(1)
+                ),
+            ]
+        ),
+        (5, 7, 35)
+    );
+}
+
+#[test]
+fn lithuanian_squares_and_countries_multiply() {
+    let entry = Entry::new("Worked All Lithuania Contest", "Lithuania", "E21");
+    let day = "20270605";
+    let mobile = |at| ("LY2ABC/M", "Lithuania", "80M", "SSB", at);
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                (day, "0601", mobile("E21"), Ok(5)),
+                (day, "0602", mobile("E21"), Err("dupe")),
+                (day, "0603", mobile("F22"), Ok(5)),
+                (day, "0701", mobile("F22"), Ok(5)),
+                (
+                    day,
+                    "0702",
+                    ("LY3ABC/P", "Lithuania", "80M", "CW", "A3"),
+                    Ok(3)
+                ),
+                (day, "0703", ("YL3ABC", "Latvia", "80M", "CW", "DX"), Ok(1)),
+                (
+                    day,
+                    "0704",
+                    ("UA1ABC", "Russia", "80M", "CW", "DX"),
+                    Err("Russia")
+                ),
+            ]
+        ),
+        (19, 5, 95)
+    );
+    let entry = Entry::new("Vytautas Magnus Contest", "Lithuania", "001 KO24AB");
+    assert_eq!(
+        entry.scores(&[
+            (("LY2ABC", "Lithuania", "80M", "SSB", "001 KO24AC"), Ok(1)),
+            (("LY2ABC", "Lithuania", "80M", "CW", "002 KO24AC"), Ok(1)),
+            (("LY2ABC", "Lithuania", "2M", "FM", "003 KO24AC"), Ok(1)),
+            (("LY2ABD", "Lithuania", "2M", "FM", "003 KO24AD"), Ok(1)),
+        ]),
+        (4, 3, 12)
+    );
+}
+
+#[test]
+fn norwegian_multipliers_count_on_each_band_in_each_period() {
+    let entry = Entry::new("NRRL Telefonitest", "Norway", "001 SE");
+    let with = |band, at| ("LA1ABC", "Norway", band, "SSB", at);
+    let (sat, sun) = ("20271120", "20271121");
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                (sat, "1301", with("80M", "001 BU"), Ok(2)),
+                (sat, "1459", with("80M", "002 BU"), Err("dupe")),
+                (sat, "1430", with("40M", "003 BU"), Ok(2)),
+                (sat, "1500", with("40M", "004 BU"), Err("")),
+                (sun, "0700", with("80M", "005 BU"), Ok(2)),
+                (sun, "1300", with("80M", "006 BU"), Ok(2)),
+                // Your own district brings points alone.
+                (
+                    sun,
+                    "1301",
+                    ("LA2ABC", "Norway", "80M", "SSB", "001 SE"),
+                    Ok(2)
+                ),
+            ]
+        ),
+        (10, 4, 40)
+    );
+    let entry = Entry::new("NRRL Winter Contest, CW", "Norway", "001 JO59");
+    let with = |at| ("LA1ABC", "Norway", "80M", "CW", at);
+    let (sat, sun) = ("20270313", "20270314");
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                (sat, "1301", with("001 JP50"), Ok(2)),
+                (sun, "0901", with("002 JP50"), Ok(2)),
+                (sun, "1301", with("003 JP50"), Ok(2)),
+                (
+                    sun,
+                    "1302",
+                    ("LA2ABC", "Norway", "80M", "CW", "009 JO59"),
+                    Ok(2)
+                ),
+            ]
+        ),
+        (8, 3, 24)
+    );
+}
+
+#[test]
+fn spanish_contests_count_provinces_districts_and_municipalities() {
+    let entry = Entry::new("Spanish National CW Contest", "Spain", "M").signing("EA4ABC");
+    let (sat, sun) = ("20270717", "20270718");
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                (sat, "1201", ("EA7ABC", "Spain", "20M", "CW", "SE"), Ok(1)),
+                (
+                    sat,
+                    "1301",
+                    ("EA7ABC", "Spain", "20M", "CW", "SE"),
+                    Err("dupe")
+                ),
+                (sun, "0501", ("EA7ABC", "Spain", "20M", "CW", "SE"), Ok(1)),
+                // Your own province and district are no multipliers.
+                (sun, "0502", ("EA4ABD", "Spain", "20M", "CW", "M"), Ok(1)),
+                (sun, "0503", ("EA4URE", "Spain", "20M", "CW", "HQ"), Ok(1)),
+                (sun, "0504", ("F5ABC", "France", "20M", "CW", "SU"), Ok(1)),
+                (
+                    sun,
+                    "0505",
+                    ("F5ABD", "France", "20M", "CW", "M"),
+                    Err("only Spanish")
+                ),
+            ]
+        ),
+        (5, 4, 20)
+    );
+    let entry = Entry::new("Spanish Municipalities Contest", "France", "001").at("1301");
+    assert_eq!(
+        entry.scores(&[
+            (("EA1ABC", "Spain", "20M", "SSB", "05019"), Ok(1)),
+            (("EA1ABD", "Spain", "20M", "SSB", "05019"), Ok(1)),
+            (("EA1ABD", "Spain", "40M", "SSB", "05019"), Ok(1)),
+            (("EA4URE", "Spain", "40M", "SSB", "HQ"), Ok(1)),
+            (("DL1ABC", "Germany", "40M", "SSB", "017"), Ok(1)),
+        ]),
+        (5, 3, 15)
+    );
+}
+
+#[test]
+fn spanish_phone_contests_count_a_station_once_a_day() {
+    let entry = Entry::new("Concurso Nacional de Fonía", "Spain", "SE").signing("EA7ABC");
+    let with = ("EA1ABC", "Spain", "20M", "SSB", "LU");
+    let (sat, sun) = ("20270109", "20270110");
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                (sat, "1301", with, Ok(1)),
+                (sun, "0501", with, Ok(1)),
+                (sun, "0502", with, Err("dupe")),
+                (
+                    sun,
+                    "0503",
+                    ("EA8ABC", "Canary Islands", "20M", "SSB", "GC"),
+                    Ok(1)
+                ),
+            ]
+        ),
+        (3, 4, 12)
+    );
+    // `EA7XYZ` is 7Z, and `EA7XYZ/1` is 1Z.
+    let entry = Entry::new("Spanish National Suffixes Contest", "Spain", "SE").at("1701");
+    assert_eq!(
+        entry.scores(&[
+            (("EA7XYZ", "Spain", "20M", "SSB", "SE"), Ok(1)),
+            (("EB7ABZ", "Spain", "20M", "SSB", "MA"), Ok(1)),
+            (("EA7XYZ/1", "Spain", "20M", "SSB", "LU"), Ok(1)),
+            (("EA7XYZ", "Spain", "40M", "SSB", "SE"), Ok(1)),
+        ]),
+        (4, 3, 12)
+    );
+}
+
+#[test]
+fn years_licensed_are_points_in_rybnik() {
+    let entry = Entry::new("SP Rybnicki Okręg Przemysłowy Contest", "Poland", "12");
+    let day = "20261107";
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                (
+                    day,
+                    "1401",
+                    ("SP9ABC", "Poland", "80M", "SSB", "25R"),
+                    Ok(25)
+                ),
+                (
+                    day,
+                    "1402",
+                    ("SP9ABC", "Poland", "80M", "CW", "25R"),
+                    Ok(25)
+                ),
+                (day, "1403", ("SP5ABC", "Poland", "80M", "CW", "25"), Ok(25)),
+                (
+                    day,
+                    "1404",
+                    ("SP5ABC", "Poland", "80M", "CW", "25"),
+                    Err("dupe")
+                ),
+                (day, "1405", ("SP5ABD", "Poland", "40M", "CW", "01"), Ok(1)),
+            ]
+        )
+        .2,
+        76 + 2 * 5
+    );
+}
+
+#[test]
+fn romanian_championships_pass_a_code_on() {
+    let entry = Entry::new("FRR CN US Contest, CW", "Romania", "001542");
+    let with = |received| ("YO9ABC", "Romania", "80M", "CW", received);
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                ("20270301", "1600", with("001934"), Ok(2)),
+                ("20270301", "1629", with("002357"), Err("dupe")),
+                ("20270301", "1630", with("002357"), Ok(2)),
+                ("20270308", "1759", with("044361"), Ok(2)),
+                ("20270308", "1700", with("934"), Err("3 figures")),
+            ]
+        )
+        .0,
+        8
+    );
+    // The number is the first three figures of `001542`.
+    let mut session = entry.session();
+    session.log(entry.qso(with("001934")));
+    assert_eq!(session.next_serial(), Some(2));
+    assert_eq!(session.last_received().as_deref(), Some("001934"));
 }

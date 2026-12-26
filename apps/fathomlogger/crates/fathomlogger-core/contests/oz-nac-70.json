@@ -1,0 +1,63 @@
+{
+  "id": "OZ-NAC-70",
+  "name": "OZ Activity Contest, 70 MHz",
+  "rules": "EDR rules from 1 January 2027",
+  "exchange": ["RS(T)", "grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true
+      }
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "plain",
+  "edi": true,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band",
+      "bonus": 500,
+      "name": "square"
+    }
+  ],
+  "bands": ["4M"],
+  "dates": [
+    {
+      "weekday": "thursday",
+      "week": 3,
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "start": "1800",
+      "hours": 4
+    },
+    {
+      "weekday": "thursday",
+      "week": 3,
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "start": "1700",
+      "hours": 4
+    }
+  ]
+}

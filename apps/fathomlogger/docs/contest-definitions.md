@@ -118,6 +118,20 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | RSGB | Club Calls, First and Second 160 Meter Contests | 2027 |
 | RSGB | Commonwealth, International QRP, FT4 and Eclipse CW Contests | 2027 |
 | RSGB | Islands on the Air (IOTA) Contest, National Field Day, SSB Field Day and RoLo | 2027 |
+| SRAL | Finnish Christmas, Autumn, Easter, Sainio and Summer Contests, each in CW, SSB and RTTY | 2026 |
+| SSA | Christmas Contest, and Swedish Monthly Test in CW and SSB | 2026 |
+| SSA | Nordic Activity Contest on 28, 50, 70, 144, 432 and 1296 MHz and microwaves | read in December 2026 |
+| EDR | OZ Activity Contest on 50, 70, 144, 432 and 1296 MHz and microwaves | 2027 |
+| IRTS | 80 Meter Contest | 2 March 2024 |
+| ÖVSV | All Austrian Emergency Exercise, 80 and 40 m | 2026 |
+| LRMD | Worked All Lithuania Contest | 2026 |
+| LRMD | Vytautas Magnus Contest | 2027 |
+| NRRL | Telefonitest, and Winter Contest in CW and SSB | read in December 2026, and 1 March 2026 |
+| URE | Spanish National CW Contest and Spanish Municipalities Contest | 2026 |
+| Radio Club Sevilla | Concurso Nacional de Fonía | 2027 |
+| URE Granada | Spanish National Suffixes Contest | 2027 |
+| OT-31 PZK | SP Rybnicki Okręg Przemysłowy Contest | 2026 |
+| FRR | CN US Contest, CW and SSB | 1 January 2026 |
 
 | Pro Radio Contest Club | Pro CW, Pro SSB and Pro Digi Contests | 2027 |
 | Amateur Radio Society of India | ARSI VU-DX Contest | 2027 |
@@ -173,7 +187,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `offMinutes` | The shortest off period, in minutes, for the on-time readout. | none |
 | `bandChanges` | A list of band-change limits, described below. | none |
 | `serialPerBand` | The Cabrillo `CATEGORY-TRANSMITTER` values, such as `TWO`, whose serial numbers count up on each band by itself. `ALL` is every entry. | one sequence for the log |
-| `slotMinutes` | A station may be worked again in each stretch of this many minutes of the UTC day: 60 for once each hour, 1440 for once each day. A multiplier `per` `slot` counts again in each. | none |
+| `slotMinutes` | A station may be worked again in each stretch of this many minutes of the UTC day: 60 for once each hour, 1440 for once each day. A multiplier `per` `slot` counts again in each, and `per` `band-slot` on each band in each. | none |
 | `rules` | Which running of the sponsor's rules the file follows, shown in the dialog. | none |
 | `parts` | The parts of the exchange, described below. A typed one is then checked. | none |
 | `report` | Whether a signal report belongs to the exchange and the log file. | `true` |
@@ -224,16 +238,17 @@ A multiplier `kind` is one of:
 - `area`: the call area, which is the country and the last figure of the prefix, such as area 0 of Japan for `8J20ABC`;
 - `continent`: the continent of the other station;
 - `last-character`: the last letter or figure of the call, before any `/P`;
+- `area-character`: the figure of the call area with that last letter, such as `7Z` for `EA7XYZ` and `1Z` for `EA7XYZ/1`;
 - `first-area`: the same with the first figure of the number, such as area 1 of Denmark for `OZ150ABC`;
 - `exchange`: each distinct received exchange that is not only digits, such as an ARRL section.
 
 A station on a county or grid line sends both sides, such as `ESS/MID` or `FN31/FN42`, and the contact counts for each.
 
-`per` is `contest` (the default), `band`, `mode`, `band-mode` or `slot`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from. `most` is how many of a multiplier count at the most. With `firstLetter`, a `list` multiplier is the first letter of the word, such as the German district `L` of `L04`. With `bonus`, each new one adds that many points at the end and multiplies nothing, and `times` is how many contacts bring each one: `"bonus": 20, "times": 3` pays 20 points for each of the first three. A multiplier with `factor` is not part of the sum: the score is multiplied by its count apart, such as the continents of the BARTG contests.
+`per` is `contest` (the default), `band`, `mode`, `band-mode`, `slot` or `band-slot`: where the same multiplier counts again. A multiplier may also have `name`, which the window shows; `when`, a [condition](#conditions) on the contacts it counts for; `worth`, how many multipliers each one is; `categories`, the Cabrillo `CATEGORY-OPERATOR` or `CATEGORY-STATION` values it counts for, such as `ROVER`; and `perPlace`, when it counts again from each place a rover operates from. `most` is how many of a multiplier count at the most. With `firstLetter`, a `list` multiplier is the first letter of the word, such as the German district `L` of `L04`. With `bonus`, each new one adds that many points at the end and multiplies nothing, and `times` is how many contacts bring each one: `"bonus": 20, "times": 3` pays 20 points for each of the first three. A multiplier with `factor` is not part of the sum: the score is multiplied by its count apart, such as the continents of the BARTG contests.
 
 The score is the points times the sum of every multiplier's count. With no multipliers, the score is the points. The claims for power and objectives multiply that, and the bonuses are added last.
 
-A part of the exchange is `{ "kind": …, "letters": …, "also": […] }`, in the order it is sent. `kind` is `class` (a number and one of `letters`, such as `3A`), `precedence` (one of `letters`), `check` (the last two digits of a year), `section`, `zone`, `serial`, `name`, `location`, `grid`, `itu` (an ITU zone), `power` (such as `100` or `KW`), `list` (a word on one of the lists in `list`), `coordinates` (whole degrees, such as `57N85O`, where `O` or `E` is east) or `word`. `also` names values taken besides the list, such as `DX`. `name` is what to call the part. `or` holds other parts it may be instead, such as a serial number from a station that has no state. An `optional` part may be left out, and `blank` is then what the Cabrillo file has there. When a received exchange is short or wrong, Enter says what is wrong and logs nothing. Enter once more logs it as typed. A good exchange also fills the ADIF fields `CLASS`, `ARRL_SECT`, `CQZ`, `ITUZ`, `NAME`, `STATE` and `GRIDSQUARE` where they are blank.
+A part of the exchange is `{ "kind": …, "letters": …, "also": […] }`, in the order it is sent. `kind` is `class` (a number and one of `letters`, such as `3A`), `precedence` (one of `letters`), `check` (the last two digits of a year), `section`, `zone`, `serial`, `name`, `location`, `grid`, `itu` (an ITU zone), `power` (such as `100` or `KW`), `list` (a word on one of the lists in `list`), `coordinates` (whole degrees, such as `57N85O`, where `O` or `E` is east) or `word`. `also` names values taken besides the list, such as `DX`. `name` is what to call the part. `or` holds other parts it may be instead, such as a serial number from a station that has no state. An `optional` part may be left out, and `blank` is then what the Cabrillo file has there. When a received exchange is short or wrong, Enter says what is wrong and logs nothing. Enter once more logs it as typed. A good exchange also fills the ADIF fields `CLASS`, `ARRL_SECT`, `CQZ`, `ITUZ`, `NAME`, `STATE` and `GRIDSQUARE` where they are blank. `figures` is how many figures of a `serial` are the number when a code follows in the same word: 3 for `001542`.
 
 `placePoints` and the `country` multiplier need a country file, and `placePoints` needs your station call. Until both are there, the contact logs with no points yet, and the score line counts it.
 
@@ -400,3 +415,19 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - AGCW QRP and the QRP/QRP Party: send and log the category as its own word, such as `003 QRP 1234`.
 - Australia Day: contacts on FT8 and FT4 are a contest of their own here, because the sponsor scores them apart.
 - Stew Perry: choose your power in the dialog. The sponsor also multiplies the points for each low-power and QRP station you work, which it only knows from their logs.
+- Finnish contests: each mode is a contest of its own with its own numbers. Set the exchange to send to `#` and your region, such as `# PS`. The sponsor gives no Cabrillo name and tells you to use a program's NRAU-Baltic setting. The rule on moving after a CQ in the Christmas contest is not watched. RTTY is held to 100 watts.
+- SSA Christmas Contest: the group of five letters changes with each contact. Set the exchange to send to `# ?????`, and each `?` becomes a letter that changes with the number.
+- SSA and EDR name no Cabrillo contest name for the Christmas Contest and the Monthly Test. Look at what the upload page asks for.
+- Swedish Monthly Test: the dates are the Sundays nearest the 15th in 2027.
+- Nordic Activity Contest: the rules are the Swedish ones. Norway and Denmark have other factors on the microwave bands, and the OZ Activity Contest has the Danish ones. The hours follow local time: the logbook changes to summer time with April and to winter time with November, so check the fourth Tuesday of March and October.
+- OZ Activity Contest: on 50 and 70 MHz the distance goes to the middle of the other station's four-character square, so log four characters there. The rules do not say how to round, and the logbook rounds up.
+- IRTS 80 Meter: the sponsor gives no Cabrillo name. The date in October is that of 2027.
+- All Austrian Emergency Exercise: the sponsor wants the log from its own program, OpenLoggerAOEE. The multipliers for stations of organisations in the public interest and for emergency power in both periods are left to the sponsor.
+- Worked All Lithuania: a mobile or portable station signs `/M` or `/P` and counts again from each square. The squares you operate from as a mobile or portable station are multipliers too, which the logbook does not add. The rules give no Cabrillo name.
+- Vytautas Magnus Contest: the list of contests calls it a trophy. A multiplier is a locator of six characters, as it is sent. The rules do not say whether four would do. They give no Cabrillo name.
+- NRRL contests: a multiplier counts on each band in each period. CW and SSB of the Winter Contest are logs of their own.
+- Spanish National CW Contest: a station counts on a band once on Saturday and once more on Sunday. One older line of the rules says once in all.
+- Spanish Municipalities Contest: set the exchange to send to the five figures of your municipality, or to `#` from outside Spain.
+- Concurso Nacional de Fonía and Spanish National Suffixes Contest: the rules give no Cabrillo name. Whether a station is in enough logs to count is the sponsor's to judge.
+- Rybnicki Okręg Przemysłowy: the five points for each report with an `R` are bonus points here, once for each contact. The date is the one of 2026, and the rules give no Cabrillo name.
+- FRR CN US: the word you send is a number of three figures with a code of three behind it. The first code is the figure of your call area and your age, and each later one is the code you received last. For area 5 and 42 years, set the exchange to send to `#542>3`. The date in the file runs over both Mondays. The rules give no Cabrillo name.

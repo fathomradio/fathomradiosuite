@@ -595,10 +595,14 @@ pub struct ScoreRule {
 }
 
 impl ScoreRule {
-    /// The points for the first number in an exchange, or `None` when it has
-    /// none yet.
+    /// The points for the first number in an exchange, such as `25` or `25R`,
+    /// or `None` when it has none yet.
     pub fn number_points(&self, received: &str) -> Option<u32> {
-        let mut numbers = received.split_whitespace().filter_map(|w| w.parse().ok());
+        let number = |w: &str| {
+            w.trim_end_matches(|c: char| c.is_ascii_alphabetic())
+                .parse()
+        };
+        let mut numbers = received.split_whitespace().filter_map(|w| number(w).ok());
         Some(self.per_number?.saturating_mul(numbers.next()?))
     }
 }

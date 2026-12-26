@@ -1,0 +1,64 @@
+{
+  "id": "NAC-432",
+  "name": "Nordic Activity Contest, 432 MHz",
+  "rules": "SSA rules for the Nordic Activity Contest, read in December 2026",
+  "exchange": ["RS(T)", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "most": 2000
+      }
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "plain",
+  "edi": true,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band",
+      "bonus": 500,
+      "name": "square"
+    }
+  ],
+  "bands": ["70CM"],
+  "dates": [
+    {
+      "weekday": "tuesday",
+      "week": 2,
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "start": "1800",
+      "hours": 4
+    },
+    {
+      "weekday": "tuesday",
+      "week": 2,
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "start": "1700",
+      "hours": 4
+    }
+  ]
+}

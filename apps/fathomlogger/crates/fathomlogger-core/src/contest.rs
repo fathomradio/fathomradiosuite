@@ -440,6 +440,10 @@ pub enum Multiplier {
     /// The last letter or figure of the call, before any `/P`.
     #[serde(rename = "last-character")]
     LastCharacter,
+    /// The figure of the call area with the last letter of the call: `7Z`
+    /// for `EA7XYZ`.
+    #[serde(rename = "area-character")]
+    AreaCharacter,
 }
 
 impl Multiplier {
@@ -461,6 +465,7 @@ impl Multiplier {
             | Self::OwnGrid
             | Self::Call
             | Self::LastCharacter
+            | Self::AreaCharacter
             | Self::None
             | Self::Exchange
             | Self::Location => "multiplier",
@@ -483,6 +488,8 @@ pub enum MultiplierScope {
     BandMode,
     /// Once in each of the stretches of `slotMinutes`.
     Slot,
+    /// Once on each band in each of those stretches.
+    BandSlot,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1677,6 +1684,51 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/ward-hf.json"),
         include_str!("../contests/ward-vhf.json"),
         include_str!("../contests/inc.json"),
+        include_str!("../contests/sral-christmas-cw.json"),
+        include_str!("../contests/sral-christmas-ssb.json"),
+        include_str!("../contests/sral-christmas-rtty.json"),
+        include_str!("../contests/sral-autumn-cw.json"),
+        include_str!("../contests/sral-autumn-ssb.json"),
+        include_str!("../contests/sral-autumn-rtty.json"),
+        include_str!("../contests/sral-easter-cw.json"),
+        include_str!("../contests/sral-easter-ssb.json"),
+        include_str!("../contests/sral-easter-rtty.json"),
+        include_str!("../contests/sral-sainio-cw.json"),
+        include_str!("../contests/sral-sainio-ssb.json"),
+        include_str!("../contests/sral-sainio-rtty.json"),
+        include_str!("../contests/sral-summer-cw.json"),
+        include_str!("../contests/sral-summer-ssb.json"),
+        include_str!("../contests/sral-summer-rtty.json"),
+        include_str!("../contests/ssa-jultest.json"),
+        include_str!("../contests/ssa-mt-cw.json"),
+        include_str!("../contests/ssa-mt-ssb.json"),
+        include_str!("../contests/nac-50.json"),
+        include_str!("../contests/nac-70.json"),
+        include_str!("../contests/nac-144.json"),
+        include_str!("../contests/nac-432.json"),
+        include_str!("../contests/nac-1296.json"),
+        include_str!("../contests/nac-micro.json"),
+        include_str!("../contests/nac-28.json"),
+        include_str!("../contests/oz-nac-50.json"),
+        include_str!("../contests/oz-nac-70.json"),
+        include_str!("../contests/oz-nac-144.json"),
+        include_str!("../contests/oz-nac-432.json"),
+        include_str!("../contests/oz-nac-1296.json"),
+        include_str!("../contests/oz-nac-micro.json"),
+        include_str!("../contests/irts-80.json"),
+        include_str!("../contests/aoee.json"),
+        include_str!("../contests/wal.json"),
+        include_str!("../contests/vmc.json"),
+        include_str!("../contests/telefonitest.json"),
+        include_str!("../contests/nrrl-winter-cw.json"),
+        include_str!("../contests/nrrl-winter-ssb.json"),
+        include_str!("../contests/cncw.json"),
+        include_str!("../contests/cme.json"),
+        include_str!("../contests/cnf.json"),
+        include_str!("../contests/cns.json"),
+        include_str!("../contests/sp-rop.json"),
+        include_str!("../contests/cnus-cw.json"),
+        include_str!("../contests/cnus-ssb.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -1971,7 +2023,12 @@ impl ContestSession {
             .iter()
             .position(|p| p.forms().iter().any(|f| f.kind == PartKind::Serial))
             .or(self.rules.serial_at)?;
-        Some(move |q: &Qso| q.stx.as_deref()?.split_whitespace().nth(at)?.parse().ok())
+        let forms = self.rules.parts.get(at).map(|p| p.forms());
+        let figures = forms.and_then(|f| f.iter().find_map(|f| f.figures));
+        Some(move |q: &Qso| {
+            let word = q.stx.as_deref()?.split_whitespace().nth(at)?;
+            word.get(..figures.unwrap_or(word.len()))?.parse().ok()
+        })
     }
 
     /// What each band has brought, lowest band first. A multiplier that counts
@@ -2177,6 +2234,7 @@ impl ContestSession {
             MultiplierScope::Mode => self.rules.mode_key(qso).to_string(),
             MultiplierScope::BandMode => format!("{band} {}", self.rules.mode_key(qso)),
             MultiplierScope::Slot => self.time_slot(qso),
+            MultiplierScope::BandSlot => format!("{band} {}", self.time_slot(qso)),
         }
     }
 
@@ -2589,6 +2647,11 @@ fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
             let parts = qso.call.as_str().split('/');
             let own = parts.max_by_key(|part| part.len())?;
             own.chars().next_back().map(String::from)
+        }
+        Multiplier::AreaCharacter => {
+            let area = wpx_prefix(qso.call.as_str())?.chars().next_back()?;
+            let last = multiplier_key(qso, Multiplier::LastCharacter)?;
+            Some(format!("{area}{last}"))
         }
         Multiplier::Continent => qso.adif_value("CONT").map(str::to_ascii_uppercase),
         Multiplier::Area | Multiplier::FirstArea => {

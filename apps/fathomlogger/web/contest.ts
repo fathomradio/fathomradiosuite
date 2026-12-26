@@ -35,6 +35,7 @@ const MULTIPLIER_WORDS: Record<Multiplier, string> = {
   "first-area": "call area",
   continent: "continent",
   "last-character": "last letter of the call",
+  "area-character": "call area with the last letter of the call",
   "own-grid": "each square you operate from",
 }
 
@@ -110,11 +111,24 @@ export function nextRunning(dates: ContestDates[], now: number): { since: string
  * The exchange to send with the next contact: what was typed, or else the
  * one set up for the contest. `#` becomes the serial number, in three figures
  * at least, and `@` the UTC time, such as `1749`. A word that ends in `>` is
- * sent once, and after that whatever the last station sent.
+ * sent once, and after that whatever the last station sent, or as many of its
+ * last characters as the figure after the `>` says. Each `?` becomes a letter
+ * that changes with the serial number.
  */
 export function exchangeToSend(typed: string, setup: ContestSetup | null, nextSerial: number | null | undefined, now = Date.now(), last?: string | null): string {
   if (typed.trim() || !setup?.sentExchange) return typed
-  return setup.sentExchange.replace(/(\S+)>/, (_, first: string) => last || first).replace("#", String(nextSerial ?? 1).padStart(3, "0")).replace("@", new Date(now).toISOString().slice(11, 16).replace(":", ""))
+  const serial = nextSerial ?? 1
+  let places = 0
+  return setup.sentExchange
+    .replace(/([^\s#]+)>(\d?)/, (_, first: string, end: string) => (last && end ? last.slice(-Number(end)) : last) || first)
+    .replace(/\?/g, () => groupLetter(serial, places++))
+    .replace("#", String(serial).padStart(3, "0")).replace("@", new Date(now).toISOString().slice(11, 16).replace(":", ""))
+}
+
+/** A letter for one place of a group, the same each time for one serial number. */
+function groupLetter(serial: number, place: number): string {
+  const mixed = Math.imul(serial * 31 + place + 1, 0x9e3779b1)
+  return String.fromCharCode(65 + ((mixed ^ (mixed >>> 15)) >>> 0) % 26)
 }
 
 /** The next serial number on `band`, from the log's one sequence or the band's own. */
@@ -204,13 +218,13 @@ export function definitionNote(d: ContestDefinition): string {
     ? d.multipliers.map((m) => {
         const word = m.name ?? MULTIPLIER_WORDS[m.kind]
         const name = m.bonus ? `${m.bonus} points for each new ${word}${(m.times ?? 1) > 1 ? ` in the first ${m.times} contacts` : ""}` : word
-        return m.per === "contest" ? name : `${name} per ${m.per === "band-mode" ? "band and mode" : m.per === "slot" ? slot : m.per}`
+        return m.per === "contest" ? name : `${name} per ${m.per === "band-mode" ? "band and mode" : m.per === "slot" ? slot : m.per === "band-slot" ? `band and ${slot}` : m.per}`
       }).filter((note, i, all) => all.indexOf(note) === i).join(" + ")
     : "no multiplier"
   const dupe = (d.dupe === "band-mode" ? "dupe per band and mode" : d.dupe === "band" ? "dupe per band" : d.dupe === "band-digital" ? "once per band on digital and once on the other modes" : "one contact per station")
     + (d.slotMinutes ? `, again each ${slot}` : "")
     + (d.againMinutes ? `, again after ${d.againMinutes} minutes` : "")
-  const scope = { contest: "", band: " per band", mode: " per mode", "band-mode": " per band and mode", slot: ` per ${slot}` }
+  const scope = { contest: "", band: " per band", mode: " per mode", "band-mode": " per band and mode", slot: ` per ${slot}`, "band-slot": ` per band and ${slot}` }
   const bonus = (d.bonusStations ?? []).map((b) => `${b.points} bonus points for ${b.calls?.join(", ") ?? `each ${list(b.received)}`}${scope[b.per ?? "contest"]}`)
   return [d.name ?? d.id, points, mults, dupe, d.rover ? "rover" : null, ...bonus].filter(Boolean).join(" · ")
 }

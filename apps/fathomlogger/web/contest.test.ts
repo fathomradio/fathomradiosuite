@@ -211,6 +211,14 @@ test("each contest finds its published dates", () => {
   assert.equal(at("iaru-fd-r1-darc-ssb", "2027-01-01T00:00")?.since, "2027-09-04T13:00");
   assert.equal(at("qrp-afield", "2024-01-01T00:00")?.since, "2024-09-21T15:00");
   assert.equal(at("1010-winter-phone", "2027-01-01T00:00")?.since, "2027-02-06T00:01");
+  assert.deepEqual(at("sral-christmas-rtty", "2027-06-01T00:00"), { since: "2027-12-26T11:30", until: "2027-12-26T12:00" });
+  assert.equal(at("ssa-mt-cw", "2027-01-28T00:00")?.since, "2027-02-14T15:15");
+  assert.deepEqual(at("nac-144", "2027-01-08T00:00"), { since: "2027-02-02T18:00", until: "2027-02-02T22:00" });
+  assert.equal(at("nac-144", "2027-06-02T00:00")?.since, "2027-07-06T17:00");
+  assert.equal(at("telefonitest", "2027-01-01T00:00")?.since, "2027-11-20T13:00");
+  assert.equal(at("nrrl-winter-ssb", "2027-01-01T00:00")?.until, "2027-03-14T16:30");
+  assert.equal(at("cnf", "2026-12-26T00:00")?.since, "2027-01-09T13:00");
+  assert.deepEqual(at("cnus-cw", "2027-01-01T00:00"), { since: "2027-03-01T16:00", until: "2027-03-08T18:00" });
 });
 
 test("the sent exchange comes from the setup, counts serials and yields to typing", () => {
@@ -228,6 +236,18 @@ test("the sent exchange comes from the setup, counts serials and yields to typin
   assert.ok(typeof passed !== "string");
   assert.equal(exchangeToSend("", passed, null), "IO91WM");
   assert.equal(exchangeToSend("", passed, null, 0, "IO83AA"), "IO83AA");
+  // A code of three figures behind the number, passed on from the last station.
+  const relay = setupFrom({ id: "X", points: "1", multiplier: "none", since: "", sentExchange: "#542>3" });
+  assert.ok(typeof relay !== "string");
+  assert.equal(exchangeToSend("", relay, 1), "001542");
+  assert.equal(exchangeToSend("", relay, 2, 0, "001934"), "002934");
+  // Letters that change with the number, and stay the same for one number.
+  const letters = setupFrom({ id: "X", points: "1", multiplier: "none", since: "", sentExchange: "# ?????" });
+  assert.ok(typeof letters !== "string");
+  const sent = Array.from({ length: 200 }, (_, i) => exchangeToSend("", letters, i + 1));
+  assert.match(sent[16], /^017 [A-Z]{5}$/);
+  assert.equal(exchangeToSend("", letters, 17), sent[16]);
+  assert.equal(new Set(sent.map((x) => x.slice(4))).size, 200);
 });
 
 test("serial numbers count through the log or on each band", () => {

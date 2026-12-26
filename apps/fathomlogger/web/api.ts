@@ -100,7 +100,7 @@ export type BandChangeLimit = { categories: string[]; /** CATEGORY-TRANSMITTER v
 export type Check = { band: string | null; dupe: Row | null; problems: Problem[]; ready: boolean; contest: ContestCheck | null }
 
 export type PlacePoints = { sameCountry: number; sameContinent: number; otherContinent: number; northAmerica: number | null }
-export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location" | "prefix" | "list" | "field" | "subsquare" | "own-grid" | "itu" | "call" | "area" | "first-area" | "continent" | "last-character"
+export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location" | "prefix" | "list" | "field" | "subsquare" | "own-grid" | "itu" | "call" | "area" | "first-area" | "continent" | "last-character" | "area-character"
 
 /** When a rule of a contest applies: everything it names must hold. The logbook judges it. */
 export type Condition = {
@@ -131,7 +131,7 @@ export type ContestDates = { month?: number; saturday?: "1" | "2" | "3" | "4" | 
 export type Claims = { power: string | null; objectives: string[]; bonuses: Record<string, number> }
 
 /** Where a multiplier counts again: once in the contest, on each band or in each mode group. */
-export type MultiplierScope = "contest" | "band" | "mode" | "band-mode" | "slot"
+export type MultiplierScope = "contest" | "band" | "mode" | "band-mode" | "slot" | "band-slot"
 
 /**
  * A contest's rules from a definition file (docs/contest-definitions.md).

@@ -1,0 +1,38 @@
+{
+  "id": "VMC",
+  "name": "Vytautas Magnus Contest",
+  "rules": "LRMD rules for 2027",
+  "exchange": ["RS(T)", "serial number", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "subsquare",
+      "per": "band"
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["80M", "2M"],
+  "modes": ["CW", "PH", "FM"],
+  "counts": [
+    {
+      "not": {
+        "theirs": ["UA", "UA2", "UA9", "EU"]
+      }
+    }
+  ],
+  "countsNote": "contacts with Russia and Belarus do not count",
+  "dates": [
+    {
+      "date": "2027-01-03",
+      "start": "0700",
+      "hours": 1
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "id": "AOEE",
+  "name": "All Austrian Emergency Exercise, 80 and 40 m",
+  "rules": "OEVSV rules for 2026",
+  "exchange": ["RS(T)", "district"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["districts"],
+      "name": "Austrian district"
+    }
+  ],
+  "lists": {
+    "districts": [
+      "AM", "BC", "BL", "BM", "BN", "BR", "BZ", "DL", "DO", "EC", "EF", "EU", "FE", "FK",
+      "FR", "GC", "GD", "GF", "GM", "GR", "GS", "GU", "HA", "HE", "HF", "HL", "HO", "IC",
+      "IL", "IM", "JE", "JO", "KB", "KC", "KI", "KL", "KO", "KR", "KS", "KU", "LA", "LB",
+      "LC", "LE", "LF", "LI", "LL", "LZ", "MA", "MD", "ME", "MI", "MT", "MU", "ND", "NK",
+      "OP", "OW", "PC", "PE", "PL", "RE", "RI", "RO", "RU", "SB", "SC", "SD", "SE", "SL",
+      "SO", "SP", "SR", "SV", "SZ", "TA", "TU", "UU", "VB", "VI", "VK", "VL", "VO", "WB",
+      "WC", "WE", "WL", "WN", "WO", "WT", "WY", "WZ", "ZE", "ZT"
+    ],
+    "provinces_oe": [
+      "AM=OE3", "BC=OE9", "BL=OE3", "BM=OE6", "BN=OE3", "BR=OE5", "BZ=OE9", "DL=OE6",
+      "DO=OE9", "EC=OE4", "EF=OE5", "EU=OE4", "FE=OE8", "FK=OE9", "FR=OE5", "GC=OE6",
+      "GD=OE3", "GF=OE3", "GM=OE5", "GR=OE5", "GS=OE4", "GU=OE6", "HA=OE2", "HE=OE8",
+      "HF=OE6", "HL=OE3", "HO=OE3", "IC=OE7", "IL=OE7", "IM=OE7", "JE=OE4", "JO=OE2",
+      "KB=OE7", "KC=OE8", "KI=OE5", "KL=OE8", "KO=OE3", "KR=OE3", "KS=OE3", "KU=OE7",
+      "LA=OE7", "LB=OE6", "LC=OE5", "LE=OE6", "LF=OE3", "LI=OE6", "LL=OE5", "LZ=OE7",
+      "MA=OE4", "MD=OE3", "ME=OE3", "MI=OE3", "MT=OE6", "MU=OE6", "ND=OE4", "NK=OE3",
+      "OP=OE4", "OW=OE4", "PC=OE3", "PE=OE5", "PL=OE3", "RE=OE7", "RI=OE5", "RO=OE5",
+      "RU=OE4", "SB=OE3", "SC=OE2", "SD=OE5", "SE=OE5", "SL=OE2", "SO=OE6", "SP=OE8",
+      "SR=OE5", "SV=OE8", "SZ=OE7", "TA=OE2", "TU=OE3", "UU=OE5", "VB=OE5", "VI=OE8",
+      "VK=OE8", "VL=OE8", "VO=OE6", "WB=OE3", "WC=OE1", "WE=OE5", "WL=OE5", "WN=OE3",
+      "WO=OE8", "WT=OE3", "WY=OE3", "WZ=OE6", "ZE=OE2", "ZT=OE3"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["districts"],
+      "name": "district"
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["provinces_oe"],
+      "name": "federal province",
+      "worth": 2
+    }
+  ],
+  "dupe": "band-mode",
+  "slotMinutes": 720,
+  "bands": ["80M", "40M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "pauses": [],
+  "counts": [
+    {
+      "theirs": ["OE"]
+    }
+  ],
+  "countsNote": "only Austrian stations count",
+  "dates": [
+    {
+      "month": 5,
+      "day": 1,
+      "start": "0500",
+      "hours": 12
+    }
+  ]
+}

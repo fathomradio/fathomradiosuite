@@ -113,6 +113,10 @@ pub struct ExchangePart {
     /// `DX`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blank: Option<String>,
+    /// How many figures of a `serial` are the number, when a code follows in
+    /// the same word: 3 for `001542`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub figures: Option<usize>,
 }
 
 /// A word read, and which kind of part it is.
@@ -176,7 +180,13 @@ impl ExchangePart {
             PartKind::Zone => (!(digits
                 && word.parse::<u8>().is_ok_and(|z| (1..=40).contains(&z))))
             .then(|| format!("{word} is not a CQ zone from 1 to 40")),
-            PartKind::Serial => (!digits).then(|| format!("{word} is not a serial number")),
+            PartKind::Serial => match self.figures {
+                Some(figures) if !digits || word.len() <= figures => Some(format!(
+                    "{word} is not a number of {figures} figures and the code after it"
+                )),
+                None if !digits => Some(format!("{word} is not a serial number")),
+                _ => None,
+            },
             PartKind::Precedence => {
                 let letter = word.len() == 1
                     && word.chars().all(|c| c.is_ascii_alphabetic())
@@ -399,6 +409,7 @@ mod tests {
             or: Vec::new(),
             optional: false,
             blank: None,
+            figures: None,
         }
     }
 

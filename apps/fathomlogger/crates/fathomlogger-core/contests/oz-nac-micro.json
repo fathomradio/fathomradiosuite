@@ -1,0 +1,214 @@
+{
+  "id": "OZ-NAC-MICRO",
+  "name": "OZ Activity Contest, microwaves",
+  "rules": "EDR rules from 1 January 2027",
+  "exchange": ["RS(T)", "grid square of six characters"],
+  "parts": [
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "bands": ["13CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "times": 2
+      }
+    },
+    {
+      "when": {
+        "bands": ["9CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "times": 3
+      }
+    },
+    {
+      "when": {
+        "bands": ["6CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "times": 4
+      }
+    },
+    {
+      "when": {
+        "bands": ["3CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "times": 5
+      }
+    },
+    {
+      "when": {
+        "bands": ["1.25CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "times": 6
+      }
+    },
+    {
+      "when": {
+        "bands": ["6MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "times": 7
+      }
+    },
+    {
+      "when": {
+        "bands": ["4MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "times": 8
+      }
+    },
+    {
+      "when": {
+        "bands": ["2.5MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "times": 9
+      }
+    },
+    {
+      "when": {
+        "bands": ["2MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "times": 10
+      }
+    },
+    {
+      "when": {
+        "bands": ["1MM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "up",
+        "radius": 6371291,
+        "six": true,
+        "times": 11
+      }
+    }
+  ],
+  "dupe": "band",
+  "sameStation": "plain",
+  "edi": true,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "band",
+      "bonus": 500,
+      "name": "square"
+    }
+  ],
+  "bands": ["13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"],
+  "modes": ["CW", "PH", "DG", "RY"],
+  "counts": [
+    {
+      "modes": ["CW", "PH"]
+    },
+    {
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "hours": [
+        {
+          "from": "2000",
+          "until": "2200"
+        }
+      ]
+    },
+    {
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "hours": [
+        {
+          "from": "1900",
+          "until": "2100"
+        }
+      ]
+    }
+  ],
+  "countsNote": "digital modes count only in the last two hours",
+  "dates": [
+    {
+      "weekday": "tuesday",
+      "week": 4,
+      "months": [
+        1,
+        2,
+        3,
+        11,
+        12
+      ],
+      "start": "1800",
+      "hours": 4
+    },
+    {
+      "weekday": "tuesday",
+      "week": 4,
+      "months": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "start": "1700",
+      "hours": 4
+    }
+  ]
+}

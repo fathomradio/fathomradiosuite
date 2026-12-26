@@ -1,0 +1,55 @@
+{
+  "id": "SRAL-EASTER-RTTY",
+  "name": "Finnish Easter Contest, RTTY",
+  "rules": "SRAL rules for 2026, with the date of 2027",
+  "exchange": ["RS(T)", "serial number", "region"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["maakunnat"],
+      "name": "Finnish region"
+    }
+  ],
+  "lists": {
+    "maakunnat": [
+      "AL", "EK", "EP", "ES", "KE", "KL", "KP", "KT", "KU", "LA", "PH", "PK", "PM", "PO",
+      "PP", "PS", "SA", "UU", "VA"
+    ]
+  },
+  "pointsPerQso": 10,
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["maakunnat"],
+      "name": "Finnish region",
+      "when": {
+        "not": {
+          "sameWord": ["maakunnat"]
+        }
+      },
+      "bonus": 40
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "counts": [
+    {
+      "theirs": ["OH", "OH0", "OJ0"]
+    }
+  ],
+  "countsNote": "only Finnish stations count",
+  "dates": [
+    {
+      "date": "2027-03-29",
+      "start": "1300",
+      "hours": 1
+    }
+  ],
+  "slotMinutes": 15
+}
