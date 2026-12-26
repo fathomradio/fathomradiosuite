@@ -9,8 +9,8 @@ use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{
-    encode_frame, open, ApiVersion, ConnectOptions, Decoder, MessageKind, MessageRequest,
-    MessageStop, Session, StationLink, SuiteEvent, SuitePeer,
+    encode_frame, open, ApiVersion, ConnectOptions, Decoder, MessageChange, MessageKind,
+    MessageRequest, MessageStop, Session, StationLink, SuiteEvent, SuitePeer,
 };
 use fathom_stationd::{start_with, Config};
 
@@ -204,4 +204,44 @@ fn malformed_requests_are_refused_to_the_sender() {
         )),
         None
     );
+}
+
+#[test]
+fn a_change_reaches_new_clients_with_the_real_sender() {
+    let config = Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        ..Config::default()
+    };
+    let station = start_with(config, None).unwrap();
+    let mut logger = connect(station.addr(), SuitePeer::FathomLogger, "logger");
+    let mut keyer = connect(station.addr(), SuitePeer::FathomCw, "keyer");
+    let mut older = older_client(station.addr(), ApiVersion::SELECTIONS);
+    let mut reader = Decoder::new();
+    let mut change = MessageChange {
+        request_id: "msg-1".into(),
+        text: "K1ABD 5NN MA".into(),
+        client: "someone-else".into(),
+    };
+    let event = |change: &MessageChange| SuiteEvent::MessageChange {
+        change: change.clone(),
+    };
+    logger.send(&event(&change)).unwrap();
+    let got = wait_for(&mut keyer, |e| {
+        matches!(e, SuiteEvent::MessageChange { .. })
+    });
+    let id = change.client.clone();
+    change.client = "logger".into();
+    assert_eq!(got, Some(event(&change)), "not from {id}");
+    let old = old_events(&mut older, &mut reader, 300);
+    assert!(!old
+        .iter()
+        .any(|e| matches!(e, SuiteEvent::MessageChange { .. })));
+
+    change.text = String::new();
+    logger.send(&event(&change)).unwrap();
+    assert!(wait_for(
+        &mut logger,
+        |e| matches!(e, SuiteEvent::Fault { text } if text.contains("message change"))
+    )
+    .is_some());
 }

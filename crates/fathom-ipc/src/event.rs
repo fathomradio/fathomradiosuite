@@ -319,6 +319,25 @@ mod tests {
     }
 
     #[test]
+    fn message_change_json_and_problems() {
+        let json = r#"{"type":"message_change","change":{"request_id":"m1","text":"K1ABC 5NN"}}"#;
+        let event: crate::SuiteEvent = serde_json::from_str(json).unwrap();
+        assert_eq!(serde_json::to_string(&event).unwrap(), json);
+        let crate::SuiteEvent::MessageChange { change } = event else {
+            panic!("not a message change");
+        };
+        assert_eq!(change.problem(), None);
+        for text in ["", " ", "K1ABC\n", "K1ABC%", &"E".repeat(201)] {
+            let text = text.to_string();
+            let wrong = crate::MessageChange {
+                text,
+                ..change.clone()
+            };
+            assert!(wrong.problem().is_some(), "{wrong:?}");
+        }
+    }
+
+    #[test]
     fn message_state_json_and_problems() {
         let json = r#"{"type":"message_state","state":{"request_id":"m1","phase":"refused","note":"not armed"}}"#;
         let event: crate::SuiteEvent = serde_json::from_str(json).unwrap();

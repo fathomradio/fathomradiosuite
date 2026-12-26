@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.43`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.44`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -57,6 +57,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.41 | `can` in the `extras` of the report; see [What the radio can do](#what-the-radio-can-do) |
 | 1.42 | `amplifier` in the report and `tuner` in its `extras`; see [Amplifier and tuner](#amplifier-and-tuner) |
 | 1.43 | `station_selected`, see [Picked station](#picked-station), and `units` and `theme` in `station_identity` |
+| 1.44 | `message_change` and the `text` in `message_state`, see [Message requests](#message-requests) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.40, it needs `meters: None`. With 1.41, a `RadioExtras` needs `can: None` or `..Default::default()`. With 1.42, a `StationReport` needs `amplifier: None` and a `RadioExtras` `tuner: None`. With 1.43, a `StationIdentity` needs `units` and `theme`; `..Default::default()` keeps both empty. With 1.31, a `ClockReport` needs `broadcast: None`.
 
@@ -194,8 +195,11 @@ From 1.35 the app that sends tells what became of a request with `{"type": "mess
 | --- | --- |
 | `request_id` | The request, required. Look only at your own |
 | `phase` | `sending`: it is on the air. `sent`: it went out whole and the radio is unkeyed. `stopped`: it ended early, or was dropped while it waited. `refused`: it was never taken, for instance because sending is not armed |
-| `note` | Why, for `stopped` and `refused` |
+| `note` | Why, for `stopped` and `refused`. With `sending`, why a change was not taken |
+| `text` | From 1.44, the text that goes or went out, with every change that was taken. Absent when the sender does not tell |
 | `client` | The app that sends. The station sets it from the connection |
+
+From 1.44 a CW message can be changed while it waits or is on the air: `{"type": "message_change", "change": {"request_id": "...", "text": "K1ABC 5NN MA"}}`. `text` is the whole message as it should be, under the same limits as before. The station relays it to clients at 1.44 or later. The app that sends takes a change only when it comes from the client that asked for the message, when what went out already is the start of the new text, and when the new text fits into the time the transmitter was asked for. The character on the air is finished. It answers with `message_state`, phase `sending`, and the `text` that goes out now. When it did not take the change, that is the text as it was, and `note` says why. A change never starts a message and never keys the radio again. Send one only for something the operator changed, such as a corrected call.
 
 ### A repeated CQ
 

@@ -46,9 +46,9 @@ pub use event::{derived_event_id, new_event_id, utc_now_ms};
 pub use frame::{decode_frame, encode_frame, Decoder, FRAME_HEADER};
 pub use health::HealthItem;
 pub use hub::{
-    AudioDirection, AudioMeta, Bus, ContestState, DraftRequest, MapNotice, MessageKind,
-    MessagePhase, MessageRequest, MessageState, MessageStop, PointRequest, QsoNotice, QsyRequest,
-    RigHub, RigSnapshot, SpotNotice,
+    AudioDirection, AudioMeta, Bus, ContestState, DraftRequest, MapNotice, MessageChange,
+    MessageKind, MessagePhase, MessageRequest, MessageState, MessageStop, PointRequest, QsoNotice,
+    QsyRequest, RigHub, RigSnapshot, SpotNotice,
 };
 pub use identity::StationIdentity;
 pub use link::{open, probe, ConnectOptions, Probe, Server, Session, StationLink};
@@ -401,6 +401,12 @@ pub enum SuiteEvent {
     MessageStop {
         /// Which request, and who asked.
         stop: MessageStop,
+    },
+    /// Give a CW message that waits or is on the air another text. Relayed to
+    /// 1.44 clients. API 1.44.
+    MessageChange {
+        /// Which request, its new text, and who asked.
+        change: MessageChange,
     },
     /// Ask the logger to open a contact for the operator to review. The
     /// station relays it to 1.9 clients. Nothing is logged until the operator

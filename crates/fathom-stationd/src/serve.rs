@@ -1444,6 +1444,23 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                 end_tracking(clients, world, "the app gave it back");
             }
         }
+        SuiteEvent::MessageChange { mut change } => match change.problem() {
+            None => {
+                change.client = clients[index].id.clone();
+                broadcast_since(
+                    clients,
+                    &SuiteEvent::MessageChange { change },
+                    ApiVersion::MESSAGE_CHANGE,
+                );
+            }
+            Some(text) => send_one(
+                clients,
+                index,
+                &SuiteEvent::Fault {
+                    text: text.to_string(),
+                },
+            ),
+        },
         SuiteEvent::MessageStop { mut stop } => {
             stop.client = clients[index].id.clone();
             broadcast_since(

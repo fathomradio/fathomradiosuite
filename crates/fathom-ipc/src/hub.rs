@@ -443,6 +443,35 @@ pub struct MessageStop {
     pub client: String,
 }
 
+/// Give a CW [`MessageRequest`] another text while it waits or is on the air
+/// (station API 1.44). The app that sends takes it when what went out already
+/// is the start of `text`, and answers with a [`MessageState`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageChange {
+    /// The request to change.
+    pub request_id: String,
+    /// The whole message as it should be, not only what is left of it.
+    pub text: String,
+    /// The asking client's id, set by the station.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub client: String,
+}
+
+impl MessageChange {
+    /// Why it should not be done, if anything.
+    #[must_use]
+    pub fn problem(&self) -> Option<&'static str> {
+        if self.request_id.trim().is_empty() || self.text.trim().is_empty() {
+            return Some("message change needs a request_id and text");
+        }
+        if self.text.chars().count() > MessageRequest::MAX_TEXT {
+            return Some("message change text is longer than 200 characters");
+        }
+        (!self.text.chars().all(sendable_in_cw))
+            .then_some("message change text has a character CW cannot send")
+    }
+}
+
 /// How far a [`MessageRequest`] got.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -465,9 +494,14 @@ pub struct MessageState {
     /// The request.
     pub request_id: String,
     pub phase: MessagePhase,
-    /// Why, for one that was stopped or refused.
+    /// Why, for one that was stopped or refused, or a change that was not
+    /// taken.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+    /// The text that goes or went out, with every change that was taken
+    /// (station API 1.44). Empty when the sender does not tell.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
     /// The sender's client id, set by the station.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub client: String,
@@ -481,7 +515,7 @@ impl MessageState {
         if self.request_id.trim().is_empty() {
             return Some("message state needs a request_id");
         }
-        (odd(&self.request_id) || odd(&self.note))
+        (odd(&self.request_id) || odd(&self.note) || odd(&self.text))
             .then_some("message state has a field that is too long or has a control character")
     }
 }

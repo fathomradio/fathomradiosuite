@@ -252,6 +252,7 @@ impl<S: Sound, L: Source> Voice<S, L> {
             request_id: id.into(),
             phase,
             note: note.into(),
+            text: String::new(),
             client: String::new(),
         });
     }
