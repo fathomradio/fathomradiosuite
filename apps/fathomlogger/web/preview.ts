@@ -971,7 +971,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
           { band: "20M", hours: hours(17, 12), sure: 0.3, heardMe: 0, heardMeMin: null, heardHere: 1, heardHereMin: 190 },
           { band: "40M", hours: hours(23, 7), sure: 0, heardMe: 0, heardMeMin: null, heardHere: 0, heardHereMin: null },
         ],
-        years: [{ year: 2026, bands: <Record<string, Days>>{ "15M": { worked: 12, active: 60 }, "20M": { worked: 20, active: 90 } } }, { year: 2025, bands: <Record<string, Days>>{ "20M": { worked: 9, active: 88 }, "40M": { worked: 3, active: 30 } } }],
+        years: [{ year: 2026, bands: { "15M": { worked: 12, active: 60 }, "20M": { worked: 20, active: 90 } } as Record<string, Days> }, { year: 2025, bands: { "20M": { worked: 9, active: 88 }, "40M": { worked: 3, active: 30 } } as Record<string, Days> }],
       }
     },
     async outings() {
