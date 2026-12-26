@@ -1,0 +1,106 @@
+{
+  "id": "RSGB-21-28",
+  "name": "RSGB 21/28 MHz Contest",
+  "rules": "RSGB rules for 2015, no longer held",
+  "exchange": ["RS(T)", "serial number", "district code from the UK"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["districts", "hq"],
+      "name": "district code or HQ",
+      "optional": true,
+      "blank": "--"
+    }
+  ],
+  "lists": {
+    "districts": [
+      "AB", "AL", "AN", "AR", "BA", "BB", "BD", "BH", "BL", "BM", "BN", "BR", "BS", "CA",
+      "CB", "CF", "CH", "CM", "CO", "CR", "CT", "CV", "CW", "DA", "DD", "DE", "DG", "DH",
+      "DL", "DN", "DR", "DT", "DW", "DY", "EC", "EH", "EL", "EN", "EX", "FE", "FK", "FY",
+      "GL", "GS", "GU", "GY", "HA", "HD", "HG", "HP", "HR", "HS", "HU", "HX", "IG", "IM",
+      "IP", "IV", "JE", "KA", "KT", "KW", "KY", "LA", "LD", "LE", "LL", "LN", "LP", "LS",
+      "LU", "ME", "MK", "ML", "MR", "NE", "NG", "NL", "NN", "NP", "NK", "NW", "OL", "OX",
+      "PA", "PE", "PH", "PL", "PO", "PR", "RG", "RH", "RM", "SA", "SD", "SE", "SG", "SK",
+      "SL", "SM", "SN", "SO", "SP", "SR", "SS", "ST", "SW", "SY", "TA", "TD", "TF", "TN",
+      "TQ", "TR", "TS", "TW", "TY", "UB", "WA", "WC", "WD", "WF", "WL", "WN", "WR", "WS",
+      "WV", "YO", "ZE"
+    ],
+    "hq": ["HQ"]
+  },
+  "pointsPerQso": 3,
+  "counts": [
+    {
+      "mine": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+      "not": {
+        "theirs": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
+      }
+    },
+    {
+      "theirs": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+      "not": {
+        "mine": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
+      }
+    },
+    {
+      "received": ["hq"]
+    }
+  ],
+  "countsNote": "only contacts between the UK and other countries count, and those with HQ",
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["districts"],
+      "name": "UK district",
+      "when": {
+        "theirs": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+        "not": {
+          "mine": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["hq"],
+      "name": "HQ station"
+    },
+    {
+      "kind": "dxcc",
+      "per": "band-mode",
+      "name": "country",
+      "when": {
+        "mine": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+        "not": {
+          "theirs": [
+            "G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW", "JA", "K", "VE", "VK",
+            "ZL", "ZS"
+          ]
+        }
+      }
+    },
+    {
+      "kind": "area",
+      "per": "band-mode",
+      "name": "call area of JA, W, VE, VK, ZL or ZS",
+      "when": {
+        "mine": ["G", "GD", "GI", "GJ", "GM", "GM/s", "GU", "GW"],
+        "theirs": ["JA", "K", "VE", "VK", "ZL", "ZS"]
+      }
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["15M", "10M"],
+  "modes": ["CW", "PH"],
+  "cabrillo": "RSGB-21/28",
+  "dates": [
+    {
+      "date": "2015-10-04",
+      "start": "0700",
+      "hours": 12
+    }
+  ]
+}

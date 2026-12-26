@@ -198,7 +198,7 @@ fn every_file_is_listed_once_and_names_its_rules() {
         assert_eq!(definition.check(), Ok(()), "{name}");
         let rules = definition.rules.clone().expect("which rules it follows");
         assert!(
-            rules.contains("202") || rules.contains("version"),
+            rules.contains("202") || rules.contains("no longer held") || rules.contains("version"),
             "{name}: {rules}"
         );
         let report_alone = definition.exchange == ["report"];
@@ -6060,4 +6060,76 @@ fn amsat_field_day_counts_one_fm_contact_for_each_satellite() {
     assert_eq!(log("AO-7", "K2ABC", "SSB"), (1, false, false));
     assert_eq!(log("", "K3ABC", "SSB"), (0, false, true));
     assert_eq!(session.score().total, 8);
+}
+
+#[test]
+fn saratov_championship_counts_stations_and_districts_on_each_band() {
+    let entry = Entry::new("Saratov Oblast Championship (R4C)", "Russia", "001");
+    let day = "20261120";
+    assert_eq!(
+        scores_over_time(
+            &entry,
+            &[
+                (
+                    day,
+                    "1401",
+                    ("R4CAA", "Russia", "80M", "CW", "3 SA06"),
+                    Ok(1)
+                ),
+                (
+                    day,
+                    "1402",
+                    ("R4CAA", "Russia", "80M", "CW", "4 SA06"),
+                    Err("dupe")
+                ),
+                (
+                    day,
+                    "1403",
+                    ("R4CAA", "Russia", "80M", "SSB", "5 SA06"),
+                    Ok(1)
+                ),
+                (
+                    day,
+                    "1501",
+                    ("R4CAA", "Russia", "80M", "CW", "30 SA06"),
+                    Ok(1)
+                ),
+                (
+                    day,
+                    "1502",
+                    ("R4CAB", "Russia", "80M", "CW", "31 SA06"),
+                    Ok(1)
+                ),
+                (day, "1503", ("UA3ABC", "Russia", "40M", "CW", "7"), Ok(1)),
+            ]
+        ),
+        // Two stations and a district on 80 m, and a station on 40 m.
+        (5, 4, 20)
+    );
+}
+
+#[test]
+fn rsgb_21_28_is_between_the_uk_and_the_rest() {
+    let uk = Entry::new("RSGB 21/28 MHz Contest", "England", "001 NL");
+    assert_eq!(
+        uk.scores(&[
+            (("K1ABC", "US", "15M", "CW", "1"), Ok(3)),
+            (("K2ABC", "US", "15M", "CW", "2"), Ok(3)),
+            (("F5ABC", "France", "15M", "CW", "3"), Ok(3)),
+            (("F5ABC", "France", "15M", "SSB", "4"), Ok(3)),
+            (("G3ABC", "England", "15M", "SSB", "4 AB"), Err("UK")),
+            (("G3ABD", "England", "15M", "SSB", "4 HQ"), Ok(3)),
+        ]),
+        (15, 5, 75)
+    );
+    let dx = Entry::new("RSGB 21/28 MHz Contest", "France", "001");
+    assert_eq!(
+        dx.scores(&[
+            (("G3ABC", "England", "15M", "SSB", "4 AB"), Ok(3)),
+            (("GM3ABC", "Scotland", "15M", "SSB", "5 AB"), Ok(3)),
+            (("G3ABD", "England", "10M", "SSB", "4 HQ"), Ok(3)),
+            (("K1ABC", "US", "15M", "CW", "1"), Err("UK")),
+        ]),
+        (9, 2, 18)
+    );
 }

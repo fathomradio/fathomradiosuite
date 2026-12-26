@@ -512,3 +512,9 @@ test("the 10 GHz contest is one running over both weekends", () => {
   assert.deepEqual(next("arrl-10-ghz", "2027-08-25T00:00"), { since: "2027-08-21T09:00", until: "2027-09-20T08:00" });
   assert.deepEqual(next("amsat-field-day", "2027-01-01T00:00"), { since: "2027-06-26T18:00", until: "2027-06-27T21:00" });
 });
+
+test("the Saratov championship runs on its evening, and an ended contest has no next date", () => {
+  const next = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}:00Z`));
+  assert.deepEqual(next("r4c-champ", "2026-01-01T00:00"), { since: "2026-11-20T14:00", until: "2026-11-20T18:00" });
+  assert.equal(next("rsgb-21-28", "2026-01-01T00:00"), null);
+});

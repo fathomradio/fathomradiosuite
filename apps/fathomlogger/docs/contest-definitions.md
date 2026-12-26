@@ -233,6 +233,8 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | LRAL | Latvian VHF Activity Contest (YLAC), 50 to 1296 MHz | in force from 2025 |
 | AMSAT | Field Day | 2026 |
 | ARRL | 10 GHz and Up Contest | version 3.0, dates for 2027 and 2028 |
+| RSGB | 21/28 MHz Contest, no longer held | 2015 |
+| SRR Saratov | Saratov Oblast Championship (R4C) | 2026 |
 | DARC | WAE DX Contest, CW, SSB and RTTY | 17 June 2025, with the dates of 2026 |
 | Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
 | SRR | Ural Cup | 2026, date of 2027 |
@@ -425,6 +427,8 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - ARRL 222 MHz and up: of two contacts between the same two squares on a band, the rules count the longer. The logbook counts the first.
 - ARRL EME: the first two weekends are for 2.3 GHz and up and the last two for 50 to 1296 MHz. The logbook takes every band on all four, and one session holds them all.
 - ARRL 10 GHz and Up: one session holds both weekends. When you move, change the locator you send in the contest setup. The logbook reads a move of 16 km from the middles of the six-character locators. The rules do not say how to round a kilometre, so it counts whole ones. It has no band above 300 GHz, and it takes every contact on a weekend between the two, so set those aside. The 42 hours, the least distance of 1 km and the two categories by band are the sponsor's to judge.
+- Saratov Oblast Championship: type the district as one word, such as `SA06`. The date is for 2026, and the rules give no contest name. The sponsor asks for the SRR's Ermak form of the Cabrillo file.
+- RSGB 21/28 MHz: for old logs. The districts are those of the RSGB's rules today.
 - AMSAT Field Day: only contacts through a satellite count, so turn Satellite on and name it. Count one for each greeting sent, greeting received and picture as a bonus. The rules pay for each transponder, and the logbook tells two of one satellite apart by the uplink band. The score goes in on the sponsor's summary sheet by e-mail and not as a Cabrillo file.
 - IARU HF: the ten minutes of a multi-operator entry hold for the band. The rules hold them for the mode too.
 - Rookie Roundup: the list of years that make a rookie is for 2027. Scores go in on the sponsor's page and not as a file.
