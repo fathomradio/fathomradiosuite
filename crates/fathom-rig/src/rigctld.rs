@@ -872,6 +872,8 @@ pub mod fake {
         /// The antenna socket in use, 1 first. Zero does not say which, and
         /// None cannot switch.
         pub antenna: Option<u8>,
+        /// The antenna tuner is in the line. None has no switch for it.
+        pub tuner: Option<bool>,
         /// Refuse this command, such as `V VFOA`.
         pub refuse: Option<String>,
         /// CTCSS tone of each VFO in tenths of a hertz, and whether it is on.
@@ -1106,6 +1108,16 @@ pub mod fake {
                     (Some("C"), Some(tone)) => {
                         let side = usize::from(state.on_b);
                         state.tones[side].0 = tone.parse().unwrap_or(0);
+                        "RPRT 0\n".to_string()
+                    }
+                    (Some("U"), Some("?")) if state.tuner.is_some() => {
+                        "TONE TUNER \nRPRT 0\n".to_string()
+                    }
+                    (Some("u"), Some("TUNER")) if state.tuner.is_some() => {
+                        format!("{}\n", u8::from(state.tuner == Some(true)))
+                    }
+                    (Some("U"), Some("TUNER")) if state.tuner.is_some() => {
+                        state.tuner = Some(words.next() == Some("1"));
                         "RPRT 0\n".to_string()
                     }
                     (Some("u"), Some("TONE")) => {

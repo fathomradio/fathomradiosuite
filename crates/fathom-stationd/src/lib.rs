@@ -17,6 +17,7 @@
 //! the PTT watchdog unkeys the radio. Panic and SIGINT or SIGTERM release the
 //! transmitter.
 
+mod amplifier;
 mod arbiter;
 pub mod clock;
 pub mod connect;
@@ -107,6 +108,9 @@ pub struct Config {
     /// The rotator, for an app the operator lets follow a satellite. `None`
     /// has no rotator.
     pub rotator: Option<RotatorConfig>,
+    /// Loopback address of an ampctld that already runs, for the station's
+    /// power amplifier.
+    pub ampctld: Option<std::net::SocketAddr>,
     /// The VFO that an app may set for the uplink, as Hamlib names it. It
     /// must not be the one that receives.
     pub uplink_vfo: String,
@@ -192,6 +196,7 @@ impl Default for Config {
             clock: ClockConfig::None,
             panel: None,
             rotator: None,
+            ampctld: None,
             uplink_vfo: "VFOB".into(),
             second_vfo: String::new(),
             gateway: None,

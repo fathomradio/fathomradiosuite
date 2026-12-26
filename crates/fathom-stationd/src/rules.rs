@@ -17,13 +17,16 @@ use fathom_ipc::RadioMeters;
 use fathom_rig::ptt::Ptt;
 use serde::{Deserialize, Serialize};
 
+use crate::amplifier;
 use crate::radio::Radio;
 use crate::radios::band_named;
 
 const MOST: usize = 40;
 const LONGEST_NAME: usize = 32;
-/// How long a key waits for the antenna to be chosen.
-const PATIENCE: Duration = Duration::from_secs(3);
+/// How long a key waits for the antenna to be chosen and the amplifier to
+/// follow. The switch gives a key up after two seconds, and one that succeeds
+/// after that would go out late.
+const PATIENCE: Duration = Duration::from_millis(1500);
 /// What failed is tried again after this long.
 const AGAIN: Duration = Duration::from_secs(2);
 /// One reading over the limit can be a slip of the line.
@@ -330,6 +333,8 @@ impl State {
 
 /// The rules of one station, shared by its threads.
 pub(crate) struct Rules {
+    /// It has to be on the radio's band before a key.
+    amplifier: Option<amplifier::Board>,
     file: Option<PathBuf>,
     /// Held while an antenna is switched, and while a key goes down.
     state: Mutex<State>,
@@ -341,7 +346,10 @@ impl Rules {
     ///
     /// The file is there and cannot be read. Without its limits a station
     /// must not start as if there were none.
-    pub(crate) fn open(file: Option<PathBuf>) -> io::Result<Arc<Self>> {
+    pub(crate) fn open(
+        file: Option<PathBuf>,
+        amplifier: Option<amplifier::Board>,
+    ) -> io::Result<Arc<Self>> {
         let rules = file.as_deref().map_or_else(|| Ok(Vec::new()), read);
         let mut state = State {
             rules: rules.map_err(|e| io::Error::new(ErrorKind::InvalidData, e))?,
@@ -349,6 +357,7 @@ impl Rules {
         };
         state.afresh();
         Ok(Arc::new(Self {
+            amplifier,
             file,
             state: Mutex::new(state),
             seen: Condvar::new(),
@@ -409,10 +418,14 @@ impl Rules {
         shown(&self.lock())
     }
 
+    fn by_dial(&self, state: &State) -> bool {
+        self.amplifier.is_some() || state.by_dial()
+    }
+
     /// The dial is about to move. A key waits until the rules looked at it.
     pub(crate) fn moving(&self) {
         let mut state = self.lock();
-        state.unseen = state.by_dial();
+        state.unseen = self.by_dial(&state);
     }
 
     /// The radio went away. Whatever comes back may have another antenna.
@@ -424,7 +437,7 @@ impl Rules {
     pub(crate) fn work(&self, radio: &Mutex<Radio>) -> Vec<Fired> {
         let mut state = self.lock();
         let mut fired = Vec::new();
-        if state.keyed || !state.by_dial() {
+        if state.keyed || !self.by_dial(&state) {
             if !state.keyed {
                 state.unseen = false;
                 state.blocked = None;
@@ -440,6 +453,9 @@ impl Rules {
         let now = radio.snapshot();
         if now.freq_hz == 0 {
             return fired;
+        }
+        if let Some(amplifier) = &self.amplifier {
+            amplifier.follow(now.freq_hz);
         }
         let band = band_named(now.freq_hz);
         let kind = Kind::of(&now.mode);
@@ -605,11 +621,22 @@ impl Ptt for Ruled {
         let refuse = |why: String| Err(io::Error::new(ErrorKind::ResourceBusy, why));
         let until = Instant::now() + PATIENCE;
         let mut state = self.rules.lock();
-        while state.unseen && state.by_dial() {
+        loop {
+            let unseen = state.unseen && self.rules.by_dial(&state);
+            let behind = || self.rules.amplifier.as_ref().and_then(|a| a.behind());
+            let why = if unseen {
+                "the rules have not looked at the new dial yet".into()
+            } else if let Some(why) = behind() {
+                why
+            } else {
+                break;
+            };
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return refuse("the rules have not looked at the new dial yet".into());
+                return refuse(why);
             }
+            // The amplifier wakes nobody.
+            let left = left.min(Duration::from_millis(50));
             let waited = self.rules.seen.wait_timeout(state, left);
             state = waited.unwrap_or_else(PoisonError::into_inner).0;
         }
@@ -710,7 +737,7 @@ mod tests {
 
     #[test]
     fn a_limit_is_passed_twice_before_it_counts_and_then_once() {
-        let rules = Rules::open(None).unwrap();
+        let rules = Rules::open(None, None).unwrap();
         rules.lock().rules = vec![
             limit("High SWR", Meter::Swr, true, 3.0),
             limit("Low battery", Meter::Volts, false, 11.5),
@@ -744,7 +771,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fathom-rules-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let file = dir.join("rules.json");
-        let rules = Rules::open(Some(file.clone())).unwrap();
+        let rules = Rules::open(Some(file.clone()), None).unwrap();
         let keep = |rule: Rule, was: Option<&str>| {
             let was = was.map(String::from);
             rules.change(Change::Keep { rule, was }).map(|l| l.len())
@@ -760,7 +787,7 @@ mod tests {
             on: false,
         };
         rules.change(off).unwrap();
-        let again = Rules::open(Some(file.clone())).unwrap();
+        let again = Rules::open(Some(file.clone()), None).unwrap();
         let names: Vec<_> = again
             .shown()
             .iter()
@@ -769,7 +796,7 @@ mod tests {
         assert_eq!(names, [("b".into(), false), ("c".into(), true)]);
         assert!(rules.change(Change::Remove { name: "a".into() }).is_err());
         std::fs::write(&file, "[{}]").unwrap();
-        assert!(Rules::open(Some(file)).is_err());
+        assert!(Rules::open(Some(file), None).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

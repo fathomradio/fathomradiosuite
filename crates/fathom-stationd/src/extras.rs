@@ -80,6 +80,7 @@ pub(crate) struct Extras {
     signal: Has,
     rit: Has,
     antenna: Has,
+    tuner: Has,
     meters: [Has; Meter::ALL.len()],
     read: Option<Instant>,
 }
@@ -111,6 +112,9 @@ impl Extras {
         self.now.rit_hz = ask(&mut self.rit, || {
             one(client, "j")?.parse().map_err(io::Error::other)
         });
+        if self.has_tuner() {
+            self.now.tuner = ask(&mut self.tuner, || tuner(client));
+        }
         if !self.sockets.is_empty() {
             let number = ask(&mut self.antenna, || antenna(client));
             self.name_antenna(number);
@@ -222,6 +226,29 @@ impl Extras {
         }
     }
 
+    /// Only a radio that lists the switch is asked for it.
+    fn has_tuner(&self) -> bool {
+        let can = self.now.can.as_ref();
+        can.is_some_and(|c| c.switches.iter().any(|s| s == "TUNER"))
+    }
+
+    /// Switch the tuner in or out. This is not the command to tune.
+    pub(crate) fn set_tuner(&mut self, client: &mut Client, on: bool) -> Result<(), String> {
+        self.abilities(client);
+        if !self.has_tuner() {
+            return Err("the radio has no switch for a tuner".into());
+        }
+        let text = |e: io::Error| e.to_string();
+        let order = format!("U TUNER {}", u8::from(on));
+        client.command(&order, 1).map_err(text)?;
+        self.now.tuner = Some(tuner(client).map_err(text)?);
+        if self.now.tuner == Some(on) {
+            Ok(())
+        } else {
+            Err("the radio did not switch the tuner".into())
+        }
+    }
+
     /// The power, in percent of the most that the radio gives.
     pub(crate) fn power(client: &mut Client) -> Result<u8, String> {
         let text = one(client, "l RFPOWER").map_err(|e| match e.kind() {
@@ -311,6 +338,15 @@ fn ask<T>(has: &mut Has, read: impl FnOnce() -> io::Result<T>) -> Option<T> {
 
 fn one(client: &mut Client, command: &str) -> io::Result<String> {
     Ok(client.command(command, 1)?.swap_remove(0))
+}
+
+fn tuner(client: &mut Client) -> io::Result<bool> {
+    match one(client, "u TUNER")?.as_str() {
+        "0" => Ok(false),
+        // Some radios add whether it is tuning now.
+        n if n.parse::<u8>().is_ok() => Ok(true),
+        _ => Err(io::Error::other("the radio does not say")),
+    }
 }
 
 /// The answer has four lines: the antenna, its option, and those for

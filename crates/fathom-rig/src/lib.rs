@@ -30,6 +30,8 @@ use std::io;
 use std::net::SocketAddr;
 use std::time::Duration;
 
+pub mod ampctld;
+mod ctl;
 pub mod hamlib;
 pub mod kenwood;
 mod leftover;

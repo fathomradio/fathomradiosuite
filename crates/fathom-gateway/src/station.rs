@@ -673,6 +673,7 @@ mod tests {
             extras: None,
             interlocks: Vec::new(),
             meters: None,
+            amplifier: None,
         };
         let shown = view(&report, None);
         assert_eq!((shown.dial_hz, shown.by), (14_025_000, Some("FathomCW")));

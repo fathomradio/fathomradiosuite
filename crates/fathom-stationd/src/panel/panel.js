@@ -697,6 +697,28 @@ const ABILITIES = {
   RFPOWER: "power", AF: "volume", RF: "RF gain", SQL: "squelch", MICGAIN: "microphone gain", KEYSPD: "keyer speed", CWPITCH: "CW pitch", PREAMP: "preamplifier", ATT: "attenuator", AGC: "AGC", COMP: "compressor", NR: "noise reduction", NB: "noise blanker", MONITOR_GAIN: "monitor",
   TUNER: "tuner", VOX: "VOX", FBKIN: "full break-in", SBKIN: "semi break-in", ANF: "automatic notch", MN: "manual notch", TONE: "tone", TSQL: "tone squelch", LOCK: "dial lock", RIT: "clarifier", XIT: "transmit clarifier", SATMODE: "satellite mode",
 };
+const AMPLIFIER = { off: "Off", on: "On", standby: "Standby", operate: "Operates", unknown: "It does not say" };
+/** The amplifier on ampctld, and the radio's own tuner. */
+function amplifier({ amplifier: a, extras: x, lease }) {
+  $("tuner-box").hidden = x?.tuner == null;
+  for (const b of document.querySelectorAll("[data-tuner]")) {
+    b.setAttribute("aria-pressed", String((b.dataset.tuner === "in") === x?.tuner));
+    b.disabled = !!lease;
+  }
+  $("amplifier-box").hidden = !a;
+  if (!a) return;
+  rows($("amplifier"), [
+    ["State", AMPLIFIER[a.state] ?? "Not answering", !a.state],
+    a.power_w != null && ["Power", `${a.power_w} W`],
+    a.swr_hundredths != null && ["SWR", (a.swr_hundredths / 100).toFixed(1)],
+    a.fault && ["It says", a.fault],
+    a.problem && ["Problem", a.problem, true],
+  ]);
+  for (const b of document.querySelectorAll("[data-amplifier]")) b.setAttribute("aria-pressed", String(b.dataset.amplifier === a.state));
+}
+for (const b of document.querySelectorAll("[data-tuner]")) b.addEventListener("click", () => post("radio", { do: "tuner", on: b.dataset.tuner === "in" }, "radio-problem"));
+for (const b of document.querySelectorAll("[data-amplifier]")) b.addEventListener("click", () => post("radio", { do: "amplifier", operate: b.dataset.amplifier === "operate" }, "amplifier-problem"));
+
 let canShown = "";
 function abilities({ extras }) {
   const can = extras?.can;
@@ -1221,7 +1243,7 @@ async function refresh() {
     beside(more);
     rulesNow(kept_rules);
     void place();
-    [tracking, pointing, radios, stations, radio, extras, abilities, meters, second, transmit, rotator, decoders, forwards, events, setup, interlocks, audio, clock, health, apps].forEach((show) => show(report));
+    [tracking, pointing, radios, stations, radio, extras, amplifier, abilities, meters, second, transmit, rotator, decoders, forwards, events, setup, interlocks, audio, clock, health, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;
     $("panel").hidden = false;
     if (age_ms > OLD_MS) say("The station has stopped updating. These values are old.", true);

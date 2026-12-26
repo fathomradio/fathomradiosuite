@@ -87,13 +87,14 @@ impl ApiVersion {
     /// exchanges of a [`DraftRequest`](crate::DraftRequest). 1.37 adds
     /// [`SuiteEvent::BandMarkers`](crate::SuiteEvent::BandMarkers). 1.38 adds
     /// [`SuiteEvent::StationStop`](crate::SuiteEvent::StationStop). 1.39 adds
-    /// [`MessageKind::Digital`](crate::MessageKind::Digital). 1.41 adds
-    /// [`RadioExtras::can`]. 1.40 adds
+    /// [`MessageKind::Digital`](crate::MessageKind::Digital). 1.42
+    /// adds [`StationReport::amplifier`] and [`RadioExtras::tuner`]. 1.41
+    /// adds [`RadioExtras::can`]. 1.40 adds
     /// [`StationReport::meters`], [`EventKind::RuleDone`] and
     /// [`EventKind::RuleStopped`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 41,
+        minor: 42,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -424,6 +425,30 @@ pub struct StationReport {
     /// nobody looked in the last seconds or the radio has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meters: Option<RadioMeters>,
+    /// The amplifier that the station controls (station API 1.42).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amplifier: Option<AmplifierReport>,
+}
+
+/// A power amplifier on the station's ampctld (station API 1.42).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AmplifierReport {
+    /// `off`, `on`, `standby`, `operate` or `unknown`. Empty while it does
+    /// not answer.
+    pub state: String,
+    /// Forward power in watts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub power_w: Option<u32>,
+    /// The standing wave ratio times a hundred.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swr_hundredths: Option<u32>,
+    /// What it says is wrong, in its own words.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub fault: String,
+    /// What the station could not do with it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub problem: String,
 }
 
 /// Meters of the radio (station API 1.40). Each is absent when the radio does
@@ -478,6 +503,10 @@ pub struct RadioExtras {
     /// The antennas that can be chosen.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub antennas: Vec<String>,
+    /// Whether the antenna tuner of the radio is in the line, from station
+    /// API 1.42. None when the radio does not say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tuner: Option<bool>,
     /// What the radio can do, from station API 1.41. None until it was asked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub can: Option<RadioAbilities>,
@@ -1004,11 +1033,13 @@ mod tests {
                 why: "Barn amplifier is not ready".into(),
             }],
             meters: None,
+            amplifier: None,
             extras: Some(RadioExtras {
                 signal_db: Some(-12),
                 rit_hz: Some(50),
                 antenna: Some("Hill beam".into()),
                 antennas: vec!["Hill beam".into(), "Vertical".into()],
+                tuner: None,
                 can: None,
             }),
             second: Some(SecondDial {
@@ -1027,7 +1058,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.41");
+        assert_eq!(current.to_string(), "1.42");
     }
 
     #[test]

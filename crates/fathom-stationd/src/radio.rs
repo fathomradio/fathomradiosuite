@@ -581,6 +581,28 @@ impl Radio {
         Ok(self.extras.now())
     }
 
+    /// Put the radio's antenna tuner in the line or take it out. This never
+    /// asks for a tuning cycle. A radio may still start one by itself, so a
+    /// station that only receives leaves it out.
+    ///
+    /// # Errors
+    ///
+    /// The radio transmits, has no such switch, or refused.
+    pub(crate) fn set_tuner(&mut self, on: bool) -> Result<RadioExtras, String> {
+        let passive = self.passive;
+        let Kind::Rigctld { client, .. } = &mut self.kind else {
+            return Err("the tuner needs a radio connected through rigctld".into());
+        };
+        if on && passive {
+            return Err("this station only receives, so the tuner is left alone".into());
+        }
+        if !passive && client.ptt().map_err(|err| err.to_string())? {
+            return Err("the radio transmits".into());
+        }
+        self.extras.set_tuner(client, on)?;
+        Ok(self.extras.now())
+    }
+
     /// Read the transmit power, or set it. It is not set while the radio
     /// transmits, nor on a station that only receives.
     ///
@@ -694,6 +716,9 @@ pub(crate) fn uses(config: &Config) -> Vec<String> {
     }
     if let Some(rotator) = &config.rotator {
         uses.push(Some(format!("the rotator at {}", rotator.addr)));
+    }
+    if let Some(addr) = &config.ampctld {
+        uses.push(Some(format!("the amplifier at {addr}")));
     }
     if !config.passive_rx {
         for wire in &config.interlocks {

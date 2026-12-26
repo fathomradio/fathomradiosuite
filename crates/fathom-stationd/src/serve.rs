@@ -25,6 +25,7 @@ use fathom_ipc::{
 };
 use fathom_rig::ptt::Ptt;
 
+use crate::amplifier::Amplifier;
 use crate::arbiter::{Arbiter, AuthError};
 use crate::clock::{self, ClockState};
 use crate::follow::Follow;
@@ -241,7 +242,14 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     }
     // Before the radio too: without its interlock it must not be armed.
     let interlocks = Interlocks::start(&config.interlocks)?;
-    let rules = Rules::open(config.rules.clone())?;
+    let amplifier = match config.ampctld {
+        Some(addr) => Some(Amplifier::start(addr, !config.passive_rx)?),
+        None => None,
+    };
+    let rules = Rules::open(
+        config.rules.clone(),
+        amplifier.as_ref().map(Amplifier::board),
+    )?;
     if let Some(shown) = &shown {
         shown.follow_rules(Arc::clone(&rules));
     }
@@ -355,6 +363,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 tracking,
                 rotator,
                 rotator_told: None,
+                amplifier,
                 keyed_told: false,
                 pointing: Pointing::default(),
                 no_uplink,
@@ -459,6 +468,7 @@ struct World {
     halted: bool,
     tracking: Tracking,
     rotator: Option<Rotator>,
+    amplifier: Option<Amplifier>,
     /// What the clients last heard of the rotator.
     rotator_told: Option<RotatorState>,
     /// The apps know that the radio transmits.
@@ -1623,6 +1633,7 @@ fn report(clients: &[Client], world: &World) -> StationReport {
                 now.saturating_duration_since(*at) < METERS_OLD && *m != RadioMeters::default()
             })
             .map(|(_, meters)| meters.clone()),
+        amplifier: world.amplifier.as_ref().map(|a| a.board().report()),
         extras: world
             .extras
             .as_ref()
@@ -1815,6 +1826,20 @@ fn is_free(world: &World) -> bool {
         && !world.tracking.loan().is_some_and(|l| l.granted)
 }
 
+/// Put the amplifier in the line or past it. Past it is always allowed. Into
+/// it needs a quiet transmitter, because relays do not like to switch power.
+fn amplify(world: &World, operate: bool) -> Result<(), String> {
+    let amplifier = world.amplifier.as_ref().ok_or("there is no amplifier")?;
+    if operate && world.passive {
+        return Err("this station only receives".into());
+    }
+    if operate && world.view.is_keyed() {
+        return Err("the radio transmits".into());
+    }
+    amplifier.operate(operate);
+    Ok(())
+}
+
 /// Do what was pressed under the radio on the panel.
 fn obey(clients: &mut [Client], world: &mut World) {
     let orders = world.shown.as_ref().map(|s| s.take_orders());
@@ -1829,6 +1854,15 @@ fn obey(clients: &mut [Client], world: &mut World) {
                 world.worker.send(Job::SetAntenna(name));
                 Ok(())
             }
+            // Either may send with the next key, and the tuner by itself.
+            Order::Tuner(true) | Order::Amplifier(true) if tx_stopped(world) => {
+                Err("transmitting is stopped. Allow it first".into())
+            }
+            Order::Tuner(on) => {
+                world.worker.send(Job::SetTuner(on));
+                Ok(())
+            }
+            Order::Amplifier(operate) => amplify(world, operate),
             Order::Go(to) => go(clients, world, to),
             Order::Scan(_) if !is_free(world) => Err("the radio is in use".into()),
             Order::Scan(_) if world.follow.as_ref().is_some_and(|f| f.paused().is_none()) => {

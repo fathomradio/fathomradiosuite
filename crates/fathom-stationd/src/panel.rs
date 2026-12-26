@@ -13,10 +13,12 @@
 //! It can correct this computer's clock, after the system's password prompt.
 //! It can exchange the radio's two dials when the operator named the second,
 //! tune to a kept frequency, step through them, set the clarifier and choose
-//! an antenna, and write the rules that do so by band and mode. Nothing else here tunes, and nothing can key the radio or open an audio
-//! device. It binds to loopback and answers only a request addressed to loopback, so a
-//! website that points its own name at this computer gets nothing, and an
-//! answer must come from this page itself.
+//! an antenna, and write the rules that do so by band and mode. It can switch
+//! the radio's tuner and put the amplifier in the line. Nothing else here
+//! tunes, and nothing can key the radio or open an audio device. It binds to
+//! loopback and answers only a request addressed to loopback, so a website
+//! that points its own name at this computer gets nothing, and an answer must
+//! come from this page itself.
 
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -203,11 +205,31 @@ const MODES: [&str; 12] = [
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields, tag = "do", rename_all = "snake_case")]
 enum Control {
-    Rit { hz: i32 },
-    Antenna { name: String },
-    Go { name: String },
-    Tune { freq_hz: u64, mode: Option<String> },
-    Scan { dwell_s: u8, above_db: Option<i32> },
+    Rit {
+        hz: i32,
+    },
+    Antenna {
+        name: String,
+    },
+    /// Put the radio's own tuner in the line, or take it out.
+    Tuner {
+        on: bool,
+    },
+    /// Put the amplifier in the line, or past it.
+    Amplifier {
+        operate: bool,
+    },
+    Go {
+        name: String,
+    },
+    Tune {
+        freq_hz: u64,
+        mode: Option<String>,
+    },
+    Scan {
+        dwell_s: u8,
+        above_db: Option<i32>,
+    },
     StopScan,
 }
 
@@ -215,6 +237,8 @@ enum Control {
 pub(crate) enum Order {
     Rit(i32),
     Antenna(String),
+    Tuner(bool),
+    Amplifier(bool),
     Go(Memory),
     Scan(Scan),
     StopScan,
@@ -368,6 +392,8 @@ impl Board {
         Ok(match control {
             Control::Rit { hz } => Order::Rit(hz),
             Control::Antenna { name } => Order::Antenna(name),
+            Control::Tuner { on } => Order::Tuner(on),
+            Control::Amplifier { operate } => Order::Amplifier(operate),
             Control::Go { name } => Order::Go(memories::find(file()?, &name)?),
             // The radio refuses what it cannot receive. This keeps out slips.
             Control::Tune { freq_hz, .. } if !(1_000..=300_000_000_000).contains(&freq_hz) => {

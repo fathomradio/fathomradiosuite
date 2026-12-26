@@ -570,6 +570,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                 config.panel = Some(address_or(&args, &mut index, DEFAULT_PANEL_PORT)?);
             }
             "--rotctld" => rotator = Some(parse_addr(&value(&args, &mut index, arg)?)?),
+            "--ampctld" => {
+                config.ampctld = Some(parse_addr(&value(&args, &mut index, arg)?)?);
+            }
             "--rotator-limits" => {
                 rotator_limits = Some(parse_limits(&value(&args, &mut index, arg)?)?);
             }
@@ -1035,6 +1038,9 @@ PTT is not sent, and the rigctl t command is not sent.
                        You allow or stop an app that follows a satellite there
   --rotctld ADDR       Use a rotctld that is already running, such as
                        127.0.0.1:4533. It turns only for an app you allow
+  --ampctld ADDR       Use an ampctld that is already running, such as
+                       127.0.0.1:4531. The amplifier follows the band, and
+                       only you put it in the line, on the panel
   --rotator-limits L   Azimuth and elevation it may use. Default 0-360,0-90.
                        -180-180,0-90 for one that counts from south
   --uplink-vfo VFO     What an app you allow may set to transmit: VFOA, VFOB,
@@ -1346,6 +1352,8 @@ mod tests {
         assert_eq!(args("").unwrap().uplink_vfo, "VFOB");
         assert_eq!(args("--uplink-vfo Sub").unwrap().uplink_vfo, "Sub");
         assert!(args("--uplink-vfo currVFO").is_err());
+        let amplifier = args("--ampctld 127.0.0.1:4531").unwrap().ampctld;
+        assert_eq!(amplifier, Some("127.0.0.1:4531".parse().unwrap()));
         let rotator = args("--rotctld 127.0.0.1:4533 --rotator-limits 0-450,5-90").unwrap();
         let limits = rotator.rotator.unwrap().limits;
         assert_eq!(limits.azimuth_deg, (0.0, 450.0));

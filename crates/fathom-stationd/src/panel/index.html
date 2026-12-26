@@ -107,6 +107,13 @@
           <p class="line" id="antenna-title">Antenna</p>
           <p id="antennas" class="buttons" role="group" aria-labelledby="antenna-title"></p>
         </div>
+        <div id="tuner-box" hidden>
+          <p class="line" id="tuner-title">Antenna tuner of the radio</p>
+          <p id="tuner" class="buttons" role="group" aria-labelledby="tuner-title">
+            <button type="button" data-tuner="in">In the line</button>
+            <button type="button" data-tuner="out">Out</button>
+          </p>
+        </div>
         <details id="can-box" hidden>
           <summary>What this radio can do</summary>
           <dl id="can"></dl>
@@ -236,6 +243,15 @@
           <button id="tx-allow" type="button">Let apps transmit again</button>
         </p>
         <p id="tx-problem" role="alert"></p>
+      </section>
+      <section id="amplifier-box" aria-labelledby="amplifier-title" hidden>
+        <h2 id="amplifier-title">Amplifier</h2>
+        <dl id="amplifier"></dl>
+        <p class="buttons" role="group" aria-labelledby="amplifier-title">
+          <button type="button" data-amplifier="operate">Operate</button>
+          <button type="button" data-amplifier="standby">Standby</button>
+        </p>
+        <p id="amplifier-problem" role="alert"></p>
       </section>
       <section id="rotator-box" aria-labelledby="rotator-title" hidden>
         <h2 id="rotator-title">Rotator</h2>

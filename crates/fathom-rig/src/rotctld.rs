@@ -5,18 +5,17 @@
 //! Commands are one line each. `p` answers with azimuth and elevation, one
 //! per line. `P` and `S` answer `RPRT 0` or `RPRT -n`.
 
-use std::io::{self, BufRead, BufReader, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::io;
+use std::net::SocketAddr;
 
-use crate::{require_loopback, CONNECT_TIMEOUT, IO_TIMEOUT};
+use crate::ctl::Line;
 
 /// Port rotctld listens on unless told otherwise.
 pub const DEFAULT_PORT: u16 = 4533;
 
 /// A connection to rotctld. After an error the next command connects again.
 pub struct Client {
-    addr: SocketAddr,
-    stream: Option<BufReader<TcpStream>>,
+    line: Line,
 }
 
 impl Client {
@@ -26,8 +25,9 @@ impl Client {
     ///
     /// The address is not loopback.
     pub fn new(addr: SocketAddr) -> io::Result<Self> {
-        require_loopback(addr)?;
-        Ok(Self { addr, stream: None })
+        Ok(Self {
+            line: Line::new("rotctld", addr)?,
+        })
     }
 
     /// Azimuth and elevation in degrees.
@@ -36,7 +36,7 @@ impl Client {
     ///
     /// Nothing answered, or not with a position.
     pub fn position(&mut self) -> io::Result<(f64, f64)> {
-        let lines = self.exchange("p", 2)?;
+        let lines = self.line.get("p", 2)?;
         let degrees = |text: &str| text.parse::<f64>().ok().filter(|d| d.is_finite());
         degrees(&lines[0])
             .zip(degrees(&lines[1]))
@@ -49,8 +49,8 @@ impl Client {
     ///
     /// Nothing answered, or the rotator refused.
     pub fn point(&mut self, azimuth_deg: f64, elevation_deg: f64) -> io::Result<()> {
-        self.exchange(&format!("P {azimuth_deg:.2} {elevation_deg:.2}"), 1)?;
-        Ok(())
+        self.line
+            .set(&format!("P {azimuth_deg:.2} {elevation_deg:.2}"))
     }
 
     /// Stop turning.
@@ -59,53 +59,7 @@ impl Client {
     ///
     /// Nothing answered, or the rotator refused.
     pub fn stop(&mut self) -> io::Result<()> {
-        self.exchange("S", 1)?;
-        Ok(())
-    }
-
-    fn exchange(&mut self, command: &str, lines: usize) -> io::Result<Vec<String>> {
-        let answer = self.try_exchange(command, lines);
-        if answer.is_err() {
-            // A late answer must not be read as the next one's.
-            self.stream = None;
-        }
-        answer
-    }
-
-    fn try_exchange(&mut self, command: &str, lines: usize) -> io::Result<Vec<String>> {
-        if self.stream.is_none() {
-            let stream = TcpStream::connect_timeout(&self.addr, CONNECT_TIMEOUT)?;
-            stream.set_read_timeout(Some(IO_TIMEOUT))?;
-            stream.set_write_timeout(Some(IO_TIMEOUT))?;
-            stream.set_nodelay(true)?;
-            self.stream = Some(BufReader::new(stream));
-        }
-        let stream = self.stream.as_mut().expect("connected");
-        stream
-            .get_mut()
-            .write_all(format!("{command}\n").as_bytes())?;
-        let mut out = Vec::new();
-        while out.len() < lines {
-            let mut line = String::new();
-            if stream.read_line(&mut line)? == 0 {
-                return Err(io::ErrorKind::UnexpectedEof.into());
-            }
-            let line = line.trim();
-            match line.strip_prefix("RPRT ").map(str::trim) {
-                Some("0") if lines == 1 => {}
-                Some(code) => {
-                    return Err(io::Error::other(format!(
-                        "rotctld refused '{command}' (Hamlib error {code})"
-                    )))
-                }
-                None if lines == 1 => {
-                    return Err(io::Error::other("rotctld gave an unexpected answer"))
-                }
-                None => {}
-            }
-            out.push(line.to_string());
-        }
-        Ok(out)
+        self.line.set("S")
     }
 }
 
@@ -232,7 +186,8 @@ mod tests {
         assert_eq!(client.position().unwrap(), (182.46, 45.0));
         client.stop().unwrap();
         assert!(client
-            .exchange("Q", 1)
+            .line
+            .set("Q")
             .unwrap_err()
             .to_string()
             .contains("Hamlib error -4"));

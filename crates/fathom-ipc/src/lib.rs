@@ -37,9 +37,9 @@ pub mod wsjtx;
 pub use choice::{identity_of, report_of, ChosenRadio, RadioChoice, RadioChoices, StationAt};
 pub use decode::{DecodeNotice, DecoderSetup, DecoderState};
 pub use diag::{
-    ApiVersion, CatHealth, ClientReport, ClockReport, ClockSource, DecoderReport, EventKind,
-    ForwardReport, InterlockReport, LeaseReport, RadioAbilities, RadioExtras, RadioMeters,
-    RadioReport, RadioState, SecondDial, SetupReport, StationEvent, StationReport,
+    AmplifierReport, ApiVersion, CatHealth, ClientReport, ClockReport, ClockSource, DecoderReport,
+    EventKind, ForwardReport, InterlockReport, LeaseReport, RadioAbilities, RadioExtras,
+    RadioMeters, RadioReport, RadioState, SecondDial, SetupReport, StationEvent, StationReport,
 };
 pub use event::{derived_event_id, new_event_id, utc_now_ms};
 pub use frame::{decode_frame, encode_frame, Decoder, FRAME_HEADER};

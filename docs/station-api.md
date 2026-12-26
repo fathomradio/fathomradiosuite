@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.41`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.42`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -55,8 +55,9 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.39 | The `kind` `digital` of a `message_request`; see [Message requests](#message-requests) |
 | 1.40 | `meters` in the diagnostics report, and the events `rule_done` and `rule_stopped`; see [Rules](#rules) |
 | 1.41 | `can` in the `extras` of the report; see [What the radio can do](#what-the-radio-can-do) |
+| 1.42 | `amplifier` in the report and `tuner` in its `extras`; see [Amplifier and tuner](#amplifier-and-tuner) |
 
-When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.40, it needs `meters: None`. With 1.41, a `RadioExtras` needs `can: None` or `..Default::default()`. With 1.31, a `ClockReport` needs `broadcast: None`.
+When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.40, it needs `meters: None`. With 1.41, a `RadioExtras` needs `can: None` or `..Default::default()`. With 1.42, a `StationReport` needs `amplifier: None` and a `RadioExtras` `tuner: None`. With 1.31, a `ClockReport` needs `broadcast: None`.
 
 ## Event identity
 
@@ -754,6 +755,19 @@ From 1.40 the diagnostics report has `meters` with `swr_hundredths` (150 is 1.5)
 
 The station asks `rigctld` once for its lists of meters, settings, switches and modes, and does not ask for a meter that the radio lacks. The panel shows them under **What this radio can do**. From 1.41 `extras.can` in the diagnostics report has them as `tells`, `sets`, `switches` and `modes`, in Hamlib's words, such as `SWR`, `RFPOWER` and `TUNER`. They come from Hamlib's description of the model, so a radio with an option missing may do less.
 
+### Amplifier and tuner
+
+With `--ampctld 127.0.0.1:4531` the station uses an `ampctld` of Hamlib that already runs on this computer. The panel then has an **Amplifier** section with its state, power, SWR and what it says is wrong, and **Operate** and **Standby**.
+
+- The station tells the amplifier where the radio is when the band changes or the dial moved by 5 kHz. An amplifier with a tuner of its own can follow with it.
+- While it operates on another band than the radio, a key waits for up to a second and a half and is then refused. An amplifier that refuses three times to be told is left to the operator, and the panel says so. One that does not answer does not keep the station from transmitting, because nobody can tell what it does. Use an [interlock](#interlocks) for one that must.
+- **Operate** is only for the operator at the panel. It is refused while the radio transmits, while transmitting is stopped and on a station that only receives. **Standby** always works. The station never switches the mains of the amplifier and never resets a fault.
+- Two stations cannot use one amplifier.
+
+**Antenna tuner of the radio** appears when `rigctld` lists the switch `TUNER`. It puts the tuner in the line or takes it out, and is not the command to tune. Some radios may tune by themselves with a tuner in the line. For that reason no rule can switch it, and a station that only receives, or where transmitting is stopped, does not switch it in.
+
+From 1.42 the diagnostics report has `amplifier` with `state` (`off`, `on`, `standby`, `operate`, `unknown`, or empty while it does not answer), `power_w`, `swr_hundredths`, `fault` and `problem`, and `extras.tuner`.
+
 ### Finding the radio
 
 **Choose the radio** lists under **Found on USB** each radio that says its model in the name of its port. On Linux many radios with a USB socket do. On other systems, and behind a separate adapter, the operator chooses the model and the port from the lists.
@@ -766,7 +780,7 @@ The station asks `rigctld` once for its lists of meters, settings, switches and 
 
 **The radio comes to a band or a mode.** The rule then chooses one of the antennas named with `--antennas`, sets the power in percent, or stops transmitting, such as on a band without an antenna. The rules are asked from the top. The first one that fits and names an antenna chooses the antenna, and the same goes for the power. A rule acts when the band changes or another rule becomes the first that fits. When you choose another antenna by hand it stays until then.
 
-A key waits until the rules have looked at the new dial, for up to three seconds. When the antenna that a rule wants cannot be chosen, **every key is refused** and the panel and the app hear why. The station tries again every two seconds. Turn the rule off to transmit without it. A power that cannot be set is only shown beside the rule.
+A key waits until the rules have looked at the new dial, for up to a second and a half. When the antenna that a rule wants cannot be chosen, **every key is refused** and the panel and the app hear why. The station tries again every two seconds. Turn the rule off to transmit without it. A power that cannot be set is only shown beside the rule.
 
 **A meter goes past a limit.** SWR and power are looked at four times a second while the station transmits, the supply and the temperature once a second. Two readings in a row past the limit count. The rule then only tells you, or it unkeys, ends the turn of the app and refuses every key until you press **Let apps transmit again**. `rule_stopped` and `rule_done` are in the events of the report from 1.40, without their text in the report for support.
 

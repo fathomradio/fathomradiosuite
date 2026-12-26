@@ -71,6 +71,8 @@ pub enum Job {
     SetRit(i32),
     /// Choose the antenna of this name.
     SetAntenna(String),
+    /// Put the radio's tuner in the line, or take it out.
+    SetTuner(bool),
     /// Read the transmit power, or set it.
     Power {
         /// The client that asked, and its ID for this.
@@ -253,13 +255,14 @@ fn run(
                     return;
                 }
             }
-            Ok(Job::SetAntenna(name)) => {
+            Ok(job @ (Job::SetAntenna(_) | Job::SetTuner(_))) => {
                 // Keying waits for the lock this thread holds.
                 let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
-                let outcome = if gate.is_busy() {
-                    Err("the transmitter is in use".into())
-                } else {
-                    radio.set_antenna(&name)
+                let outcome = match job {
+                    _ if gate.is_busy() => Err("the transmitter is in use".into()),
+                    Job::SetAntenna(name) => radio.set_antenna(&name),
+                    Job::SetTuner(on) => radio.set_tuner(on),
+                    _ => unreachable!("one of the two"),
                 };
                 if done.send(Done::ExtraSet(outcome)).is_err() {
                     return;
@@ -302,6 +305,7 @@ fn run(
                         | Job::Step { .. }
                         | Job::SetRit(_)
                         | Job::Power { .. }
+                        | Job::SetTuner(_)
                         | Job::SetAntenna(_) => unreachable!("handled above"),
                     };
                     (outcome, radio.second())
