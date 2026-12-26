@@ -773,6 +773,10 @@ The shared code is `fathom-instance`. The README of an app says whether it can d
 5. Tick **May tune** to let it set the dial and mode. Its operator also has to turn tuning on, and again whenever the device has been silent for 5 seconds.
 6. To let a device hear a receiver and see its waterfall, start the station with `--gateway-receive 127.0.0.1:7312` as well, and tick **May listen**. The address is that of a [receive stream](receive-streams.md) on this computer, such as the one of FathomSDR.
 
+**May use the antenna** is there when the station has a rotator (`--rotctld`) or named sockets (`--antennas`). The device then sees where the antenna points, turns it to a bearing with one press, stops it, and chooses a socket. The limits, the 3 minutes and the refusals are those of the [station panel](#station-panel): one turn at a time, none while an app has the rotator, and no other socket while the radio transmits. A turn goes on when the device goes away.
+
+**Operators** are for a station with several people. Add each by name, tick what they may do, and say who uses a device. A device can then do only what is ticked for both, and its page and the history name the person. A new operator can only view, and so can the devices of one you remove, until you give them to somebody else.
+
 Every accepted device has **Stop the station**. One press ends a transmission, a turning antenna and tracking at once, whichever app is behind them. After that no app can transmit until **Let apps transmit again** is pressed on the [station panel](#station-panel), or until the station starts again when it has no panel. Nothing on the network can take a stop back, so think of that when nobody is at the station.
 
 A device that may tune also sets the width of the receive filter, when the radio tells its own. That is so with `rigctld` for most radios, and not with a radio the station reads by itself.

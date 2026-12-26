@@ -68,11 +68,14 @@ function show(status) {
   $("hears").textContent = (audio || watching) && !status.receiver ? "Waiting for the receiver on the station computer" : "";
   $("stop").hidden = !status.may_stop || !!s?.stopped;
   $("stops").hidden = $("stop").hidden;
+  $("who").textContent = status.operator ? `Used by ${status.operator}` : "";
+  $("aerial").hidden = !status.aerial || !s;
   $("tuner").hidden = !status.may_tune;
   $("on").hidden = status.tuning;
   $("set").hidden = !status.tuning;
   if (!s) return;
   $("call").textContent = s.callsign ?? "";
+  showAerial(status);
   $("freq").textContent = dial(s.dial_hz);
   $("mode").textContent = s.mode;
   $("state").textContent = s.transmitting ? `Transmitting${s.by ? `, ${s.by}` : ""}` : "Receiving";
@@ -82,6 +85,33 @@ function show(status) {
   offer($("to").value || s.mode);
   $("stopped").hidden = !s.stopped;
   $("split").textContent = s.split_hz ? `Split: transmits on ${dial(s.split_hz)}` : "";
+}
+
+function showAerial({ aerial, aerial_said: said }) {
+  if (!aerial) return;
+  $("sockets").hidden = !aerial.antennas.length;
+  const names = JSON.stringify(aerial.antennas);
+  if ($("socket").dataset.names !== names) {
+    $("socket").dataset.names = names;
+    $("socket").replaceChildren(...["", ...aerial.antennas].map((name) => new Option(name || "Not known", name)));
+  }
+  if (document.activeElement !== $("socket")) $("socket").value = aerial.antenna ?? "";
+  $("rotator").hidden = !aerial.rotator;
+  $("points").textContent = aerial.azimuth == null ? "—" : `${Math.round(aerial.azimuth) % 360}°`;
+  $("turning").textContent = aerial.turning ? `Turning to ${Math.round(aerial.to ?? 0) % 360}°` : "";
+  $("halt").disabled = !aerial.turning;
+  const text = said || aerial.note || "";
+  if ($("aerialsaid").textContent !== text) $("aerialsaid").textContent = text;
+}
+
+/** Read the station first, so an order is about the antenna as it is now. */
+async function moveAerial(order) {
+  try {
+    show(await read());
+  } catch {
+    return say("The station did not answer");
+  }
+  if (await post("aerial", { ...order, stamp: last.stamp })) setTimeout(refresh, 500);
 }
 
 /** Usual widths of the receive filter, in hertz. The radio takes the nearest it has. */
@@ -297,6 +327,22 @@ $("set").addEventListener("submit", (e) => {
   });
 });
 $("to").addEventListener("change", () => offer($("to").value || last?.station?.mode || ""));
+$("socket").addEventListener("change", () => {
+  const name = $("socket").value;
+  $("socket").blur();
+  if (name) moveAerial({ do: "choose", name });
+});
+$("turn").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const typed = $("bearing").value.trim();
+  if (!/^\d{1,3}$/.test(typed) || Number(typed) > 360) return say("Type a bearing from 0 to 359 degrees");
+  moveAerial({ do: "turn", azimuth: Number(typed) % 360 });
+});
+for (const button of document.querySelectorAll("[data-bearing]")) {
+  button.addEventListener("click", () => ($("bearing").value = button.dataset.bearing));
+}
+// A stop does not wait for the station to be read first.
+$("halt").addEventListener("click", async () => (await post("aerial", { do: "stop" })) && setTimeout(refresh, 500));
 // One press, without a question: whoever presses it is in a hurry.
 $("stop").addEventListener("click", async () => {
   if (await post("stop", {})) setTimeout(refresh, 300);

@@ -20,7 +20,7 @@ The gateway is an option of `fathom-stationd`. It is off until the operator name
 fathom-stationd --gateway 192.168.1.20:7320
 ```
 
-- It reaches the station only as an ordinary client on loopback, over the [station API](station-api.md). It is given no handle to the radio, the transmit lease or the sound cards. The station, CAT, PTT, `rigctld` and modem ports stay on loopback and do not change.
+- It reaches the station only as an ordinary client on loopback, over the [station API](station-api.md). It is given no handle to the radio, the transmit lease or the sound cards. The one thing it passes on directly is an order for the antenna, see [below](#the-antenna). The station, CAT, PTT, `rigctld` and modem ports stay on loopback and do not change.
 - It accepts one address, on an interface this computer has now. It refuses `0.0.0.0`, `::` and public addresses. Private ranges are `10/8`, `172.16/12`, `192.168/16`, `100.64/10` (used by private network tools), `169.254/16` and `fc00::/7`, and this computer itself. `fe80::/10` is left out because a browser cannot open such an address.
 - It looks at the interface every second. When the address is gone it closes the listener and every connection, and says so. It never moves to another address. The operator turns it on again from the controls. The station itself carries on throughout.
 - It opens no port on a router and contacts nothing on the internet.
@@ -41,6 +41,7 @@ The operator chose this over a separate program because there is one thing to ru
 | View | Any paired device, or anyone with the shared password | The redacted station report, dial, mode, split and who is transmitting |
 | Stop | Any code-paired device the operator accepted | Stop the transmitter, a turning antenna and tracking. Only the station computer allows transmitting again |
 | Tune | A code-paired device the operator granted | View, and set the dial, the mode and the receive filter |
+| Antenna | A code-paired device the operator allowed | View, and turn the rotator once to a bearing, stop it, and choose a named socket |
 | Listen | A code-paired device the operator allowed, up to 4 at once, and only with `--gateway-receive` | View, and get receive audio and a waterfall |
 
 The gateway passes on only these. There is no message for PTT, the transmit lease, split, raw CAT, sending audio, files or settings, so a fault in checking a role cannot key the radio. Sending CW from a web page stays with the CW app, with its own approval and arming.
@@ -50,6 +51,18 @@ Decided on 2026-12-25: a device that the operator authorized may send all modes.
 **Stop** was added on 2026-12-26. It needs no turning on and no fresh stamp, because it can only end things, and it goes before any order that waits. It is not kept while the station does not answer: losing the station ends a transmission too. A session with the shared password does not have it, so a guest cannot end a contest.
 
 A tuning request is checked again by the station, as from any other client. Every status carries a time from the station, and a request repeats the newest one. The gateway drops a request more than 2 seconds behind it, one made while the radio transmits, and one the station could not take in 2 seconds. It accepts at most 10 a second from a device. When a device has not been heard for 5 seconds it can only view, and nothing it sent earlier is used. It tunes again after its operator presses a button on it, or not at all if the grant was taken back.
+
+## The antenna
+
+Added on 2026-12-26. Over the station API any program of this computer can ask to turn the antenna, and it turns only after a press on the station panel. A person who is away cannot press there. Their order was already pressed, on a device the operator allowed, so it must not look like any program's request.
+
+The station therefore hands the gateway one small queue. It takes three orders: turn to a bearing, stop, and choose a socket by its name. Nothing for the dial, the transmitter or a file fits into it, and no program can reach it over the station API. An order is dropped after 2 seconds. The station checks it as it checks its own panel: the rotator's limits, no turn while an app has the rotator or another turn runs, and no other socket while the radio transmits.
+
+There is nothing to turn on before, since each press is one order of its own. A turn ends by itself, so it goes on when the device goes away.
+
+## Operators
+
+Added on 2026-12-26. An operator is a name with permissions of its own. A device that is given to one can do only what is ticked for both. That lets several people share a device's rights without a new pairing, and takes back everything a person may do with one tick. It is not a login: whoever holds the device is taken for the operator it was given to. A device whose operator was removed can only view.
 
 ## Receive audio and waterfall
 
@@ -122,7 +135,7 @@ All of these run with `cargo test`. The transmitter is a fake that is allowed to
 - A wildcard, public or missing address is refused, and taking the address away closes everything.
 - A code is refused when used twice, after 10 minutes, after 5 wrong tries, and without the operator's approval.
 - A removed device is cut off during a request. A password session cannot tune, and it is never looked up in the registry file.
-- The network side has nine requests: join, password, turn on tuning, tune, stop, leave, status, audio and lines. Every other path is refused, also when it has the name of a station message.
+- The network side has ten requests: join, password, turn on tuning, tune, antenna, stop, leave, status, audio and lines. Every other path is refused, also when it has the name of a station message.
 - With a fake transmitter, no request from the network ever produces a PTT command.
 - Oversized, slow and malformed requests, another `Host` or `Origin`, and a downgrade to an older TLS version are refused.
 - A restart keeps devices and drops the open code.

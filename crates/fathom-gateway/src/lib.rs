@@ -10,15 +10,17 @@
 //!
 //! The gateway reaches the station as a client on loopback, like any app. A
 //! device can see the dial and, when the operator allows it, set the dial and
-//! mode, or hear a receiver of this computer and see its waterfall. There is no
-//! message for keying, so no fault here can ask for it.
+//! mode, turn the antenna, or hear a receiver of this computer and see its
+//! waterfall. There is no message for keying, so no fault here can ask for it.
 
 mod access;
+mod aerial;
 mod pages;
 mod password;
 mod receive;
 mod station;
 
+pub use aerial::{AerialOrder, Aerials};
 pub use fathom_pairing::address;
 
 use std::collections::HashSet;
@@ -133,6 +135,7 @@ pub(crate) struct Shared {
     pub(crate) access: SharedAccess,
     pub(crate) station: SharedStation,
     pub(crate) receive: Option<Receive>,
+    pub(crate) aerials: Arc<Aerials>,
     pub(crate) lan: Mutex<Lan>,
     /// Whether this computer has an address. Tests take one away.
     present: fn(IpAddr) -> bool,
@@ -148,7 +151,8 @@ pub struct Gateway {
 }
 
 impl Gateway {
-    /// Start beside the station that listens at `station`.
+    /// Start beside the station that listens at `station` and takes what is
+    /// wanted of its antenna from `aerials`.
     ///
     /// The operator's page opens even when the private address is not there, so
     /// it can say so and turn the gateway on later.
@@ -157,13 +161,18 @@ impl Gateway {
     ///
     /// The options are refused by [`Options::problem`], the folder cannot be
     /// used, or the operator's page could not be opened.
-    pub fn start(options: &Options, station: SocketAddr) -> io::Result<Self> {
-        Self::start_where(options, station, address::present)
+    pub fn start(
+        options: &Options,
+        station: SocketAddr,
+        aerials: Arc<Aerials>,
+    ) -> io::Result<Self> {
+        Self::start_where(options, station, aerials, address::present)
     }
 
     fn start_where(
         options: &Options,
         station: SocketAddr,
+        aerials: Arc<Aerials>,
         present: fn(IpAddr) -> bool,
     ) -> io::Result<Self> {
         if let Some(text) = options.problem() {
@@ -178,6 +187,7 @@ impl Gateway {
             access: Arc::new(Mutex::new(Access::new(devices))),
             station: Station::start(station)?,
             receive: options.receive.map(Receive::start).transpose()?,
+            aerials,
             lan: Mutex::new(Lan {
                 wanted: true,
                 ..Lan::default()
@@ -387,8 +397,10 @@ mod tests {
         };
         // Nothing answers as the station, which the gateway must survive too.
         let station = free_port("127.0.0.1:0".parse().unwrap()).unwrap();
-        let gateway =
-            Gateway::start_where(&options, station, |_| HERE.load(Ordering::SeqCst)).unwrap();
+        let gateway = Gateway::start_where(&options, station, Arc::default(), |_| {
+            HERE.load(Ordering::SeqCst)
+        })
+        .unwrap();
         assert_eq!(gateway.listening(), Ok(listen));
         let print = gateway.fingerprint();
         let mut held = TcpStream::connect(listen).unwrap();

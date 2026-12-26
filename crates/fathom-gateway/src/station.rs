@@ -19,6 +19,8 @@ use fathom_ipc::{
 use fathom_pairing::http::lock;
 use serde::Serialize;
 
+use crate::aerial::AerialOrder;
+
 const REFRESH: Duration = Duration::from_millis(500);
 /// A report older than this says nothing about now.
 const OLD: Duration = Duration::from_secs(3);
@@ -141,6 +143,61 @@ fn app(peer: SuitePeer) -> &'static str {
     }
 }
 
+/// The antenna, for a device that may use it. None when the station has
+/// neither a rotator nor named sockets.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(crate) struct AerialView {
+    /// Where it points, in degrees. None without a rotator that answers.
+    azimuth: Option<f64>,
+    rotator: bool,
+    turning: bool,
+    /// Where it turns to.
+    to: Option<f64>,
+    /// How the last turn ended, or why it could not be.
+    note: Option<String>,
+    antenna: Option<String>,
+    antennas: Vec<String>,
+}
+
+impl AerialView {
+    /// Why an order cannot be carried out, before it goes to the station.
+    pub(crate) fn fits(&self, order: &AerialOrder) -> Result<(), &'static str> {
+        match order {
+            AerialOrder::Stop => Ok(()),
+            AerialOrder::Turn(_) if self.azimuth.is_none() => Err("The rotator is not answering"),
+            AerialOrder::Turn(_) if self.turning => Err("The antenna is turning. Stop it first"),
+            AerialOrder::Choose(name) if !self.antennas.contains(name) => {
+                Err("The radio has no antenna of this name")
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+fn aerial(report: &StationReport) -> Option<AerialView> {
+    let extras = report.extras.clone().unwrap_or_default();
+    let turn = report.pointing.as_ref();
+    let rotator = report.rotator.is_some();
+    if !rotator && extras.antennas.is_empty() {
+        return None;
+    }
+    Some(AerialView {
+        azimuth: report
+            .rotator
+            .filter(|r| !r.stale)
+            .map(|r| r.azimuth_deg.rem_euclid(360.0)),
+        rotator,
+        turning: turn.is_some_and(|t| t.turning),
+        to: turn
+            .filter(|t| t.turning)
+            .and_then(|t| t.to)
+            .map(|to| to.azimuth_deg.rem_euclid(360.0)),
+        note: turn.filter(|t| t.over).and_then(|t| t.note.clone()),
+        antenna: extras.antenna,
+        antennas: extras.antennas,
+    })
+}
+
 type Newest = Arc<Mutex<Option<(Instant, StationReport)>>>;
 /// Who wants everything stopped, and since when.
 type Halt = Arc<Mutex<Option<(Instant, String)>>>;
@@ -197,6 +254,13 @@ impl Station {
             .as_ref()
             .filter(|(at, _)| at.elapsed() < OLD)
             .map(|(_, report)| view(report, callsign))
+    }
+
+    pub(crate) fn aerial(&self) -> Option<AerialView> {
+        lock(&self.newest)
+            .as_ref()
+            .filter(|(at, _)| at.elapsed() < OLD)
+            .and_then(|(_, report)| aerial(report))
     }
 
     /// Stop the whole station at once, for the device called `by`. It goes

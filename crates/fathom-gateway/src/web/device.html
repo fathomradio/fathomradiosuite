@@ -38,6 +38,7 @@
     <main id="in" hidden>
       <section>
         <p id="call" class="muted"></p>
+        <p id="who" class="muted"></p>
         <p class="dial"><span id="freq"></span> <span id="mode"></span></p>
         <p id="state"></p>
         <p id="split" class="muted"></p>
@@ -58,6 +59,22 @@
           <canvas id="fall" width="1024" height="240" role="img" aria-label="Waterfall, newest line at the top"></canvas>
           <figcaption><span id="low"></span><span id="mid"></span><span id="high"></span></figcaption>
         </figure>
+      </section>
+      <section id="aerial" hidden>
+        <h2>Antenna</h2>
+        <label id="sockets" hidden>In use <select id="socket"></select></label>
+        <div id="rotator" hidden>
+          <p><span id="points" class="dial"></span> <span id="turning" role="status"></span></p>
+          <form id="turn">
+            <label>Turn to, degrees from north <input id="bearing" inputmode="numeric" autocomplete="off" /></label>
+            <div class="steps" role="group" aria-label="Turn to">
+              <button type="button" data-bearing="0">North</button><button type="button" data-bearing="90">East</button>
+              <button type="button" data-bearing="180">South</button><button type="button" data-bearing="270">West</button>
+            </div>
+            <div class="row"><button>Turn</button><button id="halt" type="button">Stop turning</button></div>
+          </form>
+        </div>
+        <p id="aerialsaid" class="muted" role="status"></p>
       </section>
       <section id="tuner" hidden>
         <h2>Tune</h2>

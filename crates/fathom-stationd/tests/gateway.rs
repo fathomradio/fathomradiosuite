@@ -16,8 +16,10 @@ use fathom_gateway::Options;
 use fathom_ipc::{open, ConnectOptions, ReleaseReason, StationLink, SuiteEvent, SuitePeer};
 use fathom_rig::ptt::FakePtt;
 use fathom_rig::rigctld::fake::FakeRigctld;
+use fathom_rig::rotctld::fake::FakeRotctld;
 use fathom_rig::{Backend, RigOptions};
-use fathom_stationd::{start, start_with, Config, Running};
+use fathom_stationd::extras::sockets;
+use fathom_stationd::{start, start_with, Config, RotatorConfig, Running};
 use fathom_stream::{Block, Payload, StreamOffer, StreamServer};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -57,10 +59,14 @@ fn bench(name: &str) -> Bench {
 }
 
 fn bench_with(name: &str, receive: Option<SocketAddr>) -> Bench {
+    bench_of(name, receive, |_| {})
+}
+
+fn bench_of(name: &str, receive: Option<SocketAddr>, more: impl FnOnce(&mut Config)) -> Bench {
     let dir = std::env::temp_dir().join(format!("fathom-gw-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let (rig, ptt, lan) = (FakeRigctld::start(), FakePtt::new(), free());
-    let config = Config {
+    let mut config = Config {
         listen: "127.0.0.1:0".parse().unwrap(),
         passive_rx: false,
         rig: RigOptions {
@@ -76,6 +82,7 @@ fn bench_with(name: &str, receive: Option<SocketAddr>) -> Bench {
         }),
         ..Config::default()
     };
+    more(&mut config);
     let station = start_with(config, Some(Box::new(ptt.clone()))).unwrap();
     let gateway = station.gateway().unwrap().unwrap();
     assert_eq!(gateway.listening(), Ok(lan));
@@ -352,7 +359,11 @@ fn a_device_joins_is_accepted_and_tunes_when_allowed() {
     };
     assert_eq!(on(), 403);
     assert_eq!(bench.tune(&phone, 7_030_000).status, 403);
-    bench.controls("/grant", &operator, Some(json!({ "id": id, "yes": true })));
+    bench.controls(
+        "/grant",
+        &operator,
+        Some(json!({ "id": id, "may": "tune", "yes": true })),
+    );
     assert_eq!(bench.tune(&phone, 7_030_000).status, 403);
     thread::sleep(Duration::from_millis(300));
     assert!(!bench.dial_was_set());
@@ -449,6 +460,11 @@ fn only_the_operators_browser_opens_the_controls() {
         "/decide",
         "/grant",
         "/remove",
+        "/grant",
+        "/operator",
+        "/operator/may",
+        "/operator/remove",
+        "/give",
         "/password",
         "/listen",
         "/callsign",
@@ -493,7 +509,7 @@ fn what_is_not_on_the_list_is_refused() {
     let bench = bench("list");
     let operator = bench.operator();
     let (phone, id) = bench.device(&operator);
-    let grant = json!({ "id": id, "yes": true });
+    let grant = json!({ "id": id, "may": "tune", "yes": true });
     bench.controls("/grant", &operator, Some(grant));
     bench.lan("/tuning", &phone, Some(json!({ "on": true })));
     // Every message a client of the station could send, by name.
@@ -594,15 +610,12 @@ fn only_a_device_that_may_listen_hears_the_receiver() {
     assert_eq!(bench.status(&visitor)["state"], "in");
     let get = |cookie: &str, path: &str| bench.lan(path, cookie, None);
     let allow = |yes: bool| {
-        let body = json!({ "id": id, "yes": yes });
-        assert_eq!(
-            bench.controls("/listener", &operator, Some(body)).status,
-            200
-        );
+        let body = json!({ "id": id, "may": "listen", "yes": yes });
+        assert_eq!(bench.controls("/grant", &operator, Some(body)).status, 200);
     };
     // A page from the network cannot allow it.
     let own = json!({ "id": id, "yes": true });
-    assert_eq!(bench.lan("/listener", &phone, Some(own)).status, 404);
+    assert_eq!(bench.lan("/grant", &phone, Some(own)).status, 404);
     for cookie in ["", &visitor, &phone] {
         assert_eq!(bench.status(cookie)["may_listen"], false);
         for path in ["/audio/new", "/lines/new"] {
@@ -661,7 +674,11 @@ fn nobody_tunes_a_transmitting_radio_from_the_network() {
     let bench = bench("transmitting");
     let operator = bench.operator();
     let (phone, id) = bench.device(&operator);
-    bench.controls("/grant", &operator, Some(json!({ "id": id, "yes": true })));
+    bench.controls(
+        "/grant",
+        &operator,
+        Some(json!({ "id": id, "may": "tune", "yes": true })),
+    );
     let options = ConnectOptions {
         addr: bench.station.as_ref().unwrap().addr(),
         peer: SuitePeer::FathomCw,
@@ -716,7 +733,11 @@ fn nobody_tunes_a_transmitting_radio_from_the_network() {
     assert_eq!(bench.lan("/stop", &guest, Some(json!({}))).status, 403);
     assert_eq!(bench.lan("/stop", "", Some(json!({}))).status, 403);
     assert!(bench.station.as_ref().unwrap().is_keyed());
-    bench.controls("/grant", &operator, Some(json!({ "id": id, "yes": false })));
+    bench.controls(
+        "/grant",
+        &operator,
+        Some(json!({ "id": id, "may": "tune", "yes": false })),
+    );
     assert_eq!(bench.status(&phone)["may_stop"], true);
     assert_eq!(bench.lan("/stop", &phone, Some(json!({}))).status, 200);
     wait("unkeyed", || !bench.station.as_ref().unwrap().is_keyed());
@@ -761,7 +782,11 @@ fn a_device_sets_the_filter_only_where_the_radio_tells_it() {
     let bench = bench("filter");
     let operator = bench.operator();
     let (phone, id) = bench.device(&operator);
-    bench.controls("/grant", &operator, Some(json!({ "id": id, "yes": true })));
+    bench.controls(
+        "/grant",
+        &operator,
+        Some(json!({ "id": id, "may": "tune", "yes": true })),
+    );
     wait("the filter", || {
         bench.status(&phone)["station"]["filter_hz"].as_u64() > Some(0)
     });
@@ -779,6 +804,88 @@ fn a_device_sets_the_filter_only_where_the_radio_tells_it() {
     });
     assert_eq!(bench.status(&phone)["station"]["mode"], mode);
     bench.never_keyed();
+}
+
+#[test]
+fn a_device_turns_and_chooses_the_antenna_only_when_both_may() {
+    let rotator = FakeRotctld::start();
+    let addr = rotator.addr();
+    let bench = bench_of("aerial", None, |config| {
+        config.rotator = Some(RotatorConfig {
+            addr,
+            limits: fathom_ipc::RotatorLimits::default(),
+        });
+        config.antennas = sockets("1=Vertical,2=Beam").unwrap();
+    });
+    bench.rig.state().antenna = Some(1);
+    let operator = bench.operator();
+    let (phone, id) = bench.device(&operator);
+    let ask = |body: Value| {
+        let mut body = body;
+        body["stamp"] = bench.status(&phone)["stamp"].clone();
+        bench.lan("/aerial", &phone, Some(body))
+    };
+    let turn = |azimuth: f64| ask(json!({ "do": "turn", "azimuth": azimuth }));
+    assert_eq!(bench.status(&phone)["aerial"], Value::Null);
+    assert_eq!(turn(90.0).status, 403);
+    let may = |path: &str, id: &Value| {
+        let body = json!({ "id": id, "may": "aerial", "yes": true });
+        assert_eq!(bench.controls(path, &operator, Some(body)).status, 200);
+    };
+    may("/grant", &json!(id));
+
+    // The device belongs to somebody who may not.
+    let name = json!({ "name": "Kim" });
+    bench.controls("/operator", &operator, Some(name.clone()));
+    assert_eq!(
+        bench.controls("/operator", &operator, Some(name)).status,
+        400
+    );
+    let kim = bench.state(&operator)["operators"][0]["id"].clone();
+    let give = json!({ "id": id, "operator": kim });
+    assert_eq!(bench.controls("/give", &operator, Some(give)).status, 200);
+    assert_eq!(turn(90.0).status, 403);
+    assert_eq!(bench.status(&phone)["operator"], "Kim");
+    may("/operator/may", &kim);
+
+    wait("both are read", || {
+        let aerial = &bench.status(&phone)["aerial"];
+        aerial["azimuth"].is_number() && aerial["antennas"] == json!(["Vertical", "Beam"])
+    });
+    assert_eq!((turn(-1.0).status, turn(360.0).status), (400, 400));
+    let old = json!({ "do": "turn", "azimuth": 90, "stamp": 0 });
+    thread::sleep(Duration::from_millis(2100));
+    assert_eq!(bench.lan("/aerial", &phone, Some(old)).status, 409);
+    assert!(!rotator.state().commands.iter().any(|c| c.starts_with('P')));
+
+    rotator.state().stuck = true;
+    assert_eq!(turn(90.0).status, 200);
+    let last = |start: &str| {
+        let state = rotator.state();
+        state.commands.iter().any(|c| c.starts_with(start))
+    };
+    wait("it turns", || last("P 90"));
+    wait("the page says so", || {
+        bench.status(&phone)["aerial"]["turning"] == true
+    });
+    assert_eq!(turn(180.0).status, 409, "one at a time");
+    assert_eq!(ask(json!({ "do": "stop" })).status, 200);
+    wait("it stands", || last("S"));
+
+    assert_eq!(ask(json!({ "do": "choose", "name": "Dish" })).status, 409);
+    assert_eq!(ask(json!({ "do": "choose", "name": "Beam" })).status, 200);
+    wait("the beam", || {
+        bench.status(&phone)["aerial"]["antenna"] == "Beam"
+    });
+    assert!(!bench.ptt.log().iter().any(|(on, _)| *on));
+
+    // The guest with the password sees none of it.
+    let set = json!({ "password": "correct horse battery" });
+    bench.controls("/password", &operator, Some(set.clone()));
+    let guest = bench.lan("/password", "", Some(set)).cookie();
+    assert_eq!(bench.status(&guest)["aerial"], Value::Null);
+    let body = json!({ "do": "stop" });
+    assert_eq!(bench.lan("/aerial", &guest, Some(body)).status, 403);
 }
 
 #[test]

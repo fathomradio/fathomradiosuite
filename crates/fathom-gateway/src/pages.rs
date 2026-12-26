@@ -15,9 +15,10 @@ use qrcode::QrCode;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use crate::access::{Access, Guest, PASSWORD_LENGTH, SESSION_LIFE};
+use crate::access::{Access, Guest, May, PASSWORD_LENGTH, SESSION_LIFE};
+use crate::aerial::AerialOrder;
 use crate::password;
-use crate::station::{Order, Station, View, ORDER_LIFE};
+use crate::station::{AerialView, Order, Station, View, ORDER_LIFE};
 use crate::{Shared, LINK};
 
 const HTML: &str = "text/html; charset=utf-8";
@@ -96,6 +97,27 @@ struct Tune {
     stamp: u64,
 }
 
+/// What a device wants of the antenna.
+#[derive(Deserialize)]
+struct Aerial {
+    #[serde(rename = "do")]
+    wants: AerialWish,
+    #[serde(default)]
+    azimuth: f64,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    stamp: u64,
+}
+
+#[derive(PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AerialWish {
+    Turn,
+    Stop,
+    Choose,
+}
+
 #[derive(Deserialize)]
 struct Switch {
     on: bool,
@@ -105,6 +127,8 @@ struct Switch {
 struct Status {
     state: &'static str,
     name: Option<String>,
+    /// Who the operator says uses it.
+    operator: Option<String>,
     may_tune: bool,
     tuning: bool,
     may_listen: bool,
@@ -114,6 +138,9 @@ struct Status {
     receiver: bool,
     stamp: u64,
     station: Option<View>,
+    /// None for a device that may not use it.
+    aerial: Option<AerialView>,
+    aerial_said: String,
 }
 
 fn device_cookie(key: &str, seconds: u64) -> String {
@@ -135,6 +162,7 @@ impl Devices {
         let mut status = Status {
             state: "out",
             name: None,
+            operator: None,
             may_tune: false,
             tuning: false,
             may_listen: false,
@@ -142,6 +170,8 @@ impl Devices {
             receiver: false,
             stamp: self.stamp(),
             station: None,
+            aerial: None,
+            aerial_said: String::new(),
         };
         let mut access = lock(&self.shared.access);
         match guest {
@@ -156,6 +186,12 @@ impl Devices {
                 status.state = "in";
                 status.name = Some(name);
                 status.may_stop = true;
+                status.operator = access.operator_name(&id);
+                if access.may(&id, May::Aerial) {
+                    self.shared.aerials.look();
+                    status.aerial = self.shared.station.aerial();
+                    status.aerial_said = self.shared.aerials.said();
+                }
                 status.may_tune = access.may_tune(&id);
                 status.tuning = access.is_tuning(&id, now);
                 if let Some(receive) = &self.shared.receive {
@@ -208,6 +244,70 @@ impl Devices {
         }
     }
 
+    /// An order that was held up on the way, or from a page that has not heard
+    /// from the station for too long, is not used. The operator may have
+    /// changed things since.
+    fn in_time(&self, stamp: u64) -> Result<(), Reply> {
+        let life = u64::try_from(ORDER_LIFE.as_millis()).unwrap_or(u64::MAX);
+        match self.stamp().checked_sub(stamp) {
+            Some(age) if age <= life => Ok(()),
+            _ => Err(Reply::say("409 Conflict", "This came too late. Try again")),
+        }
+    }
+
+    /// Turn the antenna once, stop it, or choose one. Every press is an order
+    /// of its own, so there is nothing to turn on before.
+    fn aerial(&self, request: &Request) -> Result<Reply, Reply> {
+        let id = self.device(request)?;
+        let aerial: Aerial = body(request)?;
+        let conflict = |text: &str| Reply::say("409 Conflict", text);
+        let by = {
+            let mut access = lock(&self.shared.access);
+            let now = Instant::now();
+            access.heard(&id, now);
+            if !access.may(&id, May::Aerial) {
+                return Err(Reply::say(FORBIDDEN, "This device may not use the antenna"));
+            }
+            if !access.count_tune(&id, now) {
+                return Err(Reply::say(WAIT, "Too many changes at once"));
+            }
+            access.who_uses(&id)
+        };
+        let order = match aerial.wants {
+            AerialWish::Stop => AerialOrder::Stop,
+            AerialWish::Turn if (0.0..360.0).contains(&aerial.azimuth) => {
+                AerialOrder::Turn(aerial.azimuth)
+            }
+            AerialWish::Turn => {
+                return Err(Reply::say(BAD, "Type a bearing from 0 to 359 degrees"))
+            }
+            AerialWish::Choose => AerialOrder::Choose(aerial.name),
+        };
+        let view = self
+            .shared
+            .station
+            .aerial()
+            .ok_or_else(|| conflict("The station has no antenna to turn or choose"))?;
+        if order != AerialOrder::Stop {
+            self.in_time(aerial.stamp)?;
+        }
+        view.fits(&order).map_err(conflict)?;
+        if matches!(order, AerialOrder::Choose(_))
+            && self
+                .shared
+                .station
+                .view(None)
+                .is_none_or(|v| v.transmitting)
+        {
+            return Err(conflict("The radio is transmitting"));
+        }
+        self.shared
+            .aerials
+            .order(order, &by)
+            .map_err(|text| conflict(&text))?;
+        Ok(Reply::done())
+    }
+
     fn tuning(&self, request: &Request) -> Result<Reply, Reply> {
         let id = self.device(request)?;
         let switch: Switch = body(request)?;
@@ -225,16 +325,7 @@ impl Devices {
         let tune: Tune = body(request)?;
         let order = Order::new(tune.hz, tune.mode.as_deref(), tune.filter_hz)
             .map_err(|text| Reply::say(BAD, &text))?;
-        // It was held up on the way, or the page has not heard from the
-        // station for too long. The operator may have moved the dial since.
-        let life = u64::try_from(ORDER_LIFE.as_millis()).unwrap_or(u64::MAX);
-        if self
-            .stamp()
-            .checked_sub(tune.stamp)
-            .is_none_or(|age| age > life)
-        {
-            return Err(Reply::say("409 Conflict", "This came too late. Try again"));
-        }
+        self.in_time(tune.stamp)?;
         {
             let now = Instant::now();
             let mut access = lock(&self.shared.access);
@@ -258,9 +349,8 @@ impl Devices {
     /// fresh stamp and no turning on, because it only ends things. Someone
     /// with the shared password cannot: guests should not end a contest.
     fn stop(&self, request: &Request, from: IpAddr) -> Result<Reply, Reply> {
-        let Some(Guest::Device { name, .. }) = self.guest(request) else {
-            return Err(Reply::say(FORBIDDEN, "This device can only view"));
-        };
+        let id = self.device(request)?;
+        let name = lock(&self.shared.access).who_uses(&id);
         self.shared
             .station
             .stop(&name)
@@ -326,6 +416,7 @@ impl Site for Devices {
             (true, "/tuning") => self.tuning(request),
             (true, "/tune") => self.tune(request),
             (true, "/stop") => self.stop(request, from),
+            (true, "/aerial") => self.aerial(request),
             (true, "/leave") => Ok(self.leave(request)),
             (false, path) => match path.trim_start_matches('/').split_once('/') {
                 Some((what, from)) => self.receive(request, what, from),
@@ -368,6 +459,24 @@ struct Answer {
 }
 
 #[derive(Deserialize)]
+struct Grant {
+    id: String,
+    may: May,
+    yes: bool,
+}
+
+#[derive(Deserialize)]
+struct NewOperator {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct Give {
+    id: String,
+    operator: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct Remove {
     id: String,
 }
@@ -391,6 +500,8 @@ struct State {
     fingerprint: Option<String>,
     /// There is a receiver that devices can be let hear.
     receive: bool,
+    /// There is a rotator or a choice of antennas.
+    aerial: bool,
     #[serde(flatten)]
     access: crate::access::Overview,
 }
@@ -433,6 +544,9 @@ impl Controls {
     }
 
     fn state(&self) -> Reply {
+        // The names of the antennas are read only while somebody looks.
+        self.shared.aerials.look();
+        let aerial = self.shared.station.aerial().is_some();
         let lan = lock(&self.shared.lan);
         let state = State {
             address: format!("https://{}/", self.shared.listen),
@@ -440,6 +554,7 @@ impl Controls {
             problem: lan.problem.clone(),
             fingerprint: lan.fingerprint.clone(),
             receive: self.shared.receive.is_some(),
+            aerial,
             access: lock(&self.shared.access).overview(Instant::now()),
         };
         Reply::json(&state)
@@ -498,12 +613,27 @@ impl Controls {
                 )
             }
             "/grant" => {
-                let answer: Answer = body(request)?;
-                gone(lock(&shared.access).grant(&answer.id, answer.yes))
+                let grant: Grant = body(request)?;
+                gone(lock(&shared.access).grant(&grant.id, grant.may, grant.yes))
             }
-            "/listener" => {
-                let answer: Answer = body(request)?;
-                gone(lock(&shared.access).grant_listen(&answer.id, answer.yes))
+            "/operator" => {
+                let new: NewOperator = body(request)?;
+                lock(&shared.access)
+                    .add_operator(&new.name)
+                    .map_err(|text| Reply::say(BAD, &text))?;
+                Ok(Reply::done())
+            }
+            "/operator/may" => {
+                let grant: Grant = body(request)?;
+                gone(lock(&shared.access).allow_operator(&grant.id, grant.may, grant.yes))
+            }
+            "/operator/remove" => {
+                let remove: Remove = body(request)?;
+                gone(lock(&shared.access).remove_operator(&remove.id))
+            }
+            "/give" => {
+                let give: Give = body(request)?;
+                gone(lock(&shared.access).give(&give.id, give.operator.as_deref()))
             }
             "/remove" => {
                 let remove: Remove = body(request)?;

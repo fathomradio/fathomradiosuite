@@ -12,10 +12,10 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use fathom_audio::{AudioStream, Direction, SpscRing, StreamFormat};
-use fathom_gateway::Gateway;
+use fathom_gateway::{AerialOrder, Aerials, Gateway};
 use fathom_instance::Instance;
 use fathom_ipc::wsjtx::{self, WsjtxMessage};
-use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms};
+use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms, PointRequest};
 use fathom_ipc::{
     ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, DecodeNotice, DecoderReport,
     DecoderSetup, DecoderState, EventKind, HealthItem, LeaseReport, LookupAnswer, LookupRequest,
@@ -296,6 +296,8 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     let stop = Arc::new(AtomicBool::new(false));
     let done = Arc::new(AtomicBool::new(false));
     let stop_thread = Arc::clone(&stop);
+    let aerials = Arc::new(Aerials::default());
+    let aerials_loop = Arc::clone(&aerials);
     let done_thread = Arc::clone(&done);
     let passive = config.passive_rx;
     let max_lease = config.max_lease;
@@ -341,6 +343,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 shown,
                 shown_at: None,
                 halted: false,
+                aerials: aerials_loop,
                 tracking,
                 rotator,
                 rotator_told: None,
@@ -363,7 +366,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
         })?;
     let gateway = config
         .gateway
-        .map(|options| Gateway::start(&options, addr).map_err(|e| e.to_string()));
+        .map(|options| Gateway::start(&options, addr, aerials).map_err(|e| e.to_string()));
     Ok(Running {
         stop,
         done,
@@ -441,6 +444,8 @@ struct World {
     /// Where the panel reads the report, when there is one.
     shown: Option<panel::Shared>,
     shown_at: Option<Instant>,
+    /// What paired devices want of the antenna.
+    aerials: Arc<Aerials>,
     /// Stopped by an app of a station without a panel, until it starts again.
     halted: bool,
     tracking: Tracking,
@@ -661,7 +666,10 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
                     world.said.clear();
                     world.extras = Some((Instant::now(), extras));
                 }
-                Done::ExtraSet(Err(text)) => world.said = text,
+                Done::ExtraSet(Err(text)) => {
+                    world.aerials.say(&text);
+                    world.said = text;
+                }
                 Done::Power((serial, request_id), outcome) => {
                     let (percent, problem) = match outcome {
                         Ok(percent) => (Some(percent), String::new()),
@@ -709,6 +717,7 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
         publish_grid(&mut clients, &mut world);
         publish_owner(&mut clients, &mut world);
         watch_tracking(&mut clients, &mut world);
+        obey_devices(&mut world);
         watch_pointing(&mut world);
         show(&clients, &mut world);
         read_udp(&mut world, &mut clients);
@@ -1814,7 +1823,8 @@ fn go(clients: &mut [Client], world: &mut World, to: Memory) -> Result<(), Strin
 fn scan(world: &mut World) {
     let free = is_free(world);
     // The meter is read while somebody looks at it.
-    let watched = world.shown.as_ref().is_some_and(|s| s.is_watched());
+    let watched =
+        world.shown.as_ref().is_some_and(|s| s.is_watched()) || world.aerials.is_watched();
     let looks = if world.scan.is_some() {
         LOOK_SCANNING_MS
     } else if watched {
@@ -2039,6 +2049,62 @@ fn on_tracked(
         Some(Err(text)) if current => end_tracking(clients, world, &text),
         Some(Err(_)) => {}
     }
+}
+
+/// Do what someone pressed on a paired device that may use the antenna. The
+/// gateway checked the device. What the station checks for its own panel holds
+/// here, too: the limits, a rotator that is lent, a transmitter in use.
+fn obey_devices(world: &mut World) {
+    for (order, by) in world.aerials.take() {
+        let done = match order {
+            AerialOrder::Stop => {
+                end_turn(world, "It was stopped from another device");
+                Ok(())
+            }
+            AerialOrder::Choose(_) if !is_free(world) => Err("The radio is in use".to_string()),
+            AerialOrder::Choose(name) => {
+                world.worker.send(Job::SetAntenna(name));
+                Ok(())
+            }
+            AerialOrder::Turn(azimuth_deg) => turn_from_device(world, azimuth_deg, by),
+        };
+        if let Err(text) = done {
+            world.aerials.say(&text);
+        }
+    }
+}
+
+fn turn_from_device(world: &mut World, azimuth_deg: f64, by: String) -> Result<(), String> {
+    let lent = world
+        .tracking
+        .loan()
+        .is_some_and(|l| l.granted && l.request.rotator);
+    if lent {
+        return Err("An app has the rotator now".into());
+    }
+    if world.pointing.is_turning() {
+        return Err("The antenna is turning. Stop it first".into());
+    }
+    let rotator = world.rotator.as_ref().ok_or("There is no rotator")?;
+    let request = PointRequest {
+        request_id: "device".into(),
+        target: by.clone(),
+        azimuth_deg,
+        client: by,
+        ..PointRequest::default()
+    };
+    if let Some(text) = request.problem() {
+        return Err(text.into());
+    }
+    let (now, id) = (Instant::now(), world.tracking.number());
+    let state = rotator.state(now);
+    world.pointing.ask(id, request, now);
+    if let Some(to) = world.pointing.turn(id, rotator.limits(), state, now) {
+        world.tracking.turn_for(id);
+        rotator.point(id, to);
+    }
+    world.shown_at = None;
+    Ok(())
 }
 
 /// Take the operator's presses about a pointing request, and end the turn when

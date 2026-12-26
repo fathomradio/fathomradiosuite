@@ -52,6 +52,37 @@ function fill(list, items, draw) {
   list.replaceChildren(...items.map(draw));
 }
 
+function tick(label, on, act) {
+  const box = make("input");
+  box.type = "checkbox";
+  box.checked = on;
+  box.setAttribute("aria-label", label);
+  box.addEventListener("change", () => act(box.checked));
+  return box;
+}
+
+function row(cells) {
+  const tr = make("tr");
+  for (const cell of cells) {
+    const td = make("td");
+    td.append(cell);
+    tr.append(td);
+  }
+  return tr;
+}
+
+/** Who uses a device. One whose operator was removed can only view. */
+function people(d, operators) {
+  const list = make("select");
+  list.setAttribute("aria-label", `Operator of ${d.name}`);
+  const gone = d.whose && !operators.some((o) => o.id === d.whose);
+  list.append(new Option("Nobody in particular", ""), ...operators.map((o) => new Option(o.name, o.id)));
+  if (gone) list.append(new Option("Removed, view only", d.whose));
+  list.value = d.whose ?? "";
+  list.addEventListener("change", () => post("give", { id: d.id, operator: list.value || null }));
+  return list;
+}
+
 const clock = (utc) => utc?.replace("T", " ").replace("Z", "") ?? "Never";
 
 function show(s) {
@@ -85,29 +116,24 @@ function show(s) {
 
   $("none").hidden = s.devices.length > 0;
   $("devices").hidden = !s.devices.length;
-  $("hear").hidden = $("about").hidden = !s.receive;
-  fill($("devices").tBodies[0], s.devices, (d) => {
-    const tr = make("tr");
-    const tune = make("input");
-    tune.type = "checkbox";
-    tune.checked = d.tune;
-    tune.setAttribute("aria-label", `${d.name} may tune`);
-    tune.addEventListener("change", () => post("grant", { id: d.id, yes: tune.checked }));
-    const listen = make("input");
-    listen.type = "checkbox";
-    listen.checked = d.listen;
-    listen.setAttribute("aria-label", `${d.name} may listen`);
-    listen.addEventListener("change", () => post("listener", { id: d.id, yes: listen.checked }));
+  $("about").hidden = !s.receive;
+  for (const el of document.querySelectorAll(".hear")) el.hidden = !s.receive;
+  for (const el of document.querySelectorAll(".reach")) el.hidden = !s.aerial;
+  for (const el of document.querySelectorAll(".staff")) el.hidden = !s.operators.length;
+  const can = [["tune", "may tune"], s.receive && ["listen", "may listen"], s.aerial && ["aerial", "may use the antenna"]].filter(Boolean);
+  // What is offered changes the rows, too.
+  const about = [can.length, s.receive, s.aerial, s.operators.map((o) => [o.id, o.name])];
+  fill($("devices").tBodies[0], s.devices.map((d) => ({ ...d, about })), (d) => {
     const now = [d.tuning && "Tuning", d.listening && "Listening"].filter(Boolean).join(", ");
-    const cells = [d.name, now || (d.here ? "Viewing" : "Away"), clock(d.seen), tune, ...(s.receive ? [listen] : []),
-      button("Remove", `Remove ${d.name}`, () => post("remove", { id: d.id }))];
-    for (const cell of cells) {
-      const td = make("td");
-      td.append(cell);
-      tr.append(td);
-    }
-    return tr;
+    return row([d.name, now || (d.here ? "Viewing" : "Away"), clock(d.seen),
+      ...can.map(([what, words]) => tick(`${d.name} ${words}`, d[what], (yes) => post("grant", { id: d.id, may: what, yes }))),
+      ...(s.operators.length ? [people(d, s.operators)] : []),
+      button("Remove", `Remove ${d.name}`, () => post("remove", { id: d.id }))]);
   });
+  $("operators").hidden = !s.operators.length;
+  fill($("operators").tBodies[0], s.operators.map((o) => ({ ...o, about })), (o) => row([o.name,
+    ...can.map(([what, words]) => tick(`${o.name} ${words}`, o.may.includes(what), (yes) => post("operator/may", { id: o.id, may: what, yes }))),
+    button("Remove", `Remove ${o.name}`, () => post("operator/remove", { id: o.id }))]));
 
   set("shared", !s.password ? "Off." : s.sessions === 1 ? "On. 1 session." : `On. ${s.sessions} sessions.`);
   $("nopass").disabled = !s.password;
@@ -141,6 +167,10 @@ $("add").addEventListener("click", () => post("code", { on: true }));
 $("hide").addEventListener("click", () => post("code", { on: false }));
 $("nopass").addEventListener("click", () => post("password", { password: null }));
 $("nocall").addEventListener("click", () => post("callsign", { callsign: null }));
+$("person").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (await post("operator", { name: $("who").value })) $("who").value = "";
+});
 $("password").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (await post("password", { password: $("secret").value })) $("secret").value = "";
