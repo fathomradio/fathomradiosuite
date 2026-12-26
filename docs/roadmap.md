@@ -17,7 +17,7 @@ On 2026-12-25.
 | Field use and recovery | Built. A trial activation is left: [#7](https://github.com/fathomradio/fathom/issues/7). Band conditions wait for a public domain source: [#26](https://github.com/fathomradio/fathom/issues/26) |
 | Voice, contests, several transmitters | Built, waits for a check with real radios: [#7](https://github.com/fathomradio/fathom/issues/7) |
 | Remote access and releases | Windows and macOS packages, signing and self-installing updates wait for certificates and keys: [#15](https://github.com/fathomradio/fathom/issues/15) |
-| Goals for the suite | 100 built, 8 partly there, 1 missing: [#227](https://github.com/fathomradio/fathom/issues/227) |
+| Goals for the suite | 101 built, 7 partly there, 1 missing: [#227](https://github.com/fathomradio/fathom/issues/227) |
 | Checks with equipment | [#7](https://github.com/fathomradio/fathom/issues/7) |
 
 The seven checklists have 246 rows:
@@ -66,12 +66,12 @@ The maintainer asked on 2026-12-25 that the suite can do everything in ten areas
 | Intelligent automatic scanning | [Fathom #229](https://github.com/fathomradio/fathom/issues/229) | 9 | 1 | 0 |
 | Advanced waterfall and spectrum | [Fathom #230](https://github.com/fathomradio/fathom/issues/230) | 10 | 0 | 0 |
 | POTA and field operations | [FathomLogger #222](https://github.com/fathomradio/fathomlogger/issues/222) | 10 | 1 | 1 |
-| FathomRemote | [Fathom #231](https://github.com/fathomradio/fathom/issues/231) | 13 | 2 | 0 |
+| FathomRemote | [Fathom #231](https://github.com/fathomradio/fathom/issues/231) | 14 | 1 | 0 |
 | Propagation intelligence | [FathomLogger #223](https://github.com/fathomradio/fathomlogger/issues/223) | 9 | 1 | 0 |
 | Advanced CW intelligence | [FathomCW #233](https://github.com/fathomradio/fathomcw/issues/233) | 10 | 0 | 0 |
 | Radio and station automation | [Fathom #232](https://github.com/fathomradio/fathom/issues/232) | 10 | 1 | 0 |
 | Unified experience | [Fathom #233](https://github.com/fathomradio/fathom/issues/233) | 10 | 1 | 0 |
-| **All 109** | | **100** | **8** | **1** |
+| **All 109** | | **101** | **7** | **1** |
 
 Contests come first. The order proposed after that is spots and scanning, parks, the waterfall, remote operation and then the rest. It is not decided.
 
@@ -248,7 +248,7 @@ Arbitrate transmit resources and route audio, antenna, amplifier and rotator req
 
 The station owner executes authorized SSB playback and handles the local stop control. Logger associates optional recordings with the correct QSO and keeps speech recognition local. Test simultaneous voice, CW and digital requests against a shared antenna.
 
-`fathom-voice` plays an operator's recorded messages and keys by voice, or while a key or a pedal is held, while an app keeps it armed, under the station's transmit lease. It can play a message on the operator's headphones as it is sent. It was tested with a simulated radio and simulated sound cards. A first test into a dummy load, with a real sound card and microphone, is open.
+`fathom-voice` plays an operator's recorded messages and keys by voice, or while a key or a pedal is held, while an app keeps it armed, under the station's transmit lease. It can play a message on the operator's headphones as it is sent. With `--live` it sends what a paired device's microphone hears while its button is held. It was tested with a simulated radio and simulated sound cards. A first test into a dummy load, with a real sound card and microphone, is open.
 
 The operator can stop every app's transmitting from the station panel. Tests with a simulated transmitter cover a link that fades while keyed, a stuck key, six apps that ask at once, an app that goes away, and commands that waited: none of them keys later. See `crates/fathom-stationd/tests/safety.rs`.
 

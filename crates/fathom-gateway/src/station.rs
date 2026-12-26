@@ -5,7 +5,8 @@
 //! [`Station::tune`], [`Station::send`] and [`Station::stop`] are the only ways
 //! in. [`Order`] can only name a dial, a mode and a filter. A text is a
 //! message request, which an app that sends for the station takes only while
-//! the operator armed it there. Nothing here can ask for the lease or key.
+//! the operator armed it there. A live voice goes the same way, in pieces, to
+//! the program that sends it. Nothing here can ask for the lease or key.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use fathom_ipc::{
     new_event_id, open, ConnectOptions, MessageKind, MessagePhase, MessageRequest, MessageStop,
-    Session, StationLink, StationReport, SuiteEvent, SuitePeer,
+    Session, StationLink, StationReport, SuiteEvent, SuitePeer, VoiceSound,
 };
 use fathom_pairing::http::lock;
 use serde::Serialize;
@@ -36,6 +37,10 @@ const RETRY: Duration = Duration::from_secs(1);
 /// An app that sends says within this time that it took a text.
 const UNANSWERED: Duration = Duration::from_secs(4);
 const GONE: &str = "The device was not heard any more, or was disarmed";
+/// A piece of a voice that waited longer than this is late.
+const PIECE_LIFE: Duration = Duration::from_millis(500);
+/// A voice sender that says nothing for this long is gone.
+const VOICE_GONE: Duration = Duration::from_secs(15);
 /// Texts off the air that are kept for the pages.
 const HEARD: usize = 30;
 const LOWEST_HZ: u64 = 10_000;
@@ -93,6 +98,7 @@ type StillAllowed = Box<dyn Fn() -> bool + Send>;
 enum Wish {
     Tune(Order),
     Send(Text),
+    Talk(Piece),
 }
 
 /// A text to send, or the name of a recorded message.
@@ -119,6 +125,31 @@ impl Text {
     }
 }
 
+/// A piece of the voice of a device.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Piece {
+    /// The press, as the page numbers it.
+    pub press: String,
+    pub n: u32,
+    pub sound: String,
+    pub last: bool,
+    pub device: String,
+    pub by: String,
+}
+
+impl Piece {
+    fn sound(self, request_id: String) -> VoiceSound {
+        VoiceSound {
+            request_id,
+            n: self.n,
+            sound: self.sound,
+            last: self.last,
+            label: self.by,
+            client: String::new(),
+        }
+    }
+}
+
 /// The last text of a device, and what became of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct Message {
@@ -126,6 +157,8 @@ pub(crate) struct Message {
     id: String,
     #[serde(skip)]
     device: String,
+    /// The press of a live voice, as the page numbers it.
+    press: Option<String>,
     text: String,
     phase: Phase,
     note: String,
@@ -281,9 +314,13 @@ struct Board {
     newest: Newest,
     halt: Halt,
     message: Arc<Mutex<Option<Message>>>,
+    /// The press whose first piece is on its way to the thread.
+    press: Arc<Mutex<Option<String>>>,
     /// The device wants its text ended.
     hush: Arc<Mutex<bool>>,
     heard: Arc<Mutex<VecDeque<Heard>>>,
+    /// When a program last said that it sends a live voice.
+    voice: Arc<Mutex<Option<Instant>>>,
 }
 
 impl Board {
@@ -367,6 +404,15 @@ impl Station {
     /// Ask the station's apps to send `text`. One at a time, and nothing is
     /// asked twice. What became of it is in [`Station::message`].
     pub(crate) fn send(&self, text: Text, allowed: StillAllowed) -> Result<(), String> {
+        self.free()?;
+        if let Some(problem) = text.clone().request().problem() {
+            return Err(problem.into());
+        }
+        self.queue(Wish::Send(text), allowed)
+    }
+
+    /// Whether something new may be sent now, or why not.
+    fn free(&self) -> Result<(), String> {
         let now = self.view(None).ok_or("The station is not answering")?;
         if now.stopped {
             return Err("The station is stopped".into());
@@ -374,14 +420,46 @@ impl Station {
         if now.transmitting {
             return Err("The radio is transmitting".into());
         }
-        if let Some(problem) = text.clone().request().problem() {
-            return Err(problem.into());
-        }
         let open = |m: &Message| m.phase.is_open();
         if lock(&self.board.message).as_ref().is_some_and(open) {
             return Err("Something is being sent already".into());
         }
-        self.queue(Wish::Send(text), allowed)
+        Ok(())
+    }
+
+    /// A program of the station sends the live voice of a device.
+    pub(crate) fn takes_voice(&self) -> bool {
+        lock(&self.board.voice).is_some_and(|at| at.elapsed() < VOICE_GONE)
+    }
+
+    /// Hand a piece of a voice to the program that sends it. The first piece
+    /// is a press and has to pass everything a text has to. The others only
+    /// follow while that one is on its way or on the air.
+    pub(crate) fn talk(&self, piece: Piece, allowed: StillAllowed) -> Result<(), String> {
+        if let Some(problem) = piece.clone().sound("press".into()).problem() {
+            return Err(problem.into());
+        }
+        if piece.n == 0 {
+            self.free()?;
+            if !self.takes_voice() {
+                return Err("No program at the station sends a live voice".into());
+            }
+        } else {
+            let own = |m: &Message| {
+                m.phase.is_open()
+                    && m.device == piece.device
+                    && m.press.as_ref() == Some(&piece.press)
+            };
+            // The first piece may still be on its way to the station.
+            let waits = piece.n < 5 && lock(&self.board.press).as_ref() == Some(&piece.press);
+            if !waits && !lock(&self.board.message).as_ref().is_some_and(own) {
+                return Err("This is over. Press again to talk".into());
+            }
+        }
+        if piece.n == 0 {
+            *lock(&self.board.press) = Some(piece.press.clone());
+        }
+        self.queue(Wish::Talk(piece), allowed)
     }
 
     /// End what `device` sends. Returns whether there was anything.
@@ -526,12 +604,50 @@ fn serve(session: &mut Session, inbox: &Receiver<Queued>, board: &Board, stop: &
         let left = next.saturating_duration_since(Instant::now());
         match inbox.recv_timeout(left.min(Duration::from_millis(100))) {
             Ok(queued) => {
-                if queued.at.elapsed() > ORDER_LIFE || !(queued.allowed)() {
+                let life = match queued.wish {
+                    Wish::Talk(_) => PIECE_LIFE,
+                    _ => ORDER_LIFE,
+                };
+                // Without a piece the voice sender ends the over by itself.
+                if queued.at.elapsed() > life || !(queued.allowed)() {
                     continue;
                 }
                 let event = match queued.wish {
                     Wish::Tune(order) => order.event(),
                     Wish::Send(_) if sending.is_some() => continue,
+                    Wish::Talk(piece) if piece.n == 0 => {
+                        if sending.is_some() {
+                            continue;
+                        }
+                        let request_id = new_event_id();
+                        *lock(&board.hush) = false;
+                        *lock(&board.message) = Some(Message {
+                            id: request_id.clone(),
+                            device: piece.device.clone(),
+                            press: Some(piece.press.clone()),
+                            text: "Your voice".into(),
+                            phase: Phase::Asked,
+                            note: String::new(),
+                        });
+                        *lock(&board.press) = None;
+                        sending = Some((queued.allowed, Instant::now()));
+                        let sound = piece.sound(request_id);
+                        SuiteEvent::VoiceSound { sound }
+                    }
+                    Wish::Talk(piece) => {
+                        let own = |m: &&Message| {
+                            m.phase.is_open() && m.press.as_ref() == Some(&piece.press)
+                        };
+                        let id = lock(&board.message)
+                            .as_ref()
+                            .filter(own)
+                            .map(|m| m.id.clone());
+                        let Some(id) = id else {
+                            continue;
+                        };
+                        let sound = piece.sound(id);
+                        SuiteEvent::VoiceSound { sound }
+                    }
                     Wish::Send(text) => {
                         let (device, words) = (text.device.clone(), text.text.clone());
                         let request = text.request();
@@ -539,6 +655,7 @@ fn serve(session: &mut Session, inbox: &Receiver<Queued>, board: &Board, stop: &
                         *lock(&board.message) = Some(Message {
                             id: request.request_id.clone(),
                             device,
+                            press: None,
                             text: words,
                             phase: Phase::Asked,
                             note: String::new(),
@@ -582,6 +699,12 @@ fn hear(event: SuiteEvent, board: &Board) {
                 MessagePhase::Refused => Phase::Refused,
             };
             message.note = state.note;
+        }
+        SuiteEvent::VoiceState { state } => {
+            // Of several, the one that can counts until it is silent.
+            if state.takes_sound {
+                *lock(&board.voice) = Some(Instant::now());
+            }
         }
         SuiteEvent::Decode { decode } if !decode.playback && !decode.repeated => {
             let mut heard = lock(&board.heard);

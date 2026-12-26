@@ -60,7 +60,7 @@ pub use tracking::{
     ActivityNotice, Band, DialStep, PointStep, PointingReport, RotatorLimits, RotatorState,
     TrackingEnd, TrackingGrant, TrackingReport, TrackingRequest, TrackingStep, UplinkStep,
 };
-pub use voice::{VoiceState, VoxArm, VoxState};
+pub use voice::{VoiceSound, VoiceState, VoxArm, VoxState};
 pub use wanted::DecoderWanted;
 pub use wsjtx::WsjtxMessage;
 
@@ -547,6 +547,12 @@ pub enum SuiteEvent {
     VoiceState {
         /// What it does now.
         state: VoiceState,
+    },
+    /// A piece of an operator's live voice, for the program that sends it.
+    /// Relayed to 1.45 clients. API 1.45.
+    VoiceSound {
+        /// The piece.
+        sound: VoiceSound,
     },
     /// What became of a message request, from the app that sends for the
     /// owner. Relayed to 1.35 clients. API 1.35.

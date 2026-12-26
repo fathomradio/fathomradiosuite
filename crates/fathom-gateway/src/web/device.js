@@ -27,10 +27,16 @@ function link(text, bad = false) {
   $("in").classList.toggle("old", bad);
 }
 
+/** The station's clock less this page's, in ms. The quickest answer of late is the truest. */
+let clocks = [];
+const stationNow = (at = performance.now()) => Math.round(at + Math.max(...clocks));
+
 async function read() {
   const got = await fetch("status.json", { signal: AbortSignal.timeout(3000) });
   if (!got.ok) throw new Error(String(got.status));
-  return got.json();
+  const status = await got.json();
+  clocks = [...clocks.slice(-9), status.stamp - performance.now()];
+  return status;
 }
 
 /** True when it was done. Otherwise the reason is on the page. */
@@ -110,7 +116,10 @@ function showAerial({ aerial, aerial_said: said }) {
 const PHASES = { asked: "Asked", sending: "Sending", sent: "Sent", stopped: "Stopped", refused: "Not sent" };
 const wayOf = { cw: "Text", digital: "Text", voice: "Name of the message, such as cq" };
 
-function showSending({ sending, message, heard, station }) {
+function showSending({ sending, message, heard, station, voice }) {
+  $("voice").hidden = !sending || !voice;
+  if (!sending || !voice) closeMic();
+  $("talk").disabled = !over && (station.transmitting || station.stopped || ["asked", "sending"].includes(message?.phase));
   $("arm").hidden = sending;
   $("send").hidden = !sending;
   const open = message && ["asked", "sending"].includes(message.phase);
@@ -319,9 +328,151 @@ function stopWatching() {
   $("band").hidden = true;
 }
 
+// ---------------------------------------------------------------- voice
+
+/** The most samples in one request, a quarter of a second. */
+const PIECE = 2000;
+/** More than this waits: the connection is too slow. In samples. */
+const BEHIND = 5200;
+let mic = null;
+/** The press that goes on, or null. */
+let over = null;
+
+async function openMic() {
+  if (!navigator.mediaDevices?.getUserMedia) return say("This browser gives no microphone to this page");
+  const own = (mic = { context: null, stream: null });
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
+    if (mic !== own) return stream.getTracks().forEach((t) => t.stop());
+    own.stream = stream;
+    const context = (own.context = new AudioContext());
+    await context.audioWorklet.addModule("talk.js");
+    if (mic !== own) return;
+    let node = context.createMediaStreamSource(stream);
+    // Nothing above the 4 kHz that 8,000 samples a second can hold.
+    for (const Q of [0.52, 0.71, 1.93]) {
+      const low = new BiquadFilterNode(context, { type: "lowpass", frequency: 3300, Q: 20 * Math.log10(Q) });
+      node.connect(low);
+      node = low;
+    }
+    const tap = new AudioWorkletNode(context, "tap", { numberOfOutputs: 0 });
+    tap.port.onmessage = ({ data }) => hearMic(data, context.sampleRate);
+    node.connect(tap);
+    // A microphone that is pulled out, or taken by a call.
+    stream.getTracks()[0].addEventListener("ended", closeMic);
+  } catch (e) {
+    if (mic === own) closeMic();
+    return say(e.name === "NotAllowedError" ? "This page may not use the microphone" : "The microphone cannot be used");
+  }
+  showMic();
+}
+
+function closeMic() {
+  if (!mic) return;
+  release();
+  const old = mic;
+  mic = null;
+  old.stream?.getTracks().forEach((t) => t.stop());
+  old.context?.close();
+  showMic();
+}
+
+function showMic() {
+  const on = !!mic?.context;
+  $("mic").setAttribute("aria-pressed", String(on));
+  $("mic").textContent = on ? "Close the microphone" : "Use this device's microphone";
+  $("talk").hidden = !on;
+}
+
+/** Sound from the microphone, at the rate of the device, to 8,000 samples a second. */
+function hearMic(sound, rate) {
+  if (!over || over.last) return;
+  const step = rate / RATE;
+  let at = over.phase;
+  for (; at < sound.length; at += step) {
+    const k = Math.floor(at);
+    const next = sound[Math.min(k + 1, sound.length - 1)];
+    const value = sound[k] + (next - sound[k]) * (at - k);
+    over.sound.push(Math.round(Math.max(-1, Math.min(1, value)) * 32767));
+  }
+  over.phase = at - sound.length;
+  over.end = performance.now();
+  if (over.sound.length > BEHIND) cut("The connection is too slow to talk");
+  else over.wake();
+}
+
+function base64(samples) {
+  const bytes = new Uint8Array(samples.length * 2);
+  const view = new DataView(bytes.buffer);
+  samples.forEach((s, k) => view.setInt16(2 * k, s, true));
+  return btoa(String.fromCharCode(...bytes));
+}
+
+/** The button is down. Pieces go one after another, each with all that was spoken meanwhile. */
+async function press() {
+  if (!mic?.context || over || !clocks.length) return;
+  mic.context.resume();
+  const own = (over = { sound: [], phase: 0, end: performance.now(), last: false, wake: () => {} });
+  const name = Array.from(crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(36)).join("");
+  $("talk").setAttribute("aria-pressed", "true");
+  // The receiver would come back through the microphone.
+  if (audio) audio.gain.gain.value = 0;
+  for (let n = 0; over === own; n++) {
+    while (over === own && !own.last && own.sound.length < RATE / 10) {
+      await new Promise((done) => (own.wake = done));
+    }
+    if (over !== own) break;
+    const sound = own.sound.splice(0, PIECE);
+    const last = own.last && !own.sound.length;
+    // Let go before a word was said.
+    if (!n && !sound.length) break;
+    // When its first sample was spoken.
+    const at = stationNow(own.end - ((own.sound.length + sound.length) / RATE) * 1000);
+    const ok = await post("talk", { press: name, n, sound: base64(sound), last, at });
+    if (!ok || last) break;
+  }
+  if (over === own) over = null;
+  $("talk").setAttribute("aria-pressed", "false");
+  if (audio) audio.gain.gain.value = loudness();
+  setTimeout(refresh, 300);
+}
+
+/** The button is up. What was spoken before still goes out. */
+function release() {
+  if (!over) return;
+  over.last = true;
+  over.wake();
+}
+
+/** End it now, without the rest. */
+function cut(why) {
+  if (!over) return;
+  const own = over;
+  over = null;
+  own.wake();
+  post("hush", {}).then(() => say(why));
+}
+
+$("mic").addEventListener("click", () => (mic ? closeMic() : openMic()));
+$("talk").addEventListener("pointerdown", (e) => {
+  if (e.button) return;
+  $("talk").setPointerCapture(e.pointerId);
+  press();
+});
+for (const up of ["pointerup", "pointercancel", "lostpointercapture", "blur"]) $("talk").addEventListener(up, release);
+$("talk").addEventListener("contextmenu", (e) => e.preventDefault());
+$("talk").addEventListener("keydown", (e) => {
+  if (e.key !== " " && e.key !== "Enter") return;
+  e.preventDefault();
+  if (!e.repeat) press();
+});
+$("talk").addEventListener("keyup", release);
+document.addEventListener("visibilitychange", () => document.hidden && closeMic());
+addEventListener("pagehide", closeMic);
+
 $("listen").addEventListener("click", () => (audio ? stopListening() : startListening()));
 $("watchband").addEventListener("click", () => (watching ? stopWatching() : startWatching()));
-$("volume").addEventListener("input", () => audio && (audio.gain.gain.value = loudness()));
+$("volume").addEventListener("input", () => audio && !over && (audio.gain.gain.value = loudness()));
 
 $("join").addEventListener("submit", async (e) => {
   e.preventDefault();

@@ -70,7 +70,15 @@ The maintainer decided on 2026-12-25 that a device the operator authorized may s
 
 A text is refused when it is more than 2 seconds behind the station's stamp, while the radio transmits, and after **Stop the station**. The history names the device and its operator, and not the text.
 
-**What is not built.** The live microphone of a device. It needs audio towards the station with little delay, a key that is held and is lost with the connection, and an answer to what happens to words that arrive late. Recorded messages do without all three.
+### A live voice
+
+Added on 2026-12-26. An operator talks through the microphone of the device while they hold a button. The limits above hold as for a text. Three questions are new.
+
+- **Who holds the key.** `fathom-voice`, not the gateway, and only when its owner started it with `--live`. The gateway hands it pieces of sound over the station API ([`voice_sound`](station-api.md#a-live-voice)). The first piece is the press. The program takes the lease and keys, or refuses, as for a recorded message.
+- **A connection that goes away.** Pieces come about ten times a second. When none came for 0.7 seconds, `fathom-voice` unkeys by itself. It needs no word from the device, the gateway or the station for that. The end of the gateway or of the station has the same effect. An over lasts at most 90 seconds.
+- **Words that arrive late.** Each piece says when it was spoken, on the station's clock as the page knows it from the last answers. One that is more than 0.9 seconds old is refused, and ends the over. So does a missing piece, and more than 0.65 seconds of sound that the device could not hand over yet. Nobody hears a word in the middle of the other station's answer.
+
+What ended is never taken up again, also not when the button is still held as the connection comes back. The operator presses again. The sound is 8 kHz in one channel, which holds the 3 kHz of a phone signal. 0.3 seconds are held back at the start, so that a slow moment on the network is not heard. The microphone is open only between two presses of its own button, and closes when the page is left or hidden. No sound is kept.
 
 ## The antenna
 
@@ -155,8 +163,9 @@ All of these run with `cargo test`. The transmitter is a fake that is allowed to
 - A wildcard, public or missing address is refused, and taking the address away closes everything.
 - A code is refused when used twice, after 10 minutes, after 5 wrong tries, and without the operator's approval.
 - A removed device is cut off during a request. A password session cannot tune, and it is never looked up in the registry file.
-- The network side has thirteen requests: join, password, turn on tuning, tune, antenna, turn on sending, send, stop sending, stop, leave, status, audio and lines. Every other path is refused, also when it has the name of a station message.
-- With a fake transmitter, no request from the network ever produces a PTT command. A text only reaches an app that sends, and a stop follows it when the device falls silent.
+- The network side has fourteen requests: join, password, turn on tuning, tune, antenna, turn on sending, send, talk, stop sending, stop, leave, status, audio and lines. Every other path is refused, also when it has the name of a station message.
+- With a fake transmitter, no request from the network ever produces a PTT command. A text or a voice only reaches an app that sends, and a stop follows it when the device falls silent.
+- A voice ends when its pieces stop, when one is missing or late, and after 90 seconds, and it does not go on afterwards.
 - Oversized, slow and malformed requests, another `Host` or `Origin`, and a downgrade to an older TLS version are refused.
 - A restart keeps devices and drops the open code.
 
@@ -169,7 +178,8 @@ CI cannot do these. Run them with the radio's transmitter off or on a dummy load
 3. Accept the phone, let it tune, and tune a receiver.
 4. Lock the phone for ten seconds. It should have to turn tuning on again.
 5. Leave the Wi-Fi with the station computer. The controls should say that the address went away, and stay off after it returns.
-6. Remove the phone while it shows the dial. It should be out within a second or two.
+6. On a dummy load, allow and arm sending, hold **Hold to talk** and listen to the signal on another receiver. Then leave the Wi-Fi while you hold it. The radio should receive again within a second.
+7. Remove the phone while it shows the dial. It should be out within a second or two.
 
 ## Finding the station
 

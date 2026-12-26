@@ -30,7 +30,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use fathom_audio::SpscRing;
-use fathom_ipc::{MessagePhase, MessageState, VoiceState, VoxArm, VoxState};
+use fathom_ipc::{MessagePhase, MessageState, VoiceSound, VoiceState, VoxArm, VoxState};
 use fathom_rig::PttSwitch;
 
 use gate::{Gate, Limits};
@@ -38,6 +38,9 @@ use message::Convert;
 
 /// Silence between keying and the first sound, for the radio's relays.
 const LEAD: Duration = Duration::from_millis(80);
+/// The same for the live voice of a device. The pieces that come meanwhile
+/// are a reserve, so that a slow moment on the network is not heard.
+const LIVE_LEAD: Duration = Duration::from_millis(300);
 /// How long the key is held after the last sound has left.
 const TAIL: Duration = Duration::from_millis(60);
 /// Sound handed to the card ahead of time. Little, so a stop is a stop.
@@ -51,6 +54,12 @@ pub const ARMED_FOR: Duration = Duration::from_secs(15);
 pub const HELD_FOR: Duration = Duration::from_secs(1);
 /// One over may not last longer. The microphone may be open by mistake.
 pub const LONGEST_OVER: Duration = Duration::from_secs(90);
+/// The live voice of a device ends when no piece of it came for this long.
+/// The key must not stay down because a network went away.
+pub const SILENT_FOR: Duration = Duration::from_millis(700);
+/// Live sound that waits to go out. More than this means that it comes faster
+/// than it was spoken, or that the card stands still.
+const MOST_WAITING_MS: usize = 1_500;
 /// Room between the sound card and this program.
 const RING: usize = 1 << 17;
 /// Requests remembered, so that a retry does not send twice.
@@ -120,6 +129,9 @@ pub struct Setup {
     pub mic: Option<String>,
     /// The longest message, in seconds.
     pub most_s: u32,
+    /// Send the live voice that an app hands over, such as the station gateway
+    /// from a paired device.
+    pub live: bool,
     /// Where the operator hears a message while it is sent.
     pub monitor: Option<String>,
 }
@@ -143,6 +155,8 @@ pub enum Heard {
         /// The request, or empty for all.
         id: String,
     },
+    /// A piece of a live voice.
+    Sound(VoiceSound),
     /// An app arms or disarms VOX, or keeps it armed.
     Vox(VoxArm),
     /// The radio's dial and mode. `live` is false once they are old.
@@ -203,6 +217,19 @@ struct Over {
     keyed: Instant,
     /// Unkey at this time.
     ends: Option<Instant>,
+    /// Its sound is a live voice from another device.
+    live: Option<Live>,
+}
+
+/// The live voice of a device.
+struct Live {
+    convert: Convert,
+    /// The number of the next piece.
+    next: u32,
+    /// When the last one came.
+    heard: Instant,
+    /// The operator let go.
+    last: bool,
 }
 
 /// The sender. [`Voice::hear`] takes in what the station said and
@@ -274,6 +301,7 @@ impl<S: Sound, L: Source> Voice<S, L> {
             },
             by_hand: self.armed.as_ref().is_some_and(|a| a.by_hand),
             takes_hand: true,
+            takes_sound: self.setup.live,
             microphone: self.setup.mic.is_some(),
             output: self.setup.output.clone(),
             problem: self.problem.clone(),
@@ -285,12 +313,8 @@ impl<S: Sound, L: Source> Voice<S, L> {
     pub fn hear(&mut self, heard: Heard, now: Instant) {
         match heard {
             Heard::Play { client, id, name } => {
-                if self.done.contains(&id) {
+                if !self.is_new(&id) {
                     return;
-                }
-                self.done.push_back(id.clone());
-                if self.done.len() > REMEMBERED {
-                    self.done.pop_front();
                 }
                 self.problem.clear();
                 match self.play(client, id.clone(), &name, now) {
@@ -301,6 +325,7 @@ impl<S: Sound, L: Source> Voice<S, L> {
                     }
                 }
             }
+            Heard::Sound(piece) => self.live(&piece, now),
             Heard::Stop { client, id } => {
                 let voice = self.armed.as_ref().is_some_and(|a| a.client == client);
                 if id.is_empty() && voice {
@@ -340,6 +365,96 @@ impl<S: Sound, L: Source> Voice<S, L> {
                 }
             }
         }
+    }
+
+    /// Remember a request. False for one that was seen before.
+    fn is_new(&mut self, id: &str) -> bool {
+        if self.done.iter().any(|done| done == id) {
+            return false;
+        }
+        self.done.push_back(id.into());
+        if self.done.len() > REMEMBERED {
+            self.done.pop_front();
+        }
+        true
+    }
+
+    /// Take in a piece of a live voice. The first one keys. A piece of
+    /// something that ended, or that never began, is dropped.
+    fn live(&mut self, piece: &VoiceSound, now: Instant) {
+        let id = &piece.request_id;
+        let Some(samples) = piece.samples() else {
+            return;
+        };
+        let samples: Vec<f32> = samples.iter().map(|s| f32::from(*s) / 32_768.0).collect();
+        let from = |o: &&mut Over| {
+            let who = o.request.as_ref();
+            who.is_some_and(|(client, which)| *client == piece.client && which == id)
+        };
+        if let Some(over) = self.over.as_mut().filter(from) {
+            let Some(live) = &mut over.live else {
+                return;
+            };
+            if live.last {
+                return;
+            }
+            if piece.n != live.next {
+                self.end("a part of the voice is missing");
+                return;
+            }
+            live.next += 1;
+            live.heard = now;
+            live.last = piece.last;
+            let mut sound = Vec::new();
+            live.convert.add(&samples, &mut sound);
+            over.queue.extend(sound);
+            let rate = self.card.as_ref().map_or(48_000, |c| c.rate) as usize;
+            if over.queue.len() > rate * MOST_WAITING_MS / 1_000 {
+                self.end("the voice came faster than it can be sent");
+            }
+            return;
+        }
+        // Only the press itself begins one, never what follows it.
+        if piece.n != 0 || !self.setup.live || !self.is_new(id) {
+            return;
+        }
+        self.problem.clear();
+        match self.go_live(piece, &samples, now) {
+            Ok(()) => self.tell(id, MessagePhase::Sending, ""),
+            Err(why) => {
+                self.tell(id, MessagePhase::Refused, &why);
+                self.problem = why;
+            }
+        }
+    }
+
+    fn go_live(&mut self, piece: &VoiceSound, samples: &[f32], now: Instant) -> Result<(), String> {
+        if self.over.is_some() {
+            return Err("something is being sent already".into());
+        }
+        if self.rig.is_none() {
+            return Err(NO_PHONE.into());
+        }
+        let rate = self.open_card()?;
+        let mut convert = Convert::new(VoiceSound::RATE, rate)?;
+        let mut queue = Vec::new();
+        convert.add(samples, &mut queue);
+        let name = if piece.label.is_empty() {
+            "a live voice"
+        } else {
+            &piece.label
+        };
+        let request = (piece.client.clone(), piece.request_id.clone());
+        self.begin(Some(request), name, queue.into(), now)?;
+        if let Some(over) = &mut self.over {
+            over.live = Some(Live {
+                convert,
+                next: 1,
+                heard: now,
+                last: piece.last,
+            });
+        }
+        Ok(())
     }
 
     fn arm(&mut self, arm: &VoxArm, now: Instant) {
@@ -498,6 +613,7 @@ impl<S: Sound, L: Source> Voice<S, L> {
                     queue,
                     keyed: now,
                     ends: None,
+                    live: None,
                 });
                 Ok(())
             }
@@ -643,7 +759,24 @@ impl<S: Sound, L: Source> Voice<S, L> {
             self.disarm("one over took too long, so VOX is off");
             return;
         }
-        if now.saturating_duration_since(over.keyed) < LEAD {
+        if let Some(live) = &over.live {
+            let why = if now.saturating_duration_since(over.keyed) >= LONGEST_OVER {
+                "one over took too long"
+            } else if !live.last && now.saturating_duration_since(live.heard) >= SILENT_FOR {
+                "the voice stopped coming"
+            } else {
+                ""
+            };
+            if !why.is_empty() {
+                self.end(why);
+                return;
+            }
+        }
+        let lead = match &over.live {
+            Some(live) if !live.last => LIVE_LEAD,
+            _ => LEAD,
+        };
+        if now.saturating_duration_since(over.keyed) < lead {
             return;
         }
         let Some(card) = &self.card else {
@@ -662,7 +795,10 @@ impl<S: Sound, L: Source> Voice<S, L> {
             }
             over.ends = None;
         }
-        let speaking = over.request.is_none() && self.mic.as_ref().is_some_and(|m| m.speaking);
+        let speaking = match &over.live {
+            Some(live) => !live.last,
+            None => over.request.is_none() && self.mic.as_ref().is_some_and(|m| m.speaking),
+        };
         if over.queue.is_empty() && !speaking {
             let left = Duration::from_secs_f64(card.ring.len() as f64 / f64::from(card.rate));
             let ends = *over.ends.get_or_insert(now + left + TAIL);
@@ -822,6 +958,7 @@ mod tests {
             output: "rig".into(),
             mic: Some("mic".into()),
             most_s: 60,
+            live: true,
             monitor: None,
         };
         let mut voice = Voice::new(setup, cards.clone(), Lease(ptt.clone(), Arc::clone(&busy)));
@@ -862,6 +999,107 @@ mod tests {
             client: "logger".into(),
             ..VoxArm::default()
         })
+    }
+
+    fn piece(id: &str, n: u32, level: i16, last: bool) -> Heard {
+        let piece = VoiceSound {
+            request_id: id.into(),
+            n,
+            last,
+            client: "gateway".into(),
+            ..VoiceSound::default()
+        };
+        // A tenth of a second.
+        Heard::Sound(piece.with_samples(&[level; 800]))
+    }
+
+    #[test]
+    fn a_live_voice_goes_out_while_its_pieces_come() {
+        let mut b = bench("live");
+        for n in 0..10 {
+            b.hear(piece("v1", n, 16_384, n == 9));
+            b.run(100, 0.0);
+            assert!(b.ptt.is_keyed(), "piece {n}");
+        }
+        assert_eq!(b.voice.state().sending, "a live voice");
+        b.run(400, 0.0);
+        assert!(!b.ptt.is_keyed());
+        assert_eq!(b.phases("v1"), [MessagePhase::Sending, MessagePhase::Sent]);
+        let loud = b.sent.iter().filter(|s| **s > 0.4).count();
+        assert!((47_000..49_000).contains(&loud), "{loud}");
+        assert_eq!(b.unkeyed, 0);
+        // What ended is not taken up again, whatever comes late.
+        for n in [0, 10] {
+            b.hear(piece("v1", n, 16_384, false));
+            b.run(100, 0.0);
+            assert!(!b.ptt.is_keyed());
+        }
+        assert_eq!(b.ptt.log().iter().filter(|(on, _)| *on).count(), 1);
+    }
+
+    #[test]
+    fn a_live_voice_ends_with_its_connection() {
+        let mut b = bench("gone");
+        b.hear(piece("v1", 0, 9_000, false));
+        b.run(600, 0.0);
+        assert!(b.ptt.is_keyed(), "a slow moment");
+        b.run(200, 0.0);
+        assert!(!b.ptt.is_keyed());
+        assert!(b.problem().contains("stopped coming"));
+        b.hear(piece("v1", 1, 9_000, false));
+        b.run(100, 0.0);
+        assert!(!b.ptt.is_keyed(), "it does not resume");
+        assert_eq!(
+            b.phases("v1"),
+            [MessagePhase::Sending, MessagePhase::Stopped]
+        );
+
+        // A piece that is missing, and more than was spoken.
+        b.hear(piece("v2", 0, 9_000, false));
+        b.hear(piece("v2", 2, 9_000, false));
+        assert!(!b.ptt.is_keyed());
+        assert!(b.problem().contains("missing"));
+        for n in 0..20 {
+            b.hear(piece("v3", n, 9_000, false));
+        }
+        assert!(!b.ptt.is_keyed());
+        assert!(b.problem().contains("faster"));
+
+        // The app's stop, another band, and the longest over.
+        b.hear(piece("v4", 0, 9_000, false));
+        b.hear(Heard::Stop {
+            client: "gateway".into(),
+            id: "v4".into(),
+        });
+        assert!(!b.ptt.is_keyed());
+        b.hear(piece("v5", 0, 9_000, false));
+        b.hear(rig(14_100_000, "CW"));
+        assert!(!b.ptt.is_keyed());
+        b.hear(piece("v6", 0, 9_000, false));
+        assert_eq!(b.phases("v6"), [MessagePhase::Refused]);
+        b.hear(rig(14_250_000, "USB"));
+        let most = u32::try_from(LONGEST_OVER.as_millis() / 100).unwrap();
+        for n in 0..=most {
+            b.hear(piece("v7", n, 9_000, false));
+            b.run(100, 0.0);
+        }
+        assert!(!b.ptt.is_keyed());
+        assert!(b.problem().contains("too long"));
+    }
+
+    #[test]
+    fn a_live_voice_needs_the_owners_leave_and_its_turn() {
+        let mut b = bench("leave");
+        b.hear(cq("m1"));
+        b.hear(piece("v1", 0, 9_000, false));
+        assert_eq!(b.phases("v1"), [MessagePhase::Refused]);
+        b.hear(piece("v1", 1, 9_000, false));
+        b.run(1_500, 0.0);
+        assert_eq!(b.voice.state().sending, "");
+        b.voice.setup.live = false;
+        assert!(!b.voice.state().takes_sound);
+        b.hear(piece("v2", 0, 9_000, false));
+        assert!(!b.ptt.is_keyed());
     }
 
     impl Bench {
@@ -922,6 +1160,7 @@ mod tests {
                 && b.voice.state()
                     == VoiceState {
                         microphone: true,
+                        takes_sound: true,
                         takes_hand: true,
                         output: "rig".into(),
                         ..VoiceState::default()

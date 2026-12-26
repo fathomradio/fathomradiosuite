@@ -80,6 +80,11 @@
           <div class="row"><button id="go">Send</button><button id="hush" type="button" class="stop">Stop sending</button></div>
           <button id="disarm" type="button">Turn off sending</button>
         </form>
+        <div id="voice" hidden>
+          <button id="mic" type="button" aria-pressed="false">Use this device's microphone</button>
+          <button id="talk" type="button" class="talk" aria-pressed="false" hidden>Hold to talk</button>
+          <p class="muted">You are on the air while you hold the button, a little late. Letting go, leaving this page or a lost connection ends it.</p>
+        </div>
         <p id="became" role="status"></p>
       </section>
       <section id="aerial" hidden>

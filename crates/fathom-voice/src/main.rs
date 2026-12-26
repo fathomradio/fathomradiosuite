@@ -44,6 +44,7 @@ fn args(given: &[String]) -> Result<Option<Args>, String> {
         output: String::new(),
         mic: None,
         most_s: 60,
+        live: false,
         monitor: None,
     };
     let (mut station, mut send) = (fathom_client::default_addr(), false);
@@ -72,6 +73,7 @@ fn args(given: &[String]) -> Result<Option<Args>, String> {
                     .parse()
                     .map_err(|_| "--station is not an address")?;
             }
+            "--live" => setup.live = true,
             "--send" => send = true,
             "--devices" | "--help" | "-h" => return Ok(None),
             other => return Err(format!("unknown option {other}")),
@@ -202,6 +204,7 @@ fn serve(session: &mut fathom_client::Session, voice: &mut Voice<Cards, Station>
                 client: stop.client,
                 id: stop.request_id,
             }),
+            Some(SuiteEvent::VoiceSound { sound }) => Some(Heard::Sound(sound)),
             Some(SuiteEvent::VoxArm { arm }) => Some(Heard::Vox(arm)),
             _ => None,
         };
@@ -246,7 +249,7 @@ Play an operator's recorded messages to the radio when an app asks, under the
 station's transmit lease.
 
   fathom-voice --messages DIR --output CARD --send [--mic CARD]
-               [--monitor CARD]
+               [--monitor CARD] [--live]
 
   --messages DIR     Recorded messages: DIR/cq.wav, or DIR/N0CALL/cq.wav for an
                      operator's own. One channel, 16 bits, 8 to 48 kHz
@@ -255,6 +258,8 @@ station's transmit lease.
                      talking while a key or a pedal is held
   --monitor CARD     Headphones that play a recorded message while it is sent.
                      Your live voice is left out, since it would come late
+  --live             Also send the voice of a paired device, which speaks
+                     through the station gateway while its button is held
   --send             Allow sending. Without it nothing starts
   --max-seconds N    The longest message, 1 to 90. The default is 60
   --station ADDR     The station. The default is 127.0.0.1:7311
@@ -277,6 +282,14 @@ mod tests {
         let whole = "--messages m --output rig --mic mic --send";
         let read = parse(whole).unwrap().unwrap();
         assert_eq!(read.setup.output, "rig");
+        assert!(!read.setup.live);
+        assert!(
+            parse(&format!("{whole} --live"))
+                .unwrap()
+                .unwrap()
+                .setup
+                .live
+        );
         let why = |line: &str| parse(line).err().unwrap();
         assert!(why("--messages m --output rig").contains("--send"));
         assert!(why("--send --messages m").contains("--output"));

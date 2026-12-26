@@ -1469,6 +1469,25 @@ fn on_event(index: usize, mut event: SuiteEvent, clients: &mut [Client], world: 
                 ApiVersion::MESSAGES,
             );
         }
+        // Relayed only. The program that sends it takes the lease and holds
+        // the key, and ends when the pieces stop coming.
+        SuiteEvent::VoiceSound { mut sound } => match sound.problem() {
+            None => {
+                sound.client = clients[index].id.clone();
+                broadcast_since(
+                    clients,
+                    &SuiteEvent::VoiceSound { sound },
+                    ApiVersion::VOICE_SOUND,
+                );
+            }
+            Some(text) => send_one(
+                clients,
+                index,
+                &SuiteEvent::Fault {
+                    text: text.to_string(),
+                },
+            ),
+        },
         // Relayed only, like message requests. The sender takes the lease.
         SuiteEvent::VoiceState { mut state } => match state.problem() {
             None => {

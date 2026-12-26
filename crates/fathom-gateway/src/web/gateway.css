@@ -35,6 +35,9 @@ button { min-height: 40px; padding: 8px 16px; border: 1px solid var(--muted); bo
 button:disabled { opacity: 0.5; cursor: default; }
 .plain { border-color: transparent; background: none; color: var(--muted); text-decoration: underline; padding-left: 0; }
 .stop { width: 100%; min-height: 56px; border: 0; background: #b3261e; color: #fff; font-weight: 600; }
+#voice { display: grid; gap: 8px; margin: 16px 0 8px; }
+.talk { width: 100%; min-height: 72px; font-weight: 600; touch-action: none; user-select: none; -webkit-user-select: none; }
+.talk[aria-pressed="true"] { border: 0; background: #b3261e; color: #fff; }
 .row .stop { width: auto; min-height: 40px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; }
 .row > * { flex: 1 1 auto; }

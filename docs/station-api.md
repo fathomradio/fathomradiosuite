@@ -4,7 +4,7 @@
 
 ## Versions
 
-The station and each client announce an API version, `major.minor`. The current version is `1.44`. The minor number is a number, so `1.13` is newer than `1.9`.
+The station and each client announce an API version, `major.minor`. The current version is `1.45`. The minor number is a number, so `1.13` is newer than `1.9`.
 
 - The client's `hello` and the station's `welcome` carry `"api": {"major": 1, "minor": 4}`. A 1.0 peer leaves the field out, and a peer that receives no version treats the other side as 1.0. Older peers ignore the field.
 - Peers with the same major version talk. A station turns away a client of another major version with a `fault` that names both versions, and closes the connection. A client given a `welcome` from another major version returns a standalone link with the same reason.
@@ -58,6 +58,7 @@ The station and each client announce an API version, `major.minor`. The current 
 | 1.42 | `amplifier` in the report and `tuner` in its `extras`; see [Amplifier and tuner](#amplifier-and-tuner) |
 | 1.43 | `station_selected`, see [Picked station](#picked-station), and `units` and `theme` in `station_identity` |
 | 1.44 | `message_change` and the `text` in `message_state`, see [Message requests](#message-requests) |
+| 1.45 | `voice_sound` and `takes_sound` in `voice_state`, see [A live voice](#a-live-voice) |
 
 When an app moves its pin to a foundation commit with 1.1, two kinds of code change: a `SuiteEvent::Hello` or `SuiteEvent::Welcome` built in the app's own code (usually a test fake) needs `api: None`, and an exhaustive `match` on `SuiteEvent` needs a wildcard arm. With 1.2, a `SpotNotice` or `QsoNotice` built in the app's own code needs `event_id` and `utc_ms`; `String::new()` and `None` keep the 1.1 behaviour. With 1.3, code that checks `ApiVersion::CURRENT` sees `1.3`, and a `match` on `SuiteEvent` already has the wildcard arm 1.1 required. With 1.4, an exhaustive `match` on `SuitePeer` needs arms for `FathomSatellite` and `FathomSdr`. With 1.5, a `MapNotice` built in the app's own code needs `path` and `footprint_km`; `..MapNotice::default()` fills them with nothing. With 1.6, code that checks `ApiVersion::CURRENT` sees `1.6`; nothing else changes for an app that does not point antennas. With 1.7, code that checks `ApiVersion::CURRENT` sees `1.7`; nothing else changes for an app that does not send messages. With 1.8, a `StationReport` built in the app's own code (usually a test fake) needs `clock: None`. With 1.16, it also needs `setup: None`, and a `ClientReport` needs `health`. With 1.17, a `StationReport` needs `tx_stopped: false`. With 1.21, it needs `decoders: Vec::new()` and `events: Vec::new()`. With 1.25, it needs `radios: Vec::new()`, with 1.26 `second: None`, with 1.29 `extras: None`, and with 1.34 `interlocks: Vec::new()`. With 1.40, it needs `meters: None`. With 1.41, a `RadioExtras` needs `can: None` or `..Default::default()`. With 1.42, a `StationReport` needs `amplifier: None` and a `RadioExtras` `tuner: None`. With 1.43, a `StationIdentity` needs `units` and `theme`; `..Default::default()` keeps both empty. With 1.31, a `ClockReport` needs `broadcast: None`.
 
@@ -253,6 +254,7 @@ Each list takes the place of the one before. The logger sends it on a change and
 fathom-voice --devices
 fathom-voice --messages DIR --output CARD --mic CARD --send
 fathom-voice --messages DIR --output CARD --monitor CARD --send
+fathom-voice --messages DIR --output CARD --live --send
 ```
 
 `DIR/cq.wav`, or `DIR/N0CALL/cq.wav` for an operator's own, holds one channel of 16-bit sound at 8 to 48 kHz. A name has only letters, digits, `-` and `_`, so a request cannot reach another folder. Leave out `--mic` for messages only. `--monitor` names the operator's headphones, which play a message while it is sent. A monitor that fails does not stop the message. The operator's live voice is not played there, since it would come late.
@@ -268,6 +270,7 @@ From 1.13 it tells what it does with `{"type": "voice_state", "state": {...}}`, 
 | `vox` | `off`, `armed`, or `open` while a voice keys the radio |
 | `by_hand` | It is armed for holding a key, not for speaking (1.27) |
 | `takes_hand` | It can be armed that way (1.27) |
+| `takes_sound` | It sends the live voice of a device (1.45) |
 | `microphone` | It has a microphone, so voice keying can be armed |
 | `output` | The sound card that feeds the radio. Never play received sound there |
 | `problem` | Why the last thing asked for did not happen, or ended early |
@@ -291,6 +294,21 @@ With `by_hand`, the microphone is on the air while the key is held, however loud
 VOX goes off by itself after 15 seconds without a renewal, after a change of band or mode, when the station is lost or ends the transmission, when the lease is refused, when a sound card fails, and when one over lasts 90 seconds. A `message_stop` without a `request_id` from the app that armed it also disarms it. The microphone stays out of a recorded message.
 
 The station relays both to clients at 1.13 or later and keys nothing for them. A value out of range gets a `fault` back to the sender. The gateway for other devices has neither.
+
+### A live voice
+
+From 1.45 `{"type": "voice_sound", "sound": {...}}` carries a piece of an operator's voice from a microphone that is not on the station computer. The [gateway](#devices-on-your-network) sends it for a paired device. Only a `fathom-voice` that was started with `--live` takes it, and says so with `takes_sound`.
+
+| Field | Meaning |
+| --- | --- |
+| `request_id` | One for each press of the button, required |
+| `n` | Counts the pieces from 0, without a gap |
+| `sound` | One channel of 16-bit little-endian samples at 8 kHz, in Base64. At most half a second |
+| `last` | The operator let go. Such a piece may be empty |
+| `label` | Who speaks, for the owner's display |
+| `client` | The asking client. The station sets it from the connection |
+
+Piece 0 is an explicit press of the operator. It keys, or is refused, like a message request, and `message_state` tells which. The over ends with the last piece. It ends at once when no piece came for 0.7 seconds, when one is missing, when the sound comes faster than it can be spoken, after 90 seconds, and on a `message_stop`. A `request_id` that ended is never taken up again. The station keeps none of the sound. It relays the pieces to every client at 1.45 or later, so other apps should leave them alone.
 
 ## Draft requests
 
@@ -852,7 +870,9 @@ The shared code is `fathom-instance`. The README of an app says whether it can d
 - **Turn on sending** was pressed on the device. Only one is armed at a time. It ends when the device is not heard for 3 seconds or sends nothing for 10 minutes.
 - The radio does not transmit, and the text before is over.
 
-What goes out is stopped when the device is not heard for 3 seconds, when it is disarmed or loses the permission, and by **Stop sending**. Nothing is sent again by itself. When no app takes a text within 4 seconds it is called back, so that it cannot go out later. The device also shows the last 30 texts that the apps read off the air. Allow it only to someone who may operate your station. The live microphone of a device is not sent.
+What goes out is stopped when the device is not heard for 3 seconds, when it is disarmed or loses the permission, and by **Stop sending**. Nothing is sent again by itself. When no app takes a text within 4 seconds it is called back, so that it cannot go out later. The device also shows the last 30 texts that the apps read off the air. Allow it only to someone who may operate your station.
+
+**Talking.** When `fathom-voice` runs with `--live`, the device also has **Use this device's microphone** and then **Hold to talk**. The radio transmits while the button is held. It stops when the button is let go, the page is left, the connection is lost or too slow, or after 90 seconds. It never goes on by itself: press again. The voice reaches the radio a little late, mostly under a second, so give the other station a moment. Try it into a dummy load first, and set the radio's drive as for a recorded message.
 
 ### Stop from a device
 

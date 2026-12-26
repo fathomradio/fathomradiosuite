@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use fathom_gateway::Options;
 use fathom_ipc::{
     open, ConnectOptions, MessageKind, MessagePhase, MessageState, ReleaseReason, StationLink,
-    SuiteEvent, SuitePeer,
+    SuiteEvent, SuitePeer, VoiceState,
 };
 use fathom_rig::ptt::FakePtt;
 use fathom_rig::rigctld::fake::FakeRigctld;
@@ -530,6 +530,8 @@ fn what_is_not_on_the_list_is_refused() {
         "message_request",
         "message_stop",
         "message_state",
+        "message_change",
+        "voice_sound",
         "contest_state",
         "band_markers",
         "point_request",
@@ -1111,4 +1113,119 @@ fn a_bad_address_stops_the_start_and_a_missing_one_does_not() {
     assert!(station.gateway().unwrap().is_err());
     assert!(TcpStream::connect(station.addr()).is_ok());
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_voice_goes_to_the_program_that_sends_it_and_never_late() {
+    let bench = bench("talks");
+    let operator = bench.operator();
+    let (phone, id) = bench.device(&operator);
+    let options = ConnectOptions {
+        addr: bench.station.as_ref().unwrap().addr(),
+        peer: SuitePeer::FathomLogger,
+        version: "0.1.0".into(),
+        client: "voice".into(),
+        timeout: Duration::from_secs(2),
+    };
+    let StationLink::Live(mut voice) = open(&options).unwrap() else {
+        panic!("no station");
+    };
+    let talk_at = |press: &str, n: u32, last: bool, late: u64| {
+        let stamp = bench.status(&phone)["stamp"].as_u64().unwrap();
+        // Four samples.
+        let body = json!({
+            "press": press, "n": n, "sound": "AAABAAIAAwA=", "last": last,
+            "at": stamp.saturating_sub(late),
+        });
+        bench.lan("/talk", &phone, Some(body)).status
+    };
+    let talk = |press: &str, n: u32, last: bool| talk_at(press, n, last, 0);
+    let arm = |on: bool| {
+        let body = json!({ "on": on });
+        bench.lan("/sending", &phone, Some(body)).status
+    };
+    wait("the station answers", || {
+        bench.status(&phone)["station"]["radio"] == true
+    });
+    let may = json!({ "id": id, "may": "send", "yes": true });
+    bench.controls("/grant", &operator, Some(may));
+    assert_eq!(talk("a", 0, false), 403, "not armed");
+    assert_eq!((arm(true), talk("a", 0, false)), (200, 409), "no program");
+    assert_eq!(bench.status(&phone)["voice"], false);
+    let state = VoiceState {
+        takes_sound: true,
+        ..VoiceState::default()
+    };
+    voice.send(&SuiteEvent::VoiceState { state }).unwrap();
+    wait("the page offers it", || {
+        bench.status(&phone)["voice"] == true
+    });
+
+    let piece = |voice: &mut fathom_ipc::Session| {
+        let mut got = None;
+        wait("a piece", || {
+            if let Ok(Some(SuiteEvent::VoiceSound { sound })) =
+                voice.recv_timeout(Duration::from_millis(20))
+            {
+                got = Some(sound);
+            }
+            got.is_some()
+        });
+        got.unwrap()
+    };
+    assert_eq!((talk("b", 0, false), talk("b", 1, false)), (200, 200));
+    let (first, second) = (piece(&mut voice), piece(&mut voice));
+    assert_eq!((first.n, second.n), (0, 1));
+    assert_eq!(first.request_id, second.request_id);
+    assert_eq!(first.samples().unwrap(), [0, 1, 2, 3]);
+    assert_eq!(
+        (first.label.as_str(), first.client.as_str()),
+        ("Phone", "gateway")
+    );
+    assert_eq!(talk("c", 0, false), 409, "one at a time");
+    assert_eq!(talk("c", 9, false), 409, "not its press");
+    let state = MessageState {
+        request_id: first.request_id.clone(),
+        phase: MessagePhase::Sending,
+        ..MessageState::default()
+    };
+    voice.send(&SuiteEvent::MessageState { state }).unwrap();
+    wait("on the air", || {
+        bench.status(&phone)["message"]["phase"] == "sending"
+    });
+    assert_eq!(talk("b", 2, false), 200);
+    assert_eq!(piece(&mut voice).n, 2);
+
+    // A word that was held up on the way ends it, and nothing takes it up.
+    assert_eq!(talk_at("b", 3, false, 2_000), 409);
+    let mut stopped = String::new();
+    wait("a stop", || {
+        if let Ok(Some(event)) = voice.recv_timeout(Duration::from_millis(20)) {
+            match event {
+                SuiteEvent::MessageStop { stop } => stopped = stop.request_id,
+                SuiteEvent::VoiceSound { sound } => panic!("late: {sound:?}"),
+                _ => {}
+            }
+        }
+        !stopped.is_empty()
+    });
+    assert_eq!(stopped, first.request_id);
+    assert_eq!(talk("b", 4, false), 409);
+    assert_eq!(bench.status(&phone)["message"]["phase"], "stopped");
+
+    // Not sound, too much of it, and a guest with the password.
+    let body = |sound: &str| {
+        let stamp = bench.status(&phone)["stamp"].clone();
+        json!({ "press": "d", "n": 0, "sound": sound, "at": stamp })
+    };
+    for sound in ["", "?"] {
+        assert_eq!(bench.lan("/talk", &phone, Some(body(sound))).status, 409);
+    }
+    let long = body(&"A".repeat(9_000));
+    assert_eq!(bench.lan("/talk", &phone, Some(long)).status, 400);
+    let set = json!({ "password": "correct horse battery" });
+    bench.controls("/password", &operator, Some(set.clone()));
+    let guest = bench.lan("/password", "", Some(set)).cookie();
+    assert_eq!(bench.lan("/talk", &guest, Some(body("AAAA"))).status, 403);
+    bench.never_keyed();
 }

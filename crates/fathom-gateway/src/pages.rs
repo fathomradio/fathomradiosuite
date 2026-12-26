@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::access::{Access, Guest, May, PASSWORD_LENGTH, SESSION_LIFE};
 use crate::aerial::AerialOrder;
 use crate::password;
-use crate::station::{AerialView, Heard, Message, Order, Station, Text, View, ORDER_LIFE};
+use crate::station::{AerialView, Heard, Message, Order, Piece, Station, Text, View, ORDER_LIFE};
 use crate::{Shared, LINK};
 
 const HTML: &str = "text/html; charset=utf-8";
@@ -31,6 +31,11 @@ const NOT_FOUND: &str = "404 Not Found";
 const BAD: &str = "400 Bad Request";
 const FORBIDDEN: &str = "403 Forbidden";
 const WAIT: &str = "429 Too Many Requests";
+
+/// Words may reach the station this long after they were spoken. A page knows
+/// the station's clock only as well as its answers are quick.
+const SPOKEN_LATE_MS: i128 = 900;
+const SPOKEN_AHEAD_MS: i128 = 200;
 
 /// A browser keeps a cookie at most 400 days.
 const DEVICE_COOKIE_S: u64 = 400 * 24 * 60 * 60;
@@ -128,6 +133,19 @@ struct Send {
     stamp: u64,
 }
 
+/// A piece of a voice. The first one is the press of the button.
+#[derive(Deserialize)]
+struct Talk {
+    press: String,
+    n: u32,
+    #[serde(default)]
+    sound: String,
+    #[serde(default)]
+    last: bool,
+    /// When it was spoken, on the clock of `stamp`.
+    at: u64,
+}
+
 #[derive(Deserialize)]
 struct Switch {
     on: bool,
@@ -147,6 +165,8 @@ struct Status {
     may_send: bool,
     /// It is armed to send.
     sending: bool,
+    /// A program at the station sends the voice of a device.
+    voice: bool,
     /// Its last text, and what became of it.
     message: Option<Message>,
     /// What the station's apps read off the air, for a device that may listen
@@ -187,6 +207,7 @@ impl Devices {
             may_stop: false,
             may_send: false,
             sending: false,
+            voice: false,
             message: None,
             heard: Vec::new(),
             receiver: false,
@@ -212,6 +233,7 @@ impl Devices {
                 status.may_send = access.may(&id, May::Send);
                 if status.may_send {
                     status.sending = access.is_armed(&id, now);
+                    status.voice = self.shared.station.takes_voice();
                     status.message = self.shared.station.message(&id);
                 }
                 if status.may_send || access.may_listen(&id) {
@@ -427,6 +449,58 @@ impl Devices {
         Ok(Reply::done())
     }
 
+    /// Pass on a piece of the operator's voice. What was spoken too long ago
+    /// is not sent, and ends the over: nobody should hear a word late, in the
+    /// middle of an answer. It is not taken up again.
+    fn talk(&self, request: &Request, from: IpAddr) -> Result<Reply, Reply> {
+        let id = self.device(request)?;
+        let talk: Talk = body(request)?;
+        if talk.press.is_empty() || talk.press.len() > 40 {
+            return Err(Reply::say(BAD, "This request was not understood"));
+        }
+        let now = Instant::now();
+        let by = {
+            let mut access = lock(&self.shared.access);
+            access.heard(&id, now);
+            if !access.is_armed(&id, now) {
+                return Err(Reply::say(FORBIDDEN, "Turn on sending first"));
+            }
+            if talk.n == 0 {
+                access.sends(&id, now);
+            }
+            access.who_uses(&id)
+        };
+        let age = i128::from(self.stamp()) - i128::from(talk.at);
+        if !(-SPOKEN_AHEAD_MS..=SPOKEN_LATE_MS).contains(&age) {
+            self.shared.station.hush(&id);
+            return Err(Reply::say(
+                "409 Conflict",
+                "The connection is too slow to talk. Nothing more is sent",
+            ));
+        }
+        let piece = Piece {
+            press: talk.press,
+            n: talk.n,
+            sound: talk.sound,
+            last: talk.last,
+            device: id.clone(),
+            by: by.clone(),
+        };
+        let first = piece.n == 0;
+        let access = Arc::clone(&self.shared.access);
+        let allowed = move || lock(&access).is_armed(&id, Instant::now());
+        self.shared
+            .station
+            .talk(piece, Box::new(allowed))
+            .map_err(|text| Reply::say("409 Conflict", &text))?;
+        if first {
+            lock(&self.shared.access)
+                .devices
+                .log("talked", &by, Some(from));
+        }
+        Ok(Reply::done())
+    }
+
     /// End its own text. It needs no arming.
     fn hush(&self, request: &Request) -> Result<Reply, Reply> {
         self.shared.station.hush(&self.device(request)?);
@@ -497,6 +571,7 @@ impl Site for Devices {
         let done = match (post, request.path.as_str()) {
             (false, "/") => Ok(Reply::file(HTML, include_str!("web/device.html"))),
             (false, "/device.js") => Ok(Reply::file(JS, include_str!("web/device.js"))),
+            (false, "/talk.js") => Ok(Reply::file(JS, include_str!("web/talk.js"))),
             (false, "/gateway.css") => Ok(Reply::file(CSS, STYLE)),
             (false, "/status.json") => Ok(self.status(self.guest(request))),
             (true, "/join") => self.join(request, from),
@@ -507,6 +582,7 @@ impl Site for Devices {
             (true, "/aerial") => self.aerial(request),
             (true, "/sending") => self.sending(request),
             (true, "/send") => self.send(request, from),
+            (true, "/talk") => self.talk(request, from),
             (true, "/hush") => self.hush(request),
             (true, "/leave") => Ok(self.leave(request)),
             (false, path) => match path.trim_start_matches('/').split_once('/') {
