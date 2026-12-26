@@ -1,0 +1,79 @@
+{
+  "id": "R4W-CHAMP",
+  "name": "Udmurtia Championship",
+  "rules": "rules for 2027",
+  "exchange": ["serial number", "RDA district in Russia, or grid square"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["rda"],
+      "name": "RDA district or grid square",
+      "or": [
+        {
+          "kind": "grid"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "rda": [
+      "AB#", "AD#", "AL#", "AM#", "AO#", "AR#", "BA#", "BO#", "BR#", "BU#", "CB#", "CK#",
+      "CN#", "CU#", "DA#", "DO#", "EA#", "EV#", "GA#", "HA#", "HE#", "HK#", "HM#", "IN#",
+      "IR#", "IV#", "KA#", "KB#", "KC#", "KE#", "KG#", "KI#", "KK#", "KL#", "KM#", "KN#",
+      "KO#", "KP#", "KR#", "KS#", "KT#", "KU#", "KY#", "LO#", "LP#", "LU#", "MA#", "MD#",
+      "MG#", "MO#", "MR#", "MU#", "NN#", "NO#", "NS#", "NV#", "OB#", "OM#", "OR#", "PE#",
+      "PK#", "PM#", "PS#", "RA#", "RK#", "RO#", "SA#", "SE#", "SL#", "SM#", "SO#", "SP#",
+      "SR#", "ST#", "SV#", "TA#", "TB#", "TL#", "TM#", "TN#", "TO#", "TU#", "TV#", "UD#",
+      "UL#", "UO#", "VG#", "VL#", "VO#", "VR#", "YA#", "YN#", "YR#", "ZK#", "ZP#"
+    ],
+    "udmurtia": ["UD#"]
+  },
+  "report": false,
+  "scoring": [
+    {
+      "when": {
+        "received": ["udmurtia"]
+      },
+      "points": 3
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["rda"],
+      "name": "RDA district"
+    },
+    {
+      "kind": "grid",
+      "per": "band",
+      "when": {
+        "not": {
+          "received": ["rda"]
+        }
+      }
+    }
+  ],
+  "slotMinutes": 15,
+  "dupe": "band",
+  "bands": ["80M", "40M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "weekday": "friday",
+      "week": 2,
+      "months": [
+        4
+      ],
+      "start": "1600",
+      "hours": 4
+    }
+  ]
+}

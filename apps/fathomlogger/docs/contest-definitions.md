@@ -195,6 +195,19 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | Radio club Bagdala | Vidovdan | 2024 |
 | Feld Hell Club | Monthly sprints, by the general rules | read in December 2026 |
 | ARRL | Kids Day | read in December 2026 |
+| ARI | 40/80 | 2026 |
+| ARI | section contest | 2026 |
+| Mediterraneo DX Club | CQ Bande Basse Italia | 2027 |
+| ERAU | Estonian Open HF Championship | 2026 |
+| ERAU | Estonian HF Cup | 2026 |
+| MRASZ | Hungarian HF National Championship | 2027 |
+| SRR, Udmurtia | Udmurtia Championship | 2027 |
+| BFRR | Belarus Championship | 2026 |
+| Istra Open | Istra Open, 40 m | 2026 |
+| SRR, Primorsky | Primorsky HF Contest | 2026 |
+| Slovenj Gradec radio club S59DCD | World Wide Peace Messenger Contest | read in December 2026 |
+| LABRE-RS | Concurso Farroupilha | 2025 |
+| ARAM | 50 MHz | 2026 |
 | DARC | WAE DX Contest, CW, SSB and RTTY | 17 June 2025, with the dates of 2026 |
 | Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
 | SRR | Ural Cup | 2026, date of 2027 |
@@ -572,6 +585,17 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - Vidovdan: set the exchange to send to `# NY` outside Serbia. The rules and the date are those of 2024, the latest shown.
 - Feld Hell Club: the club posts the hours, bands and any special rules of each sprint shortly before it. The logbook shows the whole third Saturday and scores by the general rules. Enter the month's bonus points in the dialog. A number alone counts as a member's. The club gives no contest name.
 - Kids Day: this has no score. A station may be worked again when another operator takes over there, so it is not a dupe once another contact is between.
+- ARI 40/80 and section contest: write your section's code, or `NM`, on the `LOCATION` line. The section contest is for ARI members, and a code is not checked against ARI's list, only its shape of a letter and figures. The provinces are those of the ADIF specification. The rules of the section contest give no contest name for the file, so the id stands there.
+- CQ Bande Basse Italia: after ten minutes on 160 m, stay off that band for ten. Contacts outside the category you enter bring no points but are still sent. Who is a member is known only from the number received.
+- Estonian contests: the rules give no contest name for the file, so the id stands there. From another country, only contacts with Estonia count in the open championship. The cup's stages are on nine Saturdays of the society's calendar at 1000 Estonian time, which is 0800 UTC in winter and 0700 in summer. The dates here are the eight of 2026 that the sponsor's results name; the December stage and those of 2027 are not among them.
+- Hungarian HF National Championship: numbers start again from 001 in each of the three rounds, which you set by hand. The sponsor turns the score of each round into a share of the best one, so the total here is only a guide. The rules say Saturday 4 April 2027, but the 4th is a Sunday; the date here is the first Saturday, as they also say. No contest name is given for the file.
+- Udmurtia Championship: the two hours on phone come first, then the two on CW.
+- Belarus Championship: for stations in Belarus, during the European HF Championship. One definition serves the CW, SSB and mixed groups. No contest name is given for the file.
+- Istra Open: CW and SSB take turns of half an hour, CW first. No contest name is given for the file.
+- Primorsky HF Contest: working a station again in the same half hour needs five minutes or another contact between. The sponsor's sample file has the year in the contest name, so it must be changed for later years.
+- Peace Messenger Contest: send your city's code if you live within 50 km of one or belong to a club there, and your CQ zone if not. No contest name is given for the file.
+- Farroupilha: the dates in the rules are those of 2025. Atol das Rocas, Martim Vaz and the Brazilian stations in Antarctica are multipliers of their own that are not told apart here. A station that sends YL, QRP or HQ gives no state. The log goes to the sponsor's site, and no contest name is given for the file.
+- ARAM 50 MHz: the contest name has the year, after the sponsor's sample file, so it must be changed for later years.
 - Mini-Test CW: the sponsor ranks 40 m and 80 m apart. The logbook shows both and adds them. The rules give no contest name.
 - Ural Cup: the sponsor takes the log on its own page, and the rules give no contest name. A part of a kilometre is left out.
 - TA VHF/UHF Contest: a station counts once on a band, by the first contact. When you work it again in a mode worth more, leave the first one out of the contest. Distances are to the nearest kilometre, and the second example of the rules comes out one kilometre longer than here. The sponsor wants one EDI file for all bands made by another program, so ask before you send the files of the logbook.

@@ -1,0 +1,80 @@
+{
+  "id": "ARI-SEZIONI",
+  "name": "ARI Section Contest",
+  "rules": "ARI rules for 2026",
+  "exchange": ["RS(T)", "code of your ARI section, such as L01"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["asc"],
+      "name": "ARI section"
+    }
+  ],
+  "lists": {
+    "asc": [
+      "A#", "B#", "C#", "D#", "E#", "F#", "G#", "H#", "I#", "J#", "K#", "L#", "M#", "N#",
+      "O#", "P#", "Q#", "R#", "S#", "T#", "U#", "V#", "W#", "X#", "Y#", "Z#"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "bands": ["160M"],
+        "modes": ["RY"]
+      },
+      "points": 0
+    },
+    {
+      "when": {
+        "bands": ["40M"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "bands": ["80M", "20M"]
+      },
+      "points": 2
+    },
+    {
+      "when": {
+        "bands": ["160M", "15M"]
+      },
+      "points": 3
+    },
+    {
+      "points": 4
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["asc"],
+      "name": "ARI section",
+      "when": {
+        "not": {
+          "bands": ["160M"],
+          "modes": ["RY"]
+        }
+      }
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH", "RY"],
+  "counts": [
+    {
+      "theirs": ["I", "IS"]
+    }
+  ],
+  "countsNote": "only contacts with stations in Italy count",
+  "dates": [
+    {
+      "month": 6,
+      "saturday": "2",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

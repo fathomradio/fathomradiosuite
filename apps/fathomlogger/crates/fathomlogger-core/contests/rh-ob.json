@@ -1,0 +1,69 @@
+{
+  "id": "RH-OB",
+  "name": "Hungarian HF National Championship",
+  "rules": "rules for 2027",
+  "exchange": ["RS(T)", "serial number, from 001 in each round"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "pointsPerQso": 1,
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "mode",
+      "name": "station"
+    }
+  ],
+  "sums": [
+    {
+      "modes": ["CW"],
+      "hours": [
+        {
+          "from": "0700",
+          "until": "0750"
+        }
+      ]
+    },
+    {
+      "modes": ["PH"],
+      "hours": [
+        {
+          "from": "0800",
+          "until": "0850"
+        }
+      ]
+    },
+    {
+      "hours": [
+        {
+          "from": "0900",
+          "until": "1000"
+        }
+      ]
+    }
+  ],
+  "slotMinutes": 10,
+  "dupe": "band-mode",
+  "bands": ["80M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "counts": [
+    {
+      "theirs": ["HA"]
+    }
+  ],
+  "countsNote": "only contacts with stations in Hungary count",
+  "dates": [
+    {
+      "weekday": "saturday",
+      "week": 1,
+      "months": [
+        4
+      ],
+      "start": "0700",
+      "hours": 3
+    }
+  ]
+}

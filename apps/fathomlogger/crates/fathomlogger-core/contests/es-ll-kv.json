@@ -1,0 +1,68 @@
+{
+  "id": "ES-LL-KV",
+  "name": "Estonian HF Cup",
+  "rules": "ERAU rules for 2026",
+  "exchange": ["RS(T)", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "points": {
+    "CW": 2,
+    "PH": 1
+  },
+  "slotMinutes": 15,
+  "dupe": "band-mode",
+  "bands": ["80M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "counts": [
+    {
+      "theirs": ["ES"]
+    }
+  ],
+  "countsNote": "only contacts with ES stations count",
+  "dates": [
+    {
+      "date": "2026-01-03",
+      "start": "0800",
+      "hours": 1
+    },
+    {
+      "date": "2026-02-14",
+      "start": "0800",
+      "hours": 1
+    },
+    {
+      "date": "2026-03-07",
+      "start": "0800",
+      "hours": 1
+    },
+    {
+      "date": "2026-04-04",
+      "start": "0700",
+      "hours": 1
+    },
+    {
+      "date": "2026-05-02",
+      "start": "0700",
+      "hours": 1
+    },
+    {
+      "date": "2026-09-05",
+      "start": "0700",
+      "hours": 1
+    },
+    {
+      "date": "2026-10-03",
+      "start": "0700",
+      "hours": 1
+    },
+    {
+      "date": "2026-11-07",
+      "start": "0800",
+      "hours": 1
+    }
+  ]
+}

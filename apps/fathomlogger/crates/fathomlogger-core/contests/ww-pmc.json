@@ -1,0 +1,79 @@
+{
+  "id": "WW-PMC",
+  "name": "World Wide Peace Messenger Contest",
+  "rules": "rules read in December 2026",
+  "exchange": ["RS(T)", "code of your Peace Messenger City, or your CQ zone"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["pmc"],
+      "name": "city or CQ zone",
+      "or": [
+        {
+          "kind": "zone"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "pmc": [
+      "ABI", "ANT", "ARN", "ASI", "ATL", "BAN", "BCA", "BEI", "BEN", "BER", "BGT", "BNG",
+      "BRV", "BUA", "CAC", "CAM", "CHA", "CHI", "COM", "CON", "COV", "DAK", "DEL", "DHA",
+      "FHN", "FIR", "FRE", "GEN", "GMC", "GVD", "HAL", "HDL", "HEL", "HIR", "HRO", "JER",
+      "JEU", "KAL", "KIE", "KMV", "KOB", "KOE", "KRA", "KRU", "KTR", "KTS", "KYR", "LAM",
+      "LAP", "LEF", "LHA", "LIB", "LIG", "LIM", "LIS", "LJA", "LOM", "LPS", "LUB", "MAP",
+      "MDI", "MEL", "MIL", "MIN", "MKE", "MOR", "MOS", "MRH", "MSL", "MXY", "MZO", "NAB",
+      "NAG", "NED", "NEH", "ORE", "OSW", "PAU", "PLP", "POK", "POR", "PRA", "PTV", "PUE",
+      "QIO", "RAV", "RIJ", "ROM", "SAR", "SCA", "SFR", "SHE", "SJO", "SLG", "SOI", "SPA",
+      "SPE", "SPL", "SRK", "STO", "SUW", "TAS", "TBL", "TOK", "TON", "TOR", "VAN", "VER",
+      "VIS", "VLA", "VOL", "WAR", "WIE", "WLN", "WOL", "WRO", "YOK", "YSO", "ZGB", "ZUR"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "sent": ["pmc"],
+        "received": ["pmc"],
+        "not": {
+          "sameWord": ["pmc"]
+        }
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "sent": ["pmc"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "received": ["pmc"]
+      },
+      "points": 25
+    },
+    {
+      "points": 5
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band-mode",
+      "list": ["pmc"],
+      "name": "Peace Messenger City"
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 1,
+      "saturday": "1",
+      "start": "1200",
+      "hours": 24
+    }
+  ]
+}

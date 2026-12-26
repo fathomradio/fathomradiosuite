@@ -1,0 +1,43 @@
+{
+  "id": "R0L-HF",
+  "name": "Primorsky HF Contest",
+  "rules": "SRR Primorsky rules for 2026",
+  "exchange": ["RS(T)", "serial number"],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "bands": ["160M"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "band",
+      "name": "new station",
+      "bonus": 5
+    }
+  ],
+  "slotMinutes": 30,
+  "dupe": "band-mode",
+  "bands": ["160M", "80M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "cabrillo": "R0L-HF-2026",
+  "dates": [
+    {
+      "date": "2026-09-19",
+      "start": "1200",
+      "hours": 2
+    }
+  ]
+}

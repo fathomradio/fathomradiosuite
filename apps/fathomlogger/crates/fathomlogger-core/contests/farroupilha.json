@@ -1,0 +1,74 @@
+{
+  "id": "FARROUPILHA",
+  "name": "Concurso Farroupilha",
+  "rules": "rules with the dates of 2025, the latest shown",
+  "exchange": ["RS(T)", "your state, or YL, QRP, HQ or FRP"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["uf", "special"],
+      "name": "state, YL, QRP, HQ or FRP"
+    }
+  ],
+  "lists": {
+    "uf": [
+      "RO", "AC", "AM", "RR", "PA", "AP", "TO", "MA", "PI", "CE", "RN", "PB", "PE", "AL",
+      "SE", "BA", "MG", "ES", "RJ", "SP", "PR", "SC", "RS", "MS", "MT", "GO", "DF"
+    ],
+    "special": ["YL", "QRP", "HQ", "FRP"],
+    "hq": ["HQ"],
+    "five": ["YL", "QRP"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "calls": ["PY3AA"]
+      },
+      "points": 15
+    },
+    {
+      "when": {
+        "received": ["hq"]
+      },
+      "points": 10
+    },
+    {
+      "when": {
+        "received": ["five"]
+      },
+      "points": 5
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["uf"],
+      "name": "state"
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "name": "island",
+      "when": {
+        "theirs": ["PY0F", "PY0S", "PY0T"]
+      }
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 9,
+      "saturday": "3",
+      "start": "1800",
+      "hours": 29,
+      "minutes": 59
+    }
+  ]
+}

@@ -427,3 +427,18 @@ test("the WAB, MOON and Feld Hell contests find their hours", () => {
   assert.deepEqual(next("feld-hell", "2027-01-01T00:00")?.since, "2027-01-16T00:00");
   assert.deepEqual(next("arrl-kids-day", "2027-01-01T00:00"), { since: "2027-01-02T18:00", until: "2027-01-02T23:59" });
 });
+
+test("the contests of Italy and other national ones run on their sponsors' dates", () => {
+  const next = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}:00Z`));
+  assert.deepEqual(next("ari-40-80", "2026-07-01T00:00"), { since: "2026-12-12T13:00", until: "2026-12-13T13:00" });
+  assert.deepEqual(next("ari-sezioni", "2026-01-01T00:00"), { since: "2026-06-13T12:00", until: "2026-06-14T12:00" });
+  assert.deepEqual(next("cqbbi", "2027-01-01T00:00"), { since: "2027-01-09T13:00", until: "2027-01-10T13:00" });
+  assert.deepEqual(next("es-open-hf", "2026-01-01T00:00"), { since: "2026-04-18T05:00", until: "2026-04-18T09:00" });
+  assert.deepEqual(next("es-ll-kv", "2026-04-01T00:00"), { since: "2026-04-04T07:00", until: "2026-04-04T08:00" });
+  assert.deepEqual(next("rh-ob", "2027-01-01T00:00"), { since: "2027-04-03T07:00", until: "2027-04-03T10:00" });
+  assert.deepEqual(next("r4w-champ", "2027-01-01T00:00"), { since: "2027-04-09T16:00", until: "2027-04-09T20:00" });
+  assert.deepEqual(next("belarus-champ", "2026-01-01T00:00"), { since: "2026-08-01T12:00", until: "2026-08-02T00:00" });
+  assert.deepEqual(next("ww-pmc", "2026-12-27T00:00"), { since: "2027-01-02T12:00", until: "2027-01-03T12:00" });
+  assert.deepEqual(next("farroupilha", "2025-01-01T00:00"), { since: "2025-09-20T18:00", until: "2025-09-21T23:59" });
+  assert.deepEqual(next("aram-50", "2026-01-01T00:00"), { since: "2026-07-04T12:00", until: "2026-07-04T23:00" });
+});

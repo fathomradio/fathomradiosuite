@@ -69,6 +69,10 @@ fn place(name: &str) -> (&'static str, &'static str, u16) {
         "Austria" => ("OE", "EU", 206),
         "Lithuania" => ("LY", "EU", 146),
         "Latvia" => ("YL", "EU", 145),
+        "Italy" => ("I", "EU", 248),
+        "Sardinia" => ("IS", "EU", 225),
+        "Slovenia" => ("S5", "EU", 499),
+        "Belarus" => ("EU", "EU", 27),
         "Canary Islands" => ("EA8", "AF", 29),
         other => panic!("{other} is not a place of these tests"),
     }
@@ -5138,4 +5142,185 @@ fn kids_day_takes_a_station_again_with_another_operator() {
         ]),
         (3, 0, 3)
     );
+}
+
+#[test]
+fn italian_contests_count_provinces_and_sections_in_each_mode() {
+    let entry = Entry::new("ARI 40/80 Contest", "Italy", "BO");
+    assert_eq!(
+        entry.scores(&[
+            (("IK1ABC", "Italy", "40M", "CW", "TO"), Ok(3)),
+            (("IK1ABC", "Italy", "40M", "RTTY", "TO"), Ok(2)),
+            (("IK1ABC", "Italy", "40M", "SSB", "TO"), Ok(1)),
+            (("IK1ABC", "Italy", "40M", "SSB", "TO"), Err("dupe")),
+            (("IS0ABC", "Sardinia", "80M", "SSB", "CA"), Ok(1)),
+            (("DL1ABC", "Germany", "80M", "SSB", "MI"), Err("Italy")),
+        ]),
+        (7, 4, 28)
+    );
+    let entry = Entry::new("ARI Section Contest", "Italy", "L01");
+    assert_eq!(
+        entry.scores(&[
+            (("IK1ABC", "Italy", "40M", "CW", "P01"), Ok(1)),
+            (("IK1ABC", "Italy", "80M", "SSB", "P01"), Ok(2)),
+            (("IK0ABC", "Italy", "160M", "CW", "R01"), Ok(3)),
+            (("IK0ABC", "Italy", "10M", "SSB", "R01"), Ok(4)),
+            (("IK0ABD", "Italy", "10M", "SSB", "R01"), Ok(4)),
+        ]),
+        (14, 4, 56)
+    );
+    let entry = Entry::new("CQ Bande Basse Italia", "Italy", "BA");
+    assert_eq!(
+        entry.scores(&[
+            (("IK1ABC", "Italy", "40M", "SSB", "TO"), Ok(1)),
+            (("IK1ABD", "Italy", "40M", "CW", "TO"), Ok(2)),
+            (("IK1ABE", "Italy", "40M", "CW", "TO 123"), Ok(10)),
+            (("IQ1ABC", "Italy", "80M", "SSB", "GE"), Ok(10)),
+            (("IQ0ABC", "Italy", "80M", "SSB", "RM 456"), Ok(20)),
+        ]),
+        (43, 4, 172)
+    );
+}
+
+#[test]
+fn estonian_championship_counts_other_call_areas() {
+    let name = "Estonian Open HF Championship";
+    let entry = Entry::new(name, "Estonia", "001");
+    let mut session = entry.session();
+    let on = |call, place, mode, time| on_day(&entry, (call, place, "80M", mode, "001"), 1, time);
+    session.log(on("ES2ABC", "Estonia", "CW", "0501"));
+    session.log(on("ES2ABC", "Estonia", "SSB", "0502"));
+    session.log(on("ES5ABC/2", "Estonia", "SSB", "0503"));
+    assert!(session.log(on("ES2ABC", "Estonia", "CW", "0559")).dupe);
+    assert!(!session.log(on("ES2ABC", "Estonia", "CW", "0600")).dupe);
+    session.log(on("OH2ABC", "Finland", "CW", "0601"));
+    session.log(on("EW1ABC", "Belarus", "CW", "0602"));
+    // Eight points, by the second area in each mode.
+    assert_eq!(session.score().total, 16);
+    let abroad = Entry::new(name, "Finland", "001");
+    assert_eq!(
+        abroad.scores(&[
+            (("ES1ABC", "Estonia", "40M", "CW", "001"), Ok(2)),
+            (("DL1ABC", "Germany", "40M", "CW", "001"), Err("Estonia")),
+        ]),
+        (2, 1, 2)
+    );
+    // The cup adds points only, again each quarter of an hour.
+    let entry = Entry::new("Estonian HF Cup", "Estonia", "001");
+    let mut session = entry.session();
+    let on = |mode, time| on_day(&entry, ("ES2ABC", "Estonia", "80M", mode, "001"), 1, time);
+    session.log(on("CW", "0801"));
+    session.log(on("SSB", "0802"));
+    assert!(session.log(on("SSB", "0814")).dupe);
+    assert!(!session.log(on("SSB", "0815")).dupe);
+    assert_eq!(session.score().total, 4);
+}
+
+#[test]
+fn hungarian_championship_scores_each_round_by_itself() {
+    let entry = Entry::new("Hungarian HF National Championship", "Hungary", "001");
+    let mut session = entry.session();
+    let on = |call, mode, time| on_day(&entry, (call, "Hungary", "80M", mode, "001"), 1, time);
+    session.log(on("HA5ABC", "CW", "0701"));
+    assert!(session.log(on("HA5ABC", "CW", "0709")).dupe);
+    session.log(on("HA5ABC", "CW", "0710"));
+    session.log(on("HA6ABC", "SSB", "0801"));
+    session.log(on("HA5ABC", "CW", "0901"));
+    session.log(on("HA5ABC", "SSB", "0902"));
+    // 2 by 1, 1 by 1, and 2 by 2: a station counts in each mode.
+    assert_eq!(session.score().total, 7);
+}
+
+#[test]
+fn russian_regional_contests_take_a_station_again() {
+    let entry = Entry::new("Udmurtia Championship", "Latvia", "001 KO26");
+    let mut session = entry.session();
+    let on =
+        |call, exchange, time| on_day(&entry, (call, "Russia", "80M", "SSB", exchange), 1, time);
+    session.log(on("R4WABC", "001 UD05", "1601"));
+    assert!(session.log(on("R4WABC", "002 UD05", "1614")).dupe);
+    session.log(on("R4WABC", "003 UD05", "1615"));
+    session.log(on("R3ABC", "001 MA12", "1616"));
+    session.log(on("EW1ABC", "001 KO33", "1617"));
+    // 3, 3, 1 and 1, by two districts and one square.
+    assert_eq!(session.score().total, 24);
+    let entry = Entry::new("Primorsky HF Contest", "Asiatic Russia", "001");
+    // Each new station on a band adds five points.
+    assert_eq!(
+        entry
+            .scores(&[
+                (("R0LABC", "Asiatic Russia", "80M", "SSB", "001"), Ok(1)),
+                (("R0LABC", "Asiatic Russia", "80M", "CW", "002"), Ok(1)),
+                (("R0LABC", "Asiatic Russia", "160M", "CW", "003"), Ok(2)),
+            ])
+            .2,
+        14
+    );
+}
+
+#[test]
+fn belarus_championship_counts_years_once_a_band() {
+    let entry = Entry::new("Belarus Championship", "Belarus", "78");
+    assert_eq!(
+        entry.scores(&[
+            (("EW1ABC", "Belarus", "20M", "CW", "85"), Ok(1)),
+            (("EW1ABC", "Belarus", "20M", "SSB", "85"), Ok(1)),
+            (("DL1ABC", "Germany", "40M", "CW", "85"), Ok(1)),
+            (("K1ABC", "US", "40M", "CW", "99"), Err("Europe")),
+        ]),
+        (3, 2, 6)
+    );
+}
+
+#[test]
+fn istra_open_counts_other_squares_in_each_half_hour() {
+    let entry = Entry::new("Istra Open Contest", "Croatia", "JN65");
+    let mut session = entry.session();
+    let on = |call, mode, exchange, time| {
+        on_day(&entry, (call, "Croatia", "40M", mode, exchange), 1, time)
+    };
+    session.log(on("9A1ABC", "CW", "JN65", "1301"));
+    session.log(on("9A2ABC", "CW", "JN95", "1302"));
+    session.log(on("9A2ABC", "SSB", "JN95", "1331"));
+    session.log(on("9A2ABC", "CW", "JN95", "1401"));
+    assert_eq!(session.score().total, 12);
+}
+
+#[test]
+fn peace_messenger_pays_by_who_is_in_a_city() {
+    let name = "World Wide Peace Messenger Contest";
+    let contacts = |points: [u32; 3]| {
+        [
+            (("SP5ABC", "Poland", "20M", "CW", "WAR"), Ok(points[0])),
+            (("S51ABC", "Slovenia", "20M", "CW", "LJA"), Ok(points[1])),
+            (("K1ABC", "US", "20M", "CW", "5"), Ok(points[2])),
+        ]
+    };
+    let outside = Entry::new(name, "Germany", "14");
+    assert_eq!(outside.scores(&contacts([25, 25, 5])), (55, 2, 110));
+    let inside = Entry::new(name, "Slovenia", "LJA");
+    assert_eq!(inside.scores(&contacts([10, 5, 5])), (20, 2, 40));
+}
+
+#[test]
+fn farroupilha_and_aram_score_by_their_rules() {
+    let entry = Entry::new("Concurso Farroupilha", "Brazil", "SP");
+    assert_eq!(
+        entry.scores(&[
+            (("PY3AA", "Brazil", "40M", "SSB", "FRP"), Ok(15)),
+            (("PY2ABC", "Brazil", "40M", "SSB", "HQ"), Ok(10)),
+            (("PY2ABD", "Brazil", "40M", "SSB", "YL"), Ok(5)),
+            (("PY2ABE", "Brazil", "40M", "CW", "QRP"), Ok(5)),
+            (("PY4ABC", "Brazil", "40M", "CW", "MG"), Ok(2)),
+            (("PY4ABC", "Brazil", "40M", "SSB", "MG"), Ok(2)),
+            (("PY4ABC", "Brazil", "20M", "SSB", "MG"), Ok(2)),
+        ]),
+        (41, 2, 82)
+    );
+    let entry = Entry::new("ARAM 50 MHz Contest", "Portugal", "001 IN51OQ");
+    let (points, squares, total) = entry.scores(&[
+        (("EA1ABC", "Spain", "6M", "SSB", "001 IN52AA"), Ok(103)),
+        (("EA1ABC", "Spain", "6M", "CW", "002 IN52AA"), Err("dupe")),
+    ]);
+    assert_eq!((squares, total), (1, points));
 }
