@@ -2,6 +2,7 @@ import { type ColumnRing, absorbColumns, retuneShiftBins } from "./column-ring.t
 import type { Analysis } from "./types"
 import type { WaterfallView } from "./waterfall-view"
 import type { LiveDisplay } from "./live.worker"
+import { linesKept } from "./rewind.ts"
 
 export function foldSpectrum(
   ring: ColumnRing,
@@ -28,7 +29,7 @@ export function foldSpectrum(
     followsRadio && current && !replace && ring.bins === bins ? retuneShiftBins(current.dialKhz, dial, binHz, rfSign) : 0
   if (moved !== 0) ring.shift(moved)
   if (!(view.paused && current && !replace)) {
-    absorbColumns(ring, bins, view.history, flat, 1, replace, range && range[1] > range[0] ? range : undefined)
+    absorbColumns(ring, bins, linesKept(bins, view.rate, view.history), flat, 1, replace, range && range[1] > range[0] ? range : undefined)
   }
   // The painter reads the ring itself; nothing is copied per frame.
   return {

@@ -116,6 +116,7 @@ import { withFileTimes } from "./recording-time"
 import { bandChoices, inputProblem, inputStoppedBanner, noAudioSummary, overloadBanner, readListenerHealth, type ListenerHealth } from "./listener-health"
 import { DOUBLE_CLICK_MS, clickAction, movedTooFar } from "./click-guard"
 import { hearBand, loggerMarkOf, readBandMarkers, sameMarkers, unheard, type BandMarker } from "./band-markers"
+import { agoText, scrolled, shownLines } from "./rewind"
 import { Occupancy, standingMark } from "@fathom/waterfall"
 import { BandMarkerLayer, OccupancyStrip } from "@fathom/waterfall/layers"
 import { HEALTH_POLL_MS, LISTENER_RETRY_MAX_MS, STATUS_HOLD_MS, describeSource, receiverSummary, statusLine } from "./status-line"
@@ -1017,8 +1018,10 @@ export default function App() {
     for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
   }, [bandLowHz, bandHighHz])
 
-  const paintState = useRef({ analysis, waterfall: shownView, newestOnTop: mode === "live", paletteLut, paletteId: paletteKey, renderer: prefs.waterfallRenderer })
-  useSyncRef(paintState, { analysis, waterfall: shownView, newestOnTop: mode === "live", paletteLut, paletteId: paletteKey, renderer: prefs.waterfallRenderer })
+  // The line at the top while the waterfall is scrolled back, or null for live.
+  const [anchor, setAnchor] = useState<number | null>(null)
+  const paintState = useRef({ analysis, waterfall: shownView, newestOnTop: mode === "live", anchor, paletteLut, paletteId: paletteKey, renderer: prefs.waterfallRenderer })
+  useSyncRef(paintState, { analysis, waterfall: shownView, newestOnTop: mode === "live", anchor, paletteLut, paletteId: paletteKey, renderer: prefs.waterfallRenderer })
   const paintFrame = useRef(0)
   const [paintTick, setPaintTick] = useState(0)
   // What draws the waterfall now, for Settings and Diagnostics.
@@ -1060,6 +1063,7 @@ export default function App() {
       paintPassband(canvas, spectrum, latest.analysis, latest.analysis.channels, {
         view: latest.waterfall,
         newestOnTop: latest.newestOnTop,
+        anchor: latest.anchor,
         palette: latest.paletteLut,
         paletteId: latest.paletteId,
         renderer: latest.renderer,
@@ -1072,7 +1076,7 @@ export default function App() {
         setRenderer(rendererStatus(canvas))
       }
     })
-  }, [analysis, viewStamp, mode, paletteKey, prefs.showSpectrum, prefs.spectrumPx, paintTick, maxFps, prefs.waterfallRenderer])
+  }, [analysis, anchor, viewStamp, mode, paletteKey, prefs.showSpectrum, prefs.spectrumPx, paintTick, maxFps, prefs.waterfallRenderer])
 
   // Saved only once the user loads or removes one, so a stored list this
   // version cannot read in full is never overwritten just by opening the app.
@@ -2545,6 +2549,7 @@ export default function App() {
     const left = row.pinned ? placeRf(row.rfHz / 1000) : null
     return left === null ? [] : [{ row, left }]
   })
+  const liveRing = mode === "live" ? analysis?.spectrogram.ring ?? null : null
   const linkedAt = linkedRf === null ? null : placeRf(linkedRf / 1000)
   // The frequencies on the air at the edges of the picture.
   const edges = (() => {
@@ -2792,6 +2797,12 @@ export default function App() {
       event.preventDefault()
       if (mode === "offline" && player) togglePlay()
       else setWaterfall((view) => ({ ...view, paused: !view.paused }))
+    } else if ((key === "PageUp" || key === "PageDown") && liveRing) {
+      event.preventDefault()
+      setAnchor((old) => scrolled(liveRing, waterfall.history, old, ((key === "PageUp" ? 1 : -1) * waterfall.history) / 2))
+    } else if (key === "End" && liveRing) {
+      event.preventDefault()
+      setAnchor(null)
     } else if (key === "+" || key === "=") {
       setWaterfall((view) => ({ ...view, zoom: Math.min(maxZoom, view.zoom * 2) }))
     } else if (key === "-" || key === "_") {
@@ -2870,6 +2881,12 @@ export default function App() {
     await goBookmark(marker.freq_hz / 1000)
     if (double && prefs.doubleClick === "log" && canPick) await pickToLogger(marker.call, marker.freq_hz, marker.heard_ms, "")
   }
+  const rewound = liveRing && anchor !== null && liveRing.length ? shownLines(liveRing, waterfall.history, anchor) : null
+  // The time of the top line, and how far back the oldest one is.
+  const shownAt = liveRing && rewound?.back ? liveRing.time(liveRing.length - 1 - rewound.back) : null
+  const newestAt = liveRing?.length ? liveRing.time(liveRing.length - 1) : 0
+  // A new input has nothing to scroll back to.
+  if (anchor !== null && shownAt === null) setAnchor(null)
   const listedSpots = sortSpots(limitSpots(filterSpots(spotRows, spotQuery), prefs), spotQuery)
 
   function shownKhz(offsetHz: number) {
@@ -3368,6 +3385,33 @@ export default function App() {
             onDouble={(marker) => void pickMarker(marker, true)}
             hint={`${prefs.click === "tune" ? "Click tunes." : "Click selects."} Double-click tunes${prefs.doubleClick === "log" && canPick ? " and opens it in FathomLogger" : ""}.`}
           />
+        ) : null}
+        {liveRing && liveRing.length > waterfall.history ? (
+          <div className="absolute bottom-1 left-1 z-10 flex items-center gap-2 rounded bg-abyss/85 px-1 text-xs text-ink" role="group" aria-label="Waterfall rewind">
+            {rewound && shownAt !== null ? (
+              <>
+                <span className="font-mono" data-testid="rewound">
+                  {new Date(shownAt).toISOString().slice(11, 19)} UTC, {agoText(newestAt - shownAt)} ago
+                </span>
+                <input
+                  type="range"
+                  className="w-40"
+                  aria-label="How far back the waterfall is"
+                  min={-(liveRing.length - rewound.count)}
+                  max={0}
+                  value={-rewound.back}
+                  onChange={(event) => setAnchor(scrolled(liveRing, waterfall.history, null, -Number(event.target.value)))}
+                />
+                <Button size="sm" title="Back to the newest line (End)" onClick={() => setAnchor(null)}>
+                  Live
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" variant="outline" title="Scroll the picture back (Page Up). Decoding goes on." onClick={() => setAnchor(scrolled(liveRing, waterfall.history, null, waterfall.history / 2))}>
+                Rewind
+              </Button>
+            )}
+          </div>
         ) : null}
         {clearHz !== null ? (
           <Button

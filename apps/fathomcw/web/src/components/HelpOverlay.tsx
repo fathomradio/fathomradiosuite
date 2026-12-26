@@ -17,6 +17,7 @@ const SHORTCUTS: [string, string][] = [
   ["Ctrl+↑ / Ctrl+↓", "Widen / narrow the Listen slice (50 to 3000 Hz; 20 to 700 Hz on a playing recording)"],
   ["C", "Copy the followed call, to paste into your logger"],
   ["R", "Start or stop recording"],
+  ["PgUp / PgDn", "Scroll the live waterfall back and forward; End returns to live"],
   ["Space", "Play or pause a recording (Recording mode); pause or run the waterfall (Live)"],
   ["+ / −", "Zoom the waterfall in or out"],
   ["F", "Fit to filter on/off: show only the part of the band your receiver's filter passes"],

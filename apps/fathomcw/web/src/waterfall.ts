@@ -17,6 +17,7 @@
 import type { Analysis, Channel, Spectrogram } from "./types"
 import { LEGACY_RANGE, type ColumnRing } from "./column-ring"
 import type { WaterfallRenderer } from "./prefs"
+import { shownLines } from "./rewind"
 import { GlBody, isSoftwareRenderer, probeGpu, type RendererStatus } from "@fathom/waterfall"
 import { dbWindow, niceTicks, visibleBins, type WaterfallView, DEFAULT_WATERFALL } from "./waterfall-view"
 
@@ -33,6 +34,8 @@ type Source = {
   /** Changes when stored rows change other than by adding new ones. */
   epoch: string
   live: boolean
+  /** Lines the picture has room for. */
+  room: number
 }
 
 let sourceIds = 0
@@ -59,20 +62,23 @@ function fitSpectrogram(spec: Spectrogram): { columns: Uint8Array; count: number
   return { columns, count: cols }
 }
 
-function ringSource(ring: ColumnRing): Source {
+function ringSource(ring: ColumnRing, lines: number, anchor: number | null): Source {
+  const { count, back, at } = shownLines(ring, lines, anchor)
+  const first = ring.length - back - count
   return {
     bins: ring.bins,
-    count: ring.length,
-    row: (t) => ring.row(t),
-    range: (t) => ring.range(t),
-    written: ring.written,
-    epoch: `ring|${ring.epoch}`,
+    count,
+    row: (t) => ring.row(first + t),
+    range: (t) => ring.range(first + t),
+    written: at,
+    epoch: `ring|${ring.epoch}|${back ? at : "live"}`,
     live: true,
+    room: Math.max(1, Math.min(ring.capacity, Math.round(lines))),
   }
 }
 
-function sourceOf(spec: Spectrogram): Source | null {
-  if (spec.ring) return spec.ring.bins === spec.bins && spec.ring.length > 0 ? ringSource(spec.ring) : null
+function sourceOf(spec: Spectrogram, lines: number, anchor: number | null): Source | null {
+  if (spec.ring) return spec.ring.bins === spec.bins && spec.ring.length > 0 ? ringSource(spec.ring, lines, anchor) : null
   const cached = staticSources.get(spec)
   if (cached) return cached
   if (!spec.bins || !spec.columnCount || spec.columns.length < spec.bins * spec.columnCount) return null
@@ -89,6 +95,7 @@ function sourceOf(spec: Spectrogram): Source | null {
     written: count,
     epoch: `static|${sourceIds}`,
     live: false,
+    room: count,
   }
   staticSources.set(spec, source)
   return source
@@ -331,6 +338,8 @@ export type PaintOptions = {
   view?: WaterfallView
   /** Live: newest row at the top, so the waterfall runs downward. A recording keeps time running down the page. */
   newestOnTop?: boolean
+  /** Which line of the ring is at the top while the picture is scrolled back (see rewind.ts). */
+  anchor?: number | null
   /** Packed palette colors, weakest first (see paletteWords). */
   palette: Uint32Array
   paletteId: string
@@ -364,7 +373,7 @@ export function paintPassband(
 ) {
   const view = options.view ?? DEFAULT_WATERFALL
   const spec = analysis.spectrogram
-  const source = sourceOf(spec)
+  const source = sourceOf(spec, view.history, options.anchor ?? null)
   if (!source) return
   const bins = source.bins
   const band = visibleBins(spec.freqMinHz, spec.binHz, bins, view)
@@ -377,7 +386,7 @@ export function paintPassband(
   const ctx = canvas.getContext("2d")
   if (!ctx) return
 
-  const rows = source.live ? Math.max(1, spec.ring?.capacity ?? source.count) : source.count
+  const rows = source.room
   const render = renderFor(canvas, options)
   const tooLarge = !!render.body && !render.body.fits(width, rows)
   if (tooLarge !== render.tooLarge) {

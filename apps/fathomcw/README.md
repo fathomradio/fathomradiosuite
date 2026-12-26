@@ -42,6 +42,7 @@ Everything you set is kept between runs. **Settings** (or `S`) opens one drawer 
 | `C` | Copy the followed call for your logger |
 | `R` | Start or stop recording |
 | `Space` | Pause the waterfall |
+| `Page Up` / `Page Down` / `End` | Scroll the live waterfall back and forward, and return to live |
 | `+` / `-` / `F` | Zoom in, zoom out, fit to the passband |
 | `[` / `]` | Previous or next band |
 
@@ -49,6 +50,7 @@ Everything you set is kept between runs. **Settings** (or `S`) opens one drawer 
 - **Clicks.** A single click only follows the station by default; double-click or `Enter` tunes the radio. Set Spots & alerts › Single click to "Tune the radio" if you want a single click to tune. **Double click** there can also open the station in FathomLogger for review; nothing is logged until you save it there.
 - **Stations from FathomLogger.** In the desktop app the live waterfall marks the stations of the logger's spot list, from clusters and the other sources you switched on there. Green was heard by an app of your station, blue with a dashed line was only reported by others. A star is something new, a dot something needed, and a dupe is struck out. Point at one for its park, its age and who reported it. A station that FathomCW copies itself keeps its own label, with the star or dot added. Nothing is marked in an unassisted entry. It needs a station service with API 1.37 or later.
 - **Use of the band.** A strip under the live waterfall shows how much of the time each frequency had a signal over about 10 minutes, the lighter the more. Green stretches had none for a minute or longer over at least 500 Hz, and no spot in the last 10 minutes. **Clear** goes to the nearest. Your receiver may not hear everyone, so listen and ask before you call.
+- **Rewind.** **Rewind** on the live waterfall, or `Page Up`, scrolls the picture back over up to 10 minutes. It stands still there while decoding goes on and new lines are kept, and it says which time its top line has. A wide I/Q picture keeps less, because its lines are long: about 40 seconds at 192 kHz with the automatic FFT size. The labels are always those of now. **Copy again** decodes the last minutes a second time.
 - **Labels.** Settings › Waterfall › **Speed and strength on labels** adds the WPM and the SNR to each station's label.
 - **Watch list.** Calls or patterns (`W1AMXY`, `K8AXL?`, `VP8*`, `#` for comments). A confirmed spot of a watched call is starred, beeps, raises a banner, and can raise a desktop notification. The same call on the same kHz stays quiet for 10 minutes.
 - **Spot filters.** CQ only, minimum SNR, and a WPM range, on top of the band, call, and confirmed filters.
