@@ -36,6 +36,7 @@ mod pointing;
 mod radio;
 pub mod radios;
 mod rotator;
+pub mod rules;
 mod second;
 mod serve;
 pub mod setups;
@@ -130,6 +131,8 @@ pub struct Config {
     pub identity: Option<std::path::PathBuf>,
     /// Where the operator's frequencies are kept.
     pub memories: Option<std::path::PathBuf>,
+    /// Where the operator's rules for this radio are kept.
+    pub rules: Option<std::path::PathBuf>,
     /// Where the streams of this computer are listed, for the panel to show.
     pub streams: Option<std::path::PathBuf>,
     /// The radio's antenna sockets that the panel can choose from.
@@ -198,6 +201,7 @@ impl Default for Config {
             restart: None,
             identity: None,
             memories: None,
+            rules: None,
             streams: None,
             antennas: Vec::new(),
             data_mode: datamode::DataMode::default(),

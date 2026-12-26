@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use fathom_ipc::RigSnapshot;
-use fathom_ipc::{RadioExtras, SecondDial, SuitePeer, UplinkStep};
+use fathom_ipc::{RadioExtras, RadioMeters, SecondDial, SuitePeer, UplinkStep};
 use fathom_rig::ptt::Ptt;
 use fathom_rig::rigctld::{Client as RigctldClient, Managed, PttSource};
 use fathom_rig::{
@@ -19,6 +19,7 @@ use fathom_rig::{
 use crate::datamode::DataMode;
 use crate::extras::Extras;
 use crate::interlock::Wire;
+use crate::rules::Meter;
 use crate::second::Second;
 use crate::uplink::Uplink;
 use crate::Config;
@@ -529,6 +530,19 @@ impl Radio {
         };
         let read = self.extras.look(client, every_ms);
         read.then(|| self.extras.now())
+    }
+
+    /// Read these meters. A radio without `rigctld` has none.
+    pub(crate) fn look_meters(&mut self, asked: &[Meter]) -> RadioMeters {
+        match &mut self.kind {
+            Kind::Rigctld { client, .. } => self.extras.meters(client, asked),
+            _ => RadioMeters::default(),
+        }
+    }
+
+    /// Whether the radio may have this meter.
+    pub(crate) fn has_meter(&self, meter: Meter) -> bool {
+        matches!(self.kind, Kind::Rigctld { .. }) && self.extras.has_meter(meter)
     }
 
     /// The radio does not answer: ask anew what it has.

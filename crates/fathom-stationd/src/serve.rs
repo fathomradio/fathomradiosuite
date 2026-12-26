@@ -19,9 +19,9 @@ use fathom_ipc::{derived_event_id, new_event_id, utc_now_ms, MessageKind, PointR
 use fathom_ipc::{
     ApiVersion, AudioDirection, AudioMeta, CatHealth, ClientReport, DecodeNotice, DecoderReport,
     DecoderSetup, DecoderState, EventKind, HealthItem, LeaseReport, LookupAnswer, LookupRequest,
-    PowerAnswer, QsoNotice, QsyRequest, RadioExtras, ReleaseReason, RigHub, RigSnapshot,
-    RotatorState, SecondDial, Server, Session, SetupReport, SpotNotice, StationReport, SuiteEvent,
-    SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest, TrackingStep, VERSION,
+    PowerAnswer, QsoNotice, QsyRequest, RadioExtras, RadioMeters, ReleaseReason, RigHub,
+    RigSnapshot, RotatorState, SecondDial, Server, Session, SetupReport, SpotNotice, StationReport,
+    SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest, TrackingStep, VERSION,
 };
 use fathom_rig::ptt::Ptt;
 
@@ -38,6 +38,7 @@ use crate::pointing::{Pointing, Wish};
 use crate::radio::{self, Radio, RadioPtt};
 use crate::radios::{Now, Radios};
 use crate::rotator::Rotator;
+use crate::rules::{Fired, Rules};
 use crate::signal;
 use crate::tracking::{Answer, Tracking};
 use crate::tx::{KeyView, Tx};
@@ -55,6 +56,7 @@ const DECODER_GONE: Duration = Duration::from_secs(60);
 /// missed polls.
 const STALE_AFTER: Duration = Duration::from_secs(2);
 /// Older than this, the meter is not shown any more.
+const METERS_OLD: Duration = Duration::from_secs(3);
 const EXTRAS_OLD: Duration = Duration::from_secs(5);
 /// How often the meter is read, in milliseconds. The radio is asked for its
 /// dial every half second, and the meter with it.
@@ -239,6 +241,10 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
     }
     // Before the radio too: without its interlock it must not be armed.
     let interlocks = Interlocks::start(&config.interlocks)?;
+    let rules = Rules::open(config.rules.clone())?;
+    if let Some(shown) = &shown {
+        shown.follow_rules(Arc::clone(&rules));
+    }
     let radio = Radio::open(&config)?;
     let reason = radio.reason().to_string();
     let keyed_by = if ptt.is_some() {
@@ -258,7 +264,8 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
         Some(rotator) => Some(Rotator::start(rotator, Arc::clone(&gate))?),
         None => None,
     };
-    let worker = Worker::start(Arc::clone(&radio), Duration::from_millis(500), gate)?;
+    let every = Duration::from_millis(500);
+    let worker = Worker::start(Arc::clone(&radio), every, gate, Arc::clone(&rules))?;
     let (tx, view) = if config.passive_rx {
         (None, KeyView::detached())
     } else {
@@ -274,6 +281,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
             Some(radios) => radios.guard(ptt, real),
             None => ptt,
         };
+        let ptt = rules.guard(ptt);
         let tx = Tx::start(ptt, config.max_key)?;
         let view = tx.view();
         (Some(tx), view)
@@ -358,6 +366,7 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
                 decoded_at: None,
                 second,
                 extras: None,
+                meters: None,
                 scan: None,
                 stepping: false,
                 said: String::new(),
@@ -474,6 +483,8 @@ struct World {
     second: Option<(Instant, SecondDial)>,
     /// The meter, the clarifier and the antenna, and when they were read.
     extras: Option<(Instant, RadioExtras)>,
+    /// The other meters, and when they were read.
+    meters: Option<(Instant, RadioMeters)>,
     /// Stepping through the operator's frequencies.
     scan: Option<Scan>,
     /// A step is under way.
@@ -662,6 +673,8 @@ fn run(server: Server, stop: Arc<AtomicBool>, mut world: World) {
                     tell_keyed(&mut clients, &mut world, on);
                 }
                 Done::Extras(extras) => world.extras = Some((Instant::now(), extras)),
+                Done::Meters(meters) => world.meters = Some((Instant::now(), meters)),
+                Done::Fired(fired) => on_fired(&mut clients, &mut world, &fired),
                 Done::ExtraSet(Ok(extras)) => {
                     world.said.clear();
                     world.extras = Some((Instant::now(), extras));
@@ -1603,6 +1616,13 @@ fn report(clients: &[Client], world: &World) -> StationReport {
         events: world.journal.newest(now),
         radios: world.radios.as_ref().map(Radios::seen).unwrap_or_default(),
         interlocks: world.interlocks.report(),
+        meters: world
+            .meters
+            .as_ref()
+            .filter(|(at, m)| {
+                now.saturating_duration_since(*at) < METERS_OLD && *m != RadioMeters::default()
+            })
+            .map(|(_, meters)| meters.clone()),
         extras: world
             .extras
             .as_ref()
@@ -1674,6 +1694,31 @@ fn stop_all(from: usize, by: &str, clients: &mut [Client], world: &mut World) {
         &SuiteEvent::StationStop { client, by },
         ApiVersion::STATION_STOP,
     );
+}
+
+/// Note what a rule did, and stop transmitting when it says so. It stays
+/// stopped until the operator allows it, as after a press on the panel.
+fn on_fired(clients: &mut [Client], world: &mut World, fired: &Fired) {
+    let kind = if fired.stop {
+        EventKind::RuleStopped
+    } else {
+        EventKind::RuleDone
+    };
+    let now = Instant::now();
+    world.journal.note(now, kind, None, &fired.said);
+    if !fired.stop || world.passive {
+        return;
+    }
+    if !tx_stopped(world) {
+        world.journal.stopped_by = "a rule".into();
+        match &world.shown {
+            Some(shown) => shown.stop_tx(),
+            None => world.halted = true,
+        }
+    }
+    stop_transmit(clients, world);
+    let text = format!("stopped transmitting: rule {}", fired.said);
+    broadcast(clients, &SuiteEvent::Fault { text });
 }
 
 /// End the transmit lease when the operator stopped transmitting. Clients are

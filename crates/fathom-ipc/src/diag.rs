@@ -87,10 +87,12 @@ impl ApiVersion {
     /// exchanges of a [`DraftRequest`](crate::DraftRequest). 1.37 adds
     /// [`SuiteEvent::BandMarkers`](crate::SuiteEvent::BandMarkers). 1.38 adds
     /// [`SuiteEvent::StationStop`](crate::SuiteEvent::StationStop). 1.39 adds
-    /// [`MessageKind::Digital`](crate::MessageKind::Digital).
+    /// [`MessageKind::Digital`](crate::MessageKind::Digital). 1.40 adds
+    /// [`StationReport::meters`], [`EventKind::RuleDone`] and
+    /// [`EventKind::RuleStopped`].
     pub const CURRENT: Self = Self {
         major: 1,
-        minor: 39,
+        minor: 40,
     };
 
     /// What a peer speaks when its hello or welcome carries no version.
@@ -417,6 +419,30 @@ pub struct StationReport {
     /// 1.34 and when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub interlocks: Vec<InterlockReport>,
+    /// What the radio's other meters said (station API 1.40). Absent when
+    /// nobody looked in the last seconds or the radio has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meters: Option<RadioMeters>,
+}
+
+/// Meters of the radio (station API 1.40). Each is absent when the radio does
+/// not have it or did not measure. SWR and power are read only while the
+/// station transmits.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RadioMeters {
+    /// The standing wave ratio times a hundred: 150 is 1.5.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub swr_hundredths: Option<u32>,
+    /// Transmit power in watts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub power_w: Option<u32>,
+    /// The radio's supply in millivolts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supply_mv: Option<u32>,
+    /// Degrees Celsius.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temperature_c: Option<i32>,
 }
 
 /// An amplifier, a relay or another computer that is wired to the station
@@ -614,6 +640,11 @@ pub enum EventKind {
     Activity,
     /// The same for something that failed (API 1.30).
     ActivityFailed,
+    /// A rule of the operator chose an antenna or a power, or noticed a meter
+    /// (API 1.40). What it did is in `name`.
+    RuleDone,
+    /// A rule stopped transmitting (API 1.40).
+    RuleStopped,
     /// Something a newer station knows.
     #[default]
     #[serde(other)]
@@ -950,6 +981,7 @@ mod tests {
                 ready: false,
                 why: "Barn amplifier is not ready".into(),
             }],
+            meters: None,
             extras: Some(RadioExtras {
                 signal_db: Some(-12),
                 rit_hz: Some(50),
@@ -972,7 +1004,7 @@ mod tests {
         assert!(current.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::ORIGINAL.supports(ApiVersion::DIAGNOSTICS));
         assert!(!ApiVersion::new(2, 5).supports(ApiVersion::DIAGNOSTICS));
-        assert_eq!(current.to_string(), "1.39");
+        assert_eq!(current.to_string(), "1.40");
     }
 
     #[test]

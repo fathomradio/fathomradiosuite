@@ -53,7 +53,7 @@ td { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 :is(#radios, #setups, #memories) .buttons { justify-content: flex-end; }
 :is(#radios-problem, #stations-problem) { margin: 8px 0 0; }
 :is(#radios-problem, #stations-problem):empty { margin: 0; }
-:is(#radios, #setups, #memories) button { padding: 8px 12px; }
+:is(#radios, #setups, #memories, #rules) button { padding: 8px 12px; }
 :is(#setups, #memories) { grid-template-columns: 1fr auto; }
 :is(#setups, #memories):empty { display: none; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 8px 16px; }
@@ -72,6 +72,17 @@ td { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 #signal { flex: 1; min-width: 6rem; height: 16px; }
 #signal-says { min-width: 6.5rem; font-variant-numeric: tabular-nums; }
 button[aria-pressed="true"] { border-color: var(--mark); box-shadow: inset 0 0 0 1px var(--mark); }
+#rules { display: grid; gap: 12px; margin: 0; padding: 0 0 0 20px; }
+#rules .off { color: var(--muted); }
+#rules small { display: block; font-weight: 400; }
+#rules p { margin: 0 0 8px; }
+#rules:empty { display: none; }
+#rule { margin-top: 16px; }
+fieldset { min-width: 0; margin: 16px 0 0; padding: 0; border: 0; }
+legend { padding: 0 0 4px; color: var(--muted); }
+#rule .choices { margin: 8px 0 0; }
+#rules-problem:empty { margin: 0; }
+#meters:not(:empty) { margin-top: 16px; }
 :is(#rit-box, #antenna-box) button { padding: 8px 12px; }
 button:disabled { opacity: 0.6; cursor: default; }
 .choices { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0 0 8px; }

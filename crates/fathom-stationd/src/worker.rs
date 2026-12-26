@@ -13,10 +13,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fathom_ipc::{DialStep, RadioExtras, RigSnapshot, SecondDial, TrackingStep, UplinkStep};
+use fathom_ipc::{
+    DialStep, RadioExtras, RadioMeters, RigSnapshot, SecondDial, TrackingStep, UplinkStep,
+};
 use fathom_rig::BAND_MEMORY_SETTLE;
 
 use crate::radio::Radio;
+use crate::rules::{Fired, Meter, Rules};
 use crate::tracking::Gate;
 
 /// A tuning request from a client.
@@ -105,6 +108,10 @@ pub enum Done {
     Restored(Result<RigSnapshot, String>),
     /// The meter, the clarifier and the antenna were read.
     Extras(RadioExtras),
+    /// The meters were read.
+    Meters(RadioMeters),
+    /// A rule of the operator did something, or wants to stop transmitting.
+    Fired(Fired),
     /// The clarifier or the antenna was set.
     ExtraSet(Result<RadioExtras, String>),
     /// The power was read or set.
@@ -122,6 +129,25 @@ pub enum Done {
 const RESTORE_EVERY: Duration = Duration::from_millis(250);
 const RESTORE_WITHIN: Duration = Duration::from_secs(30);
 
+/// How often the meters are read, and how often while the station transmits
+/// and a rule watches one of them.
+const METERS: Duration = Duration::from_millis(1000);
+const METERS_KEYED: Duration = Duration::from_millis(250);
+
+impl Job {
+    /// Whether it can move the dial or change the mode.
+    fn moves(&self) -> bool {
+        matches!(
+            self,
+            Self::SetDial { .. }
+                | Self::Qsy { .. }
+                | Self::Track { .. }
+                | Self::Swap
+                | Self::Step { .. }
+        )
+    }
+}
+
 /// Handle to the worker thread. Dropping it stops the thread.
 pub struct Worker {
     jobs: Sender<Job>,
@@ -135,6 +161,7 @@ impl Worker {
         radio: Arc<Mutex<Radio>>,
         every: Duration,
         gate: Arc<Gate>,
+        rules: Arc<Rules>,
     ) -> std::io::Result<Self> {
         let (jobs, job_rx) = mpsc::channel();
         let (done_tx, done) = mpsc::channel();
@@ -142,7 +169,7 @@ impl Worker {
         let stopped = Arc::clone(&stop);
         thread::Builder::new()
             .name("fathom-stationd-cat".into())
-            .spawn(move || run(&radio, &job_rx, &done_tx, &stopped, every, &gate))?;
+            .spawn(move || run(&radio, &job_rx, &done_tx, &stopped, every, &gate, &rules))?;
         Ok(Self { jobs, done, stop })
     }
 
@@ -170,18 +197,25 @@ fn run(
     stop: &AtomicBool,
     every: Duration,
     gate: &Gate,
+    rules: &Rules,
 ) {
     let mut next_poll = Instant::now();
     // Since when the radio has refused to have its uplink put back.
     let mut restoring: Option<Option<Instant>> = None;
     let mut next_restore = Instant::now();
+    let mut next_meters = Instant::now();
     // A radio that does not say whether it transmits is asked once a lease.
     let mut silent_lease = 0;
+    let mut answers = false;
     while !stop.load(Ordering::SeqCst) {
         let wait = next_poll
             .saturating_duration_since(Instant::now())
             .min(Duration::from_millis(50));
-        match jobs.recv_timeout(wait) {
+        let job = jobs.recv_timeout(wait);
+        if job.as_ref().is_ok_and(Job::moves) {
+            rules.moving();
+        }
+        match job {
             Ok(Job::RestoreUplink) => {
                 restoring = Some(None);
                 next_restore = Instant::now();
@@ -311,8 +345,48 @@ fn run(
                 }
             }
         }
+        if answers {
+            for fired in rules.work(radio) {
+                if done.send(Done::Fired(fired)).is_err() {
+                    return;
+                }
+            }
+        }
+        if answers && Instant::now() >= next_meters {
+            let watched = rules.watches();
+            let keyed = gate.is_keyed();
+            next_meters = Instant::now()
+                + if keyed && watched.iter().any(|m| m.needs_key()) {
+                    METERS_KEYED
+                } else {
+                    METERS
+                };
+            let looked = gate.looks() > 0;
+            let ask = |m: &Meter| (keyed || !m.needs_key()) && (looked || watched.contains(m));
+            let asked: Vec<Meter> = Meter::ALL.into_iter().filter(ask).collect();
+            // Between a grant and the key nothing may hold up the keying.
+            if !asked.is_empty() && (keyed || !gate.is_busy()) {
+                let mut held = radio.lock().unwrap_or_else(PoisonError::into_inner);
+                let read = held.look_meters(&asked);
+                let has: Vec<Meter> = asked
+                    .iter()
+                    .copied()
+                    .filter(|m| held.has_meter(*m))
+                    .collect();
+                drop(held);
+                let fired = rules.judge(&asked, &read, |m| has.contains(&m));
+                if done.send(Done::Meters(read)).is_err()
+                    || fired
+                        .into_iter()
+                        .any(|f| done.send(Done::Fired(f)).is_err())
+                {
+                    return;
+                }
+            }
+        }
         if Instant::now() >= next_poll {
             let mut held = radio.lock().unwrap_or_else(PoisonError::into_inner);
+            let before = held.snapshot();
             let polled = held.poll();
             let extras = if polled.is_some() && gate.is_busy() {
                 // Nothing may hold up the keying.
@@ -335,6 +409,14 @@ fn run(
                 }
             }
             drop(held);
+            match &polled {
+                Some(now) if (now.freq_hz, &now.mode) != (before.freq_hz, &before.mode) => {
+                    rules.moving();
+                }
+                Some(_) => {}
+                None => rules.forget(),
+            }
+            answers = polled.is_some();
             let sent = match polled {
                 Some(snap) => done.send(Done::Polled(snap)),
                 None => done.send(Done::PollFailed),

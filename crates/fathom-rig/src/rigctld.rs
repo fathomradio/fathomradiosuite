@@ -862,6 +862,8 @@ pub mod fake {
         pub mode_b: String,
         /// The signal meter in decibels over S9. None has no meter.
         pub strength: Option<i32>,
+        /// Other meters, by Hamlib's name for each, such as `SWR`.
+        pub meters: Vec<(&'static str, f64)>,
         /// The power in hundredths of the most. None cannot set it.
         pub power: Option<u8>,
         /// The clarifier in hertz. None has none.
@@ -1014,6 +1016,10 @@ pub mod fake {
                     }
                     (Some("l"), Some("STRENGTH")) if state.strength.is_some() => {
                         format!("{}\n", state.strength.unwrap_or(0))
+                    }
+                    (Some("l"), Some(level)) if state.meters.iter().any(|m| m.0 == level) => {
+                        let found = state.meters.iter().find(|m| m.0 == level);
+                        format!("{:.6}\n", found.map_or(0.0, |m| m.1))
                     }
                     (Some("l"), Some("RFPOWER")) if state.power.is_some() => {
                         format!("{:.6}\n", f64::from(state.power.unwrap_or(0)) / 100.0)

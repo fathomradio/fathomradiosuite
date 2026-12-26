@@ -321,6 +321,22 @@ const BANDS: [(u64, u64); 23] = [
     (10_000_000, 10_500_000),
 ];
 
+/// What the bands are called, in the same order.
+const BAND_NAMES: [&str; BANDS.len()] = [
+    "2200 m", "630 m", "160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m",
+    "10 m", "6 m", "4 m", "2 m", "1.25 m", "70 cm", "33 cm", "23 cm", "13 cm", "9 cm", "6 cm",
+    "3 cm",
+];
+
+/// The name of the band this is in.
+pub(crate) fn band_named(hz: u64) -> Option<&'static str> {
+    band(hz).map(|n| BAND_NAMES[n])
+}
+
+pub(crate) fn is_band(name: &str) -> bool {
+    BAND_NAMES.contains(&name)
+}
+
 /// Which band this is in. None for a dial that is unknown or in none.
 pub(crate) fn band(hz: u64) -> Option<usize> {
     BANDS

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 
-//! The radio's signal meter, clarifier (RIT), antenna switch and transmit
-//! power, through `rigctld`.
+//! The radio's meters, clarifier (RIT), antenna switch and transmit power,
+//! through `rigctld`.
 //!
-//! They are read only while somebody looks, so a slow serial line has its
+//! They are read only while somebody looks or a rule watches them, so a slow serial line has its
 //! time for the dial. What the radio does not have is soon not asked for any more.
 //! Passive receive reads and sets them, too: none of them transmits, and
 //! nothing here asks whether the radio does unless the station may transmit.
@@ -14,8 +14,10 @@
 use std::io;
 use std::time::Instant;
 
-use fathom_ipc::RadioExtras;
+use fathom_ipc::{RadioExtras, RadioMeters};
 use fathom_rig::rigctld::Client;
+
+use crate::rules::Meter;
 
 /// The widest clarifier that is set, in hertz.
 const RIT_MOST: i32 = 9_999;
@@ -78,6 +80,7 @@ pub(crate) struct Extras {
     signal: Has,
     rit: Has,
     antenna: Has,
+    meters: [Has; Meter::ALL.len()],
     read: Option<Instant>,
 }
 
@@ -112,6 +115,43 @@ impl Extras {
             self.name_antenna(number);
         }
         true
+    }
+
+    /// Read these meters. A radio that answers with a value that makes no
+    /// sense, such as an SWR of zero, did not measure.
+    pub(crate) fn meters(&mut self, client: &mut Client, asked: &[Meter]) -> RadioMeters {
+        let mut read = RadioMeters::default();
+        for (meter, has) in Meter::ALL.into_iter().zip(&mut self.meters) {
+            if !asked.contains(&meter) {
+                continue;
+            }
+            let (level, lowest, most, times) = match meter {
+                Meter::Swr => ("SWR", 1.0, 999.0, 100.0),
+                Meter::Power => ("RFPOWER_METER_WATTS", 0.0, 100_000.0, 1.0),
+                Meter::Volts => ("VD_METER", 1.0, 1000.0, 1000.0),
+                Meter::Temperature => ("TEMP_METER", -100.0, 500.0, 1.0),
+            };
+            let value: Option<f64> = ask(has, || {
+                let line = one(client, &format!("l {level}"))?;
+                line.parse().map_err(io::Error::other)
+            });
+            let value = value.filter(|v| (lowest..=most).contains(v));
+            let value = value.map(|v| (v * times).round() as i32);
+            let positive = value.and_then(|v| u32::try_from(v).ok());
+            match meter {
+                Meter::Swr => read.swr_hundredths = positive,
+                Meter::Power => read.power_w = positive,
+                Meter::Volts => read.supply_mv = positive,
+                Meter::Temperature => read.temperature_c = value,
+            }
+        }
+        read
+    }
+
+    /// Whether the radio may have this meter.
+    pub(crate) fn has_meter(&self, meter: Meter) -> bool {
+        let at = Meter::ALL.iter().position(|m| *m == meter);
+        at.is_some_and(|at| self.meters[at] != Has::No)
     }
 
     fn name_antenna(&mut self, number: Option<u8>) {

@@ -91,6 +91,10 @@ fn build(args: Vec<String>) -> Result<Option<Config>, String> {
                 }),
                 identity: beside(&file, "station.json"),
                 memories: beside(&file, "memories.json"),
+                rules: file.as_ref().ok().and_then(Option::as_ref).map(|file| {
+                    let radio = config.radios.as_ref().map_or("", |r| r.name.as_str());
+                    fathom_stationd::rules::file_beside(file, radio)
+                }),
                 streams: fathom_stream::streams_dir(),
                 setups: file?,
                 ..config

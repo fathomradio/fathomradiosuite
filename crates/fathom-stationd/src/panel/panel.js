@@ -67,7 +67,7 @@ function transmit({ armed, lease, max_key_ms, watchdog_trips, tx_stopped }) {
   $("tx-stop").hidden = !!tx_stopped;
   $("tx-allow").hidden = !tx_stopped;
   rows($("transmit"), [
-    ["State", !armed ? "Receive only" : tx_stopped ? "Stopped by you. Every app is refused" : lease?.keyed ? "Transmitting" : "Allowed, not transmitting", tx_stopped || lease?.keyed],
+    ["State", !armed ? "Receive only" : tx_stopped ? "Stopped. Every app is refused" : lease?.keyed ? "Transmitting" : "Allowed, not transmitting", tx_stopped || lease?.keyed],
     lease && ["In use by", lease.client],
     armed && ["Time limit", span(max_key_ms)],
     watchdog_trips > 0 && ["Cut off by the time limit", `${watchdog_trips} times`, true],
@@ -271,12 +271,14 @@ const EVENTS = {
   radio_in_the_way: (_, why) => `Did not transmit: ${why}`,
   antenna_turns: () => "The antenna turns",
   antenna_stopped: () => "The antenna stopped",
+  rule_done: (_, what) => `Rule ${what}`,
+  rule_stopped: (_, what) => `Stopped transmitting by rule ${what}`,
   activity: (who, line) => `${who}: ${line}`,
   activity_failed: (who, line) => `${who}: ${line}`,
 };
-const BAD = ["radio_in_the_way", "radio_lost", "watchdog", "transmit_stopped", "audio_fault", "clock_lost", "copies_failed", "activity_failed"];
+const BAD = ["radio_in_the_way", "radio_lost", "watchdog", "transmit_stopped", "audio_fault", "clock_lost", "copies_failed", "activity_failed", "rule_stopped"];
 /** What takes back each of these. Stopping the transmitter is the operator's own doing. */
-const MENDS = { radio_lost: "radio_back", clock_lost: "clock_back", watchdog: null, audio_fault: null, copies_failed: null, activity_failed: null };
+const MENDS = { radio_lost: "radio_back", clock_lost: "clock_back", watchdog: null, audio_fault: null, copies_failed: null, activity_failed: null, rule_stopped: null };
 let told = "";
 /** Problems up to this moment were seen, or were there before the page was opened. */
 let seenAt = Date.now();
@@ -689,6 +691,176 @@ $("memory-keep").addEventListener("click", async () => {
 });
 void memories({ do: "list" });
 
+/** What the radio's other meters say. */
+function meters({ meters: m = {} }) {
+  rows($("meters"), [
+    m.power_w != null && ["Power", `${m.power_w} W`],
+    m.swr_hundredths != null && ["SWR", (m.swr_hundredths / 100).toFixed(1)],
+    m.supply_mv != null && ["Supply", `${(m.supply_mv / 1000).toFixed(1)} V`],
+    m.temperature_c != null && ["Temperature", `${m.temperature_c} °C`],
+  ]);
+}
+
+const RULE_BANDS = ["160 m", "80 m", "60 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m", "6 m", "4 m", "2 m", "1.25 m", "70 cm", "23 cm"];
+const RULE_MODES = [["cw", "CW"], ["ssb", "SSB"], ["data", "Data"], ["am", "AM"], ["fm", "FM"]];
+const METERS = { swr: ["SWR", "", 3], power: ["Power", "W", 100], volts: ["Supply", "V", 11.5], temperature: ["Temperature", "°C", 70] };
+let rulesShown = "";
+/** The rule in the form had this name. Null for a new one. */
+let ruleWas = null;
+
+/** A rule in words. */
+function ruleText({ when, then }) {
+  const [name, unit] = METERS[when.meter] ?? [];
+  const some = (list, any) => (list.length ? list.join(", ") : any);
+  const modes = RULE_MODES.filter(([id]) => when.modes?.includes(id)).map(([, name]) => name);
+  const at = when.is === "dial" ? `${some(when.bands, "Any band")}, ${some(modes, "any mode")}` : `${name} ${when.above ? "above" : "below"} ${when.limit}${unit && ` ${unit}`}`;
+  const does = [then.antenna && `antenna ${then.antenna}`, then.power != null && `power ${then.power}%`, then.stop && "stop transmitting"].filter(Boolean);
+  return `${at}: ${does.join(", ") || "only tell me"}`;
+}
+
+async function changeRules(wants) {
+  try {
+    const got = await fetch("rules", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(wants),
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!got.ok) {
+      $("rules-problem").textContent = got.status === 409 ? `Not done: ${await got.text()}.` : "The station did not take that. Look at the numbers.";
+      return false;
+    }
+    rulesNow(await got.json());
+  } catch {
+    $("rules-problem").textContent = "The station is not answering.";
+    return false;
+  }
+  $("rules-problem").textContent = "";
+  return true;
+}
+
+function rulesNow(list = []) {
+  const mark = JSON.stringify(list);
+  if (mark === rulesShown) return;
+  rulesShown = mark;
+  const focus = document.activeElement?.dataset?.rule;
+  $("rules-none").hidden = list.length > 0;
+  $("rules").replaceChildren(
+    ...list.map((rule, at) => {
+      const item = document.createElement("li");
+      const what = document.createElement("p");
+      const line = (text, warn) => {
+        const small = document.createElement("small");
+        small.textContent = text;
+        if (warn) small.className = "warn";
+        what.append(small);
+      };
+      what.className = rule.on ? "name" : "name off";
+      what.textContent = rule.name;
+      line(`${rule.on ? "" : "Off. "}${ruleText(rule)}`);
+      if (rule.on && rule.problem) line(rule.problem, true);
+      const buttons = document.createElement("p");
+      buttons.className = "buttons";
+      const button = (text, click) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = text;
+        b.dataset.rule = `${text} ${rule.name}`;
+        b.setAttribute("aria-label", `${text} ${rule.name}`);
+        b.addEventListener("click", click);
+        buttons.append(b);
+      };
+      const { name } = rule;
+      button(rule.on ? "Turn off" : "Turn on", () => changeRules({ do: "switch", name, on: !rule.on }));
+      button("Change", () => openRule(rule));
+      if (at > 0) button("↑", () => changeRules({ do: "up", name }));
+      button("Remove", () => changeRules({ do: "remove", name }));
+      item.append(what, buttons);
+      return item;
+    }),
+  );
+  if (focus) [...$("rules").querySelectorAll("button")].find((b) => b.dataset.rule === focus)?.focus();
+}
+
+function ticks(box, all, on) {
+  $(box).replaceChildren(
+    ...all.map(([id, name]) => {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = id;
+      input.checked = on.includes(id);
+      label.append(input, ` ${name}`);
+      return label;
+    }),
+  );
+}
+const ticked = (box) => [...$(box).querySelectorAll("input:checked")].map((i) => i.value);
+
+/** Show what goes with the chosen kind. */
+function ruleKind() {
+  const kind = $("rule-when").value;
+  const dials = kind === "dial";
+  $("rule-dial").hidden = !dials;
+  $("rule-does").hidden = !dials;
+  $("rule-meter").hidden = dials;
+  $("rule-limit").required = !dials;
+  if (dials) return;
+  $("rule-unit").textContent = METERS[kind][1] || "Ratio, such as 3";
+}
+
+function openRule(rule) {
+  ruleWas = rule?.name ?? null;
+  const { when = { is: "dial" }, then = {} } = rule ?? {};
+  $("rule-name").value = rule?.name ?? "";
+  $("rule-when").value = when.is === "dial" ? "dial" : when.meter;
+  ticks("rule-bands", RULE_BANDS.map((b) => [b, b]), when.bands ?? []);
+  ticks("rule-modes", RULE_MODES, when.modes ?? []);
+  $("rule-above").value = when.above === false ? "below" : "above";
+  $("rule-limit").value = when.limit ?? "";
+  // One that a rule names stays in the list, also when the radio is away.
+  const names = [...new Set([...JSON.parse(antennasShown || "[]"), then.antenna].filter(Boolean))];
+  $("rule-antenna").replaceChildren(option("", names.length ? "Leave it" : "None is named (--antennas)"), ...names.map((n) => option(n, n)));
+  $("rule-antenna").value = then.antenna ?? "";
+  $("rule-power").value = then.power ?? "";
+  $("rule-stop").checked = !!then.stop;
+  $("rules-problem").textContent = "";
+  ruleKind();
+  $("rule").hidden = false;
+  $("rule-new").setAttribute("aria-expanded", "true");
+  $("rule-name").focus();
+}
+function closeRule() {
+  $("rule").hidden = true;
+  $("rule-new").setAttribute("aria-expanded", "false");
+  $("rule-new").focus();
+}
+$("rule-new").addEventListener("click", () => ($("rule").hidden ? openRule(null) : closeRule()));
+$("rule-cancel").addEventListener("click", closeRule);
+$("rule-when").addEventListener("change", (e) => {
+  ruleKind();
+  if (e.target.value === "dial") return;
+  $("rule-above").value = e.target.value === "volts" ? "below" : "above";
+  $("rule-limit").value = METERS[e.target.value][2];
+  $("rule-stop").checked = e.target.value === "swr";
+});
+$("rule").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const kind = $("rule-when").value;
+  const dials = kind === "dial";
+  const power = $("rule-power").value;
+  const old = JSON.parse(rulesShown || "[]").find((r) => r.name === ruleWas);
+  const rule = {
+    name: $("rule-name").value,
+    on: old?.on ?? true,
+    when: dials
+      ? { is: "dial", bands: ticked("rule-bands"), modes: ticked("rule-modes") }
+      : { is: "meter", meter: kind, above: $("rule-above").value === "above", limit: Number($("rule-limit").value) },
+    then: dials ? { antenna: $("rule-antenna").value || null, power: power === "" ? null : Number(power), stop: $("rule-stop").checked } : { stop: $("rule-stop").checked },
+  };
+  if (await changeRules({ do: "keep", rule, was: ruleWas })) closeRule();
+});
+
 let setups = [];
 let setupsShown = "";
 
@@ -958,12 +1130,13 @@ async function refresh() {
   try {
     const got = await fetch("status.json", { signal: AbortSignal.timeout(3000) });
     if (!got.ok) throw new Error(String(got.status));
-    const { age_ms, report, beside: more, correct, streams: named } = await got.json();
+    const { age_ms, report, beside: more, correct, streams: named, rules: kept_rules } = await got.json();
     streams(named);
     correction(correct, report);
     beside(more);
+    rulesNow(kept_rules);
     void place();
-    [tracking, pointing, radios, stations, radio, extras, second, transmit, rotator, decoders, forwards, events, setup, interlocks, audio, clock, health, apps].forEach((show) => show(report));
+    [tracking, pointing, radios, stations, radio, extras, meters, second, transmit, rotator, decoders, forwards, events, setup, interlocks, audio, clock, health, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;
     $("panel").hidden = false;
     if (age_ms > OLD_MS) say("The station has stopped updating. These values are old.", true);

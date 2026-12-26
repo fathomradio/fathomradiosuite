@@ -92,6 +92,7 @@
         <div id="signal-box" hidden>
           <p class="line"><label for="signal">Signal</label> <meter id="signal" min="-54" max="60"></meter> <span id="signal-says"></span></p>
         </div>
+        <dl id="meters"></dl>
         <div id="rit-box" hidden>
           <p class="line" id="rit-title">Clarifier <span id="rit"></span></p>
           <p class="buttons" role="group" aria-labelledby="rit-title">
@@ -180,6 +181,39 @@
         </div>
         <p id="scan-at" role="status"></p>
         <p id="memories-problem" role="alert"></p>
+      </section>
+      <section aria-labelledby="rules-title">
+        <h2 id="rules-title">Rules</h2>
+        <p id="rules-none">Choose the antenna and the power by band, or stop transmitting when a meter goes too far. No rule can transmit.</p>
+        <ol id="rules"></ol>
+        <p class="buttons"><button id="rule-new" type="button" aria-expanded="false" aria-controls="rule">New rule…</button></p>
+        <form id="rule" hidden>
+          <div class="fields">
+            <label>Name <input id="rule-name" autocomplete="off" maxlength="32" placeholder="High bands" required /></label>
+            <label>When
+              <select id="rule-when"><option value="dial">the radio comes to</option><option value="swr">SWR, while it transmits</option><option value="power">Power, while it transmits</option><option value="volts">Supply voltage</option><option value="temperature">Temperature of the radio</option></select>
+            </label>
+          </div>
+          <div id="rule-dial">
+            <fieldset><legend>Bands. None is any</legend><div id="rule-bands" class="choices"></div></fieldset>
+            <fieldset><legend>Modes. None is any</legend><div id="rule-modes" class="choices"></div></fieldset>
+          </div>
+          <div id="rule-meter" class="fields" hidden>
+            <label>is <select id="rule-above"><option value="above">above</option><option value="below">below</option></select></label>
+            <label><span id="rule-unit"></span> <input id="rule-limit" type="number" step="any" /></label>
+          </div>
+          <p class="line">Then</p>
+          <div id="rule-does" class="fields">
+            <label>Antenna <select id="rule-antenna"></select></label>
+            <label>Power, percent <input id="rule-power" type="number" min="0" max="100" step="1" placeholder="Leave it" /></label>
+          </div>
+          <p class="choices"><label><input id="rule-stop" type="checkbox" /> Stop transmitting until I allow it again</label></p>
+          <p class="buttons">
+            <button type="submit">Save the rule</button>
+            <button id="rule-cancel" type="button">Cancel</button>
+          </p>
+        </form>
+        <p id="rules-problem" role="alert"></p>
       </section>
       <section aria-labelledby="transmit-title">
         <h2 id="transmit-title">Transmit</h2>

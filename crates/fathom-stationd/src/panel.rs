@@ -13,7 +13,7 @@
 //! It can correct this computer's clock, after the system's password prompt.
 //! It can exchange the radio's two dials when the operator named the second,
 //! tune to a kept frequency, step through them, set the clarifier and choose
-//! an antenna. Nothing else here tunes, and nothing can key the radio or open an audio
+//! an antenna, and write the rules that do so by band and mode. Nothing else here tunes, and nothing can key the radio or open an audio
 //! device. It binds to loopback and answers only a request addressed to loopback, so a
 //! website that points its own name at this computer gets nothing, and an
 //! answer must come from this page itself.
@@ -36,6 +36,7 @@ use crate::memories::{self, Memory, Scan};
 use crate::place::Exact;
 use crate::pointing::Wish;
 use crate::radios::{RadiosBoard, RadiosChange};
+use crate::rules::{self, Rules};
 use crate::tracking::Answer;
 use crate::{owner, setups, signal};
 
@@ -46,7 +47,7 @@ const PATIENCE: Duration = Duration::from_secs(2);
 /// How long a station that stops waits for answers it has begun.
 const LAST_ANSWERS: Duration = Duration::from_millis(500);
 const MAX_REQUEST: usize = 8 * 1024;
-const MAX_BODY: usize = 1024;
+const MAX_BODY: usize = 2 * 1024;
 /// Answers that may wait for the station's loop.
 const MAX_ANSWERS: usize = 8;
 const MAX_CONNECTIONS: usize = 8;
@@ -85,6 +86,8 @@ pub(crate) struct Board {
     /// Where the operator's frequencies are kept.
     memories: OnceLock<PathBuf>,
     orders: Mutex<Vec<Order>>,
+    /// The operator's rules for this radio.
+    rules: OnceLock<Arc<Rules>>,
     beside: Mutex<Beside>,
     corrections: Corrections,
     /// Where the streams of this computer are listed.
@@ -331,6 +334,11 @@ impl Board {
     /// Let the page list the streams of this computer.
     pub(crate) fn follow_streams(&self, dir: PathBuf) {
         let _ = self.streams.set(dir);
+    }
+
+    /// Let the page show and change the rules.
+    pub(crate) fn follow_rules(&self, rules: Arc<Rules>) {
+        let _ = self.rules.set(rules);
     }
 
     pub(crate) fn take_orders(&self) -> Vec<Order> {
@@ -696,6 +704,18 @@ fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Repl
             Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
         };
     }
+    if path == "/rules" {
+        return match serde_json::from_str::<rules::Change>(body) {
+            Ok(change) => {
+                let rules = shared.rules.get().ok_or("no rules are kept".to_string());
+                match rules.and_then(|r| r.change(change)) {
+                    Ok(list) => json(Some(list), ""),
+                    Err(why) => ("409 Conflict", text, why, ""),
+                }
+            }
+            Err(_) => ("400 Bad Request", text, "Not a rule.\n".into(), ""),
+        };
+    }
     if path == "/start" {
         return match serde_json::from_str::<Start>(body) {
             Ok(start) => {
@@ -785,7 +805,8 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
         Some(host),
         "POST",
         "/tracking" | "/transmit" | "/point" | "/position" | "/radios" | "/follow" | "/start"
-        | "/connect" | "/quit" | "/second" | "/identity" | "/memories" | "/radio" | "/clock",
+        | "/connect" | "/quit" | "/second" | "/identity" | "/memories" | "/radio" | "/clock"
+        | "/rules",
     ) = (host, method, path)
     {
         take(head, path, sent, host, shared)
@@ -885,6 +906,8 @@ struct Status {
     streams: Vec<Named>,
     report: StationReport,
     beside: Beside,
+    /// They are in no report: names are the operator's.
+    rules: Vec<rules::Shown>,
 }
 
 fn status(shared: &Shared) -> Option<Status> {
@@ -896,6 +919,7 @@ fn status(shared: &Shared) -> Option<Status> {
             fathom_stream::named_streams(dir).unwrap_or_default()
         }),
         report,
+        rules: shared.rules.get().map(|r| r.shown()).unwrap_or_default(),
         beside: shared
             .beside
             .lock()
