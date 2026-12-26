@@ -1,0 +1,52 @@
+{
+  "id": "TEN-RTTY",
+  "name": "Ten-Meter RTTY Contest",
+  "rules": "Ten-Meter RTTY rules for 2017, no longer held",
+  "exchange": ["RST", "state, province or serial number"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["states48", "dc", "canada"],
+      "name": "state, province or number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "canada": [
+      "AB", "BC", "LB", "MB", "NB", "NF", "NL=NF", "NS", "NT", "NU", "ON", "PE", "QC", "SK",
+      "YT"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states48", "dc", "canada"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "not": {
+          "theirs": ["K", "VE"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["10M"],
+  "modes": ["RY"],
+  "onlyModes": ["RTTY"],
+  "dates": [
+    {
+      "date": "2017-12-03",
+      "start": "0000",
+      "hours": 24
+    }
+  ]
+}

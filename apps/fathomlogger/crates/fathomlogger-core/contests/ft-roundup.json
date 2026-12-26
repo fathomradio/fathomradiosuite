@@ -1,0 +1,65 @@
+{
+  "id": "FT-ROUNDUP",
+  "name": "FT Roundup",
+  "rules": "FT Roundup rules for 2023, no longer held",
+  "exchange": ["report", "state, province or serial number"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["states48", "dc", "canada"],
+      "name": "state, province or number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "canada": [
+      "AB", "BC", "LB", "MB", "NB", "NF", "NL=NF", "NS", "NT", "NU", "ON", "PE", "QC", "SK",
+      "YT"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states48", "dc", "canada"],
+      "name": "state or province"
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "not": {
+          "theirs": ["K", "VE"]
+        }
+      }
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "modes": ["DG"],
+  "onlyModes": ["FT4", "FT8"],
+  "bandChanges": [
+    {
+      "categories": ["MULTI-OP"],
+      "perHour": 6
+    }
+  ],
+  "offMinutes": 31,
+  "onTime": [
+    {
+      "categories": [],
+      "hours": 24
+    }
+  ],
+  "dates": [
+    {
+      "date": "2023-12-02",
+      "start": "1800",
+      "hours": 30
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "id": "EU-SPRINT-SSB",
+  "name": "European Sprint, SSB",
+  "rules": "EU Sprint rules for 2005, no longer held",
+  "exchange": ["serial number", "name"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "name"
+    }
+  ],
+  "report": false,
+  "dupe": "band",
+  "counts": [
+    {
+      "myContinents": ["EU"]
+    },
+    {
+      "theirContinents": ["EU"]
+    }
+  ],
+  "countsNote": "only contacts with Europe count",
+  "bands": ["80M", "40M", "20M"],
+  "modes": ["PH"],
+  "dates": [
+    {
+      "date": "2005-04-09",
+      "start": "1500",
+      "hours": 4
+    },
+    {
+      "date": "2005-10-01",
+      "start": "1500",
+      "hours": 4
+    }
+  ]
+}

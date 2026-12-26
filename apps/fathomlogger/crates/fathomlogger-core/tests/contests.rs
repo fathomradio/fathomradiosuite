@@ -6133,3 +6133,57 @@ fn rsgb_21_28_is_between_the_uk_and_the_rest() {
         (9, 2, 18)
     );
 }
+
+#[test]
+fn ended_rtty_and_ft_contests_score_old_logs() {
+    for (name, band, mode) in [
+        ("FT Roundup", "20M", "FT8"),
+        ("Ten-Meter RTTY Contest", "10M", "RTTY"),
+    ] {
+        let entry = Entry::new(name, "US", "CT");
+        assert_eq!(
+            entry.scores(&[
+                (("K1ABC", "US", band, mode, "MA"), Ok(1)),
+                (("K2ABC", "US", band, mode, "MA"), Ok(1)),
+                (("VE3ABC", "Canada", band, mode, "ON"), Ok(1)),
+                (("KH6ABC", "Hawaii", band, mode, "3"), Ok(1)),
+                (("F5ABC", "France", band, mode, "12"), Ok(1)),
+                (("F5ABC", "France", band, mode, "13"), Err("dupe")),
+            ]),
+            (5, 4, 20),
+            "{name}"
+        );
+    }
+    let entry = Entry::new("SCC RTTY Championship", "US", "1982").signing("K1ABC");
+    assert_eq!(
+        entry.scores(&[
+            (("K1ABD", "US", "20M", "RTTY", "1982"), Ok(1)),
+            (("K2ABC", "US", "20M", "RTTY", "1990"), Ok(2)),
+            (("VE3ABC", "Canada", "20M", "RTTY", "1990"), Ok(2)),
+            (("F5ABC", "France", "20M", "RTTY", "2001"), Ok(3)),
+            (("F5ABC", "France", "40M", "RTTY", "2001"), Ok(3)),
+        ]),
+        (11, 4, 44)
+    );
+}
+
+#[test]
+fn mongolian_and_european_sprints_score_old_logs() {
+    let entry = Entry::new("Mongolian DX Contest", "Japan", "25");
+    assert_eq!(
+        entry.scores(&[
+            (("JA2ABC", "Japan", "20M", "CW", "25"), Ok(1)),
+            (("HL1ABC", "Korea", "20M", "CW", "25"), Ok(2)),
+            (("HL1ABC", "Korea", "20M", "SSB", "25"), Ok(2)),
+            (("F5ABC", "France", "20M", "CW", "14"), Ok(3)),
+        ]),
+        (8, 3, 24)
+    );
+    let entry = Entry::new("European Sprint, CW", "US", "001 TOM");
+    let seen = entry.scores(&[
+        (("F5ABC", "France", "20M", "CW", "4 JEAN"), Ok(1)),
+        (("F5ABC", "France", "40M", "CW", "9 JEAN"), Ok(1)),
+        (("K1ABC", "US", "20M", "CW", "9 BOB"), Err("Europe")),
+    ]);
+    assert_eq!(seen.2, 2);
+}
