@@ -62,8 +62,8 @@ pub use chances::{chances, chances_at, same_season, Chances, Sample, Share, SEAS
 pub use chaser::{chaser_csv, summit_chases, SummitChase};
 pub use confirm::{next_load, Confirmation, Matcher, PlaceFrom, PLACE_FIELDS};
 pub use contest::{
-    builtin_contests, fill_exchange_fields, letters_for, BandChangeLimit, BandScore, Claims,
-    ContestDefinition, ContestRules, ContestScore, ContestSession, DupeScope, EntryClass,
+    builtin_contests, fill_exchange_fields, letters_for, BandChangeLimit, BandScore, BoardRow,
+    Claims, ContestDefinition, ContestRules, ContestScore, ContestSession, DupeScope, EntryClass,
     EntryPreview, Home, Judged, Multiplier, MultiplierRule, MultiplierScope, SpotStanding, Told,
 };
 pub use counted::{own_grid, Counted, CountedRule, Excluded};
@@ -73,7 +73,9 @@ pub use entry::{
     build_qso, check_entry, EntryCheck, EntryLine, EntryProblem, DEFAULT_DUPE_MINUTES,
 };
 pub use error::{DomainError, StoreError};
-pub use exchange::{read_exchange, read_listed, ExchangePart, PartKind, SECTIONS};
+pub use exchange::{
+    is_state_or_province, read_exchange, read_listed, ExchangePart, PartKind, SECTIONS,
+};
 pub use field::{
     FieldBundle, FieldChoice, FieldConflict, FieldContact, FieldDifference, FieldHolding,
     FieldPass, FieldReview, FieldStanding, FieldTaken,

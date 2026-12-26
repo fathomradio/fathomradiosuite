@@ -447,6 +447,25 @@ pub enum Multiplier {
 }
 
 impl Multiplier {
+    /// The nearest of the kinds the Contest Online ScoreBoard knows.
+    fn board(self) -> &'static str {
+        match self {
+            Self::Zone | Self::Itu => "zone",
+            Self::Dxcc | Self::Country | Self::Continent => "country",
+            Self::Grid | Self::Field | Self::Subsquare | Self::OwnGrid => "gridsquare",
+            Self::Prefix => "wpxprefix",
+            Self::Area | Self::FirstArea | Self::LastCharacter | Self::AreaCharacter => "prefix",
+            Self::None
+            | Self::State
+            | Self::County
+            | Self::Exchange
+            | Self::Section
+            | Self::Location
+            | Self::List
+            | Self::Call => "state",
+        }
+    }
+
     /// For "new zone".
     fn word(self) -> &'static str {
         match self {
@@ -1829,6 +1848,21 @@ pub struct BandScore {
     pub multipliers: usize,
 }
 
+/// The part of the score made on one band in one kind of mode, as a live
+/// scoreboard has it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BoardRow {
+    /// `20M`, or empty for contacts without a band.
+    pub band: &'static str,
+    /// `CW`, `PH`, `RTTY` or `DIGI`.
+    pub mode: &'static str,
+    pub qsos: usize,
+    pub points: u64,
+    /// How many of each kind the contacts were the first to bring, by the
+    /// scoreboard's words for them.
+    pub multipliers: BTreeMap<&'static str, usize>,
+}
+
 /// One contact as a log for the sponsor has it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Judged {
@@ -2051,6 +2085,42 @@ impl ContestSession {
             }
         }
         bands.into_values().collect()
+    }
+
+    /// The same by band and kind of mode, for a live scoreboard. Multipliers
+    /// that only add points are left out.
+    pub fn board(&self) -> Vec<BoardRow> {
+        let (mut worked, mut mults) = (Worked::default(), Multipliers::default());
+        let mut rows: BTreeMap<(Option<Band>, &str), BoardRow> = BTreeMap::new();
+        for qso in &self.qsos {
+            if self.rules.not_counted(qso).is_some() || !worked.add(self, qso) {
+                continue;
+            }
+            let mode = match qso.mode.as_ref().map_or("DG", |m| m.cabrillo()) {
+                "CW" => "CW",
+                "PH" | "FM" => "PH",
+                "RY" => "RTTY",
+                _ => "DIGI",
+            };
+            let row = rows.entry((qso.band, mode)).or_insert_with(|| BoardRow {
+                band: qso.band.map_or("", |b| b.as_adif()),
+                mode,
+                ..BoardRow::default()
+            });
+            row.qsos += 1;
+            row.points += u64::from(self.rules.points(qso).unwrap_or(0));
+            for key in self.multiplier_keys(qso) {
+                let brought = rule_at(&self.rules, &key)
+                    .filter(|(_, rule)| rule.bonus.is_none())
+                    .map(|(_, rule)| (rule.kind.board(), rule.worth as usize));
+                let new = mults.wants(&self.rules, &key);
+                mults.add(&self.rules, key);
+                if let Some((kind, worth)) = brought.filter(|_| new) {
+                    *row.multipliers.entry(kind).or_insert(0) += worth;
+                }
+            }
+        }
+        rows.into_values().collect()
     }
 
     pub fn log(&mut self, qso: Qso) -> EntryPreview {

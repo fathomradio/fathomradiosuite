@@ -25,6 +25,7 @@ import { choiceOf, LOOKS, onRadio, readView, saveView, spotActions, TILE_ENTITY,
 import { isDataMode, lineMode, radioTarget, stillTuning, type Asked } from "./tuning.ts"
 import { PinnedContact } from "./PinnedContact.tsx"
 import { capturePhone } from "./phone.ts"
+import { ScoreboardPart, useScoreboard, type BoardState } from "./Scoreboard.tsx"
 import { LogFilesPanel } from "./LogFilesPanel.tsx"
 import { joined, logFileNote } from "./logfiles.ts"
 import { SortHead } from "./SortHead.tsx"
@@ -879,6 +880,8 @@ export function App({ backend }: { backend: Backend }) {
   }, [backend, contest, score === null, serialSlot, serialBand, calling, reservedNow, held?.slot])
   const serialNow = held && held.slot === serialSlot ? held.n : freeSerial(reservedNow ?? serialOn(score, serialBand), serialSlot, waiting?.serial ?? null)
   const sending = exchangeToSend(line.exchangeSent, contest, serialNow, undefined, score?.lastReceived)
+
+  const scoreboard = useScoreboard(backend, contest, score, readCabrillo)
 
   /** Asked once whether spots may show again, which ends an unassisted entry. */
   const [showAgain, setShowAgain] = useState(false)
@@ -3209,6 +3212,8 @@ export function App({ backend }: { backend: Backend }) {
                 if (!info?.profile) throw "Set the station call in Settings first"
                 await backend.startPractice(seedOf(info.profile, setup, localStorage))
               }}
+              board={scoreboard}
+              call={info?.profile?.call ?? ""}
               onRun={(setup) => {
                 runContest(setup)
                 setContestOpen(false)
@@ -3432,7 +3437,7 @@ export function App({ backend }: { backend: Backend }) {
               <label className="mb-3 flex items-start gap-2 text-sm">
                 <input type="checkbox" role="switch" className="mt-1" aria-checked={offline} checked={offline} onChange={(e) => backend.setOffline(e.target.checked).catch((error) => setStatus(String(error)))} />
                 <span>Keep off the internet
-                  <span className="block text-xs text-muted">Pauses sending to and fetching from logging services, callsign lookup, the DX cluster, park spots, PSK Reporter, list downloads, phone alerts, new versions and NOAA. What is on stays chosen, and contacts wait in the log.</span>
+                  <span className="block text-xs text-muted">Pauses sending to and fetching from logging services, callsign lookup, the DX cluster, park spots, PSK Reporter, list downloads, phone alerts, the live scoreboard, new versions and NOAA. What is on stays chosen, and contacts wait in the log.</span>
                   <span className="block text-xs text-muted">The log, the map, awards, contests, the station, your radio and a log shared on your own network go on.</span>
                 </span>
               </label>
@@ -4035,9 +4040,14 @@ function ContestPanel({
   contest,
   score,
   assistance,
+  board,
+  call,
   onPractice,
   onRun,
 }: {
+  board: BoardState
+  /** The station's call. */
+  call: string
   /** Opens the practice window. Null in one. */
   onPractice: ((setup: ContestSetup | null) => Promise<void>) | null
   backend: Backend
@@ -4396,6 +4406,10 @@ function ContestPanel({
             <span className="text-xs text-muted">The call and grid come from the station profile.</span>
           </div>
         </section>
+      )}
+      {contest && !backend.practice && (
+        <ScoreboardPart backend={backend} contest={contest} state={board} field={FIELD} call={call} name={contest.definition?.cabrillo ?? contest.id}
+          onKeep={() => localStorage.setItem(CABRILLO_KEY, JSON.stringify(header))} />
       )}
     </div>
   )

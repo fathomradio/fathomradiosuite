@@ -23,6 +23,7 @@ mod practice;
 mod reception;
 mod recovery;
 mod relay;
+mod scoreboard;
 mod screens;
 mod script;
 mod sending;
@@ -205,6 +206,27 @@ fn export_cabrillo(
     path: PathBuf,
 ) -> Result<String, String> {
     desk.export_cabrillo(&setup, &header, &path)
+}
+
+/// Keep the scoreboard's password in the system's store, or forget it when
+/// there is none.
+#[tauri::command(async)]
+fn set_scoreboard_password(password: Option<String>) -> Result<(), String> {
+    scoreboard::set_password(password.as_deref())
+}
+
+/// Tell the scoreboard the score as it is now.
+#[tauri::command(async)]
+fn post_score(
+    desk: State<'_, Arc<Desk>>,
+    setup: ContestSetup,
+    header: CabrilloHeader,
+    name: String,
+    user: String,
+) -> Result<scoreboard::Posted, String> {
+    let user = fathomlogger_core::Callsign::parse(user.trim()).map_err(|e| e.to_string())?;
+    let report = desk.board_report(&setup, &header, &name, desk::now())?;
+    Ok(scoreboard::post(user.as_str(), &report))
 }
 
 #[tauri::command]
@@ -2494,6 +2516,8 @@ fn main() {
             contest_spots,
             export_cabrillo,
             export_edi,
+            set_scoreboard_password,
+            post_score,
             check_entry,
             log_entry,
             open_contact,

@@ -593,6 +593,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     },
     exportCabrillo: async () => "Cabrillo export works in the window, not the preview",
     exportEdi: async () => "EDI export works in the window, not the preview",
+    setScoreboardPassword: async () => {},
+    postScore: async () => ({ ok: true, said: "The preview posts nothing", stop: false }),
     async log(line, confirmDupe, contest): Promise<Logged> {
       const c = await check(line, contest)
       if (c.problems.length) return { kind: "refused", problem: c.problems[0] }

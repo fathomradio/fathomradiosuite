@@ -229,6 +229,9 @@ export type ContestSetup = {
   sentExchange?: string
 }
 
+/** How telling the live scoreboard went. `stop`: the same would come back again. */
+export type Posted = { ok: boolean; said: string; stop: boolean }
+
 /** Rate and time readouts. Dupes count: they were time on the air. */
 export type ContestRates = {
   last10: number
@@ -986,6 +989,10 @@ export interface Backend {
   exportCabrillo(setup: ContestSetup, header: CabrilloHeader): Promise<string | null>
   /** Write the session as EDI, one file for each band, beside the file the operator picks. Null when they cancel. */
   exportEdi(setup: ContestSetup, header: EdiHeader): Promise<string | null>
+  /** Keep the live scoreboard's password in the system's store. Null forgets it. */
+  setScoreboardPassword(password: string | null): Promise<void>
+  /** Tell the live scoreboard the score now. `name` is the contest's name there, or empty for the Cabrillo one. */
+  postScore(setup: ContestSetup, header: CabrilloHeader, name: string, user: string): Promise<Posted>
   /** Newest first, or the whole result in the order asked for before it is cut short. */
   search(query: string, limit?: number, sort?: Sort<LogColumn>): Promise<Row[]>
   /** A saved contact and its history. Rejects when it is not in the log. */
@@ -1400,6 +1407,8 @@ async function tauriBackend(): Promise<Backend> {
       const path = await dialog.save({ defaultPath: `${setup.id.toLowerCase()}.edi`, filters: [{ name: "EDI", extensions: ["edi"] }] })
       return path ? invoke("export_edi", { setup, header, path }) : null
     },
+    setScoreboardPassword: (password) => invoke("set_scoreboard_password", { password }),
+    postScore: (setup, header, name, user) => invoke("post_score", { setup, header, name, user }),
     search: (query, limit, sort) => invoke("search_log", { query, limit, sort }),
     contact: (id) => invoke("open_contact", { id }),
     editContact: (id, edit) => invoke("edit_contact", { id, edit }),

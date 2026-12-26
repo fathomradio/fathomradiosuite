@@ -13,6 +13,7 @@ use crate::lists::{self, Lists};
 use crate::logfiles::{self, FilesView, LogFile, LogFiles, Moment};
 use crate::lookup::Lookups;
 use crate::relay::{Origin, Relay};
+use crate::scoreboard::Report;
 use crate::stationpage::StationPage;
 use crate::uploads::{Contact, Outcome, SERVICES};
 use fathomlogger_adif::AdifFile;
@@ -37,7 +38,7 @@ use fathomlogger_core::{
 use fathomlogger_core::{
     is_shift_field, position_name, Shift, StoreError, POSITION_FIELD, TRANSMITTER_FIELD,
 };
-use fathomlogger_core::{BandScore, EntryClass};
+use fathomlogger_core::{is_state_or_province, BandScore, EntryClass, SECTIONS};
 use fathomlogger_db::SqliteLogbook;
 use fathomlogger_ipc::{HealthItem, Ingested, LookupAnswer, LookupRequest, QsoNotice, SuiteEvent};
 use fathomlogger_spots::{Homes, Hunt, HuntScope, Hunted, OwnHunt, Part};
@@ -2520,6 +2521,87 @@ impl Desk {
             "Exported {count} {id} contacts to {}",
             file.display()
         ))
+    }
+
+    /// What a live scoreboard is told of the session. `name` is the contest's
+    /// name there, when it is not the one in the Cabrillo file.
+    pub fn board_report(
+        &self,
+        setup: &ContestSetup,
+        header: &CabrilloHeader,
+        name: &str,
+        (day, time): (UtcDate, UtcTime),
+    ) -> Result<Report, String> {
+        let profile = self
+            .logbook
+            .default_profile()
+            .map_err(err)?
+            .ok_or("set the station call in Settings first")?;
+        let given = |tag: &str| header.more.get(tag).map_or("", |v| v.trim());
+        let assisted = match given("CATEGORY-ASSISTED") {
+            "ASSISTED" => true,
+            "NON-ASSISTED" => false,
+            _ => return Err("choose under Cabrillo whether the entry is assisted".into()),
+        };
+        let multi = match header.category_operator.trim() {
+            "MULTI-OP" => true,
+            "SINGLE-OP" => false,
+            _ => return Err("a check log has no place on the scoreboard".into()),
+        };
+        let place = self.countries().and_then(|c| c.place(&profile.call));
+        let location = given("LOCATION").to_ascii_uppercase();
+        let id = setup.id()?;
+        self.with_session(setup, |session| {
+            let named = setup.definition.as_ref();
+            let named = named.filter(|d| d.id.trim().eq_ignore_ascii_case(&id));
+            let ours = named.map_or(id.as_str(), |d| d.cabrillo_name());
+            Report {
+                contest: Some(name.trim())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or(ours)
+                    .to_string(),
+                call: profile.call.as_str().to_string(),
+                operators: operators_of(session.qsos(), header.operators.as_deref()),
+                power: header.category_power.trim().to_string(),
+                assisted,
+                transmitter: match (given("CATEGORY-TRANSMITTER"), multi) {
+                    ("ONE", _) | ("", false) => "ONE",
+                    ("TWO", _) => "TWO",
+                    _ => "UNLIMITED",
+                },
+                multi,
+                bands: header.category_band.trim().to_string(),
+                mode: category_mode(session.qsos()).to_string(),
+                overlay: Some(given("CATEGORY-OVERLAY"))
+                    .filter(|o| ["TB-WIRES", "ROOKIE", "CLASSIC", "WIRE-ONLY"].contains(o))
+                    .unwrap_or("N/A")
+                    .to_string(),
+                club: given("CLUB").to_string(),
+                country: place.as_ref().map(|p| p.prefix.clone()).unwrap_or_default(),
+                cq_zone: place.as_ref().map(|p| p.cq),
+                itu_zone: place.as_ref().map(|p| p.itu),
+                section: Some(location.clone())
+                    .filter(|l| SECTIONS.contains(&l.as_str()))
+                    .unwrap_or_default(),
+                state: Some(location)
+                    .filter(|l| is_state_or_province(l))
+                    .unwrap_or_default(),
+                grid: profile
+                    .grid
+                    .as_ref()
+                    .map(|g| g.square().to_string())
+                    .unwrap_or_default(),
+                rows: session.board(),
+                score: session.score().total,
+                at: format!(
+                    "{} {:02}:{:02}:{:02}",
+                    day.to_cabrillo(),
+                    time.hour(),
+                    time.minute(),
+                    time.second()
+                ),
+            }
+        })
     }
 
     /// Write the session as the EDI files VHF contests take, one for each
@@ -6536,6 +6618,39 @@ mod tests {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .into(),
         };
+        let to_board = |header: &CabrilloHeader, name: &str| {
+            desk.board_report(&setup, header, name, at("194900"))
+        };
+        let why = to_board(&header, "").unwrap_err();
+        assert!(why.contains("whether the entry is assisted"));
+        let mut told = header.clone();
+        let more = [
+            ("CATEGORY-ASSISTED", "NON-ASSISTED"),
+            ("EMAIL", "op@example.com"),
+        ];
+        told.more
+            .extend(more.map(|(k, v)| (k.to_string(), v.to_string())));
+        let report = to_board(&told, "").unwrap();
+        assert_eq!(
+            (
+                &*report.contest,
+                &*report.state,
+                &*report.section,
+                report.score
+            ),
+            ("WFD", "AL", "AL", 16)
+        );
+        assert_eq!(
+            (report.at.as_str(), report.transmitter),
+            ("2026-12-17 19:49:00", "ONE")
+        );
+        let rows = report.rows.iter().map(|r| (r.band, r.mode, r.qsos));
+        assert_eq!(rows.map(|r| r.2).sum::<usize>(), 2);
+        let named = to_board(&told, " WFDA-CONTEST ").unwrap();
+        assert_eq!(named.contest, "WFDA-CONTEST");
+        told.category_operator = "CHECKLOG".into();
+        assert!(to_board(&told, "").is_err());
+
         let out = dir.join("wfd.log");
         desk.export_cabrillo(&setup, &header, &out).unwrap();
         let text = std::fs::read_to_string(&out).unwrap();

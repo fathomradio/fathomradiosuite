@@ -799,6 +799,24 @@ the number is written at the end of each Cabrillo line.
 To take one contact out of the entry, open it and tick **Leave out of the contest**. It stays
 in the log, brings no points and no dupe, and becomes an `X-QSO` line in the Cabrillo file.
 
+### Live scoreboard
+
+**Live scoreboard** in the Contest dialog shows your score to everyone on
+[contestonlinescore.com](https://contestonlinescore.com/) during a contest. It is off until you
+press **Post this contest**, and off again for the next contest.
+
+- You need an account there. Type its call and password. The password is kept in this
+  computer's password store.
+- The score goes out every five minutes while it changes, and when you press **Post now**.
+- It sends your call, the operators' calls, the Cabrillo categories, club, location, country,
+  zones and four-character grid, and the contacts, points and multipliers on each band. It
+  sends no contact, name or address.
+- The scoreboard has its own names for some contests. When it says that the contest is not
+  valid, copy the Contest ID from its list of supported contests.
+- When it refuses the score, or does not know your password, posting ends and the dialog says
+  why. When it cannot be reached, the next try is five minutes later.
+- With a shared log, turn it on at one computer. Check that the sponsor's rules allow it.
+
 ### Two radios
 
 With [several radios](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#several-radios)
@@ -1091,7 +1109,7 @@ listed for going back.
 
 **Settings** → **Keep off the internet** pauses everything that asks another computer on
 the internet: sending to and fetching from the logging services, callsign lookup, the DX
-cluster, park spots, PSK Reporter, list downloads, phone alerts, new versions and space
+cluster, park spots, PSK Reporter, list downloads, phone alerts, the live scoreboard, new versions and space
 weather. The header says **Offline** as long as it is on, and the choice is kept for the next start.
 What was on stays chosen and goes on when you switch back, except the DX cluster, which
 you connect again. Contacts wait in the log meanwhile and are sent once. Phone alerts older

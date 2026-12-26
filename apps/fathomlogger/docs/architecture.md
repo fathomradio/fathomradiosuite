@@ -214,6 +214,8 @@ Multipliers are none, DXCC entity, state, or 4-character grid. Points are `point
 
 This is a general engine. A named contest is a definition file (`crates/fathomlogger-core/contests/`, see [contest definitions](contest-definitions.md)), not a new scoring crate.
 
+`src-tauri/src/scoreboard.rs` tells the Contest Online ScoreBoard the score, as its "Online scoring XML specification" page describes it. `ContestSession::board` has the totals by band and kind of mode, `Desk::board_report` adds the entry's categories, and `web/Scoreboard.tsx` keeps the time. It is off for each new contest, and a refusal turns it off.
+
 ## Awards
 
 `AwardTracker::observe` folds a QSO into slot maps. The boolean is "confirmed". A later unconfirmed copy does not clear a confirmation.

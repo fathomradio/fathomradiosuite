@@ -702,6 +702,14 @@ fn multipliers_stop_at_the_most_a_party_counts() {
     assert_eq!((score.bonus, score.total), (1000, 48 * 12 + 1000));
     let by_band: usize = session.by_band().iter().map(|b| b.multipliers).sum();
     assert_eq!(by_band, 12);
+    // A live scoreboard has the same by band and kind of mode.
+    let board = session.board();
+    let rows: Vec<_> = board.iter().map(|r| (r.band, r.mode, r.qsos)).collect();
+    assert_eq!(rows.iter().map(|r| r.2).sum::<usize>(), score.qsos);
+    assert!(rows.contains(&("40M", "PH", 1)) && rows.contains(&("40M", "CW", 1)));
+    let brought = board.iter().flat_map(|r| r.multipliers.values());
+    assert_eq!(brought.sum::<usize>(), 12);
+    assert_eq!(board.iter().map(|r| r.points).sum::<u64>(), score.points);
 
     let california = Entry::new("California QSO Party", "US", "7 ALAM");
     let mut session = california.session();
