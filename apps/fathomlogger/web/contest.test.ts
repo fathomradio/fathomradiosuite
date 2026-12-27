@@ -535,6 +535,8 @@ test("FOC and OMISS party dates in UTC", () => {
 
 test("QSO parties, sprints and VHF events use the sponsor's UTC windows", () => {
   const dates = [
+    ["volta-rtty", "2026-05-09T12:00", "2026-05-10T12:00"],
+    ["rus-160", "2026-12-18T18:00", "2026-12-18T21:00"],
     ["wrtc", "2026-07-11T12:00", "2026-07-12T12:00"],
     ["rcwc-rpx", "2026-09-12T12:00", "2026-09-12T16:00"],
     ["firac-cw", "2026-03-08T07:00", "2026-03-08T17:00"],
@@ -565,3 +567,9 @@ test("QSO parties, sprints and VHF events use the sponsor's UTC windows", () => 
     assert.deepEqual(nextRunning(builtin(id).dates, before), { since, until }, id);
   }
 });
+
+test("Zombie Shuffle starts at 3 pm on the operator's clock", () => {
+  const dates = builtin("zombie").dates
+  const local = (hour: number) => new Date(2026, 9, 30, hour).toISOString().slice(0, 16)
+  assert.deepEqual(nextRunning(dates, Date.UTC(2026, 9, 29)), { since: local(15), until: local(24) })
+})

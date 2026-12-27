@@ -6712,3 +6712,104 @@ fn rcwc_rpx_counts_each_russian_prefix_once() {
         (35, 2, 70)
     );
 }
+
+#[test]
+fn volta_counts_areas_but_only_one_four_band_bonus_per_dx_country() {
+    let e = Entry::new("Alessandro Volta RTTY Contest", "France", "001 14");
+    assert_eq!(e.contest.cabrillo_name(), "A. VOLTA RTTY");
+    assert_eq!(
+        e.scores(&[
+            (("K1ABC", "US", "80M", "RTTY", "001 05"), Ok(36)),
+            (("K1ABC", "US", "80M", "RTTY", "002 05"), Err("dupe")),
+            (("K1AMXT", "US", "80M", "RTTY", "003 05"), Ok(36)),
+            (("K2AMXT", "US", "80M", "RTTY", "004 05"), Ok(36)),
+            (("K1ABC", "US", "40M", "RTTY", "005 05"), Ok(18)),
+            (("K1ABC", "US", "20M", "RTTY", "006 05"), Ok(18)),
+            (("K2AMXT", "US", "15M", "RTTY", "007 05"), Ok(18)),
+            (("K2AMXT", "US", "10M", "RTTY", "008 05"), Ok(36)),
+            (
+                ("F1AMXT", "France", "10M", "RTTY", "009 14"),
+                Err("does not count")
+            ),
+        ]),
+        (198, 7, 198 * 7 * 7)
+    );
+    let us = Entry::new("Alessandro Volta RTTY Contest", "US", "001 05").signing("K1ABC");
+    assert_eq!(
+        us.scores(&[
+            (
+                ("K1AMXT", "US", "80M", "RTTY", "001 05"),
+                Err("does not count")
+            ),
+            (("K2AMXT", "US", "80M", "RTTY", "002 05"), Ok(2)),
+        ]),
+        (2, 1, 2)
+    );
+    let mut invalid = e.contest;
+    invalid.zone_points[0].pop();
+    assert!(invalid.check().is_err());
+}
+
+#[test]
+fn zombie_shuffle_combines_high_bands_and_counts_rebirths() {
+    let e = Entry::new("Zombie Shuffle", "US", "KS 1027 ELVIRA");
+    let day = "20261030";
+    let bonus = ("K1ABC", "US", "20M", "CW", "AR 4321 IGOR");
+    assert_eq!(
+        scores_over_time(
+            &e,
+            &[
+                (day, "1900", bonus, Ok(4321)),
+                (day, "2059", bonus, Err("dupe")),
+                (day, "2100", bonus, Ok(4321)),
+                (
+                    day,
+                    "2101",
+                    ("N0CALL", "US", "15M", "CW", "KS 123 BOO"),
+                    Ok(123)
+                ),
+                (
+                    day,
+                    "2102",
+                    ("N0CALL", "US", "10M", "CW", "KS 123 BOO"),
+                    Ok(123)
+                ),
+            ]
+        ),
+        (8888, 6, 8642 * 4 + 246 * 2 + 666)
+    );
+    let bad = e.qso(("K1AMXT", "US", "40M", "CW", "KS BOO"));
+    assert!(e.session().check(&bad).exchange.is_some());
+}
+
+#[test]
+fn russian_160_restarts_dupes_but_keeps_regions_between_rounds() {
+    let e = Entry::new("Russian 160 Meter Contest", "Russia", "KO85");
+    let day = "20261218";
+    let cw = ("UA3AMXT", "Russia", "160M", "CW", "KO85");
+    assert_eq!(
+        scores_over_time(
+            &e,
+            &[
+                (day, "1800", cw, Ok(10)),
+                (day, "1829", cw, Err("dupe")),
+                (
+                    day,
+                    "1829",
+                    ("UA3AMXT", "Russia", "160M", "SSB", "KO85"),
+                    Ok(20)
+                ),
+                (day, "1830", cw, Ok(10)),
+                (
+                    day,
+                    "1831",
+                    ("UA3LAMX", "Russia", "160M", "CW", "KO80"),
+                    Ok(11)
+                ),
+            ]
+        ),
+        (51, 5, 255)
+    );
+    let bad = e.qso(("K1AMXT", "US", "160M", "CW", "XX99"));
+    assert!(e.session().check(&bad).exchange.is_some());
+}

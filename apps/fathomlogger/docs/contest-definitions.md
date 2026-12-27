@@ -253,6 +253,9 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | [Russian CW Club](https://rcwc.ru/3183-rcwc-rpx-contest-2026.html) | RPX | 2026 |
 | [Czech Radio Club](https://okrtty.crk.cz/index.php?page=english) | OK DX RTTY | 2026 |
 | Practical Wireless | [144 MHz](https://www.pwcontest.org.uk/144MHzrules2026.html) and [70 MHz](https://www.pwcontest.org.uk/4rules.html) | 2026 summaries |
+| [SSB and RTTY Club of Como](https://www.contestvolta.it/rules.pdf) | Alessandro Volta RTTY, [points](https://www.contestvolta.it/point%20table.htm), [FAQ](https://www.contestvolta.it/faq.htm) and [Cabrillo](https://www.contestvolta.it/cabrillo_volta_n.txt) | November 2025 |
+| [Top Band DX Club](https://www.topband.ru/en) | Russian 160 Meter Contest | 2026 |
+| [Zombie Shuffle](https://www.zianet.com/qrp/ZOMBIE/pg.html) | [Summary sheet](https://www.zianet.com/qrp/ZOMBIE/summary_sheet_2026.ods) | 2026 |
 | [RTTYops](https://rttyops.com/index.php/contests/rttyops-weekend-sprint) | Weekend Sprint | detailed rules, 2021 |
 | [Activity Group of Belarus](https://ev5agb.com/contest/contests.htm) | New Year Snowball, Nemiga and Party | recurring rules read in December 2026 |
 | [Russian CW Club](https://rcwc.ru/3214-rcwc-mini-contest-2026.html) | Mini-Test | December 2026 |
@@ -321,6 +324,11 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `name` | The contest's name, shown in the dialog. | none |
 | `exchange` | What the contest exchanges, for the operator to read. | none |
 | `pointsPerQso` | Points for a contact in a mode group that `points` leaves out. | `1` |
+| `zonePoints` | 40 rows by sent CQ zone (last sent word), 40 columns by received `zone`. `doubleDxBands` names bands where intercontinental points double. | none |
+| `multiplyByQsos` | Multiply the score before bonuses by the number of counting contacts. | false |
+| `fixedBonus` | Points added once after scoring all parts. | 0 |
+| `dates[].local` | Use the computer’s time zone for the start. The duration is elapsed time. | false |
+| `multipliers[].bandsRequired` | For a once-per-band multiplier, credit it once in the whole contest on reaching this many distinct bands when greater than one. | 1 |
 | `points` | Points by Cabrillo mode group: `CW`, `PH`, `FM`, `RY` or `DG`. | none |
 | `multipliers` | A list of `{ "kind": …, "per": … }`, described below. | none |
 | `dupe` | `band-mode`, `band` or `contest`: where working a call again is a dupe. With `band-adif` each ADIF mode or submode counts separately per band. With `band-digital` a station counts twice on a band, once in the digital modes and once in the others. With `satellite` it counts once on each satellite, band and mode, and each satellite and band once in FM, whoever the contact is with. | `band-mode` |
@@ -473,6 +481,9 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - RCWC RPX counts Russian prefixes across bands. Omit temporary special-event calls under the sponsor’s exclusion.
 - OK DX RTTY uses the five-minute band timer for all-band entries. Log the CQ zone after the report. The sponsor checks stations that did not submit a log.
 - Practical Wireless requires a contact with the UK or Ireland somewhere in the log. Check the printed rules, send the covering information separately and observe the 5 W limit on 144 MHz.
+- Zombie Shuffle starts at 3 pm local time. Use one word for the location and one for the name. Each counted call can bring a multiplier up to five times per band in nine hours (`times` with `againMinutes`). Each 4321 contact adds another multiplier. The 10 and 15 metre scores go together. The summary sheet adds 666 points once. Send only the summary.
+- Russian 160 uses the same regional list as the Russian Championship and the country file for WAE entities. Check unusual calls and Russian Antarctic prefixes (R1 in CE9). Send the four-character locator, and put the full six characters in the header.
+- Volta scores the all-band entry. For single-band or six-hour entries, leave the other contacts out of the score and retain them in the log. The sponsor checks appearances in other logs. The four-band bonus counts once per DX country even when the regular multipliers use call areas.
 - RTTYops Weekend Sprint uses the six-hour sessions in the detailed rules. Check for clashes with major RTTY events. Start a new log each session. Send both calls, then the serial number, name and locator. The log rounds distances up to whole kilometres and counts each new square once across the bands.
 - AGB members log the serial and member number as one word, such as `001/060`. Others send the serial alone. For FT4 or FT8 in New Year Snowball or Party, leave the number blank. A marked member counts once by call. Check the recurring dates with the club before operating.
 - In the RCWC Mini-Test, enter the serial number or a member number such as `CM134`. Serial numbers continue across the two rounds.

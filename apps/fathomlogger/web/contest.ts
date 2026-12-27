@@ -78,7 +78,7 @@ function runnings(d: ContestDates, year: number): [number, number][] {
     if (day.getUTCDay() !== WEEKDAYS.indexOf(weekday)) continue
     if (week && Math.ceil(day.getUTCDate() / 7) !== week) continue
     if (months?.length && !months.includes(day.getUTCMonth() + 1)) continue
-    all.push(running({ date: day.toISOString().slice(0, 10), start: d.start, hours: d.hours, minutes: d.minutes }, year))
+    all.push(running({ local: d.local, date: day.toISOString().slice(0, 10), start: d.start, hours: d.hours, minutes: d.minutes }, year))
   }
   return all
 }
@@ -86,7 +86,11 @@ function runnings(d: ContestDates, year: number): [number, number][] {
 /** The start and end in one year of a contest that is not held each week. */
 function running(d: ContestDates, year: number): [number, number] {
   const from = (midnight: number): [number, number] => {
-    const start = midnight + (d.days ?? 0) * DAY + Number(d.start.slice(0, 2)) * 3_600_000 + Number(d.start.slice(2)) * 60_000
+    let start = midnight + (d.days ?? 0) * DAY + Number(d.start.slice(0, 2)) * 3_600_000 + Number(d.start.slice(2)) * 60_000
+    if (d.local) {
+      const clock = new Date(start)
+      start = new Date(clock.getUTCFullYear(), clock.getUTCMonth(), clock.getUTCDate(), clock.getUTCHours(), clock.getUTCMinutes()).getTime()
+    }
     return [start, start + (d.hours ?? 0) * 3_600_000 + (d.minutes ?? 0) * 60_000]
   }
   if (d.date) return from(Date.parse(`${d.date}T00:00Z`))
@@ -221,7 +225,9 @@ function slotNote(minutes: number | undefined): string {
 export function definitionNote(d: ContestDefinition): string {
   const groups = Object.entries(d.points).map(([g, p]) => `${g} ${p}`)
   const p = d.placePoints
-  const points = d.scoring?.length
+  const points = d.zonePoints?.length
+    ? `CQ zone table${d.doubleDxBands?.length ? `, double intercontinental on ${d.doubleDxBands.join(", ")}` : ""}`
+    : d.scoring?.length
     ? `${d.scoring.map(ruleNote).join(", ")} pts`
     : p
     ? [`${placeNote(p)} pts`, ...(d.bandPoints ?? []).map((b) => `on ${b.bands.map((x) => x.toLowerCase()).join(", ")}: ${placeNote(b.points)} pts`)].join("; ")
@@ -232,7 +238,7 @@ export function definitionNote(d: ContestDefinition): string {
         const word = m.name ?? MULTIPLIER_WORDS[m.kind]
         const name = m.bonus ? `${m.bonus} points for each new ${word}${(m.times ?? 1) > 1 ? ` in the first ${m.times} contacts` : ""}`
           : (m.group ?? 1) > 1 ? `each ${m.group} of ${word}` : word
-        return m.per === "contest" ? name : `${name} per ${m.per === "band-mode" ? "band and mode" : m.per === "slot" ? slot : m.per === "band-slot" ? `band and ${slot}` : m.per === "band-mode-slot" ? `band, mode and ${slot}` : m.per}`
+        return (m.bandsRequired ?? 1) > 1 ? `${name} once after ${m.bandsRequired} bands` : m.per === "contest" ? name : `${name} per ${m.per === "band-mode" ? "band and mode" : m.per === "slot" ? slot : m.per === "band-slot" ? `band and ${slot}` : m.per === "band-mode-slot" ? `band, mode and ${slot}` : m.per}`
       }).filter((note, i, all) => all.indexOf(note) === i).join(" + ")
     : "no multiplier"
   const dupe = (d.dupe === "band-adif" ? "once per band and ADIF mode or submode" : d.dupe === "band-mode" ? "dupe per band and mode" : d.dupe === "band" ? "dupe per band" : d.dupe === "band-digital" ? "once per band on digital and once on the other modes" : d.dupe === "satellite" ? "once per satellite, band and mode, and one FM contact per satellite" : "one contact per station")
@@ -241,7 +247,7 @@ export function definitionNote(d: ContestDefinition): string {
     + (d.againAfterAnother ? ", again after one contact between" : "")
   const scope = { contest: "", band: " per band", mode: " per mode", "band-mode": " per band and mode", slot: ` per ${slot}`, "band-slot": ` per band and ${slot}`, "band-mode-slot": ` per band, mode and ${slot}` }
   const bonus = (d.bonusStations ?? []).map((b) => `${b.points} bonus points for ${b.calls?.join(", ") ?? `each ${list(b.received)}`}${scope[b.per ?? "contest"]}`)
-  return [d.name ?? d.id, points, mults, d.bandSums ? "each band scored by itself" : d.sums?.length ? `scored by itself ${d.sums.map(whenNote).join(", ")}` : null, dupe, d.rover ? "rover" : null, d.qtc ? `QTCs, ${d.qtc.most} at most with one station` : null, ...bonus].filter(Boolean).join(" · ")
+  return [d.name ?? d.id, points, mults, d.multiplyByQsos ? "multiply by valid QSOs" : null, d.bandSums ? "each band scored by itself" : d.sums?.length ? `scored by itself ${d.sums.map(whenNote).join(", ")}` : null, dupe, d.rover ? "rover" : null, d.qtc ? `QTCs, ${d.qtc.most} at most with one station` : null, d.fixedBonus ? `plus ${d.fixedBonus} points` : null, ...bonus].filter(Boolean).join(" · ")
 }
 
 /** The limits that bind an entry in `category` with so many `transmitters`, worded: `10 min on a band before changing · 8 band changes an hour`. */
