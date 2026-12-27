@@ -217,6 +217,17 @@ impl RadioArgs {
             .saturating_sub(KEY_MARGIN_MS)
     }
 
+    fn connect_rigctld(&self, managed: Option<&Managed>) -> Result<RigctldPtt, String> {
+        let addr = managed.map_or(self.rig.rigctld, Managed::addr);
+        let source = if self.ptt_data {
+            PttSource::Data
+        } else {
+            PttSource::Default
+        };
+        RigctldPtt::connect(addr, source)
+            .map_err(|e| format!("{e}; start rigctld for the radio, or give --rig-model"))
+    }
+
     /// Open the sound card and set up push-to-talk.
     pub fn open(&self, single_thread: bool) -> Result<Radio, String> {
         let ptt_kind = self
@@ -259,15 +270,7 @@ impl RadioArgs {
                     ));
                 }
                 let managed = self.rig.managed()?;
-                let addr = managed.as_ref().map_or(self.rig.rigctld, Managed::addr);
-                let source = if self.ptt_data {
-                    PttSource::Data
-                } else {
-                    PttSource::Default
-                };
-                let ptt = RigctldPtt::connect(addr, source).map_err(|e| {
-                    format!("{e}; start rigctld for the radio, or give --rig-model")
-                })?;
+                let ptt = self.connect_rigctld(managed.as_ref())?;
                 (Box::new(ptt), managed)
             }
         };
@@ -546,17 +549,17 @@ mod tests {
 
     #[test]
     fn rigctld_must_answer() {
-        let port = {
-            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            l.local_addr().unwrap().port()
+        // Accept the connection but close it without answering the PTT query.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let args = parse(&["--ptt", "rigctld", "--rigctld", &addr]);
+        let peer = std::thread::spawn(move || drop(listener.accept().unwrap()));
+        let result = args.connect_rigctld(None);
+        peer.join().unwrap();
+        let Err(error) = result else {
+            panic!("accepted a silent rigctld");
         };
-        let addr = format!("127.0.0.1:{port}");
-        let args = parse(&["--audio", "null", "--ptt", "rigctld", "--rigctld", &addr]);
-        if let Err(e) = args.open(false) {
-            assert!(e.contains("rigctld") || e.contains("sound card"), "{e}");
-        } else {
-            panic!("opened a radio with no rigctld");
-        }
+        assert!(error.contains("start rigctld"), "{error}");
     }
 
     #[test]
