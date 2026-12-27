@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react"
-import { Button, cn } from "@fathom/ui"
+import { Button, dismissOnBackdrop, cn } from "@fathom/ui"
 
 /** A drawer on the right. The browser keeps the focus inside and closes it on Escape. */
 export function Layer({ title, wide = false, onClose, children }: { title: string; /** Room for a map. */ wide?: boolean; onClose: () => void; children: ReactNode }) {
@@ -13,10 +13,10 @@ export function Layer({ title, wide = false, onClose, children }: { title: strin
       aria-label={title}
       className={cn("fixed inset-y-0 right-0 left-auto m-0 h-full max-h-none max-w-full overflow-y-auto border-l border-line bg-panel p-4 text-ink backdrop:bg-black/40", wide ? "w-[68rem]" : "w-[28rem]")}
       onClose={onClose}
-      onClick={(e) => e.target === e.currentTarget && dialog.current?.close()}
+      {...dismissOnBackdrop}
     >
       <div className="flex flex-col gap-4">
-        <div className="flex items-center justify-between">
+        <div className="sticky -top-4 z-10 flex items-center justify-between gap-3 border-b border-line bg-panel py-3">
           <h2 className="font-semibold">{title}</h2>
           <Button variant="ghost" size="sm" onClick={() => dialog.current?.close()}>Close</Button>
         </div>

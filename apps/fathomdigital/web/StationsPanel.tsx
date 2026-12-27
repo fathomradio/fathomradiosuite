@@ -116,7 +116,7 @@ export function StationsPanel({ stations, home, settings, onSettings, onMessage,
             <details className="text-sm">
               <summary className="cursor-pointer text-muted">Display</summary>
               <div className="flex flex-col gap-3 pt-2">
-                <Button size="sm" variant="ghost" className="self-start" onClick={() => setOverMap(true)}>Put over the map</Button>
+                <Button size="sm" variant="ghost" className="self-start" onClick={() => setOverMap(true)}>Overlay on map</Button>
                 {controls}
               </div>
             </details>

@@ -27,7 +27,7 @@ export function PowerLine({ backend, busy }: { backend: Pick<Backend, "radioPowe
       <span>Power {power?.percent !== undefined ? `${power.percent} %` : "–"}</span>
       <input aria-label="Power in percent" placeholder="%" inputMode="numeric" title="Percent of the most that the radio gives on this band" className={cn(FIELD, "w-14 font-mono")} value={typed} aria-invalid={typed !== "" && wanted === null} onChange={(e) => setTyped(e.target.value)} />
       <Button size="sm" variant="outline" type="submit" disabled={wanted === null || busy || asking}>Set</Button>
-      <Button size="sm" variant="ghost" type="button" disabled={busy || asking} onClick={() => ask(null)}>Read again</Button>
+      <Button size="sm" variant="ghost" type="button" disabled={busy || asking} onClick={() => ask(null)}>Refresh power reading</Button>
       <span role="status" className={cn("basis-full", power?.problem ? "text-amber" : "text-muted")}>
         {power?.problem || (asking ? "Asking the radio…" : power?.keyed_by ? `The station keys with ${power.keyed_by}. That is chosen on the station panel` : "The station does not key the radio")}
       </span>

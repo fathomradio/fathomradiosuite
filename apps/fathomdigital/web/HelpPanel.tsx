@@ -22,7 +22,7 @@ export const HelpPanel = ({ report, log }: { report: Omit<ComponentProps<typeof 
       <KeyList app="FathomDigital" groups={[{ title: "Everywhere", keys: KEYS }, ...(windowZoom ? [{ title: "Window", keys: [...ZOOM_KEYS, ...(canPicture() ? PICTURE_KEYS : [])] }] : [])]} />
     </section>
     <section>
-      <h3 className="mb-2 font-medium">What uses the internet</h3>
+      <h3 className="mb-2 font-medium">Network activity</h3>
       <InternetList app="FathomDigital" />
     </section>
     <SupportReport {...report} name="fathomdigital-report" />

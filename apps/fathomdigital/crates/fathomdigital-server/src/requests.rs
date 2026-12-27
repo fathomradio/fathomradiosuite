@@ -152,6 +152,7 @@ fn state(id: &str, phase: MessagePhase, note: &str) -> SuiteEvent {
             request_id: id.into(),
             phase,
             note: note.chars().filter(|c| !c.is_control()).take(200).collect(),
+            text: String::new(),
             client: String::new(),
         },
     }

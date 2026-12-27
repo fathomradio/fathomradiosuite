@@ -108,7 +108,7 @@ function Item({ t, backend, connected, busy, ask }: { t: Transfer; backend: Back
       {t.saved_to && <span className="truncate text-xs text-muted" title={t.saved_to}>Saved to {t.saved_to}</span>}
       <div className="flex gap-1">
         {isActive(t) && <Button size="sm" variant="outline" disabled={!connected} onClick={() => ask({ op: "pause", number: t.number })}>Stop</Button>}
-        {t.can_resume && <Button size="sm" variant="outline" disabled={!connected || busy} onClick={() => ask({ op: "resume", number: t.number })}>Go on</Button>}
+        {t.can_resume && <Button size="sm" variant="outline" disabled={!connected || busy} onClick={() => ask({ op: "resume", number: t.number })}>Resume transfer</Button>}
         {canSave(t) && (
           <Button size="sm" variant="outline" onClick={async () => {
             const path = await backend.pickSave(t.name)

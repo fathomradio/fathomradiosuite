@@ -169,8 +169,8 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
       </>
       )}
       {!pictures && adif && <Button size="sm" variant="ghost" disabled={whyNoLog !== null} title={whyNoLog ?? `Open ${partner} in FathomLogger, with the exchange. You check and save it there.`} onClick={logIt}>{logged ? `${logged} opened` : "Log"}</Button>}
-      <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Messages</Button>
-      <Button size="sm" variant={taking ? "default" : "ghost"} aria-pressed={taking} title="Send texts that an allowed device asks for through this computer's station, in the mode and place chosen here. It is off at each start." onClick={onTake}>{taking ? "Devices can send" : "Let devices send"}</Button>
+      <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Edit messages</Button>
+      <Button size="sm" variant={taking ? "default" : "ghost"} aria-pressed={taking} title="Allow paired devices to transmit through this station using the current mode and frequency. Off at startup." onClick={onTake}>{taking ? "Disable device transmission" : "Allow device transmission"}</Button>
       {!pictures && !periods && log.contest?.exchange && <Button size="sm" variant={follow ? "default" : "ghost"} aria-pressed={follow} title="Messages with {myexchange} take the exchange of FathomLogger, whose number counts up with each contact logged. A station gets the same one again until you press New contact." onClick={onFollow}>{follow ? `Exchange ${exchange}` : "Follow the logger's exchange"}</Button>}
       {!pictures && !follows && other && <Button size="sm" variant="ghost" title={`FathomLogger sends this exchange. Yours is ${own.trim() || "empty"}.`} onClick={() => backend.macros({ op: "station", field: "myexchange", value: other }).then(setMacros, fail)}>Use exchange {other}</Button>}
       {!pictures && bar && <span role="alert" className="text-xs text-amber">{bar}</span>}
@@ -200,7 +200,7 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
         <Layer title="General message, ICS 213" onClose={() => setForm(false)}>
           <div role="group" aria-label="What to do" className="flex gap-1">
             <Button size="sm" variant={reading ? "ghost" : "outline"} aria-pressed={!reading} onClick={() => setReading(false)}>Write</Button>
-            <Button size="sm" variant={reading ? "outline" : "ghost"} aria-pressed={reading} onClick={() => setReading(true)}>Read a received one</Button>
+            <Button size="sm" variant={reading ? "outline" : "ghost"} aria-pressed={reading} onClick={() => setReading(true)}>Received forms</Button>
           </div>
           {reading ? <ReadPanel backend={backend} forms={forms} onSave={onSave} /> : <FormPanel backend={backend} from={macros.station.mycall ?? ""} onText={(filled) => { setText(filled); setForm(false) }} />}
         </Layer>
@@ -364,7 +364,7 @@ function FormPanel({ backend, from, onText }: { backend: Backend; from: string; 
         <textarea rows={6} maxLength={1500} className={cn(FIELD, "h-auto py-2 font-mono")} value={fields.message ?? ""} onChange={(e) => set("message", e.target.value)} />
       </label>
       {problem && <p role="alert" className="text-amber">{problem}</p>}
-      <Button type="submit" size="sm" className="self-start">Put in the text box</Button>
+      <Button type="submit" size="sm" className="self-start">Insert into message</Button>
       <p className="text-xs text-muted">Nothing is sent until you press Send. A form takes minutes in PSK31, so check the longest message in Settings.</p>
     </form>
   )

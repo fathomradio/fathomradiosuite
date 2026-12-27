@@ -4,7 +4,7 @@ import { panelSet } from "@fathom/ui/panels"
 
 export const PANELS = panelSet("fathomdigital.workspace", [
   { id: "waterfall", name: "Waterfall", place: "middle", shown: true },
-  { id: "reading", name: "What is read", place: "right", shown: true },
+  { id: "reading", name: "Decoded text", place: "right", shown: true },
   { id: "scope", name: "Band scope", place: "bottom", shown: false },
 ])
 

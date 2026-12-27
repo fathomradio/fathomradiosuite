@@ -172,7 +172,7 @@ export function ChartPanel({ charts, waiting, live, plan, crop, onCrop, onOrder,
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-1"><input type="checkbox" checked={shown.fit.crop} onChange={(e) => fit({ crop: e.target.checked })} />Cut off empty edges</label>
           <label className="flex items-center gap-1" title="The chart that came is kept"><input type="checkbox" checked={crop} onChange={(e) => onCrop(e.target.checked)} />of each new chart</label>
-          {!isAsItCame(shown.fit) && <Button size="sm" variant="ghost" onClick={() => onFit(shown.key, AS_IT_CAME)}>As it came</Button>}
+          {!isAsItCame(shown.fit) && <Button size="sm" variant="ghost" onClick={() => onFit(shown.key, AS_IT_CAME)}>Reset chart alignment</Button>}
         </div>
       </fieldset>
       <div role="toolbar" aria-label="Charts kept" className="grid shrink-0 grid-cols-6 gap-1" onKeyDown={move}>

@@ -614,8 +614,8 @@ export function App({ backend }: { backend: Backend }) {
   return (
     <div className="flex h-screen min-w-0 flex-col bg-abyss text-ink">
       <header className="flex min-h-12 flex-wrap items-center gap-2 border-b border-line bg-panel px-4 py-1">
-        <h1 className="font-semibold">Fathom Digital</h1>
-        {backend.preview && <span className="rounded-md border border-line px-2 text-xs text-muted">Preview</span>}
+        <h1 className="font-semibold">FathomDigital</h1>
+        {backend.preview && <span className="rounded-md border border-line px-2 py-0.5 text-xs font-medium text-muted" title="Preview mode uses simulated station data">Preview</span>}
         <select aria-label="Mode" className={FIELD} value={settings.mode} onChange={(e) => {
           change({ mode: e.target.value })
           setMoved(true)
@@ -667,7 +667,7 @@ export function App({ backend }: { backend: Backend }) {
           </Button>
         )}
         <Button size="sm" variant="ghost" title="What the Fathom apps recorded on this computer" onClick={() => setOpen("recordings")}>Recordings</Button>
-        <Button size="sm" variant="ghost" title={file === null ? "Read a WAV or Opus file in place of the live audio" : "Go back to the live audio"} onClick={play}>{file === null ? "Play…" : "Stop playing"}</Button>
+        <Button size="sm" variant="ghost" title={file === null ? "Read a WAV or Opus file in place of the live audio" : "Go back to the live audio"} onClick={play}>{file === null ? "Play recording…" : "Stop playing"}</Button>
         <span role="status" className="min-w-0 truncate text-xs text-muted">
           {live && played ? `Playing ${live.source}, ${clockText(played.seconds)} of ${clockText(played.of)}` : live ? `${live.source}, ${live.rateHz} Hz` : away ? "Waiting for the input to come back" : settings.running ? "Not receiving" : "Receive is off"}
         </span>
@@ -854,7 +854,7 @@ function DecodeColumn({ elsewhere, decodes, shared, live, mode, clockMs, onClock
         <span className="mr-auto">{!periods ? heard : period ? `${utcTime(period.startMs)}, ${heard}` : "Waiting for a whole period"}</span>
         <span role="status">{said}</span>
         <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} onClick={copy}>Copy all</Button>
-        <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} title={periods ? "Remove all but the last two periods" : "Remove the text of signals that are gone"} onClick={onOld}>Clear old</Button>
+        <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} title={periods ? "Remove all but the last two periods" : "Remove the text of signals that are gone"} onClick={onOld}>Clear older text</Button>
         {onSave && <Button size="sm" variant="ghost" className="h-6" disabled={!shown.length} title="Keep this text in a file" onClick={() => onSave(shown.map(rowLine).join("\n"))}>Save…</Button>}
         <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} onClick={onClear}>Clear</Button>
       </div>
@@ -1089,7 +1089,7 @@ function SettingsPanel({ backend, settings, onSettings, zoom, space, onSpace }: 
         <span className="flex items-center gap-2"><input type="checkbox" checked={settings.share} onChange={(e) => onSettings({ share: e.target.checked })} />Give FT8 and FT4 messages, calls in PSK and RTTY, and packet positions to the station, for the logger and the map</span>
       </label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={settings.keepOpen} onChange={(e) => onSettings({ keepOpen: e.target.checked })} />Keep listening when I close the window</label>
-      <p className="text-xs text-muted">Decoding and a recording go on, and nothing is sent. Start Fathom Digital again to bring the window back. To end it, press Stop listening first.</p>
+      <p className="text-xs text-muted">Decoding and any active recording will continue without transmitting. Reopen FathomDigital to return to this window. To quit, select Stop listening first.</p>
       <label className={row}>Recordings
         <select className={cn(FIELD, "w-56")} value={settings.recordSmall ? "opus" : "wav"} onChange={(e) => onSettings({ recordSmall: e.target.value === "opus" })}>
           <option value="wav">WAV, all of the sound</option>
@@ -1150,13 +1150,13 @@ function SettingsPanel({ backend, settings, onSettings, zoom, space, onSpace }: 
         </select>
       </label>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={settings.smooth} onChange={(e) => onSettings({ smooth: e.target.checked })} />Soft edges on the waterfall
+        <input type="checkbox" checked={settings.smooth} onChange={(e) => onSettings({ smooth: e.target.checked })} />Smooth waterfall display
       </label>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={settings.airScale} onChange={(e) => onSettings({ airScale: e.target.checked })} />Frequencies on the air above the waterfall, when the radio's dial is known
       </label>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={settings.markers} onChange={(e) => onSettings({ markers: e.target.checked })} />Stations of FathomLogger's list on the waterfall and the scope
+        <input type="checkbox" checked={settings.markers} onChange={(e) => onSettings({ markers: e.target.checked })} />Show FathomLogger stations on the waterfall and the scope
       </label>
       <label className={row}>Theme
         <select className={cn(FIELD, "w-56")} value={settings.theme} onChange={(e) => onSettings({ theme: e.target.value })}>

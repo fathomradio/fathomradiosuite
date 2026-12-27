@@ -73,7 +73,7 @@ export function FrequencyPanel({ backend, sending, radio, plan, onPlan, settings
               {radio?.why ?? (radio?.stale ? "The radio does not answer" : radio?.hz ? (bandOf(radio.hz) ?? "Outside the amateur bands") : "Waiting for the station")}
             </span>
           </p>
-          {settings.secondDial && <Button size="sm" variant="outline" className="self-start" onClick={() => onSettings({ secondDial: false })}>Use the first dial</Button>}
+          {settings.secondDial && <Button size="sm" variant="outline" className="self-start" onClick={() => onSettings({ secondDial: false })}>Use primary dial</Button>}
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Button size="sm" variant="outline" disabled={!ready} aria-label={`Down ${settings.stepHz} Hz`} onClick={() => go(radio!.hz - settings.stepHz)}>−</Button>
             <select aria-label="Dial step" className={FIELD} value={settings.stepHz} onChange={(e) => onSettings({ stepHz: Number(e.target.value) })}>
@@ -153,7 +153,7 @@ export function FrequencyPanel({ backend, sending, radio, plan, onPlan, settings
         </div>
       </form>
       <Button size="sm" variant="ghost" className="self-start" disabled={plan === USUAL} onClick={() => onPlan([...plan.filter((p) => p.mode !== mode), ...USUAL.filter((p) => p.mode === mode)].sort((a, b) => a.hz - b.hz))}>
-        Back to the usual {PLAN_MODES[mode]} frequencies
+        Restore default {PLAN_MODES[mode]} frequencies
       </Button>
       <p className="text-xs text-muted">These are places stations use by habit. Check your license and band plan before you send.</p>
     </>
