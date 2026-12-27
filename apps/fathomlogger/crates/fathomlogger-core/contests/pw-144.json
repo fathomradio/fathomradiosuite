@@ -1,0 +1,37 @@
+{
+  "id": "PW-144",
+  "name": "Practical Wireless 144 MHz Contest",
+  "rules": "Practical Wireless published rules summary for 2026",
+  "exchange": ["RS(T)", "serial number", "locator"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "pointsPerQso": 1,
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["2M"],
+  "modes": ["CW", "PH", "FM"],
+  "onlyModes": ["CW", "SSB", "USB", "LSB", "AM", "FM"],
+  "edi": true,
+  "dates": [
+    {
+      "weekday": "sunday",
+      "week": 2,
+      "months": [
+        6
+      ],
+      "start": "0900",
+      "hours": 6
+    }
+  ]
+}

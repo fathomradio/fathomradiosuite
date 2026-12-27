@@ -1,0 +1,67 @@
+{
+  "id": "FSPOTA",
+  "name": "Florida State Parks on the Air",
+  "rules": "FSPOTA 2027 rules v1.4, activator log for one park",
+  "exchange": ["RS(T)", "state, DX, grid or park if sent"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["states", "dc", "grid", "other"],
+      "name": "state, DX, grid or park",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "other": ["DX", "US-#", "US#"]
+  },
+  "pointsPerQso": 1,
+  "points": {
+    "CW": 2
+  },
+  "dupe": "band-adif",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M"],
+  "bonuses": [
+    {
+      "name": "Ten or more contacts from this park",
+      "value": 50
+    },
+    {
+      "name": "First successful POTA activation (once per event)",
+      "value": 100
+    },
+    {
+      "name": "Youth operator or assistant (once per event)",
+      "value": 100
+    }
+  ],
+  "pauses": [
+    {
+      "day": "saturday",
+      "hours": {
+        "from": "0000",
+        "until": "1200"
+      }
+    },
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0000",
+        "until": "1200"
+      }
+    },
+    {
+      "day": "monday",
+      "hours": {
+        "from": "0000",
+        "until": "1200"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "date": "2027-04-16",
+      "start": "1200",
+      "hours": 84
+    }
+  ]
+}

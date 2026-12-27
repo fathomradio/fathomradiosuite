@@ -249,6 +249,22 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | ANARAD | Anatolian RTTY Contest, no longer held | 2005 |
 | Ukrainian Contest Club | Ukrainian DX Contest, cancelled until the war ends | 2021 |
 | SRS | YU DX Contest | 2026 |
+| [WRTC UK](https://www.wrtc2026.org/2025/02/10/wrtc-uk-competition-rules/) | World Radiosport Team Championship | 2026 v1.12 |
+| [Russian CW Club](https://rcwc.ru/3183-rcwc-rpx-contest-2026.html) | RPX | 2026 |
+| [Czech Radio Club](https://okrtty.crk.cz/index.php?page=english) | OK DX RTTY | 2026 |
+| Practical Wireless | [144 MHz](https://www.pwcontest.org.uk/144MHzrules2026.html) and [70 MHz](https://www.pwcontest.org.uk/4rules.html) | 2026 summaries |
+| [RTTYops](https://rttyops.com/index.php/contests/rttyops-weekend-sprint) | Weekend Sprint | detailed rules, 2021 |
+| [Activity Group of Belarus](https://ev5agb.com/contest/contests.htm) | New Year Snowball, Nemiga and Party | recurring rules read in December 2026 |
+| [Russian CW Club](https://rcwc.ru/3214-rcwc-mini-contest-2026.html) | Mini-Test | December 2026 |
+| Japan Ladies Radio Society | [Hina](https://www.jarl.com/jlrs/contest/hinatest/hinatest-rules-en.html) and [Party](https://www.jarl.com/jlrs/contest/yltest/yltest-rules-en.html) | 2026 |
+| [Noise Blankers](https://arkqp.com/arkansas-qso-party-rules/) | Arkansas QSO Party | 2026, hours from the [ARRL May calendar](https://www.arrl.org/files/file/Contest%20Corral/2026/May%202026%20Corral.pdf) |
+| [Kansas QSO Party](https://www.ksqsoparty.org/rules/KSQPRules2026.pdf) | Main and FT logs | 2026 |
+| [Florida State Parks on the Air](https://fspota.org/rules/) | Activators | 2027 v1.4 |
+| [FIRAC](https://www.firac.de/html/contest.html) | HF CW, HF phone and VHF | HF 2020 and VHF 2021, calendar checked in 2026 |
+| [Bavarian Contest Club](https://www.bavarian-contest-club.de/2026/11/bcc-ms-contest-2026-rules/) | Meteor Scatter | 2026 |
+| [AM Rally](https://www.amrally.com/) | AM Rally | 2026 |
+| [SKCC](https://www.skccgroup.com/k3y/) | K3Y Straight Key Month | 2027 |
+| [FISTS Americas](https://www.fistsna.org/operating.php#straightkey) | G3ZQS Memorial Straight Key Event | 2026 |
 | [OMISS](https://www.omiss.net/Facelift/qsoparty.php) | QSO Party | 2026, dates for 2027 |
 | FOC | [Bill Windle QSO Party](https://www.g4foc.org/bill-windle-qso-party/) | 2026 |
 | FOC | [Memorial Day QSO Party](https://www.g4foc.org/memorial-day-qso-party/) | 2025 rules, [2026 calendar](https://www.g4foc.org/calendar/memorial-day-qso-party/) |
@@ -307,7 +323,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `pointsPerQso` | Points for a contact in a mode group that `points` leaves out. | `1` |
 | `points` | Points by Cabrillo mode group: `CW`, `PH`, `FM`, `RY` or `DG`. | none |
 | `multipliers` | A list of `{ "kind": …, "per": … }`, described below. | none |
-| `dupe` | `band-mode`, `band` or `contest`: where working a call again is a dupe. With `band-digital` a station counts twice on a band, once in the digital modes and once in the others. With `satellite` it counts once on each satellite, band and mode, and each satellite and band once in FM, whoever the contact is with. | `band-mode` |
+| `dupe` | `band-mode`, `band` or `contest`: where working a call again is a dupe. With `band-adif` each ADIF mode or submode counts separately per band. With `band-digital` a station counts twice on a band, once in the digital modes and once in the others. With `satellite` it counts once on each satellite, band and mode, and each satellite and band once in FM, whoever the contact is with. | `band-mode` |
 | `sameStation` | Which calls are one station: `call` to the letter, `plain` without a prefix or suffix such as `/P`, or `british`, where the letter for the country does not matter either, as in `G3ABC` and `GW3ABC`. | `call` |
 | `againMinutes` | A station may be worked again when this many minutes have passed since it last counted. | none |
 | `againAfterAnother` | When `true`, a station may be worked again as soon as another contact is between the two. | `false` |
@@ -334,7 +350,7 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `bandSums` | When `true`, points are multiplied on each band by itself, and the score is the sum of the bands. | `false` |
 | `sums` | A list of [conditions](#conditions). The contacts each holds for are scored by themselves, and the results added: `[{ "modes": ["CW"] }, { "modes": ["PH"] }]`. | none |
 | `stretch` | A shorter time for some entries: `{ "name": …, "hours": 24 }`. The dialog asks whether the name fits the entry. Contacts then count for that many hours from the first one. | none |
-| `bonusStations` | Stations that bring points of their own, added after everything is multiplied: `{ "calls": ["K1ABC"], "points": 100, "per": "band-mode" }`. `per` is as for a multiplier, and `bands` limits them to some bands. In place of `calls`, `received` names lists: each station whose exchange has a word of one of them brings the points. | none |
+| `bonusStations` | Set `perQso` to true to award the bonus for every counting contact regardless of `per`. Stations that bring points of their own, added after everything is multiplied: `{ "calls": ["K1ABC"], "points": 100, "per": "band-mode" }`. `per` is as for a multiplier, and `bands` limits them to some bands. In place of `calls`, `received` names lists: each station whose exchange has a word of one of them brings the points. | none |
 | `mostMultipliers` | The most multipliers that count in all. | no limit |
 | `leastMultipliers` | What an entry with fewer multipliers counts as having. | `0` |
 | `edi` | The sponsor takes the log as EDI files. The Contest dialog then writes one for each band. | `false` |
@@ -453,6 +469,21 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - RSGB Hope QSO Party: for old logs, by the rules of the last series. Each session of 90 minutes is a contest of its own, so start a new log for each. FT4 sessions are a separate entry in the list. In FT4 the sponsor gives a station with a long call, such as one with a stroke, full points and a multiplier though it sends no square. The logbook gives it 1 point.
 - Anatolian RTTY Contest: for old logs, by the rules of 2005, when it was on 160 m only. The rules do not say what a repeat is, so a station counts once. They give no contest name.
 - Ukrainian DX Contest and YU DX Contest: the rules give no contest name for the log file.
+- WRTC teams send ITU zone 27. Log the radio number (0 or 1) for each contact so it appears in Cabrillo. Use the HQ abbreviation or AC, R1, R2 or R3 for officials. Mobile stations signing /MM or /AM give points only.
+- RCWC RPX counts Russian prefixes across bands. Omit temporary special-event calls under the sponsor’s exclusion.
+- OK DX RTTY uses the five-minute band timer for all-band entries. Log the CQ zone after the report. The sponsor checks stations that did not submit a log.
+- Practical Wireless requires a contact with the UK or Ireland somewhere in the log. Check the printed rules, send the covering information separately and observe the 5 W limit on 144 MHz.
+- RTTYops Weekend Sprint uses the six-hour sessions in the detailed rules. Check for clashes with major RTTY events. Start a new log each session. Send both calls, then the serial number, name and locator. The log rounds distances up to whole kilometres and counts each new square once across the bands.
+- AGB members log the serial and member number as one word, such as `001/060`. Others send the serial alone. For FT4 or FT8 in New Year Snowball or Party, leave the number blank. A marked member counts once by call. Check the recurring dates with the club before operating.
+- In the RCWC Mini-Test, enter the serial number or a member number such as `CM134`. Serial numbers continue across the two rounds.
+- JLRS Hina uses `YL` or the report alone. In the Party use `M` for JLRS members, `Y` for other YLs and the report alone for OMs. Set the exchange to send too, as it determines which contacts count.
+- Arkansas and Kansas use three-letter counties. Enter a separate contact for each county on a county line. In Arkansas choose the station type in the power menu. Claim county bonuses only for qualifying mobile, portable or rover operations from multiple counties. Enter Maryland for DC.
+- Kansas requires a separate FT4 and FT8 log. Enter a square in this log. Include the county designator in a moving station's call to distinguish counties when the square stays the same.
+- Florida State Parks on the Air uses one ADIF log per park. Start a separate session for each park, claim 50 points at ten contacts and claim first activation and youth bonuses at most once across all logs. The sponsor calculates hunter results. The four April dates follow the 2027 heading and UTC window.
+- FIRAC HF members append `F` to the serial as a separate word. On 2 m enter the serial and six-character locator, followed by `FIRAC` for members. VHF kilometres round up with a minimum of one.
+- BCC Meteor Scatter counts random contacts only. Record `L` locally for a contact made using the letter or BCC procedure. Leave the field empty for an ordinary random contact. Mark changes of location in the call and supply the procedure and location details in the sponsor's log.
+- AM Rally uses the name, town and two-letter state, province or country code. Write the town as one word. Country credit outside the US and Canada uses the station's DXCC entity. Check the country codes and equipment details against the sponsor's log sheet.
+- Straight Key Month and the FISTS memorial have no points. In Straight Key Month enter QTH, name, operator call and SKCC number for an event station. The operator call distinguishes operators sharing the same event call on one band.
 - OMISS QSO Party: enter the state, province, territory, DC or DX, followed by the member number only for a member. Choose your power and claim the mobile bonus only if mobile throughout. Leave scheduled net contacts out. Submit ADIF and the summary sheet.
 - FOC Bill Windle QSO Party: enter the operator's name and, for a member, the FOC number. The log counts one contact per station per band. Report the total and the subset with member numbers on the [FOC form](https://focqp.g4foc.org/). Check the fourth Saturdays of March and September against the club announcement each year.
 - FOC Memorial Day QSO Party: enter QTH and name as one word each, then the call of the Silent Key. Honour one Silent Key per band. Send ADIF.

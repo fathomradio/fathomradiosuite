@@ -144,7 +144,7 @@ export type ContestDefinition = {
   pointsPerQso: number
   points: Record<string, number>
   multipliers: MultiplierRule[]
-  dupe: "band-mode" | "band" | "band-digital" | "contest" | "satellite"
+  dupe: "band-mode" | "band-adif" | "band" | "band-digital" | "contest" | "satellite"
   rover: boolean
   offMinutes: number | null
   bandChanges: BandChangeLimit[]
@@ -199,7 +199,7 @@ export type ContestDefinition = {
   /** Parts scored by themselves and added. */
   sums?: Condition[]
   /** Stations that bring points of their own at the end. */
-  bonusStations?: { calls?: string[]; received?: string[]; points: number; per?: MultiplierScope; bands?: string[] }[]
+  bonusStations?: { calls?: string[]; received?: string[]; points: number; per?: MultiplierScope; perQso?: boolean; bands?: string[] }[]
   mostMultipliers?: number
   leastMultipliers?: number
   cabrillo?: string

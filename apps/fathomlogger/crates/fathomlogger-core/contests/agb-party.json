@@ -1,0 +1,73 @@
+{
+  "id": "AGB-PARTY",
+  "name": "AGB Party",
+  "rules": "Activity Group of Belarus rules, read in 2026",
+  "exchange": ["RS(T)", "serial/member or serial, blank on FT4 and FT8"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["members"],
+      "name": "serial/member or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ],
+      "optional": true
+    }
+  ],
+  "lists": {
+    "members": ["#/#"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "onlyModes": ["FT4", "FT8"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "received": ["members"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 1
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    },
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "AGB member",
+      "when": {
+        "received": ["members"]
+      }
+    }
+  ],
+  "bands": ["80M", "40M"],
+  "dupe": "band-adif",
+  "slotMinutes": 15,
+  "dates": [
+    {
+      "weekday": "friday",
+      "week": 3,
+      "months": [
+        12
+      ],
+      "start": "1600",
+      "hours": 1
+    }
+  ]
+}

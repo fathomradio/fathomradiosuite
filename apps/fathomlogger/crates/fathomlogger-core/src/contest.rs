@@ -763,6 +763,9 @@ pub struct BonusStation {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub received: Vec<String>,
     pub points: u32,
+    /// Award the bonus for every counting contact, including a rover's next county.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub per_qso: bool,
     /// How often each call brings them.
     #[serde(default)]
     pub per: MultiplierScope,
@@ -813,6 +816,8 @@ pub enum DupeScope {
     /// The same call, band and mode.
     #[default]
     BandMode,
+    /// Once per band and ADIF mode or submode, including distinct digital modes.
+    BandAdif,
     /// The same call and band, in any mode.
     Band,
     /// The same call and band, once in the digital modes and once in the
@@ -2208,6 +2213,29 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/omiss.json"),
         include_str!("../contests/bwqp.json"),
         include_str!("../contests/foc-mdqp.json"),
+        include_str!("../contests/wrtc.json"),
+        include_str!("../contests/rcwc-rpx.json"),
+        include_str!("../contests/firac-cw.json"),
+        include_str!("../contests/firac-ssb.json"),
+        include_str!("../contests/firac-vhf.json"),
+        include_str!("../contests/bcc-ms.json"),
+        include_str!("../contests/am-rally.json"),
+        include_str!("../contests/skcc-k3y.json"),
+        include_str!("../contests/fists-g3zqs.json"),
+        include_str!("../contests/jlrs-hina.json"),
+        include_str!("../contests/jlrs-party.json"),
+        include_str!("../contests/minitest-rcwc.json"),
+        include_str!("../contests/fspota.json"),
+        include_str!("../contests/ok-dx-rtty.json"),
+        include_str!("../contests/pw-144.json"),
+        include_str!("../contests/pw-70.json"),
+        include_str!("../contests/rttyops-weekend.json"),
+        include_str!("../contests/agb-nemiga.json"),
+        include_str!("../contests/agb-nysb.json"),
+        include_str!("../contests/agb-party.json"),
+        include_str!("../contests/ks-qso-party.json"),
+        include_str!("../contests/ks-qso-party-ft.json"),
+        include_str!("../contests/ar-qso-party.json"),
         include_str!("../contests/ur-dx.json"),
         include_str!("../contests/yudx.json"),
         include_str!("../contests/anatolian-rtty.json"),
@@ -2643,7 +2671,7 @@ impl ContestSession {
         let (mut worked, mut mults) = (Worked::default(), Multipliers::default());
         let (mut points, mut extra) = (0u64, BTreeMap::new());
         let (mut dupes, mut not_counted, mut unplaced) = (0usize, 0usize, 0usize);
-        for qso in &self.qsos {
+        for (index, qso) in self.qsos.iter().enumerate() {
             if self.rules.not_counted(qso).is_some() {
                 not_counted += 1;
                 continue;
@@ -2659,7 +2687,7 @@ impl ContestSession {
             for key in self.multiplier_keys(qso) {
                 mults.add(&self.rules, key);
             }
-            extra.extend(self.station_bonuses(qso));
+            extra.extend(self.station_bonuses(qso, index));
         }
         let multipliers = mults.count.max(self.rules.least_multipliers as usize)
             + self.rules.claimed_multipliers as usize;
@@ -2826,7 +2854,7 @@ impl ContestSession {
 
     /// The bonus stations a contact is with, each as what it may count for
     /// only once, and its points.
-    fn station_bonuses(&self, qso: &Qso) -> Vec<(String, u64)> {
+    fn station_bonuses(&self, qso: &Qso, index: usize) -> Vec<(String, u64)> {
         let call = qso.call.as_str();
         let on = |bands: &[String]| {
             bands.is_empty() || qso.band.is_some_and(|band| names_band(bands, band))
@@ -2839,7 +2867,12 @@ impl ContestSession {
             let sent = self.rules.lists.in_exchange(&bonus.received, &received);
             let named = named.or(sent.map(|_| call));
             if let Some(named) = named.filter(|_| on(&bonus.bands)) {
-                let key = format!("{i}|{}|{named}", self.scope(qso, bonus.per));
+                let scope = if bonus.per_qso {
+                    index.to_string()
+                } else {
+                    self.scope(qso, bonus.per)
+                };
+                let key = format!("{i}|{scope}|{named}");
                 brought.push((key, u64::from(bonus.points)));
             }
         }
@@ -2937,6 +2970,14 @@ impl ContestSession {
         let mode = self.rules.mode_key(qso);
         let slot = match self.rules.dupe {
             DupeScope::BandMode => format!("{band}|{mode}"),
+            DupeScope::BandAdif => {
+                let mode = qso
+                    .submode
+                    .as_deref()
+                    .or_else(|| qso.mode.as_ref().map(Mode::as_adif))
+                    .unwrap_or("");
+                format!("{band}|{}", mode.to_ascii_uppercase())
+            }
             DupeScope::Band => band.to_string(),
             DupeScope::BandDigital => {
                 let digital = matches!(self.rules.group(qso), "DG" | "RY");

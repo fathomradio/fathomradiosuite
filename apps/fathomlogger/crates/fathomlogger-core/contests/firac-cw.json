@@ -1,0 +1,55 @@
+{
+  "id": "FIRAC-CW",
+  "name": "FIRAC HF Contest, CW",
+  "rules": "FIRAC HF edition 2020, calendar checked December 2026",
+  "exchange": ["RS(T)", "serial number", "F for a member"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["member"],
+      "optional": true,
+      "name": "F"
+    }
+  ],
+  "lists": {
+    "member": ["F"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["member"]
+      },
+      "points": 10
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "received": ["member"]
+      }
+    }
+  ],
+  "edi": false,
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "onlyModes": ["CW"],
+  "dates": [
+    {
+      "weekday": "sunday",
+      "week": 2,
+      "months": [
+        3
+      ],
+      "start": "0700",
+      "hours": 10
+    }
+  ]
+}

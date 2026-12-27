@@ -1,0 +1,75 @@
+{
+  "id": "AGB-NYSB",
+  "name": "AGB New Year Snowball Contest",
+  "rules": "Activity Group of Belarus rules, read in 2026",
+  "exchange": ["RS(T)", "serial/member or serial, blank on FT4 and FT8"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["members"],
+      "name": "serial/member or serial number",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ],
+      "optional": true
+    }
+  ],
+  "lists": {
+    "members": ["#/#"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "onlyModes": ["FT4", "FT8"]
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "received": ["members"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 1
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "contest"
+    },
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "AGB member",
+      "when": {
+        "received": ["members"]
+      }
+    }
+  ],
+  "bands": ["80M"],
+  "dupe": "band-mode",
+  "slotMinutes": 15,
+  "cabrilloModes": {
+    "FT4": "F4",
+    "FT8": "F8"
+  },
+  "onlyModes": ["CW", "SSB", "USB", "LSB", "FT4", "FT8"],
+  "dates": [
+    {
+      "month": 1,
+      "day": 1,
+      "start": "0000",
+      "hours": 1
+    }
+  ]
+}

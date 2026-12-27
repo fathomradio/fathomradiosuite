@@ -1,0 +1,43 @@
+{
+  "id": "MINITEST-RCWC",
+  "name": "Russian CW Club Mini-Test",
+  "rules": "RCWC rules for 3 December 2026",
+  "exchange": ["RST", "serial number or CM and membership number"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["members"],
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ],
+      "name": "CM and number or serial"
+    }
+  ],
+  "lists": {
+    "members": ["CM#"]
+  },
+  "pointsPerQso": 1,
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "RCWC member",
+      "when": {
+        "received": ["members"]
+      }
+    }
+  ],
+  "dupe": "band",
+  "slotMinutes": 30,
+  "bands": ["80M", "40M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "date": "2026-12-03",
+      "start": "1600",
+      "hours": 1
+    }
+  ]
+}

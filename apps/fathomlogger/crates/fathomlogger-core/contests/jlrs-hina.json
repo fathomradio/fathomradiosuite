@@ -1,0 +1,39 @@
+{
+  "id": "JLRS-HINA",
+  "name": "JLRS Hina 33 Contest",
+  "rules": "Japan Ladies Radio Society rules for 2026",
+  "exchange": ["RS(T)", "YL or blank for OM"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["yl"],
+      "optional": true,
+      "name": "YL"
+    }
+  ],
+  "lists": {
+    "yl": ["YL"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["yl"]
+      },
+      "points": 10
+    },
+    {
+      "points": 1
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M", "2M", "70CM", "23CM"],
+  "modes": ["PH", "FM", "CW"],
+  "dates": [
+    {
+      "month": 3,
+      "day": 2,
+      "start": "1500",
+      "hours": 24
+    }
+  ]
+}

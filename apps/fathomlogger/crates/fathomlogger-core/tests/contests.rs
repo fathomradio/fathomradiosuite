@@ -592,7 +592,7 @@ fn qso_parties() -> Vec<ContestDefinition> {
 #[test]
 fn every_qso_party_needs_a_station_of_its_area_and_counts_each_county() {
     let parties = qso_parties();
-    assert_eq!(parties.len(), 38);
+    assert_eq!(parties.len(), 40);
     for contest in parties {
         let name = contest.name.clone().unwrap();
         let counties = contest.lists["counties"].clone();
@@ -6421,4 +6421,294 @@ fn foc_parties_count_contacts_on_each_band() {
         let qso = memorial.qso(("K1ABC", "US", "40M", "CW", exchange));
         assert!(memorial.session().check(&qso).exchange.is_some());
     }
+}
+
+#[test]
+fn ok_dx_rtty_counts_czech_stations_for_foreign_entrants() {
+    let away = Entry::new("OK DX RTTY Contest", "US", "5");
+    assert_eq!(
+        away.scores(&[
+            (("OK1AMXT", "Czechia", "20M", "RTTY", "15"), Ok(2)),
+            (("OK1AMXY", "Czechia", "20M", "RTTY", "15"), Ok(2)),
+            (("OK1AMXT", "Czechia", "40M", "RTTY", "15"), Ok(6)),
+            (("K1ABC", "US", "40M", "RTTY", "4"), Ok(3)),
+            (("K1ABC", "US", "20M", "RTTY", "4"), Ok(1)),
+            (("K1ABC", "US", "20M", "RTTY", "4"), Err("dupe")),
+            (("K1AMXT", "US", "20M", "FT8", "4"), Err("FT8")),
+        ]),
+        (14, 7, 98)
+    );
+    let home = Entry::new("OK DX RTTY Contest", "Czechia", "15");
+    assert_eq!(
+        home.scores(&[(("OK1AMXT", "Czechia", "80M", "RTTY", "15"), Ok(3))]),
+        (3, 1, 3)
+    );
+    let bad = home.qso(("K1AMXT", "US", "20M", "RTTY", "41"));
+    assert!(home.session().check(&bad).exchange.is_some());
+}
+
+#[test]
+fn practical_wireless_counts_squares_and_rejects_repeat_modes() {
+    for (name, band) in [
+        ("Practical Wireless 144 MHz Contest", "2M"),
+        ("Practical Wireless 70 MHz Contest", "4M"),
+    ] {
+        let e = Entry::new(name, "England", "001 FN31AA");
+        assert_eq!(
+            e.scores(&[
+                (("K1ABC", "US", band, "FM", "001 FN31AA"), Ok(1)),
+                (("K1ABC", "US", band, "CW", "002 FN31AA"), Err("dupe")),
+                (("K1AMXT", "US", band, "AM", "003 FN31AB"), Ok(1)),
+                (("W1AMXY", "US", band, "SSB", "004 FN32AA"), Ok(1)),
+                (("N0CALL", "US", band, "FT8", "005 FN31AA"), Err("FT8")),
+            ]),
+            (3, 2, 6)
+        );
+    }
+}
+
+#[test]
+fn rttyops_weekend_scores_distance_plus_a_bonus_for_each_square() {
+    let e = Entry::new("RTTYops Weekend Sprint", "US", "001 PAT FN31AA");
+    assert_eq!(
+        e.scores(&[
+            (("K1ABC", "US", "20M", "RTTY", "001 SAM FN31AA"), Ok(1)),
+            (
+                ("K1ABC", "US", "20M", "RTTY", "002 SAM FN31AA"),
+                Err("dupe")
+            ),
+            (("K1ABC", "US", "40M", "RTTY", "003 SAM FN31AA"), Ok(1)),
+        ]),
+        (2, 0, 502)
+    );
+}
+
+#[test]
+fn agb_and_rcwc_allow_repeats_in_the_next_round() {
+    for name in [
+        "AGB Nemiga Contest",
+        "AGB Party",
+        "AGB New Year Snowball Contest",
+        "Russian CW Club Mini-Test",
+    ] {
+        let rcwc = name == "Russian CW Club Mini-Test";
+        let e = Entry::new(name, "US", "001").at("1600");
+        let member = if rcwc { "CM123" } else { "001/123" };
+        let mut s = e.session();
+        let mut q = e.qso(("K1ABC", "US", "80M", "CW", member));
+        assert_eq!(s.log(q.clone()).points, if rcwc { 1 } else { 5 });
+        q.time_on = UtcTime::parse_adif("1614").unwrap();
+        assert!(s.check(&q).dupe);
+        q.time_on = UtcTime::parse_adif("1615").unwrap();
+        assert_eq!(s.check(&q).dupe, rcwc);
+        q.time_on = UtcTime::parse_adif("1630").unwrap();
+        assert!(!s.log(q).dupe);
+        assert_eq!(
+            s.log(e.qso(("G1AMXT", "England", "80M", "CW", "002")))
+                .points,
+            if rcwc { 1 } else { 3 }
+        );
+        assert_eq!(s.score().total, if rcwc { 3 } else { 39 });
+    }
+    let e = Entry::new("AGB Party", "US", "");
+    assert_eq!(
+        e.scores(&[
+            (("G1AMXT", "England", "40M", "FT8", ""), Ok(1)),
+            (("G1AMXT", "England", "40M", "FT4", ""), Ok(1)),
+        ]),
+        (2, 1, 2)
+    );
+}
+
+#[test]
+fn kansas_and_arkansas_use_distinct_home_multipliers_and_bonuses() {
+    let k = Entry::new("Kansas QSO Party", "US", "ALL");
+    assert_eq!(
+        k.scores(&[
+            (("K1ABC", "US", "20M", "CW", "ALL"), Ok(3)),
+            (("K1ABC", "US", "20M", "CW", "AND"), Ok(3)),
+            (("W1AMXY", "US", "40M", "SSB", "CT"), Ok(2)),
+            (("K1AMXT", "US", "40M", "RTTY", "DX"), Ok(3)),
+        ]),
+        (11, 3, 33)
+    );
+    let mut a = Entry::new("Arkansas QSO Party", "US", "ARK");
+    a.power = Some("Mobile, portable or rover");
+    a.contest.bonus_stations[0].calls = vec!["K1ABC".into()];
+    assert_eq!(
+        a.scores(&[
+            (("K1ABC", "US", "20M", "CW", "ARK"), Ok(2)),
+            (("K1ABC", "US", "20M", "CW", "ARK"), Err("dupe")),
+            (("K1ABC", "US", "20M", "CW", "BEN"), Ok(2)),
+            (("W1AMXY", "US", "40M", "SSB", "CT"), Ok(2)),
+        ]),
+        (6, 3, 418)
+    );
+    let ft = Entry::new("Kansas QSO Party, FT4 and FT8", "US", "FN31");
+    assert_eq!(
+        ft.scores(&[
+            (("K1ABC", "US", "20M", "FT8", "FN31"), Ok(1)),
+            (("K1ABC", "US", "20M", "FT4", "FN31"), Ok(1)),
+            (("K1ABC", "US", "20M", "FT8", "FN31"), Err("dupe")),
+        ]),
+        (2, 0, 2)
+    );
+}
+
+#[test]
+fn jlrs_distinguishes_party_members_and_hina_contacts() {
+    let hina = Entry::new("JLRS Hina 33 Contest", "Japan", "");
+    assert_eq!(
+        hina.scores(&[
+            (("K1ABC", "US", "20M", "CW", "YL"), Ok(10)),
+            (("K1ABC", "US", "20M", "SSB", "YL"), Err("dupe")),
+            (("K1AMXT", "US", "20M", "CW", ""), Ok(1)),
+        ]),
+        (11, 0, 11)
+    );
+    let om = Entry::new("JLRS Party Contest", "US", "");
+    assert_eq!(
+        om.scores(&[
+            (("JA1AMXT", "Japan", "20M", "CW", "M"), Ok(5)),
+            (("JA1AMXY", "Japan", "20M", "CW", "Y"), Ok(1)),
+            (("K1ABC", "US", "20M", "SSB", ""), Err("YL")),
+        ]),
+        (6, 0, 6)
+    );
+    let yl = Entry::new("JLRS Party Contest", "Japan", "M");
+    assert_eq!(
+        yl.scores(&[
+            (("JA1AMXT", "Japan", "20M", "SSB", "Y"), Ok(5)),
+            (("K1ABC", "US", "20M", "CW", ""), Ok(1)),
+        ]),
+        (6, 0, 6)
+    );
+}
+
+#[test]
+fn florida_parks_distinguish_digital_modes_and_close_overnight() {
+    let e = Entry::new("Florida State Parks on the Air", "US", "");
+    assert_eq!(
+        e.scores(&[
+            (("K1ABC", "US", "20M", "CW", "CT"), Ok(2)),
+            (("K1ABC", "US", "20M", "FT8", "FN31"), Ok(1)),
+            (("K1ABC", "US", "20M", "FT4", "FN31"), Ok(1)),
+            (("K1ABC", "US", "20M", "FT4", "FN31"), Err("dupe")),
+            (("K1AMXT", "US", "20M", "SSB", ""), Ok(1)),
+        ]),
+        (5, 0, 5)
+    );
+    let mut q = e.qso(("K1ABC", "US", "20M", "CW", "CT"));
+    q.time_on = UtcTime::parse_adif("1159").unwrap();
+    assert!(e.session().check(&q).not_counted.is_some());
+}
+
+#[test]
+fn firac_hf_counts_member_countries_and_vhf_counts_members() {
+    for mode in ["CW", "SSB"] {
+        let e = Entry::new(&format!("FIRAC HF Contest, {mode}"), "US", "001");
+        assert_eq!(
+            e.scores(&[
+                (("K1ABC", "US", "20M", mode, "001 F"), Ok(10)),
+                (("K1ABC", "US", "40M", mode, "002 F"), Ok(10)),
+                (("G1AMXT", "England", "40M", mode, "003"), Ok(1)),
+                (("F1AMXT", "France", "20M", mode, "004 F"), Ok(10)),
+            ]),
+            (31, 2, 62)
+        );
+    }
+    let vhf = Entry::new("FIRAC VHF Contest", "US", "001 FN31AA");
+    assert_eq!(
+        vhf.scores(&[
+            (("K1ABC", "US", "2M", "SSB", "001 FN31AA FIRAC"), Ok(1)),
+            (("K1AMXT", "US", "2M", "SSB", "002 FN31AA"), Ok(1)),
+            (("W1AMXY", "US", "2M", "SSB", "003 FN31AA FIRAC"), Ok(1)),
+        ]),
+        (3, 2, 6)
+    );
+}
+
+#[test]
+fn bcc_meteor_scatter_scores_the_calling_procedure_and_prefixes() {
+    let e = Entry::new("Bavarian Contest Club Meteor Scatter Contest", "US", "");
+    assert_eq!(
+        e.scores(&[
+            (("K1ABC", "US", "2M", "CW", "L"), Ok(6)),
+            (("K1AMXT", "US", "2M", "CW", ""), Ok(2)),
+            (("W1AMXY", "US", "2M", "MSK144", "L"), Ok(3)),
+            (("G1AMXT", "England", "2M", "FSK441", ""), Ok(1)),
+            (("W1AMXY", "US", "2M", "MSK144", ""), Err("dupe")),
+        ]),
+        (12, 3, 36)
+    );
+}
+
+#[test]
+fn am_rally_counts_places_only_once_across_bands() {
+    let e = Entry::new("AM Rally", "US", "PAT QTH CT");
+    assert_eq!(
+        e.scores(&[
+            (("K1ABC", "US", "20M", "AM", "SAM QTH CT"), Ok(1)),
+            (("K1ABC", "US", "20M", "AM", "SAM QTH CT"), Err("dupe")),
+            (("K1ABC", "US", "40M", "AM", "SAM QTH CT"), Ok(1)),
+            (("G1AMXT", "England", "40M", "AM", "PAT QTH GB"), Ok(1)),
+            (("W1AMXY", "US", "40M", "SSB", "KIM QTH MA"), Err("SSB")),
+        ]),
+        (3, 0, 5)
+    );
+}
+
+#[test]
+fn straight_key_events_are_unscored_and_record_the_guest_operator() {
+    let e = Entry::new("SKCC K3Y Anniversary Event", "US", "CT PAT");
+    assert_eq!(
+        e.scores(&[
+            (("K1ABC", "US", "20M", "CW", "CT SAM K1AMXT 123T"), Ok(0)),
+            (
+                ("K1ABC", "US", "20M", "CW", "CT SAM K1AMXT 123T"),
+                Err("dupe")
+            ),
+            (("K1ABC", "US", "20M", "CW", "CT KIM W1AMXY 456"), Ok(0)),
+        ]),
+        (0, 0, 0)
+    );
+    let f = Entry::new("FISTS G3ZQS Memorial Straight Key Event", "US", "");
+    assert_eq!(
+        f.scores(&[
+            (("K1ABC", "US", "40M", "CW", ""), Ok(0)),
+            (("K1AMXT", "US", "20M", "SSB", ""), Err("SSB")),
+        ]),
+        (0, 0, 0)
+    );
+}
+
+#[test]
+fn wrtc_separates_hq_and_dxcc_and_excludes_mobile_multipliers() {
+    let e = Entry::new("World Radiosport Team Championship", "England", "27");
+    assert_eq!(
+        e.scores(&[
+            (("K1ABC", "US", "20M", "CW", "ARRL"), Ok(5)),
+            (("K1ABC", "US", "20M", "SSB", "ARRL"), Ok(5)),
+            (("K1AMXT", "US", "20M", "SSB", "8"), Ok(5)),
+            (("W1AMXY", "US", "20M", "CW", "R2"), Ok(5)),
+            (("G1AMXT", "England", "20M", "CW", "27"), Ok(2)),
+            (("JA1AMXT/AM", "Japan", "20M", "CW", "45"), Ok(2)),
+            (("N0CALL/MM", "sea", "20M", "SSB", "32"), Ok(2)),
+        ]),
+        (26, 4, 104)
+    );
+}
+
+#[test]
+fn rcwc_rpx_counts_each_russian_prefix_once() {
+    let e = Entry::new("Russian CW Club RPX Contest", "US", "001");
+    assert_eq!(
+        e.scores(&[
+            (("R1AMXT", "Russia", "20M", "CW", "001"), Ok(10)),
+            (("R1AMXT", "Russia", "40M", "CW", "002"), Ok(10)),
+            (("RA1AMXY", "Russia", "20M", "CW", "003"), Ok(10)),
+            (("K1ABC", "US", "20M", "CW", "004"), Ok(5)),
+        ]),
+        (35, 2, 70)
+    );
 }

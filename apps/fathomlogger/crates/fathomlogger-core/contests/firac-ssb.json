@@ -1,0 +1,55 @@
+{
+  "id": "FIRAC-SSB",
+  "name": "FIRAC HF Contest, SSB",
+  "rules": "FIRAC HF edition 2020, calendar checked December 2026",
+  "exchange": ["RS(T)", "serial number", "F for a member"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "list",
+      "list": ["member"],
+      "optional": true,
+      "name": "F"
+    }
+  ],
+  "lists": {
+    "member": ["F"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["member"]
+      },
+      "points": 10
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "received": ["member"]
+      }
+    }
+  ],
+  "edi": false,
+  "dupe": "band",
+  "bands": ["80M", "40M", "20M", "15M", "10M"],
+  "onlyModes": ["SSB", "USB", "LSB"],
+  "dates": [
+    {
+      "weekday": "sunday",
+      "week": 2,
+      "months": [
+        11
+      ],
+      "start": "0700",
+      "hours": 10
+    }
+  ]
+}
