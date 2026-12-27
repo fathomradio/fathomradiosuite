@@ -24,7 +24,7 @@ Sorted on 2026-12-25. The rows below have the details.
 
 ## Operating presets
 
-- [ ] **C005** Supply low-power calling presets from 160 through 10 meters plus 60, 6 and 2 meters. Switch to CW decoding for a tracked beacon while keeping receiver offset and mode under station control. Progress: the **QRP** button and the list in Settings cover every band named here, and the NCDXF beacon frequencies. They tune the way a bookmark does, so the radio's mode and offset stay. 60, 6 and 2 m say that no low-power frequency is agreed. **Follow** tunes from band to band with one NCDXF/IARU beacon, by the published schedule, until the operator tunes, sends or stops it. Open: a real radio.
+- [ ] **C005** Supply low-power calling presets from 160 through 10 meters plus 60, 6 and 2 meters. Switch to CW decoding for a tracked beacon while keeping receiver offset and mode under station control. Progress: the presets in **Settings › Bookmarks** cover every band named here and include NCDXF beacon frequencies. They tune the way a bookmark does, so the radio's mode and offset stay. 60, 6 and 2 m say that no low-power frequency is agreed. **Follow** tunes from band to band with one NCDXF/IARU beacon, by the published schedule, until the operator tunes, sends or stops it. Open: a real radio.
 
 ## Acceptance exercise
 

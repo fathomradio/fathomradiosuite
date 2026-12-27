@@ -2808,7 +2808,6 @@ export default function App() {
   useSyncRef(stepRef, stepStation)
 
   const currentBand = bandOf(shownDial)
-  const calling = CALLING.find((preset) => preset.band === currentBand)
   // 2 m is only a button for a transverter (or a radio already there).
   const bandButtons = BANDS.filter((band) => band.name !== "2" || transverterKhz > 0 || currentBand === "2")
 
@@ -4409,17 +4408,6 @@ export default function App() {
               {band.name}
             </button>
           ))}
-          {calling ? (
-            <button
-              type="button"
-              className="h-7 rounded px-1.5 font-mono text-xs text-muted hover:bg-white/5 hover:text-ink"
-              aria-label={`Low-power calling frequency, ${calling.band} m`}
-              title={`${calling.band} m: ${calling.khz.toFixed(1)} kHz. ${calling.note}.`}
-              onClick={() => void goBookmark(calling.khz)}
-            >
-              QRP
-            </button>
-          ) : null}
         </nav>
         {beacon || beaconHere ? (
           <div className="flex items-center gap-2 text-xs" role="group" aria-label="Beacon">
