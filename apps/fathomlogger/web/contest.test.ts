@@ -524,3 +524,11 @@ test("the Serbian and Italian naval contests run on their weekends", () => {
   assert.deepEqual(next("yudx", "2026-01-01T00:00"), { since: "2026-09-26T12:00", until: "2026-09-27T12:00" });
   assert.deepEqual(next("inorc", "2026-01-01T00:00"), { since: "2026-12-05T14:00", until: "2026-12-06T14:00" });
 });
+
+test("FOC and OMISS party dates in UTC", () => {
+  const next = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}T00:00:00Z`));
+  assert.deepEqual(next("bwqp", "2026-01-01"), { since: "2026-03-28T00:00", until: "2026-03-29T00:00" });
+  assert.deepEqual(next("bwqp", "2026-05-01"), { since: "2026-09-26T00:00", until: "2026-09-27T00:00" });
+  assert.deepEqual(next("foc-mdqp", "2026-01-01"), { since: "2026-11-01T09:00", until: "2026-11-02T09:00" });
+  assert.deepEqual(next("omiss", "2027-01-01"), { since: "2027-02-13T15:00", until: "2027-02-14T15:00" });
+});

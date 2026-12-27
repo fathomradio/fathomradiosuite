@@ -1,0 +1,35 @@
+{
+  "id": "BWQP",
+  "name": "FOC Bill Windle QSO Party",
+  "rules": "First Class CW Operators' Club activity rules for 2026",
+  "exchange": ["RST", "name", "FOC number if a member"],
+  "parts": [
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "list",
+      "list": ["number"],
+      "name": "FOC number",
+      "optional": true
+    }
+  ],
+  "pointsPerQso": 1,
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 3,
+      "saturday": "4",
+      "start": "0000",
+      "hours": 24
+    },
+    {
+      "month": 9,
+      "saturday": "4",
+      "start": "0000",
+      "hours": 24
+    }
+  ]
+}

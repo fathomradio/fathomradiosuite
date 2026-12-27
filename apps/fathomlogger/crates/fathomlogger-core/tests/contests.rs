@@ -6357,3 +6357,68 @@ fn inorc_counts_each_naval_station_once() {
         (21, 1, 21)
     );
 }
+
+#[test]
+fn omiss_counts_members_twice_and_each_place_once() {
+    let mut entry = Entry::new("OMISS QSO Party", "US", "CT");
+    entry.power = Some("Low, over 10 through 100 watts");
+    assert_eq!(
+        entry.scores(&[
+            (("K1ABC", "US", "20M", "SSB", "DC 1234"), Ok(2)),
+            (("K1ABC", "US", "20M", "SSB", "DC 1234"), Err("dupe")),
+            (("K1ABC", "US", "40M", "SSB", "DC 1234"), Ok(2)),
+            (("VE1AMXT", "Canada", "40M", "SSB", "NS"), Ok(1)),
+            (("G1AMXT", "England", "40M", "SSB", "DX"), Ok(1)),
+            (("F1AMXT", "France", "20M", "SSB", "DX 456"), Ok(2)),
+            (("W1AMXY", "US", "17M", "SSB", "CT"), Err("band")),
+            (("W1AMXY", "US", "20M", "FM", "CT"), Err("FM")),
+        ]),
+        (8, 3, 48)
+    );
+
+    for exchange in ["ZZ", "CT BAD"] {
+        let qso = entry.qso(("W1AMXY", "US", "20M", "SSB", exchange));
+        assert!(entry.session().check(&qso).exchange.is_some());
+    }
+
+    let claims = Claims {
+        power: Some("QRP, up to 10 watts".into()),
+        bonuses: [(entry.contest.bonuses[0].name.clone(), 1)].into(),
+        ..Claims::default()
+    };
+    let rules = entry.contest.rules_claiming(EntryClass::default(), &claims);
+    let mut session = ContestSession::new(rules);
+    session.log(entry.qso(("K1AMXT", "US", "20M", "SSB", "CT 123")));
+    session.log(entry.qso(("W1AMXY", "US", "20M", "SSB", "MA")));
+    assert_eq!(session.score().total, 3 * 3 * 2 + 500);
+}
+
+#[test]
+fn foc_parties_count_contacts_on_each_band() {
+    let windle = Entry::new("FOC Bill Windle QSO Party", "US", "PAT");
+    assert_eq!(
+        windle.scores(&[
+            (("K1ABC", "US", "20M", "CW", "SAM 1234"), Ok(1)),
+            (("K1ABC", "US", "20M", "CW", "SAM 1234"), Err("dupe")),
+            (("W1AMXY", "US", "40M", "CW", "KIM"), Ok(1)),
+            (("K1ABC", "US", "30M", "CW", "SAM 1234"), Err("band")),
+        ]),
+        (2, 0, 2)
+    );
+    let bad_number = windle.qso(("K1AMXT", "US", "20M", "CW", "PAT BAD"));
+    assert!(windle.session().check(&bad_number).exchange.is_some());
+
+    let memorial = Entry::new("FOC Memorial Day QSO Party", "US", "CT PAT K1AMXT");
+    assert_eq!(
+        memorial.scores(&[
+            (("K1ABC", "US", "6M", "CW", "CT SAM W1AMXY"), Ok(1)),
+            (("K1ABC", "US", "6M", "CW", "CT SAM W1AMXY"), Err("dupe")),
+            (("K1ABC", "US", "20M", "CW", "CT SAM W1AMXY"), Ok(1)),
+        ]),
+        (2, 0, 2)
+    );
+    for exchange in ["CT SAM", "CT SAM BAD"] {
+        let qso = memorial.qso(("K1ABC", "US", "40M", "CW", exchange));
+        assert!(memorial.session().check(&qso).exchange.is_some());
+    }
+}

@@ -1,0 +1,32 @@
+{
+  "id": "MDQP",
+  "name": "FOC Memorial Day QSO Party",
+  "rules": "First Class CW Operators' Club 2025 rules and 2026 event calendar",
+  "exchange": ["RST", "QTH", "operator name", "Silent Key callsign"],
+  "parts": [
+    {
+      "kind": "word",
+      "name": "QTH"
+    },
+    {
+      "kind": "name"
+    },
+    {
+      "kind": "list",
+      "list": ["callsign"],
+      "name": "Silent Key callsign"
+    }
+  ],
+  "pointsPerQso": 1,
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M", "6M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 11,
+      "day": 1,
+      "start": "0900",
+      "hours": 24
+    }
+  ]
+}

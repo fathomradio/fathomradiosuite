@@ -249,6 +249,9 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | ANARAD | Anatolian RTTY Contest, no longer held | 2005 |
 | Ukrainian Contest Club | Ukrainian DX Contest, cancelled until the war ends | 2021 |
 | SRS | YU DX Contest | 2026 |
+| [OMISS](https://www.omiss.net/Facelift/qsoparty.php) | QSO Party | 2026, dates for 2027 |
+| FOC | [Bill Windle QSO Party](https://www.g4foc.org/bill-windle-qso-party/) | 2026 |
+| FOC | [Memorial Day QSO Party](https://www.g4foc.org/memorial-day-qso-party/) | 2025 rules, [2026 calendar](https://www.g4foc.org/calendar/memorial-day-qso-party/) |
 | INORC | INORC Contest | 2026 |
 | DARC | WAE DX Contest, CW, SSB and RTTY | 17 June 2025, with the dates of 2026 |
 | Mini-Test | Mini-Test CW (Wednesdays) | read in December 2026 |
@@ -387,7 +390,7 @@ A part of the exchange is `{ "kind": …, "letters": …, "also": […] }`, in t
 
 ### Lists
 
-Every definition has these lists: `states` (the 50), `states48` (without Alaska and Hawaii), `dc`, `provinces` (the 13 Canadian provinces and territories), `mexico` (the Mexican states and Mexico City), `sections` (ARRL and RAC), `grid`, `number` (digits only), `letters` (a word with a letter), `polar` (coordinates within the polar circles, 66 degrees or more) and `iota` (island groups, where `EU5` counts as `EU-005`). Its own go in `lists`. A `*` at the end of a word takes more figures, so `3*=3` takes `3001` and counts it as `3`.
+Every definition has these lists: `states` (the 50), `states48` (without Alaska and Hawaii), `dc`, `provinces` (the 13 Canadian provinces and territories), `mexico` (the Mexican states and Mexico City), `sections` (ARRL and RAC), `grid`, `number` (digits only), `callsign` (a valid call shape), `letters` (a word with a letter), `polar` (coordinates within the polar circles, 66 degrees or more) and `iota` (island groups, where `EU5` counts as `EU-005`). Its own go in `lists`. A `*` at the end of a word takes more figures, so `3*=3` takes `3001` and counts it as `3`.
 
 ### Conditions
 
@@ -450,6 +453,9 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - RSGB Hope QSO Party: for old logs, by the rules of the last series. Each session of 90 minutes is a contest of its own, so start a new log for each. FT4 sessions are a separate entry in the list. In FT4 the sponsor gives a station with a long call, such as one with a stroke, full points and a multiplier though it sends no square. The logbook gives it 1 point.
 - Anatolian RTTY Contest: for old logs, by the rules of 2005, when it was on 160 m only. The rules do not say what a repeat is, so a station counts once. They give no contest name.
 - Ukrainian DX Contest and YU DX Contest: the rules give no contest name for the log file.
+- OMISS QSO Party: enter the state, province, territory, DC or DX, followed by the member number only for a member. Choose your power and claim the mobile bonus only if mobile throughout. Leave scheduled net contacts out. Submit ADIF and the summary sheet.
+- FOC Bill Windle QSO Party: enter the operator's name and, for a member, the FOC number. The log counts one contact per station per band. Report the total and the subset with member numbers on the [FOC form](https://focqp.g4foc.org/). Check the fourth Saturdays of March and September against the club announcement each year.
+- FOC Memorial Day QSO Party: enter QTH and name as one word each, then the call of the Silent Key. Honour one Silent Key per band. Send ADIF.
 - INORC Contest: the rules forbid sending with a computer, and disqualify for it, so send by hand here. Log the club code and the number as one word, such as `IN661`. The sponsor takes an ADIF file, so export one.
 - QCWA QSO Party: for old logs. The rules give no contest name for the log file.
 - Hamvention QSO Party: for old logs. The 10 points for W8BI on a band and mode are added to the 1 for the contact. The rules give no contest name.

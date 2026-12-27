@@ -28,6 +28,7 @@ const OWN: &[&str] = &[
     "sections",
     "grid",
     "number",
+    "callsign",
     "letters",
     "polar",
     "iota",
@@ -84,6 +85,7 @@ impl Lists {
             "number" => !word.is_empty() && word.chars().all(|c| c.is_ascii_digit()),
             "polar" => crate::exchange::degrees(&word).is_some_and(|(lat, _)| lat.abs() >= 66),
             "iota" => return iota(&word),
+            "callsign" => crate::Callsign::parse(&word).is_ok(),
             "letters" => word.chars().any(|c| c.is_ascii_alphabetic()),
             _ => {
                 let words = self.0.get(name)?;
