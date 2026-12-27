@@ -258,7 +258,7 @@ npm run build
 cargo run --locked -q -p fathomsatellite-cli -- app      # http://127.0.0.1:43121, this computer only
 ```
 
-Enter your grid, or take over the callsign, grid and height kept on the station panel with one button. Then ask for elements under **Downloads** or open a file of TLE text, OMM JSON or OMM CSV. The page keeps your grid and your own files in the browser on this device. The page is not allowed to connect anywhere but to `fathomsatellite app`, which does the downloading. `npm run preview` shows the page without it, and then there are no downloads. **Show an example** uses the 2008 elements and does not touch what you saved. Mark favourites under the list to see only those, and set a minimum peak to drop low passes. The list, times and directions work by keyboard and screen reader without the map.
+Enter your grid, or take over the callsign, grid and height kept on the station panel with one button. Then ask for elements under **Downloads** or open a file of TLE text, OMM JSON or OMM CSV. The page keeps your grid and your own files in the browser on this device. The page is not allowed to connect anywhere but to `fathomsatellite app`, which does the downloading. `npm run preview` shows the page without it, and then there are no downloads. **Explore sample passes** uses the 2008 elements and does not touch what you saved. Mark favourites under the list to see only those, and set a minimum peak to drop low passes. The list, times and directions work by keyboard and screen reader without the map.
 
 **Help** shows this manual inside the page, with a search. It opens again where you stopped reading and works without a network. Below it are the keys of the list and the map, which can be printed, and what the page can ask on the internet, whom, and what it tells them.
 
@@ -276,7 +276,7 @@ With the local app, **Open the data folder** there shows the folder with its dow
 
 **Within reach soon** lists the satellites that rise within the hour or stay up for five minutes more. It parts those you can work from those you can only hear, using the ranges you typed under **What it offers**, and says when it is missing a range or a published frequency. Tick one, or all of a group, to keep it on the map with its coverage.
 
-**Another time**, beside the clock, sets a time to plan with, which stands still or runs at 1, 10 or 60 times the usual speed. The clock says so. At another time nothing is announced, followed or logged. **Back to now** returns to this device's clock.
+**Plan a time**, beside the clock, sets a time to plan with, which stands still or runs at 1, 10 or 60 times the usual speed. The clock says so. At another time nothing is announced, followed or logged. **Back to now** returns to this device's clock.
 
 **Check the antenna** shows the true directions of the sun and the moon. Point the antenna at one of them, type what the rotator reads, and it says how far off that is. It turns nothing. The directions are good to about 0.3° and leave out the bending of the air, which matters below 10°.
 

@@ -75,7 +75,7 @@ export function Announcements({ value, field, log, push, onChange, onTest }: {
       ))}
       {unknown.length > 0 && <p role="alert" className="text-xs text-amber">Not known: {unknown.join(" ")}</p>}
       <p className="text-xs text-muted">Leave a line empty to say nothing. You can use {PLACEHOLDERS.join(" ")}.</p>
-      <Button size="sm" variant="ghost" onClick={() => onChange({ ...value, words: DEFAULT_ANNOUNCE.words })}>Use the first wording</Button>
+      <Button size="sm" variant="ghost" onClick={() => onChange({ ...value, words: DEFAULT_ANNOUNCE.words })}>Reset announcement text</Button>
       {push}
       {log.length > 0 && <ul aria-label="Said so far" className="border-t border-line pt-1 text-xs">{log.map((line, i) => <li key={log.length - i}>{line}</li>)}</ul>}
     </details>

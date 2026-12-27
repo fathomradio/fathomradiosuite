@@ -90,7 +90,7 @@ export function Arrange({ settings, field, onChange }: {
           </li>
         ))}
       </ul>
-      <Button size="sm" variant="ghost" onClick={() => onChange({ rows: DEFAULT_ROWS, panels: DEFAULT_PANELS, lines: DEFAULT_LINES, trackBefore: DEFAULTS.trackBefore, trackAfter: DEFAULTS.trackAfter })}>Show as at first</Button>
+      <Button size="sm" variant="ghost" onClick={() => onChange({ rows: DEFAULT_ROWS, panels: DEFAULT_PANELS, lines: DEFAULT_LINES, trackBefore: DEFAULTS.trackBefore, trackAfter: DEFAULTS.trackAfter })}>Reset display</Button>
     </details>
   )
 }

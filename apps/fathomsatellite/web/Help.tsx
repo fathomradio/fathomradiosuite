@@ -1,4 +1,4 @@
-import { Button, InternetList, KeyList, Manual, SupportReport } from "@fathom/ui"
+import { Button, dismissOnBackdrop, InternetList, KeyList, Manual, SupportReport } from "@fathom/ui"
 import { articles } from "@fathom/ui/manual"
 import { useRef, useState } from "react"
 
@@ -22,8 +22,8 @@ export function Help({ report, known, folder }: { report: (version: string) => s
     <>
       <Button size="sm" variant="ghost" onClick={() => dialog.current?.showModal()}>Help</Button>
       <dialog ref={dialog} aria-label="Help" className="fixed inset-y-0 right-0 left-auto m-0 h-full max-h-none w-[36rem] max-w-full overflow-y-auto border-l border-line bg-panel p-4 text-ink backdrop:bg-black/40"
-        onClick={e => { if (e.target === e.currentTarget) e.currentTarget.close() }}>
-        <div className="mb-4 flex items-center justify-between">
+        {...dismissOnBackdrop}>
+        <div className="sticky -top-4 z-10 mb-4 flex items-center justify-between gap-3 border-b border-line bg-panel py-3">
           <h2 className="font-semibold">Help</h2>
           <Button size="sm" variant="ghost" onClick={() => dialog.current?.close()}>Close</Button>
         </div>
@@ -31,14 +31,14 @@ export function Help({ report, known, folder }: { report: (version: string) => s
           <Manual articles={MANUAL} storageKey="fathomsatellite.help.place" />
           <KeyList app="FathomSatellite" groups={KEYS} />
           <section>
-            <h3 className="mb-2 font-medium">What uses the internet</h3>
+            <h3 className="mb-2 font-medium">Network activity</h3>
             <InternetList app="FathomSatellite" />
           </section>
           {folder && (
             <section className="flex flex-col items-start gap-2 text-sm">
               <h3 className="font-medium">Data folder</h3>
               <p className="text-muted">Downloads and settings of the local app are in <code className="font-mono text-xs [overflow-wrap:anywhere]">{folder.path}</code></p>
-              <Button size="sm" variant="outline" onClick={() => void folder.show().then(() => setSaid(""), (e: Error) => setSaid(e.message))}>Open the data folder</Button>
+              <Button size="sm" variant="outline" onClick={() => void folder.show().then(() => setSaid(""), (e: Error) => setSaid(e.message))}>Open data folder</Button>
               {said && <p role="status" className="text-xs text-muted">{said}</p>}
             </section>
           )}

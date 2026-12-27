@@ -22,7 +22,7 @@ export function ReachList({ list, why, tracked, names, up, now, countdown, onSel
   const row = (id: number, name: string, detail: string) => (
     <li key={id} className="flex items-center gap-2 py-0.5">
       <input type="checkbox" aria-label={`Track ${name}`} checked={set.has(id)} onChange={() => toggle(id)} />
-      <button type="button" className="min-w-0 flex-1 truncate text-left hover:underline" onClick={() => onSelect(id)}>{name}</button>
+      <button type="button" className="min-h-6 min-w-0 flex-1 truncate text-left hover:underline" onClick={() => onSelect(id)}>{name}</button>
       <span className="font-mono text-xs text-muted">{detail}</span>
     </li>
   )

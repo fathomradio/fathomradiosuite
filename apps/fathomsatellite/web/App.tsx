@@ -93,6 +93,8 @@ export function App() {
   /** Raised when the page, not the operator, fills in the downlink. */
   const [filled, setFilled] = useState(0)
   /** A chosen planning time, or null to follow the device's clock. */
+  const [planning, setPlanning] = useState(false)
+  const planButton = useRef<HTMLButtonElement>(null)
   const [planned, setPlanned] = useState<Planned | null>(null)
   const [device, setDevice] = useState(deviceNow)
   const [exampleOn, setExampleOn] = useState(false)
@@ -328,10 +330,10 @@ export function App() {
 
   return (
     <div className="flex h-dvh min-h-0 flex-col">
-      <header className="flex flex-wrap items-end gap-3 border-b border-line bg-panel px-4 py-2">
+      <header className="flex flex-wrap items-end gap-2 border-b border-line bg-panel px-4 py-2">
         <h1 className="self-center text-base font-semibold">FathomSatellite</h1>
         <Field label="Orbital elements (TLE or OMM)">
-          <input type="file" accept=".tle,.txt,.json,.csv,.3le" className="max-w-56 text-sm"
+          <input type="file" accept=".tle,.txt,.json,.csv,.3le" className="min-h-9 w-56 max-w-full text-sm file:mr-2 file:cursor-pointer file:rounded-md file:border file:border-line file:bg-abyss file:px-3 file:py-1"
             onChange={e => { void open(e.target.files?.[0]); e.target.value = "" }} />
         </Field>
         <Field label="Your grid">
@@ -347,31 +349,39 @@ export function App() {
           />
         )}
         <Field label="Horizon, °">{number("maskDeg", 0, 60)}</Field>
-        <Field label="Hours">{number("hours", 1, 72)}</Field>
-        <Field label="Min peak, °">{number("minPeak", 0, 90)}</Field>
+        <Field label="Forecast hours">{number("hours", 1, 72)}</Field>
+        <Field label="Min. peak, °">{number("minPeak", 0, 90)}</Field>
         <label className="flex h-9 items-center gap-1 text-sm">
           <input type="checkbox" checked={local} onChange={e => set({ localTime: e.target.checked })} /> Local time
         </label>
         <div className="ml-auto text-right font-mono text-sm">
           <div>{clock(now, local)}</div>
-          <div className={`font-sans text-xs ${planned ? "text-amber" : "text-muted"}`}>{planned ? `Planning time, ${SPEEDS.find(([s]) => s === planned.speed)?.[1].toLowerCase()}` : "This device's clock"}</div>
+          <div className={`font-sans text-xs ${planned ? "text-amber" : "text-muted"}`}>{planned ? `Planning time, ${SPEEDS.find(([s]) => s === planned.speed)?.[1].toLowerCase()}` : "Device time"}</div>
         </div>
-        <details className="relative text-sm">
-          <summary>Another time</summary>
-          <div className="absolute right-0 z-20 flex w-64 flex-col gap-2 rounded-md border border-line bg-panel p-3">
+        <button type="button" ref={planButton} aria-expanded={planning} aria-controls="planning"
+          className="min-h-8 rounded-md border border-line px-3 text-sm font-medium hover:bg-wash aria-expanded:border-amber"
+          onClick={() => setPlanning(!planning)}>Plan a time</button>
+        <div id="planning" hidden={!planning} className="order-last w-full"
+          onKeyDown={e => {
+            if (e.key === "Escape" && !e.defaultPrevented) {
+              setPlanning(false)
+              planButton.current?.focus()
+            }
+          }}>
+          <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3 text-sm">
             <Field label="Date and time, UTC">
               <input key={planned ? `${planned.at} ${planned.speed}` : "now"} type="datetime-local" step={1} className={FIELD} defaultValue={toInput(now)}
                 onBlur={e => { const to = fromInput(e.target.value); if (to !== null && to !== now) setPlanned({ at: to, since: device, speed: planned?.speed ?? 0 }) }} />
             </Field>
-            <Field label="Time there">
+            <Field label="Playback speed">
               <select className={FIELD} value={planned?.speed ?? 0} onChange={e => setPlanned(withSpeed(planned ?? standing(now), Number(e.target.value), device))}>
                 {SPEEDS.map(([speed, name]) => <option key={speed} value={speed}>{name}</option>)}
               </select>
             </Field>
-            {planned && <Button size="sm" variant="outline" onClick={() => setPlanned(exampleOn ? standing(EXAMPLE.from) : null)}>{exampleOn ? "Back to the time of the example" : "Back to now"}</Button>}
-            <p className="text-xs text-muted">For planning. Nothing is announced, followed or logged at another time, and elements are only good within some days of their own.</p>
+            {planned && <Button size="sm" variant="outline" onClick={() => setPlanned(exampleOn ? standing(EXAMPLE.from) : null)}>{exampleOn ? "Reset example time" : "Use current time"}</Button>}
+            <p className="max-w-sm text-xs text-muted">Planning mode pauses announcements, tracking and logging. Use orbital data close to the planned date.</p>
           </div>
-        </details>
+        </div>
         {status && (
           <details className="text-sm" onToggle={e => setShowList(e.currentTarget.open)}>
             <summary className="font-medium">Recordings</summary>
@@ -391,17 +401,18 @@ export function App() {
       </div>
       {exampleOn && (
         <p className="flex items-center gap-3 px-4 py-2 text-sm">
-          This example uses elements from 2008 and a made-up station. It says nothing about today.
+          Example only. Pass times use 2008 orbital data and a simulated station.
           <Button size="sm" variant="outline" onClick={closeExample}>Close example</Button>
         </p>
       )}
 
       {!catalog ? (
-        <main className="flex max-w-xl flex-col gap-3 p-6">
-          <h2 className="text-lg font-semibold">{status ? "Download orbital elements or open a file" : "Open a file of orbital elements"}</h2>
-          <p>Passes are worked out on this device, and your location stays here. {status ? "Nothing is downloaded until you ask." : "Nothing is downloaded."} Get fresh elements every few days, because old ones give wrong times.</p>
+        <main className="mx-auto my-8 flex w-[calc(100%-2rem)] max-w-xl flex-col gap-3 rounded-xl border border-line bg-panel p-6 shadow-sm">
+          <h2 className="text-lg font-semibold">{status ? "Load orbital data" : "Plan your first satellite pass"}</h2>
+          <p>Enter your grid square and open a TLE or OMM file above. Refresh orbital data every few days for accurate pass times.</p>
+          <p className="text-sm text-muted">Predictions run locally. Your location stays on this device. {status ? "Downloads start only on request." : ""}</p>
           <Downloads remote={remote} reports={NO_REPORTS} names={NO_NAMES} now={device} field={FIELD} open={status !== null} />
-          <div><Button variant="outline" onClick={showExample}>Show an example</Button></div>
+          <div><Button variant="outline" onClick={showExample}>Explore sample passes</Button></div>
         </main>
       ) : !home ? (
         <main className="p-6"><p>Enter your grid square above. Six characters, such as FN31aa, give better times than four.</p></main>
