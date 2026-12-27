@@ -992,7 +992,7 @@ function SettingsPanel({ backend, settings, onSettings, zoom, space, onSpace }: 
   useEffect(() => {
     backend.soundDevices().then(setDevices, (e) => setProblem(String(e)))
   }, [backend])
-  const row = "flex items-center justify-between gap-2 text-sm"
+  const row = "flex items-center justify-between gap-2 text-sm max-[400px]:flex-col max-[400px]:items-start"
   const pickFolder = async () => {
     try {
       const pictureFolder = await backend.pickFolder()
@@ -1003,7 +1003,7 @@ function SettingsPanel({ backend, settings, onSettings, zoom, space, onSpace }: 
   }
   return (
     <>
-      <fieldset className="flex flex-col gap-2 text-sm">
+      <fieldset className="flex min-w-0 flex-col gap-2 text-sm">
         <legend className="pb-2 font-medium">Receive audio from</legend>
         <label className={row}>
           <span className="flex items-center gap-2"><input type="radio" name="source" checked={settings.source === "device"} onChange={() => onSettings({ source: "device" })} />Sound device</span>
@@ -1045,7 +1045,7 @@ function SettingsPanel({ backend, settings, onSettings, zoom, space, onSpace }: 
         {(settings.radio || settings.secondDial) && <label className="flex items-center gap-2"><input type="checkbox" checked={settings.secondDial} onChange={(e) => onSettings({ secondDial: e.target.checked })} />This audio is that of the radio’s second dial</label>}
         {settings.secondDial && <p className="text-xs text-muted">Frequencies are those of the second dial, and tuning moves it. The radio sends on its first dial, so sending is off. The station has to read the second dial: start it with --second-vfo.</p>}
       </fieldset>
-      <fieldset className="flex flex-col gap-2 border-t border-line pt-4 text-sm">
+      <fieldset className="flex min-w-0 flex-col gap-2 border-t border-line pt-4 text-sm">
         <legend className="sr-only">Sending</legend>
         <h3 className="font-medium">Sending</h3>
         <label className={row}>Sound output to the radio
