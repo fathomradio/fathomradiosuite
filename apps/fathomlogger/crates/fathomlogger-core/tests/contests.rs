@@ -6813,3 +6813,30 @@ fn russian_160_restarts_dupes_but_keeps_regions_between_rounds() {
     let bad = e.qso(("K1AMXT", "US", "160M", "CW", "XX99"));
     assert!(e.session().check(&bad).exchange.is_some());
 }
+
+#[test]
+fn bcc_party_marks_members_locally_and_counts_sizes_per_mode() {
+    let mut e = Entry::new("Bavarian Contest Club QSO Party", "US", "M");
+    e.contest.scoring[0].when.calls = vec!["N0CALL".into()];
+    assert_eq!(
+        e.scores(&[
+            (("K1ABC", "US", "80M", "CW", "M MEM"), Ok(2)),
+            (("K1ABC", "US", "80M", "CW", "M"), Err("dupe")),
+            (("K1AMXT", "US", "80M", "CW", "M"), Ok(1)),
+            (("K1ABC", "US", "80M", "SSB", "M MEM"), Ok(2)),
+            (("N0CALL", "US", "80M", "RTTY", "XL MEM"), Ok(5)),
+            (("W1AMXY", "US", "80M", "CW", "000"), Ok(1)),
+            (("K1ABC", "US", "40M", "CW", "M"), Err("40m")),
+        ]),
+        (11, 3, 33)
+    );
+    let marked = e.qso(("K1ABC", "US", "80M", "CW", "M mem"));
+    let plain = e.qso(("K1AMXT", "US", "80M", "CW", "000"));
+    let written = e.contest.for_cabrillo(&[marked.clone(), plain]);
+    assert_eq!(written[0].srx.as_deref(), Some("M"));
+    assert_eq!(written[0].stx.as_deref(), Some("M"));
+    assert_eq!(written[1].srx.as_deref(), Some("000"));
+    assert_eq!(marked.srx.as_deref(), Some("M mem"));
+    let bad = e.qso(("K1ABC", "US", "80M", "CW", "6XL"));
+    assert!(e.session().check(&bad).exchange.is_some());
+}

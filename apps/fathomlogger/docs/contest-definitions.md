@@ -264,6 +264,7 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | [Kansas QSO Party](https://www.ksqsoparty.org/rules/KSQPRules2026.pdf) | Main and FT logs | 2026 |
 | [Florida State Parks on the Air](https://fspota.org/rules/) | Activators | 2027 v1.4 |
 | [FIRAC](https://www.firac.de/html/contest.html) | HF CW, HF phone and VHF | HF 2020 and VHF 2021, calendar checked in 2026 |
+| [Bavarian Contest Club](https://www.bavarian-contest-club.de/2026/03/bcc-qso-partys-2026-ausschreibung/) | Spring and autumn QSO parties | 2026 |
 | [Bavarian Contest Club](https://www.bavarian-contest-club.de/2026/11/bcc-ms-contest-2026-rules/) | Meteor Scatter | 2026 |
 | [AM Rally](https://www.amrally.com/) | AM Rally | 2026 |
 | [SKCC](https://www.skccgroup.com/k3y/) | K3Y Straight Key Month | 2027 |
@@ -408,6 +409,8 @@ A station on a county or grid line sends both sides, such as `ESS/MID` or `FN31/
 
 The score is the points times the sum of every multiplier's count. With no multipliers, the score is the points. The claims for power and objectives multiply that, and the bonuses are added last.
 
+An optional list part with `"local": true` holds a scoring mark. Put it last, after the required parts. It must be the only optional part. Cabrillo export omits the mark. Leave `blank` unset for this part.
+
 A part of the exchange is `{ "kind": …, "letters": …, "also": […] }`, in the order it is sent. `kind` is `class` (a number and one of `letters`, such as `3A`), `precedence` (one of `letters`), `check` (the last two digits of a year), `section`, `zone`, `serial`, `name`, `location`, `grid`, `itu` (an ITU zone), `power` (such as `100` or `KW`), `list` (a word on one of the lists in `list`), `coordinates` (whole degrees, such as `57N85O`, where `O` or `E` is east) or `word`. `also` names values taken besides the list, such as `DX`. `name` is what to call the part. `or` holds other parts it may be instead, such as a serial number from a station that has no state. An `optional` part may be left out, and `blank` is then what the Cabrillo file has there. When a received exchange is short or wrong, Enter says what is wrong and logs nothing. Enter once more logs it as typed. A good exchange also fills the ADIF fields `CLASS`, `ARRL_SECT`, `CQZ`, `ITUZ`, `NAME`, `STATE` and `GRIDSQUARE` where they are blank. `figures` is how many figures of a `serial` are the number when a code follows in the same word: 3 for `001542`.
 
 `placePoints` and the `country` multiplier need a country file, and `placePoints` needs your station call. Until both are there, the contact logs with no points yet, and the score line counts it.
@@ -492,6 +495,7 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - Kansas requires a separate FT4 and FT8 log. Enter a square in this log. Include the county designator in a moving station's call to distinguish counties when the square stays the same.
 - Florida State Parks on the Air uses one ADIF log per park. Start a separate session for each park, claim 50 points at ten contacts and claim first activation and youth bonuses at most once across all logs. The sponsor calculates hunter results. The four April dates follow the 2027 heading and UTC window.
 - FIRAC HF members append `F` to the serial as a separate word. On 2 m enter the serial and six-character locator, followed by `FIRAC` for members. VHF kilometres round up with a minimum of one.
+- BCC QSO Party uses one log per session. Enter the received shirt size or `000` if missing. Append `MEM` for a known member, for example `M MEM`. The log retains the mark for scoring and the Cabrillo file contains just the size. A missing size earns contact points but no multiplier.
 - BCC Meteor Scatter counts random contacts only. Record `L` locally for a contact made using the letter or BCC procedure. Leave the field empty for an ordinary random contact. Mark changes of location in the call and supply the procedure and location details in the sponsor's log.
 - AM Rally uses the name, town and two-letter state, province or country code. Write the town as one word. Country credit outside the US and Canada uses the station's DXCC entity. Check the country codes and equipment details against the sponsor's log sheet.
 - Straight Key Month and the FISTS memorial have no points. In Straight Key Month enter QTH, name, operator call and SKCC number for an event station. The operator call distinguishes operators sharing the same event call on one band.

@@ -117,7 +117,7 @@ export type ScoreRule = { when?: Condition; points?: number; distance?: Distance
 /** One part of an exchange, and the other forms it may take. */
 export type ExchangePart = {
   kind: "class" | "section" | "zone" | "serial" | "precedence" | "check" | "name" | "location" | "list" | "grid" | "itu" | "power" | "word" | "coordinates"
-  letters?: string; also?: string[]; list?: string[]; name?: string; or?: ExchangePart[]; optional?: boolean; blank?: string
+  letters?: string; also?: string[]; list?: string[]; name?: string; or?: ExchangePart[]; optional?: boolean; local?: boolean; blank?: string
 }
 export type MultiplierRule = { kind: Multiplier; per: MultiplierScope; bandsRequired?: number; list?: string[]; name?: string; when?: Condition; worth?: number; categories?: string[]; perPlace?: boolean; most?: number; firstLetter?: boolean; factor?: boolean; /** Points each one adds, in place of multiplying. */ bonus?: number; /** How many contacts bring each one. */ times?: number; /** How many different ones make one. */ group?: number; roundUp?: boolean; /** Words that differ in the last letter make one. */ pairs?: boolean; /** What the entrant sends counts too. */ own?: boolean; /** Lists that name the parts of a country by the call. */ regions?: Record<string, string[]> }
 

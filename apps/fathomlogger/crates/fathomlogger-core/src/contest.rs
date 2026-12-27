@@ -1294,6 +1294,18 @@ impl ContestDefinition {
         if self.multipliers.iter().any(|m| m.kind == Multiplier::None) {
             return Err("leave out a multiplier of none".into());
         }
+        if self.parts.iter().enumerate().any(|(i, p)| {
+            p.local
+                && (i + 1 != self.parts.len()
+                    || self.parts[..i].iter().any(|earlier| earlier.optional)
+                    || !p.optional
+                    || p.blank.is_some()
+                    || p.kind != PartKind::List)
+        }) {
+            return Err(
+                "a local scoring mark must be a final optional list after required parts, without a Cabrillo blank".into(),
+            );
+        }
         self.check_lists()?;
         if self.scoring.iter().any(|rule| {
             let ways = [
@@ -1575,7 +1587,7 @@ impl ContestDefinition {
         let mut written = qsos.to_vec();
         let island = |p: &ExchangePart| p.list.iter().any(|l| l == "iota");
         let forms = || self.parts.iter().flat_map(|p| p.forms());
-        if self.parts.iter().any(|p| p.blank.is_some()) || forms().any(island) {
+        if self.parts.iter().any(|p| p.local || p.blank.is_some()) || forms().any(island) {
             let lists = Lists::new(&self.lists);
             for qso in &mut written {
                 for exchange in [&mut qso.stx, &mut qso.srx].into_iter().flatten() {
@@ -2267,6 +2279,7 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/omiss.json"),
         include_str!("../contests/bwqp.json"),
         include_str!("../contests/foc-mdqp.json"),
+        include_str!("../contests/bccparty.json"),
         include_str!("../contests/rus-160.json"),
         include_str!("../contests/zombie.json"),
         include_str!("../contests/volta-rtty.json"),

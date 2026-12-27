@@ -141,6 +141,9 @@ pub struct ExchangePart {
     /// A station may leave the part out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
+    /// An operator scoring mark omitted from Cabrillo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub local: bool,
     /// What a Cabrillo file has where an optional part was left out, such as
     /// `DX`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -347,13 +350,19 @@ pub fn read_listed(
 }
 
 /// An exchange with the word a Cabrillo file wants for each optional part
-/// left out, and an island group in full. Any other exchange stays as it is.
+/// left out, scoring marks omitted and an island group in full.
 pub fn fill_blanks(parts: &[ExchangePart], lists: &Lists, exchange: &str) -> String {
     let mut words = exchange.split_whitespace().peekable();
     let mut filled = Vec::new();
     for part in parts {
         let next = words.peek().map(|w| w.to_ascii_uppercase());
         let there = next.is_some_and(|w| part.read(lists, &w, None).is_ok());
+        if part.local {
+            if there {
+                words.next();
+            }
+            continue;
+        }
         match &part.blank {
             Some(blank) if part.optional && !there => filled.push(blank.as_str()),
             _ => filled.extend(words.next()),
@@ -440,6 +449,7 @@ mod tests {
             name: None,
             or: Vec::new(),
             optional: false,
+            local: false,
             blank: None,
             figures: None,
         }
