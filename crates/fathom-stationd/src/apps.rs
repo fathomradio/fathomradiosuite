@@ -195,9 +195,16 @@ mod tests {
             id,
             program: program.into(),
         };
+        let program = |name: &str| {
+            ["/usr/bin", "/bin"]
+                .into_iter()
+                .map(|dir| format!("{dir}/{name}"))
+                .find(|path| Path::new(path).is_file())
+                .unwrap()
+        };
         let places = [
-            to("logger", "/bin/true"),
-            to("cw", "/bin/false"),
+            to("logger", &program("true")),
+            to("cw", &program("false")),
             to("digital", "/nowhere/app"),
         ];
         let found: Vec<_> = here(&places).iter().map(|h| h.id).collect();
@@ -205,6 +212,6 @@ mod tests {
         assert_eq!(start(&places, "logger"), Ok(()));
         assert!(start(&places, "cw").unwrap_err().contains("did not start"));
         assert!(start(&places, "digital").is_err());
-        assert!(start(&places, "/bin/true").is_err());
+        assert!(start(&places, &program("true")).is_err());
     }
 }

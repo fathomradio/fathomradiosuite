@@ -163,15 +163,15 @@ function PlaceChoice({ label, value, className, onChange }: { label: string; val
 /** Which panels are shown and where. `without` says what is shown while the workspace is off. */
 export function ArrangePanels<Id extends string>({ set, all, onChange, without }: Shared<Id> & { without: string }) {
   return (
-    <section className="text-sm">
+    <section className="@container text-sm">
       <label className="flex items-start gap-2">
         <input type="checkbox" role="switch" className="mt-1" aria-checked={all.on} checked={all.on} onChange={(e) => onChange({ ...all, on: e.target.checked })} />
         <span>Several panels at once<span className="block text-xs text-muted">{without}</span></span>
       </label>
       <ul className="mt-2">
         {all.panels.map((p) => (
-          <li key={p.id} className="flex items-center gap-2 border-t border-line py-1">
-            <label className="flex min-w-40 items-center gap-2"><input type="checkbox" checked={p.shown} onChange={(e) => onChange(change(all, p.id, { shown: e.target.checked, rolled: false }))} />{set.name(p.id)}</label>
+          <li key={p.id} className="flex flex-wrap items-center gap-2 border-t border-line py-1">
+            <label className="flex min-w-40 items-center gap-2 @max-[23rem]:w-full"><input type="checkbox" checked={p.shown} onChange={(e) => onChange(change(all, p.id, { shown: e.target.checked, rolled: false }))} />{set.name(p.id)}</label>
             <PlaceChoice label={`Where ${set.name(p.id)} stands`} className="h-7 text-sm" value={p.place} onChange={(place) => onChange(change(all, p.id, { place }))} />
             {([-1, 1] as const).map((by) => (
               <Button key={by} size="sm" variant="ghost" className="h-7" aria-label={`Move ${set.name(p.id)} ${by < 0 ? "earlier" : "later"}`} onClick={() => onChange(shift(all, p.id, by))}>{by < 0 ? "↑" : "↓"}</Button>

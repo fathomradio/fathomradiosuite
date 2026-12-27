@@ -217,7 +217,10 @@ pub fn sender(own: Own) -> io::Result<UdpSocket> {
             r.set_multicast_ttl_v4(1)?;
         }
         IpAddr::V6(_) => {
-            r.set_multicast_if_v6(own.network)?;
+            // Unicast needs no multicast interface. macOS rejects index zero.
+            if own.network != 0 {
+                r.set_multicast_if_v6(own.network)?;
+            }
             r.set_multicast_hops_v6(1)?;
         }
     }

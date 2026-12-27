@@ -159,7 +159,7 @@ fn crosses(own: Own) {
     source.publish(block(4_000, 5_000)).unwrap();
     source.publish(block(9_000, 1_080)).unwrap();
     let blocks = read(&mut heard, 10_000);
-    into.until("Hearing 127.0.0.1");
+    into.until(&format!("Hearing {}", own.ip));
     drop(out);
     let mut next = 0;
     for (i, b) in blocks.iter().enumerate() {

@@ -506,7 +506,9 @@ mod tests {
     #[cfg(all(unix, feature = "serial"))]
     #[test]
     fn a_serial_radio_reads_tunes_and_does_not_key() {
-        let (device, peer) = serial2::SerialPort::pair().unwrap();
+        // Use the terminal end for the radio client. Draining the controller
+        // end can block indefinitely on macOS while the peer waits for input.
+        let (peer, device) = serial2::SerialPort::pair().unwrap();
         let state = fake::FakeKenwood::state_only();
         let served = std::sync::Arc::clone(&state);
         std::thread::spawn(move || fake::serve(peer, &served));
