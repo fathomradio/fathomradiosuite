@@ -1,11 +1,11 @@
 export const software = [
   {
     id: 'cw', name: 'FathomCW', summary: 'Decode Morse code and follow multiple signals across a band.',
-    detail: 'Read callsigns against a waterfall, listen to an individual signal, or revisit a recording to pick out a weak station.',
+    detail: 'Identify callsigns on the waterfall display, listen to an individual signal, or revisit a recording to pick out a weak station.',
   },
   {
     id: 'logger', name: 'FathomLogger', summary: 'Log contacts, check for duplicates, and track awards offline.',
-    detail: 'The logbook is designed around a local copy of your contacts, with ADIF exchange, contest tools, and optional online synchronization.',
+    detail: 'Keep contacts on your device, import and export ADIF files, score contests, and sync logs when you choose.',
   },
   {
     id: 'digital', name: 'FathomDigital', summary: 'Work digital modes and exchange messages over the air.',
@@ -21,7 +21,7 @@ export const software = [
   },
   {
     id: 'satellite', name: 'FathomSatellite', summary: 'Plan satellite passes and follow frequency shifts.',
-    detail: 'Predict passes, see the ground track, and check how the received frequency shifts. It can follow a pass with a receiver and antenna that you lend it, and it never transmits.',
+    detail: 'Predict passes, see the ground track, and check how the received frequency shifts. Track a pass with a connected receiver and antenna. FathomSatellite never transmits.',
   },
 ] as const
 

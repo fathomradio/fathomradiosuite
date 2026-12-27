@@ -29,7 +29,7 @@ function Arrow({up = false}: {up?: boolean}) {
 }
 
 function ReleaseList() {
-  if (!releases.length) return <p>There are no public downloads yet. When a build is ready, its version, release notes, and GitHub download link will appear here.</p>
+  if (!releases.length) return <p>There are no public downloads yet. Each release will include version details, release notes, and a GitHub download link.</p>
   return <ul>{releases.map(release => <li key={release.id}>
     <a href={releaseURL(release)}>{software.find(app => app.id === release.id)?.name} {release.version} — GitHub release ↗</a>
   </li>)}</ul>
@@ -81,7 +81,7 @@ export function App() {
       <div className="wrap lower">
         <section id="about">
           <h2>About Fathom Radio</h2>
-          <p>Fathom is being built for amateur radio operators at home and in the field. The aim is to let each application work on its own, with shared station settings when you use them together.</p>
+          <p>Fathom Radio builds tools for amateur radio operators at home and in the field. Use a single app for one task or combine apps to share station settings.</p>
         </section>
         <section id="releases">
           <h2>Releases</h2>
