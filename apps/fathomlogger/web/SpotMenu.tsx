@@ -37,12 +37,14 @@ export function SpotMenu({ call, actions, x, y, onChoose, onClose }: {
           // The window's own keys wait until the menu closes.
           e.stopPropagation()
           if (e.key === "Escape" || e.key === "Tab") onClose()
+          else if (e.key === "Home") ref.current?.querySelector("button")?.focus()
+          else if (e.key === "End") ref.current?.querySelector<HTMLButtonElement>("button:last-child")?.focus()
           else if (e.key === "ArrowDown") step(1)
           else if (e.key === "ArrowUp") step(-1)
           else return
           e.preventDefault()
         }}
-        className="absolute max-h-[calc(100vh-8px)] w-72 overflow-auto rounded border border-line bg-panel py-1 text-sm shadow-lg"
+        className="absolute max-h-[calc(100vh-8px)] w-72 max-w-[calc(100vw-8px)] overflow-auto rounded border border-line bg-panel py-1 text-sm shadow-lg"
       >
         {actions.map((a, i) => (
           <button key={i} type="button" role="menuitem" tabIndex={-1} style={{ height: HIGH }}

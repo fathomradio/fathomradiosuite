@@ -28,7 +28,7 @@ export function HelpPanel({ backend, keys, bus, offline, known }: { backend: Bac
   return (
     <div className="flex flex-col gap-3 text-sm">
       <div role="group" aria-label="Help" className="flex flex-wrap gap-1">
-        {([["manual", "Manual"], ["keys", "Keys"], ["app", "This app"]] as const).map(([id, name]) => (
+        {([["manual", "Manual"], ["keys", "Keyboard shortcuts"], ["app", "About and support"]] as const).map(([id, name]) => (
           <Button key={id} size="sm" variant={tab === id ? "outline" : "ghost"} aria-pressed={tab === id} onClick={() => setTab(id)}>{name}</Button>
         ))}
       </div>
@@ -72,7 +72,7 @@ function ThisApp({ backend, bus, offline, known }: { backend: Backend; bus: BusV
         </dl>
       )}
       <section>
-        <h3 className="mb-2 font-medium">What uses the internet</h3>
+        <h3 className="mb-2 font-medium">Network activity</h3>
         <InternetList app="FathomLogger" />
         <p className="mt-2 text-muted">Keep off the internet, in Settings under Going offline, pauses all of them at once.</p>
       </section>

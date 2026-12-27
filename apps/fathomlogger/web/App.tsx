@@ -2293,7 +2293,7 @@ export function App({ backend }: { backend: Backend }) {
     activity: <Button variant="ghost" size="sm" onClick={() => (alone ? setStatus("Activity lists stations that were heard, so it stays closed in an unassisted entry") : setActivity(true))}>Activity</Button>,
     contest: <Button variant="ghost" size="sm" onClick={() => setContestOpen(true)} aria-pressed={!!contest}>{contest ? `Contest: ${contest.id}` : "Contest"}</Button>,
     awards: <Button variant="ghost" size="sm" onClick={() => setAwards(true)}>Awards</Button>,
-    correct: <Button variant="ghost" size="sm" onClick={() => setCorrecting(true)}>Correct</Button>,
+    correct: <Button variant="ghost" size="sm" onClick={() => setCorrecting(true)}>Correct contacts</Button>,
     qsl: <Button variant="ghost" size="sm" onClick={() => setQslOpen(true)}>QSL</Button>,
     shared: (
       <Button variant="ghost" size="sm" onClick={() => setSharedOpen(true)}>
@@ -2463,14 +2463,14 @@ export function App({ backend }: { backend: Backend }) {
       <div className="flex h-full flex-col print:hidden">
         {backend.practice && <PracticeBar practice={backend.practice} />}
         <header className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 whitespace-nowrap border-b border-line bg-panel px-4 py-2", spotsOnly && "hidden")}>
-          <span className="font-semibold">Fathom Logger</span>
+          <h1 className="font-semibold">FathomLogger</h1>
           {backend.preview && (
-            <span className="rounded border border-amber px-2 text-xs text-amber" title="Nothing is saved">
+            <span className="rounded-md border border-line px-2 py-0.5 text-xs font-medium text-muted" title="Preview contacts are temporary">
               Preview
             </span>
           )}
           <span className="font-mono text-sm" aria-label="Clock">
-            <button type="button" title={clockHere ? "Show UTC. Contacts are always logged in UTC" : "Show the time here"} onClick={() => {
+            <button type="button" className="min-h-6 rounded px-1 hover:bg-wash" title={clockHere ? "Show UTC. Contacts are always logged in UTC" : "Show local time"} onClick={() => {
               localStorage.setItem(CLOCK_KEY, clockHere ? "utc" : "local")
               setClockHere(!clockHere)
             }}>{clockHere ? `${new Date().toTimeString().slice(0, 8)} here` : `${clock} UTC`}</button>
@@ -2520,7 +2520,7 @@ export function App({ backend }: { backend: Backend }) {
               setConfirmDupe(false)
               setStatus(capture ? "Released frequency and mode" : "Frequency and mode held for this entry")
             }}>
-            {capture ? "Release hold" : "Hold dial"}
+            {capture ? "Release dial" : "Hold dial"}
           </Button>
           <Button size="sm" variant="outline" title="Pin the radio's frequency and the time for a phone contact (Alt+P)" onClick={pinPhone}>Phone contact</Button>
           <Button size="sm" variant="outline" aria-pressed={satellite}
@@ -2570,7 +2570,7 @@ export function App({ backend }: { backend: Backend }) {
             ))}
             {buttons.order.filter((id) => !buttons.hidden.includes(id)).map((id) => <Fragment key={id}>{topButtons[id]}</Fragment>)}
             {offline && <Button variant="outline" size="sm" title="This app asks nothing on the internet. Change it under Settings." onClick={() => setDrawer(true)}>Offline</Button>}
-            <Button variant="ghost" size="sm" title="Show several panels at once, and choose the buttons here" onClick={() => setRulesOpen("arrange")}>Arrange…</Button>
+            <Button variant="ghost" size="sm" title="Arrange panels and customize the toolbar" onClick={() => setRulesOpen("arrange")}>Layout…</Button>
             <Button variant="ghost" size="sm" onClick={() => setKeys(true)} title="Manual, keys and a report for support (?)">
               Help
             </Button>
@@ -2941,7 +2941,7 @@ export function App({ backend }: { backend: Backend }) {
             }}
             onHeardEntities={() => setRulesOpen("entities")} />
         )}
-        {space.on && !spotsOnly ? <WorkspaceView set={PANELS} all={space} onChange={setSpace} draw={drawPanel} empty="Every panel is hidden. Arrange… at the top shows them." /> : (
+        {space.on && !spotsOnly ? <WorkspaceView set={PANELS} all={space} onChange={setSpace} draw={drawPanel} empty="Every panel is hidden. Layout… at the top shows them." /> : (
           <div className="flex min-h-0 flex-1">
             {mapOpen ? mapPane : !spotsOnly && logPane}
             {!mapOpen && hasSpots && !alone && spotsPane}
@@ -2994,7 +2994,7 @@ export function App({ backend }: { backend: Backend }) {
           </Layer>
         )}
         {rulesOpen === "setup" && (
-          <Layer label="First steps" wide onClose={() => setRulesOpen(null)}>
+          <Layer label="Set up logbook" wide onClose={() => setRulesOpen(null)}>
             <SetupPanel onGo={goToStep} steps={setupSteps({ profile: info?.profile ?? null, files, bus, countries: !!countryFile, contacts: totals?.contacts ?? 0 })} />
           </Layer>
         )}
@@ -3349,7 +3349,7 @@ export function App({ backend }: { backend: Backend }) {
 
         {drawer && (
           <Layer label="Settings" onClose={() => setDrawer(false)} drawer>
-            <Button size="sm" variant="outline" className="mb-6 self-start" onClick={() => { setDrawer(false); setRulesOpen("setup") }}>First steps…</Button>
+            <Button size="sm" variant="outline" className="mb-6 self-start" onClick={() => { setDrawer(false); setRulesOpen("setup") }}>Set up logbook…</Button>
             <h3 className="mb-2 text-sm font-medium">Theme</h3>
             <select
               aria-label="Theme"
@@ -3672,9 +3672,10 @@ function LogTable({ whole, onSetup, rows, sort, onSort, onOpen }: { /** Nothing 
   if (!rows.length) {
     if (!whole) return <p className="px-4 py-6 text-sm text-muted">No contact matches the search.</p>
     return (
-      <div className="px-4 py-6 text-sm text-muted">
-        <p className="mb-3">No contacts yet.</p>
-        <Button size="sm" variant="outline" onClick={onSetup}>First steps…</Button>
+      <div className="mx-auto my-6 h-fit w-[calc(100%-2rem)] max-w-xl overflow-auto rounded-xl border border-line bg-panel p-6 text-sm shadow-sm">
+        <h2 className="mb-2 text-lg font-semibold">Log your first contact</h2>
+        <p className="mb-4 text-muted">Enter a callsign above, check the frequency and mode, then press Enter to log the contact. Open setup to configure your station.</p>
+        <Button size="sm" variant="outline" onClick={onSetup}>Set up logbook…</Button>
       </div>
     )
   }
@@ -6869,13 +6870,17 @@ function Layer({
   children: React.ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  const backdrop = useRef(false)
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null
     ref.current?.focus()
     return () => before?.focus()
   }, [])
   return (
-    <div className="fixed inset-0 z-10 bg-abyss/60" onClick={onClose}>
+    <div className="fixed inset-0 z-10 bg-black/40"
+      onPointerDownCapture={e => { backdrop.current = e.button === 0 && e.target === e.currentTarget }}
+      onPointerCancel={() => { backdrop.current = false }}
+      onClick={e => { if (backdrop.current && e.target === e.currentTarget) onClose() }}>
       <div
         ref={ref}
         role="dialog"
@@ -6884,6 +6889,19 @@ function Layer({
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
+          if (e.defaultPrevented) return
+          if (e.key === "Tab") {
+            const panel = e.currentTarget
+            const items = [...panel.querySelectorAll<HTMLElement>("a[href],button,input,select,textarea,[tabindex]")]
+              .filter(item => item.tabIndex >= 0 && !item.matches(":disabled") && item.getClientRects().length)
+            const edge = e.shiftKey ? items[0] : items.at(-1)
+            if (document.activeElement === panel || document.activeElement === edge) {
+              e.preventDefault()
+              const next = e.shiftKey ? items.at(-1) : items[0]
+              next?.focus()
+            }
+            return
+          }
           if (e.key !== "Escape") return
           e.preventDefault()
           e.stopPropagation()
@@ -6891,11 +6909,11 @@ function Layer({
         }}
         className={cn(
           "absolute border border-line bg-panel p-5 shadow-lg",
-          drawer ? "inset-y-0 right-0 w-96 overflow-auto" : cn("left-1/2 top-24 max-h-[calc(100vh-7rem)] max-w-[95vw] -translate-x-1/2 overflow-y-auto rounded-lg", wide ? "w-[52rem]" : "w-[32rem]"),
+          drawer ? "inset-y-0 right-0 w-[28rem] max-w-full overflow-auto" : cn("left-1/2 top-24 max-h-[calc(100vh-7rem)] max-w-[95vw] -translate-x-1/2 overflow-y-auto rounded-lg", wide ? "w-[52rem]" : "w-[32rem]"),
         )}
       >
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="font-medium">{label}</h2>
+        <div className="sticky -top-5 z-10 mb-4 flex items-center justify-between gap-3 border-b border-line bg-panel py-3">
+          <h2 className="font-semibold">{label}</h2>
           <Button variant="ghost" size="sm" onClick={onClose}>
             Close
           </Button>

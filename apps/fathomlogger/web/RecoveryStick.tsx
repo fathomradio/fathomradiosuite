@@ -42,12 +42,12 @@ export function RecoveryStick({ backend, countryPath, onTaken }: { backend: Back
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void backend.pickFolder().then((folder) => folder && setPrograms(folder), (e) => setProblem(String(e)))}>Installers…</Button>
         <span className="text-xs text-muted [overflow-wrap:anywhere]">{programs ? `From ${programs}` : "Choose the folder you downloaded the Fathom installers to"}</span>
-        {programs && <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setPrograms(null)}>Leave them out</Button>}
+        {programs && <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setPrograms(null)}>Exclude installers</Button>}
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={!!busy} onClick={() => void make()}>Make one…</Button>
-        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void check()}>Check one…</Button>
-        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void take()}>Read one in…</Button>
+        <Button size="sm" disabled={!!busy} onClick={() => void make()}>Create recovery copy…</Button>
+        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void check()}>Verify recovery copy…</Button>
+        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void take()}>Restore from USB…</Button>
       </div>
       <div role="status">
         {busy && <p>{busy}…</p>}

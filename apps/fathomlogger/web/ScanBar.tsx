@@ -25,7 +25,7 @@ export function ScanBar({ scans, radios, count, ears, settings, field, onSetting
       {Object.entries(scans).map(([radio, scan]) => (
         <div key={radio} role="group" aria-label={radio ? `Scan on ${radio}` : "Scan"} className="flex flex-wrap items-center gap-1 border-b border-line px-2 py-1 text-xs">
           <span role="status" className="mr-auto">{radio && `${radio}: `}{scanText(scan)}. {count} in the round.</span>
-          <Button size="sm" variant="outline" onClick={() => onGoOn(radio)}>Go on</Button>
+          <Button size="sm" variant="outline" onClick={() => onGoOn(radio)}>Resume scan</Button>
           <Button size="sm" variant="outline" onClick={() => onStop(radio)}>Stop</Button>
         </div>
       ))}

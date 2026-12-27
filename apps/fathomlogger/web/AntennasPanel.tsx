@@ -48,7 +48,7 @@ export function AntennasPanel({ backend, field, asks, onChange }: {
         <h3 className="font-medium" role="status">{current ? `In use: ${current}` : "No antenna is named now"}</h3>
         <div className="flex flex-wrap items-center gap-2">
           {names.map((n) => <Button key={n} size="sm" variant="outline" aria-pressed={n === current} onClick={() => act(backend.useAntenna(n))}>{n}</Button>)}
-          {current && <Button size="sm" variant="outline" onClick={() => act(backend.useAntenna(""))}>None of them</Button>}
+          {current && <Button size="sm" variant="outline" onClick={() => act(backend.useAntenna(""))}>Clear selection</Button>}
         </div>
         <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => {
           e.preventDefault()

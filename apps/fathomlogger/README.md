@@ -217,7 +217,7 @@ works the other way too: the call goes into the entry line, unless you have star
 never tunes, sends or logs, and it stays out of an unassisted entry.
 
 The [station panel](https://github.com/fathomradio/fathom/blob/main/docs/station-api.md#station-panel)
-keeps a theme and units for all apps. **Use what the station has** under **Distances** takes them.
+keeps a theme and units for all apps. **Use station settings** under **Distances** takes them.
 
 ## The entry line
 
@@ -253,7 +253,7 @@ checked when they change, and fields the form does not show stay as they were.
 
 ## First steps
 
-**First steps…**, in an empty log and at the top of **Settings**, lists what makes
+**Set up logbook…**, in an empty log and at the top of **Settings**, lists what makes
 the logger more useful: your call and grid, a radio, decoders, earlier contacts, a
 country file and a backup. Each says whether it is set and works, and has a button
 to where it is done. None is needed to log a contact.
@@ -275,7 +275,7 @@ Press the clock to see the time here. Contacts are always logged in UTC.
 
 ## Several panels at once
 
-**Arrange…** shows the log, the map, spots, band activity, decodes, alerts and
+**Layout…** shows the log, the map, spots, band activity, decodes, alerts and
 confirmations side by side, on the left, in the middle, on the right, at the bottom,
 floating over the others or in a window of their own. Without it, the log or the map is shown, with the spots
 beside the log.
@@ -294,7 +294,7 @@ beside the log.
 - **Alerts** keeps the last 100 since the window opened. **Confirmations** shows how
   many of what you worked for each award is confirmed, and what your logging services
   have taken.
-- **Buttons at the top** can be put in another order or hidden. Arrange…, Help and
+- **Buttons at the top** can be put in another order or hidden. Layout…, Help and
   Settings stay.
 
 Everything is kept for the next start. **Panels as they came** and **Buttons as they
@@ -453,7 +453,7 @@ Every service starts off, and you choose the order.
 - Another Fathom app on this computer can ask who a station is when you press its
   **Look up**. It gets the name, the town and state, and the grid, and never the street
   address or a position. The services you turned on here are asked, and no other.
-- **Correct**, **Fill in from lookups** looks up the contacts the log shows and fills
+- **Correct contacts**, **Fill in from lookups** looks up the contacts the log shows and fills
   blank names, with town, state, county and grid as separate choices. The place is
   today's, so it can be wrong for an old contact. Contest contacts are left alone,
   and each contact's history shows what changed.
@@ -1022,7 +1022,7 @@ them back beside it.
   one. It is worked out on this computer.
 - **Kept views**: six places on the map to return to, also with Alt+1 to Alt+6 while the map has the focus.
 
-It is kept on this computer. **Back to the usual map** undoes it, except the kept views.
+It is kept on this computer. **Reset map display** undoes it, except the kept views.
 
 Check **Log reported grid** only after verifying the locator for that call.
 Use **Back to log** to return to the table. No download or account is needed.
@@ -1086,7 +1086,7 @@ Casting with Chromecast, AirPlay, Roku or DLNA, and video streams, are not built
 
 **Help**, or the `?` key, has this manual, without a network and with a search. It opens where you stopped reading. **Keys** lists every key and prints the list. Alt+F opens the log files, and Alt+O keeps the app off the internet at once. Going online again is a switch in Settings, because contacts that wait are sent then. **This app** shows the version and where the log is.
 
-**Make a report** there writes how the app is set and what went wrong, for someone who helps you. It leaves out calls, names, grids, addresses, files, accounts and the exact number of contacts. You see all of it first and can add what happened. **Clean what I wrote** takes the same things out of your own words. The app sends it nowhere: save it or copy it yourself. It works by patterns, so read it before you give it away.
+**Create report** there writes how the app is set and what went wrong, for someone who helps you. It leaves out calls, names, grids, addresses, files, accounts and the exact number of contacts. You see all of it first and can add what happened. **Redact personal details** takes the same things out of your own words. The app sends it nowhere: save it or copy it yourself. It works by patterns, so read it before you give it away.
 
 **Log for diagnosis**, below it, shows what the app met since it started: when the station, the radio or the cluster came and went, how many contacts a service refused, and what the window said. **Copy** leaves out calls, grids, addresses and files, and **Open the data folder** opens the folder with the logbook. The file is `log/fathomlogger.log` there, 1 MB at most, with three older ones. It is not the log of your contacts and stays on this computer. Start the app with `FATHOM_LOG=debug` to write more, and to the console as well.
 

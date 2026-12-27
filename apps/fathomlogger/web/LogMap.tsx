@@ -525,7 +525,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
         <div className="flex min-h-48 min-w-0 flex-col gap-2">
           {panel && !overMap && (
             <div className="flex max-h-[45vh] flex-col gap-3 overflow-auto rounded border border-line p-3">
-              <Button size="sm" variant="ghost" className="self-start" onClick={() => setOverMap(true)}>Put over the map</Button>
+              <Button size="sm" variant="ghost" className="self-start" onClick={() => setOverMap(true)}>Overlay on map</Button>
               {controls}
             </div>
           )}

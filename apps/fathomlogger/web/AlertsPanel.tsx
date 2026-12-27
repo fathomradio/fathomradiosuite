@@ -169,7 +169,7 @@ export function AlertsPanel({ backend, settings, last, field, fired, script, onS
             {[...new Set([...outputs, settings.output])].filter((n) => n && (n !== radio || n === settings.output)).map((n) => <option key={n} value={n}>{outputs.includes(n) ? n : `${n} (not found)`}</option>)}
           </select>
         </label>
-        <Button size="sm" variant="ghost" onClick={look}>Look again</Button>
+        <Button size="sm" variant="ghost" onClick={look}>Refresh audio devices</Button>
         <p className="w-full text-xs text-muted">Speech always uses the usual output. The radio's sound card, as chosen for recordings, is not offered.</p>
       </div>
       {voice && <SpeechChoice speech={settings.speech} voices={voices} field={field} onChange={(speech) => onChange({ ...settings, speech })} />}

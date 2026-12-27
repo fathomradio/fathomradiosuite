@@ -203,7 +203,7 @@ export function QtcPanel({ backend, contest, call: at, freqHz, mode, field, onSe
                 <span title={s.lines.map(qtcText).join("\n")}>{seriesLine(s)}</span>
                 <Button size="sm" variant="ghost" onClick={() => correct(s)}>Correct</Button>
                 {deleting === s.id
-                  ? <><Button size="sm" variant="outline" onClick={() => void remove(s.id)}>Delete it</Button><Button size="sm" variant="ghost" onClick={() => setDeleting(null)}>Keep it</Button></>
+                  ? <><Button size="sm" variant="outline" onClick={() => void remove(s.id)}>Delete QTC series</Button><Button size="sm" variant="ghost" onClick={() => setDeleting(null)}>Cancel</Button></>
                   : <Button size="sm" variant="ghost" onClick={() => setDeleting(s.id)}>Delete…</Button>}
               </li>
             ))}

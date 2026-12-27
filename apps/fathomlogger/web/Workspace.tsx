@@ -23,8 +23,8 @@ export function ArrangePanel({ all, onChange, buttons, onButtons }: { all: Works
             )
           })}
         </ul>
-        <Button size="sm" variant="outline" className="mt-2" onClick={() => onButtons(USUAL_BUTTONS)}>Buttons as they came</Button>
-        <p className="mt-1 text-xs text-muted">Arrange…, Help and Settings always stay.</p>
+        <Button size="sm" variant="outline" className="mt-2" onClick={() => onButtons(USUAL_BUTTONS)}>Reset toolbar</Button>
+        <p className="mt-1 text-xs text-muted">Layout…, Help and Settings always stay.</p>
       </section>
     </div>
   )

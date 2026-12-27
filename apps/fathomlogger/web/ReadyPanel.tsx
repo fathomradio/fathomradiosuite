@@ -53,7 +53,7 @@ export function ReadyPanel({ backend, bus, countries, countryPath, onCountries, 
           <p className="text-xs text-muted">Before you leave, also read the backup into the spare computer once, and log one contact with the network off.</p>
         </>
       )}
-      <Button size="sm" variant="outline" className="self-start" onClick={look}>Look again</Button>
+      <Button size="sm" variant="outline" className="self-start" onClick={look}>Run checks again</Button>
       <RecoveryStick backend={backend} countryPath={countryPath} onTaken={(taken) => { if (taken.countries) onCountries(taken.countries); onTaken(); look() }} />
     </div>
   )

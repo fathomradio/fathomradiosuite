@@ -209,7 +209,7 @@ export function VoicePanel({ backend, view, field, operator, names, talkKey, onT
         <div className="flex flex-wrap items-end gap-3">
           {card("The radio's sound card", view.radio, cards.inputs.filter((n) => n !== view.second), (radio) => set({ radio }))}
           {card("Your speaker", view.speaker, cards.outputs.filter((n) => n !== view.radio && n !== view.second), (speaker) => set({ speaker }))}
-          <Button size="sm" variant="ghost" onClick={find}>Look again</Button>
+          <Button size="sm" variant="ghost" onClick={find}>Refresh audio devices</Button>
         </div>
         <p className="text-xs text-muted">Your speaker must not be a card that feeds the radio: a radio with VOX would send what you play. The radio's own card is left out.</p>
         {view.on && view.radio && <Meter level={view.level} label="Receiver level" />}
@@ -360,7 +360,7 @@ function OwnVoice({ backend, view, field, operator, names, mics, onView }: { bac
         {(view.recording !== null || view.take !== null) && <Meter level={view.micLevel} label="Microphone level" />}
         {view.take !== null && (
           <>
-            <Button size="sm" variant="ghost" onClick={() => act(backend.voicePlay({ kind: "take", operator }))}>Hear it</Button>
+            <Button size="sm" variant="ghost" onClick={() => act(backend.voicePlay({ kind: "take", operator }))}>Play recording</Button>
             <label className="flex items-center gap-2 text-xs text-muted">Save as
               <select className={`${field} font-sans`} value={name} onChange={(e) => setName(e.target.value)}>{names.map((n) => <option key={n}>{n}</option>)}</select>
             </label>
