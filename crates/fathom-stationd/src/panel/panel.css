@@ -101,7 +101,7 @@ footer { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); fon
 #tracking-what { margin: 0 0 8px; font-size: 1.125rem; font-weight: 600; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; }
 button { min-height: 44px; padding: 8px 24px; border: 1px solid var(--line); border-radius: 8px; background: Canvas; color: CanvasText; font: inherit; font-weight: 600; cursor: pointer; }
-button:hover { border-color: CanvasText; }
+button:enabled:hover { border-color: CanvasText; }
 [hidden] { display: none !important; }
 a { color: inherit; }
 :focus-visible { outline: 2px solid var(--mark); outline-offset: 1px; }

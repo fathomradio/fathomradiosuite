@@ -40,7 +40,7 @@ export function KeyList({ app, groups }: { app: string; groups: readonly KeyGrou
   return (
     <div>
       <Groups groups={groups} />
-      <Button size="sm" variant="outline" onClick={() => setPrinting(true)}>Print the keys</Button>
+      <Button size="sm" variant="outline" onClick={() => setPrinting(true)}>Print keyboard shortcuts</Button>
       {printing &&
         createPortal(
           <div className="hidden bg-white p-4 text-black print:block">

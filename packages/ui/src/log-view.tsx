@@ -28,7 +28,7 @@ export function LogView({ look, openFolder, known }: Props) {
       <pre aria-label="Newest lines" tabIndex={0} className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border border-line bg-panel p-2 font-mono text-xs [overflow-wrap:anywhere]">{log?.lines.length ? log.lines.join("\n") : "Nothing yet"}</pre>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="outline" disabled={!log?.lines.length} onClick={() => log && void attempt((async () => navigator.clipboard.writeText(logText(log, known)))(), "Copied")}>Copy</Button>
-        <Button size="sm" variant="ghost" onClick={() => void read()}>Read again</Button>
+        <Button size="sm" variant="ghost" onClick={() => void read()}>Refresh log</Button>
         {openFolder && <Button size="sm" variant="ghost" onClick={() => void attempt(openFolder(), "")}>Open the data folder</Button>}
       </div>
       {log && <p className="text-xs text-muted">The whole log is <code className="font-mono [overflow-wrap:anywhere]">{log.file}</code></p>}

@@ -40,7 +40,7 @@ export function UpdatePanel({ look, check, set, skip, open, className }: Props) 
   if (!view) return null
   const page = (release: UpdateRelease) => (
     <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => open(release.page))}>
-      Open the page of {release.version}
+      View release {release.version}
     </Button>
   )
   return (
@@ -55,7 +55,7 @@ export function UpdatePanel({ look, check, set, skip, open, className }: Props) 
       </label>
       <p className="text-xs text-muted">This asks github.com for the list of versions. Nothing is downloaded or installed until you do it.</p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(check)}>Look now</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(check)}>Check for updates</Button>
         <span role="status" className={view.problem || said ? "text-amber" : "text-muted"}>{said || updateText(view)}</span>
       </div>
       {view.newer && (

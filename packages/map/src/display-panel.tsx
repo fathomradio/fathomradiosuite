@@ -193,8 +193,8 @@ export function DisplayPanel({ display, onChange, home = false, layers = {}, dis
           </>
         ) : null}
       </fieldset>
-      <button type="button" className="self-start text-xs underline" onClick={() => onChange(DEFAULT_DISPLAY)}>
-        Back to the usual map
+      <button type="button" className="min-h-6 self-start rounded px-1 text-xs underline hover:bg-wash" onClick={() => onChange(DEFAULT_DISPLAY)}>
+        Reset map display
       </button>
     </div>
   )

@@ -42,7 +42,7 @@ export function RecordingList({ read, forget, open }: Props) {
           <span className="text-xs text-muted">Find</span>
           <input value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Call, satellite, mode, date" autoComplete="off" spellCheck={false} className="h-9 rounded-md border border-line bg-panel px-2" />
         </label>
-        <Button size="sm" variant="ghost" onClick={() => void look()}>Look again</Button>
+        <Button size="sm" variant="ghost" onClick={() => void look()}>Refresh recordings</Button>
       </div>
       {problem && <p role="alert" className="text-xs text-amber">{problem}</p>}
       {all && !shown.length && <p>{all.length ? "None has all of these words." : "Nothing is recorded yet."}</p>}
@@ -57,7 +57,7 @@ export function RecordingList({ read, forget, open }: Props) {
               {r.bytes === null && <p className="text-xs text-amber">The file cannot be reached now.</p>}
             </div>
             {open?.can(r) && <Button size="sm" variant="outline" disabled={r.bytes === null} aria-label={`${open.name} ${fileName(r.file)}`} onClick={() => open.go(r)}>{open.name}</Button>}
-            {forget && <Button size="sm" variant="ghost" aria-label={`Take ${fileName(r.file)} off the list. The file stays`} onClick={() => void forget(r.id).then(look, (e) => setProblem(String(e)))}>Take off the list</Button>}
+            {forget && <Button size="sm" variant="ghost" aria-label={`Remove ${fileName(r.file)} from the list. Keep the file`} onClick={() => void forget(r.id).then(look, (e) => setProblem(String(e)))}>Remove from list</Button>}
           </li>
         ))}
       </ul>

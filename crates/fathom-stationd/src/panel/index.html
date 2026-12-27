@@ -46,24 +46,24 @@
         <ul id="setups"></ul>
         <p class="buttons">
           <button id="quit" type="button">Stop this station</button>
-          <button id="quit-yes" type="button" hidden>Stop it now</button>
-          <button id="quit-no" type="button" hidden>Keep it running</button>
+          <button id="quit-no" type="button" hidden>Keep station running</button>
+          <button id="quit-yes" type="button" hidden>Confirm shutdown</button>
         </p>
         <p id="stations-problem" role="alert"></p>
       </section>
       <section aria-labelledby="owner-title">
         <h2 id="owner-title">Your station</h2>
-        <p id="owner-why">Kept on this computer and offered to the Fathom apps here, so that you write it once. It goes nowhere else.</p>
+        <p id="owner-why">These settings stay on this computer. Other Fathom apps here can use them.</p>
         <div class="fields">
           <label>Callsign <input id="owner-call" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" /></label>
           <label>Grid square <input id="owner-grid" autocomplete="off" spellcheck="false" maxlength="6" placeholder="FN31pr" /></label>
           <label>Height above sea level, m <input id="owner-height" type="number" min="-450" max="9000" step="any" /></label>
-          <label>Units <select id="owner-units"><option value="">Each app its own</option><option value="metric">Kilometers, Celsius</option><option value="imperial">Miles, Fahrenheit</option></select></label>
-          <label>Theme of the apps <select id="owner-theme"><option value="">Each app its own</option><optgroup label="Usual"><option value="system">System</option><option value="deep">Deep</option><option value="daylight">Daylight</option><option value="slate">Slate</option><option value="harbour">Harbour</option><option value="forest">Forest</option><option value="plum">Plum</option><option value="copper">Copper</option></optgroup><optgroup label="Light"><option value="paper">Paper</option><option value="rose">Rose</option><option value="quiet-light">Quiet, light</option></optgroup><optgroup label="At night"><option value="night">Night, red</option><option value="night-amber">Night, amber</option><option value="night-green">Night, green</option><option value="oled">Black, for OLED</option></optgroup><optgroup label="Easier to see"><option value="contrast">High contrast, dark</option><option value="contrast-light">High contrast, light</option><option value="safe">Colour-safe, dark</option><option value="safe-light">Colour-safe, light</option></optgroup><optgroup label="Few colours"><option value="quiet">Quiet, dark</option><option value="mono">Grey, dark</option><option value="mono-light">Grey, light</option></optgroup><optgroup label="Seasons"><option value="spring">Spring</option><option value="summer">Summer</option><option value="autumn">Autumn</option><option value="winter">Winter</option></optgroup><optgroup label="Old equipment"><option value="tube-green">Green tube</option><option value="tube-amber">Amber tube</option><option value="cassette">Cassette</option><option value="blueprint">Blueprint</option></optgroup></select></label>
+          <label>Units <select id="owner-units"><option value="">Use app settings</option><option value="metric">Kilometers, Celsius</option><option value="imperial">Miles, Fahrenheit</option></select></label>
+          <label>App theme <select id="owner-theme"><option value="">Use app settings</option><optgroup label="Usual"><option value="system">System</option><option value="deep">Deep</option><option value="daylight">Daylight</option><option value="slate">Slate</option><option value="harbour">Harbour</option><option value="forest">Forest</option><option value="plum">Plum</option><option value="copper">Copper</option></optgroup><optgroup label="Light"><option value="paper">Paper</option><option value="rose">Rose</option><option value="quiet-light">Quiet, light</option></optgroup><optgroup label="At night"><option value="night">Night, red</option><option value="night-amber">Night, amber</option><option value="night-green">Night, green</option><option value="oled">Black, for OLED</option></optgroup><optgroup label="Easier to see"><option value="contrast">High contrast, dark</option><option value="contrast-light">High contrast, light</option><option value="safe">Colour-safe, dark</option><option value="safe-light">Colour-safe, light</option></optgroup><optgroup label="Few colours"><option value="quiet">Quiet, dark</option><option value="mono">Grey, dark</option><option value="mono-light">Grey, light</option></optgroup><optgroup label="Seasons"><option value="spring">Spring</option><option value="summer">Summer</option><option value="autumn">Autumn</option><option value="winter">Winter</option></optgroup><optgroup label="Old equipment"><option value="tube-green">Green tube</option><option value="tube-amber">Amber tube</option><option value="cassette">Cassette</option><option value="blueprint">Blueprint</option></optgroup></select></label>
         </div>
         <p class="buttons">
           <button id="owner-save" type="button">Save</button>
-          <button id="owner-forget" type="button">Forget all</button>
+          <button id="owner-forget" type="button">Clear station settings</button>
         </p>
         <p id="owner-said" role="status"></p>
       </section>

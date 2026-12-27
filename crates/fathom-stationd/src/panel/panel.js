@@ -734,8 +734,8 @@ function showRecordings() {
       }
       const b = document.createElement("button");
       b.type = "button";
-      b.textContent = "Take off the list";
-      b.setAttribute("aria-label", `Take ${file} off the list. The file stays`);
+      b.textContent = "Remove from list";
+      b.setAttribute("aria-label", `Remove ${file} from the list. Keep the file`);
       b.addEventListener("click", () => recordings({ do: "forget", id: r.id }));
       item.append(what, b);
       return item;
@@ -1306,13 +1306,17 @@ async function owner(keep, said) {
 $("owner-save").addEventListener("click", () => {
   const height = $("owner-height");
   if (!height.validity.valid) {
-    $("owner-said").textContent = "Not saved: the height is between -450 and 9000 meters.";
+    $("owner-said").textContent = "Enter a height between −450 and 9,000 meters.";
     return;
   }
   const height_m = height.value === "" ? null : Number(height.value);
-  void owner({ call: $("owner-call").value, grid: $("owner-grid").value, height_m, units: $("owner-units").value, theme: $("owner-theme").value }, "Saved. The apps hear of it now.");
+  void owner({ call: $("owner-call").value, grid: $("owner-grid").value, height_m, units: $("owner-units").value, theme: $("owner-theme").value }, "Station settings saved.");
 });
-$("owner-forget").addEventListener("click", () => void owner({}, "Forgotten here. The apps keep what they took."));
+$("owner-forget").addEventListener("click", () => {
+  if (window.confirm("Clear the saved station settings on this computer? Other apps keep their current settings.")) {
+    void owner({}, "Station settings cleared.");
+  }
+});
 void owner(null, "");
 
 async function refresh() {

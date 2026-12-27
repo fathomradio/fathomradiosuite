@@ -42,7 +42,7 @@ export function StationOffer({ ask, own, onUse, className }: Props) {
       </span>
       {!same && (
         <Button size="sm" variant="outline" onClick={() => onUse(offer.take)}>
-          Use what the station has
+          Use station settings
         </Button>
       )}
     </div>
