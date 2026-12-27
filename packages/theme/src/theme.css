@@ -32,10 +32,41 @@ body {
   font-family: var(--font-sans);
 }
 
-button,
-input,
-select {
-  font: inherit;
+@layer base {
+  button, input, select, textarea {
+    font: inherit;
+  }
+
+  button:enabled, summary, select:enabled, input:enabled:is([type="checkbox"], [type="radio"]) {
+    cursor: pointer;
+  }
+
+  input, select, textarea {
+    accent-color: var(--color-amber);
+  }
+
+  :where(button, summary, select, input, a[href]) {
+    scroll-margin: 0.5rem;
+  }
+
+  :where(summary) {
+    border-radius: 0.375rem;
+  }
+
+  :where(summary:hover) {
+    background-color: var(--color-wash);
+  }
+
+  :where(dialog, [role="dialog"], [role="menu"]) {
+    overscroll-behavior: contain;
+    box-shadow: 0 12px 36px rgb(0 0 0 / 22%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button, summary, input, select, [role="tab"] {
+    transition-duration: 0s;
+  }
 }
 
 :root[data-theme="night"] {

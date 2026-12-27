@@ -144,7 +144,7 @@ function PanelFrame<Id extends string>({ panel: p, set, all, onChange, size, pul
           }}
           onPointerUp={(e) => letGo(e, true)} onPointerCancel={(e) => letGo(e, false)}>{name}</h2>
         <PlaceChoice label={`Place of ${name}`} className="h-6" value={p.place} onChange={(place) => onChange(change(all, p.id, { place }))} />
-        <Button size="sm" variant="ghost" className="h-6 px-1.5 text-xs" aria-expanded={!p.rolled} aria-label={`${p.rolled ? "Open" : "Roll up"} ${name}`} title={p.rolled ? "Open" : "Roll up"} onClick={() => onChange(change(all, p.id, { rolled: !p.rolled }))}>{p.rolled ? "▸" : "▾"}</Button>
+        <Button size="sm" variant="ghost" className="h-6 px-1.5 text-xs" aria-expanded={!p.rolled} aria-label={`${p.rolled ? "Open" : "Collapse"} ${name}`} title={p.rolled ? "Open" : "Collapse"} onClick={() => onChange(change(all, p.id, { rolled: !p.rolled }))}>{p.rolled ? "▸" : "▾"}</Button>
         <Button size="sm" variant="ghost" className="h-6 px-1.5 text-xs" aria-label={`Hide ${name}`} title="Hide" onClick={() => onChange(change(all, p.id, { shown: false }))}>×</Button>
       </header>
       {!p.rolled && <div className="flex min-h-0 flex-1 flex-col overflow-auto">{children}</div>}
@@ -179,7 +179,7 @@ export function ArrangePanels<Id extends string>({ set, all, onChange, without }
           </li>
         ))}
       </ul>
-      <Button size="sm" variant="outline" className="mt-2" onClick={() => onChange({ ...set.usual, on: all.on })}>Panels as they came</Button>
+      <Button size="sm" variant="outline" className="mt-2" onClick={() => onChange({ ...set.usual, on: all.on })}>Reset panel layout</Button>
       <p className="mt-1 text-xs text-muted">Pull the heading of a panel to another part, or choose the part here. Pull the border between two parts to change their size. A panel in its own window can stand on another screen.</p>
     </section>
   )
