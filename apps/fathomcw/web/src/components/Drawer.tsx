@@ -107,21 +107,21 @@ export function Drawer({
  */
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[9.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-1.5">
+    <div className="grid grid-cols-1 min-[480px]:grid-cols-[9.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-1.5">
       <span className="text-xs text-muted">{label}</span>
       <span className="flex flex-wrap items-center gap-2">{children}</span>
-      {hint ? <span className="col-start-2 text-[11px] leading-snug text-muted">{hint}</span> : null}
+      {hint ? <span className="min-[480px]:col-start-2 text-[11px] leading-snug text-muted">{hint}</span> : null}
     </div>
   )
 }
 
 export function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <fieldset className="mb-5 border-t border-line pt-3">
+    <fieldset className="mb-5 min-w-0 border-t border-line pt-3">
       <legend className="pr-2 text-[11px] tracking-[0.16em] text-muted">{title.toUpperCase()}</legend>
       {children}
     </fieldset>
   )
 }
 
-export const inputClass = "h-8 rounded-md border border-line bg-panel px-2 text-sm text-ink disabled:opacity-50"
+export const inputClass = "h-8 max-w-full rounded-md border border-line bg-panel px-2 text-sm text-ink disabled:opacity-50"
