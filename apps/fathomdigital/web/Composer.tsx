@@ -175,7 +175,7 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
       {!pictures && !follows && other && <Button size="sm" variant="ghost" title={`FathomLogger sends this exchange. Yours is ${own.trim() || "empty"}.`} onClick={() => backend.macros({ op: "station", field: "myexchange", value: other }).then(setMacros, fail)}>Use exchange {other}</Button>}
       {!pictures && bar && <span role="alert" className="text-xs text-amber">{bar}</span>}
       {!periods && !pictures && <Button size="sm" variant="ghost" title={forms.length ? "ICS 213 general messages. Some were received." : "ICS 213 general message"} onClick={() => { setReading(forms.length > 0); setForm(true) }}>{forms.length ? `Form (${forms.length} received)` : "Form"}</Button>}
-      {pictures ? <p className="text-xs text-muted">Your callsign and grid for the cards are here.</p> : <div className="flex min-w-80 flex-1 items-center gap-2">
+      {pictures ? <p className="text-xs text-muted">Your callsign and grid for the cards are here.</p> : <div className="flex min-w-[min(20rem,100%)] flex-1 items-center gap-2">
       <textarea
         ref={box} rows={1} aria-label="Text to send" placeholder={periods ? "Click a message to answer it" : "Text to send"} maxLength={2000} spellCheck={false}
         className={cn(FIELD, "min-w-0 flex-1 resize-none py-2 font-mono", text.includes("\n") ? "h-28" : "h-10")} value={text}
