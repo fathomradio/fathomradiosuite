@@ -65,24 +65,24 @@ struct Cli {
 enum Command {
     /// Run the channel simulator and report bit-error rate and throughput.
     Sim(Box<SimArgs>),
-    /// Write a file as a broadcast to a WAV file.
+    /// Encode a broadcast as a WAV file without transmitting.
     TxFile(host::TxFileArgs),
     /// Receive broadcasts from a WAV file.
     Rx(host::RxArgs),
-    /// Serve the host interface: command, data, KISS and native API ports.
+    /// Start the host interface. Use --sim to practice without a radio.
     Serve(Box<host::ServeArgs>),
     /// List receive streams and sound cards.
     AudioDevices,
     /// Read or search the manual, which is part of this program.
     Manual {
-        /// The number of a topic, or words to find. Nothing lists the topics.
+        /// Enter a topic number or search terms. Omit both to list all topics.
         words: Vec<String>,
     },
     /// Ask the radio for its frequency, mode and PTT state, through
     /// rigctld. Does not key it.
     RigStatus(radio::RigStatusArgs),
-    /// Transmit two tones for a few seconds, to set the drive level. Keys
-    /// the radio: use a dummy load, or a clear frequency.
+    /// Key the radio and transmit two tones to set the drive level.
+    /// Use a dummy load or a clear frequency.
     TwoTone(Box<radio::TwoToneArgs>),
 }
 
