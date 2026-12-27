@@ -49,7 +49,7 @@ export function App() {
         <Clock />
       </div>
     </header>
-    <main id="main">
+    <main id="main" tabIndex={-1}>
       <section className="hero" aria-labelledby="hero-title">
         <div className="wrap intro">
           <div className="status"><span />In development</div>

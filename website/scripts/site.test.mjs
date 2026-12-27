@@ -13,6 +13,11 @@ test('static navigation and all six application summaries survive without JS', (
   }
 })
 
+test('the skip link targets a focusable landmark outside the normal tab order', () => {
+  assert.match(home, /<a[^>]*href="#main"[^>]*>Skip to content<\/a>/)
+  assert.match(home, /<main[^>]*id="main"[^>]*tabindex="-1"/i)
+})
+
 test('public assets are local and release links point to versioned GitHub pages', () => {
   for (const page of [home, read('404.html')]) {
     for (const [, url] of page.matchAll(/(?:href|src)="([^"]+)"/g)) {
