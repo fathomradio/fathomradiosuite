@@ -1723,7 +1723,7 @@ export default function App() {
     window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
   }
 
-  /** Copy a recording of any Fathom app here. */
+  /** Decode a recording of any Fathom app here. */
   function openListed(entry: RecordingEntry) {
     openRecording(entry).then((file) => {
       setListOpen(false)
@@ -2852,7 +2852,12 @@ export default function App() {
   const handleKey = (event: KeyboardEvent) => {
     // Practice has its own keys, and none of them may move the radio. Neither
     // may the arrows and Enter that someone reads the manual with.
-    if (practiceOpen || recentOpen || helpOpen) return
+    if (event.defaultPrevented || event.isComposing || practiceOpen || recentOpen || helpOpen) return
+    // A drawer owns its arrows. Enter and Space on a control activate only
+    // that control, never a tune or playback command behind it.
+    const target = event.target instanceof HTMLElement ? event.target : null
+    if (settingsOpen || target?.closest('[role="dialog"], [role="menu"], [contenteditable="true"]')) return
+    if ((event.key === "Enter" || event.key === " ") && target?.closest('button, summary, a[href], [role="button"], [role="tab"]')) return
     const tag = (event.target as HTMLElement | null)?.tagName
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return
     if (event.ctrlKey && !event.metaKey && !event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
@@ -3284,7 +3289,7 @@ export default function App() {
                 </>
               ) : (
                 <>
-                  <p className="mb-2 font-semibold text-ink">Copy a recording</p>
+                  <p className="mb-2 font-semibold text-ink">Decode a recording</p>
                   <p className="mb-3 text-muted">Drop a WAV, MP3, FLAC, or I/Q file anywhere here, or open one.</p>
                   <Button disabled={busy} onClick={() => fileRef.current?.click()}>
                     <Upload size={16} />
@@ -3295,10 +3300,10 @@ export default function App() {
               {!catConnected && !listener ? (
                 <p className="mt-3 text-xs text-muted">
                   No radio connected.{" "}
-                  <button type="button" className="text-amber underline" onClick={() => { setSettingsTab("radio"); setSettingsOpen(true) }}>
-                    Set one up
+                  <button type="button" className="min-h-6 text-amber underline" onClick={() => { setSettingsTab("radio"); setSettingsOpen(true) }}>
+                    Open radio settings
                   </button>{" "}
-                  so the dial follows it and clicks tune it.
+                  to link the dial and enable click-to-tune.
                 </p>
               ) : null}
             </div>
@@ -4299,15 +4304,15 @@ export default function App() {
         if (file) void takeFile(file)
       }}
     >
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-2">
-        <h1 className="m-0 flex items-center gap-2 text-base font-semibold tracking-[0.18em]" title="FathomCW: every carrier, its own speed">
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-4 py-2">
+        <h1 className="m-0 flex items-center gap-2 text-base font-semibold" title="FathomCW · Morse decoder">
           <img src="/favicon.svg" width="24" height="24" alt="" />
-          FATHOMCW
+          FathomCW
         </h1>
         <div
           className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-line bg-panel px-2 py-1"
           aria-label="Frequency"
-          title={rig?.error || rig?.link || "No radio. Type the dial, or set up a radio in Settings → Radio."}
+          title={rig?.error || rig?.link || "No radio connected. Enter the dial frequency or open Settings → Radio."}
         >
           <button
             type="button"
@@ -4471,7 +4476,7 @@ export default function App() {
             type="button"
             className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs text-muted hover:bg-white/5 hover:text-ink"
             aria-label="Help"
-            title="Quick start and keys (?)"
+            title="Quick start and keyboard shortcuts (?)"
             onClick={() => setHelpOpen(true)}
           >
             <CircleHelp size={16} aria-hidden="true" />
@@ -4492,7 +4497,7 @@ export default function App() {
                 setSettingsOpen(true)
               }}
             >
-              Version {newer} is out
+              Version {newer} available
             </Button>
           ) : null}
           <Button variant={settingsOpen ? "default" : "outline"} size="sm" aria-label="Settings" title="Settings (S)" onClick={() => setSettingsOpen((open) => !open)}>
@@ -4792,8 +4797,11 @@ export default function App() {
         <div className="flex items-center gap-3 border-b border-line px-4 py-2 text-sm" role="status" data-testid="unassisted">
           {unassistedWords(contestView)}
           {contestView.silent ? (
-            <Button size="sm" variant="outline" title="The entry is assisted from then on" onClick={() => void showAgain().then(readContest).then(setContestView, (err) => setError(String(err)))}>
-              Show them again
+            <Button size="sm" variant="outline" title="Show decoded calls and spots" onClick={() => {
+              if (!window.confirm("Show decoded calls and spots? This changes your contest entry to assisted.")) return
+              void showAgain().then(readContest).then(setContestView, (err) => setError(String(err)))
+            }}>
+              Switch to assisted…
             </Button>
           ) : null}
         </div>
@@ -5288,7 +5296,7 @@ export default function App() {
               >
                 <NumberInput className="w-16" label="Copies" min={1} max={COPIES_MAX} disabled={listener} value={copies} onCommit={setCopies} />
               </Field>
-              <Field label="Master.scp" hint="The MASTER.SCP list of active contest calls. It makes busted calls much rarer. Load your own copy from disk once and it is kept; FathomCW never downloads it.">
+              <Field label="Master.scp" hint="The MASTER.SCP list of active contest calls. Use it to check decoded callsigns. FathomCW keeps your local copy and never downloads the file.">
                 {listener ? <span className="text-xs text-muted">Set on the listener with --master-scp.</span> : null}
                 <Button size="sm" variant="outline" disabled={listener} onClick={() => masterRef.current?.click()}>
                   {masterText ? `${masterName} · ${masterCalls.toLocaleString()} calls` : "Load Master.scp"}

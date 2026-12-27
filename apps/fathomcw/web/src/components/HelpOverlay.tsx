@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { useDialogFocus } from "./use-dialog-focus"
-import { X } from "lucide-react"
+import { Button } from "@fathom/ui"
 import { InternetList, KeyList, PICTURE_KEYS, ZOOM_KEYS } from "@fathom/ui"
 import { windowPicture } from "../window-picture"
 import { windowZoom } from "../zoom"
@@ -79,18 +79,18 @@ export function HelpOverlay({
       }}
     >
       <section ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Help" className="max-h-full w-full max-w-2xl overflow-auto rounded-lg border border-line bg-abyss p-5 shadow-2xl">
-        <div className="mb-3 flex items-center">
+        <div className="sticky -top-5 z-10 mb-3 flex items-center gap-2 border-b border-line bg-abyss py-3">
           <div role="group" aria-label="Help" className="flex gap-1">
-            {([[false, "Start and keys"], [true, "Manual"]] as const).map(([which, name]) => (
+            {([[false, "Quick start and shortcuts"], [true, "Manual"]] as const).map(([which, name]) => (
               <button key={name} type="button" aria-pressed={manual === which} className={`rounded-md border px-3 py-1 text-sm ${manual === which ? "border-line text-ink" : "border-transparent text-muted hover:text-ink"}`} onClick={() => setManual(which)}>{name}</button>
             ))}
           </div>
-          <button type="button" className="ml-auto rounded-md p-1 text-muted hover:text-ink" aria-label="Close help" onClick={onClose}>
-            <X size={18} />
-          </button>
+          <Button variant="ghost" size="sm" className="ml-auto" aria-label="Close help" onClick={onClose}>
+            Close
+          </Button>
         </div>
         {manual ? <Suspense fallback={<p className="text-sm text-muted">Opening the manual…</p>}><HelpManual /></Suspense> : <>
-        <h2 className="mb-2 text-sm font-semibold tracking-[0.16em]">QUICK START</h2>
+        <h2 className="mb-2 text-base font-semibold">Quick start</h2>
         <ol className="mb-5 list-decimal space-y-1 pl-5 text-sm text-ink/90">
           <li>Settings → Radio: pick your radio so the dial follows it and clicks can tune it.</li>
           <li>

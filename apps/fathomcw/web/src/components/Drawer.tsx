@@ -1,6 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react"
 import { useDialogFocus } from "./use-dialog-focus"
-import { X } from "lucide-react"
+import { Button } from "@fathom/ui"
 
 export type DrawerTab = { id: string; label: string }
 
@@ -28,13 +28,13 @@ export function Drawer({
   useEffect(() => {
     if (!open) return
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing) {
         event.stopPropagation()
         onClose()
       }
     }
-    window.addEventListener("keydown", onKey, true)
-    return () => window.removeEventListener("keydown", onKey, true)
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
   }, [open, onClose])
   if (!open) return null
   // Arrow keys, Home and End move between tabs, as in any tablist.
@@ -60,19 +60,17 @@ export function Drawer({
         aria-modal="true"
         tabIndex={-1}
         aria-label={title}
-        className="relative flex h-full w-full max-w-[560px] flex-col border-l border-line bg-abyss shadow-2xl"
+        className="relative flex h-full w-full max-w-[560px] flex-col border-l border-line bg-panel shadow-2xl"
       >
         <div className="flex items-center gap-3 border-b border-line px-4 py-3">
-          <h2 className="text-sm font-semibold tracking-[0.16em]">{title.toUpperCase()}</h2>
-          <button
-            type="button"
-            className="ml-auto rounded-md p-1 text-muted hover:bg-white/5 hover:text-ink"
+          <h2 className="text-base font-semibold">{title}</h2>
+          <Button variant="ghost" size="sm" className="ml-auto"
             aria-label={`Close ${title.toLowerCase()}`}
             title="Close (Esc)"
             onClick={onClose}
           >
-            <X size={18} />
-          </button>
+            Close
+          </Button>
         </div>
         {tabs.length ? (
         <nav className="flex flex-wrap gap-1 border-b border-line px-3 py-2" role="tablist" aria-label={`${title} sections`} onKeyDown={onTabKey}>
