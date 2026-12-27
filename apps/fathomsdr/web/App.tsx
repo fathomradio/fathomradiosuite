@@ -28,8 +28,8 @@ function load(name: string, meta: string, data: Blob, signals: Signal[] = []): O
 }
 /** Recordings the page can make itself. */
 const MADE = {
-  modes: { button: "Every mode", name: "Made-up signals in every mode", seconds: 20 },
-  fm: { button: "FM stations", name: "Made-up FM stations", seconds: 10 },
+  modes: { button: "All modes", name: "Simulated signals in all modes", seconds: 20 },
+  fm: { button: "FM stations", name: "Simulated FM stations", seconds: 10 },
 }
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -41,10 +41,11 @@ export function App() {
   const choose = async (files: File[]) => {
     const pair = pairFiles(files)
     if ("error" in pair) return setMessage(pair.error)
+    setBusy(true)
     try {
       setOpen(load(pair.meta.name.replace(/\.sigmf-meta$/, ""), await pair.meta.text(), pair.data))
       setMessage("")
-    } catch (e) { setMessage(text(e)) }
+    } catch (e) { setMessage(text(e)) } finally { setBusy(false) }
   }
   const [busy, setBusy] = useState(false)
   const example = async (kind: keyof typeof MADE) => {
@@ -53,7 +54,7 @@ export function App() {
       const { name, seconds } = MADE[kind]
       const made = new MadeUp(kind)
       for (let n = 0; n < 10 * seconds; n += 1) {
-        setMessage(`Making signals, ${Math.round((10 * n) / seconds)}%`)
+        setMessage(`Generating sample recording… ${Math.round((10 * n) / seconds)}%`)
         await new Promise(next => setTimeout(next))
         made.grow(Math.round(made.rate() / 10))
       }
@@ -66,13 +67,13 @@ export function App() {
     <div className="flex min-h-dvh flex-col">
       <header className="flex flex-wrap items-center gap-4 border-b border-line bg-panel px-4 py-2">
         <h1 className="text-base font-semibold">FathomSDR</h1>
-        <label className="flex items-center gap-2 text-sm">
-          Open a recording (both SigMF files)
-          <input type="file" multiple accept=".sigmf-meta,.sigmf-data" className="max-w-56"
+        <label className="flex flex-wrap items-center gap-2 text-sm">
+          Open SigMF recording
+          <input type="file" multiple disabled={busy} accept=".sigmf-meta,.sigmf-data" className="min-h-8 max-w-56 file:mr-2 file:cursor-pointer file:rounded-md file:border file:border-line file:bg-abyss file:px-3 file:py-1"
             onChange={e => { const files = [...(e.target.files ?? [])]; e.target.value = ""; if (files.length > 0) void choose(files) }} />
         </label>
-        <span role="group" aria-label="Made-up signals" className="flex items-center gap-2 text-sm">
-          Or try made-up signals
+        <span role="group" aria-label="Sample recordings" className="flex flex-wrap items-center gap-2 text-sm">
+          Try a sample
           {Object.entries(MADE).map(([kind, m]) => <Button key={kind} size="sm" variant="outline" disabled={busy} onClick={() => void example(kind as keyof typeof MADE)}>{m.button}</Button>)}
         </span>
         <Help report={version => sdrReport({
@@ -81,10 +82,11 @@ export function App() {
       </header>
       {message && <p role={busy ? "status" : "alert"} className="px-4 py-2">{message}</p>}
       {open ? <Recording key={open.id} open={open} doing={doing} /> : (
-        <main className="flex max-w-xl flex-col gap-3 p-6">
-          <h2 className="text-lg font-semibold">Look at and listen to an I/Q recording</h2>
-          <p>Choose a recording's .sigmf-meta and .sigmf-data files together. They are read on this device and sent nowhere. FathomSDR only receives.</p>
-          <p>Without one, try the made-up signals. They are made on this device, and nothing in them was heard on the air.</p>
+        <main className="mx-auto my-8 flex w-[calc(100%-2rem)] max-w-xl flex-col gap-3 rounded-xl border border-line bg-panel p-6 shadow-sm">
+          <h2 className="text-lg font-semibold">Explore an I/Q recording</h2>
+          <p>Select the matching <code className="font-mono text-sm">.sigmf-meta</code> and <code className="font-mono text-sm">.sigmf-data</code> files together. Both stay on this device.</p>
+          <p className="text-sm text-muted">No recording handy? Choose a sample above, then select a signal in the waterfall to tune a receiver. Samples are generated locally.</p>
+          <p className="border-t border-line pt-3 text-xs font-medium text-muted">Receive only · No radio required</p>
         </main>
       )}
     </div>
@@ -262,7 +264,7 @@ function Recording({ open, doing }: { open: Open; doing: RefObject<{ receivers: 
         </div>
         {problem && <p role="alert" className="text-sm text-amber">{problem}</p>}
         {open.signals.length > 0 && (
-          <ul aria-label="Made-up signals to hear" className="flex flex-col text-sm">
+          <ul aria-label="Sample recordings to hear" className="flex flex-col text-sm">
             {open.signals.map(s => (
               <li key={s.hz}>
                 <button type="button" aria-pressed={s.hz === chosen?.dialHz} className="flex w-full justify-between gap-2 rounded px-2 py-1 text-left hover:bg-line/40" onClick={() => tuneTo(s.hz, s.mode, s.widthHz)}>
@@ -400,7 +402,7 @@ function Stations({ open, center, sample, stations, tuned, onKeep, onListen }: {
           ))}
         </ul>
       )}
-      {here.length > 0 && <div><Button size="sm" variant="ghost" onClick={() => onKeep(merge(stations, [], low, high))}>Clear these</Button></div>}
+      {here.length > 0 && <div><Button size="sm" variant="ghost" onClick={() => onKeep(merge(stations, [], low, high))}>Clear stations in this range</Button></div>}
     </section>
   )
 }
