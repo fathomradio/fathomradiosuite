@@ -2536,7 +2536,7 @@ export function App({ backend }: { backend: Backend }) {
           <span className="font-mono text-sm" aria-label="Band">
             {check?.band ?? "—"}
           </span>
-          <ul aria-label="Suite apps" className="flex items-center gap-3">
+          <ul aria-label="Suite apps" className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {PEERS.map((p) => {
               const state = dotState(bus, p.id)
               return (
