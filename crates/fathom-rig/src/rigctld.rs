@@ -84,6 +84,7 @@ fn keys(addr: SocketAddr) -> Vec<String> {
 pub struct Client {
     addr: SocketAddr,
     stream: Option<BufReader<TcpStream>>,
+    after_levels: bool,
     passive_rx: bool,
 }
 
@@ -107,6 +108,7 @@ impl Client {
         let mut client = Self {
             addr,
             stream: None,
+            after_levels: false,
             passive_rx: true,
         };
         client.stream()?;
@@ -190,6 +192,7 @@ impl Client {
 
     /// `None` when rigctld wants its password first.
     fn ask(&mut self, command: &str, lines: usize) -> io::Result<Option<Vec<String>>> {
+        let mut after_levels = std::mem::take(&mut self.after_levels);
         let stream = self.stream()?;
         stream
             .get_mut()
@@ -204,6 +207,11 @@ impl Client {
                 ));
             }
             let line = line.trim().to_string();
+            // Hamlib 4.7.2 can terminate the readable level list with a second
+            // newline. Consume at most one separator, only after that reply.
+            if std::mem::take(&mut after_levels) && line.is_empty() {
+                continue;
+            }
             if let Some(code) = line.strip_prefix("RPRT ") {
                 // It ends a set, and the list of what can be set.
                 if code.trim() == "0" && out.len() + 1 == lines {
@@ -217,6 +225,7 @@ impl Client {
             }
             out.push(line);
         }
+        self.after_levels = command == "l ?";
         Ok(Some(out))
     }
 
@@ -1370,6 +1379,33 @@ mod tests {
         let state = fake.state();
         assert!(!state.ptt);
         assert_eq!(state.commands[1..5], ["T 1", "t", "T 0", "T 3"]);
+    }
+
+    #[test]
+    fn level_list_separator_does_not_shift_the_next_readings() {
+        for ending in ["\n", "\n\n"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut client = Client::connect(listener.local_addr().unwrap()).unwrap();
+            let peer = thread::spawn(move || {
+                let mut socket = BufReader::new(listener.accept().unwrap().0);
+                for (command, reply) in [
+                    ("l ?", format!("STRENGTH{ending}")),
+                    ("L ?", "RFPOWER\nRPRT 0\n".into()),
+                    ("f", "435640000\n".into()),
+                    ("m", "FM\n15000\n".into()),
+                ] {
+                    let mut line = String::new();
+                    socket.read_line(&mut line).unwrap();
+                    assert_eq!(line.trim(), command);
+                    socket.get_mut().write_all(reply.as_bytes()).unwrap();
+                }
+            });
+            assert_eq!(client.command("l ?", 1).unwrap(), ["STRENGTH"]);
+            assert_eq!(client.command("L ?", 2).unwrap(), ["RFPOWER", "RPRT 0"]);
+            assert_eq!(client.frequency().unwrap(), 435_640_000.0);
+            assert_eq!(client.mode().unwrap(), ("FM".into(), 15_000));
+            peer.join().unwrap();
+        }
     }
 
     #[test]

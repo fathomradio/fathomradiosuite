@@ -865,7 +865,13 @@ fn hamlibs_own_dummy_radio_takes_an_uplink_and_has_its_own_back() {
             let lines = if c == "s" { 2 } else { 1 };
             let said = radio.command(c, lines).unwrap().join(" ");
             // Hamlib calls the same VFO `Main` once split has been used.
-            said.replace("Main", "VFOA")
+            // With split off the dummy reports None initially and the
+            // receive VFO after release. Still check the active VFO via v.
+            if c == "s" && said == "0 None" {
+                "0 VFOA".to_string()
+            } else {
+                said.replace("Main", "VFOA")
+            }
         })
     };
     let before = state();

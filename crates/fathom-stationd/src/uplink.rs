@@ -181,10 +181,14 @@ impl Uplink {
         if let Some((mode, passband)) = &prior.mode {
             set(client, &format!("X {mode} {passband}"))?;
         }
-        set(
-            client,
-            &format!("S {} {}", u8::from(prior.split), prior.split_vfo),
-        )?;
+        // Hamlib can report "None" before split has ever been used, but
+        // rejects it in S. Turn split off on the VFO used for this lease.
+        let vfo = if !prior.split && prior.split_vfo == "None" {
+            &self.vfo
+        } else {
+            &prior.split_vfo
+        };
+        set(client, &format!("S {} {vfo}", u8::from(prior.split)))?;
         snap.split = prior.split;
         snap.tx_freq_hz = prior.freq_hz.filter(|_| prior.split).unwrap_or(0);
         self.forget();
