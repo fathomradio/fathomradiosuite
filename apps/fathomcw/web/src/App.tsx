@@ -3975,7 +3975,7 @@ export default function App() {
           <input type="checkbox" checked={prefs.cqOnly} onChange={(event) => setPref("cqOnly", event.target.checked)} />
           CQ only
         </label>
-        <div className="ml-auto flex gap-1">
+        <div className="ml-auto flex flex-wrap justify-end gap-1">
           {clearedSpots ? (
             <Button
               variant="outline"
