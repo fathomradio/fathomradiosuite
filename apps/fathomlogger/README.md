@@ -1299,7 +1299,7 @@ cargo run -p fathomlogger-cli -- cabrillo log.adi --call N0CALL --contest TEST -
 cargo run -p fathomlogger-cli -- from-cabrillo contest.log --digital FT8 > contest.adi
 ```
 
-`cargo deny check` enforces the license list in [deny.toml](deny.toml) when cargo-deny is installed. New third-party dependencies must be MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, or the Unicode data licenses named there.
+`cargo deny check` enforces the license list in [deny.toml](deny.toml) when cargo-deny is installed. The list is MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
 
 ## License
 

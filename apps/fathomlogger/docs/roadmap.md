@@ -256,7 +256,7 @@ Kill the coordinator or cut the link at each point below. Restart both computers
 - [N1MM network status](https://n1mmwp.hamdocs.com/manual-windows/network-status-window/) describes disconnected logging and the distinction between synchronizing new contacts and existing edits. [N3FJP networking](https://n3fjp.com/help/networkinghelp.html) discusses multi-PC operation under field conditions. Keep a shared live log and visible station status. Verify both new contacts and later edits after every interruption.
 
 - [Wavelog club stations](https://docs.wavelog.org/admin-guide/administration/clubstations/) document club membership, account switching and member permissions. Keep the membership model and make the active shift explicit so operators can hand over without changing accounts.
-- [WaveLogGate](https://github.com/wavelog/WaveLogGate) demonstrates a named radio bridge and digital logging inputs. Reuse the suite owner and expose connection health at the entry field. Implement from published interfaces under the repository's clean-room rules.
+- [WaveLogGate](https://github.com/wavelog/WaveLogGate) demonstrates a named radio bridge and digital logging inputs. Reuse the suite owner and expose connection health at the entry field. Implement from published interfaces, or from code that the [rules for outside code](../CONTRIBUTING.md#outside-code) allow.
 - [POTA club activation guide](https://docs.pota.app/docs/activator_reference/activator_guide_clubs.html) governs club attribution, spotting and log submission. Recheck the current guide before shipping an exporter.
 
 ## Cross-suite rule
