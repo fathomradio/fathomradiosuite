@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Station rules: one PTT lease, loopback only, passive receive, standalone fallback.
 

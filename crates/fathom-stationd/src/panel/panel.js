@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Shows the station's report once a second. The one thing it sends is the
 // operator's answer to an app that asks to follow something.
 

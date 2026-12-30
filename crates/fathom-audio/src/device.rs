@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! `cpal` capture and playback. The stream callback only moves samples
 //! through an [`SpscRing`](crate::SpscRing).

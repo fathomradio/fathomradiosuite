@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Whose station this is: the callsign, grid square and height that the
 //! operator wrote on the panel, kept once for all apps of this computer.

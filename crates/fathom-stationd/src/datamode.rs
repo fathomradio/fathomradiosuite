@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! What `DATA` means on this radio: the mode for digital signals, which may
 //! differ from band to band. Someone who asks for `DATA` need not know it.

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-2.0-or-later
 """A sample plugin: notes the dial, and puts a point on the map.
 
     python3 dial_note.py [--port 7311] [--seconds 60] [--place FN31 "Club station"]

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! A client that sends reports and closes at once still has every report
 //! relayed, even though the station's echo to it fails. A client that says

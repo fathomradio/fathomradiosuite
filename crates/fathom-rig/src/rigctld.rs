@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Hamlib's rigctld: a client for its NET rigctl protocol, and a rigctld
 //! this process can start.

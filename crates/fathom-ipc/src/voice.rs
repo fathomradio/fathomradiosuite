@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Voice sending (station API 1.13): what the program that sends an
 //! operator's voice is doing, and arming its voice keying.

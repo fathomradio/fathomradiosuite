@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Accept loop. CAT polls and client frames share one thread. Audio callbacks
 //! do not: they only move samples through `SpscRing`.

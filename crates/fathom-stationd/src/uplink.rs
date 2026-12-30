@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! The transmit side of a tracking lease (station API 1.14): split, the
 //! transmit frequency and mode, and a CTCSS tone, on the one VFO that the

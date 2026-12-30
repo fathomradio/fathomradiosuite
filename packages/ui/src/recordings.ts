@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 /** One recording of the shared list, as `fathom_recordings::Found` is written. */
 export type RecordingEntry = {

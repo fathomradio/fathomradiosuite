@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Sound for a network radio that transmits: from a sound input to the radio's
 //! network audio, only while the station says that its transmitter is keyed.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Kenwood CAT over a TCP socket on loopback, or over a serial port.
 //!

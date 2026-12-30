@@ -68,7 +68,7 @@ package() {
   local tar="$stage/tar/$name"
   mkdir -p "$tar/bin"
   for program in "${PROGRAMS[@]}"; do install -m 755 "$built/$program" "$tar/bin/"; done
-  install -m 644 LICENSE packaging/README.md packaging/fathom-station.service "$stage/THIRD-PARTY.txt" "$tar/"
+  install -m 644 LICENSE NOTICE.md licenses/GPL-3.0.txt packaging/README.md packaging/fathom-station.service "$stage/THIRD-PARTY.txt" "$tar/"
   tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
     -C "$stage/tar" -c "$name" | gzip -9n >"$OUT/$name.tar.gz"
 
@@ -79,7 +79,7 @@ package() {
   for program in "${PROGRAMS[@]}"; do install -m 755 "$built/$program" "$deb/usr/bin/"; done
   install -m 644 packaging/fathom-station.service "$deb/usr/lib/systemd/user/"
   install -m 644 packaging/README.md docs/station-api.md docs/compatibility.md "$doc/"
-  { cat LICENSE; echo; cat "$stage/THIRD-PARTY.txt"; } >"$doc/copyright"
+  { cat NOTICE.md; echo; cat LICENSE; echo; cat licenses/GPL-3.0.txt; echo; cat "$stage/THIRD-PARTY.txt"; } >"$doc/copyright"
   chmod 644 "$doc/copyright"
   cat >"$deb/DEBIAN/control" <<CONTROL
 Package: fathom-station
@@ -113,7 +113,7 @@ Name: fathom-station
 Version: ${VERSION/-/\~}
 Release: 1
 Summary: ${about^}
-License: MIT
+License: GPL-2.0-or-later
 URL: https://github.com/fathomradio/fathom
 Recommends: hamlib
 %description
@@ -150,7 +150,7 @@ builddate = $SOURCE_DATE_EPOCH
 packager = Fathom Radio <https://github.com/fathomradio/fathom>
 size = $(du -bs "$files/usr" | cut -f1)
 arch = $pacarch
-license = MIT
+license = GPL-2.0-or-later
 depend = glibc>=$GLIBC
 depend = alsa-lib
 optdepend = hamlib: many radios through rigctld

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Satellite and SDR peer names (API 1.4) never reach a reader that would
 //! fail on them: spots naming them are held back from older clients, and a

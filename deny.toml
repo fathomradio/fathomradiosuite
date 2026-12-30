@@ -1,6 +1,6 @@
 # License policy for the Fathom shared foundation.
 #
-# The project is MIT. A dependency is accepted only when its SPDX expression
+# The project is GPL-2.0-or-later. A third-party dependency is accepted only when its SPDX expression
 # can be satisfied entirely from the allow list below. GPL, LGPL, AGPL, MPL,
 # and other copyleft licenses fail the check because they are not listed.
 # Dual-licensed crates pass when at least one allowed license applies.
@@ -41,7 +41,9 @@ exceptions = [
 ]
 
 [licenses.private]
-ignore = false
+# The Fathom crates are GPL-2.0-or-later and are not published. Only they skip
+# the list above. Crates from a registry are always checked against it.
+ignore = true
 
 [bans]
 multiple-versions = "warn"

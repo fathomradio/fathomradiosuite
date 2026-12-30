@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Where a receiver hears a signal now, of the stations the logger lists
 //! (station API 1.47).

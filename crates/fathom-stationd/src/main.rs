@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! `fathom-stationd` process. Passive receive, loopback only, managed rigctld off.
 

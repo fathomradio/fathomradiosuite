@@ -1,6 +1,6 @@
 # Contributing to Fathom
 
-Fathom provides the shared Rust crates, UI packages, station daemon and documentation for the MIT-licensed Fathom Ham Radio Suite.
+Fathom provides the shared Rust crates, UI packages, station daemon and documentation for the GPL-licensed Fathom Ham Radio Suite.
 
 ## Workflow
 
@@ -15,9 +15,9 @@ Check [suite ownership](README.md#suite) before moving code. Keep changes in the
 
 ## Clean room
 
-The license is MIT, `Copyright (c) 2026 FathomRadio contributors`.
+The license is GPL-2.0-or-later, `Copyright (C) 2026 FathomRadio contributors`. Contributions are accepted under GPL-2.0-or-later.
 
-Implement from published specifications, standards, and papers. Dependencies must satisfy [deny.toml](deny.toml) entirely from its allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016. A copyleft crate fails `cargo deny check`. Hamlib is LGPL-2.1-or-later. Load it dynamically or talk to a separate `rigctld`. Do not vendor it, and do not add it as a crate.
+Implement from published specifications, standards, and papers. Third-party dependencies must satisfy [deny.toml](deny.toml) entirely from its allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016. A copyleft crate fails `cargo deny check`. Hamlib is LGPL-2.1-or-later. Load it dynamically or talk to a separate `rigctld`. Do not vendor it, and do not add it as a crate.
 
 ## Station and safety
 

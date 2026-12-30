@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Copies of decoder datagrams: reports go on as they came, requests and
 //! contacts stay, and two stations that send to each other fall silent.

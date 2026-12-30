@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The operator's page. Names come from other devices, so all of it is text.
 
 const $ = (id) => document.getElementById(id);

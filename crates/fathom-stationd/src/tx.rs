@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Holds the RAII key guard on a thread that owns the [`PttSwitch`].
 //!

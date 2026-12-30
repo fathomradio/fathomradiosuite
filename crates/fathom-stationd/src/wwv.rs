@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! UTC from the time code of WWV and WWVH, as a receiver's sound has it.
 //!

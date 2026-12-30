@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! A tracking lease (station API 1.10): the station lends its receiver and
 //! rotator to one app for a short time, such as for one satellite pass.

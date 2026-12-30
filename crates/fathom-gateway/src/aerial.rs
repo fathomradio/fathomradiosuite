@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Orders for the antenna from a paired device: turn the rotator, stop it, or
 //! choose a socket of the radio.

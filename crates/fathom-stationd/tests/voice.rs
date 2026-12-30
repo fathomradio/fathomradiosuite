@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Voice sending: the station relays its state and the arming, and keys
 //! nothing for either.

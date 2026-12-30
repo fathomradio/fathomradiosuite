@@ -1,6 +1,7 @@
 {
   "name": "@fathom/theme",
   "private": true,
+  "license": "GPL-2.0-or-later",
   "version": "0.1.0",
   "type": "module",
   "exports": {

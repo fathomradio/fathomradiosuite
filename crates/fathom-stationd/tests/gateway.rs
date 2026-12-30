@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! The gateway: who gets in, what they can do, and that nothing from the
 //! network keys the radio. The transmitter here is a fake that is allowed to

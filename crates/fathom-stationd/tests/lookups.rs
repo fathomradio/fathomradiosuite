@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Lookups (API 1.32) go to the logger only, and its answer to the asking
 //! connection only.

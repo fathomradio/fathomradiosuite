@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! The operator's own rules: an antenna and a power for a band and mode, and
 //! limits for the meters of the radio.

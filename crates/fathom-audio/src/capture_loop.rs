@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! A blocking capture loop for a card read directly rather than through a
 //! callback. It is written against [`CaptureStream`] so the rules a real

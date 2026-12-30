@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Sound for a network radio leaves only while a station has the radio keyed.
 //! The radio, its push-to-talk and the sound input are pretend.

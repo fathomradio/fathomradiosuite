@@ -4,7 +4,7 @@
 
 [Suite roadmap](docs/roadmap.md)
 
-Shared foundation for the MIT-licensed Fathom Ham Radio Suite.
+Shared foundation for the GPL-licensed Fathom Ham Radio Suite.
 
 This repository holds the crates and the web packages that more than one Fathom app uses: radio control, audio, DSP, FEC, callsigns, ADIF, an optional spot uploader, the loopback bus, the station daemon, and the shared theme, UI, waterfall, and map. The operating apps stay in their own repositories.
 
@@ -67,7 +67,7 @@ Listeners and CAT clients use `127.0.0.1` (or another loopback address). `fathom
 
 ## Clean room
 
-The license is MIT. Implement from published specifications. `deny.toml` is the allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, and Unicode-DFS-2016. Copyleft crates are rejected. `cargo deny check` must pass.
+The license is GPL-2.0-or-later. Implement from published specifications. `deny.toml` is the allow list for third-party crates: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, and Unicode-DFS-2016. Copyleft crates are rejected. `cargo deny check` must pass.
 
 ## Build
 
@@ -90,4 +90,4 @@ See [Contributing](CONTRIBUTING.md#workflow) for the workflow and [all pre-PR ch
 
 ## License
 
-[MIT](LICENSE). Copyright (c) 2026 FathomRadio contributors.
+The source is under the GNU General Public License, version 2 or later: [LICENSE](LICENSE). Built programs contain Apache-2.0 libraries and are distributed under version 3 or later. [NOTICE.md](NOTICE.md) has the copyright notice and the parts under other licenses.

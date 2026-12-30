@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Spots and contacts relayed from WSJT-X carry stable event IDs (API 1.2).
 

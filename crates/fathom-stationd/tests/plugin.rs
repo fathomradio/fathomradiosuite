@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! A plugin (API 1.23) may listen, report and ask the operator. It never
 //! keys, tunes or writes a contact, and it cannot speak in an app's name.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Pointing requests (API 1.6) are relayed to 1.6 clients only, carry the
 //! sender's real client id, and never move anything at the station. A

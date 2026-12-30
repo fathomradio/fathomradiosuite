@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! The tracking lease (API 1.10) against a stand-in radio and rotator: only
 //! the operator grants it, everything it stands on ends it, and it never

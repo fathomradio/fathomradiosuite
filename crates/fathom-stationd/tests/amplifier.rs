@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! The amplifier and the radio's tuner, with a simulated radio and amplifier.
 

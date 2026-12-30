@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Hands the microphone's sound to the page. It runs in the audio thread.
 
 class Tap extends AudioWorkletProcessor {

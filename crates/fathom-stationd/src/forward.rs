@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Copies of what decoder programs say, for a clock, a dashboard or another
 //! station.

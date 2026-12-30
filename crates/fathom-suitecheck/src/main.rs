@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! `fathom-suitecheck`: run the suite checks against a fake radio and print
 //! a Markdown report.

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-2.0-or-later
 """The station API for a plugin, with nothing but Python's own library.
 
 Copy this file next to your program. docs/plugins.md explains the rules.

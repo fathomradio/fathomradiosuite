@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! FathomRig. Native CAT on an explicitly selected serial port or local bridge.
 //! The session exposes typed operations only. There is no raw command or key path.

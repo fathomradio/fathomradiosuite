@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! The radio models an installed Hamlib supports, read from `rigctld -l`,
 //! so a model picker lists every model that release can run and nothing is

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 import { useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { Button } from "./button"

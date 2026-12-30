@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! One connection to a Hamlib program that takes a line and answers in
 //! lines, as rotctld and ampctld do.

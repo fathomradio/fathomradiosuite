@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Message requests and stops (API 1.7) are relayed to 1.7 clients only,
 //! carry the sender's real client id, and never key the radio. A malformed

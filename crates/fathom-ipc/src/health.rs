@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! What an app says about its own records: contacts that wait to be sent,
 //! and backups (station API 1.16). The station panel shows it.

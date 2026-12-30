@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! The radio's other dial (station API 1.26), when the operator named its VFO
 //! with `--second-vfo`.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! A client for Hamlib's rotctld, which moves an antenna rotator.
 //!

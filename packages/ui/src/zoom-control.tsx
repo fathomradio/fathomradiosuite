@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 import { useCallback, useEffect, useState } from "react"
 import { Button } from "./button"
 import { cn } from "./cn"

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! A small HTTP/1.1 server with fixed limits, over TLS or on loopback.
 //!

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 import { type App, internetUse } from "./internet.ts"
 
 /** What this app asks on the internet, whom, and what they learn. */

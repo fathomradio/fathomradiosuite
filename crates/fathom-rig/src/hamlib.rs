@@ -1,11 +1,11 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 #![allow(unsafe_code)]
 
 //! A small loader for libhamlib.
 //!
 //! The library is LGPL-2.1-or-later and is opened at runtime. This crate
-//! stays MIT and does not link Hamlib at build time. When the shared
+//! is GPL-2.0-or-later and does not link Hamlib at build time. When the shared
 //! library is absent, [`DynamicHamlib::open`] fails and names `rigctld`
 //! as the path that does not need the library.
 

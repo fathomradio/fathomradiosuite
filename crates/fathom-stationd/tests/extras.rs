@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! The meter, the clarifier, the antenna and the kept frequencies on the
 //! panel, with a simulated radio.

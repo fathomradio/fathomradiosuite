@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 /** The themes as a list to choose from shows them. No DOM here. */
 export const THEME_GROUPS = [

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Station setups kept under a name: the options that start this radio,
 //! sound card, antenna and amplifier, so they are typed once.

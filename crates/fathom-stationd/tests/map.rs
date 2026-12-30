@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Map observations (API 1.3) reach 1.3 clients only, and a malformed one is
 //! answered with a fault to its sender.

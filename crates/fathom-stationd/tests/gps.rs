@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! A GPS receiver on a pseudo-terminal, and what the apps learn from it.
 #![cfg(target_os = "linux")]

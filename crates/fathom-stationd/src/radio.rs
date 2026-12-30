@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! The station's radio. Passive receive reads the dial and the mode.
 //! [`Radio::set_keyed`] returns before any PTT command when the station is passive.

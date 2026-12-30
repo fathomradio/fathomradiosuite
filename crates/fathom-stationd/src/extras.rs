@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! The radio's meters, clarifier (RIT), antenna switch and transmit power,
 //! through `rigctld`.

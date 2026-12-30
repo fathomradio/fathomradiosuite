@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 /** The apps that have a feature here, or none. */
 export type App = "FathomLogger" | "FathomSatellite" | "FathomCW" | "FathomDigital" | "FathomModem" | "FathomSDR"

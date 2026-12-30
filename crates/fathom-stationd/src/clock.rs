@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! The station's clock against a reference: GPS time sentences, the time code
 //! of WWV and WWVH, or an offset the operator entered.

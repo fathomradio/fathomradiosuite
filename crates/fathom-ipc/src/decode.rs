@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! What a decoder program read off the air, and what it is doing now
 //! (station API 1.11).

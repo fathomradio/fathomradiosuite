@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 /** Lengths, speeds and temperatures in the units the operator chose. No DOM here. */
 export type Units = "metric" | "imperial"

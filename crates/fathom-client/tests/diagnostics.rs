@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! The versioned API, the station report and CAT health, against a running
 //! station over the fake rigctld. Nothing here keys a radio: the station

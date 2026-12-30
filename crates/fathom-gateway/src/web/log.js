@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The log on the page of a paired device. FathomLogger decides what it shows and takes.
 
 const LOG_EVERY = 10000;

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Hamlib model lists across releases, the search used by model pickers,
 //! and, when rigctld is installed, its real `-l` list.

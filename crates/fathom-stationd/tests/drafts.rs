@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Draft requests (API 1.9) reach 1.9 clients only, with the sender's real
 //! client id, and log nothing at the station. A malformed one is answered
