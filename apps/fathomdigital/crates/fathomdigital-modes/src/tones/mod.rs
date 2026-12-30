@@ -235,7 +235,7 @@ impl TonesEncoder {
         bits.extend(letters::binary(text)?);
         letters::binary_idle(&mut bits);
         // Zeros, until the receiver has the last bit.
-        let rest = (size - 1) * code::SPREAD * size / 2 + code::DEPTH + size;
+        let rest = (size - 1) * code::spread(size) * size / 2 + code::DEPTH + size;
         bits.resize((bits.len() + rest).next_multiple_of(size), false);
         let mut spread = code::Spread::new(size, true);
         let numbers = code::encode(&bits)

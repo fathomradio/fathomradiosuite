@@ -77,7 +77,7 @@ CW is not a row in this catalog. Keyboard Morse and the multi-channel skimmer bo
 | RTTY | ITA2. 45.45, 50 and 75 baud are catalog rows. 170 Hz is the default shift. 200, 425, and 850 Hz are parameters. In tree: `rtty.rs`, from ITU-T S.1. `rtty_find.rs` finds signals and their settings | `rtty-45`, `rtty-50`, `rtty-75` |
 | Olivia | 4 to 32 tones in 125 to 1000 Hz. Blocks of 64 symbols, one character to each bit of a symbol, each a Walsh function. From "Olivia Digital Mode", the draft specification that the ARRL publishes. The order of the bits and the sign of the code are not in it and were read in the program of the author of the mode, Pawel Jalocha, as gMFSK has it. In tree: `tones`. Tested only with our own signals. Other sizes, such as 64 tones or 2000 Hz, are open | `olivia-4-125`, `olivia-4-250`, `olivia-8-250`, `olivia-8-500`, `olivia-16-500`, `olivia-16-1000`, `olivia-32-1000` |
 | Contestia | Olivia with blocks of 32 symbols, its own scrambling and an alphabet of 6 bits without small letters. From "Contestia et RTTYM" (F1ULT, after Lindecker). In tree: `tones`. Recordings of another program read | `contestia-4-125`, `contestia-4-250`, `contestia-8-250`, `contestia-8-500`, `contestia-16-500`, `contestia-16-1000`, `contestia-32-1000` |
-| MFSK16, MFSK8 | 16 tones at 15.625 baud and 32 at 7.8125. K=7 code, diagonal interleaver, an alphabet of its own. From "MFSK16" with its specification (Greenman), "The IZ8BLY MFSK Varicode" and "The IZ8BLY Diagonal Interleaver" (Porcino) and "The MFSK FEC Coder". In tree: `tones`. MFSK32 and 64 are not described there | `mfsk16`, `mfsk8` |
+| MFSK16, MFSK8 | 16 tones at 15.625 baud and 32 at 7.8125. K=7 code, diagonal interleaver, an alphabet of its own. From "MFSK16" with its specification (Greenman), "The IZ8BLY MFSK Varicode" and "The IZ8BLY Diagonal Interleaver" (Porcino) and "The MFSK FEC Coder". In tree: `tones`. MFSK32 and 64 are not described there. The spread of MFSK8 was found with a recording of another program | `mfsk16`, `mfsk8` |
 | DominoEX | 18 tones, the text is in the steps between them. Variants 4, 5, 8, 11, 16 and 22. From "DominoEX Technical Information" and "DominoEX Varicode Table" 2.0 (Greenman). In tree: `tones`. 44, 88 and micro are not described there | `dominoex-4` … `dominoex-22` |
 | THOR | DominoEX steps with the code and alphabet of MFSK16, from the same pages. In tree: `tones`. They do not have the codes of its second text, so that is not shown | `thor-4` … `thor-22` |
 | MT63 | 64 carriers in 500, 1000 or 2000 Hz, each character spread over 32 or 64 symbols. The transmitter and its tables follow the program of the author, Pawel Jalocha (GPL version 2 or later, as in gMFSK); the receiver is our own. In tree: `tones`. Recordings of another program read | `mt63-500-short` … `mt63-2000-long` |
@@ -171,10 +171,11 @@ A phase can start before the previous one is finished when the traits it needs a
 
 On 2026-12-30 recordings that other programs or stations made, from sigidwiki.com and qsl.net/w/ws1sm, were played to the decoders. They are not in the repository. They do not take the place of a check with a radio.
 
-- **Read:** PSK31 to PSK500 and QPSK31 to QPSK500, RTTY at 45 baud, MFSK16, DominoEX 4, 5, 8, 11, 16 and 22, THOR 4, 5, 8, 11, 16 and 22, Olivia and Contestia in all seven sizes, MT63 500 S, 500 L, 1000 L, 2000 S and 2000 L, JT65A, JT65B, JT9A to JT9H, WSPR, FT4, packet at 300 and 1200 baud, ALE 2G calls, Robot 36 and one RSID.
+- **Read:** PSK31 to PSK500 and QPSK31 to QPSK500, RTTY at 45 baud, MFSK8, MFSK16, DominoEX 4, 5, 8, 11, 16 and 22, THOR 4, 5, 8, 11, 16 and 22, Olivia and Contestia in all seven sizes, MT63 500 S, 500 L, 1000 L, 2000 S and 2000 L, JT65A, JT65B, JT9A to JT9H, WSPR, FT4, packet at 300 and 1200 baud, ALE 2G calls, Robot 36 and one RSID.
 - **Read in part:** MT63 1000 S, with its beginning garbled.
-- **Not read, and why is not known yet:** one of MFSK8, two of JT65C, one of JT4 and a second one of packet at 300 baud.
+- **Not read, and why is not known yet:** two of JT65C, one of JT4 and a second one of packet at 300 baud.
 - **Too short to say:** clips of 5 seconds of DominoEX 8, THOR 4, Olivia 8/500 and MT63 500, of which longer recordings were read.
+- MFSK8 read nothing at first. The description names one interleaver, which is that of MFSK16; MFSK8 spreads its bits over half as many tones. Versions before this correction can neither read nor be read by other programs in MFSK8.
 - Not tried: Feld-Hell, weather fax, NAVTEX, POCSAG and FreeDV.
 
 ## Decided additions

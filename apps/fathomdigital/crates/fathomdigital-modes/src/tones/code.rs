@@ -11,8 +11,18 @@ const TAPS: [u32; 2] = [0b110_1101, 0b100_1111];
 const STATES: usize = 64;
 /// A bit is decided when this many came after it.
 pub(super) const DEPTH: usize = 42;
+
 /// Tones between two bits of one symbol on the air, "L" in the description.
-pub(super) const SPREAD: usize = 10;
+///
+/// That names 10. MFSK8, with five bits to a tone, has 5: a recording made by
+/// another program reads with that alone.
+pub(super) fn spread(bits: usize) -> usize {
+    if bits == 5 {
+        5
+    } else {
+        10
+    }
+}
 
 fn coded(last_seven: u32) -> [bool; 2] {
     TAPS.map(|taps| (last_seven & taps).count_ones() % 2 == 1)
@@ -39,7 +49,7 @@ impl<T: Copy + Default> Spread<T> {
     pub(super) fn new(bits: usize, sending: bool) -> Self {
         let line = |bit: usize| {
             let delay = if sending { bit } else { bits - 1 - bit };
-            vec![T::default(); delay * SPREAD].into()
+            vec![T::default(); delay * spread(bits)].into()
         };
         Self {
             lines: (0..bits).map(line).collect(),
