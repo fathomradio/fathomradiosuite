@@ -1,8 +1,9 @@
 import { Button } from "@fathom/ui"
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
-import { MadeUp, Workspace } from "./pkg/fathomsdr_web.js"
-import { Player, type Heard } from "./player.ts"
-import { elapsed, kHz, MODES, pairFiles, parseKHz, segmentAt, timePage, utcAt, zoomed, type Info, type Mode, type Receiver, type View } from "./recording.ts"
+import { Engine, threads } from "./engine.ts"
+import EngineWorker from "./engine.worker.ts?worker&inline"
+import { Player } from "./player.ts"
+import { elapsed, kHz, MODES, pairFiles, parseKHz, segmentAt, timePage, utcAt, zoomed, type Heard, type Info, type Mode, type Receiver, type View } from "./recording.ts"
 import { BANDS, isFm, merge, readStations, saveStations, stationName, type Band, type Station } from "./stations.ts"
 import { adif, canLog, whyNot } from "./draft.ts"
 import { readAbout, title, type About } from "./about.ts"
@@ -15,16 +16,15 @@ const MAX_RECEIVERS = 8
 
 /** A signal in a made-up recording. */
 type Signal = { hz: number; widthHz: number; mode: Mode; about: string }
-type Open = { id: number; signals: Signal[]; name: string; data: Blob; workspace: Workspace; info: Info; total: number }
+type Open = { id: number; signals: Signal[]; name: string; engine: Engine; info: Info; total: number }
 
 let opened = 0
-function load(name: string, meta: string, data: Blob, signals: Signal[] = []): Open {
-  const workspace = new Workspace(meta)
-  const info = JSON.parse(workspace.info()) as Info
+async function load(engine: Engine, name: string, meta: string, data: Blob, signals: Signal[] = []): Promise<Open> {
+  const info = await engine.open(meta, data)
   const total = Math.floor(data.size / info.sampleBytes)
   if (total === 0) throw Error(`${name} has no samples.`)
   if (info.segments.every(s => s.centerHz === null)) throw Error(`${name} does not say what frequency it was recorded on.`)
-  return { id: (opened += 1), signals, name, data, workspace, info, total }
+  return { id: (opened += 1), signals, name, engine, info, total }
 }
 /** Recordings the page can make itself. */
 const MADE = {
@@ -33,36 +33,36 @@ const MADE = {
 }
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-export function App() {
+export function App({ module }: { module: WebAssembly.Module }) {
   const [open, setOpen] = useState<Open | null>(null)
   const [message, setMessage] = useState("")
   /** What the open recording is doing, for a report. */
   const doing = useRef<{ receivers: Receiver[]; problem: string }>({ receivers: [], problem: "" })
+  const [busy, setBusy] = useState(false)
+  /** Open what `get` gives. The recording that was open stays until then. */
+  const show = async (get: (engine: Engine) => Promise<Open>) => {
+    setBusy(true)
+    const engine = new Engine(module, threads(navigator.hardwareConcurrency || 2, MAX_RECEIVERS), () => new EngineWorker())
+    try {
+      const next = await get(engine)
+      open?.engine.close()
+      setOpen(next)
+      setMessage("")
+    } catch (e) {
+      engine.close()
+      setMessage(text(e))
+    } finally { setBusy(false) }
+  }
   const choose = async (files: File[]) => {
     const pair = pairFiles(files)
     if ("error" in pair) return setMessage(pair.error)
-    setBusy(true)
-    try {
-      setOpen(load(pair.meta.name.replace(/\.sigmf-meta$/, ""), await pair.meta.text(), pair.data))
-      setMessage("")
-    } catch (e) { setMessage(text(e)) } finally { setBusy(false) }
+    await show(async engine => load(engine, pair.meta.name.replace(/\.sigmf-meta$/, ""), await pair.meta.text(), pair.data))
   }
-  const [busy, setBusy] = useState(false)
-  const example = async (kind: keyof typeof MADE) => {
-    setBusy(true)
-    try {
-      const { name, seconds } = MADE[kind]
-      const made = new MadeUp(kind)
-      for (let n = 0; n < 10 * seconds; n += 1) {
-        setMessage(`Generating sample recording… ${Math.round((10 * n) / seconds)}%`)
-        await new Promise(next => setTimeout(next))
-        made.grow(Math.round(made.rate() / 10))
-      }
-      const [meta, signals] = [made.meta(), JSON.parse(made.signals()) as Signal[]]
-      setOpen(load(name, meta, new Blob([made.data() as Uint8Array<ArrayBuffer>]), signals))
-      setMessage("")
-    } catch (e) { setMessage(text(e)) } finally { setBusy(false) }
-  }
+  const example = (kind: keyof typeof MADE) => show(async engine => {
+    const { name, seconds } = MADE[kind]
+    const made = await engine.make(kind, seconds, percent => setMessage(`Generating sample recording… ${percent}%`))
+    return load(engine, name, made.meta, made.file, JSON.parse(made.signals) as Signal[])
+  })
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="flex flex-wrap items-center gap-4 border-b border-line bg-panel px-4 py-2">
@@ -94,7 +94,7 @@ export function App() {
 }
 
 function Recording({ open, doing }: { open: Open; doing: RefObject<{ receivers: Receiver[]; problem: string }> }) {
-  const { workspace, data, info, total } = open
+  const { engine, info, total } = open
   const first = info.segments.find(s => s.centerHz !== null)!.centerHz!
   const [receivers, setReceivers] = useState<Receiver[]>([])
   const [selected, setSelected] = useState<number | null>(null)
@@ -108,22 +108,28 @@ function Recording({ open, doing }: { open: Open; doing: RefObject<{ receivers: 
   const [about, setAbout] = useState<Record<number, About | null>>({})
   const [stations, setStations] = useState(readStations)
   const ids = useRef(1)
+  /** Counts the changes given to the engine, and what it last took of each receiver. */
+  const applied = useRef(0)
+  const accepted = useRef(new Map<number, Receiver>())
   const player = useRef<Player | null>(null)
   const live = useRef(receivers)
+  /** Sound is wanted, also while it is starting. */
+  const wanted = useRef(false)
   live.current = receivers
   doing.current = { receivers, problem }
   const view = timePage(span, info.rate, total, sample, pageS)
   const center = segmentAt(info, sample).centerHz ?? first
 
   useEffect(() => {
-    const p = new Player(workspace, data, info.rate, info.sampleBytes, total, why => {
+    const p = new Player(engine, info.rate, total, why => {
+      wanted.current = false
       setPlaying(false)
       setSample(p.position())
       setProblem(why)
     })
     player.current = p
     return () => { p.close(); player.current = null }
-  }, [workspace, data, info, total])
+  }, [engine, info, total])
 
   useEffect(() => {
     if (!playing) return
@@ -132,21 +138,23 @@ function Recording({ open, doing }: { open: Open; doing: RefObject<{ receivers: 
       if (!p?.playing) return
       setSample(p.position())
       const events = p.due()
-      setStereo(Object.fromEntries(live.current.filter(r => r.mode === "wfm").map(r => [r.id, workspace.stereo(r.id)])))
-      setAbout(Object.fromEntries(live.current.filter(r => r.mode === "wfm").map(r => [r.id, readAbout(workspace.station(r.id))])))
+      setStereo(Object.fromEntries(live.current.filter(r => r.mode === "wfm").map(r => [r.id, p.radio[r.id]?.stereo ?? -1])))
+      setAbout(Object.fromEntries(live.current.filter(r => r.mode === "wfm").map(r => [r.id, readAbout(p.radio[r.id]?.station ?? "null")])))
       if (events.length > 0) setHeard(old => ({ ...old, ...Object.fromEntries(events.map(e => [e.id, e])) }))
     }, 100)
     return () => clearInterval(timer)
-  }, [playing, workspace])
+  }, [playing])
 
   const start = (at: number, list = receivers) => {
     setHeard({})
     setProblem("")
+    wanted.current = true
     setPlaying(true)
     void player.current?.play(at >= total ? 0 : at, list)
   }
   const stop = () => {
     player.current?.stop()
+    wanted.current = false
     setPlaying(false)
     setSample(player.current?.position() ?? 0)
   }
@@ -157,19 +165,34 @@ function Recording({ open, doing }: { open: Open; doing: RefObject<{ receivers: 
     else player.current?.seek(at)
   }
 
-  /** Give the receivers to the engine. Nothing changes if one is refused. */
-  const apply = (r: Receiver, list: Receiver[]) => {
-    try {
-      if (r.mode === "wfm") workspace.set_broadcast(r.id, r.dialHz, r.us75, r.mono, center)
-      else workspace.set_receiver(r.id, r.dialHz, r.widthHz, r.mode, r.squelch, r.blanker, r.reduceDb, center)
-    } catch (e) {
-      setProblem(`${kHz(r.dialHz)} kHz ${MODES[r.mode].name}: ${text(e)}.`)
-      return false
-    }
-    setProblem("")
+  const put = (list: Receiver[]) => {
+    live.current = list
     setReceivers(list)
-    if (playing) start(player.current?.position() ?? sample, list)
-    return true
+  }
+  /**
+   * Show a new or changed receiver and give it to the engine. It goes back to
+   * what it was if the engine refuses it. Of several quick changes only the
+   * last starts the sound again.
+   */
+  const apply = async (r: Receiver) => {
+    const mine = (applied.current += 1)
+    const known = live.current.some(o => o.id === r.id)
+    put(known ? live.current.map(o => (o.id === r.id ? r : o)) : [...live.current, r])
+    try {
+      await engine.set(r, center)
+    } catch (e) {
+      if (live.current.includes(r)) {
+        const old = accepted.current.get(r.id)
+        if (!old) setSelected(s => (s === r.id ? null : s))
+        put(live.current.flatMap(o => (o !== r ? [o] : old ? [{ ...old, volume: r.volume, muted: r.muted }] : [])))
+      }
+      setProblem(`${kHz(r.dialHz)} kHz ${MODES[r.mode].name}: ${text(e)}.`)
+      return
+    }
+    accepted.current.set(r.id, r)
+    if (mine !== applied.current) return
+    setProblem("")
+    if (wanted.current) start(player.current?.position() ?? sample, live.current)
   }
   const add = (dialHz: number, mode: Mode = "am") => {
     const last = receivers.filter(r => r.mode === "wfm").at(-1)
@@ -177,24 +200,24 @@ function Recording({ open, doing }: { open: Open; doing: RefObject<{ receivers: 
     // Near an edge or in a narrow capture, start with what fits.
     const room = 2 * (info.rate / 2 - Math.abs(dialHz - center))
     if (mode !== "wfm") r.widthHz = Math.max(100, Math.min(r.widthHz, Math.floor(room / 100) * 100))
-    if (!apply(r, [...receivers, r])) return
     ids.current += 1
     setSelected(r.id)
+    void apply(r)
   }
   const change = (id: number, part: Partial<Receiver>) => {
-    const old = receivers.find(r => r.id === id)
+    const old = live.current.find(r => r.id === id)
     if (!old) return
     const next = { ...old, ...part }
-    const list = receivers.map(r => (r.id === id ? next : r))
     if ("volume" in part || "muted" in part) {
-      setReceivers(list)
-      player.current?.setVolumes(list)
-    } else apply(next, list)
+      put(live.current.map(r => (r.id === id ? next : r)))
+      player.current?.setVolumes(live.current)
+    } else void apply(next)
   }
   const remove = (id: number) => {
-    const list = receivers.filter(r => r.id !== id)
-    workspace.remove_receiver(id)
-    setReceivers(list)
+    const list = live.current.filter(r => r.id !== id)
+    engine.remove(id)
+    accepted.current.delete(id)
+    put(list)
     if (selected === id) setSelected(null)
     if (playing) start(player.current?.position() ?? sample, list)
   }
@@ -236,7 +259,7 @@ function Recording({ open, doing }: { open: Open; doing: RefObject<{ receivers: 
           <h2 className="font-medium">{open.name}</h2>
           <span className="text-sm text-muted">{summary}</span>
         </div>
-        <Waterfall workspace={workspace} data={data} info={info} total={total} view={view} centerHz={center} sample={sample}
+        <Waterfall engine={engine} info={info} total={total} view={view} centerHz={center} sample={sample}
           receivers={receivers} selected={selected} stations={stations} onPick={pick} onTune={to => { if (chosen) change(chosen.id, to) }} />
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <Button size="sm" onClick={() => (playing ? stop() : start(sample))} disabled={!playing && receivers.length === 0}>{playing ? "Stop" : "Play"}</Button>
@@ -336,7 +359,7 @@ function Stations({ open, center, sample, stations, tuned, onKeep, onListen }: {
   open: Open; center: number; sample: number; stations: Station[]; tuned: number | undefined
   onKeep: (list: Station[]) => void; onListen: (s: Station) => void
 }) {
-  const { workspace, data, info, total } = open
+  const { engine, info, total } = open
   const [band, setBand] = useState<Band>(isFm(center) ? "fm" : "am")
   const [done, setDone] = useState<[number, number] | null>(null)
   const [said, setSaid] = useState("")
@@ -348,21 +371,19 @@ function Stations({ open, center, sample, stations, tuned, onKeep, onListen }: {
     const mine = (run.current += 1)
     setSaid("")
     try {
-      const wanted = workspace.scan_samples()
+      const wanted = await engine.scanSamples()
+      if (mine !== run.current) return
       // From here on, or as late as this tuning still gives enough.
       const segment = segmentAt(info, sample)
       const end = Math.min(total, ...info.segments.filter(s => s.start > segment.start).map(s => s.start))
       if (end - segment.start < wanted) return setSaid(`A search needs ${elapsed(wanted, info.rate)} on one frequency.`)
       const from = Math.max(segment.start, Math.min(sample, end - wanted))
-      const bytes = new Uint8Array(await data.slice(from * info.sampleBytes, (from + wanted) * info.sampleBytes).arrayBuffer())
-      if (mine !== run.current) return
-      const places = workspace.scan_start(bytes, center, band)
+      const places = await engine.scanStart(from, from + wanted, center, band)
       const found: Station[] = []
       for (let n = 1; ; n += 1) {
         setDone([Math.min(n, places), places])
-        await new Promise(next => setTimeout(next))
+        const text = await engine.scanStep()
         if (mine !== run.current) return
-        const text = workspace.scan_step()
         if (!text) break
         const station = JSON.parse(text) as Station | null
         if (station) found.push(station)

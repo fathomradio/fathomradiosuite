@@ -29,6 +29,9 @@ export const MODES: Record<Mode, { name: string; widthHz: number }> = {
   cw: { name: "CW", widthHz: 500 },
 }
 
+/** What a receiver noticed: its squelch, or that it is outside the capture there. */
+export interface Heard { id: number; sample: number; state: "open" | "closed" | "outside"; snrDb?: number }
+
 /** Columns and lines the waterfall is computed at. */
 export const COLUMNS = 1024
 export const LINES = 400
@@ -62,6 +65,11 @@ export function timePage(view: View, rate: number, total: number, sample: number
 export function fftSize(rate: number, view: View): number {
   const want = (COLUMNS * rate) / (view.high - view.low)
   return Math.min(65536, Math.max(1024, 2 ** Math.ceil(Math.log2(want))))
+}
+
+/** Every line once, from coarse to fine, so that the whole picture shows early. */
+export function lineOrder(lines: number): number[] {
+  return [...new Set([8, 4, 2, 1].flatMap(step => Array.from({ length: Math.ceil(lines / step) }, (_, n) => n * step)))]
 }
 
 /** The samples one line is computed from: up to four frames from where the line starts. */

@@ -1,13 +1,12 @@
 import { BUILT_IN_PALETTES, findPalette, paletteWords } from "@fathom/waterfall"
 import { useEffect, useRef, useState } from "react"
-import { COLUMNS, elapsed, fftSize, kHz, levels, LINES, lineSamples, overloadSamples, passband, runs, segmentAt, ticks, type Info, type Receiver, type View } from "./recording.ts"
+import { COLUMNS, elapsed, fftSize, kHz, levels, LINES, lineOrder, lineSamples, overloadSamples, passband, runs, segmentAt, ticks, type Info, type Receiver, type View } from "./recording.ts"
 import { stationName, type Station } from "./stations.ts"
 import { Tuner } from "./Tuner.tsx"
-import type { Workspace } from "./pkg/fathomsdr_web.js"
+import type { Engine } from "./engine.ts"
 
 type Props = {
-  workspace: Workspace
-  data: Blob
+  engine: Engine
   info: Info
   total: number
   view: View
@@ -22,7 +21,7 @@ type Props = {
 }
 
 /** Time runs down the picture, from the start of the part shown. */
-export function Waterfall({ workspace, data, info, total, view, centerHz, sample, receivers, selected, stations, onPick, onTune }: Props) {
+export function Waterfall({ engine, info, total, view, centerHz, sample, receivers, selected, stations, onPick, onTune }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const lines = useRef<(Float32Array | undefined)[]>([])
   const [palette, setPalette] = useState("ocean")
@@ -41,45 +40,33 @@ export function Waterfall({ workspace, data, info, total, view, centerHz, sample
     setOverload(null)
     const size = fftSize(info.rate, view)
     const run = async () => {
+      const on = () => !stopped
+      const picture = lines.current
       let count = 0
       let shown = performance.now()
-      for (const step of [8, 4, 2, 1]) {
-        for (let line = 0; line < LINES; line += step) {
-          if (lines.current[line]) continue
-          const [from, to] = lineSamples(view, line, size, total)
-          const bytes = new Uint8Array(await data.slice(from * info.sampleBytes, to * info.sampleBytes).arrayBuffer())
-          if (stopped) return
-          lines.current[line] = workspace.line(bytes, size, view.low, view.high, COLUMNS)
-          count += 1
-          if (performance.now() - shown > 50) {
-            setDrawn(count)
-            await new Promise(done => setTimeout(done))
-            if (stopped) return
-            shown = performance.now()
-          }
-        }
-      }
-      setDrawn(count)
-      // It does not depend on the frequencies shown, but the picture comes first.
-      const over: boolean[] = []
-      let whole = true
-      for (let line = 0; line < LINES; line += 1) {
-        const [from, to, all] = overloadSamples(view, line, total)
-        const bytes = new Uint8Array(await data.slice(from * info.sampleBytes, to * info.sampleBytes).arrayBuffer())
-        if (stopped) return
-        over.push(workspace.clipped(bytes) > 0)
-        whole &&= all
+      const jobs = lineOrder(LINES).map(line => {
+        const [from, to] = lineSamples(view, line, size, total)
+        return { line, from, to }
+      })
+      await engine.lines(jobs, size, view.low, view.high, COLUMNS, on, (line, got) => {
+        picture[line] = got
+        count += 1
         if (performance.now() - shown > 50) {
-          await new Promise(done => setTimeout(done))
-          if (stopped) return
+          setDrawn(count)
           shown = performance.now()
         }
-      }
-      setOverload({ lines: over, all: whole })
+      })
+      if (stopped) return
+      setDrawn(count)
+      // It does not depend on the frequencies shown, but the picture comes first.
+      const parts = Array.from({ length: LINES }, (_, line) => overloadSamples(view, line, total))
+      const counts = await engine.clipped(parts.map(([from, to]) => [from, to] as const), on)
+      if (stopped) return
+      setOverload({ lines: counts.map(n => n > 0), all: parts.every(([, , all]) => all) })
     }
     run().catch((e: unknown) => { if (!stopped) setFailed(`The file could not be read: ${e instanceof Error ? e.message : String(e)}`) })
     return () => { stopped = true }
-  }, [workspace, data, info, total, view.low, view.high, view.from, view.to])
+  }, [engine, info, total, view.low, view.high, view.from, view.to])
 
   useEffect(() => {
     const context = canvas.current?.getContext("2d")

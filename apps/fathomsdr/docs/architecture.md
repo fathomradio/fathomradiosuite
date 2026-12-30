@@ -191,9 +191,10 @@ A `Schedule` holds entries of `NAME START SECONDS`, optionally `every=SECONDS` w
 
 `web/` is a page over `crates/fathomsdr-web`, which builds the core for the browser. Both work on recordings only.
 
-- `Workspace` holds one recording and its receivers. The page reads slices of the data file and passes the bytes with the capture sample they start at, so memory use does not grow with the recording. `BlockReader::starting_at` places a slice in the recording's segments, so retunes, losses and UTC hold wherever playback starts.
+- `Workspace` holds one recording and its receivers. Its worker reads slices of the data file and passes the bytes with the capture sample they start at, so memory use does not grow with the recording. `BlockReader::starting_at` places a slice in the recording's segments, so retunes, losses and UTC hold wherever playback starts.
 - `Spectrum` averages Blackman-windowed frames. A full-scale carrier reads 0 dBFS. Each waterfall column shows its strongest bin, so a narrow signal does not vanish in a wide capture. A line covers up to four frames from where it starts, so a brief signal between lines of a long recording can be missed; show a shorter time to see it.
 - Every receiver is the same `Listener` the CLI uses. The page schedules all of them against one audio clock half a second ahead, and stops with a message if the device falls behind. A closed squelch leaves silence of the right length.
+- `Engine` in `web/engine.ts` runs a `Workspace` in each of several workers: one per core less one, eight at most. A receiver stays in one worker. Waterfall lines go to whichever worker is free. The page itself only draws and plays, so it does not freeze on a wide recording. The workers start from blobs, which keeps the page's content policy in force in them.
 - Starting from another place, or changing a receiver while playing, restarts the receivers, so nothing carries over from the audio before.
 - With small reads the squelch can open up to 16384 samples later than in the CLI, because it waits for enough of the recording to measure the noise.
 

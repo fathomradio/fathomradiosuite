@@ -3,7 +3,9 @@ import react from "@vitejs/plugin-react"
 import { defineConfig, type Plugin } from "vite"
 
 // The built page may load only its own files, so it cannot send the
-// recording anywhere.
+// recording anywhere. The threads are built into the page and started from
+// blobs, because those keep this policy; a worker with a file of its own
+// would not have it.
 const policy: Plugin = {
   name: "content-policy",
   apply: "build",
@@ -11,7 +13,7 @@ const policy: Plugin = {
     tag: "meta",
     attrs: {
       "http-equiv": "Content-Security-Policy",
-      content: "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; form-action 'none'; base-uri 'none'",
+      content: "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; form-action 'none'; base-uri 'none'",
     },
     injectTo: "head-prepend",
   }],

@@ -1,7 +1,5 @@
-import type { Receiver } from "./recording.ts"
-import type { Workspace } from "./pkg/fathomsdr_web.js"
-
-export interface Heard { id: number; sample: number; state: "open" | "closed" | "outside"; snrDb?: number }
+import type { Engine } from "./engine.ts"
+import type { Heard, Receiver } from "./recording.ts"
 
 /** Audio rate of the page. */
 const RATE = 48000
@@ -25,10 +23,11 @@ export class Player {
   /** Changes on every start and stop, so an old loop ends itself. */
   private run = 0
   playing = false
+  /** What FM broadcast receivers last said: `stereo` and `station` of the engine. */
+  radio: Record<number, { stereo: number; station: string }> = {}
 
   constructor(
-    private workspace: Workspace, private data: Blob, private rate: number, private sampleBytes: number,
-    private total: number, private stopped: (why: string) => void,
+    private engine: Engine, private rate: number, private total: number, private stopped: (why: string) => void,
   ) {}
 
   /** The sample being heard now. */
@@ -66,7 +65,8 @@ export class Player {
       this.gains.set(r.id, gain)
     }
     this.setVolumes(receivers)
-    this.workspace.restart()
+    this.engine.restart()
+    this.radio = {}
     this.next = sample
     this.began = { time: context.currentTime + 0.1, sample }
     this.playing = true
@@ -92,13 +92,15 @@ export class Player {
   private async piece(context: AudioContext, receivers: readonly Receiver[], run: number) {
     const from = this.next
     const to = Math.min(this.total, from + Math.round(this.rate * PIECE_S))
-    const bytes = new Uint8Array(await this.data.slice(from * this.sampleBytes, to * this.sampleBytes).arrayBuffer())
+    const heard = await this.engine.listen(from, to)
     if (run !== this.run) return
-    const events = JSON.parse(this.workspace.listen(bytes, from)) as Heard[]
     this.next = to
     const at = this.began.time + (from - this.began.sample) / this.rate
     for (const r of receivers) {
-      const audio = this.workspace.take_audio(r.id, RATE)
+      const part = heard.receivers.find(p => p.id === r.id)
+      if (!part) continue
+      const { audio } = part
+      this.radio[r.id] = { stereo: part.stereo, station: part.station }
       const channels = r.mode === "wfm" ? 2 : 1
       const length = Math.floor(audio.length / channels)
       const gain = this.gains.get(r.id)
@@ -116,7 +118,7 @@ export class Player {
       source.start(start)
       this.ends.set(r.id, start + buffer.duration)
     }
-    this.pending.push(...events)
+    this.pending.push(...heard.events)
   }
 
   stop() {
