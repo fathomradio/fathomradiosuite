@@ -6,6 +6,7 @@
 
 use std::time::{Duration, Instant};
 
+use crate::supply::Supply;
 use fathomsdr_core::{Datatype, Iq, LiveRead, LiveSource};
 use num_complex::Complex;
 use soapysdr::{Args, Device, Direction, ErrorCode, Format, Range, RxStream};
@@ -13,6 +14,10 @@ use soapysdr::{Args, Device, Direction, ErrorCode, Format, Range, RxStream};
 const RX: Direction = Direction::Rx;
 /// How far from what was asked a driver may set the rate or the frequency.
 const NEAR_HZ: f64 = 100.0;
+/// What drivers call the voltage on the antenna socket: those of RTL-SDR and
+/// Airspy, of HackRF, whose one socket is meant although its name has the
+/// other direction, of SDRplay and of bladeRF. Each is "true" or "false".
+const VOLTAGE: [&str; 4] = ["biastee", "bias_tx", "biasT_ctrl", "biastee_rx"];
 
 pub struct SoapySetup {
     pub center_hz: f64,
@@ -22,6 +27,8 @@ pub struct SoapySetup {
     /// How far the receiver's oscillator is off, parts per million.
     pub ppm: Option<i32>,
     pub antenna: Option<String>,
+    /// Put a voltage on the antenna socket while this runs.
+    pub bias_tee: bool,
 }
 
 /// Samples as the receiver has them, so that a recording is exact and
@@ -34,13 +41,16 @@ enum Stream {
 }
 
 pub struct SoapySource {
-    // Closed before the device is.
+    // Switched off first, and the stream closed before the device is.
+    _supply: Option<Supply>,
     stream: Stream,
     device: Device,
     rate: f64,
     center_hz: f64,
     gain_db: Option<f64>,
     at_once: usize,
+    /// A change that was taken back has disturbed what is received.
+    disturbed: bool,
 }
 
 fn told(err: impl std::fmt::Display) -> String {
@@ -82,6 +92,58 @@ fn outside(value: f64, ranges: &[Range]) -> Option<String> {
     if ranges.is_empty() || ranges.iter().any(within) {
         return None;
     }
+    Some(words(ranges))
+}
+
+/// The one receiver that `wanted` fits, such as `driver=airspy`, and what
+/// names it. It may be empty when there is only one.
+pub fn one(wanted: &str) -> Result<(String, Args), String> {
+    let mut all = found(wanted)?;
+    match all.len() {
+        0 => Err(
+            "SoapySDR finds no such receiver. Is it plugged in, is its driver installed, and is \
+             no other program using it? See fathomsdr inputs"
+                .into(),
+        ),
+        1 => Ok(all.remove(0)),
+        _ => {
+            let names: Vec<_> = all.iter().map(|(n, _)| format!("live:soapy={n}")).collect();
+            Err(format!("choose one of {}", names.join(" ")))
+        }
+    }
+}
+
+fn device(args: Args) -> Result<Device, String> {
+    let device = Device::new(args).map_err(told)?;
+    if device.num_channels(RX).map_err(told)? == 0 {
+        return Err("this device cannot receive".into());
+    }
+    Ok(device)
+}
+
+/// Its model, and its firmware when the driver tells.
+fn model(device: &Device) -> String {
+    let mut name = device.hardware_key().unwrap_or_else(|_| "receiver".into());
+    let about = device.hardware_info().unwrap_or_default();
+    for (key, value) in &about {
+        let key = key.to_ascii_lowercase();
+        let is = ["fw", "firmware"].iter().any(|part| key.contains(part));
+        if (is || key == "version") && !value.is_empty() {
+            name += &format!(" | firmware {value}");
+        }
+    }
+    name
+}
+
+/// What the driver calls the voltage on the antenna socket, if it has one.
+fn voltage(device: &Device) -> Option<&'static str> {
+    VOLTAGE.into_iter().find(|key| {
+        let now = device.read_setting(*key);
+        now.is_ok_and(|now| now == "true" || now == "false")
+    })
+}
+
+fn words(ranges: &[Range]) -> String {
     let words = ranges.iter().map(|r| {
         if r.minimum == r.maximum {
             r.minimum.to_string()
@@ -89,32 +151,41 @@ fn outside(value: f64, ranges: &[Range]) -> Option<String> {
             format!("{} to {}", r.minimum, r.maximum)
         }
     });
-    Some(words.collect::<Vec<_>>().join(", "))
+    words.collect::<Vec<_>>().join(", ")
+}
+
+/// Lines about a receiver. It is opened, and nothing is changed there.
+pub fn about(args: Args) -> Result<Vec<String>, String> {
+    let device = device(args)?;
+    let gain = device.gain_range(RX, 0).map_err(told)?;
+    let itself = device.has_gain_mode(RX, 0).map_err(told)?;
+    let tunes = device.frequency_range(RX, 0).map_err(told)?;
+    let rates = device.get_sample_rate_range(RX, 0).map_err(told)?;
+    Ok(vec![
+        model(&device),
+        format!("tunes {} Hz, says its driver", words(&tunes)),
+        format!("takes --rate-in {}", words(&rates)),
+        format!(
+            "gain {} dB{}",
+            words(&[gain]),
+            if itself { ", or automatic" } else { "" }
+        ),
+        format!(
+            "--antenna {}",
+            device.antennas(RX, 0).map_err(told)?.join(", ")
+        ),
+        if voltage(&device).is_some() {
+            "has --bias-tee".into()
+        } else {
+            "no --bias-tee".into()
+        },
+    ])
 }
 
 impl SoapySource {
-    /// Open the receiver that `wanted` fits, such as `driver=airspy`. It may
-    /// be empty when there is only one.
-    pub fn open(wanted: &str, setup: &SoapySetup) -> Result<Self, String> {
-        let mut all = found(wanted)?;
-        let (_, args) = match all.len() {
-            0 => {
-                return Err(
-                    "SoapySDR finds no such receiver. Is it plugged in, is its driver installed, \
-                     and is no other program using it? See fathomsdr inputs"
-                        .into(),
-                );
-            }
-            1 => all.remove(0),
-            _ => {
-                let names: Vec<_> = all.iter().map(|(n, _)| format!("live:soapy={n}")).collect();
-                return Err(format!("choose one of {}", names.join(" ")));
-            }
-        };
-        let device = Device::new(args).map_err(told)?;
-        if device.num_channels(RX).map_err(told)? == 0 {
-            return Err("this device cannot receive".into());
-        }
+    /// Open and start what [`one`] found.
+    pub fn open(args: Args, setup: &SoapySetup) -> Result<Self, String> {
+        let device = device(args)?;
         if let Some(antenna) = &setup.antenna {
             let has = device.antennas(RX, 0).map_err(told)?;
             if !has.contains(antenna) {
@@ -150,6 +221,8 @@ impl SoapySource {
             }
             .map_err(told)?,
             stream,
+            _supply: None,
+            disturbed: false,
             device,
             rate,
             center_hz: setup.center_hz,
@@ -163,7 +236,27 @@ impl SoapySource {
             Stream::Float(from, _) => from.activate(None),
         }
         .map_err(told)?;
+        if setup.bias_tee {
+            source.supply()?;
+        }
         Ok(source)
+    }
+
+    /// Put the voltage on. The stream runs by then, since starting it can
+    /// take a voltage off again.
+    fn supply(&mut self) -> Result<(), String> {
+        const NONE: &str = "its driver has no --bias-tee for this receiver";
+        let key = voltage(&self.device).ok_or(NONE)?;
+        let device = self.device.clone();
+        self._supply = Some(Supply::until_dropped(move || {
+            if device.write_setting(key, "false").is_err() {
+                eprintln!("the voltage could not be switched off. Unplug the receiver");
+            }
+        })?);
+        self.device.write_setting(key, "true").map_err(told)?;
+        // One driver serves receivers with and without.
+        let now = self.device.read_setting(key).map_err(told)?;
+        (now == "true").then_some(()).ok_or(NONE.into())
     }
 
     fn stream(device: &Device) -> Result<Stream, String> {
@@ -185,9 +278,7 @@ impl SoapySource {
 
     /// What is opened, to tell the operator.
     pub fn name(&self) -> String {
-        self.device
-            .hardware_key()
-            .unwrap_or_else(|_| "receiver".into())
+        model(&self.device)
     }
 }
 
@@ -205,6 +296,9 @@ impl LiveSource for SoapySource {
     }
 
     fn read(&mut self, buf: &mut [Iq], timeout: Duration) -> Result<LiveRead, String> {
+        if std::mem::take(&mut self.disturbed) {
+            return Ok(LiveRead::Lost);
+        }
         let until = Instant::now() + timeout;
         loop {
             let left = until.saturating_duration_since(Instant::now());
@@ -268,6 +362,9 @@ impl LiveSource for SoapySource {
         set.map_err(told)?;
         let got = self.device.frequency(RX, 0).map_err(told)?;
         if (got - center_hz).abs() > NEAR_HZ {
+            if self.device.set_frequency(RX, 0, self.center_hz, ()).is_ok() {
+                self.disturbed = true;
+            }
             return Err(format!("the receiver tuned to {got} Hz"));
         }
         self.center_hz = got;
@@ -275,6 +372,13 @@ impl LiveSource for SoapySource {
     }
 
     fn set_gain(&mut self, gain_db: Option<f64>) -> Result<(), String> {
+        // First, so that a refusal changes nothing.
+        if let Some(db) = gain_db {
+            let range = self.device.gain_range(RX, 0).map_err(told)?;
+            if let Some(range) = outside(db, &[range]) {
+                return Err(format!("this receiver takes --gain {range}"));
+            }
+        }
         let sets_itself = self.device.has_gain_mode(RX, 0).map_err(told)?;
         if sets_itself {
             let itself = gain_db.is_none();
@@ -282,10 +386,6 @@ impl LiveSource for SoapySource {
             set.map_err(told)?;
         }
         if let Some(db) = gain_db {
-            let range = self.device.gain_range(RX, 0).map_err(told)?;
-            if let Some(range) = outside(db, &[range]) {
-                return Err(format!("this receiver takes --gain {range}"));
-            }
             self.device.set_gain(RX, 0, db).map_err(told)?;
         }
         // One that cannot set it itself stays at what its driver chose.

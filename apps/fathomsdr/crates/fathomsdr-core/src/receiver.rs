@@ -237,6 +237,27 @@ pub struct VirtualReceiver {
     power_count: u64,
 }
 
+impl ReceiverConfig {
+    /// Centre of the passband relative to the dial.
+    fn side_hz(&self) -> f64 {
+        match self.demod {
+            Demod::Usb => self.bandwidth_hz / 2.0,
+            Demod::Lsb => -self.bandwidth_hz / 2.0,
+            Demod::Am | Demod::Fm { .. } | Demod::Cw { .. } => 0.0,
+        }
+    }
+
+    /// The lowest and the highest frequency let through, Hz.
+    #[must_use]
+    pub fn passband_hz(&self) -> (f64, f64) {
+        let middle = self.dial_hz + self.side_hz();
+        (
+            middle - self.bandwidth_hz / 2.0,
+            middle + self.bandwidth_hz / 2.0,
+        )
+    }
+}
+
 impl VirtualReceiver {
     /// A receiver on a capture centred at `center_hz` with `input_rate`
     /// complex samples per second.
@@ -268,12 +289,7 @@ impl VirtualReceiver {
         let total = (input_rate / wanted).floor().max(1.0) as usize;
         let audio_rate = input_rate / total as f64;
 
-        // Centre of the passband relative to the dial.
-        let side = match config.demod {
-            Demod::Usb => bw / 2.0,
-            Demod::Lsb => -bw / 2.0,
-            Demod::Am | Demod::Fm { .. } | Demod::Cw { .. } => 0.0,
-        };
+        let side = config.side_hz();
         let offset = config.dial_hz + side - center_hz;
         if offset.abs() + bw / 2.0 > input_rate / 2.0 {
             return Err(ReceiverError::OutsideCapture {

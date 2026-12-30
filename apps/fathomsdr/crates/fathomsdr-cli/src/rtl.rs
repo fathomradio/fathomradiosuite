@@ -15,13 +15,17 @@
 
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
-use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
 
 use fathomsdr_core::{decode, Datatype, Iq, LiveRead, LiveSource};
 
+use crate::supply::Supply;
+
 /// Where `rtl_tcp` listens unless told otherwise.
 pub const USUAL: &str = "127.0.0.1:1234";
+
+/// What the converter's resampler can do, in words.
+const RATES: &str = "an RTL-SDR takes --rate-in from 225001 to 300000 or from 900001 to 3200000";
 
 const CONNECT: Duration = Duration::from_secs(5);
 /// The server hands on this many samples at once, a USB transfer of its driver.
@@ -104,7 +108,7 @@ pub struct RtlSource {
     center_hz: f64,
     gain_db: Option<f64>,
     direct: bool,
-    bias_tee: bool,
+    supply: Option<Supply>,
     bytes: Vec<u8>,
     /// Bytes at the start of `bytes` that are half a sample.
     held: usize,
@@ -117,37 +121,18 @@ impl RtlSource {
         // What the converter's resampler can do. The server says nothing when
         // it refuses, and goes on at another rate.
         if !((225_001.0..=300_000.0).contains(&rate) || (900_001.0..=3_200_000.0).contains(&rate)) {
-            return Err(
-                "an RTL-SDR takes --rate-in from 225001 to 300000 or from 900001 to 3200000".into(),
-            );
+            return Err(RATES.into());
         }
-        let stream = connect(addr)?;
+        let (stream, tuner) = greeted(addr)?;
         let failed = |err: std::io::Error| format!("rtl_tcp at {addr}: {err}");
-        stream.set_nodelay(true).map_err(failed)?;
-        stream.set_write_timeout(Some(CONNECT)).map_err(failed)?;
-        stream.set_read_timeout(Some(CONNECT)).map_err(failed)?;
-        let mut about = [0; 12];
-        (&stream)
-            .read_exact(&mut about)
-            .map_err(|err| match err.kind() {
-                ErrorKind::WouldBlock | ErrorKind::TimedOut => format!(
-                    "rtl_tcp at {addr} does not answer. It serves one program at a time: is \
-                     another one using it?"
-                ),
-                _ => failed(err),
-            })?;
-        if about[..4] != *b"RTL0" {
-            return Err(format!("what answers at {addr} is not rtl_tcp"));
-        }
-        let word = |at: usize| u32::from_be_bytes(std::array::from_fn(|n| about[at + n]));
         let mut source = Self {
             stream,
-            tuner: tuner(word(4), word(8)),
+            tuner,
             rate,
             center_hz: setup.center_hz,
             gain_db: None,
             direct: setup.direct.is_some(),
-            bias_tee: false,
+            supply: None,
             bytes: Vec::new(),
             held: 0,
         };
@@ -169,8 +154,8 @@ impl RtlSource {
         source.tune(setup.center_hz)?;
         source.set_gain(setup.gain_db)?;
         if setup.bias_tee {
-            off_when_interrupted(&source.stream)?;
-            source.bias_tee = true;
+            let stream = source.stream.try_clone().map_err(failed)?;
+            source.supply = Some(Supply::until_dropped(move || supply_off(&stream))?);
             source.send(BIAS_TEE, 1)?;
         }
         Ok(source)
@@ -188,6 +173,52 @@ impl RtlSource {
     }
 }
 
+/// Connect to the server and hear about its tuner.
+fn greeted(addr: &str) -> Result<(TcpStream, Tuner), String> {
+    let stream = connect(addr)?;
+    let failed = |err: std::io::Error| format!("rtl_tcp at {addr}: {err}");
+    stream.set_nodelay(true).map_err(failed)?;
+    stream.set_write_timeout(Some(CONNECT)).map_err(failed)?;
+    stream.set_read_timeout(Some(CONNECT)).map_err(failed)?;
+    let mut about = [0; 12];
+    (&stream)
+        .read_exact(&mut about)
+        .map_err(|err| match err.kind() {
+            ErrorKind::WouldBlock | ErrorKind::TimedOut => format!(
+                "rtl_tcp at {addr} does not answer. It serves one program at a time: is \
+                 another one using it?"
+            ),
+            _ => failed(err),
+        })?;
+    if about[..4] != *b"RTL0" {
+        return Err(format!("what answers at {addr} is not rtl_tcp"));
+    }
+    let word = |at: usize| u32::from_be_bytes(std::array::from_fn(|n| about[at + n]));
+    Ok((stream, tuner(word(4), word(8))))
+}
+
+/// Lines about the receiver behind the server at `addr`. Nothing is changed
+/// there.
+pub fn about(addr: &str) -> Result<Vec<String>, String> {
+    let (_, tuner) = greeted(addr)?;
+    let gains = match tuner.gains {
+        [low, .., high] => format!(
+            "gain {} to {} dB in {} steps, or automatic",
+            f64::from(*low) / 10.0,
+            f64::from(*high) / 10.0,
+            tuner.gains.len()
+        ),
+        _ => "gain as its driver has it, or automatic".into(),
+    };
+    Ok(vec![
+        format!("RTL-SDR | {} tuner | rtl_tcp tells no firmware", tuner.name),
+        format!("tunes up to {} Hz", tuner.highest_hz),
+        RATES.into(),
+        gains,
+        "--bias-tee on is passed on. Not every receiver has it".into(),
+    ])
+}
+
 fn connect(addr: &str) -> Result<TcpStream, String> {
     let all = addr
         .to_socket_addrs()
@@ -202,29 +233,6 @@ fn connect(addr: &str) -> Result<TcpStream, String> {
     Err(format!(
         "no rtl_tcp at {addr}: {why}. Start rtl_tcp first, on the computer with the receiver"
     ))
-}
-
-/// Connections to receivers with a voltage on the antenna socket. The voltage
-/// would stay on when the program is interrupted, as the server keeps it.
-static SUPPLIED: Mutex<Vec<TcpStream>> = Mutex::new(Vec::new());
-
-/// Take the voltage off when the program is told to stop.
-fn off_when_interrupted(stream: &TcpStream) -> Result<(), String> {
-    static HANDLER: Once = Once::new();
-    let mut set = Ok(());
-    HANDLER.call_once(|| {
-        set = ctrlc::set_handler(|| {
-            for stream in SUPPLIED.lock().iter().flat_map(|all| all.iter()) {
-                supply_off(stream);
-            }
-            // As a shell reports a program ended by Ctrl-C.
-            std::process::exit(130);
-        });
-    });
-    set.map_err(|err| format!("--bias-tee: {err}"))?;
-    let stream = stream.try_clone().map_err(|err| err.to_string())?;
-    SUPPLIED.lock().map_err(|err| err.to_string())?.push(stream);
-    Ok(())
 }
 
 /// Take the voltage off. The connection stays open, or the thread that reads
@@ -257,11 +265,9 @@ fn command(number: u8, value: u32) -> [u8; 5] {
 
 impl Drop for RtlSource {
     fn drop(&mut self) {
-        if self.bias_tee {
-            supply_off(&self.stream);
-            // There is a second handle to it in `SUPPLIED`.
-            let _ = self.stream.shutdown(Shutdown::Both);
-        }
+        // While there is still a connection.
+        self.supply = None;
+        let _ = self.stream.shutdown(Shutdown::Both);
     }
 }
 

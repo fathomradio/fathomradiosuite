@@ -39,7 +39,7 @@ class MadeUp : public SoapySDR::Device
     // small: 8 bits, as in a HackRF. whole: 12 bits in 16. float: as Airspy HF+.
     std::string kind;
     double rate = 1e6, center = 1e8, level = 14, phase = 0;
-    bool automatic = false;
+    bool automatic = false, voltage = false;
     uint64_t made = 0, reads = 0;
     uint32_t noise = 1;
     std::chrono::steady_clock::time_point began;
@@ -55,6 +55,22 @@ public:
     std::string getDriverKey() const override { return "madeup"; }
     std::string getHardwareKey() const override { return "Made up " + kind; }
     size_t getNumChannels(int) const override { return 1; }
+    Kwargs getHardwareInfo() const override
+    {
+        return kind == "small" ? Kwargs{{"part id", "7"}, {"version", "2024.02.1"}} : Kwargs{{"index", "0"}};
+    }
+
+    // As HackRF names it. "whole" has the setting and not the voltage, as one
+    // driver serves receivers with and without. "float" has neither.
+    void writeSetting(const std::string &key, const std::string &value) override
+    {
+        note(key + " " + value);
+        voltage = kind != "whole" && value == "true";
+    }
+    std::string readSetting(const std::string &key) const override
+    {
+        return key == "bias_tx" && kind != "float" ? (voltage ? "true" : "false") : "";
+    }
 
     std::vector<std::string> listAntennas(int, size_t) const override { return {"A", "B"}; }
     void setAntenna(int d, size_t, const std::string &name) override

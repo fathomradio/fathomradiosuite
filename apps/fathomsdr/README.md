@@ -87,6 +87,30 @@ target/release/fathomsdr audio live:rtl 7100000:2700:lsb net.wav --rate-in 10240
 - `audio` and `broadcast` need `--seconds`.
 - `--center` can be left out in these and in `pipe`. The receiver is then tuned beside the signal when the rate leaves room, because many receivers make a signal of their own at the centre. With `--center`, a scan stays there.
 
+### Change a receiver while it runs
+
+`--control stdin` takes changes from the keyboard, one on each line:
+
+```sh
+target/release/fathomsdr pipe live:rtl 7030000:500:cw --rate-in 1024000 --control stdin --udp 127.0.0.1:7355
+```
+
+| Line | |
+| --- | --- |
+| `gain 30`, `gain auto` | The gain. The receiver says which step it took |
+| `center 7100000` | Tunes the receiver. Not in `scan` and `stations`, which move it themselves |
+| `dial 7035000` | Only in `pipe`: listen there. When the filter would reach the outer 5% of the capture, the receiver is tuned beside the new dial. The old one is heard until it is there |
+| `mute`, `unmute` | Only in `pipe`: silence, while the squelch goes on and tells |
+
+What cannot be done is told, and the receiver goes on as it was. After each change of gain or centre 0.15 s are left out, or more with an RTL-SDR at a low rate. `radios` does not take it.
+
+`live:rtl` and `live:soapy` also have:
+
+- `--center last` tunes to where the receiver was last used. `inputs live:rtl` shows that, with the gain, the rate and what the receiver is. It is kept in a small file on this computer, for each receiver by its serial number, or by its address with `rtl_tcp`. Searches and scans do not change it.
+- `--converter HZ` is for a box before the receiver that moves shortwave up, such as `--converter 125000000`, or one that moves microwaves down, such as `--converter -9750000000`. All frequencies, also those in a recording, are then the ones on the air. Use the converter's real frequency when you know how far it is off. Leave this out for a converter that is built into the receiver and switched by its driver, as in an RTL-SDR Blog V4. It does not go with `--direct`, and a converter that turns the band around is not supported.
+
+Tried so far only with made-up receivers.
+
 ### Receive through SoapySDR
 
 [SoapySDR](https://github.com/pothosware/SoapySDR/wiki) has drivers for Airspy, HackRF, SDRplay, RTL-SDR and other receivers. It is a library in C++, so FathomSDR is built with it only when you ask:
@@ -98,12 +122,13 @@ target/release/fathomsdr inputs
 target/release/fathomsdr record live:soapy=driver=airspy,serial=SERIAL 40m.sigmf-meta --center 7100000 --rate-in 3000000 --seconds 10
 ```
 
-These are the packages of Debian and Ubuntu. For an SDRplay, install the maker's API and then [its driver](https://github.com/pothosware/SoapySDRPlay3). `inputs` lists the receivers it finds under the name that opens them, after the sound inputs. The serial number finds the same receiver on another USB port. With one receiver, `live:soapy` is enough.
+These are the packages of Debian and Ubuntu. For an SDRplay, install the maker's API and then [its driver](https://github.com/pothosware/SoapySDRPlay3). `inputs` lists the receivers it finds under the name that opens them, after the sound inputs. The serial number finds the same receiver on another USB port. With one receiver, `live:soapy` is enough. `inputs live:soapy=driver=airspy` shows what it is: its firmware when the driver tells, what it tunes, its rates, gain and sockets, and where it was last used.
 
 - `--rate-in` and `--gain` are refused with what the receiver takes, when its driver tells. Without `--gain` the receiver sets its own, or keeps what the driver chose when it cannot. The first line says which.
 - `--ppm N` corrects the oscillator where the driver can, and `--antenna NAME` picks a socket.
 - A frequency outside the range that the driver gives is tried and told, since some drivers do not know of a converter in the receiver.
-- Only receiving is ever asked of a device, also when it can transmit, as a HackRF can. A voltage for an antenna amplifier cannot be switched here.
+- Only receiving is ever asked of a device, also when it can transmit, as a HackRF can.
+- `--bias-tee on` puts a voltage on the antenna socket, where the driver has a switch for it, as those of RTL-SDR, Airspy, HackRF and SDRplay do. The [warnings above](#receive-from-an-rtl-sdr) hold here too. A driver can fail to do it without telling, so check with a meter.
 
 Tried so far with a made-up receiver, and with SoapySDR's own RTL-SDR driver over a made-up USB stick, on Linux.
 

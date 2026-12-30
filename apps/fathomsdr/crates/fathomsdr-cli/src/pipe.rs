@@ -8,10 +8,12 @@ use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 
 use fathom_dsp::Resampler;
 use fathomsdr_core::{
-    Block, Iq, ListenError, Listener, ReceiverConfig, ReceiverError, VirtualReceiver,
+    beside, follow, Block, Control, Iq, ListenError, Listener, ReceiverConfig, ReceiverError,
+    VirtualReceiver,
 };
 
-use crate::live::{beside, Input, OPTIONS};
+use crate::control::Turn;
+use crate::live::{Input, OPTIONS};
 use crate::{
     at, listen_line, listener, memory, mode_name, number, pace, s16le, speed_option, split_flags,
     USAGE,
@@ -91,10 +93,97 @@ impl Tap {
         }
     }
 
+    /// Turn the dial, from the next block on.
+    fn turn(&mut self, dial_hz: f64) {
+        match self {
+            Self::Audio(listener) => listener.turn(dial_hz),
+            Self::Iq { config, rx, .. } => {
+                config.dial_hz = dial_hz;
+                *rx = None;
+            }
+        }
+    }
+
+    fn config(&self) -> &ReceiverConfig {
+        match self {
+            Self::Audio(listener) => listener.config(),
+            Self::Iq { config, .. } => config,
+        }
+    }
+
     fn complete(&self) -> bool {
         match self {
             Self::Audio(listener) => listener.complete(),
             Self::Iq { lost, .. } => !lost,
+        }
+    }
+}
+
+/// A dial to turn to once the capture has moved. Until then the old one is
+/// heard.
+struct Next {
+    dial_hz: f64,
+    from: Option<f64>,
+    to: f64,
+}
+
+/// Follows the operator's dial, and moves the capture when it has to.
+#[derive(Default)]
+struct Following {
+    next: Option<Next>,
+    muted: bool,
+}
+
+impl Following {
+    fn turn(&mut self, turn: Turn, tap: &mut Tap, block: &Block, control: &Control) {
+        let dial_hz = match turn {
+            Turn::Mute(muted) => {
+                self.muted = muted;
+                eprintln!("{}", if muted { "muted" } else { "heard again" });
+                return;
+            }
+            Turn::Dial(hz) => hz,
+        };
+        let mut wanted = *tap.config();
+        wanted.dial_hz = dial_hz;
+        // On its way elsewhere, it is judged by where it will be.
+        let coming = self.next.as_ref().map(|next| next.to);
+        let Some(center) = coming.or(block.center_hz) else {
+            eprintln!("not changed: {}", ListenError::UnknownCenter);
+            return;
+        };
+        let to = match follow(&wanted, center, block.sample_rate) {
+            None => {
+                eprintln!("dial {dial_hz} Hz");
+                center
+            }
+            Some(to) => match control.try_tune(to) {
+                Ok(to) => {
+                    eprintln!("dial {dial_hz} Hz | the capture moves to {to} Hz");
+                    to
+                }
+                Err(why) => {
+                    eprintln!("not changed: {why}");
+                    return;
+                }
+            },
+        };
+        self.next = Some(Next {
+            dial_hz,
+            from: block.center_hz,
+            to,
+        });
+    }
+
+    /// Before each block.
+    fn arrive(&mut self, tap: &mut Tap, block: &Block) {
+        // The operator can have moved it elsewhere since.
+        let moved = |next: &mut Next| {
+            block.center_hz != next.from
+                || block.center_hz.is_some_and(|hz| (hz - next.to).abs() < 1.0)
+        };
+        if let Some(next) = self.next.take_if(moved) {
+            tap.turn(next.dial_hz);
         }
     }
 }
@@ -324,14 +413,26 @@ pub fn pipe(meta: &str, args: &[String]) -> Result<(), String> {
         s16le(values, &mut bytes);
         sink.write(&bytes, flush)
     };
-    for block in input.blocks("") {
+    let (blocks, control, turns) = input.turned_blocks();
+    let mut following = Following::default();
+    for block in blocks {
         let block = block?;
+        if let Some(control) = &control {
+            for turn in turns.try_iter() {
+                following.turn(turn, &mut tap, &block, control);
+            }
+        }
+        following.arrive(&mut tap, &block);
         values.clear();
         for line in tap
             .process(&block, &mut values)
             .map_err(|err| format!("{name}: {err}"))?
         {
             eprintln!("{line}");
+        }
+        if following.muted {
+            // Only what is heard. The squelch goes on and tells.
+            values.fill(0.0);
         }
         frames += (values.len() / tap.channels()) as u64;
         if !send(&mut values, &mut sink, live || speed.is_some())? {

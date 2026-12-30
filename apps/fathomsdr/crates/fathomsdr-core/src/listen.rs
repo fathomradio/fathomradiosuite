@@ -108,6 +108,8 @@ pub struct Listener {
     /// Samples were lost since the last span.
     pending_loss: bool,
     lost: bool,
+    /// The dial was turned since the last block.
+    turned: bool,
 }
 
 impl Listener {
@@ -139,6 +141,7 @@ impl Listener {
             need_span: true,
             pending_loss: false,
             lost: false,
+            turned: false,
         }
     }
 
@@ -161,6 +164,13 @@ impl Listener {
 
     pub fn config(&self) -> &ReceiverConfig {
         &self.config
+    }
+
+    /// Turn the dial, from the next block on. What is heard then starts a new
+    /// span, and the squelch opens anew. An [`AudioLog`] has only the last dial.
+    pub fn turn(&mut self, dial_hz: f64) {
+        self.config.dial_hz = dial_hz;
+        self.turned = true;
     }
 
     pub fn squelch(&self) -> Option<&Squelch> {
@@ -257,7 +267,8 @@ impl Listener {
             .or(self.center)
             .ok_or(ListenError::UnknownCenter)?;
         let mut events = Vec::new();
-        let retune = self.rate != Some(block.sample_rate) || self.center != Some(center);
+        let turned = std::mem::take(&mut self.turned);
+        let retune = turned || self.rate != Some(block.sample_rate) || self.center != Some(center);
         if retune {
             if self.rate.is_some() {
                 // Audio from two tunings is never joined into one run.

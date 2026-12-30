@@ -70,14 +70,14 @@ pub trait LiveSource: Send {
     ///
     /// # Errors
     ///
-    /// The receiver cannot tune there. It stays where it is.
+    /// The receiver cannot tune there. It stays where it is and goes on.
     fn tune(&mut self, center_hz: f64) -> Result<(), String>;
 
     /// Change the gain, or let the receiver set it itself.
     ///
     /// # Errors
     ///
-    /// The receiver cannot do that.
+    /// The receiver cannot do that. It stays as it is and goes on.
     fn set_gain(&mut self, gain_db: Option<f64>) -> Result<(), String>;
 
     /// The smallest type that holds every value the receiver can give.
@@ -96,6 +96,9 @@ enum Change {
     Tune(f64),
     Gain(Option<f64>),
 }
+
+/// A change, and who waits for what came of it.
+type Wanted = (Change, Option<Sender<Result<Tuned, String>>>);
 
 /// What a block says about the receiver.
 #[derive(Clone, Copy, PartialEq)]
@@ -252,7 +255,7 @@ impl Cutter {
 /// starts a new epoch, is marked as a discontinuity and has the right time.
 pub struct Live {
     blocks: Receiver<Result<Block, StreamError>>,
-    changes: Sender<Change>,
+    changes: Sender<Wanted>,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -307,12 +310,12 @@ impl Live {
     /// Change the centre from now on. A frequency the receiver cannot tune to
     /// ends the blocks with an error.
     pub fn tune(&self, center_hz: f64) {
-        let _ = self.changes.send(Change::Tune(center_hz));
+        self.control().tune(center_hz);
     }
 
     /// Change the gain from now on. `None` lets the receiver set it.
     pub fn set_gain(&self, gain_db: Option<f64>) {
-        let _ = self.changes.send(Change::Gain(gain_db));
+        let _ = self.changes.send((Change::Gain(gain_db), None));
     }
 }
 
@@ -338,12 +341,41 @@ impl Drop for Live {
 
 /// Changes a running receiver from elsewhere than where its blocks are read.
 #[derive(Clone)]
-pub struct Control(Sender<Change>);
+pub struct Control(Sender<Wanted>);
 
 impl Control {
     /// As [`Live::tune`].
     pub fn tune(&self, center_hz: f64) {
-        let _ = self.0.send(Change::Tune(center_hz));
+        let _ = self.0.send((Change::Tune(center_hz), None));
+    }
+
+    /// Change the centre and give the one it has then. Unlike
+    /// [`tune`](Self::tune), a refusal leaves the receiver running.
+    ///
+    /// # Errors
+    ///
+    /// Why the receiver stays where it is.
+    pub fn try_tune(&self, center_hz: f64) -> Result<f64, String> {
+        self.ask(Change::Tune(center_hz)).map(|now| now.center_hz)
+    }
+
+    /// Change the gain and give the one it has then, as
+    /// [`try_tune`](Self::try_tune) does.
+    ///
+    /// # Errors
+    ///
+    /// Why the receiver keeps its gain.
+    pub fn try_gain(&self, gain_db: Option<f64>) -> Result<Option<f64>, String> {
+        self.ask(Change::Gain(gain_db)).map(|now| now.gain_db)
+    }
+
+    fn ask(&self, change: Change) -> Result<Tuned, String> {
+        let (to, answer) = channel();
+        let _ = self.0.send((change, Some(to)));
+        // Nobody answers once the receiver has ended.
+        answer
+            .recv()
+            .unwrap_or_else(|_| Err("the receiver has ended".into()))
     }
 }
 
@@ -367,7 +399,7 @@ fn discard_kept(source: &mut dyn LiveSource) -> Result<(), String> {
 fn read(
     source: &mut dyn LiveSource,
     to: &SyncSender<Result<Block, StreamError>>,
-    wanted: &Receiver<Change>,
+    wanted: &Receiver<Wanted>,
     stop: &AtomicBool,
     now_ns: &dyn Fn() -> i128,
 ) -> Result<(), String> {
@@ -378,12 +410,22 @@ fn read(
     let mut gone = false;
     let mut last = None;
     while !stop.load(Ordering::SeqCst) && !gone {
-        while let Ok(change) = wanted.try_recv() {
-            match change {
-                Change::Tune(hz) => source.tune(hz)?,
-                Change::Gain(db) => source.set_gain(db)?,
+        while let Ok((change, asked)) = wanted.try_recv() {
+            let done = match change {
+                Change::Tune(hz) => source.tune(hz),
+                Change::Gain(db) => source.set_gain(db),
+            };
+            if done.is_ok() {
+                cutter.cut(true);
             }
-            cutter.cut(true);
+            let Some(asked) = asked else {
+                done?;
+                continue;
+            };
+            let _ = asked.send(done.map(|()| Tuned {
+                center_hz: source.center_hz(),
+                gain_db: source.gain_db(),
+            }));
         }
         match source.read(&mut buf, wait)? {
             LiveRead::Samples(n) if n > 0 => {
@@ -513,6 +555,7 @@ mod tests {
     use std::sync::atomic::AtomicI64;
 
     use super::*;
+    use crate::Converter;
 
     const RATE: f64 = 48_000.0;
     const NOON: i128 = 1_728_043_200_000_000_000;
@@ -800,6 +843,31 @@ mod tests {
         let begun = std::time::Instant::now();
         drop(live);
         assert!(begun.elapsed() < Duration::from_secs(1));
+
+        // One who asks is told, and the receiver goes on.
+        let mut live = Live::start(Box::new(Converter::new(
+            Box::new(TestSource::new(7_100_000.0, RATE)),
+            0.0,
+        )));
+        let control = live.control();
+        assert_eq!(control.try_tune(14_050_000.0), Ok(14_050_000.0));
+        assert_eq!(control.try_gain(Some(12.0)), Ok(Some(12.0)));
+        assert_eq!(control.try_gain(None), Ok(None));
+        let now = live.find(|b| b.as_ref().is_ok_and(|b| b.gain_db.is_none()));
+        assert_eq!(now.unwrap().unwrap().center_hz, Some(14_050_000.0));
+        drop(live);
+        assert!(control.try_gain(None).is_err());
+
+        let steps = std::iter::repeat_n(Ok(LiveRead::Samples(960)), 50);
+        let mut live = script(steps, 100);
+        let refused = live.control();
+        let told = thread::spawn(move || refused.try_tune(-1.0));
+        assert!(live.next().unwrap().is_ok());
+        // Asked in time or after its end, it stays where it was.
+        assert!(told.join().unwrap().is_err());
+        assert!(live
+            .take_while(Result::is_ok)
+            .all(|b| b.unwrap().center_hz == Some(7_100_000.0)));
 
         let live = script(std::iter::repeat_n(Ok(LiveRead::Samples(960)), 50), 100);
         live.tune(-1.0);

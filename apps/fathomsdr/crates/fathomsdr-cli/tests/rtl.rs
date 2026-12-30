@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -29,28 +29,33 @@ fn header(tuner: u32, gains: u32) -> Vec<u8> {
 
 /// Serves one program as `rtl_tcp` does: samples in transfers of 262144
 /// bytes, each sent when its last sample was taken. It ends the connection
-/// after `transfers` of them.
+/// after `transfers` of them and waits for the next program.
 fn server(transfers: usize) -> (SocketAddr, Told) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let told = Told::default();
     let list = Arc::clone(&told);
     thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        stream.write_all(&header(6, 29)).unwrap();
-        let mut commands = stream.try_clone().unwrap();
-        let to = Arc::clone(&list);
-        thread::spawn(move || {
-            let mut command = [0; 5];
-            while commands.read_exact(&mut command).is_ok() {
-                let value = u32::from_be_bytes(command[1..].try_into().unwrap());
-                to.lock().unwrap().push((command[0], value));
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            stream.write_all(&header(6, 29)).unwrap();
+            let mut commands = stream.try_clone().unwrap();
+            let to = Arc::clone(&list);
+            thread::spawn(move || {
+                let mut command = [0; 5];
+                while commands.read_exact(&mut command).is_ok() {
+                    let value = u32::from_be_bytes(command[1..].try_into().unwrap());
+                    to.lock().unwrap().push((command[0], value));
+                }
+            });
+            // The setup arrives before the first transfer is full.
+            thread::sleep(Duration::from_millis(200));
+            // One that only looked is gone again.
+            if !list.lock().unwrap().is_empty() {
+                serve(&mut stream, &list, transfers);
             }
-        });
-        // The setup arrives before the first transfer is full.
-        thread::sleep(Duration::from_millis(200));
-        serve(&mut stream, &list, transfers);
-        let _ = stream.shutdown(std::net::Shutdown::Both);
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
     });
     (addr, told)
 }
@@ -98,15 +103,52 @@ fn serve(stream: &mut TcpStream, told: &Told, transfers: usize) {
     }
 }
 
-fn run(args: &[&str]) -> Output {
+fn command(args: &[&str]) -> Command {
     let home = std::env::temp_dir().join(format!("fathomsdr-rtl-home-{}", std::process::id()));
-    Command::new(env!("CARGO_BIN_EXE_fathomsdr"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_fathomsdr"));
+    command
         .args(args)
         .env("HOME", &home)
         .env("XDG_DATA_HOME", &home)
-        .env("LOCALAPPDATA", &home)
-        .output()
-        .unwrap()
+        .env("LOCALAPPDATA", &home);
+    command
+}
+
+fn run(args: &[&str]) -> Output {
+    command(args).output().unwrap()
+}
+
+/// Run with `lines` written to its standard input, each after its seconds.
+fn run_asked(args: &[&str], lines: &[(f64, &str)]) -> Output {
+    let mut child = command(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut to = child.stdin.take().unwrap();
+    let lines: Vec<_> = lines.iter().map(|(s, l)| (*s, format!("{l}\n"))).collect();
+    let writer = thread::spawn(move || {
+        for (seconds, line) in lines {
+            thread::sleep(Duration::from_secs_f64(seconds));
+            to.write_all(line.as_bytes()).unwrap();
+        }
+    });
+    let out = child.wait_with_output().unwrap();
+    writer.join().unwrap();
+    out
+}
+
+/// How loud a tone is in 16-bit audio, against all there is.
+fn share(audio: &[u8], rate: f64, hz: f64) -> f64 {
+    let (mut i, mut q, mut all) = (0.0, 0.0, 0.0);
+    let samples = audio.as_chunks::<2>().0;
+    for (n, s) in samples.iter().enumerate() {
+        let s = f64::from(i16::from_le_bytes(*s));
+        let (sin, cos) = (std::f64::consts::TAU * hz * n as f64 / rate).sin_cos();
+        (i, q, all) = (i + s * cos, q + s * sin, all + s * s);
+    }
+    2.0 * (i * i + q * q) / (all * samples.len() as f64)
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -419,5 +461,120 @@ fn a_receiver_is_tuned_beside_what_is_heard() {
     assert!(out.status.success(), "{said}");
     assert!(seen.contains("| complete |"), "{seen}");
     assert!(told.lock().unwrap().contains(&(0x01, 7_365_000)));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_dial_turned_out_of_the_capture_takes_it_along() {
+    let (addr, told) = server(200);
+    let from = format!("live:rtl={addr}");
+    let args = ["pipe", &from, "7109000:2700:usb", "--center", "7100000"];
+    let how = [
+        "--rate-in",
+        "1024000",
+        "--seconds",
+        "6",
+        "--control",
+        "stdin",
+    ];
+    let out = run_asked(
+        &[&args[..], &how].concat(),
+        &[
+            (1.2, "dial 7109500"),
+            (0.3, "dial 2000000000"),
+            (0.1, "gain 99"),
+            (0.1, "dail 7"),
+            (0.3, "dial 14049000"),
+            (2.0, "mute"),
+        ],
+    );
+    let said = text(&out.stderr);
+    assert!(out.status.success(), "{said}");
+    // Inside the capture nothing moves, and what cannot be is refused.
+    let tuned = |told: &Told| -> Vec<u32> {
+        let told = told.lock().unwrap();
+        let of = told.iter().filter(|(command, _)| *command == 1);
+        of.map(|(_, hz)| *hz).collect()
+    };
+    assert_eq!(tuned(&told), [7_100_000, 14_305_000], "{said}");
+    assert!(said.contains("dial 7109500 Hz\n"), "{said}");
+    assert!(
+        said.contains("not changed: this receiver tunes up to"),
+        "{said}"
+    );
+    assert!(said.contains("gain 49.6 dB"), "{said}");
+    assert!(said.contains("write gain DB, gain auto"), "{said}");
+    assert!(said.contains("moves to 14305000 Hz"), "{said}");
+    assert!(!said.contains("| unavailable"), "{said}");
+
+    // The tone is at 1000 Hz, then at 500, and at 1000 again on the other
+    // band. The last of it is silent.
+    assert!(said.contains("mono at 8000 Hz"), "{said}");
+    let rate = 8_000.0;
+    let bytes = |seconds: f64| (seconds * rate) as usize * 2;
+    let audio = &out.stdout;
+    let end = audio.len();
+    assert!(share(&audio[bytes(0.1)..bytes(0.5)], rate, 1_000.0) > 0.8);
+    assert!(audio[end - bytes(0.5)..].iter().all(|b| *b == 0));
+    let heard: Vec<bool> = audio
+        .chunks_exact(bytes(0.1))
+        .map(|part| share(part, rate, 500.0) > 0.8)
+        .collect();
+    assert!(heard.iter().any(|h| *h) && !heard[0], "{heard:?}");
+    let last = heard.iter().rposition(|h| *h).unwrap();
+    let after = &audio[(last + 3) * bytes(0.1)..][..bytes(0.5)];
+    assert!(share(after, rate, 1_000.0) > 0.8);
+}
+
+#[test]
+fn a_receiver_is_found_again_where_it_was_also_behind_a_converter() {
+    let dir = scratch("last");
+    let meta = dir.join("night.sigmf-meta");
+    let meta = meta.to_str().unwrap();
+    // The carrier at 14.05 MHz is on the air at 4.05 MHz.
+    let (addr, told) = server(100);
+    let from = format!("live:rtl={addr}");
+    let more = [
+        "--rate-in",
+        "1024000",
+        "--gain",
+        "20",
+        "--converter",
+        "10000000",
+    ];
+    let last = ["--center", "last", "--seconds", "1"];
+    let out = run(&[&["record", &from, meta], &last[..], &more].concat());
+    assert!(text(&out.stderr).contains("was not used before"));
+    let seen = text(&run(&["inputs", &from]).stdout);
+    assert!(seen.contains("R828D tuner"), "{seen}");
+    assert!(seen.contains("gain 0 to 49.6 dB in 29 steps"), "{seen}");
+    assert!(seen.contains("not used before"), "{seen}");
+    assert!(told.lock().unwrap().is_empty());
+
+    let args = ["pipe", &from, "4050000:500:cw", "--seconds", "1"];
+    let out = run(&[&args[..], &more].concat());
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(told.lock().unwrap().contains(&(1, 14_306_000)));
+    let seen = text(&run(&["inputs", &from]).stdout);
+    let used = "last used at 4306000 Hz, 1024000 samples a second, gain 19.7 dB";
+    assert!(seen.contains(used), "{seen}");
+
+    let out = run(&[&["record", &from, meta], &last[..], &more].concat());
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let seen = text(&run(&["inspect", meta]).stdout);
+    assert!(seen.contains("4306000 Hz | gain 19.7 dB"), "{seen}");
+    let seen = text(&run(&["scan", meta, "4050000:2000:cw"]).stdout);
+    assert!(seen.contains("| open RX"), "{seen}");
+
+    for (more, why) in [
+        (&["--converter", "-9e6"][..], "would be at -"),
+        (&["--converter", "1e9", "--direct", "q"], "goes around"),
+        (&["--control", "yes"], "--control takes stdin"),
+    ] {
+        let args = ["pipe", &from, "7e6:500:cw", "--rate-in", "1024000"];
+        let out = run(&[&args[..], more].concat());
+        assert_eq!(out.status.code(), Some(2), "{why}");
+        assert!(text(&out.stderr).contains(why), "{}", text(&out.stderr));
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }

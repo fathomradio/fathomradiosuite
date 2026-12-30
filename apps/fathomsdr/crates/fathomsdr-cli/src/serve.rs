@@ -185,6 +185,9 @@ fn prepare(meta: &str, args: &[String], radio: Option<&str>) -> Result<Serving, 
         usual
     });
     let speed = speed_option(&mut flags)?;
+    if radio.is_some() && flags.iter().any(|(flag, _)| *flag == "--control") {
+        return Err("--control is for one receiver, with serve".into());
+    }
     let input = Input::open(meta, data, &mut flags)?;
     if input.is_live() && speed.is_some() {
         return Err("a live receiver has its own speed".into());

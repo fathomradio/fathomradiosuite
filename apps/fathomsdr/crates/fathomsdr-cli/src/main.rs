@@ -8,9 +8,11 @@ use std::process::ExitCode;
 use live::Input;
 
 mod broadcast;
+mod control;
 mod dial;
 mod draft;
 mod hunt;
+mod last;
 mod live;
 mod pipe;
 mod rtl;
@@ -19,6 +21,7 @@ mod simulate;
 #[cfg(feature = "soapy")]
 mod soapy;
 mod sound;
+mod supply;
 mod tell;
 
 const USAGE: &str = "Usage:
@@ -48,7 +51,7 @@ const USAGE: &str = "Usage:
   fathomsdr record live:test|live:sound[=NAME]|live:rtl[=HOST:PORT]|live:soapy[=ARGS] OUT.sigmf-meta RECEIVER OPTIONS
       [--station 127.0.0.1:7311]
   fathomsdr recordings
-  fathomsdr inputs
+  fathomsdr inputs [live:rtl[=HOST:PORT]|live:soapy[=ARGS]]
   fathomsdr simulate modes|fm OUT.sigmf-meta [--seconds N]
   fathomsdr draft RECORDING.sigmf-meta FREQ_HZ:MODE CALL [--at SECONDS]
       [--note TEXT] [--station 127.0.0.1:7311]
@@ -74,13 +77,20 @@ live:rtl reads an RTL-SDR through its program rtl_tcp, at 127.0.0.1:1234
 unless told. Without --gain the tuner sets it. Its own options are --ppm N,
 how far its oscillator is off; --direct i|q, shortwave without the tuner on
 receivers wired for it; and --bias-tee on, a voltage on the antenna socket
-until the program ends.
+until the program ends. inputs live:rtl tells what the receiver is.
 scan, stations, audio and broadcast take live:rtl and live:soapy too.
 stations moves the receiver through the band, and scan to each memory.
 --center can be left out there and in pipe.
 live:soapy reads Airspy, HackRF, SDRplay and others in a build with SoapySDR.
-ARGS choose one, such as driver=airspy; inputs lists them. It takes --ppm
-and --antenna NAME.
+ARGS choose one, such as driver=airspy; inputs lists them, and with one of
+them tells its firmware and what it can do. It takes --ppm, --antenna NAME
+and, where its driver can, --bias-tee on.
+Both take --center last, where they were last used, and --converter HZ, how
+far a box before the receiver moves signals up, or down when negative. All
+frequencies are then those on the air.
+--control stdin takes changes while it runs, one on each line: gain DB,
+gain auto or center HZ. pipe also takes dial HZ, which moves the capture
+when the signal would leave it, mute and unmute.
 
 MODE is am, fm, usb, lsb or cw. FM deviation is a fifth of the width; CW
 is heard at 600 Hz. GRID is the transmitter's known Maidenhead locator.
@@ -165,6 +175,7 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, what, rest @ ..] if cmd == "simulate" => simulate::simulate(what, rest)?,
         [cmd] if cmd == "recordings" => live::recordings()?,
         [cmd] if cmd == "inputs" => sound::list()?,
+        [cmd, from] if cmd == "inputs" => live::about(from)?,
         [cmd, from, rest @ ..] if cmd == "record" => live::record(from, rest)?,
         [cmd, from, rest @ ..] if cmd == "hunt" => hunt::hunt(from, rest)?,
         [cmd, meta, rest @ ..] if cmd == "draft" => draft::draft(meta, rest)?,
@@ -917,7 +928,13 @@ fn audio(meta: &str, args: &[String]) -> Result<(), String> {
         meta,
         data,
         &mut flags,
-        Some(&|rate| Ok(live::beside(config.dial_hz, config.bandwidth_hz, rate))),
+        Some(&|rate| {
+            Ok(fathomsdr_core::beside(
+                config.dial_hz,
+                config.bandwidth_hz,
+                rate,
+            ))
+        }),
     )?;
     if input.is_endless() {
         return Err("say how long to listen with --seconds".into());

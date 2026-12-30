@@ -53,7 +53,17 @@ Streams to other programs use Fathom's [receive stream contract](https://github.
 
 A search and a scan can move the receiver through `Control`. `StationBand::tunings` and `captures` plan the centres, so that the outer 5% on each side and the centre itself hold no signal where that can be avoided. Blocks still from the last centre are left out. A moving scan listens for a whole dwell only once the noise of the new capture is known (`wait_for_floor`), or its first memory would pass unheard. A scan of one capture, and of a recording, runs as before.
 
-`SoapySource`, named `live:soapy`, reaches Airspy, HackRF, SDRplay, RTL-SDR and others through SoapySDR and its Rust binding `soapysdr` (BSL-1.0 or Apache-2.0). It is behind the feature `soapy`, because it needs a C++ library. The samples are read as the receiver has them, in 8 or 16 bits or as floats, so a recording is exact and clipping can be seen. The rate, the frequency and the gain are read back from the driver, and one that settles more than 100 Hz away is refused. An overflow counts as a loss. Every call names the receiving direction, and the test's made-up driver writes down any that does not.
+`SoapySource`, named `live:soapy`, reaches Airspy, HackRF, SDRplay, RTL-SDR and others through SoapySDR and its Rust binding `soapysdr` (BSL-1.0 or Apache-2.0). It is behind the feature `soapy`, because it needs a C++ library. The samples are read as the receiver has them, in 8 or 16 bits or as floats, so a recording is exact and clipping can be seen. The rate, the frequency and the gain are read back from the driver, and one that settles more than 100 Hz away is refused. An overflow counts as a loss. Every call names the receiving direction, and the test's made-up driver writes down any that does not. The voltage on the antenna socket is a setting that each driver names in its own way, so the known names are tried, and the setting is read back. One of those names has the other direction in it, `bias_tx` of the HackRF. It switches the one socket the board has and does not transmit.
+
+`Supply` holds a voltage that is on. Dropping it switches the voltage off, and an interrupt switches off all of them.
+
+### Changes while it runs
+
+`Control::try_tune` and `try_gain` wait for the reading thread and give what the receiver took. A refusal goes to the one who asked and leaves the receiver running, while `tune` ends the blocks, since a search cannot go on without it. `--control stdin` reads them from standard input.
+
+`follow` says where the capture has to go for a dial. It stays while the filter is inside the inner 90%, also when the filter passes the centre, because each move loses a moment. Otherwise it goes `beside` the dial, a quarter of the rate away. `pipe` turns its `Listener` only when the first block from the new centre arrives. `mute` replaces the audio after the listener, so the squelch and its events go on.
+
+`Converter` wraps a source and adds a fixed shift to every frequency on its way to the receiver. Nothing behind it knows, so recordings and streams have the frequencies on the air. The shift is refused together with direct sampling, which hears nothing above 28.8 MHz.
 
 The `rtl_tcp` protocol and `librtlsdr` have no published specification apart from their source. That is under GPL-2.0-or-later, and was used under the [rules for outside code](../CONTRIBUTING.md#outside-code).
 

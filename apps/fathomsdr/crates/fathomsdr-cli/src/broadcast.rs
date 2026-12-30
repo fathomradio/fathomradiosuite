@@ -4,11 +4,11 @@ use std::fs::File;
 use std::io::BufWriter;
 
 use fathomsdr_core::{
-    format_utc, Bank, BankMemory, BroadcastReceiver, DataRegion, DeEmphasis, Demod, FoundStation,
-    Iq, Memory, ReceiverConfig, StationBand, StationData, StationScan, WavWriter,
+    beside, format_utc, Bank, BankMemory, BroadcastReceiver, DataRegion, DeEmphasis, Demod,
+    FoundStation, Iq, Memory, ReceiverConfig, StationBand, StationData, StationScan, WavWriter,
 };
 
-use crate::live::{beside, Input, OPTIONS};
+use crate::live::{Input, OPTIONS};
 use crate::{at, split_flags, write_new, Lines, USAGE};
 
 /// How wide an FM station is.
