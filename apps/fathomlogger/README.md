@@ -544,7 +544,7 @@ average current you type. No battery is read by the app, and it can give out soo
 
 ## Lists of users, calls, parks and summits
 
-**Settings** can fetch eight public lists: LoTW users, eQSL members (AG), Club Log
+**Settings** can fetch eight public lists and read one of your own: LoTW users, eQSL members (AG), Club Log
 users, parks, summits, US calls (FCC), Canadian calls, and the counties of each US
 ZIP code (Census Bureau). Each is fetched from its own site when you press
 **Fetch**, or read from a file you already have, and kept on this computer for when
@@ -565,6 +565,12 @@ is sent.
 - **Rules…** can keep the spot list to stations that use LoTW, with a recent upload
   if you like, use eQSL, or take card requests. The **Confirms by** column shows them.
 - A spot with no grid is placed by its park or summit, and says so.
+- **Parks you hunted** is your own list. Sign in to the Parks on the Air site, open
+  **My Stats**, press **Export CSV** beside **Hunted Parks**, and pick that file here with
+  **From a file…**. A park in it is no longer marked as new, also when it was logged
+  elsewhere, and the entry line says how many contacts the site credits. The file names no
+  band, so a hunt by band or mode still goes by your log. Your log and awards do not
+  change. Read a newer file to replace the list.
 - An opened contact with a station that takes requests through Club Log's OQRS has
   **Ask for a card…**. It opens Club Log in your browser, where you ask yourself.
 

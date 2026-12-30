@@ -1626,6 +1626,8 @@ fn read_list(
     if let Some(file) = picked {
         let file = file.into_path().map_err(|e| e.to_string())?;
         desk.lists.read(kind, &file, desk::now_ms())?;
+        desk.lists_changed();
+        renew_needs(&app, &desk, &link);
         renew_homes(&app, &link, None);
     }
     Ok(desk.lists.view())
@@ -1639,6 +1641,8 @@ fn forget_list(
     kind: lists::Kind,
 ) -> Result<Vec<lists::ListView>, String> {
     desk.lists.forget(kind)?;
+    desk.lists_changed();
+    renew_needs(&app, &desk, &link);
     renew_homes(&app, &link, None);
     Ok(desk.lists.view())
 }

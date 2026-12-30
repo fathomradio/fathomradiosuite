@@ -470,8 +470,8 @@ export interface PhoneView extends AlertFeeds {
 /** Pushover: application token, user key, device. ntfy: access token, topic, server. */
 export type PhoneAccount = { token: string; to: string; place: string }
 
-export type ListKind = "lotw" | "eqsl" | "clublog" | "parks" | "summits" | "us" | "canada" | "zips"
-/** A public list kept for use offline. */
+export type ListKind = "lotw" | "eqsl" | "clublog" | "parks" | "summits" | "us" | "canada" | "zips" | "hunted"
+/** A list kept for use offline. All but `hunted` are public. */
 export interface ListView {
   kind: ListKind
   rows: number
@@ -505,6 +505,8 @@ export interface Place {
   points: number | null
   bonus: number | null
   activations: number | null
+  /** Contacts the park site credits the operator with. */
+  hunted: number | null
   closed: boolean
 }
 

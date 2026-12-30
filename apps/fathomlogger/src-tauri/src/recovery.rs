@@ -383,6 +383,7 @@ pub fn take(desk: &Desk, folder: &Path, countries: bool) -> Result<Taken, String
         lists += usize::from(desk.lists.adopt(*kind, &file)?);
     }
     if lists > 0 {
+        desk.lists_changed();
         said.push(match lists {
             1 => "Took 1 list".into(),
             n => format!("Took {n} lists"),

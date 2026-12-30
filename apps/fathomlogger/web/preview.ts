@@ -252,7 +252,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
   let auto: AutoSend[] = []
   let programs: ProgramView[] = []
   let phones: PhoneView[] = (["pushover", "ntfy"] as const).map((service) => ({ service, on: false, cluster: true, suite: true, parks: true, saved: false, sent: 0, waiting: 0, problem: "" }))
-  let lists: ListView[] = (["lotw", "eqsl", "clublog", "parks", "summits", "us", "canada", "zips"] as const).map((kind) => ({ kind, rows: 0, fetchedMs: 0, fresh: false, busy: false, problem: "" }))
+  let lists: ListView[] = (["lotw", "eqsl", "clublog", "parks", "summits", "us", "canada", "zips", "hunted"] as const).map((kind) => ({ kind, rows: 0, fetchedMs: 0, fresh: false, busy: false, problem: "" }))
   const quiet = { peakDb: -120, meanDb: -120, clipped: 0 }
   let voice: VoiceView = {
     on: false, radio: "", second: "", ears: "own", speaker: "", monitor: false, minutes: 5, withContacts: false, keepDays: 30, reader: null, model: null, profiles: {},
@@ -979,7 +979,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
         })
     },
     async nearPlaces(_grid, km) {
-      const at = (reference: string, name: string, lat: number, lon: number, away: number) => ({ reference, name, area: "US-CT", grid: null, altM: null, points: reference.includes("/") ? 4 : null, bonus: null, activations: null, closed: false, lat, lon, km: away, days: reference === "US-9998" ? 1 : 0, worked: 0 })
+      const at = (reference: string, name: string, lat: number, lon: number, away: number) => ({ reference, name, area: "US-CT", grid: null, altM: null, points: reference.includes("/") ? 4 : null, bonus: null, activations: null, hunted: null, closed: false, lat, lon, km: away, days: reference === "US-9998" ? 1 : 0, worked: 0 })
       return { rows: [at("US-9998", "Example Ridge", 41.55, -72.7, 3.1), at("US-9999", "Example Trail", 41.6, -72.65, 6.4), at("W1/AA-001", "Example Peak", 41.8, -72.9, 34)].filter((p) => p.km <= km), more: false }
     },
     chanceMap: async () => ({
@@ -1186,12 +1186,12 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     alertPhones: async () => {},
     lists: async () => lists,
     fetchList: async (kind) => (lists = lists.map((l) => (l.kind === kind ? { ...l, rows: 1234, fetchedMs: Date.now() } : l))),
-    readList: async () => lists,
+    readList: async (kind) => (lists = lists.map((l) => (l.kind === kind ? { ...l, rows: 42, fetchedMs: Date.now() } : l))),
     forgetList: async (kind) => (lists = lists.map((l) => (l.kind === kind ? { ...l, rows: 0, fetchedMs: 0 } : l))),
     keepListFresh: async (kind, on) => (lists = lists.map((l) => (l.kind === kind ? { ...l, fresh: on } : l))),
     members: async (calls) => (lists.some((l) => l.kind === "lotw" && l.rows) ? Object.fromEntries(calls.filter((c) => c.startsWith("K1A")).map((c) => [c, { lotw: "2026-12-01", eqsl: true, clublog: null, oqrs: c === "K1ABC" }])) : {}),
     askForCard: async () => { throw Error("The preview opens no pages") },
-    place: async (reference) => (reference === "W1/AA-001" ? { reference, name: "Example Peak", area: "Example Hills, Example", grid: "FN31SM", altM: 500, points: 4, bonus: 3, activations: 7, closed: false } : reference.startsWith("US-999") ? { reference, name: "Example Park", area: "US-CT", grid: "FN31SL", altM: null, points: null, bonus: null, activations: null, closed: false } : null),
+    place: async (reference) => (reference === "W1/AA-001" ? { reference, name: "Example Peak", area: "Example Hills, Example", grid: "FN31SM", altM: 500, points: 4, bonus: 3, activations: 7, hunted: null, closed: false } : reference.startsWith("US-999") ? { reference, name: "Example Park", area: "US-CT", grid: "FN31SL", altM: null, points: null, bonus: null, activations: null, hunted: 3, closed: false } : null),
     placeNames: async (references) => Object.fromEntries(references.filter((r) => r.startsWith("US-999")).map((r) => [r, "Example Park"])),
     async forgetHeard(query, kind = "") {
       const gone = heardFor(query).filter((r) => isKind(r, kind))

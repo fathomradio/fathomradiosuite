@@ -10,14 +10,18 @@ export const LISTS: Record<ListKind, { name: string; about: string }> = {
   summits: { name: "Summits", about: "Summits on the Air, with height, points, region and position." },
   us: { name: "US calls", about: "Every US license from the FCC: name, town, state, ZIP code and class. A download of about 190 MB." },
   canada: { name: "Canadian calls", about: "Every Canadian call sign from the government: name, town and province." },
+  hunted: { name: "Parks you hunted", about: "Your own file from the Parks on the Air site: sign in there, open My Stats, and press Export CSV beside Hunted Parks. These parks are no longer marked as new. Your log does not change." },
   zips: { name: "US counties", about: "The counties each ZIP code is in, from the Census Bureau. With US calls it gives the home county, or the few it could be." },
 }
+
+/** The site gives this one only to its owner. */
+export const onlyFromFile = (kind: ListKind): boolean => kind === "hunted"
 
 const DAY_MS = 86_400_000
 
 export function listNote(l: ListView, now: number): string {
   if (l.busy) return "Fetching…"
-  if (!l.rows) return "Not fetched"
+  if (!l.rows) return onlyFromFile(l.kind) ? "Not read yet" : "Not fetched"
   const days = Math.floor((now - l.fetchedMs) / DAY_MS)
   return `${l.rows.toLocaleString("en-US")} entries, ${days < 1 ? "from today" : days === 1 ? "1 day old" : `${days} days old`}`
 }
@@ -35,7 +39,7 @@ export function memberText(m: Member | undefined): string {
 export function placeText(p: Place): string {
   const points = p.points === null ? "" : `${p.points} ${p.points === 1 ? "point" : "points"}${p.bonus ? `, ${p.bonus} more in season` : ""}`
   const times = p.activations === null ? "" : p.activations === 0 ? "never activated" : `activated ${p.activations} ${p.activations === 1 ? "time" : "times"}`
-  return [p.name, p.altM !== null && `${p.altM} m`, points, p.area, times, p.grid, p.closed && "does not count today"].filter(Boolean).join(" · ")
+  return [p.name, p.altM !== null && `${p.altM} m`, points, p.area, times, p.grid, p.hunted !== null && `the park site credits you with ${p.hunted} ${p.hunted === 1 ? "contact" : "contacts"}`, p.closed && "does not count today"].filter(Boolean).join(" · ")
 }
 
 /** What the log has of a park or summit, newest contact first. */

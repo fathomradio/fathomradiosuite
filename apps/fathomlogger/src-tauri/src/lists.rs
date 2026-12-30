@@ -3,6 +3,9 @@
 //! A list is kept beside the logbook in one plain form, so it works offline,
 //! and nothing about the operator is sent to get it.
 //!
+//! One list is the operator's own: the parks they hunted, from the file that the
+//! Parks on the Air site gives them. It is only read from a file.
+//!
 //! What a list says is shown beside a call or a reference. It never changes a
 //! contact.
 
@@ -13,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use fathomlogger_core::{km_between, Grid};
+use fathomlogger_core::{km_between, Grid, ParkRef};
 use serde::{Deserialize, Serialize};
 
 use crate::lookup::Station;
@@ -40,10 +43,12 @@ pub enum Kind {
     Canada,
     /// The counties each US ZIP code is in, from the Census Bureau.
     Zips,
+    /// The parks the operator hunted, by the park site.
+    Hunted,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Kind::Lotw,
         Kind::Eqsl,
         Kind::Clublog,
@@ -52,6 +57,7 @@ impl Kind {
         Kind::Us,
         Kind::Canada,
         Kind::Zips,
+        Kind::Hunted,
     ];
 
     pub fn word(self) -> &'static str {
@@ -64,11 +70,13 @@ impl Kind {
             Kind::Us => "us",
             Kind::Canada => "canada",
             Kind::Zips => "zips",
+            Kind::Hunted => "hunted",
         }
     }
 
-    fn address(self) -> &'static str {
-        match self {
+    /// None for a list that only the operator can get.
+    fn address(self) -> Option<&'static str> {
+        Some(match self {
             Kind::Lotw => "https://lotw.arrl.org/lotw-user-activity.csv",
             Kind::Eqsl => "https://www.eqsl.cc/qslcard/DownloadedFiles/AGMemberlist.txt",
             Kind::Clublog => "https://clublog.org/clublog-users.json.zip",
@@ -77,13 +85,17 @@ impl Kind {
             Kind::Us => "https://data.fcc.gov/download/pub/uls/complete/l_amat.zip",
             Kind::Canada => "https://apc-cap.ic.gc.ca/datafiles/amateur_delim.zip",
             Kind::Zips => "https://www2.census.gov/geo/docs/maps-data/data/rel2020/zcta520/tab20_zcta520_county20_natl.txt",
-        }
+            Kind::Hunted => return None,
+        })
     }
 
     /// The fewest rows that make a real list. A shorter one is a cut or wrong
     /// answer and does not replace a good one.
     fn least(self) -> usize {
-        1_000
+        match self {
+            Kind::Hunted => 1,
+            _ => 1_000,
+        }
     }
 }
 
@@ -199,6 +211,8 @@ pub struct Place {
     pub bonus: Option<u8>,
     /// How often it was activated, by the list.
     pub activations: Option<u32>,
+    /// Contacts with this park that the park site credits the operator with.
+    pub hunted: Option<u32>,
     /// No longer counts, or not yet, on the day asked about.
     pub closed: bool,
 }
@@ -287,7 +301,10 @@ impl Lists {
     }
 
     pub fn fetch(&self, kind: Kind, now_ms: i64) -> Result<(), String> {
-        self.renew(kind, now_ms, || download(kind.address()))
+        let at = kind
+            .address()
+            .ok_or("the site gives this list only to you. Read it from a file")?;
+        self.renew(kind, now_ms, || download(at))
     }
 
     /// Take a list from a file, as its site gives it.
@@ -387,13 +404,21 @@ impl Lists {
     pub fn due(&self, now_ms: i64) -> Option<Kind> {
         self.lock()
             .iter()
-            .find(|(_, l)| {
+            .find(|(kind, l)| {
                 l.fresh
+                    && kind.address().is_some()
                     && !l.busy
                     && now_ms - l.fetched_ms >= WEEK_MS
                     && now_ms - l.tried_ms >= AGAIN_MS
             })
             .map(|(kind, _)| *kind)
+    }
+
+    /// The parks the operator hunted, by the park site.
+    pub fn hunted(&self) -> Vec<String> {
+        let table = self.table(Kind::Hunted);
+        let all = table.lines.iter().map(|at| key(table.line(*at)).into());
+        all.collect()
     }
 
     /// What the lists say of each call. One that no list has is left out.
@@ -439,6 +464,7 @@ impl Lists {
                 points: points.parse().ok(),
                 bonus: bonus.parse().ok().filter(|b| *b > 0),
                 activations: count.parse().ok(),
+                hunted: None,
                 closed: (!from.is_empty() && today < from) || (!to.is_empty() && today > to),
                 reference,
             });
@@ -456,6 +482,10 @@ impl Lists {
                 .map(|g| g.as_str().into())
                 .or_else(|| grid(lat, lon)),
             closed: active == "0",
+            hunted: self
+                .table(Kind::Hunted)
+                .get(&reference)
+                .and_then(|row| row.get(1)?.parse().ok()),
             reference,
             ..Place::default()
         })
@@ -947,6 +977,35 @@ fn plain(kind: Kind, bytes: &[u8]) -> Result<BTreeMap<String, String>, String> {
                 }
             }
         }
+        Kind::Hunted => {
+            let mut lines = csv(&text);
+            let head = lines.next().unwrap_or_default();
+            let at = |name: &str| {
+                let is = |c: &String| c.trim().eq_ignore_ascii_case(name);
+                head.iter().position(is)
+            };
+            // The site gives a file of activated parks too.
+            let activated = head
+                .iter()
+                .any(|c| c.to_ascii_lowercase().contains("activat"));
+            let (Some(park), Some(contacts), false) = (at("Reference"), at("QSOs"), activated)
+            else {
+                return Err("that is not the file of hunted parks".into());
+            };
+            for line in lines.filter(|l| l.iter().any(|c| !c.trim().is_empty())) {
+                let park = line.get(park).and_then(|c| ParkRef::parse(c).ok());
+                let contacts = line
+                    .get(contacts)
+                    .and_then(|c| c.trim().parse::<u32>().ok());
+                // A row left out would show a hunted park as new.
+                let (Some(park), Some(contacts)) = (park, contacts) else {
+                    return Err("the file of hunted parks has a line this app cannot read".into());
+                };
+                if contacts > 0 {
+                    add(park.as_str(), &[&contacts.to_string()]);
+                }
+            }
+        }
         _ => {}
     }
     Ok(rows)
@@ -1275,6 +1334,46 @@ mod tests {
                 start.elapsed()
             );
         }
+    }
+
+    #[test]
+    fn hunted_parks_come_from_the_operators_own_file() {
+        let dir = folder("hunted");
+        let lists = Lists::open(&dir.join("log.sqlite"));
+        let head = "\u{feff}\"HASC\",\"Reference\",\"Another, unknown\",\"QSOs\"";
+        let row =
+            |park: &str, n: &str| format!("\"US-CT\",\"{park}\",\"Example, \"\"East\"\"\",\"{n}\"");
+        let read = |rows: &[String]| {
+            let text = format!("{head}\r\n{}\r\n\r\n", rows.join("\r\n"));
+            lists.renew(Kind::Hunted, 1, || Ok(text.into()))
+        };
+        read(&[
+            row("US-9998", "3"),
+            row("us-9999", "1"),
+            row("US-9997", "0"),
+        ])
+        .unwrap();
+        assert_eq!(lists.hunted(), ["US-9998", "US-9999"]);
+        // Another file, or a line that makes no sense, changes nothing.
+        assert!(read(&[row("US-9996", "1"), row("somewhere", "1")]).is_err());
+        assert!(read(&[row("US-9996", "many")]).is_err());
+        assert!(plain(Kind::Hunted, b"Reference,Activations,QSOs\nUS-9996,2,30").is_err());
+        assert!(plain(Kind::Hunted, b"reference,name\nUS-9996,Example").is_err());
+        assert_eq!(lists.hunted().len(), 2);
+        // It is kept, and never asked for on the internet.
+        let again = Lists::open(&dir.join("log.sqlite"));
+        assert_eq!(again.hunted(), ["US-9998", "US-9999"]);
+        assert!(again.fetch(Kind::Hunted, 2).unwrap_err().contains("file"));
+        again.set_fresh(Kind::Hunted, true).unwrap();
+        assert_eq!(again.due(i64::MAX / 2), None);
+
+        let parks = format!("\"reference\",\"name\",\"active\",\"locationDesc\",\"latitude\",\"longitude\",\"grid\"\n{}\"US-9998\",\"Example Park\",\"1\",\"US-CT\",\"41.5\",\"-72.5\",\"FN31sl\"\n", filler(|i| format!("\"XX-{i:04}\",\"P\",\"1\",\"US-CT\",\"\",\"\",\"\"")));
+        again.renew(Kind::Parks, 1, || Ok(parks.into())).unwrap();
+        assert_eq!(again.place("US-9998", "").unwrap().hunted, Some(3));
+        assert_eq!(again.place("XX-0001", "").unwrap().hunted, None);
+        again.forget(Kind::Hunted).unwrap();
+        assert!(again.hunted().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

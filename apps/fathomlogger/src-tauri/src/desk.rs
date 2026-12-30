@@ -1682,6 +1682,11 @@ impl Desk {
         })
     }
 
+    /// A list was read or deleted, so what is needed is counted again.
+    pub fn lists_changed(&self) {
+        *self.worked.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
     /// Everything worked in the log, for marking spots needed.
     pub fn worked(&self) -> Result<WorkedSet, String> {
         Ok(self.hunted()?.log.clone())
@@ -1802,15 +1807,24 @@ impl Desk {
             let sets = parts.into_iter().map(|(part, t)| (part, t.set()));
             sets.collect()
         };
+        let mut log = WorkedSet {
+            chases,
+            ..log.set()
+        };
+        let mut confirmed: BTreeMap<Part, WorkedSet> = sets(confirmed);
+        // Parks the site credits were hunted, on a band and mode it does not say.
+        let credited = self.lists.hunted();
+        if scopes.contains(&(HuntScope::Log, true)) {
+            let whole = confirmed.entry((None, None)).or_default();
+            whole.parks.extend(credited.iter().cloned());
+        }
+        log.parks.extend(credited);
         let worked = Arc::new(Hunted {
             hunt,
             own,
-            log: WorkedSet {
-                chases,
-                ..log.set()
-            },
+            log,
             worked: sets(parts),
-            confirmed: sets(confirmed),
+            confirmed,
             homes,
             marathon: marathon.years(),
             calls,
@@ -6231,6 +6245,37 @@ mod tests {
             "{:?}",
             desk.worked()
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn parks_the_site_credits_are_no_longer_new() {
+        let dir = scratch("credited");
+        std::fs::create_dir_all(&dir).unwrap();
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let file = dir.join("hunter_parks.csv");
+        std::fs::write(&file, "Reference,QSOs\nUS-9998,2\n").unwrap();
+        assert!(desk.worked().unwrap().parks.is_empty());
+        desk.lists.read(lists::Kind::Hunted, &file, 1).unwrap();
+        desk.lists_changed();
+        assert!(desk.worked().unwrap().parks.contains("US-9998"));
+        let hunt = |scope| Hunt {
+            scope,
+            confirmed: true,
+            kinds: [fathomlogger_spots::NeedKind::Pota].into(),
+        };
+        desk.set_hunt(hunt(HuntScope::Log), vec![], vec![]);
+        let hunted = desk.hunted().unwrap();
+        assert!(hunted.confirmed[&(None, None)].parks.contains("US-9998"));
+        // The file names no band, so the park still counts as new on each.
+        desk.set_hunt(hunt(HuntScope::Band), vec![], vec![]);
+        let hunted = desk.hunted().unwrap();
+        assert!(hunted.worked.is_empty() && hunted.confirmed.is_empty());
+        // The log itself, and so the awards, did not change.
+        assert!(desk.logbook.contacts().unwrap().is_empty());
+        desk.lists.forget(lists::Kind::Hunted).unwrap();
+        desk.lists_changed();
+        assert!(desk.worked().unwrap().parks.is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 

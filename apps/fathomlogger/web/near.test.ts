@@ -4,7 +4,7 @@ import { test } from "node:test"
 import type { NearRow } from "./api.ts"
 import { maybeAlso, placeHistory, placeMarks, readPlaces, withPlace } from "./near.ts"
 
-const at = (reference: string, km: number, more: Partial<NearRow> = {}): NearRow => ({ reference, name: "Example", area: "US-CT", grid: null, altM: null, points: null, bonus: null, activations: null, closed: false, lat: 41.5, lon: -72.5, km, days: 0, worked: 0, ...more })
+const at = (reference: string, km: number, more: Partial<NearRow> = {}): NearRow => ({ reference, name: "Example", area: "US-CT", grid: null, altM: null, points: null, bonus: null, activations: null, hunted: null, closed: false, lat: 41.5, lon: -72.5, km, days: 0, worked: 0, ...more })
 
 test("parks add up, and a summit stands alone", () => {
   assert.equal(withPlace("us-9998", "US-9999", true), "US-9998,US-9999")
