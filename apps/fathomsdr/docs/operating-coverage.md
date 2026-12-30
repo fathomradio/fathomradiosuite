@@ -14,12 +14,15 @@ Sorted on 2026-12-25. The rows below have the details.
 | --- | --- | ---: |
 | Done | none | 0 |
 | Built, waits for a check with real equipment or services ([#31](https://github.com/fathomradio/fathomsdr/issues/31)) | R004, R005, R006, R008, R009, R010, R013 | 7 |
-| To build | none | 0 |
-| Waits for a document, data, a license or a decision | R002, R003, R011, R012, R001, R007 | 6 |
+| To build | R002, R003, R011, R012 | 4 |
+| Waits for a document, data, a license or a decision | R001, R007 | 2 |
+
+**To build**
+
+- R002, R003, R011, R012: real receivers. The licenses of SoapySDR and `rtl_tcp` are allowed since 2026-12-30.
 
 **Waits for a document**
 
-- R002, R003, R011, R012: real receivers, which need either the Boost license (on hold since 2026-12-24) or an independent description of `rtl_tcp`.
 - R001: descriptions of raw tuner streams and network receivers.
 - R007: a description of C-QUAM AM stereo.
 

@@ -49,9 +49,9 @@ Streams to other programs use Fathom's [receive stream contract](https://github.
 
 `TestSource`, named `live:test`, makes its signals. `SoundSource`, named `live:sound`, is part of the command line and reads I and Q from two channels of a sound input through `fathom-audio`. It keeps 32-bit floats, since sound cards give 16 to 32 bits. A full buffer counts as a loss, an unplugged device ends the blocks, and tuning or gain is refused because a sound input has neither. The centre is what the operator says it is, or an offset from the dial of the station's radio. `Dial` follows that dial over the station's socket. It asks for nothing and tunes nothing, and when the station or the radio stops answering it keeps the last dial and says so. A source whose centre changes by itself starts a new epoch like a retune. The core library and the app view have no sound dependency. `fathomsdr record` writes the metadata again at each new epoch, so a recording that is cut off keeps its earlier segments.
 
-SoapySDR would reach RTL-SDR, Airspy, HackRF and SDRplay through one adapter. Its Rust binding `soapysdr-sys` is under BSL-1.0 alone, which `deny.toml` does not allow, so the adapter waits for a decision on that licence.
+SoapySDR would reach RTL-SDR, Airspy, HackRF and SDRplay through one adapter. Its Rust binding `soapysdr-sys` is under BSL-1.0, which `deny.toml` allows. The adapter is not built yet.
 
-Direct RTL-SDR input is not implemented either. The `rtl_tcp` wire protocol and `librtlsdr` have no published specification apart from GPL source, so the clean-room rules require a reviewed, independent protocol description first.
+Direct RTL-SDR input is not implemented either. The `rtl_tcp` wire protocol and `librtlsdr` have no published specification apart from their source. That is under GPL-2.0-or-later, so it may be used under the [rules for outside code](../CONTRIBUTING.md#outside-code).
 
 ## Virtual receivers
 
