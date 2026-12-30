@@ -25,6 +25,7 @@ export const HUNT_KINDS = [
   ["iota", "Islands"],
   ["pota", "Parks"],
   ["sota", "Summits"],
+  ["wwff", "WWFF areas"],
   ["itu", "ITU zones"],
   ["continent", "Continents"],
   ["prefix", "Prefixes"],
@@ -36,7 +37,7 @@ export const HUNT_KINDS = [
 export type HuntScope = (typeof HUNT_SCOPES)[number][0]
 export type HuntKind = (typeof HUNT_KINDS)[number][0]
 /** Hunted until the operator chooses. */
-const USUAL: HuntKind[] = ["dxcc", "was", "vucc", "waz", "iota", "pota", "sota", "goals"]
+const USUAL: HuntKind[] = ["dxcc", "was", "vucc", "waz", "iota", "pota", "sota", "wwff", "goals"]
 export type Hunt = { scope: HuntScope; confirmed: boolean; kinds: HuntKind[] }
 
 export const WATCH_FIELDS = [

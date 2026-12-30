@@ -3,7 +3,7 @@
 import type { PlannedPark } from "./api.ts"
 
 export type Activation = {
-  program: "POTA" | "SOTA"
+  program: "POTA" | "SOTA" | "WWFF"
   /** Null when the spot named only the program. */
   reference: string | null
   /** From the operator's own park or summit list. */
@@ -12,6 +12,10 @@ export type Activation = {
   grid?: string | null
   status: "new" | "before" | "elsewhere" | "today" | "unknown"
 }
+
+/** Whose reference it is: `W1/XX-001`, `KFF-9998` or `US-9998`. */
+export const programOf = (reference: string): Activation["program"] =>
+  reference.includes("/") ? "SOTA" : /^[A-Z0-9]{1,4}FF-\d{4}\b/i.test(reference.trim()) ? "WWFF" : "POTA"
 
 /** What the log says about it. A new one is already marked under Needed. */
 export function activationNote(a: Activation): string {
@@ -28,16 +32,16 @@ export function activationNote(a: Activation): string {
 export function bothActive(activations: Activation[], myRef: string): string | null {
   const mine = myRef.trim()
   if (!mine) return null
-  const program = mine.includes("/") ? "SOTA" : "POTA"
+  const program = programOf(mine)
   if (!activations.some((a) => a.program === program)) return null
-  return program === "SOTA" ? "summit to summit" : "park to park"
+  return { SOTA: "summit to summit", WWFF: "WWFF to WWFF", POTA: "park to park" }[program]
 }
 
-/** The reference a draft starts with. An entry holds parks or one summit, not both. */
+/** The reference a draft starts with. An entry holds parks, one summit or WWFF areas, not two of these. */
 export function draftRef(activations: Activation[]): string {
   const known = (program: string) => activations.flatMap((a) => (a.program === program && a.reference ? [a.reference] : []))
   const parks = known("POTA")
-  return parks.length ? parks.join(",") : known("SOTA")[0] ?? ""
+  return parks.length ? parks.join(",") : known("SOTA")[0] ?? known("WWFF").join(",")
 }
 
 export const SHOW = { all: "All spots", needed: "Needed or watched", activations: "Parks and summits" } as const
@@ -74,10 +78,10 @@ const PARK_SPOT_MS = 10 * 60_000
 /** What to offer for a contact logged now, or null when it has no park. */
 export function parkSpotFor(row: { call: string; theirRef: string; mode: string }, hz: number, now: number): ParkSpot | null {
   const reference = row.theirRef.split(",")[0]!.trim().toUpperCase()
-  if (!/^[A-Z0-9]{1,4}-\d{4,5}$/.test(reference)) return null
+  if (!/^[A-Z0-9]{1,6}-\d{4,5}$/.test(reference)) return null
   const day = new Date(now).toISOString().slice(0, 10)
   return {
-    call: row.call, hz, reference, note: `${row.mode} POTA ${reference}`.slice(0, 30),
+    call: row.call, hz, reference, note: `${row.mode} ${programOf(reference)} ${reference}`.slice(0, 30),
     key: `${row.call} ${reference} ${Math.floor(hz / 1_000_000)} ${day}`, untilMs: now + PARK_SPOT_MS,
   }
 }

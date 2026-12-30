@@ -12,7 +12,7 @@ use crate::freq::{mhz_string, parse_mhz_to_hz};
 use crate::grid::Grid;
 use crate::mode::Mode;
 use crate::qso::Qso;
-use crate::refs::iota_ok;
+use crate::refs::{iota_ok, FloraRef};
 use crate::satellite::{downlink_hz, satellite_name};
 use crate::shift::LEFT_OUT_FIELD;
 use crate::time::{UtcDate, UtcTime};
@@ -128,24 +128,28 @@ fn checked(kind: Kind, raw: &str) -> Result<String, String> {
     }
 }
 
-/// A park list or summit for the form: the `SIG_INFO` of a POTA or SOTA
+/// Parks, a summit or WWFF areas for the form: the `SIG_INFO` of the
 /// contact, or nothing when `SIG` names another program.
 fn shown_ref(sig: &Option<String>, info: &Option<String>) -> String {
     match sig.as_deref() {
-        Some(s) if s.eq_ignore_ascii_case("POTA") || s.eq_ignore_ascii_case("SOTA") => {
-            info.clone().unwrap_or_default()
-        }
+        Some(_) if is_shown(sig, info) => info.clone().unwrap_or_default(),
         _ => String::new(),
     }
 }
 
-fn is_park_or_summit(sig: &Option<String>) -> bool {
-    sig.as_deref()
-        .is_some_and(|s| s.eq_ignore_ascii_case("POTA") || s.eq_ignore_ascii_case("SOTA"))
+/// A WWFF contact only counts when its areas can be read, so the form never
+/// refuses or clears what another program wrote.
+fn is_shown(sig: &Option<String>, info: &Option<String>) -> bool {
+    let is = |s: &str| {
+        sig.as_deref()
+            .is_some_and(|sig| sig.eq_ignore_ascii_case(s))
+    };
+    let areas = || info.as_deref().and_then(FloraRef::list).is_some();
+    is("POTA") || is("SOTA") || (is("WWFF") && areas())
 }
 
-/// Set a contact's park list or summit from `raw`. Empty clears a POTA or
-/// SOTA reference and leaves another program's `SIG` alone.
+/// Set a contact's parks, summit or WWFF areas from `raw`. Empty clears one
+/// of these and leaves another program's `SIG` alone.
 pub(crate) fn set_reference(
     raw: &str,
     field: &'static str,
@@ -161,7 +165,11 @@ pub(crate) fn set_reference(
             *sig = Some("SOTA".into());
             *info = Some(summit);
         }
-        None if is_park_or_summit(sig) => {
+        Some(Reference::Flora(areas)) => {
+            *sig = Some("WWFF".into());
+            *info = Some(areas);
+        }
+        None if is_shown(sig, info) => {
             *sig = None;
             *info = None;
         }
@@ -623,12 +631,25 @@ mod tests {
     #[test]
     fn another_programs_reference_stays_when_the_form_leaves_it_empty() {
         let mut qso = stored();
-        qso.sig = Some("WWFF".into());
+        for (sig, info) in [("OTHER", "XX-1"), ("WWFF", "near KFF")] {
+            qso.sig = Some(sig.into());
+            qso.sig_info = Some(info.into());
+            let form = ContactEdit::from_qso(&qso);
+            assert_eq!(form.their_ref, "");
+            let edited = form.apply(&qso).unwrap();
+            assert_eq!(edited.sig_info.as_deref(), Some(info));
+        }
+        // A WWFF area can be corrected and taken out.
         qso.sig_info = Some("KFF-9998".into());
-        let form = ContactEdit::from_qso(&qso);
-        assert_eq!(form.their_ref, "");
+        let mut form = ContactEdit::from_qso(&qso);
+        assert_eq!(form.their_ref, "KFF-9998");
+        form.their_ref = "kff-9999".into();
         let edited = form.apply(&qso).unwrap();
-        assert_eq!(edited.sig_info.as_deref(), Some("KFF-9998"));
+        assert_eq!(value(&edited, "WWFF_REF").as_deref(), Some("KFF-9999"));
+        form.their_ref = String::new();
+        let cleared = form.apply(&qso).unwrap();
+        assert_eq!(value(&cleared, "SIG"), None);
+        assert_eq!(value(&cleared, "WWFF_REF"), None);
     }
 
     #[test]

@@ -103,6 +103,7 @@ impl Toward {
             itu_zones: self.region.itu_zones,
             continents: self.region.continents,
             prefixes: self.region.prefixes,
+            flora: self.region.flora,
             ..self.tracker.worked_set()
         }
     }
@@ -374,6 +375,7 @@ const SHARED_FIELDS: &[&str] = &[
     "IOTA",
     "SOTA_REF",
     "POTA_REF",
+    "WWFF_REF",
     "SIG",
     "SIG_INFO",
     "MY_GRIDSQUARE",
@@ -386,6 +388,7 @@ const SHARED_FIELDS: &[&str] = &[
     "MY_IOTA",
     "MY_SOTA_REF",
     "MY_POTA_REF",
+    "MY_WWFF_REF",
     "MY_SIG",
     "MY_SIG_INFO",
     "CONTEST_ID",
@@ -6245,6 +6248,31 @@ mod tests {
             "{:?}",
             desk.worked()
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_wwff_area_is_logged_found_and_no_longer_new() {
+        use fathomlogger_core::{Activation, ActivationStatus};
+        let dir = scratch("flora");
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let spotted = Activation::in_comment("KFF-9998 599");
+        let status = |desk: &Desk| {
+            let worked = desk.worked().unwrap();
+            spotted[0].status(&worked, "K1ABC", None, None, now().0)
+        };
+        assert_eq!(status(&desk), ActivationStatus::New);
+        let mut contact = line("K1ABC");
+        contact.their_ref = "kff-9998".into();
+        assert!(matches!(
+            desk.log(&contact, false, at("195000")).unwrap(),
+            Logged::Saved { .. }
+        ));
+        assert_ne!(status(&desk), ActivationStatus::New);
+        assert_eq!(desk.search("KFF-9998", 9).unwrap().len(), 1);
+        assert!(desk.as_adif().unwrap().0.contains("<WWFF_REF:8>KFF-9998"));
+        // It is no park, so the park awards do not have it.
+        assert!(desk.worked().unwrap().parks.is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 

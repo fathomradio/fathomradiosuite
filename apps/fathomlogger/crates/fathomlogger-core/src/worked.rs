@@ -18,6 +18,8 @@ pub struct WorkedSet {
     pub parks: BTreeSet<String>,
     /// Summits chased.
     pub summits: BTreeSet<String>,
+    /// World Wide Flora and Fauna areas hunted.
+    pub flora: BTreeSet<String>,
     /// US counties, as [`county_key`](crate::county_key) writes them.
     pub counties: BTreeSet<String>,
     pub itu_zones: BTreeSet<u8>,
@@ -31,7 +33,7 @@ pub struct WorkedSet {
 }
 
 impl WorkedSet {
-    /// Count the county, ITU zone, continent and prefix of a contact.
+    /// Count the county, ITU zone, continent, prefix and WWFF areas of a contact.
     pub fn add_region(&mut self, qso: &Qso) {
         self.itu_zones
             .extend(qso.ituz.filter(|zone| (1..=90).contains(zone)));
@@ -39,6 +41,9 @@ impl WorkedSet {
             .extend(qso.adif_value("CNTY").and_then(crate::county_key));
         let continent = qso.adif_value("CONT").map(|c| c.trim().to_uppercase());
         self.continents.extend(continent.filter(|c| c.len() == 2));
+        let flora = Chase::flora(qso);
+        self.flora
+            .extend(flora.iter().map(|r| r.as_str().to_string()));
         self.prefixes.extend(wpx_prefix(qso.call.as_str()));
     }
 }

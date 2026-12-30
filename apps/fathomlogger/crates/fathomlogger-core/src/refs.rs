@@ -79,6 +79,36 @@ impl std::fmt::Display for SummitRef {
     }
 }
 
+/// A World Wide Flora and Fauna reference such as `KFF-9998`: the program's
+/// letters or digits, `FF`, and four digits.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FloraRef(String);
+
+impl FloraRef {
+    pub fn parse(raw: &str) -> Option<Self> {
+        let s = raw.trim().to_ascii_uppercase();
+        let (prefix, number) = s.split_once('-')?;
+        // `FF-9998` alone would be a park.
+        let country = prefix.strip_suffix("FF")?;
+        let shape = (1..=4).contains(&country.len())
+            && country.chars().all(|c| c.is_ascii_alphanumeric())
+            && number.len() == 4
+            && number.chars().all(|c| c.is_ascii_digit());
+        shape.then_some(Self(s))
+    }
+
+    /// Every reference in a list with commas. None when one is not.
+    pub fn list(raw: &str) -> Option<Vec<Self>> {
+        let parts = raw.split(',').map(str::trim).filter(|p| !p.is_empty());
+        let all = parts.map(Self::parse).collect::<Option<Vec<_>>>()?;
+        (!all.is_empty()).then_some(all)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// IOTA reference shape `NA-999`.
 pub fn iota_ok(raw: &str) -> bool {
     let s = raw.trim().as_bytes();
@@ -119,6 +149,20 @@ fn summit_shape(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flora_reference_is_no_park() {
+        for good in ["kff-9998", "DLFF-9999", "9AFF-9998", "VKFF-9999"] {
+            assert!(FloraRef::parse(good).is_some(), "{good}");
+            assert!(ParkRef::parse(good).is_err(), "{good}");
+        }
+        for bad in ["FF-9998", "KFF-998", "KFF-99999", "US-9998", "KFF9998", ""] {
+            assert!(FloraRef::parse(bad).is_none(), "{bad}");
+        }
+        assert_eq!(FloraRef::list("KFF-9998, KFF-9999").unwrap().len(), 2);
+        assert!(FloraRef::list("KFF-9998,US-9998").is_none());
+        assert!(FloraRef::list(" , ").is_none());
+    }
 
     #[test]
     fn pota_two_fer_list() {

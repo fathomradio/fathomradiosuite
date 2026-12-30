@@ -191,7 +191,7 @@ export function toPass(spot: SpotRow): PassedSpot {
 /** A spot that was handed over, as one to draft or tune to. */
 export function fromPassed({ from, spot }: LiveView["passed"][number]): SpotRow {
   const activations = spot.places.flatMap(({ program, reference }): Activation[] =>
-    program === "POTA" || program === "SOTA" ? [{ program, reference, name: null, status: "unknown" }] : [])
+    program === "POTA" || program === "SOTA" || program === "WWFF" ? [{ program, reference, name: null, status: "unknown" }] : [])
   return {
     call: spot.call, freqHz: spot.freqHz, mode: spot.mode, grid: spot.grid, comment: spot.comment, activations,
     mhz: formatFrequency(spot.freqHz), band: bandOf(spot.freqHz), sources: [], reporter: from, heardMs: Date.now(), dupe: false, needs: [],

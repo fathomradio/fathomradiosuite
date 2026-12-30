@@ -94,7 +94,7 @@ pub use qsl::{qsl_cards, QslCard, QslMark, QslRoute};
 pub use qso::{QslSource, Qso, QsoId};
 pub use qtc::{QtcLine, QtcRule, QtcSeries, QTC_SERIES};
 pub use rates::{contest_rates, ContestRates, HourCount};
-pub use refs::{iota_ok, parse_park_list, ParkRef, SummitRef};
+pub use refs::{iota_ok, parse_park_list, FloraRef, ParkRef, SummitRef};
 pub use revision::{ChangeKind, Changed, QsoChange, QsoRevision};
 pub use search::{
     county_form, county_key, search_tokens, ContactFilter, HistoryQuery, PLACE_FILTERS,

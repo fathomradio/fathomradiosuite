@@ -129,7 +129,7 @@ export function spotActions(s: RosterRow, cell: SortBy, home: LatLon | null, dec
       case "prefix": return s.prefix ? [log(`prefix:${s.prefix}`, `prefix ${s.prefix}`), copy(s.prefix)] : []
       case "grid": case "km": case "bearing": return grid ? [log(`grid:${grid}`, grid), copy(s.grid!), watch("grid", grid), ...ignore("grid")] : []
       case "refs":
-        return s.activations.flatMap((a) => (a.reference ? [log(`${a.program === "SOTA" ? "summit" : "park"}:${a.reference}`, a.reference), copy(a.reference), watch("reference", a.reference)] : []))
+        return s.activations.flatMap((a) => (a.reference ? [log(a.program === "WWFF" ? a.reference : `${a.program === "SOTA" ? "summit" : "park"}:${a.reference}`, a.reference), copy(a.reference), watch("reference", a.reference)] : []))
       case "spotter": return [copy(s.reporter), { kind: "lookup", call: spotterCall(s), label: `Look up ${spotterCall(s)}` }, watch("spotter", spotterCall(s)), ...ignore("spotter", "spots by ")]
       case "to": return s.decode?.to ? [copy(s.decode.to), watch("to", s.decode.to), log(`call:${s.decode.to}`, s.decode.to)] : []
       case "comment": case "mode": return [...(s.comment ? [copy(s.comment)] : []), ...ignore("cq", "CQ "), ...ignore("cqFrom", "directed CQs from ")]

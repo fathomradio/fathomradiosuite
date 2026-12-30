@@ -20,6 +20,8 @@ pub enum NeedKind {
     Iota,
     Pota,
     Sota,
+    /// World Wide Flora and Fauna areas.
+    Wwff,
     Itu,
     Continent,
     Prefix,
@@ -33,7 +35,7 @@ pub enum NeedKind {
 
 impl NeedKind {
     /// What a new operator hunts.
-    pub const USUAL: [Self; 7] = [
+    pub const USUAL: [Self; 8] = [
         Self::Dxcc,
         Self::Was,
         Self::Vucc,
@@ -41,6 +43,7 @@ impl NeedKind {
         Self::Iota,
         Self::Pota,
         Self::Sota,
+        Self::Wwff,
     ];
 
     fn noun(self) -> &'static str {
@@ -52,6 +55,7 @@ impl NeedKind {
             Self::Iota => "island",
             Self::Pota => "park",
             Self::Sota => "summit",
+            Self::Wwff => "WWFF area",
             Self::Itu => "ITU zone",
             Self::Continent => "continent",
             Self::Prefix => "prefix",
@@ -429,6 +433,7 @@ fn lacks(kind: NeedKind, spot: &Spot, set: &WorkedSet) -> bool {
             .is_some_and(|iota| !set.iota.contains(&iota.to_ascii_uppercase())),
         NeedKind::Pota => place(Program::Pota, &set.parks),
         NeedKind::Sota => place(Program::Sota, &set.summits),
+        NeedKind::Wwff => place(Program::Wwff, &set.flora),
         NeedKind::Itu => spot
             .ituz
             .is_some_and(|zone| (1..=90).contains(&zone) && !set.itu_zones.contains(&zone)),

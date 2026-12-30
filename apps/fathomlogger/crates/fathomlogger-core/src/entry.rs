@@ -17,7 +17,7 @@ use crate::edit::{check_text, MAX_COMMENT, MAX_EXCHANGE, MAX_REPORT};
 use crate::handoff::utc_from_ms;
 use crate::mode::Mode;
 use crate::qso::{Qso, QsoId};
-use crate::refs::{parse_park_list, SummitRef};
+use crate::refs::{parse_park_list, FloraRef, SummitRef};
 use crate::satellite::satellite_name;
 use crate::station::StationProfile;
 use crate::time::{UtcDate, UtcTime};
@@ -119,10 +119,11 @@ impl EntryCheck {
     }
 }
 
-/// An activation reference: POTA parks or a SOTA summit.
+/// An activation reference: POTA parks, a SOTA summit or WWFF areas.
 pub(crate) enum Reference {
     Parks(String),
     Summit(String),
+    Flora(String),
 }
 
 pub(crate) fn reference(raw: &str) -> Result<Option<Reference>, String> {
@@ -132,6 +133,10 @@ pub(crate) fn reference(raw: &str) -> Result<Option<Reference>, String> {
     }
     if let Ok(summit) = SummitRef::parse(raw) {
         return Ok(Some(Reference::Summit(summit.as_str().to_string())));
+    }
+    if let Some(areas) = FloraRef::list(raw) {
+        let areas: Vec<&str> = areas.iter().map(|a| a.as_str()).collect();
+        return Ok(Some(Reference::Flora(areas.join(","))));
     }
     parse_park_list(raw)
         .map(|parks| {
@@ -143,7 +148,7 @@ pub(crate) fn reference(raw: &str) -> Result<Option<Reference>, String> {
                     .join(","),
             ))
         })
-        .map_err(|_| format!("{raw} is not a park list or a summit"))
+        .map_err(|_| format!("{raw} is not a park list, a summit or a WWFF area"))
 }
 
 /// Check the entry line against `recent` contacts, newest first or in any
@@ -308,6 +313,10 @@ pub fn build_qso(
             qso.sig = Some("SOTA".into());
             qso.sig_info = Some(summit);
         }
+        Some(Reference::Flora(areas)) => {
+            qso.sig = Some("WWFF".into());
+            qso.sig_info = Some(areas);
+        }
         None => {}
     }
     if let Some(profile) = profile {
@@ -344,6 +353,10 @@ pub fn build_qso(
         Some(Reference::Summit(summit)) => {
             qso.my_sig = Some("SOTA".into());
             qso.my_sig_info = Some(summit);
+        }
+        Some(Reference::Flora(areas)) => {
+            qso.my_sig = Some("WWFF".into());
+            qso.my_sig_info = Some(areas);
         }
         None => {}
     }

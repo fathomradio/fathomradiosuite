@@ -416,7 +416,7 @@ pub struct Decoder {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActivationRow {
-    /// `POTA` or `SOTA`.
+    /// `POTA`, `SOTA` or `WWFF`.
     pub program: &'static str,
     /// None when the spot named only the program.
     pub reference: Option<String>,

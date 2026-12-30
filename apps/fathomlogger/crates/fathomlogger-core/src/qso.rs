@@ -183,11 +183,12 @@ impl Qso {
         qso.sig_info = optional(fields, "SIG_INFO").map(str::to_string);
         qso.my_sig = optional(fields, "MY_SIG").map(|s| s.trim().to_ascii_uppercase());
         qso.my_sig_info = optional(fields, "MY_SIG_INFO").map(str::to_string);
-        // A file with only the POTA- or SOTA-specific field still names the
-        // park or summit. POTA wins when a record carries both.
+        // A file with only the POTA-, SOTA- or WWFF-specific field still names
+        // the place. The first of these wins when a record carries several.
         for (program, their, mine) in [
             ("POTA", "POTA_REF", "MY_POTA_REF"),
             ("SOTA", "SOTA_REF", "MY_SOTA_REF"),
+            ("WWFF", "WWFF_REF", "MY_WWFF_REF"),
         ] {
             if qso.sig.is_none() {
                 if let Some(reference) = optional(fields, their) {
@@ -355,10 +356,10 @@ impl Qso {
             "STX_STRING" => self.exchange_words(&self.stx, "STX", name),
             "SRX_STRING" => self.exchange_words(&self.srx, "SRX", name),
             "TX_PWR" => self.tx_pwr.clone(),
-            "POTA_REF" | "SOTA_REF" => {
+            "POTA_REF" | "SOTA_REF" | "WWFF_REF" => {
                 self.program_ref(&name[..4], &self.sig, &self.sig_info, "SIG", name)
             }
-            "MY_POTA_REF" | "MY_SOTA_REF" => {
+            "MY_POTA_REF" | "MY_SOTA_REF" | "MY_WWFF_REF" => {
                 self.program_ref(&name[3..7], &self.my_sig, &self.my_sig_info, "MY_SIG", name)
             }
             _ => None,
@@ -367,7 +368,7 @@ impl Qso {
 }
 
 impl Qso {
-    /// `POTA_REF` and `SOTA_REF` (and their `MY_` forms) follow `SIG_INFO`
+    /// `POTA_REF`, `SOTA_REF` and `WWFF_REF` (and their `MY_` forms) follow `SIG_INFO`
     /// while `SIG` names their `program`, so both field sets always name the
     /// same parks or summit. When the file used `SIG` for another program,
     /// its own program field is kept as read.
@@ -489,10 +490,12 @@ const KNOWN: &[&str] = &[
     "SIG_INFO",
     "POTA_REF",
     "SOTA_REF",
+    "WWFF_REF",
     "MY_SIG",
     "MY_SIG_INFO",
     "MY_POTA_REF",
     "MY_SOTA_REF",
+    "MY_WWFF_REF",
     "NAME",
     "COMMENT",
 ];
@@ -532,7 +535,8 @@ fn equivalent(name: &str, original: &str, canonical: &str) -> bool {
                 == Some(canonical)
         }
         "FREQ" => parse_mhz_to_hz(original).ok() == parse_mhz_to_hz(canonical).ok(),
-        "SIG_INFO" | "MY_SIG_INFO" | "POTA_REF" | "MY_POTA_REF" | "SOTA_REF" | "MY_SOTA_REF" => {
+        "SIG_INFO" | "MY_SIG_INFO" | "POTA_REF" | "MY_POTA_REF" | "SOTA_REF" | "MY_SOTA_REF"
+        | "WWFF_REF" | "MY_WWFF_REF" => {
             let squash = |s: &str| {
                 s.chars()
                     .filter(|c| !c.is_whitespace())
@@ -823,6 +827,37 @@ mod tests {
         let fields = both.to_fields();
         assert_eq!(get(&fields, "SIG_INFO").as_deref(), Some("KFF-9998"));
         assert_eq!(get(&fields, "POTA_REF").as_deref(), Some("US-9998"));
+    }
+
+    #[test]
+    fn a_wwff_area_is_in_both_field_sets_or_beside_a_park() {
+        let only = Qso::from_fields(&record(&[("WWFF_REF", "KFF-9998")])).unwrap();
+        let fields = only.to_fields();
+        assert_eq!(get(&fields, "SIG").as_deref(), Some("WWFF"));
+        assert_eq!(get(&fields, "SIG_INFO").as_deref(), Some("KFF-9998"));
+        assert_eq!(get(&fields, "WWFF_REF").as_deref(), Some("KFF-9998"));
+
+        let both = Qso::from_fields(&record(&[
+            ("SIG", "POTA"),
+            ("SIG_INFO", "US-9998"),
+            ("WWFF_REF", "kff-9998"),
+        ]))
+        .unwrap();
+        let fields = both.to_fields();
+        assert_eq!(get(&fields, "SIG_INFO").as_deref(), Some("US-9998"));
+        assert_eq!(get(&fields, "WWFF_REF").as_deref(), Some("kff-9998"));
+        let at: Vec<_> = crate::Chase::of(&both)
+            .into_iter()
+            .map(|c| c.reference)
+            .collect();
+        assert_eq!(at, ["US-9998", "KFF-9998"]);
+        // A value in another form is kept, and names nothing.
+        let odd = Qso::from_fields(&record(&[("WWFF_REF", "near KFF")])).unwrap();
+        assert_eq!(
+            get(&odd.to_fields(), "WWFF_REF").as_deref(),
+            Some("near KFF")
+        );
+        assert!(crate::Chase::of(&odd).is_empty());
     }
 
     #[test]

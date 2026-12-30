@@ -20,7 +20,7 @@ This repository contains the logbook engine, CLI and desktop window. See [docs/r
 - Scores a contest in memory: by default a dupe is the same call, band, and mode, with multipliers by DXCC entity, state, or grid. ARRL Field Day, Winter Field Day, the North American QSO Parties, CQ World Wide and CQ WPX are built in: choose one and it fills in the dates, checks the exchange and scores by its rules. A [contest definition](docs/contest-definitions.md) file adds points by mode group, county and exchange multipliers counted per band or mode, other dupe rules, and rovers.
 - Tracks DXCC, WAS, VUCC, WAZ, IOTA, and POTA activator and hunter credits.
 - Classifies POTA (activator, hunter, park-to-park, two-fer / N-fer) and SOTA (activator, chaser, summit-to-summit).
-- Merges spots from several telnet clusters, the Reverse Beacon Network, the POTA site and the Fathom apps on this computer, marks needed entities, and builds a one-click QSY. There is no feed for SOTA.
+- Merges spots from several telnet clusters, the Reverse Beacon Network, the POTA site and the Fathom apps on this computer, marks needed entities, and builds a one-click QSY. There is no feed for SOTA. WWFF spots come through a cluster.
 - Queues sync work with backoff, a lease so a dead worker is retried, and a conflict hold that does not retry itself.
 - Shares rig state on a local bus and decodes WSJT-X UDP schema 2 and 3, including Logged ADIF.
 
@@ -108,6 +108,13 @@ worked it before today or today, by the UTC day. A park counts again on another
 band or mode, or with another activator. Names come from the park and summit
 lists you imported. **Parks and summits** above the list hides the other spots.
 **Draft** fills in the reference for you to check.
+
+A World Wide Flora and Fauna (WWFF) area, such as `KFF-9998`, is known by its form. It is
+marked as new or worked, can be logged under **Their ref** or **My ref**, and is written to
+ADIF as `SIG`, `SIG_INFO` and `WWFF_REF`. Several are separated by commas. **Rules…** has
+**WWFF areas** among what to hunt. For their spots, add the cluster that WWFF runs for logging
+programs, on port 7300: its [Spotline page](https://wwff.co/spotline/) describes it. There is no
+list of WWFF areas in the app, so a spot shows no name and no place for one.
 
 A park reference needs the word POTA in the comment, or the prefix `US-` or
 `CA-`, because some radio models look like references. A station that spots

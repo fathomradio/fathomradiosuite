@@ -1,16 +1,23 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { activationNote, bothActive, draftRef, parkSpotFor, shows, type Activation, planTime, plannedNow } from "./activations.ts"
+import { activationNote, bothActive, draftRef, parkSpotFor, programOf, shows, type Activation, planTime, plannedNow } from "./activations.ts"
 import { nextLine, spotDraft } from "./entry.ts"
 
 const park = (reference: string | null, status: Activation["status"] = "new"): Activation => ({ program: "POTA", reference, name: null, status })
 const summit: Activation = { program: "SOTA", reference: "W1/XX-001", name: null, status: "today" }
+const area = (reference: string): Activation => ({ program: "WWFF", reference, name: null, status: "new" })
+
+test("a reference says which program it is of", () => {
+  assert.deepEqual(["US-9998", "W1/XX-001", "KFF-9998", "9aff-9998,9AFF-9999", "FF-9998"].map(programOf), ["POTA", "SOTA", "WWFF", "WWFF", "POTA"])
+})
 
 test("a draft takes the parks, or the summit when there is no park", () => {
   assert.equal(draftRef([park("US-9998"), park("US-9999"), summit]), "US-9998,US-9999")
   assert.equal(draftRef([park(null), summit]), "W1/XX-001")
   assert.equal(draftRef([park(null)]), "")
+  assert.equal(draftRef([area("KFF-9998"), area("KFF-9999")]), "KFF-9998,KFF-9999")
+  assert.equal(draftRef([area("KFF-9998"), park("US-9998")]), "US-9998")
   const line = nextLine({ freqHz: 7_030_000, mode: "CW", myRef: "US-9997" })
   const draft = spotDraft(line, { call: "K1ABC", freqHz: 14_060_000, mode: "CW", activations: [park("US-9998")] })
   assert.deepEqual([draft?.theirRef, draft?.myRef, draft?.comment], ["US-9998", "US-9997", ""])
@@ -21,6 +28,8 @@ test("park to park needs both stations at parks", () => {
   assert.equal(bothActive([park(null)], "US-9997"), "park to park")
   assert.equal(bothActive([summit], "W1/XX-002"), "summit to summit")
   assert.equal(bothActive([summit], "US-9997"), null)
+  assert.equal(bothActive([area("KFF-9998")], "KFF-9999"), "WWFF to WWFF")
+  assert.equal(bothActive([park("US-9998")], "KFF-9999"), null)
   assert.equal(bothActive([park("US-9998")], " "), null)
 })
 
@@ -39,6 +48,7 @@ test("a park just worked can be offered as a spot", () => {
   const now = Date.UTC(2026, 11, 17, 19, 44)
   const of = (theirRef: string, hz = 14_025_000) => parkSpotFor({ call: "K1ABC", theirRef, mode: "CW" }, hz, now)
   assert.deepEqual(of("US-9998,US-9999"), { call: "K1ABC", hz: 14_025_000, reference: "US-9998", note: "CW POTA US-9998", key: "K1ABC US-9998 14 2026-12-17", untilMs: now + 600_000 })
+  assert.equal(of("KFF-9998")?.note, "CW WWFF KFF-9998")
   assert.equal(of(""), null)
   assert.equal(of("W1/AA-001"), null)
   assert.notEqual(of("US-9998")!.key, of("US-9998", 7_030_000)!.key)

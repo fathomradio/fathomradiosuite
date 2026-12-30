@@ -4,7 +4,7 @@ use crate::activity::Activity;
 use crate::band::Band;
 use crate::mode::{Mode, ModeFamily};
 use crate::qso::Qso;
-use crate::refs::{ParkRef, SummitRef};
+use crate::refs::{FloraRef, ParkRef, SummitRef};
 use crate::time::UtcDate;
 use crate::worked::WorkedSet;
 
@@ -12,6 +12,8 @@ use crate::worked::WorkedSet;
 pub enum Program {
     Pota,
     Sota,
+    /// World Wide Flora and Fauna.
+    Wwff,
 }
 
 impl Program {
@@ -19,11 +21,12 @@ impl Program {
         match self {
             Self::Pota => "POTA",
             Self::Sota => "SOTA",
+            Self::Wwff => "WWFF",
         }
     }
 }
 
-/// A park or summit a spotted station says it is at. Without a reference,
+/// A park, summit or nature area a spotted station says it is at. Without a reference,
 /// the spot named only the program.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Activation {
@@ -41,7 +44,7 @@ pub enum ActivationStatus {
     /// Worked on an earlier day.
     Before,
     /// Worked today, but not on this band and mode. A park counts again.
-    /// A summit does not.
+    /// The others do not.
     TodayElsewhere,
     /// Working it again today would add nothing.
     Today,
@@ -70,17 +73,30 @@ pub struct Chase {
 }
 
 impl Chase {
-    /// The parks and summit the other station was at.
+    /// The WWFF areas the other station was in. A contact can name them
+    /// beside a park, in a field of their own.
+    pub fn flora(qso: &Qso) -> Vec<FloraRef> {
+        let sig = qso.sig.as_deref();
+        let named = sig.is_some_and(|s| s.eq_ignore_ascii_case("WWFF"));
+        let info = qso.sig_info.as_deref().filter(|_| named);
+        info.or_else(|| qso.adif_value("WWFF_REF"))
+            .and_then(FloraRef::list)
+            .unwrap_or_default()
+    }
+
+    /// The parks, summit and WWFF areas the other station was at.
     pub fn of(qso: &Qso) -> Vec<Self> {
         let Ok(Activity { pota, sota, .. }) = qso.activity() else {
             return Vec::new();
         };
+        let flora = Self::flora(qso);
         let parks = pota.map(|p| p.their_parks).unwrap_or_default();
         let summit = sota.and_then(|s| s.their_summit);
         parks
             .iter()
             .map(|p| p.as_str())
             .chain(summit.iter().map(|s| s.as_str()))
+            .chain(flora.iter().map(|f| f.as_str()))
             .map(|reference| Self {
                 reference: reference.to_string(),
                 call: qso.call.as_str().to_string(),
@@ -93,7 +109,7 @@ impl Chase {
 }
 
 impl Activation {
-    /// The parks and summit named in a spot's comment.
+    /// The parks, summit and WWFF areas named in a spot's comment.
     ///
     /// Radios such as the TS-2000 have the shape of a park. So a park needs
     /// the word POTA beside it, or the prefix US or CA, which no radio uses.
@@ -109,6 +125,10 @@ impl Activation {
         for word in &words {
             if let Ok(summit) = SummitRef::parse(word) {
                 found.insert((Program::Sota, summit.as_str().to_string()));
+                continue;
+            }
+            if let Some(area) = FloraRef::parse(word) {
+                found.insert((Program::Wwff, area.as_str().to_string()));
                 continue;
             }
             for park in word.split('/').filter_map(|part| ParkRef::parse(part).ok()) {
@@ -128,6 +148,7 @@ impl Activation {
         for (program, named) in [
             (Program::Pota, pota),
             (Program::Sota, words.contains(&"SOTA")),
+            (Program::Wwff, words.contains(&"WWFF")),
         ] {
             if named && !out.iter().any(|a| a.program == program) {
                 out.push(Self {
@@ -147,7 +168,7 @@ impl Activation {
                 .any(|a| a.program == program && a.reference.is_some())
         };
         let mut out = Vec::new();
-        for program in [Program::Pota, Program::Sota] {
+        for program in [Program::Pota, Program::Sota, Program::Wwff] {
             let from = if known(earlier, program) && !known(&now, program) {
                 earlier
             } else {
@@ -161,7 +182,8 @@ impl Activation {
     /// What `worked` says about this activation of `call` on `date`.
     ///
     /// A park counts once for each activator, band, mode group and day. A
-    /// summit counts once a day, whoever activates it.
+    /// summit counts once a day, whoever activates it. For a WWFF area it only
+    /// says that this activator was worked there today.
     pub fn status(
         &self,
         worked: &WorkedSet,
@@ -176,6 +198,7 @@ impl Activation {
         let known = match self.program {
             Program::Pota => &worked.parks,
             Program::Sota => &worked.summits,
+            Program::Wwff => &worked.flora,
         };
         if !known.contains(reference) {
             return ActivationStatus::New;
@@ -191,7 +214,7 @@ impl Activation {
         }
         let mode = mode.map(Mode::family);
         let same = |c: &Chase| mode.is_some() && c.mode == mode && c.band == band;
-        if self.program == Program::Sota || today.any(same) {
+        if self.program != Program::Pota || today.any(same) {
             ActivationStatus::Today
         } else {
             ActivationStatus::TodayElsewhere
@@ -246,6 +269,11 @@ mod tests {
             ["POTA K-9998", "SOTA W1/XX-001"]
         );
         assert_eq!(shown("cq pota"), ["POTA ?"]);
+        assert_eq!(
+            shown("kff-9998 US-9998 tnx"),
+            ["POTA US-9998", "WWFF KFF-9998"]
+        );
+        assert_eq!(shown("WWFF"), ["WWFF ?"]);
         assert_eq!(shown("US-9998/US-9999"), ["POTA US-9998", "POTA US-9999"]);
         // A radio is not a park.
         for comment in ["TS-2000 100W", "FT-1000 tnx", "599 FN31", "POTATO", ""] {
