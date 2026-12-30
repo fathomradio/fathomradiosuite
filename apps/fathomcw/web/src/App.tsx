@@ -32,6 +32,7 @@ import {
   nativeRatesFor,
   savedNativeRate,
   startNativeCapture,
+  type NativeDecodeStart,
   type NativeCapture,
   type NativeInput,
 } from "./native-capture"
@@ -984,18 +985,23 @@ export default function App() {
   const liveFrame = useRef(0)
   /** When queued live updates were last applied, for the frame cap. */
   const liveApplied = useRef(0)
+  /** Tell the live workers, and the desktop shell's decoder where that is used. */
+  function tellLive(msg: LiveIn) {
+    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+    captureRef.current?.native?.tell(msg)
+  }
   const maxFpsRef = useRef(prefs.maxFps)
   useSyncRef(maxFpsRef, prefs.maxFps)
   useEffect(() => {
     const msg: LiveIn = { kind: "pace", maxFps: prefs.maxFps }
-    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+    tellLive(msg)
   }, [prefs.maxFps])
   useEffect(() => {
     const msg: LiveIn = {
       kind: "tune",
       tune: { dialKhz, pitchHz, sideband: inUse.sideband, dialReference: inUse.dialReference, followsRadio: catConnected },
     }
-    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+    tellLive(msg)
   }, [dialKhz, pitchHz, inUse.sideband, inUse.dialReference, catConnected])
   // Only a real radio move slides the waterfall. A typed dial correction
   // relabels the scale and leaves the traces where they are.
@@ -1003,21 +1009,21 @@ export default function App() {
   useSyncRef(followsRadioRef, catConnected || listener)
   useEffect(() => {
     const msg: LiveIn = { kind: "sensitivity", value: sensitivity }
-    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+    tellLive(msg)
   }, [sensitivity])
   // The waterfall's FFT: size, window and line rate. Only the picture changes.
   const displayKey = `${waterfall.fftSize}|${waterfall.fftWindow}|${waterfall.rate}|${waterfall.displayNr}|${waterfall.hideClicks}`
   useEffect(() => {
     const msg: LiveIn = { kind: "display", display: displayOf(viewRef.current) }
-    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+    tellLive(msg)
   }, [displayKey])
   useEffect(() => {
     const msg: LiveIn = { kind: "blanker", level: noiseBlanker }
-    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+    tellLive(msg)
   }, [noiseBlanker])
   useEffect(() => {
     const msg: LiveIn = { kind: "iqBalance", on: iqBalance }
-    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+    tellLive(msg)
   }, [iqBalance])
   const liveChannels = useRef<Analysis["channels"]>([])
   const squelchState = useRef<SquelchState>(new Map())
@@ -1037,7 +1043,7 @@ export default function App() {
       // storage unavailable: the band just isn't remembered
     }
     const msg: LiveIn = { kind: "band", low: bandLowHz, high: bandHighHz }
-    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+    tellLive(msg)
   }, [bandLowHz, bandHighHz])
 
   // The line at the top while the waterfall is scrolled back, or null for live.
@@ -1338,11 +1344,13 @@ export default function App() {
   /**
    * The waterfall and decode workers for one live input. `attach` hands each
    * worker's audio port to the source: the worklet, or the shell's capture.
+   * `decoded` brings the copy instead, when the shell decodes.
    */
-  function spawnLiveWorkers(sampleRate: number, iq: boolean, swap: boolean, attach: (port: MessagePort) => void): Worker[] {
+  function spawnLiveWorkers(sampleRate: number, iq: boolean, swap: boolean, attach: (port: MessagePort) => void, decoded?: MessagePort): Worker[] {
     // Two workers, each fed audio straight from the source:
     //  - "spectrum" makes waterfall columns and never blocks on decoding;
-    //  - "decode" runs the slow callsign rescans (channels + spots).
+    //  - "decode" runs the slow callsign rescans (channels + spots), or takes
+    //    them from the desktop shell.
     recentRef.current = new RecentAudio(sampleRate, iq, swap, keepRef.current)
     const { dialKhz: d, pitchHz: p, sideband: sb, dialReference: dr } = tuneRef.current
     liveChannels.current = []
@@ -1350,13 +1358,16 @@ export default function App() {
     decodeStats.current = { heard: 0, shown: 0, chars: 0, unconfirmed: 0, levelDbfs: null, lengths: new Map() }
     const workers = (["spectrum", "decode"] as const).map((role) => {
       const worker = new Worker(new URL("./live.worker.ts", import.meta.url), { type: "module" })
+      const native = role === "decode" ? decoded : undefined
       const pipe = new MessageChannel()
-      attach(pipe.port1)
+      if (!native) attach(pipe.port1)
+      const port = native ?? pipe.port2
       worker.postMessage(
         {
           kind: "start",
           role,
-          port: pipe.port2,
+          port,
+          native: native !== undefined,
           sampleRate,
           tune: { dialKhz: d, pitchHz: p, sideband: sb, dialReference: dr },
           sensitivity: sensitivityRef.current,
@@ -1371,7 +1382,7 @@ export default function App() {
           snrBand: snrBandRef.current,
           maxFps: maxFpsRef.current,
         } satisfies LiveIn,
-        [pipe.port2],
+        [port],
       )
       worker.onmessage = onLive
       return worker
@@ -1448,6 +1459,19 @@ export default function App() {
     return workers
   }
 
+  /** What the desktop shell's decoder starts with: the same as the live workers. */
+  function decodeSettings(swapIq: boolean): NativeDecodeStart {
+    const { dialKhz, pitchHz, sideband, dialReference } = tuneRef.current
+    return {
+      tune: { dialKhz, pitchHz, sideband, dialReference },
+      sensitivity: sensitivityRef.current,
+      noiseBlanker: noiseBlankerRef.current,
+      band: bandRef.current,
+      iqBalance: iqBalanceRef.current,
+      swapIq,
+    }
+  }
+
   /** A card the desktop shell reads itself, past the webview's own capture. */
   async function startNative(deviceId: string, generation: number) {
     const { iq, swap } = inputFormatRef.current
@@ -1491,7 +1515,14 @@ export default function App() {
       return
     }
     const sampleRate = native.sampleRate
-    const workers = spawnLiveWorkers(sampleRate, iq, swap, (port) => ports.push(port))
+    // The shell decodes on several threads; the page has one for it.
+    const decoded = new MessageChannel()
+    const inShell = await native.decode(decodeSettings(swap), (update) => decoded.port1.postMessage(update))
+    if (generation !== captureGen.current || !wantLiveRef.current) {
+      native.stop()
+      return
+    }
+    const workers = spawnLiveWorkers(sampleRate, iq, swap, (port) => ports.push(port), inShell ? decoded.port2 : undefined)
     const slicer = new ListenSlice(sampleRate, iq ? 2 : 1)
     const monitorOrError = await nativeMonitor(slicer.outputRate)
     const listen = monitorOrError?.ok ? monitorOrError : null
@@ -1516,6 +1547,15 @@ export default function App() {
       workers,
       tap: null,
       iq,
+    }
+    // A setting changed while this was starting has not reached the shell.
+    if (inShell) {
+      const now = decodeSettings(swap)
+      native.tell({ kind: "tune", tune: now.tune })
+      native.tell({ kind: "sensitivity", value: now.sensitivity })
+      native.tell({ kind: "band", low: now.band.low, high: now.band.high })
+      native.tell({ kind: "blanker", level: now.noiseBlanker })
+      native.tell({ kind: "iqBalance", on: now.iqBalance })
     }
     setCaptureRate(sampleRate)
     setMonitorTick((tick) => tick + 1)
@@ -2078,7 +2118,7 @@ export default function App() {
   useEffect(() => {
     const band = snrBandRef.current
     const msg: LiveIn = { kind: "snrBand", low: band?.low ?? 0, high: band?.high ?? 0 }
-    for (const worker of captureRef.current?.workers ?? []) worker.postMessage(msg)
+    tellLive(msg)
   }, [snrKey, live])
   useEffect(() => {
     if (!waterfall.snrChart) return

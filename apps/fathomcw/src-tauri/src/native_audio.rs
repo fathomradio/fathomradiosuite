@@ -33,6 +33,11 @@ use fathom_audio::{
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
+use crate::native_decode::{DecodeChange, DecodeStart, DecodeUpdate, NativeDecoder};
+
+/// The decoder that a capture feeds, once the page has asked for one.
+type Tap = Arc<parking_lot::Mutex<Option<NativeDecoder>>>;
+
 /// One capture device, as the input menu lists it.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -90,6 +95,7 @@ struct Running {
     token: u64,
     sample_rate: u32,
     channels: u32,
+    tap: Tap,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -101,6 +107,7 @@ impl Drop for Running {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+        *self.tap.lock() = None;
     }
 }
 
@@ -109,6 +116,9 @@ impl Drop for Running {
 pub struct NativeCapture {
     running: parking_lot::Mutex<Option<Running>>,
     next_token: AtomicU64,
+    /// The tap of the newest capture and its token. It has a lock of its own,
+    /// because `running` is held for as long as a card takes to open.
+    tap: parking_lot::Mutex<Option<(u64, Tap)>>,
 }
 
 impl NativeCapture {
@@ -150,8 +160,40 @@ impl NativeCapture {
             started.sample_rate,
             started.channels
         );
+        *self.tap.lock() = Some((token, Arc::clone(&run.tap)));
         *running = Some(run);
         Ok(started)
+    }
+
+    /// Decode the capture with this token on native threads, from now on.
+    pub fn decode(
+        &self,
+        token: u64,
+        settings: DecodeStart,
+        updates: Channel<DecodeUpdate>,
+    ) -> Result<(), String> {
+        let running = self.running.lock();
+        let run = running
+            .as_ref()
+            .filter(|run| run.token == token)
+            .ok_or("That input has stopped.")?;
+        let send = move |update| updates.send(update).is_ok();
+        let decoder =
+            NativeDecoder::start(run.sample_rate, run.channels as usize, settings, 0, send)?;
+        *run.tap.lock() = Some(decoder);
+        Ok(())
+    }
+
+    /// Change a decoder setting. A capture that has ended takes none.
+    pub fn change_decode(&self, token: u64, change: DecodeChange) {
+        let newest = self.tap.lock().clone();
+        let Some((_, tap)) = newest.filter(|(newest, _)| *newest == token) else {
+            return;
+        };
+        let decoder = tap.lock();
+        if let Some(decoder) = decoder.as_ref() {
+            decoder.change(change);
+        }
     }
 }
 
@@ -362,12 +404,14 @@ fn open(
     };
     let width = usize::from(layout.ring_channels());
     let stop = Arc::new(AtomicBool::new(false));
+    let tap = Tap::default();
     let (ready_tx, ready) = mpsc::sync_channel::<Result<u32, String>>(1);
     // The stream lives and dies on this thread: on some systems it cannot
     // move to another.
     let thread = {
         let device = device.to_string();
         let stop = Arc::clone(&stop);
+        let tap = Arc::clone(&tap);
         std::thread::Builder::new()
             .name("fathom-capture".into())
             .spawn(move || {
@@ -380,7 +424,12 @@ fn open(
                     }
                 };
                 let _ = ready_tx.send(Ok(card.sample_rate()));
-                forward(&card.health(), &ring, width, rate, &stop, &samples, &status);
+                let to = Page {
+                    samples: &samples,
+                    status: &status,
+                    tap: &tap,
+                };
+                forward(&card.health(), &ring, width, rate, &stop, &to);
             })
             .map_err(|err| err.to_string())?
     };
@@ -388,6 +437,7 @@ fn open(
         token,
         sample_rate: rate,
         channels: width as u32,
+        tap,
         stop,
         thread: Some(thread),
     };
@@ -405,7 +455,14 @@ fn open(
     }
 }
 
-/// Send the ring to the page about 20 ms at a time until stopped, and report
+/// Where captured audio goes.
+struct Page<'a> {
+    samples: &'a Channel<InvokeResponseBody>,
+    status: &'a Channel<NativeStatus>,
+    tap: &'a Tap,
+}
+
+/// Send the ring to the page and the decoder about 20 ms at a time until stopped, and report
 /// lost audio, a fault, or a card that goes quiet without a word (a PipeWire
 /// node pulled out).
 fn forward(
@@ -414,8 +471,7 @@ fn forward(
     width: usize,
     rate: u32,
     stop: &AtomicBool,
-    samples: &Channel<InvokeResponseBody>,
-    status: &Channel<NativeStatus>,
+    to: &Page<'_>,
 ) {
     let mut block = vec![0.0; period_frames(rate) * width];
     let mut stall = health.watch_with(StallLimits::default());
@@ -427,13 +483,16 @@ fn forward(
             reported = lost;
             last_report = Instant::now();
             log::warn!("audio input dropped {lost} frames so far: the page fell behind");
-            let _ = status.send(NativeStatus::Dropped { frames: lost });
+            let _ = to.status.send(NativeStatus::Dropped { frames: lost });
         }
         if ring.len() >= block.len() {
             let got = ring.pop_slice(&mut block);
+            if let Some(decoder) = to.tap.lock().as_ref() {
+                decoder.push(&block[..got]);
+            }
             let body = InvokeResponseBody::Raw(to_le_bytes(&block[..got]));
             // The page is gone: nothing left to feed.
-            if samples.send(body).is_err() {
+            if to.samples.send(body).is_err() {
                 return;
             }
             continue;
@@ -443,7 +502,7 @@ fn forward(
             .or_else(|| stall.poll().map(|stall| stall.to_string()));
         if let Some(why) = gone {
             let message = format!("{}.", why.trim_end_matches('.'));
-            let _ = status.send(NativeStatus::Fault { message });
+            let _ = to.status.send(NativeStatus::Fault { message });
             return;
         }
         std::thread::sleep(Duration::from_millis(5));

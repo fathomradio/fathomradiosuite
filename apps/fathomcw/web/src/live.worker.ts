@@ -32,7 +32,10 @@ export type LiveRole = "spectrum" | "decode"
 export type LiveStart = {
   kind: "start"
   role: LiveRole
+  /** Brings audio, or with `native` a `NativeDecode` at a time. */
   port: MessagePort
+  /** The desktop shell decodes this input. The worker then only judges the spots and paces the posts. */
+  native?: boolean
   sampleRate: number
   tune: LiveTune
   sensitivity: number
@@ -98,10 +101,25 @@ export type LiveUpdate = {
 }
 export type LiveError = { kind: "error"; message: string }
 
+/** What a decoder gives for a piece of audio: `LiveDecoder` here, or the desktop shell. */
+type Decoded = {
+  columns?: { db: number[] }[]
+  channels?: Analysis["channels"]
+  spots?: Analysis["spots"]
+  bins?: number
+  binHz?: number
+  freqMinHz?: number
+  sampleRate?: number
+  dialKhz?: number
+}
+/** The shell's, which only comes when the copy changed. */
+export type NativeDecode = Decoded & Pick<LiveUpdate, "levelDbfs" | "iq">
+
 type Session = {
   role: LiveRole
   port: MessagePort
-  decoder: LiveDecoder
+  /** None while the desktop shell decodes. */
+  decoder: LiveDecoder | null
   /** The waterfall's FFT, in the spectrum role. */
   engine: SpectrumEngine | null
   display: LiveDisplay
@@ -154,11 +172,11 @@ self.onmessage = (event: MessageEvent<LiveIn>) => {
   else if (msg.kind === "tune" && session) {
     session.tune = msg.tune
     session.tuneDirty = true
-  } else if (msg.kind === "sensitivity" && session) session.decoder.set_sensitivity(msg.value)
-  else if (msg.kind === "band" && session) session.decoder.set_band(msg.low, msg.high)
+  } else if (msg.kind === "sensitivity" && session) session.decoder?.set_sensitivity(msg.value)
+  else if (msg.kind === "band" && session) session.decoder?.set_band(msg.low, msg.high)
   else if (msg.kind === "blanker" && session) {
     session.blanker = msg.level
-    setBlanker(session.decoder, msg.level)
+    if (session.decoder) setBlanker(session.decoder, msg.level)
     if (session.engine) setBlanker(session.engine, msg.level)
   } else if (msg.kind === "display" && session?.role === "spectrum") {
     session.display = msg.display
@@ -167,7 +185,7 @@ self.onmessage = (event: MessageEvent<LiveIn>) => {
     session.engine = makeEngine(session.sampleRate, session.iq, msg.display, session.blanker, session.snrBand, session.iqBalance)
   } else if (msg.kind === "iqBalance" && session) {
     session.iqBalance = msg.on
-    session.decoder.set_iq_balance(msg.on)
+    session.decoder?.set_iq_balance(msg.on)
     session.engine?.set_iq_balance(msg.on)
   } else if (msg.kind === "pace") {
     postMs = paceFor(msg.maxFps)
@@ -209,6 +227,18 @@ function setBlanker(decoder: { set_noise_blanker(level: string): void }, level: 
   }
 }
 
+function openDecoder(msg: LiveStart): LiveDecoder {
+  const decoder = msg.iq ? LiveDecoder.iq(msg.sampleRate, msg.tune.dialKhz) : new LiveDecoder(msg.sampleRate, msg.tune.dialKhz)
+  decoder.set_sensitivity(msg.sensitivity)
+  setBlanker(decoder, msg.noiseBlanker ?? "off")
+  decoder.set_iq_balance(Boolean(msg.iqBalance))
+  decoder.set_rescan(msg.role === "decode")
+  // The waterfall comes from the spectrum role's own FFT.
+  decoder.set_columns(false)
+  decoder.set_band(msg.band.low, msg.band.high)
+  return decoder
+}
+
 async function start(msg: LiveStart) {
   stop()
   snrBand = msg.snrBand ?? null
@@ -219,15 +249,8 @@ async function start(msg: LiveStart) {
     self.postMessage({ kind: "error", message: err instanceof Error ? err.message : "Decoder failed to load." })
     return
   }
-  const decoder = msg.iq ? LiveDecoder.iq(msg.sampleRate, msg.tune.dialKhz) : new LiveDecoder(msg.sampleRate, msg.tune.dialKhz)
-  decoder.set_sensitivity(msg.sensitivity)
-  setBlanker(decoder, msg.noiseBlanker ?? "off")
   const iqBalance = Boolean(msg.iqBalance)
-  decoder.set_iq_balance(iqBalance)
-  decoder.set_rescan(msg.role === "decode")
-  // The waterfall comes from the spectrum role's own FFT.
-  decoder.set_columns(false)
-  decoder.set_band(msg.band.low, msg.band.high)
+  const decoder = msg.native ? null : openDecoder(msg)
   const display = msg.display ?? DEFAULT_DISPLAY
   const blanker = msg.noiseBlanker ?? "off"
   const engine = msg.role === "spectrum" ? makeEngine(msg.sampleRate, Boolean(msg.iq), display, blanker, snrBand, iqBalance) : null
@@ -260,8 +283,13 @@ async function start(msg: LiveStart) {
     postTimer: 0,
   }
   session = s
-  msg.port.onmessage = (e: MessageEvent<Float32Array>) => {
+  msg.port.onmessage = (e: MessageEvent<Float32Array | NativeDecode>) => {
     if (session !== s) return
+    if (!(e.data instanceof Float32Array)) {
+      s.level = e.data.levelDbfs ?? s.level
+      take(s, e.data, e.data.iq)
+      return
+    }
     s.queue.push(e.data)
     s.queued += e.data.length
     if (!s.scheduled) {
@@ -278,7 +306,7 @@ function stop() {
   s.port.onmessage = null
   s.port.close()
   if (s.postTimer) clearTimeout(s.postTimer)
-  s.decoder.free()
+  s.decoder?.free()
   s.engine?.free()
   s.quality.free()
 }
@@ -309,31 +337,29 @@ function drain(s: Session) {
     spectrumDrain(s, batch)
     return
   }
+  const { decoder } = s
+  if (!decoder) return
   s.level = rmsDbfs(batch)
 
   if (s.tuneDirty) {
     s.tuneDirty = false
     // A CAT retune moves the stations in the audio. Move the buffered audio
     // with them, or every station decodes twice for the next 12 seconds.
-    if (s.tune.followsRadio && s.tune.dialKhz !== s.configuredDial) s.decoder.radio_moved(s.tune.dialKhz)
+    if (s.tune.followsRadio && s.tune.dialKhz !== s.configuredDial) decoder.radio_moved(s.tune.dialKhz)
     s.configuredDial = s.tune.dialKhz
     try {
-      s.decoder.configure(s.tune.dialKhz, s.tune.pitchHz, s.tune.sideband, s.tune.dialReference)
+      decoder.configure(s.tune.dialKhz, s.tune.pitchHz, s.tune.sideband, s.tune.dialReference)
     } catch {
       // bad tune labels: keep the previous tune
     }
   }
 
-  const update = JSON.parse(s.iq ? s.decoder.push_iq(batch, s.swapIq) : s.decoder.push(batch)) as {
-    columns?: { db: number[] }[]
-    channels?: Analysis["channels"]
-    spots?: Analysis["spots"]
-    bins?: number
-    binHz?: number
-    freqMinHz?: number
-    sampleRate?: number
-    dialKhz?: number
-  }
+  const update = JSON.parse(s.iq ? decoder.push_iq(batch, s.swapIq) : decoder.push(batch)) as Decoded
+  take(s, update, s.iq ? iqState(decoder) : undefined)
+}
+
+/** Keep what a decoder gave for the next post. */
+function take(s: Session, update: Decoded, iq: LiveUpdate["iq"]) {
   if (update.bins) {
     if (s.role === "spectrum") for (const column of update.columns ?? []) s.columns.push(column.db)
     else if (!update.spots?.length && s.latest && sameChannels(s.latest.channels, update.channels)) return
@@ -349,7 +375,7 @@ function drain(s: Session) {
       dbMax: 0,
       fftSize: 0,
       levelDbfs: s.level,
-      ...(s.iq ? { iq: iqState(s.decoder) } : {}),
+      ...(iq ? { iq } : {}),
     }
     schedulePost(s)
   }

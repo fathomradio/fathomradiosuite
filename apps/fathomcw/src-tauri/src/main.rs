@@ -13,6 +13,7 @@ mod applog;
 mod contact_log;
 mod managed_rig;
 mod native_audio;
+mod native_decode;
 mod net;
 mod recordings;
 mod sending;
@@ -568,6 +569,35 @@ async fn native_capture_stop(app: tauri::AppHandle, token: Option<u64>) {
     .await;
 }
 
+/// Decode the running capture on native threads. The page's own decoder has one.
+#[tauri::command]
+async fn native_decode_start(
+    app: tauri::AppHandle,
+    token: u64,
+    settings: native_decode::DecodeStart,
+    on_update: tauri::ipc::Channel<native_decode::DecodeUpdate>,
+) -> Result<(), String> {
+    use tauri::Manager;
+    // A capture that is opening holds the lock, so not on the window thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<native_audio::NativeCapture>()
+            .decode(token, settings, on_update)
+    })
+    .await
+    .map_err(|err| err.to_string())?
+}
+
+/// Change a decoder setting. On the window thread, so that changes stay in
+/// order. It only leaves a note for the decoder.
+#[tauri::command]
+fn native_decode_change(
+    capture: State<'_, native_audio::NativeCapture>,
+    token: u64,
+    change: native_decode::DecodeChange,
+) {
+    capture.change_decode(token, change);
+}
+
 #[tauri::command]
 async fn system_theme() -> theme::SystemTheme {
     tauri::async_runtime::spawn_blocking(theme::detect)
@@ -815,6 +845,8 @@ fn main() {
             native_inputs,
             native_capture_start,
             native_capture_stop,
+            native_decode_start,
+            native_decode_change,
             system_theme,
             managed_rig::rig_models,
             managed_rig::rigctld_find,

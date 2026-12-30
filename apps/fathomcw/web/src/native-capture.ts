@@ -10,6 +10,7 @@
 // frames here. The browser input is
 // only a fallback, for a plain browser or when the shell lists nothing.
 import { tauriInvoke } from "./rig-client"
+import type { LiveIn, LiveStart, NativeDecode } from "./live.worker.ts"
 import { NATIVE_PREFIX, asFloat32, type NativeInput } from "./native-inputs.ts"
 
 export * from "./native-inputs.ts"
@@ -45,6 +46,9 @@ export async function listNativeInputs(): Promise<NativeInput[]> {
   }
 }
 
+/** The messages to the live workers that the decoder goes by. */
+const DECODER_MESSAGES: readonly LiveIn["kind"][] = ["tune", "sensitivity", "band", "blanker", "iqBalance"]
+
 type TauriChannel = { onmessage: (message: unknown) => void }
 type ChannelCtor = new () => TauriChannel
 
@@ -52,9 +56,19 @@ function channelCtor(): ChannelCtor | null {
   return (globalThis as { __TAURI__?: { core?: { Channel?: ChannelCtor } } }).__TAURI__?.core?.Channel ?? null
 }
 
+/** What the shell's decoder is started with. */
+export type NativeDecodeStart = Required<Pick<LiveStart, "tune" | "sensitivity" | "noiseBlanker" | "band" | "iqBalance" | "swapIq">>
+
 export interface NativeCapture {
   sampleRate: number
   channels: number
+  /**
+   * Decode this input in the shell, on as many threads as the computer has to
+   * spare. False when the shell cannot, and the page has to decode it.
+   */
+  decode(settings: NativeDecodeStart, onUpdate: (update: NativeDecode) => void): Promise<boolean>
+  /** Tell the shell's decoder what the live workers are told. */
+  tell(message: LiveIn): void
   stop(): void
 }
 
@@ -75,6 +89,7 @@ export async function startNativeCapture(
   const Channel = channelCtor()
   if (!invoke || !Channel) throw new Error("Direct sound-card input needs the desktop app.")
   let stopped = false
+  let decoding = false
   const samples = new Channel()
   samples.onmessage = (message) => {
     if (stopped) return
@@ -98,6 +113,24 @@ export async function startNativeCapture(
   return {
     sampleRate: started.sampleRate,
     channels: started.channels,
+    async decode(settings, onUpdate) {
+      const updates = new Channel()
+      updates.onmessage = (message) => {
+        if (!stopped) onUpdate(message as NativeDecode)
+      }
+      try {
+        await invoke("native_decode_start", { token: started.token, settings, onUpdate: updates })
+        decoding = !stopped
+        return true
+      } catch (err) {
+        console.warn("native_decode_start failed", err)
+        return false
+      }
+    },
+    tell(message) {
+      if (!decoding || stopped || !DECODER_MESSAGES.includes(message.kind)) return
+      void invoke("native_decode_change", { token: started.token, change: message }).catch((err: unknown) => console.warn("native_decode_change failed", err))
+    },
     stop() {
       if (stopped) return
       stopped = true

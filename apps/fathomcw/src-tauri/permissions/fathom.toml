@@ -26,8 +26,8 @@ commands.allow = [
 
 [[permission]]
 identifier = "allow-native-capture"
-description = "List sound cards and read one natively (WASAPI, Core Audio, or a Linux sound server or ALSA card), past the webview's own capture."
-commands.allow = ["native_inputs", "native_capture_start", "native_capture_stop"]
+description = "List sound cards and read one natively (WASAPI, Core Audio, or a Linux sound server or ALSA card), past the webview's own capture, and decode it on native threads."
+commands.allow = ["native_inputs", "native_capture_start", "native_capture_stop", "native_decode_start", "native_decode_change"]
 
 [[permission]]
 identifier = "allow-rigctld"
