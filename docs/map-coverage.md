@@ -15,15 +15,14 @@ Sorted on 2026-12-24. The rows below have the details.
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | M002, M006, M007, M009, M010, M012, M021, M022, M025, M029, M030 | 11 |
-| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | M001, M004, M005, M015, M017, M018, M019, M020, M023, M024, M027, M028 | 12 |
-| Waits for a document, data, a license or a decision | M003, M011, M014, M026, M008, M013, M016 | 7 |
+| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | M001, M004, M005, M013, M015, M017, M018, M019, M020, M023, M024, M027, M028 | 13 |
+| Waits for a document, data, a license or a decision | M003, M011, M014, M026, M008, M016 | 6 |
 
 **Waits for a document**
 
-- M003, M011, M014, M026: outlines of entities and time zones, propagation layers and band conditions from a public domain source.
+- M003, M011, M014, M026: outlines of entities and time zones, propagation layers and band conditions from a public domain source. The highest usable frequency has one, NOAA's WAM-IPE model. Its files are at nomads.ncep.noaa.gov, which could not be reached from where this is built.
 - M008: street, terrain and imagery maps whose license allows this use.
-- M013: access to the NOAA weather radar.
-- M016: outlines of the CQ and ITU zones. The rest of the row is built.
+- M016: outlines of the CQ and ITU zones. The rest of the row is built. Outlines under the MIT license exist, but they do not say what they were drawn from, and they are not public domain.
 
 ## Geography and map navigation
 
@@ -39,8 +38,8 @@ Sorted on 2026-12-24. The rows below have the details.
 - [x] **M010** Draw configurable range rings, major parallels and meridians and labeled Maidenhead lines with independent styling.
 - [ ] **M011** Inspect time-zone boundaries, UTC offsets and the local date and time at a point. Progress: the map package gives the date, time and offset at any cell, from the public domain tz database, and ship's time at sea. FathomLogger and FathomDigital show it. Open: boundaries, as the only public domain outlines are of 2012.
 - [x] **M012** Plot the sublunar point. Show lunar azimuth and elevation from home with below-horizon and low-elevation warnings.
-- [ ] **M013** Overlay US weather radar with ten-minute refresh, timestamp and stale-state handling.
-- [ ] **M014** Cycle or directly select MUF, NVIS critical frequency, sporadic E, aurora probability, VHF ducting and 6 m Es layers. Include legends, opacity and an eleven-hour Es time offset either way. Progress: FathomLogger draws the aurora over the map in three levels with a legend, from NOAA's forecast and only when turned on, as faint or strong as the operator likes. Open: the other layers, which need a public domain source, and the time offset.
+- [ ] **M013** Overlay US weather radar with ten-minute refresh, timestamp and stale-state handling. Progress: FathomLogger draws rain in three strengths from NOAA's radar mosaic, only when turned on. It asks every ten minutes, gives the time of the picture, warns after 15 minutes and takes the rain off the map after 30. It covers the 48 contiguous states, not Alaska, Hawaii or the territories. Read with real pictures from NOAA. Open: a check in the installed app (#7).
+- [ ] **M014** Cycle or directly select MUF, NVIS critical frequency, sporadic E, aurora probability, VHF ducting and 6 m Es layers. Include legends, opacity and an eleven-hour Es time offset either way. Progress: FathomLogger draws the aurora over the map in three levels with a legend, from NOAA's forecast and only when turned on, as faint or strong as the operator likes. Open: the highest usable frequency, which NOAA's WAM-IPE model forecasts, the other layers, which need a public domain source, and the time offset.
 - [ ] **M015** Display who heard the operator as individual reports or a heat map. Show observer, signal, time, path, total and an editable age horizon. Overlay or replace cells. Progress: FathomLogger shows both from the PSK Reporter reports that it keeps, for one band or all and up to 24 hours back, with the total, over the cells. Tested with made-up reports. The heat map can take the place of the cells. Open: real reports on the map (#7).
 - [ ] **M016** Color CQ and ITU zones, continents, US states and counties, DXCC, contiguous US grids and Canadian provinces by needed, worked or confirmed. Inspect band and mode breakdowns and retain other overlays on request. Progress: the map package paints states and provinces in any color. FathomLogger colors both by needed, worked or confirmed, on one band or mode or on all, with the counts and the bands of a state. It colors DXCC entities, continents and contiguous US grids the same way. US counties are colored from outlines of the Census Bureau, without Alaska, which has none that awards count. Open: CQ and ITU zones, which have no public domain outlines.
 - [ ] **M017** Rank summit, park and DX markers in that order. Indicate radio match, worked status and active target, group overlapping markers by entity and expand all members. Progress: the map package ranks and joins markers of one entity and opens all members, and can ring or hollow a marker. FathomLogger uses it. Open: real spots (#7).

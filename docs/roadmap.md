@@ -17,21 +17,21 @@ On 2026-12-26.
 | Field use and recovery | Built. A trial activation is left: [#7](https://github.com/fathomradio/fathom/issues/7). Band conditions wait for a public domain source: [#26](https://github.com/fathomradio/fathom/issues/26) |
 | Voice, contests, several transmitters | Built, waits for a check with real radios: [#7](https://github.com/fathomradio/fathom/issues/7) |
 | Remote access and releases | Remote operation is built, waits for checks with phones: [#7](https://github.com/fathomradio/fathom/issues/7). Linux has Debian, RPM and Arch packages of the station. Windows and macOS packages, signing and self-installing updates wait for certificates and keys: [#15](https://github.com/fathomradio/fathom/issues/15) |
-| Goals for the suite | 103 built, 5 partly there, 1 missing: [#227](https://github.com/fathomradio/fathom/issues/227) |
+| Goals for the suite | 104 built, 5 partly there: [#227](https://github.com/fathomradio/fathom/issues/227) |
 | Checks with equipment | [#7](https://github.com/fathomradio/fathom/issues/7) |
 
 The seven checklists have 246 rows:
 
 | Checklist | Done | Built, waits for a check | To build | Waits for something | Decided against |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Map](map-coverage.md) | 11 | 12 | 0 | 7 | 0 |
+| [Map](map-coverage.md) | 11 | 13 | 0 | 6 | 0 |
 | [Station](station-coverage.md) | 4 | 31 | 0 | 16 | 0 |
 | [Logger](https://github.com/fathomradio/fathomlogger/blob/main/docs/operating-coverage.md) | 21 | 46 | 0 | 1 | 1 |
 | [Digital](https://github.com/fathomradio/fathomdigital/blob/main/docs/operating-coverage.md) | 2 | 45 | 0 | 7 | 2 |
 | [CW](https://github.com/fathomradio/fathomcw/blob/main/docs/operating-coverage.md) | 1 | 4 | 0 | 0 | 0 |
 | [SDR](https://github.com/fathomradio/fathomsdr/blob/main/docs/operating-coverage.md) | 0 | 7 | 0 | 6 | 0 |
 | [Satellite](https://github.com/fathomradio/fathomsatellite/blob/main/docs/operating-coverage.md) | 15 | 7 | 0 | 0 | 0 |
-| **All** | **54** | **152** | **0** | **37** | **3** |
+| **All** | **54** | **153** | **0** | **36** | **3** |
 
 Each checklist starts with the rows of each state and what they need. What can still be built is in [#26](https://github.com/fathomradio/fathom/issues/26).
 
@@ -66,20 +66,19 @@ The maintainer asked on 2026-12-25 that the suite can do everything in ten areas
 | Advanced spotting network | [FathomLogger #221](https://github.com/fathomradio/fathomlogger/issues/221) | 9 | 1 | 0 |
 | Intelligent automatic scanning | [Fathom #229](https://github.com/fathomradio/fathom/issues/229) | 10 | 0 | 0 |
 | Advanced waterfall and spectrum | [Fathom #230](https://github.com/fathomradio/fathom/issues/230) | 10 | 0 | 0 |
-| POTA and field operations | [FathomLogger #222](https://github.com/fathomradio/fathomlogger/issues/222) | 10 | 1 | 1 |
+| POTA and field operations | [FathomLogger #222](https://github.com/fathomradio/fathomlogger/issues/222) | 11 | 1 | 0 |
 | FathomRemote | [Fathom #231](https://github.com/fathomradio/fathom/issues/231) | 15 | 0 | 0 |
 | Propagation intelligence | [FathomLogger #223](https://github.com/fathomradio/fathomlogger/issues/223) | 9 | 1 | 0 |
 | Advanced CW intelligence | [FathomCW #233](https://github.com/fathomradio/fathomcw/issues/233) | 10 | 0 | 0 |
 | Radio and station automation | [Fathom #232](https://github.com/fathomradio/fathom/issues/232) | 10 | 1 | 0 |
 | Unified experience | [Fathom #233](https://github.com/fathomradio/fathom/issues/233) | 10 | 1 | 0 |
-| **All 109** | | **103** | **5** | **1** |
+| **All 109** | | **104** | **5** | **0** |
 
-Contests come first. Of the goals, only six are open, and each waits for something from outside:
+Contests come first. Of the goals, only five are open, and each waits for something from outside:
 
-- **Spots from SOTA and WWFF:** terms that allow it. The SOTA site does not.
-- **Import of hunted parks:** a sample of the file that the Parks on the Air site gives its users.
-- **Spotting at the Parks on the Air site:** its permission. Spots go out through a cluster until then.
-- **The highest usable frequency on the map:** a public domain source.
+- **Spots straight from the SOTA and WWFF sites:** the SOTA site does not allow it. WWFF does, but its site could not be reached from where this is built. WWFF areas are recognized in the spots of a cluster.
+- **Spotting at the Parks on the Air site:** its permission. Its public documents say nothing about apps. Spots go out through a cluster until then.
+- **The highest usable frequency on the map:** access to nomads.ncep.noaa.gov, where NOAA keeps its forecast.
 - **More radios without Hamlib:** documents that may be read.
 - **Updates that install themselves:** signing keys.
 
