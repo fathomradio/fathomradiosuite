@@ -8,7 +8,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## Where the open rows stand
 
-Sorted on 2026-12-25. The rows below have the details.
+Sorted on 2026-12-30. The rows below have the details.
 
 | State | Rows | Count |
 | --- | --- | ---: |

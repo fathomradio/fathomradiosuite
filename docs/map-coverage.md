@@ -10,7 +10,7 @@ Decided on 2026-12-24: layers use public domain data only, such as the US Census
 
 ## Where the open rows stand
 
-Sorted on 2026-12-24. The rows below have the details.
+Sorted on 2026-12-30. The rows below have the details.
 
 | State | Rows | Count |
 | --- | --- | ---: |
