@@ -1,5 +1,7 @@
 // Spectrum lines to screen columns.
 
+import type { GlBody } from "@fathom/waterfall"
+
 import type { Line } from "./api.ts"
 
 /** The strongest bin under each of `width` columns that span `lowHz` to `topHz`. */
@@ -106,6 +108,27 @@ export function limited(words: Uint32Array, floorDb: number, spanDb: number): Ui
     const part = ((level / 255) * SPAN_DB - floorDb) / spanDb
     return words[Math.round(255 * Math.min(1, Math.max(0, part)))]!
   })
+}
+
+/** What draws the lines. They stand in a ring, and `head` is the newest. */
+export type Body = { resize(width: number, rows: number): void; put(y: number, bytes: Uint8Array): void; draw(head: number, words: Uint32Array, id: string): void }
+
+/** The range of every row and of the picture, so that a level is its place in the palette. */
+const LEVELS: [number, number] = [0, 255]
+
+/**
+ * The rows on the GPU. A line's levels already count from the noise when it was
+ * heard, so later noise does not change the colors of older lines.
+ */
+export function onGpu(gl: Pick<GlBody, "resize" | "putRow" | "setPalette" | "draw">): Body {
+  return {
+    resize: (width, rows) => gl.resize(width, rows),
+    put: (y, bytes) => gl.putRow(y, bytes, LEVELS),
+    draw(head, words, id) {
+      gl.setPalette(id, words)
+      gl.draw(head, ...LEVELS)
+    },
+  }
 }
 
 /** Where the waterfall can begin. Radios pass little under 200 Hz. */

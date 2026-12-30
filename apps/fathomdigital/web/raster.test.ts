@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { columns, airText, airTicks, dialFor, guides, limited, onAir, Pace, sideOf, smoothColumns, SPEEDS, ticks } from "./raster.ts"
+import { columns, airText, airTicks, dialFor, guides, limited, onAir, onGpu, Pace, sideOf, smoothColumns, SPEEDS, ticks } from "./raster.ts"
 
 const line = (levels: number[]) => ({ levels, hz_per_bin: 10, db_min: 0, db_max: 60 })
 
@@ -65,6 +65,35 @@ test("limits move the colors and stay inside them", () => {
   assert.deepEqual(limited(words, 0, 60), words)
   const less = limited(words, 10, 20)
   assert.deepEqual([less[0], less[42], less[85], less[128], less[255]], [0, 0, 128, 255, 255])
+})
+
+test("a new line leaves the colors of older lines alone", () => {
+  // Colors a row as the shared shader does: its bytes over its range, placed in the range of the picture.
+  const ranges = new Map<number, [number, number]>()
+  const stored = new Map<number, Uint8Array>()
+  let shown: number[][] = []
+  const body = onGpu({
+    resize() {},
+    setPalette() {},
+    putRow(y, bytes, range) {
+      stored.set(y, bytes)
+      ranges.set(y, [...range])
+    },
+    draw(head, lo, hi) {
+      shown = [0, 1, 2].map((n) => (head + n) % 3).filter((y) => stored.has(y)).map((y) => {
+        const [low, high] = ranges.get(y)!
+        return [...stored.get(y)!].map((v) => Math.min(255, Math.max(0, Math.floor((255 * (low + (v * (high - low)) / 255 - lo)) / Math.max(1, hi - lo) + 0.5))))
+      })
+    },
+  })
+  const words = new Uint32Array(256)
+  const all = Uint8Array.from({ length: 256 }, (_, n) => n)
+  body.put(2, all)
+  body.draw(2, words, "")
+  assert.deepEqual(shown, [[...all]])
+  body.put(1, Uint8Array.of(3, 200))
+  body.draw(1, words, "")
+  assert.deepEqual(shown, [[3, 200], [...all]])
 })
 
 test("a time line is where a new step began", () => {
