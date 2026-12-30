@@ -70,16 +70,15 @@ The maintainer asked on 2026-12-25 that the suite can do everything in ten areas
 | FathomRemote | [Fathom #231](https://github.com/fathomradio/fathom/issues/231) | 15 | 0 | 0 |
 | Propagation intelligence | [FathomLogger #223](https://github.com/fathomradio/fathomlogger/issues/223) | 9 | 1 | 0 |
 | Advanced CW intelligence | [FathomCW #233](https://github.com/fathomradio/fathomcw/issues/233) | 10 | 0 | 0 |
-| Radio and station automation | [Fathom #232](https://github.com/fathomradio/fathom/issues/232) | 10 | 1 | 0 |
+| Radio and station automation | [Fathom #232](https://github.com/fathomradio/fathom/issues/232) | 11 | 0 | 0 |
 | Unified experience | [Fathom #233](https://github.com/fathomradio/fathom/issues/233) | 10 | 1 | 0 |
-| **All 109** | | **104** | **5** | **0** |
+| **All 109** | | **105** | **4** | **0** |
 
-Contests come first. Of the goals, only five are open, and each waits for something from outside:
+Contests come first. Of the goals, only four are open, and each waits for something from outside:
 
 - **Spots straight from the SOTA and WWFF sites:** the SOTA site does not allow it. WWFF does, but its site could not be reached from where this is built. WWFF areas are recognized in the spots of a cluster.
 - **Spotting at the Parks on the Air site:** its permission. Its public documents say nothing about apps. Spots go out through a cluster until then.
 - **The highest usable frequency on the map:** access to nomads.ncep.noaa.gov, where NOAA keeps its forecast.
-- **More radios without Hamlib:** documents that may be read.
 - **Updates that install themselves:** signing keys.
 
 ## Ownership
@@ -142,7 +141,7 @@ The [suite tracker](https://github.com/fathomradio/fathom/issues/26) follows the
 
 [Station and workspace requirements](station-coverage.md) cover radio, audio, location, displays and lifecycle management.
 
-[FathomRig](fathomrig.md#parity-and-rollout) tracks native CAT coverage, controller interoperability and the per-model checks required before changing defaults. Remaining native model coverage, meters, memories, scope, split and XIT, network radios, rotator control, spectrum, IF routing and PTT methods are rows of the [station checklist](station-coverage.md), and [#26](https://github.com/fathomradio/fathom/issues/26) lists what they wait for. `fathom-rig` now has one passive read and tune API for every transport (`Link::read`, `Link::tune`) and `CatWatch`, a background poller with reconnect backoff, a change feed and `QsyRadio`. Link strings (`fathom_rig::link`, `fathom-stationd --cat`) and Kenwood CAT on a serial port (feature `serial`) are in as well. `RigctldManager` supervises an opt-in loopback `rigctld`: it restarts it with backoff, explains failures from its log, and uses one that already runs without stopping it. That completed [#41](https://github.com/fathomradio/fathom/issues/41). FathomCW uses the shared radio list, `rigctld` helpers and tuning, and supervises `rigctld` itself.
+[FathomRig](fathomrig.md#parity-and-rollout) tracks native CAT coverage, controller interoperability and the per-model checks required before changing defaults. Remaining native meters, memories, split and XIT, network radios, IF routing and PTT methods are rows of the [station checklist](station-coverage.md), and [#26](https://github.com/fathomradio/fathom/issues/26) lists what they wait for. `fathom-rig` now has one passive read and tune API for every transport (`Link::read`, `Link::tune`) and `CatWatch`, a background poller with reconnect backoff, a change feed and `QsyRadio`. Link strings (`fathom_rig::link`, `fathom-stationd --cat`) and Kenwood CAT on a serial port (feature `serial`) are in as well. `RigctldManager` supervises an opt-in loopback `rigctld`: it restarts it with backoff, explains failures from its log, and uses one that already runs without stopping it. That completed [#41](https://github.com/fathomradio/fathom/issues/41). FathomCW uses the shared radio list, `rigctld` helpers and tuning, and supervises `rigctld` itself.
 
 1. **Station setup and recovery.** Add first-run setup and an app launcher to the station panel. Share home, portable and club profiles for radio, CAT, audio routing, antenna, amplifier and rotator. Expose input meters, clipping, clock accuracy, device changes, owner, transmit status, reconnect state and local emergency stop. Profile changes must disarm pending transmissions. `fathom-audio` labels sound-server devices, refuses a rate a sound server would resample, waits for a busy device and has separate first-audio and between-callback stall limits. The `alsa-direct` feature reads a card through `plughw` without resampling ([#40](https://github.com/fathomradio/fathom/issues/40)).
 2. **SDR and replay.** FathomSDR owns receiver drivers, channelization, demodulation, memories, scanning, detection, signal classification and its multi-receiver UI. Start with RTL-SDR and recorded input. Add Airspy, SDRplay and receive-only HackRF adapters. Monitor AM, FM, SSB and CW audio. Fathom owns reusable DSP, bounded replay buffers, device ownership, stream metadata and routing contracts. Route selected streams to CW and Digital over the [receive stream contract](receive-streams.md) in `fathom-stream` ([#82](https://github.com/fathomradio/fathom/issues/82)). Measure dropped samples and Pi 5 load before increasing bandwidth. Replay preserves original UTC, tuning and sample rate and cannot enter a transmit path.
@@ -198,7 +197,7 @@ Decided on 2026-12-24:
 
 - **Exact position.** The station panel may show the coordinates and altitude of a GPS receiver on this computer, only after the operator presses **Show**. Apps, other devices, reports and the log file never get them. Done.
 - **Map data.** Zone, county, time-zone, radar, solar and propagation layers may use public domain sources only, such as the US Census Bureau and NOAA. A layer without such a source stays out.
-- **Waiting for a published document.** GS-232 and SPID rotators, VBAN audio and remote web receivers stay planned until their protocol can be read.
+- **Waiting for a published document.** VBAN audio and remote web receivers stay planned until their protocol can be read. GS-232 and SPID rotators waited as well, and are built since outside code is allowed.
 
 Decided on 2026-12-22:
 

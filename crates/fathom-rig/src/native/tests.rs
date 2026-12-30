@@ -442,3 +442,46 @@ fn the_scope_comes_between_other_replies_and_is_left_as_it_was() {
         },
     );
 }
+
+#[test]
+fn other_makers_keep_their_own_addresses_and_modes() {
+    run(
+        Model::G90,
+        &[
+            (
+                b"\xfe\xfe\x88\xe0\x03\xfd",
+                b"\xfe\xfe\xe0\x88\x03\x00\x40\x07\x14\x00\xfd",
+            ),
+            (
+                b"\xfe\xfe\x88\xe0\x04\xfd",
+                b"\xfe\xfe\xe0\x88\x04\x01\x02\xfd",
+            ),
+        ],
+        |r| {
+            assert_eq!(r.frequency_hz().unwrap(), 14_074_000);
+            assert_eq!(r.mode().unwrap(), "USB");
+        },
+    );
+    for model in [Model::Qmx, Model::Flex6000] {
+        let script: &[Exchange] = if model == Model::Qmx {
+            &[
+                (b"FA00014074000;MD6;FA;", b"FA00014074000;"),
+                (b"MD;", b"MD6;"),
+                (b"MD;", b"MD8;"),
+            ]
+        } else {
+            &[
+                (b"FA00014074000;MD9;FA;", b"FA00014074000;"),
+                (b"MD;", b"MD9;"),
+                (b"MD;", b"MD8;"),
+            ]
+        };
+        run(model, script, |r| {
+            let tuned = r.tune(14_074_000, Some("DATAU")).unwrap();
+            assert_eq!(tuned, (14_074_000, "DATAU"));
+            // Tuning the antenna is no mode, and cannot be asked for.
+            assert!(r.mode().is_err());
+            assert!(r.tune(14_074_000, Some("TUNE")).is_err());
+        });
+    }
+}

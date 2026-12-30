@@ -2,8 +2,8 @@
 //
 // CI-V addresses, mode codes, command forms and tuning ranges are taken from
 // Hamlib 5.0.0~git (2d459f237fd7), https://github.com/Hamlib/Hamlib, and written
-// as Rust tables here: rigs/icom/icom_defs.h and ic*.c, rigs/kenwood/kenwood.c,
-// k2.c, k3.c and ts*.c, rigs/yaesu/newcat.c, ft*.c and ftx1/. The FTDX101 rows
+// as Rust tables here: rigs/icom/icom_defs.h, ic*.c and xiegu.c, rigs/kenwood/kenwood.c,
+// k2.c, k3.c, ts*.c, tx500.c, qmx.c and flex6xxx.c, rigs/yaesu/newcat.c, ft*.c and ftx1/. The FTDX101 rows
 // follow Yaesu's CAT manual 1912-D.
 //
 // The notice of those Hamlib files:
@@ -15,9 +15,10 @@
 //   Copyright (C) 2007-2013 Nate Bargmann
 //   Copyright (C) 2008-2010 Terry Embry
 //   Copyright (C) 2009-2010 Alessandro Zummo
+//   Copyright (C) 2013 Steve Conklin
 //   Copyright (C) 2015 David Fannin
 //   Copyright (C) 2015 Bill Somerville
-//   Copyright (C) 2016 Michael Black
+//   Copyright (C) 2016-2021 Michael Black
 //   Copyright (C) 2020-2026 Mikael Nousiainen
 //   Copyright (C) 2025 Terrell Deppe
 //   Copyright (C) 2025 Jeremy Miller
@@ -119,6 +120,16 @@ pub enum Model {
     K4,
     Kx2,
     Kx3,
+    X108G,
+    X5105,
+    X6100,
+    X6200,
+    G90,
+    Ts570,
+    Ts870s,
+    Tx500,
+    Qmx,
+    Flex6000,
 }
 
 /// Text radios with the plain set of modes.
@@ -334,6 +345,27 @@ const K2: &[(&str, u8)] = &[
     ("DATA", 6),
     ("CWR", 7),
     ("DATAR", 9),
+];
+
+/// QMX. `MD8` starts tuning the antenna and is no mode. Hamlib.
+const QMX: &[(&str, u8)] = &[
+    ("LSB", 1),
+    ("USB", 2),
+    ("CW", 3),
+    ("AM", 5),
+    ("DATAU", 6),
+    ("CWR", 7),
+    ("DATAL", 9),
+];
+/// The CAT port of a FLEX-6000's program. Hamlib.
+const FLEX: &[(&str, u8)] = &[
+    ("LSB", 1),
+    ("USB", 2),
+    ("CW", 3),
+    ("FM", 4),
+    ("AM", 5),
+    ("DATAL", 6),
+    ("DATAU", 9),
 ];
 
 const fn text(digits: Option<usize>, mode: ModeCommand) -> Protocol {
@@ -676,5 +708,85 @@ pub static PROFILES: &[Profile] = &[
         modes: ELECRAFT,
         second_dial: true,
         max_hz: 54_000_000,
+    },
+    Profile {
+        model: Model::X108G,
+        id: "x108g",
+        protocol: Protocol::Civ { address: 0x70 },
+        modes: ICOM,
+        second_dial: false,
+        max_hz: 54_000_000,
+    },
+    Profile {
+        model: Model::X5105,
+        id: "x5105",
+        protocol: Protocol::Civ { address: 0x70 },
+        modes: ICOM,
+        second_dial: false,
+        max_hz: 54_000_000,
+    },
+    Profile {
+        model: Model::X6100,
+        id: "x6100",
+        protocol: Protocol::Civ { address: 0xa4 },
+        modes: ICOM,
+        second_dial: false,
+        max_hz: 54_000_000,
+    },
+    Profile {
+        model: Model::X6200,
+        id: "x6200",
+        protocol: Protocol::Civ { address: 0xa4 },
+        modes: ICOM,
+        second_dial: false,
+        max_hz: 54_000_000,
+    },
+    Profile {
+        model: Model::G90,
+        id: "g90",
+        protocol: Protocol::Civ { address: 0x88 },
+        modes: ICOM,
+        second_dial: false,
+        max_hz: 54_000_000,
+    },
+    Profile {
+        model: Model::Ts570,
+        id: "ts-570",
+        protocol: text(Some(11), ModeCommand::Md),
+        modes: KENWOOD,
+        second_dial: true,
+        max_hz: 60_000_000,
+    },
+    Profile {
+        model: Model::Ts870s,
+        id: "ts-870s",
+        protocol: text(Some(11), ModeCommand::Md),
+        modes: KENWOOD,
+        second_dial: true,
+        max_hz: 30_000_000,
+    },
+    Profile {
+        model: Model::Tx500,
+        id: "tx-500",
+        protocol: text(Some(11), ModeCommand::Md),
+        modes: KENWOOD,
+        second_dial: true,
+        max_hz: 60_000_000,
+    },
+    Profile {
+        model: Model::Qmx,
+        id: "qmx",
+        protocol: text(Some(11), ModeCommand::Md),
+        modes: QMX,
+        second_dial: true,
+        max_hz: 54_000_000,
+    },
+    Profile {
+        model: Model::Flex6000,
+        id: "flex-6000",
+        protocol: text(Some(11), ModeCommand::Md),
+        modes: FLEX,
+        second_dial: true,
+        max_hz: 77_000_000,
     },
 ];

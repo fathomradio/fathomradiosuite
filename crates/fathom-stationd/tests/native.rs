@@ -148,12 +148,15 @@ fn the_panel_shows_the_scope_and_the_station_leaves_it_as_it_was() {
     loop {
         let status = get(panel, "/status.json");
         let scope = get(panel, "/scope.json");
-        if scope.contains(r#""low_hz":14000000,"high_hz":14350000,"top":160,"levels":[80,80"#) {
-            // The dial is read between the frames of the scope.
-            assert!(status.contains("14074000"), "{status}");
+        // The dial is read between the frames of the scope. The first report
+        // can be older than both.
+        if scope.contains(r#""low_hz":14000000,"high_hz":14350000,"top":160,"levels":[80,80"#)
+            && status.contains(r#""freq_hz":14074000"#)
+            && status.contains(r#""answering":true"#)
+        {
             break;
         }
-        assert!(Instant::now() < until, "{scope}");
+        assert!(Instant::now() < until, "{status}{scope}");
         std::thread::sleep(Duration::from_millis(50));
     }
     drop(running);
