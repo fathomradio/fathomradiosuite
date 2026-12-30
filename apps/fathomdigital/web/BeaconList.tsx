@@ -6,7 +6,7 @@ import { awayText, wattsText, type Beacon } from "./beacons.ts"
 import { signed, utcTime } from "./decodes.ts"
 import type { Units } from "./stations.ts"
 
-const ROW = "grid grid-cols-[5ch_4ch_3ch_5ch_1fr_4ch_6ch] gap-x-2 px-2 font-mono text-xs leading-5"
+const ROW = "grid grid-cols-[5ch_4ch_3ch_5ch_1fr_6ch_6ch] gap-x-2 px-2 font-mono text-xs leading-5"
 
 export function BeaconList({ beacons, home, units, onClear }: { beacons: Beacon[]; home: LatLon | undefined; units: Units; onClear: () => void }) {
   return (
@@ -29,7 +29,7 @@ export function BeaconList({ beacons, home, units, onClear }: { beacons: Beacon[
               <span title={b.band ? undefined : "The radio's dial was not known"}>{b.band ?? "–"}</span>
               <span className="text-right">{Math.round(b.snrDb)}</span>
               <span className="text-right text-muted">{b.driftHz === null ? "" : signed(b.driftHz, 1)}</span>
-              <span>{b.call} <span className="text-muted">{wattsText(b.dbm)}</span></span>
+              <span>{b.call} <span className="whitespace-nowrap text-muted">{wattsText(b.dbm)}</span></span>
               <span>{b.grid}</span>
               <span className="text-right">{away?.replace(/ (km|mi)$/, "")}</span>
             </li>

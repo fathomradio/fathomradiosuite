@@ -6,7 +6,7 @@
 //! WSPR on the pages of the ARRL, which give the times.
 //!
 //! The description leaves out the messages for calls with an addition and for
-//! squares of six characters. They are neither made nor read.
+//! squares of six characters. [`message`] names where those come from.
 //!
 //! [`decode::PeriodDecoder`] reads a whole period at once. [`WsprDecoder`] and
 //! [`WsprEncoder`] are the same behind the traits every mode has. Those have
@@ -97,6 +97,7 @@ impl ModeDecoder for WsprDecoder {
     }
 
     fn reset(&mut self) {
+        self.decoder.forget();
         self.periods.reset();
         self.heard = 0;
     }

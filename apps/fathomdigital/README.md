@@ -396,13 +396,15 @@ Set the radio to upper sideband and one of the frequencies under **Frequency**, 
 
 The window also shows how far each station is. Set your grid under Messages first. **Latest from each station** lists each call once for each band, with the last heard on top. It takes the band from the radio's dial, and shows a dash when the dial was not known or moved to another band during the period. The list stays for a day, on this computer only. Recordings are marked there and are not kept.
 
-To send, press **My message**, choose the power you use and press **Send**. One press sends once, in the next period of two minutes that suits, and nothing repeats by itself. Another app or device cannot send WSPR through this one. It keys the radio for 111 s, so set **Longest message** in Settings to 2 minutes, and check that yours can send that long at the power you use. The place is 1400 to 1600 Hz. On the command line:
+To send, press **My message**, choose the power you use and press **Send**. One press sends once, in the next period of two minutes that suits, and nothing repeats by itself. Another app or device cannot send WSPR through this one. It keys the radio for 111 s, so set **Longest message** in Settings to 2 minutes, and check that yours can send that long at the power you use. The place is 1400 to 1600 Hz.
+
+A call with an addition, such as `PJ4/K1ABC` or `K1ABC/P`, leaves no room for the square: the message is `PJ4/K1ABC 37`. A square of six characters goes in a second message, `<PJ4/K1ABC> FN31AB 37`, which you type yourself. It carries only a number made from the call, so it names the call to those who heard it in full before, and shows `<...>` to others. The list of stations puts both messages together. On the command line:
 
 ```bash
 cargo run -p fathomdigital-cli -- send "K1ABC FN31 37" --mode wspr --max-tx-s 120 --output default
 ```
 
-WSPR is written from "The WSPR Coding Process" by Andy Talbot (2009) and the figures on the ARRL's page about WSPR. Neither describes the messages for calls with an addition, such as `K1ABC/P`, and for squares of six characters, so those are not shown. Heard stations are not given to FathomLogger or uploaded. Only our own signals in simulated noise have been read so far.
+WSPR is written from "The WSPR Coding Process" by Andy Talbot (2009) and the figures on the ARRL's page about WSPR. The messages for longer calls and squares follow facts in WSJT 9.7 by Joe Taylor (GPL version 2 or later) and weakmon by Robert Morris (MIT). Heard stations are not given to FathomLogger or uploaded. Only our own signals in simulated noise have been read so far.
 
 ### JT65, JT9 and JT4
 

@@ -47,7 +47,7 @@ Sources: the QEX description of FT4 and FT8 (Franke, Somerville, Taylor, July/Au
 | --- | --- | --- | --- |
 | FT8 | 15 s T/R, 77-bit messages, 8-GFSK, LDPC, Costas synchronization, about 50 Hz | `ft8` | In tree: `ft/`. Receive, supervised sending and audio files |
 | FT4 | 7.5 s T/R, 4-GFSK, about 90 Hz, same message family as FT8 | `ft4` | In tree: `ft/`. Receive, supervised sending and audio files |
-| WSPR | 4-FSK beacon, about 110.6 s, about 6 Hz. From "The WSPR Coding Process" (Talbot, 2009) and the ARRL's WSPR page. Calls with an addition and squares of six characters are not described there | `wspr` | In tree: `wspr/`. Receive, and send once for each press |
+| WSPR | 4-FSK beacon, about 110.6 s, about 6 Hz. From "The WSPR Coding Process" (Talbot, 2009) and the ARRL's WSPR page. Longer calls and squares from WSJT 9.7 (GPL-2.0-or-later) and weakmon (MIT) | `wspr` | In tree: `wspr/`. Receive, and send once for each press |
 | JT65 | 60 s, 65-FSK, Reed-Solomon, submodes A–C. From "The JT65 Communications Protocol" (Taylor, 2005), published by the ARRL | `jt65-a`, `-b`, `-c` | In tree: `jt/`. Receive and send, with the shorthand messages |
 | JT9 | 60 s, 9-FSK, submodes A–H. From "The JT9 Coding Process" (Talbot, 2016) | `jt9-a` to `jt9-h` | In tree: `jt/`. Receive and send. The fast kinds wait for the length of their periods |
 | FST4 | GFSK and LDPC. T/R 15, 30, 60, 120, 300, 900, 1800 s | `fst4` | Planned |

@@ -6,11 +6,18 @@ import { bandOf, type BandName } from "@fathom/map/pins"
 import type { Message } from "./api.ts"
 import { length, type Units } from "./stations.ts"
 
-/** The call, square and power in dBm of `K1ABC FN31 37`. */
+/** The call, square and power in dBm of `K1ABC FN31 37`, `PJ4/K1ABC 37`, which has no square, or `<K1ABC> FN31AB 37`. */
 export function beaconOf(text: string): { call: string; grid: string; dbm: number } | null {
-  const [, call, grid, dbm] = /^(\S+) ([A-R]{2}[0-9]{2}) (-?\d+)$/.exec(text) ?? []
-  return call && grid ? { call, grid, dbm: Number(dbm) } : null
+  const [, call, grid, dbm] = /^(\S+) (?:([A-R]{2}[0-9]{2}(?:[A-X]{2})?) )?(\d+)$/.exec(text) ?? []
+  return call && (grid || call.includes("/")) ? { call: call.replace(/^<(.+)>$/, "$1"), grid: grid ?? "", dbm: Number(dbm) } : null
 }
+
+/** Our own message. A call with an addition leaves no room for the square. */
+export const ownBeacon = (call: string, grid: string, dbm: number): string =>
+  [call.trim().toUpperCase(), ...(call.includes("/") ? [] : [grid.trim().slice(0, 4).toUpperCase()]), dbm].join(" ")
+
+/** A call that was sent as a number, before it was heard in full. */
+const UNKNOWN = "..."
 
 /** `5 W`, `200 mW` */
 export function wattsText(dbm: number): string {
@@ -66,13 +73,15 @@ export function hearBeacons(all: Beacons, messages: Message[], atMs: number, ban
   // The strongest last, should one be heard twice in a period.
   for (const m of [...messages].sort((a, b) => a.snr_db - b.snr_db)) {
     const said = beaconOf(m.text)
-    if (!said) continue
+    if (!said || said.call === UNKNOWN) continue
     const key = [trial ? "trial" : "", said.call, band ?? ""].join(" ")
     const old = next.get(key)
     if (old && old.atMs > atMs) continue
+    // The square can come in a message of its own, and more exactly.
+    const grid = old?.grid.startsWith(said.grid) ? old.grid : said.grid
     next.delete(key)
     next.set(key, {
-      ...said, band, atMs, hz: m.freq_hz, snrDb: m.snr_db, dtS: m.dt_s, driftHz: m.drift_hz ?? null,
+      ...said, grid, band, atMs, hz: m.freq_hz, snrDb: m.snr_db, dtS: m.dt_s, driftHz: m.drift_hz ?? null,
       times: (old?.times ?? 0) + (old?.atMs === atMs ? 0 : 1), ...(trial && { trial }),
     })
   }

@@ -18,6 +18,7 @@ Third-party libraries, data and fonts keep their own licenses and notices.
 
 - The IBM Plex letter shapes: [brand/OFL.txt](brand/OFL.txt).
 - The waveform, transmitter and tables of MT63, in `crates/fathomdigital-modes/src/tones/mt63.rs`: from the program MT63, Copyright (C) 1999-2004 Pawel Jalocha, SP9VRC, under the GNU General Public License, version 2 or later. The copy used is the one in gMFSK.
+- How additions to a call are numbered in WSPR, in `crates/fathomdigital-modes/src/wspr/message.rs`: from the program WSJT 9.7, Copyright (C) 2001-2014 Joseph H. Taylor, Jr., K1JT, under the GNU General Public License, version 2 or later.
 - The FreeDV waveform and networks: [their notice](crates/fathomdigital-modes/assets/freedv/NOTICE.txt).
 
 ## Contributions under the MIT License

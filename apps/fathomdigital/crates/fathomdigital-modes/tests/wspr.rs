@@ -224,3 +224,30 @@ fn noise_is_not_read() {
         .collect();
     assert_eq!(read(&tone, RATE), []);
 }
+
+#[test]
+fn longer_calls_and_squares_are_read_over_two_periods() {
+    let mut decoder = PeriodDecoder::default();
+    let first = [
+        signal("PJ4/K1ABC 37", -24.0, 1_450.0),
+        signal("K1ABD FN31 23", -24.0, 1_500.0),
+    ];
+    let second = [
+        signal("<PJ4/K1ABC> FN31AB 37", -24.0, 1_450.0),
+        signal("<K1ABD> FN31CD 23", -24.0, 1_500.0),
+        signal("<K1ABC/P> FN31EF 0", -24.0, 1_550.0),
+    ];
+    let mut texts = |signals: &[Signal], seed| -> Vec<String> {
+        let found = decoder.decode(&period(RATE, seed, signals), rate(RATE));
+        found.into_iter().map(|d| d.text).collect()
+    };
+    assert_eq!(texts(&first, 71), ["PJ4/K1ABC 37", "K1ABD FN31 23"]);
+    assert_eq!(
+        texts(&second, 72),
+        [
+            "<PJ4/K1ABC> FN31AB 37",
+            "<K1ABD> FN31CD 23",
+            "<...> FN31EF 0"
+        ]
+    );
+}

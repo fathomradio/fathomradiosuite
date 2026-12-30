@@ -12,7 +12,7 @@ use fathomdigital_core::SampleRate;
 use fathomdigital_dsp::{map_parallel, Complex32, Transform, Transforms};
 
 use super::code::{self, SYMBOLS, SYNC};
-use super::message::unpack;
+use super::message::{Calls, Message};
 use super::{length_s, PERIOD_MS, START_S, SYMBOL_S, USUAL_HZ};
 use crate::weak;
 
@@ -87,15 +87,22 @@ type Heard = [[Complex32; 4]; SYMBOLS];
 #[derive(Default)]
 pub struct PeriodDecoder {
     plans: Transforms,
+    calls: Calls,
 }
 
 impl PeriodDecoder {
+    /// Forget the calls that were heard.
+    pub fn forget(&mut self) {
+        self.calls = Calls::default();
+    }
+
     /// Read the messages in `audio`, whose first sample is the start of a
-    /// period. It may be shorter than one.
+    /// period. It may be shorter than one. A message that has only the number
+    /// of a call names it when an earlier one, or one beside it, had it in full.
     pub fn decode(&mut self, audio: &[f32], rate: SampleRate) -> Vec<Decode> {
         let mut left = self.prepare(audio, rate);
         let noise = noise(&columns(&left, &self.plans.plan(POINTS, false)));
-        let mut found: Vec<Decode> = Vec::new();
+        let mut found: Vec<(Message, Decode)> = Vec::new();
         for _ in 0..LOOKS {
             let columns = columns(&left, &self.plans.plan(POINTS, false));
             let mut places = search(&columns);
@@ -107,28 +114,37 @@ impl PeriodDecoder {
             reads.sort_by(|a, b| b.quality.total_cmp(&a.quality));
             let before = found.len();
             for read in reads {
-                if found.iter().any(|old| old.bits == read.message) {
+                if found.iter().any(|(_, old)| old.bits == read.message) {
                     continue;
                 }
-                let Some(text) = unpack(read.message) else {
+                let Some(message) = Message::of(read.message) else {
                     continue;
                 };
                 let power = subtract(&mut left, &read);
                 let ratio = power / (noise * 2_500.0).max(1.0e-30);
-                found.push(Decode {
-                    text,
+                self.calls.hear(&message);
+                let decode = Decode {
+                    text: String::new(),
                     bits: read.message,
                     snr_db: 10.0 * ratio.max(1.0e-4).log10(),
                     dt_s: (read.place.start as f64 / RATE - START_S) as f32,
                     freq_hz: USUAL_HZ + read.place.hz,
                     drift_hz: read.place.drift_hz as f32,
                     quality: read.quality,
-                });
+                };
+                found.push((message, decode));
             }
             if found.len() == before {
                 break;
             }
         }
+        let mut found: Vec<Decode> = found
+            .into_iter()
+            .map(|(message, decode)| Decode {
+                text: message.text(&self.calls),
+                ..decode
+            })
+            .collect();
         found.sort_by(|a, b| a.freq_hz.total_cmp(&b.freq_hz));
         found
     }
@@ -380,7 +396,7 @@ fn read(audio: &[Complex32], place: Place) -> Option<Read> {
     (1..=3).find_map(|size| {
         let soft = soften(&heard, size);
         let message = code::decode(&soft, LIMIT)?;
-        unpack(message)?;
+        Message::of(message)?;
         let sent = code::tones(message);
         let (mut agree, mut all) = (0.0, 1.0e-30);
         for (soft, tone) in soft.iter().zip(sent) {

@@ -12,7 +12,7 @@ const SIGNALS = [
   { hz: 2210, level: 170, width: 170, text: "RYRYRY CQ TEST DE N0CALL N0CALL FN31 K\r\n" },
 ]
 
-const BEACONS: [string, number, number][] = [["K1ABC FN31 37", 1448, -3], ["K1ABD FN31 23", 1498, -27], ["K1ABC FN31 0", 1560, -21]]
+const BEACONS: [string, number, number][] = [["K1ABC FN31 37", 1448, -3], ["K1ABD FN31 23", 1498, -27], ["K1ABC/P 0", 1560, -21], ["<K1ABD/P> FN31AB 23", 1583, -24]]
 const MINUTE: [string, number, number][] = [["CQ K1ABC FN31", 500, -4], ["K1ABC K1ABD -12", 1000, -20]]
 const PERIODS = [
   [["CQ K1ABC FN31", 900, -6], ["K1ABD K1ABC -12", 1650, -18], ["CQ N0CALL", 2300, 2]],

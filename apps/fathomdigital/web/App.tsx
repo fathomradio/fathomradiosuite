@@ -19,7 +19,7 @@ import { digitalReport } from "./report.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
 import { BeaconList } from "./BeaconList.tsx"
-import { awayText, bandThen, beaconLine, beaconOf, hearBeacons, latest, NO_BEACONS, readBeacons, saveBeacons, wattsText, type Beacon, type Beacons, type Dial } from "./beacons.ts"
+import { awayText, bandThen, beaconLine, beaconOf, hearBeacons, latest, NO_BEACONS, ownBeacon, readBeacons, saveBeacons, wattsText, type Beacon, type Beacons, type Dial } from "./beacons.ts"
 import { StationsPanel } from "./StationsPanel.tsx"
 import { FrequencyPanel } from "./FrequencyPanel.tsx"
 import { Scope } from "./Scope.tsx"
@@ -486,7 +486,7 @@ export function App({ backend }: { backend: Backend }) {
     try {
       const { mycall, mygrid } = (await backend.macros(null)).station
       if (!mycall?.trim() || !mygrid?.trim()) throw Error("Set your call and grid under Edit messages first")
-      setDraft({ to: "", text: `${mycall.trim().toUpperCase()} ${mygrid.trim().slice(0, 4).toUpperCase()} ${dbm}` })
+      setDraft({ to: "", text: ownBeacon(mycall, mygrid, dbm) })
       setProblem(null)
     } catch (e) {
       setProblem(e instanceof Error ? e.message : String(e))
@@ -998,7 +998,7 @@ function DecodeRow({ away, elsewhere, onSave, row, first, old, signal, marked, p
         <span className="text-right text-muted" title="Lowest tone in Hz">{Math.round(row.hz!)}</span>
         <span className="text-right text-muted" title="How much the frequency rose from start to end, in Hz">{row.driftHz === undefined ? "" : signed(row.driftHz, 1)}</span>
         <span className="break-words" title={`Sent with ${wattsText(beacon.dbm)}, by its own word`}>{row.text}</span>
-        <span className="text-right text-muted" title={far ? `${far} from here` : "Set your grid under Messages to see the distance"}>{out ? "" : (far?.replace(/ (km|mi)$/, "") ?? "")}</span>
+        <span className="text-right text-muted" title={far ? `${far} from here` : !beacon.grid ? "This message has no square" : "Set your grid under Messages to see the distance"}>{out ? "" : (far?.replace(/ (km|mi)$/, "") ?? "")}</span>
       </li>
     )
   }
