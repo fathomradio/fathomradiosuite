@@ -228,7 +228,7 @@ cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vector
 
 Olivia is slow and is read in much noise. The first number is how many tones it has and the second how wide it is, in Hz: `olivia-4-125`, `olivia-4-250`, `olivia-8-250`, `olivia-8-500`, `olivia-16-500`, `olivia-16-1000` and `olivia-32-1000`. Choose the size and the place: a signal is found up to two tones from it, and `--find` does not look for Olivia. Text comes in blocks of two to five characters, one every one or two seconds (every four in 4/125), and the first block a little later. Only plain letters, digits and signs can be sent.
 
-In simulated noise, 8/250 reads down to about −15 dB and 32/1000 to about −14 dB, in 2500 Hz. It has only been tested with our own signals.
+In simulated noise, 8/250 reads down to about −15 dB and 32/1000 to about −14 dB, in 2500 Hz. Clean recordings that another program made in every one of these sizes read without an error.
 
 ### Contestia
 
@@ -239,7 +239,7 @@ cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vector
 
 Contestia is Olivia at twice the speed. It needs a signal that is 1 to 2 dB stronger and has capital letters only, so what you type goes out in capitals. The sizes are those of Olivia, from `contestia-4-125` to `contestia-32-1000`, and a signal is found up to two tones from the chosen place.
 
-It is written from the page "Contestia et RTTYM" by F1ULT, after Patrick Lindecker. In simulated noise, 8/250 reads down to about −14 dB and 32/1000 to about −13 dB, in 2500 Hz. It has only been tested with our own signals, so whether other programs read them is still to be seen.
+It is written from the page "Contestia et RTTYM" by F1ULT, after Patrick Lindecker. In simulated noise, 8/250 reads down to about −14 dB and 32/1000 to about −13 dB, in 2500 Hz. Clean recordings that another program made in every one of these sizes read without an error. Whether other programs read ours is still to be seen.
 
 ### MT63
 
@@ -252,7 +252,7 @@ MT63 sends 64 carriers at once and spreads each character over all of them and o
 
 Text comes late: 3 s at 1000 Hz with `short` and 6 s with `long`, half of that at 2000 Hz and twice at 500 Hz. The carriers share the power, so keep the level low enough that the ALC does not move. Only plain letters, digits and signs can be sent.
 
-In simulated noise the narrow kinds read down to about −10 dB in 2500 Hz, those of 1000 Hz to about −7 dB and those of 2000 Hz to about −4 dB. It has only been tested with our own signals.
+In simulated noise the narrow kinds read down to about −10 dB in 2500 Hz, those of 1000 Hz to about −7 dB and those of 2000 Hz to about −4 dB. Clean recordings that another program made of 500 S, 500 L, 1000 L, 2000 S and 2000 L read. In the one of 1000 S the beginning was garbled.
 
 ### Hell
 
@@ -284,6 +284,19 @@ cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vector
 ```
 
 Set the radio to USB, so that the signal is in the middle of the passband. Its centre may be anywhere from 1000 to 2250 Hz and drift by up to 100 Hz a second. A frame comes every five seconds: the values of now, and a part of the whole orbit data, the high resolution data or a message. When all twelve parts of the whole orbit data were heard in a row, they are shown as one table. The document gives no units or scales, so values are shown as they are sent. A satellite with the extended protocol is shown as bytes.
+
+### Mode IDs (RSID)
+
+Some programs send 1.4 seconds of tones before a message that name its mode and place. Whatever mode is chosen, the window looks for these IDs between about 200 and 3800 Hz and adds a line for each. **Read this** on the line changes to that mode and place and reads the last minute again from the end of the ID, so the start of the message is not lost. A mode that FathomDigital does not read is only named.
+
+To send the ID of your own mode, turn on **Send the mode ID (RSID) before each message** in Settings. It is off at first, and modes without an ID are sent as usual.
+
+```sh
+cargo run -p fathomdigital-cli -- listen --mode rsid
+cargo run -p fathomdigital-cli -- encode named.wav "DE N0CALL" --mode olivia-8-250 --rsid
+```
+
+It is written from "Technical aspects of RS ID and Call ID and use" by Patrick Lindecker, F6CTE (2010), and has the numbers of that list. Newer ones are not shown. The description leaves out one detail of the code, which was worked out from a recording of a real ID. In simulated noise, IDs read down to about −14 dB in 2500 Hz, and two hours of noise gave none.
 
 ### ALE 2G
 
@@ -415,7 +428,7 @@ A call with an addition, such as `PJ4/K1ABC` or `K1ABC/P`, leaves no room for th
 cargo run -p fathomdigital-cli -- send "K1ABC FN31 37" --mode wspr --max-tx-s 120 --output default
 ```
 
-WSPR is written from "The WSPR Coding Process" by Andy Talbot (2009) and the figures on the ARRL's page about WSPR. The messages for longer calls and squares follow facts in WSJT 9.7 by Joe Taylor (GPL version 2 or later) and weakmon by Robert Morris (MIT). Heard stations are not given to FathomLogger or uploaded. Only our own signals in simulated noise have been read so far.
+WSPR is written from "The WSPR Coding Process" by Andy Talbot (2009) and the figures on the ARRL's page about WSPR. The messages for longer calls and squares follow facts in WSJT 9.7 by Joe Taylor (GPL version 2 or later) and weakmon by Robert Morris (MIT). Heard stations are not given to FathomLogger or uploaded. Two recordings from the air were read, with one station each.
 
 ### JT65, JT9 and JT4
 
@@ -436,7 +449,7 @@ cargo run -p fathomdigital-cli -- send "CQ K1ABC FN31" --mode jt65-a --output de
 
 Their messages are not given to the station. In JT65, `RO`, `RRR` and `73` alone are sent as shorthand, two tones in turn, and read about 3 dB weaker than other messages. They name no station, so compare the frequency with the one you are working. The shorthand of JT4 and the fast kinds of JT9 are not read, since no full description of them was found.
 
-They are written from Joe Taylor's paper about JT65 and Andy Talbot's descriptions of JT9 and JT4. Our tones match every example printed there. Beyond those, only our own signals in simulated noise have been read so far.
+They are written from Joe Taylor's paper about JT65 and Andy Talbot's descriptions of JT9 and JT4. Our tones match every example printed there. Beyond those, recordings of JT65A from the air, with five stations at once, and of JT65B, JT9A, JT9B and JT9C from another program were read. JT4 has only read our own signals.
 
 ### A scope of the band
 

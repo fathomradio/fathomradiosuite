@@ -4,6 +4,9 @@ import type { Heard, How, Message } from "./api.ts"
 
 export type Signal = { id: number; mode: string; centerHz: number; widthHz: number; snrDb: number | null }
 
+/** A mode that an RSID announced, which ended at `sinceMs`. */
+export type Offer = { mode: string; centerHz: number; reverse: boolean; sinceMs: number }
+
 export type Row = {
   key: number
   /** The signal it came from. Null for a note from the program. */
@@ -13,7 +16,9 @@ export type Row = {
   snrDb: number | null
   mode: string
   text: string
-  kind: "text" | "packet" | "repeat" | "note" | "sent"
+  kind: "text" | "packet" | "repeat" | "note" | "sent" | "announced"
+  /** For an announcement: what to read, or null when it is not read here. */
+  offer?: Offer | null
   /** More text of the same line may come. */
   open: boolean
   /** What stood here when a long line was broken for the window. Absent where the sender ended the line. */
@@ -82,6 +87,13 @@ export function hear(state: Decodes, heard: Heard | Navtex | Packet, now = Date.
       return { ...state, signals: state.signals.filter((s) => s.id !== heard.id), rows: close(state.rows, heard.id) }
     case "text":
       return say(state, heard.id, heard.text, heard.at_ms)
+    case "announced": {
+      const offer = heard.mode === null ? null : { mode: heard.mode, centerHz: Math.round(heard.center_hz), reverse: heard.reversed, sinceMs: heard.at_ms }
+      return add(state, {
+        signal: null, atMs: heard.at_ms, hz: heard.center_hz, snrDb: null, mode: "RSID", kind: "announced", open: false, offer,
+        text: `${heard.name}${heard.reversed ? ", reversed" : ""}${offer ? "" : ", which is not read here"}`,
+      })
+    }
     case "packet":
       return add(state, {
         signal: null, atMs: heard.at_ms, hz: null, snrDb: null, mode: "packet", text: heard.text,

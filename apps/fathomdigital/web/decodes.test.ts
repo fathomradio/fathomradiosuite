@@ -30,6 +30,12 @@ test("a signal that is lost is no longer marked, and its text stays", () => {
   assert.deepEqual(s.signals.map((x) => x.centerHz), [900])
 })
 
+test("an announced mode is offered, and one that is not read here is only named", () => {
+  const s = all([{ type: "announced", name: "Olivia 8/250", mode: "olivia-8-250", center_hz: 1499.4, reversed: true, at_ms: 77 }, { type: "announced", name: "MFSK32", mode: null, center_hz: 900, reversed: false, at_ms: 78 }])
+  assert.deepEqual(s.rows.map((r) => [r.text, r.offer]), [["Olivia 8/250, reversed", { mode: "olivia-8-250", centerHz: 1499, reverse: true, sinceMs: 77 }], ["MFSK32, which is not read here", null]])
+  assert.equal(rowLine(s.rows[1]!), "00:00:00  900 Hz  RSID  MFSK32, which is not read here")
+})
+
 test("a stop is quiet and a fault is shown", () => {
   const on = all([signal(1, 820), text(1, "CQ")])
   assert.equal(all([{ type: "ended", why: null }], on).rows.length, 1)

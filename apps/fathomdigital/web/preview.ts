@@ -317,6 +317,10 @@ export function preview(): Backend {
         if (reading.kind === "pages" && at % 40 === 0) hear({ type: "page", mode: "pocsag", title: "1234567 | function 3 | 1200 baud", text: "TEST ONLY. N0CALL calling K1ABC", at_ms: Date.now() })
         if (reading.kind === "telemetry" && at % 40 === 0) hear({ type: "page", mode: "funcube", title: "FUNcube-1 | message 1 | sequence 1000", text: "TEST ONLY. NOT FROM A SATELLITE.", at_ms: Date.now() })
         if (reading.kind === "calls" && at % 40 === 0) hear({ type: "page", mode: "ale-2g", title: "TO K1ABC | THIS WAS N0CALL", text: "TEST ONLY. NOT A REAL CALL.", at_ms: Date.now() })
+        if (reading.kind.startsWith("find") && at % 150 === 20) {
+          hear({ type: "announced", name: "Olivia 8/250", mode: "olivia-8-250", center_hz: 1499.6, reversed: false, at_ms: Date.now() })
+          hear({ type: "announced", name: "MFSK32", mode: null, center_hz: 2210, reversed: false, at_ms: Date.now() + 1 })
+        }
         for (const s of chosen) hear({ type: "text", id: s.id, text: s.text[at % s.text.length]!, at_ms: Date.now() })
       }, 83)
     },

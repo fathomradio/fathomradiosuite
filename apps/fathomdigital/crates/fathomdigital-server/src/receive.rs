@@ -3,6 +3,7 @@
 //! [`Receiver::start`] runs one source on its own thread and hands every
 //! [`Heard`] to a sink. Nothing here opens a radio, so it cannot key one.
 
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -30,6 +31,7 @@ use fathomdigital_modes::pocsag;
 use fathomdigital_modes::pocsag::{PocsagEncoder, PocsagReceiver, PocsagSpeed, Sent};
 use fathomdigital_modes::psk::{PskConfig, PskDecoder, PskEncoder, PskSpeed};
 use fathomdigital_modes::psk_find::PskFinder;
+use fathomdigital_modes::rsid;
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed};
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
 use fathomdigital_modes::sitor::{SitorConfig, SitorDecoder};
@@ -166,6 +168,10 @@ pub enum Reading {
         shift_hz: Option<f64>,
         #[serde(default)]
         reverse: bool,
+        /// Begin with what came after the [`Heard::Announced`] of this time,
+        /// while it is still kept.
+        #[serde(default)]
+        since_ms: Option<i64>,
     },
     /// Packet at `packet-300`, `packet-9600`, `bpsk-1200` or another speed.
     Packet {
@@ -324,6 +330,16 @@ pub enum Heard {
         width_hz: f64,
         snr_db: Option<f32>,
         reversed: bool,
+    },
+    /// An RSID named a mode and its place. It ended at `at_ms`, which is
+    /// different for each.
+    Announced {
+        name: &'static str,
+        /// The same in the catalog, or nothing when it is not read here.
+        mode: Option<&'static str>,
+        center_hz: f64,
+        reversed: bool,
+        at_ms: i64,
     },
     Text {
         id: u32,
@@ -680,6 +696,74 @@ impl VoiceEar {
     }
 }
 
+/// How much audio is kept, to go back to the start of a message that was
+/// announced.
+const KEPT_S: usize = 60;
+
+/// Looks for RSIDs, and keeps what came after them.
+#[derive(Default)]
+struct Announcements {
+    receiver: rsid::Receiver,
+    rate: Option<SampleRate>,
+    kept: VecDeque<f32>,
+    /// The time of each, and the samples since its end.
+    since: Vec<(i64, usize)>,
+}
+
+impl Announcements {
+    /// `samples` ended at `at_ms`.
+    fn push(
+        &mut self,
+        samples: &[f32],
+        rate: SampleRate,
+        at_ms: i64,
+        out: &mut Vec<Heard>,
+    ) -> Result<(), ModeError> {
+        if self.rate != Some(rate) {
+            *self = Self {
+                rate: Some(rate),
+                ..Self::default()
+            };
+        }
+        let most = KEPT_S * rate.hz() as usize;
+        self.kept.extend(samples);
+        let over = self.kept.len().saturating_sub(most);
+        self.kept.drain(..over);
+        for (_, ago) in &mut self.since {
+            *ago += samples.len();
+        }
+        self.since.retain(|(_, ago)| *ago <= most);
+        let mut found = Vec::new();
+        self.receiver.push(samples, rate, &mut found)?;
+        for heard in found {
+            let mut end_ms = at_ms - ms_of(heard.ago, rate);
+            while self.since.iter().any(|(ms, _)| *ms == end_ms) {
+                end_ms += 1;
+            }
+            self.since.push((end_ms, heard.ago));
+            out.push(Heard::Announced {
+                name: heard.named.name,
+                mode: heard.named.mode,
+                center_hz: heard.centre_hz,
+                reversed: heard.reversed,
+                at_ms: end_ms,
+            });
+        }
+        Ok(())
+    }
+
+    /// What came after the one of `at_ms`.
+    fn after(&self, at_ms: i64) -> Option<(Vec<f32>, SampleRate)> {
+        let (_, ago) = self.since.iter().find(|(ms, _)| *ms == at_ms)?;
+        let first = self.kept.len().checked_sub(*ago)?;
+        Some((self.kept.range(first..).copied().collect(), self.rate?))
+    }
+}
+
+fn ms_of(samples: usize, rate: SampleRate) -> i64 {
+    (samples as u64 * 1_000 / u64::from(rate.hz())) as i64
+}
+
 /// Turns audio into spectrum lines and text.
 pub struct Ear {
     reader: Reader,
@@ -702,6 +786,9 @@ pub struct Ear {
     /// The start of the period that was read early, and its messages.
     early: (i64, Vec<Message>),
     out: Vec<Heard>,
+    announced: Announcements,
+    /// When the newest audio ended.
+    at_ms: i64,
     /// From now to the time the audio was heard, for a file.
     shift_ms: i64,
 }
@@ -726,6 +813,8 @@ impl Ear {
             marked: 0..0,
             early: (0, Vec::new()),
             out,
+            announced: Announcements::default(),
+            at_ms: 0,
             shift_ms: 0,
         })
     }
@@ -795,7 +884,7 @@ impl Ear {
         }
         let mut first = Vec::new();
         let reader = reader(reading, &mut first)?;
-        self.reset();
+        self.start_over();
         if matches!(self.reader, Reader::One(_) | Reader::Navtex(_)) {
             self.out.push(Heard::Lost { id: 0 });
         }
@@ -806,6 +895,26 @@ impl Ear {
         self.test = test_mode(reading);
         self.top_hz = shown_of(reading);
         self.out.extend(first);
+        if let Reading::One {
+            since_ms: Some(since_ms),
+            ..
+        } = reading
+        {
+            self.replay(*since_ms).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Read what came after an announcement again, as if it came now.
+    fn replay(&mut self, since_ms: i64) -> Result<(), ModeError> {
+        let Some((samples, rate)) = self.announced.after(since_ms) else {
+            return Ok(());
+        };
+        let mut left = samples.len();
+        for part in samples.chunks(rate.hz() as usize / 10) {
+            left -= part.len();
+            self.read(part, rate, self.at_ms - ms_of(left, rate))?;
+        }
         Ok(())
     }
 
@@ -822,6 +931,12 @@ impl Ear {
     fn push_at(&mut self, samples: &[f32], rate: SampleRate, at_ms: i64) -> Result<(), ModeError> {
         // The level is that of the input: a gain here cannot undo clipping.
         self.look(samples, rate);
+        self.at_ms = at_ms;
+        (self.announced).push(samples, rate, at_ms, &mut self.out)?;
+        self.read(samples, rate, at_ms)
+    }
+
+    fn read(&mut self, samples: &[f32], rate: SampleRate, at_ms: i64) -> Result<(), ModeError> {
         let louder: Vec<f32>;
         let samples = if self.gain == 1.0 {
             samples
@@ -989,6 +1104,11 @@ impl Ear {
 
     /// Start over after a retune or a gap.
     pub fn reset(&mut self) {
+        self.announced = Announcements::default();
+        self.start_over();
+    }
+
+    fn start_over(&mut self) {
         let (out, at_ms) = (&mut self.out, now_ms() + self.shift_ms);
         match &mut self.reader {
             Reader::Psk(finder) => {
@@ -1269,6 +1389,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
             center_hz,
             shift_hz,
             reverse,
+            since_ms: _,
         } => {
             let signal = Keyboard::new(mode, *center_hz, *shift_hz, *reverse)?;
             Reader::One(match signal {
@@ -1470,6 +1591,16 @@ pub(crate) enum Keyboard {
 }
 
 impl Keyboard {
+    /// The middle of the signal.
+    pub(crate) fn center_hz(&self) -> f64 {
+        match self {
+            Self::Rtty(config) => config.centre_hz,
+            Self::Psk(config) => config.centre_hz,
+            Self::Tones(config) => config.centre_hz,
+            Self::Hell(config) => config.centre_hz,
+        }
+    }
+
     pub(crate) fn new(
         mode: &str,
         center_hz: Option<f64>,
@@ -2613,6 +2744,7 @@ mod tests {
             center_hz: Some(center_hz),
             shift_hz: None,
             reverse: false,
+            since_ms: None,
         };
         let (one, _) = read(&at("psk31", 1_240.0));
         assert!(one[0].1.contains("test signal"), "{one:?}");
@@ -2626,6 +2758,75 @@ mod tests {
         assert!(Ear::new(&at("ft8", 1_000.0)).is_err());
         assert!(Ear::new(&at("psk31", 20_000.0)).is_err());
         assert!(Ear::new(&at("psk31", f64::NAN)).is_err());
+    }
+
+    #[test]
+    fn an_announced_message_is_read_from_its_start() {
+        let rate = SampleRate::HZ_12K;
+        for id in [
+            "olivia-8-250",
+            "psk31",
+            "rtty-45",
+            "mfsk16",
+            "mt63-1000-short",
+        ] {
+            let mut pcm = rsid::before(id, 1_500.0, false, rate).unwrap();
+            let config = Keyboard::new(id, Some(1_500.0), None, false).unwrap();
+            let mut encoder: Box<dyn ModeEncoder> = match config {
+                Keyboard::Rtty(config) => Box::new(RttyEncoder::new(config)),
+                Keyboard::Psk(config) => Box::new(PskEncoder::new(config)),
+                Keyboard::Tones(config) => Box::new(TonesEncoder::new(config)),
+                Keyboard::Hell(_) => unreachable!(),
+            };
+            let text = "FROM THE START DE N0CALL";
+            encoder.encode(text, rate, &mut pcm).unwrap();
+            pcm.resize(pcm.len() + 24_000, 0.0);
+            let mut ear = Ear::new(&Reading::FindPsk).unwrap();
+            let mut since = None;
+            // Taken three seconds after it was told.
+            let mut parts = pcm.chunks(500).enumerate();
+            for (n, part) in &mut parts {
+                ear.push_at(part, rate, n as i64 * 1_000 / 24).unwrap();
+                for news in ear.take() {
+                    if let Heard::Announced {
+                        mode,
+                        center_hz,
+                        at_ms,
+                        reversed,
+                        ..
+                    } = news
+                    {
+                        assert_eq!((mode, reversed), (Some(id), false));
+                        since = Some((n, center_hz.round(), at_ms));
+                    }
+                }
+                if since.is_some_and(|(told, ..)| n == told + 72) {
+                    break;
+                }
+            }
+            let (_, center_hz, at_ms) = since.expect(id);
+            ear.change(&Reading::One {
+                mode: id.into(),
+                center_hz: Some(center_hz),
+                shift_hz: None,
+                reverse: false,
+                since_ms: Some(at_ms),
+            })
+            .unwrap();
+            for (n, part) in parts {
+                ear.push_at(part, rate, n as i64 * 1_000 / 24).unwrap();
+            }
+            let mut read = String::new();
+            for news in ear.take() {
+                if let Heard::Text { text, .. } = news {
+                    read += &text;
+                }
+            }
+            assert!(read.contains(text), "{id}: {read:?}");
+            // After a retune there is nothing to go back to.
+            ear.reset();
+            assert!(ear.announced.after(at_ms).is_none());
+        }
     }
 
     #[test]
@@ -2882,6 +3083,7 @@ mod tests {
             center_hz: Some(1_000.0),
             shift_hz: None,
             reverse: false,
+            since_ms: None,
         };
         let packet = |mode: &str| Reading::Packet {
             mode: mode.into(),
@@ -2904,6 +3106,7 @@ mod tests {
             center_hz: (!mode.id.starts_with("mt63")).then_some(1_000.0),
             shift_hz: None,
             reverse: false,
+            since_ms: None,
         }));
         for speed in ["63", "125", "250", "500"] {
             all.extend(["psk", "qpsk"].map(|kind| one(&format!("{kind}{speed}"))));

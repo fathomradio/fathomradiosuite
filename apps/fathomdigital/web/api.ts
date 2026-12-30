@@ -15,7 +15,7 @@ export type Reading =
   | { kind: "find_psk" }
   | { kind: "find_rtty" }
   | { kind: "find_tones"; reverse: boolean }
-  | { kind: "one"; mode: string; center_hz: number | null; shift_hz: number | null; reverse: boolean }
+  | { kind: "one"; mode: string; center_hz: number | null; shift_hz: number | null; reverse: boolean; /** The `at_ms` of the announcement to begin after. */ since_ms?: number }
   /** `center_hz` is where the carrier of BPSK is. */
   | { kind: "packet"; mode: string; center_hz: number | null }
   | { kind: "pages" }
@@ -59,6 +59,8 @@ export type Heard =
   | { type: "level"; peak_db: number; clipped: boolean }
   | { type: "signal"; id: number; mode: string; center_hz: number; width_hz: number; snr_db: number | null; reversed: boolean }
   | { type: "text"; id: number; text: string; at_ms: number }
+  /** An RSID ended at `at_ms`, which is different for each. No mode: it is not read here. */
+  | { type: "announced"; name: string; mode: string | null; center_hz: number; reversed: boolean; at_ms: number }
   | { type: "lost"; id: number }
   | { type: "packet"; text: string; octets: number[]; duplicate: boolean; at_ms: number }
   /** What the packet before it changed. No station: it was taken down. */
@@ -147,6 +149,8 @@ export type Order = {
   rigctld: string | null
   /** For slow-scan pictures: red, green and blue in base64. */
   picture?: string
+  /** Name the mode with its RSID first. */
+  announce?: boolean
   max_tx_s: number
 }
 

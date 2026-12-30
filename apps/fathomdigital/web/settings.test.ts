@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { topsOf, changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, passChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, readyFor, sourceOf, percentOf, whyNotPicture, whyNotSend, widthOf, type Settings } from "./settings.ts"
+import { topsOf, changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, passChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, readingSince, taking, readyFor, sourceOf, percentOf, whyNotPicture, whyNotSend, widthOf, type Settings } from "./settings.ts"
 
 test("stored settings come back, and anything odd is the default", () => {
   assert.deepEqual(parseSettings(null), DEFAULTS)
@@ -46,6 +46,23 @@ test("nothing is sent until a mode, a place and an output are chosen", () => {
   assert.deepEqual(orderOf({ ...ready, rigctld: "localhost:4532" }, "CQ"), {
     text: "CQ", mode: "psk31", center_hz: 1000, reverse: false, turn: "next", clock_ms: 0, output: { kind: "default" }, rigctld: "127.0.0.1:4532", max_tx_s: 60,
   })
+})
+
+test("an announced signal is read from its start, until something else is chosen", () => {
+  const offer = { mode: "olivia-8-250", centerHz: 1499, reverse: true, sinceMs: 77 }
+  const s = changed(DEFAULTS, taking(offer))
+  assert.deepEqual(readingSince(readingOf(s), offer), { kind: "one", mode: "olivia-8-250", center_hz: 1499, shift_hz: null, reverse: true, since_ms: 77 })
+  assert.equal("since_ms" in readingSince(readingOf({ ...s, centerHz: 1500 }), offer), false)
+  assert.equal("since_ms" in readingSince(readingOf(s), null), false)
+  // Every mode that the list names and is read here can be chosen.
+  assert.equal(changed(DEFAULTS, taking({ ...offer, mode: "sstv" })).centerHz, DEFAULTS.centerHz)
+})
+
+test("the mode ID goes before a message only when that is on", () => {
+  const s = { ...DEFAULTS, mode: "psk31", output: { kind: "default" as const }, announce: true }
+  assert.equal(orderOf(s, "CQ")!.announce, true)
+  assert.equal(orderOf({ ...s, mode: "ft8" }, "CQ")!.announce, undefined)
+  assert.equal(parseSettings(JSON.stringify(s)).announce, true)
 })
 
 test("safety broadcasts are read at their usual place and never sent", () => {

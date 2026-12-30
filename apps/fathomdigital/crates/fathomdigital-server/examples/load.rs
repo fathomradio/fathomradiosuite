@@ -25,6 +25,7 @@ fn readings() -> Vec<(String, Reading)> {
         center_hz: Some(1_000.0),
         shift_hz: None,
         reverse: false,
+        since_ms: None,
     };
     let packet = |mode: &str| Reading::Packet {
         mode: mode.into(),

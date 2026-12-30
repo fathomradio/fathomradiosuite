@@ -17,7 +17,7 @@ use fathomdigital_server::turn::Turn;
 use crate::capture::{self, Capture};
 use crate::form;
 use crate::ft::{FtOptions, SlowOptions};
-use crate::keyboard::{io_err, ModeOptions, MODE_USAGE};
+use crate::keyboard::{io_err, take_rsid, ModeOptions, MODE_USAGE};
 use crate::macros::Fields;
 use crate::packet::utc;
 
@@ -26,6 +26,7 @@ usage: fathomdigital send TEXT --output NAME|default|none [--station 127.0.0.1:7
        fathomdigital send --macro NAME [--with FIELD=VALUE]... --output NAME|default|none
        fathomdigital send --form FILE --output NAME|default|none
        [--save FILE] [--rigctld ADDR] [--max-tx-s 60] [--ptt-lead-ms 100] [--ptt-tail-ms 200] [MODE OPTIONS]
+       With --rsid, a keyboard mode is named by its RSID before the message.
        With --mode ft8|ft4: [--turn next|even|odd]. One message is sent in one period.
 ";
 
@@ -116,6 +117,7 @@ pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             }
         };
     }
+    let (announced, rest) = take_rsid(&rest);
     let (mode, rest) = ModeOptions::take(&rest)?;
     let options = parse(&rest)?;
 
@@ -126,7 +128,7 @@ pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
         name => Box::new(Card::open(Some(name))?),
     };
     let capture = file.map(|file| Capture::open(&file, "tx")).transpose()?;
-    let samples = mode.encode(&options.text, playback.rate())?;
+    let samples = mode.message(&options.text, announced, playback.rate())?;
     let keyed = options.timing.keyed(samples.len(), playback.rate());
     if keyed > options.max_tx {
         return Err(format!(
@@ -194,6 +196,7 @@ fn send_period(
         },
         rigctld: options.rigctld,
         picture: None,
+        announce: false,
         max_tx_s: options.max_tx.as_secs(),
     };
     let capture = file.map(|file| Capture::open(&file, "tx")).transpose()?;

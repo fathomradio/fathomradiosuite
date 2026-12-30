@@ -1,5 +1,6 @@
 // What the page keeps between visits, on this device only.
 
+import type { Offer } from "./decodes.ts"
 import { HELL } from "./strips.ts"
 import { GUIDES_S, LOWS_HZ, SPEEDS } from "./raster.ts"
 import type { Contest, Depth, Detail, Order, Reading, Ready, Source, Turn } from "./api.ts"
@@ -58,6 +59,8 @@ export type Settings = {
   /** Keyed only when no station runs. Null is never. */
   rigctld: string | null
   maxTxS: number
+  /** Name the mode with its RSID before a message, where it has one. */
+  announce: boolean
   /** The power that WSPR messages name, in dBm. */
   powerDbm: number
   theme: string
@@ -142,7 +145,7 @@ export const DEFAULTS: Settings = {
   output: null, speaker: null, rigctld: null, maxTxS: 60, powerDbm: 37,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, lowHz: 0, detail: "usual", dim: false, airScale: false, markers: true, guideS: 0, stepHz: 1,
   pictureFolder: null,
-  recordMin: 60, recordSmall: false, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, events: "off", scope: false, scopeName: null, scopeSpanHz: 0, scopeAll: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
+  recordMin: 60, recordSmall: false, announce: false, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, events: "off", scope: false, scopeName: null, scopeSpanHz: 0, scopeAll: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
   mapMinutes: 60, mapProjection: "mercator", units: "metric", followPicks: false,
 }
@@ -316,6 +319,7 @@ export function parseSettings(raw: string | null): Settings {
     guideS: among("guideS", GUIDES_S),
     stepHz: among("stepHz", STEPS_HZ),
     recordSmall: v.recordSmall === true,
+    announce: v.announce === true,
     recordMin: RECORD_MIN.includes(v.recordMin as number) ? (v.recordMin as number) : DEFAULTS.recordMin,
     pictureFolder: typeof v.pictureFolder === "string" && v.pictureFolder ? v.pictureFolder : null,
     share: v.share === true,
@@ -402,6 +406,15 @@ export function ownSound(s: Settings, own: boolean): Partial<Settings> {
   if (own) return { sounds: { ...s.sounds, [SHARED]: soundOf(s), [s.mode]: soundOf(s) } }
   const { [s.mode]: _, ...sounds } = s.sounds
   return { ...sounds[SHARED], sounds }
+}
+
+/** What to change to read what was announced. Only some modes are read at a chosen place. */
+export const taking = ({ mode, centerHz, reverse }: Offer): Partial<Settings> => ({ mode, reverse, ...(isOne(mode) || isBroadcast(mode) || isPeriods(mode) || mode in HELL ? { centerHz } : {}) })
+
+/** The reading of `s`, from the start of what was announced when that is what it reads. */
+export function readingSince(reading: Reading, offer: Offer | null): Reading {
+  const same = offer && reading.kind === "one" && reading.mode === offer.mode && reading.center_hz === offer.centerHz && reading.reverse === offer.reverse
+  return same ? { ...reading, since_ms: offer.sinceMs } : reading
 }
 
 export const isPeriods = (mode: string) => MODES[2]!.modes.some((m) => m.id === mode)
@@ -499,4 +512,4 @@ export const pictureOrder = (s: Settings, mode: string, text: string, picture?: 
 export const orderOf = (s: Settings, text: string, clockMs = 0): Order | null =>
   whyNotSend(s, text) || !s.output
     ? null
-    : { text, mode: s.mode, center_hz: placeOf(s), reverse: s.reverse, turn: s.turn, clock_ms: isPeriods(s.mode) ? clockMs : 0, output: s.output, rigctld: s.rigctld?.replace("localhost", "127.0.0.1") ?? null, max_tx_s: s.maxTxS }
+    : { text, mode: s.mode, center_hz: placeOf(s), reverse: s.reverse, turn: s.turn, clock_ms: isPeriods(s.mode) ? clockMs : 0, output: s.output, rigctld: s.rigctld?.replace("localhost", "127.0.0.1") ?? null, max_tx_s: s.maxTxS, ...(s.announce && !isPeriods(s.mode) && { announce: true }) }

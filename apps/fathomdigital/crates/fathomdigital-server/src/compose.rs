@@ -17,6 +17,7 @@ use fathomdigital_modes::ft::FtEncoder;
 use fathomdigital_modes::hell::HellEncoder;
 use fathomdigital_modes::jt::JtEncoder;
 use fathomdigital_modes::psk::PskEncoder;
+use fathomdigital_modes::rsid;
 use fathomdigital_modes::rtty::RttyEncoder;
 use fathomdigital_modes::sstv::SstvMode;
 use fathomdigital_modes::tones::TonesEncoder;
@@ -76,6 +77,9 @@ pub struct Order {
     /// the size of the mode. `text` then only says what is on it.
     #[serde(default)]
     pub picture: Option<String>,
+    /// Name the mode with its RSID first. A mode without a number has none.
+    #[serde(default)]
+    pub announce: bool,
     /// A longer message is refused, not cut.
     pub max_tx_s: u64,
 }
@@ -158,13 +162,18 @@ fn encode(order: &Order, rate: SampleRate) -> Result<Vec<f32>, String> {
             .map_err(|e| e.to_string());
     }
     let signal = Keyboard::new(&order.mode, order.center_hz, None, order.reverse)?;
+    let center = signal.center_hz();
     let mut encoder: Box<dyn ModeEncoder> = match signal {
         Keyboard::Rtty(config) => Box::new(RttyEncoder::new(config)),
         Keyboard::Psk(config) => Box::new(PskEncoder::new(config)),
         Keyboard::Tones(config) => Box::new(TonesEncoder::new(config)),
         Keyboard::Hell(config) => Box::new(HellEncoder::new(config)),
     };
-    let mut pcm = Vec::new();
+    let mut pcm = if order.announce {
+        rsid::before(&order.mode, center, order.reverse, rate).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     encoder
         .encode(&order.text, rate, &mut pcm)
         .map_err(|e| e.to_string())?;
@@ -434,6 +443,26 @@ mod tests {
             assert!(why.contains(words), "{why}");
         }
         assert_eq!(keys(&fake), 1);
+    }
+
+    #[test]
+    fn a_message_names_its_mode_first_when_asked() {
+        let rate = SampleRate::HZ_12K;
+        let mut order = order("DE N0CALL");
+        let plain = encode(&order, rate).unwrap();
+        order.announce = true;
+        let pcm = encode(&order, rate).unwrap();
+        assert!(pcm.ends_with(&plain) && pcm.len() > plain.len() + 16_000);
+        let mut heard = Vec::new();
+        (rsid::Receiver::new().push(&pcm, rate, &mut heard)).unwrap();
+        assert_eq!(heard.len(), 1);
+        assert_eq!(heard[0].named.mode, Some("rtty-75"));
+        assert!((heard[0].centre_hz - 2_210.0).abs() < 2.0, "{heard:?}");
+        // The list has no number for this one.
+        order.mode = "hell-smt".into();
+        let announced = encode(&order, rate).unwrap();
+        order.announce = false;
+        assert_eq!(announced, encode(&order, rate).unwrap());
     }
 
     #[test]

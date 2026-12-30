@@ -27,6 +27,7 @@ pub mod pocsag;
 mod probe;
 pub mod psk;
 pub mod psk_find;
+pub mod rsid;
 pub mod rtty;
 pub mod rtty_find;
 pub mod sitor;

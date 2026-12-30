@@ -30,6 +30,7 @@ pub mod mail;
 mod navtex;
 pub mod packet;
 mod pocsag;
+mod rsid;
 pub mod send;
 pub mod split;
 pub mod sstv;
