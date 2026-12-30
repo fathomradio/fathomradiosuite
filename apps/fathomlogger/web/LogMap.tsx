@@ -3,7 +3,7 @@ import { beaconMarks, BEACON_TURN_MS } from "@fathom/map/beacons"
 import { Button } from "@fathom/ui"
 import { distanceText } from "@fathom/ui/units"
 import { useCallback, useContext, useEffect, useMemo, useState, type MouseEvent } from "react"
-import type { Aurora, AwardSlots, Backend, ChanceMap, NearRow, Row, HeardWhere, QslSource, Sun } from "./api.ts"
+import type { Aurora, Radar, AwardSlots, Backend, ChanceMap, NearRow, Row, HeardWhere, QslSource, Sun } from "./api.ts"
 import { activationNote } from "./activations.ts"
 import { BANDS } from "./bandmap.ts"
 import { placeMarks, RADII, readPlaces, savePlaces } from "./near.ts"
@@ -22,7 +22,7 @@ import { giftRegions, giftsAt, giftText, inSeason, readGifts, saveGifts } from "
 import { AGES, bandShown, filterText, GROUPS, passes, readFilter, saveFilter, withMode, youngEnough, type MapFilter } from "./mapfilter.ts"
 import { spotAreas } from "./areas.ts"
 import { heardHeat, heardMarks, heardText, HORIZONS, readHeard, saveHeard, type HeardChoice } from "./heardme.ts"
-import { ageText, auroraLegend, auroraRegions, keepWeather, lastWeather, outlook, readSky, saveSky, SKY_EVERY_MS, skyFacts, STRENGTHS, SUN_VIEWS, warning, type SkyChoice } from "./sky.ts"
+import { ageText, auroraLegend, auroraRegions, keepWeather, RADAR_EVERY_MS, radarLegend, radarNote, radarRegions, lastWeather, outlook, readSky, saveSky, SKY_EVERY_MS, skyFacts, STRENGTHS, SUN_VIEWS, warning, type SkyChoice } from "./sky.ts"
 
 type Props = {
   contacts: Row[]
@@ -52,7 +52,7 @@ type Props = {
   /** The operator is at this one. */
   onAt: (reference: string) => void
   /** Asked only while its choice under Display is on. */
-  sky: Pick<Backend, "chanceMap" | "spaceWeather" | "aurora" | "sun" | "heardWhere">
+  sky: Pick<Backend, "chanceMap" | "spaceWeather" | "aurora" | "radar" | "sun" | "heardWhere">
   /** Nothing is asked while this is true. */
   offline: boolean
   report: (problem: string) => void
@@ -210,7 +210,8 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
   const [skyOn, setSkyOn] = useState(readSky)
   const [weather, setWeather] = useState(lastWeather)
   const [aurora, setAurora] = useState<Aurora | null>(null)
-  const [skyProblem, setSkyProblem] = useState({ weather: "", aurora: "", sun: "" })
+  const [skyProblem, setSkyProblem] = useState({ weather: "", aurora: "", radar: "", sun: "" })
+  const [radar, setRadar] = useState<Radar | null>(null)
   const [sun, setSun] = useState<Sun | null>(null)
   const [sunBig, setSunBig] = useState(false)
   useEffect(() => {
@@ -231,17 +232,28 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
     return () => { live = false; clearInterval(every) }
     // The strength is no reason to ask.
   }, [skyOn.weather, skyOn.aurora, skyOn.sun, skyOn.sunView, sky, offline])
+  useEffect(() => {
+    if (offline || !skyOn.radar) return
+    let live = true
+    const said = (text: string) => live && setSkyProblem((p) => ({ ...p, radar: text }))
+    const ask = () => void sky.radar().then((got) => { if (live) { setRadar(got); said("") } }, (e) => said(String(e)))
+    ask()
+    const every = setInterval(ask, RADAR_EVERY_MS)
+    return () => { live = false; clearInterval(every) }
+  }, [skyOn.radar, sky, offline])
   const chooseSky = (part: Partial<SkyChoice>) => {
     const next = { ...skyOn, ...part }
     setSkyOn(next)
     saveSky(next)
   }
   const lights = useMemo(() => auroraRegions(skyOn.aurora ? aurora : null, minute * 60_000, skyOn.strength), [skyOn.aurora, skyOn.strength, aurora, minute])
+  const rain = useMemo(() => radarRegions(skyOn.radar ? radar : null, minute * 60_000), [skyOn.radar, radar, minute])
+  const radarAge = radar && radarNote(radar, minute * 60_000)
   const colored = useMemo(() => regionRows({ ...regions, band: awardBand, mode: awardMode }, list, counties), [regions, awardBand, awardMode, list, counties])
   const regionColor: Record<RegionState, string> = { needed: NEEDED, worked: display.cells.colors.worked, confirmed: display.cells.colors.confirmed }
   const painted = useMemo(() => colored.filter((r) => r.region.rings.length).map((r) => ({ region: r.region, title: regionTitle(r), color: regionColor[r.state], opacity: 0.3 })), [colored, display])
   // The award is over the aurora, so that its names stay in reach.
-  const drawn = useMemo(() => [...lights, ...chances, ...painted, ...heat, ...sleigh], [lights, chances, painted, heat, sleigh])
+  const drawn = useMemo(() => [...lights, ...rain, ...chances, ...painted, ...heat, ...sleigh], [lights, rain, chances, painted, heat, sleigh])
   const chooseRegions = (part: Partial<RegionChoice>) => {
     const next = { ...regions, ...part }
     // The list of another award is not this one's.
@@ -343,6 +355,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
             <input type="range" {...STRENGTHS} value={skyOn.strength} onChange={(e) => chooseSky({ strength: Number(e.target.value) })} />
           </label>
         )}
+        <label className="flex items-center gap-2"><input type="checkbox" checked={skyOn.radar} onChange={(e) => chooseSky({ radar: e.target.checked })} />US weather radar</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={skyOn.sun} onChange={(e) => chooseSky({ sun: e.target.checked })} />Picture of the sun</label>
         {skyOn.sun && (
           <label className="flex items-center gap-2 pl-6">Wavelength
@@ -351,7 +364,7 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
             </select>
           </label>
         )}
-        <p className="text-xs text-muted">Asked every 30 minutes while the map is open. Nothing about you is sent.</p>
+        <p className="text-xs text-muted">Asked every 30 minutes while the map is open, the radar every 10. Nothing about you is sent.</p>
       </fieldset>
       <fieldset className="flex flex-col gap-1 text-sm">
         <legend className="font-semibold">Who heard a station</legend>
@@ -492,6 +505,13 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
               <span className="text-muted">{aurora && lights.length ? `Aurora overhead at ${aurora.at.slice(11, 16)} UTC:` : aurora ? "No aurora forecast for now" : skyProblem.aurora ? "" : offline ? "No aurora forecast while offline" : "Asking for the aurora…"}</span>
               {lights.length > 0 && auroraLegend.map((l) => <span key={l.text} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: l.color }} />{l.text}</span>)}
               {skyProblem.aurora && <span className="text-amber">{skyProblem.aurora}</span>}
+            </p>
+          )}
+          {skyOn.radar && (
+            <p className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
+              <span className={radarAge?.late ? "text-amber" : "text-muted"}>{radarAge?.text ?? (skyProblem.radar ? "" : offline ? "No weather radar while offline" : "Asking for the weather radar…")}</span>
+              {rain.length > 0 && radarLegend.map((l) => <span key={l.text} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: l.color }} />{l.text}</span>)}
+              {skyProblem.radar && <span className="text-amber">{skyProblem.radar}</span>}
             </p>
           )}
           {skyOn.sun && (

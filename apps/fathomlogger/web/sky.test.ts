@@ -1,13 +1,13 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { SpaceWeather } from "./api.ts"
-import { ageText, AURORA_OLD_MS, auroraRegions, keepWeather, lastWeather, outlook, readSky, saveSky, skyFacts, storms, warning } from "./sky.ts"
+import { ageText, AURORA_OLD_MS, auroraRegions, keepWeather, RADAR_LATE_MS, RADAR_OLD_MS, radarNote, radarRegions, lastWeather, outlook, readSky, saveSky, skyFacts, storms, warning } from "./sky.ts"
 
 const quiet: SpaceWeather = {
   flux: 151, sunspots: null, day: "2026-01-02", aIndex: 48, issued: null, kp: [{ from: "2026-01-02T21:00:00Z", kp: 4.33 }],
   now: { day: "2026-01-03", r: 0, s: 0, g: 0 }, next: [{ day: "2026-01-04", r: null, s: null, g: 0 }], problems: [], fetchedMs: Date.parse("2026-01-03T00:30:00Z"),
 }
-const OFF = { weather: false, aurora: false, strength: 1, sun: false, sunView: "195" }
+const OFF = { weather: false, aurora: false, strength: 1, radar: false, sun: false, sunView: "195" }
 const NOW = quiet.fetchedMs + 60_000
 const store = () => {
   const all = new Map<string, string>()
@@ -51,6 +51,21 @@ test("the aurora is areas by level that stay on the map, and an old one is not s
   for (const p of got.flatMap((r) => r.region.rings.flat())) assert.ok(p.lat <= 90 && p.lon >= -180 && p.lon <= 180)
   assert.deepEqual(auroraRegions(aurora, Date.parse(at) + AURORA_OLD_MS + 1), [])
   assert.deepEqual(auroraRegions(null, 0), [])
+})
+
+test("the radar is areas by level, says its time, and is not drawn once it is old", () => {
+  const at = "2026-01-03T00:32:00Z"
+  const from = Date.parse(at)
+  const radar = { at, boxes: [[0, 410, 412, -725, -720], [2, 412, 413, -724, -723]] as [number, number, number, number, number][], fetchedMs: 0 }
+  const got = radarRegions(radar, from)
+  assert.deepEqual(got.map((r) => r.title), ["Weather radar: light echoes, from 20 dBZ", "Weather radar: heavy echoes, from 50 dBZ"])
+  const ring = got[0]!.region.rings[0]!
+  assert.deepEqual([Math.min(...ring.map((p) => p.lat)), Math.max(...ring.map((p) => p.lat)), Math.min(...ring.map((p) => p.lon)), Math.max(...ring.map((p) => p.lon))], [41, 41.2, -72.5, -72])
+  assert.deepEqual(radarNote(radar, from + 240_000), { text: "Weather radar of the US at 00:32 UTC, 4 min ago", late: false })
+  assert.equal(radarNote(radar, from + RADAR_LATE_MS + 1).late, true)
+  assert.match(radarNote(radar, from + RADAR_OLD_MS + 1).text, /too old to draw$/)
+  assert.deepEqual(radarRegions(radar, from + RADAR_OLD_MS + 1), [])
+  assert.deepEqual(radarRegions(null, from), [])
 })
 
 test("the age is in words", () => {

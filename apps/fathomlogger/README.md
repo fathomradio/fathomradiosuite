@@ -1000,6 +1000,11 @@ them back beside it.
     the map, with a warning in a storm and the forecast for storms in the next days.
   - **Aurora**: where it is likely overhead, from 10, 30 and 50 percent. **Strength** makes
     its colors fainter or stronger.
+  - **US weather radar**: echoes near the ground over the contiguous United States, in three
+    steps from 20, 35 and 50 dBZ. Each square of a tenth of a degree, about 10 km, shows its
+    strongest echo, so it is coarser than the radar. The time and age of the picture are below the map. After
+    30 minutes without a new one it is no longer drawn. No color can also mean that no radar
+    reaches there. Do not use it to decide whether you are safe from a storm.
   - **Picture of the sun**: the newest one from the solar telescope of the GOES satellites, at
     one of six wavelengths. The time it was taken is written in it. Click it to make it large.
     Each is up to about 1.5 MB.
@@ -1034,7 +1039,8 @@ Check **Log reported grid** only after verifying the locator for that call.
 Use **Back to log** to return to the table. No download or account is needed.
 
 With any of these on, FathomLogger asks the Space Weather Prediction Center
-of NOAA every 30 minutes while the map is open. Nothing about you is sent. A line says how
+of NOAA every 30 minutes while the map is open, and for the radar NOAA's public store at
+Amazon every 10 minutes, about 1 MB each time. Nothing about you is sent. A line says how
 old the space weather is, and the last answer stays for when you are offline. An aurora
 forecast more than two hours past its time is not drawn. The data is in the public domain,
 and NOAA has no part in this app.

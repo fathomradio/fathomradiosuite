@@ -999,6 +999,14 @@ export type SpaceWeather = {
 export type HeardWhere = { reporter: string; grid: string; db: number | null; freqHz: number; band: string; mode: string; atMs: number }
 /** The picture is a data address, and says itself when it was taken. */
 export type Sun = { view: string; picture: string; fetchedMs: number }
+/** The weather radar of the contiguous United States. */
+export interface Radar {
+  /** The time of the picture, `2026-12-30T07:32:00Z`. */
+  at: string
+  /** Level (0 to 2), then south, north, west and east in tenths of a degree. */
+  boxes: [level: number, south: number, north: number, west: number, east: number][]
+  fetchedMs: number
+}
 export type Aurora = { at: string; strips: [level: number, lat: number, west: number, east: number][]; fetchedMs: number }
 
 export interface Backend {
@@ -1281,6 +1289,7 @@ export interface Backend {
   /** Ask NOAA, or give its last answer while that is new. */
   spaceWeather(): Promise<SpaceWeather>
   aurora(): Promise<Aurora>
+  radar(): Promise<Radar>
   /** The newest picture of the sun at one of the wavelengths of `SUN_VIEWS`. */
   sun(view: string): Promise<Sun>
   /** Who heard `call` in the last hour, each with the band, from the kept reports. */
@@ -1658,6 +1667,7 @@ async function tauriBackend(): Promise<Backend> {
     heardAround: (grid) => invoke("heard_around", { grid }),
     spaceWeather: () => invoke("space_weather"),
     aurora: () => invoke("aurora"),
+    radar: () => invoke("radar"),
     sun: (view) => invoke("sun", { view }),
     heardMe: (call) => invoke("heard_me", { call }),
     heardIn: (call) => invoke("heard_in", { call }),

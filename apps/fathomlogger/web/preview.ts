@@ -1146,6 +1146,16 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       }
       return { at: now().toISOString(), strips, fetchedMs: now().getTime() }
     },
+    async radar() {
+      // A line of showers, made up.
+      const boxes: [number, number, number, number, number][] = []
+      for (let n = 0; n < 40; n++) {
+        const [south, west] = [340 + n * 2, -900 + n * 3]
+        boxes.push([0, south, south + 2, west - 12, west - 4], [1, south, south + 2, west - 4, west + 3], [0, south, south + 2, west + (n % 7 === 0 ? 5 : 3), west + 9])
+        if (n % 7 === 0) boxes.push([2, south, south + 2, west + 3, west + 5])
+      }
+      return { at: `${new Date(now().getTime() - 240_000).toISOString().slice(0, 19)}Z`, boxes, fetchedMs: now().getTime() }
+    },
     async sun(view) {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128"/><circle cx="64" cy="60" r="40" fill="#c8701e"/><circle cx="50" cy="52" r="4" fill="#fff2c0"/><text x="64" y="122" font-size="7" fill="#fff" text-anchor="middle">Made up, ${Number(view)} angstroms</text></svg>`
       return { view, picture: `data:image/svg+xml,${encodeURIComponent(svg)}`, fetchedMs: now().getTime() }

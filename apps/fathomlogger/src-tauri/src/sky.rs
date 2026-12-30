@@ -13,16 +13,19 @@ use serde::Serialize;
 use serde_json::Value;
 use ureq::Agent;
 
+use crate::radar::{self, Radar};
 use crate::services::{agent, bytes_up_to};
 
 const FROM: &str = "https://services.swpc.noaa.gov";
-const SOURCE: &str = "NOAA";
+pub(crate) const SOURCE: &str = "NOAA";
 /// The files change every few minutes at most, and hours matter here.
 const EVERY_MS: i64 = 25 * 60_000;
+/// Rain moves faster.
+const RADAR_MS: i64 = 9 * 60_000;
 /// After a failure.
 const AGAIN_MS: i64 = 60_000;
 const LONGEST: Duration = Duration::from_secs(45);
-const LARGEST: u64 = 4 << 20;
+const LARGEST: u64 = 16 << 20;
 /// Three hours each.
 const KP_KEPT: usize = 16;
 
@@ -101,21 +104,28 @@ type Kept<T> = Mutex<(i64, Option<T>)>;
 pub struct Sky {
     weather: Kept<Weather>,
     aurora: Kept<Aurora>,
+    radar: Kept<Radar>,
     /// Of the view that was asked for last.
     sun: Mutex<(String, Kept<Sun>)>,
 }
 
 impl Sky {
     pub fn weather(&self) -> Result<Weather, String> {
-        kept(&self.weather, crate::desk::now_ms(), |now| {
+        kept(&self.weather, EVERY_MS, crate::desk::now_ms(), |now| {
             weather(agent(), FROM, now)
         })
     }
 
     pub fn aurora(&self) -> Result<Aurora, String> {
-        kept(&self.aurora, crate::desk::now_ms(), |now| {
+        kept(&self.aurora, EVERY_MS, crate::desk::now_ms(), |now| {
             let text = text(agent(), &format!("{FROM}/json/ovation_aurora_latest.json"))?;
             aurora(&text, now)
+        })
+    }
+
+    pub fn radar(&self) -> Result<Radar, String> {
+        kept(&self.radar, RADAR_MS, crate::desk::now_ms(), |now| {
+            radar::radar(agent(), radar::FROM, now)
         })
     }
 
@@ -124,7 +134,7 @@ impl Sky {
         if held.0 != view {
             *held = (view.to_owned(), Kept::default());
         }
-        kept(&held.1, crate::desk::now_ms(), |now| {
+        kept(&held.1, EVERY_MS, crate::desk::now_ms(), |now| {
             sun(agent(), FROM, view, now)
         })
     }
@@ -163,6 +173,7 @@ fn is_picture(bytes: &[u8]) -> bool {
 /// The last answer while it is new, or another. Nobody is asked twice at once.
 fn kept<T: Clone>(
     all: &Kept<T>,
+    every_ms: i64,
     now: i64,
     ask: impl FnOnce(i64) -> Result<T, String>,
 ) -> Result<T, String> {
@@ -175,7 +186,7 @@ fn kept<T: Clone>(
     }
     let got = ask(now);
     match &got {
-        Ok(new) => *held = (now + EVERY_MS, Some(new.clone())),
+        Ok(new) => *held = (now + every_ms, Some(new.clone())),
         Err(_) => *held = (now + AGAIN_MS, None),
     }
     got
@@ -185,7 +196,7 @@ fn text(agent: &Agent, at: &str) -> Result<String, String> {
     get(agent, at).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-fn get(agent: &Agent, at: &str) -> Result<Vec<u8>, String> {
+pub(crate) fn get(agent: &Agent, at: &str) -> Result<Vec<u8>, String> {
     let sent = agent
         .get(at)
         .config()
@@ -591,13 +602,19 @@ The estimated planetary K-index at 0000 UTC on 03 January was 5.67.
     #[test]
     fn an_answer_is_kept_and_a_failure_is_not_asked_again_at_once() {
         let all: Kept<u8> = Mutex::default();
-        assert_eq!(kept(&all, 10, |_| Err("no".into())), Err("no".into()));
-        assert!(kept(&all, 11, |_| panic!()).is_err());
-        assert_eq!(kept(&all, 10 + AGAIN_MS, |_| Ok(1)), Ok(1));
         assert_eq!(
-            kept(&all, 10 + AGAIN_MS + EVERY_MS - 1, |_| panic!()),
+            kept(&all, EVERY_MS, 10, |_| Err("no".into())),
+            Err("no".into())
+        );
+        assert!(kept(&all, EVERY_MS, 11, |_| panic!()).is_err());
+        assert_eq!(kept(&all, EVERY_MS, 10 + AGAIN_MS, |_| Ok(1)), Ok(1));
+        assert_eq!(
+            kept(&all, EVERY_MS, 10 + AGAIN_MS + EVERY_MS - 1, |_| panic!()),
             Ok(1)
         );
-        assert_eq!(kept(&all, 10 + AGAIN_MS + EVERY_MS, |_| Ok(2)), Ok(2));
+        assert_eq!(
+            kept(&all, EVERY_MS, 10 + AGAIN_MS + EVERY_MS, |_| Ok(2)),
+            Ok(2)
+        );
     }
 }

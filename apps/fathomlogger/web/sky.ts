@@ -2,7 +2,7 @@
 
 import type { MapViewProps } from "@fathom/map"
 import { boxOutline } from "@fathom/map/projection"
-import type { Aurora, SkyScales, SpaceWeather } from "./api.ts"
+import type { Aurora, Radar, SkyScales, SpaceWeather } from "./api.ts"
 
 type PaintedRegion = NonNullable<MapViewProps["regions"]>[number]
 
@@ -11,6 +11,7 @@ export type SkyChoice = {
   aurora: boolean
   /** How strongly the aurora is drawn. 1 is the usual. */
   strength: number
+  radar: boolean
   sun: boolean
   sunView: string
 }
@@ -33,7 +34,7 @@ const read = (store: Store, key: string): Record<string, unknown> | null => {
 /** All are off until the operator turns them on. */
 export function readSky(store: Store = localStorage): SkyChoice {
   const v = read(store, KEY)
-  return { weather: v?.weather === true, aurora: v?.aurora === true, strength: typeof v?.strength === "number" ? Math.min(STRENGTHS.max, Math.max(STRENGTHS.min, v.strength)) : 1, sun: v?.sun === true, sunView: SUN_VIEWS.find((s) => s === v?.sunView) ?? "195" }
+  return { weather: v?.weather === true, aurora: v?.aurora === true, strength: typeof v?.strength === "number" ? Math.min(STRENGTHS.max, Math.max(STRENGTHS.min, v.strength)) : 1, radar: v?.radar === true, sun: v?.sun === true, sunView: SUN_VIEWS.find((s) => s === v?.sunView) ?? "195" }
 }
 export const saveSky = (choice: SkyChoice, store: Store = localStorage) => store.setItem(KEY, JSON.stringify(choice))
 
@@ -111,5 +112,33 @@ export function auroraRegions(a: Aurora | null, now: number, strength = 1): Pain
     })
     return rings.length ? [{ region: { code: `aurora-${level}`, name: "Aurora", rings }, title: `Aurora overhead: ${band(level)} likely`, color, opacity: opacity * strength }] : []
   })
+}
+/** Decibels (dBZ) each level of the radar starts at, as the shell sends them, and its color. */
+export const RADAR = [
+  { from: 20, color: "#2f9e8f", opacity: 0.4, text: "light" },
+  { from: 35, color: "#e0a21b", opacity: 0.55, text: "moderate" },
+  { from: 50, color: "#d6336c", opacity: 0.7, text: "heavy" },
+] as const
+export const RADAR_EVERY_MS = 10 * 60_000
+/** Older than this, the next one did not come. */
+export const RADAR_LATE_MS = 15 * 60_000
+/** Rain this old has moved on, so it is not drawn. */
+export const RADAR_OLD_MS = 30 * 60_000
+
+/** The radar's echoes as areas for the map. */
+export function radarRegions(r: Radar | null, now: number): PaintedRegion[] {
+  if (!r || now - Date.parse(r.at) > RADAR_OLD_MS) return []
+  return RADAR.flatMap(({ color, opacity, text, from }, level) => {
+    const rings = r.boxes.filter(([l]) => l === level).map(([, south, north, west, east]) => boxOutline({ south: south / 10, north: north / 10, west: west / 10, east: east / 10 }, 3))
+    return rings.length ? [{ region: { code: `radar-${level}`, name: "Weather radar", rings }, title: `Weather radar: ${text} echoes, from ${from} dBZ`, color, opacity }] : []
+  })
+}
+export const radarLegend = RADAR.map((r) => ({ color: r.color, text: `${r.text}, from ${r.from} dBZ` }))
+
+/** `Weather radar of the US at 07:32 UTC, 4 min ago`, and whether to worry about its age. */
+export function radarNote(r: Radar, now: number): { text: string; late: boolean } {
+  const at = Date.parse(r.at)
+  const old = now - at > RADAR_OLD_MS
+  return { text: `Weather radar of the US at ${r.at.slice(11, 16)} UTC, ${ageText(at, now)}${old ? ": too old to draw" : ""}`, late: now - at > RADAR_LATE_MS }
 }
 export const auroraLegend = AURORA.map((a, n) => ({ color: a.color, text: band(n) }))

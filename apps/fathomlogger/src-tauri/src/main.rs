@@ -20,6 +20,7 @@ mod net;
 mod parks;
 mod phone;
 mod practice;
+mod radar;
 mod reception;
 mod recovery;
 mod relay;
@@ -1779,6 +1780,11 @@ fn aurora(sky: State<'_, sky::Sky>) -> Result<sky::Aurora, String> {
 }
 
 #[tauri::command(async)]
+fn radar(sky: State<'_, sky::Sky>) -> Result<radar::Radar, String> {
+    sky.radar()
+}
+
+#[tauri::command(async)]
 fn sun(sky: State<'_, sky::Sky>, view: String) -> Result<sky::Sun, String> {
     sky.sun(&view)
 }
@@ -2716,6 +2722,7 @@ fn main() {
             set_offline,
             space_weather,
             aurora,
+            radar,
             sun,
             heard_me,
             heard_in,
