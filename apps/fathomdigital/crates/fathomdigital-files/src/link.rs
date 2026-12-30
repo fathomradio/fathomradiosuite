@@ -12,12 +12,14 @@ use serde_json::{json, Value};
 const TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The payload of an event.
-pub(crate) fn bytes(event: &Value) -> Vec<u8> {
+#[must_use]
+pub fn bytes(event: &Value) -> Vec<u8> {
     let text = event["base64"].as_str().unwrap_or_default();
     STANDARD.decode(text).unwrap_or_default()
 }
 
-pub(crate) fn base64(data: &[u8]) -> String {
+#[must_use]
+pub fn base64(data: &[u8]) -> String {
     STANDARD.encode(data)
 }
 

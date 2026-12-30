@@ -308,10 +308,12 @@ impl Book {
             "connected" => {
                 let remote = text(event, "remote");
                 let ours = self.current().is_some_and(|e| e.peer == remote);
-                if event["caller"] != json!(true) || !ours {
+                let caller = event["caller"] == json!(true);
+                if !caller || !ours {
                     self.current = None;
                 }
-                self.peer = Some(remote);
+                // Another program on this computer called: its data is not ours.
+                self.peer = (!caller || ours).then_some(remote);
             }
             "resumed" => return self.resumed(event, now),
             "received" => return self.received(event, now),
@@ -619,6 +621,19 @@ mod tests {
             assert_eq!(state(&book), &want);
             assert!(!book.busy());
         }
+    }
+
+    #[test]
+    fn a_session_another_program_started_is_left_alone() {
+        let mut book = Book::default();
+        book.event(&connected("K1ABC", true), 1);
+        assert!(!book.busy());
+        assert_eq!(book.event(&received(b"not a file"), 2), []);
+        assert!(book.entries.is_empty());
+        // The next station that calls may send one.
+        book.event(&json!({"event": "disconnected"}), 3);
+        book.event(&connected("K1ABD", false), 4);
+        assert!(book.busy());
     }
 
     #[test]

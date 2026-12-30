@@ -15,6 +15,7 @@ fathomdigital-files = { workspace = true }
 fathomdigital-modes = { workspace = true }
 fathomdigital-rig = { workspace = true }
 fathomdigital-server = { workspace = true }
+fathomdigital-winlink = { workspace = true }
 fathom-ipc = { workspace = true }
 fathom-stream = { workspace = true }
 hound = { workspace = true }

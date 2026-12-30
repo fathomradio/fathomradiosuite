@@ -1,0 +1,62 @@
+// Words and checks for Winlink messages.
+
+import type { WinlinkEntry, WinlinkView, WinlinkWay } from "./api.ts"
+import type { Settings } from "./settings.ts"
+
+/** A message that is being written. */
+export type Written = { to: string; cc: string; subject: string; body: string; files: string[] }
+export const NOTHING: Written = { to: "", cc: "", subject: "", body: "", files: [] }
+export const isWritten = (w: Written) => Boolean(w.to || w.cc || w.subject || w.body || w.files.length)
+
+export const unreadOf = (view: WinlinkView) => view.messages.filter((m) => m.unread).length
+
+/** Calls and mail addresses, with commas, semicolons or spaces between them. */
+export const listOf = (text: string) => text.split(/[\s,;]+/).filter(Boolean)
+
+/** `SMTP:someone@example.org` is how a mail address stands in a message. */
+export const nameOf = (address: string) => address.replace(/^SMTP:/i, "")
+
+export function sizeText(bytes: number): string {
+  return bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toFixed(1)} KB`
+}
+
+export function stateText(m: WinlinkEntry): string {
+  switch (m.state) {
+    case "waiting": return `Waits for the next connection${m.packed ? `, ${sizeText(m.packed)} to send` : ""}`
+    case "delivered": return "A gateway has it. Whether it was read is not known"
+    case "refused": return "The gateway refused it"
+    case "received": return m.unread ? "New" : "Read"
+  }
+}
+
+const NUMBER = /^[+-]?\d{1,3}([.,]\d+)?$/
+
+/** Degrees as typed, north and east positive, or null. */
+export function degrees(text: string, most: number): number | null {
+  const t = text.trim()
+  const value = Number(t.replace(",", "."))
+  return NUMBER.test(t) && Math.abs(value) <= most ? value : null
+}
+
+const plain = (addr: string) => addr.replace("localhost", "127.0.0.1")
+
+/** The way to a gateway as it is set. */
+export function wayOf(s: Settings): WinlinkWay {
+  const to = s.winlinkTo.trim().toUpperCase()
+  if (s.winlinkWay === "packet") return { way: "packet", tnc: plain(s.winlinkTnc), port: s.winlinkPort, to, via: listOf(s.winlinkVia.toUpperCase()) }
+  return s.winlinkWay === "modem" ? { way: "modem", addr: plain(s.modem), to } : { way: "internet" }
+}
+
+/** Why there can be no connection now, or null. */
+export function whyNotConnect(s: Settings, view: WinlinkView): string | null {
+  if (!s.winlinkCall.trim()) return "Fill in your callsign first"
+  if (s.winlinkWay === "internet") return view.internet ? null : "Turn on Winlink over the internet first"
+  return s.winlinkTo.trim() ? null : "Fill in the gateway first"
+}
+
+/** What an answer to `m` begins with. */
+export function answerTo(m: WinlinkEntry, body: string): { to: string; subject: string; body: string } {
+  const subject = /^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`
+  const quoted = body.trimEnd().split("\n").map((line) => `> ${line}`)
+  return { to: nameOf(m.from), subject, body: `\n\n${nameOf(m.from)} wrote:\n${quoted.join("\n")}\n` }
+}

@@ -14,6 +14,8 @@ export type Standing = {
   problem: string | null
   files: string | null
   mail: string | null
+  /** Why a session failed can name a station, so only that it did. */
+  winlink: boolean
   /** Why nothing is given to the station. */
   unshared: string | null
   known: Known
@@ -29,6 +31,7 @@ export function digitalReport(s: Standing, now: number, engine: string): string 
     { name: "Radio", on: set.radio, problem: set.radio ? radio?.why : null },
     { name: "File transfers", on: set.files, problem: s.files },
     { name: "Mail", problem: s.mail },
+    { name: "Winlink", problem: s.winlink ? "the last session or request failed" : null },
     { name: "Giving to the station", on: set.share, problem: set.share ? s.unshared : null },
   ]
   return reportText({

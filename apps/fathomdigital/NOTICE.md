@@ -19,6 +19,9 @@ Third-party libraries, data and fonts keep their own licenses and notices.
 - The IBM Plex letter shapes: [brand/OFL.txt](brand/OFL.txt).
 - The waveform, transmitter and tables of MT63, in `crates/fathomdigital-modes/src/tones/mt63.rs`: from the program MT63, Copyright (C) 1999-2004 Pawel Jalocha, SP9VRC, under the GNU General Public License, version 2 or later. The copy used is the one in gMFSK.
 - How additions to a call are numbered in WSPR, in `crates/fathomdigital-modes/src/wspr/message.rs`: from the program WSJT 9.7, Copyright (C) 2001-2014 Joseph H. Taylor, Jr., K1JT, under the GNU General Public License, version 2 or later.
+- The tree of codes in `crates/fathomdigital-winlink/src/lzhuf.rs`: from Winlink-Compression, Copyright (c) Amateur Radio Safety Foundation, Inc., under the BSD 3-Clause License. Its text is in [licenses/Winlink-Compression.txt](licenses/Winlink-Compression.txt).
+- The answer to a gateway's challenge, in `crates/fathomdigital-winlink/src/login.rs`: from the program paclink-unix, Copyright 2006 Nicholas S. Castellano and others, under the GNU General Public License, version 2 or later.
+- The order of a Winlink session, the form of addresses, message IDs and position reports, in `crates/fathomdigital-winlink`: after wl2k-go, the library of the program Pat, Copyright (c) 2014-2017 Martin Hebnes Pedersen, LA5NTA, under the MIT License. Its terms are the same as those below.
 - The FreeDV waveform and networks: [their notice](crates/fathomdigital-modes/assets/freedv/NOTICE.txt).
 
 ## Contributions under the MIT License

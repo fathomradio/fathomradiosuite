@@ -1,0 +1,17 @@
+[package]
+name = "fathomdigital-winlink"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+description = "Winlink messages: B2F format, session, mailbox and the ways to a gateway"
+readme = "../../README.md"
+
+[dependencies]
+fathomdigital-core = { workspace = true }
+fathomdigital-files = { workspace = true }
+base64 = "0.22"
+md-5 = "0.10"
+serde = { workspace = true }
+serde_json = "1"

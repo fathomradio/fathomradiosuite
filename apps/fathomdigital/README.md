@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8, FT4, WSPR, JT65, JT9 and JT4, decodes packet audio, and reads and writes RTTY, PSK, FT8, FT4, WSPR, JT65, JT9 and JT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, WSPR, JT65, JT9, JT4, PSK, RTTY and packet, sends PSK, RTTY, FT8, FT4, WSPR, JT65, JT9 and JT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8, FT4, WSPR, JT65, JT9 and JT4, decodes packet audio, and reads and writes RTTY, PSK, FT8, FT4, WSPR, JT65, JT9 and JT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, WSPR, JT65, JT9, JT4, PSK, RTTY and packet, sends PSK, RTTY, FT8, FT4, WSPR, JT65, JT9 and JT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, writes and exchanges Winlink messages, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
 
 ## Outside code
 
@@ -35,10 +35,11 @@ crates/fathomdigital-fec      CRC-16/ISO-HDLC, K=7 rate-1/2 Viterbi
 crates/fathomdigital-audio    SPSC ring and capture/playback policy
 crates/fathomdigital-rig      CAT, FathomModem TCP ports, TNC bridge
 crates/fathomdigital-files    file transfers over a running FathomModem
+crates/fathomdigital-winlink  Winlink messages: format, session, ways to a gateway
 crates/fathomdigital-modes    catalog, RTTY, PSK, packet audio, the channel probe, and receive-only KISS/AX.25/APRS
 crates/fathomdigital-server   loopback session API
 crates/fathomdigital-wasm     catalog and one waterfall column for the browser
-crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro`, `form`, `split`, `files` and the receive-only `packet` monitor
+crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro`, `form`, `split`, `files`, `winlink` and the receive-only `packet` monitor
 ```
 
 RTTY at 45.45, 50 and 75 baud is the first on-air codec. AX.25 packet at 300 and 1200 baud is the second. PSK31 and QPSK31, with their faster forms up to 500 baud, are the third. The channel probe (`probe`) is an aligned 1 kHz tone used to test the traits. The probe is not an on-air mode and it is not in the catalog.
@@ -654,6 +655,34 @@ cargo run -p fathomdigital-cli -- mail ack 1 --kiss 127.0.0.1:8302
 - There is no digipeater path unless you add `--path`, and nothing is forwarded to the internet.
 - While `fathom-stationd` runs, the logger's **Activity** says that a message came, was handed over, was acknowledged, got no answer or could not be sent. It names the other station, never what the message says. The desktop window tells it always, `mail listen` and `mail send` while they run.
 - Messages are kept in `fathomdigital/mail.json` in your user data folder. Choose another file with `--file`.
+
+### Winlink messages
+
+**Winlink** in the desktop window and `winlink` on the command line write and read Winlink messages, with attached files. They share one inbox and outbox. Writing, listing and reading work offline and send nothing. This has been tried with made-up gateways and simulated radios only, never with a Winlink server, an account or a radio.
+
+```bash
+cargo run -p fathomdigital-cli -- winlink write --call N0CALL --to K1ABC --subject "Net" --attach plan.txt "At seven."
+cargo run -p fathomdigital-cli -- winlink list
+cargo run -p fathomdigital-cli -- winlink connect packet K1ABC-10 --call N0CALL --password-file password.txt
+cargo run -p fathomdigital-cli -- winlink show 2
+cargo run -p fathomdigital-cli -- winlink save 2 1 received.txt
+```
+
+You need a callsign and a Winlink account. **Connect** makes one connection, sends every message in the outbox, fetches what waits for you, and hangs up. There are three ways to a gateway:
+
+- **The internet.** Off until you tick **Allow Winlink over the internet**, or run `winlink internet on`. It then goes to the Winlink servers when you press **Connect**, and at no other time.
+- **A packet TNC.** The TNC program makes the AX.25 connection and keys the radio. It needs the AGWPE interface, usually at `127.0.0.1:8000`, and has to run on this computer. Digipeaters are used only when you name them.
+- **FathomModem.** The modem makes the session and keys the radio. The gateway has to use FathomModem as well.
+
+By radio, one press keys the radio many times until the session ends. **Stop** ends it. If you end the command line itself during a session through FathomModem, end the session in the modem too.
+
+- The password proves who you are and is never sent itself. The window forgets it when it closes. The command line reads it from the first line of the file you name, so that it is not in the list of running programs.
+- Winlink messages are not encrypted. By radio anyone can read them, and many licenses forbid hiding what is said.
+- "At the gateway" means that a gateway took the message, not that somebody read it. When a session breaks off, a message that the gateway did not confirm waits for the next one. A message that is offered twice is kept once.
+- A message and its files may be up to 999999 bytes after compression. Each gateway has its own, lower limit and may refuse more. By radio keep them small.
+- **Position report** writes a message with the position that you type, for the public map. Nothing reads your position by itself.
+- Attached files are saved only where you say, and never opened. Look at who sent a file before you open it.
+- Messages are kept in `fathomdigital/winlink` in your user data folder. Choose another folder with `--dir`.
 
 Release builds use thin LTO and one codegen unit. Tests compile at `opt-level = 2`, matching FathomCW.
 

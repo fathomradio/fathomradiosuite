@@ -5,7 +5,7 @@ import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes, type Ba
 import { redact } from "@fathom/ui/support"
 
 import { eventsShown } from "./events.ts"
-import type { Backend, Depth, Detail, Mail, Order, RadioView, Ready, Transfers } from "./api.ts"
+import type { Backend, Depth, Detail, Mail, Order, RadioView, Ready, Transfers, WinlinkView } from "./api.ts"
 import { Composer, type Progress } from "./Composer.tsx"
 import { clockOff, EMPTY, hear, frameAbout, howText, isCq, khz, rawHex, rowLine, sent, signed, slotsAt, slotsText, utcTime, withoutOld, type Decodes, type Offer, type Row, type Signal } from "./decodes.ts"
 import { isActive } from "./files.ts"
@@ -17,6 +17,8 @@ import { newMail } from "./mail.ts"
 import { HelpPanel } from "./HelpPanel.tsx"
 import { digitalReport } from "./report.ts"
 import { MailPanel } from "./MailPanel.tsx"
+import { NOTHING, unreadOf } from "./winlink.ts"
+import { WinlinkPanel } from "./WinlinkPanel.tsx"
 import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
 import { BeaconList } from "./BeaconList.tsx"
 import { awayText, bandThen, beaconLine, beaconOf, hearBeacons, latest, NO_BEACONS, ownBeacon, readBeacons, saveBeacons, wattsText, type Beacon, type Beacons, type Dial } from "./beacons.ts"
@@ -84,7 +86,11 @@ export function App({ backend }: { backend: Backend }) {
   const [hidden, setHidden] = useState(false)
   const [files, setFiles] = useState<Transfers>({ call: null, entries: [], problem: null })
   const [mail, setMail] = useState<Mail>({ call: null, inbox: [], outbox: [], problem: null })
-  const [open, setOpen] = useState<"frequency" | "files" | "mail" | "stations" | "settings" | "help" | "recordings" | null>(null)
+  const [winlink, setWinlink] = useState<WinlinkView>({ internet: false, messages: [], doing: null, ended: null, problem: null })
+  // Only here, and gone with the window.
+  const [winlinkPassword, setWinlinkPassword] = useState("")
+  const [winlinkDraft, setWinlinkDraft] = useState(NOTHING)
+  const [open, setOpen] = useState<"frequency" | "files" | "mail" | "winlink" | "stations" | "settings" | "help" | "recordings" | null>(null)
   const [stations, setStations] = useState<Stations>(() => (backend.preview ? NONE : readStations(Date.now())))
   // Written a moment after the last packet, not with each one.
   useEffect(() => {
@@ -175,7 +181,7 @@ export function App({ backend }: { backend: Backend }) {
   /** When the list of the station's events was closed. What was there at the start is old. */
   const [eventsClosed, setEventsClosed] = useState(Date.now)
   useEffect(() => {
-    if (open === "help") backend.macros(null).then(({ station: s }) => setOwn([s.mycall, s.mygrid, s.myname, settings.mailCall]), () => {})
+    if (open === "help") backend.macros(null).then(({ station: s }) => setOwn([s.mycall, s.mygrid, s.myname, settings.mailCall, settings.winlinkCall]), () => {})
   }, [open])
   const dial = useRef<number | null>(null)
   /** From the dial to the middle of the chosen signal. */
@@ -313,6 +319,7 @@ export function App({ backend }: { backend: Backend }) {
         dispatch(heard.type === "navtex" && dial.current !== null && !playing.current && !testing.current ? { ...heard, radioHz: dial.current + tones.current } : heard)
       }),
       backend.onMail((view) => !gone && setMail(view)),
+      backend.onWinlink((view) => !gone && setWinlink(view)),
       backend.onTransfers((view) => !gone && setFiles(view)),
       backend.onSharing((why) => !gone && setUnshared(why)),
       backend.onUpdates((view) => !gone && view.newer && setNote({ text: `Version ${view.newer.version} is out. See Settings` })),
@@ -454,6 +461,9 @@ export function App({ backend }: { backend: Backend }) {
     const addr = settings.mail && !hidden ? settings.tnc.replace("localhost", "127.0.0.1") : null
     backend.mail({ op: "tnc", addr, call: settings.mailCall }).catch((e) => setMail((m) => ({ ...m, problem: String(e) })))
   }, [backend, ready, hidden, settings.mail, settings.tnc, settings.mailCall])
+  useEffect(() => {
+    if (ready) backend.winlink({ op: "look" }).catch((e) => setWinlink((w) => ({ ...w, problem: String(e) })))
+  }, [backend, ready])
   useEffect(() => {
     if (ready) backend.keepListening(settings.keepOpen).catch((e) => setProblem(String(e)))
   }, [backend, ready, settings.keepOpen])
@@ -726,6 +736,11 @@ export function App({ backend }: { backend: Backend }) {
           setMailTo("")
           setOpen("mail")
         }}>Mail{newMail(mail) ? ` (${newMail(mail)})` : ""}</Button>
+        <Button size="sm" variant="ghost" onClick={() => {
+          // The command line may have changed them.
+          backend.winlink({ op: "look" }).catch(() => {})
+          setOpen("winlink")
+        }}>Winlink{winlink.doing ? " …" : unreadOf(winlink) ? ` (${unreadOf(winlink)})` : ""}</Button>
         <Button size="sm" variant="ghost" onClick={() => setOpen("files")}>
           Files{transferring?.size ? ` ${Math.floor((100 * transferring.done) / transferring.size)}%` : ""}
         </Button>
@@ -809,6 +824,11 @@ export function App({ backend }: { backend: Backend }) {
           <MailPanel backend={backend} view={mail} to={mailTo} settings={settings} onSettings={change} />
         </Layer>
       )}
+      {open === "winlink" && (
+        <Layer title="Winlink" onClose={() => setOpen(null)}>
+          <WinlinkPanel backend={backend} view={winlink} settings={settings} onSettings={change} password={winlinkPassword} onPassword={setWinlinkPassword} draft={winlinkDraft} onDraft={setWinlinkDraft} />
+        </Layer>
+      )}
       {open === "stations" && (
         <Layer title="Packet stations" wide onClose={() => setOpen(null)}>
           <StationsPanel
@@ -824,7 +844,7 @@ export function App({ backend }: { backend: Backend }) {
         <Layer title="Help" onClose={() => setOpen(null)}>
           <HelpPanel report={{
             known: own,
-            make: () => digitalReport({ settings, rateHz: live?.rateHz ?? null, radio, problem, files: files.problem, mail: mail.problem, unshared, known: own }, Date.now(), navigator.userAgent),
+            make: () => digitalReport({ settings, rateHz: live?.rateHz ?? null, radio, problem, files: files.problem, mail: mail.problem, unshared, winlink: winlink.problem !== null, known: own }, Date.now(), navigator.userAgent),
             save: async (text) => {
               const path = await backend.pickSave(textName(Date.now(), "Report"))
               return path && backend.saveText(path, text)
@@ -1276,7 +1296,7 @@ function SettingsPanel({ backend, settings, onSettings, zoom, space, onSpace }: 
       </label>
       <p className="text-xs text-muted">{settings.radio ? "Its messages stand out, and its call goes into an empty contact. Nothing is sent." : "Turn on the station's radio under Frequency first."}</p>
       {zoom && <div className={row}>Size of the contents<ZoomControl zoom={zoom} /></div>}
-      <p className="text-xs text-muted">A radio is keyed only when you press Send, here, under Mail or under Files.</p>
+      <p className="text-xs text-muted">A radio is keyed only when you press Send, here, under Mail or under Files, or Connect under Winlink with a radio.</p>
     </>
   )
 }

@@ -35,6 +35,7 @@ use fathomdigital_server::{
     chosen_radio, identity_of, ChosenRadio, LookupAnswer, PowerAnswer, RadioChoices, StationAt,
     StationIdentity, SuitePeer,
 };
+use fathomdigital_winlink::desk as winlink_desk;
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
 
@@ -90,6 +91,9 @@ struct Taking(Mutex<Option<Requests>>);
 
 /// The APRS messages, or why they cannot be used.
 struct Mail(Mutex<Result<mail::Worker, String>>);
+
+/// The Winlink messages, or why they cannot be used.
+struct Winlink(Mutex<Result<winlink_desk::Worker, String>>);
 
 /// The transfers, or why they cannot be used.
 struct Transfers(Mutex<Result<Worker, String>>);
@@ -495,6 +499,7 @@ fn hide(window: &tauri::Window) -> bool {
             call: String::new(),
         };
         let _ = mail(app.state(), app.state(), none);
+        let _ = winlink(app.state(), app.state(), winlink_desk::Ask::Stop);
     });
     true
 }
@@ -850,6 +855,51 @@ fn transfers(
     }
 }
 
+/// Winlink messages. `connect` is the only thing here that connects or keys,
+/// from a press of the operator and once for each.
+#[tauri::command(async)]
+fn winlink(
+    state: State<'_, Winlink>,
+    hidden: State<'_, Hidden>,
+    ask: winlink_desk::Ask,
+) -> Result<(), String> {
+    if matches!(ask, winlink_desk::Ask::Connect { .. }) {
+        hidden.may_send()?;
+    }
+    match &*state.0.lock().unwrap_or_else(PoisonError::into_inner) {
+        Ok(worker) => worker.ask(ask),
+        Err(why) => Err(why.clone()),
+    }
+}
+
+/// The text of a Winlink message.
+#[tauri::command(async)]
+fn winlink_read(state: State<'_, Winlink>, number: u32) -> Result<String, String> {
+    match &*state.0.lock().unwrap_or_else(PoisonError::into_inner) {
+        Ok(worker) => worker.read(number).map(|message| message.body),
+        Err(why) => Err(why.clone()),
+    }
+}
+
+/// End a Winlink session, and give it a moment to tell the modem.
+fn end_winlink(app: &tauri::AppHandle) {
+    let Some(state) = app.try_state::<Winlink>() else {
+        return;
+    };
+    let worker = state.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Ok(worker) = &*worker {
+        if worker.is_over() || worker.ask(winlink_desk::Ask::Stop).is_err() {
+            return;
+        }
+        for _ in 0..30 {
+            if worker.is_over() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
 fn main() {
     let chosen = Instance::from_args(std::env::args().skip(1))
         .and_then(|(instance, _)| fathomdigital_core::be_instance(instance));
@@ -958,6 +1008,17 @@ fn main() {
                 )
             });
             app.manage(Mail(Mutex::new(desk)));
+            let handle = app.handle().clone();
+            // The same folder as `fathomdigital winlink`.
+            let desk = fathomdigital_core::data_dir()
+                .ok_or_else(|| "no home directory for the Winlink messages".to_string())
+                .and_then(|dir| {
+                    winlink_desk::Worker::start(&dir.join("winlink"), move |view| {
+                        trail::winlink(&view);
+                        let _ = handle.emit("winlink", view);
+                    })
+                });
+            app.manage(Winlink(Mutex::new(desk)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -978,6 +1039,8 @@ fn main() {
             read_form,
             rehearse,
             mail,
+            winlink,
+            winlink_read,
             listen,
             input_gain,
             waterfall_detail,
@@ -1022,6 +1085,7 @@ fn main() {
                 // Unkeys before the process ends.
                 let mouth = app.state::<Mouth>();
                 *mouth.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+                end_winlink(app);
             }
         });
 }

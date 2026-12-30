@@ -202,6 +202,45 @@ export type MailAsk =
   | { op: "send" | "acknowledge"; number: number; path: string[] }
   | { op: "remove_sent" | "remove_received"; number: number }
 
+/** A Winlink message in the list, without its text. */
+export type WinlinkEntry = {
+  number: number
+  date_ms: number | null
+  from: string
+  to: string[]
+  cc: string[]
+  subject: string
+  /** Bytes on the way, of one that was written here. */
+  packed: number | null
+  files: { name: string; size: number }[]
+  at_ms?: number
+  unread?: boolean
+  state: "waiting" | "delivered" | "refused" | "received"
+}
+
+export type WinlinkView = {
+  /** Connections over the internet are allowed. */
+  internet: boolean
+  messages: WinlinkEntry[]
+  /** What a session does now. */
+  doing: { what: string; done: number; total: number } | null
+  /** How the last one went. */
+  ended: string | null
+  problem: string | null
+}
+
+export type WinlinkWay = { way: "internet" } | { way: "packet"; tnc: string; port: number; to: string; via: string[] } | { way: "modem"; addr: string; to: string }
+
+export type WinlinkAsk =
+  | { op: "look" | "stop" }
+  | { op: "internet"; on: boolean }
+  | { op: "write"; call: string; to: string[]; cc: string[]; subject: string; body: string; files: string[] }
+  | { op: "position"; call: string; lat: number; lon: number; comment: string }
+  | { op: "seen" | "again" | "remove"; number: number }
+  | { op: "save"; number: number; index: number; path: string }
+  /** Connects, or keys a radio. Only a press of the operator does this. The password is not saved. */
+  | ({ op: "connect"; call: string; password: string } & WinlinkWay)
+
 export type Ask =
   | { op: "modem"; addr: string | null }
   | { op: "send"; to: string; path: string; resumable: boolean }
@@ -334,6 +373,9 @@ export interface Backend {
   readForm(text: string): Promise<ReceivedForm>
   mail(ask: MailAsk): Promise<void>
   transfers(ask: Ask): Promise<void>
+  winlink(ask: WinlinkAsk): Promise<void>
+  /** The text of a message. */
+  winlinkRead(number: number): Promise<string>
   pickFile(): Promise<string | null>
   pickSave(name: string): Promise<string | null>
   pickFolder(): Promise<string | null>
@@ -370,6 +412,7 @@ export interface Backend {
   /** Taking texts ended by itself, and why. */
   onTaking(hear: (why: string) => void): Promise<() => void>
   onMail(show: (view: Mail) => void): Promise<() => void>
+  onWinlink(show: (view: WinlinkView) => void): Promise<() => void>
   onTransfers(show: (view: Transfers) => void): Promise<() => void>
 }
 
@@ -415,6 +458,8 @@ export async function connect(): Promise<Backend> {
     readForm: (text) => invoke("read_form", { text }),
     mail: (ask) => invoke("mail", { ask }),
     transfers: (ask) => invoke("transfers", { ask }),
+    winlink: (ask) => invoke("winlink", { ask }),
+    winlinkRead: (number) => invoke("winlink_read", { number }),
     async pickFile() {
       const path = await dialog.open({ multiple: false })
       return typeof path === "string" ? path : null
@@ -449,6 +494,7 @@ export async function connect(): Promise<Backend> {
     onAsked: (hear) => listen<string>("asked", (e) => hear(e.payload)),
     onTaking: (hear) => listen<string>("taking", (e) => hear(e.payload)),
     onMail: (show) => listen<Mail>("mail", (e) => show(e.payload)),
+    onWinlink: (show) => listen<WinlinkView>("winlink", (e) => show(e.payload)),
     onTransfers: (show) => listen<Transfers>("transfers", (e) => show(e.payload)),
   }
 }

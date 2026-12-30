@@ -27,7 +27,7 @@ JS8Call, fldigi, QSSTV, MMSSTV, and EasyPal are named below as the programs oper
 | STANAG and other NATO waveforms | In scope only when the controlling document is freely usable. Otherwise out. |
 | ALE 3G / 4G | Out until a freely usable public document is the spec. ALE 2G (MIL-STD-188-141) is in scope. |
 
-Pat is an MIT-licensed Winlink client and a peer on the air. This tree still writes B2F from the published message format. Pat's source may be reused with credit.
+Pat is an MIT-licensed Winlink client and a peer on the air. This tree writes B2F from the published message format, and follows Pat's library, with credit, where that says nothing.
 
 ## Golden vectors
 
@@ -106,11 +106,11 @@ Analog SSTV is an FM subcarrier in an SSB channel. The catalog uses a 2400 Hz wa
 
 ## Winlink
 
-The message format is B2F, from the published [Winlink B2F description](https://winlink.org/B2F). It leaves the session, the block format and the compression to the documents of FBB, and does not say how the login answer is made. Pat has these under the MIT license. The waveform under it is one of the rows below. Internet access to a CMS is off until the operator turns it on.
+The message format is B2F, from the published [Winlink B2F description](https://winlink.org/B2F). It leaves the session, the block format and the compression to the documents of FBB, and does not say how the login answer is made. Pat and paclink-unix have these, under the MIT license and the GPL, version 2 or later. In tree: `fathomdigital-winlink`. The waveform under it is one of the rows below. Internet access to a CMS is off until the operator turns it on.
 
 | Path | Catalog id | Where the samples go |
 | --- | --- | --- |
-| B2F messages | `winlink-b2f` | Not a waveform. Bandwidth 0 |
+| B2F messages | `winlink-b2f` | Not a waveform. Bandwidth 0. In tree, over the internet, a TNC program with the AGWPE interface, or FathomModem |
 | AX.25 2.2 | `ax25` | Link layer. Receive over KISS, with APRS decoding, is in `packet`. FCS is `ax25_fcs` |
 | 1200 baud packet | `packet-1200` | Bell 202 AFSK, 1200 and 2200 Hz. In tree: `packet/audio.rs` |
 | 300 baud packet | `packet-300` | HF, 200 Hz shift, 1600 and 1800 Hz. In tree: `packet/audio.rs` |
@@ -118,7 +118,7 @@ The message format is B2F, from the published [Winlink B2F description](https://
 | ARDOP | `ardop` | FathomModem |
 | VARA, PACTOR, CLOVER, G-TOR | `*-bridge` | External TNC. KISS and AGWPE are the open transports (`TncKind`) |
 
-A Winlink session is connect, transfer, disconnect over whichever path the operator picked. The state machine is phase 6. It does not key the radio by itself.
+A Winlink session is connect, transfer, disconnect over whichever path the operator picked. It does not key the radio by itself. Compared on 2026-12-30 on one computer: whole sessions with the library of Pat over TCP, the same through two Dire Wolf TNCs joined by their sound, and a session over FathomModem's channel simulator. Compressed files made by another program were read. No Winlink server, account or radio was used. That is a check in [#57](https://github.com/fathomradio/fathomdigital/issues/57). Not built: being called by another station, messages for several calls in one session, the list of gateways, and VARA, PACTOR and ARDOP programs as a way to a gateway.
 
 ## Utility
 
@@ -160,7 +160,7 @@ The [operating checklist](operating-coverage.md) supplies the submode, signal an
 | 3 | Olivia, Contestia, MFSK16, DominoEX, Thor, MT63, Hell, IFKP, FSQ | One variant each, then the rest of the grid |
 | 4 | Analog SSTV families and HF WEFAX | One mode per family, image compared to the encoder's source image |
 | 5 | AX.25/KISS, NAVTEX, SITOR-B, POCSAG, ALE 2G | Frame bytes plus a WAV where the mode is audio |
-| 6 | Winlink B2F over packet and over FathomModem. External TNC bridges stay bridges | B2F fixture we write from the format description. No live CMS in CI |
+| 6 | Winlink B2F over packet and over FathomModem. Done, without a try on the air. External TNC bridges stay bridges | B2F fixture we write from the format description. No live CMS in CI |
 | 7 | JS8, JT65, JT9, FST4, FST4W, Q65, MSK144, JT4, Echo | One submode each, then the rest |
 | 8 | HamDRM with an open image codec | OFDM vector from the published parameter set |
 | 9 | Full-passband simultaneous decode at 48 kHz, and a shared waterfall crate if the four apps have the same shader | Bench against phase 2, not a new protocol |
@@ -187,7 +187,7 @@ On 2026-12-30 recordings that other programs or stations made, from sigidwiki.co
 Decided on 2026-12-22. Planned:
 
 - **Text capture.** Done: `--save FILE` on `listen` and `send`. Off by default.
-- **Winlink position reports.** Send only a position the operator typed, only when they ask. This waits for a Winlink client.
+- **Winlink position reports.** Send only a position the operator typed, only when they ask. Done: `winlink position`, and **Position report** in the window.
 - **Structured message forms.** The first one is done: `form` writes and reads a general message in the layout of ICS form 213. The desktop window does both, too.
 - **Split operation.** Done: `split` asks the station owner. Not tried on a radio.
 - **FT contest messages and Fox/Hound.** Done: suggested answers for contests with grids, Field Day and roundups, and for the second station in an expedition message. European VHF exchanges are written by hand. Open: Fox/Hound with its own frequencies and several signals at once, which the names FT4 and FT8 allow only within a guide that has not been read.

@@ -128,6 +128,13 @@ export type Settings = {
   mail: boolean
   mailCall: string
   mailPath: string
+  /** Winlink: my callsign, the way to a gateway, the gateway, and the TNC with its channel and digipeaters. */
+  winlinkCall: string
+  winlinkWay: "internet" | "packet" | "modem"
+  winlinkTo: string
+  winlinkTnc: string
+  winlinkPort: number
+  winlinkVia: string
   /** The station map: how long ago heard, in minutes or 0 for all, and how it looks. */
   mapMinutes: number
   mapProjection: string
@@ -147,6 +154,7 @@ export const DEFAULTS: Settings = {
   pictureFolder: null,
   recordMin: 60, recordSmall: false, announce: false, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, events: "off", scope: false, scopeName: null, scopeSpanHz: 0, scopeAll: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
+  winlinkCall: "", winlinkWay: "internet", winlinkTo: "", winlinkTnc: "127.0.0.1:8000", winlinkPort: 0, winlinkVia: "",
   mapMinutes: 60, mapProjection: "mercator", units: "metric", followPicks: false,
 }
 
@@ -278,9 +286,9 @@ export function parseSettings(raw: string | null): Settings {
     const read: unknown = JSON.parse(raw ?? "{}")
     if (read && typeof read === "object") v = read
   } catch { /* unreadable settings are the defaults */ }
-  const text = (key: "theme" | "palette" | "mailCall" | "mailPath" | "mapProjection", other: string) => (typeof v[key] === "string" ? (v[key] as string).slice(0, 64) : other)
+  const text = (key: "theme" | "palette" | "mailCall" | "mailPath" | "mapProjection" | "winlinkCall" | "winlinkTo" | "winlinkVia", other: string) => (typeof v[key] === "string" ? (v[key] as string).slice(0, 64) : other)
   const among = (key: "speed" | "lowHz" | "guideS" | "stepHz" | "mapMinutes", all: number[]) => (all.includes(v[key] as number) ? (v[key] as number) : DEFAULTS[key])
-  const addr = (key: "stream" | "modem" | "tnc") => (typeof v[key] === "string" && isLocal(v[key] as string) ? (v[key] as string) : DEFAULTS[key])
+  const addr = (key: "stream" | "modem" | "tnc" | "winlinkTnc") => (typeof v[key] === "string" && isLocal(v[key] as string) ? (v[key] as string) : DEFAULTS[key])
   /** What modes share or keep for themselves. */
   const ownOf = (o: Partial<Record<keyof Own, unknown>>): Own => ({
     centerHz: typeof o.centerHz === "number" && o.centerHz >= 100 && o.centerHz <= 3900 ? o.centerHz : DEFAULTS.centerHz,
@@ -343,6 +351,12 @@ export function parseSettings(raw: string | null): Settings {
     mail: v.mail === true,
     mailCall: text("mailCall", ""),
     mailPath: text("mailPath", DEFAULTS.mailPath),
+    winlinkCall: text("winlinkCall", ""),
+    winlinkWay: v.winlinkWay === "packet" || v.winlinkWay === "modem" ? v.winlinkWay : "internet",
+    winlinkTo: text("winlinkTo", ""),
+    winlinkTnc: addr("winlinkTnc"),
+    winlinkPort: Number.isInteger(v.winlinkPort) && (v.winlinkPort as number) >= 0 && (v.winlinkPort as number) < 16 ? (v.winlinkPort as number) : 0,
+    winlinkVia: text("winlinkVia", ""),
     mapMinutes: among("mapMinutes", AGES_MIN),
     mapProjection: text("mapProjection", DEFAULTS.mapProjection),
     units: v.units === "imperial" ? "imperial" : "metric",

@@ -32,6 +32,7 @@ flowchart TD
   modes["fathomdigital-modes"]
   rig["fathomdigital-rig"]
   files["fathomdigital-files"]
+  winlink["fathomdigital-winlink"]
   server["fathomdigital-server"]
   wasm["fathomdigital-wasm"]
 
@@ -42,6 +43,7 @@ flowchart TD
   cli --> modes
   cli --> rig
   cli --> server
+  cli --> winlink
   cli --> shared_stream
   dsp --> shared_dsp
   fec --> shared_fec
@@ -60,6 +62,9 @@ flowchart TD
   desktop --> core
   desktop --> files
   desktop --> server
+  desktop --> winlink
+  winlink --> core
+  winlink --> files
   wasm --> core
   wasm --> dsp
   wasm --> modes
@@ -74,11 +79,12 @@ The DSP and FEC adapters reuse `fathom-dsp` and `fathom-fec`. Keep shared primit
 | `fathomdigital-fec` | CRC-16/ISO-HDLC and the rate-1/2 K=7 code (generators 171 and 133 octal) |
 | `fathomdigital-audio` | `SpscRing`, capture overrun, playback underrun |
 | `fathomdigital-files` | `Files`: transfers over FathomModem's native port, their states and the received files. See [files.md](files.md) |
+| `fathomdigital-winlink` | Winlink messages: the B2F format, LZHUF, a session with a gateway, the ways to one, and the messages kept here. See [Winlink](#winlink) |
 | `fathomdigital-rig` | `Cat`, `MemoryRig`, `RigLink`, `ModemEndpoint`, `TncEndpoint` |
 | `fathomdigital-modes` | Static catalog, `open_decoder`, `open_encoder`, RTTY, AX.25 FCS, channel probe, receive-only KISS/AX.25/APRS (`packet`) |
 | `fathomdigital-server` | JSON messages, `Session`, loopback `BindAddr`, `receive` (live audio to spectrum lines and text), `transmit`, `compose` (one message from the window), `mail` (APRS messages over a KISS TNC) |
 | `fathomdigital-wasm` | Catalog plus one waterfall column for the page |
-| `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro`, `files`, and the receive-only `packet` monitor |
+| `fathomdigital-cli` | `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro`, `files`, `winlink`, and the receive-only `packet` monitor |
 
 ## Real-time audio
 
@@ -268,6 +274,20 @@ Nothing on this path writes to the TNC. The CLI's `packet --kiss` refuses a non-
 
 The CLI's `mail` saves `sending` before the first byte leaves and `sent` after the last, so a message that was cut off never looks unsent. Every change is a read and a write of the file under a lock, and the new file replaces the old one whole. One operator command hands over one frame. There are no automatic repeats or acknowledgements, because each would be a transmission nobody started.
 
+### Winlink
+
+`fathomdigital-winlink` is one client, for the window and the command line.
+
+- `message` and `lzhuf` turn a message into the bytes of a B2F message and back. A length, a CRC and a checksum of each block have to match before a message is kept.
+- `session` is one exchange as the calling station, over any `Pipe`. The two sides take turns. A message counts as delivered when the next command of the gateway comes, because nothing before that says that it arrived whole.
+- `ways` opens a `Pipe`: TCP, a TNC program with the AGWPE interface, or a session of FathomModem over its native port. The last two take loopback addresses only.
+- `book` keeps a list and one file for each message. Each change is made under a lock, and one session at a time has a claim on the folder.
+- `desk` serves the window. Its `Connect` is the only request that opens a connection or keys anything, once for each. The shell refuses it while the window is hidden, and hiding or closing the window ends a session.
+
+The internet is refused in `desk` until the operator turned it on, whatever asks. The password is held for one session and is in no file, log or message. FathomModem tells every program on its port about a session, so `fathomdigital-files` leaves alone one that another program started.
+
+The tests talk to made-up gateways on loopback. One more, with FathomModem's channel simulator, runs when asked: `FATHOMMODEM=/path/to/fathommodem cargo test -p fathomdigital-winlink -- --ignored`.
+
 ## FEC
 
 `fathomdigital-fec` is the small, specified math that more than one mode will share.
@@ -349,4 +369,4 @@ The Send button is the only control in the window that keys a radio for text. Fi
 
 Implemented and tested: the traits, RTTY with its golden recordings, the catalog metadata, receive-only KISS, AX.25 and APRS decoding, the SPSC ring and the audio-thread drop policy, the FFT and Goertzel, the worker pool, the CRC and the K=7 code, the AX.25 FCS helper, the probe round-trip through a ring into a session, loopback policy for the bind, the modem, and the TNC, and the CLI listing.
 
-The shared device and CAT adapters exist. The [roadmap](modes-roadmap.md) covers application audio integration, amateur codecs and Winlink sessions.
+The shared device and CAT adapters exist. The [roadmap](modes-roadmap.md) covers application audio integration and amateur codecs.

@@ -2,7 +2,7 @@
 // listens or sends.
 
 import type { UpdateView } from "@fathom/ui"
-import type { Backend, Heard, Macros, Mail, RadioView, Reading, ScopeSeen, Sending, Transfers } from "./api.ts"
+import type { Backend, Heard, Macros, Mail, RadioView, Reading, ScopeSeen, Sending, Transfers, WinlinkView } from "./api.ts"
 import { PERIOD } from "./settings.ts"
 import type { Place, Station } from "./stations.ts"
 
@@ -98,6 +98,12 @@ export function preview(): Backend {
     inbox: [{ number: 1, from: "N0CALL-7", to: "N0CALL", text: "net at seven", id: "42", first_heard_ms: Date.now(), last_heard_ms: Date.now(), acknowledged: 0 }],
     outbox: [{ number: 1, to: "N0CALL-7", from: "N0CALL", text: "hello from the hill", transmissions: 1, state: "acknowledged", at_ms: Date.now() }],
   }
+  let showWinlink: (view: WinlinkView) => void = () => {}
+  const winlink: WinlinkView = {
+    internet: false, doing: null, ended: null, problem: null,
+    messages: [{ number: 1, date_ms: Date.now() - 3_600_000, from: "K1ABC", to: ["N0CALL"], cc: [], subject: "Exercise on Saturday", packed: null, files: [{ name: "plan.txt", size: 1840 }], state: "received", at_ms: Date.now(), unread: true }],
+  }
+  const write = (to: string[], subject: string, cc: string[] = [], files: string[] = []) => void winlink.messages.push({ number: Math.max(0, ...winlink.messages.map((m) => m.number)) + 1, date_ms: Date.now(), from: "N0CALL", to, cc, subject, packed: 210, files: files.map((path) => ({ name: path.split("/").at(-1)!, size: 900 })), state: "waiting" })
   let timer: ReturnType<typeof setInterval> | undefined
   let reading: Reading = { kind: "find_psk" }
   let at = 0
@@ -367,6 +373,16 @@ export function preview(): Backend {
       if (ask.op === "send" || ask.op === "acknowledge") throw "The preview has no TNC"
       showMail(structuredClone(mail))
     },
+    async winlink(ask) {
+      if (ask.op === "internet") winlink.internet = ask.on
+      if (ask.op === "write") write(ask.to, ask.subject, ask.cc, ask.files)
+      if (ask.op === "position") write(["QTH"], "POSITION REPORT")
+      if (ask.op === "seen") winlink.messages = winlink.messages.map((m) => (m.number === ask.number ? { ...m, unread: false } : m))
+      if (ask.op === "remove") winlink.messages = winlink.messages.filter((m) => m.number !== ask.number)
+      if (ask.op === "connect") throw "The preview connects to nothing"
+      showWinlink(structuredClone(winlink))
+    },
+    winlinkRead: async () => "Please check your batteries before Saturday.\n",
     async transfers(ask) {
       if (ask.op === "modem") view.call = ask.addr ? "N0CALL" : null
       else if (ask.op === "remove") view.entries = view.entries.filter((e) => e.number !== ask.number)
@@ -432,6 +448,10 @@ export function preview(): Backend {
     },
     onMail: async (to) => {
       showMail = to
+      return () => {}
+    },
+    onWinlink: async (to) => {
+      showWinlink = to
       return () => {}
     },
     onTransfers: async (to) => {

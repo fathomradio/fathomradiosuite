@@ -10,7 +10,7 @@
 
 mod book;
 pub mod envelope;
-mod link;
+pub mod link;
 mod tell;
 mod worker;
 

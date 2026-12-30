@@ -515,6 +515,7 @@ dependencies = [
  "fathomdigital-modes",
  "fathomdigital-rig",
  "fathomdigital-server",
+ "fathomdigital-winlink",
  "hound",
  "png",
  "serde",
@@ -619,6 +620,18 @@ dependencies = [
  "fathomdigital-dsp",
  "fathomdigital-modes",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "fathomdigital-winlink"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "fathomdigital-core",
+ "fathomdigital-files",
+ "md-5",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

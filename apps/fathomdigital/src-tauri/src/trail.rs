@@ -16,7 +16,7 @@ use log::Level;
 pub const APP: &str = "fathomdigital";
 
 /// The last thing said of each part, so that only a change is written.
-static LAST: Mutex<[Option<String>; 5]> = Mutex::new([const { None }; 5]);
+static LAST: Mutex<[Option<String>; 6]> = Mutex::new([const { None }; 6]);
 
 #[derive(Clone, Copy)]
 pub enum Part {
@@ -25,6 +25,7 @@ pub enum Part {
     Transfers,
     Mail,
     Setup,
+    Winlink,
 }
 
 /// Starts the log, before anything else that can fail.
@@ -42,7 +43,7 @@ fn part(which: Part, level: Level, says: String) {
     }
 }
 
-fn changed(last: &Mutex<[Option<String>; 5]>, which: Part, says: &str) -> bool {
+fn changed(last: &Mutex<[Option<String>; 6]>, which: Part, says: &str) -> bool {
     let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
     let last = &mut last[which as usize];
     let new = last.as_deref() != Some(says);
@@ -60,11 +61,28 @@ pub fn problem(which: Part, problem: Option<&str>) {
         Part::Transfers => "file transfers",
         Part::Mail => "mail",
         Part::Setup => "setup",
+        Part::Winlink => "Winlink",
     };
     match problem {
         Some(why) => part(which, Level::Warn, format!("{name}: {why}")),
         None => part(which, Level::Info, format!("{name}: no problem")),
     }
+}
+
+/// Only whether a Winlink session is under way or went well: why one failed
+/// can name a station or a message.
+pub fn winlink(view: &fathomdigital_winlink::desk::View) {
+    let says = match (&view.doing, &view.problem, &view.ended) {
+        (Some(_), ..) => "a session is under way",
+        (None, Some(_), _) => "a problem is shown",
+        (None, None, Some(_)) => "a session ended well",
+        (None, None, None) => "no session yet",
+    };
+    let level = match says {
+        "a problem is shown" => Level::Warn,
+        _ => Level::Info,
+    };
+    part(Part::Winlink, level, format!("Winlink: {says}"));
 }
 
 pub fn radio(view: &RadioView) {
@@ -143,7 +161,7 @@ mod tests {
 
     #[test]
     fn a_part_is_written_when_it_changes_and_apart_from_the_others() {
-        let last = Mutex::new([const { None }; 5]);
+        let last = Mutex::new([const { None }; 6]);
         assert!(changed(&last, Part::Radio, "radio answers"));
         assert!(!changed(&last, Part::Radio, "radio answers"));
         assert!(changed(&last, Part::Mail, "radio answers"));

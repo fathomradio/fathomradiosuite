@@ -10,6 +10,7 @@ members = [
     "crates/fathomdigital-modes",
     "crates/fathomdigital-server",
     "crates/fathomdigital-wasm",
+    "crates/fathomdigital-winlink",
     "crates/fathomdigital-cli",
 ]
 
@@ -28,6 +29,7 @@ fathomdigital-files = { path = "crates/fathomdigital-files" }
 fathomdigital-rig = { path = "crates/fathomdigital-rig" }
 fathomdigital-modes = { path = "crates/fathomdigital-modes" }
 fathomdigital-server = { path = "crates/fathomdigital-server" }
+fathomdigital-winlink = { path = "crates/fathomdigital-winlink" }
 fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "54c6bea1022a3fa0da8c414d6bd0ff73bc75562b" }
 fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "54c6bea1022a3fa0da8c414d6bd0ff73bc75562b" }
 fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "54c6bea1022a3fa0da8c414d6bd0ff73bc75562b" }

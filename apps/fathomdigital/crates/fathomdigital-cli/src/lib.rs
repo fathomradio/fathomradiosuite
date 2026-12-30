@@ -9,6 +9,8 @@
 //! radio itself. `fathomdigital mail` keeps APRS messages, and hands one to a TNC when
 //! the operator says so. `fathomdigital form` writes and reads a message form.
 //! `fathomdigital files` sends and receives files over a running modem.
+//! `fathomdigital winlink` keeps Winlink messages, and exchanges them with a
+//! gateway when the operator says so.
 //! `fathomdigital picture` makes audio of a picture.
 //! `fathomdigital split` asks the station for a separate transmit frequency.
 
@@ -37,6 +39,7 @@ pub mod split;
 pub mod ssdv;
 pub mod sstv;
 mod voice;
+pub mod winlink;
 
 use std::fmt::Write as _;
 use std::io::Write;
@@ -69,6 +72,7 @@ pub fn printing(name: &str) -> Option<Printing> {
         "picture" => Some(sstv::run),
         "send" => Some(send::send),
         "split" => Some(split::run),
+        "winlink" => Some(winlink::run),
         _ => None,
     }
 }
@@ -80,11 +84,12 @@ pub fn command(args: &[String]) -> Exit {
         None | Some("help") | Some("--help") | Some("-h") => Exit {
             code: 0,
             stdout: format!(
-                "fathomdigital version\nfathomdigital modes\n{}{}{}{}{}{}{}{}{}{}{}{}",
+                "fathomdigital version\nfathomdigital modes\n{}{}{}{}{}{}{}{}{}{}{}{}{}",
                 usage_lines(keyboard::USAGE),
                 usage_lines(listen::USAGE),
                 usage_lines(packet::USAGE),
                 usage_lines(mail::USAGE),
+                usage_lines(winlink::USAGE),
                 usage_lines(send::USAGE),
                 usage_lines(macros::USAGE),
                 usage_lines(form::USAGE),

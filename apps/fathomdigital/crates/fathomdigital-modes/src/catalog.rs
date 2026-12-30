@@ -823,7 +823,7 @@ const CATALOG: &[ModeInfo] = &[
         "winlink-b2f",
         ModeFamily::Winlink,
         "Winlink B2F",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         0.0,
         "Winlink B2F message format",
     ),
@@ -1145,11 +1145,12 @@ fn sitor_id(id: &str) -> Option<&'static str> {
 }
 
 /// Whether a mode carries text. Pictures, charts, time signals, speech and
-/// letters that are read by eye have receivers of their own.
+/// letters that are read by eye have receivers of their own, and Winlink
+/// messages have no signal of their own.
 #[must_use]
 pub fn has_text(info: &ModeInfo) -> bool {
     ![ModeFamily::Image, ModeFamily::Voice].contains(&info.family)
-        && !["wwv", "wefax"].contains(&info.id)
+        && !["wwv", "wefax", "winlink-b2f"].contains(&info.id)
         && HellKind::named(info.id).is_none()
 }
 
