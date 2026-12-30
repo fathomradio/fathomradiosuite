@@ -82,6 +82,12 @@ pub trait LiveSource: Send {
 
     /// The smallest type that holds every value the receiver can give.
     fn datatype(&self) -> Datatype;
+
+    /// How many samples a driver hands over at once, when that takes a good
+    /// part of the time a tuner settles in. So many may still be from before a change.
+    fn at_once(&self) -> usize {
+        0
+    }
 }
 
 /// A change to a running receiver.
@@ -101,6 +107,8 @@ struct Tuned {
 /// Turns reads into blocks. Has no thread and no clock.
 struct Cutter {
     rate: f64,
+    /// Samples to throw away after a start or a change.
+    unsettled: usize,
     block: usize,
     pending: Vec<Iq>,
     /// Epoch and samples of the blocks that were taken.
@@ -122,9 +130,10 @@ struct Cutter {
 }
 
 impl Cutter {
-    fn new(rate: f64) -> Self {
+    fn new(rate: f64, at_once: usize) -> Self {
         let mut cutter = Self {
             rate,
+            unsettled: (rate * SETTLE_S) as usize + at_once,
             block: ((rate / BLOCKS) as usize).clamp(256, 1 << 16),
             pending: Vec::new(),
             epoch: 0,
@@ -152,11 +161,7 @@ impl Cutter {
         self.pending.clear();
         self.gap = true;
         self.settling = Some((i128::MAX, 0));
-        self.settle = if settle {
-            (self.rate * SETTLE_S) as usize
-        } else {
-            0
-        };
+        self.settle = if settle { self.unsettled } else { 0 };
     }
 
     /// Take `samples`, the last of which was read at `now_ns`. `send` says
@@ -349,7 +354,7 @@ fn read(
     stop: &AtomicBool,
     now_ns: &dyn Fn() -> i128,
 ) -> Result<(), String> {
-    let mut cutter = Cutter::new(source.sample_rate());
+    let mut cutter = Cutter::new(source.sample_rate(), source.at_once());
     let mut buf = vec![[0.0; 2]; cutter.block];
     let wait = Duration::from_millis(100);
     let mut silent = Duration::ZERO;
@@ -537,7 +542,7 @@ mod tests {
 
     #[test]
     fn blocks_have_the_time_of_their_samples_whatever_the_reads_do() {
-        let mut cutter = Cutter::new(RATE);
+        let mut cutter = Cutter::new(RATE, 0);
         let mut out = Vec::new();
         run(&mut cutter, 0, 400, &mut out);
         assert_eq!(out[0].samples.len(), 960);
@@ -552,8 +557,28 @@ mod tests {
     }
 
     #[test]
+    fn a_driver_that_hands_over_much_at_once_gives_no_false_loss() {
+        // Half a second at once, read in pieces, as rtl_tcp does at low rates.
+        const AT_ONCE: u64 = 24_000;
+        let mut cutter = Cutter::new(RATE, AT_ONCE as usize);
+        let mut out = Vec::new();
+        for n in 0..1_000u64 {
+            let handed_over = (n * 480 / AT_ONCE + 1) * AT_ONCE;
+            let now = NOON + ns(handed_over);
+            cutter.push(&numbered(n * 480, 480), now, TUNED, &mut |block| {
+                out.push(block);
+                true
+            });
+        }
+        // 0.15 s and what was on its way from before.
+        assert_eq!(number(out[0].samples[0]), 7_200 + AT_ONCE);
+        out.iter().for_each(check);
+        assert!(out.iter().all(|b| b.epoch == 0));
+    }
+
+    #[test]
     fn a_loss_starts_a_new_epoch_at_the_right_time() {
-        let mut cutter = Cutter::new(RATE);
+        let mut cutter = Cutter::new(RATE, 0);
         let mut out = Vec::new();
         run(&mut cutter, 0, 100, &mut out);
         let before = out.len();
@@ -568,7 +593,7 @@ mod tests {
 
     #[test]
     fn a_loss_nobody_told_of_is_found_by_the_clock() {
-        let mut cutter = Cutter::new(RATE);
+        let mut cutter = Cutter::new(RATE, 0);
         let mut out = Vec::new();
         run(&mut cutter, 0, 200, &mut out);
         // 0.2 s are missing.
@@ -581,7 +606,7 @@ mod tests {
 
     #[test]
     fn blocks_that_are_not_taken_leave_a_gap() {
-        let mut cutter = Cutter::new(RATE);
+        let mut cutter = Cutter::new(RATE, 0);
         let mut out: Vec<Block> = Vec::new();
         for n in 0..200u64 {
             let now = NOON + ns(n * 480 + 480);

@@ -1,6 +1,6 @@
 <h1><img src="brand/wordmark.svg" alt="FathomSDR" height="56"></h1>
 
-Look at and listen to timestamped I/Q recordings with several receivers at once, scan them, and pass their signals to decoders. There is a command line and an [app view](#app-view). Everything runs offline and only receives. It can also record and serve I/Q from a [sound input](#receive-live). USB receivers are not supported yet.
+Look at and listen to timestamped I/Q recordings with several receivers at once, scan them, and pass their signals to decoders. There is a command line and an [app view](#app-view). Everything runs offline and only receives. It can also record and serve I/Q from an [RTL-SDR](#receive-from-an-rtl-sdr) or a [sound input](#receive-live). Neither has been tried on real equipment yet.
 
 Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
 
@@ -39,6 +39,37 @@ cargo run --locked -q -p fathomsdr-cli -- pipe live:sound=NAME 7030000:500:cw --
 `inputs` lists the inputs with two channels and the rates they offer. `--center` is where the radio is tuned, since a sound input does not tell. With `--center dial` it comes from the radio of a `fathom-stationd` on this computer and follows its dial, and `--offset HZ` says how far the middle of the capture is above the dial. After each turn 0.15 s are left out. The station asks the radio a few times a second, so signals can be labelled with the old frequency for a moment. When signals are heard on the wrong side of the centre, add `--order qi`. Tried so far only with a made-up card and radio.
 
 On Linux, building needs the ALSA headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora).
+
+### Receive from an RTL-SDR
+
+The receiver's own program `rtl_tcp` reads the USB stick, and FathomSDR takes the samples from it. Nothing in between can transmit.
+
+1. Install the driver, which has `rtl_tcp` and `rtl_test` with it. An RTL-SDR Blog V4 needs a recent one: follow the [maker's guide](https://www.rtl-sdr.com/V4), since the package of a distribution can be too old for it.
+2. Plug the receiver in and check it with `rtl_test -t`.
+3. Start `rtl_tcp` and leave it running.
+4. In a second window, listen or record:
+
+```sh
+cargo build --release --locked -p fathomsdr-cli
+target/release/fathomsdr record live:rtl 40m.sigmf-meta --center 7100000 --rate-in 1024000 --gain 30 --seconds 10
+target/release/fathomsdr pipe live:rtl 7074000:3000:usb --center 7100000 --rate-in 1024000 --rate 48000 \
+  | aplay -t raw -f S16_LE -c 1 -r 48000
+```
+
+The first line it prints names the tuner and the gain. After that, `inspect`, `scan` and the [app view](#app-view) read the recording, and `serve` and `hunt` take `live:rtl` too.
+
+| Option | |
+| --- | --- |
+| `live:rtl=HOST:PORT` | Where `rtl_tcp` runs, 127.0.0.1:1234 unless told. It can be another computer in your network, started there with `rtl_tcp -a ADDRESS`. The connection has no password and no encryption, so keep it off the internet |
+| `--rate-in` | 225001 to 300000 or 900001 to 3200000. Many computers lose samples above 2400000 |
+| `--gain DB` | The nearest step the tuner has. Without it the tuner sets its own |
+| `--ppm N` | How far the oscillator is off. Tune to a carrier you know to find it |
+| `--direct i` or `q` | Shortwave without the tuner, on receivers wired for it, usually `q` on an RTL-SDR Blog V3. Not for a V4, which tunes shortwave by itself |
+| `--bias-tee on` | A voltage on the antenna socket for an amplifier. Never with an antenna that is a short circuit for direct current. It is switched off when the program ends or is stopped with Ctrl+C, but stays on when it is killed or the computer crashes. Then unplug the receiver |
+
+`rtl_tcp` serves one program at a time and never says when it cannot do something. If a signal is not where it should be, look at what `rtl_tcp` prints.
+
+Tried so far with the code of `rtl_tcp` and a made-up receiver behind it, at 250,000 and 2,400,000 samples a second on Linux.
 
 ### Make signals to try
 

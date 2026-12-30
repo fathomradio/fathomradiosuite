@@ -1,6 +1,6 @@
 # FathomSDR architecture
 
-FathomSDR is the receive-only radio workspace. It owns capture adapters, virtual receiver placement, scanning and monitoring. Fathom supplies common DSP, device ownership, stream contracts, the waterfall and FathomMap. CW and Digital remain responsible for decoding their modes. It works on recordings today; a live source is planned.
+FathomSDR is the receive-only radio workspace. It owns capture adapters, virtual receiver placement, scanning and monitoring. Fathom supplies common DSP, device ownership, stream contracts, the waterfall and FathomMap. CW and Digital remain responsible for decoding their modes. It works on recordings, a sound input and an RTL-SDR.
 
 ## Implemented boundary
 
@@ -42,16 +42,18 @@ Streams to other programs use Fathom's [receive stream contract](https://github.
 `LiveSource` is what a receiver has to provide: read, tune, set the gain, and say what it is set to. It has no way to transmit. `Live` reads one on its own thread and yields the same blocks as a recording. Queued blocks hold about two seconds; when they are full, new blocks are dropped and the receiver is not kept waiting.
 
 - A loss, dropped blocks, a retune or a gain change starts a new epoch, marked as a discontinuity. `start_sample` counts only the samples delivered; `utc_ns` includes the time lost.
-- The first 0.15 s after a start or a retune is thrown away while the tuner settles.
+- The first 0.15 s after a start or a retune is thrown away while the tuner settles, and with it as many samples as the driver hands over at once (`at_once`), which can be from before.
 - The time comes from the computer's clock. Reads can only be late, so the least late one sets it. Each second the count is compared with the clock, and a difference over 0.1 s starts a new epoch. This also finds losses that a driver does not report. The time is therefore no better than the computer's clock and the driver's delay.
 - A component of 0.99 or more counts as clipped, because drivers scale full scale to just under 1.
 - A failed read, or three seconds without samples, ends the blocks with the reason.
 
 `TestSource`, named `live:test`, makes its signals. `SoundSource`, named `live:sound`, is part of the command line and reads I and Q from two channels of a sound input through `fathom-audio`. It keeps 32-bit floats, since sound cards give 16 to 32 bits. A full buffer counts as a loss, an unplugged device ends the blocks, and tuning or gain is refused because a sound input has neither. The centre is what the operator says it is, or an offset from the dial of the station's radio. `Dial` follows that dial over the station's socket. It asks for nothing and tunes nothing, and when the station or the radio stops answering it keeps the last dial and says so. A source whose centre changes by itself starts a new epoch like a retune. The core library and the app view have no sound dependency. `fathomsdr record` writes the metadata again at each new epoch, so a recording that is cut off keeps its earlier segments.
 
+`RtlSource`, named `live:rtl`, is also part of the command line. It is a client of `rtl_tcp`, which sends 12 bytes about the tuner and then `cu8` samples, and takes commands of 5 bytes. The source sends only the rate, frequency, gain, correction, direct sampling and bias supply. The server answers nothing, so rates, frequencies and the gain steps of each tuner are checked here. A refusal by the driver goes unseen. The server hands over 131,072 samples at once, half a second at the lowest rate. It drops its oldest samples without a word when the connection is too slow, and the comparison with the clock finds that. The bias supply is left alone unless asked for. It is switched off at the end and on an interrupt.
+
 SoapySDR would reach RTL-SDR, Airspy, HackRF and SDRplay through one adapter. Its Rust binding `soapysdr-sys` is under BSL-1.0, which `deny.toml` allows. The adapter is not built yet.
 
-Direct RTL-SDR input is not implemented either. The `rtl_tcp` wire protocol and `librtlsdr` have no published specification apart from their source. That is under GPL-2.0-or-later, so it may be used under the [rules for outside code](../CONTRIBUTING.md#outside-code).
+The `rtl_tcp` protocol and `librtlsdr` have no published specification apart from their source. That is under GPL-2.0-or-later, and was used under the [rules for outside code](../CONTRIBUTING.md#outside-code).
 
 ## Virtual receivers
 

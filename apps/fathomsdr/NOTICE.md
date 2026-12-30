@@ -16,6 +16,7 @@ A built program also contains libraries under the Apache License 2.0. That licen
 
 Third-party libraries, data and fonts keep their own licenses and notices.
 
+- The commands of `rtl_tcp` and the gain steps of its tuners, in `crates/fathomsdr-cli/src/rtl.rs`, follow [rtl-sdr](https://github.com/rtlsdrblog/rtl-sdr-blog) at commit 81c394d. Copyright (C) 2012-2014 Steve Markgraf, 2012-2013 Hoernchen and 2012 Dimitri Stolnikov, GPL-2.0-or-later.
 - The IBM Plex letter shapes: [brand/OFL.txt](brand/OFL.txt).
 
 ## Contributions under the MIT License

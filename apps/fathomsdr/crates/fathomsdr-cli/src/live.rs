@@ -1,7 +1,8 @@
 //! Where I/Q comes from: a recording, or a receiver named `live:NAME`.
 //!
 //! `live:test` makes signals on this computer, to try everything without a
-//! receiver, and `live:sound` reads I/Q from a sound input.
+//! receiver, `live:sound` reads I/Q from a sound input, and `live:rtl` an
+//! RTL-SDR through its `rtl_tcp`.
 
 use std::fs::File;
 use std::io::{BufReader, Write};
@@ -13,11 +14,12 @@ use fathomsdr_core::{
 };
 
 use crate::dial::Dial;
+use crate::rtl::{self, Direct, RtlSetup, RtlSource};
 use crate::sound::{Center, SoundSource};
 use crate::{number, open_recording, split_flags, tell, write_new, Flag, USAGE};
 
 /// Options of a receiver, which each take a value.
-pub const OPTIONS: [&str; 7] = [
+pub const OPTIONS: [&str; 10] = [
     "--center",
     "--rate-in",
     "--gain",
@@ -25,7 +27,13 @@ pub const OPTIONS: [&str; 7] = [
     "--order",
     "--offset",
     "--dial-of",
+    "--ppm",
+    "--direct",
+    "--bias-tee",
 ];
+
+/// Those that only an RTL-SDR has.
+const RTL_ONLY: [&str; 3] = ["--ppm", "--direct", "--bias-tee"];
 
 /// Fastest and slowest a receiver may run.
 const RATES: std::ops::RangeInclusive<f64> = 8_000.0..=20_000_000.0;
@@ -43,6 +51,9 @@ pub struct Setup {
     gain_db: Option<f64>,
     /// Q comes first.
     swapped: bool,
+    ppm: Option<i32>,
+    direct: Option<Direct>,
+    bias_tee: bool,
 }
 
 pub enum Input {
@@ -114,6 +125,24 @@ impl Input {
                 Some(Some("qi")) => true,
                 _ => return Err("--order is iq or qi".into()),
             },
+            ppm: get("--ppm")?
+                .map(|ppm| {
+                    let fits = ppm.fract() == 0.0 && ppm.abs() <= 1_000.0;
+                    fits.then_some(ppm as i32)
+                        .ok_or("--ppm must be a whole number from -1000 to 1000")
+                })
+                .transpose()?,
+            direct: match last("--direct") {
+                None => None,
+                Some(Some("i")) => Some(Direct::I),
+                Some(Some("q")) => Some(Direct::Q),
+                _ => return Err("--direct is i or q".into()),
+            },
+            bias_tee: match last("--bias-tee") {
+                None | Some(Some("off")) => false,
+                Some(Some("on")) => true,
+                _ => return Err("--bias-tee is on or off".into()),
+            },
         };
         if setup.center_hz.is_some_and(|hz| hz < 0.0) {
             return Err("--center must not be negative".into());
@@ -123,6 +152,10 @@ impl Input {
         }
         if !RATES.contains(&setup.sample_rate) || setup.sample_rate.fract() != 0.0 {
             return Err("--rate-in must be a whole number from 8000 to 20000000".into());
+        }
+        let is_rtl = name == "rtl" || name.starts_with("rtl=");
+        if let Some((flag, _)) = own.iter().find(|(f, _)| !is_rtl && RTL_ONLY.contains(f)) {
+            return Err(format!("{flag} is for live:rtl"));
         }
         let seconds = get("--seconds")?;
         if seconds.is_some_and(|s| s <= 0.0) {
@@ -230,15 +263,42 @@ fn receiver(name: &str, setup: &Setup) -> Result<Box<dyn LiveSource>, String> {
         }
         return Ok(Box::new(source));
     }
-    if name != "test" {
+    let rtl = match name.strip_prefix("rtl") {
+        Some("") => Some(rtl::USUAL),
+        Some(rest) => rest.strip_prefix('='),
+        None => None,
+    };
+    if name != "test" && rtl.is_none() {
         return Err(format!(
-            "there is no receiver {name}. This version has live:test and live:sound"
+            "there is no receiver {name}. This version has live:test, live:sound and live:rtl"
         ));
     }
     if setup.swapped {
         return Err("--order is for live:sound".into());
     }
     let center_hz = setup.center_hz.ok_or("--center dial is for live:sound")?;
+    if let Some(addr) = rtl {
+        let source = RtlSource::open(
+            addr,
+            &RtlSetup {
+                center_hz,
+                sample_rate: setup.sample_rate,
+                gain_db: setup.gain_db,
+                ppm: setup.ppm,
+                direct: setup.direct,
+                bias_tee: setup.bias_tee,
+            },
+        )?;
+        let gain = match source.gain_db() {
+            Some(db) => format!("gain {db:.1} dB"),
+            None => "automatic gain".into(),
+        };
+        eprintln!("RTL-SDR at {addr} | {} tuner | {gain}", source.tuner());
+        if setup.bias_tee {
+            eprintln!("there is a voltage on the antenna socket until this ends");
+        }
+        return Ok(Box::new(source));
+    }
     let mut source = TestSource::new(center_hz, setup.sample_rate);
     source.set_gain(setup.gain_db)?;
     Ok(Box::new(source))

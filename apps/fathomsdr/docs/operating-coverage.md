@@ -19,7 +19,7 @@ Sorted on 2026-12-25. The rows below have the details.
 
 **To build**
 
-- R002, R003, R011, R012: real receivers. The licenses of SoapySDR and `rtl_tcp` are allowed since 2026-12-30.
+- R002, R003, R011, R012: receivers other than an RTL-SDR, choice by identity, and moving the capture by itself.
 
 **Waits for a document**
 
@@ -28,8 +28,8 @@ Sorted on 2026-12-25. The rows below have the details.
 
 ## Radio inputs and control
 
-- [ ] **R001** Connect network I/Q servers, receiver control endpoints and raw tuner streams. Configure source, host, port, device, rate and reconnect status and detect occupied or missing devices. Progress: I/Q comes in from a sound input chosen by name, at a rate it offers, with losses and an unplugged device told. Its centre can follow the dial of the station's radio. Open: a real radio (#31), network servers, and raw tuner streams, which wait for a published description.
-- [ ] **R002** Support USB RTL receivers and both wideband and HF receiver families. Select devices by identity. Offer gain, frequency correction, direct sampling, guarded bias supply and platform driver guidance. Progress: live sources with gain, retuning, loss marking and removal, tested with made-up signals, and I/Q from a sound input. Open: every real receiver, choice by identity, frequency correction, direct sampling, bias supply and driver guidance.
+- [ ] **R001** Connect network I/Q servers, receiver control endpoints and raw tuner streams. Configure source, host, port, device, rate and reconnect status and detect occupied or missing devices. Progress: I/Q comes in from a sound input chosen by name, at a rate it offers, with losses and an unplugged device told, or from `rtl_tcp` at a host and port, where a server in use or missing is told. Its centre can follow the dial of the station's radio. Open: a real radio (#31), network servers, and raw tuner streams, which wait for a published description.
+- [ ] **R002** Support USB RTL receivers and both wideband and HF receiver families. Select devices by identity. Offer gain, frequency correction, direct sampling, guarded bias supply and platform driver guidance. Progress: live sources with gain, retuning, loss marking and removal, tested with made-up signals, and I/Q from a sound input. An RTL-SDR through `rtl_tcp` with gain steps, frequency correction, direct sampling, a bias supply that is off unless asked for, and driver guidance, tested with a made-up receiver. Open: a check with a real one ([#31](https://github.com/fathomradio/fathomsdr/issues/31)), choice by identity and the other families.
 - [ ] **R003** Receive from network and USB transceiver boards. Show model, firmware, tuning limits, saved frequency, gain and automatic gain mode. Keep all transmit controls outside the receiver.
 - [ ] **R004** Expose named I/Q sources per VFO, distinguish true input bandwidth from selected audio span and route wideband data to scope, CW and Digital with discontinuity and overload indications. Progress: `serve` gives the capture to programs on this computer at its true rate, or one receiver's audio, with losses told to each. Each `serve` can have a name that the apps list. The app view marks where a recording was overloaded. `radios` serves several from one program, each under its name, and says when one is overloaded. FathomDigital's band scope and the page of a FathomCW listener show an overload of the stream they read. Open: a check with real receivers.
 - [ ] **R005** Support device-specific span, tuning cursor, passband markings and interactive tuning while protecting receiver streams from expensive UI redraws. Progress: the app view shows a tuning cursor with its frequency and passband. The selected receiver is tuned by a click, by dragging it or by keys, and its width by dragging an edge. The cursor draws neither the waterfall nor the list, and a drag reaches the receiver once, when it ends. Open: the span of a live device.

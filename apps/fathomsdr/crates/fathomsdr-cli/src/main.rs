@@ -11,6 +11,7 @@ mod draft;
 mod hunt;
 mod live;
 mod pipe;
+mod rtl;
 mod serve;
 mod simulate;
 mod sound;
@@ -37,10 +38,10 @@ const USAGE: &str = "Usage:
   fathomsdr serve RECORDING.sigmf-meta [RECORDING.sigmf-data] [FREQ_HZ:WIDTH_HZ:MODE]
       [--listen 127.0.0.1:7312] [--as NAME] [--clients N] [--speed TIMES]
       [--squelch] [--open DB] [--close DB] [--blanker] [--reduce DB]
-  fathomsdr hunt live:test|live:sound[=NAME] RECEIVER OPTIONS
+  fathomsdr hunt live:test|live:sound[=NAME]|live:rtl[=HOST:PORT] RECEIVER OPTIONS
       [--as NAME] [--station 127.0.0.1:7311]
   fathomsdr radios FILE
-  fathomsdr record live:test|live:sound[=NAME] OUT.sigmf-meta RECEIVER OPTIONS
+  fathomsdr record live:test|live:sound[=NAME]|live:rtl[=HOST:PORT] OUT.sigmf-meta RECEIVER OPTIONS
       [--station 127.0.0.1:7311]
   fathomsdr recordings
   fathomsdr inputs
@@ -52,7 +53,7 @@ const USAGE: &str = "Usage:
   fathomsdr memories import CHIRP.csv FILE
   fathomsdr memories export FILE CHIRP.csv
 
-pipe and serve also take live:test or live:sound in place of a recording,
+pipe and serve also take live:test, live:sound or live:rtl in place of a recording,
 with RECEIVER OPTIONS: --center HZ --rate-in HZ [--gain DB] [--seconds N]
 [--order iq|qi]. live:test makes signals on this computer. live:sound reads
 I and Q from the left and right channel of a sound input; inputs lists them
@@ -64,6 +65,12 @@ of what happened on the panel of that station, as schedule does. --center dial t
 the radio of the station on this computer, also when the dial is turned;
 --offset HZ is how far the middle of the capture is above the dial, and
 --dial-of ADDR names another station than 127.0.0.1:7311.
+
+live:rtl reads an RTL-SDR through its program rtl_tcp, at 127.0.0.1:1234
+unless told. Without --gain the tuner sets it. Its own options are --ppm N,
+how far its oscillator is off; --direct i|q, shortwave without the tuner on
+receivers wired for it; and --bias-tee on, a voltage on the antenna socket
+until the program ends.
 
 MODE is am, fm, usb, lsb or cw. FM deviation is a fifth of the width; CW
 is heard at 600 Hz. GRID is the transmitter's known Maidenhead locator.
