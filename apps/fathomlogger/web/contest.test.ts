@@ -563,6 +563,15 @@ test("QSO parties, sprints and VHF events use the sponsor's UTC windows", () => 
     ["fspota", "2027-04-16T12:00", "2027-04-20T00:00"],
     ["rttyops-weekend", "2026-12-19T06:00", "2026-12-19T12:00"],
     ["rttyops-weekend", "2026-12-20T12:00", "2026-12-20T18:00"],
+    ["holyland", "2027-04-16T21:00", "2027-04-17T21:00"],
+    ["sacw", "2026-11-21T18:00", "2026-11-22T21:00"],
+    ["samuel-morse", "2026-04-26T14:00", "2026-04-26T20:00"],
+    ["phone-weekly-test", "2027-01-06T02:30", "2027-01-06T03:00"],
+    ["ybdxpi-ft8", "2025-11-01T00:00", "2025-11-03T00:00"],
+    ["arlhs-christmas", "2026-12-19T00:01", "2027-01-06T23:59"],
+    ["arlhs-spring", "2026-04-02T00:00", "2026-04-10T00:00"],
+    ["ne-qso-party", "2026-04-25T14:00", "2026-04-27T02:00"],
+    ["du3my", "2026-08-22T00:00", "2026-08-23T00:00"],
   ];
   for (const [id, since, until] of dates) {
     const before = Date.parse(since + ":00Z") - 3_600_000;

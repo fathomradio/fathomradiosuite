@@ -316,6 +316,14 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | [QRP Contest Community](http://www.qrpcc.de/contestrules/oqrpr.html) | Original QRP Contest | 22 December 2026 |
 | Escoteiros do Brasil | CQ World Scouts Contest | 2026 |
 | SZR | OM Activity Contest | in force from 1 July 2024 |
+| [IARC](https://tools.iarc.org/wwhc/#/rules) | World Wide Holyland Contest | 2027 |
+| [CWSP](https://sacw.cwsp.com.br/) | South America Integration Contest CW (SACW) | 2026 |
+| [MRASZ](https://samuelmorsecontest.com/contest-rules.html) | Samuel Morse Memorial Contest | 2026 |
+| [Phone Weekly Test](http://www.perluma.com/Phone_Fray_Contest_Rules.pdf) | Phone Weekly Test, before called Phone Fray | read in December 2026 |
+| [YBDXPI](https://contest.ybdxpi.net/rules/) | FT8 Contest | 2025, still on the sponsor's page in December 2026 |
+| [Amateur Radio Lighthouse Society](https://arlhs.com/events/) | Lighthouse Christmas Lights and Spring Lights QSO Party | December 2026 and April 2026 |
+| [Nebraska QSO Party](https://nebraskaqsoparty.com/qso-party-rules) | Nebraska QSO Party | 2026 |
+| [DX3H](https://dx3h.odoo.com/2026-du3my-contest-rules) | DU3MY Memorial Contest | 20 June 2026 |
 
 They are in [`crates/fathomlogger-core/contests/`](../crates/fathomlogger-core/contests/). Some sponsors announce each date without a rule for the next year. Once the last date in the file has passed, the dialog leaves the dates blank and you type them.
 
@@ -749,3 +757,11 @@ A contest that has ended for good is taken off that list and out of the logbook.
 - NZART VHF contests: claim QRP and field station as the power. The rules multiply each contact by them, and the logbook the whole score, so rounding can differ a little. The first day and the second are the two periods. Send the location as a grid square of six characters, or the points stay open. Light has no band in the logbook.
 - WAE DX Contest: a contact logged with the number `000`, because none was sent, counts only when it brings a new multiplier. The logbook gives it a point all the same, so its score can be a little high. The rules give no contest name, so the file has the usual `DARC-WAEDC-CW`, `-SSB` and `-RTTY`. QTC lines are in kilohertz with the time of the series. A series is in the log of the computer it was typed on, and is not passed to others that share the log, so log all QTCs of an entry on one computer.
 - EPC QSO Party: the list of contests has it as the EPC PSK63 QSO Party. A call that ends in `EPC` is five multipliers.
+- World Wide Holyland Contest: a station in Israel sends its area, such as `F15RH`, and all others a serial number. The logbook does not check the area against the map. For a station in Israel each area counts once for all bands, as the rules say, and for others once on each band. An Israeli mobile adds a figure such as `/2` to its call in each new area, so start a new entry with that call. The rules give no contest name for the file.
+- South America Integration Contest CW: only South American stations take part. If you send `M`, `QRP` or `YL`, set the exchange to that and your ITU zone, such as `M 15`. The zone tells contacts in your own zone from the rest and is left out of the Cabrillo file. An entry on one band counts that band alone, and the logbook adds up all of them. The rules give no contest name for the file.
+- Samuel Morse Memorial Contest: the ten minutes on a band bind the running station of a multi-operator entry, and the logbook does not know which station that is. Points taken off for errors are not counted. The rules give no contest name for the file.
+- Phone Weekly Test: log a station outside North America as `DX`. It brings a point and no multiplier. No log is sent. Post the score on 3830scores.com within 48 hours.
+- YBDXPI FT8 Contest: the program does not send whether a station is a member. Type `M` after the grid square of one on the sponsor's list, and it brings 5 points. The mark is left out of the Cabrillo file. The rules name only the dates of 2025.
+- Lighthouse Christmas Lights and Spring Lights: the sponsor gives no points and no order of results, so the score stays at 0. Type a lighthouse number as one word, such as `USA-001`. In the Spring Lights the serial number may be left out, and WARC bands do not count.
+- Nebraska QSO Party: the logbook scores the main contest. FT8 and FT4 by grid square are a contest of their own there, and the rules leave its mobile bonus open. Claim your power in the dialog. The rules do not place exactly 100 watts. The section manager and the six named officials bring their bonus once each. If you were in one of the three rare grid squares, claim the points of those contacts in the dialog. DC counts as a contact and as no multiplier, because the rules name the 50 states. The page gives its end as 0200 UTC on 27 April, and the local times beside it do not fit.
+- DU3MY Memorial Contest: this is a contest of stations in the Philippines. Log a station abroad with `0000`, which brings points and no multiplier. The prefixes are the two letters `DU` to `DZ` and `4D` to `4I`, each once. SSB and CW bring two points more than FM. The logbook does not check ZIP codes against a list.

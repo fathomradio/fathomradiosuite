@@ -78,6 +78,9 @@ fn place(name: &str) -> (&'static str, &'static str, u16) {
         "Sicily" => ("IT9", "EU", 248),
         "China" => ("BY", "AS", 318),
         "Hong Kong" => ("VR", "AS", 321),
+        "Israel" => ("4X", "AS", 336),
+        "Philippines" => ("DU", "OC", 375),
+        "Argentina" => ("LU", "SA", 100),
         "Canary Islands" => ("EA8", "AF", 29),
         other => panic!("{other} is not a place of these tests"),
     }
@@ -597,7 +600,7 @@ fn qso_parties() -> Vec<ContestDefinition> {
 #[test]
 fn every_qso_party_needs_a_station_of_its_area_and_counts_each_county() {
     let parties = qso_parties();
-    assert_eq!(parties.len(), 45);
+    assert_eq!(parties.len(), 46);
     for contest in parties {
         let name = contest.name.clone().unwrap();
         let counties = contest.lists["counties"].clone();
@@ -7105,4 +7108,202 @@ fn om_activity_pays_more_for_the_second_mode() {
     let board: u64 = session.board().iter().map(|b| b.points).sum();
     let judged: u32 = session.judged().iter().filter_map(|j| j.points).sum();
     assert_eq!((bands, board, judged), (5, 5, 5));
+}
+
+#[test]
+fn holyland_counts_areas_and_countries() {
+    let name = "World Wide Holyland Contest";
+    let away = Entry::new(name, "US", "#");
+    assert_eq!(
+        away.scores(&[
+            (("4X1AMXT", "Israel", "20M", "CW", "F15RH"), Ok(8)),
+            (("4X1AMXT", "Israel", "20M", "SSB", "F15RH"), Ok(8)),
+            (("4X1AMXT", "Israel", "20M", "SSB", "F15RH"), Err("dupe")),
+            // The same mobile from its next area signs another call.
+            (("4X1AMXT/2", "Israel", "20M", "SSB", "H08HF"), Ok(8)),
+            (("4X1AMXT", "Israel", "40M", "CW", "F15RH"), Ok(8)),
+            (("F5ABC", "France", "20M", "CW", "001"), Ok(4)),
+            (("VE3XYZ", "Canada", "20M", "CW", "001"), Ok(2)),
+            (("K1ABC", "US", "20M", "CW", "001"), Ok(1)),
+            (("F5ABD/MM", "sea", "20M", "CW", "001"), Ok(4)),
+        ]),
+        // Three areas, Israel twice, France, Canada and the United States.
+        (43, 8, 344)
+    );
+    let home = Entry::new(name, "Israel", "E14TA").signing("4X1AMXT");
+    assert_eq!(
+        home.scores(&[
+            (("4X1AMXA", "Israel", "20M", "CW", "F15RH"), Ok(1)),
+            (("4X1AMXA", "Israel", "40M", "CW", "F15RH"), Ok(1)),
+            (("JA1AMXT", "Japan", "20M", "CW", "001"), Ok(2)),
+            (("K1ABC", "US", "20M", "CW", "001"), Ok(8)),
+        ]),
+        // One area for all bands, Israel twice, Japan and the United States.
+        (12, 5, 60)
+    );
+}
+
+#[test]
+fn sacw_pays_by_zone_and_membership_within_south_america() {
+    let name = "South America Integration Contest CW (SACW)";
+    let contacts = [
+        (("PY2AMXT", "Brazil", "40M", "CW", "15"), Ok(1)),
+        (("LU1AMXT", "Argentina", "40M", "CW", "14"), Ok(2)),
+        (("PY3AMXT", "Brazil", "40M", "CW", "M"), Ok(5)),
+        (("PY3AMXT", "Brazil", "40M", "CW", "M"), Err("dupe")),
+        (("PY3AMXT", "Brazil", "15M", "CW", "M"), Ok(5)),
+        (("PY2AMXA", "Brazil", "40M", "CW", "QRP"), Ok(3)),
+        (("PY2AMXB", "Brazil", "40M", "CW", "YL"), Ok(3)),
+        (("PY2AMXC", "Brazil", "20M", "CW", "15"), Err("20m")),
+        (("K1ABC", "US", "40M", "CW", "8"), Err("South America")),
+    ];
+    // Brazil twice and Argentina, with PY2, PY3 twice and LU1.
+    let zone = Entry::new(name, "Brazil", "15").signing("PY1AMXT");
+    assert_eq!(zone.scores(&contacts), (19, 7, 133));
+    // A member sends M and keeps the zone for the points.
+    let member = Entry::new(name, "Brazil", "M 15").signing("PY1AMXT");
+    assert_eq!(member.scores(&contacts), (19, 7, 133));
+    let written = member.contest.for_cabrillo(&[member.qso(contacts[0].0)]);
+    assert_eq!(written[0].stx.as_deref(), Some("M"));
+}
+
+#[test]
+fn samuel_morse_counts_each_country_once() {
+    let entry = Entry::new("Samuel Morse Memorial Contest", "France", "27");
+    assert_eq!(
+        entry.scores(&[
+            (("F5ABC", "France", "20M", "CW", "27"), Ok(1)),
+            (("DL5ABC", "Germany", "20M", "CW", "28"), Ok(3)),
+            (("DL5ABC", "Germany", "20M", "CW", "28"), Err("dupe")),
+            (("DL5ABC", "Germany", "40M", "CW", "28"), Ok(3)),
+            (("K1ABC", "US", "20M", "CW", "8"), Ok(5)),
+            (("K1ABC", "US", "20M", "SSB", "8"), Err("SSB")),
+        ]),
+        (12, 3, 36)
+    );
+}
+
+#[test]
+fn phone_weekly_test_counts_locations_on_each_band() {
+    let entry = Entry::new("Phone Weekly Test (Phone Fray)", "US", "SAM CT");
+    assert_eq!(
+        entry.scores(&[
+            (("K1ABC", "US", "40M", "SSB", "BOB MA"), Ok(1)),
+            (("K1ABC", "US", "40M", "SSB", "BOB MA"), Err("dupe")),
+            (("K1ABC", "US", "80M", "SSB", "BOB MA"), Ok(1)),
+            (("K3ABC", "US", "80M", "SSB", "ANN DC"), Ok(1)),
+            (("VE3XYZ", "Canada", "80M", "SSB", "JIM ON"), Ok(1)),
+            (("XE1ABC", "Mexico", "80M", "SSB", "ANA DX"), Ok(1)),
+            (("F5ABC", "France", "80M", "SSB", "LUC DX"), Ok(1)),
+            (("K1ABC", "US", "10M", "SSB", "BOB MA"), Err("10m")),
+        ]),
+        // MA twice, DC, ON and Mexico. France is no multiplier.
+        (6, 5, 30)
+    );
+}
+
+#[test]
+fn ybdxpi_ft8_pays_more_for_members() {
+    let entry = Entry::new(
+        "YB DXing Passion Islands (YBDXPI) FT8 Contest",
+        "US",
+        "FN31",
+    );
+    assert_eq!(
+        entry.scores(&[
+            (("K1ABC", "US", "20M", "FT8", "FN42"), Ok(1)),
+            (("VE3XYZ", "Canada", "20M", "FT8", "FN03"), Ok(2)),
+            (("YB1AMXT", "Indonesia", "20M", "FT8", "OI33"), Ok(3)),
+            (("YB1AMXA", "Indonesia", "20M", "FT8", "OI33 M"), Ok(5)),
+            (
+                ("YB1AMXA", "Indonesia", "20M", "FT8", "OI33 M"),
+                Err("dupe")
+            ),
+            (("YB1AMXA", "Indonesia", "40M", "FT8", "OI33 M"), Ok(5)),
+            (("YB1AMXA", "Indonesia", "40M", "FT4", "OI33 M"), Err("FT4")),
+        ]),
+        // K1, VE3 and YB1 with their countries, and YB1 again on 40 m.
+        (16, 8, 128)
+    );
+}
+
+#[test]
+fn lighthouse_events_check_the_exchange_and_keep_no_score() {
+    let winter = Entry::new("Lighthouse Christmas Lights", "US", "SAM CT");
+    assert_eq!(
+        winter.scores(&[
+            (("K1ABC", "US", "17M", "SSB", "1234 MA"), Ok(0)),
+            (("W1AMXY", "US", "40M", "CW", "USA-001 ME"), Ok(0)),
+            (("F5ABC", "France", "20M", "CW", "LUC"), Err("missing")),
+        ]),
+        (0, 0, 0)
+    );
+    let spring = Entry::new("Lighthouse Spring Lights QSO Party", "US", "CT");
+    assert_eq!(
+        spring.scores(&[
+            (("K1ABC", "US", "20M", "SSB", "MA"), Ok(0)),
+            (("W1AMXY", "US", "40M", "CW", "12 USA-001"), Ok(0)),
+            (("F5ABC", "France", "20M", "CW", "7"), Err("lighthouse")),
+            (("K1ABC", "US", "17M", "SSB", "MA"), Err("17m")),
+        ]),
+        (0, 0, 0)
+    );
+}
+
+#[test]
+fn nebraska_counts_places_once_and_multiplies_by_power() {
+    let name = "Nebraska QSO Party";
+    let mut away = Entry::new(name, "US", "CT");
+    let contacts = [
+        (("K0ABC", "US", "40M", "CW", "DGLS"), Ok(3)),
+        (("K0ABC", "US", "40M", "SSB", "DGLS"), Ok(2)),
+        (("K0ABC", "US", "40M", "RTTY", "DGLS"), Ok(1)),
+        (("K0ABC", "US", "40M", "CW", "DGLS"), Err("dupe")),
+        // A mobile counts again from its next county.
+        (("K0ABC", "US", "40M", "CW", "SARP"), Ok(3)),
+        (("K0ABC", "US", "40M", "FT8", "DGLS"), Err("FT8")),
+        (("K1ABC", "US", "40M", "CW", "MA"), Err("Nebraska")),
+        // The section manager's station brings 100 points once.
+        (("KA0BOJ", "US", "20M", "CW", "LNCS"), Ok(3)),
+        (("KA0BOJ", "US", "40M", "CW", "LNCS"), Ok(3)),
+    ];
+    assert_eq!(away.scores(&contacts), (15, 3, 145));
+    away.power = Some("QRP, 5 watts or less");
+    assert_eq!(away.scores(&contacts), (15, 3, 325));
+    let mut moon = away.qso(("K0ABD", "US", "70CM", "CW", "DGLS"));
+    moon.set_adif_value("PROP_MODE", Some("SAT"));
+    assert_eq!(away.session().check(&moon).points, 4);
+
+    let home = Entry::new(name, "US", "DGLS");
+    assert_eq!(
+        home.scores(&[
+            (("K0ABC", "US", "40M", "CW", "SARP"), Ok(3)),
+            (("K1ABC", "US", "40M", "CW", "MA"), Ok(3)),
+            (("K1ABC", "US", "20M", "CW", "MA"), Ok(3)),
+            (("VE3XYZ", "Canada", "20M", "CW", "ON"), Ok(3)),
+            (("KH6ABC", "Hawaii", "20M", "CW", "HI"), Ok(3)),
+            (("F5ABC", "France", "20M", "SSB", "DX"), Ok(2)),
+        ]),
+        // SARP, MA, ON, HI and France.
+        (17, 5, 85)
+    );
+}
+
+#[test]
+fn du3my_counts_zip_codes_and_two_letter_prefixes() {
+    let entry = Entry::new("DU3MY Memorial Contest", "Philippines", "2000").signing("DU3AMXT");
+    assert_eq!(
+        entry.scores(&[
+            (("DU1AMXT", "Philippines", "2M", "FM", "1000"), Ok(1)),
+            (("DU1AMXT", "Philippines", "2M", "SSB", "1000"), Ok(3)),
+            (("DU1AMXT", "Philippines", "2M", "FM", "1000"), Err("dupe")),
+            (("DU3AMXA", "Philippines", "6M", "FM", "2000"), Ok(5)),
+            (("4F1AMXT", "Philippines", "70CM", "CW", "1000"), Ok(7)),
+            (("DW1AMXT", "Philippines", "40M", "SSB", "0900"), Ok(5)),
+            (("JA1AMXT", "Japan", "40M", "SSB", "0000"), Ok(5)),
+            (("DU1AMXT", "Philippines", "40M", "FT8", "1000"), Err("FT8")),
+        ]),
+        // Three ZIP codes, with DU, 4F and DW.
+        (26, 6, 156)
+    );
 }

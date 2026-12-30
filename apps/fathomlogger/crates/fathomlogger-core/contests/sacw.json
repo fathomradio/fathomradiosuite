@@ -1,0 +1,90 @@
+{
+  "id": "SACW",
+  "name": "South America Integration Contest CW (SACW)",
+  "rules": "SACW rules for 2026",
+  "exchange": ["RST", "ITU zone, or M, QRP or YL"],
+  "parts": [
+    {
+      "kind": "itu",
+      "name": "ITU zone, M, QRP or YL",
+      "or": [
+        {
+          "kind": "list",
+          "list": ["member", "special"],
+          "name": "M, QRP or YL"
+        }
+      ]
+    },
+    {
+      "kind": "list",
+      "list": ["zones"],
+      "name": "your ITU zone",
+      "optional": true,
+      "local": true
+    }
+  ],
+  "lists": {
+    "member": ["M"],
+    "special": ["QRP", "YL"],
+    "zones": [
+      "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15",
+      "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29",
+      "30", "31", "32", "33", "34", "35", "36", "37", "38", "39", "40", "41", "42", "43",
+      "44", "45", "46", "47", "48", "49", "50", "51", "52", "53", "54", "55", "56", "57",
+      "58", "59", "60", "61", "62", "63", "64", "65", "66", "67", "68", "69", "70", "71",
+      "72", "73", "74", "75", "76", "77", "78", "79", "80", "81", "82", "83", "84", "85",
+      "86", "87", "88", "89", "90"
+    ]
+  },
+  "counts": [
+    {
+      "myContinents": ["SA"],
+      "theirContinents": ["SA"]
+    }
+  ],
+  "countsNote": "only contacts between stations in South America count",
+  "scoring": [
+    {
+      "when": {
+        "received": ["member"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "received": ["special"]
+      },
+      "points": 3
+    },
+    {
+      "when": {
+        "sameWord": ["zones"]
+      },
+      "points": 1
+    },
+    {
+      "points": 2
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band"
+    },
+    {
+      "kind": "prefix",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["80M", "40M", "15M", "10M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "month": 11,
+      "saturday": "3",
+      "start": "1800",
+      "hours": 27
+    }
+  ]
+}

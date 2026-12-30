@@ -1,0 +1,28 @@
+{
+  "id": "ARLHS-LCL",
+  "name": "Lighthouse Christmas Lights",
+  "rules": "ARLHS page for December 2026",
+  "exchange": [
+    "name, ARLHS member number or lighthouse number", "state, province or country"
+  ],
+  "parts": [
+    {
+      "kind": "word",
+      "name": "name or ARLHS number"
+    },
+    {
+      "kind": "word",
+      "name": "state, province or country"
+    }
+  ],
+  "report": false,
+  "pointsPerQso": 0,
+  "dates": [
+    {
+      "date": "2026-12-19",
+      "start": "0001",
+      "hours": 455,
+      "minutes": 58
+    }
+  ]
+}

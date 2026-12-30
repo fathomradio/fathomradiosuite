@@ -1,0 +1,65 @@
+{
+  "id": "YBDXPI-FT8",
+  "name": "YB DXing Passion Islands (YBDXPI) FT8 Contest",
+  "rules": "YBDXPI rules for 2025",
+  "exchange": ["grid square"],
+  "parts": [
+    {
+      "kind": "grid"
+    },
+    {
+      "kind": "list",
+      "list": ["member"],
+      "name": "M for a YBDXPI member",
+      "optional": true,
+      "local": true
+    }
+  ],
+  "report": false,
+  "lists": {
+    "member": ["M"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["member"]
+      },
+      "points": 5
+    },
+    {
+      "when": {
+        "country": "same"
+      },
+      "points": 1
+    },
+    {
+      "when": {
+        "continent": "same"
+      },
+      "points": 2
+    },
+    {
+      "points": 3
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "prefix",
+      "per": "band"
+    },
+    {
+      "kind": "dxcc",
+      "per": "band"
+    }
+  ],
+  "dupe": "band",
+  "bands": ["160M", "80M", "40M", "20M", "15M", "10M"],
+  "onlyModes": ["FT8"],
+  "dates": [
+    {
+      "date": "2025-11-01",
+      "start": "0000",
+      "hours": 48
+    }
+  ]
+}
