@@ -197,6 +197,8 @@ JT65, JT9 and JT4 are read a minute at a time by one decoder, 3.5 s after the us
 4. None has a check sum. Take a message only when it explains what was heard e⁶² times better than noise does. The best of all 2⁷² messages would reach about e⁵⁰ by chance. Refuse the 64 words of JT65 whose symbols are all equal, since a steady tone looks like one, and those that differ from another message of the minute by the same amount in every symbol.
 5. Take what was read out of the audio and look again, up to six times in all. A place beside a signal that is 5 dB stronger waits until that one is gone, since what a strong signal leaves beside its tones can look like a message.
 
+They are sent as FT8 is, one press for one period (`turn`). A signal starts 1 s into the minute and can be joined up to 5 s late.
+
 In simulated white noise, half of the messages are read at about −25 dB for JT65A, −26.3 dB for JT9A and −24 dB for JT4A, and at least 95 % one decibel above that. A minute with ten weak signals takes 1 to 3 s on four x86_64 cores. In 60 minutes of noise alone for each of six kinds nothing was read. In 180 minutes of JT65A with 14 signals each, 45 Hz apart and up to 22 dB apart in strength, more than 99 % were read and nothing else. `cargo run --release -p fathomdigital-modes --example jt_report -- jt65-a` measures this. The tones match the examples printed in the three descriptions. Otherwise only our own encoder has been used. Paths that spread a signal, signals of another program, off-air signals and Raspberry Pi 5 are not tested.
 
 `ax25_fcs` is the ISO-HDLC CRC used by AX.25, little-endian on the wire. A frame that already carries its FCS checks as `0x0F47`.

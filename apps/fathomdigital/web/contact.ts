@@ -2,6 +2,7 @@
 // the list, never made up: what was not received stays empty.
 
 import type { Row } from "./decodes.ts"
+import { PERIOD } from "./settings.ts"
 
 /** One side's message to the other, without the two callsigns. */
 type Said = { rest: string[]; row: Row }
@@ -49,11 +50,11 @@ export function exchangeFor(call: string, sent: Sent | null, logger: string, own
 
 export type Exchanged = { atMs: number | null; grid: string; sent: string; rcvd: string; note: string }
 
-/** An FT8 or FT4 contact with `call`, from the messages of the last ten minutes. */
+/** A contact with `call` in a mode with periods, from the messages of the last ten minutes, or 40 in modes that take a minute for each. */
 export function exchanged(rows: Row[], own: string, call: string, contest: boolean, now: number): Exchanged {
   const [me, other] = [bare(own.trim()), bare(call.trim())]
   if (!me || !other) return { atMs: null, grid: "", sent: "", rcvd: "", note: "" }
-  const recent = rows.filter((row) => now - row.atMs < 600_000)
+  const recent = rows.filter((row) => now - row.atMs < Math.max(600_000, 40 * (PERIOD[row.mode]?.ms ?? 0)))
   const [theirs, mine] = [said(recent.filter((r) => r.kind !== "sent"), me, other), said(recent.filter((r) => r.kind === "sent"), other, me)]
   const grid = theirs.flatMap(({ rest }) => rest.filter(isGrid)).at(-1) ?? ""
   const [out, back] = [reportOf(mine), reportOf(theirs)]
@@ -76,6 +77,8 @@ export const appName = (id: string) => APPS[id] ?? id
 /** ADIF's name for a mode that contacts are made in, or null for one the operator names in the logger. */
 export function adifMode(id: string): string | null {
   if (id === "ft8" || id === "ft4") return id.toUpperCase()
+  const jt = /^(jt65|jt9|jt4)-[a-h]$/.exec(id)
+  if (jt) return jt[1]!.toUpperCase()
   if (id.startsWith("rtty")) return "RTTY"
   if (id.startsWith("olivia")) return "OLIVIA"
   if (id.startsWith("mt63")) return "MT63"

@@ -317,8 +317,8 @@ export interface Backend {
   stopSending(): Promise<void>
   macros(change: MacroChange | null): Promise<Macros>
   fillMacro(name: string, given: Record<string, string>): Promise<string>
-  /** The usual FT8 or FT4 answer to a message, or a CQ. Only text. */
-  periodText(heard: { text: string; snrDb: number } | null, contest: Contest | null): Promise<{ to: string; text: string }>
+  /** The usual answer to a message in FT8, FT4, JT65, JT9 or JT4, or a CQ. Only text. */
+  periodText(mode: string, heard: { text: string; snrDb: number } | null, contest: Contest | null): Promise<{ to: string; text: string }>
   /** What a receiver makes of a picture through noise. Nothing is sent. */
   rehearse(mode: string, rgb: string): Promise<string>
   /** An ICS 213 general message as text. */
@@ -402,7 +402,7 @@ export async function connect(): Promise<Backend> {
     stopSending: () => invoke("stop_sending"),
     macros: (change) => invoke("macros", { change }),
     fillMacro: (name, given) => invoke("fill_macro", { name, given }),
-    periodText: (heard, contest) => invoke("period_text", { heard: heard?.text ?? null, snrDb: heard?.snrDb ?? null, contest }),
+    periodText: (mode, heard, contest) => invoke("period_text", { mode, heard: heard?.text ?? null, snrDb: heard?.snrDb ?? null, contest }),
     rehearse: (mode, rgb) => invoke("rehearse", { mode, rgb }),
     formText: (fields) => invoke("form_text", { fields }),
     readForm: (text) => invoke("read_form", { text }),

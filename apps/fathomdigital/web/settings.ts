@@ -369,7 +369,7 @@ export const widthOf = (mode: string) => PERIOD[mode]?.widthHz ?? BPSK[mode]?.wi
 
 /** MT63 begins at 500 Hz unless another place is chosen, and all of it has to fit in the audio. */
 const mt63Width = (mode: string) => (mode.startsWith("mt63-") ? Number(mode.split("-")[1]) : 0)
-const placeOf = (s: Settings) => Math.max(s.centerHz, mt63Width(s.mode) / 2 + 50)
+const placeOf = (s: Settings) => Math.max(s.centerHz, mt63Width(s.mode) / 2 + 50, isPeriods(s.mode) && !isFt(s.mode) ? Math.ceil(PERIOD[s.mode]!.widthHz / 2 + 100) : 0)
 
 /** What changes with the mode: broadcasts and some others have a usual place. */
 export const modeChange = (mode: string): Partial<Settings> => (isBroadcast(mode) ? { mode, centerHz: 1700 } : isBpsk(mode) ? { mode, centerHz: BPSK[mode]!.centerHz } : mt63Width(mode) ? { mode, centerHz: 500 + mt63Width(mode) / 2 } : { mode })
@@ -401,8 +401,11 @@ export function ownSound(s: Settings, own: boolean): Partial<Settings> {
 
 export const isPeriods = (mode: string) => MODES[2]!.modes.some((m) => m.id === mode)
 
-/** Modes with periods that nothing is sent in. */
-export const isOnlyHeard = (mode: string) => isPeriods(mode) && mode !== "ft8" && mode !== "ft4"
+/** A mode with periods that nothing is sent in. */
+export const isOnlyHeard = (mode: string) => mode === "wspr"
+
+/** The modes that have contests, and whose messages are given to the station. */
+export const isFt = (mode: string) => mode === "ft8" || mode === "ft4"
 
 /** How long a period takes, and how wide a signal is. */
 export const PERIOD: Record<string, { ms: number; widthHz: number }> = { ft8: { ms: 15000, widthHz: 50 }, ft4: { ms: 7500, widthHz: 4 * (12000 / 576) }, wspr: { ms: 120000, widthHz: 4 * (12000 / 8192) }, ...Object.fromEntries(JT.map(([id, , widthHz]) => [id, { ms: 60000, widthHz }])) }

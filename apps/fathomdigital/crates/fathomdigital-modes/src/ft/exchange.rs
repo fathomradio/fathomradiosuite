@@ -4,6 +4,7 @@
 //! sends each one, so nothing here makes a contact.
 
 use super::message::{is_grid, pack, unpack, CallBook};
+use crate::jt;
 
 /// What is exchanged in place of a report. Tables 1 and 2 of the QEX article
 /// give these their own forms. Numbers with a six character grid, the form for
@@ -57,6 +58,8 @@ pub struct Station {
     contest: Option<Contest>,
     /// What this station sends in it.
     exchange: Option<String>,
+    /// For JT65, JT9 and JT4, which have other reports and no contests.
+    slow: bool,
 }
 
 impl Station {
@@ -74,6 +77,7 @@ impl Station {
             grid: (grid.len() == 4).then_some(grid),
             contest: None,
             exchange: None,
+            slow: false,
         };
         station.cq()?;
         Ok(station)
@@ -89,6 +93,27 @@ impl Station {
         self
     }
 
+    /// Write messages for JT65, JT9 and JT4 from here on.
+    #[must_use]
+    pub fn slow(mut self) -> Self {
+        self.slow = true;
+        self.contest = None;
+        self
+    }
+
+    /// The first text that can be sent.
+    fn fits(&self, tries: &[String]) -> Option<String> {
+        if self.slow {
+            let mut tries = tries.iter().map(|text| text.trim());
+            let same = |text: &&str| {
+                let bits = jt::message::pack(text).ok();
+                bits.and_then(jt::message::unpack).as_deref() == Some(*text)
+            };
+            return tries.find(same).map(str::to_string);
+        }
+        fits(tries)
+    }
+
     /// A call to anyone.
     ///
     /// # Errors
@@ -100,7 +125,7 @@ impl Station {
             Some(contest) => format!("CQ {}", contest.cq_word()),
             None => "CQ".into(),
         };
-        fits(&[
+        self.fits(&[
             format!("{cq} {} {grid}", self.call),
             format!("{cq} {}", self.call),
             format!("CQ {}", self.call),
@@ -140,7 +165,9 @@ impl Station {
             return Err("this callsign has not been heard in full yet".into());
         }
         let plain = |word: &str| word.trim_matches(['<', '>']).to_string();
-        let report = format!("{:+03.0}", snr_db.round().clamp(-30.0, 49.0));
+        let strongest = if self.slow { -1.0 } else { 49.0 };
+        let report = format!("{:+03.0}", snr_db.round().clamp(-30.0, strongest));
+        let over = if self.slow { "RRR" } else { "RR73" };
         if words.first() == Some(&"CQ") {
             // CQ, perhaps a word for whom it is, the call, perhaps a grid.
             let call = |word: &&str| {
@@ -152,7 +179,7 @@ impl Station {
             let first = words[1..].iter().find(|word| call(word));
             let to = plain(first.ok_or("this CQ has no callsign")?);
             let asked = words.get(1).and_then(|word| Contest::of_cq(word));
-            return match asked.or(self.contest) {
+            return match asked.or(self.contest).filter(|_| !self.slow) {
                 Some(contest) => self.answer(to, &[&self.sends(contest, snr_db)?]),
                 None => self.answer(to, &[self.grid.as_deref().unwrap_or(""), ""]),
             };
@@ -189,7 +216,7 @@ impl Station {
             ["RR73" | "RRR"] => "73".into(),
             ["73"] => return Err("this contact is complete".into()),
             [word] if number(word) => format!("R{report}"),
-            [word] if word.strip_prefix('R').is_some_and(number) => "RR73".into(),
+            [word] if word.strip_prefix('R').is_some_and(number) => over.into(),
             ["R", grid] if is_grid(grid, 4) => "RR73".into(),
             [grid] if is_grid(grid, 4) => match self.contest {
                 Some(Contest::Grid) => format!("R {}", self.sends(Contest::Grid, snr_db)?),
@@ -219,7 +246,7 @@ impl Station {
                 ]
             })
             .collect();
-        match fits(&tries) {
+        match self.fits(&tries) {
             Some(text) => Ok(Reply { to, text }),
             // An exchange that has no form is the likelier reason.
             None if ends.iter().any(|end| end.contains(' ')) => Err(format!(
@@ -277,6 +304,28 @@ mod tests {
             assert_eq!(heard, expected);
         }
         assert!(one.reply(&heard, 0.0).unwrap_err().contains("complete"));
+    }
+
+    #[test]
+    fn a_contact_in_jt65_ends_with_rrr_and_has_reports_below_zero() {
+        let one = Station::new("k1abc", "FN31pr").unwrap().slow();
+        let other = Station::new("K1ABD", "FN42").unwrap();
+        let other = other.in_contest(Some(Contest::Grid), "").slow();
+        let mut heard = one.cq().unwrap();
+        assert_eq!(heard, "CQ K1ABC FN31");
+        for (from, expected) in [
+            (&other, "K1ABC K1ABD FN42"),
+            (&one, "K1ABD K1ABC -01"),
+            (&other, "K1ABC K1ABD R-01"),
+            (&one, "K1ABD K1ABC RRR"),
+            (&other, "K1ABC K1ABD 73"),
+        ] {
+            heard = from.reply(&heard, 4.0).unwrap().text;
+            assert_eq!(heard, expected);
+        }
+        // What no program can read as calls is not offered.
+        let far = Station::new("PJ4/K1ABC", "FK52").unwrap().slow();
+        assert!(far.reply("CQ K1ABD FN42", -9.0).is_err());
     }
 
     #[test]

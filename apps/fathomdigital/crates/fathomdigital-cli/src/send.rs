@@ -9,7 +9,6 @@ use std::net::SocketAddr;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use fathomdigital_modes::ft::FtMode;
 use fathomdigital_rig::{install_tx_release, transmit_switch, Link, RigLink};
 use fathomdigital_server::compose::{self, Order, Sending};
 use fathomdigital_server::transmit::{transmit, Card, Outcome, Playback, Silent, Timing};
@@ -106,13 +105,18 @@ fn parse(args: &[String]) -> Result<Options, String> {
 pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let (file, rest) = capture::take(args)?;
     if let Some((ft, rest)) = FtOptions::take(&rest)? {
-        return send_period(ft, &rest, file, out);
+        let place = ft.base_hz + ft.mode.width_hz() / 2.0;
+        return send_period(ft.mode.id(), place, &rest, file, out);
     }
-    if let Some((slow, _)) = SlowOptions::take(&rest)? {
-        let mode = slow.mode().id();
-        return Err(format!(
-            "{mode} is not sent on the air yet. encode makes a file of it"
-        ));
+    if let Some((slow, rest)) = SlowOptions::take(&rest)? {
+        return match slow {
+            SlowOptions::Wspr { .. } => {
+                Err("WSPR is not sent on the air. encode makes a file of it".into())
+            }
+            SlowOptions::Jt { mode, center_hz } => {
+                send_period(mode.id, center_hz, &rest, file, out)
+            }
+        };
     }
     let (mode, rest) = ModeOptions::take(&rest)?;
     let options = parse(&rest)?;
@@ -160,9 +164,10 @@ pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     end(outcome, &options.text, capture, out)
 }
 
-/// One FT8 or FT4 message, in the next period that suits.
+/// One message of a mode with periods, in the next that suits.
 fn send_period(
-    ft: FtOptions,
+    mode: &str,
+    center_hz: f64,
     args: &[String],
     file: Option<String>,
     out: &mut dyn Write,
@@ -177,11 +182,10 @@ fn send_period(
         rest.drain(at..at + 2);
     }
     let options = parse(&rest)?;
-    let mode: FtMode = ft.mode;
     let order = Order {
         text: options.text.clone(),
-        mode: mode.id().into(),
-        center_hz: Some(ft.base_hz + mode.width_hz() / 2.0),
+        mode: mode.into(),
+        center_hz: Some(center_hz),
         turn,
         clock_ms: 0,
         reverse: false,

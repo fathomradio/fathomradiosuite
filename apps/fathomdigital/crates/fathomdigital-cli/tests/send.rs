@@ -254,7 +254,11 @@ fn a_bad_request_never_reaches_the_station() {
         (vec!["K", "K"], "usage"),
         (vec!["K", "--max-tx-s", "0"], "1 to 600"),
         (vec!["K", "--mode", "q65"], "not implemented"),
-        (vec!["K", "--mode", "jt65-a"], "not sent on the air"),
+        (vec!["K", "--mode", "wspr"], "not sent on the air"),
+        (
+            vec!["THIS IS TOO LONG TO SEND", "--mode", "jt65-a"],
+            "13 characters",
+        ),
         (
             vec!["K1ABC K1ABD 73", "--mode", "ft8", "--turn", "x"],
             "next, even or odd",

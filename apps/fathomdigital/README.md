@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8 and FT4, decodes packet audio, and reads and writes RTTY, PSK, FT8, FT4, WSPR, JT65, JT9 and JT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, WSPR, JT65, JT9, JT4, PSK, RTTY and packet, sends PSK, RTTY, FT8 and FT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8, FT4, JT65, JT9 and JT4, decodes packet audio, and reads and writes RTTY, PSK, FT8, FT4, WSPR, JT65, JT9 and JT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, WSPR, JT65, JT9, JT4, PSK, RTTY and packet, sends PSK, RTTY, FT8, FT4, JT65, JT9 and JT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
 
 ## Outside code
 
@@ -396,7 +396,7 @@ Set the radio to upper sideband and one of the frequencies under **Frequency**, 
 
 The window also shows how far each station is. Set your grid under Messages first. **Latest from each station** lists each call once for each band, with the last heard on top. It takes the band from the radio's dial, and shows a dash when the dial was not known or moved to another band during the period. The list stays for a day, on this computer only. Recordings are marked there and are not kept.
 
-WSPR is written from "The WSPR Coding Process" by Andy Talbot (2009) and the figures on the ARRL's page about WSPR. Neither describes the messages for calls with an addition, such as `K1ABC/P`, and for squares of six characters, so those are not shown. WSPR is only received here: `encode` makes a file, and nothing sends it on the air. Heard stations are not given to FathomLogger or uploaded. Only our own signals in simulated noise have been read so far.
+WSPR is written from "The WSPR Coding Process" by Andy Talbot (2009) and the figures on the ARRL's page about WSPR. Neither describes the messages for calls with an addition, such as `K1ABC/P`, and for squares of six characters, so those are not shown. WSPR is only received here: `encode` makes a file, and nothing sends it on the air. This app sends no beacons, and WSPR is one. Heard stations are not given to FathomLogger or uploaded. Only our own signals in simulated noise have been read so far.
 
 ### JT65, JT9 and JT4
 
@@ -409,7 +409,13 @@ cargo run -p fathomdigital-cli -- encode jt9.wav "CQ K1ABC FN31" --mode jt9-a
 
 A message is two calls with a square or report, such as `K1ABC K1ABD -12`, or any text of up to 13 letters, digits and `+-./?`. All signals from 100 to 5000 Hz above the dial are read, each minute, and shown as a line like those of FT8. In the window, choose one of them under **Mode**. `(?)` at the end of a message stands for something that was sent and is not known here.
 
-They are only received here: `encode` makes a file, and nothing sends it on the air. Their messages are not given to the station. The shorthand messages of JT65 and JT4 for RO, RRR and 73, and the fast kinds of JT9, are not read.
+`send` and the window send one message in the next minute that suits, as with FT8. Click a message to write the usual answer, or **CQ** to start. Reports go from -01 to -30, and the answer to `R-12` is `RRR`. A message that is ready up to 5 s late is still sent, without its start. It keys the radio for 47 to 49 s, so check that yours can send that long at the power you use.
+
+```bash
+cargo run -p fathomdigital-cli -- send "CQ K1ABC FN31" --mode jt65-a --output default
+```
+
+Their messages are not given to the station. The shorthand messages of JT65 and JT4 for RO, RRR and 73, and the fast kinds of JT9, are not read.
 
 They are written from Joe Taylor's paper about JT65 and Andy Talbot's descriptions of JT9 and JT4. Our tones match every example printed there. Beyond those, only our own signals in simulated noise have been read so far.
 

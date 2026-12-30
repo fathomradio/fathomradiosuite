@@ -12,7 +12,7 @@ import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
 import { adifMode, appName, names } from "./contact.ts"
-import { topsOf, isBpsk, widthOf, DEPTHS, DETAILS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, isOnlyHeard, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
+import { topsOf, isBpsk, widthOf, DEPTHS, DETAILS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, isOnlyHeard, isFt, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { HelpPanel } from "./HelpPanel.tsx"
 import { digitalReport } from "./report.ts"
@@ -472,7 +472,7 @@ export function App({ backend }: { backend: Backend }) {
   // The answer to a message, in the other station's silent periods.
   const answer = async (row: Row | null) => {
     try {
-      const reply = await backend.periodText(row && { text: row.text, snrDb: row.snrDb ?? 0 }, settings.contest)
+      const reply = await backend.periodText(settings.mode, row && { text: row.text, snrDb: row.snrDb ?? 0 }, isFt(settings.mode) ? settings.contest : null)
       setDraft(reply)
       setProblem(null)
       if (row) change({ turn: otherTurn(row.mode, row.atMs) })
@@ -626,7 +626,7 @@ export function App({ backend }: { backend: Backend }) {
         />
       )}
       {letters && <HellPanel mode={settings.mode} lines={strips} running={live !== null} onClear={() => setStrips([])} onSave={savePicture} />}
-      {!pictures && !time && !fax && !speech && !letters && <DecodeColumn beacons={beaconing ? latest(beacons, now) : null} onForget={() => setBeacons(new Map())} home={homeOf(grid)} units={settings.units} elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : isOnlyHeard(settings.mode) ? `${modeName(settings.mode)} is not sent to the station` : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
+      {!pictures && !time && !fax && !speech && !letters && <DecodeColumn beacons={beaconing ? latest(beacons, now) : null} onForget={() => setBeacons(new Map())} home={homeOf(grid)} units={settings.units} elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : !isFt(settings.mode) ? `${modeName(settings.mode)} is not sent to the station` : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
     </>
   )
   return (
@@ -751,7 +751,7 @@ export function App({ backend }: { backend: Backend }) {
       )}
       <Composer
         backend={sender} pictures={pictures} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
-        periods={periods && !isOnlyHeard(settings.mode) ? { contest: settings.contest, onContest: (contest) => change({ contest }), turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
+        periods={periods && !isOnlyHeard(settings.mode) ? { contest: isFt(settings.mode) ? settings.contest : null, onContest: isFt(settings.mode) ? (contest) => change({ contest }) : null, turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
         elsewhere={elsewhere}
         log={{ rows: decodes.rows, mode: settings.mode, dialHz: file === null && radio?.connected && !radio.stale && radio.hz ? radio.hz : null, contest: radio?.contest ?? null }}
         follow={settings.loggerExchange} onFollow={() => change({ loggerExchange: !settings.loggerExchange })}

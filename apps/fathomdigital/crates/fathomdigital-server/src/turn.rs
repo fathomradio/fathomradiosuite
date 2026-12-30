@@ -1,4 +1,4 @@
-//! When an FT8 or FT4 message goes out.
+//! When a message of FT8, FT4, JT65, JT9 or JT4 goes out.
 //!
 //! One message takes one period. [`next`] finds the period, [`wait`] waits for
 //! it until the operator stops, and [`from_now`] leaves out what should have
@@ -10,8 +10,8 @@ use std::thread;
 use std::time::Duration;
 
 use fathomdigital_core::SampleRate;
-use fathomdigital_modes::ft::decode::START_S;
-use fathomdigital_modes::ft::FtMode;
+use fathomdigital_modes::ft::{self, FtMode};
+use fathomdigital_modes::jt::{self, Jt};
 use serde::Deserialize;
 
 /// Which periods to send in. Two stations take turns.
@@ -39,29 +39,52 @@ impl Turn {
     }
 }
 
-/// How much of its start a signal can go without. The operator sees a message
-/// just before the period of the answer begins.
-fn latest_ms(mode: FtMode) -> i64 {
-    match mode {
-        FtMode::Ft8 => 2_500,
-        FtMode::Ft4 => 1_000,
+/// The periods of a mode, for sending.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slot {
+    period_ms: i64,
+    /// When a signal starts in its period.
+    start_ms: i64,
+    /// How much of its start a signal can go without. The operator sees a
+    /// message just before the period of the answer begins.
+    latest_ms: i64,
+}
+
+impl From<FtMode> for Slot {
+    fn from(mode: FtMode) -> Self {
+        Self {
+            period_ms: mode.period_ms().into(),
+            start_ms: (ft::decode::START_S * 1_000.0) as i64,
+            latest_ms: match mode {
+                FtMode::Ft8 => 2_500,
+                FtMode::Ft4 => 1_000,
+            },
+        }
+    }
+}
+
+impl From<Jt> for Slot {
+    fn from(_: Jt) -> Self {
+        Self {
+            period_ms: jt::PERIOD_MS.into(),
+            start_ms: (jt::START_S * 1_000.0) as i64,
+            latest_ms: 5_000,
+        }
     }
 }
 
 /// UTC in milliseconds at which the signal of the next `turn` starts. It can
 /// be a little in the past, when there is still time to join.
 #[must_use]
-pub fn next(mode: FtMode, turn: Turn, now_ms: i64) -> i64 {
-    let period = i64::from(mode.period_ms());
-    let start = (START_S * 1_000.0) as i64;
+pub fn next(slot: Slot, turn: Turn, now_ms: i64) -> i64 {
     // The first period that can still be joined.
-    let first = (now_ms - start - latest_ms(mode)).div_euclid(period) + 1;
+    let first = (now_ms - slot.start_ms - slot.latest_ms).div_euclid(slot.period_ms) + 1;
     let skip = match turn {
         Turn::Next => 0,
         Turn::Even => first.rem_euclid(2),
         Turn::Odd => 1 - first.rem_euclid(2),
     };
-    (first + skip) * period + start
+    (first + skip) * slot.period_ms + slot.start_ms
 }
 
 /// Wait until `now` gives `until_ms`. `false` once `stop` is set.
@@ -86,13 +109,13 @@ pub fn wait(until_ms: i64, now: &dyn Fn() -> i64, stop: &AtomicBool) -> bool {
 pub fn from_now(
     samples: &[f32],
     rate: SampleRate,
-    mode: FtMode,
+    slot: Slot,
     start_ms: i64,
     now_ms: i64,
 ) -> Result<Vec<f32>, String> {
     let late = now_ms - start_ms;
     // Asking the station takes a moment more than `next` counted on.
-    if late > latest_ms(mode) + 500 {
+    if late > slot.latest_ms + 500 {
         return Err("the radio was ready too late for this period".into());
     }
     let missed = (late.max(0) as f64 * f64::from(rate.hz()) / 1_000.0) as usize;
@@ -121,7 +144,7 @@ mod tests {
     #[test]
     fn a_turn_is_the_next_that_can_still_be_joined() {
         let minute = 29_000_000 * 60_000;
-        let at = |mode, turn, now| next(mode, turn, minute + now) - minute;
+        let at = |mode: FtMode, turn, now| next(mode.into(), turn, minute + now) - minute;
         for (now, any, even, odd) in [
             (0, 500, 500, 15_500),
             (3_000 - 1, 500, 500, 15_500),
@@ -147,8 +170,9 @@ mod tests {
                 .encode("K1ABC K1ABD R-07", rate, &mut period)
                 .unwrap();
             let signal = &period[6_000..];
-            let late = latest_ms(mode);
-            let sent = from_now(signal, rate, mode, 500, 500 + late).unwrap();
+            let slot = Slot::from(mode);
+            let late = slot.latest_ms;
+            let sent = from_now(signal, rate, slot, 500, 500 + late).unwrap();
             assert_eq!(sent.len(), signal.len() - 12 * late as usize);
             // Noise 10 dB above the signal over the whole of 6 kHz, which is
             // about -6 dB in 2500 Hz.
@@ -168,8 +192,45 @@ mod tests {
             assert_eq!(found[0].text, "K1ABC K1ABD R-07");
             assert!(found[0].dt_s.abs() < 0.05, "{found:?}");
 
-            assert_eq!(from_now(signal, rate, mode, 500, 200).unwrap(), signal);
-            assert!(from_now(signal, rate, mode, 500, 1_001 + late).is_err());
+            assert_eq!(from_now(signal, rate, slot, 500, 200).unwrap(), signal);
+            assert!(from_now(signal, rate, slot, 500, 1_001 + late).is_err());
+        }
+    }
+
+    #[test]
+    fn a_minute_that_is_joined_late_is_still_read_in_its_place() {
+        let rate = SampleRate::HZ_12K;
+        let minute = 29_000_000 * 60_000;
+        for id in ["jt65-a", "jt9-a", "jt4-a"] {
+            let mode = fathomdigital_modes::jt_mode(id).unwrap();
+            let slot = Slot::from(mode);
+            for (now, turn, due) in [
+                (5_999, Turn::Next, 1_000),
+                (6_000, Turn::Next, 61_000),
+                (52_000, Turn::Even, 121_000),
+                (52_000, Turn::Odd, 61_000),
+            ] {
+                assert_eq!(next(slot, turn, minute + now) - minute, due);
+            }
+            let encoder = jt::JtEncoder::new(mode, 1_200.0);
+            let signal = encoder.signal("K1ABC K1ABD R-07", rate).unwrap();
+            let sent = from_now(&signal, rate, slot, 1_000, 6_000).unwrap();
+            let mut heard = vec![0.0; 6 * 12_000];
+            heard.extend(&sent);
+            heard.resize(60 * 12_000, 0.0);
+            let mut x = 88_172_645_463_325_252u64;
+            for sample in &mut heard {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                // About -16 dB in 2500 Hz.
+                *sample += ((x as f64 / u64::MAX as f64 - 0.5) * 12.0) as f32;
+            }
+            let found = jt::decode::PeriodDecoder::new(mode).decode(&heard, rate);
+            let texts: Vec<_> = found.iter().map(|d| d.text.as_str()).collect();
+            assert_eq!(texts, ["K1ABC K1ABD R-07"], "{id}");
+            assert!(found[0].dt_s.abs() < 0.1, "{found:?}");
+            assert!(from_now(&signal, rate, slot, 1_000, 6_501).is_err());
         }
     }
 

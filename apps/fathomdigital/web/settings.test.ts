@@ -231,12 +231,13 @@ test("WSPR is read a period of two minutes at a time, and not sent", () => {
   assert.match(whyNotSend({ ...s, output: { kind: "default" } }, "K1ABC FN31 37")!, /only received/)
 })
 
-test("JT65, JT9 and JT4 are read a minute at a time, and not sent", () => {
-  for (const [mode, name, width] of [["jt65-a", "JT65A", 178], ["jt9-h", "JT9H", 1780], ["jt4-g", "JT4G", 949]] as const) {
-    const s = { ...DEFAULTS, mode }
+test("JT65, JT9 and JT4 are read and sent a minute at a time", () => {
+  for (const [mode, width, center] of [["jt65-a", 178, 1000], ["jt9-h", 1780, 1000], ["jt4-g", 949, 1000], ["jt65-c", 703, 452]] as const) {
+    const s = { ...DEFAULTS, mode, centerHz: center === 452 ? 200 : 1000, output: { kind: "default" as const } }
     assert.equal(readingOf(s).kind, "periods")
     assert.equal(Math.round(widthOf(mode)!), width)
     assert.deepEqual(periodAt(mode, 75_000, 0), { turn: "odd", part: 0.25, secondsLeft: 45 })
-    assert.equal(whyNotSend({ ...s, output: { kind: "default" } }, "CQ K1ABC FN31"), `${name} is only received here`)
+    // A wide signal starts no lower than a radio passes.
+    assert.deepEqual([orderOf(s, "CQ K1ABC FN31", 500)!.center_hz, orderOf(s, "CQ K1ABC FN31", 500)!.clock_ms], [center, 500])
   }
 })

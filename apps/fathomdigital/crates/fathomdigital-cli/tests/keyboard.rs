@@ -177,7 +177,15 @@ fn jt_modes_print_a_line_for_each_message_and_are_not_sent() {
     for bad in [
         &["encode", "never.wav", "K1ABC K1ABD FN31 AND MORE"][..],
         &["encode", "never.wav", "TU 73", "--center", "120"],
-        &["send", "CQ K1ABC FN31"],
+        &["send", "K1ABC K1ABD FN31 AND MORE", "--output", "none"],
+        &[
+            "send",
+            "CQ K1ABC FN31",
+            "--output",
+            "none",
+            "--max-tx-s",
+            "30",
+        ],
     ] {
         let out = digital(&[bad, &["--mode", "jt65-b"]].concat());
         assert_eq!(out.status.code(), Some(1), "{bad:?}");

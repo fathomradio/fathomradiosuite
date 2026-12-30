@@ -66,6 +66,9 @@ pub fn transmit_switch(
 ) -> Result<PttSwitch, RigError> {
     let station = station.into();
     let chosen = station.name().is_some();
+    // The station counts in milliseconds, and would grant a little less than
+    // what lies between two.
+    let max_key = Duration::from_millis(max_key.as_nanos().div_ceil(1_000_000) as u64);
     let ptt: Box<dyn fathom_rig::Ptt> = match LeasePtt::request(station, &identity(), max_key) {
         Ok(lease) if lease.hold() < max_key => {
             return Err(RigError::Denied(format!(
@@ -478,7 +481,9 @@ mod tests {
             Some(Box::new(fake.clone()) as Box<dyn fathom_rig::Ptt>),
         )
         .unwrap();
-        let switch = transmit_switch(running.addr(), None, Duration::from_secs(5)).unwrap();
+        // Between two milliseconds, as the length of most messages is.
+        let switch =
+            transmit_switch(running.addr(), None, Duration::from_nanos(5_000_100_000)).unwrap();
         let mut rig = RigLink::new(Link::Standalone {
             reason: "the station owns the radio".into(),
         });

@@ -354,6 +354,28 @@ impl JtEncoder {
     pub fn new(mode: Jt, hz: f64) -> Self {
         Self { mode, hz }
     }
+
+    /// The message without the silence around it. It belongs [`START_S`] into
+    /// a period.
+    ///
+    /// # Errors
+    ///
+    /// The place is outside the audio, or the text does not fit in a message.
+    pub fn signal(&self, text: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
+        let hz = f64::from(rate.hz());
+        if !(self.hz > 10.0 && self.hz + self.mode.width_hz() < hz * 0.45) {
+            return Err(ModeError::Invalid(
+                "the signal is outside the audio at this sample rate",
+            ));
+        }
+        let tones = self
+            .mode
+            .tones(text)
+            .map_err(|e| ModeError::Message(e.to_string()))?;
+        let mut signal = self.mode.waveform(&tones, self.hz, hz);
+        signal.iter_mut().for_each(|sample| *sample *= LEVEL as f32);
+        Ok(signal)
+    }
 }
 
 impl ModeEncoder for JtEncoder {
@@ -368,20 +390,11 @@ impl ModeEncoder for JtEncoder {
         out: &mut Vec<f32>,
     ) -> Result<(), ModeError> {
         let hz = f64::from(rate.hz());
-        if !(self.hz > 10.0 && self.hz + self.mode.width_hz() < hz * 0.45) {
-            return Err(ModeError::Invalid(
-                "the signal is outside the audio at this sample rate",
-            ));
-        }
-        let tones = self
-            .mode
-            .tones(text)
-            .map_err(|e| ModeError::Message(e.to_string()))?;
+        let signal = self.signal(text, rate)?;
         let from = out.len();
         let whole = (f64::from(PERIOD_MS) / 1_000.0 * hz) as usize;
         out.resize(from + (START_S * hz) as usize, 0.0);
-        let signal = self.mode.waveform(&tones, self.hz, hz);
-        out.extend(signal.iter().map(|sample| sample * LEVEL as f32));
+        out.extend(signal);
         out.resize(from + whole, 0.0);
         Ok(())
     }

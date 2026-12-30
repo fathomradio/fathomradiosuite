@@ -2,8 +2,8 @@
 //!
 //! One [`Order`] is one press of Send. It becomes audio before the station is
 //! asked for the transmitter, and it keys once. Nothing here repeats or
-//! answers. An FT8 or FT4 message waits for its period, and each period needs
-//! another press.
+//! answers. A message of FT8, FT4, JT65, JT9 or JT4 waits for its period, and
+//! each period needs another press.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,20 +13,21 @@ use std::time::Duration;
 
 use fathom_client::StationAt;
 use fathomdigital_core::{ModeEncoder, SampleRate};
-use fathomdigital_modes::ft::{FtEncoder, FtMode};
-use fathomdigital_modes::ft_mode;
+use fathomdigital_modes::ft::FtEncoder;
 use fathomdigital_modes::hell::HellEncoder;
+use fathomdigital_modes::jt::JtEncoder;
 use fathomdigital_modes::psk::PskEncoder;
 use fathomdigital_modes::rtty::RttyEncoder;
 use fathomdigital_modes::sstv::SstvMode;
 use fathomdigital_modes::tones::TonesEncoder;
+use fathomdigital_modes::{ft_mode, jt_mode};
 use fathomdigital_rig::{install_tx_release, transmit_switch, Link, RigLink};
 use serde::{Deserialize, Serialize};
 
 use crate::pictures;
 use crate::receive::{now_ms, Keyboard, MAX_CLOCK_MS};
 use crate::transmit::{transmit, Card, Outcome, Playback, Silent, Timing};
-use crate::turn::{self, Turn};
+use crate::turn::{self, Slot, Turn};
 
 /// The mode of an [`Order`] that is only a tone, to set the level or the tuner by.
 pub const TUNE: &str = "tune";
@@ -59,7 +60,7 @@ pub struct Order {
     pub text: String,
     pub mode: String,
     pub center_hz: Option<f64>,
-    /// The period of an FT8 or FT4 message.
+    /// The period of an FT8, FT4, JT65, JT9 or JT4 message.
     #[serde(default)]
     pub turn: Turn,
     /// What to add to this computer's clock to get UTC, for those periods.
@@ -135,6 +136,20 @@ fn encode(order: &Order, rate: SampleRate) -> Result<Vec<f32>, String> {
             .signal(&order.text, rate)
             .map_err(|e| e.to_string());
     }
+    if let Some(mode) = jt_mode(&order.mode) {
+        let half = mode.width_hz() / 2.0;
+        let center = order.center_hz.unwrap_or(mode.usual_hz() + half);
+        let (low, high) = ((100.0 + half).ceil(), (3_900.0 - half).floor());
+        if !(low..=high).contains(&center) {
+            return Err(format!("choose a place between {low} and {high} Hz"));
+        }
+        return JtEncoder::new(mode, center - half)
+            .signal(&order.text, rate)
+            .map_err(|e| e.to_string());
+    }
+    if order.mode == "wspr" {
+        return Err("WSPR is only received here".into());
+    }
     let signal = Keyboard::new(&order.mode, order.center_hz, None, order.reverse)?;
     let mut encoder: Box<dyn ModeEncoder> = match signal {
         Keyboard::Rtty(config) => Box::new(RttyEncoder::new(config)),
@@ -197,10 +212,10 @@ pub fn send(
     }
     let utc_ms = || now_ms() + order.clock_ms;
     let lead_ms = timing.lead.as_millis() as i64;
-    let period: Option<(FtMode, i64)> = ft_mode(&order.mode).map(|mode| {
-        let start = turn::next(mode, order.turn, utc_ms() + lead_ms);
-        (mode, start)
-    });
+    let slot = ft_mode(&order.mode)
+        .map(Slot::from)
+        .or_else(|| jt_mode(&order.mode).map(Slot::from));
+    let period = slot.map(|slot| (slot, turn::next(slot, order.turn, utc_ms() + lead_ms)));
     if let Some((_, start)) = period {
         news(Sending::Waiting {
             text: order.text.clone(),
@@ -213,12 +228,12 @@ pub fn send(
     }
     let switch = transmit_switch(station, order.rigctld, keyed + ASK_AHEAD + MARGIN)
         .map_err(|e| e.to_string())?;
-    if let Some((mode, start)) = period {
+    if let Some((slot, start)) = period {
         if !turn::wait(start - lead_ms, &utc_ms, stop) {
             return Ok(Outcome::Stopped);
         }
         let first = utc_ms() + lead_ms;
-        samples = turn::from_now(&samples, playback.rate(), mode, start, first)?;
+        samples = turn::from_now(&samples, playback.rate(), slot, start, first)?;
     }
     news(Sending::Started {
         text: order.text.clone(),
@@ -304,6 +319,8 @@ mod tests {
 
     use fathom_rig::ptt::FakePtt;
     use fathom_stationd::{Config, Running};
+
+    use fathomdigital_modes::ft::FtMode;
 
     use super::*;
 
@@ -457,7 +474,16 @@ mod tests {
         off.clock_ms = 60_000;
         let mut unknown = order("K");
         unknown.mode = "packet-1200".into();
+        let slow = |text: &str, mode: &str, hz: f64| Order {
+            mode: mode.into(),
+            center_hz: Some(hz),
+            max_tx_s: 60,
+            ..order(text)
+        };
         for (order, expected) in [
+            (slow("CQ K1ABC FN31", "wspr", 1_500.0), "only received"),
+            (slow("K1ABC K1ABD +05", "jt65-a", 1_500.0), "13 characters"),
+            (slow("CQ K1ABC FN31", "jt9-h", 900.0), "between 990 and"),
             (long, "the limit is 30 s"),
             (order(" \n"), "nothing to send"),
             (off, "clock is too far off"),
@@ -527,12 +553,41 @@ mod tests {
         assert!(news.try_recv().is_err());
     }
 
+    /// It waits up to two minutes and sends for one, in real time.
+    #[test]
+    #[ignore = "takes up to two minutes"]
+    fn a_minute_is_sent_once_from_its_start() {
+        let (station, fake) = station(false);
+        let mut order = order("K1ABD K1ABC -12");
+        order.mode = "jt65-a".into();
+        order.center_hz = Some(1_500.0);
+        order.max_tx_s = 60;
+        let (tell, news) = channel();
+        let sender = Sender::start(order, station.addr(), move |n| drop(tell.send(n)));
+        let wait = Duration::from_secs(70);
+        let Ok(Sending::Waiting { starts_ms, .. }) = news.recv_timeout(wait) else {
+            panic!("not waiting");
+        };
+        assert_eq!(starts_ms % 60_000, 1_000);
+        let started = news.recv_timeout(wait);
+        let Ok(Sending::Started { seconds, .. }) = started else {
+            panic!("not started: {started:?}");
+        };
+        assert!((41.0..47.5).contains(&seconds), "{seconds}");
+        let Ok(Sending::Ended { outcome, .. }) = news.recv_timeout(wait) else {
+            panic!("not ended");
+        };
+        assert_eq!(outcome, Ending::Sent);
+        assert!(sender.is_over() || !fake.is_keyed());
+        assert_eq!(keys(&fake), 1);
+    }
+
     #[test]
     fn a_stop_while_waiting_never_keys() {
         let (station, fake) = station(false);
         let mut later = ft4("CQ K1ABC FN31");
         // The period that is not the next one, so that there is time to stop.
-        let soon = turn::next(FtMode::Ft4, Turn::Next, now_ms());
+        let soon = turn::next(FtMode::Ft4.into(), Turn::Next, now_ms());
         later.turn = if soon / 7_500 % 2 == 0 {
             Turn::Odd
         } else {

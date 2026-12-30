@@ -22,8 +22,8 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
   pictures: boolean
   whyNot: (text: string) => string | null
   orderOf: (text: string) => Order | null
-  /** For FT8 and FT4: the periods to send in, and a message to start from. */
-  periods: { contest: Contest | null; onContest: (contest: Contest | null) => void; turn: Turn; onTurn: (turn: Turn) => void; draft: { to: string; text: string } | null; onCq: () => void } | null
+  /** For modes with periods: the periods to send in, and a message to start from. */
+  periods: { contest: Contest | null; /** Null in modes without contests. */ onContest: ((contest: Contest | null) => void) | null; turn: Turn; onTurn: (turn: Turn) => void; draft: { to: string; text: string } | null; onCq: () => void } | null
   /** What a contact is logged from. The dial is null while it is not known. */
   log: { rows: Row[]; mode: string; dialHz: number | null; contest: { id: string; exchange: string } | null }
   /** The exchange is the one the logger sends, but in FT8 and FT4. */
@@ -144,13 +144,13 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
             <option value="even">Even periods</option>
             <option value="odd">Odd periods</option>
           </select>
-          <select
+          {periods.onContest && <select
             aria-label="Exchange" title="For your own CQ and the answers to it. The answer to another station's contest CQ follows that CQ." className={cn(FIELD, "w-36")}
-            value={periods.contest ?? ""} onChange={(e) => periods.onContest((e.target.value || null) as Contest | null)}
+            value={periods.contest ?? ""} onChange={(e) => periods.onContest?.((e.target.value || null) as Contest | null)}
           >
             <option value="">Usual exchange</option>
             {CONTESTS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          </select>}
         </>
       ) : (
       <>

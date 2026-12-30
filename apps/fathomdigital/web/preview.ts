@@ -329,7 +329,7 @@ export function preview(): Backend {
       clearInterval(timer)
       hear({ type: "ended", why: null })
     },
-    async periodText(heard, contest) {
+    async periodText(_, heard, contest) {
       if (!heard) return { to: "", text: `CQ ${contest ? `${{ grid: "TEST", field_day: "FD", roundup: "RU" }[contest]} ` : ""}N0CALL` }
       const to = heard.text.replace("CQ TEST", "CQ").split(" ")[1]!
       return { to, text: `${to} N0CALL` }
