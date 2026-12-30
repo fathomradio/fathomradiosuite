@@ -17,7 +17,7 @@ exclude = ["src-tauri"]
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "GPL-2.0-or-later"
 
 # The shared foundation, pinned at one reviewed commit of fathomradio/fathom.
 # src-tauri is outside this workspace and reaches them through its path

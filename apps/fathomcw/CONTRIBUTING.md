@@ -28,9 +28,9 @@ Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`
 
 ## Clean-room license
 
-Fathom is MIT. Implement from published specifications and papers. Never copy GPL, LGPL, or proprietary source, including a line-by-line translation of it.
+Fathom is GPL-2.0-or-later. Contributions are accepted under GPL-2.0-or-later. Implement from published specifications and papers. Never copy GPL, LGPL, or proprietary source, including a line-by-line translation of it.
 
-New Rust crates must be permissive. [`deny.toml`](deny.toml) is the allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, and Unicode-DFS-2016. `cargo deny check` enforces it. Do not add a copyleft crate. The MPL-2.0 exceptions already named in `deny.toml` cover Symphonia (offline MP3, FLAC, and Ogg) and `serialport` (CAT serial ports) only. A new MPL, LGPL, or GPL crate fails the check.
+New third-party Rust crates must be permissive. [`deny.toml`](deny.toml) is the allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, and Unicode-DFS-2016. `cargo deny check` enforces it. Do not add a copyleft crate. The MPL-2.0 exceptions already named in `deny.toml` cover Symphonia (offline MP3, FLAC, and Ogg) and `serialport` (CAT serial ports) only. A new MPL, LGPL, or GPL crate fails the check.
 
 Hamlib is LGPL-2.1-or-later and is not a Rust crate. Link it dynamically. `rigctld` runs as a separate program. Keep third-party license files with any bundle that ships them, and any Windows release must attach the Hamlib source archive.
 

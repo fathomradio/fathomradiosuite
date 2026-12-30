@@ -1,5 +1,5 @@
 //! A small safe wrapper around libhamlib. The library is LGPL-2.1-or-later
-//! and is linked dynamically; Fathom itself stays MIT.
+//! and is linked dynamically; Fathom itself is GPL-2.0-or-later.
 
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int, c_long, c_void};

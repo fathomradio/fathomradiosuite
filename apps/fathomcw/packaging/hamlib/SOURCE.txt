@@ -21,7 +21,7 @@ Licenses
   - libwinpthread-1.dll is the mingw-w64 winpthreads library, under the
     MIT-style and BSD-style terms in runtime/winpthreads-COPYING.txt.
 
-Fathom (MIT) loads the library dynamically and runs rigctld.exe as a
+Fathom (GPL-2.0-or-later) loads the library dynamically and runs rigctld.exe as a
 separate program; neither is changed or linked into Fathom's own code. You
 can replace both with another Hamlib build: put your own DLLs next to
 Fathom.exe, or set the rigctld program in Settings > Radio.

@@ -3,7 +3,7 @@ name = "fathom-desktop"
 version = "0.1.0"
 edition = "2021"
 description = "FathomCW desktop shell for Windows, macOS and Linux"
-license = "MIT"
+license = "GPL-2.0-or-later"
 publish = false
 
 [build-dependencies]

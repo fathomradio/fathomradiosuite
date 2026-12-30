@@ -610,4 +610,4 @@ The roadmap is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## License
 
-FathomCW is released under the [MIT License](LICENSE). Hamlib is LGPL-2.1-or-later and is linked dynamically.
+The source is under the GNU General Public License, version 2 or later: [LICENSE](LICENSE). Built programs contain Apache-2.0 libraries and are distributed under version 3 or later. [NOTICE.md](NOTICE.md) has the copyright notice and the parts under other licenses. Hamlib is LGPL-2.1-or-later and is linked dynamically.
