@@ -127,6 +127,7 @@ A Winlink session is connect, transfer, disconnect over whichever path the opera
 | NAVTEX | ITU-R M.540-2. SITOR-B FEC, 100 baud, 518 kHz and 490 kHz. In tree: `navtex.rs`. Receive only: no command or page sends it | `navtex` |
 | SITOR-B | ITU-R M.476-5 and M.625-4. 7-bit codes, 100 baud. In tree: `sitor.rs`. Receive only. The selective form, addressed to one ship, is not read | `sitor-b` |
 | SSDV pictures | The "SSDV" guide of the UK High Altitude Society (Heron, 2016), and published packets and pictures for what it leaves out. JPEG in packets of 256 bytes. In tree: `ssdv`. Read from packets of every packet mode and from files. Receive only | — |
+| AX.100 telemetry | GomSpace, "NanoCom AX100 Manual", 3.13.0: sync word, length, Reed-Solomon code and randomizer. The order of the bits in the length field and the kind of its Golay code were found in recordings of passes. 1200 to 9600 baud, framing mode 5. In tree: `ax100`. Receive only | `ax100` |
 | FUNcube telemetry | "FUNcube-1 Downlink Data", issue 1.0, and "Proposed Coded AO-40 Telemetry Format", version 1.2. BPSK 1200, K=7 and Reed-Solomon codes, 256 bytes a frame. In tree: `funcube`. Receive only | `funcube` |
 | ALE 2G | NTIA Report 96-327 and the HF ALE Simulator report (NTIA, 1991). 8 tones, 125 a second, Golay code, each word three times. In tree: `ale.rs`. Receive only: calls, soundings, link quality and short messages. Data messages are not read | `ale-2g` |
 | Weather fax | WMO-No. 386, volume I (2009), part III, section 5. IOC 288 and 576, 60 to 240 lines per minute, frequency modulation. In tree: `wefax.rs`. Receive only | `wefax` |
@@ -172,6 +173,7 @@ A phase can start before the previous one is finished when the traits it needs a
 On 2026-12-30 recordings that other programs or stations made, from sigidwiki.com and qsl.net/w/ws1sm, were played to the decoders. They are not in the repository. They do not take the place of a check with a radio.
 
 - **Read:** PSK31 to PSK500 and QPSK31 to QPSK500, RTTY at 45 baud, MFSK4, 8, 11, 16, 22, 31, 32 and 64, DominoEX 4, 5, 8, 11, 16 and 22, THOR 4, 5, 8, 11, 16 and 22, Olivia and Contestia in all seven sizes, MT63 500 S, 500 L, 1000 L, 2000 S and 2000 L, JT65A, JT65B, JT65C, JT4A, JT9A to JT9H, WSPR, FT4, packet at 300 and 1200 baud, ALE 2G calls, Robot 36, two of Feld-Hell and one RSID.
+- **Read:** AX.100 frames of five satellites at 1200, 4800 and 9600 baud, in six recordings of the SatNOGS network. 272 of the 273 frames that its stations had read there were read, and many others, nearly all with a checksum that is right. In a seventh recording the one frame that a station noted was not found.
 - **Read in part:** MT63 1000 S, with its beginning garbled.
 - **Not read:** a recording of JT65C at twice the speed, which is another mode, and a second one of packet at 300 baud. Why the packet is not read is not known yet.
 - **Too short to say:** clips of 5 seconds of DominoEX 8, THOR 4, Olivia 8/500 and MT63 500, of which longer recordings were read.

@@ -111,6 +111,14 @@ test("telemetry is received and never sent", () => {
   assert.equal(passChange({ ...DEFAULTS, followPass: true }, { id: "p", mode: "funcube" })?.mode, "funcube")
 })
 
+test("frames of AX.100 satellites are received and never sent, and a pass can choose them", () => {
+  const s = { ...DEFAULTS, mode: "ax100", output: { kind: "default" as const } }
+  assert.deepEqual(readingOf(s), { kind: "frames" })
+  assert.match(whyNotSend(s, "TEST")!, /only received/)
+  assert.equal(orderOf(s, "TEST"), null)
+  assert.equal(passChange({ ...DEFAULTS, followPass: true }, { id: "p", mode: "ax100" })?.mode, "ax100")
+})
+
 test("the station being answered and the contest are what a message there may name", () => {
   const s = { ...DEFAULTS, mode: "ft8", contest: "roundup" as const }
   const reading = readingOf(s, 0, null, undefined, "K1ABD")

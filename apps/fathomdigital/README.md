@@ -285,6 +285,19 @@ cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vector
 
 Set the radio to USB, so that the signal is in the middle of the passband. Its centre may be anywhere from 1000 to 2250 Hz and drift by up to 100 Hz a second. A frame comes every five seconds: the values of now, and a part of the whole orbit data, the high resolution data or a message. When all twelve parts of the whole orbit data were heard in a row, they are shown as one table. The document gives no units or scales, so values are shown as they are sent. A satellite with the extended protocol is shown as bytes.
 
+### AX.100 satellite telemetry
+
+`decode` and `listen` take `--mode ax100`, for satellites with a GomSpace AX.100 radio in its framing mode 5 ("ASM+Golay"). It listens at 1200, 2400, 4800 and 9600 baud at the same time. FathomDigital only receives it.
+
+```sh
+cargo run -p fathomdigital-cli -- listen --mode ax100
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/ax100.wav --mode ax100
+```
+
+Set the radio to FM and use its data or discriminator output, as for 9600 baud packet. For 9600 baud the sound card has to run at 22050 samples a second or more. Every frame is shown as bytes, with the characters that can be read beside them. What the bytes mean differs from satellite to satellite, so nothing more is said about them. **checksum right** means that the frame also ends in a CRC-32C that fits.
+
+In framing mode 6 the same radio sends AX.25, which the packet modes read at the same speeds.
+
 ### Mode IDs (RSID)
 
 Some programs send 1.4 seconds of tones before a message that name its mode and place. Whatever mode is chosen, the window looks for these IDs between about 200 and 3800 Hz and adds a line for each. **Read this** on the line changes to that mode and place and reads the last minute again from the end of the ID, so the start of the message is not lost. A mode that FathomDigital does not read is only named.

@@ -16,6 +16,7 @@ use fathomdigital_audio::{open_input, samples_for, SpscRing};
 use fathomdigital_core::{quantize_db, ModeDecoder, ModeEncoder, ModeError, SampleRate};
 use fathomdigital_dsp::{power_db, Spectrum};
 use fathomdigital_modes::ale::{AleEncoder, AleReceiver, Call, Kind};
+use fathomdigital_modes::ax100::{self, Ax100Encoder, Ax100Receiver};
 use fathomdigital_modes::freedv::{self, VoiceEvent, VoiceReceiver, SPEECH_HZ};
 use fathomdigital_modes::ft::decode::Depth;
 use fathomdigital_modes::ft::known::Expected;
@@ -207,6 +208,9 @@ pub enum Reading {
     Calls,
     /// Frames of the FUNcube satellites. There is no way to send them.
     Telemetry,
+    /// Frames of satellites with an AX.100 radio, at every speed. There is no
+    /// way to send them.
+    Frames,
     /// Slow-scan pictures in every format.
     Pictures,
     /// Weather charts.
@@ -599,6 +603,7 @@ enum Reader {
     Pages(PocsagReceiver),
     Calls(Box<AleReceiver>),
     Telemetry(Box<FuncubeReceiver>),
+    Frames(Box<Ax100Receiver>),
     Pictures(Box<SstvReceiver>),
     Time(Box<TimeReceiver>),
     /// With the newest order.
@@ -1056,6 +1061,11 @@ impl Ear {
                     out.extend(reports.map(|report| report_of(report, at_ms)));
                 }
             }
+            Reader::Frames(ax100) => {
+                let mut frames = Vec::new();
+                ax100.push(samples, rate, &mut frames)?;
+                out.extend(frames.iter().map(|frame| frame_of(frame, at_ms)));
+            }
             Reader::Calls(ale) => {
                 let mut calls = Vec::new();
                 ale.push(samples, rate, &mut calls)?;
@@ -1174,6 +1184,7 @@ impl Ear {
                 out.extend(calls.iter().map(|call| call_of(call, at_ms)));
             }
             Reader::Telemetry(funcube) => funcube.reset(),
+            Reader::Frames(ax100) => ax100.reset(),
             Reader::Time(time) => time.reset(),
             Reader::Voice(voice) => voice.reset(out),
             Reader::Fax(fax, _) => {
@@ -1353,6 +1364,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
         Reading::Pages => Reader::Pages(PocsagReceiver::new()),
         Reading::Calls => Reader::Calls(Box::default()),
         Reading::Telemetry => Reader::Telemetry(Box::default()),
+        Reading::Frames => Reader::Frames(Box::default()),
         Reading::Pictures => Reader::Pictures(Box::default()),
         Reading::Time { .. } => Reader::Time(Box::default()),
         Reading::Fax { order, .. } => Reader::Fax(Box::default(), *order),
@@ -1484,6 +1496,15 @@ fn report_of(report: Report, at_ms: i64) -> Heard {
         mode: "funcube",
         title: report.title,
         text: report.text,
+        at_ms,
+    }
+}
+
+fn frame_of(frame: &ax100::Frame, at_ms: i64) -> Heard {
+    Heard::Page {
+        mode: "ax100",
+        title: frame.title(),
+        text: frame.text(),
         at_ms,
     }
 }
@@ -2322,6 +2343,7 @@ impl Run {
 /// The fastest kinds of packet need more than the others.
 fn test_rate(mode: &str) -> SampleRate {
     match packet_speed(mode) {
+        _ if mode == "ax100" => SampleRate::HZ_48K,
         Some(speed) if speed.least_rate_hz() > 12_000 => SampleRate::HZ_48K,
         _ => SampleRate::HZ_12K,
     }
@@ -2341,6 +2363,7 @@ fn test_mode(reading: &Reading) -> String {
         Reading::Pages => "pocsag",
         Reading::Calls => "ale-2g",
         Reading::Telemetry => "funcube",
+        Reading::Frames => "ax100",
         Reading::Pictures => "sstv",
         Reading::Time { .. } => "wwv",
         Reading::Fax { .. } => "wefax",
@@ -2380,6 +2403,7 @@ fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
         "pocsag" => return test_pages(rate),
         "ale-2g" => return test_calls(rate),
         "funcube" => return test_telemetry(rate),
+        "ax100" => return test_frames(rate),
         "sstv" => return test_pictures(rate),
         "wefax" => return Ok(test_fax(rate)),
         "freedv" => return Ok(test_voice(rate)),
@@ -2567,6 +2591,22 @@ fn test_telemetry(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
     let mut pcm = Vec::new();
     FuncubeEncoder::default().frames(&frames, rate, &mut pcm)?;
     pcm.resize(pcm.len() + 2 * rate.hz() as usize, 0.0);
+    let mut x = 1u32;
+    for sample in &mut pcm {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *sample = 0.2 * *sample + 0.05 * (x as f32 / u32::MAX as f32 - 0.5);
+    }
+    Ok(pcm)
+}
+
+/// A frame of a made-up satellite at each speed, in noise.
+fn test_frames(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
+    let mut pcm = Vec::new();
+    for baud in ax100::BAUDS {
+        let text = format!("TEST ONLY. NOT FROM A SATELLITE. {baud}");
+        Ax100Encoder { baud }.frame(text.as_bytes(), rate, &mut pcm)?;
+        pcm.resize(pcm.len() + rate.hz() as usize / 2, 0.0);
+    }
     let mut x = 1u32;
     for sample in &mut pcm {
         x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
@@ -3011,6 +3051,26 @@ mod tests {
             ]
         );
         assert!(Keyboard::new("funcube", None, None, false).is_err());
+    }
+
+    #[test]
+    fn frames_of_satellites_are_read_at_every_speed_and_cannot_be_sent() {
+        let (pcm, rate) = test_signal(&Reading::Frames).unwrap();
+        let mut ear = Ear::new(&Reading::Frames).unwrap();
+        for block in pcm.chunks(2_400) {
+            ear.push(block, rate).unwrap();
+        }
+        let read: Vec<String> = ear
+            .take()
+            .into_iter()
+            .filter_map(|h| match h {
+                Heard::Page { mode, title, .. } => Some(format!("{mode}: {title}")),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(read.len(), 4, "{read:?}");
+        assert_eq!(read[0], "ax100: AX.100 | 1200 baud | 37 bytes | 0 repaired");
+        assert!(Keyboard::new("ax100", None, None, false).is_err());
     }
 
     #[test]

@@ -6,8 +6,8 @@ On 2026-12-30.
 
 - **Built:** FathomDigital's part of [remote operation](https://github.com/fathomradio/fathom/issues/231), [scanning](https://github.com/fathomradio/fathom/issues/229), the [waterfall](https://github.com/fathomradio/fathom/issues/230) and [one suite](https://github.com/fathomradio/fathom/issues/233).
 - **Built since then:** the small additions in [#16](https://github.com/fathomradio/fathomdigital/issues/16): notices of its own mail, reading a received form, the multi-tone kinds of Hell, and FAX480 pictures. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
-- **Built on 2026-12-30:** Olivia and Contestia (D024), MFSK4 to MFSK64 (D023), mode IDs (RSID, D008), MT63, JT65, JT9, JT4 and WSPR (D020) are read and sent. WSPR goes out once for each press, and keeps the latest from each station and band. Recordings of other programs were read for all of these. Nothing was tried with a radio. SSDV pictures in packets (D032) are shown and saved.
-- **Waits for a published description:** AX.100 and GENESIS telemetry, Winlink B2F and the amateur parameters of HamDRM.
+- **Built on 2026-12-30:** Olivia and Contestia (D024), MFSK4 to MFSK64 (D023), mode IDs (RSID, D008), MT63, JT65, JT9, JT4 and WSPR (D020) are read and sent. WSPR goes out once for each press, and keeps the latest from each station and band. Recordings of other programs were read for all of these. Nothing was tried with a radio. SSDV pictures in packets (D032) are shown and saved. AX.100 satellite frames (part of D031) are read, also in recorded passes.
+- **Waits for a published description:** GENESIS telemetry, Winlink B2F and the amateur parameters of HamDRM.
 - **Decided against for now:** slow-scan pictures that repeat by themselves.
 - **Needs equipment:** [#57](https://github.com/fathomradio/fathomdigital/issues/57).
 

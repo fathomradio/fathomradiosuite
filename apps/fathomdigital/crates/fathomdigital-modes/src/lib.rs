@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ale;
+pub mod ax100;
 mod catalog;
 pub mod freedv;
 pub mod ft;
@@ -144,6 +145,7 @@ mod tests {
             "navtex",
             "sitor-b",
             "ale-2g",
+            "ax100",
             "wefax",
             "pocsag",
             "freedv",

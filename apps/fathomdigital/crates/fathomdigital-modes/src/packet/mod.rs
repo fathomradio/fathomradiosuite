@@ -26,6 +26,8 @@ pub mod mailbox;
 pub mod stations;
 mod symbols;
 
+pub(crate) use baseband::shape;
+
 use std::collections::VecDeque;
 
 pub use aprs::{parse_frame, Aprs, AprsError, Message, Object, Position};
