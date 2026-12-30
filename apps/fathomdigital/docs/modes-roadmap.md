@@ -182,6 +182,14 @@ On 2026-12-30 recordings that other programs or stations made, from sigidwiki.co
 - **Not read:** MFSK128, of which the recording lasts 3 seconds. An older kind of FreeDV (700D) is another mode than the one built here.
 - Not tried: weather fax, NAVTEX, POCSAG and FreeDV of the kind built here.
 
+## Recorded passes of satellites
+
+On 2026-12-30, recorded passes of the SatNOGS network were tried. For the two recorders they came as live sound through a receive stream on the same computer. This is the recorded half of D047 and D053. Live passes are in [#57](https://github.com/fathomradio/fathomdigital/issues/57).
+
+- **This app's recorder:** seven passes with AX.100 satellites, played at four times their speed, with the mode changed twice, a second recording begun on the way, and the source ending by itself. The WAV files hold every sample that was sent. Of 1,506 frames that the passes hold for this app, 1,505 were read again from the files, and the missing one was probably cut in two where one file ended and the next began. An Opus file of one pass gave all 22 of its frames.
+- **FathomSatellite's recorder:** four passes, followed from rise to set with a simulated radio and a clock that ran 30 times as fast. Each file was whole, and all 26 frames of two passes were read from them here. An empty pass went into the `noise-only` folder.
+- **FathomSatellite's check for empty passes:** given 26 recordings, it kept all 15 in which a satellite was heard. Of nine that people had marked as empty, seven were called empty. A pass marked as heard was called empty too: its picture shows three short clicks over the whole width and no satellite. So was one in which neither the picture nor this app shows a signal.
+
 ## Decided additions
 
 Decided on 2026-12-22. Planned:
