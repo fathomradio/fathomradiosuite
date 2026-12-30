@@ -4,6 +4,7 @@ use crate::ale::{AleDecoder, AleEncoder};
 use crate::ft::{FtDecoder, FtEncoder, FtMode, USUAL_HZ};
 use crate::funcube::{FuncubeDecoder, FuncubeEncoder};
 use crate::hell::HellKind;
+use crate::jt::{Jt, JtDecoder, JtEncoder};
 use crate::packet::audio::{PacketDecoder, PacketEncoder, PacketSpeed};
 use crate::pocsag::{PocsagDecoder, PocsagEncoder, PocsagSpeed};
 use crate::psk::{PskConfig, PskDecoder, PskEncoder, PskSpeed};
@@ -66,20 +67,92 @@ const CATALOG: &[ModeInfo] = &[
         "Talbot, The WSPR Coding Process, 2009",
     ),
     m(
-        "jt65",
+        "jt65-a",
         ModeFamily::WeakSignal,
-        "JT65",
-        ModeStatus::Planned,
+        "JT65A",
+        ModeStatus::InTree,
         178.0,
-        "Taylor, JT65; submodes A-C",
+        "Taylor, The JT65 Communications Protocol, 2005",
     ),
     m(
-        "jt9",
+        "jt65-b",
         ModeFamily::WeakSignal,
-        "JT9",
-        ModeStatus::Planned,
+        "JT65B",
+        ModeStatus::InTree,
+        353.0,
+        "Taylor, The JT65 Communications Protocol, 2005",
+    ),
+    m(
+        "jt65-c",
+        ModeFamily::WeakSignal,
+        "JT65C",
+        ModeStatus::InTree,
+        703.0,
+        "Taylor, The JT65 Communications Protocol, 2005",
+    ),
+    m(
+        "jt9-a",
+        ModeFamily::WeakSignal,
+        "JT9A",
+        ModeStatus::InTree,
         16.0,
-        "Taylor, JT9; submodes A-H",
+        "Talbot, The JT9 Coding Process, 2016",
+    ),
+    m(
+        "jt9-b",
+        ModeFamily::WeakSignal,
+        "JT9B",
+        ModeStatus::InTree,
+        30.0,
+        "Talbot, The JT9 Coding Process, 2016",
+    ),
+    m(
+        "jt9-c",
+        ModeFamily::WeakSignal,
+        "JT9C",
+        ModeStatus::InTree,
+        57.0,
+        "Talbot, The JT9 Coding Process, 2016",
+    ),
+    m(
+        "jt9-d",
+        ModeFamily::WeakSignal,
+        "JT9D",
+        ModeStatus::InTree,
+        113.0,
+        "Talbot, The JT9 Coding Process, 2016",
+    ),
+    m(
+        "jt9-e",
+        ModeFamily::WeakSignal,
+        "JT9E",
+        ModeStatus::InTree,
+        224.0,
+        "Talbot, The JT9 Coding Process, 2016",
+    ),
+    m(
+        "jt9-f",
+        ModeFamily::WeakSignal,
+        "JT9F",
+        ModeStatus::InTree,
+        446.0,
+        "Talbot, The JT9 Coding Process, 2016",
+    ),
+    m(
+        "jt9-g",
+        ModeFamily::WeakSignal,
+        "JT9G",
+        ModeStatus::InTree,
+        891.0,
+        "Talbot, The JT9 Coding Process, 2016",
+    ),
+    m(
+        "jt9-h",
+        ModeFamily::WeakSignal,
+        "JT9H",
+        ModeStatus::InTree,
+        1_780.0,
+        "Talbot, The JT9 Coding Process, 2016",
     ),
     m(
         "fst4",
@@ -114,12 +187,60 @@ const CATALOG: &[ModeInfo] = &[
         "MSK144 meteor-scatter protocol",
     ),
     m(
-        "jt4",
+        "jt4-a",
         ModeFamily::WeakSignal,
-        "JT4",
-        ModeStatus::Planned,
+        "JT4A",
+        ModeStatus::InTree,
         18.0,
-        "JT4 EME; submodes A-G",
+        "Talbot, The JT4 Coding Process, 2009",
+    ),
+    m(
+        "jt4-b",
+        ModeFamily::WeakSignal,
+        "JT4B",
+        ModeStatus::InTree,
+        31.0,
+        "Talbot, The JT4 Coding Process, 2009",
+    ),
+    m(
+        "jt4-c",
+        ModeFamily::WeakSignal,
+        "JT4C",
+        ModeStatus::InTree,
+        57.0,
+        "Talbot, The JT4 Coding Process, 2009",
+    ),
+    m(
+        "jt4-d",
+        ModeFamily::WeakSignal,
+        "JT4D",
+        ModeStatus::InTree,
+        122.0,
+        "Talbot, The JT4 Coding Process, 2009",
+    ),
+    m(
+        "jt4-e",
+        ModeFamily::WeakSignal,
+        "JT4E",
+        ModeStatus::InTree,
+        241.0,
+        "Talbot, The JT4 Coding Process, 2009",
+    ),
+    m(
+        "jt4-f",
+        ModeFamily::WeakSignal,
+        "JT4F",
+        ModeStatus::InTree,
+        477.0,
+        "Talbot, The JT4 Coding Process, 2009",
+    ),
+    m(
+        "jt4-g",
+        ModeFamily::WeakSignal,
+        "JT4G",
+        ModeStatus::InTree,
+        949.0,
+        "Talbot, The JT4 Coding Process, 2009",
     ),
     m(
         "echo",
@@ -813,6 +934,9 @@ pub fn open_decoder(id: &str) -> Result<Box<dyn ModeDecoder>, ModeError> {
     if id == "wspr" {
         return Ok(Box::new(WsprDecoder::default()));
     }
+    if let Some(mode) = jt_mode(id) {
+        return Ok(Box::new(JtDecoder::new(mode)));
+    }
     if let Some(id) = sitor_id(id) {
         return Ok(Box::new(SitorDecoder::named(id, SitorConfig::default())));
     }
@@ -848,6 +972,9 @@ pub fn open_encoder(id: &str) -> Result<Box<dyn ModeEncoder>, ModeError> {
     }
     if id == "wspr" {
         return Ok(Box::new(WsprEncoder::default()));
+    }
+    if let Some(mode) = jt_mode(id) {
+        return Ok(Box::new(JtEncoder::new(mode, mode.usual_hz())));
     }
     if let Some(id) = sitor_id(id) {
         return Ok(Box::new(SitorEncoder::new(id, SitorConfig::default())));
@@ -894,6 +1021,12 @@ pub fn tones_config(id: &str) -> Option<TonesConfig> {
 #[must_use]
 pub fn ft_mode(id: &str) -> Option<FtMode> {
     FtMode::ALL.into_iter().find(|mode| mode.id() == id)
+}
+
+/// Mode of the JT65, JT9 and JT4 rows.
+#[must_use]
+pub fn jt_mode(id: &str) -> Option<Jt> {
+    Jt::ALL.into_iter().find(|mode| mode.id == id)
 }
 
 fn sitor_id(id: &str) -> Option<&'static str> {

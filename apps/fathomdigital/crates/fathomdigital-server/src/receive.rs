@@ -21,6 +21,7 @@ use fathomdigital_modes::ft::known::Expected;
 use fathomdigital_modes::ft::{FtEncoder, FtMode};
 use fathomdigital_modes::funcube::{made_up, FuncubeEncoder, FuncubeReceiver, Report};
 use fathomdigital_modes::hell::{HellConfig, HellEncoder, HellKind, HellReceiver};
+use fathomdigital_modes::jt::{Jt, JtEncoder};
 use fathomdigital_modes::navtex::{self, NavtexReceiver};
 use fathomdigital_modes::packet::audio::PacketDemodulator;
 use fathomdigital_modes::packet::stations::Stations;
@@ -40,7 +41,7 @@ use fathomdigital_modes::wefax::{self, Density, End, FaxEvent, FaxReceiver, Send
 use fathomdigital_modes::wspr::WsprEncoder;
 use fathomdigital_modes::wwv::{self, Lock, Notes, Second, Station, TimeEvent, TimeReceiver};
 use fathomdigital_modes::{
-    ft_mode, open_encoder, packet_speed, psk_config, rtty_speed, tones_config,
+    ft_mode, jt_mode, open_encoder, packet_speed, psk_config, rtty_speed, tones_config,
 };
 use serde::{Deserialize, Serialize};
 
@@ -173,7 +174,8 @@ pub enum Reading {
         #[serde(default)]
         center_hz: Option<f64>,
     },
-    /// Every signal of `ft8`, `ft4` or `wspr`, period by period.
+    /// Every signal of `ft8`, `ft4`, `wspr`, `jt65-a` and the like, period by
+    /// period.
     Periods {
         mode: String,
         /// `fast`, `normal` or `deep`.
@@ -2187,6 +2189,9 @@ fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
     if mode == "wspr" {
         return test_beacons(rate);
     }
+    if let Some(jt) = jt_mode(mode) {
+        return test_minute(jt, rate);
+    }
     if let Some(kind) = HellKind::named(mode) {
         return test_letters(kind, rate);
     }
@@ -2452,18 +2457,41 @@ fn test_periods(mode: FtMode, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
     Ok(mixed)
 }
 
-/// A WSPR period with a strong signal and two weak ones, in noise.
+/// A period of JT65, JT9 or JT4 with a strong signal and a weak one.
+fn test_minute(mode: Jt, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
+    let one = |text: &str, hz: f64, gain: f32| {
+        let mut pcm = Vec::new();
+        JtEncoder::new(mode, hz).encode(text, rate, &mut pcm)?;
+        Ok((pcm, gain))
+    };
+    // The widest signals only fit over each other.
+    let second = 1_900f64.min(2_900.0 - mode.width_hz());
+    together(&[
+        one("CQ K1ABC FN31", 500.0, 0.02)?,
+        one("K1ABC K1ABD -12", second, 0.003)?,
+    ])
+}
+
+/// A WSPR period with a strong signal and two weak ones.
 fn test_beacons(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
-    let mut period: Vec<f32> = Vec::new();
-    for (text, hz, gain) in [
-        ("K1ABC FN31 37", 1_450.0, 0.02),
-        ("K1ABD FN31 23", 1_500.0, 0.0008),
-        ("K1ABC FN31 0", 1_562.0, 0.0015),
-    ] {
+    let one = |text: &str, hz: f64, gain: f32| {
         let mut pcm = Vec::new();
         WsprEncoder::new(hz).encode(text, rate, &mut pcm)?;
+        Ok((pcm, gain))
+    };
+    together(&[
+        one("K1ABC FN31 37", 1_450.0, 0.02)?,
+        one("K1ABD FN31 23", 1_500.0, 0.0008)?,
+        one("K1ABC FN31 0", 1_562.0, 0.0015)?,
+    ])
+}
+
+/// Signals of one period with their strengths, together and in noise.
+fn together(signals: &[(Vec<f32>, f32)]) -> Result<Vec<f32>, ModeError> {
+    let mut period: Vec<f32> = Vec::new();
+    for (pcm, gain) in signals {
         period.resize(pcm.len(), 0.0);
-        for (out, sample) in period.iter_mut().zip(&pcm) {
+        for (out, sample) in period.iter_mut().zip(pcm) {
             *out += gain * sample;
         }
     }
@@ -3252,12 +3280,12 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
     }
 
-    #[test]
-    fn a_wspr_period_comes_with_its_messages() {
+    /// What was read in the test audio of a mode, from noon on.
+    fn read_at_noon(id: &str) -> Vec<Message> {
         let rate = SampleRate::HZ_12K;
-        let audio = test_audio("wspr", rate).unwrap();
+        let audio = test_audio(id, rate).unwrap();
         let mut ear = Ear::new(&Reading::Periods {
-            mode: "wspr".into(),
+            mode: id.into(),
             depth: "normal".into(),
             clock_ms: 0,
             focus_hz: None,
@@ -3272,7 +3300,8 @@ mod tests {
         }
         let asked = Instant::now();
         let period = loop {
-            ear.push_at(&[], rate, noon + 120_000).unwrap();
+            ear.push_at(&[], rate, noon + (audio.len() / 12) as i64)
+                .unwrap();
             let news = ear.take().into_iter();
             if let Some(period) = news.into_iter().find(|h| matches!(h, Heard::Period { .. })) {
                 break period;
@@ -3291,11 +3320,27 @@ mod tests {
         else {
             panic!("{period:?}")
         };
-        assert_eq!((mode.as_str(), start_ms), ("wspr", noon));
+        assert_eq!((mode.as_str(), start_ms), (id, noon));
+        messages
+    }
+
+    #[test]
+    fn a_wspr_period_comes_with_its_messages() {
+        let messages = read_at_noon("wspr");
         let texts: Vec<&str> = messages.iter().map(|m| m.text.as_str()).collect();
         assert_eq!(texts, ["K1ABC FN31 37", "K1ABD FN31 23", "K1ABC FN31 0"]);
         assert!(messages.iter().all(|m| m.dt_s.abs() < 0.1));
         assert!((messages[1].freq_hz - 1_497.8).abs() < 0.2);
+    }
+
+    #[test]
+    fn a_minute_comes_with_its_messages() {
+        for id in ["jt65-b", "jt9-a", "jt4-c"] {
+            let messages = read_at_noon(id);
+            let texts: Vec<&str> = messages.iter().map(|m| m.text.as_str()).collect();
+            assert_eq!(texts, ["CQ K1ABC FN31", "K1ABC K1ABD -12"], "{id}");
+            assert!((messages[0].freq_hz - 500.0).abs() < 0.5);
+        }
     }
 
     #[test]

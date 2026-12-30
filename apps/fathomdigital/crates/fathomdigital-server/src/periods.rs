@@ -1,4 +1,4 @@
-//! Reads the periods of FT8, FT4 and WSPR on a thread of its own.
+//! Reads the periods of FT8, FT4, WSPR, JT65, JT9 and JT4 on a thread of its own.
 //!
 //! A period can take a second to read, and the sound device waits for less.
 
@@ -12,7 +12,8 @@ use fathomdigital_modes::ft::known::Expected;
 use fathomdigital_modes::ft::message::CallBook;
 use fathomdigital_modes::ft::periods::{Period, Periods};
 use fathomdigital_modes::ft::FtMode;
-use fathomdigital_modes::{ft_mode, wspr};
+use fathomdigital_modes::jt::{self, Jt};
+use fathomdigital_modes::{ft_mode, jt_mode, wspr};
 
 /// Periods that may wait for their turn. A computer that is slower than this
 /// never catches up, so one is left out instead.
@@ -23,6 +24,7 @@ const WAITING: usize = 2;
 pub enum PeriodMode {
     Ft(FtMode),
     Wspr,
+    Jt(Jt),
 }
 
 impl From<FtMode> for PeriodMode {
@@ -37,7 +39,9 @@ impl PeriodMode {
     pub fn named(id: &str) -> Option<Self> {
         match id {
             "wspr" => Some(Self::Wspr),
-            _ => ft_mode(id).map(Self::Ft),
+            _ => ft_mode(id)
+                .map(Self::Ft)
+                .or_else(|| jt_mode(id).map(Self::Jt)),
         }
     }
 
@@ -47,6 +51,7 @@ impl PeriodMode {
         match self {
             Self::Ft(mode) => mode.id(),
             Self::Wspr => "wspr",
+            Self::Jt(mode) => mode.id,
         }
     }
 
@@ -56,6 +61,7 @@ impl PeriodMode {
         match self {
             Self::Ft(mode) => mode.width_hz(),
             Self::Wspr => 4.0 / wspr::SYMBOL_S,
+            Self::Jt(mode) => mode.width_hz(),
         }
     }
 
@@ -63,20 +69,20 @@ impl PeriodMode {
         match self {
             Self::Ft(mode) => Periods::new(mode),
             Self::Wspr => Periods::timed(wspr::timing()),
+            Self::Jt(mode) => Periods::timed(mode.timing()),
         }
     }
 }
 
-/// A WSPR message as the others are told. Its place is the lowest tone, too.
-fn as_ft(read: wspr::decode::Decode) -> Decode {
-    let middle = 1.5 / wspr::SYMBOL_S;
+/// A message of another mode as those of FT8 are told.
+fn told(text: String, bits: u128, [snr_db, dt_s, quality]: [f32; 3], lowest_hz: f64) -> Decode {
     Decode {
-        text: read.text,
-        bits: u128::from(read.bits),
-        snr_db: read.snr_db,
-        dt_s: read.dt_s,
-        freq_hz: (read.freq_hz - middle) as f32,
-        quality: read.quality,
+        text,
+        bits,
+        snr_db,
+        dt_s,
+        freq_hz: lowest_hz as f32,
+        quality,
         subtracted: false,
         guessed: false,
         focused: false,
@@ -119,8 +125,8 @@ pub struct PeriodReader {
 }
 
 impl PeriodReader {
-    /// `live` audio leaves a period out rather than fall behind. WSPR is
-    /// always read in the same way, whatever the depth and the place.
+    /// `live` audio leaves a period out rather than fall behind. Only FT8
+    /// and FT4 are read differently by the depth and the place.
     #[must_use]
     pub fn new(mode: impl Into<PeriodMode>, depth: Depth, live: bool) -> Self {
         let mode = mode.into();
@@ -133,7 +139,28 @@ impl PeriodReader {
         thread::spawn(move || {
             let mode = match mode {
                 PeriodMode::Ft(mode) => mode,
-                PeriodMode::Wspr => return read_wspr(&periods, &tell),
+                PeriodMode::Wspr => {
+                    let mut decoder = wspr::decode::PeriodDecoder::default();
+                    let middle = 1.5 / wspr::SYMBOL_S;
+                    return read_whole(&periods, &tell, |period| {
+                        let found = decoder.decode(&period.audio, period.rate);
+                        let told = found.into_iter().map(|d| {
+                            let levels = [d.snr_db, d.dt_s, d.quality];
+                            told(d.text, d.bits.into(), levels, d.freq_hz - middle)
+                        });
+                        told.collect()
+                    });
+                }
+                PeriodMode::Jt(mode) => {
+                    let mut decoder = jt::decode::PeriodDecoder::new(mode);
+                    return read_whole(&periods, &tell, |period| {
+                        let found = decoder.decode(&period.audio, period.rate);
+                        let told = found.into_iter().map(|d| {
+                            told(d.text, d.bits, [d.snr_db, d.dt_s, d.quality], d.freq_hz)
+                        });
+                        told.collect()
+                    });
+                }
             };
             let mut decoder = PeriodDecoder::new(mode);
             let mut calls = CallBook::default();
@@ -244,13 +271,16 @@ impl PeriodReader {
     }
 }
 
-fn read_wspr(periods: &Receiver<Period>, tell: &Sender<ReadPeriod>) {
-    let mut decoder = wspr::decode::PeriodDecoder::default();
+/// Read each period once and in the same way.
+fn read_whole(
+    periods: &Receiver<Period>,
+    tell: &Sender<ReadPeriod>,
+    mut read: impl FnMut(&Period) -> Vec<Decode>,
+) {
     for period in periods {
-        let found = decoder.decode(&period.audio, period.rate);
         let read = ReadPeriod {
             start_ms: period.start_ms,
-            found: Some(found.into_iter().map(as_ft).collect()),
+            found: Some(read(&period)),
             early: false,
         };
         if tell.send(read).is_err() {

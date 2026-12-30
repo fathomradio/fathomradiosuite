@@ -13,6 +13,7 @@ const SIGNALS = [
 ]
 
 const BEACONS: [string, number, number][] = [["K1ABC FN31 37", 1448, -3], ["K1ABD FN31 23", 1498, -27], ["K1ABC FN31 0", 1560, -21]]
+const MINUTE: [string, number, number][] = [["CQ K1ABC FN31", 500, -4], ["K1ABC K1ABD -12", 1000, -20]]
 const PERIODS = [
   [["CQ K1ABC FN31", 900, -6], ["K1ABD K1ABC -12", 1650, -18], ["CQ N0CALL", 2300, 2]],
   [["CQ TEST K1ABD FN31", 520, -14], ["K1ABC K1ABD FN31", 905, -21], ["K1ABC K1ABD R-09", 1650, -9]],
@@ -236,7 +237,7 @@ export function preview(): Backend {
           const before = Math.floor((Date.now() + reading.clock_ms) / length) - 1
           if (period !== before) {
             period = before
-            const messages = (reading.mode === "wspr" ? BEACONS : PERIODS[before % 2]!).map(([text, freq_hz, snr_db], n) => ({ id: id + n, text, freq_hz, snr_db, dt_s: 0.9 + 0.1 * n + (reading.kind === "periods" ? reading.clock_ms : 0) / 1000, quality: 0.9 - 0.25 * n, early: length === 15000 && n === 0, subtracted: n === 1, guessed: n === 2, focused: false, assumed: false, combined: false }))
+            const messages = (reading.mode === "wspr" ? BEACONS : reading.mode.startsWith("jt") ? MINUTE : PERIODS[before % 2]!).map(([text, freq_hz, snr_db], n) => ({ id: id + n, text, freq_hz, snr_db, dt_s: 0.9 + 0.1 * n + (reading.kind === "periods" ? reading.clock_ms : 0) / 1000, quality: 0.9 - 0.25 * n, early: length === 15000 && n === 0, subtracted: n === 1, guessed: n === 2, focused: false, assumed: false, combined: false }))
             id += messages.length
             const all = { type: "period", mode: reading.mode, start_ms: before * length, width_hz: PERIOD[reading.mode]!.widthHz, messages, left_out: false, early: false } as const
             if (reading.mode === "ft8") {

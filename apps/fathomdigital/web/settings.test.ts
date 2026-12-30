@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { topsOf, changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, passChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, readyFor, sourceOf, percentOf, whyNotPicture, whyNotSend, type Settings } from "./settings.ts"
+import { topsOf, changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, passChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, readyFor, sourceOf, percentOf, whyNotPicture, whyNotSend, widthOf, type Settings } from "./settings.ts"
 
 test("stored settings come back, and anything odd is the default", () => {
   assert.deepEqual(parseSettings(null), DEFAULTS)
@@ -229,4 +229,14 @@ test("WSPR is read a period of two minutes at a time, and not sent", () => {
   assert.equal(readingOf(s).kind, "periods")
   assert.deepEqual(periodAt("wspr", 150_000, 0), { turn: "odd", part: 0.25, secondsLeft: 90 })
   assert.match(whyNotSend({ ...s, output: { kind: "default" } }, "K1ABC FN31 37")!, /only received/)
+})
+
+test("JT65, JT9 and JT4 are read a minute at a time, and not sent", () => {
+  for (const [mode, name, width] of [["jt65-a", "JT65A", 178], ["jt9-h", "JT9H", 1780], ["jt4-g", "JT4G", 949]] as const) {
+    const s = { ...DEFAULTS, mode }
+    assert.equal(readingOf(s).kind, "periods")
+    assert.equal(Math.round(widthOf(mode)!), width)
+    assert.deepEqual(periodAt(mode, 75_000, 0), { turn: "odd", part: 0.25, secondsLeft: 45 })
+    assert.equal(whyNotSend({ ...s, output: { kind: "default" } }, "CQ K1ABC FN31"), `${name} is only received here`)
+  }
 })

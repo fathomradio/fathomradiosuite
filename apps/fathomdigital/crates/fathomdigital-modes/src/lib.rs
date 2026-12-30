@@ -2,7 +2,7 @@
 //!
 //! Every amateur mode in [`catalog`] is metadata. [`open_decoder`] and
 //! [`open_encoder`] open the modes whose codec is in this tree, which is
-//! [`ft`], [`wspr`], [`psk`], [`rtty`], [`sitor`], [`pocsag`], [`ale`],
+//! [`ft`], [`wspr`], [`jt`], [`psk`], [`rtty`], [`sitor`], [`pocsag`], [`ale`],
 //! [`funcube`] and [`packet::audio`], and otherwise say why there is none. [`probe`] is an
 //! aligned tone used to exercise the traits; it is not transmitted on the air.
 //!
@@ -20,6 +20,7 @@ pub mod ft;
 pub mod funcube;
 pub mod hell;
 mod ita2;
+pub mod jt;
 pub mod navtex;
 pub mod packet;
 pub mod pocsag;
@@ -32,12 +33,13 @@ pub mod sitor;
 pub mod sstv;
 pub mod tones;
 mod varicode;
+mod weak;
 pub mod wefax;
 pub mod wspr;
 pub mod wwv;
 
 pub use catalog::{
-    catalog, ft_mode, open_decoder, open_encoder, packet_speed, psk_config, rtty_speed,
+    catalog, ft_mode, jt_mode, open_decoder, open_encoder, packet_speed, psk_config, rtty_speed,
     tones_config,
 };
 pub use probe::{probe_decoder, probe_encoder, probe_info, ProbeDecoder, ProbeEncoder};
@@ -83,13 +85,13 @@ mod tests {
             "ft8",
             "ft4",
             "wspr",
-            "jt65",
-            "jt9",
+            "jt65-a",
+            "jt9-a",
             "fst4",
             "fst4w",
             "q65",
             "msk144",
-            "jt4",
+            "jt4-g",
             "echo",
             "js8",
             "psk31",
@@ -173,7 +175,7 @@ mod tests {
         assert!(mode("probe").is_none());
         assert_eq!(mode("ardop").unwrap().status, ModeStatus::FathomModem);
         assert_eq!(mode("vara-bridge").unwrap().status, ModeStatus::ExternalTnc);
-        assert!(open_decoder("jt65").is_err());
+        assert!(open_decoder("q65").is_err());
         assert!(open_decoder("ardop").is_err());
         assert!(open_decoder("vara-bridge").is_err());
         assert!(open_decoder("not-a-mode").is_err());

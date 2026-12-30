@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8 and FT4, decodes packet audio, and reads and writes RTTY, PSK, FT8, FT4 and WSPR in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, WSPR, PSK, RTTY and packet, sends PSK, RTTY, FT8 and FT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8 and FT4, decodes packet audio, and reads and writes RTTY, PSK, FT8, FT4, WSPR, JT65, JT9 and JT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, WSPR, JT65, JT9, JT4, PSK, RTTY and packet, sends PSK, RTTY, FT8 and FT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
 
 ## Outside code
 
@@ -395,6 +395,21 @@ cargo run -p fathomdigital-cli -- encode wspr.wav "K1ABC FN31 37" --mode wspr
 Set the radio to upper sideband and one of the frequencies under **Frequency**, such as 14.0956 MHz. All signals from 1320 to 1680 Hz above the dial are read, and each message is a line like those of FT8. In the window, choose WSPR under **Mode**.
 
 WSPR is written from "The WSPR Coding Process" by Andy Talbot (2009) and the figures on the ARRL's page about WSPR. Neither describes the messages for calls with an addition, such as `K1ABC/P`, and for squares of six characters, so those are not shown. WSPR is only received here: `encode` makes a file, and nothing sends it on the air. Heard stations are not given to FathomLogger or uploaded. Only our own signals in simulated noise have been read so far.
+
+### JT65, JT9 and JT4
+
+These send one short message in a minute and are read far below the noise. `decode`, `listen` and `encode` take `--mode jt65-a`, `jt9-a` or `jt4-a`. The letter is the spacing of the tones: JT65 has A to C, JT9 A to H and JT4 A to G. JT65A and JT9A are the ones for shortwave. The wider ones are for paths that spread a signal, such as by way of the moon.
+
+```bash
+cargo run -p fathomdigital-cli -- listen --mode jt65-a
+cargo run -p fathomdigital-cli -- encode jt9.wav "CQ K1ABC FN31" --mode jt9-a
+```
+
+A message is two calls with a square or report, such as `K1ABC K1ABD -12`, or any text of up to 13 letters, digits and `+-./?`. All signals from 100 to 5000 Hz above the dial are read, each minute, and shown as a line like those of FT8. In the window, choose one of them under **Mode**. `(?)` at the end of a message stands for something that was sent and is not known here.
+
+They are only received here: `encode` makes a file, and nothing sends it on the air. Their messages are not given to the station. The shorthand messages of JT65 and JT4 for RO, RRR and 73, and the fast kinds of JT9, are not read.
+
+They are written from Joe Taylor's paper about JT65 and Andy Talbot's descriptions of JT9 and JT4. Our tones match every example printed there. Beyond those, only our own signals in simulated noise have been read so far.
 
 ### A scope of the band
 

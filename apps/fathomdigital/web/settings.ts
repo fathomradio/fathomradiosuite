@@ -145,6 +145,13 @@ export const DEFAULTS: Settings = {
   mapMinutes: 60, mapProjection: "mercator", units: "metric", followPicks: false,
 }
 
+/** JT65, JT9 and JT4 with each of their spacings: id, name, and width from the spacing, the tones and the length of a tone. */
+const JT: [string, string, number][] = [
+  ...[1, 2, 4].map((n, i): [string, string, number] => [`jt65-${"abc"[i]}`, `JT65${"ABC"[i]}`, (65 * n + 1) * (11025 / 4096)]),
+  ...[1, 2, 4, 8, 16, 32, 64, 128].map((n, i): [string, string, number] => [`jt9-${"abcdefgh"[i]}`, `JT9${"ABCDEFGH"[i]}`, (8 * n + 1) * (12000 / 6912)]),
+  ...[1, 2, 4, 9, 18, 36, 72].map((n, i): [string, string, number] => [`jt4-${"abcdefg"[i]}`, `JT4${"ABCDEFG"[i]}`, (3 * n + 1) * (11025 / 2520)]),
+]
+
 /** The modes the receiver has, by family. */
 export const MODES: { label: string; modes: { id: string; name: string }[] }[] = [
   { label: "Every signal", modes: [{ id: "find_psk", name: "Find PSK" }, { id: "find_rtty", name: "Find RTTY" }, { id: "find_tones", name: "Find DominoEX, THOR and MFSK" }] },
@@ -159,7 +166,7 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
       ...[500, 1000, 2000].flatMap((width) => ["short", "long"].map((kind) => [`mt63-${width}-${kind}`, `MT63 ${width} ${kind}`])),
       ["hell", "Feld-Hell"], ["hell-smt", "S/MT-Hell"], ["hell-cmt", "C/MT-Hell"]].map(([id, name]) => ({ id: id!, name: name! })),
   },
-  { label: "Whole periods", modes: [{ id: "ft8", name: "FT8" }, { id: "ft4", name: "FT4" }, { id: "wspr", name: "WSPR" }] },
+  { label: "Whole periods", modes: [{ id: "ft8", name: "FT8" }, { id: "ft4", name: "FT4" }, { id: "wspr", name: "WSPR" }, ...JT.map(([id, name]) => ({ id, name }))] },
   { label: "Packet", modes: [{ id: "packet-1200", name: "Packet 1200" }, { id: "packet-300", name: "Packet 300 (HF)" }, { id: "packet-9600", name: "Packet 9600" }, { id: "packet-19200", name: "Packet 19200" }] },
   { label: "Satellite packet", modes: [["bpsk-1200", "BPSK 1200"], ["bpsk-2400", "BPSK 2400"], ["fsk-1200", "FSK 1200"], ["fsk-2400", "FSK 2400"], ["fsk-4800", "FSK 4800"]].map(([id, name]) => ({ id: id!, name: name! })) },
   { label: "Satellite telemetry", modes: [{ id: "funcube", name: "FUNcube" }] },
@@ -394,8 +401,11 @@ export function ownSound(s: Settings, own: boolean): Partial<Settings> {
 
 export const isPeriods = (mode: string) => MODES[2]!.modes.some((m) => m.id === mode)
 
+/** Modes with periods that nothing is sent in. */
+export const isOnlyHeard = (mode: string) => isPeriods(mode) && mode !== "ft8" && mode !== "ft4"
+
 /** How long a period takes, and how wide a signal is. */
-export const PERIOD: Record<string, { ms: number; widthHz: number }> = { ft8: { ms: 15000, widthHz: 50 }, ft4: { ms: 7500, widthHz: 4 * (12000 / 576) }, wspr: { ms: 120000, widthHz: 4 * (12000 / 8192) } }
+export const PERIOD: Record<string, { ms: number; widthHz: number }> = { ft8: { ms: 15000, widthHz: 50 }, ft4: { ms: 7500, widthHz: 4 * (12000 / 576) }, wspr: { ms: 120000, widthHz: 4 * (12000 / 8192) }, ...Object.fromEntries(JT.map(([id, , widthHz]) => [id, { ms: 60000, widthHz }])) }
 
 /** The periods the station does not send in that was heard at `atMs`. */
 export const otherTurn = (mode: string, atMs: number): Turn => (Math.floor(atMs / PERIOD[mode]!.ms) % 2 ? "even" : "odd")
@@ -447,7 +457,7 @@ export function whyNotSend(s: Settings, text: string): string | null {
   if (isBroadcast(s.mode)) return "Safety broadcasts are only received"
   if (s.mode === "pocsag") return "Pages are only received"
   if (s.mode === "funcube") return "Telemetry is only received"
-  if (s.mode === "wspr") return "WSPR is only received here"
+  if (isOnlyHeard(s.mode)) return `${modeName(s.mode)} is only received here`
   if (s.mode === "ale-2g") return "ALE calls are only received"
   if (s.mode === "freedv") return "Digital voice is only received"
   if (s.mode === "wwv") return "Time signals are only received"

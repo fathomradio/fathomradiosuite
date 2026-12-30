@@ -253,7 +253,8 @@ fn a_bad_request_never_reaches_the_station() {
         (vec![" "], "usage"),
         (vec!["K", "K"], "usage"),
         (vec!["K", "--max-tx-s", "0"], "1 to 600"),
-        (vec!["K", "--mode", "jt65"], "not implemented"),
+        (vec!["K", "--mode", "q65"], "not implemented"),
+        (vec!["K", "--mode", "jt65-a"], "not sent on the air"),
         (
             vec!["K1ABC K1ABD 73", "--mode", "ft8", "--turn", "x"],
             "next, even or odd",

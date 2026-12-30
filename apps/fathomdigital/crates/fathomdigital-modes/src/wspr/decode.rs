@@ -14,6 +14,7 @@ use fathomdigital_dsp::{map_parallel, Complex32, Transform, Transforms};
 use super::code::{self, SYMBOLS, SYNC};
 use super::message::unpack;
 use super::{length_s, PERIOD_MS, START_S, SYMBOL_S, USUAL_HZ};
+use crate::weak;
 
 /// Rate everything is worked out at, in complex samples around [`USUAL_HZ`].
 const RATE: f64 = 375.0;
@@ -408,55 +409,5 @@ fn subtract(audio: &mut [Complex32], read: &Read) -> f32 {
             phase = (phase + TAU * hz / RATE) % TAU;
         }
     }
-    let at = |n: usize| usize::try_from(place.start + n as i64).ok();
-    // The path, over a quarter of a tone at a time and then smoothed over
-    // about a tone to each side.
-    let part = SYMBOL / 4;
-    let path: Vec<Complex32> = wave
-        .chunks(part)
-        .enumerate()
-        .map(|(k, wave)| {
-            let sum: Complex32 = wave
-                .iter()
-                .enumerate()
-                .filter_map(|(n, w)| Some(audio.get(at(k * part + n)?)? * w.conj()))
-                .sum();
-            sum / part as f32
-        })
-        .collect();
-    let reach = 5i64;
-    let weight = |d: i64| (TAU as f32 * d as f32 / (4 * (reach + 1)) as f32).cos();
-    let (mut own, mut squares) = (0.0f32, 0.0f32);
-    for d in -reach..=reach {
-        own += weight(d);
-        squares += weight(d).powi(2);
-    }
-    let smooth: Vec<Complex32> = (0..path.len() as i64)
-        .map(|k| {
-            let (mut sum, mut all) = (Complex32::default(), 0.0);
-            for d in -reach..=reach {
-                if let Some(value) = usize::try_from(k + d).ok().and_then(|at| path.get(at)) {
-                    sum += value * weight(d);
-                    all += weight(d);
-                }
-            }
-            sum / all
-        })
-        .collect();
-    let mean = |values: &[Complex32]| {
-        values.iter().map(Complex32::norm_sqr).sum::<f32>() / values.len() as f32
-    };
-    // Noise is in both means, but in the smooth one only this share of it.
-    let share = squares / (own * own);
-    let power = (mean(&smooth) - share * mean(&path)) / (1.0 - share);
-    for (n, wave) in wave.iter().enumerate() {
-        let x = ((n as f32 + 0.5) / part as f32 - 0.5).clamp(0.0, (smooth.len() - 1) as f32);
-        let low = x as usize;
-        let high = (low + 1).min(smooth.len() - 1);
-        let gain = smooth[low] * (1.0 - x.fract()) + smooth[high] * x.fract();
-        if let Some(slot) = at(n).and_then(|at| audio.get_mut(at)) {
-            *slot -= gain * wave;
-        }
-    }
-    power.max(0.0)
+    weak::subtract(audio, &wave, place.start, SYMBOL / 4)
 }

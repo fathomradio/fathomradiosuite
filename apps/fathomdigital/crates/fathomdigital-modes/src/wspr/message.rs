@@ -4,9 +4,9 @@
 pub const MESSAGE_BITS: usize = 50;
 
 /// One more than the largest number a call makes.
-const CALLS: u32 = 37 * 36 * 10 * 27 * 27 * 27;
+pub(crate) const CALLS: u32 = 37 * 36 * 10 * 27 * 27 * 27;
 /// One more than the largest number a square makes.
-const SQUARES: u32 = 180 * 180;
+pub(crate) const SQUARES: u32 = 180 * 180;
 /// The highest power there is a number for, in dBm.
 const MOST_DBM: u32 = 60;
 
@@ -72,11 +72,11 @@ fn value(ch: u8) -> Option<u32> {
     }
 }
 
-fn sign(value: u32) -> char {
+pub(crate) fn sign(value: u32) -> char {
     char::from(b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ "[value as usize])
 }
 
-fn pack_call(call: &str) -> Option<u32> {
+pub(crate) fn pack_call(call: &str) -> Option<u32> {
     let call = call.as_bytes();
     // The third place is always a digit.
     let ahead = usize::from(!call.get(2).is_some_and(u8::is_ascii_digit));
@@ -103,7 +103,7 @@ fn pack_call(call: &str) -> Option<u32> {
     Some(number)
 }
 
-fn unpack_call(mut number: u32) -> Option<String> {
+pub(crate) fn unpack_call(mut number: u32) -> Option<String> {
     if number >= CALLS {
         return None;
     }
@@ -122,7 +122,7 @@ fn unpack_call(mut number: u32) -> Option<String> {
     (has_letter && pack_call(call).is_some()).then(|| call.to_string())
 }
 
-fn pack_square(square: &str) -> Option<u32> {
+pub(crate) fn pack_square(square: &str) -> Option<u32> {
     let &[a, b, c, d] = square.as_bytes() else {
         return None;
     };
@@ -132,7 +132,7 @@ fn pack_square(square: &str) -> Option<u32> {
     Some((179 - 10 * a - c) * 180 + 10 * b + d)
 }
 
-fn unpack_square(number: u32) -> Option<String> {
+pub(crate) fn unpack_square(number: u32) -> Option<String> {
     if number >= SQUARES {
         return None;
     }

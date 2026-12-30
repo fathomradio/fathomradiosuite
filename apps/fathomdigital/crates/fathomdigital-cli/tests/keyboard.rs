@@ -155,10 +155,38 @@ fn wspr_prints_a_line_for_each_message_and_is_not_sent() {
 }
 
 #[test]
+fn jt_modes_print_a_line_for_each_message_and_are_not_sent() {
+    for mode in ["jt65-a", "jt9-a", "jt4-a"] {
+        let golden = GOLDEN.replace("rtty-45", mode);
+        let line = text(&digital(&["decode", &golden, "--mode", mode]).stdout);
+        assert!(line.starts_with("00:00:00\t"), "{line}");
+        assert!(line.ends_with(" Hz\tCQ K1ABC FN31\n"), "{line}");
+    }
+    let dir = std::env::temp_dir().join(format!("fathomdigital-jt-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("jt.wav");
+    let file = file.to_str().unwrap();
+    let how = ["--mode", "jt9-b", "--center", "2000"];
+    let made = digital(&[&["encode", file, "tu 73 k1abd"][..], &how].concat());
+    assert!(made.status.success(), "{}", text(&made.stderr));
+    let read = text(&digital(&["decode", file, "--mode", "jt9-b"]).stdout);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(read.ends_with("1985 Hz\tTU 73 K1ABD\n"), "{read}");
+    for bad in [
+        &["encode", "never.wav", "K1ABC K1ABD FN31 AND MORE"][..],
+        &["encode", "never.wav", "TU 73", "--center", "120"],
+        &["send", "CQ K1ABC FN31"],
+    ] {
+        let out = digital(&[bad, &["--mode", "jt65-b"]].concat());
+        assert_eq!(out.status.code(), Some(1), "{bad:?}");
+    }
+}
+
+#[test]
 fn a_mode_without_a_codec_says_so() {
-    let out = digital(&["decode", GOLDEN, "--mode", "jt65"]);
+    let out = digital(&["decode", GOLDEN, "--mode", "q65"]);
     assert_eq!(out.status.code(), Some(1));
-    assert!(text(&out.stderr).contains("jt65 is not implemented"));
+    assert!(text(&out.stderr).contains("q65 is not implemented"));
     assert_eq!(digital(&["decode"]).status.code(), Some(1));
     assert_eq!(
         digital(&["decode", GOLDEN, "--shift"]).status.code(),

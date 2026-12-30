@@ -6,7 +6,7 @@ use std::io::Write;
 use crate::ale::AleReader;
 use crate::clock::ClockReader;
 use crate::fax::FaxReader;
-use crate::ft::{FtOptions, FtReader, WsprOptions};
+use crate::ft::{FtOptions, FtReader, SlowOptions};
 use crate::funcube::FuncubeReader;
 use crate::hell::HellReader;
 use crate::listen::Listener;
@@ -39,6 +39,7 @@ pub(crate) const MODE_USAGE: &str =
               --mode hell|hell-smt|hell-cmt [--center 1000]
               --mode ft8|ft4 [--depth fast|normal|deep] [--up-to 9000], and [--center 1525] for encode
               --mode wspr, and [--center 1500] for encode
+              --mode jt65-a|jt9-a|jt4-a|... (to jt65-c, jt9-h and jt4-g), and [--center 1500] for encode
               --mode sitor-b [--center 1700] [--reverse], to receive only
               --mode navtex [--center 1700] [--reverse] [--messages FOLDER], to receive only
               --mode pocsag [--as numeric|text], to receive only
@@ -273,8 +274,8 @@ impl Reader {
         if let Some((options, rest)) = FtOptions::take(args)? {
             return Ok((Self::Ft(FtReader::new(options, live)), rest));
         }
-        if let Some((_, rest)) = WsprOptions::take(args)? {
-            return Ok((Self::Ft(FtReader::wspr(live)), rest));
+        if let Some((slow, rest)) = SlowOptions::take(args)? {
+            return Ok((Self::Ft(FtReader::slow(slow, live)), rest));
         }
         if let Some((options, rest)) = navtex::Options::take(args)? {
             let reader = if options.navtex {
@@ -506,7 +507,7 @@ pub fn decode(args: &[String], out: &mut dyn Write) -> Result<(), String> {
 
 /// `encode FILE.wav TEXT`. An existing file is left alone.
 pub fn encode(args: &[String], out: &mut dyn Write) -> Result<(), String> {
-    let (pcm, file) = match (FtOptions::take(args)?, WsprOptions::take(args)?) {
+    let (pcm, file) = match (FtOptions::take(args)?, SlowOptions::take(args)?) {
         (Some((mode, rest)), _) => {
             let [file, text] = rest.as_slice() else {
                 return Err(usage());

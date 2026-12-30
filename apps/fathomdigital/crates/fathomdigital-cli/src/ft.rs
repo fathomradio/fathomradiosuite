@@ -1,12 +1,13 @@
-//! FT8, FT4 and WSPR for `decode`, `encode` and `listen`: one line a message.
+//! FT8, FT4, WSPR, JT65, JT9 and JT4 for `decode`, `encode` and `listen`: one line a message.
 
 use std::io::Write;
 
 use fathomdigital_core::{ModeEncoder, SampleRate};
 use fathomdigital_modes::ft::decode::Depth;
 use fathomdigital_modes::ft::{FtEncoder, FtMode, USUAL_HZ};
-use fathomdigital_modes::ft_mode;
+use fathomdigital_modes::jt::{Jt, JtEncoder};
 use fathomdigital_modes::wspr::{self, WsprEncoder};
+use fathomdigital_modes::{ft_mode, jt_mode};
 use fathomdigital_server::periods::{PeriodMode, PeriodReader, ReadPeriod};
 
 use crate::keyboard::io_err;
@@ -24,45 +25,75 @@ pub(crate) struct FtOptions {
     pub top_hz: f64,
 }
 
-/// WSPR in the options, which has only a place, and that for `encode`.
+/// WSPR, JT65, JT9 or JT4 in the options. They have only a place, and that for
+/// `encode`.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct WsprOptions {
-    pub center_hz: f64,
+pub(crate) enum SlowOptions {
+    Wspr { center_hz: f64 },
+    Jt { mode: Jt, center_hz: f64 },
 }
 
-impl WsprOptions {
-    /// Take the options out of `args`, if they name WSPR. What is left belongs
-    /// to the command.
+impl SlowOptions {
+    /// Take the options out of `args`, if they name one of these modes. What
+    /// is left belongs to the command.
     pub(crate) fn take(args: &[String]) -> Result<Option<(Self, Vec<String>)>, String> {
         let Some(at) = args.iter().position(|arg| arg == "--mode") else {
             return Ok(None);
         };
-        if args.get(at + 1).map(String::as_str) != Some("wspr") {
-            return Ok(None);
-        }
+        let (mode, usual_hz, places) = match args.get(at + 1).map(String::as_str) {
+            Some("wspr") => (None, wspr::USUAL_HZ, 1_400.0..=1_600.0),
+            Some(id) => {
+                let Some(mode) = jt_mode(id) else {
+                    return Ok(None);
+                };
+                let half = mode.width_hz() / 2.0;
+                let places = 100.0 + half..=5_000.0 - half;
+                (Some(mode), mode.usual_hz() + half, places)
+            }
+            None => return Ok(None),
+        };
+        let name = &args[at + 1];
         let mut rest = [&args[..at], &args[at + 2..]].concat();
         for option in ["--shift", "--reverse", "--find", "--depth", "--up-to"] {
             if rest.iter().any(|arg| arg == option) {
-                return Err(format!("wspr has no {option}"));
+                return Err(format!("{name} has no {option}"));
             }
         }
-        let mut center_hz = wspr::USUAL_HZ;
+        let mut center_hz = usual_hz;
         if let Some(at) = rest.iter().position(|arg| arg == "--center") {
             center_hz = rest
                 .get(at + 1)
                 .and_then(|hz| hz.parse().ok())
-                .filter(|hz| (1_400.0..=1_600.0).contains(hz))
-                .ok_or("WSPR is sent between 1400 and 1600 Hz")?;
+                .filter(|hz| places.contains(hz))
+                .ok_or_else(|| {
+                    let (low, high) = (places.start().ceil(), places.end().floor());
+                    format!("{name} is sent between {low} and {high} Hz")
+                })?;
             rest.drain(at..at + 2);
         }
-        Ok(Some((Self { center_hz }, rest)))
+        let options = match mode {
+            None => Self::Wspr { center_hz },
+            Some(mode) => Self::Jt { mode, center_hz },
+        };
+        Ok(Some((options, rest)))
+    }
+
+    pub(crate) fn mode(&self) -> PeriodMode {
+        match self {
+            Self::Wspr { .. } => PeriodMode::Wspr,
+            Self::Jt { mode, .. } => PeriodMode::Jt(*mode),
+        }
     }
 
     pub(crate) fn encode(&self, text: &str, rate: SampleRate) -> Result<Vec<f32>, String> {
         let mut pcm = Vec::new();
-        WsprEncoder::new(self.center_hz)
-            .encode(text, rate, &mut pcm)
-            .map_err(|e| e.to_string())?;
+        match *self {
+            Self::Wspr { center_hz } => WsprEncoder::new(center_hz).encode(text, rate, &mut pcm),
+            Self::Jt { mode, center_hz } => {
+                JtEncoder::new(mode, center_hz - mode.width_hz() / 2.0).encode(text, rate, &mut pcm)
+            }
+        }
+        .map_err(|e| e.to_string())?;
         Ok(pcm)
     }
 }
@@ -147,9 +178,9 @@ impl FtReader {
         }
     }
 
-    pub(crate) fn wspr(live: bool) -> Self {
+    pub(crate) fn slow(options: SlowOptions, live: bool) -> Self {
         Self {
-            periods: PeriodReader::new(PeriodMode::Wspr, Depth::default(), live),
+            periods: PeriodReader::new(options.mode(), Depth::default(), live),
             file: (!live).then_some(0),
         }
     }
