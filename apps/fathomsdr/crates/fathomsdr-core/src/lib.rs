@@ -35,7 +35,7 @@ pub use fanout::{Delivery, Fanout, Subscriber};
 pub use feed::{iq_block, AudioFeed};
 pub use hunt::{Found, Hunt, Wanted};
 pub use listen::{AudioLog, AudioSpan, ListenError, ListenEvent, Listener};
-pub use live::{Live, LiveRead, LiveSource, TestSource};
+pub use live::{Control, Live, LiveRead, LiveSource, TestSource};
 pub use noise::{NoiseBlanker, NoiseReducer};
 pub use rds::{
     DataBlock, DataGroup, DataRegion, MadeUpData, RadioDataReceiver, StationData, StationText,
@@ -45,7 +45,7 @@ pub use receiver::{Demod, ReceiverConfig, ReceiverError, VirtualReceiver};
 pub use recording::{format_utc, parse_utc, Datatype, MetaError, Recording, Segment};
 pub use replay::{Replay, ReplayBuffer};
 pub use samples::{decode, encode, Iq};
-pub use scan::{Memory, NoiseFloor, ScanConfig, ScanError, ScanEvent, Scanner, Squelch};
+pub use scan::{captures, Memory, NoiseFloor, ScanConfig, ScanError, ScanEvent, Scanner, Squelch};
 pub use schedule::{
     Conflict, Entry, Issue, Occurrence, Outcome, Schedule, ScheduleError, ScheduledRecorder,
 };

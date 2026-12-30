@@ -1,9 +1,11 @@
 use fathomsdr_core::{
-    format_utc, locator, AudioLog, Bank, BankMemory, BlockReader, Capture, Channel, Demod,
-    ListenEvent, Listener, Memory, ReceiverConfig, Recording, ScanConfig, ScanEvent, Scanner,
-    Schedule, ScheduledRecorder, Squelch, WavWriter,
+    captures, format_utc, locator, AudioLog, Bank, BankMemory, Block, BlockReader, Capture,
+    Channel, Demod, ListenEvent, Listener, Memory, ReceiverConfig, Recording, ScanConfig,
+    ScanEvent, Scanner, Schedule, ScheduledRecorder, Squelch, WavWriter,
 };
 use std::process::ExitCode;
+
+use live::Input;
 
 mod broadcast;
 mod dial;
@@ -73,6 +75,9 @@ unless told. Without --gain the tuner sets it. Its own options are --ppm N,
 how far its oscillator is off; --direct i|q, shortwave without the tuner on
 receivers wired for it; and --bias-tee on, a voltage on the antenna socket
 until the program ends.
+scan, stations, audio and broadcast take live:rtl and live:soapy too.
+stations moves the receiver through the band, and scan to each memory.
+--center can be left out there and in pipe.
 live:soapy reads Airspy, HackRF, SDRplay and others in a build with SoapySDR.
 ARGS choose one, such as driver=airspy; inputs lists them. It takes --ppm
 and --antenna NAME.
@@ -359,6 +364,19 @@ fn memories(args: &[String]) -> Result<(), String> {
 
 /// Scan a recording's memories and print what the scanner did.
 fn scan(meta: &str, args: &[String]) -> Result<(), String> {
+    // The receiver's options are taken out first. A recording has none.
+    let mut receiver: Vec<Flag<'_>> = Vec::new();
+    let mut own = Vec::new();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        if live::OPTIONS.contains(&arg.as_str()) {
+            let value = iter.next().ok_or_else(|| format!("{arg} needs a value"))?;
+            receiver.push((arg.as_str(), Some(value.as_str())));
+        } else {
+            own.push(arg.clone());
+        }
+    }
+    let args = own;
     let mut config = ScanConfig::default();
     let mut data = None;
     let mut memories = Vec::new();
@@ -435,27 +453,54 @@ fn scan(meta: &str, args: &[String]) -> Result<(), String> {
     if memories.is_empty() {
         return Err("expected at least one memory".into());
     }
-    let (recording, data_path) = open_recording(meta, data.as_ref())?;
-    let rate = recording.sample_rate;
-    let segments = recording.segments.clone();
-    // UTC of a sample, when its segment has a time.
-    let utc_ms = |sample: u64| -> Option<i64> {
-        let seg = segments.iter().rev().find(|s| s.sample_start <= sample)?;
-        let ns = seg.utc_ns? + ((sample - seg.sample_start) as f64 / rate * 1e9) as i128;
-        i64::try_from(ns.div_euclid(1_000_000)).ok()
+    // With the centre said, the receiver stays there, as in a recording.
+    let stays = receiver.iter().any(|(flag, _)| *flag == "--center");
+    let mut places = Vec::new();
+    let plan = |rate: f64| {
+        captures(&memories, rate).map_err(|m| {
+            let label = &memories[m].label;
+            format!("{label} is too wide for {rate} samples a second")
+        })
     };
+    let first = |rate: f64| {
+        let places = plan(rate)?;
+        let (center, _) = places.first().ok_or("no memory to scan")?;
+        Ok(*center)
+    };
+    let input = Input::open_for(meta, data.as_ref(), &mut receiver, Some(&first))?;
+    let rate = input.sample_rate();
+    if input.is_live() && !stays {
+        places = plan(rate)?;
+    }
+    if input.is_live() && publish.is_some() && input.is_endless() {
+        return Err("--publish sends at the end, so say how long with --seconds".into());
+    }
     let mut notices = Vec::new();
-    let file = std::fs::File::open(&data_path).map_err(|err| format!("{data_path}: {err}"))?;
+    // Moving on is worth it only when all in this capture had their turn.
+    config.wait_for_floor = places.len() > 1;
+    let mut turn = Turn::new(places);
     let mut scanner = Scanner::new(memories, config).map_err(|err| err.to_string())?;
-    let reader = BlockReader::new(recording, std::io::BufReader::new(file), 4096);
-    let mut lines = vec![format!(
+    let live = input.is_live();
+    let name = input.name().to_owned();
+    // What a receiver hears is told as it comes.
+    let mut lines = Lines {
+        live,
+        kept: Vec::new(),
+    };
+    lines.push(format!(
         "{rate} samples/s | {} memories | dwell {} s | hang {} s | open {:.1} dB, close {:.1} dB",
         scanner.memories().len(),
         config.dwell_s,
         config.hang_s,
         config.open_db,
         config.close_db
-    )];
+    ));
+    if turn.places.len() > 1 {
+        lines.push(format!(
+            "in {} captures, one after another",
+            turn.places.len()
+        ));
+    }
     let describe = |m: &Memory| {
         format!(
             "{} {:.0} Hz {} {:.0} Hz",
@@ -471,13 +516,27 @@ fn scan(meta: &str, args: &[String]) -> Result<(), String> {
     let mut rates = vec![0.0; scanner.memories().len()];
     let mut open: Option<usize> = None;
     let mut end = 0u64;
-    for block in reader {
-        let block = block.map_err(|err| format!("{data_path}: {err}"))?;
+    let (blocks, control) = input.moving_blocks();
+    for block in blocks {
+        let block = block?;
         end = block.start_sample + block.samples.len() as u64;
+        if !turn.is_here(&block) {
+            continue;
+        }
+        // UTC of a sample, when the source has a time.
+        let utc_ms = |sample: u64| -> Option<i64> {
+            let into = (sample - block.start_sample) as f64 / rate * 1e9;
+            i64::try_from((block.utc_ns? + into as i128).div_euclid(1_000_000)).ok()
+        };
+        // A time of day for a receiver that runs for hours.
+        let when = |sample: u64| match utc_ms(sample).filter(|_| live) {
+            Some(ms) => format_utc(i128::from(ms / 1_000) * 1_000_000_000).unwrap_or_default(),
+            None => at(sample, rate),
+        };
         audio.clear();
         let events = scanner
             .process_block(&block, &mut audio)
-            .map_err(|err| format!("{data_path}: {err}"))?;
+            .map_err(|err| format!("{name}: {err}"))?;
         let mut audio_memory = open;
         for event in events {
             let memories = scanner.memories();
@@ -487,12 +546,16 @@ fn scan(meta: &str, args: &[String]) -> Result<(), String> {
                     at_sample,
                     audio_rate,
                 } => {
+                    if let (Some(hz), Some(control)) = (turn.next(memory), &control) {
+                        control.tune(hz);
+                        break;
+                    }
                     tunes += 1;
                     rates[memory] = audio_rate;
                     if tunes_shown {
                         lines.push(format!(
-                            "{:.3} s | tune {}",
-                            at_sample as f64 / rate,
+                            "{} | tune {}",
+                            when(at_sample),
                             describe(&memories[memory])
                         ));
                     }
@@ -532,16 +595,16 @@ fn scan(meta: &str, args: &[String]) -> Result<(), String> {
                         });
                     }
                     lines.push(format!(
-                        "{:.3} s | open {} | SNR {snr_db:.1} dB",
-                        at_sample as f64 / rate,
+                        "{} | open {} | SNR {snr_db:.1} dB",
+                        when(at_sample),
                         describe(&memories[memory])
                     ));
                 }
                 ScanEvent::Closed { memory, at_sample } => {
                     open = None;
                     lines.push(format!(
-                        "{:.3} s | close {}",
-                        at_sample as f64 / rate,
+                        "{} | close {}",
+                        when(at_sample),
                         memories[memory].label
                     ));
                 }
@@ -549,11 +612,16 @@ fn scan(meta: &str, args: &[String]) -> Result<(), String> {
                     memory,
                     at_sample,
                     error,
-                } => lines.push(format!(
-                    "{:.3} s | skip {}: {error}",
-                    at_sample as f64 / rate,
-                    describe(&memories[memory])
-                )),
+                } => {
+                    // Those of another capture have their turn there.
+                    if turn.places.is_empty() {
+                        lines.push(format!(
+                            "{} | skip {}: {error}",
+                            when(at_sample),
+                            describe(&memories[memory])
+                        ));
+                    }
+                }
             }
         }
         if let Some(memory) = audio_memory.filter(|&m| rates[m] > 0.0) {
@@ -567,8 +635,75 @@ fn scan(meta: &str, args: &[String]) -> Result<(), String> {
     if let Some(addr) = publish {
         lines.push(publish_notices(addr, notices)?);
     }
-    println!("{}", lines.join("\n"));
+    if !live {
+        println!("{}", lines.kept.join("\n"));
+    }
     Ok(())
+}
+
+/// Lines to print: at once from a receiver, and at the end from a recording,
+/// so that one that cannot be read prints nothing else.
+struct Lines {
+    live: bool,
+    kept: Vec<String>,
+}
+
+impl Lines {
+    fn push(&mut self, line: String) {
+        if self.live {
+            println!("{line}");
+        } else {
+            self.kept.push(line);
+        }
+    }
+}
+
+/// Which capture a moving scan is on. Without places it never moves.
+struct Turn {
+    /// Each centre and the memories that are heard there.
+    places: Vec<(f64, Vec<usize>)>,
+    at: usize,
+    heard: Vec<usize>,
+}
+
+impl Turn {
+    fn new(places: Vec<(f64, Vec<usize>)>) -> Self {
+        Self {
+            places,
+            at: 0,
+            heard: Vec::new(),
+        }
+    }
+
+    /// Whether the receiver has arrived. What comes before is still from the
+    /// last place.
+    fn is_here(&self, block: &Block) -> bool {
+        self.places.get(self.at).is_none_or(|(hz, _)| {
+            // A driver may tune a little beside what was asked.
+            block.center_hz.is_some_and(|is| (is - hz).abs() <= 100.0)
+        })
+    }
+
+    /// The scan listens on `memory` now. When that one had its turn here
+    /// already, or belongs elsewhere, this is where to go next.
+    fn next(&mut self, memory: usize) -> Option<f64> {
+        if self.places.len() < 2 {
+            return None;
+        }
+        let (_, held) = &self.places[self.at];
+        if held.contains(&memory) && !self.heard.contains(&memory) {
+            self.heard.push(memory);
+            return None;
+        }
+        // Others can fit here by chance. They are heard, and go on counting
+        // where they belong.
+        if !held.contains(&memory) && !held.iter().all(|m| self.heard.contains(m)) {
+            return None;
+        }
+        self.heard.clear();
+        self.at = (self.at + 1) % self.places.len();
+        Some(self.places[self.at].0)
+    }
 }
 
 /// Send openings to the station. A station that is not running is not an
@@ -761,7 +896,7 @@ fn at(sample: u64, rate: f64) -> String {
 fn audio(meta: &str, args: &[String]) -> Result<(), String> {
     let (positional, mut flags) = split_flags(
         args,
-        &["--open", "--close", "--reduce"],
+        &[&["--open", "--close", "--reduce"], &live::OPTIONS[..]].concat(),
         &["--squelch", "--blanker"],
     )?;
     let (data, mem, out) = match positional.as_slice() {
@@ -777,6 +912,16 @@ fn audio(meta: &str, args: &[String]) -> Result<(), String> {
     if grid.is_some() {
         return Err("audio takes FREQ_HZ:WIDTH_HZ:MODE without a grid".into());
     }
+    let config = memory.config;
+    let input = Input::open_for(
+        meta,
+        data,
+        &mut flags,
+        Some(&|rate| Ok(live::beside(config.dial_hz, config.bandwidth_hz, rate))),
+    )?;
+    if input.is_endless() {
+        return Err("say how long to listen with --seconds".into());
+    }
     let (blank, reduce) = noise_options(&mut flags)?;
     let mut gate: Option<(f64, f64)> = None;
     for (flag, value) in flags {
@@ -788,10 +933,7 @@ fn audio(meta: &str, args: &[String]) -> Result<(), String> {
         }
     }
     let squelch = gate.map(|(open, close)| Squelch::new(open, close));
-    let (recording, data_path) = open_recording(meta, data)?;
-    let file = std::fs::File::open(&data_path).map_err(|err| format!("{data_path}: {err}"))?;
-    let rate = recording.sample_rate;
-    let config = memory.config;
+    let (name, rate) = (input.name().to_owned(), input.sample_rate());
     let mut listener = Listener::new(config, squelch);
     if blank {
         listener = listener.with_blanker();
@@ -800,11 +942,8 @@ fn audio(meta: &str, args: &[String]) -> Result<(), String> {
         listener = listener.with_noise_reduction(db);
     }
     // Find the audio rate from the first tuning before creating files.
-    let probe = fathomsdr_core::VirtualReceiver::new(
-        config,
-        recording.segments[0].frequency_hz.unwrap_or(f64::NAN),
-        rate,
-    );
+    let probe =
+        fathomsdr_core::VirtualReceiver::new(config, input.center_hz().unwrap_or(f64::NAN), rate);
     let audio_rate = match probe {
         Ok(rx) => rx.audio_rate(),
         Err(err) => return Err(format!("{mem}: {err}")),
@@ -831,20 +970,19 @@ fn audio(meta: &str, args: &[String]) -> Result<(), String> {
             )
         )
     )];
-    let reader = BlockReader::new(recording, std::io::BufReader::new(file), 4096);
     let mut buf = Vec::new();
-    for block in reader {
-        let block = block.map_err(|err| format!("{data_path}: {err}"))?;
+    for block in input.blocks("") {
+        let block = block?;
         buf.clear();
         let events = listener
             .process_block(&block, &mut buf)
-            .map_err(|err| format!("{data_path}: {err}"))?;
+            .map_err(|err| format!("{name}: {err}"))?;
         if listener
             .audio_rate()
             .is_some_and(|r| r.round() as u32 != audio_rate)
         {
             return Err(format!(
-                "{data_path}: the capture changed sample rate; record each rate separately"
+                "{name}: the capture changed sample rate; record each rate separately"
             ));
         }
         wav.write(&buf).map_err(|err| format!("{out}: {err}"))?;

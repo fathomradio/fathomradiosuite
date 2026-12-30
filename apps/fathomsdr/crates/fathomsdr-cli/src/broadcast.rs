@@ -1,18 +1,23 @@
 //! Broadcast stations: find them, and write one in stereo.
 
 use std::fs::File;
-use std::io::{BufReader, BufWriter};
+use std::io::BufWriter;
 
 use fathomsdr_core::{
-    format_utc, Bank, BankMemory, BlockReader, BroadcastReceiver, DataRegion, DeEmphasis, Demod,
-    FoundStation, Iq, Memory, ReceiverConfig, StationBand, StationData, StationScan, WavWriter,
+    format_utc, Bank, BankMemory, BroadcastReceiver, DataRegion, DeEmphasis, Demod, FoundStation,
+    Iq, Memory, ReceiverConfig, StationBand, StationData, StationScan, WavWriter,
 };
 
-use crate::{at, open_recording, split_flags, write_new, USAGE};
+use crate::live::{beside, Input, OPTIONS};
+use crate::{at, split_flags, write_new, Lines, USAGE};
+
+/// How wide an FM station is.
+const BROADCAST_HZ: f64 = 200_000.0;
 
 /// Print the stations of each tuning in a recording.
 pub fn stations(meta: &str, args: &[String]) -> Result<(), String> {
-    let (positional, flags) = split_flags(args, &["--bank"], &[])?;
+    let known = [&["--bank"], &OPTIONS[..]].concat();
+    let (positional, mut flags) = split_flags(args, &known, &[])?;
     let (data, band) = match positional.as_slice() {
         [band] => (None, *band),
         [data, band] => (Some(*data), *band),
@@ -25,9 +30,28 @@ pub fn stations(meta: &str, args: &[String]) -> Result<(), String> {
         "am-10" => StationBand::Am10,
         _ => return Err(format!("{band} is not fm, fm-200, am or am-10")),
     };
-    let (recording, data_path) = open_recording(meta, data)?;
-    let file = File::open(&data_path).map_err(|err| format!("{data_path}: {err}"))?;
-    let rate = recording.sample_rate;
+    if let Some((flag, _)) = flags
+        .iter()
+        .find(|(flag, _)| ["--center", "--seconds"].contains(flag))
+    {
+        return Err(format!("{flag} is not needed: the whole band is searched"));
+    }
+    if meta.starts_with("live:sound") {
+        return Err("a sound input cannot be tuned, so record and search that".into());
+    }
+    let first = |rate: f64| {
+        let first = band.tunings(rate).first().copied();
+        first.ok_or_else(|| format!("{rate} samples a second is too few for this band"))
+    };
+    let input = Input::open_for(meta, data, &mut flags, Some(&first))?;
+    let rate = input.sample_rate();
+    // Where a receiver has to go. A recording is what it is.
+    let tunings = if input.is_live() {
+        band.tunings(rate)
+    } else {
+        Vec::new()
+    };
+    let name_of = input.name().to_owned();
     let wanted = StationScan::samples_wanted(rate);
     let mut found: Vec<FoundStation> = Vec::new();
     let mut searched = 0;
@@ -38,7 +62,9 @@ pub fn stations(meta: &str, args: &[String]) -> Result<(), String> {
             let Some(station) = station else { continue };
             // Two tunings can hold the same station. The better one counts.
             match found.iter_mut().find(|s| s.hz == station.hz) {
-                Some(old) if old.snr_db >= station.snr_db => {}
+                // One that a receiver may have made itself is worth less.
+                Some(old)
+                    if (!old.at_center, old.snr_db) >= (!station.at_center, station.snr_db) => {}
                 Some(old) => *old = station,
                 None => found.push(station),
             }
@@ -47,8 +73,15 @@ pub fn stations(meta: &str, args: &[String]) -> Result<(), String> {
     // The start of each tuning, as far as it goes without a gap.
     let mut held: Option<(usize, f64, Vec<Iq>)> = None;
     let mut done = None;
-    for block in BlockReader::new(recording, BufReader::new(file), 16_384) {
-        let block = block.map_err(|err| format!("{data_path}: {err}"))?;
+    let mut turn = 0;
+    let (blocks, control) = input.moving_blocks();
+    for block in blocks {
+        let block = block?;
+        // What is still from before a move is of no use.
+        let there = |hz: &f64| block.center_hz.is_some_and(|is| (is - hz).abs() <= 100.0);
+        if tunings.get(turn).is_some_and(|hz| !there(hz)) {
+            continue;
+        }
         if done == Some(block.epoch) {
             continue;
         }
@@ -65,13 +98,29 @@ pub fn stations(meta: &str, args: &[String]) -> Result<(), String> {
         if samples.len() >= wanted {
             done = Some(*epoch);
             if let Some((_, center, samples)) = held.take() {
+                if !tunings.is_empty() {
+                    turn += 1;
+                    eprintln!(
+                        "{turn} of {} | around {:.3} MHz",
+                        tunings.len(),
+                        center / 1e6
+                    );
+                    match (tunings.get(turn), &control) {
+                        // The receiver goes on while this one is searched.
+                        (Some(hz), Some(control)) => control.tune(*hz),
+                        _ => {
+                            search(samples, center);
+                            break;
+                        }
+                    }
+                }
                 search(samples, center);
             }
         }
     }
     if searched == 0 {
         return Err(format!(
-            "{data_path}: no tuning lasts {} with a known frequency",
+            "{name_of}: no tuning lasts {} with a known frequency",
             at(wanted as u64, rate)
         ));
     }
@@ -139,7 +188,7 @@ fn memory(station: &FoundStation, band: StationBand) -> BankMemory {
 
 /// Write one FM station's left and right.
 pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
-    let (positional, flags) = split_flags(args, &[], &["--75us", "--mono"])?;
+    let (positional, mut flags) = split_flags(args, &OPTIONS, &["--75us", "--mono"])?;
     let (data, dial, out) = match positional.as_slice() {
         [dial, out] => (None, *dial, *out),
         [data, dial, out] => (Some(*data), *dial, *out),
@@ -150,16 +199,23 @@ pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
         .ok()
         .filter(|hz: &f64| hz.is_finite())
         .ok_or_else(|| format!("invalid frequency {dial}"))?;
+    let input = Input::open_for(
+        meta,
+        data,
+        &mut flags,
+        Some(&|rate| Ok(beside(dial_hz, BROADCAST_HZ, rate))),
+    )?;
+    if input.is_endless() {
+        return Err("say how long to listen with --seconds".into());
+    }
     let has = |name: &str| flags.iter().any(|(flag, _)| *flag == name);
     let de_emphasis = if has("--75us") {
         DeEmphasis::Us75
     } else {
         DeEmphasis::Us50
     };
-    let (recording, data_path) = open_recording(meta, data)?;
-    let file = File::open(&data_path).map_err(|err| format!("{data_path}: {err}"))?;
-    let rate = recording.sample_rate;
-    let center = recording.segments[0].frequency_hz.unwrap_or(f64::NAN);
+    let rate = input.sample_rate();
+    let center = input.center_hz().unwrap_or(f64::NAN);
     let mut rx = BroadcastReceiver::new(dial_hz, center, rate, de_emphasis)
         .map_err(|err| format!("{dial}: {err}"))?;
     rx.set_mono(has("--mono"));
@@ -179,12 +235,16 @@ pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
         DataRegion::Elsewhere
     };
     let mut told: Vec<String> = Vec::new();
-    let mut lines = Vec::new();
+    let live = input.is_live();
+    let mut lines = Lines {
+        live,
+        kept: Vec::new(),
+    };
     let mut pilot = false;
     let (mut most, mut skipped) = (0.0f32, 0);
     let mut audio = Vec::new();
-    for block in BlockReader::new(recording, BufReader::new(file), 4_096) {
-        let block = block.map_err(|err| format!("{data_path}: {err}"))?;
+    for block in input.blocks("") {
+        let block = block?;
         audio.clear();
         if let Err(err) = rx.process_block(&block, &mut audio) {
             // The dial is outside this tuning. It may come back.
@@ -233,7 +293,9 @@ pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
     lines.push(format!(
         "wrote {seconds:.2} s at {audio_rate} Hz, {heard} | {out}"
     ));
-    println!("{}", lines.join("\n"));
+    if !live {
+        println!("{}", lines.kept.join("\n"));
+    }
     Ok(())
 }
 

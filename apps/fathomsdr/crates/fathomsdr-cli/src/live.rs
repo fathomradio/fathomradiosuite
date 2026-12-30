@@ -10,8 +10,8 @@ use std::io::{BufReader, Write};
 use std::net::{Ipv4Addr, SocketAddr};
 
 use fathomsdr_core::{
-    format_utc, Block, BlockReader, Live, LiveSource, Recording, RecordingWriter, TestSource,
-    Tuning,
+    format_utc, Block, BlockReader, Control, Live, LiveSource, Recording, RecordingWriter,
+    TestSource, Tuning,
 };
 
 use crate::dial::Dial;
@@ -44,6 +44,18 @@ const SPECIAL: [(&str, &[&str]); 4] = [
 
 /// Fastest and slowest a receiver may run.
 const RATES: std::ops::RangeInclusive<f64> = 8_000.0..=20_000_000.0;
+
+/// Where to put the centre to hear a passband `width_hz` wide around
+/// `dial_hz`. Many receivers make a signal of their own at the centre, so it
+/// goes a quarter of the rate above, when there is room for that.
+pub fn beside(dial_hz: f64, width_hz: f64, rate: f64) -> f64 {
+    let off = rate / 4.0;
+    if width_hz < off && off + width_hz < 0.45 * rate {
+        dial_hz + off
+    } else {
+        dial_hz
+    }
+}
 
 /// An overload that goes on is told again after this many seconds.
 const OVERLOAD_AGAIN_S: f64 = 10.0;
@@ -87,6 +99,18 @@ impl Input {
         data: Option<&String>,
         flags: &mut Vec<Flag<'_>>,
     ) -> Result<Self, String> {
+        Self::open_for(from, data, flags, None)
+    }
+
+    /// As [`open`](Self::open), with where to put the centre of a receiver at
+    /// a rate when the operator does not say. A sound input is tuned
+    /// elsewhere, so there it still has to be said.
+    pub fn open_for(
+        from: &str,
+        data: Option<&String>,
+        flags: &mut Vec<Flag<'_>>,
+        usual_hz: Option<&dyn Fn(f64) -> Result<f64, String>>,
+    ) -> Result<Self, String> {
         let own: Vec<Flag<'_>> = flags
             .extract_if(.., |(flag, _)| OPTIONS.contains(flag))
             .collect();
@@ -111,9 +135,14 @@ impl Input {
         };
         let get = |name: &str| last(name).map(|value| number(name, value)).transpose();
         let need = |name: &str| get(name)?.ok_or_else(|| format!("a live receiver needs {name}"));
+        let kind = name.split('=').next().unwrap_or_default();
         let setup = Setup {
             center_hz: match last("--center") {
                 Some(Some("dial")) => None,
+                None if kind != "sound" && usual_hz.is_some() => {
+                    let rate = need("--rate-in")?;
+                    usual_hz.map(|usual| usual(rate)).transpose()?
+                }
                 _ => Some(need("--center")?),
             },
             offset_hz: get("--offset")?,
@@ -162,7 +191,6 @@ impl Input {
         if !RATES.contains(&setup.sample_rate) || setup.sample_rate.fract() != 0.0 {
             return Err("--rate-in must be a whole number from 8000 to 20000000".into());
         }
-        let kind = name.split('=').next().unwrap_or_default();
         for (flag, kinds) in SPECIAL {
             if own.iter().any(|(f, _)| *f == flag) && !kinds.contains(&kind) {
                 return Err(format!("{flag} is for live:{}", kinds.join(" and live:")));
@@ -198,18 +226,42 @@ impl Input {
         }
     }
 
+    /// The centre at the start, if it is known.
+    pub fn center_hz(&self) -> Option<f64> {
+        match self {
+            Self::Recording { recording, .. } => recording.segments[0].frequency_hz,
+            Self::Live { source, .. } => Some(source.center_hz()),
+        }
+    }
+
+    /// Whether a live receiver was told when to end.
+    pub fn is_endless(&self) -> bool {
+        matches!(self, Self::Live { seconds: None, .. })
+    }
+
     /// Start. A receiver tells on standard error when samples are missing and
     /// when it is overloaded, with `label` first.
     pub fn blocks(self, label: &str) -> Blocks {
+        self.start(label, false).0
+    }
+
+    /// Start a receiver that this program will move, so that a move is
+    /// nothing to tell. A recording has no control.
+    pub fn moving_blocks(self) -> (Blocks, Option<Control>) {
+        self.start("", true)
+    }
+
+    fn start(self, label: &str, moves: bool) -> (Blocks, Option<Control>) {
         match self {
             Self::Recording {
                 recording,
                 path,
                 file,
-            } => Box::new(
-                BlockReader::new(recording, BufReader::new(file), 4096)
-                    .map(move |block| block.map_err(|err| format!("{path}: {err}"))),
-            ),
+            } => {
+                let blocks = BlockReader::new(recording, BufReader::new(file), 4096)
+                    .map(move |block| block.map_err(|err| format!("{path}: {err}")));
+                (Box::new(blocks), None)
+            }
             Self::Live {
                 name,
                 source,
@@ -219,7 +271,9 @@ impl Input {
                 let mut tuned = (Some(source.center_hz()), source.gain_db());
                 let label = label.to_owned();
                 let mut overloaded = None;
-                let blocks = Live::start(source)
+                let live = Live::start(source);
+                let control = live.control();
+                let blocks = live
                     .map(move |block| block.map_err(|err| format!("{name}: {err}")))
                     .take_while(move |block| {
                         let Ok(block) = block else { return true };
@@ -227,9 +281,10 @@ impl Input {
                     })
                     .inspect(move |block| {
                         if let Ok(b) = block {
-                            if b.discontinuity && b.start_sample > 0 {
+                            let same = (b.center_hz, b.gain_db) == tuned;
+                            if b.discontinuity && b.start_sample > 0 && (same || !moves) {
                                 let utc = b.utc_ns.and_then(format_utc).unwrap_or_default();
-                                let what = if (b.center_hz, b.gain_db) == tuned {
+                                let what = if same {
                                     "samples were lost before this"
                                 } else {
                                     "the receiver was changed before this"
@@ -247,7 +302,7 @@ impl Input {
                             tuned = (b.center_hz, b.gain_db);
                         }
                     });
-                Box::new(blocks)
+                (Box::new(blocks), Some(control))
             }
         }
     }

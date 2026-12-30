@@ -8,7 +8,7 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## Where the open rows stand
 
-Sorted on 2026-12-25. The rows below have the details.
+Sorted on 2026-12-30. The rows below have the details.
 
 | State | Rows | Count |
 | --- | --- | ---: |
@@ -19,7 +19,7 @@ Sorted on 2026-12-25. The rows below have the details.
 
 **To build**
 
-- R002, R003, R011, R012: the small parts named in each row, and moving the capture by itself.
+- R002, R003, R011, R012: the small parts named in each row.
 
 **Waits for a document**
 
@@ -39,13 +39,13 @@ Sorted on 2026-12-25. The rows below have the details.
 - [ ] **R006** Demodulate USB, LSB, AM, narrow FM and wide FM at a selected point in the capture. Support output selection, volume, squelch, frequency and bandwidth control and correctly oriented LSB scale. Progress: `fathomsdr broadcast` and the app view hear broadcast FM, and the other modes work from recordings. Open: live receivers and the choice of an output, for which a browser asks to use the microphone.
 - [ ] **R007** Decode FM stereo with pilot indication and smooth weak-signal mono fallback, force mono and provide regional 50 or 75 µs de-emphasis. Decode C-QUAM AM stereo. Progress: pilot, gradual fall back to mono, forced mono and 50 or 75 µs, from ITU-R BS.450 and tested with made-up stations ([#34](https://github.com/fathomradio/fathomsdr/issues/34)). Open: C-QUAM, stations off the air.
 - [ ] **R008** Parse RDS and RBDS service name, program ID and type, North American call, scrolling text, RadioText and tagged artist and title. Mark incomplete fields and reject corrupt data. Progress: name, identity, kind, American call letters, changing names, text and clock, from the RBDS standard of 1998, with gaps shown and bad blocks left out ([#34](https://github.com/fathomradio/fathomsdr/issues/34)). Decided on 2026-12-24: tagged artist and title are left out, because their document needs terms that were not accepted. Open: stations off the air.
-- [ ] **R009** Scan broadcast FM in 100 or 200 kHz steps and AM in 9 or 10 kHz steps by region. Show progress, cancel, persist a selectable station list, mark stations on the spectrum and highlight the tuned channel. Progress: `fathomsdr stations` and the app view search what one capture holds, on each raster, with progress, cancel, a kept list and marks on the waterfall. Open: moving a live receiver through a whole band.
+- [ ] **R009** Scan broadcast FM in 100 or 200 kHz steps and AM in 9 or 10 kHz steps by region. Show progress, cancel, persist a selectable station list, mark stations on the spectrum and highlight the tuned channel. Progress: `fathomsdr stations` and the app view search what one capture holds, on each raster, with progress, cancel, a kept list and marks on the waterfall. `stations` also moves a live receiver through the whole band, tested with a made-up one. Open: stations off the air, and the same in the app view.
 - [ ] **R010** Simulate each demodulator including stereo and broadcast metadata. Populate a logging draft from the listening frequency and retain the distinction between capture center and tuned signal. Progress: `fathomsdr simulate` and the app view make signals in AM, narrow FM, both sidebands, Morse and stereo broadcast FM, and tests hear each one as what it is. The two stereo stations send a name and a text. The app view fills in a contact from the frequency listened on and the time in the recording and saves it as ADIF, and `fathomsdr draft` opens one in FathomLogger for review. The centre of the capture is in neither. Open: a live receiver.
 
 ## Receiver details
 
 - [ ] **R011** Apply live gain steps, automatic gain, oscillator correction, HF direct-sampling options and device-specific upconverter and bias rules. Detect tuner contention and reidentify devices across USB renumbering. Progress: gain steps, automatic gain, correction, direct sampling and a bias supply for an RTL-SDR, and a serial number that finds a receiver on another port. A server in use is told. Open: changing the gain while it runs, rules for upconverters, and a check with real receivers.
-- [ ] **R012** Retain absolute listening frequency through capture retunes. Recenter away from the DC spike when a filter crosses the sampled edge and separate mute from metadata processing. Progress: a receiver keeps its dial when the capture moves, also when the operator turns the radio's own dial, and a passband outside the new capture is refused. Open: moving the capture by itself and keeping a signal off its centre, which need a receiver that this program can tune ([#2](https://github.com/fathomradio/fathomsdr/issues/2)).
+- [ ] **R012** Retain absolute listening frequency through capture retunes. Recenter away from the DC spike when a filter crosses the sampled edge and separate mute from metadata processing. Progress: a receiver keeps its dial when the capture moves, also when the operator turns the radio's own dial, and a passband outside the new capture is refused. A scan moves the capture to memories outside it, and a receiver is tuned beside the signal, away from its own centre ([#65](https://github.com/fathomradio/fathomsdr/issues/65)). Open: moving it while one signal is heard, when its filter crosses the edge, and a check with real receivers.
 - [ ] **R013** Resolve regional station calls and rotating slogans separately from song metadata. Show incomplete text, require repeated characters, correct small block errors and clear stale metadata on retune. Progress: all of it works with made-up stations ([#34](https://github.com/fathomradio/fathomsdr/issues/34)). Open: stations off the air.
 
 ## Acceptance exercise

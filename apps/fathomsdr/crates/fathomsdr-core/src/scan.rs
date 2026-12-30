@@ -10,7 +10,7 @@
 //! Time is counted in samples, so a recording scans the same way every
 //! time.
 
-use crate::{Block, Iq, ReceiverConfig, ReceiverError, VirtualReceiver};
+use crate::{Block, Demod, Iq, ReceiverConfig, ReceiverError, VirtualReceiver};
 use fathom_dsp::{Complex32, Fft, Window};
 
 /// Samples per spectrum frame.
@@ -191,6 +191,73 @@ pub struct Memory {
     pub lockout: bool,
 }
 
+/// The captures at `rate` that hold all of `memories` which are not locked
+/// out: each with its center and the memories in it, lowest first. No signal
+/// is at a center where that can be avoided, since many receivers make one
+/// there themselves.
+///
+/// # Errors
+///
+/// The memory that is too wide for the rate.
+pub fn captures(memories: &[Memory], rate: f64) -> Result<Vec<(f64, Vec<usize>)>, usize> {
+    /// Share of the capture that a receiver's own filter leaves alone.
+    const TRUSTED: f64 = 0.9;
+    let span = rate * TRUSTED;
+    // The mode decides on which side of the dial the signal is. Both are
+    // taken, so that it need not be known here.
+    let edges = |m: usize| {
+        let c = &memories[m].config;
+        let room = match c.demod {
+            Demod::Usb | Demod::Lsb => c.bandwidth_hz,
+            _ => c.bandwidth_hz / 2.0,
+        };
+        (c.dial_hz - room, c.dial_hz + room)
+    };
+    let mut order: Vec<usize> = (0..memories.len())
+        .filter(|&m| !memories[m].lockout)
+        .collect();
+    if let Some(&m) = order.iter().find(|&&m| edges(m).1 - edges(m).0 > span) {
+        return Err(m);
+    }
+    order.sort_by(|&a, &b| edges(a).0.total_cmp(&edges(b).0));
+    let mut groups: Vec<(f64, f64, Vec<usize>)> = Vec::new();
+    for m in order {
+        let (low, high) = edges(m);
+        match groups.last_mut() {
+            Some((from, to, held)) if high.max(*to) - *from <= span => {
+                *to = high.max(*to);
+                held.push(m);
+            }
+            _ => groups.push((low, high, vec![m])),
+        }
+    }
+    let center = |from: f64, to: f64, held: &[usize]| {
+        // How far a center is from the nearest edge of a passband, less than
+        // zero inside one. The first of equally good ones is the middle.
+        let clear = |hz: f64| {
+            held.iter()
+                .map(|&m| (edges(m).0 - hz).max(hz - edges(m).1))
+                .fold(f64::INFINITY, f64::min)
+        };
+        let (middle, play) = (f64::midpoint(from, to), (span - (to - from)) / 2.0);
+        let mut best = middle;
+        for n in 1..=20 {
+            for side in [1.0, -1.0] {
+                let hz = middle + side * play * f64::from(n) / 20.0;
+                // Enough is enough: the edges of a capture are its worst part.
+                if clear(best) < 0.02 * rate && clear(hz) > clear(best) {
+                    best = hz;
+                }
+            }
+        }
+        best.round()
+    };
+    Ok(groups
+        .into_iter()
+        .map(|(from, to, held)| (center(from, to, &held), held))
+        .collect())
+}
+
 /// Scanner timing and thresholds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ScanConfig {
@@ -205,6 +272,10 @@ pub struct ScanConfig {
     pub open_db: f64,
     /// SNR below which an open squelch closes, dB.
     pub close_db: f64,
+    /// Listen on each memory for the whole dwell only once the noise is
+    /// known, for a capture that moves. Without it the first memories after
+    /// a move are passed over unheard.
+    pub wait_for_floor: bool,
 }
 
 impl Default for ScanConfig {
@@ -215,6 +286,7 @@ impl Default for ScanConfig {
             hang_s: 1.5,
             open_db: 8.0,
             close_db: 5.0,
+            wait_for_floor: false,
         }
     }
 }
@@ -464,7 +536,11 @@ impl Scanner {
                 audio.extend_from_slice(&self.audio);
             }
             tune.window_left -= take as u64;
-            tune.listened += take as u64;
+            if !self.config.wait_for_floor
+                || self.floor.as_ref().is_some_and(|f| f.density().is_some())
+            {
+                tune.listened += take as u64;
+            }
             if tune.phase == Phase::Hang {
                 tune.quiet += take as u64;
             }

@@ -54,6 +54,32 @@ impl StationBand {
         }
     }
 
+    /// Where to put the center of captures at `rate` so that together they
+    /// hold every channel, or nothing when one is too wide for the rate. A
+    /// center stands between two channels, where the capture allows it.
+    #[must_use]
+    pub fn tunings(self, rate: f64) -> Vec<f64> {
+        let room = if self.is_fm() { WIDTH_HZ } else { AM_WIDTH_HZ } / 2.0;
+        // How far a channel may be from the center. A little is kept back for
+        // a receiver that does not tune to the hertz.
+        let reach = rate / 2.0 * TRUSTED - room - 200.0;
+        let (first, last, step) = self.raster();
+        let (last, step) = (f64::from(last), f64::from(step));
+        let mut from = f64::from(first);
+        let mut centers = Vec::new();
+        if !(reach >= 0.0 && reach.is_finite()) {
+            return centers;
+        }
+        while from <= last {
+            let highest = from + reach;
+            let between = from + ((highest - from) / step - 0.5).floor() * step + step / 2.0;
+            let center = if between > from { between } else { highest };
+            centers.push(center);
+            from += (((center + reach - from) / step).floor().max(0.0) + 1.0) * step;
+        }
+        centers
+    }
+
     #[must_use]
     pub fn is_fm(self) -> bool {
         matches!(self, Self::Fm100 | Self::Fm200)

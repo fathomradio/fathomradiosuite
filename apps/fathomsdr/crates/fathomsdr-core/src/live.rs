@@ -298,6 +298,12 @@ impl Live {
         }
     }
 
+    /// To change it while something else has the blocks.
+    #[must_use]
+    pub fn control(&self) -> Control {
+        Control(self.changes.clone())
+    }
+
     /// Change the centre from now on. A frequency the receiver cannot tune to
     /// ends the blocks with an error.
     pub fn tune(&self, center_hz: f64) {
@@ -327,6 +333,17 @@ impl Drop for Live {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+/// Changes a running receiver from elsewhere than where its blocks are read.
+#[derive(Clone)]
+pub struct Control(Sender<Change>);
+
+impl Control {
+    /// As [`Live::tune`].
+    pub fn tune(&self, center_hz: f64) {
+        let _ = self.0.send(Change::Tune(center_hz));
     }
 }
 

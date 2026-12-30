@@ -1,6 +1,5 @@
 //! Receiving through `rtl_tcp`, with a made-up server on this computer.
 
-use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -9,8 +8,14 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// A carrier that is always on, in a little noise, Hz.
-const CARRIER: f64 = 7_110_000.0;
+/// Carriers that are always on, in a little noise, Hz.
+const CARRIERS: [f64; 5] = [
+    603_000.0,
+    1_413_000.0,
+    7_110_000.0,
+    14_050_000.0,
+    14_060_000.0,
+];
 
 /// What the server was told, command by command, in order.
 type Told = Arc<Mutex<Vec<(u8, u32)>>>;
@@ -51,26 +56,42 @@ fn server(transfers: usize) -> (SocketAddr, Told) {
 }
 
 fn serve(stream: &mut TcpStream, told: &Told, transfers: usize) {
-    let set: BTreeMap<u8, u32> = told.lock().unwrap().iter().copied().collect();
-    let (rate, center) = (f64::from(set[&2]), f64::from(set[&1]));
-    let step = std::f64::consts::TAU * (CARRIER - center) / rate;
+    let last = |number: u8| {
+        let told = told.lock().unwrap();
+        let found = told.iter().rev().find(|(command, _)| *command == number);
+        f64::from(found.unwrap().1)
+    };
+    let rate = last(2);
     let mut noise = 0x9e37_79b9_7f4a_7c15u64;
     let began = Instant::now();
     for n in 0..transfers {
-        let bytes: Vec<u8> = (n * 131_072..(n + 1) * 131_072)
-            .flat_map(|sample| {
-                let (q, i) = (step * sample as f64).sin_cos();
-                [i, q].map(|x| {
+        let mut bytes = Vec::with_capacity(262_144);
+        // A new frequency takes effect in the middle of a transfer.
+        for part in 0..16 {
+            let taken = n * 131_072 + (part + 1) * 8_192;
+            let due = Duration::from_secs_f64(taken as f64 / rate);
+            thread::sleep(due.saturating_sub(began.elapsed()));
+            let center = last(1);
+            let heard: Vec<f64> = CARRIERS
+                .iter()
+                .filter(|hz| (*hz - center).abs() < rate / 2.0)
+                .map(|hz| std::f64::consts::TAU * (hz - center) / rate)
+                .collect();
+            for sample in taken - 8_192..taken {
+                let mut iq = [0.0; 2];
+                for step in &heard {
+                    let (q, i) = (step * sample as f64).sin_cos();
+                    iq = [iq[0] + 40.0 * i, iq[1] + 40.0 * q];
+                }
+                bytes.extend(iq.map(|x| {
                     noise ^= noise << 13;
                     noise ^= noise >> 7;
                     noise ^= noise << 17;
                     let hiss = (noise >> 40) as f64 / f64::from(1 << 24) - 0.5;
-                    (x * 60.0 + hiss * 8.0 + 127.5).round() as u8
-                })
-            })
-            .collect();
-        let full = Duration::from_secs_f64((n + 1) as f64 * 131_072.0 / rate);
-        thread::sleep(full.saturating_sub(began.elapsed()));
+                    (x + hiss * 8.0 + 127.5).round() as u8
+                }));
+            }
+        }
         if stream.write_all(&bytes).is_err() {
             return;
         }
@@ -304,4 +325,99 @@ fn an_interrupt_takes_the_voltage_off() {
     let told = told.lock().unwrap();
     assert!(told.contains(&(0x0e, 1)));
     assert_eq!(told.last(), Some(&(0x0e, 0)));
+}
+
+#[test]
+fn a_search_moves_the_receiver_through_the_whole_band() {
+    let (addr, told) = server(200);
+    let from = format!("live:rtl={addr}");
+    let out = run(&["stations", &from, "am", "--rate-in", "1024000"]);
+    let (seen, said) = (text(&out.stdout), text(&out.stderr));
+    assert!(out.status.success(), "{said}");
+    let lines: Vec<&str> = seen.lines().collect();
+    assert!(lines[0].starts_with("603 kHz"), "{seen}");
+    assert!(lines[1].starts_with("1413 kHz"), "{seen}");
+    assert_eq!(lines[2], "2 found", "{seen}");
+    let tuned = told.lock().unwrap().iter().filter(|(c, _)| *c == 1).count();
+    assert_eq!(tuned, 2);
+    assert!(said.contains("2 of 2"), "{said}");
+    assert!(!said.contains("lost"), "{said}");
+}
+
+#[test]
+fn a_scan_moves_to_memories_far_apart() {
+    let (addr, told) = server(200);
+    let from = format!("live:rtl={addr}");
+    let out = run(&[
+        "scan",
+        &from,
+        "7109000:2700:usb",
+        "14050000:500:cw",
+        "14070000:500:cw",
+        "21050000:500:cw",
+        "--tunes",
+        "--hang",
+        "0.1",
+        "--rate-in",
+        "1024000",
+        "--seconds",
+        "4",
+    ]);
+    let (seen, said) = (text(&out.stdout), text(&out.stderr));
+    assert!(out.status.success(), "{said}");
+    assert!(seen.contains("in 3 captures"), "{seen}");
+    // A carrier that is always on holds the scan, so it stays at the first.
+    assert!(seen.contains("open RX 1 7109000 Hz USB"), "{seen}");
+    assert!(!seen.contains("skip"), "{seen}");
+    assert_eq!(
+        told.lock().unwrap().iter().filter(|(c, _)| *c == 1).count(),
+        1
+    );
+
+    let (addr, told) = server(200);
+    let from = format!("live:rtl={addr}");
+    let args = [
+        "scan",
+        &from,
+        "3550000:500:cw",
+        "10110000:500:cw",
+        "14050000:500:cw",
+    ];
+    let how = ["--tunes", "--rate-in", "1024000", "--seconds", "4"];
+    let out = run(&[&args[..], &how].concat());
+    let (seen, said) = (text(&out.stdout), text(&out.stderr));
+    let order = ["tune RX 1", "tune RX 2", "tune RX 3", "open RX 3"];
+    let places: Vec<_> = order.iter().map(|what| seen.find(what)).collect();
+    assert!(places.iter().all(Option::is_some), "{seen}{said}");
+    assert!(places.is_sorted(), "{seen}");
+    // The centre is beside the signal.
+    let tuned = told
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|(c, _)| *c == 1)
+        .unwrap()
+        .1;
+    assert!(tuned.abs_diff(14_050_000) > 10_000, "{tuned}");
+}
+
+#[test]
+fn a_receiver_is_tuned_beside_what_is_heard() {
+    let dir = scratch("beside");
+    let wav = dir.join("carrier.wav");
+    let from = format!("live:rtl={}", server(100).0);
+    let args = ["audio", &from, "7109000:2700:usb", wav.to_str().unwrap()];
+    let how = ["--rate-in", "1024000"];
+    let out = run(&[&args[..], &how].concat());
+    assert!(text(&out.stderr).contains("say how long"));
+    let (addr, told) = server(100);
+    let from = format!("live:rtl={addr}");
+    let args = ["audio", &from, "7109000:2700:usb", wav.to_str().unwrap()];
+    let out = run(&[&args[..], &how, &["--seconds", "1"]].concat());
+    let (seen, said) = (text(&out.stdout), text(&out.stderr));
+    assert!(out.status.success(), "{said}");
+    assert!(seen.contains("| complete |"), "{seen}");
+    assert!(told.lock().unwrap().contains(&(0x01, 7_365_000)));
+    std::fs::remove_dir_all(&dir).unwrap();
 }

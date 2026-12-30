@@ -145,10 +145,8 @@ fn a_live_receiver_feeds_other_programs() {
 #[test]
 fn what_cannot_be_received_is_refused() {
     for (args, why) in [
-        (
-            &["pipe", "live:test", "7110000:500:cw"][..],
-            "needs --center",
-        ),
+        (&["serve", "live:test"][..], "needs --center"),
+        (&["pipe", "live:test", "7110000:500:cw"], "needs --rate-in"),
         (
             &[
                 "pipe",

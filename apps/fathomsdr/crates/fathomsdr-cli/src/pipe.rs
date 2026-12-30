@@ -11,7 +11,7 @@ use fathomsdr_core::{
     Block, Iq, ListenError, Listener, ReceiverConfig, ReceiverError, VirtualReceiver,
 };
 
-use crate::live::{Input, OPTIONS};
+use crate::live::{beside, Input, OPTIONS};
 use crate::{
     at, listen_line, listener, memory, mode_name, number, pace, s16le, speed_option, split_flags,
     USAGE,
@@ -246,7 +246,8 @@ pub fn pipe(meta: &str, args: &[String]) -> Result<(), String> {
         }
         wanted = Some(hz as u32);
     }
-    let input = Input::open(meta, data, &mut flags)?;
+    let beside = |rate| Ok(beside(config.dial_hz, config.bandwidth_hz, rate));
+    let input = Input::open_for(meta, data, &mut flags, Some(&beside))?;
     let live = input.is_live();
     if live && speed.is_some() {
         return Err("a live receiver has its own speed".into());

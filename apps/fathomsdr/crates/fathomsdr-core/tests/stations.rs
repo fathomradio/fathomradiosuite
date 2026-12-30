@@ -143,3 +143,39 @@ fn am_carriers_are_found_on_their_raster() {
     let found = find(samples, 1.0e6, rate, StationBand::Am10);
     assert!(found.iter().all(|s| s.at_center), "{found:?}");
 }
+
+#[test]
+fn a_few_captures_hold_the_whole_band() {
+    let bands = [
+        (StationBand::Fm100, 100_000.0),
+        (StationBand::Fm200, 100_000.0),
+        (StationBand::Am9, 4_000.0),
+        (StationBand::Am10, 4_000.0),
+    ];
+    for (band, room) in bands {
+        for rate in [250_000.0, 1_024_000.0, 2_400_000.0, 20_000_000.0] {
+            let centers = band.tunings(rate);
+            let (first, last, step) = band.raster();
+            let within = |hz: f64, center: f64| (hz - center).abs() + room <= 0.45 * rate;
+            for hz in (first..=last).step_by(step as usize).map(f64::from) {
+                let held = centers.iter().any(|&center| within(hz, center));
+                assert!(held, "{band:?} at {rate}: {hz}");
+            }
+            // None is needless.
+            let most = f64::from(last - first)
+                / (0.9 * rate - 2.0 * room - 2.0 * f64::from(step)).max(f64::from(step));
+            assert!(
+                centers.len() as f64 <= most + 2.0,
+                "{band:?} at {rate}: {}",
+                centers.len()
+            );
+        }
+        assert!(band.tunings(8_000.0).is_empty());
+    }
+    // No AM carrier at the center, where a receiver makes its own.
+    let am = StationBand::Am9.tunings(1_024_000.0);
+    assert_eq!(am.len(), 2);
+    assert!(am
+        .iter()
+        .all(|hz| ((hz - 531_000.0) / 9_000.0).fract() == 0.5));
+}

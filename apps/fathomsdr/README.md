@@ -71,6 +71,22 @@ The first line it prints names the tuner and the gain. After that, `inspect`, `s
 
 Tried so far with the code of `rtl_tcp` and a made-up receiver behind it, at 250,000 and 2,400,000 samples a second on Linux.
 
+### Search and scan with a receiver
+
+A receiver that FathomSDR can tune, `live:rtl` or `live:soapy`, does what the commands for recordings do:
+
+```sh
+target/release/fathomsdr stations live:rtl fm --rate-in 2400000 --bank stations.csv
+target/release/fathomsdr broadcast live:rtl 100100000 station.wav --rate-in 1200000 --seconds 30
+target/release/fathomsdr scan live:rtl 7030000:500:cw 14060000:500:cw 145500000:12000:fm --rate-in 1024000
+target/release/fathomsdr audio live:rtl 7100000:2700:lsb net.wav --rate-in 1024000 --seconds 60
+```
+
+- `stations` moves the receiver through the whole band, in a few seconds for FM at 2,400,000 samples a second. Use `fm-200` in the Americas.
+- `scan` puts memories that are close together into one capture and moves on when each had its turn. It prints what it hears at once, with the time in UTC, and goes on until Ctrl+C or for `--seconds`. A signal that never ends holds the scan. Lock that memory out in its bank.
+- `audio` and `broadcast` need `--seconds`.
+- `--center` can be left out in these and in `pipe`. The receiver is then tuned beside the signal when the rate leaves room, because many receivers make a signal of their own at the centre. With `--center`, a scan stays there.
+
 ### Receive through SoapySDR
 
 [SoapySDR](https://github.com/pothosware/SoapySDR/wiki) has drivers for Airspy, HackRF, SDRplay, RTL-SDR and other receivers. It is a library in C++, so FathomSDR is built with it only when you ask:

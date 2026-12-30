@@ -5,8 +5,8 @@
 use std::f64::consts::TAU;
 
 use fathomsdr_core::{
-    Block, Demod, Iq, Memory, NoiseFloor, ReceiverConfig, ReceiverError, ScanConfig, ScanError,
-    ScanEvent, Scanner, Squelch, VirtualReceiver,
+    captures, Block, Demod, Iq, Memory, NoiseFloor, ReceiverConfig, ReceiverError, ScanConfig,
+    ScanError, ScanEvent, Scanner, Squelch, VirtualReceiver,
 };
 
 const FS: f64 = 48_000.0;
@@ -451,4 +451,106 @@ fn bad_settings_are_refused() {
         scanner.process_block(&block, &mut Vec::new()),
         Err(ScanError::UnknownCenter)
     );
+}
+
+fn wanted(dial_hz: f64, bandwidth_hz: f64, demod: Demod) -> Memory {
+    Memory {
+        label: format!("{dial_hz}"),
+        config: ReceiverConfig {
+            dial_hz,
+            bandwidth_hz,
+            demod,
+            audio_rate_hz: 8_000.0,
+        },
+        lockout: false,
+    }
+}
+
+#[test]
+fn memories_far_apart_are_put_into_as_few_captures_as_hold_them() {
+    let mut memories = vec![
+        wanted(14_074_000.0, 3_000.0, Demod::Usb),
+        wanted(7_030_000.0, 500.0, Demod::Cw { pitch_hz: 600.0 }),
+        wanted(7_200_000.0, 2_700.0, Demod::Lsb),
+        wanted(7_900_000.0, 6_000.0, Demod::Am),
+        wanted(21_000_000.0, 500.0, Demod::Cw { pitch_hz: 600.0 }),
+    ];
+    memories[4].lockout = true;
+    let rate = 250_000.0;
+    let found = captures(&memories, rate).unwrap();
+    let held: Vec<_> = found.iter().map(|(_, held)| held.clone()).collect();
+    assert_eq!(held, [vec![1, 2], vec![3], vec![0]]);
+    for (center, held) in &found {
+        for &m in held {
+            let c = memories[m].config;
+            let off = (c.dial_hz - center).abs();
+            assert!(off + c.bandwidth_hz <= 0.45 * rate, "{center}: {c:?}");
+            // Not on the center either.
+            assert!(off > c.bandwidth_hz, "{center}: {c:?}");
+            assert!(VirtualReceiver::new(c, *center, rate).is_ok());
+        }
+    }
+    memories.push(wanted(1e8, 230_000.0, Demod::Fm { deviation_hz: 75e3 }));
+    assert_eq!(captures(&memories, rate), Err(5));
+}
+
+#[test]
+fn a_scan_can_wait_until_the_noise_is_known() {
+    // Shorter than the noise takes to measure, so it is passed over unheard.
+    let quick = ScanConfig {
+        dwell_s: 0.02,
+        ..ScanConfig::default()
+    };
+    let waits = ScanConfig {
+        wait_for_floor: true,
+        ..quick
+    };
+    let rate = 1_024_000.0;
+    let step = std::f64::consts::TAU * 100_000.0 / rate;
+    let samples: Vec<Iq> = (0..400_000)
+        .map(|n| {
+            let (q, i) = (step * f64::from(n)).sin_cos();
+            // Something like noise, the same each time.
+            let hiss = f64::from(n).mul_add(12.989_8, 78.233).sin() * 43_758.545_3;
+            let other = f64::from(n).mul_add(39.346, 11.135).sin() * 43_758.545_3;
+            [
+                (0.3 * i + 0.02 * (hiss.fract())) as f32,
+                (0.3 * q + 0.02 * (other.fract())) as f32,
+            ]
+        })
+        .collect();
+    // As they come from a receiver, a little at a time.
+    let blocks: Vec<Block> = samples
+        .chunks(4_096)
+        .enumerate()
+        .map(|(n, samples)| Block {
+            epoch: 0,
+            start_sample: n as u64 * 4_096,
+            center_hz: Some(7_000_000.0),
+            sample_rate: rate,
+            utc_ns: None,
+            gain_db: None,
+            discontinuity: n == 0,
+            clipped: 0,
+            samples: samples.to_vec(),
+        })
+        .collect();
+    let first = |config| {
+        let memories = vec![
+            wanted(7_100_000.0, 500.0, Demod::Cw { pitch_hz: 600.0 }),
+            wanted(7_200_000.0, 500.0, Demod::Cw { pitch_hz: 600.0 }),
+        ];
+        let mut scanner = Scanner::new(memories, config).unwrap();
+        let mut events = Vec::new();
+        for block in &blocks {
+            events.extend(scanner.process_block(block, &mut Vec::new()).unwrap());
+        }
+        events.into_iter().find_map(|event| match event {
+            ScanEvent::Tuned { memory: 1, .. } => Some(false),
+            ScanEvent::Opened { memory, .. } => Some(memory == 0),
+            _ => None,
+        })
+    };
+    assert_eq!(first(quick), Some(false));
+    assert_eq!(first(waits), Some(true));
 }
