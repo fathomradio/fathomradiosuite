@@ -49,7 +49,7 @@ export type Depth = "fast" | "normal" | "deep"
 /** How a message was read. `quality` is how clearly its tones stand out, from 0 to 1. */
 export type How = { quality: number; early: boolean; subtracted: boolean; guessed: boolean; focused: boolean; assumed: boolean; combined: boolean }
 /** One message of a period. `dt_s` is how much later than usual it started. */
-export type Message = How & { id: number; text: string; snr_db: number; dt_s: number; freq_hz: number }
+export type Message = How & { id: number; text: string; snr_db: number; dt_s: number; freq_hz: number; /** How much its frequency rose from start to end. Only WSPR tells. */ drift_hz?: number }
 
 export type Line = { levels: number[]; hz_per_bin: number; db_min: number; db_max: number }
 

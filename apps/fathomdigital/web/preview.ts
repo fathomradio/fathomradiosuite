@@ -237,7 +237,7 @@ export function preview(): Backend {
           const before = Math.floor((Date.now() + reading.clock_ms) / length) - 1
           if (period !== before) {
             period = before
-            const messages = (reading.mode === "wspr" ? BEACONS : reading.mode.startsWith("jt") ? MINUTE : PERIODS[before % 2]!).map(([text, freq_hz, snr_db], n) => ({ id: id + n, text, freq_hz, snr_db, dt_s: 0.9 + 0.1 * n + (reading.kind === "periods" ? reading.clock_ms : 0) / 1000, quality: 0.9 - 0.25 * n, early: length === 15000 && n === 0, subtracted: n === 1, guessed: n === 2, focused: false, assumed: false, combined: false }))
+            const messages = (reading.mode === "wspr" ? BEACONS : reading.mode.startsWith("jt") ? MINUTE : PERIODS[before % 2]!).map(([text, freq_hz, snr_db], n) => ({ id: id + n, text, freq_hz, snr_db, dt_s: 0.9 + 0.1 * n + (reading.kind === "periods" ? reading.clock_ms : 0) / 1000, quality: 0.9 - 0.25 * n, early: length === 15000 && n === 0, subtracted: n === 1, guessed: n === 2, focused: false, assumed: false, combined: false, ...(reading.kind === "periods" && reading.mode === "wspr" && { drift_hz: 1 - n }) }))
             id += messages.length
             const all = { type: "period", mode: reading.mode, start_ms: before * length, width_hz: PERIOD[reading.mode]!.widthHz, messages, left_out: false, early: false } as const
             if (reading.mode === "ft8") {

@@ -269,6 +269,10 @@ pub struct Message {
     pub dt_s: f32,
     /// Its lowest tone, in audio hertz.
     pub freq_hz: f32,
+    /// How much its frequency rose from start to end, in hertz, where that is
+    /// known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drift_hz: Option<f32>,
     /// How clearly its tones stand out, from 0 to 1.
     pub quality: f32,
     /// It was told before the period was over.
@@ -953,6 +957,7 @@ impl Ear {
                             snr_db: decode.snr_db,
                             dt_s: decode.dt_s,
                             freq_hz: decode.freq_hz,
+                            drift_hz: decode.drift_hz,
                             quality: decode.quality,
                             early: read.early || known.is_some(),
                             subtracted: decode.subtracted,

@@ -392,7 +392,9 @@ cargo run -p fathomdigital-cli -- listen --mode wspr
 cargo run -p fathomdigital-cli -- encode wspr.wav "K1ABC FN31 37" --mode wspr
 ```
 
-Set the radio to upper sideband and one of the frequencies under **Frequency**, such as 14.0956 MHz. All signals from 1320 to 1680 Hz above the dial are read, and each message is a line like those of FT8. In the window, choose WSPR under **Mode**.
+Set the radio to upper sideband and one of the frequencies under **Frequency**, such as 14.0956 MHz. All signals from 1320 to 1680 Hz above the dial are read, and each message is a line like those of FT8 with its drift, which is how much the frequency rose from start to end. In the window, choose WSPR under **Mode**.
+
+The window also shows how far each station is. Set your grid under Messages first. **Latest from each station** lists each call once for each band, with the last heard on top. It takes the band from the radio's dial, and shows a dash when the dial was not known or moved to another band during the period. The list stays for a day, on this computer only. Recordings are marked there and are not kept.
 
 WSPR is written from "The WSPR Coding Process" by Andy Talbot (2009) and the figures on the ARRL's page about WSPR. Neither describes the messages for calls with an addition, such as `K1ABC/P`, and for squares of six characters, so those are not shown. WSPR is only received here: `encode` makes a file, and nothing sends it on the air. Heard stations are not given to FathomLogger or uploaded. Only our own signals in simulated noise have been read so far.
 

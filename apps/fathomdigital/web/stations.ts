@@ -186,7 +186,7 @@ export const direction = (deg: number) => `${deg}° ${POINTS[Math.round(deg / 22
 
 const short = (n: number, places: number) => String(Number(n.toFixed(places)))
 
-const length = (km: number, units: Units) => {
+export const length = (km: number, units: Units) => {
   if (units === "imperial") return km < 0.4 ? `${Math.round(km * 3280.84)} ft` : `${short(km / 1.609344, km < 16 ? 1 : 0)} mi`
   return km < 1 ? `${Math.max(1, Math.round(km * 1000))} m` : `${short(km, km < 10 ? 1 : 0)} km`
 }

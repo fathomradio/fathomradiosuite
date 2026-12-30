@@ -199,9 +199,12 @@ fn print(read: ReadPeriod, out: &mut dyn Write) -> Result<(), String> {
         return out.flush().map_err(io_err);
     };
     for decode in found {
+        let drift = decode
+            .drift_hz
+            .map_or(String::new(), |hz| format!("{:+.1} Hz drift\t", hz + 0.0));
         writeln!(
             out,
-            "{time}\t{:.0} dB\t{:+.1} s\t{:.0} Hz\t{}",
+            "{time}\t{:.0} dB\t{:+.1} s\t{:.0} Hz\t{drift}{}",
             decode.snr_db, decode.dt_s, decode.freq_hz, decode.text
         )
         .map_err(io_err)?;

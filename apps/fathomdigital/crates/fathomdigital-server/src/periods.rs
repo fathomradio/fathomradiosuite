@@ -82,6 +82,7 @@ fn told(text: String, bits: u128, [snr_db, dt_s, quality]: [f32; 3], lowest_hz: 
         snr_db,
         dt_s,
         freq_hz: lowest_hz as f32,
+        drift_hz: None,
         quality,
         subtracted: false,
         guessed: false,
@@ -146,7 +147,10 @@ impl PeriodReader {
                         let found = decoder.decode(&period.audio, period.rate);
                         let told = found.into_iter().map(|d| {
                             let levels = [d.snr_db, d.dt_s, d.quality];
-                            told(d.text, d.bits.into(), levels, d.freq_hz - middle)
+                            Decode {
+                                drift_hz: Some(d.drift_hz),
+                                ..told(d.text, d.bits.into(), levels, d.freq_hz - middle)
+                            }
                         });
                         told.collect()
                     });

@@ -110,6 +110,9 @@ pub struct Decode {
     pub dt_s: f32,
     /// Its lowest tone, in audio hertz.
     pub freq_hz: f32,
+    /// How much its frequency rose from start to end, in hertz, in modes slow
+    /// enough to tell. `None` in FT8 and FT4.
+    pub drift_hz: Option<f32>,
     /// How clearly the tones stand out, from 0 to 1. A low number is a weak
     /// signal that could be a mistake.
     pub quality: f32,
@@ -372,6 +375,7 @@ impl PeriodDecoder {
                     snr_db,
                     dt_s: (read.start_s - START_S) as f32,
                     freq_hz: read.base_hz as f32,
+                    drift_hz: None,
                     quality: read.quality,
                     subtracted: (1..looks).contains(&number),
                     guessed: read.guessed,

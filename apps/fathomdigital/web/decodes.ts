@@ -28,6 +28,8 @@ export type Row = {
   played?: boolean
   /** How much later than usual a message of a period started, in seconds. */
   dtS?: number
+  /** How much its frequency rose from start to end, in hertz. */
+  driftHz?: number
   /** How a message of a period was read. */
   how?: How
   /** A NAVTEX message. */
@@ -127,7 +129,7 @@ function periodOf(state: Decodes, heard: Extract<Heard, { type: "period" }>): De
   const middle = (hz: number) => hz + widthHz / 2
   const late = messages.map((m) => m.dt_s).sort((a, b) => a - b)
   const row = (m: Message, key: number): Row => ({
-    key, signal: m.id, atMs, hz: m.freq_hz, snrDb: m.snr_db, dtS: m.dt_s, mode, text: m.text, kind: "text", open: false,
+    key, signal: m.id, atMs, hz: m.freq_hz, snrDb: m.snr_db, dtS: m.dt_s, mode, text: m.text, kind: "text", open: false, ...(m.drift_hz !== undefined && { driftHz: m.drift_hz }),
     how: { quality: m.quality, early: m.early, subtracted: m.subtracted, guessed: m.guessed, focused: m.focused, assumed: m.assumed, combined: m.combined },
   })
   // What was told early stays where it is. The rest goes under it, above what was sent since.
@@ -247,7 +249,7 @@ export const utcTime = (ms: number) => new Date(ms).toISOString().slice(11, 19)
 export const khz = (hz: number) => `${(hz / 1000).toFixed(1)} kHz`
 
 export function rowLine(row: Row): string {
-  const about = [utcTime(row.atMs), row.radioHz === undefined ? "" : khz(row.radioHz), row.hz === null ? "" : `${Math.round(row.hz)} Hz`, row.snrDb === null ? "" : `${Math.round(row.snrDb)} dB`, row.dtS === undefined ? "" : `${row.dtS.toFixed(1)} s`, row.kind === "sent" ? `${row.mode} sent` : row.mode]
+  const about = [utcTime(row.atMs), row.radioHz === undefined ? "" : khz(row.radioHz), row.hz === null ? "" : `${Math.round(row.hz)} Hz`, row.snrDb === null ? "" : `${Math.round(row.snrDb)} dB`, row.dtS === undefined ? "" : `${row.dtS.toFixed(1)} s`, row.driftHz === undefined ? "" : `${row.driftHz.toFixed(1)} Hz drift`, row.kind === "sent" ? `${row.mode} sent` : row.mode]
   return [...about.filter(Boolean), row.title ? `${row.title}\n${row.text}` : row.text].join("  ")
 }
 

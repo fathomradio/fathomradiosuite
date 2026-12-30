@@ -379,6 +379,7 @@ mod tests {
             snr_db: -12.4,
             dt_s: 0.25,
             freq_hz: 1_200.0,
+            drift_hz: None,
             quality: 0.5,
             early: false,
             subtracted: false,

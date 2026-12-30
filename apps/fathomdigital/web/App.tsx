@@ -18,6 +18,8 @@ import { HelpPanel } from "./HelpPanel.tsx"
 import { digitalReport } from "./report.ts"
 import { MailPanel } from "./MailPanel.tsx"
 import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
+import { BeaconList } from "./BeaconList.tsx"
+import { awayText, bandThen, beaconLine, beaconOf, hearBeacons, latest, NO_BEACONS, readBeacons, saveBeacons, wattsText, type Beacon, type Beacons, type Dial } from "./beacons.ts"
 import { StationsPanel } from "./StationsPanel.tsx"
 import { FrequencyPanel } from "./FrequencyPanel.tsx"
 import { Scope } from "./Scope.tsx"
@@ -88,17 +90,22 @@ export function App({ backend }: { backend: Backend }) {
     const timer = setTimeout(() => saveStations(stations, Date.now()), 2000)
     return () => clearTimeout(timer)
   }, [backend, stations])
+  const [beacons, setBeacons] = useState<Beacons>(() => (backend.preview ? NO_BEACONS : readBeacons(Date.now())))
+  useEffect(() => {
+    if (!backend.preview && beacons !== NO_BEACONS) saveBeacons(beacons, Date.now())
+  }, [backend, beacons])
   const [shots, setShots] = useState<Shot[]>([])
   const pictures = settings.mode === "sstv"
   const time = settings.mode === "wwv"
   const fax = settings.mode === "wefax"
+  const beaconing = settings.mode === "wspr"
   const speech = settings.mode === "freedv"
   const letters = settings.mode in HELL
   const [voice, setVoice] = useState(NO_VOICE)
   // The grid is kept with the messages to send.
   useEffect(() => {
-    if (fax) backend.macros(null).then((m) => setGrid(m.station.mygrid), () => {})
-  }, [backend, fax])
+    if (fax || beaconing) backend.macros(null).then((m) => setGrid(m.station.mygrid), () => {})
+  }, [backend, fax, beaconing, open])
   const [charts, setCharts] = useState<Chart[]>([])
   const [strips, setStrips] = useState<Line[]>([])
   const [order, setOrder] = useState(NO_ORDER)
@@ -174,6 +181,11 @@ export function App({ backend }: { backend: Backend }) {
   const cropping = useRef(false)
   cropping.current = settings.cropCharts
   dial.current = settings.radio && radio?.connected && !radio.stale && radio.hz ? radio.hz : null
+  /** Where the dial stood lately, for the band of what is read at the end of a period. */
+  const dials = useRef<Dial[]>([])
+  useEffect(() => {
+    dials.current = [...dials.current.slice(-50), { hz: dial.current, sinceMs: Date.now() }]
+  }, [dial.current])
   const [plan, setPlan] = useState(readPlan)
   /** The mode was changed and the dial has not been moved since. */
   const [moved, setMoved] = useState(false)
@@ -286,6 +298,12 @@ export function App({ backend }: { backend: Backend }) {
         }
         // Another band may bring stations whose clocks are right.
         if (heard.type === "retuned") setClockMs(0)
+        if (heard.type === "period" && heard.mode === "wspr" && !heard.left_out) {
+          const trial = playing.current || testing.current
+          // A transmission lasts 111 s of the two minutes.
+          const band = trial ? null : bandThen(dials.current, heard.start_ms, heard.start_ms + 112_000)
+          setBeacons((all) => hearBeacons(all, heard.messages, heard.start_ms, band, trial))
+        }
         if (heard.type === "packet") return dispatch({ ...heard, ...reader.current })
         // The place of the tones counts from the dial, down from it in lower sideband.
         dispatch(heard.type === "navtex" && dial.current !== null && !playing.current && !testing.current ? { ...heard, radioHz: dial.current + tones.current } : heard)
@@ -608,7 +626,7 @@ export function App({ backend }: { backend: Backend }) {
         />
       )}
       {letters && <HellPanel mode={settings.mode} lines={strips} running={live !== null} onClear={() => setStrips([])} onSave={savePicture} />}
-      {!pictures && !time && !fax && !speech && !letters && <DecodeColumn elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : isOnlyHeard(settings.mode) ? `${modeName(settings.mode)} is not sent to the station` : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
+      {!pictures && !time && !fax && !speech && !letters && <DecodeColumn beacons={beaconing ? latest(beacons, now) : null} onForget={() => setBeacons(new Map())} home={homeOf(grid)} units={settings.units} elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : isOnlyHeard(settings.mode) ? `${modeName(settings.mode)} is not sent to the station` : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
     </>
   )
   return (
@@ -798,7 +816,12 @@ export function App({ backend }: { backend: Backend }) {
   )
 }
 
-function DecodeColumn({ elsewhere, decodes, shared, live, mode, clockMs, onClock, passband, pinned, onPin, onOld, periods, one, hover, onHover, onPick, onClear, onAnswer, onSave }: {
+function DecodeColumn({ beacons, onForget, home, units, elsewhere, decodes, shared, live, mode, clockMs, onClock, passband, pinned, onPin, onOld, periods, one, hover, onHover, onPick, onClear, onAnswer, onSave }: {
+  /** The latest from each station, in WSPR. */
+  beacons: Beacon[] | null
+  onForget: () => void
+  home: ReturnType<typeof homeOf>
+  units: Settings["units"]
   /** Write text to a file, or null when it is not kept. */
   onSave: ((text: string, title?: string) => void) | null
   decodes: Decodes
@@ -830,6 +853,7 @@ function DecodeColumn({ elsewhere, decodes, shared, live, mode, clockMs, onClock
   const list = useRef<HTMLOListElement>(null)
   const follow = useRef(true)
   const [said, setSaid] = useState("")
+  const [stations, setStations] = useState(false)
   const { period } = decodes
   const newest = periods ? decodes.rows.findLast((r) => r.dtS !== undefined)?.atMs ?? null : null
   // Stations begin WSPR one or two seconds into the minute, so only more is worth a word.
@@ -841,10 +865,12 @@ function DecodeColumn({ elsewhere, decodes, shared, live, mode, clockMs, onClock
   const heard = `${count} ${periods ? "message" : "signal"}${count === 1 ? "" : "s"}`
   useEffect(() => {
     if (follow.current) list.current?.scrollTo({ top: list.current.scrollHeight })
-  }, [decodes.rows, pinned])
+  }, [decodes.rows, pinned, stations])
+  const listed = beacons && stations ? beacons.length : shown.length
+  const lines = () => (beacons && stations ? beacons.map((b) => beaconLine(b, home, units)) : shown.map(rowLine)).join("\n")
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(shown.map(rowLine).join("\n"))
+      await navigator.clipboard.writeText(lines())
       setSaid("Copied")
     } catch {
       setSaid("Could not copy")
@@ -855,9 +881,9 @@ function DecodeColumn({ elsewhere, decodes, shared, live, mode, clockMs, onClock
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-line px-2 text-xs text-muted">
         <span className="mr-auto">{!periods ? heard : period ? `${utcTime(period.startMs)}, ${heard}` : "Waiting for a whole period"}</span>
         <span role="status">{said}</span>
-        <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} onClick={copy}>Copy all</Button>
+        <Button size="sm" variant="ghost" className="h-6" disabled={!listed} onClick={copy}>Copy all</Button>
         <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} title={periods ? "Remove all but the last two periods" : "Remove the text of signals that are gone"} onClick={onOld}>Clear older text</Button>
-        {onSave && <Button size="sm" variant="ghost" className="h-6" disabled={!shown.length} title="Keep this text in a file" onClick={() => onSave(shown.map(rowLine).join("\n"))}>Save…</Button>}
+        {onSave && <Button size="sm" variant="ghost" className="h-6" disabled={!listed} title="Keep this text in a file" onClick={() => onSave(lines())}>Save…</Button>}
         <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} onClick={onClear}>Clear</Button>
       </div>
       {periods && off !== null && (
@@ -875,7 +901,18 @@ function DecodeColumn({ elsewhere, decodes, shared, live, mode, clockMs, onClock
           <Button size="sm" variant="ghost" className="h-6" onClick={() => onPin(null)}>Show all</Button>
         </p>
       )}
-      {periods && (
+      {beacons && (
+        <div role="group" aria-label="What to list" className="flex gap-1 border-b border-line px-2 text-xs">
+          <Button size="sm" variant="ghost" className={cn("h-6", !stations && "text-foam")} aria-pressed={!stations} onClick={() => setStations(false)}>Every message</Button>
+          <Button size="sm" variant="ghost" className={cn("h-6", stations && "text-foam")} aria-pressed={stations} onClick={() => setStations(true)}>Latest from each station{beacons.length ? ` (${beacons.length})` : ""}</Button>
+        </div>
+      )}
+      {beacons && stations ? <BeaconList beacons={beacons} home={home} units={units} onClear={onForget} /> : <>
+      {beacons ? (
+        <div aria-hidden className={cn(BEACON_ROW, "border-b border-line px-2 text-muted")}>
+          <span>UTC</span><span className="text-right">dB</span><span className="text-right">DT</span><span className="text-right">Hz</span><span className="text-right">Drift</span><span>Message</span><span className="text-right">{units === "imperial" ? "Miles" : "km"}</span>
+        </div>
+      ) : periods && (
         <div aria-hidden className={cn(PERIOD_ROW, "border-b border-line px-2 text-muted")}>
           <span>UTC</span><span className="text-right">dB</span><span className="text-right">DT</span><span className="text-right">Hz</span><span>Message</span>
         </div>
@@ -892,9 +929,10 @@ function DecodeColumn({ elsewhere, decodes, shared, live, mode, clockMs, onClock
       >
         {!decodes.rows.length && <li className="font-sans text-muted">Decoded text appears here.</li>}
         {shown.map((row, n) => (
-          <DecodeRow key={row.key} row={row} first={row.atMs !== shown[n - 1]?.atMs} old={newest !== null && row.atMs < newest - PERIOD[mode]!.ms} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} elsewhere={elsewhere && names(row.text, elsewhere.call) ? `Picked in ${appName(elsewhere.app)}` : undefined} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} pinned={pinned !== null} onPin={onPin} onAnswer={onAnswer} onSave={onSave} />
+          <DecodeRow key={row.key} row={row} away={(grid) => awayText(home, grid, units)} first={row.atMs !== shown[n - 1]?.atMs} old={newest !== null && row.atMs < newest - PERIOD[mode]!.ms} signal={one ? undefined : decodes.signals.find((s) => s.id === row.signal && (row.dtS !== undefined || s.centerHz === row.hz))} elsewhere={elsewhere && names(row.text, elsewhere.call) ? `Picked in ${appName(elsewhere.app)}` : undefined} marked={hover !== null && row.signal === hover} onHover={onHover} onPick={onPick} pinned={pinned !== null} onPin={onPin} onAnswer={onAnswer} onSave={onSave} />
         ))}
       </ol>
+      </>}
     </section>
   )
 }
@@ -924,10 +962,31 @@ function PeriodBar({ mode, clockMs, onClock }: { mode: string; clockMs: number; 
 
 /** One message of a period, and the headings above them. */
 const PERIOD_ROW = "grid grid-cols-[8ch_3ch_5ch_4ch_1fr_auto] gap-x-2 border-l-2 border-transparent pl-1 font-mono text-xs leading-5"
+const BEACON_ROW = "grid grid-cols-[5ch_3ch_4ch_4ch_5ch_1fr_5ch] gap-x-2 border-l-2 border-transparent pl-1 font-mono text-xs leading-5"
 
-function DecodeRow({ elsewhere, onSave, row, first, old, signal, marked, pinned, onHover, onPick, onPin, onAnswer }: { /** Another app picked its station, in words. */ elsewhere?: string; onSave: ((text: string, title?: string) => void) | null; pinned: boolean; onPin: (id: number) => void; row: Row; /** The first of its period. */ first: boolean; /** From before the last two periods. */ old: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void; onAnswer: (row: Row) => void }) {
+function DecodeRow({ away, elsewhere, onSave, row, first, old, signal, marked, pinned, onHover, onPick, onPin, onAnswer }: { /** How far a square is, in words. */ away: (grid: string) => string | null; /** Another app picked its station, in words. */ elsewhere?: string; onSave: ((text: string, title?: string) => void) | null; pinned: boolean; onPin: (id: number) => void; row: Row; /** The first of its period. */ first: boolean; /** From before the last two periods. */ old: boolean; signal?: Signal; marked: boolean; onHover: (id: number | null) => void; onPick: (signal: Signal) => void; onAnswer: (row: Row) => void }) {
   if (row.kind === "note") return <li className="py-1 font-sans text-xs text-amber">{utcTime(row.atMs)} {row.text}</li>
   const cq = isCq(row.text) && row.kind !== "sent" && row.title === undefined
+  const beacon = row.mode === "wspr" ? beaconOf(row.text) : null
+  if (beacon) {
+    const far = away(beacon.grid)
+    return (
+      <li
+        className={cn(BEACON_ROW, first && "border-t border-t-line", marked && "border-l-foam bg-wash", elsewhere && "bg-wash font-semibold", old && "text-muted")}
+        title={row.how && howText(row.how).words}
+        onPointerEnter={() => signal && onHover(signal.id)}
+        onPointerLeave={() => onHover(null)}
+      >
+        <span className="text-muted">{utcTime(row.atMs).slice(0, 5)}</span>
+        <span className="text-right text-muted" title="Strength in dB">{Math.round(row.snrDb!)}</span>
+        <span className="text-right text-muted" title="Seconds later than usual">{signed(row.dtS!, 1)}</span>
+        <span className="text-right text-muted" title="Lowest tone in Hz">{Math.round(row.hz!)}</span>
+        <span className="text-right text-muted" title="How much the frequency rose from start to end, in Hz">{row.driftHz === undefined ? "" : signed(row.driftHz, 1)}</span>
+        <span className="break-words" title={`Sent with ${wattsText(beacon.dbm)}, by its own word`}>{row.text}</span>
+        <span className="text-right text-muted" title={far ? `${far} from here` : "Set your grid under Messages to see the distance"}>{far?.replace(/ (km|mi)$/, "") ?? ""}</span>
+      </li>
+    )
+  }
   if (isPeriods(row.mode)) {
     const out = row.kind === "sent"
     const how = row.how && howText(row.how)
