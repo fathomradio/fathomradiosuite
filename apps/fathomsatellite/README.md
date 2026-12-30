@@ -311,4 +311,4 @@ cargo deny check
 
 For the app view, run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build` after the steps in [App view](#app-view).
 
-The crates are private to the workspace. [MIT license](LICENSE).
+The crates are private to the workspace. The source is under the GNU General Public License, version 2 or later: [LICENSE](LICENSE). Built programs contain Apache-2.0 libraries and are distributed under version 3 or later. [NOTICE.md](NOTICE.md) has the copyright notice and the parts under other licenses.

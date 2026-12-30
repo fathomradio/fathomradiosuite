@@ -7,7 +7,7 @@
 3. Review the diff and run the [local checks](#local-verification). Open a ready-for-review pull request against `main` with `Closes #N` for completed work or `Refs #N` for partial work. Leave merging to the maintainer.
 4. Explain what changed and why. Include commands, results, OS, hardware and untested areas in the PR. Keep the issue current through handoff. Link the PR and summarize results, decisions, reasons, blockers and remaining work so others can resume without chat history.
 
-Read the [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md) before changing behavior. Use original MIT-compatible implementations from documented specifications and synthetic or redistributable fixtures. Reuse shared station, UI, map and DSP contracts where available.
+Read the [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md) before changing behavior. The license is GPL-2.0-or-later. Contributions are accepted under GPL-2.0-or-later. Use original implementations from documented specifications and synthetic or redistributable fixtures. Reuse shared station, UI, map and DSP contracts where available.
 
 Keep the CLI usable offline. Tests and previews never access hardware. The station owner controls the radio, motion and transmission.
 
