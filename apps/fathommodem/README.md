@@ -167,4 +167,4 @@ A native client that sends `{"op":"monitor","on":true}` is told when the station
 
 The source is under the GNU General Public License, version 2 or later: [LICENSE](LICENSE). Built programs contain Apache-2.0 libraries and are distributed under version 3 or later. [NOTICE.md](NOTICE.md) has the copyright notice and the parts under other licenses.
 
-New third-party dependencies must pass `cargo deny check`. The allow list is MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, and Unicode-3.0. Hamlib is linked dynamically or used through rigctld.
+New third-party dependencies must pass `cargo deny check`. The allow list is MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later. Hamlib is linked dynamically or used through rigctld.
