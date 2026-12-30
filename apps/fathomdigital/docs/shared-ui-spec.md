@@ -133,6 +133,8 @@ The renderer is shared in behavior even while it still lives in each app.
 
 **Draw.** The fragment shader reads the row at `(head + y) mod rows`, expands the byte through that row's dB range, and looks up the palette. A row with `db_max <= db_min` draws the abyss color. Sampling is nearest so bin edges stay hard.
 
+FathomDigital's bytes already count from the noise floor when the line was heard. It gives every row, and the level window, the range 0 to 255. A new noise floor then changes only new lines, on the GPU as on the CPU. The operator's darkest level and span change the palette, so they reach older lines too.
+
 **Refresh.** The display runs at the display rate, 60 to 120 fps, vsync. New spectrum lines arrive at the FFT hop, which is slower. A frame with no new line still draws, so a resize or an overlay move is not stuck to the hop. If a paint is late, drop the paint. Do not drop audio to catch the display.
 
 **Resolution.** The canvas backing store is CSS width and height times `devicePixelRatio`. The texture is one texel per bin, not per device pixel. The shader maps bins to pixels. Overlays (scale, passband, decode markers) are vectors in CSS pixels above the canvas, so they stay sharp when the spectrogram is soft-edged only by the FFT.

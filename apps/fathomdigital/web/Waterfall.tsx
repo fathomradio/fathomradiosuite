@@ -6,31 +6,16 @@ import { BandMarkerLayer } from "@fathom/waterfall/layers"
 import type { Line, StationEvent } from "./api.ts"
 import type { Signal } from "./decodes.ts"
 import { eventText, isBad } from "./events.ts"
-import { columns, guides, limited, Pace, smoothColumns, ticks, airText, airTicks, onAir, type Air } from "./raster.ts"
+import { columns, guides, limited, onGpu, Pace, smoothColumns, ticks, airText, airTicks, onAir, type Air, type Body } from "./raster.ts"
 
 /** Lines kept, so a new size or span can be drawn again. */
 const KEEP = 1024
-
-type Body = { resize(width: number, rows: number): void; put(y: number, bytes: Uint8Array, range: [number, number]): void; draw(head: number, words: Uint32Array, id: string): void }
 
 function gpu(canvas: HTMLCanvasElement): Body | null {
   const probe = probeGpu()
   if ("error" in probe || isSoftwareRenderer(probe.renderer)) return null
   const opened = GlBody.open(canvas, true)
-  if ("error" in opened) return null
-  const body = opened.body
-  let range: [number, number] = [0, 1]
-  return {
-    resize: (width, rows) => body.resize(width, rows),
-    put(y, bytes, r) {
-      range = r
-      body.putRow(y, bytes, r)
-    },
-    draw(head, words, id) {
-      body.setPalette(id, words)
-      body.draw(head, range[0], range[1])
-    },
-  }
+  return "error" in opened ? null : onGpu(opened.body)
 }
 
 /** The same bytes, ramp and row order as the GPU. */
@@ -152,7 +137,7 @@ export function Waterfall({ feed, kept, look: { palette, topHz, speed, floorDb, 
     const put = (line: Line) => {
       if (!rows) return
       head = (head + rows - 1) % rows
-      body.put(head, (look.current.smooth ? smoothColumns : columns)(line, look.current.topHz, element.width, look.current.lowHz), [line.db_min, line.db_max])
+      body.put(head, (look.current.smooth ? smoothColumns : columns)(line, look.current.topHz, element.width, look.current.lowHz))
     }
     const rebuild = () => {
       const scale = window.devicePixelRatio || 1
