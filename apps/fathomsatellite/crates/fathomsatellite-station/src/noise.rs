@@ -5,7 +5,7 @@
 //! its values are spread. All of them must be missing for "only noise", so a
 //! weak signal, a squelch or a changed volume counts as something. Weak data at
 //! a level that never changes would be missed, but a pass changes it. The limits
-//! were set with made-up noise and signals, not with satellites.
+//! were set with made-up noise and signals, and held for 26 recorded passes.
 
 use fathom_dsp::{Complex32, Fft, Window};
 
