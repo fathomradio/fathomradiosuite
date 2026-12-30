@@ -26,13 +26,21 @@ Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`
   Allowed names: the fathomradio repositories in [Suite](#suite), Hamlib, rigctld, flrig, PSK Reporter, cty.dat and Master.scp (as file formats), radio model names, the `SKIMMER/...` telnet commands, OS audio and system names (PipeWire, PulseAudio, JACK, ALSA, Core Audio, WASAPI, WebKitGTK), and the languages, libraries and tools Fathom is built with.
 - Callsigns: use only the fictional set in [`scripts/example-calls.txt`](scripts/example-calls.txt). N0CALL is in that set, and K1ABC is the only approved short call. A new example call, whatever its prefix, must have a four-letter suffix (for example K1AMXT or DL1AMXT); add it to the list. Test fixtures for a particular call shape go under "Call shapes the call checker must accept" instead. The example grid is FN31. Never use real calls (your own or the maintainer's included), and put no names, locations or other personal information anywhere in the repository. `scripts/check-example-calls.sh` enforces the call rules. It runs `scripts/check-example-calls.py`, so it needs `python3`. Run it before you open a pull request. No shape rule can guarantee a call is unissued, so if you have a Master.scp file, also run `scripts/check-example-calls.sh --master /path/to/MASTER.SCP`, which fails on any listed call found in it. Never add that file to the repository.
 
-## Clean-room license
+## Outside code
 
-Fathom is GPL-2.0-or-later. Contributions are accepted under GPL-2.0-or-later. Implement from published specifications and papers. Never copy GPL, LGPL, or proprietary source, including a line-by-line translation of it.
+Fathom is GPL-2.0-or-later. Contributions are accepted under GPL-2.0-or-later.
 
-New third-party Rust crates must be permissive. [`deny.toml`](deny.toml) is the allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, and Unicode-DFS-2016. `cargo deny check` enforces it. Do not add a copyleft crate. The MPL-2.0 exceptions already named in `deny.toml` cover Symphonia (offline MP3, FLAC, and Ogg) and `serialport` (CAT serial ports) only. A new MPL, LGPL, or GPL crate fails the check.
+Implement from published specifications and papers where they exist. You may also reuse, port or translate code from another project when its license lets us offer it under GPL-2.0-or-later: MIT, BSD, ISC, Zlib, Boost, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
 
-Hamlib is LGPL-2.1-or-later and is not a Rust crate. Link it dynamically. `rigctld` runs as a separate program. Keep third-party license files with any bundle that ships them, and any Windows release must attach the Hamlib source archive.
+- Read the license in the file itself, since one project can hold several.
+- Keep its copyright lines and license notice in the file. Name the project, version and license there, and add it to [NOTICE.md](NOTICE.md).
+- Say in the pull request what was taken and from where.
+- Code under Apache-2.0 alone, or under version 3 of the GPL, alone or "or later", needs the maintainer's decision before it is copied. It would put the source of that app under version 3. A library under Apache-2.0 is fine as a dependency.
+- Never use proprietary or leaked source, code without a license, or code under GPL-2.0-only.
+
+Third-party dependencies must pass `cargo deny check`. [deny.toml](deny.toml) is the allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
+
+Hamlib is LGPL-2.1-or-later. Load it at runtime or talk to a separate `rigctld`, so that operators can replace it. Keep third-party license files with any bundle that ships them, and any Windows release must attach the Hamlib source archive.
 
 ## Shared UI
 

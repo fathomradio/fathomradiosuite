@@ -1,14 +1,14 @@
 # License policy for Fathom.
 #
-# The project is GPL-2.0-or-later. A third-party dependency is accepted only when its SPDX expression
-# can be satisfied entirely from the allow list below. GPL, LGPL, AGPL, and
-# other copyleft licenses fail the check because they are not listed.
+# The project is GPL-2.0-or-later. A third-party dependency is accepted only
+# when its SPDX expression can be satisfied entirely from the allow list below.
+# Every license there fits a build under version 3 of the GPL. A crate under
+# version 3 alone, or 3 or later, fails the check and needs the maintainer's
+# decision, because it ends the choice of version 2.
 # Dual-licensed crates pass when at least one allowed license applies.
 #
-# Hamlib is LGPL-2.1-or-later and is not a Rust crate. The desktop shell and
-# the listener link libhamlib dynamically, and rigctld runs as a separate
-# program. cargo-deny does not see that runtime library. This file does not
-# allow an LGPL or GPL crate in the workspace.
+# Hamlib is LGPL-2.1-or-later and is not a Rust crate. It is loaded at runtime
+# or runs as a separate rigctld. cargo-deny does not see it.
 
 [advisories]
 version = 2
@@ -32,24 +32,11 @@ allow = [
     # SPDX renamed the Unicode data license. Accept the current identifier as well
     # so a permitted Unicode crate is not flagged under its newer name.
     "Unicode-DFS-2016",
-]
-# MPL-2.0 is copyleft, so it is not on the allow list above. These exceptions
-# name only the crates the workspace already builds: Symphonia reads offline
-# MP3, FLAC, and Ogg files, and serialport opens a CAT serial port. A new MPL,
-# LGPL, or GPL crate still fails this check. Hamlib is not listed here. It is
-# LGPL-2.1-or-later, linked dynamically, and outside the crate graph.
-exceptions = [
-    { allow = ["MPL-2.0"], crate = "serialport" },
-    { allow = ["MPL-2.0"], crate = "symphonia" },
-    { allow = ["MPL-2.0"], crate = "symphonia-bundle-flac" },
-    { allow = ["MPL-2.0"], crate = "symphonia-bundle-mp3" },
-    { allow = ["MPL-2.0"], crate = "symphonia-common" },
-    { allow = ["MPL-2.0"], crate = "symphonia-codec-pcm" },
-    { allow = ["MPL-2.0"], crate = "symphonia-codec-vorbis" },
-    { allow = ["MPL-2.0"], crate = "symphonia-core" },
-    { allow = ["MPL-2.0"], crate = "symphonia-format-ogg" },
-    { allow = ["MPL-2.0"], crate = "symphonia-format-riff" },
-    { allow = ["MPL-2.0"], crate = "symphonia-metadata" },
+    # Fit the GPL, version 2 or later.
+    "BSL-1.0",
+    "MPL-2.0",
+    "LGPL-2.1-or-later",
+    "GPL-2.0-or-later",
 ]
 
 [licenses.private]
