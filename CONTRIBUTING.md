@@ -13,11 +13,19 @@ Fathom provides the shared Rust crates, UI packages, station daemon and document
 
 Check [suite ownership](README.md#suite) before moving code. Keep changes in the owning crate or package. Promote patterns shared by multiple apps here, including reusable UI, DSP and [brand assets](brand/README.md). Keep modes, operator chat, transport and the log database in their respective apps. The shared ADIF codec belongs in `fathom-adif`.
 
-## Clean room
+## Outside code
 
 The license is GPL-2.0-or-later, `Copyright (C) 2026 FathomRadio contributors`. Contributions are accepted under GPL-2.0-or-later.
 
-Implement from published specifications, standards, and papers. Third-party dependencies must satisfy [deny.toml](deny.toml) entirely from its allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016. A copyleft crate fails `cargo deny check`. Hamlib is LGPL-2.1-or-later. Load it dynamically or talk to a separate `rigctld`. Do not vendor it, and do not add it as a crate.
+Implement from published specifications, standards, and papers where they exist. You may also reuse, port or translate code from another project when its license lets us offer it under GPL-2.0-or-later: MIT, BSD, ISC, Zlib, Boost, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
+
+- Read the license in the file itself, since one project can hold several.
+- Keep its copyright lines and license notice in the file. Name the project, version and license there, and add it to [NOTICE.md](NOTICE.md).
+- Say in the pull request what was taken and from where.
+- Code under Apache-2.0 alone, or under version 3 of the GPL, alone or "or later", needs the maintainer's decision before it is copied. It would put the source of that app under version 3. A library under Apache-2.0 is fine as a dependency.
+- Never use proprietary or leaked source, code without a license, or code under GPL-2.0-only.
+
+Third-party dependencies must pass `cargo deny check`. [deny.toml](deny.toml) is the allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later. Hamlib is LGPL-2.1-or-later. Load it at runtime or talk to a separate `rigctld`, so that operators can replace it.
 
 ## Station and safety
 

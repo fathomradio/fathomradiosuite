@@ -1,6 +1,6 @@
 # Fathom
 
-Start with the [tracking issue](CONTRIBUTING.md#workflow). Follow the [clean-room rules](CONTRIBUTING.md#clean-room) and use [fictional calls](CONTRIBUTING.md#callsigns-and-grids-in-the-tree).
+Start with the [tracking issue](CONTRIBUTING.md#workflow). Follow the [rules for outside code](CONTRIBUTING.md#outside-code) and use [fictional calls](CONTRIBUTING.md#callsigns-and-grids-in-the-tree).
 
 Shared Rust crates live in `crates/` and UI packages in `packages/`. For contract changes, check the [station API](docs/station-api.md) and [compatibility guide](docs/compatibility.md). Identify affected apps and link their pin updates.
 

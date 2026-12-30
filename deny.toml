@@ -1,14 +1,14 @@
 # License policy for the Fathom shared foundation.
 #
-# The project is GPL-2.0-or-later. A third-party dependency is accepted only when its SPDX expression
-# can be satisfied entirely from the allow list below. GPL, LGPL, AGPL, MPL,
-# and other copyleft licenses fail the check because they are not listed.
+# The project is GPL-2.0-or-later. A third-party dependency is accepted only
+# when its SPDX expression can be satisfied entirely from the allow list below.
+# Every license there fits a build under version 3 of the GPL. A crate under
+# version 3 alone, or 3 or later, fails the check and needs the maintainer's
+# decision, because it ends the choice of version 2.
 # Dual-licensed crates pass when at least one allowed license applies.
 #
-# Hamlib is LGPL-2.1-or-later and is not a Rust crate. fathom-rig loads
-# libhamlib dynamically when the operator asks, or talks to a separate
-# rigctld process. cargo-deny does not see that runtime library. This file
-# does not allow an LGPL, GPL, or MPL crate in the workspace.
+# Hamlib is LGPL-2.1-or-later and is not a Rust crate. It is loaded at runtime
+# or runs as a separate rigctld. cargo-deny does not see it.
 
 [advisories]
 version = 2
@@ -32,6 +32,11 @@ allow = [
     # SPDX renamed the Unicode data license. Accept the current identifier as well
     # so a permitted Unicode crate is not flagged under its newer name.
     "Unicode-DFS-2016",
+    # Fit the GPL, version 2 or later.
+    "BSL-1.0",
+    "MPL-2.0",
+    "LGPL-2.1-or-later",
+    "GPL-2.0-or-later",
 ]
 exceptions = [
     # Build-time only: the target parser that the PipeWire bindings' build

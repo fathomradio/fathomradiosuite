@@ -65,9 +65,9 @@ Themes are System, Deep, Night, and Daylight. The page background token is `--co
 
 Listeners and CAT clients use `127.0.0.1` (or another loopback address). `fathom-stationd` binds `127.0.0.1:7311` unless told another loopback port. Its optional gateway is the one listener on a private address, and only when the operator names that address. The WSJT-X UDP socket, when opened, binds `127.0.0.1` only (port 2237 unless told otherwise) and a datagram never keys the radio. One process owns the rig and PTT. A key is held by a guard, ended by the PTT watchdog, and released on panic and on SIGINT or SIGTERM. A disconnect or an expired lease unkeys as well. Managed `rigctld` is off by default; when it is started it binds `127.0.0.1` only. A passive receive path reads the dial and the mode. It does not send PTT and it does not send the rigctl `t` command. If the station or the radio is down, open returns a standalone link and the receiver keeps running. Hamlib stays a shared library loaded at runtime, or a separate `rigctld`. It is not vendored and it is not a Rust crate. The spot uploader sends nothing until it is configured.
 
-## Clean room
+## Outside code
 
-The license is GPL-2.0-or-later. Implement from published specifications. `deny.toml` is the allow list for third-party crates: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, and Unicode-DFS-2016. Copyleft crates are rejected. `cargo deny check` must pass.
+The license is GPL-2.0-or-later. Code from other projects may be reused with credit when its license allows that. [Contributing](CONTRIBUTING.md#outside-code) has the rules. `deny.toml` is the allow list for third-party crates: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unicode-DFS-2016, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later. `cargo deny check` must pass.
 
 ## Build
 

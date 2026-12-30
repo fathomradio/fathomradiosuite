@@ -61,7 +61,7 @@ See [the profile table](../crates/fathom-rig/src/native/mod.rs) for mode tokens.
 
 ## Parity and rollout
 
-Track coverage by model, firmware, transport, operating system and operation. For each comparison, record the reference release, settings, read and write results, error behavior, timing and any unsupported cells. Keep unsupported, untested and failed results distinct. Derive protocol implementations from published manufacturer specifications and independent observations under the [clean-room rules](../CONTRIBUTING.md#clean-room).
+Track coverage by model, firmware, transport, operating system and operation. For each comparison, record the reference release, settings, read and write results, error behavior, timing and any unsupported cells. Keep unsupported, untested and failed results distinct. Derive protocol implementations from published manufacturer specifications and independent observations or from code that the [rules for outside code](../CONTRIBUTING.md#outside-code) allow.
 
 | Area | Working today | Evidence still required |
 | --- | --- | --- |
