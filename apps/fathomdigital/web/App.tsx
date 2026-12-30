@@ -1154,7 +1154,7 @@ function SettingsPanel({ backend, settings, onSettings, zoom, space, onSpace }: 
       </fieldset>
       <label className="flex items-center gap-2 border-t border-line pt-4 text-sm">
         <input type="checkbox" checked={settings.reverse} onChange={(e) => onSettings({ reverse: e.target.checked })} />
-        Reversed signal (one RTTY, QPSK, DominoEX, THOR, MFSK, Olivia, MT63, NAVTEX or SITOR-B signal)
+        Reversed signal (one RTTY, QPSK, DominoEX, THOR, MFSK, Olivia, Contestia, MT63, NAVTEX or SITOR-B signal)
       </label>
       <label className={row}>FT8 and FT4 search
         <select className={cn(FIELD, "w-56")} value={settings.depth} onChange={(e) => onSettings({ depth: e.target.value as Depth })}>

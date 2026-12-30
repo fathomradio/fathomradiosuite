@@ -164,7 +164,7 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
       ["rtty-45", "RTTY 45"], ["rtty-50", "RTTY 50"], ["rtty-75", "RTTY 75"],
       ...["DominoEX", "THOR"].flatMap((name) => [4, 5, 8, 11, 16, 22].map((n) => [`${name.toLowerCase()}-${n}`, `${name} ${n}`])),
       ["mfsk8", "MFSK8"], ["mfsk16", "MFSK16"],
-      ...["4/125", "4/250", "8/250", "8/500", "16/500", "16/1000", "32/1000"].map((size) => [`olivia-${size.replace("/", "-")}`, `Olivia ${size}`]),
+      ...["Olivia", "Contestia"].flatMap((name) => ["4/125", "4/250", "8/250", "8/500", "16/500", "16/1000", "32/1000"].map((size) => [`${name.toLowerCase()}-${size.replace("/", "-")}`, `${name} ${size}`])),
       ...[500, 1000, 2000].flatMap((width) => ["short", "long"].map((kind) => [`mt63-${width}-${kind}`, `MT63 ${width} ${kind}`])),
       ["hell", "Feld-Hell"], ["hell-smt", "S/MT-Hell"], ["hell-cmt", "C/MT-Hell"]].map(([id, name]) => ({ id: id!, name: name! })),
   },

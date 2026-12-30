@@ -36,7 +36,7 @@ test("old messages and recordings are no part of a contact", () => {
 })
 
 test("modes go by ADIF's names, and Winter Field Day bars two", () => {
-  assert.deepEqual(["ft8", "ft4", "rtty-45", "qpsk31", "olivia-8-250", "mt63-500-short", "jt65-b", "jt9-h", "hell"].map(adifMode), ["FT8", "FT4", "RTTY", "QPSK31", "OLIVIA", "MT63", "JT65", "JT9", null])
+  assert.deepEqual(["ft8", "ft4", "rtty-45", "qpsk31", "olivia-8-250", "contestia-8-250", "mt63-500-short", "jt65-b", "jt9-h", "hell"].map(adifMode), ["FT8", "FT4", "RTTY", "QPSK31", "OLIVIA", "CONTESTI", "MT63", "JT65", "JT9", null])
   assert.ok(barred("WFD", "ft8"))
   assert.equal(barred("WFD", "rtty-45"), null)
   assert.equal(barred("ARRL-FIELD-DAY", "ft8"), null)

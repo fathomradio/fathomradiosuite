@@ -11,7 +11,8 @@
 //! with a 1 and ends with two zeros, and 001 is in none of them, so 001 is
 //! where the next one starts.
 //!
-//! Olivia and MT63 send characters as numbers of seven bits.
+//! Olivia and MT63 send characters as numbers of seven bits, Contestia as
+//! numbers of six without small letters.
 
 /// DominoEX by character, one number to a digit. Zeros at the end of a code are
 /// not sent, except that the first digit always is.
@@ -236,6 +237,29 @@ pub(super) fn seven(text: &str) -> Option<Vec<usize>> {
         .collect()
 }
 
+/// Text as the numbers of Contestia, small letters as capitals.
+pub(super) fn six(text: &str) -> Option<Vec<usize>> {
+    (text.replace("\r\n", "\n").chars())
+        .map(|ch| match ch.to_ascii_uppercase() {
+            ch @ '!'..='Z' => Some(ch as usize - 32),
+            ' ' => Some(59),
+            '\r' | '\n' => Some(60),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The character of a number that [`six`] makes. The number 61 takes one back,
+/// which is not done here.
+pub(super) fn of_six(number: u8) -> Option<char> {
+    match number {
+        1..=58 => Some(char::from(number + 32)),
+        59 => Some(' '),
+        60 => Some('\r'),
+        _ => None,
+    }
+}
+
 /// One end of a line, whether a program sends one character for it or two.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Lines {
@@ -273,6 +297,18 @@ mod tests {
         for (ch, code) in printed {
             assert_eq!(second(DOMINO[ch as usize]), code);
         }
+    }
+
+    #[test]
+    fn contestia_has_the_numbers_of_its_description() {
+        assert_eq!(six("!Z z\r\n0"), Some(vec![1, 58, 59, 58, 60, 16]));
+        assert_eq!(six("["), None);
+        assert_eq!(six("\u{e9}"), None);
+        let all: String = (' '..='Z').collect();
+        let numbers = six(&all).unwrap();
+        let read: Option<String> = numbers.iter().map(|n| of_six(*n as u8)).collect();
+        assert_eq!(read, Some(all));
+        assert_eq!([0, 61, 62, 63].map(of_six), [None; 4]);
     }
 
     #[test]

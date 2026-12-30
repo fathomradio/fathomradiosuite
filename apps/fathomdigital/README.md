@@ -230,6 +230,17 @@ Olivia is slow and is read in much noise. The first number is how many tones it 
 
 In simulated noise, 8/250 reads down to about −15 dB and 32/1000 to about −14 dB, in 2500 Hz. It has only been tested with our own signals.
 
+### Contestia
+
+```bash
+cargo run -p fathomdigital-cli -- listen --mode contestia-8-250
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/contestia-32-1000.wav --mode contestia-32-1000
+```
+
+Contestia is Olivia at twice the speed. It needs a signal that is 1 to 2 dB stronger and has capital letters only, so what you type goes out in capitals. The sizes are those of Olivia, from `contestia-4-125` to `contestia-32-1000`, and a signal is found up to two tones from the chosen place.
+
+It is written from the page "Contestia et RTTYM" by F1ULT, after Patrick Lindecker. In simulated noise, 8/250 reads down to about −14 dB and 32/1000 to about −13 dB, in 2500 Hz. It has only been tested with our own signals, so whether other programs read them is still to be seen.
+
 ### MT63
 
 ```bash

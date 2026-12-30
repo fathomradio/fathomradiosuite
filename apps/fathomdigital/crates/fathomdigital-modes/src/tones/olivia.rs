@@ -1,9 +1,14 @@
-//! Olivia: blocks of 64 symbols, one character to each bit of a symbol.
+//! Olivia: blocks of 64 symbols, one character to each bit of a symbol. And
+//! Contestia, which has blocks of 32 and fewer characters.
 //!
 //! Written from "Olivia Digital Mode" (the draft specification that the ARRL
 //! publishes). The order of the bits and the sign of the code are not in it.
 //! Those facts are from the program of the mode's author, Pawel Jalocha, as
 //! gMFSK has it. No code of that program is here.
+//!
+//! Contestia is written from "Contestia et RTTYM" (F1ULT, after Patrick
+//! Lindecker), which has the length of its blocks, its scrambling and its
+//! alphabet, and says that the rest is as in Olivia.
 //!
 //! A character is one of 64 Walsh functions, upright or upside down. Its 64
 //! signs are scrambled and go out one with each symbol, moving to the next bit
@@ -13,15 +18,49 @@
 
 use std::f64::consts::TAU;
 
-use super::letters::{seven, Lines};
+use super::letters::{of_six, seven, six, Lines};
 use super::spectra::Spectra;
 use super::walsh::{negative, walsh, BLOCK};
-use super::{gray, TonesConfig, AMPLITUDE};
+use super::{gray, Kind, TonesConfig, AMPLITUDE};
 use fathomdigital_core::SampleRate;
 
-const SCRAMBLE: u64 = 0xE257_E6D0_2915_74EC;
-/// How far the scrambling moves from one character to the next.
-const MOVE: usize = 13;
+/// What Olivia and Contestia do not have in common.
+#[derive(Debug)]
+struct Family {
+    /// Symbols in a block.
+    block: usize,
+    scramble: u64,
+    /// How far the scrambling moves from one character to the next.
+    shift: usize,
+    numbers: fn(&str) -> Option<Vec<usize>>,
+    letter: fn(u8) -> Option<char>,
+    /// How well a block of noise fits on average.
+    noise: f32,
+}
+
+const OLIVIA: Family = Family {
+    block: BLOCK,
+    scramble: 0xE257_E6D0_2915_74EC,
+    shift: 13,
+    numbers: seven,
+    letter: |number| match number {
+        b'\r' | b'\n' | b' '..=b'~' => Some(char::from(number)),
+        _ => None,
+    },
+    noise: 2.75,
+};
+
+const CONTESTIA: Family = Family {
+    block: 32,
+    scramble: 0xEDB8_8320,
+    shift: 5,
+    numbers: six,
+    letter: of_six,
+    noise: 2.47,
+};
+
+/// Any number that is not 0 starts the row of quarter turns.
+const CHANCE: u64 = OLIVIA.scramble;
 
 /// Spectra in a symbol.
 const STEPS: usize = 8;
@@ -32,12 +71,8 @@ const EACH: usize = 4;
 /// Points that the tuning may be off, either way: two tones.
 const ASIDE: usize = 2 * FINE;
 const TUNINGS: usize = 2 * ASIDE + 1;
-/// Steps in a block.
-const ROUND: usize = BLOCK * STEPS;
 /// Blocks that are looked at together.
 const DEEP: usize = 4;
-/// How well a block of noise fits on average.
-const NOISE: f32 = 2.75;
 /// How much better than noise so many blocks have to fit for text to be shown,
 /// times the root of the characters in a block.
 const OPENS: [f32; DEEP] = [2.9, 1.8, 1.4, 1.2];
@@ -51,20 +86,32 @@ const SURE: f32 = 3.5;
 /// Steps that a block may come early or late.
 const SLACK: usize = 2;
 
-/// Whether the scrambling turns symbol `time` of the character at `place`.
-fn turned(time: usize, place: usize) -> bool {
-    SCRAMBLE >> ((time + MOVE * place) % BLOCK) & 1 == 1
+impl Family {
+    fn of(kind: Kind) -> &'static Self {
+        if matches!(kind, Kind::Contestia(_)) {
+            &CONTESTIA
+        } else {
+            &OLIVIA
+        }
+    }
+
+    /// Whether the scrambling turns symbol `time` of the character at `place`.
+    fn turned(&self, time: usize, place: usize) -> bool {
+        self.scramble >> ((time + self.shift * place) % self.block) & 1 == 1
+    }
 }
 
 /// The tones of `text`, `bits` characters to a block.
-fn tones(text: &str, bits: usize) -> Option<Vec<usize>> {
+fn tones(family: &Family, text: &str, bits: usize) -> Option<Vec<usize>> {
     let mut out = Vec::new();
-    for block in seven(text)?.chunks(bits) {
-        out.extend((0..BLOCK).map(|time| {
+    for block in (family.numbers)(text)?.chunks(bits) {
+        out.extend((0..family.block).map(|time| {
             let number = (0..bits).fold(0, |number, place| {
                 // Nothing is sent as the character 0.
                 let letter = block.get(place).copied().unwrap_or(0);
-                let one = negative(letter, time) ^ (letter >= BLOCK) ^ turned(time, place);
+                let one = negative(letter % family.block, time)
+                    ^ (letter >= family.block)
+                    ^ family.turned(time, place);
                 number | usize::from(one) << ((place + time) % bits)
             });
             gray(number)
@@ -77,12 +124,11 @@ fn tones(text: &str, bits: usize) -> Option<Vec<usize>> {
 pub(super) fn encode(
     config: &TonesConfig,
     text: &str,
-    bits: usize,
     rate: SampleRate,
     out: &mut Vec<f32>,
 ) -> Option<()> {
-    let tones = tones(text, bits)?;
     let mode = &config.mode;
+    let tones = tones(Family::of(mode.kind), text, mode.kind.bits())?;
     let hz = f64::from(rate.hz());
     let symbol = hz / mode.baud;
     let middle = (mode.count() - 1) as f64 / 2.0;
@@ -94,7 +140,7 @@ pub(super) fn encode(
         0.0,
     );
     let mut phase = 0.0;
-    let mut chance = SCRAMBLE;
+    let mut chance = CHANCE;
     for (n, tone) in tones.iter().enumerate() {
         let off = (*tone as f64 - middle) * mode.baud;
         let turn = TAU * (config.centre_hz + side * off) / hz;
@@ -146,6 +192,9 @@ struct Track {
 
 /// Reads one signal from spectra around a place.
 struct Reader {
+    family: &'static Family,
+    /// Steps in a block.
+    round: usize,
     bits: usize,
     step: usize,
     /// How much more each bit is a 0 than a 1, by step, tuning and bit.
@@ -161,14 +210,17 @@ struct Reader {
 }
 
 impl Reader {
-    fn new(bits: usize) -> Self {
+    fn new(family: &'static Family, bits: usize) -> Self {
+        let round = family.block * STEPS;
         Self {
+            family,
+            round,
             bits,
             // The first block has no others before it.
-            step: DEEP * ROUND,
-            soft: vec![Default::default(); ROUND],
+            step: DEEP * round,
+            soft: vec![Default::default(); round],
             sums: Default::default(),
-            blocks: vec![Default::default(); DEEP * ROUND],
+            blocks: vec![Default::default(); DEEP * round],
             found: None,
             track: None,
             shown: 0,
@@ -183,13 +235,13 @@ impl Reader {
         self.step += 1;
         for tuning in 0..TUNINGS {
             let soft = self.listen(levels, tuning);
-            let old = &mut self.soft[self.step % ROUND][tuning];
+            let old = &mut self.soft[self.step % self.round][tuning];
             for ((sum, old), new) in self.sums[tuning].iter_mut().zip(old).zip(soft) {
                 *sum += new - *old;
                 *old = new;
             }
         }
-        if self.step.is_multiple_of(ROUND) {
+        if self.step.is_multiple_of(self.round) {
             // What rounding left.
             for tuning in 0..TUNINGS {
                 self.sums[tuning] =
@@ -229,27 +281,30 @@ impl Reader {
 
     /// The block that ends now.
     fn read(&self, tuning: usize) -> Block {
+        let family = self.family;
         let mut block = Block::default();
         for place in 0..self.bits {
-            let mut values: [f32; BLOCK] = std::array::from_fn(|time| {
-                let step = self.step - (BLOCK - 1 - time) * STEPS;
+            let mut values = [0.0; BLOCK];
+            let values = &mut values[..family.block];
+            for (time, value) in values.iter_mut().enumerate() {
+                let step = self.step - (family.block - 1 - time) * STEPS;
                 let bit = (place + time) % self.bits;
                 // Without what is the same all the time, which is no signal.
-                let soft =
-                    self.soft[step % ROUND][tuning][bit] - self.sums[tuning][bit] / ROUND as f32;
-                if turned(time, place) {
+                let soft = self.soft[step % self.round][tuning][bit]
+                    - self.sums[tuning][bit] / self.round as f32;
+                *value = if family.turned(time, place) {
                     -soft
                 } else {
                     soft
-                }
-            });
+                };
+            }
             let power = values.iter().map(|value| value * value).sum::<f32>();
-            walsh(&mut values);
+            walsh(values);
             let (letter, value) = (values.iter().enumerate())
                 .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
                 .unwrap_or((0, &0.0));
-            block.letters[place] = (letter + if *value < 0.0 { BLOCK } else { 0 }) as u8;
-            block.fit += value.abs() / power.sqrt().max(1e-6) - NOISE;
+            block.letters[place] = (letter + if *value < 0.0 { family.block } else { 0 }) as u8;
+            block.fit += value.abs() / power.sqrt().max(1e-6) - family.noise;
         }
         block.fit /= self.bits as f32;
         block
@@ -257,10 +312,7 @@ impl Reader {
 
     fn text(&self, block: Block) -> String {
         (block.letters[..self.bits].iter())
-            .filter_map(|letter| match letter {
-                b'\r' | b'\n' | b' '..=b'~' => Some(char::from(*letter)),
-                _ => None,
-            })
+            .filter_map(|letter| (self.family.letter)(*letter))
             .collect()
     }
 
@@ -275,7 +327,7 @@ impl Reader {
         let (end, tuning, _) = (track.next - SLACK..=self.step)
             .flat_map(|end| (low..=high).map(move |tuning| (end, tuning)))
             .map(|(end, tuning)| {
-                let fit = self.block(end, tuning).fit + self.block(end - ROUND, tuning).fit;
+                let fit = self.block(end, tuning).fit + self.block(end - self.round, tuning).fit;
                 (end, tuning, fit)
             })
             .max_by(|a, b| a.2.total_cmp(&b.2))?;
@@ -286,12 +338,12 @@ impl Reader {
         track.held += &text;
         if good {
             track.misses = 0;
-            track.next = end + ROUND;
+            track.next = end + self.round;
             track.tuning = tuning;
             self.shown = end;
             return Some(std::mem::take(&mut track.held)).filter(|text| !text.is_empty());
         }
-        track.next += ROUND;
+        track.next += self.round;
         track.misses += 1;
         if track.misses == MISSES {
             self.track = None;
@@ -306,7 +358,12 @@ impl Reader {
             let mut sum = 0.0;
             let mut strength = 0.0_f32;
             for (n, opens) in OPENS.iter().enumerate() {
-                sum += self.block(self.step - n * ROUND, tuning).fit;
+                let end = self.step - n * self.round;
+                // What was shown says nothing about what comes after it.
+                if end < self.shown + self.round / 2 {
+                    break;
+                }
+                sum += self.block(end, tuning).fit;
                 strength = strength.max(sum / (n + 1) as f32 * root / opens);
             }
             if strength > self.found.map_or(1.0, |found| found.strength) {
@@ -319,22 +376,23 @@ impl Reader {
         }
         let found = self.found?;
         let sure = self.block(found.end, found.tuning).fit > SURE;
-        if self.step < found.end + if sure { SLACK } else { ROUND / 2 } {
+        if self.step < found.end + if sure { SLACK } else { self.round / 2 } {
             return None;
         }
         self.found = None;
         // The blocks before it that fit too, and that were not shown.
         let mut ends = vec![found.end];
         while ends.len() < DEEP {
-            let end = found.end - ends.len() * ROUND;
-            if end < self.shown + ROUND / 2 || self.block(end, found.tuning).fit * root < HOLDS {
+            let end = found.end - ends.len() * self.round;
+            if end < self.shown + self.round / 2 || self.block(end, found.tuning).fit * root < HOLDS
+            {
                 break;
             }
             ends.push(end);
         }
         self.shown = found.end;
         self.track = Some(Track {
-            next: found.end + ROUND,
+            next: found.end + self.round,
             tuning: found.tuning,
             held: String::new(),
             misses: 0,
@@ -376,7 +434,7 @@ impl Receiver {
                 FINE * each,
             ),
             levels: vec![0.0; FINE * (count - 1) + TUNINGS],
-            reader: Reader::new(config.mode.kind.bits()),
+            reader: Reader::new(Family::of(config.mode.kind), config.mode.kind.bits()),
             lines: Lines::default(),
         }
     }
@@ -409,15 +467,17 @@ mod tests {
 
     #[test]
     fn a_block_has_a_character_for_each_bit_and_zeros_after_the_text() {
-        assert_eq!(tones("CQ de", 5).unwrap().len(), 64);
-        assert_eq!(tones("CQ de N", 3).unwrap().len(), 192);
+        assert_eq!(tones(&OLIVIA, "CQ de", 5).unwrap().len(), 64);
+        assert_eq!(tones(&OLIVIA, "CQ de N", 3).unwrap().len(), 192);
         // The character 0 is positive all the time, so only the scrambling and
         // the order of the bits are left.
-        let empty = tones("\n", 2).unwrap();
+        let empty = tones(&OLIVIA, "\n", 2).unwrap();
         for (time, tone) in empty.iter().enumerate() {
             let number = (0..4).find(|number| gray(*number) == *tone).unwrap();
-            assert_eq!(number >> ((1 + time) % 2) & 1 == 1, turned(time, 1));
+            assert_eq!(number >> ((1 + time) % 2) & 1 == 1, OLIVIA.turned(time, 1));
         }
-        assert_eq!(tones("\u{e9}", 5), None);
+        assert_eq!(tones(&OLIVIA, "\u{e9}", 5), None);
+        assert_eq!(tones(&CONTESTIA, "CQ de N", 3).unwrap().len(), 96);
+        assert_eq!(tones(&CONTESTIA, "~", 3), None);
     }
 }

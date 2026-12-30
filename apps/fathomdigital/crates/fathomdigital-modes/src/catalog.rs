@@ -451,12 +451,60 @@ const CATALOG: &[ModeInfo] = &[
         "Olivia Digital Mode, draft specification",
     ),
     m(
-        "contestia",
+        "contestia-4-125",
         ModeFamily::Keyboard,
-        "Contestia",
-        ModeStatus::Planned,
+        "Contestia 4/125",
+        ModeStatus::InTree,
+        125.0,
+        "F1ULT, Contestia et RTTYM",
+    ),
+    m(
+        "contestia-4-250",
+        ModeFamily::Keyboard,
+        "Contestia 4/250",
+        ModeStatus::InTree,
+        250.0,
+        "F1ULT, Contestia et RTTYM",
+    ),
+    m(
+        "contestia-8-250",
+        ModeFamily::Keyboard,
+        "Contestia 8/250",
+        ModeStatus::InTree,
+        250.0,
+        "F1ULT, Contestia et RTTYM",
+    ),
+    m(
+        "contestia-8-500",
+        ModeFamily::Keyboard,
+        "Contestia 8/500",
+        ModeStatus::InTree,
         500.0,
-        "Contestia contest alphabet",
+        "F1ULT, Contestia et RTTYM",
+    ),
+    m(
+        "contestia-16-500",
+        ModeFamily::Keyboard,
+        "Contestia 16/500",
+        ModeStatus::InTree,
+        500.0,
+        "F1ULT, Contestia et RTTYM",
+    ),
+    m(
+        "contestia-16-1000",
+        ModeFamily::Keyboard,
+        "Contestia 16/1000",
+        ModeStatus::InTree,
+        1_000.0,
+        "F1ULT, Contestia et RTTYM",
+    ),
+    m(
+        "contestia-32-1000",
+        ModeFamily::Keyboard,
+        "Contestia 32/1000",
+        ModeStatus::InTree,
+        1_000.0,
+        "F1ULT, Contestia et RTTYM",
     ),
     m(
         "mfsk8",
@@ -1010,7 +1058,7 @@ pub fn psk_config(id: &str) -> Option<PskConfig> {
         .find(|config| config.id() == id)
 }
 
-/// Usual parameters of a DominoEX, THOR, MFSK, Olivia or MT63 row.
+/// Usual parameters of a DominoEX, THOR, MFSK, Olivia, Contestia or MT63 row.
 #[must_use]
 pub fn tones_config(id: &str) -> Option<TonesConfig> {
     let mode = Tones::ALL.into_iter().find(|mode| mode.id == id)?;

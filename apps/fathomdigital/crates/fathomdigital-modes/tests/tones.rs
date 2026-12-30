@@ -1,4 +1,4 @@
-//! DominoEX, THOR, MFSK, Olivia and MT63 against golden recordings and made-up trouble.
+//! DominoEX, THOR, MFSK, Olivia, Contestia and MT63 against golden recordings and made-up trouble.
 //!
 //! Rebuild the recordings with
 //! `cargo test -p fathomdigital-modes --test tones -- --ignored write`.
@@ -14,6 +14,15 @@ const RATE: SampleRate = SampleRate::HZ_8K;
 
 fn config(id: &str) -> TonesConfig {
     TonesConfig::new(Tones::ALL.into_iter().find(|mode| mode.id == id).unwrap())
+}
+
+/// The text as the mode can show it. Contestia has no small letters.
+fn shown(id: &str, text: &str) -> String {
+    if id.starts_with("contestia") {
+        text.to_uppercase()
+    } else {
+        text.into()
+    }
 }
 
 fn vector(name: &str) -> PathBuf {
@@ -100,7 +109,7 @@ fn every_mode_reads_what_it_sends() {
     for mode in Tones::ALL {
         let config = TonesConfig::new(mode);
         let read = decode(config, &encode(config, TEXT, RATE), RATE);
-        assert_eq!(read, TEXT, "{}", mode.id);
+        assert_eq!(read, shown(mode.id, TEXT), "{}", mode.id);
     }
 }
 
@@ -121,7 +130,7 @@ fn golden_recordings_decode_and_still_match_the_encoder() {
     }
 }
 
-const EVERY_KIND: [&str; 9] = [
+const EVERY_KIND: [&str; 11] = [
     "dominoex-8",
     "dominoex-16",
     "thor-16",
@@ -129,6 +138,8 @@ const EVERY_KIND: [&str; 9] = [
     "mfsk16",
     "olivia-8-250",
     "olivia-32-1000",
+    "contestia-8-250",
+    "contestia-32-1000",
     "mt63-500-long",
     "mt63-1000-short",
 ];
@@ -148,7 +159,7 @@ fn every_rate_and_place_reads() {
                 ..config(id)
             };
             let read = decode(config, &encode(config, TEXT, rate), rate);
-            assert_eq!(read, TEXT, "{id} {hz}");
+            assert_eq!(read, shown(id, TEXT), "{id} {hz}");
         }
     }
 }
@@ -165,6 +176,8 @@ fn a_signal_beside_the_chosen_place_is_read_and_located() {
         ("olivia-4-250", 110.0),
         ("olivia-8-250", -55.0),
         ("olivia-32-1000", 30.0),
+        ("contestia-4-250", 110.0),
+        ("contestia-16-500", -45.0),
         ("mt63-500-short", -14.0),
         ("mt63-1000-long", 27.0),
     ] {
@@ -179,7 +192,10 @@ fn a_signal_beside_the_chosen_place_is_read_and_located() {
         let mut out = Vec::new();
         decoder.push_samples(&pcm, RATE, &mut out).unwrap();
         let read: String = out.iter().map(|event| event.text.as_str()).collect();
-        assert!(distance(&read, &[TEXT; 3].join(" ")) < 3, "{id}: {read:?}");
+        assert!(
+            distance(&read, &shown(id, &[TEXT; 3].join(" "))) < 3,
+            "{id}: {read:?}"
+        );
         let found = f64::from(out.last().unwrap().offset_hz.unwrap());
         assert!((found - beside.centre_hz).abs() < 6.0, "{id}: {found}");
     }
@@ -219,7 +235,7 @@ fn off(pcm: &[f32], millionths: f64, drift: f64) -> Vec<f32> {
 fn clocks_that_are_off_and_drift_are_followed() {
     for id in EVERY_KIND {
         let config = config(id);
-        let long = [TEXT; 4].join(" ");
+        let long = shown(id, &[TEXT; 4].join(" "));
         let pcm = encode(config, &long, RATE);
         for (millionths, drift) in [(200.0, 0.0), (-200.0, 0.0), (0.0, 0.15), (0.0, -0.15)] {
             let read = decode(config, &off(&pcm, millionths, drift), RATE);
@@ -227,6 +243,20 @@ fn clocks_that_are_off_and_drift_are_followed() {
                 distance(&read, &long) < 4,
                 "{id} {millionths} {drift}: {read}"
             );
+        }
+    }
+}
+
+#[test]
+fn blocks_of_noise_after_a_signal_are_not_text() {
+    for id in ["olivia-8-250", "contestia-8-250", "contestia-32-1000"] {
+        let pcm = encode(config(id), TEXT, RATE);
+        let pcm = [pcm, vec![0.0; 80_000]].concat();
+        for seed in 1..=3 {
+            let heard = with_noise(&pcm, RATE, 0.0, seed * 77);
+            let read = decode(config(id), &heard, RATE);
+            let more = read.strip_prefix(&shown(id, TEXT));
+            assert!(more.is_some_and(|more| more.len() < 2), "{id}: {read:?}");
         }
     }
 }
@@ -240,8 +270,9 @@ fn lower_sideband_reads_when_reversed() {
             ..usual
         };
         let pcm = encode(reverse, TEXT, RATE);
-        assert_eq!(decode(reverse, &pcm, RATE), TEXT, "{id}");
-        assert_ne!(decode(usual, &pcm, RATE), TEXT, "{id}");
+        let text = shown(id, TEXT);
+        assert_eq!(decode(reverse, &pcm, RATE), text, "{id}");
+        assert_ne!(decode(usual, &pcm, RATE), text, "{id}");
     }
 }
 
@@ -249,6 +280,7 @@ fn lower_sideband_reads_when_reversed() {
 fn reading_goes_on_after_a_gap() {
     for id in EVERY_KIND {
         let config = config(id);
+        let text = shown(id, TEXT);
         let long = [TEXT; 8].join(" ");
         let mut pcm = encode(config, &long, RATE);
         let from = pcm.len() / 2;
@@ -256,7 +288,7 @@ fn reading_goes_on_after_a_gap() {
         pcm[from - 8_000..from].fill(0.0);
         let read = decode(config, &pcm, RATE);
         assert!(
-            read.starts_with(TEXT) && read.ends_with(TEXT),
+            read.starts_with(&text) && read.ends_with(&text),
             "{id}: {read}"
         );
     }
@@ -337,7 +369,11 @@ fn write() {
                 .unwrap();
         }
         wav.finalize().unwrap();
-        std::fs::write(vector(&format!("{}.txt", mode.id)), "CQ de N0CALL FN31\n").unwrap();
+        std::fs::write(
+            vector(&format!("{}.txt", mode.id)),
+            shown(mode.id, "CQ de N0CALL FN31\n"),
+        )
+        .unwrap();
     }
 }
 
@@ -383,11 +419,14 @@ fn noise() {
 }
 
 #[test]
-#[ignore = "prints how weak Olivia and MT63 can be"]
+#[ignore = "prints how weak Olivia, Contestia and MT63 can be"]
 fn weak_with_code() {
-    let text = [TEXT; 3].join(" ");
-    let rows = (Tones::ALL.into_iter())
-        .filter(|mode| mode.id.starts_with("olivia") || mode.id.starts_with("mt63"));
+    let text = [TEXT; 3].join(" ").to_uppercase();
+    let rows = (Tones::ALL.into_iter()).filter(|mode| {
+        ["olivia", "contestia", "mt63"]
+            .iter()
+            .any(|name| mode.id.starts_with(name))
+    });
     let lines = rows.map(|mode| {
         let text = text.clone();
         std::thread::spawn(move || {
@@ -396,7 +435,7 @@ fn weak_with_code() {
             let weaker = weaker(&pcm);
             let pcm = between(&pcm, RATE);
             let mut line = format!("{:15}", mode.id);
-            for snr in [-4.0, -6.0, -8.0, -9.0, -10.0, -11.0, -12.0] {
+            for snr in [-11.0, -12.0, -13.0, -14.0, -15.0, -16.0] {
                 let wrong: usize = (1..=6)
                     .map(|seed| {
                         let heard = with_noise(&pcm, RATE, snr + weaker, seed * 77);

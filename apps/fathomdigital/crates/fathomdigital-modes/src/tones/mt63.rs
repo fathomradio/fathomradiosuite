@@ -572,7 +572,7 @@ mod tests {
     fn a_character_turns_the_carriers_of_its_walsh_function() {
         let turns = turns("A", false).unwrap();
         assert_eq!(turns.len(), 33);
-        let mut values = std::array::from_fn(|carrier| {
+        let mut values: [f32; BLOCK] = std::array::from_fn(|carrier| {
             if turns[delays(false)[carrier]][carrier] {
                 1.0
             } else {

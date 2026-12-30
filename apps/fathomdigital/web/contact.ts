@@ -81,6 +81,7 @@ export function adifMode(id: string): string | null {
   if (jt) return jt[1]!.toUpperCase()
   if (id.startsWith("rtty")) return "RTTY"
   if (id.startsWith("olivia")) return "OLIVIA"
+  if (id.startsWith("contestia")) return "CONTESTI"
   if (id.startsWith("mt63")) return "MT63"
   return /^(q?psk|mfsk)\d+$/.test(id) ? id.toUpperCase() : null
 }

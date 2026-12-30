@@ -337,7 +337,7 @@ impl Follower {
         match self.config.mode.kind {
             Kind::Domino => true,
             Kind::Thor => self.near < 0.02,
-            Kind::Mfsk(_) | Kind::Olivia(_) | Kind::Mt63 { .. } => {
+            Kind::Mfsk(_) | Kind::Olivia(_) | Kind::Contestia(_) | Kind::Mt63 { .. } => {
                 self.same < 0.15 && self.rival < 0.7
             }
         }
@@ -604,7 +604,9 @@ enum Work {
 impl Work {
     fn new(config: &TonesConfig, rate: SampleRate) -> Self {
         match config.mode.kind {
-            Kind::Olivia(_) => Self::Olivia(Box::new(olivia::Receiver::new(config, rate))),
+            Kind::Olivia(_) | Kind::Contestia(_) => {
+                Self::Olivia(Box::new(olivia::Receiver::new(config, rate)))
+            }
             Kind::Mt63 { long } => Self::Mt63(Box::new(mt63::Receiver::new(config, long, rate))),
             _ => {
                 let follower = Follower::new(*config);

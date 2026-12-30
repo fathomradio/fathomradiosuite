@@ -1,4 +1,4 @@
-//! DominoEX, THOR, MFSK and Olivia: text as a row of tones, one at a time. And
+//! DominoEX, THOR, MFSK, Olivia and Contestia: text as a row of tones, one at a time. And
 //! MT63, which has 64 at once.
 //!
 //! Written from descriptions by the authors of the modes: "MFSK16" and its
@@ -58,6 +58,7 @@ pub(crate) enum Kind {
     Mfsk(usize),
     /// The same.
     Olivia(usize),
+    Contestia(usize),
     /// Whether it spreads a character over twice the time.
     Mt63 {
         long: bool,
@@ -67,7 +68,7 @@ pub(crate) enum Kind {
 impl Kind {
     fn bits(self) -> usize {
         match self {
-            Self::Mfsk(bits) | Self::Olivia(bits) => bits,
+            Self::Mfsk(bits) | Self::Olivia(bits) | Self::Contestia(bits) => bits,
             _ => 4,
         }
     }
@@ -82,7 +83,7 @@ const fn tones(id: &'static str, kind: Kind, baud: f64, spacing: usize) -> Tones
     }
 }
 
-const ALL: [Tones; 27] = [
+const ALL: [Tones; 34] = [
     tones("dominoex-4", Kind::Domino, 8_000.0 / 2_048.0, 2),
     tones("dominoex-5", Kind::Domino, 11_025.0 / 2_048.0, 2),
     tones("dominoex-8", Kind::Domino, 16_000.0 / 2_048.0, 2),
@@ -104,6 +105,13 @@ const ALL: [Tones; 27] = [
     tones("olivia-16-500", Kind::Olivia(4), 500.0 / 16.0, 1),
     tones("olivia-16-1000", Kind::Olivia(4), 1_000.0 / 16.0, 1),
     tones("olivia-32-1000", Kind::Olivia(5), 1_000.0 / 32.0, 1),
+    tones("contestia-4-125", Kind::Contestia(2), 125.0 / 4.0, 1),
+    tones("contestia-4-250", Kind::Contestia(2), 250.0 / 4.0, 1),
+    tones("contestia-8-250", Kind::Contestia(3), 250.0 / 8.0, 1),
+    tones("contestia-8-500", Kind::Contestia(3), 500.0 / 8.0, 1),
+    tones("contestia-16-500", Kind::Contestia(4), 500.0 / 16.0, 1),
+    tones("contestia-16-1000", Kind::Contestia(4), 1_000.0 / 16.0, 1),
+    tones("contestia-32-1000", Kind::Contestia(5), 1_000.0 / 32.0, 1),
     tones("mt63-500-short", Kind::Mt63 { long: false }, 5.0, 1),
     tones("mt63-500-long", Kind::Mt63 { long: true }, 5.0, 1),
     tones("mt63-1000-short", Kind::Mt63 { long: false }, 10.0, 1),
@@ -114,17 +122,22 @@ const ALL: [Tones; 27] = [
 
 impl Tones {
     /// Every row, by family and slowest first.
-    pub const ALL: [Self; 27] = ALL;
+    pub const ALL: [Self; 34] = ALL;
 
     /// The rows that [`TonesFinder`] looks for.
     fn found() -> impl Iterator<Item = Self> {
-        let left_out = |mode: &Self| matches!(mode.kind, Kind::Olivia(_) | Kind::Mt63 { .. });
+        let left_out = |mode: &Self| {
+            matches!(
+                mode.kind,
+                Kind::Olivia(_) | Kind::Contestia(_) | Kind::Mt63 { .. }
+            )
+        };
         Self::ALL.into_iter().filter(move |mode| !left_out(mode))
     }
 
     fn count(&self) -> usize {
         match self.kind {
-            Kind::Mfsk(bits) | Kind::Olivia(bits) => 1 << bits,
+            Kind::Mfsk(bits) | Kind::Olivia(bits) | Kind::Contestia(bits) => 1 << bits,
             Kind::Mt63 { .. } => 64,
             _ => 18,
         }
@@ -266,7 +279,7 @@ impl ModeEncoder for TonesEncoder {
         self.config.check(rate)?;
         let config = &self.config;
         let made = match config.mode.kind {
-            Kind::Olivia(bits) => olivia::encode(config, text, bits, rate, out),
+            Kind::Olivia(_) | Kind::Contestia(_) => olivia::encode(config, text, rate, out),
             Kind::Mt63 { long } => mt63::encode(config, text, long, rate, out),
             _ => (self.tones(text)).map(|tones| self.sound(&tones, rate, out)),
         };

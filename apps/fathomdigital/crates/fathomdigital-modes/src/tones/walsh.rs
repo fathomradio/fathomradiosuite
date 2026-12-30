@@ -1,7 +1,7 @@
-//! The code of Olivia and MT63: a character is one of 64 Walsh functions,
+//! The code of Olivia, Contestia and MT63: a character is a Walsh function,
 //! upright or upside down.
 
-/// Values in a function.
+/// Values in a function of Olivia and MT63.
 pub(super) const BLOCK: usize = 64;
 
 /// Whether value `time` of a character is negative, but for being upside down.
@@ -10,9 +10,10 @@ pub(super) fn negative(letter: usize, time: usize) -> bool {
 }
 
 /// The values as a sum of Walsh functions, by the character that each is.
-pub(super) fn walsh(values: &mut [f32; BLOCK]) {
+/// Their number is a power of two.
+pub(super) fn walsh(values: &mut [f32]) {
     let mut half = 1;
-    while half < BLOCK {
+    while half < values.len() {
         for pair in values.chunks_exact_mut(2 * half) {
             let (a, b) = pair.split_at_mut(half);
             for (a, b) in a.iter_mut().zip(b) {
@@ -30,7 +31,7 @@ mod tests {
     #[test]
     fn every_character_is_its_own_walsh_function() {
         for letter in 0..2 * BLOCK {
-            let mut values = std::array::from_fn(|time| {
+            let mut values: [f32; BLOCK] = std::array::from_fn(|time| {
                 if negative(letter, time) ^ (letter >= BLOCK) {
                     -1.0
                 } else {
