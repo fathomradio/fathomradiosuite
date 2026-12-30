@@ -516,7 +516,7 @@ test("the 10 GHz contest is one running over both weekends", () => {
 test("the Saratov championship runs on its evening, and an ended contest has no next date", () => {
   const next = (name: string, time: string) => nextRunning(builtin(name).dates, Date.parse(`${time}:00Z`));
   assert.deepEqual(next("r4c-champ", "2026-01-01T00:00"), { since: "2026-11-20T14:00", until: "2026-11-20T18:00" });
-  assert.equal(next("rsgb-21-28", "2026-01-01T00:00"), null);
+  assert.equal(nextRunning([{ date: "2015-10-04", start: "0700", hours: 12 }], Date.parse("2026-01-01T00:00:00Z")), null);
 });
 
 test("the Serbian and Italian naval contests run on their weekends", () => {

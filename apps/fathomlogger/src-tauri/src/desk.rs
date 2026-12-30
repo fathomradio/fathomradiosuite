@@ -6955,6 +6955,83 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_setup_of_a_contest_no_longer_offered_still_scores_and_exports() {
+        // The QCWA QSO Party came with the logbook until it was found to have ended.
+        let id = "QCWA-QSO-PARTY";
+        let offered = fathomlogger_core::builtin_contests();
+        assert!(!offered.iter().any(|d| d.id == id));
+        let saved = serde_json::json!({
+            "id": id,
+            "points": 1,
+            "multiplier": "none",
+            "since": "2026-12-17",
+            "sentExchange": "82 TOM CT",
+            "definition": {
+                "id": id,
+                "name": "QCWA QSO Party",
+                "rules": "QCWA rules for 2021, no longer held",
+                "exchange": ["year first licensed", "name", "chapter, state or country"],
+                "parts": [
+                    { "kind": "check", "name": "year first licensed" },
+                    { "kind": "name" },
+                    { "kind": "list", "list": ["number", "states"], "or": [{ "kind": "word" }] }
+                ],
+                "report": false,
+                "points": { "PH": 1, "CW": 2 },
+                "multipliers": [
+                    { "kind": "list", "per": "contest", "list": ["number", "states"] }
+                ],
+                "bonusStations": [{ "calls": ["W2MM"], "points": 100, "per": "band-mode" }],
+                "dupe": "band-mode",
+                "digitalAsCw": true,
+                "bands": ["20M"],
+                "modes": ["CW", "PH"],
+                "dates": [{ "date": "2021-03-13", "start": "1800", "hours": 24 }]
+            }
+        })
+        .to_string();
+        let dir = scratch("ended");
+        let path = dir.join("log.sqlite");
+        {
+            let desk = Desk::open(&path).unwrap();
+            desk.save_profile(&ProfileEdit {
+                call: Some("N0CALL".into()),
+                ..ProfileEdit::default()
+            })
+            .unwrap();
+            let setup: ContestSetup = serde_json::from_str(&saved).unwrap();
+            for (call, got) in [("K1ABC", "75 BOB 62"), ("W2MM", "60 JOE 62")] {
+                let entry = EntryLine {
+                    exchange_sent: "82 TOM CT".into(),
+                    exchange_rcvd: got.into(),
+                    ..line(call)
+                };
+                desk.log_in(&entry, false, at("194400"), Some(&setup))
+                    .unwrap();
+            }
+        }
+        let desk = Desk::open(&path).unwrap();
+        let setup: ContestSetup = serde_json::from_str(&saved).unwrap();
+        let score = desk.contest(&setup, at("194900")).unwrap();
+        assert_eq!((score.qsos, score.points, score.multipliers), (2, 4, 1));
+        assert_eq!(score.total, 104);
+        let out = dir.join("old.cbr");
+        let header = CabrilloHeader {
+            category_operator: "SINGLE-OP".into(),
+            category_band: "ALL".into(),
+            category_power: "LOW".into(),
+            operators: None,
+            more: BTreeMap::new(),
+        };
+        desk.export_cabrillo(&setup, &header, &out).unwrap();
+        let text = std::fs::read_to_string(&out).unwrap();
+        for part in ["CONTEST: QCWA-QSO-PARTY", "K1ABC", "75 BOB 62", "W2MM"] {
+            assert!(text.contains(part), "{part} in {text}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn qtcs_are_logged_scored_corrected_and_exported() {
         let dir = scratch("qtc");
         let desk = Desk::open(&dir.join("log.sqlite")).unwrap();

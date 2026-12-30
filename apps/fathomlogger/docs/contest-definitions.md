@@ -233,20 +233,7 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | LRAL | Latvian VHF Activity Contest (YLAC), 50 to 1296 MHz | in force from 2025 |
 | AMSAT | Field Day | 2026 |
 | ARRL | 10 GHz and Up Contest | version 3.0, dates for 2027 and 2028 |
-| RSGB | 21/28 MHz Contest, no longer held | 2015 |
 | SRR Saratov | Saratov Oblast Championship (R4C) | 2026 |
-| rttycontesting.com | FT Roundup, no longer held | 2023 |
-| rttycontesting.com | Ten-Meter RTTY Contest, no longer held | 2017 |
-| Slovenia Contest Club | SCC RTTY Championship, no longer held | May 2017 |
-| MARS | Mongolian DX Contest, no longer held | 2009 |
-| EU Sprint Gang | European Sprints, CW and SSB, no longer held | 2005 |
-| QCWA | QCWA QSO Party, no longer held | 2021 |
-| Dayton Hamvention | Hamvention QSO Party, no longer held | 2021 |
-| HamSCI | Solar Eclipse QSO Party, no longer held | 2024 |
-| RSGB | RSGB DX Contest, no longer held | 2022 |
-| RSGB | RSGB Hope QSO Party, and its FT4 sessions, no longer held | January 2021 |
-| RSGB | RSGB 40m SSB QSO Party, no longer held | 2019 |
-| ANARAD | Anatolian RTTY Contest, no longer held | 2005 |
 | Ukrainian Contest Club | Ukrainian DX Contest, cancelled until the war ends | 2021 |
 | SRS | YU DX Contest | 2026 |
 | [WRTC UK](https://www.wrtc2026.org/2025/02/10/wrtc-uk-competition-rules/) | World Radiosport Team Championship | 2026 v1.12 |
@@ -476,6 +463,8 @@ An unknown key refuses the whole file, so a misspelt rule is never ignored.
 
 The contests that shall come with the logbook later are [on a list](https://github.com/fathomradio/fathomlogger/issues/226).
 
+A contest that has ended for good is taken off that list and out of the logbook. A contest setup keeps a copy of its definition, so one saved with such a contest still opens, scores and exports. The contacts keep their contest name and exchange.
+
 ## What the built-in definitions leave to you
 
 - Field Day: tick in the dialog when a Class A or B station began to set up before 1800 UTC on Saturday. Its contacts then count for 24 hours from the first one in the log. The GOTA station's own call and the free VHF station are not checked.
@@ -491,12 +480,6 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - ARRL EME: the first two weekends are for 2.3 GHz and up and the last two for 50 to 1296 MHz. The logbook takes every band on all four, and one session holds them all.
 - ARRL 10 GHz and Up: one session holds both weekends. When you move, change the locator you send in the contest setup. The logbook reads a move of 16 km from the middles of the six-character locators. The rules do not say how to round a kilometre, so it counts whole ones. It has no band above 300 GHz, and it takes every contact on a weekend between the two, so set those aside. The 42 hours, the least distance of 1 km and the two categories by band are the sponsor's to judge.
 - Saratov Oblast Championship: type the district as one word, such as `SA06`. The date is for 2026, and the rules give no contest name. The sponsor asks for the SRR's Ermak form of the Cabrillo file.
-- RSGB 21/28 MHz: for old logs. The districts are those of the RSGB's rules today.
-- SCC RTTY Championship: for old logs. A contact between two provinces of Argentina, or two oblasts in one call area of Asiatic Russia, pays 2 points by the rules and 1 here.
-- Mongolian DX Contest: for old logs, by the rules of 2009. The year before had other points.
-- RSGB DX Contest: for old logs, by the rules of 2022. The year before had other points.
-- RSGB Hope QSO Party: for old logs, by the rules of the last series. Each session of 90 minutes is a contest of its own, so start a new log for each. FT4 sessions are a separate entry in the list. In FT4 the sponsor gives a station with a long call, such as one with a stroke, full points and a multiplier though it sends no square. The logbook gives it 1 point.
-- Anatolian RTTY Contest: for old logs, by the rules of 2005, when it was on 160 m only. The rules do not say what a repeat is, so a station counts once. They give no contest name.
 - Ukrainian DX Contest and YU DX Contest: the rules give no contest name for the log file.
 - WRTC teams send ITU zone 27. Log the radio number (0 or 1) for each contact so it appears in Cabrillo. Use the HQ abbreviation or AC, R1, R2 or R3 for officials. Mobile stations signing /MM or /AM give points only.
 - RCWC RPX counts Russian prefixes across bands. Omit temporary special-event calls under the sponsor’s exclusion.
@@ -521,10 +504,6 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - FOC Bill Windle QSO Party: enter the operator's name and, for a member, the FOC number. The log counts one contact per station per band. Report the total and the subset with member numbers on the [FOC form](https://focqp.g4foc.org/). Check the fourth Saturdays of March and September against the club announcement each year.
 - FOC Memorial Day QSO Party: enter QTH and name as one word each, then the call of the Silent Key. Honour one Silent Key per band. Send ADIF.
 - INORC Contest: the rules forbid sending with a computer, and disqualify for it, so send by hand here. Log the club code and the number as one word, such as `IN661`. The sponsor takes an ADIF file, so export one.
-- QCWA QSO Party: for old logs. The rules give no contest name for the log file.
-- Hamvention QSO Party: for old logs. The 10 points for W8BI on a band and mode are added to the 1 for the contact. The rules give no contest name.
-- Solar Eclipse QSO Party: for old logs, by the rules of 2024. The sponsor adds its own bonus points, for working outdoors or during totality and for spots, so they are not in the score here. A contact after exactly 10 minutes counts again.
-- European Sprints: for old logs, by the rules of 2005, the last on the sponsor's old page. The logbook does not check the move of 2 kHz after each contact. The rules do not say what a repeat is, so a station counts once on each band.
 - AMSAT Field Day: only contacts through a satellite count, so turn Satellite on and name it. Count one for each greeting sent, greeting received and picture as a bonus. The rules pay for each transponder, and the logbook tells two of one satellite apart by the uplink band. The score goes in on the sponsor's summary sheet by e-mail and not as a Cabrillo file.
 - IARU HF: the ten minutes of a multi-operator entry hold for the band. The rules hold them for the mode too.
 - Rookie Roundup: the list of years that make a rookie is for 2027. Scores go in on the sponsor's page and not as a file.
@@ -561,7 +540,7 @@ The contests that shall come with the logbook later are [on a list](https://gith
 - CWops Test, CW Open, MST and the NCCC Sprint: each session is a contest of its own. Start it again from the Contest dialog for the next one, and serial numbers begin again at 1. The NCCC sometimes announces other rules for a week, and its limit of 100 watts and its rule on moving after a CQ are not checked.
 - Straight Key Century Club: end a member's number with its `C`, `T` or `S`, as it is sent. Bonuses for the month's theme and for the sprint's bonus station are in the list of bonus points in the dialog. The European sprint's quarter hours of slow contacts before and after are outside the times in the file: change the times in the dialog to use them.
 - NAQCC Sprint: choose your key in the dialog. A received power with a `W`, such as `5W`, is a station that is no member.
-- 10-10: a station that has no number sends `0`. The CW and digital parties of spring and fall are no longer in the sponsor's rules.
+- 10-10: a station that has no number sends `0`.
 - PODXS 070 Club: the Great Pumpkin and Valentine sprints count six hours that you choose, so set the times in the dialog. The bonus stations of the Three Day Weekend are those of 2026. Log PSK31 as `PSK` or `PSK31`.
 - Japan International DX: a station outside Japan sends its CQ zone, and one in Japan its prefecture number.
 - All Asian: age is two figures, and `01` is allowed in place of it. The country file says which stations are in Asia, and not the list in the rules. Ogasawara is in Asia and Minami-tori Shima in Oceania.
