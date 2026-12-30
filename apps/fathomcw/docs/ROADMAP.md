@@ -4,11 +4,11 @@ The suite roadmap orders the work between apps. Decoder and radio improvements c
 
 ## Where things stand
 
-On 2026-12-26.
+On 2026-12-30.
 
 - **Built:** every goal of [CW intelligence](https://github.com/fathomradio/fathomcw/issues/233), and FathomCW's part of [scanning](https://github.com/fathomradio/fathom/issues/229), the [waterfall](https://github.com/fathomradio/fathom/issues/230), [remote operation](https://github.com/fathomradio/fathom/issues/231) and [contests](https://github.com/fathomradio/fathomlogger/issues/214). The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has what is left in the suite.
 - **Waits for a published description:** remote web receivers.
-- **Can be built:** SoapySDR. The Boost license is allowed since 2026-12-30.
+- **Can be built:** SoapySDR in FathomCW itself. The Boost license is allowed since 2026-12-30. FathomSDR has it already, and FathomCW reads its streams with `--iq-stream`.
 - **Needs equipment:** [#125](https://github.com/fathomradio/fathomcw/issues/125).
 
 ## Map, replay and CW operation
