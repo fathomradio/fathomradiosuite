@@ -86,6 +86,21 @@ struct Place {
     swapped: bool,
 }
 
+/// The powers of the tones of each symbol, by the measure of the noise.
+type Heard = Vec<Vec<f32>>;
+
+impl Place {
+    /// Lined up on the same signal, with the same audio under it.
+    fn is_like(&self, other: &Place, shape: &Shape) -> bool {
+        (self.score - other.score).abs() < 2.0e-3
+            && (self.level / other.level.max(1.0e-20) - 1.0).abs() < 0.02
+            && (self.hz - other.hz).abs() < 0.05 * shape.baud()
+            && (self.drift_hz - other.drift_hz).abs() < 0.1 * shape.baud()
+            && (self.start - other.start).unsigned_abs() as usize <= shape.symbol / 32
+            && self.swapped == other.swapped
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Read {
     message: u128,
@@ -223,6 +238,7 @@ impl PeriodDecoder {
         let reach = shape.mode.width_hz() + 30.0 * shape.baud();
         let mut noise = Vec::new();
         let mut tried: Vec<f64> = Vec::new();
+        let mut failed: Vec<Place> = Vec::new();
         let mut found: Vec<Decode> = Vec::new();
         for look in 0..LOOKS {
             let columns = columns(shape, &left, &rows);
@@ -245,12 +261,28 @@ impl PeriodDecoder {
             });
             let waiting = places.len() < all;
             tried.extend(places.iter().map(|p| p.hz));
-            let mut reads: Vec<Read> = map_parallel(&mut places, |place| {
-                read(shape, &left, &noise, &tones, *place)
-            })
-            .into_iter()
-            .flatten()
-            .collect();
+            let ready = map_parallel(&mut places, |place| {
+                line_up(shape, &left, &noise, &tones, *place)
+            });
+            // Many places lead to the same one, and some to one where nothing
+            // was read before.
+            let mut fresh: Vec<(Place, Heard)> = Vec::new();
+            for (place, heard) in ready.into_iter().flatten() {
+                let known = |old: &Place| old.is_like(&place, shape);
+                if !failed.iter().any(known) && !fresh.iter().any(|(old, _)| known(old)) {
+                    fresh.push((place, heard));
+                }
+            }
+            let mut reads = Vec::new();
+            let read = map_parallel(&mut fresh, |(place, heard)| {
+                read(shape, &noise, *place, heard)
+            });
+            for (read, (place, _)) in read.into_iter().zip(&fresh) {
+                match read {
+                    Some(read) => reads.push(read),
+                    None => failed.push(*place),
+                }
+            }
             // A signal is often read from several places near it.
             reads.sort_by(|a, b| b.quality.total_cmp(&a.quality));
             let before = found.len();
@@ -744,18 +776,23 @@ fn ln_sum(values: impl Iterator<Item = f32> + Clone) -> f32 {
     most + values.map(|x| (x - most).exp()).sum::<f32>().ln()
 }
 
-fn read(
+/// The exact place of a signal near `place`, and what its tones may be.
+fn line_up(
     shape: &Shape,
     audio: &[Complex32],
     noise: &[f32],
     plan: &Transform,
     place: Place,
-) -> Option<Read> {
+) -> Option<(Place, Heard)> {
     let place = refine(shape, audio, place);
     if place.score < least(shape.mode.family)[1] {
         return None;
     }
-    let (place, heard) = polish(shape, audio, noise, plan, place);
+    Some(polish(shape, audio, noise, plan, place))
+}
+
+/// The message at a place that is lined up.
+fn read(shape: &Shape, noise: &[f32], place: Place, heard: &Heard) -> Option<Read> {
     let known: Vec<f32> = shape
         .marks
         .iter()
@@ -818,7 +855,7 @@ fn read(
     let tones = shape.mode.tones_of(message, place.swapped);
     let (mut gain, mut most) = (0.0, 0.0);
     let mut power = 0.0;
-    for (n, (&tone, heard)) in tones.iter().zip(&heard).enumerate() {
+    for (n, (&tone, heard)) in tones.iter().zip(heard).enumerate() {
         power += heard[usize::from(tone)] / tones.len() as f32;
         // Only the tones that could not be known say anything.
         let (open, at) = match shape.mode.family {

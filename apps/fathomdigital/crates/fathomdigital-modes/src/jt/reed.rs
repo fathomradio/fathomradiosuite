@@ -19,6 +19,8 @@ struct Field {
     /// Powers of α, twice, so that two logarithms can be added.
     power: [u8; 2 * WORD],
     log: [u8; 64],
+    /// Every product. This is where the time goes.
+    products: [[u8; 64]; 64],
 }
 
 fn field() -> &'static Field {
@@ -27,6 +29,7 @@ fn field() -> &'static Field {
         let mut field = Field {
             power: [0; 2 * WORD],
             log: [0; 64],
+            products: [[0; 64]; 64],
         };
         let mut x = 1u8;
         for n in 0..WORD {
@@ -38,24 +41,24 @@ fn field() -> &'static Field {
                 x ^= 0x43;
             }
         }
+        for a in 1..64 {
+            for b in 1..64 {
+                let log = usize::from(field.log[a]) + usize::from(field.log[b]);
+                field.products[a][b] = field.power[log];
+            }
+        }
         field
     })
 }
 
 impl Field {
     fn times(&self, a: u8, b: u8) -> u8 {
-        if a == 0 || b == 0 {
-            return 0;
-        }
-        self.power[usize::from(self.log[usize::from(a)]) + usize::from(self.log[usize::from(b)])]
+        self.products[usize::from(a & 63)][usize::from(b & 63)]
     }
 
     /// `a` times a power of α below 63.
     fn raised(&self, a: u8, by: usize) -> u8 {
-        if a == 0 {
-            return 0;
-        }
-        self.power[usize::from(self.log[usize::from(a)]) + by]
+        self.times(self.power[by], a)
     }
 }
 
@@ -115,8 +118,9 @@ pub fn correct(word: &[u8; WORD], checks: &[u8; ADDED], missing: &[usize]) -> Op
     let mut locator = [0u8; ADDED + 1];
     locator[0] = 1;
     for (n, &place) in missing.iter().enumerate() {
+        let products = &f.products[usize::from(f.power[place])];
         for at in (1..=n + 1).rev() {
-            locator[at] ^= f.raised(locator[at - 1], place);
+            locator[at] ^= products[usize::from(locator[at - 1] & 63)];
         }
     }
     let mut before = locator;
@@ -141,6 +145,31 @@ pub fn correct(word: &[u8; WORD], checks: &[u8; ADDED], missing: &[usize]) -> Op
     }
     let size = locator.iter().rposition(|&term| term != 0)?;
     if 2 * size > ADDED + missing.len() {
+        return None;
+    }
+    // The locator has a root at each missing place. All others have to be at
+    // places of the word, too, which is almost never so by chance.
+    let mut given = [false; WORD];
+    for &place in missing {
+        given[place] = true;
+    }
+    let mut others = size.checked_sub(missing.len())?;
+    let mut left = WORD - missing.len();
+    for place in (0..WORD).filter(|&place| !given[place]) {
+        if others == 0 {
+            break;
+        }
+        if others > left {
+            return None;
+        }
+        left -= 1;
+        let inverse = (WORD - place) % WORD;
+        let products = &f.products[usize::from(f.power[inverse])];
+        let terms = locator[..=size].iter().rev();
+        let sum = terms.fold(0, |all, &term| products[usize::from(all & 63)] ^ term);
+        others -= usize::from(sum == 0);
+    }
+    if others > 0 {
         return None;
     }
     // Forney's rule needs the product of the locator and the checks.
