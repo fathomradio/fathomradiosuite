@@ -87,6 +87,9 @@ impl Radio {
                 ));
             }
             opts.validate()?;
+            if config.scope {
+                opts.check_scope()?;
+            }
             let name = format!("fathomrig/{}", opts.model.profile().id);
             return Ok(match opts.connect() {
                 Ok(radio) => Self::live(Kind::Native(radio), &name, true),
@@ -531,6 +534,14 @@ impl Radio {
         };
         let read = self.extras.look(client, every_ms);
         read.then(|| self.extras.now())
+    }
+
+    /// What reads the band scope, for a native radio.
+    pub(crate) fn scope(&mut self) -> Option<&mut dyn crate::scope::Source> {
+        match &mut self.kind {
+            Kind::Native(radio) => Some(radio),
+            _ => None,
+        }
     }
 
     /// Read these meters. A radio without `rigctld` has none.

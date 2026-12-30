@@ -4,6 +4,7 @@
 //! The session exposes typed operations only. There is no raw command or key path.
 mod civ;
 mod profiles;
+mod scope;
 mod text;
 pub use civ::{Level, ReceiverSwitch};
 
@@ -11,6 +12,8 @@ pub use crate::port::Port;
 use crate::port::{lost, Wire, REOPEN_EVERY};
 use std::io;
 use std::time::Instant;
+
+pub use scope::{Sweep, SCOPE_BAUD};
 
 pub use profiles::{ModeCommand, Model, Profile, Protocol, PROFILES};
 
@@ -60,6 +63,8 @@ pub struct Session {
     digits: Option<usize>,
     /// When the port may be opened again.
     reopen_at: Instant,
+    /// The band scope while it is read.
+    scope: Option<scope::Scope>,
 }
 
 impl Options {
@@ -96,6 +101,7 @@ impl Session {
             options,
             wire: Some(wire),
             reopen_at: Instant::now(),
+            scope: None,
         }
     }
 
@@ -123,6 +129,7 @@ impl Session {
     fn note<T>(&mut self, result: io::Result<T>) -> io::Result<T> {
         if result.as_ref().is_err_and(lost) {
             self.wire = None;
+            self.scope = None;
             self.reopen_at = Instant::now() + REOPEN_EVERY;
         }
         result
@@ -148,17 +155,27 @@ impl Session {
     // Limit both the frame length and total elapsed time even with unsolicited data.
     fn frame(&mut self, end: u8, deadline: Instant) -> io::Result<Vec<u8>> {
         let mut out = Vec::with_capacity(24);
-        while out.len() < 96 {
-            let read = match &mut self.wire {
-                None => return Err(io::ErrorKind::NotConnected.into()),
-                Some(wire) => wire.byte(deadline),
-            };
-            match self.note(read)? {
-                byte if byte == end => return Ok(out),
+        self.rest_of_frame(&mut out, end, deadline)?;
+        Ok(out)
+    }
+
+    fn rest_of_frame(&mut self, out: &mut Vec<u8>, end: u8, deadline: Instant) -> io::Result<()> {
+        let longest = if self.civ_radio() { scope::LONGEST } else { 96 };
+        while out.len() < longest {
+            match self.byte(deadline)? {
+                byte if byte == end => return Ok(()),
                 byte => out.push(byte),
             }
         }
         Err(bad("oversized CAT reply"))
+    }
+
+    fn byte(&mut self, deadline: Instant) -> io::Result<u8> {
+        let read = match &mut self.wire {
+            None => return Err(io::ErrorKind::NotConnected.into()),
+            Some(wire) => wire.byte(deadline),
+        };
+        self.note(read)
     }
 
     pub fn frequency_hz(&mut self) -> io::Result<u64> {

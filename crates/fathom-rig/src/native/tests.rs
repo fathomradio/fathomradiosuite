@@ -407,3 +407,38 @@ fn receiver_controls_match_the_subcommand_and_read_back_actual_values() {
             .is_err());
     });
 }
+
+#[test]
+fn the_scope_comes_between_other_replies_and_is_left_as_it_was() {
+    // 14.000 to 14.350 MHz in one frame of its own, out of range.
+    const STOPPED: &[u8] = b"\xfe\xfe\xe0\x94\x27\x00\x00\x01\x01\x01\x00\x00\x00\x14\x00\x00\x00\x35\x14\x00\x01\xfd\xfe\xfe\xe0\x94\xfb\xfd";
+    const DIAL: &[u8] = b"\xfe\xfe\xe0\x94\x27\x00\x00\x01\x01\x01\x00\x00\x00\x14\x00\x00\x00\x35\x14\x00\x01\xfd\xfe\xfe\xe0\x94\x03\x00\x40\x07\x14\x00\xfd";
+    const OK: &[u8] = b"\xfe\xfe\xe0\x94\xfb\xfd";
+    run(
+        Model::Ic7300,
+        &[
+            (
+                b"\xfe\xfe\x94\xe0\x27\x10\xfd",
+                b"\xfe\xfe\xe0\x94\x27\x10\x00\xfd",
+            ),
+            (b"\xfe\xfe\x94\xe0\x27\x10\x01\xfd", OK),
+            (b"\xfe\xfe\x94\xe0\x27\x11\x01\xfd", OK),
+            (b"\xfe\xfe\x94\xe0\x03\xfd", DIAL),
+            (
+                b"\xfe\xfe\x94\xe0\x04\xfd",
+                b"\xfe\xfe\xe0\x94\x04\x01\x01\xfd",
+            ),
+            (b"\xfe\xfe\x94\xe0\x27\x11\x00\xfd", STOPPED),
+            (b"\xfe\xfe\x94\xe0\x27\x10\x00\xfd", OK),
+        ],
+        |r| {
+            r.start_scope().unwrap();
+            assert_eq!(r.frequency_hz().unwrap(), 14_074_000);
+            assert_eq!(r.mode().unwrap(), "USB");
+            let sweep = r.read_scope(Instant::now()).unwrap().unwrap();
+            assert_eq!((sweep.low_hz, sweep.high_hz), (14_000_000, 14_350_000));
+            r.stop_scope().unwrap();
+            r.stop_scope().unwrap();
+        },
+    );
+}

@@ -91,6 +91,11 @@
             <label>Mode <select id="tune-mode"></select></label>
           </form>
         </div>
+        <div id="scope-box" hidden>
+          <canvas id="scope" width="640" height="160" role="img" aria-label="Band scope"></canvas>
+          <p class="edges"><span id="scope-low"></span> <span id="scope-high"></span></p>
+          <p id="scope-says"></p>
+        </div>
         <div id="signal-box" hidden>
           <p class="line"><label for="signal">Signal</label> <meter id="signal" min="-54" max="60"></meter> <span id="signal-says"></span></p>
         </div>

@@ -1319,15 +1319,69 @@ $("owner-forget").addEventListener("click", () => {
 });
 void owner(null, "");
 
+/** The radio's band scope, asked for while the page can be seen. */
+let sweep = null;
+let scoping = false;
+function scope(has) {
+  $("scope-box").hidden = !has;
+  if (has && !scoping) void sweeps();
+}
+async function sweeps() {
+  scoping = true;
+  while (!$("scope-box").hidden && !document.hidden) {
+    let got = {};
+    try {
+      const answer = await fetch("scope.json", { signal: AbortSignal.timeout(3000) });
+      if (answer.ok) got = await answer.json();
+    } catch {
+      // The refresh says that the station is not answering.
+    }
+    drawScope(got);
+    await new Promise((done) => setTimeout(done, 250));
+  }
+  scoping = false;
+}
+function drawScope({ low_hz, high_hz, top, levels, problem = "" }) {
+  sweep = levels ? { low_hz, high_hz } : null;
+  const canvas = $("scope");
+  const { width, height } = canvas;
+  const pen = canvas.getContext("2d");
+  pen.clearRect(0, 0, width, height);
+  const says = problem || (levels && !levels.length ? "The radio has no scope at this frequency." : "");
+  if ($("scope-says").textContent !== says) $("scope-says").textContent = says;
+  $("scope-low").textContent = sweep ? dial(Math.max(0, low_hz)) : "";
+  $("scope-high").textContent = sweep ? dial(high_hz) : "";
+  if (!levels?.length) return;
+  const { color } = getComputedStyle(canvas);
+  pen.fillStyle = color;
+  pen.beginPath();
+  pen.moveTo(0, height);
+  levels.forEach((level, i) => pen.lineTo((i / (levels.length - 1)) * width, height * (1 - level / top)));
+  pen.lineTo(width, height);
+  pen.fill();
+  const at = ((rigNow?.freq_hz ?? 0) - low_hz) / (high_hz - low_hz);
+  if (at < 0 || at > 1) return;
+  pen.fillStyle = getComputedStyle(document.body).color;
+  pen.fillRect(at * width - 1, 0, 2, height);
+}
+$("scope").addEventListener("click", (e) => {
+  if (!sweep) return;
+  const box = $("scope").getBoundingClientRect();
+  const hz = sweep.low_hz + ((e.clientX - box.left) / box.width) * (sweep.high_hz - sweep.low_hz);
+  // To the nearest 100 Hz: a point of the scope is wider than that.
+  if (hz >= 1000) void goTo(Math.round(hz / 100) * 100);
+});
+
 async function refresh() {
   try {
     const got = await fetch("status.json", { signal: AbortSignal.timeout(3000) });
     if (!got.ok) throw new Error(String(got.status));
-    const { age_ms, report, beside: more, correct, streams: named, rules: kept_rules } = await got.json();
+    const { age_ms, report, beside: more, correct, streams: named, rules: kept_rules, scope: scoped } = await got.json();
     streams(named);
     correction(correct, report);
     beside(more);
     rulesNow(kept_rules);
+    scope(scoped);
     void place();
     [tracking, pointing, radios, stations, radio, extras, amplifier, abilities, meters, second, transmit, rotator, decoders, forwards, events, setup, interlocks, audio, clock, health, apps].forEach((show) => show(report));
     $("about").textContent = `Station ${report.version}, API ${report.api.major}.${report.api.minor}, running ${span(report.uptime_ms)}`;

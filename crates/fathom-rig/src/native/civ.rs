@@ -6,19 +6,26 @@ use std::{io, time::Instant};
 
 impl Session {
     // CI-V commands 03/04 read frequency and mode. 05/06 expect FB or FA.
-    fn civ(&mut self, cmd: u8, sub: Option<u8>, data: &[u8]) -> io::Result<Vec<u8>> {
+    pub(super) fn civ(&mut self, cmd: u8, sub: Option<u8>, data: &[u8]) -> io::Result<Vec<u8>> {
         let mut request = vec![0xfe, 0xfe, self.address, 0xe0, cmd];
         request.extend(sub);
         request.extend_from_slice(data);
         request.push(0xfd);
         self.send(&request)?;
         let deadline = Instant::now() + IO_TIMEOUT;
-        for _ in 0..8 {
+        let mut others = 0;
+        while others < 8 {
             let reply = self.frame(0xfd, deadline)?;
             // Ignore echoed requests, broadcasts and other stations on the bus.
-            let Some(body) = reply.strip_prefix(&[0xfe, 0xfe, 0xe0, self.address]) else {
+            let Some(body) = self.to_us(&reply) else {
+                others += 1;
                 continue;
             };
+            // The deadline bounds how many of these there can be.
+            if self.scope_frame(body) {
+                continue;
+            }
+            others += 1;
             match body {
                 [0xfa] => return Err(bad("CI-V command refused")),
                 [0xfb] if !data.is_empty() => return Ok(Vec::new()),
@@ -31,6 +38,10 @@ impl Session {
             }
         }
         Err(bad("no matching CI-V response"))
+    }
+    /// What a frame from the radio to this computer carries.
+    pub(super) fn to_us<'a>(&self, frame: &'a [u8]) -> Option<&'a [u8]> {
+        frame.strip_prefix(&[0xfe, 0xfe, 0xe0, self.address])
     }
     pub(super) fn civ_frequency(&mut self) -> io::Result<u64> {
         let bytes = self.civ(3, None, &[])?;

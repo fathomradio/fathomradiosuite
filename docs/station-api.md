@@ -828,6 +828,23 @@ For a radio connected through `rigctld`, the panel also shows the transmit power
 
 From 1.40 the diagnostics report has `meters` with `swr_hundredths` (150 is 1.5), `power_w`, `supply_mv` and `temperature_c`, each only when it was read in the last three seconds.
 
+### Band scope
+
+The panel can show the band scope of an Icom radio on native CAT: `ic-705`, `ic-7300`, `ic-7300mk2`, `ic-7610`, `ic-7760`, `ic-7850` and `ic-9700`. It is off unless the station starts with `--scope`:
+
+```sh
+fathom-stationd --native ic-7300 --device /dev/ttyUSB0 --baud 115200 --scope
+```
+
+In the radio's menu, set **CI-V USB Port** to **Unlink from [REMOTE]** and **CI-V USB Baud Rate** to **115200**. The station refuses a slower serial port. When the radio sends nothing for five seconds, the panel names these two settings. Everything else goes on without the scope.
+
+- The scope is read only while the panel is open. The station switches the radio's scope on when it is off. When nobody looks, or the station stops, it ends the data and leaves the scope as it was. A station that is killed cannot do that.
+- The picture has the edges that the radio is set to, and the line marks the dial. A click tunes there, to the nearest 100 Hz. The heights are the radio's own and are not calibrated.
+- On a radio with two receivers it is the scope of the main one.
+- The picture is for the panel only. It is not in the diagnostics report and apps do not get it.
+
+`check-native` with `--scope` reads one line, prints its edges and leaves the scope as it was.
+
 ### What the radio can do
 
 The station asks `rigctld` once for its lists of meters, settings, switches and modes, and does not ask for a meter that the radio lacks. The panel shows them under **What this radio can do**. From 1.41 `extras.can` in the diagnostics report has them as `tells`, `sets`, `switches` and `modes`, in Hamlib's words, such as `SWR`, `RFPOWER` and `TUNER`. They come from Hamlib's description of the model, so a radio with an option missing may do less.

@@ -87,6 +87,9 @@ legend { padding: 0 0 4px; color: var(--muted); }
 #rule .choices { margin: 8px 0 0; }
 #rules-problem:empty { margin: 0; }
 #meters:not(:empty) { margin-top: 16px; }
+#scope { display: block; width: 100%; height: 160px; margin-top: 16px; border: 1px solid var(--line); border-radius: 4px; color: var(--mark); cursor: crosshair; }
+.edges { display: flex; justify-content: space-between; margin: 4px 0 0; color: var(--muted); }
+#scope-says:empty { display: none; }
 :is(#rit-box, #antenna-box) button { padding: 8px 12px; }
 button:disabled { opacity: 0.6; cursor: default; }
 .choices { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0 0 8px; }

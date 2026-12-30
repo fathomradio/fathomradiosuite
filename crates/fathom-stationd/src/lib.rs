@@ -39,6 +39,7 @@ mod radio;
 pub mod radios;
 mod rotator;
 pub mod rules;
+mod scope;
 mod second;
 mod serve;
 pub mod setups;
@@ -72,6 +73,9 @@ pub struct Config {
     pub rig: RigOptions,
     /// Exclusive, receive-only FathomRig connection. Leave the other CAT backend unset.
     pub native: Option<fathom_rig::native::Options>,
+    /// Read the band scope of the native radio while somebody looks at the
+    /// panel.
+    pub scope: bool,
     /// Start `rigctld` only when this is set. The default is off.
     pub manage_rigctld: bool,
     /// A file whose first line is the password that the rigctld in `rig`
@@ -187,6 +191,7 @@ impl Default for Config {
             listen: SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT)),
             rig: RigOptions::default(),
             native: None,
+            scope: false,
             manage_rigctld: false,
             rigctld_password: None,
             passive_rx: true,

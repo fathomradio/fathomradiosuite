@@ -278,7 +278,11 @@ pub fn start_with(mut config: Config, ptt: Option<Box<dyn Ptt>>) -> io::Result<R
         None => None,
     };
     let every = Duration::from_millis(500);
-    let worker = Worker::start(Arc::clone(&radio), every, gate, Arc::clone(&rules))?;
+    let scope = config.scope.then(Arc::default);
+    if let (Some(shown), Some(scope)) = (&shown, &scope) {
+        shown.follow_scope(Arc::clone(scope));
+    }
+    let worker = Worker::start(Arc::clone(&radio), every, gate, Arc::clone(&rules), scope)?;
     let (tx, view) = if config.passive_rx {
         (None, KeyView::detached())
     } else {

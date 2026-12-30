@@ -72,6 +72,7 @@ All profiles have synthetic tests only. No row establishes physical compatibilit
 - **TS-990S.** OM0 reads the main band but sets the band that is being operated. Keep the main band selected. A mode that lands on the other band is reported as an error.
 - **Data modes.** `DATAU`, `DATAL` and `DATAFM` are modes of their own on the Yaesu radios, the TS-890S and the TS-990S, where `DATA2U` and `DATA3U` name its other two inputs. On an Icom, the TS-590S and the TS-590SG data is a separate switch that is not read.
 - **Receiver controls.** `ic-7300` alone also has the raw S-meter, AF and RF gain, squelch, noise reduction, inner and outer passband tuning, CW pitch, noise blanker and notch controls.
+- **Band scope.** `ic-705`, `ic-7300`, `ic-7300mk2`, `ic-7610`, `ic-7760`, `ic-7850` and `ic-9700` send their [band scope](station-api.md#band-scope) with `--scope`.
 
 `--list-native` prints the mode names of each profile. The receiver controls in [the CI-V module](../crates/fathom-rig/src/native/civ.rs) return raw device values. They are library calls only. Apps must leave the physical port with the station owner.
 
@@ -82,7 +83,7 @@ Track coverage by model, firmware, transport, operating system and operation. Fo
 | Area | Working today | Evidence still required |
 | --- | --- | --- |
 | Model coverage | 42 explicit profiles, no port scanning | Compare installed Hamlib models and published controller support lists, add model-specific commands and firmware variants |
-| Receiver | Dial, mode and selected library controls | Verify both VFOs, active receiver, filters, data modes, gains, meters, DSP, RIT, antennas, memories, scan and scope data |
+| Receiver | Dial, mode and selected library controls | Verify both VFOs, active receiver, filters, data modes, gains, meters, DSP, RIT, antennas, memories, scan and the band scope |
 | Transmitter | Existing station lease and watchdog on supported backends | Native split, XIT, power, ATU, keyer, VOX and PTT. Prove disconnect, crash, stalled CAT, watchdog and emergency release with simulated loads before any hardware trial |
 | Interoperability | Existing rigctld and XML-RPC clients remain available | Test rigctld server commands and error codes, flrig XML-RPC methods and callbacks, OmniRig Windows COM events, profiles and multi-radio clients independently |
 | Operator tools | Profile listing, one-shot checks and station reports | Capability-driven controls, saved configurations, device changes, tracing, accessible desktop controls and simultaneous receivers |

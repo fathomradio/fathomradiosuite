@@ -342,6 +342,30 @@ fn check_native(config: Config) -> std::io::Result<()> {
         opts.model.profile().id,
         start.elapsed().as_millis()
     );
+    if config.scope {
+        check_scope(&mut radio)
+            .map_err(|e| std::io::Error::new(e.kind(), format!("reading the band scope: {e}")))?;
+    }
+    Ok(())
+}
+
+/// Read one line of the band scope and leave the scope as it was.
+fn check_scope(radio: &mut fathom_rig::native::Session) -> std::io::Result<()> {
+    radio.start_scope()?;
+    let until = std::time::Instant::now() + Duration::from_secs(5);
+    let mut line = Ok(None);
+    while matches!(line, Ok(None)) && std::time::Instant::now() < until {
+        line = radio.read_scope(std::time::Instant::now() + Duration::from_millis(100));
+    }
+    let stopped = radio.stop_scope();
+    let line = line?.ok_or(std::io::ErrorKind::TimedOut)?;
+    stopped?;
+    println!(
+        "band scope  {} to {} Hz  {} points",
+        line.low_hz,
+        line.high_hz,
+        line.levels.len()
+    );
     Ok(())
 }
 
@@ -473,6 +497,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                 }
                 return Ok(None);
             }
+            "--scope" => config.scope = true,
             "--native" => native = Some(value(&args, &mut index, arg)?.parse::<Model>()?),
             "--cat-bridge" => bridge = Some(parse_addr(&value(&args, &mut index, arg)?)?),
             "--baud" => {
@@ -753,8 +778,14 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             civ_address,
         };
         opts.validate().map_err(|err| err.to_string())?;
+        if config.scope {
+            opts.check_scope().map_err(|err| err.to_string())?;
+        }
         config.native = Some(opts);
         return Ok(Some(config));
+    }
+    if config.scope {
+        return Err("--scope needs --native with an Icom radio that has a band scope".into());
     }
     if bridge.is_some() || (!manage && (baud.is_some() || civ_address.is_some())) {
         return Err("native CAT options require --native".into());
@@ -1025,6 +1056,8 @@ PTT is not sent, and the rigctl t command is not sent.
   --device PATH        Serial device for native CAT or managed rigctld
   --baud N             Speed of the serial port. Required with --native --device
   --cat-bridge ADDR    Local TCP bridge instead of serial for native CAT
+  --scope              Show the band scope of a native Icom radio on the panel
+                       while somebody looks at it. Needs 115200 baud
   --civ-address HEX    Address of an Icom radio, such as 94
   --line SETTINGS      The serial port of --manage-rigctld, for example
                        stop=2,handshake=None,rts=OFF,dtr=OFF. Also data= and
@@ -1323,6 +1356,16 @@ mod tests {
             .unwrap_err()
             .contains("loopback"));
         assert!(args("--cat rigctld:127.0.0.1:4532 --rigctld 127.0.0.1:4532").is_err());
+        for bad in [
+            "--scope",
+            "--native k3 --cat-bridge 127.0.0.1:7000 --scope",
+            "--native ic-7100 --cat-bridge 127.0.0.1:7000 --scope",
+            "--native ic-7300 --device COM3 --baud 19200 --scope",
+        ] {
+            assert!(args(bad).is_err(), "{bad}");
+        }
+        let scope = args("--scope --native ic-7300 --device COM3 --baud 115200");
+        assert!(scope.unwrap().scope);
         assert!(args("--native k3 --cat-bridge 127.0.0.1:7000 --cat none").is_err());
         assert_eq!(
             args("--gps /dev/ttyACM0").unwrap().clock,

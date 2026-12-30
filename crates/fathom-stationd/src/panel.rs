@@ -40,6 +40,7 @@ use crate::place::Exact;
 use crate::pointing::Wish;
 use crate::radios::{RadiosBoard, RadiosChange};
 use crate::rules::{self, Rules};
+use crate::scope::ScopeBoard;
 use crate::tracking::Answer;
 use crate::{owner, setups, signal};
 
@@ -91,6 +92,8 @@ pub(crate) struct Board {
     orders: Mutex<Vec<Order>>,
     /// The operator's rules for this radio.
     rules: OnceLock<Arc<Rules>>,
+    /// The radio's band scope, when it is read.
+    scope: OnceLock<Arc<ScopeBoard>>,
     beside: Mutex<Beside>,
     corrections: Corrections,
     /// Where the streams of this computer are listed.
@@ -412,6 +415,11 @@ impl Board {
     /// Let the page show and change the rules.
     pub(crate) fn follow_rules(&self, rules: Arc<Rules>) {
         let _ = self.rules.set(rules);
+    }
+
+    /// Let the page show the band scope.
+    pub(crate) fn follow_scope(&self, scope: Arc<ScopeBoard>) {
+        let _ = self.scope.set(scope);
     }
 
     pub(crate) fn take_orders(&self) -> Vec<Order> {
@@ -944,6 +952,7 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
                     Some(Instant::now());
                 json(status(shared), "")
             }
+            "/scope.json" => json(shared.scope.get().map(|s| s.picture()), ""),
             "/setups.json" => json(
                 Some(
                     shared
@@ -1017,6 +1026,8 @@ struct Status {
     beside: Beside,
     /// They are in no report: names are the operator's.
     rules: Vec<rules::Shown>,
+    /// The band scope is read, and `scope.json` has it.
+    scope: bool,
 }
 
 fn status(shared: &Shared) -> Option<Status> {
@@ -1028,6 +1039,7 @@ fn status(shared: &Shared) -> Option<Status> {
             fathom_stream::named_streams(dir).unwrap_or_default()
         }),
         report,
+        scope: shared.scope.get().is_some(),
         rules: shared.rules.get().map(|r| r.shown()).unwrap_or_default(),
         beside: shared
             .beside

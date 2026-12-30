@@ -17,7 +17,7 @@ A built program also contains libraries under the Apache License 2.0. That licen
 Third-party libraries, data and fonts keep their own licenses and notices.
 
 - The IBM Plex letter shapes: [brand/OFL.txt](brand/OFL.txt).
-- The [table of radios](crates/fathom-rig/src/native/profiles.rs) and the [rotator protocols](crates/fathom-rig/src/rotator.rs) in fathom-rig: partly from [Hamlib](https://github.com/Hamlib/Hamlib) 5.0.0~git (2d459f237fd7), under LGPL-2.1-or-later, [licenses/LGPL-2.1.txt](licenses/LGPL-2.1.txt). Its copyright lines are in those files.
+- The [table of radios](crates/fathom-rig/src/native/profiles.rs), the [band scope](crates/fathom-rig/src/native/scope.rs) and the [rotator protocols](crates/fathom-rig/src/rotator.rs) in fathom-rig: partly from [Hamlib](https://github.com/Hamlib/Hamlib) 5.0.0~git (2d459f237fd7), under LGPL-2.1-or-later, [licenses/LGPL-2.1.txt](licenses/LGPL-2.1.txt). Its copyright lines are in those files.
 
 ## Contributions under the MIT License
 

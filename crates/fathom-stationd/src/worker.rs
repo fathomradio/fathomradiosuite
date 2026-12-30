@@ -20,6 +20,7 @@ use fathom_rig::BAND_MEMORY_SETTLE;
 
 use crate::radio::Radio;
 use crate::rules::{Fired, Meter, Rules};
+use crate::scope::{ScopeBoard, Watch};
 use crate::tracking::Gate;
 
 /// A tuning request from a client.
@@ -155,6 +156,8 @@ pub struct Worker {
     jobs: Sender<Job>,
     done: Receiver<Done>,
     stop: Arc<AtomicBool>,
+    /// Waited for when there is a band scope to leave as it was.
+    scoped: Option<thread::JoinHandle<()>>,
 }
 
 impl Worker {
@@ -164,15 +167,34 @@ impl Worker {
         every: Duration,
         gate: Arc<Gate>,
         rules: Arc<Rules>,
+        scope: Option<Arc<ScopeBoard>>,
     ) -> std::io::Result<Self> {
         let (jobs, job_rx) = mpsc::channel();
         let (done_tx, done) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
-        thread::Builder::new()
+        let scoped = scope.is_some();
+        let run = move || {
+            run(
+                &radio,
+                &job_rx,
+                &done_tx,
+                &stopped,
+                every,
+                &gate,
+                &rules,
+                scope.as_deref(),
+            );
+        };
+        let thread = thread::Builder::new()
             .name("fathom-stationd-cat".into())
-            .spawn(move || run(&radio, &job_rx, &done_tx, &stopped, every, &gate, &rules))?;
-        Ok(Self { jobs, done, stop })
+            .spawn(run)?;
+        Ok(Self {
+            jobs,
+            done,
+            stop,
+            scoped: scoped.then_some(thread),
+        })
     }
 
     /// Queue a tuning request.
@@ -189,9 +211,13 @@ impl Worker {
 impl Drop for Worker {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.scoped.take() {
+            let _ = thread.join();
+        }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run(
     radio: &Mutex<Radio>,
     jobs: &Receiver<Job>,
@@ -200,6 +226,29 @@ fn run(
     every: Duration,
     gate: &Gate,
     rules: &Rules,
+    scope: Option<&ScopeBoard>,
+) {
+    let mut watch = Watch::default();
+    poll(
+        radio, jobs, done, stop, every, gate, rules, scope, &mut watch,
+    );
+    let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(source) = radio.scope() {
+        watch.stop(source);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn poll(
+    radio: &Mutex<Radio>,
+    jobs: &Receiver<Job>,
+    done: &Sender<Done>,
+    stop: &AtomicBool,
+    every: Duration,
+    gate: &Gate,
+    rules: &Rules,
+    scope: Option<&ScopeBoard>,
+    watch: &mut Watch,
 ) {
     let mut next_poll = Instant::now();
     // Since when the radio has refused to have its uplink put back.
@@ -354,6 +403,12 @@ fn run(
                 if done.send(Done::Fired(fired)).is_err() {
                     return;
                 }
+            }
+        }
+        if let Some(board) = scope.filter(|_| answers) {
+            let mut radio = radio.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(source) = radio.scope() {
+                watch.work(source, gate.looks() > 0, board);
             }
         }
         if answers && Instant::now() >= next_meters {
