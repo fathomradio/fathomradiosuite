@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8, FT4, JT65, JT9 and JT4, decodes packet audio, and reads and writes RTTY, PSK, FT8, FT4, WSPR, JT65, JT9 and JT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, WSPR, JT65, JT9, JT4, PSK, RTTY and packet, sends PSK, RTTY, FT8, FT4, JT65, JT9 and JT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8, FT4, WSPR, JT65, JT9 and JT4, decodes packet audio, and reads and writes RTTY, PSK, FT8, FT4, WSPR, JT65, JT9 and JT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, WSPR, JT65, JT9, JT4, PSK, RTTY and packet, sends PSK, RTTY, FT8, FT4, WSPR, JT65, JT9 and JT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
 
 ## Outside code
 
@@ -396,7 +396,13 @@ Set the radio to upper sideband and one of the frequencies under **Frequency**, 
 
 The window also shows how far each station is. Set your grid under Messages first. **Latest from each station** lists each call once for each band, with the last heard on top. It takes the band from the radio's dial, and shows a dash when the dial was not known or moved to another band during the period. The list stays for a day, on this computer only. Recordings are marked there and are not kept.
 
-WSPR is written from "The WSPR Coding Process" by Andy Talbot (2009) and the figures on the ARRL's page about WSPR. Neither describes the messages for calls with an addition, such as `K1ABC/P`, and for squares of six characters, so those are not shown. WSPR is only received here: `encode` makes a file, and nothing sends it on the air. This app sends no beacons, and WSPR is one. Heard stations are not given to FathomLogger or uploaded. Only our own signals in simulated noise have been read so far.
+To send, press **My message**, choose the power you use and press **Send**. One press sends once, in the next period of two minutes that suits, and nothing repeats by itself. Another app or device cannot send WSPR through this one. It keys the radio for 111 s, so set **Longest message** in Settings to 2 minutes, and check that yours can send that long at the power you use. The place is 1400 to 1600 Hz. On the command line:
+
+```bash
+cargo run -p fathomdigital-cli -- send "K1ABC FN31 37" --mode wspr --max-tx-s 120 --output default
+```
+
+WSPR is written from "The WSPR Coding Process" by Andy Talbot (2009) and the figures on the ARRL's page about WSPR. Neither describes the messages for calls with an addition, such as `K1ABC/P`, and for squares of six characters, so those are not shown. Heard stations are not given to FathomLogger or uploaded. Only our own signals in simulated noise have been read so far.
 
 ### JT65, JT9 and JT4
 

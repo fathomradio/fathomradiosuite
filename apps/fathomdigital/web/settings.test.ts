@@ -224,11 +224,16 @@ test("texts of other apps go out as the window sends, or are refused with its re
   assert.match((readyFor({ ...ready, mode: "pocsag" }, 0, false) as { not: string }).not, /only received/)
 })
 
-test("WSPR is read a period of two minutes at a time, and not sent", () => {
+test("WSPR is read and sent in periods of two minutes, by hand", () => {
   const s = { ...DEFAULTS, mode: "wspr" }
   assert.equal(readingOf(s).kind, "periods")
   assert.deepEqual(periodAt("wspr", 150_000, 0), { turn: "odd", part: 0.25, secondsLeft: 90 })
-  assert.match(whyNotSend({ ...s, output: { kind: "default" } }, "K1ABC FN31 37")!, /only received/)
+  const ready = changed({ ...DEFAULTS, maxTxS: 120, output: { kind: "default" } }, { mode: "wspr" })
+  assert.equal(orderOf(ready, "K1ABC FN31 37")!.center_hz, 1500)
+  assert.match(whyNotSend({ ...ready, maxTxS: 60 }, "K1ABC FN31 37")!, /111 s/)
+  assert.match(whyNotSend({ ...ready, centerHz: 1000 }, "K1ABC FN31 37")!, /1400 and 1600/)
+  assert.match((readyFor(ready, 0, false) as { not: string }).not, /only by hand/)
+  assert.deepEqual([parseSettings('{"powerDbm":23}').powerDbm, parseSettings('{"powerDbm":24}').powerDbm], [23, 37])
 })
 
 test("JT65, JT9 and JT4 are read and sent a minute at a time", () => {

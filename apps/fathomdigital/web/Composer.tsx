@@ -6,7 +6,8 @@ import { adifMode, barred, exchanged, exchangeFor, type Sent } from "./contact.t
 import { utcTime, type Row } from "./decodes.ts"
 import { formsIn, type Found } from "./forms.ts"
 import { FIELD, Layer } from "./Layer.tsx"
-import { CONTESTS } from "./settings.ts"
+import { wattsText } from "./beacons.ts"
+import { CONTESTS, POWERS_DBM } from "./settings.ts"
 
 export type Progress = { seconds: number; endsAt: number; through: string } | { startsAt: number } | "asking" | null
 
@@ -23,7 +24,7 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
   whyNot: (text: string) => string | null
   orderOf: (text: string) => Order | null
   /** For modes with periods: the periods to send in, and a message to start from. */
-  periods: { contest: Contest | null; /** Null in modes without contests. */ onContest: ((contest: Contest | null) => void) | null; turn: Turn; onTurn: (turn: Turn) => void; draft: { to: string; text: string } | null; onCq: () => void } | null
+  periods: { /** For WSPR: the power our message names. */ power: { dbm: number; onDbm: (dbm: number) => void; onWrite: () => void } | null; contest: Contest | null; /** Null in modes without contests. */ onContest: ((contest: Contest | null) => void) | null; turn: Turn; onTurn: (turn: Turn) => void; draft: { to: string; text: string } | null; onCq: () => void } | null
   /** What a contact is logged from. The dial is null while it is not known. */
   log: { rows: Row[]; mode: string; dialHz: number | null; contest: { id: string; exchange: string } | null }
   /** The exchange is the one the logger sends, but in FT8 and FT4. */
@@ -138,7 +139,14 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
     <section aria-label="Send" className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-t border-line bg-panel px-4 py-1">
       {pictures ? null : periods ? (
         <>
-          <Button size="sm" variant="ghost" title="Write a CQ" onClick={periods.onCq}>CQ</Button>
+          {periods.power ? (
+            <>
+              <Button size="sm" variant="ghost" title="Write your call, square and power" onClick={periods.power.onWrite}>My message</Button>
+              <select aria-label="Power to name" title="The power you send with. Naming it does not set the radio." className={cn(FIELD, "w-28")} value={periods.power.dbm} onChange={(e) => periods.power?.onDbm(Number(e.target.value))}>
+                {POWERS_DBM.map((dbm) => <option key={dbm} value={dbm}>{wattsText(dbm)}</option>)}
+              </select>
+            </>
+          ) : <Button size="sm" variant="ghost" title="Write a CQ" onClick={periods.onCq}>CQ</Button>}
           <select aria-label="Periods to send in" className={cn(FIELD, "w-36")} value={periods.turn} onChange={(e) => periods.onTurn(e.target.value as Turn)}>
             <option value="next">Next period</option>
             <option value="even">Even periods</option>
@@ -177,7 +185,7 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
       {!periods && !pictures && <Button size="sm" variant="ghost" title={forms.length ? "ICS 213 general messages. Some were received." : "ICS 213 general message"} onClick={() => { setReading(forms.length > 0); setForm(true) }}>{forms.length ? `Form (${forms.length} received)` : "Form"}</Button>}
       {pictures ? <p className="text-xs text-muted">Your callsign and grid for the cards are here.</p> : <div className="flex min-w-[min(20rem,100%)] flex-1 items-center gap-2">
       <textarea
-        ref={box} rows={1} aria-label="Text to send" placeholder={periods ? "Click a message to answer it" : "Text to send"} maxLength={2000} spellCheck={false}
+        ref={box} rows={1} aria-label="Text to send" placeholder={periods?.power ? "Your call, square and power" : periods ? "Click a message to answer it" : "Text to send"} maxLength={2000} spellCheck={false}
         className={cn(FIELD, "min-w-0 flex-1 resize-none py-2 font-mono", text.includes("\n") ? "h-28" : "h-10")} value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {

@@ -58,6 +58,8 @@ export type Settings = {
   /** Keyed only when no station runs. Null is never. */
   rigctld: string | null
   maxTxS: number
+  /** The power that WSPR messages name, in dBm. */
+  powerDbm: number
   theme: string
   palette: string
   topHz: number
@@ -137,7 +139,7 @@ export type Before = { id: string; set: string; mode: string; running: boolean }
 export const DEFAULTS: Settings = {
   own: {}, sounds: {}, gainDb: 0, secondDial: false,
   source: "device", device: null, stream: "127.0.0.1:7312", streamName: null, mode: "find_psk", centerHz: 1000, depth: "normal", turn: "next", contest: null, loggerExchange: false, reverse: false, running: false,
-  output: null, speaker: null, rigctld: null, maxTxS: 60,
+  output: null, speaker: null, rigctld: null, maxTxS: 60, powerDbm: 37,
   theme: "system", palette: "ocean", topHz: 3000, speed: 1, floorDb: 0, spanDb: 60, smooth: false, lowHz: 0, detail: "usual", dim: false, airScale: false, markers: true, guideS: 0, stepHz: 1,
   pictureFolder: null,
   recordMin: 60, recordSmall: false, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, events: "off", scope: false, scopeName: null, scopeSpanHz: 0, scopeAll: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
@@ -223,6 +225,8 @@ export function clockText(seconds: number): string {
 
 export const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path
 
+/** What a WSPR message can name. */
+export const POWERS_DBM = [0, 3, 7, 10, 13, 17, 20, 23, 27, 30, 33, 37, 40, 43, 47, 50, 53, 57, 60]
 export const MAX_TX_S = [30, 60, 120, 300, 600]
 
 function outputOf(v: unknown): Settings["output"] {
@@ -299,6 +303,7 @@ export function parseSettings(raw: string | null): Settings {
     rigctld: typeof v.rigctld === "string" && isLocal(v.rigctld) ? v.rigctld : null,
     speaker: typeof v.speaker === "string" && v.speaker ? v.speaker : null,
     maxTxS: MAX_TX_S.includes(v.maxTxS as number) ? (v.maxTxS as number) : DEFAULTS.maxTxS,
+    powerDbm: POWERS_DBM.includes(v.powerDbm as number) ? (v.powerDbm as number) : DEFAULTS.powerDbm,
     theme: text("theme", DEFAULTS.theme),
     palette: text("palette", DEFAULTS.palette),
     speed: among("speed", SPEEDS),
@@ -372,7 +377,7 @@ const mt63Width = (mode: string) => (mode.startsWith("mt63-") ? Number(mode.spli
 const placeOf = (s: Settings) => Math.max(s.centerHz, mt63Width(s.mode) / 2 + 50, isPeriods(s.mode) && !isFt(s.mode) ? Math.ceil(PERIOD[s.mode]!.widthHz / 2 + 100) : 0)
 
 /** What changes with the mode: broadcasts and some others have a usual place. */
-export const modeChange = (mode: string): Partial<Settings> => (isBroadcast(mode) ? { mode, centerHz: 1700 } : isBpsk(mode) ? { mode, centerHz: BPSK[mode]!.centerHz } : mt63Width(mode) ? { mode, centerHz: 500 + mt63Width(mode) / 2 } : { mode })
+export const modeChange = (mode: string): Partial<Settings> => (isBroadcast(mode) ? { mode, centerHz: 1700 } : mode === "wspr" ? { mode, centerHz: 1500 } : isBpsk(mode) ? { mode, centerHz: BPSK[mode]!.centerHz } : mt63Width(mode) ? { mode, centerHz: 500 + mt63Width(mode) / 2 } : { mode })
 
 /**
  * `next` on top of `old`. Another mode comes with what it had last time, except
@@ -400,9 +405,6 @@ export function ownSound(s: Settings, own: boolean): Partial<Settings> {
 }
 
 export const isPeriods = (mode: string) => MODES[2]!.modes.some((m) => m.id === mode)
-
-/** A mode with periods that nothing is sent in. */
-export const isOnlyHeard = (mode: string) => mode === "wspr"
 
 /** The modes that have contests, and whose messages are given to the station. */
 export const isFt = (mode: string) => mode === "ft8" || mode === "ft4"
@@ -460,7 +462,6 @@ export function whyNotSend(s: Settings, text: string): string | null {
   if (isBroadcast(s.mode)) return "Safety broadcasts are only received"
   if (s.mode === "pocsag") return "Pages are only received"
   if (s.mode === "funcube") return "Telemetry is only received"
-  if (isOnlyHeard(s.mode)) return `${modeName(s.mode)} is only received here`
   if (s.mode === "ale-2g") return "ALE calls are only received"
   if (s.mode === "freedv") return "Digital voice is only received"
   if (s.mode === "wwv") return "Time signals are only received"
@@ -471,12 +472,14 @@ export function whyNotSend(s: Settings, text: string): string | null {
   if (s.running && s.source === "test") return "Test signals are on, so sending is off"
   if (s.secondDial) return ON_SECOND
   if (!s.output) return "To send, choose a sound output in Settings"
+  if (s.mode === "wspr" && s.maxTxS < 120) return "WSPR takes 111 s. Set Longest message in Settings to 2 minutes"
+  if (s.mode === "wspr" && !(s.centerHz >= 1400 && s.centerHz <= 1600)) return "WSPR is sent between 1400 and 1600 Hz"
   return text.trim() ? null : "Nothing to send"
 }
 
 /** What a text of another app would be sent as. Its own text is put in later. */
 export function readyFor(s: Settings, clockMs: number, playing: boolean): Ready {
-  const why = playing ? "A recording is playing, so sending is off" : whyNotSend(s, "text")
+  const why = playing ? "A recording is playing, so sending is off" : s.mode === "wspr" ? "WSPR is sent only by hand, from its own window" : whyNotSend(s, "text")
   const order = why ? null : orderOf(s, "text", clockMs)
   return order ? { as: order } : { not: why ?? "Nothing can be sent now" }
 }

@@ -110,9 +110,7 @@ pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     }
     if let Some((slow, rest)) = SlowOptions::take(&rest)? {
         return match slow {
-            SlowOptions::Wspr { .. } => {
-                Err("WSPR is not sent on the air. encode makes a file of it".into())
-            }
+            SlowOptions::Wspr { center_hz } => send_period("wspr", center_hz, &rest, file, out),
             SlowOptions::Jt { mode, center_hz } => {
                 send_period(mode.id, center_hz, &rest, file, out)
             }

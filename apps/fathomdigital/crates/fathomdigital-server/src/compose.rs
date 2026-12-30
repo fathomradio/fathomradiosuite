@@ -2,7 +2,7 @@
 //!
 //! One [`Order`] is one press of Send. It becomes audio before the station is
 //! asked for the transmitter, and it keys once. Nothing here repeats or
-//! answers. A message of FT8, FT4, JT65, JT9 or JT4 waits for its period, and
+//! answers. A message of FT8, FT4, WSPR, JT65, JT9 or JT4 waits for its period, and
 //! each period needs another press.
 
 use std::net::SocketAddr;
@@ -20,6 +20,7 @@ use fathomdigital_modes::psk::PskEncoder;
 use fathomdigital_modes::rtty::RttyEncoder;
 use fathomdigital_modes::sstv::SstvMode;
 use fathomdigital_modes::tones::TonesEncoder;
+use fathomdigital_modes::wspr::{self, WsprEncoder};
 use fathomdigital_modes::{ft_mode, jt_mode};
 use fathomdigital_rig::{install_tx_release, transmit_switch, Link, RigLink};
 use serde::{Deserialize, Serialize};
@@ -60,7 +61,7 @@ pub struct Order {
     pub text: String,
     pub mode: String,
     pub center_hz: Option<f64>,
-    /// The period of an FT8, FT4, JT65, JT9 or JT4 message.
+    /// The period of an FT8, FT4, WSPR, JT65, JT9 or JT4 message.
     #[serde(default)]
     pub turn: Turn,
     /// What to add to this computer's clock to get UTC, for those periods.
@@ -148,7 +149,13 @@ fn encode(order: &Order, rate: SampleRate) -> Result<Vec<f32>, String> {
             .map_err(|e| e.to_string());
     }
     if order.mode == "wspr" {
-        return Err("WSPR is only received here".into());
+        let center = order.center_hz.unwrap_or(wspr::USUAL_HZ);
+        if !(1_400.0..=1_600.0).contains(&center) {
+            return Err("WSPR is sent between 1400 and 1600 Hz".into());
+        }
+        return WsprEncoder::new(center)
+            .signal(&order.text, rate)
+            .map_err(|e| e.to_string());
     }
     let signal = Keyboard::new(&order.mode, order.center_hz, None, order.reverse)?;
     let mut encoder: Box<dyn ModeEncoder> = match signal {
@@ -212,9 +219,7 @@ pub fn send(
     }
     let utc_ms = || now_ms() + order.clock_ms;
     let lead_ms = timing.lead.as_millis() as i64;
-    let slot = ft_mode(&order.mode)
-        .map(Slot::from)
-        .or_else(|| jt_mode(&order.mode).map(Slot::from));
+    let slot = Slot::named(&order.mode);
     let period = slot.map(|slot| (slot, turn::next(slot, order.turn, utc_ms() + lead_ms)));
     if let Some((_, start)) = period {
         news(Sending::Waiting {
@@ -481,7 +486,9 @@ mod tests {
             ..order(text)
         };
         for (order, expected) in [
-            (slow("CQ K1ABC FN31", "wspr", 1_500.0), "only received"),
+            (slow("CQ K1ABC FN31", "wspr", 1_500.0), "does not fit"),
+            (slow("K1ABC FN31 37", "wspr", 1_000.0), "1400 and 1600"),
+            (slow("K1ABC FN31 37", "wspr", 1_500.0), "the limit is 60 s"),
             (slow("K1ABC K1ABD +05", "jt65-a", 1_500.0), "13 characters"),
             (slow("CQ K1ABC FN31", "jt9-h", 900.0), "between 990 and"),
             (long, "the limit is 30 s"),
@@ -553,33 +560,48 @@ mod tests {
         assert!(news.try_recv().is_err());
     }
 
-    /// It waits up to two minutes and sends for one, in real time.
     #[test]
     #[ignore = "takes up to two minutes"]
     fn a_minute_is_sent_once_from_its_start() {
+        sent_once("K1ABD K1ABC -12", "jt65-a", 61_000, 41.0..47.5);
+    }
+
+    #[test]
+    #[ignore = "takes up to four minutes"]
+    fn wspr_is_sent_once_from_the_start_of_two_minutes() {
+        sent_once("K1ABC FN31 37", "wspr", 122_000, 105.0..111.5);
+    }
+
+    /// Waits for the period and sends in real time.
+    fn sent_once(text: &str, mode: &str, after_ms: i64, length_s: std::ops::Range<f64>) {
         let (station, fake) = station(false);
-        let mut order = order("K1ABD K1ABC -12");
-        order.mode = "jt65-a".into();
+        let mut order = order(text);
+        order.mode = mode.into();
         order.center_hz = Some(1_500.0);
-        order.max_tx_s = 60;
+        order.max_tx_s = 120;
+        let period = Slot::named(mode).map(|slot| turn::next(slot, Turn::Next, 0));
+        let period = after_ms - period.unwrap();
         let (tell, news) = channel();
         let sender = Sender::start(order, station.addr(), move |n| drop(tell.send(n)));
-        let wait = Duration::from_secs(70);
+        let wait = Duration::from_secs(130);
         let Ok(Sending::Waiting { starts_ms, .. }) = news.recv_timeout(wait) else {
             panic!("not waiting");
         };
-        assert_eq!(starts_ms % 60_000, 1_000);
+        assert_eq!(starts_ms % period, after_ms - period);
         let started = news.recv_timeout(wait);
         let Ok(Sending::Started { seconds, .. }) = started else {
             panic!("not started: {started:?}");
         };
-        assert!((41.0..47.5).contains(&seconds), "{seconds}");
+        assert!(length_s.contains(&seconds), "{seconds}");
         let Ok(Sending::Ended { outcome, .. }) = news.recv_timeout(wait) else {
             panic!("not ended");
         };
         assert_eq!(outcome, Ending::Sent);
         assert!(sender.is_over() || !fake.is_keyed());
         assert_eq!(keys(&fake), 1);
+        // Nothing goes on to the next period.
+        thread::sleep(Duration::from_millis(100));
+        assert!(news.try_recv().is_err());
     }
 
     #[test]

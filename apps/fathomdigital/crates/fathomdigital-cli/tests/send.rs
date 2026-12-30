@@ -254,7 +254,8 @@ fn a_bad_request_never_reaches_the_station() {
         (vec!["K", "K"], "usage"),
         (vec!["K", "--max-tx-s", "0"], "1 to 600"),
         (vec!["K", "--mode", "q65"], "not implemented"),
-        (vec!["K", "--mode", "wspr"], "not sent on the air"),
+        (vec!["K", "--mode", "wspr"], "a call, a square"),
+        (vec!["K1ABC FN31 37", "--mode", "wspr"], "the limit is 60 s"),
         (
             vec!["THIS IS TOO LONG TO SEND", "--mode", "jt65-a"],
             "13 characters",

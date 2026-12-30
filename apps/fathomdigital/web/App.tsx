@@ -12,7 +12,7 @@ import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
 import { adifMode, appName, names } from "./contact.ts"
-import { topsOf, isBpsk, widthOf, DEPTHS, DETAILS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, isOnlyHeard, isFt, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
+import { topsOf, isBpsk, widthOf, DEPTHS, DETAILS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, isFt, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { HelpPanel } from "./HelpPanel.tsx"
 import { digitalReport } from "./report.ts"
@@ -481,6 +481,17 @@ export function App({ backend }: { backend: Backend }) {
       setProblem(String(e))
     }
   }
+  /** Our own WSPR message. Only text, until Send. */
+  const writeBeacon = async (dbm = settings.powerDbm) => {
+    try {
+      const { mycall, mygrid } = (await backend.macros(null)).station
+      if (!mycall?.trim() || !mygrid?.trim()) throw Error("Set your call and grid under Edit messages first")
+      setDraft({ to: "", text: `${mycall.trim().toUpperCase()} ${mygrid.trim().slice(0, 4).toUpperCase()} ${dbm}` })
+      setProblem(null)
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e))
+    }
+  }
   // Remembers the order, so the row that shows it has its place and mode.
   const [sender] = useState<Backend>(() => ({
     ...backend,
@@ -751,7 +762,10 @@ export function App({ backend }: { backend: Backend }) {
       )}
       <Composer
         backend={sender} pictures={pictures} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
-        periods={periods && !isOnlyHeard(settings.mode) ? { contest: isFt(settings.mode) ? settings.contest : null, onContest: isFt(settings.mode) ? (contest) => change({ contest }) : null, turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
+        periods={periods ? { power: beaconing ? { dbm: settings.powerDbm, onDbm: (powerDbm) => {
+          change({ powerDbm })
+          void writeBeacon(powerDbm)
+        }, onWrite: () => writeBeacon() } : null, contest: isFt(settings.mode) ? settings.contest : null, onContest: isFt(settings.mode) ? (contest) => change({ contest }) : null, turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
         elsewhere={elsewhere}
         log={{ rows: decodes.rows, mode: settings.mode, dialHz: file === null && radio?.connected && !radio.stale && radio.hz ? radio.hz : null, contest: radio?.contest ?? null }}
         follow={settings.loggerExchange} onFollow={() => change({ loggerExchange: !settings.loggerExchange })}
@@ -860,7 +874,7 @@ function DecodeColumn({ beacons, onForget, home, units, elsewhere, decodes, shar
   const late = clockOff(period)
   const off = mode === "wspr" && Math.abs(late ?? 0) < 1.5 ? null : late
   const shown = pinned === null ? decodes.rows : decodes.rows.filter((r) => r.signal === pinned || r.signal === null)
-  const slots = periods && !isOnlyHeard(mode) && live && passband ? slotsText(slotsAt(decodes, PERIOD[mode]!.ms, passband.lowHz, passband.highHz)) : ""
+  const slots = periods && live && passband ? slotsText(slotsAt(decodes, PERIOD[mode]!.ms, passband.lowHz, passband.highHz)) : ""
   const count = periods ? period?.count ?? 0 : decodes.signals.length
   const heard = `${count} ${periods ? "message" : "signal"}${count === 1 ? "" : "s"}`
   useEffect(() => {
@@ -970,20 +984,21 @@ function DecodeRow({ away, elsewhere, onSave, row, first, old, signal, marked, p
   const beacon = row.mode === "wspr" ? beaconOf(row.text) : null
   if (beacon) {
     const far = away(beacon.grid)
+    const out = row.kind === "sent"
     return (
       <li
-        className={cn(BEACON_ROW, first && "border-t border-t-line", marked && "border-l-foam bg-wash", elsewhere && "bg-wash font-semibold", old && "text-muted")}
+        className={cn(BEACON_ROW, first && "border-t border-t-line", marked && "border-l-foam bg-wash", elsewhere && "bg-wash font-semibold", out && "border-l-amber", old && "text-muted")}
         title={row.how && howText(row.how).words}
         onPointerEnter={() => signal && onHover(signal.id)}
         onPointerLeave={() => onHover(null)}
       >
         <span className="text-muted">{utcTime(row.atMs).slice(0, 5)}</span>
-        <span className="text-right text-muted" title="Strength in dB">{Math.round(row.snrDb!)}</span>
-        <span className="text-right text-muted" title="Seconds later than usual">{signed(row.dtS!, 1)}</span>
+        <span className="text-right text-muted" title={out ? "Sent" : "Strength in dB"}>{out ? "TX" : Math.round(row.snrDb!)}</span>
+        <span className="text-right text-muted" title={out ? undefined : "Seconds later than usual"}>{out ? "" : signed(row.dtS!, 1)}</span>
         <span className="text-right text-muted" title="Lowest tone in Hz">{Math.round(row.hz!)}</span>
         <span className="text-right text-muted" title="How much the frequency rose from start to end, in Hz">{row.driftHz === undefined ? "" : signed(row.driftHz, 1)}</span>
         <span className="break-words" title={`Sent with ${wattsText(beacon.dbm)}, by its own word`}>{row.text}</span>
-        <span className="text-right text-muted" title={far ? `${far} from here` : "Set your grid under Messages to see the distance"}>{far?.replace(/ (km|mi)$/, "") ?? ""}</span>
+        <span className="text-right text-muted" title={far ? `${far} from here` : "Set your grid under Messages to see the distance"}>{out ? "" : (far?.replace(/ (km|mi)$/, "") ?? "")}</span>
       </li>
     )
   }
@@ -1000,7 +1015,7 @@ function DecodeRow({ away, elsewhere, onSave, row, first, old, signal, marked, p
         <span className="text-right text-muted" title={out ? "Sent" : "Strength in dB"}>{out ? "TX" : Math.round(row.snrDb!)}</span>
         <span className="text-right text-muted" title={out ? undefined : "Seconds later than usual"}>{out ? "" : signed(row.dtS!, 1)}</span>
         <span className="text-right text-muted" title="Lowest tone in Hz">{Math.round(row.hz!)}</span>
-        {out || isOnlyHeard(row.mode) ? <span className="break-words">{row.text}</span> : (
+        {out || row.mode === "wspr" ? <span className="break-words">{row.text}</span> : (
           <button type="button" title={elsewhere ? `Write the answer. ${elsewhere}` : "Write the answer"} className={cn("text-left break-words hover:underline", cq && "font-medium text-amber")} onClick={() => onAnswer(row)}>{row.text}</button>
         )}
         {how && <span className="text-muted" title={how.words} aria-label={how.words}>{how.marks}</span>}

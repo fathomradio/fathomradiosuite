@@ -1,4 +1,4 @@
-//! When a message of FT8, FT4, JT65, JT9 or JT4 goes out.
+//! When a message of FT8, FT4, WSPR, JT65, JT9 or JT4 goes out.
 //!
 //! One message takes one period. [`next`] finds the period, [`wait`] waits for
 //! it until the operator stops, and [`from_now`] leaves out what should have
@@ -12,6 +12,7 @@ use std::time::Duration;
 use fathomdigital_core::SampleRate;
 use fathomdigital_modes::ft::{self, FtMode};
 use fathomdigital_modes::jt::{self, Jt};
+use fathomdigital_modes::{ft_mode, jt_mode, wspr};
 use serde::Deserialize;
 
 /// Which periods to send in. Two stations take turns.
@@ -70,6 +71,25 @@ impl From<Jt> for Slot {
             start_ms: (jt::START_S * 1_000.0) as i64,
             latest_ms: 5_000,
         }
+    }
+}
+
+impl Slot {
+    /// The periods of WSPR.
+    pub const WSPR: Self = Self {
+        period_ms: wspr::PERIOD_MS as i64,
+        start_ms: (wspr::START_S * 1_000.0) as i64,
+        latest_ms: 5_000,
+    };
+
+    /// Those of the mode with this catalog id, if it has any.
+    #[must_use]
+    pub fn named(mode: &str) -> Option<Self> {
+        if mode == "wspr" {
+            return Some(Self::WSPR);
+        }
+        let ft = ft_mode(mode).map(Self::from);
+        ft.or_else(|| jt_mode(mode).map(Self::from))
     }
 }
 
@@ -232,6 +252,34 @@ mod tests {
             assert!(found[0].dt_s.abs() < 0.1, "{found:?}");
             assert!(from_now(&signal, rate, slot, 1_000, 6_501).is_err());
         }
+    }
+
+    #[test]
+    fn wspr_that_is_joined_late_is_still_read_in_its_place() {
+        let rate = SampleRate::HZ_12K;
+        let slot = Slot::named("wspr").unwrap();
+        // An even minute.
+        let even = 28_000_000 * 60_000;
+        for (now, due) in [(0, 2_000), (6_999, 2_000), (7_000, 122_000)] {
+            assert_eq!(next(slot, Turn::Next, even + now) - even, due);
+        }
+        let encoder = wspr::WsprEncoder::new(1_480.0);
+        let signal = encoder.signal("K1ABC FN31 37", rate).unwrap();
+        let sent = from_now(&signal, rate, slot, 2_000, 7_000).unwrap();
+        let mut heard = vec![0.0; 7 * 12_000];
+        heard.extend(&sent);
+        heard.resize(120 * 12_000, 0.0);
+        let mut x = 88_172_645_463_325_252u64;
+        for sample in &mut heard {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            *sample += ((x as f64 / u64::MAX as f64 - 0.5) * 12.0) as f32;
+        }
+        let found = wspr::decode::PeriodDecoder::default().decode(&heard, rate);
+        let texts: Vec<_> = found.iter().map(|d| d.text.as_str()).collect();
+        assert_eq!(texts, ["K1ABC FN31 37"]);
+        assert!(found[0].dt_s.abs() < 0.1, "{found:?}");
     }
 
     #[test]

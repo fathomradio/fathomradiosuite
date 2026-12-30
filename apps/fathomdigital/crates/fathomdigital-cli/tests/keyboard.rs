@@ -125,7 +125,7 @@ fn ft8_and_ft4_print_a_line_for_each_message() {
 }
 
 #[test]
-fn wspr_prints_a_line_for_each_message_and_is_not_sent() {
+fn wspr_prints_a_line_for_each_message() {
     let golden = GOLDEN.replace("rtty-45", "wspr");
     let out = digital(&["decode", &golden, "--mode", "wspr"]);
     assert!(out.status.success(), "{}", text(&out.stderr));
@@ -149,7 +149,7 @@ fn wspr_prints_a_line_for_each_message_and_is_not_sent() {
         &["encode", "never.wav", "N0CALL FN31 37"][..],
         &["encode", "never.wav", "K1ABC FN31 37", "--center", "900"],
         &["decode", &golden, "--shift", "170"],
-        &["send", "K1ABC FN31 37"],
+        &["send", "N0CALL FN31 37", "--output", "none"],
     ] {
         let out = digital(&[bad, &["--mode", "wspr"]].concat());
         assert_eq!(out.status.code(), Some(1), "{bad:?}");
