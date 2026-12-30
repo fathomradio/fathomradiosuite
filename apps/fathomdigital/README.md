@@ -219,6 +219,17 @@ cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vector
 
 With a mode of its own, a DominoEX or THOR signal is found up to 60 Hz from the chosen place, MFSK up to two tones. THOR and MFSK correct errors, so their text comes some seconds late: 3 s with MFSK16, 13 s with THOR 4. DominoEX has a second text for when nobody types. It is shown in brackets on a line of its own. The second text of THOR is not shown, since its alphabet is not described. While sending, FathomDigital has no second text.
 
+### Olivia
+
+```bash
+cargo run -p fathomdigital-cli -- listen --mode olivia-8-250
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/olivia-32-1000.wav --mode olivia-32-1000
+```
+
+Olivia is slow and is read in much noise. The first number is how many tones it has and the second how wide it is, in Hz: `olivia-4-125`, `olivia-4-250`, `olivia-8-250`, `olivia-8-500`, `olivia-16-500`, `olivia-16-1000` and `olivia-32-1000`. Choose the size and the place: a signal is found up to two tones from it, and `--find` does not look for Olivia. Text comes in blocks of two to five characters, one every one or two seconds (every four in 4/125), and the first block a little later. Only plain letters, digits and signs can be sent.
+
+In simulated noise, 8/250 reads down to about −15 dB and 32/1000 to about −14 dB, in 2500 Hz. It has only been tested with our own signals.
+
 ### Hell
 
 `decode`, `encode`, `listen` and `send` take `--mode hell`, with `--center` for the tone, 1000 Hz unless you say otherwise. It is written from "Hellschreiber Modes - Technical Specifications" (Murray Greenman, 1998).

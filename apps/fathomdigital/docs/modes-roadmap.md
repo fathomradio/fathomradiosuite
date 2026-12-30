@@ -75,7 +75,7 @@ CW is not a row in this catalog. Keyboard Morse and the multi-channel skimmer bo
 | 8PSK 125, 250, 500, 1000 | 8PSK keyboard modes at those bauds | `8psk125` … `8psk1000` |
 | PSK robust variants (`R`, `F`) | Follow the base PSK modes. Not separate catalog rows until a variant has its own vector | — |
 | RTTY | ITA2. 45.45, 50 and 75 baud are catalog rows. 170 Hz is the default shift. 200, 425, and 850 Hz are parameters. In tree: `rtty.rs`, from ITU-T S.1. `rtty_find.rs` finds signals and their settings | `rtty-45`, `rtty-50`, `rtty-75` |
-| Olivia | MFSK, Walsh FEC. Tone/bandwidth grid (4/125, 8/250, 16/500, 32/1000, and the rest of the published grid) | `olivia` |
+| Olivia | 4 to 32 tones in 125 to 1000 Hz. Blocks of 64 symbols, one character to each bit of a symbol, each a Walsh function. From "Olivia Digital Mode", the draft specification that the ARRL publishes. The order of the bits and the sign of the code are not in it and were read in the program of the author of the mode, Pawel Jalocha, as gMFSK has it. In tree: `tones`. Tested only with our own signals. Other sizes, such as 64 tones or 2000 Hz, are open | `olivia-4-125`, `olivia-4-250`, `olivia-8-250`, `olivia-8-500`, `olivia-16-500`, `olivia-16-1000`, `olivia-32-1000` |
 | Contestia | Olivia waveform, contest alphabet | `contestia` |
 | MFSK16, MFSK8 | 16 tones at 15.625 baud and 32 at 7.8125. K=7 code, diagonal interleaver, an alphabet of its own. From "MFSK16" with its specification (Greenman), "The IZ8BLY MFSK Varicode" and "The IZ8BLY Diagonal Interleaver" (Porcino) and "The MFSK FEC Coder". In tree: `tones`. MFSK32 and 64 are not described there | `mfsk16`, `mfsk8` |
 | DominoEX | 18 tones, the text is in the steps between them. Variants 4, 5, 8, 11, 16 and 22. From "DominoEX Technical Information" and "DominoEX Varicode Table" 2.0 (Greenman). In tree: `tones`. 44, 88 and micro are not described there | `dominoex-4` … `dominoex-22` |
@@ -178,7 +178,7 @@ Decided on 2026-12-22. Planned:
 Decided on 2026-12-24:
 
 - **Slow-scan repeats and beacons.** Not for now. One press sends one picture.
-- **Waiting for a document.** Olivia, Contestia, MT63 and SSDV stay planned until their specification can be read. NAVTEX keeps to the published ITU texts, without the IMO manual.
+- **Waiting for a document.** Contestia, MT63 and SSDV stay planned until their specification can be read. NAVTEX keeps to the published ITU texts, without the IMO manual.
 
 FathomLogger sends completed contacts to outside loggers. This app hands its contacts to FathomLogger and sends no logging datagrams of its own.
 

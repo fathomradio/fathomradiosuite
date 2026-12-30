@@ -274,12 +274,60 @@ const CATALOG: &[ModeInfo] = &[
         "ITU-T S.1 (ITA2), 75 baud, 170 Hz shift",
     ),
     m(
-        "olivia",
+        "olivia-4-125",
         ModeFamily::Keyboard,
-        "Olivia",
-        ModeStatus::Planned,
+        "Olivia 4/125",
+        ModeStatus::InTree,
+        125.0,
+        "Olivia Digital Mode, draft specification",
+    ),
+    m(
+        "olivia-4-250",
+        ModeFamily::Keyboard,
+        "Olivia 4/250",
+        ModeStatus::InTree,
+        250.0,
+        "Olivia Digital Mode, draft specification",
+    ),
+    m(
+        "olivia-8-250",
+        ModeFamily::Keyboard,
+        "Olivia 8/250",
+        ModeStatus::InTree,
+        250.0,
+        "Olivia Digital Mode, draft specification",
+    ),
+    m(
+        "olivia-8-500",
+        ModeFamily::Keyboard,
+        "Olivia 8/500",
+        ModeStatus::InTree,
         500.0,
-        "Jalocha, Olivia",
+        "Olivia Digital Mode, draft specification",
+    ),
+    m(
+        "olivia-16-500",
+        ModeFamily::Keyboard,
+        "Olivia 16/500",
+        ModeStatus::InTree,
+        500.0,
+        "Olivia Digital Mode, draft specification",
+    ),
+    m(
+        "olivia-16-1000",
+        ModeFamily::Keyboard,
+        "Olivia 16/1000",
+        ModeStatus::InTree,
+        1_000.0,
+        "Olivia Digital Mode, draft specification",
+    ),
+    m(
+        "olivia-32-1000",
+        ModeFamily::Keyboard,
+        "Olivia 32/1000",
+        ModeStatus::InTree,
+        1_000.0,
+        "Olivia Digital Mode, draft specification",
     ),
     m(
         "contestia",
@@ -811,7 +859,7 @@ pub fn psk_config(id: &str) -> Option<PskConfig> {
         .find(|config| config.id() == id)
 }
 
-/// Usual parameters of a DominoEX, THOR or MFSK row.
+/// Usual parameters of a DominoEX, THOR, MFSK or Olivia row.
 #[must_use]
 pub fn tones_config(id: &str) -> Option<TonesConfig> {
     let mode = Tones::ALL.into_iter().find(|mode| mode.id == id)?;

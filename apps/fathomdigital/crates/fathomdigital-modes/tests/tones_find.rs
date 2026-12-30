@@ -92,9 +92,14 @@ fn read(finder: &mut TonesFinder, pcm: &[f32], rate: SampleRate) -> Read {
     read
 }
 
+/// Olivia is only read at a chosen place.
+fn looked_for() -> impl Iterator<Item = Tones> {
+    (Tones::ALL.into_iter()).filter(|mode| !mode.id.starts_with("olivia"))
+}
+
 #[test]
 fn each_mode_is_named_and_read_wherever_it_is() {
-    for (n, mode) in Tones::ALL.into_iter().enumerate() {
+    for (n, mode) in looked_for().enumerate() {
         let centre_hz = 640.0 + 137.0 * n as f64;
         let text = long(if mode.baud < 6.0 { 1 } else { 2 });
         let pcm = signal(mode.id, centre_hz, &text, RATE);
@@ -227,7 +232,7 @@ fn noise_and_other_signals_are_not_shown() {
 #[test]
 #[ignore = "prints how weak a signal can be"]
 fn weak() {
-    for mode in Tones::ALL.into_iter().filter(|mode| mode.baud > 5.0) {
+    for mode in looked_for().filter(|mode| mode.baud > 5.0) {
         print!("{:12}", mode.id);
         for snr in [-6.0, -8.0, -10.0, -12.0, -14.0, -16.0] {
             let (mut found, mut wrong) = (0, 0);
@@ -253,7 +258,7 @@ fn weak() {
 #[test]
 #[ignore = "prints signals shown that are not there"]
 fn wrong() {
-    for mode in Tones::ALL {
+    for mode in looked_for() {
         let mut shown = Vec::new();
         for (n, snr) in [30.0, 10.0, 3.0, -3.0, -7.0, -12.0].into_iter().enumerate() {
             let hz = 1_111.0 + 171.0 * n as f64;

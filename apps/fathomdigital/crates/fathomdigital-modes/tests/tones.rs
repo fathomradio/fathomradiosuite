@@ -1,4 +1,4 @@
-//! DominoEX, THOR and MFSK against golden recordings and made-up trouble.
+//! DominoEX, THOR, MFSK and Olivia against golden recordings and made-up trouble.
 //!
 //! Rebuild the recordings with
 //! `cargo test -p fathomdigital-modes --test tones -- --ignored write`.
@@ -114,7 +114,15 @@ fn golden_recordings_decode_and_still_match_the_encoder() {
     }
 }
 
-const EVERY_KIND: [&str; 5] = ["dominoex-8", "dominoex-16", "thor-16", "mfsk8", "mfsk16"];
+const EVERY_KIND: [&str; 7] = [
+    "dominoex-8",
+    "dominoex-16",
+    "thor-16",
+    "mfsk8",
+    "mfsk16",
+    "olivia-8-250",
+    "olivia-32-1000",
+];
 
 #[test]
 fn every_rate_and_place_reads() {
@@ -145,6 +153,9 @@ fn a_signal_beside_the_chosen_place_is_read_and_located() {
         ("mfsk16", 25.0),
         ("mfsk16", -29.0),
         ("mfsk8", 14.0),
+        ("olivia-4-250", 110.0),
+        ("olivia-8-250", -55.0),
+        ("olivia-32-1000", 30.0),
     ] {
         let config = config(id);
         let beside = TonesConfig {
@@ -163,18 +174,33 @@ fn a_signal_beside_the_chosen_place_is_read_and_located() {
 }
 
 /// Play faster by `millionths` and move up by `drift` Hz a second.
-fn off(pcm: &[f32], millionths: f64, drift: f64, centre_hz: f64) -> Vec<f32> {
-    // The drift stretches the whole passband, which is the same for one place.
-    let hz = f64::from(RATE.hz());
+fn off(pcm: &[f32], millionths: f64, drift: f64) -> Vec<f32> {
     let mut at = 0.0;
-    let mut out = Vec::new();
+    let mut played = Vec::new();
     while (at as usize) + 1 < pcm.len() {
         let (n, part) = (at as usize, (at % 1.0) as f32);
-        out.push(pcm[n] + (pcm[n + 1] - pcm[n]) * part);
-        let seconds = out.len() as f64 / hz;
-        at += 1.0 + millionths / 1e6 + drift * seconds / centre_hz;
+        played.push(pcm[n] + (pcm[n + 1] - pcm[n]) * part);
+        at += 1.0 + millionths / 1e6;
     }
-    out
+    // The same a quarter of a turn later, by the usual filter for that.
+    let taps: Vec<(usize, f32)> = (1..64)
+        .step_by(2)
+        .map(|n| {
+            let window = (TAU / 4.0 * n as f64 / 64.0).cos().powi(2);
+            (n, (4.0 / TAU / n as f64 * window) as f32)
+        })
+        .collect();
+    let of = |n: Option<usize>| n.and_then(|n| played.get(n)).copied().unwrap_or(0.0);
+    (0..played.len())
+        .map(|n| {
+            let late: f32 = (taps.iter())
+                .map(|(off, tap)| tap * (of(n.checked_sub(*off)) - of(Some(n + off))))
+                .sum();
+            let seconds = n as f64 / f64::from(RATE.hz());
+            let turn = TAU / 2.0 * drift * seconds * seconds;
+            played[n] * turn.cos() as f32 - late * turn.sin() as f32
+        })
+        .collect()
 }
 
 #[test]
@@ -184,7 +210,7 @@ fn clocks_that_are_off_and_drift_are_followed() {
         let long = [TEXT; 4].join(" ");
         let pcm = encode(config, &long, RATE);
         for (millionths, drift) in [(200.0, 0.0), (-200.0, 0.0), (0.0, 0.15), (0.0, -0.15)] {
-            let read = decode(config, &off(&pcm, millionths, drift, 1_500.0), RATE);
+            let read = decode(config, &off(&pcm, millionths, drift), RATE);
             assert!(
                 distance(&read, &long) < 4,
                 "{id} {millionths} {drift}: {read}"
@@ -341,5 +367,39 @@ fn noise() {
             RATE,
         );
         println!("{:12} {} {read:?}", mode.id, read.chars().count());
+    }
+}
+
+#[test]
+#[ignore = "prints how weak Olivia can be"]
+fn weak_olivia() {
+    let text = [TEXT; 3].join(" ");
+    let rows = (Tones::ALL.into_iter()).filter(|mode| mode.id.starts_with("olivia"));
+    let lines = rows.map(|mode| {
+        let text = text.clone();
+        std::thread::spawn(move || {
+            let config = TonesConfig::new(mode);
+            let pcm = encode(config, &text, RATE);
+            // Its tones lie over each other, so it has less power than the
+            // tone that noise is set for.
+            let power = pcm.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / pcm.len() as f64;
+            let louder = 10.0 * (0.125 / power).log10();
+            let pcm = between(&pcm, RATE);
+            let mut line = format!("{:15}", mode.id);
+            for snr in [-11.0, -12.0, -13.0, -14.0, -15.0, -16.0, -17.0] {
+                let wrong: usize = (1..=6)
+                    .map(|seed| {
+                        let heard = with_noise(&pcm, RATE, snr + louder, seed * 77);
+                        distance(&decode(config, &heard, RATE), &text)
+                    })
+                    .sum();
+                let share = 100.0 * wrong as f64 / 6.0 / text.len() as f64;
+                line += &format!(" {snr}:{share:5.1}%");
+            }
+            line
+        })
+    });
+    for line in lines.collect::<Vec<_>>() {
+        println!("{}", line.join().unwrap());
     }
 }

@@ -13,6 +13,7 @@ use fathomdigital_dsp::{lowpass_taps, Complex32, Transform, Transforms};
 
 use super::code::{Decoder, Spread};
 use super::letters::{BinaryReader, DominoReader};
+use super::olivia::Receiver;
 use super::{gray, Kind, Tones, TonesConfig};
 
 /// Samples in a symbol after mixing.
@@ -40,7 +41,6 @@ const SECOND: usize = 4;
 
 /// Turns audio into spectra.
 struct Front {
-    rate: SampleRate,
     taps: Arc<[f32]>,
     history: Vec<Complex32>,
     at: usize,
@@ -71,7 +71,6 @@ impl Front {
             .into();
         let angle = -TAU * config.centre_hz / hz;
         Self {
-            rate,
             history: vec![Complex32::default(); 2 * length.max(3)],
             taps,
             at: 0,
@@ -338,7 +337,7 @@ impl Follower {
         match self.config.mode.kind {
             Kind::Domino => true,
             Kind::Thor => self.near < 0.02,
-            Kind::Mfsk(_) => self.same < 0.15 && self.rival < 0.7,
+            Kind::Mfsk(_) | Kind::Olivia(_) => self.same < 0.15 && self.rival < 0.7,
         }
     }
 
@@ -590,33 +589,63 @@ fn strongest(levels: &[f32]) -> (usize, f32) {
 /// Decoder for the rows in [`Tones::ALL`]. Any sample rate that holds the
 /// signal works. A change of rate starts over.
 pub struct TonesDecoder {
-    front: Option<Front>,
-    follower: Follower,
+    config: TonesConfig,
+    work: Option<(SampleRate, Work)>,
+}
+
+enum Work {
+    Spectra(Box<(Front, Follower)>),
+    Olivia(Box<Receiver>),
+}
+
+impl Work {
+    fn new(config: &TonesConfig, rate: SampleRate) -> Self {
+        if matches!(config.mode.kind, Kind::Olivia(_)) {
+            return Self::Olivia(Box::new(Receiver::new(config, rate)));
+        }
+        let follower = Follower::new(*config);
+        let front = Front::new(config, rate, follower.reach());
+        Self::Spectra(Box::new((front, follower)))
+    }
+
+    fn push(&mut self, sample: f32) -> Option<String> {
+        match self {
+            Self::Spectra(both) => {
+                let (front, follower) = &mut **both;
+                front.push(sample).then(|| follower.step(&front.levels))?
+            }
+            Self::Olivia(receiver) => receiver.push(sample),
+        }
+    }
+
+    fn centre_hz(&self) -> Option<f64> {
+        match self {
+            Self::Spectra(both) => both.1.centre_hz(),
+            Self::Olivia(receiver) => receiver.centre_hz(),
+        }
+    }
 }
 
 impl TonesDecoder {
     #[must_use]
     pub fn new(config: TonesConfig) -> Self {
-        Self {
-            front: None,
-            follower: Follower::new(config),
-        }
+        Self { config, work: None }
     }
 
     /// The middle of the signal, once one has been found.
     #[must_use]
     pub fn centre_hz(&self) -> Option<f64> {
-        self.follower.centre_hz()
+        self.work.as_ref()?.1.centre_hz()
     }
 }
 
 impl ModeDecoder for TonesDecoder {
     fn info(&self) -> ModeInfo {
-        self.follower.config.mode.info()
+        self.config.mode.info()
     }
 
     fn reset(&mut self) {
-        *self = Self::new(self.follower.config);
+        self.work = None;
     }
 
     fn push_samples(
@@ -625,29 +654,23 @@ impl ModeDecoder for TonesDecoder {
         rate: SampleRate,
         out: &mut Vec<DecodeEvent>,
     ) -> Result<(), ModeError> {
-        let config = self.follower.config;
-        let mut front = match self.front.take() {
-            Some(front) if front.rate == rate => front,
-            _ => {
-                config.check(rate)?;
-                self.reset();
-                Front::new(&config, rate, self.follower.reach())
-            }
+        if self.work.as_ref().is_none_or(|(old, _)| *old != rate) {
+            self.config.check(rate)?;
+            self.work = Some((rate, Work::new(&self.config, rate)));
+        }
+        let Some((_, work)) = &mut self.work else {
+            return Ok(());
         };
         for &sample in samples {
-            if !front.push(sample) {
-                continue;
-            }
-            if let Some(text) = self.follower.step(&front.levels) {
+            if let Some(text) = work.push(sample) {
                 out.push(DecodeEvent {
-                    mode_id: config.mode.id.to_string(),
+                    mode_id: self.config.mode.id.to_string(),
                     text,
                     snr_db: None,
-                    offset_hz: self.centre_hz().map(|hz| hz as f32),
+                    offset_hz: work.centre_hz().map(|hz| hz as f32),
                 });
             }
         }
-        self.front = Some(front);
         Ok(())
     }
 }

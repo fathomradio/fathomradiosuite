@@ -80,7 +80,7 @@ struct Work {
     banks: Vec<Bank>,
 }
 
-/// Follows every signal of the modes in [`Tones::ALL`]. On lower sideband the
+/// Follows every DominoEX, THOR and MFSK signal. On lower sideband the
 /// tones are upside down, which `reverse` puts right.
 pub struct TonesFinder {
     reverse: bool,
@@ -149,7 +149,7 @@ impl Work {
                 "the sample rate is too low to look for these signals",
             ));
         }
-        let mut bauds: Vec<f64> = Tones::ALL.iter().map(|mode| mode.baud).collect();
+        let mut bauds: Vec<f64> = Tones::found().map(|mode| mode.baud).collect();
         bauds.sort_by(f64::total_cmp);
         bauds.dedup();
         let mut plans = Transforms::default();
@@ -180,7 +180,7 @@ impl Bank {
         let point = baud / FINE as f64;
         let mut places = Vec::new();
         let mut margin = 0;
-        for mode in Tones::ALL.into_iter().filter(|mode| mode.baud == baud) {
+        for mode in Tones::found().filter(|mode| mode.baud == baud) {
             let config = TonesConfig {
                 mode,
                 centre_hz: 0.0,

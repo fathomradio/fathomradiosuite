@@ -1,4 +1,4 @@
-//! DominoEX, THOR and MFSK: text as a row of tones, one at a time.
+//! DominoEX, THOR, MFSK and Olivia: text as a row of tones, one at a time.
 //!
 //! Written from descriptions by the authors of the modes: "MFSK16" and its
 //! specification, "DominoEX" and "DominoEX Technical Information" (Greenman),
@@ -16,6 +16,7 @@
 mod code;
 mod find;
 mod letters;
+mod olivia;
 mod receive;
 
 use std::f64::consts::TAU;
@@ -51,12 +52,14 @@ pub(crate) enum Kind {
     Thor,
     /// With this many bits to a tone.
     Mfsk(usize),
+    /// The same.
+    Olivia(usize),
 }
 
 impl Kind {
     fn bits(self) -> usize {
         match self {
-            Self::Mfsk(bits) => bits,
+            Self::Mfsk(bits) | Self::Olivia(bits) => bits,
             _ => 4,
         }
     }
@@ -71,7 +74,7 @@ const fn tones(id: &'static str, kind: Kind, baud: f64, spacing: usize) -> Tones
     }
 }
 
-const ALL: [Tones; 14] = [
+const ALL: [Tones; 21] = [
     tones("dominoex-4", Kind::Domino, 8_000.0 / 2_048.0, 2),
     tones("dominoex-5", Kind::Domino, 11_025.0 / 2_048.0, 2),
     tones("dominoex-8", Kind::Domino, 16_000.0 / 2_048.0, 2),
@@ -86,15 +89,28 @@ const ALL: [Tones; 14] = [
     tones("thor-22", Kind::Thor, 22_050.0 / 1_024.0, 1),
     tones("mfsk8", Kind::Mfsk(5), 7.8125, 1),
     tones("mfsk16", Kind::Mfsk(4), 15.625, 1),
+    tones("olivia-4-125", Kind::Olivia(2), 125.0 / 4.0, 1),
+    tones("olivia-4-250", Kind::Olivia(2), 250.0 / 4.0, 1),
+    tones("olivia-8-250", Kind::Olivia(3), 250.0 / 8.0, 1),
+    tones("olivia-8-500", Kind::Olivia(3), 500.0 / 8.0, 1),
+    tones("olivia-16-500", Kind::Olivia(4), 500.0 / 16.0, 1),
+    tones("olivia-16-1000", Kind::Olivia(4), 1_000.0 / 16.0, 1),
+    tones("olivia-32-1000", Kind::Olivia(5), 1_000.0 / 32.0, 1),
 ];
 
 impl Tones {
     /// Every row, by family and slowest first.
-    pub const ALL: [Self; 14] = ALL;
+    pub const ALL: [Self; 21] = ALL;
+
+    /// The rows that [`TonesFinder`] looks for.
+    fn found() -> impl Iterator<Item = Self> {
+        let left_out = |mode: &Self| matches!(mode.kind, Kind::Olivia(_));
+        Self::ALL.into_iter().filter(move |mode| !left_out(mode))
+    }
 
     fn count(&self) -> usize {
         match self.kind {
-            Kind::Mfsk(bits) => 1 << bits,
+            Kind::Mfsk(bits) | Kind::Olivia(bits) => 1 << bits,
             _ => 18,
         }
     }
@@ -168,6 +184,9 @@ impl TonesEncoder {
     /// The tones of `text`, 0 the lowest.
     fn tones(&self, text: &str) -> Option<Vec<usize>> {
         let kind = self.config.mode.kind;
+        if let Kind::Olivia(bits) = kind {
+            return olivia::tones(text, bits);
+        }
         if kind == Kind::Domino {
             let mut numbers = Vec::new();
             (0..DOMINO_LEAD).for_each(|_| letters::domino_idle(&mut numbers));
@@ -227,7 +246,11 @@ impl ModeEncoder for TonesEncoder {
         let tones = self
             .tones(text)
             .ok_or_else(|| ModeError::Alphabet(self.info().name.to_string()))?;
-        self.sound(&tones, rate, out);
+        if matches!(self.config.mode.kind, Kind::Olivia(_)) {
+            olivia::sound(&self.config, &tones, AMPLITUDE, rate, out);
+        } else {
+            self.sound(&tones, rate, out);
+        }
         Ok(())
     }
 }

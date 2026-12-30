@@ -53,7 +53,7 @@ fn an_encoded_file_reads_back_and_is_never_overwritten() {
 
 #[test]
 fn tones_read_and_write_with_their_own_options() {
-    for mode in ["dominoex-16", "thor-16", "mfsk16"] {
+    for mode in ["dominoex-16", "thor-16", "mfsk16", "olivia-8-250"] {
         let golden = GOLDEN.replace("rtty-45", mode);
         let out = digital(&["decode", &golden, "--mode", mode]);
         assert_eq!(text(&out.stdout), "CQ de N0CALL FN31\n", "{mode}");

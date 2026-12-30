@@ -21,7 +21,7 @@ Sorted on 2026-12-25. The rows below have the details.
 **Waits for a document**
 
 - D031: descriptions of AX.100 modes 5 and 6 and of GENESIS. FUNcube is built.
-- D008, D024, D032: published descriptions of RSID, Olivia, Contestia and SSDV.
+- D008, D024, D032: published descriptions of RSID, Contestia and SSDV. The Olivia of D024 is built.
 - D047, D053: a decision whether recordings of passes by FathomSatellite are enough.
 
 **Decided against for now**
@@ -59,7 +59,7 @@ Sorted on 2026-12-25. The rows below have the details.
 - [ ] **D021** Decode simultaneous DominoEX and THOR signals at 4, 5, 8, 11, 16 and 22, including all-speed search, identification, tuning, CQ markers and contact drafts. Progress: `--find tones` and the window find, name and read every signal at any speed, with CQ lines marked, and one at a chosen place can be read and sent. Open: real signals.
 - [ ] **D022** Render Feld-Hell as readable strips with signal selection, tuning and saved frequency presets. Progress: the window shows the letters in lines, each twice, one above the other, with a click on the waterfall to tune, and saves them as a picture. The command line draws them as text. Messages can be sent, and frequencies kept in the plan. The two multi-tone kinds are there as well. Open: real signals.
 - [ ] **D023** Detect and decode parallel MFSK16 and MFSK32 signals with text, confidence, identification and recovery after audio gaps. Progress: MFSK16 and MFSK8 signals are found, named and read side by side, one at a chosen place can be read and sent, and reading goes on after a gap. Open: MFSK32, whose description was not found, and real signals.
-- [ ] **D024** Decode Olivia and Contestia at 4/250, 8/250, 8/500, 16/500, 16/1000 and 32/1000. Mark the chosen passband, select a signal and prepare logging.
+- [ ] **D024** Decode Olivia and Contestia at 4/250, 8/250, 8/500, 16/500, 16/1000 and 32/1000. Mark the chosen passband, select a signal and prepare logging. Progress: Olivia in all of these sizes and 4/125 is read and sent at a chosen place, within two tones of it. Its text and place are shown, and CQ lines are marked. Checked with our own signals in simulated noise. Open: Contestia, which waits for its description, the signals of another program, and real signals.
 - [ ] **D025** Decode multiple PSK31, PSK63, PSK125 and QPSK31 signals with per-signal frequency, dB, baud, CQ emphasis and signal selection. Progress: `decode --find psk` and `listen --find psk` read up to 32 signals at once and show the mode, frequency and dB of each, with CQ lines marked. `--mode` and `--center` select one. The desktop window shows the same signals with their text and selects one by a click. Checked on synthetic signals. Open: off-air recordings and a longer check in the desktop app.
 - [ ] **D026** Detect parallel RTTY signals at 45.45, 50 and 75 baud with 170, 425 and 850 Hz shifts. Suppress startup garbage and show detected parameters. Progress: all of it is in `decode --find` and `listen --find`, checked on synthetic signals. Open: off-air recordings.
 
