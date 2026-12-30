@@ -4,7 +4,7 @@
 
 ## Where things stand
 
-On 2026-12-26.
+On 2026-12-30.
 
 - **Built, not yet tried on real receivers:** an RTL-SDR through `rtl_tcp`, Airspy, HackRF, SDRplay and others through SoapySDR ([#2](https://github.com/fathomradio/fathomsdr/issues/2)), and moving them for a search or a scan ([#65](https://github.com/fathomradio/fathomsdr/issues/65)), since 2026-12-30.
 - **To build:** small parts of R002, R003, R011 and R012 ([coverage](operating-coverage.md)). For the goals of the suite, `fathomsdr hunt` listens for the logger's stations in the background ([scanning with further receivers](https://github.com/fathomradio/fathom/issues/229)). It only receives. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
@@ -22,7 +22,7 @@ On 2026-12-26.
 
 Start with a documented recording format and RTL-SDR. Specify sample rate, center frequency, UTC, I/Q order, gain and discontinuities. Verify clipping, retunes, backpressure and removal with fixtures before enabling Airspy, SDRplay or HackRF adapters. Do not expose transmit functions.
 
-[Receiver audio and scheduled I/Q recordings (#20)](https://github.com/fathomradio/fathomsdr/issues/20) work from recordings and other running sources. They gain live hardware input with this milestone.
+[Receiver audio and scheduled I/Q recordings (#20)](https://github.com/fathomradio/fathomsdr/issues/20) work from recordings and other running sources. They take a live receiver too since [#63](https://github.com/fathomradio/fathomsdr/pull/63), [#64](https://github.com/fathomradio/fathomsdr/pull/64) and [#66](https://github.com/fathomradio/fathomsdr/pull/66). No real one has been tried.
 
 ## 3. Build a multi-receiver workspace with replay and scanning
 
@@ -30,9 +30,9 @@ Start with a documented recording format and RTL-SDR. Specify sample rate, cente
 
 Channelize independent passbands and demodulate AM, FM, SSB and CW audio using shared DSP. Add memories, scan dwell and measured signal detection. Reuse the waterfall and bounded replay. Verify tuning, dropped samples and CPU use with two carriers on desktop and Pi 5.
 
-[FM and AM broadcasts (#34)](https://github.com/fathomradio/fathomsdr/issues/34) work on recordings: stereo, a search for stations, and their names and texts (RDS).
+[FM and AM broadcasts (#34)](https://github.com/fathomradio/fathomsdr/issues/34) work on recordings: stereo, a search for stations, and their names and texts (RDS). On the command line they also work with a live receiver.
 
-Receivers, memories, scanning, replay and the [app view](../README.md#app-view) work on recordings. The Pi 5 measurement is open.
+Receivers, memories, scanning, replay and the [app view](../README.md#app-view) work on recordings. On the command line, receivers and scanning also take a live receiver, and a scan moves it between memories. The Pi 5 measurement is open.
 
 ## 4. Route receiver streams to CW and Digital and publish map observations
 
