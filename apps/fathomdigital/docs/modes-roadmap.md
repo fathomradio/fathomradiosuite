@@ -171,11 +171,12 @@ A phase can start before the previous one is finished when the traits it needs a
 
 On 2026-12-30 recordings that other programs or stations made, from sigidwiki.com and qsl.net/w/ws1sm, were played to the decoders. They are not in the repository. They do not take the place of a check with a radio.
 
-- **Read:** PSK31 to PSK500 and QPSK31 to QPSK500, RTTY at 45 baud, MFSK8, MFSK16, DominoEX 4, 5, 8, 11, 16 and 22, THOR 4, 5, 8, 11, 16 and 22, Olivia and Contestia in all seven sizes, MT63 500 S, 500 L, 1000 L, 2000 S and 2000 L, JT65A, JT65B, JT9A to JT9H, WSPR, FT4, packet at 300 and 1200 baud, ALE 2G calls, Robot 36 and one RSID.
+- **Read:** PSK31 to PSK500 and QPSK31 to QPSK500, RTTY at 45 baud, MFSK8, MFSK16, DominoEX 4, 5, 8, 11, 16 and 22, THOR 4, 5, 8, 11, 16 and 22, Olivia and Contestia in all seven sizes, MT63 500 S, 500 L, 1000 L, 2000 S and 2000 L, JT65A, JT65B, JT65C, JT4A, JT9A to JT9H, WSPR, FT4, packet at 300 and 1200 baud, ALE 2G calls, Robot 36 and one RSID.
 - **Read in part:** MT63 1000 S, with its beginning garbled.
-- **Not read, and why is not known yet:** two of JT65C, one of JT4 and a second one of packet at 300 baud.
+- **Not read:** a recording of JT65C at twice the speed, which is another mode, and a second one of packet at 300 baud. Why the packet is not read is not known yet.
 - **Too short to say:** clips of 5 seconds of DominoEX 8, THOR 4, Olivia 8/500 and MT63 500, of which longer recordings were read.
-- MFSK8 read nothing at first. The description names one interleaver, which is that of MFSK16; MFSK8 spreads its bits over half as many tones. Versions before this correction can neither read nor be read by other programs in MFSK8.
+- MFSK8 read nothing at first. The description names one interleaver, which is that of MFSK16; MFSK8 spreads its bits over half as many tones. Versions before 2026-12-30 can neither read nor be read by other programs in MFSK8.
+- Strong JT65 signals were missed at first, most of all JT65C, because the far tones of a signal looked too strong beside the known one. With that corrected, a busy minute of JT65A from the air gives eight messages where it gave five.
 - Not tried: Feld-Hell, weather fax, NAVTEX, POCSAG and FreeDV.
 
 ## Decided additions

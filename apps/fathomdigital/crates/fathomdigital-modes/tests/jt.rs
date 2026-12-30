@@ -206,6 +206,17 @@ fn every_spacing_is_read_at_any_rate() {
 }
 
 #[test]
+fn a_very_strong_signal_is_read_once() {
+    for (n, mode) in Jt::ALL.into_iter().enumerate() {
+        let sent = signal("CQ K1ABC FN31", 35.0, 700.0);
+        let found = read(mode, &period(mode, 11_025, 60 + n as u64, &[sent]), 11_025);
+        assert_eq!(found.len(), 1, "{}: {found:?}", mode.id);
+        assert_eq!(found[0].text, sent.text);
+        assert!(found[0].snr_db > 0.0, "{}: {found:?}", mode.id);
+    }
+}
+
+#[test]
 fn drift_and_strong_neighbours_are_no_obstacle() {
     for id in GOLDEN {
         let mode = named(id);

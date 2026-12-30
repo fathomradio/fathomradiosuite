@@ -47,6 +47,8 @@ const UPSET: f32 = 0.05;
 /// What a signal that is this much stronger leaves beside its tones can look
 /// like another signal. Nothing under it is read until it is taken out.
 const COVERS_DB: f32 = 5.0;
+/// How much weaker than its signal an image of it is, at least.
+const IMAGE_DB: f32 = 25.0;
 const CANDIDATES: usize = 120;
 /// Steps through the tree of messages before a candidate is given up.
 const LIMIT: usize = 300_000;
@@ -90,6 +92,16 @@ struct Place {
 type Heard = Vec<Vec<f32>>;
 
 impl Place {
+    /// The noise of a row, for a signal here.
+    ///
+    /// Beside a strong signal the noise is mostly what the signal itself
+    /// leaves there, less and less the further away. Without a least value its
+    /// own far tones would look much stronger than the known one, as if they
+    /// belonged to another signal.
+    fn noise(&self, noise: &[f32], row: usize) -> f32 {
+        noise[row.min(noise.len() - 1)].max(REST * self.level * self.level)
+    }
+
     /// Lined up on the same signal, with the same audio under it.
     fn is_like(&self, other: &Place, shape: &Shape) -> bool {
         (self.score - other.score).abs() < 2.0e-3
@@ -323,6 +335,13 @@ impl PeriodDecoder {
                 break;
             }
         }
+        // The same message far weaker elsewhere is an image of the strong one.
+        let real: Vec<(u128, f32)> = found.iter().map(|d| (d.bits, d.snr_db)).collect();
+        found.retain(|d| {
+            !real
+                .iter()
+                .any(|&(bits, snr_db)| bits == d.bits && snr_db > d.snr_db + IMAGE_DB)
+        });
         if shape.mode.family == Family::Jt65 {
             // What a strong signal leaves 16 or 32 tones away looks like its
             // message with every symbol changed alike.
@@ -686,7 +705,7 @@ fn listen(
                 .iter()
                 .map(|&step| {
                     let at = (2.0 * (row + step as f64)) as usize;
-                    points[step].norm_sqr() / noise[at.min(noise.len() - 1)]
+                    points[step].norm_sqr() / place.noise(noise, at)
                 })
                 .collect()
         })
@@ -871,13 +890,15 @@ fn read(shape: &Shape, noise: &[f32], place: Place, heard: &Heard) -> Option<Rea
         most += full;
     }
     let row = ((2.0 * place.hz / shape.baud()) as usize).min(noise.len() - 1);
+    power *= place.noise(noise, row);
     (gain > LEAST_GAIN).then(|| Read {
         message,
         tones,
         place,
         quality: gain / most,
-        power: power * noise[row],
-        snr_db: 10.0 * ((power - 1.0).max(0.01) * (shape.baud() / 2_500.0) as f32).log10(),
+        power,
+        snr_db: 10.0
+            * ((power / noise[row] - 1.0).max(0.01) * (shape.baud() / 2_500.0) as f32).log10(),
     })
 }
 
