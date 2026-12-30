@@ -1,3 +1,12 @@
+# License policy for FathomSatellite.
+#
+# The project is GPL-2.0-or-later. A third-party dependency is accepted only
+# when its SPDX expression can be satisfied entirely from the allow list below.
+# Every license there fits a build under version 3 of the GPL. A crate under
+# version 3 alone, or 3 or later, fails the check and needs the maintainer's
+# decision, because it ends the choice of version 2.
+# Dual-licensed crates pass when at least one allowed license applies.
+
 [advisories]
 version = 2
 yanked = "warn"
@@ -26,6 +35,11 @@ allow = [
     # SPDX renamed the Unicode data license. Accept the current identifier as well
     # so a permitted Unicode crate is not flagged under its newer name.
     "Unicode-DFS-2016",
+    # Fit the GPL, version 2 or later.
+    "BSL-1.0",
+    "MPL-2.0",
+    "LGPL-2.1-or-later",
+    "GPL-2.0-or-later",
 ]
 exceptions = []
 
