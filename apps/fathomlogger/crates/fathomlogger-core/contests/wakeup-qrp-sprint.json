@@ -1,0 +1,46 @@
+{
+  "id": "WAKEUP",
+  "name": "Wake-Up! QRP Sprint",
+  "rules": "RU-QRP Club rules, with results of 2026",
+  "exchange": [
+    "RST", "serial number", "suffix of the station you worked before, or QRP for the first"
+  ],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "word",
+      "name": "suffix of the station worked before"
+    }
+  ],
+  "scoring": [
+    {
+      "distance": {
+        "perKm": 1,
+        "round": "nearest",
+        "six": true
+      }
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "station"
+    }
+  ],
+  "dupe": "band",
+  "slotMinutes": 30,
+  "bands": ["40M", "20M"],
+  "modes": ["CW"],
+  "dates": [
+    {
+      "weekday": "saturday",
+      "week": 1,
+      "months": [3, 6, 9, 12],
+      "start": "0600",
+      "hours": 2
+    }
+  ]
+}

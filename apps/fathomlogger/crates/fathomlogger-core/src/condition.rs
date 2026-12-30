@@ -584,6 +584,14 @@ pub struct DistancePoints {
     /// points up to it, nearest first. The last row is for all beyond it too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table: Vec<(u32, u32)>,
+    /// Count this many times the common logarithm of the kilometres: with 10,
+    /// 1000 km are 30. Then `perKm` is 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log10: Option<u32>,
+    /// The square a station is taken to be in when it sends a word of a list
+    /// in place of its own.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub places: BTreeMap<String, String>,
 }
 
 /// The distance past which a point takes more kilometres.
@@ -620,6 +628,7 @@ impl DistancePoints {
         });
         let row = self.table.iter().find(|(end, _)| km <= f64::from(*end));
         let steps = match &self.beyond {
+            _ if self.log10.is_some() => f64::from(self.log10.unwrap_or(0)) * km.max(1.0).log10(),
             _ if !self.table.is_empty() => {
                 f64::from(row.or(self.table.last()).map_or(0, |(_, points)| *points))
             }

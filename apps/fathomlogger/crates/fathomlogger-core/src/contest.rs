@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use crate::band::Band;
-use crate::condition::{names_call, Condition, Facts, Lists, Place, ScoreRule};
+use crate::callsign::Callsign;
+use crate::condition::{names_call, Condition, DistancePoints, Facts, Lists, Place, ScoreRule};
 use crate::exchange::{
     fill_blanks, is_state_or_province, read_listed, ExchangePart, PartKind, SECTIONS,
 };
@@ -117,6 +118,12 @@ pub struct ContestRules {
     pub band_sums: bool,
     /// The score is the sum of the scores of the contacts of each of these.
     pub sums: Vec<Condition>,
+    /// Only this many of `sums` count, the best ones.
+    pub best_sums: Option<u32>,
+    /// Bands that are one band, in any mode, for repeats and multipliers.
+    pub bands_as_one: Vec<String>,
+    /// Points more for a station worked on the band in another mode before.
+    pub second_mode: u32,
     /// The hours the entry has from its first contact.
     pub stretch_hours: Option<u32>,
     /// The minute after those hours, once there is a first contact.
@@ -184,6 +191,15 @@ impl ContestRules {
         own.unwrap_or_else(|| self.group(qso))
     }
 
+    /// The band a contact counts on, and whether it is one of those that
+    /// count together.
+    fn band_key(&self, qso: &Qso) -> (&'static str, bool) {
+        match qso.band {
+            Some(band) if names_band(&self.bands_as_one, band) => ("together", true),
+            band => (band.map_or("", |b| b.as_adif()), false),
+        }
+    }
+
     /// The mode group a contact counts in.
     pub fn group(&self, qso: &Qso) -> &'static str {
         match qso.mode.as_ref().map(Mode::cabrillo).unwrap_or("") {
@@ -235,7 +251,13 @@ impl ContestRules {
                 return rule.number_points(qso.srx.as_deref().unwrap_or(""));
             }
             return match &rule.distance {
-                Some(distance) => Some(distance.points(&self.my_grid(qso)?, &their_grid(qso)?)),
+                Some(distance) => {
+                    let named = |exchange| self.square_of_word(distance, exchange);
+                    let mine = named(self.sent_in(qso)).or_else(|| self.my_grid(qso))?;
+                    let theirs = named(qso.srx.as_deref().unwrap_or(""));
+                    let theirs = theirs.or_else(|| their_grid(qso))?;
+                    Some(distance.points(&mine, &theirs))
+                }
                 None if rule.degrees => {
                     let place = |exchange: &str| {
                         exchange
@@ -290,6 +312,17 @@ impl ContestRules {
                 .copied()
                 .unwrap_or(self.points_per_qso),
         )
+    }
+
+    /// The square a word of the exchange stands for, by `places` of a rule.
+    fn square_of_word(&self, distance: &DistancePoints, exchange: &str) -> Option<Grid> {
+        let exchange = self.listed_part(exchange);
+        let mut places = distance.places.iter();
+        let (_, square) = places.find(|(list, _)| {
+            let list = std::slice::from_ref(*list);
+            self.lists.in_exchange(list, &exchange).is_some()
+        })?;
+        grid_of(square)
     }
 
     /// The entrant's square, from the exchange sent or else the station.
@@ -1079,6 +1112,17 @@ pub struct ContestDefinition {
     /// results added. A contact none holds for brings nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sums: Vec<Condition>,
+    /// Only this many of `sums` count, the best ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub best_sums: Option<u32>,
+    /// Bands that count as one band: a station counts once on them all, in
+    /// any mode, and a multiplier once for a `per` that has the band.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bands_as_one: Vec<String>,
+    /// Points more for a contact with a station already worked on the band in
+    /// another mode.
+    #[serde(default, skip_serializing_if = "is_none_left")]
+    pub second_mode: u32,
     /// Hours from the first contact, for an entry its name fits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stretch: Option<Stretch>,
@@ -1345,6 +1389,15 @@ impl ContestDefinition {
         if self.band_sums && !self.sums.is_empty() {
             return Err("bandSums and sums do not go together".into());
         }
+        if self
+            .best_sums
+            .is_some_and(|best| best == 0 || best as usize >= self.sums.len())
+        {
+            return Err("bestSums is at least 1 and fewer than sums".into());
+        }
+        if !self.bands_as_one.is_empty() && self.band_sums {
+            return Err("bandsAsOne goes without bandSums".into());
+        }
         if self.off_minutes == Some(0) || self.again_minutes == Some(0) {
             return Err("offMinutes and againMinutes must be at least 1".into());
         }
@@ -1390,6 +1443,7 @@ impl ContestDefinition {
             .bands
             .iter()
             .chain(self.band_points.iter().flat_map(|b| &b.bands))
+            .chain(&self.bands_as_one)
         {
             if Band::parse(band).is_err() {
                 return Err(format!("{band} is not a band this logbook keeps"));
@@ -1555,7 +1609,12 @@ impl ContestDefinition {
                     .iter()
                     .flat_map(|c| c.sent.iter().chain(&c.received)),
             );
-        for name in named {
+        let distances = self.scoring.iter().filter_map(|r| r.distance.as_ref());
+        let places: Vec<_> = distances.flat_map(|d| &d.places).collect();
+        if let Some((_, square)) = places.iter().find(|(_, square)| grid_of(square).is_none()) {
+            return Err(format!("{square} in places is not a grid square"));
+        }
+        for name in named.chain(places.into_iter().map(|(list, _)| list)) {
             if !lists.knows(name) {
                 return Err(format!("there is no list called {name}"));
             }
@@ -1721,6 +1780,9 @@ impl ContestDefinition {
             again_after_pause: self.again_after_pause,
             band_sums: self.band_sums,
             sums: self.sums.clone(),
+            best_sums: self.best_sums,
+            bands_as_one: self.bands_as_one.clone(),
+            second_mode: self.second_mode,
             stretch_hours: None,
             stretch_end: None,
             bonus_stations: self.bonus_stations.clone(),
@@ -2313,6 +2375,24 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/rsgb-dx.json"),
         include_str!("../contests/rsgb-hqp-ft4.json"),
         include_str!("../contests/rsgb-hqp.json"),
+        include_str!("../contests/ref-cw.json"),
+        include_str!("../contests/ref-ssb.json"),
+        include_str!("../contests/ref-thf.json"),
+        include_str!("../contests/ref-ddfm-50.json"),
+        include_str!("../contests/nv-qso-party.json"),
+        include_str!("../contests/7qp.json"),
+        include_str!("../contests/in-qso-party.json"),
+        include_str!("../contests/ok-qso-party.json"),
+        include_str!("../contests/cp-qso-party.json"),
+        include_str!("../contests/smirk.json"),
+        include_str!("../contests/wapc-cw.json"),
+        include_str!("../contests/wapc-ssb.json"),
+        include_str!("../contests/rcwc-4-seasons.json"),
+        include_str!("../contests/ua1dz-cup.json"),
+        include_str!("../contests/wakeup-qrp-sprint.json"),
+        include_str!("../contests/original-qrp.json"),
+        include_str!("../contests/cqws.json"),
+        include_str!("../contests/omac.json"),
     ]
     .iter()
     .map(|text| serde_json::from_str(text).expect("a tested definition"))
@@ -2505,11 +2585,22 @@ impl ContestSession {
             .filter(move |qso| self.rules.not_counted(qso).is_none() && worked.add(self, qso))
     }
 
+    /// What a contact is worth after those in `worked`.
+    fn points(&self, worked: &Worked, qso: &Qso) -> Option<u32> {
+        let points = self.rules.points(qso)?;
+        let again = self.rules.second_mode > 0 && worked.in_another_mode(self, qso);
+        Some(points + if again { self.rules.second_mode } else { 0 })
+    }
+
     pub fn check(&self, qso: &Qso) -> EntryPreview {
         let dupe = self.dupe_of(qso).is_some();
         let refused = self.rules.not_counted(qso);
         let counts = !dupe && refused.is_none();
-        let points = self.rules.points(qso);
+        let points = if self.rules.second_mode > 0 {
+            self.points(&self.so_far().0, qso)
+        } else {
+            self.rules.points(qso)
+        };
         EntryPreview {
             dupe,
             points: if counts { points.unwrap_or(0) } else { 0 },
@@ -2686,7 +2777,7 @@ impl ContestSession {
                 ..BandScore::default()
             });
             row.qsos += 1;
-            row.points += u64::from(self.rules.points(qso).unwrap_or(0));
+            row.points += u64::from(self.points(&worked, qso).unwrap_or(0));
             for key in self.multiplier_keys(qso) {
                 row.multipliers += mults.add(&self.rules, key);
             }
@@ -2715,7 +2806,7 @@ impl ContestSession {
                 ..BoardRow::default()
             });
             row.qsos += 1;
-            row.points += u64::from(self.rules.points(qso).unwrap_or(0));
+            row.points += u64::from(self.points(&worked, qso).unwrap_or(0));
             for key in self.multiplier_keys(qso) {
                 let brought = rule_at(&self.rules, &key)
                     .filter(|(_, rule)| rule.bonus.is_none())
@@ -2750,7 +2841,7 @@ impl ContestSession {
                 dupes += 1;
                 continue;
             }
-            match self.rules.points(qso) {
+            match self.points(&worked, qso) {
                 Some(p) => points += u64::from(p),
                 None => unplaced += 1,
             }
@@ -2821,7 +2912,12 @@ impl ContestSession {
             let score = session.score();
             score.total - score.bonus
         };
-        parts.into_iter().map(alone).sum()
+        let mut scores: Vec<u64> = parts.into_iter().map(alone).collect();
+        if let Some(best) = self.rules.best_sums {
+            scores.sort_unstable_by(|a, b| b.cmp(a));
+            scores.truncate(best as usize);
+        }
+        scores.into_iter().sum()
     }
 
     /// The contacts a condition holds for as an entry of their own.
@@ -2853,7 +2949,8 @@ impl ContestSession {
         let judge = |qso: &Qso| {
             let counts = self.rules.not_counted(qso).is_none();
             let dupe = counts && !worked.add(self, qso);
-            let points = self.rules.points(qso).filter(|_| counts && !dupe);
+            let points = self.points(&worked, qso);
+            let points = points.filter(|_| counts && !dupe);
             let sent = self.told(self.rules.sent_in(qso), None);
             let prefix = qso.adif_value(PREFIX_FIELD);
             let received = self.told(qso.srx.as_deref().unwrap_or(""), prefix);
@@ -2955,7 +3052,7 @@ impl ContestSession {
 
     /// What of the band and the mode group makes something count again.
     fn scope(&self, qso: &Qso, per: MultiplierScope) -> String {
-        let band = qso.band.map(|b| b.as_adif()).unwrap_or_default();
+        let (band, _) = self.rules.band_key(qso);
         match per {
             MultiplierScope::Contest => String::new(),
             MultiplierScope::Band => band.to_string(),
@@ -3040,9 +3137,10 @@ impl ContestSession {
 
     /// What makes a contact a repeat, before the other station's place.
     fn dupe_key(&self, qso: &Qso) -> String {
-        let band = qso.band.map(|b| b.as_adif()).unwrap_or("");
+        let (band, together) = self.rules.band_key(qso);
         let mode = self.rules.mode_key(qso);
         let slot = match self.rules.dupe {
+            _ if together => band.to_string(),
             DupeScope::BandMode => format!("{band}|{mode}"),
             DupeScope::BandAdif => {
                 let mode = qso
@@ -3128,6 +3226,14 @@ impl ContestSession {
                 if rule.own {
                     let mut mine = qso.clone();
                     mine.srx = Some(self.rules.sent_in(qso).to_string());
+                    if rule.kind == Multiplier::LastCharacter {
+                        // Nothing is known of the entrant's letter without a call.
+                        let home = self.rules.home.as_ref();
+                        match home.and_then(|home| Callsign::parse(&home.call).ok()) {
+                            Some(call) => mine.call = call,
+                            None => mine = qso.clone(),
+                        }
+                    }
                     found.extend(self.counted(&mine, rule));
                 }
                 found
@@ -3209,6 +3315,9 @@ struct Worked {
     stations: BTreeMap<String, BTreeMap<String, i64>>,
     /// The station and band of the last contact.
     last: String,
+    /// The modes each station was worked in on each band, when more than one
+    /// is worth more.
+    modes: BTreeMap<(String, &'static str), BTreeSet<String>>,
 }
 
 impl Worked {
@@ -3228,6 +3337,18 @@ impl Worked {
         })
     }
 
+    fn station(session: &ContestSession, qso: &Qso) -> (String, &'static str) {
+        let call = session.rules.same_station.of(qso.call.as_str());
+        (call, session.rules.band_key(qso).0)
+    }
+
+    /// Whether the station was worked on the band in a mode that is not the
+    /// one of this contact.
+    fn in_another_mode(&self, session: &ContestSession, qso: &Qso) -> bool {
+        let modes = self.modes.get(&Self::station(session, qso));
+        modes.is_some_and(|modes| modes.iter().any(|m| m != session.rules.mode_key(qso)))
+    }
+
     /// Adds a contact, unless it is a repeat.
     fn add(&mut self, session: &ContestSession, qso: &Qso) -> bool {
         let new = !self.has(session, qso);
@@ -3236,6 +3357,10 @@ impl Worked {
             self.last.clone_from(&key);
             let places = self.stations.entry(key).or_default();
             places.insert(session.their_place(qso), minute_of(qso));
+            if session.rules.second_mode > 0 {
+                let modes = self.modes.entry(Self::station(session, qso)).or_default();
+                modes.insert(session.rules.mode_key(qso).to_string());
+            }
         }
         new
     }
@@ -3541,7 +3666,7 @@ fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
 mod tests {
     use super::*;
     use crate::band::Band;
-    use crate::callsign::Callsign;
+
     use crate::mode::Mode;
     use crate::time::{UtcDate, UtcTime};
 

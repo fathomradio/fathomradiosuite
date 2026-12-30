@@ -1,0 +1,45 @@
+{
+  "id": "SMIRK",
+  "name": "SMIRK Six Meter Contest",
+  "rules": "SMIRK rules for 2026",
+  "exchange": ["grid square", "SMIRK number, from a member"],
+  "parts": [
+    {
+      "kind": "grid"
+    },
+    {
+      "kind": "list",
+      "list": ["number"],
+      "optional": true,
+      "name": "SMIRK number"
+    }
+  ],
+  "report": false,
+  "scoring": [
+    {
+      "when": {
+        "received": ["number"]
+      },
+      "points": 2
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "grid",
+      "per": "contest"
+    }
+  ],
+  "bands": ["6M"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2026-06-20",
+      "start": "0000",
+      "hours": 48
+    }
+  ]
+}

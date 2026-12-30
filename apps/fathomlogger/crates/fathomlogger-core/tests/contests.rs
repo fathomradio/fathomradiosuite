@@ -73,6 +73,11 @@ fn place(name: &str) -> (&'static str, &'static str, u16) {
         "Sardinia" => ("IS", "EU", 225),
         "Slovenia" => ("S5", "EU", 499),
         "Belarus" => ("EU", "EU", 27),
+        "Corsica" => ("TK", "EU", 214),
+        "Martinique" => ("FM", "NA", 84),
+        "Sicily" => ("IT9", "EU", 248),
+        "China" => ("BY", "AS", 318),
+        "Hong Kong" => ("VR", "AS", 321),
         "Canary Islands" => ("EA8", "AF", 29),
         other => panic!("{other} is not a place of these tests"),
     }
@@ -592,7 +597,7 @@ fn qso_parties() -> Vec<ContestDefinition> {
 #[test]
 fn every_qso_party_needs_a_station_of_its_area_and_counts_each_county() {
     let parties = qso_parties();
-    assert_eq!(parties.len(), 40);
+    assert_eq!(parties.len(), 45);
     for contest in parties {
         let name = contest.name.clone().unwrap();
         let counties = contest.lists["counties"].clone();
@@ -6839,4 +6844,457 @@ fn bcc_party_marks_members_locally_and_counts_sizes_per_mode() {
     assert_eq!(marked.srx.as_deref(), Some("M mem"));
     let bad = e.qso(("K1ABC", "US", "80M", "CW", "6XL"));
     assert!(e.session().check(&bad).exchange.is_some());
+}
+
+#[test]
+fn ref_counts_french_departments_and_overseas_on_each_band() {
+    let home = Entry::new("REF Contest, CW", "France", "75");
+    assert_eq!(
+        home.scores(&[
+            (("F1AMXT", "France", "80M", "CW", "69"), Ok(6)),
+            (("F1AMXT", "France", "80M", "CW", "69"), Err("dupe")),
+            (("F1AMXT", "France", "40M", "CW", "69"), Ok(6)),
+            (("F6REF", "France", "80M", "CW", "00"), Ok(6)),
+            (("TK5AMXT", "Corsica", "80M", "CW", "2A"), Ok(6)),
+            (("FM5AMXT", "Martinique", "80M", "CW", "FM"), Ok(15)),
+            // The number of a foreign station is no department.
+            (("DL1AMXT", "Germany", "80M", "CW", "69"), Ok(1)),
+            (("K1ABC", "US", "80M", "CW", "001"), Ok(2)),
+            (("K1ABC/MM", "sea", "80M", "CW", "12"), Ok(3)),
+            (("F1AMXT", "France", "20M", "CW", "20"), Ok(6)),
+            (("F1AMXT", "France", "160M", "CW", "69"), Err("160m")),
+        ]),
+        // 69 twice, 00, 2A, FM, Germany and the United States. There is no
+        // department 20.
+        (51, 7, 357)
+    );
+    let dx = Entry::new("REF Contest, SSB", "US", "#");
+    assert_eq!(
+        dx.scores(&[
+            (("F1AMXT", "France", "20M", "SSB", "69"), Ok(3)),
+            (("FM5AMXT", "Martinique", "20M", "SSB", "FM"), Ok(1)),
+            (("K1ABC/MM", "sea", "20M", "SSB", "3"), Ok(3)),
+            (
+                ("DL1AMXT", "Germany", "20M", "SSB", "004"),
+                Err("only French stations")
+            ),
+        ]),
+        (7, 2, 14)
+    );
+}
+
+#[test]
+fn ref_vhf_contests_count_french_stations_by_distance_and_place() {
+    let name = "French Championship, VHF and up (Championnat de France THF)";
+    let home = Entry::new(name, "France", "# JN18DU");
+    let (points, _, total) = home.scores(&[
+        // The same small square is one kilometre.
+        (("F1AMXT", "France", "2M", "SSB", "001 JN18DU"), Ok(4)),
+        (("DL1AMXT", "Germany", "2M", "SSB", "002 JN18DU"), Ok(1)),
+        (
+            ("F1AMXT/P", "France", "2M", "SSB", "003 JN18DU"),
+            Err("dupe"),
+        ),
+        (("TK5AMXT", "Corsica", "70CM", "CW", "001 JN18DU"), Ok(12)),
+        (("DL1AMXT", "Germany", "23CM", "SSB", "001 JN18DU"), Ok(5)),
+        (("F1AMXT", "France", "3CM", "SSB", "001 JN18DU"), Ok(40)),
+    ]);
+    assert_eq!((points, total), (62, 62));
+    let bands = ["2M", "70CM", "23CM", "3CM"];
+    let times = bands.map(|b| home.session().band_times(Band::parse(b).unwrap()));
+    assert_eq!(times, [1, 3, 5, 10]);
+    let abroad = Entry::new(name, "Germany", "# JN18DU");
+    abroad.scores(&[
+        (("F1AMXT", "France", "2M", "SSB", "001 JN18DU"), Ok(1)),
+        (
+            ("DL1AMXT", "Germany", "2M", "SSB", "002 JN18DU"),
+            Err("only French stations"),
+        ),
+    ]);
+    let six = Entry::new(
+        "DDFM 50 MHz Contest (French departments)",
+        "France",
+        "75 JN18DU",
+    );
+    assert_eq!(
+        six.scores(&[
+            (("F1AMXT", "France", "6M", "SSB", "69 JN25AA"), Ok(1)),
+            (("F1AMXT", "France", "6M", "CW", "69 JN25AA"), Err("dupe")),
+            (("F2AMXT", "France", "6M", "FM", "38 JN25BB"), Ok(1)),
+            (("DL1AMXT", "Germany", "6M", "SSB", "13 JO62AA"), Ok(1)),
+        ]),
+        // Two departments and two squares.
+        (3, 4, 12)
+    );
+}
+
+#[test]
+fn nevada_counts_all_vhf_bands_as_one() {
+    let home = Entry::new("Nevada QSO Party", "US", "NVWAS");
+    assert_eq!(
+        home.scores(&[
+            (("K1ABC", "US", "20M", "SSB", "EMA"), Ok(2)),
+            (("K1ABC", "US", "20M", "CW", "EMA"), Ok(3)),
+            (("K1ABC", "US", "20M", "RTTY", "EMA"), Ok(3)),
+            (("K1ABC", "US", "2M", "FM", "EMA"), Ok(1)),
+            // One contact on all VHF bands and in all modes.
+            (("K1ABC", "US", "70CM", "FM", "EMA"), Err("dupe")),
+            (("K1ABC", "US", "2M", "CW", "EMA"), Err("dupe")),
+            (("K1AMXT/M", "US", "2M", "FM", "NVCLA"), Ok(1)),
+            (("K1AMXT/M", "US", "70CM", "FM", "NVNYE"), Ok(1)),
+            (("K1AMXT/M", "US", "70CM", "FM", "NVCLA"), Err("dupe")),
+            (("W1AMXY", "US", "6M", "SSB", "EMA"), Ok(1)),
+            (("DL1AMXT", "Germany", "20M", "CW", "DX"), Ok(3)),
+            (("KH6AMXT", "Hawaii", "20M", "CW", "PAC"), Ok(3)),
+            (("K1ABC", "US", "40M", "FT8", "EMA"), Err("FT8")),
+        ]),
+        // EMA, PAC and Germany on 20 m, EMA and two counties on VHF.
+        (18, 6, 108)
+    );
+    let away = Entry::new("Nevada QSO Party", "US", "EMA");
+    assert_eq!(
+        away.scores(&[
+            (("K1ABC", "US", "20M", "SSB", "NVWAS"), Ok(2)),
+            (("K1ABC", "US", "40M", "SSB", "NVWAS"), Ok(2)),
+            (("W1AMXY", "US", "40M", "SSB", "CT"), Err("in Nevada")),
+        ]),
+        (4, 2, 8)
+    );
+    let bad = away.qso(("K1ABC", "US", "20M", "SSB", "PA"));
+    assert!(away.session().check(&bad).exchange.is_some());
+}
+
+#[test]
+fn the_seventh_area_counts_states_and_the_others_its_counties() {
+    let home = Entry::new("7th Call Area QSO Party", "US", "ORDES");
+    assert_eq!(
+        home.scores(&[
+            (("K1ABC", "US", "20M", "SSB", "MA"), Ok(2)),
+            (("K1ABC", "US", "20M", "RTTY", "MA"), Ok(4)),
+            (("K1AMXT/M", "US", "20M", "CW", "UTRIC"), Ok(3)),
+            (("K1AMXT/M", "US", "20M", "CW", "IDBEA"), Ok(3)),
+            (("VE3AMXT", "Canada", "20M", "CW", "ON"), Ok(3)),
+            (("DL1AMXT", "Germany", "20M", "CW", "DX"), Ok(3)),
+            (("DL1AMXT", "Germany", "40M", "CW", "DX"), Ok(3)),
+        ]),
+        // MA, UT, ID, ON and Germany.
+        (21, 5, 105)
+    );
+    let away = Entry::new("7th Call Area QSO Party", "US", "MA");
+    assert_eq!(
+        away.scores(&[
+            (("K1AMXT/M", "US", "20M", "CW", "UTRIC"), Ok(3)),
+            (("K1AMXT/M", "US", "20M", "CW", "UTRIC"), Err("dupe")),
+            (("K1AMXT/M", "US", "20M", "CW", "UTBOX"), Ok(3)),
+            (("K1ABC", "US", "20M", "CW", "CT"), Err("7th call area")),
+        ]),
+        (6, 2, 12)
+    );
+}
+
+#[test]
+fn indiana_counts_multipliers_in_each_mode() {
+    let home = Entry::new("Indiana QSO Party", "US", "INMRN");
+    assert_eq!(
+        home.scores(&[
+            (("K1ABC", "US", "20M", "SSB", "MA"), Ok(2)),
+            (("K1ABC", "US", "20M", "CW", "MA"), Ok(2)),
+            (("K1ABC", "US", "40M", "CW", "MA"), Ok(2)),
+            (("W1AMXY", "US", "40M", "CW", "DC"), Ok(2)),
+            (("K1AMXT", "US", "40M", "CW", "MD"), Ok(2)),
+            (("N0CALL/M", "US", "40M", "CW", "INADA"), Ok(2)),
+            (("DL1AMXT", "Germany", "20M", "CW", "DX"), Ok(2)),
+        ]),
+        // MA on phone. MA, Maryland and Adams County on CW.
+        (14, 4, 56)
+    );
+    let away = Entry::new("Indiana QSO Party", "US", "MA");
+    assert_eq!(
+        away.scores(&[
+            (("K1ABC", "US", "20M", "SSB", "INALL"), Ok(2)),
+            (("K1ABC", "US", "20M", "CW", "INALL"), Ok(2)),
+            (("W1AMXY", "US", "20M", "CW", "OH"), Err("in Indiana")),
+        ]),
+        (4, 2, 8)
+    );
+}
+
+#[test]
+fn oklahoma_counts_counties_states_and_countries_once() {
+    let home = Entry::new("Oklahoma QSO Party", "US", "TUL");
+    assert_eq!(
+        home.scores(&[
+            (("K1ABC", "US", "20M", "SSB", "MA"), Ok(2)),
+            (("K1ABC", "US", "2M", "CW", "MA"), Ok(3)),
+            (("K1AMXT", "US", "20M", "CW", "DC"), Ok(3)),
+            (("N0CALL/M", "US", "20M", "RTTY", "ADA"), Ok(3)),
+            // CT is the prefix of Portugal here, not Connecticut.
+            (("CT1AMXT", "Portugal", "20M", "CW", "CT"), Ok(3)),
+            (("KH6AMXT", "Hawaii", "20M", "CW", "HI"), Ok(3)),
+        ]),
+        // MA, MD, Adair County, Portugal and Hawaii.
+        (17, 5, 85)
+    );
+    let away = Entry::new("Oklahoma QSO Party", "US", "MA");
+    assert_eq!(
+        away.scores(&[
+            (("K1ABC/M", "US", "20M", "SSB", "PIT"), Ok(2)),
+            (("K1ABC/M", "US", "20M", "SSB", "LAT"), Ok(2)),
+            (("W1AMXY", "US", "20M", "CW", "TX"), Err("in Oklahoma")),
+        ]),
+        (4, 2, 8)
+    );
+}
+
+#[test]
+fn canadian_prairies_count_provinces_at_home_and_districts_away() {
+    let home = Entry::new("Canadian Prairies QSO Party", "Canada", "RGQ");
+    assert_eq!(
+        home.scores(&[
+            (("VE5AMXT", "Canada", "20M", "SSB", "RGW"), Ok(1)),
+            (("VE5AMXU", "Canada", "20M", "SSB", "SKS"), Ok(1)),
+            (("VE6AMXT", "Canada", "20M", "SSB", "EDC"), Ok(1)),
+            (("K1ABC", "US", "20M", "CW", "MA"), Ok(1)),
+            (("K1ABC", "US", "40M", "CW", "MA"), Ok(1)),
+            (("DL1AMXT", "Germany", "20M", "CW", "DX"), Ok(1)),
+            (("K1ABC", "US", "80M", "CW", "MA"), Err("80m")),
+        ]),
+        // Saskatchewan, Alberta and MA on 20 m, MA on 40 m.
+        (6, 4, 24)
+    );
+    let away = Entry::new("Canadian Prairies QSO Party", "US", "MA");
+    assert_eq!(
+        away.scores(&[
+            (("VE5AMXT", "Canada", "20M", "SSB", "RGW"), Ok(1)),
+            (("VE5AMXT", "Canada", "20M", "SSB", "RGQ"), Ok(1)),
+            (("VE5AMXT", "Canada", "40M", "SSB", "RGQ"), Ok(1)),
+        ]),
+        (3, 3, 9)
+    );
+}
+
+#[test]
+fn smirk_members_are_worth_two() {
+    let entry = Entry::new("SMIRK Six Meter Contest", "US", "FN31");
+    assert_eq!(
+        entry.scores(&[
+            (("K1ABC", "US", "6M", "SSB", "FN42 1234"), Ok(2)),
+            (("K1ABC", "US", "6M", "CW", "FN42 1234"), Ok(2)),
+            (("K1ABC", "US", "6M", "FM", "FN42 1234"), Err("dupe")),
+            (("W1AMXY", "US", "6M", "FT8", "FN42"), Ok(1)),
+            (("K1AMXT", "US", "6M", "FT8", "EM12"), Ok(1)),
+        ]),
+        (6, 2, 12)
+    );
+}
+
+#[test]
+fn wapc_pays_by_band_and_twice_for_china() {
+    let away = Entry::new("Worked All China Provinces Contest (WAPC), CW", "US", "#");
+    assert_eq!(
+        away.scores(&[
+            (("BY1AMXT", "China", "20M", "CW", "BJ"), Ok(6)),
+            (("BY1AMXT", "China", "40M", "CW", "BJ"), Ok(12)),
+            (("BY1AMXT", "China", "80M", "CW", "BJ"), Ok(24)),
+            (("VR2AMXT", "Hong Kong", "20M", "CW", "HK"), Ok(6)),
+            (("K1ABC", "US", "20M", "CW", "1"), Ok(1)),
+            (("DL1AMXT", "Germany", "10M", "CW", "2"), Ok(6)),
+            (("K1ABC/MM", "sea", "10M", "CW", "3"), Ok(4)),
+        ]),
+        // On 20 m BJ, HK, China, Hong Kong and the United States. BJ and
+        // China on 40 and 80 m. Germany on 10 m.
+        (59, 10, 590)
+    );
+    let japan = Entry::new(
+        "Worked All China Provinces Contest (WAPC), SSB",
+        "Japan",
+        "#",
+    );
+    japan.scores(&[
+        (("BY1AMXT", "China", "15M", "SSB", "BJ"), Ok(2)),
+        (("HL1AMXT", "Korea", "15M", "SSB", "4"), Ok(1)),
+    ]);
+    let home = Entry::new(
+        "Worked All China Provinces Contest (WAPC), SSB",
+        "Hong Kong",
+        "HK",
+    );
+    home.scores(&[
+        (("BY1AMXT", "China", "15M", "SSB", "BJ"), Ok(1)),
+        (("JA1AMXT", "Japan", "80M", "SSB", "4"), Ok(4)),
+        (("K1ABC", "US", "10M", "SSB", "4"), Ok(6)),
+    ]);
+}
+
+#[test]
+fn four_seasons_counts_the_best_two_of_three_rounds() {
+    let mut entry = Entry::new("RCWC Four Seasons Contest", "US", "#");
+    let contacts = [
+        (("K1ABC", "US", "20M", "CW", "1"), Ok(1)),
+        (("R1AMXT", "Russia", "20M", "CW", "PVBJH"), Ok(11)),
+        (("R1AMXT", "Russia", "20M", "CW", "PVBJH"), Err("dupe")),
+        (("R1AMXT", "Russia", "40M", "CW", "LDZXS"), Ok(11)),
+        (("K1ABC", "US", "80M", "CW", "3"), Ok(1)),
+    ];
+    let contacts = |hours: [&'static str; 3]| -> Vec<Timed> {
+        let hour = |band: &str| match band {
+            "20M" => hours[0],
+            "40M" => hours[1],
+            _ => hours[2],
+        };
+        let timed =
+            |(c, said): &(Contact, Result<u32, &'static str>)| ("20270104", hour(c.2), *c, *said);
+        contacts.iter().map(timed).collect()
+    };
+    let rounds = contacts(["1130", "1630", "1930"]);
+    assert_eq!(scores_over_time(&entry, &rounds), (24, 0, 23));
+    entry.power = Some("Side-swiper, class A3 or B3");
+    assert_eq!(scores_over_time(&entry, &rounds).2, 34);
+    let mut between = entry.qso(("K1ABC", "US", "20M", "CW", "1"));
+    between.qso_date = UtcDate::parse_adif("20270104").unwrap();
+    between.time_on = UtcTime::parse_adif("1230").unwrap();
+    assert!(entry.session().check(&between).not_counted.is_some());
+}
+
+#[test]
+fn ua1dz_cup_counts_the_logarithm_of_the_distance() {
+    let away = Entry::new("UA1DZ Memorial Cup, HF", "US", "FN31");
+    assert_eq!(
+        away.scores(&[
+            // St Petersburg is taken to be in KO59: 6917 km.
+            (("R1AMXT", "Russia", "20M", "CW", "SP05"), Ok(38)),
+            (("R1AMXT", "Russia", "20M", "SSB", "SP05"), Ok(38)),
+            (("R1DZ", "Russia", "20M", "CW", "SP05"), Ok(38)),
+            (("K1ABC", "US", "20M", "CW", "FN31"), Ok(5)),
+            (("DL1AMXT", "Germany", "20M", "CW", "JO62"), Ok(38)),
+        ])
+        .2,
+        // One district, three contacts with it, one with R1DZ.
+        157 + 300 + 3 * 50 + 100
+    );
+    let home = Entry::new("UA1DZ Memorial Cup, HF", "Russia", "LO31").signing("R1AMXT");
+    assert_eq!(
+        home.scores(&[
+            (("R1DZ", "Russia", "20M", "CW", "SP05"), Ok(5)),
+            (("R3DAMXT", "Russia", "20M", "CW", "KO85"), Ok(28)),
+            (("K1ABC", "US", "20M", "CW", "FN31"), Ok(38)),
+            (("K1ABC", "US", "40M", "CW", "FN31"), Ok(38)),
+        ]),
+        // Two regions and the United States on 20 m, and again on 40 m.
+        (109, 4, 436)
+    );
+    let bad = away.qso(("R1AMXT", "Russia", "20M", "CW", "SP11"));
+    assert!(away.session().check(&bad).exchange.is_some());
+}
+
+#[test]
+fn wake_up_counts_kilometres_times_stations() {
+    let entry = Entry::new("Wake-Up! QRP Sprint", "US", "001 QRP");
+    let mut session = entry.session();
+    let day = UtcDate::parse_adif("20270306").unwrap();
+    for (time, call, band, dupe) in [
+        ("0605", "K1ABC", "40M", false),
+        ("0620", "K1ABC", "40M", true),
+        ("0621", "K1ABC", "20M", false),
+        ("0631", "K1ABC", "40M", false),
+        ("0635", "W1AMXY", "40M", false),
+    ] {
+        let mut qso = entry.qso((call, "US", band, "CW", "002 QRP"));
+        qso.qso_date = day;
+        qso.time_on = UtcTime::parse_adif(time).unwrap();
+        qso.set_adif_value("MY_GRIDSQUARE", Some("FN31"));
+        qso.grid = Some(Grid::parse("EM12").unwrap());
+        assert_eq!(session.log(qso).dupe, dupe, "{time}");
+    }
+    let score = session.score();
+    assert_eq!((score.qsos, score.multipliers), (4, 2));
+    // FN31 to EM12 is 2344 km.
+    assert_eq!(score.points, 4 * 2344);
+    assert_eq!(score.total, score.points * 2);
+}
+
+#[test]
+fn original_qrp_counts_contest_stations_four_times() {
+    let mut entry = Entry::new("Original QRP Contest", "Germany", "#/QRP");
+    let contacts = [
+        (("F1AMXT", "France", "80M", "CW", "001/VLP"), Ok(4)),
+        (("F1AMXT", "France", "80M", "SSB", "002/VLP"), Ok(4)),
+        (("G1AMXT", "England", "80M", "CW", ""), Ok(1)),
+        (("IT9AMXT", "Sicily", "80M", "CW", "010/MP"), Ok(4)),
+        (("I1AMXT", "Italy", "80M", "CW", "010/MP"), Ok(4)),
+        (("F1AMXT", "France", "40M", "CW", "004/VLP"), Ok(4)),
+    ];
+    // Two each for France, Sicily and Italy, one for England, two on 40 m.
+    assert_eq!(entry.scores(&contacts), (21, 9, 189));
+    entry.power = Some("Transmitter of your own design, on every band");
+    assert_eq!(entry.scores(&contacts).2, 245);
+}
+
+#[test]
+fn world_scouts_score_by_class_and_count_federal_units() {
+    let entry = Entry::new("CQ World Scouts Contest", "US", "DX");
+    let mut session = entry.session();
+    for (call, at, band, got, unit, points) in [
+        ("PY5UEB", "Brazil", "20M", "WS", Some("PR"), 10),
+        ("PY5UEB", "Brazil", "40M", "WS", Some("PR"), 10),
+        ("PY1AMXT", "Brazil", "20M", "YL", Some("RJ"), 7),
+        ("PY1AMXU", "Brazil", "20M", "GE", None, 5),
+        ("K1ABC", "US", "20M", "DX", Some("MA"), 3),
+    ] {
+        let mut qso = entry.qso((call, at, band, "SSB", got));
+        qso.state = unit.map(str::to_string);
+        let seen = session.log(qso);
+        assert_eq!((seen.points, seen.exchange), (points, None), "{call}");
+    }
+    let score = session.score();
+    // PR twice, RJ, Brazil and the United States.
+    assert_eq!((score.points, score.multipliers, score.total), (35, 5, 175));
+}
+
+#[test]
+fn a_wrong_choice_of_parts_bands_or_squares_is_refused() {
+    let refused = |name: &str, change: fn(&mut ContestDefinition), why: &str| {
+        let mut definition = contest(name);
+        assert_eq!(definition.check(), Ok(()));
+        change(&mut definition);
+        let said = definition.check().unwrap_err();
+        assert!(said.contains(why), "{said}");
+    };
+    let seasons = "RCWC Four Seasons Contest";
+    refused(seasons, |d| d.best_sums = Some(3), "bestSums");
+    refused(seasons, |d| d.best_sums = Some(0), "bestSums");
+    let nevada = "Nevada QSO Party";
+    refused(nevada, |d| d.bands_as_one.push("7M".into()), "7M");
+    refused(nevada, |d| d.band_sums = true, "bandsAsOne");
+    let square = |d: &mut ContestDefinition| {
+        let distance = d.scoring[0].distance.as_mut().unwrap();
+        distance.places.insert("districts".into(), "ZZ".into());
+    };
+    refused("UA1DZ Memorial Cup, HF", square, "grid square");
+}
+
+#[test]
+fn om_activity_pays_more_for_the_second_mode() {
+    let entry = Entry::new("OM Activity Contest", "Slovakia", "#").signing("OM1AMXT");
+    let contacts = [
+        (("OK1AMXA", "Czechia", "80M", "CW", "001"), Ok(1)),
+        (("OM2AMXA", "Slovakia", "80M", "CW", "002"), Ok(1)),
+        (("OK1AMXA", "Czechia", "80M", "CW", "003"), Err("dupe")),
+        (("OK1AMXA", "Czechia", "80M", "SSB", "004"), Ok(2)),
+        (("OK1AMXB", "Czechia", "80M", "SSB", "005"), Ok(1)),
+        (
+            ("DL1AMXT", "Germany", "80M", "CW", "006"),
+            Err("Slovak and Czech"),
+        ),
+    ];
+    // A, B and the entrant's own T.
+    assert_eq!(entry.scores(&contacts), (5, 3, 15));
+    let mut session = entry.session();
+    for (contact, _) in contacts {
+        session.log(entry.qso(contact));
+    }
+    let bands: u64 = session.by_band().iter().map(|b| b.points).sum();
+    let board: u64 = session.board().iter().map(|b| b.points).sum();
+    let judged: u32 = session.judged().iter().filter_map(|j| j.points).sum();
+    assert_eq!((bands, board, judged), (5, 5, 5));
 }

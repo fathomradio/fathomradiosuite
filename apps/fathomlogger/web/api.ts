@@ -202,6 +202,12 @@ export type ContestDefinition = {
   bandSums?: boolean
   /** Parts scored by themselves and added. */
   sums?: Condition[]
+  /** Only this many of the parts count, the best ones. */
+  bestSums?: number
+  /** Bands that count as one band, in any mode. */
+  bandsAsOne?: string[]
+  /** Points more for a station already worked on the band in another mode. */
+  secondMode?: number
   /** Stations that bring points of their own at the end. */
   bonusStations?: { calls?: string[]; received?: string[]; points: number; per?: MultiplierScope; perQso?: boolean; bands?: string[] }[]
   mostMultipliers?: number

@@ -1,0 +1,109 @@
+{
+  "id": "OQRPC",
+  "name": "Original QRP Contest",
+  "rules": "QRP Contest Community rules of 22 December 2026",
+  "exchange": ["RST", "serial number and category together, such as 001/VLP"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["entry"],
+      "optional": true,
+      "name": "serial number and category, such as 001/VLP"
+    }
+  ],
+  "lists": {
+    "entry": ["#/VLP", "#/QRP", "#/MP"],
+    "sicily": ["9=IT9"]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": ["entry"]
+      },
+      "points": 4
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "name": "country",
+      "regions": {
+        "I": ["sicily"],
+        "IT9": ["sicily"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "band",
+      "name": "country in the contest",
+      "regions": {
+        "I": ["sicily"],
+        "IT9": ["sicily"]
+      },
+      "when": {
+        "received": ["entry"]
+      }
+    }
+  ],
+  "dupe": "band-mode",
+  "bands": ["80M", "40M", "20M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "power": [
+    {
+      "name": "Commercial equipment",
+      "value": 1
+    },
+    {
+      "name": "Transmitter built from a kit, on every band",
+      "value": 115,
+      "over": 100
+    },
+    {
+      "name": "Transmitter of your own design, on every band",
+      "value": 130,
+      "over": 100
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-12-26",
+      "start": "1500",
+      "hours": 24
+    },
+    {
+      "date": "2027-07-03",
+      "start": "1500",
+      "hours": 24
+    },
+    {
+      "date": "2028-01-01",
+      "start": "1500",
+      "hours": 24
+    },
+    {
+      "date": "2028-07-01",
+      "start": "1500",
+      "hours": 24
+    },
+    {
+      "date": "2028-12-30",
+      "start": "1500",
+      "hours": 24
+    },
+    {
+      "date": "2029-07-07",
+      "start": "1500",
+      "hours": 24
+    },
+    {
+      "date": "2029-12-29",
+      "start": "1500",
+      "hours": 24
+    }
+  ]
+}

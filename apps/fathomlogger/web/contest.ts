@@ -247,7 +247,7 @@ export function definitionNote(d: ContestDefinition): string {
     + (d.againAfterAnother ? ", again after one contact between" : "")
   const scope = { contest: "", band: " per band", mode: " per mode", "band-mode": " per band and mode", slot: ` per ${slot}`, "band-slot": ` per band and ${slot}`, "band-mode-slot": ` per band, mode and ${slot}` }
   const bonus = (d.bonusStations ?? []).map((b) => `${b.points} bonus points for ${b.calls?.join(", ") ?? `each ${list(b.received)}`}${scope[b.per ?? "contest"]}`)
-  return [d.name ?? d.id, points, mults, d.multiplyByQsos ? "multiply by valid QSOs" : null, d.bandSums ? "each band scored by itself" : d.sums?.length ? `scored by itself ${d.sums.map(whenNote).join(", ")}` : null, dupe, d.rover ? "rover" : null, d.qtc ? `QTCs, ${d.qtc.most} at most with one station` : null, d.fixedBonus ? `plus ${d.fixedBonus} points` : null, ...bonus].filter(Boolean).join(" · ")
+  return [d.name ?? d.id, points, mults, d.multiplyByQsos ? "multiply by valid QSOs" : null, d.bandSums ? "each band scored by itself" : d.sums?.length ? `scored by itself ${d.sums.map(whenNote).join(", ")}${d.bestSums ? `, the best ${d.bestSums} count` : ""}` : null, dupe, d.bandsAsOne?.length ? `one contact per station on ${d.bandsAsOne.map((b) => b.toLowerCase()).join(", ")} together` : null, d.secondMode ? `${d.secondMode} pt more in a second mode` : null, d.rover ? "rover" : null, d.qtc ? `QTCs, ${d.qtc.most} at most with one station` : null, d.fixedBonus ? `plus ${d.fixedBonus} points` : null, ...bonus].filter(Boolean).join(" · ")
 }
 
 /** The limits that bind an entry in `category` with so many `transmitters`, worded: `10 min on a band before changing · 8 band changes an hour`. */

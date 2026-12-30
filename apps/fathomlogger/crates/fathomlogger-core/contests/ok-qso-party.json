@@ -1,0 +1,102 @@
+{
+  "id": "OK-QSO-PARTY",
+  "name": "Oklahoma QSO Party",
+  "rules": "Oklahoma QSO Party rules for 2026",
+  "exchange": ["RS or RST", "county, or state, province or country prefix"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties"],
+      "name": "county, state, province or country prefix",
+      "or": [
+        {
+          "kind": "location"
+        }
+      ]
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Oklahoma",
+  "lists": {
+    "counties": [
+      "ADA", "ALF", "ATO", "BEA", "BEC", "BLA", "BRY", "CAD", "CAN", "CAR", "CHE", "CHO",
+      "CIM", "CLE", "COA", "COM", "COT", "CRA", "CRE", "CUS", "DEL", "DEW", "ELL", "GAR",
+      "GNT", "GRA", "GRE", "GRV", "HAR", "HAS", "HRP", "HUG", "JAC", "JEF", "JOH", "KAY",
+      "KIN", "KIO", "LAT", "LEF", "LIN", "LOG", "LOV", "MAJ", "MAR", "MAY", "MCI", "MCL",
+      "MCU", "MUR", "MUS", "NOB", "NOW", "OKF", "OKL", "OKM", "OSA", "OTT", "PAW", "PAY",
+      "PIT", "PON", "POT", "PUS", "RGM", "ROG", "SEM", "SEQ", "STE", "TEX", "TIL", "TUL",
+      "WAG", "WAS", "WAT", "WDW", "WOO"
+    ],
+    "district": ["DC=MD"]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["counties"],
+      "name": "county"
+    },
+    {
+      "kind": "list",
+      "per": "contest",
+      "list": ["states", "provinces", "district"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"],
+        "theirs": ["K", "KL", "KH6", "VE"]
+      }
+    },
+    {
+      "kind": "dxcc",
+      "per": "contest",
+      "when": {
+        "sent": ["counties"],
+        "not": {
+          "theirs": ["K", "KL", "KH6", "VE"]
+        }
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "points": {
+    "PH": 2,
+    "CW": 3,
+    "DG": 3
+  },
+  "bands": ["80M", "40M", "20M", "15M", "10M", "6M", "2M"],
+  "modes": ["CW", "PH", "DG"],
+  "threeModes": true,
+  "notModes": ["FT8", "FT4"],
+  "bonuses": [
+    {
+      "name": "County activated as an Oklahoma mobile with at least 10 contacts",
+      "value": 500,
+      "most": 77
+    }
+  ],
+  "pauses": [
+    {
+      "day": "sunday",
+      "hours": {
+        "from": "0200",
+        "until": "1400"
+      }
+    }
+  ],
+  "dates": [
+    {
+      "date": "2026-03-14",
+      "start": "1400",
+      "hours": 32
+    }
+  ]
+}

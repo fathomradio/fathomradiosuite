@@ -1,0 +1,92 @@
+{
+  "id": "CP-QSO-PARTY",
+  "name": "Canadian Prairies QSO Party",
+  "rules": "CPQP rules updated on 8 March 2026, with 65 districts",
+  "exchange": ["RS or RST", "district, or state, province or DX"],
+  "parts": [
+    {
+      "kind": "list",
+      "list": ["counties", "outside", "provinces"],
+      "name": "district, state, province or DX"
+    }
+  ],
+  "counts": [
+    {
+      "sent": ["counties"]
+    },
+    {
+      "received": ["counties"]
+    }
+  ],
+  "countsNote": "one of the two stations must be in Alberta, Saskatchewan or Manitoba",
+  "lists": {
+    "counties": [
+      "AIR", "BAT", "BOW", "CCE", "CCO", "CCF", "CET", "CHE", "CMC", "CMI", "CNH", "CSH",
+      "CSG", "CSK", "EDC", "EGA", "EDG", "EDM", "ENW", "ERV", "ESE", "EST", "EDW", "FTH",
+      "FTM", "GPR", "LAK", "LWT", "LTH", "MED", "PRK", "PRW", "PON", "RED", "SPK", "STS",
+      "YEL", "BLM", "CAR", "DES", "MOO", "PRI", "RGL", "RGQ", "RGW", "SKS", "SKU", "SKW",
+      "SOU", "SGK", "YOR", "BRA", "CHU", "ELM", "KIL", "POR", "PRO", "RDM", "STB", "SEL",
+      "WPC", "WPN", "WPS", "WSC", "WWT"
+    ],
+    "outside": [
+      "DX", "DC", "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "ID",
+      "IL", "IN", "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT",
+      "NE", "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC",
+      "SD", "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY"
+    ],
+    "others": [
+      "DC=MD", "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "ID", "IL",
+      "IN", "IA", "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE",
+      "NV", "NH", "NJ", "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD",
+      "TN", "TX", "UT", "VT", "VA", "WA", "WV", "WI", "WY"
+    ],
+    "home": [
+      "AIR=AB", "BAT=AB", "BOW=AB", "CCE=AB", "CCO=AB", "CCF=AB", "CET=AB", "CHE=AB",
+      "CMC=AB", "CMI=AB", "CNH=AB", "CSH=AB", "CSG=AB", "CSK=AB", "EDC=AB", "EGA=AB",
+      "EDG=AB", "EDM=AB", "ENW=AB", "ERV=AB", "ESE=AB", "EST=AB", "EDW=AB", "FTH=AB",
+      "FTM=AB", "GPR=AB", "LAK=AB", "LWT=AB", "LTH=AB", "MED=AB", "PRK=AB", "PRW=AB",
+      "PON=AB", "RED=AB", "SPK=AB", "STS=AB", "YEL=AB", "BLM=SK", "CAR=SK", "DES=SK",
+      "MOO=SK", "PRI=SK", "RGL=SK", "RGQ=SK", "RGW=SK", "SKS=SK", "SKU=SK", "SKW=SK",
+      "SOU=SK", "SGK=SK", "YOR=SK", "BRA=MB", "CHU=MB", "ELM=MB", "KIL=MB", "POR=MB",
+      "PRO=MB", "RDM=MB", "STB=MB", "SEL=MB", "WPC=MB", "WPN=MB", "WPS=MB", "WSC=MB",
+      "WWT=MB"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["counties"],
+      "name": "district",
+      "when": {
+        "not": {
+          "sent": ["counties"]
+        }
+      }
+    },
+    {
+      "kind": "list",
+      "per": "band",
+      "list": ["others", "provinces", "home"],
+      "name": "state or province",
+      "when": {
+        "sent": ["counties"]
+      }
+    }
+  ],
+  "rover": true,
+  "theirPlace": ["counties"],
+  "everyPlace": true,
+  "pointsPerQso": 1,
+  "bands": ["40M", "20M", "15M", "10M"],
+  "modes": ["CW", "PH"],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 5,
+      "saturday": "2",
+      "start": "1700",
+      "hours": 10
+    }
+  ]
+}

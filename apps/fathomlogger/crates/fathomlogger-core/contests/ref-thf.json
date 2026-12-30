@@ -1,0 +1,164 @@
+{
+  "id": "REF-THF",
+  "name": "French Championship, VHF and up (Championnat de France THF)",
+  "rules": "REF rules of 22 December 2025, common rules of 18 December 2026",
+  "exchange": ["RS(T)", "serial number", "locator of six characters"],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "counts": [
+    {
+      "mine": ["F", "TK"]
+    },
+    {
+      "theirs": ["F", "TK"]
+    }
+  ],
+  "countsNote": "stations outside France work only French stations",
+  "scoring": [
+    {
+      "when": {
+        "bands": ["2M"],
+        "not": {
+          "mine": ["F", "TK"],
+          "theirs": ["F", "TK"]
+        }
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "radius": 6371291,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["2M"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "times": 4,
+        "radius": 6371291,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["70CM"],
+        "not": {
+          "mine": ["F", "TK"],
+          "theirs": ["F", "TK"]
+        }
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "times": 3,
+        "radius": 6371291,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["70CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "times": 12,
+        "radius": 6371291,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["23CM"],
+        "not": {
+          "mine": ["F", "TK"],
+          "theirs": ["F", "TK"]
+        }
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "times": 5,
+        "radius": 6371291,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": ["23CM"]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "times": 20,
+        "radius": 6371291,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": [
+          "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+        ],
+        "not": {
+          "mine": ["F", "TK"],
+          "theirs": ["F", "TK"]
+        }
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "times": 10,
+        "radius": 6371291,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": [
+          "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM", "2MM", "1MM"
+        ]
+      },
+      "distance": {
+        "perKm": 1,
+        "round": "down",
+        "base": 1,
+        "times": 40,
+        "radius": 6371291,
+        "six": true
+      }
+    }
+  ],
+  "serialPerBand": ["ALL"],
+  "dupe": "band",
+  "sameStation": "plain",
+  "edi": true,
+  "bands": [
+    "2M", "70CM", "23CM", "13CM", "9CM", "6CM", "3CM", "1.25CM", "6MM", "4MM", "2.5MM",
+    "2MM", "1MM"
+  ],
+  "dates": [
+    {
+      "month": 6,
+      "saturday": "1",
+      "start": "1400",
+      "hours": 24
+    }
+  ]
+}
