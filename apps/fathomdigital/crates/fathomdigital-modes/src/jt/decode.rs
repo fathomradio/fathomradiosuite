@@ -21,7 +21,10 @@ use fathomdigital_core::SampleRate;
 use fathomdigital_dsp::{map_parallel, Complex32, Transform, Transforms};
 
 use super::message::{unpack, MESSAGE_BITS};
-use super::{known65, known9, place65, reed, ungray, Family, Jt, OOO, PERIOD_MS, START_S, SYNC4};
+use super::{
+    known65, known9, place65, reed, ungray, Family, Jt, OOO, PERIOD_MS, SHORT, SHORT_RUN, START_S,
+    SYNC4,
+};
 use crate::weak;
 
 /// Where signals are looked for, in audio hertz.
@@ -300,9 +303,121 @@ impl PeriodDecoder {
                 })
             });
         }
+        if shape.mode.family == Family::Jt65 {
+            found.extend(shorthand(shape, &columns(shape, &left, &rows), top));
+        }
         found.sort_by(|a, b| a.freq_hz.total_cmp(&b.freq_hz));
         found
     }
+}
+
+/// How clearly the two tones of a shorthand message have to take turns.
+///
+/// The measure is a sum of differences over the root of the sum of their
+/// squares. Without a signal each difference is as likely above zero as below,
+/// and then it exceeds `t` with a chance below e^(-t²/2). That is 3 in 10
+/// thousand million here, and about 250,000 places are tried in a minute.
+const LEAST_TURNS: f32 = 6.6;
+
+/// What a strong message leaves beside itself is this much weaker.
+const LEAVES: f32 = 1.0e-3;
+
+/// Two tones that take turns, or what looks like it.
+#[derive(Clone, Copy, Debug, Default)]
+struct Turns {
+    row: usize,
+    /// Which of [`SHORT`].
+    kind: usize,
+    /// The first of its columns.
+    start: usize,
+    /// How clearly they take turns, up to the root of the number of tones.
+    clear: f32,
+    /// Power while a tone is on, less that while it is not.
+    more: f32,
+    /// Power while a tone is not on.
+    rest: f32,
+}
+
+impl Turns {
+    fn measure(shape: &Shape, columns: &[Vec<f32>], place: [usize; 3]) -> Self {
+        let [row, kind, start] = place;
+        let above = row + 20 * usize::from(SHORT[kind].1) * usize::from(shape.mode.spread);
+        let [mut low, mut high, mut rest, mut squares] = [0.0f32; 4];
+        for n in 0..shape.mode.symbols() {
+            let column = &columns[start + n * HOPS];
+            let [a, b] = [column[row], column[above]].map(|level| level * level);
+            let first = (n / SHORT_RUN).is_multiple_of(2);
+            let turn = if first { 1.0 } else { -1.0 };
+            low += turn * a;
+            high -= turn * b;
+            rest += if first { b } else { a };
+            squares += (a - b).powi(2);
+        }
+        let more = low + high;
+        // One tone that comes and goes is something else.
+        let both = squares > 0.0 && low.min(high) >= 0.25 * more;
+        Self {
+            row,
+            kind,
+            start,
+            clear: if both { more / squares.sqrt() } else { 0.0 },
+            more,
+            rest,
+        }
+    }
+}
+
+/// Look for two tones that take turns, in what is left without the other
+/// messages. `columns` has [`HOPS`] for each tone and two rows for each
+/// spacing.
+fn shorthand(shape: &Shape, columns: &[Vec<f32>], top: f64) -> Vec<Decode> {
+    let row_hz = shape.baud() / 2.0;
+    let latest = ((START_S + LATEST_S) / shape.mode.symbol_s() * HOPS as f64) as usize;
+    let latest = latest.min(columns.len() - 1 - (shape.mode.symbols() - 1) * HOPS);
+    let widest = 20 * 4 * usize::from(shape.mode.spread);
+    let lowest = (LOWEST_HZ / row_hz) as usize;
+    let highest = (top / row_hz) as usize - widest;
+    let mut rows: Vec<usize> = (lowest..highest).collect();
+    let mut seen = map_parallel(&mut rows, |&mut row| {
+        (0..SHORT.len())
+            .flat_map(|kind| {
+                (0..=latest)
+                    .step_by(HOPS / 2)
+                    .map(move |at| [row, kind, at])
+            })
+            .map(|place| Turns::measure(shape, columns, place))
+            .max_by(|a, b| a.clear.total_cmp(&b.clear))
+            .unwrap_or_default()
+    });
+    seen.retain(|turns| turns.clear > LEAST_TURNS);
+    seen.sort_by(|a, b| b.more.total_cmp(&a.more));
+    let least = seen.first().map_or(0.0, |turns| LEAVES * turns.more);
+    let mut out: Vec<Decode> = Vec::new();
+    for turns in seen.into_iter().filter(|turns| turns.more >= least) {
+        // The columns between the others say better when it began.
+        let from = turns.start.saturating_sub(1);
+        let best = (from..=(turns.start + 1).min(latest))
+            .map(|start| Turns::measure(shape, columns, [turns.row, turns.kind, start]))
+            .max_by(|a, b| a.more.total_cmp(&b.more))
+            .unwrap_or(turns);
+        let freq_hz = best.row as f64 * row_hz;
+        let near = (widest + 10) as f64 * row_hz;
+        if out.iter().any(|old| (old.freq_hz - freq_hz).abs() < near) {
+            continue;
+        }
+        let strength = (best.more / best.rest.max(f32::MIN_POSITIVE)).max(1.0e-3);
+        let (word, tens) = SHORT[best.kind];
+        out.push(Decode {
+            text: word.into(),
+            bits: tens.into(),
+            snr_db: 10.0 * (strength * shape.baud() as f32 / 2_500.0).log10(),
+            dt_s: (best.start as f64 / HOPS as f64 * shape.mode.symbol_s() - START_S) as f32,
+            freq_hz,
+            drift_hz: 0.0,
+            quality: (turns.clear / (shape.mode.symbols() as f32).sqrt()).min(1.0),
+        });
+    }
+    out
 }
 
 /// Whether the twelve symbols of a JT65 message are equal. Then all 63 are.

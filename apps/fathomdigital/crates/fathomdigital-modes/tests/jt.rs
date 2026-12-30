@@ -244,6 +244,55 @@ fn ooo_is_read_from_the_order_of_the_tones() {
 }
 
 #[test]
+fn shorthand_is_two_tones_in_turn() {
+    // 1270.5 Hz, and 26.917 Hz times 2, 3 or 4 above it, for 1.486 s each.
+    let mode = named("jt65-a");
+    let tones = mode.tones("rrr").unwrap();
+    assert_eq!(tones[..9], [0, 0, 0, 0, 29, 29, 29, 29, 0]);
+    let wave = mode.waveform(&tones, 1_270.5, 11_025.0);
+    let ups = |from: usize| {
+        let run = &wave[from..from + 16_384];
+        run.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count() as f64 / 1.486_077
+    };
+    assert!((ups(0) - 1_270.5).abs() < 1.0);
+    assert!((ups(16_384) - 1_270.5 - 3.0 * 26.917).abs() < 1.0);
+
+    for id in ["jt65-a", "jt65-b", "jt65-c"] {
+        let mode = named(id);
+        for (text, hz) in [("RO", 1_270.5), ("RRR", 700.0), ("73", 1_400.0)] {
+            for snr_db in [-24.0, 5.0] {
+                // Each kind once strong and once weak.
+                if (snr_db > 0.0) != (id == "jt65-a") && text != "RO" {
+                    continue;
+                }
+                let mut sent = signal(text, snr_db, hz);
+                sent.start_s = 1.9;
+                let found = read(mode, &period(mode, RATE, 77, &[sent]), RATE);
+                assert_eq!(found.len(), 1, "{id} {sent:?} {found:?}");
+                assert_eq!(found[0].text, text);
+                assert!((found[0].freq_hz - hz).abs() < 1.5, "{found:?}");
+                assert!((found[0].dt_s - 0.9).abs() < 0.3, "{found:?}");
+                assert!(f64::from(found[0].snr_db) - snr_db < 3.0, "{found:?}");
+            }
+        }
+    }
+    // The other modes send these words as a text.
+    assert_ne!(named("jt9-a").tones("73").unwrap()[..4], [0; 4]);
+}
+
+#[test]
+fn shorthand_is_read_beside_a_whole_message() {
+    let mode = named("jt65-a");
+    let sent = [
+        signal("K1ABC K1ABD FN31", -10.0, 1_000.0),
+        signal("73", -20.0, 1_300.0),
+    ];
+    let found = read(mode, &period(mode, RATE, 5, &sent), RATE);
+    let texts: Vec<_> = found.iter().map(|d| d.text.as_str()).collect();
+    assert_eq!(texts, ["K1ABC K1ABD FN31", "73"]);
+}
+
+#[test]
 fn noise_is_not_read() {
     for id in ["jt65-a", "jt65-c", "jt9-a", "jt9-d", "jt4-a", "jt4-e"] {
         let mode = named(id);

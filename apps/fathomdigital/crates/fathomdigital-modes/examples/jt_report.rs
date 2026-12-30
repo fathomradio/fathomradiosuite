@@ -1,9 +1,9 @@
 //! How weak a JT65, JT9 or JT4 signal is still read, how often noise is read as a message,
 //! and how long a period takes.
 //!
-//! `cargo run --release -p fathomdigital-modes --example jt_report -- MODE [periods] [weakest dB]`
+//! `cargo run --release -p fathomdigital-modes --example jt_report -- MODE [periods] [weakest dB] [steps] [short]`
 //!
-//! A weakest level above 0 tries noise alone.
+//! A weakest level above 0 tries noise alone. `short` sends the shorthand messages of JT65.
 
 use std::time::Instant;
 
@@ -55,7 +55,10 @@ fn main() {
             let mut audio: Vec<f64> = (0..len as usize).map(|_| noise.next()).collect();
             let mut sent = Vec::new();
             for n in 0..if snr > 0.0 { 0 } else { signals } {
-                let text = format!("K1ABC K1ABD FN{n:02}");
+                let text = match args.get(4) {
+                    Some(_) => ["RO", "RRR", "73"][n % 3].to_string(),
+                    None => format!("K1ABC K1ABD FN{n:02}"),
+                };
                 let lowest = 250.0 + apart * n as f64 + 5.0 * noise.flat();
                 let start = ((0.5 + 2.0 * noise.flat()) * RATE) as usize;
                 let height = (2.0 * 10f64.powf(snr / 10.0) * 2_500.0 / (RATE / 2.0)).sqrt();

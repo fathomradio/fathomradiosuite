@@ -8,8 +8,8 @@
 //! `jt65.py` in Robert Morris's weakmon, which is under the MIT license. No
 //! code was taken from it.
 //!
-//! The shorthand messages of JT65 and JT4, two tones in turn, are neither made
-//! nor read. The fast kinds of JT9 have shorter periods and are not here.
+//! The shorthand messages of JT65 are two tones in turn. Those of JT4 and the
+//! periods of the fast kinds of JT9 are not described there and are not here.
 //!
 //! [`decode::PeriodDecoder`] reads a whole period at once. [`JtDecoder`] and
 //! [`JtEncoder`] are the same behind the traits every mode has. Those have no
@@ -41,6 +41,12 @@ const LEVEL: f64 = 0.5;
 const EDGE_S: f64 = 0.02;
 /// Said after a message of JT65 whose known and other tones changed places.
 const OOO: &str = " OOO";
+
+/// The shorthand messages of JT65, and how far apart their two tones are, in
+/// tens of the usual spacing.
+const SHORT: [(&str, u8); 3] = [("RO", 2), ("RRR", 3), ("73", 4)];
+/// How many tones long each of the two lasts.
+const SHORT_RUN: usize = 4;
 
 /// The three modes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -171,6 +177,14 @@ impl Jt {
     /// The text does not fit in a message.
     pub fn tones(self, text: &str) -> Result<Vec<u8>, MessageError> {
         let text = text.trim();
+        if self.family == Family::Jt65 {
+            let mut all = SHORT.iter();
+            if let Some(&(_, tens)) = all.find(|(word, _)| text.eq_ignore_ascii_case(word)) {
+                // A place is empty above the lowest, so tone 19 is 20 away.
+                let tones = (0..self.symbols()).map(|n| n / SHORT_RUN % 2);
+                return Ok(tones.map(|high| high as u8 * (10 * tens - 1)).collect());
+            }
+        }
         let short = text
             .len()
             .checked_sub(OOO.len())

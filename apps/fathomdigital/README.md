@@ -421,7 +421,7 @@ A message is two calls with a square or report, such as `K1ABC K1ABD -12`, or an
 cargo run -p fathomdigital-cli -- send "CQ K1ABC FN31" --mode jt65-a --output default
 ```
 
-Their messages are not given to the station. The shorthand messages of JT65 and JT4 for RO, RRR and 73, and the fast kinds of JT9, are not read.
+Their messages are not given to the station. In JT65, `RO`, `RRR` and `73` alone are sent as shorthand, two tones in turn, and read about 3 dB weaker than other messages. They name no station, so compare the frequency with the one you are working. The shorthand of JT4 and the fast kinds of JT9 are not read, since no full description of them was found.
 
 They are written from Joe Taylor's paper about JT65 and Andy Talbot's descriptions of JT9 and JT4. Our tones match every example printed there. Beyond those, only our own signals in simulated noise have been read so far.
 
