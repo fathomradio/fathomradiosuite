@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Searches for the increment rows of the LDPC codes in
 //! `src/ldpc/tables.rs`.

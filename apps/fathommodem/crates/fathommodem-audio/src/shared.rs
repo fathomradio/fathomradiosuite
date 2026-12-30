@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Sound cards through the suite's shared `fathom-audio`, where ALSA is not
 //! the system's audio (Core Audio on macOS, WASAPI on Windows).

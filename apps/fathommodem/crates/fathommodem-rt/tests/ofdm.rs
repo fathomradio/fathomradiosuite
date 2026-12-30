@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 use fathommodem_fec::{BlockSize, Rate};
 use fathommodem_phy::Modulation;

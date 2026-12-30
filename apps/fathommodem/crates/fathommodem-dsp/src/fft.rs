@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Power-of-two FFTs for complex and real signals, and spectrum helpers.
 //!

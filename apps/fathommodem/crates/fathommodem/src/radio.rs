@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Radio settings on the command line: the sound card, push-to-talk
 //! through rigctld or the `fathom-stationd` transmit lease, and the

@@ -2,7 +2,8 @@
 name = "fathommodem"
 version.workspace = true
 edition.workspace = true
-license = "MIT"
+license = "GPL-2.0-or-later"
+publish = false
 repository.workspace = true
 description = "Command-line tool for the FathomModem HF modem."
 

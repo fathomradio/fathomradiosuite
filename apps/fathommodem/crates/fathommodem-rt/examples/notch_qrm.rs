@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Measure how the receiver copes with strong carriers in the band, with
 //! its notch filters on and off.

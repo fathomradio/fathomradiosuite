@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Measure codeword failure against the SNR the PHY reports, per data
 //! mode, to set the rate adaptation thresholds.

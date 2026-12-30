@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Fail if source, docs, or tests use a callsign that is not fictional.
 
 The allowed callsigns and the example grid live in example-calls.txt

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Clients on the TCP ports of two stations that share a simulated
 //! channel. No radio is involved.

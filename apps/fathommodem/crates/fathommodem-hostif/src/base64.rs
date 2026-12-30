@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Base64 with the standard alphabet and `=` padding, for binary
 //! payloads in the native API.

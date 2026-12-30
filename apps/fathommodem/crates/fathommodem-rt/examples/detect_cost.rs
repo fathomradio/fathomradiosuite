@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Measure the CPU cost of automatic mode detection: every profile's
 //! receiver on the same audio.

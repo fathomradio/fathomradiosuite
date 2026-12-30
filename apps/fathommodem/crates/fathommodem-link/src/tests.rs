@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Two stations over a stand-in channel that turns sent bits straight
 //! into soft values, with noise and lost frames, without the PHY.

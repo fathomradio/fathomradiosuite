@@ -17,7 +17,7 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "GPL-2.0-or-later"
 repository = "https://github.com/fathomradio/fathommodem"
 
 # The shared foundation, pinned at one reviewed commit of fathomradio/fathom.
@@ -29,6 +29,6 @@ fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "5e140917449
 fathom-stream = { git = "https://github.com/fathomradio/fathom", rev = "5e140917449f8ef17f12d3dafb021eb5246e544c" }
 fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "5e140917449f8ef17f12d3dafb021eb5246e544c" }
 
-# Each package repeats license = "MIT" in its own manifest and inherits
+# Each package repeats license = "GPL-2.0-or-later" in its own manifest and inherits
 # [lints] from here. Add shared rust or clippy lints to this table.
 [workspace.lints]

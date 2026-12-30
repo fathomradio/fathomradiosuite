@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Measure how the receiver copes with a sample clock offset between
 //! the sending and the receiving sound card.

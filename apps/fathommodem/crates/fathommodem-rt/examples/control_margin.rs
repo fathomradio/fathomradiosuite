@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Measure how often a control frame gets through, against the channel
 //! SNR, for both control formats.

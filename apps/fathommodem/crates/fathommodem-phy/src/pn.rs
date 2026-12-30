@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Pseudo-random bit sequences for pilots, the reference symbol and
 //! data whitening.

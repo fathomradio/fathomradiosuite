@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Base matrices of the LDPC codes: the information part of the first
 //! transmission, and the rows of the increments of extra parity.

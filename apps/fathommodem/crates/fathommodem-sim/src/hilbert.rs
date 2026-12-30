@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Real-to-analytic conversion with a windowed FIR Hilbert transformer.
 //!

@@ -2,7 +2,8 @@
 name = "fathommodem-sim"
 version.workspace = true
 edition.workspace = true
-license = "MIT"
+license = "GPL-2.0-or-later"
+publish = false
 repository.workspace = true
 description = "HF channel simulator and measurement harness for FathomModem."
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Receive audio that another Fathom program on this computer offers, in
 //! place of a sound card input.

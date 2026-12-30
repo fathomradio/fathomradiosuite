@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Checksums: the CRC-16 that guards every link message, and the
 //! CRC-32 that guards a datagram.

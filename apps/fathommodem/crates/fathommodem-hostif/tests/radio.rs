@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Two servers, each with one station on a radio, joined by fake audio
 //! cables. Push-to-talk is a fake: no radio is keyed.

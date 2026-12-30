@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 
 //! Error rates and CPU cost of the LDPC codes on an ideal BPSK channel.
 //!

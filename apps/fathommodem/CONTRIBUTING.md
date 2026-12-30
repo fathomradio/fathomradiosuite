@@ -28,13 +28,13 @@ Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`
   Allowed names: Hamlib, rigctld, KISS, TCP, radio model names, OS audio and system names (PipeWire, PulseAudio, JACK, ALSA, Core Audio, WASAPI), the fathomradio repositories named above, and the languages, libraries and tools FathomModem is built with.
 - Callsigns: use only the fictional set in [`scripts/example-calls.txt`](scripts/example-calls.txt). N0CALL is in that set, and K1ABC is the only approved short call. A new example call, whatever its prefix, must have a four-letter suffix (for example K1AMXT or DL1AMXT); add it to the list. The example grid is FN31. Never use a real call, and put no names, locations or other personal information anywhere in the repository. `scripts/check-example-calls.sh` enforces the call rules. It runs `scripts/check-example-calls.py`, so it needs `python3`. Run it before you open a pull request.
 
-## Clean-room MIT and deny.toml
+## Clean room and deny.toml
 
-FathomModem is MIT. Implement behavior from published specifications and papers, and from the open on-air format, version 3, in [`docs/on-air-format.md`](docs/on-air-format.md). Any change to that format takes a new version number.
+FathomModem is GPL-2.0-or-later. Contributions are accepted under GPL-2.0-or-later. Implement behavior from published specifications and papers, and from the open on-air format, version 3, in [`docs/on-air-format.md`](docs/on-air-format.md). Any change to that format takes a new version number.
 
 Reimplementing a feature that other modems also have is fine. Never copy code from another project. That includes GPL, LGPL, and proprietary source, and it includes permissively licensed code. A line-by-line translation counts as a copy.
 
-No copyleft Rust crates. New dependencies must pass `cargo deny check`. The allow list in [`deny.toml`](deny.toml) is MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, and Unicode-3.0. Hamlib is linked dynamically or used through rigctld. Do not vendor it.
+No copyleft third-party Rust crates. New dependencies must pass `cargo deny check`. The allow list in [`deny.toml`](deny.toml) is MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, and Unicode-3.0. Hamlib is linked dynamically or used through rigctld. Do not vendor it.
 
 ## Product rules
 
@@ -45,7 +45,7 @@ No copyleft Rust crates. New dependencies must pass `cargo deny check`. The allo
 - **Radio and serial settings** (handshake, baud, address, and the related control lines) default to the Hamlib or driver default. Only pass a value the user explicitly chose.
 - **Audio:** Linux is PipeWire-first but must keep working with PulseAudio, JACK and direct ALSA. macOS uses Core Audio. Windows uses WASAPI.
 - **Raspberry Pi 5:** the default target is a Pi 5. When you change DSP, report the CPU cost.
-- **License:** see [Clean-room MIT and deny.toml](#clean-room-mit-and-denytoml).
+- **License:** see [Clean room and deny.toml](#clean-room-and-denytoml).
 
 ## Building
 

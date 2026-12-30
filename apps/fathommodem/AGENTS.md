@@ -1,6 +1,6 @@
 # FathomModem
 
-Start with the [tracking issue](CONTRIBUTING.md#workflow). Follow the [clean-room rules](CONTRIBUTING.md#clean-room-mit-and-denytoml) and [callsign list](scripts/example-calls.txt).
+Start with the [tracking issue](CONTRIBUTING.md#workflow). Follow the [clean-room rules](CONTRIBUTING.md#clean-room-and-denytoml) and [callsign list](scripts/example-calls.txt).
 
 Keep modem and TCP transport here. Operator chat and email belong in FathomDigital. Check the [on-air format](docs/on-air-format.md) before changing frames. Any change to version 3 semantics requires a new version.
 
