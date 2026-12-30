@@ -329,6 +329,23 @@ fathom serve --iq-stream rtl_tcp://127.0.0.1:1234@7030 --iq-stream rtl_tcp://127
 
 Each dongle is tuned to the frequency after `@` and copies one band. `--rtl-rate`, `--rtl-gain`, `--rtl-agc`, `--rtl-direct` and `--rtl-ppm` hold for all of them. The dongle must be on this computer or a private network. For a second radio on a sound card, run a second listener with its own ports.
 
+Other receivers on this computer, such as an Airspy, a HackRF or an SDRplay, are read through [SoapySDR](https://github.com/pothosware/SoapySDR/wiki) and the driver it has for them. It is a C++ library, so FathomCW is built with it only when you ask. On Debian and Ubuntu:
+
+```bash
+sudo apt install libsoapysdr-dev soapysdr-module-airspy soapysdr-module-hackrf
+cargo build --release -p fathom-server --features soapy
+fathom receivers
+fathom serve --iq-stream soapy://driver=airspy,serial=SERIAL@7030/96 --browser --web web/dist
+```
+
+- `fathom receivers` lists what is plugged in, under the name that `--iq-stream` takes. The serial number finds the same receiver on another USB port. With only one, `soapy://@7030` is enough.
+- Each receiver copies one band, and can stand beside the other kinds of `--iq-stream`. It is tuned a quarter of its rate above the band when there is room, because many receivers make a signal of their own at their centre.
+- After the name, separated by commas, can come `gain=DB`, `ppm=N` where the driver can correct the oscillator, `antenna=NAME`, and `rate=HZ`. Without `gain` the receiver sets its own, if it can. Without `rate` it runs at the lowest rate that suits the band, since a faster one takes more of the processor: about a quarter of one core at 2,500,000 samples a second on a cloud computer, before decoding. At 10,000,000 one core did not keep up.
+- An overload is shown on the page. Samples that the driver loses are marked, and a receiver that was unplugged is opened again when it is back.
+- Only receiving is ever asked of a device, also when it can transmit.
+
+To copy several bands from one wide receiver, to switch on a voltage for an antenna amplifier, or for a converter before the receiver, use `fathomsdr serve` and read its stream. Tried so far only with a made-up receiver, on Linux.
+
 **Waterfall lines for another program.** `--spectrum-udp 127.0.0.1:7340` (or `spectrum_udp = "127.0.0.1:7340"`) sends each line of the listener's waterfall as one UDP datagram. The address has to be on this computer or a private network, because the datagrams are not encrypted. It is off by default, and nothing is read back. With several bands it carries the one the page draws. All numbers are little-endian:
 
 | Bytes | Type | What |
@@ -598,7 +615,7 @@ cargo run --release -p fathom-server -- bench --practice
 crates/fathom-core          decoder, fists, offline file loader, WAV, cluster lines
 crates/fathomcw-rig         CAT: Hamlib, rigctld, Kenwood TS-2000, and flrig XML-RPC
 crates/fathom-wasm          the decoder built for the browser
-crates/fathom-server        the listener: HTTP UI, telnet spots, sound card, rtl_tcp
+crates/fathom-server        the listener: HTTP UI, telnet spots, sound card, rtl_tcp, SoapySDR
 crates/fathom-telnet        the telnet spot port shared by the listener and the desktop app
 crates/fathomcw-pskreporter CW spots for the shared PSK Reporter uploader
 crates/fathomcw-station     confirmed spots on the suite station bus, shared by the listener and the desktop app

@@ -10,6 +10,10 @@
 # Hamlib is LGPL-2.1-or-later and is not a Rust crate. It is loaded at runtime
 # or runs as a separate rigctld. cargo-deny does not see it.
 
+# The optional SoapySDR input is checked too.
+[graph]
+all-features = true
+
 [advisories]
 version = 2
 yanked = "warn"

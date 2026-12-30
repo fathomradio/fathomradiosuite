@@ -127,7 +127,10 @@ struct ServeArgs {
     /// 127.0.0.1:7312 for all of it, or 127.0.0.1:7312@7030 for 24 kHz
     /// around 7030 kHz (@7030/48 for 48 kHz). tci://ADDR:PORT/RECEIVER reads
     /// a network radio that speaks TCI, and rtl_tcp://ADDR:PORT@7030 a
-    /// dongle, which is tuned there. Repeat for more bands. All their spots go to the one telnet port. Off by default.
+    /// dongle, which is tuned there. In a build with SoapySDR,
+    /// soapy://driver=NAME,serial=NUMBER@7030 reads a receiver on this
+    /// computer; `fathom receivers` lists them. Repeat for more bands. All
+    /// their spots go to the one telnet port. Off by default.
     #[arg(long, value_name = "ADDR[@KHZ[/WIDTH]]")]
     iq_stream: Vec<String>,
     /// Show the spots heard with a tci:// radio on that radio's own
@@ -272,6 +275,8 @@ enum Command {
     Send(fathom_server::send::SendArgs),
     /// Let devices into a listener that runs with --pair, and choose which may send CW.
     Devices(paired::DevicesArgs),
+    /// List the receivers that SoapySDR finds, as --iq-stream takes them.
+    Receivers,
     /// Decode a WAV file and print text plus cluster spots.
     Decode {
         wav: PathBuf,
@@ -534,6 +539,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Command::Practice(command) => println!("{}", fathom_server::learn::run(command)?),
         Command::Send(args) => fathom_server::send::run(&args)?,
         Command::Devices(args) => paired::run_devices(args)?,
+        #[cfg(feature = "soapy")]
+        Command::Receivers => {
+            let found = fathom_server::soapy::list()?;
+            if found.is_empty() {
+                println!("no receiver found");
+            }
+            found.iter().for_each(|line| println!("{line}"));
+        }
+        #[cfg(not(feature = "soapy"))]
+        Command::Receivers => {
+            return Err("this build has no SoapySDR. Build it with --features soapy".into());
+        }
         Command::Generate {
             output,
             stations,

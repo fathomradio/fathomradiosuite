@@ -8,7 +8,7 @@ On 2026-12-30.
 
 - **Built:** every goal of [CW intelligence](https://github.com/fathomradio/fathomcw/issues/233), and FathomCW's part of [scanning](https://github.com/fathomradio/fathom/issues/229), the [waterfall](https://github.com/fathomradio/fathom/issues/230), [remote operation](https://github.com/fathomradio/fathom/issues/231) and [contests](https://github.com/fathomradio/fathomlogger/issues/214). The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has what is left in the suite.
 - **Waits for a published description:** remote web receivers.
-- **Can be built:** SoapySDR in FathomCW itself. The Boost license is allowed since 2026-12-30. FathomSDR has it already, and FathomCW reads its streams with `--iq-stream`.
+- **Built, not yet tried on real receivers:** Airspy, HackRF, SDRplay and others through SoapySDR ([#263](https://github.com/fathomradio/fathomcw/issues/263)), in a build with the feature `soapy`.
 - **Needs equipment:** [#125](https://github.com/fathomradio/fathomcw/issues/125).
 
 ## Map, replay and CW operation
@@ -45,7 +45,7 @@ Offer authorized read-only CW spots, waterfall and receive audio through the gat
 
 ## Inputs and radios
 
-- SoapySDR support is not built. The Boost license is allowed since 2026-12-30. `rtl_tcp` covers up to 192 kHz with `--rtl-width`; a check with a real dongle is open.
+- SoapySDR receivers can be bands of a listener since [#263](https://github.com/fathomradio/fathomcw/issues/263). `rtl_tcp` covers up to 192 kHz with `--rtl-width`; a check with real receivers of both kinds is open.
 
 ## Releases
 

@@ -25,8 +25,97 @@ const DONGLE: &str = "rtl_tcp://";
 /// Most bands one listener decodes.
 pub const MAX_BANDS: usize = 8;
 
+/// What stands before the arguments that choose a SoapySDR receiver.
+const RECEIVER: &str = "soapy://";
+
+/// A receiver on this computer that SoapySDR has a driver for.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReceiverSpec {
+    /// As it was written.
+    text: String,
+    /// What chooses it, such as `driver=airspy,serial=7`. Empty when there is
+    /// only one.
+    pub wanted: String,
+    /// Samples a second. `None` takes the lowest that suits the band.
+    pub rate: Option<u32>,
+    /// `None` lets the receiver set it, if it can.
+    pub gain_db: Option<f64>,
+    pub ppm: Option<f64>,
+    pub antenna: Option<String>,
+}
+
+impl ReceiverSpec {
+    fn parse(text: &str) -> Result<Self, &'static str> {
+        let mut spec = Self {
+            text: text.to_owned(),
+            ..Self::default()
+        };
+        let mut wanted = Vec::new();
+        for part in text.split(',').filter(|part| !part.trim().is_empty()) {
+            let (key, value) = part
+                .split_once('=')
+                .ok_or("write a receiver as soapy://driver=NAME,serial=NUMBER@7030")?;
+            let number = |low: f64, high: f64| {
+                let value: Option<f64> = value.trim().parse().ok();
+                value.filter(|v| (low..=high).contains(v))
+            };
+            match key.trim() {
+                "rate" => {
+                    let rate = number(48_000.0, 20_000_000.0).filter(|rate| rate.fract() == 0.0);
+                    spec.rate = Some(rate.ok_or("rate is from 48000 to 20000000")? as u32);
+                }
+                "gain" => {
+                    spec.gain_db = Some(number(-100.0, 200.0).ok_or("gain is a number of dB")?);
+                }
+                "ppm" => {
+                    spec.ppm = Some(number(-1_000.0, 1_000.0).ok_or("ppm is from -1000 to 1000")?);
+                }
+                "antenna" => spec.antenna = Some(value.trim().to_owned()),
+                _ => wanted.push(part.trim()),
+            }
+        }
+        spec.wanted = wanted.join(",");
+        Ok(spec)
+    }
+}
+
+/// How much of the rate is used, on each side of the centre.
+const USED: f64 = 0.45;
+
+/// The lowest rate that suits a band `width_hz` wide, of a receiver that
+/// offers `ranges`. It leaves room to tune beside the band.
+#[must_use]
+pub fn receiver_rate(ranges: &[(f64, f64)], width_hz: f64) -> Option<u32> {
+    let least = 2.5 * width_hz;
+    let step = width_hz.max(1.0);
+    let fits = |rate: &f64| rate.fract() == 0.0 && Band::factor(*rate as u32, width_hz).is_some();
+    ranges
+        .iter()
+        .filter_map(|&(low, high)| {
+            // A whole number of times the width is cut down to it exactly.
+            let exact = (low.max(least) / step).ceil() * step;
+            [exact, low.max(least).ceil(), high]
+                .into_iter()
+                .find(|rate| (low.max(least)..=high).contains(rate) && fits(rate))
+        })
+        .min_by(f64::total_cmp)
+        .map(|rate| rate as u32)
+}
+
+/// Where to tune for a band: a quarter of the rate above it when there is
+/// room, since many receivers make a signal of their own at their centre.
+#[must_use]
+pub fn receiver_center(band_hz: f64, width_hz: f64, rate: f64) -> f64 {
+    let (off, half) = (rate / 4.0, width_hz / 2.0);
+    if half < off && off + half < USED * rate {
+        band_hz + off
+    } else {
+        band_hz
+    }
+}
+
 /// Where the I/Q of a band comes from.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Source {
     /// A program on this computer.
     Stream(SocketAddr),
@@ -38,6 +127,24 @@ pub enum Source {
     /// A dongle behind `rtl_tcp`, written as `rtl_tcp://ADDRESS`. It is tuned
     /// to the centre of its band.
     Dongle(SocketAddr),
+    /// A receiver through SoapySDR, written as `soapy://ARGS`. It is tuned
+    /// beside its band.
+    Receiver(ReceiverSpec),
+}
+
+impl Source {
+    /// It copies one band, on the frequency it is told.
+    fn is_tuned(&self) -> bool {
+        matches!(self, Self::Dongle(_) | Self::Receiver(_))
+    }
+
+    /// Both are the same device. Settings make no other one of it.
+    fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Receiver(one), Self::Receiver(other)) => one.wanted == other.wanted,
+            _ => self == other,
+        }
+    }
 }
 
 impl fmt::Display for Source {
@@ -47,6 +154,7 @@ impl fmt::Display for Source {
             Self::Named(name) => name.fmt(f),
             Self::Radio(radio) => radio.fmt(f),
             Self::Dongle(addr) => write!(f, "{DONGLE}{addr}"),
+            Self::Receiver(receiver) => write!(f, "{RECEIVER}{}", receiver.text),
         }
     }
 }
@@ -89,6 +197,13 @@ impl BandSpec {
                 ));
             }
             Source::Dongle(addr)
+        } else if let Some(receiver) = addr.strip_prefix(RECEIVER) {
+            if cfg!(not(feature = "soapy")) {
+                return Err(bad(
+                    "this build has no SoapySDR. Build it with --features soapy",
+                ));
+            }
+            Source::Receiver(ReceiverSpec::parse(receiver).map_err(bad)?)
         } else if is_stream_name(addr) && addr.chars().any(char::is_alphabetic) {
             Source::Named(addr.to_owned())
         } else {
@@ -122,10 +237,13 @@ impl BandSpec {
                 }
             })
             .transpose()?;
+        if source.is_tuned() && slice_khz.is_none() {
+            return Err(bad("say where to tune the receiver, as in @7030"));
+        }
         if matches!(source, Source::Dongle(_))
-            && slice_khz.is_none_or(|(khz, _)| khz * 1000.0 > f64::from(u32::MAX))
+            && slice_khz.is_some_and(|(khz, _)| khz * 1000.0 > f64::from(u32::MAX))
         {
-            return Err(bad("say where to tune the dongle, as in @7030"));
+            return Err(bad("the dongle cannot tune that high"));
         }
         Ok(Self { source, slice_khz })
     }
@@ -141,9 +259,9 @@ impl BandSpec {
             if specs.contains(&spec) {
                 return Err(format!("I/Q stream {text:?} is listed twice"));
             }
-            // rtl_tcp serves one program at a time, on one frequency.
-            if matches!(spec.source, Source::Dongle(_))
-                && specs.iter().any(|other| other.source == spec.source)
+            // Neither can be on two frequencies at once.
+            if spec.source.is_tuned()
+                && specs.iter().any(|other| other.source.is_same(&spec.source))
             {
                 return Err(format!("{} can only copy one band", spec.source));
             }
@@ -188,21 +306,30 @@ pub struct Band {
     broken: bool,
 }
 
+/// The rates a decoder is given.
+fn is_decoded(rate: u32) -> bool {
+    (8_000..=2 * MAX_BAND_RATE).contains(&rate)
+}
+
 impl Band {
+    /// How many times a slice is slower than the stream: as narrow as the
+    /// slice allows.
+    fn factor(input_rate: u32, width_hz: f64) -> Option<u32> {
+        let most = (f64::from(input_rate) / width_hz).floor() as u32;
+        (1..=most.max(1))
+            .rev()
+            .find(|f| input_rate.is_multiple_of(*f))
+            .filter(|f| is_decoded(input_rate / f))
+    }
+
     pub fn new(spec: &BandSpec, input_rate: u32) -> Result<Self, String> {
         let factor = match spec.slice_khz {
-            // As narrow as the slice allows.
-            Some((_, width)) => {
-                let most = (f64::from(input_rate) / (width * 1000.0)).floor() as u32;
-                (1..=most.max(1))
-                    .rev()
-                    .find(|f| input_rate.is_multiple_of(*f))
-            }
+            Some((_, width)) => Self::factor(input_rate, width * 1000.0),
             // As wide as one decoder takes.
             None => (input_rate.div_ceil(MAX_BAND_RATE).max(1)..=input_rate / 8_000)
                 .find(|f| input_rate.is_multiple_of(*f)),
         }
-        .filter(|f| (8_000..=2 * MAX_BAND_RATE).contains(&(input_rate / f)))
+        .filter(|f| is_decoded(input_rate / f))
         .ok_or_else(|| format!("a stream of {input_rate} samples a second cannot be copied"))?;
         Ok(Self {
             slice_khz: spec.slice_khz,
@@ -375,6 +502,75 @@ mod tests {
             "127.0.0.1:7312@7030/24".into(),
         ];
         assert!(BandSpec::parse_all(&twice).is_err());
+    }
+
+    #[cfg(not(feature = "soapy"))]
+    #[test]
+    fn a_build_without_the_library_says_so() {
+        let err = BandSpec::parse("soapy://driver=airspy@7030").unwrap_err();
+        assert!(err.contains("--features soapy"), "{err}");
+    }
+
+    #[cfg(feature = "soapy")]
+    #[test]
+    fn a_receiver_is_named_with_its_settings() {
+        let text =
+            "soapy://driver=airspy, serial=7,gain=21.5,antenna=Antenna B,rate=3000000,ppm=-2";
+        let spec = BandSpec::parse(&format!("{text}@7030/48")).unwrap();
+        assert_eq!(spec.source.to_string(), text);
+        assert_eq!(spec.slice_khz, Some((7_030.0, 48.0)));
+        let Source::Receiver(receiver) = spec.source else {
+            panic!("not a receiver");
+        };
+        assert_eq!(receiver.wanted, "driver=airspy,serial=7");
+        assert_eq!((receiver.rate, receiver.ppm), (Some(3_000_000), Some(-2.0)));
+        assert_eq!(receiver.gain_db, Some(21.5));
+        assert_eq!(receiver.antenna.as_deref(), Some("Antenna B"));
+        assert!(BandSpec::parse("soapy://@7030").is_ok(), "the only one");
+        for bad in [
+            "soapy://driver=airspy",
+            "soapy://airspy@7030",
+            "soapy://driver=airspy,rate=1000@7030",
+            "soapy://driver=airspy,gain=high@7030",
+        ] {
+            assert!(BandSpec::parse(bad).is_err(), "{bad}");
+        }
+        let twice = [
+            "soapy://driver=airspy@7030".into(),
+            "soapy://driver=airspy,gain=20@14030".into(),
+        ];
+        assert!(BandSpec::parse_all(&twice).is_err());
+    }
+
+    #[test]
+    fn a_receiver_runs_as_slowly_as_the_band_allows() {
+        let rate = |ranges: &[(f64, f64)], khz: f64| receiver_rate(ranges, khz * 1000.0);
+        let fixed = [(10e6, 10e6), (2.5e6, 2.5e6)];
+        assert_eq!(rate(&fixed, 24.0), Some(2_500_000));
+        let dongle = [(225_001.0, 300_000.0), (900_001.0, 3_200_000.0)];
+        assert_eq!(rate(&dongle, 24.0), Some(240_000));
+        assert_eq!(rate(&dongle, 96.0), Some(288_000));
+        // The lower range has no room beside a band this wide.
+        assert_eq!(rate(&dongle, 192.0), Some(960_000));
+        assert_eq!(rate(&[(1e6, 20e6)], 192.0), Some(1_152_000));
+        assert_eq!(rate(&[(48e3, 48e3)], 24.0), None);
+        assert_eq!(rate(&[], 24.0), None);
+        for (ranges, khz) in [(&fixed, 24.0), (&dongle, 96.0), (&dongle, 192.0)] {
+            let input = rate(ranges, khz).unwrap();
+            let spec = BandSpec {
+                source: Source::Named("any".into()),
+                slice_khz: Some((7_030.0, khz)),
+            };
+            assert!(f64::from(Band::new(&spec, input).unwrap().rate()) >= khz * 1000.0);
+        }
+    }
+
+    #[test]
+    fn a_receiver_is_tuned_beside_its_band() {
+        assert_eq!(receiver_center(7_030e3, 24e3, 240e3), 7_090e3);
+        assert_eq!(receiver_center(7_030e3, 96e3, 288e3), 7_102e3);
+        // No room: on the band itself.
+        assert_eq!(receiver_center(7_030e3, 96e3, 192e3), 7_030e3);
     }
 
     #[test]

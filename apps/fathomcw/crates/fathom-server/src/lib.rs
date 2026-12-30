@@ -14,6 +14,8 @@ pub mod radio_iq;
 pub mod recent;
 pub mod rtl;
 pub mod send;
+#[cfg(feature = "soapy")]
+pub mod soapy;
 pub mod spectrum_out;
 /// The telnet spot port lives in its own crate so the desktop app can run it too.
 pub use fathom_telnet as telnet;

@@ -70,6 +70,8 @@ audio = true
 # A network radio that speaks TCI, and spots on its own display.
 # iq_stream = ["tci://192.168.1.20:40001"]
 # radio_spots = true
+# A receiver on this computer, in a build with SoapySDR.
+# iq_stream = ["soapy://driver=airspy@7030/96"]
 # The waterfall's lines for another program on this computer or a private
 # network, as UDP datagrams.
 # spectrum_udp = "127.0.0.1:7340"

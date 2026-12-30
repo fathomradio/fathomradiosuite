@@ -70,7 +70,7 @@ An improvement the other suite applications should share — a crate, a theme to
 crates/fathom-core          decoder, fists, offline file loader, WAV, cluster lines
 crates/fathomcw-rig         CAT: Hamlib, rigctld, Kenwood TS-2000, and flrig XML-RPC
 crates/fathom-wasm          the decoder built for the browser
-crates/fathom-server        the listener: HTTP UI, telnet spots, sound card, rtl_tcp
+crates/fathom-server        the listener: HTTP UI, telnet spots, sound card, rtl_tcp, SoapySDR
 crates/fathom-telnet        the local telnet spot port, shared by the listener and the desktop app
 crates/fathomcw-pskreporter CW spots for the shared PSK Reporter uploader, off unless the operator turns it on
 crates/fathomcw-station     confirmed spots on the suite station bus, shared by the listener and the desktop app
@@ -127,6 +127,13 @@ scripts/check-example-calls.sh
 ```
 
 `cargo deny check` needs cargo-deny. Install it with `cargo install cargo-deny --locked` when it is not already on the path. It reads [`deny.toml`](deny.toml).
+
+With the SoapySDR library and a C++ compiler, also check the receivers behind it. The test builds a made-up driver and looks for no others:
+
+```bash
+cargo clippy -p fathom-server --all-targets --features soapy
+cargo test -p fathom-server --features soapy --test soapy
+```
 
 When the change touches the desktop shell, the web UI, or the decoder, also run the checks for that area.
 

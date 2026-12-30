@@ -51,6 +51,8 @@ enum Reader {
     Stream(StreamClient),
     Radio(Box<RadioClient>),
     Dongle(Dongle),
+    #[cfg(feature = "soapy")]
+    Receiver(Box<fathom_server::soapy::Receiver>),
 }
 
 /// A dongle on the centre of its band. Its samples carry no numbers, so a
@@ -112,6 +114,15 @@ impl Reader {
             Source::Dongle(addr) => {
                 Dongle::open(*addr, band, state.rtl_hf.lock().clone()).map(Self::Dongle)
             }
+            #[cfg(feature = "soapy")]
+            Source::Receiver(receiver) => {
+                let slice = band.spec.slice_khz.ok_or("the receiver has no frequency")?;
+                fathom_server::soapy::Receiver::open(receiver, slice)
+                    .map(Box::new)
+                    .map(Self::Receiver)
+            }
+            #[cfg(not(feature = "soapy"))]
+            Source::Receiver(_) => Err("this build has no SoapySDR".into()),
         }
     }
 
@@ -127,6 +138,8 @@ impl Reader {
             Self::Stream(client) => client.agreement().sample_rate,
             Self::Radio(client) => client.sample_rate(),
             Self::Dongle(dongle) => dongle.rate,
+            #[cfg(feature = "soapy")]
+            Self::Receiver(receiver) => receiver.rate(),
         }
     }
 
@@ -138,6 +151,8 @@ impl Reader {
                 return client.next_block(&mut |_| band.to_radio.as_ref()?.lock().pop_front());
             }
             Self::Dongle(dongle) => return dongle.next_block(state),
+            #[cfg(feature = "soapy")]
+            Self::Receiver(receiver) => return receiver.next_block(),
         };
         loop {
             match client.next_event() {
@@ -265,6 +280,10 @@ fn run_session(state: &AppState, band: &BandLink) -> (String, bool) {
     );
     if let Reader::Radio(radio) = &client {
         println!("I/Q comes from {}", radio.device());
+    }
+    #[cfg(feature = "soapy")]
+    if let Reader::Receiver(receiver) = &client {
+        println!("I/Q comes from {}", receiver.about());
     }
     // Every block says where it was heard, so nothing around a retune is in
     // doubt and none of it is skipped.
