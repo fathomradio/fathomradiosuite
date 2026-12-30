@@ -10,6 +10,9 @@
 //! A packet that is next goes out at once. Only when one is missing do the
 //! ones behind it wait for it, for a time that follows the jitter of RFC 3550
 //! section 6.4.1 and grows when a packet still came after it.
+//!
+//! Some senders count their packets and give no time. There a missing packet
+//! is taken to be as long as the others were.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
@@ -68,6 +71,8 @@ pub struct Counts {
 
 struct Held {
     timestamp: u32,
+    /// Without timestamps: it came after a long pause.
+    paused: bool,
     samples: Vec<f32>,
     at: Instant,
 }
@@ -89,6 +94,11 @@ struct Source {
     given_up: VecDeque<(i64, Instant)>,
     heard: Instant,
     clock: Clock,
+    /// Without timestamps: the highest number so far, the time after it and
+    /// the usual length of a packet, both in samples.
+    newest: i64,
+    end: u32,
+    usual: f64,
 }
 
 /// Arrival times against timestamps.
@@ -153,6 +163,8 @@ impl Clock {
 /// Puts the packets of one sender in order.
 pub struct Assembler {
     rate: u32,
+    /// The packets carry timestamps.
+    timed: bool,
     source: Option<Source>,
     /// One for each sender that is new.
     candidates: Vec<Candidate>,
@@ -168,11 +180,21 @@ impl Assembler {
     pub fn new(rate: u32) -> Self {
         Self {
             rate,
+            timed: true,
             source: None,
             candidates: Vec::new(),
             jitter: 0.0,
             needed: 0.0,
             counts: Counts::default(),
+        }
+    }
+
+    /// For packets that are counted and have no timestamps.
+    #[must_use]
+    pub fn counting(rate: u32) -> Self {
+        Self {
+            timed: false,
+            ..Self::new(rate)
         }
     }
 
@@ -202,6 +224,7 @@ impl Assembler {
     }
 
     /// Take one packet's samples, of one channel. `samples` is never empty.
+    /// `timestamp` is not used when the packets are only counted.
     pub fn push(
         &mut self,
         ssrc: u32,
@@ -214,6 +237,7 @@ impl Assembler {
         self.counts.packets += 1;
         let held = Held {
             timestamp,
+            paused: false,
             samples,
             at: now,
         };
@@ -245,10 +269,11 @@ impl Assembler {
         self.release(now, out);
     }
 
-    fn take(&mut self, number: i64, held: Held) {
+    fn take(&mut self, number: i64, mut held: Held) {
         let Some(source) = &mut self.source else {
             return;
         };
+        let quiet = held.at.saturating_duration_since(source.heard);
         source.heard = held.at;
         if number < source.next {
             if let Some(at) = source.given_up.iter().position(|(n, _)| *n == number) {
@@ -265,10 +290,27 @@ impl Assembler {
             self.counts.twice += 1;
             return;
         }
-        let change = source
-            .clock
-            .observe(held.timestamp, held.at, f64::from(self.rate));
-        self.jitter += (change.abs() - self.jitter) / 16.0;
+        let mut in_time = true;
+        if !self.timed {
+            held.paused = quiet > MOST_SILENCE;
+            let long = held.samples.len() as u32;
+            source.usual += (f64::from(long) - source.usual) / 8.0;
+            let ahead = number - source.newest;
+            if ahead > 0 {
+                let missing = (ahead - 1) as f64 * source.usual;
+                held.timestamp = source.end.wrapping_add(missing.round() as u32);
+                source.end = held.timestamp.wrapping_add(long);
+                source.newest = number;
+            }
+            // One that fills a gap has no time to compare.
+            in_time = ahead > 0 && !held.paused;
+        }
+        if in_time {
+            let change = source
+                .clock
+                .observe(held.timestamp, held.at, f64::from(self.rate));
+            self.jitter += (change.abs() - self.jitter) / 16.0;
+        }
         self.needed -= self.needed / 1024.0;
         source.waiting.insert(number, held);
     }
@@ -295,6 +337,9 @@ impl Assembler {
                     given_up: VecDeque::new(),
                     heard: held.at,
                     clock: Clock::new(first.first.timestamp, first.first.at),
+                    newest: next - 1,
+                    end: first.first.timestamp,
+                    usual: first.first.samples.len() as f64,
                 });
                 out.push(Piece::Start);
                 self.take(next, first.first);
@@ -331,6 +376,7 @@ impl Assembler {
             return;
         };
         while let Some((&number, _)) = source.waiting.first_key_value() {
+            let mut missing = 0;
             if number > source.next {
                 let since = source
                     .waiting
@@ -342,7 +388,8 @@ impl Assembler {
                 {
                     return;
                 }
-                self.counts.lost += (number - source.next).unsigned_abs();
+                missing = number - source.next;
+                self.counts.lost += missing.unsigned_abs();
                 for gone in source.next.max(number - MAX_BEHIND)..number {
                     source.given_up.push_back((gone, since));
                 }
@@ -352,8 +399,12 @@ impl Assembler {
                 source.next = number;
             }
             let held = source.waiting.remove(&number).expect("it is the first");
-            let gap = held.timestamp.wrapping_sub(source.next_timestamp) as i32;
-            if gap < 0 || f64::from(gap) > most {
+            let gap = if self.timed {
+                held.timestamp.wrapping_sub(source.next_timestamp) as i32
+            } else {
+                (missing as f64 * source.usual).round() as i32
+            };
+            if held.paused || gap < 0 || f64::from(gap) > most {
                 self.counts.starts += 1;
                 source.clock = Clock::new(held.timestamp, held.at);
                 out.push(Piece::Start);
@@ -629,6 +680,70 @@ mod tests {
             w.at(n, TICK * n * 2 / 3);
         }
         assert!((w.a.counts().measured_rate.unwrap() - 12_000.0).abs() < 1.0);
+    }
+
+    /// Packets of uneven length that are counted and have no timestamps.
+    #[test]
+    fn packets_without_a_time_keep_their_order_and_a_lost_one_its_place() {
+        let zero = Instant::now();
+        let at = |ms| zero + Duration::from_millis(ms);
+        let long = |n: u16| if n.is_multiple_of(2) { 256 } else { 185 };
+        let run = |sent: &[(u16, u64)]| {
+            let mut a = Assembler::counting(RATE);
+            let mut out = Vec::new();
+            for (n, ms) in sent {
+                let samples = vec![f32::from(*n); long(*n)];
+                a.push(
+                    7,
+                    65_534_u16.wrapping_add(*n),
+                    0,
+                    samples,
+                    at(*ms),
+                    &mut out,
+                );
+            }
+            a.poll(at(100_000), &mut out);
+            (out, a.counts())
+        };
+        let audio = |n: u16| Piece::Audio(vec![f32::from(n); long(n)]);
+        let (out, counts) = run(&[(0, 0), (1, 30), (3, 80), (2, 81), (4, 110)]);
+        assert_eq!(
+            out,
+            [
+                Piece::Start,
+                audio(0),
+                audio(1),
+                audio(2),
+                audio(3),
+                audio(4)
+            ]
+        );
+        assert_eq!((counts.lost, counts.silent), (0, 0));
+
+        let (out, counts) = run(&[(0, 0), (1, 30), (2, 60), (5, 130), (6, 1_000), (7, 4_000)]);
+        let Piece::Silence(silence) = out[4] else {
+            panic!("{out:?}")
+        };
+        assert!((370..=512).contains(&silence), "{silence}");
+        assert_eq!(out[5..], [audio(5), audio(6), Piece::Start, audio(7)]);
+        assert_eq!((counts.lost, counts.starts), (2, 2));
+    }
+
+    #[test]
+    fn unequal_clocks_are_measured_without_timestamps_too() {
+        let mut a = Assembler::counting(RATE);
+        let mut out = Vec::new();
+        let zero = Instant::now();
+        for n in 0..6_000_u32 {
+            if n % 500 == 250 {
+                continue;
+            }
+            let when = Duration::from_secs_f64(f64::from(n) * 0.02 / (1.0 + 90e-6));
+            a.push(7, n as u16, 0, vec![0.5; 160], zero + when, &mut out);
+        }
+        assert_eq!((a.counts().lost, a.counts().silent), (12, 12 * 160));
+        let found = a.counts().drift_ppm.unwrap();
+        assert!((found - 90.0).abs() < 5.0, "{found}");
     }
 
     #[test]

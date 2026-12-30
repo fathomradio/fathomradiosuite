@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-//! Session descriptions, RFC 8866, for one run of linear audio.
+//! Session descriptions, RFC 8866, for one run of audio.
 
 use std::net::{IpAddr, Ipv4Addr};
 
-use crate::{Coding, Format};
+use crate::{Coding, Format, LAW_RATE};
 
 /// What a sender says about its audio.
 #[derive(Debug, Clone, PartialEq)]
@@ -232,7 +232,7 @@ impl<'a> Media<'a> {
             }
         }
         Err(format!(
-            "its audio is {other}, and only L8, L16 and L24 are read"
+            "its audio is {other}, and only L8, L16, L24, PCMU and PCMA are read"
         ))
     }
 
@@ -243,8 +243,10 @@ impl<'a> Media<'a> {
             (number.parse() == Ok(kind)).then_some(map.trim())
         });
         let Some(map) = map else {
-            // The two that RFC 3551 table 4 gives a fixed number.
+            // Those that RFC 3551 table 4 gives a fixed number.
             return match kind {
+                0 => Format::new(Coding::Pcmu, LAW_RATE, 1),
+                8 => Format::new(Coding::Pcma, LAW_RATE, 1),
                 10 => Format::new(Coding::L16, 44_100, 2),
                 11 => Format::new(Coding::L16, 44_100, 1),
                 _ => Err(format!("payload type {kind}")),
@@ -322,8 +324,8 @@ mod tests {
     fn the_first_usable_audio_is_taken_with_its_own_address() {
         let text = "v=0\no=jdoe 1 1 IN IP4 host.example.com\ns= \nc=IN IP4 239.1.1.1/127\nt=0 0\na=recvonly\n\
                     m=video 5000 RTP/AVP 31\n\
-                    m=audio 5002 RTP/AVP 0\n\
-                    m=audio 5004 RTP/AVP 0 98 11\nc=IN IP4 239.1.1.2/127\na=rtpmap:98 l16/16000/2\n";
+                    m=audio 5002 RTP/AVP 3\n\
+                    m=audio 5004 RTP/AVP 3 98 11\nc=IN IP4 239.1.1.2/127\na=rtpmap:98 l16/16000/2\n";
         let read = Session::read(text).unwrap();
         assert_eq!(
             (read.to, read.port, read.payload_type),
@@ -334,16 +336,22 @@ mod tests {
             (read.origin, read.name.as_str()),
             (Ipv4Addr::UNSPECIFIED.into(), "")
         );
-        let fixed = text.replace(" 0 98 11", " 11");
+        let fixed = text.replace(" 3 98 11", " 11");
         assert_eq!(
             Session::read(&fixed).unwrap().format,
             Format::new(Coding::L16, 44_100, 1).unwrap()
         );
+        for (kind, coding) in [(0, Coding::Pcmu), (8, Coding::Pcma)] {
+            let fixed = text.replace(" 3 98 11", &format!(" {kind}"));
+            let read = Session::read(&fixed).unwrap();
+            assert_eq!(read.payload_type, kind);
+            assert_eq!(read.format, Format::new(coding, 8_000, 1).unwrap());
+        }
     }
 
     #[test]
-    fn eight_and_twenty_four_bits_are_named() {
-        for coding in [Coding::L8, Coding::L24] {
+    fn every_coding_is_named() {
+        for coding in Coding::ALL {
             let one = Session {
                 format: Format::new(coding, 48_000, 2).unwrap(),
                 ..session()
@@ -367,11 +375,11 @@ mod tests {
         assert_eq!(why("v=0", "v=1"), "this is no session description");
         assert_eq!(
             why("L16/48000/1", "L20/48000/2"),
-            "its audio is L20/48000/2, and only L8, L16 and L24 are read"
+            "its audio is L20/48000/2, and only L8, L16, L24, PCMU and PCMA are read"
         );
         assert_eq!(
             why("a=rtpmap:96 L16/48000/1\r\n", ""),
-            "its audio is payload type 96, and only L8, L16 and L24 are read"
+            "its audio is payload type 96, and only L8, L16, L24, PCMU and PCMA are read"
         );
         assert!(why("RTP/AVP", "RTP/SAVP").contains("encrypted"));
         assert!(why("IP4 239.255.1.2/1", "IP4 ff15::1").contains("IP4 or IP6"));

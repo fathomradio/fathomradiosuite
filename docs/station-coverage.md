@@ -13,8 +13,8 @@ Sorted on 2026-12-30. The rows below have the details.
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | F007, F009, F040, F050 | 4 |
-| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F011, F021, F026, F039, F022, F002, F004, F005, F006, F031, F048, F012, F044, F032, F036, F013, F014 | 31 |
-| To build | F033, F034 | 2 |
+| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F011, F021, F026, F039, F022, F002, F004, F005, F006, F031, F048, F012, F044, F032, F036, F013, F014, F033, F034 | 33 |
+| To build | | 0 |
 | Waits for a document, data, a license or a decision | F001, F042, F015, F017, F027, F018, F019, F024, F025, F038, F041, F043, F016, F008 | 14 |
 
 **Built**
@@ -22,10 +22,7 @@ Sorted on 2026-12-30. The rows below have the details.
 - F011: nothing is left to build. Start each app with its switch on and watch that nothing connects.
 - F012, F044: nothing is left to build. They need a real speaker (fathomradio/fathomlogger#144).
 - F013, F014: nothing is left to build. Open the folder in a real file manager on each system, and look at the log after some days of use.
-
-**To build**
-
-- F033, F034: VBAN streams and G.711 audio. Their descriptions can be read since 2026-12-30, and both are in progress.
+- F033, F034: nothing is left to build. They need programs and devices of other makers, and F034 a computer with IPv6.
 
 **Waits for a document**
 
@@ -81,8 +78,8 @@ Sorted on 2026-12-30. The rows below have the details.
 ## Network audio and gateways
 
 - [ ] **F032** Manage at least eight named input or output streams with discovery, enablement, status, sample rate, stereo and channel selection alongside sound devices. Progress: receive streams have names. Programs and the station panel list those that run, with program, kind and rate, and `fathom-netaudio` offers and reads them by name with a chosen channel. FathomCW, FathomDigital and FathomModem read a stream by its name. The left and right channel of a sound input become a stream each. Streams towards a transmitter go out only while the station has it keyed. Open: a real radio with two receivers or a network sound input (#7).
-- [ ] **F033** Receive and send VBAN streams by address, port and stream name. Validate matching formats and report missing senders. In progress, from the [published description](https://vb-audio.com/Voicemeeter/VBANProtocol_Specifications.pdf).
-- [ ] **F034** Support RTP audio with explicit format and multicast or unicast configuration, session discovery and optional announcements. Progress: `fathom-netaudio` receives and sends linear audio of 8, 16 and 24 bits to one computer or a group, reads and writes session descriptions, lists announced sessions and announces its own when asked ([network-audio.md](network-audio.md)). Open: compressed kinds such as G.711, in progress from the [published description](https://www.itu.int/rec/T-REC-G.711-198811-I/en), trying IPv6 on a computer that has it, and trying it with other makers' equipment.
+- [ ] **F033** Receive and send VBAN streams by address, port and stream name. Validate matching formats and report missing senders. Progress: `fathom-netaudio` receives a stream by its name, port and, when given, its sender, sends one, and lists those that come to a port ([network-audio.md](network-audio.md#vban)). It says when the rate, the channels or the kind of samples do not fit, and when a sender is missing. Written from the [published description](https://vb-audio.com/Voicemeeter/VBANProtocol_Specifications.pdf) and tried with packets made after it. Open: trying it with a program or device of another maker (#7).
+- [ ] **F034** Support RTP audio with explicit format and multicast or unicast configuration, session discovery and optional announcements. Progress: `fathom-netaudio` receives and sends linear audio of 8, 16 and 24 bits, and both kinds of [G.711](https://www.itu.int/rec/T-REC-G.711-198811-I/en), to one computer or a group, reads and writes session descriptions, lists announced sessions and announces its own when asked ([network-audio.md](network-audio.md)). Open: trying IPv6 on a computer that has it, and trying it with other makers' equipment.
 - [ ] **F035** Provide configurable simple TCP audio sources and sinks for compatible sound servers. Warn about unauthenticated transport and require trusted endpoints. Progress: `fathom-netaudio` reads from and writes to a sound server on a private network with 16-bit samples of a chosen rate, channel and octet order, connects again after a break or waits for a server that connects by itself, and warns. Open: trying it with real sound servers.
 - [ ] **F036** Route network radio audio in both directions, compensate clock drift, flag gaps, recover from missing packets and explain firewall requirements. Progress: receive audio goes in and out over RTP and TCP. Gaps are counted and keep their length, clocks are compared without touching a sample, and the program says what a firewall must allow. Audio towards a radio leaves only while the station says that its transmitter is keyed. Open: a radio with a network sound port (#7).
 - [ ] **F037** Forward decoder datagrams to multiple named or numeric destinations, including companion clocks, dashboards and other instances. Prevent loops and expose last activity. Progress: the station sends copies of decoder reports to up to eight addresses or computer names on this computer or a private network, stops loops and shows the last activity (API 1.20). Open: a real clock or dashboard program (#7).

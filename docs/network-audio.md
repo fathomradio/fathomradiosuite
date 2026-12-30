@@ -22,7 +22,21 @@ fathom-netaudio send --own 192.168.1.30 --to 239.255.1.2:5004 --name "Receiver o
 
 The description is a small text file that tells a receiver everything it must know. Here it is `receive --own ADDRESS --description one.sdp`. With `--announce`, others on the network can find the audio: `fathom-netaudio sessions --own ADDRESS` lists what is announced, and prints the command that receives it. The standard keeps announcements rare, so the first can take 7 minutes. Listing never starts to receive.
 
-The audio is `L16`, 16-bit samples without compression, at any rate from 1000 to 384000 Hz and with up to 8 channels, of which one is taken. `--coding L24` receives or sends 24-bit samples, and `--coding L8` 8-bit ones. A description names its coding itself, and one with another kind of audio says which one it is. Compressed kinds such as PCMU and PCMA are not read.
+The audio is `L16`, 16-bit samples without compression, at any rate from 1000 to 384000 Hz and with up to 8 channels, of which one is taken. `--coding L24` receives or sends 24-bit samples, and `--coding L8` 8-bit ones. A description names its coding itself. One with a kind of audio that is not read is refused with the name of that kind.
+
+### G.711
+
+Telephone equipment, and some radios and gateways, use the two kinds of ITU-T G.711. They put a sample in 8 bits, with finer steps for quiet sound. `PCMU` is the µ-law of North America and Japan, and `PCMA` the A-law of most other countries:
+
+```sh
+fathom-netaudio receive --own 192.168.1.30:5004 --coding PCMU
+fathom-netaudio send --own 192.168.1.30 --to 192.168.1.40:5004 --coding PCMA
+```
+
+- What is sent has 8000 samples a second, as that equipment expects. A faster receive stream is filtered and brought to that rate, so nothing above about 3.4 kHz is left. That is enough for speech and most narrow modes, and too little for a wide view of the band.
+- The payload type is 0 for PCMU and 8 for PCMA, which are fixed by the standard. `--type` expects another one when receiving.
+- Every sample gets a little noise that follows its loudness. For weak signals next to strong ones, `L16` is better.
+- A telephone call is not set up. Both ends must know the address and the port.
 
 ### IPv6
 
@@ -47,6 +61,28 @@ After 10 seconds without audio the program says so. Check in this order:
 1. The firewall of the receiving computer must let the UDP port in from the private network. Only the receiving side needs this. `sessions` and `--announce` need UDP port 9875 as well.
 2. The sender must send to the address and port that are printed.
 3. For a group, the switches between must pass groups on. Many wireless networks do not, or slowly. Sending to one address works there.
+
+## VBAN
+
+VBAN is the network audio of VB-Audio's programs, and other programs and small devices speak it too. A stream is known by its name and the address it comes from:
+
+```sh
+fathom-netaudio vban-streams --own 192.168.1.30
+fathom-netaudio vban-receive --own 192.168.1.30 --name "Radio" --rate 48000 --channel 1
+fathom-netaudio vban-send --own 192.168.1.30 --to 192.168.1.40 --name "Receiver one"
+```
+
+- The port is 6980 unless one follows the address, such as `192.168.1.30:6981`.
+- `vban-streams` lists what comes to that port, with the name and the format of each stream.
+- `vban-receive` takes one stream by its exact name, capitals included. `--from ADDRESS` hears one sender only. The name has up to 16 plain letters, digits and signs.
+- The rate must be the one of the sender. When the rate, the name or the number of channels does not fit, the program says what comes instead. It passes nothing on that does not fit.
+- A sender that is missing, or that stops, is reported after 10 seconds.
+- Samples of 8, 16, 24 and 32 bits and both kinds of float are read, with up to 256 channels, of which one is taken. `--coding` chooses 8, 16 or 24 bits for sending, with one channel. The two compressed kinds of VB-Audio, and samples of 10 and 12 bits, are not read.
+- VBAN packets are counted but carry no time. A lost packet becomes silence as long as a usual packet of that sender. When the sender's packets differ in length, that can be off by a few milliseconds. Where the timing must be exact, such as for a picture, RTP is better.
+- Each stream that is received needs a port of its own. Give every sender another one.
+- Serial data, text and the other parts of VBAN are not read or answered.
+
+It was tried with packets made here after the description, and not yet with a program or device of another maker.
 
 ## Plain TCP
 
@@ -110,7 +146,7 @@ The apps and the station panel list the names, so nobody has to remember ports. 
 
 ## Standards
 
-RTP is written from RFC 3550 and its audio profile RFC 3551, 24-bit audio from RFC 3190, descriptions from RFC 8866, announcements from RFC 2974 and the groups from RFC 2365. For IPv6 the addresses are from RFC 4291, RFC 4193 and RFC 7346. Four things differ or are left out on purpose:
+RTP is written from RFC 3550 and its audio profile RFC 3551, 24-bit audio from RFC 3190, G.711 from the [Recommendation](https://www.itu.int/rec/T-REC-G.711-198811-I/en) of 1988, VBAN from its [description](https://vb-audio.com/Voicemeeter/VBANProtocol_Specifications.pdf), revision 15, descriptions from RFC 8866, announcements from RFC 2974 and the groups from RFC 2365. For IPv6 the addresses are from RFC 4291, RFC 4193 and RFC 7346. Four things differ or are left out on purpose:
 
 - Audio and announcements to a group are sent with a time to live of 1, so no router passes them on. RFC 2974 suggests 255 for announcements.
 - There are no RTCP reports. A sender does not learn who listens.

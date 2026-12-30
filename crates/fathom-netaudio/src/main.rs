@@ -13,11 +13,12 @@ use std::sync::atomic::AtomicBool;
 use fathom_netaudio::card::{Channels, Ear, Input};
 use fathom_netaudio::net::{place, Own};
 use fathom_netaudio::run::{
-    sessions, tcp_send, Heard, Receive, Receiver, SendTo, Sender, Tcp, TcpReceiver, PAYLOAD_TYPE,
+    sessions, tcp_send, Heard, Receive, Receiver, SendTo, Sender, Tcp, TcpReceiver,
 };
 use fathom_netaudio::sdp::{plain, Session};
 use fathom_netaudio::transmit::{transmit, Way};
-use fathom_netaudio::{Coding, Format};
+use fathom_netaudio::vban;
+use fathom_netaudio::{Coding, Format, LAW_RATE};
 use fathom_stream::{find_stream, named_streams, streams_dir, Listing};
 
 const HELP: &str = "\
@@ -43,6 +44,15 @@ can listen or send in its place, so use it only on a network you trust.
       Read from or write to a sound server that takes plain 16-bit samples.
       With --wait the server connects here, and --at is this computer's address.
 
+  fathom-netaudio vban-receive --own ADDRESS[:PORT] --name STREAM --rate HZ
+      [--channel N] [--from ADDRESS]
+  fathom-netaudio vban-send --own ADDRESS --to ADDRESS[:PORT] --name STREAM
+      [--coding NAME]
+      Receive or send a VBAN stream, which is known by its name. The port is
+      6980 when none is given.
+  fathom-netaudio vban-streams --own ADDRESS[:PORT]
+      List the VBAN streams that come to a port of this computer.
+
   fathom-netaudio transmit --input NAME --own ADDRESS --to ADDRESS:PORT
       [--rate HZ] [--coding NAME] [--type N] [--station ADDRESS]
   fathom-netaudio tcp-transmit --input NAME --at ADDRESS:PORT [--rate HZ]
@@ -63,9 +73,12 @@ can listen or send in its place, so use it only on a network you trust.
                      name works too
   --as NAME          the name of the stream that is offered to the apps. Each
                      needs its own, and then the port is chosen by itself
-  --coding NAME      L8, L16 or L24, for samples of 8, 16 or 24 bits (L16)
+  --coding NAME      L8, L16 or L24, for samples of 8, 16 or 24 bits (L16), or
+                     PCMU or PCMA, the two laws of G.711. Those are sent at
+                     8000 Hz, and VBAN does not have them
   --channel N        the channel to take, from 1 (1)
-  --type N           the RTP payload type of the audio (96)
+  --type N           the RTP payload type of the audio (96; 0 for PCMU and 8
+                     for PCMA at 8000 Hz with one channel)
 ";
 
 /// The options that stand alone.
@@ -156,14 +169,14 @@ impl Options {
     }
     fn coding(&self) -> Result<Coding, String> {
         self.number("coding", Some(Coding::L16))
-            .map_err(|_| "--coding is L8, L16 or L24".into())
+            .map_err(|_| "--coding is L8, L16, L24, PCMU or PCMA".into())
     }
     /// The rate to open a sound input at, when one is given.
     fn rate(&self) -> Result<Option<u32>, String> {
         (self.has("rate").then(|| self.number("rate", None))).transpose()
     }
-    fn payload_type(&self) -> Result<u8, String> {
-        match self.number("type", Some(PAYLOAD_TYPE))? {
+    fn payload_type(&self, format: Format) -> Result<u8, String> {
+        match self.number("type", Some(format.payload_type()))? {
             all @ 0..=127 => Ok(all),
             _ => Err("--type is a number from 0 to 127".into()),
         }
@@ -235,6 +248,14 @@ fn main() -> ExitCode {
         "tcp-send" => {
             Options::read(args, &["at", "big-endian", "wait", "stream"]).and_then(|o| tcp_out(&o))
         }
+        "vban-receive" => Options::read(
+            args,
+            &["own", "name", "rate", "channel", "from", "stream", "as"],
+        )
+        .and_then(|o| vban_in(&o)),
+        "vban-send" => Options::read(args, &["own", "to", "name", "coding", "stream"])
+            .and_then(|o| vban_out(&o)),
+        "vban-streams" => Options::read(args, &["own"]).and_then(|o| vban_list(&o)),
         "transmit" => Options::read(
             args,
             &["input", "own", "to", "rate", "coding", "type", "station"],
@@ -308,12 +329,13 @@ fn receive(o: &Options) -> Result<(), String> {
         }
     } else {
         let (own, port) = place(o.text("own")?)?;
+        let coding = o.coding()?;
         let format = Format::new(
-            o.coding()?,
-            o.number("rate", None)?,
+            coding,
+            o.number("rate", coding.is_law().then_some(LAW_RATE))?,
             o.number("channels", Some(1))?,
         )?;
-        let payload_type = o.payload_type()?;
+        let payload_type = o.payload_type(format)?;
         Receive {
             own,
             port,
@@ -425,6 +447,8 @@ fn on_air(o: &Options, by_tcp: bool) -> Result<(), String> {
         if own.network == 0 {
             own.network = to.network;
         }
+        // As it is sent: with one channel, and G.711 at its own rate.
+        let sent = Format::new(o.coding()?, LAW_RATE, 1)?;
         Way::Rtp {
             to: SendTo {
                 own,
@@ -435,7 +459,7 @@ fn on_air(o: &Options, by_tcp: bool) -> Result<(), String> {
                 coding: o.coding()?,
                 stream: nowhere,
             },
-            payload_type: o.payload_type()?,
+            payload_type: o.payload_type(sent)?,
         }
     };
     let usual = SocketAddr::from(([127, 0, 0, 1], fathom_ipc::DEFAULT_PORT));
@@ -458,6 +482,73 @@ fn on_air(o: &Options, by_tcp: bool) -> Result<(), String> {
         },
         &mut say,
     )
+}
+
+/// An address with a port, or with the usual one of VBAN.
+fn vban_place(text: &str) -> Result<(Own, u16), String> {
+    match text.parse() {
+        Ok(own) => Ok((own, vban::PORT)),
+        Err(_) => place(text),
+    }
+}
+
+fn vban_in(o: &Options) -> Result<(), String> {
+    let (own, port) = vban_place(o.text("own")?)?;
+    let channel: u16 = o.number("channel", Some(1))?;
+    let mut receiver = vban::Receiver::bind(vban::Receive {
+        own,
+        port,
+        name: o.text("name")?.into(),
+        from: o.address("from")?,
+        rate: o.number("rate", None)?,
+        channel: (channel.checked_sub(1)).ok_or("the first channel is 1")?,
+        stream: o.offered()?,
+    })?;
+    let _listing = o.listed(|dir, name| receiver.name(dir, name))?;
+    trust();
+    say(format!(
+        "Waiting at {own} port {} for the VBAN stream `{}`",
+        receiver.port(),
+        o.text("name")?
+    ));
+    say(format!(
+        "The apps read it as the receive stream {}",
+        receiver.stream()
+    ));
+    receiver.run(&NEVER, &mut say).map(|_| ())
+}
+
+fn vban_out(o: &Options) -> Result<(), String> {
+    let (to, port) = vban_place(o.text("to")?)?;
+    let mut own: Own = o.text("own")?.parse()?;
+    if own.network == 0 {
+        own.network = to.network;
+    }
+    let name = o.text("name")?;
+    let coding = o.coding()?;
+    let sender = vban::Sender::open(vban::SendTo {
+        own,
+        to: to.ip,
+        port,
+        name: name.into(),
+        coding,
+        stream: o.stream()?,
+    })?;
+    trust();
+    say(format!(
+        "Sending the VBAN stream `{name}` to {to} port {port}, {}-bit at {} Hz, 1 channel",
+        8 * coding.octets(),
+        sender.rate()
+    ));
+    sender.run(&NEVER, &mut say).map(|_| ())
+}
+
+fn vban_list(o: &Options) -> Result<(), String> {
+    let (own, port) = vban_place(o.text("own")?)?;
+    say(format!(
+        "Waiting for VBAN streams at {own} port {port}. Each is listed once"
+    ));
+    vban::streams(own, port, &NEVER, &mut |found| println!("{found}"))
 }
 
 fn streams() -> Result<(), String> {

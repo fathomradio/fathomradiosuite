@@ -20,17 +20,18 @@ use crate::net::{self, Own};
 use crate::rtp::Packet;
 use crate::sap::{self, Announcement};
 use crate::sdp::Session;
-use crate::{channel_of, random, to_octets, Coding, Format};
+use crate::slower::Slower;
+use crate::{channel_of, random, to_octets, Coding, Format, LAW_RATE};
 
 /// Tells the operator something.
 pub type Say<'a> = &'a mut (dyn FnMut(String) + Send);
 
-const POLL: Duration = Duration::from_millis(200);
+pub(crate) const POLL: Duration = Duration::from_millis(200);
 const CONNECT: Duration = Duration::from_secs(3);
 /// Between attempts to reach a TCP sound server again.
 const AGAIN: Duration = Duration::from_secs(2);
 /// With nothing heard for this long, say what may be wrong.
-const SILENT: Duration = Duration::from_secs(10);
+pub(crate) const SILENT: Duration = Duration::from_secs(10);
 const REPORT: Duration = Duration::from_secs(60);
 /// Most octets of audio in one packet: it fits an Ethernet frame unsplit.
 const MOST_OCTETS: usize = 1_400;
@@ -59,6 +60,10 @@ impl Output {
             fresh: true,
             held: Vec::new(),
         })
+    }
+
+    pub(crate) fn addr(&self) -> SocketAddr {
+        self.server.local_addr()
     }
 
     pub(crate) fn name(&self, dir: &Path, name: &str) -> Result<Listing, String> {
@@ -114,6 +119,59 @@ impl Output {
     }
 }
 
+/// Tells the operator when nothing is heard, and now and then how it goes.
+pub(crate) struct Watch {
+    /// When audio last came, and whether its absence was reported.
+    heard: (Instant, bool),
+    reported: (Instant, u64),
+    wrong_rate: bool,
+}
+
+impl Watch {
+    pub(crate) fn new() -> Self {
+        let now = Instant::now();
+        Self {
+            heard: (now, false),
+            reported: (now, 0),
+            wrong_rate: false,
+        }
+    }
+
+    pub(crate) fn heard(&mut self, now: Instant) {
+        self.heard = (now, false);
+    }
+
+    pub(crate) fn check(
+        &mut self,
+        counts: &Counts,
+        expected: u32,
+        now: Instant,
+        silent: impl FnOnce() -> String,
+        say: Say<'_>,
+    ) {
+        if !self.heard.1 && now.duration_since(self.heard.0) >= SILENT {
+            self.heard.1 = true;
+            say(silent());
+        }
+        if let Some(rate) = counts.measured_rate.filter(|_| !self.wrong_rate) {
+            if (rate / f64::from(expected) - 1.0).abs() > 0.03 {
+                self.wrong_rate = true;
+                say(format!(
+                    "The sender runs at about {rate:.0} Hz, and {expected} is expected. Start again with its rate"
+                ));
+            }
+        }
+        let lost = counts.lost + counts.others;
+        let since = now.duration_since(self.reported.0);
+        if since >= REPORT || (lost > self.reported.1 && since >= SILENT) {
+            if counts.packets > 0 {
+                say(counts_text(counts));
+            }
+            self.reported = (now, lost);
+        }
+    }
+}
+
 /// What to receive.
 #[derive(Debug, Clone)]
 pub struct Receive {
@@ -158,7 +216,7 @@ impl Receiver {
     /// Where the apps read it.
     #[must_use]
     pub fn stream(&self) -> SocketAddr {
-        self.output.server.local_addr()
+        self.output.addr()
     }
 
     /// List the stream under `name` for as long as the result is kept.
@@ -178,11 +236,8 @@ impl Receiver {
         let mut order = Assembler::new(want.format.rate);
         let mut pieces = Vec::new();
         let mut buffer = vec![0; 65_536];
-        // When audio last came, and whether its absence was reported.
-        let mut heard = (Instant::now(), false);
-        let mut reported = (Instant::now(), 0);
+        let mut watch = Watch::new();
         let mut other_type = None;
-        let mut wrong_rate = false;
         while !stop.load(Ordering::SeqCst) {
             let wait = order.due().map_or(POLL, |due| {
                 due.saturating_duration_since(Instant::now()).min(POLL)
@@ -198,7 +253,7 @@ impl Receiver {
                 Some((packet, from)) if packet.payload_type == want.payload_type => {
                     let samples = channel_of(packet.payload, want.format, want.channel, true);
                     if !samples.is_empty() {
-                        heard = (now, false);
+                        watch.heard(now);
                         order.push(
                             packet.ssrc,
                             packet.sequence,
@@ -225,29 +280,13 @@ impl Receiver {
             for piece in pieces.drain(..) {
                 self.output.put(piece);
             }
-            if !heard.1 && now.duration_since(heard.0) >= SILENT {
-                heard.1 = true;
-                say(silent_text(want));
-            }
-            let counts = order.counts();
-            if let Some(rate) = counts.measured_rate.filter(|_| !wrong_rate) {
-                if (rate / f64::from(want.format.rate) - 1.0).abs() > 0.03 {
-                    wrong_rate = true;
-                    say(format!(
-                        "The sender runs at about {rate:.0} Hz, and {} is expected. Start again with its rate",
-                        want.format.rate
-                    ));
-                }
-            }
-            let lost = counts.lost + counts.others;
-            if now.duration_since(reported.0) >= REPORT
-                || (lost > reported.1 && now.duration_since(reported.0) >= SILENT)
-            {
-                if counts.packets > 0 {
-                    say(counts_text(&counts));
-                }
-                reported = (now, lost);
-            }
+            watch.check(
+                &order.counts(),
+                want.format.rate,
+                now,
+                || silent_text(want),
+                say,
+            );
         }
         for piece in pieces.drain(..) {
             self.output.put(piece);
@@ -313,9 +352,46 @@ pub struct Sender {
     session: Session,
     announce: bool,
     samples: usize,
+    slower: Option<Slower>,
 }
 
-fn open_stream(at: SocketAddr) -> Result<StreamClient, String> {
+/// Sends packets to one place and says when that fails.
+pub(crate) struct Mouth<'a> {
+    socket: &'a UdpSocket,
+    to: SocketAddr,
+    failed: bool,
+    pub(crate) sent: u64,
+}
+
+impl<'a> Mouth<'a> {
+    pub(crate) fn new(socket: &'a UdpSocket, to: SocketAddr) -> Self {
+        Self {
+            socket,
+            to,
+            failed: false,
+            sent: 0,
+        }
+    }
+
+    pub(crate) fn send(&mut self, packet: &[u8], say: Say<'_>) {
+        let to = self.to;
+        match self.socket.send_to(packet, to) {
+            Ok(_) => {
+                self.sent += 1;
+                if std::mem::take(&mut self.failed) {
+                    say(format!("Sending to {to} again"));
+                }
+            }
+            Err(e) => {
+                if !std::mem::replace(&mut self.failed, true) {
+                    say(format!("Cannot send to {to}: {e}. Trying on"));
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn open_stream(at: SocketAddr) -> Result<StreamClient, String> {
     if !at.ip().is_loopback() {
         return Err(format!("{at} is not on this computer"));
     }
@@ -336,7 +412,16 @@ impl Sender {
             );
         }
         let client = open_stream(want.stream)?;
-        let format = Format::new(want.coding, client.agreement().sample_rate, 1)?;
+        let from = client.agreement().sample_rate;
+        // Equipment for G.711 expects its one rate.
+        let rate = if want.coding.is_law() { LAW_RATE } else { from };
+        if from < rate {
+            return Err(format!(
+                "the receive stream has {from} Hz, and {} needs {rate}",
+                want.coding.name()
+            ));
+        }
+        let format = Format::new(want.coding, rate, 1)?;
         // The usual 20 ms, or the longest shorter time that fits.
         let ms = [20, 10, 5, 4, 2, 1]
             .into_iter()
@@ -355,17 +440,18 @@ impl Sender {
                 origin: want.own.ip,
                 to: want.to,
                 port: want.port,
-                payload_type: PAYLOAD_TYPE,
+                payload_type: format.payload_type(),
                 format,
                 packet_ms: (samples * 1_000 == format.rate * ms).then_some(ms),
             },
             own: want.own,
             announce: want.announce,
             samples: samples as usize,
+            slower: (from != rate).then(|| Slower::new(from, rate)),
         })
     }
 
-    /// Name the audio with another payload type than [`PAYLOAD_TYPE`].
+    /// Name the audio with another payload type than the usual one.
     #[must_use]
     pub fn with_type(mut self, payload_type: u8) -> Self {
         self.session.payload_type = payload_type & 127;
@@ -387,6 +473,7 @@ impl Sender {
             session,
             announce,
             samples,
+            slower,
         } = self;
         let over = AtomicBool::new(false);
         let over = &over;
@@ -405,7 +492,7 @@ impl Sender {
                 own.at(session.to, session.port),
                 client,
                 &session,
-                samples,
+                (samples, slower),
                 stop,
                 say,
             );
@@ -416,7 +503,7 @@ impl Sender {
 }
 
 /// Reading waits for the next block, so a stop closes it from outside.
-fn close_on_stop<'s>(
+pub(crate) fn close_on_stop<'s>(
     scope: &'s thread::Scope<'s, '_>,
     client: &StreamClient,
     stop: &'s AtomicBool,
@@ -433,7 +520,7 @@ fn close_on_stop<'s>(
 }
 
 /// The next block, or nothing when the stream ended or `stop` is set.
-fn next_block(
+pub(crate) fn next_block(
     client: &mut StreamClient,
     stop: &AtomicBool,
     say: Say<'_>,
@@ -460,7 +547,7 @@ fn send_blocks(
     to: SocketAddr,
     mut client: StreamClient,
     session: &Session,
-    samples: usize,
+    (samples, mut slower): (usize, Option<Slower>),
     stop: &AtomicBool,
     say: Say<'_>,
 ) -> Result<u64, String> {
@@ -471,12 +558,15 @@ fn send_blocks(
     let mut held: Vec<f32> = Vec::new();
     let mut follows: Option<(u64, u64)> = None;
     let mut marker = false;
-    let mut sent = 0;
-    let mut failed = false;
+    let mut mouth = Mouth::new(socket, to);
     // A block comes all at once. Its packets go out a little quicker than it
     // plays, so they neither arrive in a heap nor fall behind.
     let pause = Duration::from_secs_f64(0.8 * samples as f64 / f64::from(session.format.rate));
-    while let Some(block) = next_block(&mut client, stop, say)? {
+    while let Some(mut block) = next_block(&mut client, stop, say)? {
+        if let Some(slower) = &mut slower {
+            (block.start_sample, block.values) =
+                slower.take(block.epoch, block.start_sample, &block.values);
+        }
         let start = block.start_sample;
         if follows.is_some_and(|(epoch, _)| epoch != block.epoch) {
             // A new start: the end of the one before is of no use any more, and
@@ -519,19 +609,7 @@ fn send_blocks(
                 ssrc,
                 payload: &payload,
             };
-            match socket.send_to(&packet.write(), to) {
-                Ok(_) => {
-                    sent += 1;
-                    if std::mem::take(&mut failed) {
-                        say(format!("Sending to {to} again"));
-                    }
-                }
-                Err(e) => {
-                    if !std::mem::replace(&mut failed, true) {
-                        say(format!("Cannot send to {to}: {e}. Trying on"));
-                    }
-                }
-            }
+            mouth.send(&packet.write(), say);
             marker = then > 0;
             sequence = sequence.wrapping_add(1);
             timestamp = timestamp
@@ -539,7 +617,7 @@ fn send_blocks(
                 .wrapping_add(then);
         }
     }
-    Ok(sent)
+    Ok(mouth.sent)
 }
 
 /// Repeats the announcement of one session, as rarely as RFC 2974 asks.
@@ -727,7 +805,7 @@ impl TcpReceiver {
 
     #[must_use]
     pub fn stream(&self) -> SocketAddr {
-        self.output.server.local_addr()
+        self.output.addr()
     }
 
     /// List the stream under `name` for as long as the result is kept.

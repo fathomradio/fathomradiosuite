@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use fathom_netaudio::net::Own;
 use fathom_netaudio::rtp::Packet;
 use fathom_netaudio::run::{tcp_send, Receive, Receiver, SendTo, Sender, Tcp, TcpReceiver};
+use fathom_netaudio::vban;
 use fathom_netaudio::{to_octets, Coding, Format};
 use fathom_stream::{
     Block, Event, Payload, StreamClient, StreamOffer, StreamRequest, StreamServer,
@@ -378,4 +379,218 @@ fn a_sound_server_can_come_to_this_computer() {
     server.read_exact(&mut bytes).unwrap();
     assert_eq!(bytes, to_octets(&block(0, 500).values, Coding::L16, false));
     sending.until("Sending to 127.0.0.1");
+}
+
+/// Telephone audio: a stream of 48000 Hz goes out as G.711 with 8000 Hz.
+#[test]
+fn a_stream_crosses_as_g711_at_its_own_rate() {
+    for (coding, kind) in [(Coding::Pcmu, 0), (Coding::Pcma, 8)] {
+        let offer = StreamOffer::new(Payload::Audio, 48_000);
+        let source = StreamServer::bind(ANY, vec![offer]).unwrap();
+        let format = Format::new(coding, 8_000, 1).unwrap();
+        let mut receiver = Receiver::bind(Receive {
+            own: HERE.into(),
+            port: 0,
+            group: None,
+            from: None,
+            payload_type: format.payload_type(),
+            format,
+            channel: 0,
+            stream: ANY,
+        })
+        .unwrap();
+        let port = receiver.port();
+        let mut heard = client(receiver.stream());
+        let _into = Running::start(move |stop, say| {
+            receiver.run(stop, say).unwrap();
+        });
+        let sender = Sender::open(SendTo {
+            own: HERE.into(),
+            to: HERE.into(),
+            port,
+            name: "Test".into(),
+            announce: false,
+            coding,
+            stream: source.local_addr(),
+        })
+        .unwrap();
+        let session = sender.session();
+        assert_eq!((session.payload_type, session.format), (kind, format));
+        let _out = Running::start(move |stop, say| {
+            sender.run(stop, say).unwrap();
+        });
+        let tone = |i: u64, rate: f64| {
+            (0.5 * (std::f64::consts::TAU * 700.0 * i as f64 / rate).sin()) as f32
+        };
+        for start in [0, 4_800, 14_400] {
+            source
+                .publish(Block {
+                    values: (start..start + 4_800).map(|i| tone(i, 48_000.0)).collect(),
+                    ..block(start, 0)
+                })
+                .unwrap();
+        }
+        let values: Vec<f32> = read(&mut heard, 3_000)
+            .into_iter()
+            .flat_map(|b| b.values)
+            .collect();
+        for (i, value) in values.iter().enumerate() {
+            // Near the ends of the audio the filter is not full.
+            if (40..1_560).contains(&i) || (2_440..3_000).contains(&i) {
+                assert!((value - tone(i as u64, 8_000.0)).abs() < 0.02, "{i}");
+            } else if (1_600..2_400).contains(&i) {
+                assert!(value.abs() < 0.001, "{i}");
+            }
+        }
+    }
+}
+
+fn vban_receive(name: &str) -> vban::Receive {
+    vban::Receive {
+        own: HERE.into(),
+        port: 0,
+        name: name.into(),
+        from: None,
+        rate: RATE,
+        channel: 0,
+        stream: ANY,
+    }
+}
+
+#[test]
+fn a_stream_crosses_as_vban_and_a_gap_keeps_its_length() {
+    let source = StreamServer::bind(ANY, vec![StreamOffer::new(Payload::Audio, RATE)]).unwrap();
+    let mut receiver = vban::Receiver::bind(vban_receive("Radio one")).unwrap();
+    let port = receiver.port();
+    let mut heard = client(receiver.stream());
+    let into = Running::start(move |stop, say| {
+        receiver.run(stop, say).unwrap();
+    });
+    let sender = vban::Sender::open(vban::SendTo {
+        own: HERE.into(),
+        to: HERE.into(),
+        port,
+        name: "Radio one".into(),
+        coding: Coding::L16,
+        stream: source.local_addr(),
+    })
+    .unwrap();
+    let _out = Running::start(move |stop, say| {
+        sender.run(stop, say).unwrap();
+    });
+    source.publish(block(0, 1_000)).unwrap();
+    source.publish(block(4_000, 6_240)).unwrap();
+    let values: Vec<f32> = read(&mut heard, 10_240)
+        .into_iter()
+        .flat_map(|b| b.values)
+        .collect();
+    into.until("Hearing `Radio one` from 127.0.0.1");
+    for (i, value) in values.iter().enumerate() {
+        let silent = (1_000..4_000).contains(&i);
+        let wanted = if silent { 0.0 } else { sample(i as u64) };
+        assert_eq!(*value, wanted, "sample {i}");
+    }
+}
+
+/// A packet of 12000 Hz with 16-bit samples, made without the code under test.
+fn vban_packet(name: &[u8], number: u32, samples: &[[i16; 2]]) -> Vec<u8> {
+    let mut out = b"VBAN".to_vec();
+    out.extend([1, samples.len() as u8 - 1, 1, 1]);
+    out.extend(name);
+    out.resize(24, 0);
+    out.extend(number.to_le_bytes());
+    out.extend(samples.iter().flatten().flat_map(|v| v.to_le_bytes()));
+    out
+}
+
+#[test]
+fn vban_says_what_does_not_match_and_a_lost_packet_is_silence() {
+    let mut want = vban_receive("Radio");
+    want.channel = 1;
+    let mut receiver = vban::Receiver::bind(want).unwrap();
+    let port = receiver.port();
+    let mut heard = client(receiver.stream());
+    let running = Running::start(move |stop, say| {
+        receiver.run(stop, say).unwrap();
+    });
+    let socket = UdpSocket::bind((HERE, 0)).unwrap();
+    let send = |bytes: &[u8]| socket.send_to(bytes, (HERE, port)).unwrap();
+    let good = vban_packet(b"Radio", 1, &[[0, 0]; 100]);
+    let with = |at: usize, value: u8| {
+        let mut bytes = good.clone();
+        bytes[at] = value;
+        bytes
+    };
+    send(b"hello");
+    send(&vban_packet(b"Other", 1, &[[0, 0]; 100]));
+    running.until("sends the stream `Other`, and `Radio` is expected");
+    send(&with(4, 3));
+    running.until("`Radio` at 48000 Hz, and 12000 is expected");
+    let mut mono = with(6, 0);
+    mono.truncate(28 + 200);
+    send(&mono);
+    running.until("`Radio` with 1 channel, and channel 2 is expected");
+    send(&with(7, 0x11));
+    running.until("`Radio` with compressed audio");
+    for n in [10, 11, 12, 14, 15] {
+        send(&vban_packet(b"Radio", n, &[[-9, 8_192]; 100]));
+    }
+    let values: Vec<f32> = read(&mut heard, 600)
+        .into_iter()
+        .flat_map(|b| b.values)
+        .collect();
+    assert_eq!(values[..300], [0.25; 300]);
+    assert_eq!(values[300..400], [0.0; 100]);
+    assert_eq!(values[400..], [0.25; 200]);
+}
+
+#[test]
+fn vban_streams_are_listed_and_far_addresses_are_refused() {
+    // Any free port: the list does not say which one it got.
+    let port = UdpSocket::bind((HERE, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let running = Running::start(move |stop, say| {
+        vban::streams(HERE.into(), port, stop, &mut |found| say(found.to_string())).unwrap();
+    });
+    let socket = UdpSocket::bind((HERE, 0)).unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    while running.said.lock().unwrap().len() < 2 && Instant::now() < end {
+        for name in [&b"One"[..], b"Tw\x1bo"] {
+            let _ = socket.send_to(&vban_packet(name, 1, &[[0, 0]; 9]), (HERE, port));
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    // The first packet may come before the port is open.
+    let mut said = running.said.lock().unwrap().clone();
+    said.sort();
+    assert_eq!(
+        said,
+        [
+            "127.0.0.1: `One`, 16-bit at 12000 Hz, 2 channels",
+            "127.0.0.1: `Two`, 16-bit at 12000 Hz, 2 channels"
+        ]
+    );
+
+    let far = IpAddr::from([8, 8, 8, 8]);
+    let mut bad = vban_receive("Radio");
+    bad.from = Some(far);
+    assert!(vban::Receiver::bind(bad).is_err());
+    let mut bad = vban_receive("Radio");
+    bad.rate = 12_345;
+    assert!(vban::Receiver::bind(bad).is_err());
+    let source = StreamServer::bind(ANY, vec![StreamOffer::new(Payload::Audio, RATE)]).unwrap();
+    let to = |to, coding| vban::SendTo {
+        own: HERE.into(),
+        to,
+        port: vban::PORT,
+        name: "Radio".into(),
+        coding,
+        stream: source.local_addr(),
+    };
+    assert!(vban::Sender::open(to(far, Coding::L16)).is_err());
+    assert!(vban::Sender::open(to(HERE.into(), Coding::Pcmu)).is_err());
+    assert!(vban::Sender::open(to(HERE.into(), Coding::L24)).is_ok());
 }
