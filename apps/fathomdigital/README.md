@@ -12,11 +12,9 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 
 **Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8 and FT4, decodes packet audio, and reads and writes RTTY, PSK, FT8 and FT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, PSK, RTTY and packet, sends PSK, RTTY, FT8 and FT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
 
-## Clean room
+## Outside code
 
-Implementation comes from published specifications, papers, and standards. Source from GPL and LGPL programs is not an input: not WSJT-X, JTDX, WSJT-Z, JS8Call, fldigi, QSSTV, or their test recordings. `deny.toml` rejects every third-party crate whose license is outside this set:
-
-`MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Zlib`, `Unicode-3.0`.
+Implementation comes from published specifications, papers, and standards where they exist. Code from other projects may be reused with credit when its license allows that. [Contributing](CONTRIBUTING.md#outside-code) has the rules. `deny.toml` rejects every third-party crate whose license is outside this set: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
 
 Closed waveforms are not reimplemented. VARA, PACTOR, CLOVER, and G-TOR are TCP bridges to a TNC the operator already runs. ARDOP, and the open modem that stands in for that class of HF data waveform, live in FathomModem. This repo owns the session.
 

@@ -21,22 +21,27 @@ Keep all CW code, catalog entries and Morse tables in FathomCW. FathomLogger own
 
 Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`), generated footers and chat links.
 
-## Clean room and `deny.toml`
+## Outside code
 
-FathomDigital is GPL-2.0-or-later. Contributions are accepted under GPL-2.0-or-later. Implement modes strictly from published specifications, papers, and standards. The following are not inputs, not even as a reference while typing:
+FathomDigital is GPL-2.0-or-later. Contributions are accepted under GPL-2.0-or-later.
 
-- Source, headers, and generated tables from GPL or LGPL programs. WSJT-X, JTDX, WSJT-Z, JS8Call, fldigi, and QSSTV are GPL.
-- Proprietary modem implementations. VARA, PACTOR, CLOVER, and G-TOR are closed. They stay external TNC bridges in `fathomdigital-rig`.
-- Test WAVs, fonts, and lookup tables shipped inside those programs.
-- A line-by-line translation of any of the above into Rust.
+Implement modes from published specifications, papers, and standards where they exist: a protocol paper, an ITU or MIL standard, a TAPR specification, or an author's own protocol description. Say which document or program you used in the mode's module docs and in the pull request.
 
-You may read a protocol paper, an ITU or MIL standard, a TAPR specification, or an author's own protocol description, then write the codec from your understanding of that document. Say which document you used in the mode's module docs and in the pull request.
+You may also reuse, port or translate code from another project when its license lets us offer it under GPL-2.0-or-later: MIT, BSD, ISC, Zlib, Boost, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
 
-A mode that exists only as a menu entry in a closed program, with no independent public specification, does not get a catalog row.
+- Read the license in the file itself, since one project can hold several.
+- Keep its copyright lines and license notice in the file. Name the project, version and license there, and add it to [NOTICE.md](NOTICE.md).
+- Say in the pull request what was taken and from where.
+- Code under Apache-2.0 alone, or under version 3 of the GPL, alone or "or later", needs the maintainer's decision before it is copied. It would put the source of that app under version 3. A library under Apache-2.0 is fine as a dependency.
+- Never use proprietary or leaked source, code without a license, or code under GPL-2.0-only.
 
-New third-party dependencies must pass [`deny.toml`](deny.toml). The allowed licenses are `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Zlib`, and `Unicode-3.0`. Copyleft crates fail `cargo deny check`.
+The same rules hold for test recordings, fonts and lookup tables. fldigi is under version 3 or later, so its code needs that decision. Check the files of WSJT-X, JTDX, WSJT-Z, JS8Call and QSSTV the same way before you use them.
 
-Hamlib is LGPL. Load it dynamically or talk to a separate `rigctld` process. Do not vendor it.
+Proprietary modem implementations are not inputs. VARA, PACTOR, CLOVER, and G-TOR are closed. They stay external TNC bridges in `fathomdigital-rig`. A mode that exists only as a menu entry in a closed program, with no public specification or usable source, does not get a catalog row.
+
+Third-party dependencies must pass `cargo deny check`. [deny.toml](deny.toml) is the allow list: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, BSL-1.0, MPL-2.0, LGPL-2.1-or-later and GPL-2.0-or-later.
+
+Hamlib is LGPL-2.1-or-later. Load it at runtime or talk to a separate `rigctld`, so that operators can replace it.
 
 ## Shared UI and cross-suite improvements
 
@@ -66,7 +71,7 @@ A better DSP primitive, waterfall shader, theme token, or chrome convention is a
 
 Comments say what the code does. They carry no review history, issue shorthand, or a story of an earlier implementation.
 
-Operator-facing text, release notes, and UI copy use generic wording. They do not name other products, people, or teams, and they do not compare FathomDigital with another program. The clean-room section names copyleft and closed programs only as sources that must not be copied.
+Operator-facing text, release notes, and UI copy use generic wording. They do not name other products, people, or teams, and they do not compare FathomDigital with another program. The section on outside code names other programs only to say how their code may be used. Credit for reused code is always given by name.
 
 Fixtures use `N0CALL` and grid `FN31`. Where a message needs a second call, or one that fits the usual pattern, use the made-up `K1ABC` and `K1ABD`. The repository holds no real callsigns, names, street addresses, or coordinates.
 
@@ -118,7 +123,7 @@ cd src-tauri && cargo clippy --all-targets -- -D warnings && cargo deny check
 
 `cargo deny check` needs cargo-deny. Install it with `cargo install cargo-deny --locked`. [rust-toolchain.toml](rust-toolchain.toml) pins Rust 1.97.0.
 
-- A new codec ships with a golden WAV under `crates/fathomdigital-modes/tests/vectors/`, generated by this tree's encoder, plus a text file of the expected decode. Recordings from a GPL distribution stay out of the tree.
+- A new codec ships with a golden WAV under `crates/fathomdigital-modes/tests/vectors/`, generated by this tree's encoder, plus a text file of the expected decode. A recording from another project follows the [rules for outside code](#outside-code).
 - A second check, when you have one, is audio you recorded yourself or audio from an independent generator. The expected text is the message you sent.
 - DSP changes that can get slower run the `fathomdigital-dsp` bench (`cargo bench -p fathomdigital-dsp`) and paste before and after in the pull request. Report Pi 5 CPU cost when that machine is on the bench. Otherwise mark it "not tested".
 - `nominal_bandwidth_hz` in the catalog is a waterfall width. Replace it when the tone table lands and a test locks the number.

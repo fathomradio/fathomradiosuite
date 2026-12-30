@@ -4,11 +4,11 @@ FathomDigital owns the digital-mode catalog, codec interfaces, operator sessions
 
 The desktop shell is the same shape as FathomCW: a Tauri v2 window around a React UI, with a Rust core. See [desktop shell](#desktop-shell). The crates below are the core it links.
 
-## Clean-room boundary
+## Outside code
 
-Codecs are written from published specifications, papers, and standards. GPL and LGPL source is not an input. Run `cargo deny check` against the [license policy](../deny.toml).
+Codecs are written from published specifications, papers, and standards. Code from other projects follows the [rules for outside code](../CONTRIBUTING.md#outside-code). Run `cargo deny check` against the [license policy](../deny.toml).
 
-Use [shared rig control](../crates/fathomdigital-rig/src/station.rs) for CAT. Hamlib stays dynamic or runs as a separate `rigctld` process. Never vendor it.
+Use [shared rig control](../crates/fathomdigital-rig/src/station.rs) for CAT. Hamlib stays dynamic or runs as a separate `rigctld` process.
 
 Proprietary waveforms stop at `TncEndpoint`. The bytes on that socket are whatever the operator's TNC already speaks (KISS, AGWPE, or that TNC's own TCP API). This tree does not grow a second implementation of those waveforms.
 
