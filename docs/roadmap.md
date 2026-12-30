@@ -18,7 +18,7 @@ On 2026-12-30.
 | Voice, contests, several transmitters | Built, waits for a check with real radios: [#7](https://github.com/fathomradio/fathom/issues/7) |
 | Remote access and releases | Remote operation is built, waits for checks with phones: [#7](https://github.com/fathomradio/fathom/issues/7). Linux has Debian, RPM and Arch packages of the station. Windows and macOS packages, signing and self-installing updates wait for certificates and keys: [#15](https://github.com/fathomradio/fathom/issues/15) |
 | Live SDR receivers | Built in FathomSDR for RTL-SDR, Airspy, HackRF, SDRplay and others. None has been tried yet: [FathomSDR #31](https://github.com/fathomradio/fathomsdr/issues/31) |
-| Goals for the suite | 105 built, 4 partly there: [#227](https://github.com/fathomradio/fathom/issues/227) |
+| Goals for the suite | 106 built, 3 partly there: [#227](https://github.com/fathomradio/fathom/issues/227) |
 | Checks with equipment | [#7](https://github.com/fathomradio/fathom/issues/7) |
 
 The seven checklists have 246 rows:
@@ -71,17 +71,16 @@ The maintainer asked on 2026-12-25 that the suite can do everything in ten areas
 | Advanced waterfall and spectrum | [Fathom #230](https://github.com/fathomradio/fathom/issues/230) | 10 | 0 | 0 |
 | POTA and field operations | [FathomLogger #222](https://github.com/fathomradio/fathomlogger/issues/222) | 11 | 1 | 0 |
 | FathomRemote | [Fathom #231](https://github.com/fathomradio/fathom/issues/231) | 15 | 0 | 0 |
-| Propagation intelligence | [FathomLogger #223](https://github.com/fathomradio/fathomlogger/issues/223) | 9 | 1 | 0 |
+| Propagation intelligence | [FathomLogger #223](https://github.com/fathomradio/fathomlogger/issues/223) | 10 | 0 | 0 |
 | Advanced CW intelligence | [FathomCW #233](https://github.com/fathomradio/fathomcw/issues/233) | 10 | 0 | 0 |
 | Radio and station automation | [Fathom #232](https://github.com/fathomradio/fathom/issues/232) | 11 | 0 | 0 |
 | Unified experience | [Fathom #233](https://github.com/fathomradio/fathom/issues/233) | 10 | 1 | 0 |
-| **All 109** | | **105** | **4** | **0** |
+| **All 109** | | **106** | **3** | **0** |
 
-Contests come first. Of the goals, only four are open, and each waits for something from outside:
+Contests come first. Of the goals, only three are open, and each waits for something from outside:
 
-- **Spots straight from the SOTA and WWFF sites:** the SOTA site does not allow it. WWFF does, but its site could not be reached from where this is built. WWFF areas are recognized in the spots of a cluster.
+- **Spots straight from the SOTA site:** the site does not allow it. The POTA and WWFF sites are read.
 - **Spotting at the Parks on the Air site:** its permission. Its public documents say nothing about apps. Spots go out through a cluster until then.
-- **The highest usable frequency on the map:** access to nomads.ncep.noaa.gov, where NOAA keeps its forecast.
 - **Updates that install themselves:** signing keys.
 
 ## Ownership

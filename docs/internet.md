@@ -8,12 +8,13 @@ Everything the suite needs to receive, decode, send, log and show a map is on th
 | FathomLogger | Callsign lookup | QRZ, HamQTH, Callook | The call you look up, and your account where one is needed |
 | FathomLogger | Lists: users of LoTW, eQSL and Club Log, parks, summits, US and Canadian calls, ZIP code areas | ARRL, eQSL, Club Log, POTA, SOTA, the FCC, the Canadian government, the US Census Bureau | Nothing about you |
 | FathomLogger | Stations at parks | POTA | Nothing about you |
+| FathomLogger | Stations in WWFF areas | WWFF | Nothing about you |
 | FathomLogger | Who heard you | PSK Reporter | The call you ask for |
 | FathomLogger | What is heard around you | PSK Reporter | Your grid square, four characters |
 | FathomLogger | DX cluster | The cluster you enter | Your call, and the spots you send |
 | FathomLogger | Alerts on a phone | Pushover or ntfy | The words of the alert |
 | FathomLogger | Live contest score | Contest Online ScoreBoard | Your account, and the score, categories and place of your entry |
-| FathomLogger | Space weather, aurora and the picture of the sun | NOAA | Nothing about you |
+| FathomLogger | Space weather, aurora, highest usable frequency and the picture of the sun | NOAA | Nothing about you |
 | FathomLogger | US weather radar | NOAA's public store at Amazon | Nothing about you |
 | FathomLogger | New versions | GitHub | Nothing about you |
 | FathomSatellite, its local app | Orbital elements and transmitters | CelesTrak, AMSAT, SatNOGS, or an address you add | Your account where one is needed |
