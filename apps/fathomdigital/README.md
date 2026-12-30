@@ -449,7 +449,7 @@ cargo run -p fathomdigital-cli -- send "CQ K1ABC FN31" --mode jt65-a --output de
 
 Their messages are not given to the station. In JT65, `RO`, `RRR` and `73` alone are sent as shorthand, two tones in turn, and read about 3 dB weaker than other messages. They name no station, so compare the frequency with the one you are working. The shorthand of JT4 and the fast kinds of JT9 are not read, since no full description of them was found.
 
-They are written from Joe Taylor's paper about JT65 and Andy Talbot's descriptions of JT9 and JT4. Our tones match every example printed there. Beyond those, recordings of JT65A from the air, with five stations at once, and of JT65B, JT9A, JT9B and JT9C from another program were read. JT4 has only read our own signals.
+They are written from Joe Taylor's paper about JT65 and Andy Talbot's descriptions of JT9 and JT4. Our tones match every example printed there. Beyond those, recordings of JT65A from the air, with five stations at once, and of JT65B and JT9A to JT9H from another program were read. JT4 has only read our own signals.
 
 ### A scope of the band
 
@@ -595,6 +595,19 @@ In the window, **Raw frame** under a packet opens the same: the date and time in
 Against a KISS TNC on loopback, such as FathomModem's port, run `cargo run -p fathomdigital-cli -- packet --kiss 127.0.0.1:8302`. A non-loopback address is refused.
 
 Add `--publish` to send each APRS position, including those of Mic-E, objects and items, to `fathom-stationd` (default `127.0.0.1:7311`) as a station API 1.3 `map_observation` on the `aprs` layer, for FathomMap. Each station is one map item, keyed by its source address, so a new beacon replaces the last. An object is labelled with the station that reported it. Duplicates, status reports, messages and objects that were taken down are not sent. With no station running, the monitor says so and carries on. Publishing goes to the station only; nothing is ever written to the TNC.
+
+### Pictures in packets (SSDV)
+
+Balloons and some satellites send pictures as SSDV: a small JPEG in packets that can each be read alone. In every packet mode, a picture shows above the packets from its first packet on and grows with each more. Under it are the callsign, the size, how many packets came and how many are missing before the last one. What is missing has the color before it. **Save…** keeps it as a JPEG file, **Copy** puts it on the clipboard and **Delete** takes it away. The last 20 stay until the window is closed.
+
+```sh
+cargo run -p fathomdigital-cli -- packet --audio --baud 9600 --pictures ~/Pictures
+cargo run -p fathomdigital-cli -- ssdv frames.bin ~/Pictures
+```
+
+The second one reads packets that another program saved as bytes. Packets are read with or without their error correction, also when they lie in the information of an AX.25 frame. Those of the lunar orbiter DSLWP-B leave out their first bytes and are not read, and neither is the 8-bit RTTY that balloons use.
+
+It is written from the "SSDV" guide of the UK High Altitude Society. What the guide leaves out was found in a packet and pictures that two radio amateurs published; [the source](crates/fathomdigital-modes/src/ssdv/mod.rs) names them. That one packet reads correctly. Whole pictures were only tried with made-up ones, and none was received by radio.
 
 ### Packet mail
 

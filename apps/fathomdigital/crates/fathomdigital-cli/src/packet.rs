@@ -20,8 +20,9 @@ use fathomdigital_server::stations;
 
 use crate::keyboard::read_wav;
 use crate::listen::{hear_args, Listener};
+use crate::ssdv::Keeper;
 
-pub const USAGE: &str = "usage: fathomdigital packet FILE.kiss|FILE.wav [--baud 1200] [--detail] [--publish [127.0.0.1:7311]]\n       fathomdigital packet --audio [--input NAME | --stream [127.0.0.1:7312]] [--baud 1200] [--seconds N] [--detail] [--publish [127.0.0.1:7311]]\n       fathomdigital packet --kiss [127.0.0.1:8302] [--seconds N] [--detail] [--publish [127.0.0.1:7311]]\n";
+pub const USAGE: &str = "usage: fathomdigital packet FILE.kiss|FILE.wav [--baud 1200] [--detail] [--publish [127.0.0.1:7311]]\n       fathomdigital packet --audio [--input NAME | --stream [127.0.0.1:7312]] [--baud 1200] [--seconds N] [--detail] [--publish [127.0.0.1:7311]]\n       fathomdigital packet --kiss [127.0.0.1:8302] [--seconds N] [--detail] [--publish [127.0.0.1:7311]]\n       With --pictures FOLDER, SSDV pictures in the frames are written there.\n";
 
 /// Where positions go: nowhere, or the station as map observations.
 #[derive(Default)]
@@ -100,6 +101,8 @@ struct Monitor {
     publisher: Publisher,
     /// With `--detail`, how the frames arrived.
     detail: Option<String>,
+    /// With `--pictures`.
+    pictures: Option<Keeper>,
     frames: u64,
     duplicates: u64,
     unreadable: u64,
@@ -110,7 +113,13 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let (args, publish) = publish_flag(args)?;
     let (baud, args) = baud_flag(args)?;
     let detail = args.iter().any(|arg| arg == "--detail");
-    let args: Vec<String> = args.into_iter().filter(|arg| arg != "--detail").collect();
+    let mut args: Vec<String> = args.into_iter().filter(|arg| arg != "--detail").collect();
+    let mut pictures = None;
+    if let Some(at) = args.iter().position(|arg| arg == "--pictures") {
+        let folder = args.get(at + 1).ok_or(USAGE)?;
+        pictures = Some(Keeper::new(folder.as_ref()));
+        args.drain(at..at + 2);
+    }
     let args = args.as_slice();
     let publisher = match publish {
         Some(addr) => Publisher::open(addr, out)?,
@@ -119,6 +128,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let mut monitor = Monitor {
         publisher,
         detail: detail.then(|| "KISS".into()),
+        pictures,
         frames: 0,
         duplicates: 0,
         unreadable: 0,
@@ -335,6 +345,9 @@ impl Monitor {
             }
         };
         writeln!(out, "{line}").map_err(io_err)?;
+        if let Some(pictures) = &mut self.pictures {
+            pictures.add(&octets, now, out)?;
+        }
         let Some(how) = &self.detail else {
             return Ok(());
         };

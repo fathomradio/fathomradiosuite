@@ -33,6 +33,7 @@ mod pocsag;
 mod rsid;
 pub mod send;
 pub mod split;
+pub mod ssdv;
 pub mod sstv;
 mod voice;
 
@@ -63,6 +64,7 @@ pub fn printing(name: &str) -> Option<Printing> {
         "macro" => Some(macros::run),
         "mail" => Some(mail::run),
         "packet" => Some(packet::run),
+        "ssdv" => Some(ssdv::run),
         "picture" => Some(sstv::run),
         "send" => Some(send::send),
         "split" => Some(split::run),
@@ -77,7 +79,7 @@ pub fn command(args: &[String]) -> Exit {
         None | Some("help") | Some("--help") | Some("-h") => Exit {
             code: 0,
             stdout: format!(
-                "fathomdigital version\nfathomdigital modes\n{}{}{}{}{}{}{}{}{}{}{}",
+                "fathomdigital version\nfathomdigital modes\n{}{}{}{}{}{}{}{}{}{}{}{}",
                 usage_lines(keyboard::USAGE),
                 usage_lines(listen::USAGE),
                 usage_lines(packet::USAGE),
@@ -88,6 +90,7 @@ pub fn command(args: &[String]) -> Exit {
                 usage_lines(split::USAGE),
                 usage_lines(files::USAGE),
                 usage_lines(sstv::USAGE),
+                usage_lines(ssdv::USAGE),
                 keyboard::MODE_USAGE
             ),
             stderr: String::new(),

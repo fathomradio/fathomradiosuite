@@ -35,6 +35,7 @@ use fathomdigital_modes::rsid;
 use fathomdigital_modes::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed};
 use fathomdigital_modes::rtty_find::{Found, RttyFinder};
 use fathomdigital_modes::sitor::{SitorConfig, SitorDecoder};
+use fathomdigital_modes::ssdv::{self, Album};
 use fathomdigital_modes::sstv::{self, PictureEvent, SstvMode, SstvReceiver};
 use fathomdigital_modes::tones::{
     TonesConfig, TonesDecoder, TonesEncoder, TonesFinder, TonesSignal,
@@ -359,6 +360,23 @@ pub enum Heard {
     },
     /// What the packet before this changed about a station, object or item.
     Station(StationNews),
+    /// A picture in packets has one packet more. It comes again with each.
+    Ssdv {
+        /// These two together are its own.
+        number: u32,
+        started_ms: i64,
+        call: String,
+        picture: u8,
+        width: u16,
+        height: u16,
+        packets: usize,
+        /// Packets that did not come before the last one that did.
+        missing: usize,
+        /// Its last packet came.
+        ended: bool,
+        /// The file as base64.
+        jpeg: String,
+    },
     /// Everything that was read in one period, which may be nothing.
     Period {
         mode: String,
@@ -570,7 +588,11 @@ enum Reader {
     /// With whether the tones are upside down.
     Tones(Box<TonesFinder>, bool),
     One(Box<dyn ModeDecoder>),
-    Packet(Box<PacketDemodulator>, packet::Receiver, Box<Stations>),
+    Packet(
+        Box<PacketDemodulator>,
+        packet::Receiver,
+        Box<(Stations, Album)>,
+    ),
     /// The mode, what to add to this computer's clock, and how hard to look.
     Periods(PeriodMode, i64, Depth, PeriodReader),
     Navtex(Box<NavtexReceiver>),
@@ -987,8 +1009,14 @@ impl Ear {
                     });
                 }
             }
-            Reader::Packet(audio, frames, heard) => {
+            Reader::Packet(audio, frames, known) => {
+                let (heard, album) = &mut **known;
                 for octets in audio.push(samples, rate)? {
+                    // In the information of a frame, or in the place of one.
+                    for packet in ssdv::packets(&octets) {
+                        let changed = album.add(packet, at_ms);
+                        out.extend(changed.map(|(number, picture)| ssdv_news(number, picture)));
+                    }
                     let (text, duplicate, news) = match frames.frame(0, &octets, at_ms) {
                         Ok(report) => (
                             describe(&report),
@@ -1423,6 +1451,22 @@ fn broadcast(mode: &str, config: &SitorConfig) -> Heard {
         width_hz: SitorConfig::WIDTH_HZ,
         snr_db: None,
         reversed: config.reverse,
+    }
+}
+
+fn ssdv_news(number: u32, picture: &ssdv::Picture) -> Heard {
+    let (width, height) = picture.size();
+    Heard::Ssdv {
+        number,
+        started_ms: picture.started_ms(),
+        call: picture.call().into(),
+        picture: picture.number(),
+        width,
+        height,
+        packets: picture.heard(),
+        missing: picture.missing(),
+        ended: picture.ended(),
+        jpeg: base64::encode(&picture.jpeg()),
     }
 }
 
@@ -2758,6 +2802,47 @@ mod tests {
         assert!(Ear::new(&at("ft8", 1_000.0)).is_err());
         assert!(Ear::new(&at("psk31", 20_000.0)).is_err());
         assert!(Ear::new(&at("psk31", f64::NAN)).is_err());
+    }
+
+    #[test]
+    fn a_picture_in_packets_grows_and_says_what_is_missing() {
+        let rate = SampleRate::HZ_48K;
+        let reading = Reading::Packet {
+            mode: "packet-9600".into(),
+            center_hz: None,
+        };
+        let mut ear = Ear::new(&reading).unwrap();
+        let mut sent = ssdv::made_up("N0CALL", 7, 10, 8);
+        assert!(sent.len() > 3);
+        sent.remove(1);
+        for packet in &sent {
+            let frame = packet::Frame::ui("N0CALL", "SSDV", &[], packet).unwrap();
+            let mut pcm = Vec::new();
+            let speed = packet_speed("packet-9600").unwrap();
+            packet::audio::modulate(&frame, speed, rate, &mut pcm).unwrap();
+            pcm.resize(pcm.len() + 4_800, 0.0);
+            ear.push(&pcm, rate).unwrap();
+        }
+        let seen: Vec<_> = (ear.take().into_iter())
+            .filter_map(|news| match news {
+                Heard::Ssdv {
+                    call,
+                    picture,
+                    packets,
+                    missing,
+                    ended,
+                    jpeg,
+                    ..
+                } => {
+                    assert_eq!((call.as_str(), picture), ("N0CALL", 7));
+                    assert!(base64::decode(&jpeg).unwrap().starts_with(&[0xFF, 0xD8]));
+                    Some((packets, missing, ended))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(seen[..2], [(1, 0, false), (2, 1, false)]);
+        assert_eq!(seen.last(), Some(&(sent.len(), 1, true)));
     }
 
     #[test]

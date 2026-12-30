@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState } from "react"
+import { useEffect, useReducer, useRef, useState, type ReactNode } from "react"
 import { ArrangePanels, Button, canPicture, cn, RecordingList, StationOffer, UpdatePanel, useWindowPicture, useZoom, WorkspaceView, ZoomControl, type Zoom } from "@fathom/ui"
 import { applyTheme, isThemeName, THEME_GROUPS, themeLabel } from "@fathom/theme"
 import { BUILT_IN_PALETTES, findPalette, PALETTES_KEY, readUserPalettes, type BandMarker } from "@fathom/waterfall"
@@ -12,7 +12,7 @@ import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
 import { adifMode, appName, names } from "./contact.ts"
-import { topsOf, isBpsk, widthOf, DEPTHS, DETAILS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isBroadcast, changed, textName, isOne, isPeriods, isFt, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readingSince, taking as takingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
+import { topsOf, isBpsk, widthOf, DEPTHS, DETAILS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isPacket, isBroadcast, changed, textName, isOne, isPeriods, isFt, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readingSince, taking as takingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { HelpPanel } from "./HelpPanel.tsx"
 import { digitalReport } from "./report.ts"
@@ -27,6 +27,8 @@ import { heardOn, modeFor, dialText, placeAt, placesFor, planMode, PLAN_MODES, r
 import { TimePanel } from "./TimePanel.tsx"
 import { VoicePanel } from "./VoicePanel.tsx"
 import { HellPanel } from "./HellPanel.tsx"
+import { SsdvPanel } from "./SsdvPanel.tsx"
+import { takeSsdv, type Ssdv } from "./ssdv.ts"
 import { HELL, takeColumns, type Line } from "./strips.ts"
 import { hearVoice, NO_VOICE } from "./voice.ts"
 import type { TimeSecond } from "./timesignal.ts"
@@ -107,6 +109,7 @@ export function App({ backend }: { backend: Backend }) {
     if (fax || beaconing) backend.macros(null).then((m) => setGrid(m.station.mygrid), () => {})
   }, [backend, fax, beaconing, open])
   const [charts, setCharts] = useState<Chart[]>([])
+  const [packed, setPacked] = useState<Ssdv[]>([])
   const [strips, setStrips] = useState<Line[]>([])
   const [order, setOrder] = useState(NO_ORDER)
   const [waiting, setWaiting] = useState(false)
@@ -304,6 +307,7 @@ export function App({ backend }: { backend: Backend }) {
           const band = trial ? null : bandThen(dials.current, heard.start_ms, heard.start_ms + 112_000)
           setBeacons((all) => hearBeacons(all, heard.messages, heard.start_ms, band, trial))
         }
+        if (heard.type === "ssdv") return setPacked((all) => takeSsdv(all, heard))
         if (heard.type === "packet") return dispatch({ ...heard, ...reader.current })
         // The place of the tones counts from the dial, down from it in lower sideband.
         dispatch(heard.type === "navtex" && dial.current !== null && !playing.current && !testing.current ? { ...heard, radioHz: dial.current + tones.current } : heard)
@@ -560,12 +564,13 @@ export function App({ backend }: { backend: Backend }) {
       setProblem(String(e))
     }
   }
-  const savePicture = async (name: string, png: Blob) => {
+  const savePicture = async (name: string, png: Blob) => saveAs(name, await toBase64(png))
+  const saveAs = async (name: string, picture: string) => {
     setNote(null)
     try {
       const path = await backend.pickSave(name)
       if (!path) return
-      await backend.savePicture(path, await toBase64(png))
+      await backend.savePicture(path, picture)
       setNote({ text: `Saved ${fileName(path)}`, path })
     } catch (e) {
       setProblem(String(e))
@@ -643,7 +648,7 @@ export function App({ backend }: { backend: Backend }) {
         />
       )}
       {letters && <HellPanel mode={settings.mode} lines={strips} running={live !== null} onClear={() => setStrips([])} onSave={savePicture} />}
-      {!pictures && !time && !fax && !speech && !letters && <DecodeColumn beacons={beaconing ? latest(beacons, now) : null} onForget={() => setBeacons(new Map())} home={homeOf(grid)} units={settings.units} elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : !isFt(settings.mode) ? `${modeName(settings.mode)} is not sent to the station` : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onTake={takeOffer} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
+      {!pictures && !time && !fax && !speech && !letters && <DecodeColumn above={isPacket(settings.mode) && <SsdvPanel pictures={packed} onSave={saveAs} onDelete={(key) => setPacked((all) => all.filter((p) => p.key !== key))} />} beacons={beaconing ? latest(beacons, now) : null} onForget={() => setBeacons(new Map())} home={homeOf(grid)} units={settings.units} elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : !isFt(settings.mode) ? `${modeName(settings.mode)} is not sent to the station` : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onTake={takeOffer} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
     </>
   )
   return (
@@ -836,8 +841,10 @@ export function App({ backend }: { backend: Backend }) {
   )
 }
 
-function DecodeColumn({ beacons, onForget, home, units, elsewhere, decodes, shared, live, mode, clockMs, onClock, passband, pinned, onPin, onOld, periods, one, hover, onHover, onPick, onTake, onClear, onAnswer, onSave }: {
+function DecodeColumn({ above, beacons, onForget, home, units, elsewhere, decodes, shared, live, mode, clockMs, onClock, passband, pinned, onPin, onOld, periods, one, hover, onHover, onPick, onTake, onClear, onAnswer, onSave }: {
   /** The latest from each station, in WSPR. */
+  /** Over the text. */
+  above: ReactNode
   beacons: Beacon[] | null
   onForget: () => void
   home: ReturnType<typeof homeOf>
@@ -928,6 +935,7 @@ function DecodeColumn({ beacons, onForget, home, units, elsewhere, decodes, shar
           <Button size="sm" variant="ghost" className={cn("h-6", stations && "text-foam")} aria-pressed={stations} onClick={() => setStations(true)}>Latest from each station{beacons.length ? ` (${beacons.length})` : ""}</Button>
         </div>
       )}
+      {above}
       {beacons && stations ? <BeaconList beacons={beacons} home={home} units={units} onClear={onForget} /> : <>
       {beacons ? (
         <div aria-hidden className={cn(BEACON_ROW, "border-b border-line px-2 text-muted")}>

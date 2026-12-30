@@ -313,6 +313,17 @@ export function preview(): Backend {
           if (row < 96) hear({ type: "picture_rows", picture, first: 2 * row, rgb: colors(2 * row, 2, picture) })
           if (row === 96) hear({ type: "picture_done", picture, rows: 192, clock_ppm: 12, off_hz: 40, rgb: colors(0, 192, picture) })
         }
+        if (reading.kind === "packet" && at >= 24 && at % 12 === 0 && at <= 120) {
+          // It grows from the top, with a hole.
+          const canvas = document.createElement("canvas")
+          ;[canvas.width, canvas.height] = [320, 240]
+          const paint = canvas.getContext("2d")!
+          for (let row = 0; row < at / 8; row++) {
+            paint.fillStyle = row === 5 ? "#887766" : `hsl(${200 + 6 * row} 60% ${70 - 3 * row}%)`
+            paint.fillRect(0, 16 * row, 320, 16)
+          }
+          hear({ type: "ssdv", number: 1, started_ms: began, call: "N0CALL", picture: 3, width: 320, height: 240, packets: at / 12 - 2 + (at < 60 ? 1 : 0), missing: at < 60 ? 0 : 1, ended: at === 120, jpeg: canvas.toDataURL("image/jpeg").split(",")[1]! })
+        }
         if (reading.kind === "packet" && at === 12) for (const news of places(Date.now())) hear(news)
         if (reading.kind === "pages" && at % 40 === 0) hear({ type: "page", mode: "pocsag", title: "1234567 | function 3 | 1200 baud", text: "TEST ONLY. N0CALL calling K1ABC", at_ms: Date.now() })
         if (reading.kind === "telemetry" && at % 40 === 0) hear({ type: "page", mode: "funcube", title: "FUNcube-1 | message 1 | sequence 1000", text: "TEST ONLY. NOT FROM A SATELLITE.", at_ms: Date.now() })

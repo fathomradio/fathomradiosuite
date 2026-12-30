@@ -388,10 +388,18 @@ fn save_text(path: PathBuf, text: String) -> Result<(), String> {
 /// Write a picture that is shown to a file the operator named.
 #[tauri::command(async)]
 fn save_picture(path: PathBuf, png: String) -> Result<(), String> {
-    if path.extension() != Some("png".as_ref()) {
-        return Err("end the name with .png".into());
-    }
-    std::fs::write(&path, picture(&png)?).map_err(|e| format!("{}: {e}", path.display()))
+    let is = |kind: &str| path.extension() == Some(kind.as_ref());
+    let bytes = if is("jpg") {
+        // SSDV pictures are kept as they came.
+        fathomdigital_server::base64::decode(&png)
+            .filter(|jpeg| jpeg.starts_with(&[0xFF, 0xD8, 0xFF]))
+            .ok_or("end the name with .png")?
+    } else if is("png") {
+        picture(&png)?
+    } else {
+        return Err("end the name with .png or .jpg".into());
+    };
+    std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Write a picture into the folder for received ones, and say where. It never
@@ -414,9 +422,11 @@ fn show_file(app: tauri::AppHandle, path: PathBuf) -> Result<(), String> {
 
 /// `path` when it is a file of a kind that is saved here.
 fn saved(path: &Path) -> Result<&Path, String> {
-    let known = path
-        .extension()
-        .is_some_and(|kind| ["png", "txt", "wav", "opus"].iter().any(|k| kind == *k));
+    let known = path.extension().is_some_and(|kind| {
+        ["png", "jpg", "txt", "wav", "opus"]
+            .iter()
+            .any(|k| kind == *k)
+    });
     if !known {
         return Err("only a saved picture, text or recording is shown".into());
     }

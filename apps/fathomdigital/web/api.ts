@@ -65,6 +65,8 @@ export type Heard =
   | { type: "packet"; text: string; octets: number[]; duplicate: boolean; at_ms: number }
   /** What the packet before it changed. No station: it was taken down. */
   | { type: "station"; key: string; station: Station | null }
+  /** A picture in packets, again with each packet more. `number` and `started_ms` together are its own. */
+  | { type: "ssdv"; number: number; started_ms: number; call: string; picture: number; width: number; height: number; packets: number; missing: number; ended: boolean; /** In base64. */ jpeg: string }
   | { type: "period"; mode: string; start_ms: number; width_hz: number; messages: Message[]; left_out: boolean; /** A first look. The whole period follows. */ early: boolean }
   /** The same `message` comes again when there is more of it. */
   | { type: "navtex"; message: number; title: string; text: string; state: "receiving" | "complete" | "incomplete"; repeat: boolean; started_ms: number }
@@ -306,7 +308,7 @@ export interface Backend {
   showDataFolder(): Promise<void>
   /** What the window shows, as a PNG. */
   windowPicture(): Promise<Blob>
-  /** Write a PNG, in base64, to a file named by `pickSave`. */
+  /** Write a PNG, or a JPEG whose name ends with .jpg, in base64, to a file named by `pickSave`. */
   savePicture(path: string, png: string): Promise<void>
   /** Write a PNG, in base64, into a folder, under this name or one with a number. Gives the file. */
   keepPicture(folder: string, name: string, png: string): Promise<string>
