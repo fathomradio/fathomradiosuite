@@ -102,7 +102,7 @@ fn decode_level(bytes: &[u8]) -> io::Result<u8> {
 }
 
 impl Session {
-    fn require_icom(&self) -> io::Result<()> {
+    fn require_ic7300(&self) -> io::Result<()> {
         if self.profile.model != super::Model::Ic7300 {
             return Err(io::ErrorKind::Unsupported.into());
         }
@@ -111,13 +111,13 @@ impl Session {
 
     /// Read the uncalibrated S-meter. No transmit-state query.
     pub fn signal_strength(&mut self) -> io::Result<u8> {
-        self.require_icom()?;
+        self.require_ic7300()?;
         decode_level(&self.civ(0x15, Some(0x02), &[])?)
     }
 
     /// Read or set a receiver level. Return the actual (possibly quantized) value.
     pub fn level(&mut self, control: Level, set: Option<u8>) -> io::Result<u8> {
-        self.require_icom()?;
+        self.require_ic7300()?;
         let sub = Some(control as u8);
         if let Some(n) = set {
             self.civ(0x14, sub, &[n / 100, ((n / 10 % 10) << 4) | (n % 10)])?;
@@ -131,7 +131,7 @@ impl Session {
         control: ReceiverSwitch,
         set: Option<bool>,
     ) -> io::Result<bool> {
-        self.require_icom()?;
+        self.require_ic7300()?;
         let sub = Some(control as u8);
         if let Some(on) = set {
             self.civ(0x16, sub, &[u8::from(on)])?;

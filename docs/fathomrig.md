@@ -17,7 +17,7 @@ cargo test -p fathom-client --test diagnostics native_cat
 
 **Keep transmit disabled at the equipment.** These profiles cannot send PTT or request its state. Opening a serial port can still change control lines through the OS or adapter. Do not use a cable or port wired for RTS or DTR keying. Stop other owners of the same port first. Disable text echo and automatic status output on ASCII links. For the ASCII profiles, select VFO A before connecting and keep it selected. Mode commands can affect the selected VFO.
 
-Use the model, port, baud rate and address configured on the radio. Serial connections use 8N1 without hardware flow control. The following example uses the IC-7300 default address in hex. Run the diagnostic first. It reads frequency and mode once, prints the selected profile and elapsed time, then exits. It does not identify the connected hardware.
+Use the model, port, baud rate and address configured on the radio. Serial connections use 8N1 without hardware flow control. The following example names the usual address of the IC-7300 in hex. Run the diagnostic first. It reads frequency and mode once, prints the selected profile and elapsed time, then exits. It does not identify the connected hardware.
 
 ```sh
 cargo run -p fathom-stationd -- check-native --native ic-7300 --device /dev/ttyUSB0 --baud 19200 --civ-address 94
@@ -44,20 +44,36 @@ These are the only system calls in `fathom-rig` outside the Hamlib loader that n
 cargo run -p fathom-stationd -- check-native --native ts-590sg --cat-bridge 127.0.0.1:9600
 ```
 
+An FTDX10 on its USB port, at the speed set in its CAT RATE menu:
+
+```sh
+cargo run -p fathom-stationd -- check-native --native ftdx10 --device /dev/ttyUSB0 --baud 38400
+```
+
 An open failure leaves the daemon on the standalone shadow dial. Check the startup reason and station report before relying on a dial value. An interrupted poll marks CAT as unanswered. When an open port is lost, the station opens the same port again every two seconds and reads the dial once it is back. A radio that only stays silent keeps its port open. The diagnostic exits with an error if it cannot read both fields. No command is replayed automatically. A failed multi-command tune can leave the hardware partially changed. Read it back before retrying.
 
 ## Experimental coverage
 
 All profiles have synthetic tests only. No row establishes physical compatibility. The station reports the selected profile as `fathomrig/<id>`. It polls frequency and base mode, verifies requested changes by reading back both fields, and rejects split, nonzero passband requests and transmit arming. A base mode does not establish a separate data-mode flag or filter setting. The radio can impose narrower limits than the profile's numeric bounds.
 
-| Profile | Protocol reference for hardware validation | Station dial | Additional Rust session operations |
+| Profiles | Station dial | Mode | VFO B in the Rust session |
 | --- | --- | --- | --- |
-| `ic-7300` | IC-7300 full manual, CI-V commands 03–06, 14–16 | Selected dial, five-byte packed BCD | Raw S-meter, AF and RF gain, squelch, noise reduction, inner and outer passband tuning, CW pitch, noise blanker and notch controls |
-| `ts-590sg` | TS-590SG PC control command reference, FA, FB, MD | VFO A, 11 digits | VFO B read and write |
-| `ft-991a` | FT-991A CAT operation reference, FA, FB, MD0 | VFO A, 9 digits | VFO B read and write |
-| `k3` | K3 programmer's reference, FA, FB, MD | VFO A, 11 digits | VFO B read and write |
+| `ic-705`, `ic-718`, `ic-746pro`, `ic-756proiii`, `ic-7000`, `ic-7100`, `ic-7200`, `ic-7300`, `ic-7300mk2`, `ic-7410`, `ic-7600`, `ic-7610`, `ic-7700`, `ic-7760`, `ic-7800`, `ic-7850`, `ic-9100`, `ic-9700` | Selected dial, five-byte packed BCD, CI-V 03 and 05 | CI-V 04 and 06 | No |
+| `ftdx10`, `ftdx101`, `ft-710`, `ft-891`, `ft-991a`, `ftx-1`, `ft-950`, `ft-2000`, `ftdx1200`, `ftdx3000`, `ftdx5000` | FA, 8 or 9 digits | MD0 | FB, read and write |
+| `ft-450` | FA, 8 or 9 digits | MD0 | No, it changes only the selected VFO |
+| `ts-480`, `ts-590s`, `ts-590sg`, `ts-2000` | FA, 11 digits | MD | FB, read and write |
+| `ts-890s` | FA, 11 digits | SF0, which carries frequency and mode | FB, read and write |
+| `ts-990s` | FA, 11 digits | OM0 | FB, read and write |
+| `k2`, `k3`, `k3s`, `k4`, `kx2`, `kx3` | FA, 11 digits | MD | FB, read and write |
 
-See [the profile table](../crates/fathom-rig/src/native/mod.rs) for mode tokens. The receiver controls in [the CI-V module](../crates/fathom-rig/src/native/civ.rs) return raw device values. They are library calls only. Apps must leave the physical port with the station owner.
+- **Sources.** The commands of the IC-7300, TS-590SG, FT-991A and K3 come from their makers' references, and those of the FTDX101 from Yaesu's CAT manual 1912-D. The other rows come from Hamlib, as [the profile table](../crates/fathom-rig/src/native/profiles.rs) says.
+- **CI-V address.** Each Icom profile starts from the radio's usual address. `--civ-address` names another one.
+- **Digits.** `ftdx101`, `ft-991a` and `ftx-1` take nine digits. For the other Yaesu profiles the radio's own reply shows whether it uses eight or nine. Nothing is written before that reply, and no other length is accepted.
+- **TS-990S.** OM0 reads the main band but sets the band that is being operated. Keep the main band selected. A mode that lands on the other band is reported as an error.
+- **Data modes.** `DATAU`, `DATAL` and `DATAFM` are modes of their own on the Yaesu radios, the TS-890S and the TS-990S, where `DATA2U` and `DATA3U` name its other two inputs. On an Icom, the TS-590S and the TS-590SG data is a separate switch that is not read.
+- **Receiver controls.** `ic-7300` alone also has the raw S-meter, AF and RF gain, squelch, noise reduction, inner and outer passband tuning, CW pitch, noise blanker and notch controls.
+
+`--list-native` prints the mode names of each profile. The receiver controls in [the CI-V module](../crates/fathom-rig/src/native/civ.rs) return raw device values. They are library calls only. Apps must leave the physical port with the station owner.
 
 ## Parity and rollout
 
@@ -65,7 +81,7 @@ Track coverage by model, firmware, transport, operating system and operation. Fo
 
 | Area | Working today | Evidence still required |
 | --- | --- | --- |
-| Model coverage | Four explicit profiles, no port scanning | Compare installed Hamlib models and published controller support lists, add model-specific commands and firmware variants |
+| Model coverage | 42 explicit profiles, no port scanning | Compare installed Hamlib models and published controller support lists, add model-specific commands and firmware variants |
 | Receiver | Dial, mode and selected library controls | Verify both VFOs, active receiver, filters, data modes, gains, meters, DSP, RIT, antennas, memories, scan and scope data |
 | Transmitter | Existing station lease and watchdog on supported backends | Native split, XIT, power, ATU, keyer, VOX and PTT. Prove disconnect, crash, stalled CAT, watchdog and emergency release with simulated loads before any hardware trial |
 | Interoperability | Existing rigctld and XML-RPC clients remain available | Test rigctld server commands and error codes, flrig XML-RPC methods and callbacks, OmniRig Windows COM events, profiles and multi-radio clients independently |

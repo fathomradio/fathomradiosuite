@@ -42,6 +42,19 @@ fn profiles_round_trip_and_modes_are_unambiguous() {
         for (i, (name, code)) in p.modes.iter().enumerate() {
             assert!(p.modes[..i].iter().all(|(n, c)| n != name && c != code));
         }
+        match p.protocol {
+            Protocol::Civ { address } => {
+                assert!((1..=0xdf).contains(&address), "{}", p.id);
+                assert!(!p.second_dial, "{}", p.id);
+                assert!(p.max_hz < 10_000_000_000, "{}", p.id);
+            }
+            Protocol::Text { digits, .. } => {
+                // The highest frequency fits even the shorter form.
+                let top = 10_u64.pow(digits.unwrap_or(8) as u32);
+                assert!(p.max_hz < top, "{}", p.id);
+                assert!(p.modes.iter().all(|(_, code)| *code < 36), "{}", p.id);
+            }
+        }
     }
     assert!("unknown".parse::<Model>().is_err());
 }
@@ -79,6 +92,112 @@ fn yaesu_uses_nine_digits_and_hex_mode() {
                 r.tune(14_074_000, Some("DATAU")).unwrap(),
                 (14_074_000, "DATAU")
             );
+        },
+    );
+}
+
+#[test]
+fn ftdx10_shows_how_long_a_frequency_is_before_anything_is_written() {
+    run(
+        Model::FtDx10,
+        &[
+            (b"FA;", b"FA007100000;"),
+            (b"FA014074000;MD0C;", b""),
+            (b"FA;", b"FA014074000;"),
+            (b"MD0;", b"MD0C;"),
+            (b"FB007030000;FB;", b"FB007030000;"),
+            (b"MD0;", b"MD0E;"),
+        ],
+        |r| {
+            assert_eq!(
+                r.tune(14_074_000, Some("datau")).unwrap(),
+                (14_074_000, "DATAU")
+            );
+            assert_eq!(r.second_dial(Some(7_030_000)).unwrap(), 7_030_000);
+            assert_eq!(r.mode().unwrap(), "PSK");
+        },
+    );
+    // An older radio answers with eight digits and is written to with eight.
+    run(
+        Model::FtDx3000,
+        &[
+            (b"FA;", b"FA07100000;"),
+            (b"FA14074000;FA;", b"FA14074000;"),
+            (b"MD0;", b"MD02;"),
+        ],
+        |r| {
+            assert_eq!(r.frequency_hz().unwrap(), 7_100_000);
+            assert_eq!(r.tune(14_074_000, None).unwrap(), (14_074_000, "USB"));
+        },
+    );
+    // No other length is taken, and then nothing is written.
+    run(Model::FtDx10, &[(b"FA;", b"FA00014074000;")], |r| {
+        assert!(r.tune(14_074_000, Some("USB")).is_err());
+    });
+}
+
+#[test]
+fn kenwood_flagships_use_their_own_mode_commands() {
+    run(
+        Model::Ts890S,
+        &[
+            (b"SF000014074000D;FA;", b"FA00014074000;"),
+            (b"SF0;", b"SF000014074000D;"),
+            (b"FA00007030000;FA;", b"FA00007030000;"),
+            (b"SF0;", b"SF0000070300003;"),
+            (b"SF0;", b"SF03;"),
+        ],
+        |r| {
+            assert_eq!(
+                r.tune(14_074_000, Some("DATAU")).unwrap(),
+                (14_074_000, "DATAU")
+            );
+            assert_eq!(r.tune(7_030_000, None).unwrap(), (7_030_000, "CW"));
+            assert!(r.mode().is_err());
+        },
+    );
+    // Its codes go on past F.
+    run(
+        Model::Ts990S,
+        &[
+            (b"FA00014074000;OM0H;FA;", b"FA00014074000;"),
+            (b"OM0;", b"OM0H;"),
+        ],
+        |r| {
+            assert_eq!(
+                r.tune(14_074_000, Some("DATA2U")).unwrap(),
+                (14_074_000, "DATA2U")
+            );
+        },
+    );
+}
+
+#[test]
+fn icoms_answer_from_their_own_address() {
+    run(
+        Model::Ic9700,
+        &[
+            (
+                b"\xfe\xfe\xa2\xe0\x05\x00\x00\x20\x96\x12\xfd",
+                b"\xfe\xfe\xe0\xa2\xfb\xfd",
+            ),
+            (b"\xfe\xfe\xa2\xe0\x06\x17\xfd", b"\xfe\xfe\xe0\xa2\xfb\xfd"),
+            (
+                b"\xfe\xfe\xa2\xe0\x03\xfd",
+                b"\xfe\xfe\xe0\xa2\x03\x00\x00\x20\x96\x12\xfd",
+            ),
+            (
+                b"\xfe\xfe\xa2\xe0\x04\xfd",
+                b"\xfe\xfe\xe0\xa2\x04\x17\x01\xfd",
+            ),
+        ],
+        |r| {
+            assert_eq!(
+                r.tune(1_296_200_000, Some("DV")).unwrap(),
+                (1_296_200_000, "DV")
+            );
+            // The receiver levels were only read up for the IC-7300.
+            assert!(r.signal_strength().is_err());
         },
     );
 }
@@ -169,6 +288,12 @@ fn remote_bridge_and_reserved_address_are_rejected_before_connect() {
     assert!(opts.validate().is_err());
     opts.port = Port::Bridge("127.0.0.1:1234".parse().unwrap());
     opts.civ_address = Some(0xe0);
+    assert!(opts.validate().is_err());
+    // Any CI-V radio can be at another address. A text radio has none.
+    opts.civ_address = Some(0x42);
+    opts.model = Model::Ic7610;
+    assert!(opts.validate().is_ok());
+    opts.model = Model::FtDx10;
     assert!(opts.validate().is_err());
 }
 

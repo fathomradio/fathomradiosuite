@@ -3,6 +3,7 @@
 //! FathomRig. Native CAT on an explicitly selected serial port or local bridge.
 //! The session exposes typed operations only. There is no raw command or key path.
 mod civ;
+mod profiles;
 mod text;
 pub use civ::{Level, ReceiverSwitch};
 
@@ -16,102 +17,7 @@ use std::time::{Duration, Instant};
 /// How long to wait before a lost port is opened again.
 const REOPEN_EVERY: Duration = Duration::from_secs(2);
 
-/// Experimental profiles. The name selects a protocol, never a detected identity.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Model {
-    Ic7300,
-    Ts590Sg,
-    Ft991A,
-    K3,
-}
-
-/// The operations available for an explicitly selected profile.
-#[derive(Debug)]
-pub struct Profile {
-    pub model: Model,
-    pub id: &'static str,
-    pub modes: &'static [(&'static str, u8)],
-    pub second_dial: bool,
-    pub max_hz: u64,
-}
-
-const BASE: &[(&str, u8)] = &[
-    ("LSB", 1),
-    ("USB", 2),
-    ("CW", 3),
-    ("FM", 4),
-    ("AM", 5),
-    ("FSK", 6),
-    ("CWR", 7),
-    ("FSKR", 9),
-];
-const YAESU: &[(&str, u8)] = &[
-    ("LSB", 1),
-    ("USB", 2),
-    ("CW", 3),
-    ("FM", 4),
-    ("AM", 5),
-    ("RTTY", 6),
-    ("CWR", 7),
-    ("DATAL", 8),
-    ("RTTYR", 9),
-    ("DATAFM", 10),
-    ("FMN", 11),
-    ("DATAU", 12),
-    ("AMN", 13),
-    ("C4FM", 14),
-];
-const ICOM: &[(&str, u8)] = &[
-    ("LSB", 0),
-    ("USB", 1),
-    ("AM", 2),
-    ("CW", 3),
-    ("RTTY", 4),
-    ("FM", 5),
-    ("CWR", 7),
-    ("RTTYR", 8),
-];
-const ELECRAFT: &[(&str, u8)] = &[
-    ("LSB", 1),
-    ("USB", 2),
-    ("CW", 3),
-    ("FM", 4),
-    ("AM", 5),
-    ("DATA", 6),
-    ("CWR", 7),
-    ("DATAR", 9),
-];
-
-pub static PROFILES: &[Profile] = &[
-    Profile {
-        model: Model::Ic7300,
-        id: "ic-7300",
-        modes: ICOM,
-        second_dial: false,
-        max_hz: 74_800_000,
-    },
-    Profile {
-        model: Model::Ts590Sg,
-        id: "ts-590sg",
-        modes: BASE,
-        second_dial: true,
-        max_hz: 60_000_000,
-    },
-    Profile {
-        model: Model::Ft991A,
-        id: "ft-991a",
-        modes: YAESU,
-        second_dial: true,
-        max_hz: 470_000_000,
-    },
-    Profile {
-        model: Model::K3,
-        id: "k3",
-        modes: ELECRAFT,
-        second_dial: true,
-        max_hz: 54_000_000,
-    },
-];
+pub use profiles::{ModeCommand, Model, Profile, Protocol, PROFILES};
 
 impl Model {
     #[must_use]
@@ -144,7 +50,7 @@ pub enum Port {
 pub struct Options {
     pub model: Model,
     pub port: Port,
-    /// Override the IC-7300 default of 0x94.
+    /// Override the CI-V address that the profile starts from.
     pub civ_address: Option<u8>,
 }
 
@@ -167,6 +73,8 @@ pub struct Session {
     /// None once the port is gone.
     wire: Option<Wire>,
     address: u8,
+    /// Digits in a text frequency. None until the radio has shown it.
+    digits: Option<usize>,
     /// When the port may be opened again.
     reopen_at: Instant,
 }
@@ -175,8 +83,11 @@ impl Options {
     /// Validate all options before touching any port.
     pub fn validate(&self) -> io::Result<()> {
         if let Some(addr) = self.civ_address {
-            if self.model != Model::Ic7300 || !(1..=0xdf).contains(&addr) {
-                return Err(invalid("CI-V address requires ic-7300 and hex 01..DF"));
+            let civ = matches!(self.model.profile().protocol, Protocol::Civ { .. });
+            if !civ || !(1..=0xdf).contains(&addr) {
+                return Err(invalid(
+                    "CI-V address requires a CI-V profile and hex 01..DF",
+                ));
             }
         }
         match &self.port {
@@ -215,9 +126,15 @@ impl Options {
 
 impl Session {
     fn over(options: Options, wire: Wire) -> Self {
+        let profile = options.model.profile();
+        let (address, digits) = match profile.protocol {
+            Protocol::Civ { address } => (options.civ_address.unwrap_or(address), None),
+            Protocol::Text { digits, .. } => (0, digits),
+        };
         Self {
-            profile: options.model.profile(),
-            address: options.civ_address.unwrap_or(0x94),
+            profile,
+            address,
+            digits,
             options,
             wire: Some(wire),
             reopen_at: Instant::now(),
@@ -261,6 +178,10 @@ impl Session {
         self.profile
     }
 
+    fn civ_radio(&self) -> bool {
+        matches!(self.profile.protocol, Protocol::Civ { .. })
+    }
+
     fn send(&mut self, bytes: &[u8]) -> io::Result<()> {
         let sent = match &mut self.wire {
             None => return Err(io::ErrorKind::NotConnected.into()),
@@ -298,7 +219,7 @@ impl Session {
     }
 
     pub fn frequency_hz(&mut self) -> io::Result<u64> {
-        let hz = if self.profile.model == Model::Ic7300 {
+        let hz = if self.civ_radio() {
             self.civ_frequency()?
         } else {
             self.text_frequency("FA")?
@@ -316,7 +237,7 @@ impl Session {
     }
 
     pub fn mode(&mut self) -> io::Result<&'static str> {
-        let code = if self.profile.model == Model::Ic7300 {
+        let code = if self.civ_radio() {
             self.civ_mode()?
         } else {
             self.text_mode()?
@@ -343,7 +264,7 @@ impl Session {
             })
             .transpose()?;
         let code = requested.map(|(_, v)| v);
-        if self.profile.model == Model::Ic7300 {
+        if self.civ_radio() {
             self.civ_set(hz, code)?;
         } else {
             self.text_set("FA", hz, code)?;
