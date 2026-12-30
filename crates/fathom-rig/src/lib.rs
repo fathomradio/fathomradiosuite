@@ -41,9 +41,14 @@ pub mod models;
 /// Experimental native FathomRig sessions for the station owner.
 #[cfg(feature = "native")]
 pub mod native;
+#[cfg(feature = "serial")]
+pub mod port;
 pub mod ptt;
 pub mod qsy;
 pub mod rigctld;
+/// Rotators on a serial port, without a rotctld.
+#[cfg(feature = "serial")]
+pub mod rotator;
 pub mod rotctld;
 mod signal;
 pub mod watch;

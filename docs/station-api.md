@@ -165,7 +165,7 @@ From 1.6 an app can ask the station owner to point an antenna with `{"type": "po
 
 A request by itself never moves equipment. The station relays it to every client that announced 1.6 or later, including the sender. Older clients never receive it. A request with an empty `request_id` or `target`, an azimuth or elevation out of range, or a bad or half coordinate gets a `fault` back to the sender and is relayed to no one. `PointRequest::problem` gives the same answer before sending.
 
-A station with a rotator (`--rotctld`) and a panel also puts the request on the [station panel](#station-panel) for one minute. The panel shows the bearing, where the antenna is, and where it would turn and which way. **Turn** turns it there once. **Ignore** drops the request. While it turns, **Stop** stops it at once. A newer request replaces one that waits, and never a turn.
+A station with a rotator (`--rotctld` or `--rotator`) and a panel also puts the request on the [station panel](#station-panel) for one minute. The panel shows the bearing, where the antenna is, and where it would turn and which way. **Turn** turns it there once. **Ignore** drops the request. While it turns, **Stop** stops it at once. A newer request replaces one that waits, and never a turn.
 
 - The antenna takes the shortest way within `--rotator-limits` and never crosses a stop. With overlap, such as `0-450`, it can go past north. `-180-180` is for a rotator that counts from south.
 - An elevation past the limits is taken to the nearest one allowed. A request without one keeps the elevation.
@@ -438,6 +438,18 @@ The lease ends, the antenna stops and the app gets `tracking_end` when:
 It never comes back by itself. The app needs a new request and a new answer. One request or lease exists at a time, and an app that connects again gets nothing back, even with the same client id.
 
 `fathom-stationd --rotctld 127.0.0.1:4533` uses a rotctld that already runs on this computer. `--rotator-limits 0-450,0-90` sets the azimuth and elevation it may use, `0-360,0-90` by default. The station turns the rotator only under a lease or after **Turn** for a [pointing request](#pointing-requests), and sends `rotator_state` with `azimuth_deg`, `elevation_deg` and `stale` to 1.10 clients when it moves.
+
+`--rotator PROTOCOL:PORT,BAUD` uses a controller on a serial port without a rotctld, such as `--rotator gs232b:/dev/ttyUSB1,9600`. A local bridge that carries the same bytes is named by its address, as in `gs232b:127.0.0.1:4000`. The limits, the lease and **Turn** are the same.
+
+| Protocol | Controller | Turns in | Stop |
+| --- | --- | --- | --- |
+| `gs232a`, `gs232b` | Yaesu GS-232A and GS-232B, and the many that speak them | Whole degrees | Not answered |
+| `easycomm2` | Easycomm II | Tenths | Not answered |
+| `rot1prog` | SPID Rot1Prog, azimuth only | Whole degrees | Confirmed |
+| `rot2prog` | SPID Rot2Prog, usually at 600 baud | The steps that the controller names | Confirmed |
+| `md01` | SPID MD-01 and MD-02 set to Rot2Prog | The steps that the controller names | Confirmed |
+
+Where a stop is not answered, watch that the antenna stands still. These were tested with simulated controllers only. Use whole degrees for the limits of a controller that turns in whole degrees, and keep a hand on its own off switch at the first try.
 
 Without `--panel` nobody can answer, so every request is refused.
 
@@ -885,7 +897,7 @@ The shared code is `fathom-instance`. The README of an app says whether it can d
 5. Tick **May tune** to let it set the dial and mode. Its operator also has to turn tuning on, and again whenever the device has been silent for 5 seconds.
 6. To let a device hear a receiver and see its waterfall, start the station with `--gateway-receive 127.0.0.1:7312` as well, and tick **May listen**. The address is that of a [receive stream](receive-streams.md) on this computer, such as the one of FathomSDR.
 
-**May use the antenna** is there when the station has a rotator (`--rotctld`) or named sockets (`--antennas`). The device then sees where the antenna points, turns it to a bearing with one press, stops it, and chooses a socket. The limits, the 3 minutes and the refusals are those of the [station panel](#station-panel): one turn at a time, none while an app has the rotator, and no other socket while the radio transmits. A turn goes on when the device goes away.
+**May use the antenna** is there when the station has a rotator (`--rotctld` or `--rotator`) or named sockets (`--antennas`). The device then sees where the antenna points, turns it to a bearing with one press, stops it, and chooses a socket. The limits, the 3 minutes and the refusals are those of the [station panel](#station-panel): one turn at a time, none while an app has the rotator, and no other socket while the radio transmits. A turn goes on when the device goes away.
 
 **Operators** are for a station with several people. Add each by name, tick what they may do, and say who uses a device. A device can then do only what is ticked for both, and its page and the history name the person. A new operator can only view, and so can the devices of one you remove, until you give them to somebody else.
 

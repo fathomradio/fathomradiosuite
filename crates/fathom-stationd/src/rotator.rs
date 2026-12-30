@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-//! The station's rotator, through a rotctld on this computer.
+//! The station's rotator, through a rotctld on this computer or on a serial
+//! port of the station's own.
 //!
 //! It has its own thread, so a slow rotator holds up nothing else. It turns
 //! only for the app that holds the tracking lease, and never past the limits
@@ -14,7 +15,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use fathom_ipc::{PointStep, RotatorLimits, RotatorState};
-use fathom_rig::rotctld::Client;
+use fathom_rig::{rotator, rotctld};
 
 use crate::tracking::Gate;
 
@@ -24,11 +25,55 @@ const STALE_AFTER: Duration = Duration::from_secs(5);
 /// Tries at a stop that the rotator does not take, one each second.
 const STOP_TRIES: u32 = 10;
 
+/// How the rotator is reached.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RotatorLink {
+    /// Loopback address of a rotctld.
+    Rotctld(SocketAddr),
+    /// A controller that the station speaks to itself.
+    Port(rotator::Options),
+}
+
+/// Either client. Both read, turn and stop.
+enum Client {
+    Rotctld(rotctld::Client),
+    Port(rotator::Client),
+}
+
+impl Client {
+    fn new(link: &RotatorLink) -> io::Result<Self> {
+        Ok(match link {
+            RotatorLink::Rotctld(addr) => Self::Rotctld(rotctld::Client::new(*addr)?),
+            RotatorLink::Port(options) => Self::Port(rotator::Client::new(options.clone())?),
+        })
+    }
+
+    fn position(&mut self) -> io::Result<(f64, f64)> {
+        match self {
+            Self::Rotctld(client) => client.position(),
+            Self::Port(client) => client.position(),
+        }
+    }
+
+    fn point(&mut self, azimuth_deg: f64, elevation_deg: f64) -> io::Result<()> {
+        match self {
+            Self::Rotctld(client) => client.point(azimuth_deg, elevation_deg),
+            Self::Port(client) => client.point(azimuth_deg, elevation_deg),
+        }
+    }
+
+    fn stop(&mut self) -> io::Result<()> {
+        match self {
+            Self::Rotctld(client) => client.stop(),
+            Self::Port(client) => client.stop(),
+        }
+    }
+}
+
 /// Which rotator, and how far it may turn.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RotatorConfig {
-    /// Loopback address of rotctld.
-    pub addr: SocketAddr,
+    pub link: RotatorLink,
     /// Where the antenna may point.
     pub limits: RotatorLimits,
 }
@@ -62,7 +107,7 @@ pub(crate) struct Rotator {
 
 impl Rotator {
     pub(crate) fn start(config: &RotatorConfig, gate: Arc<Gate>) -> io::Result<Self> {
-        let client = Client::new(config.addr)?;
+        let client = Client::new(&config.link)?;
         let (commands, inbox) = mpsc::channel();
         let seen = Shared::default();
         let shared = Arc::clone(&seen);

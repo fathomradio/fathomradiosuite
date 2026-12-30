@@ -16,7 +16,7 @@ use fathom_ipc::{
 use fathom_rig::rigctld::fake::FakeRigctld;
 use fathom_rig::rotctld::fake::FakeRotctld;
 use fathom_rig::{Backend, RigOptions};
-use fathom_stationd::{start, Config, RotatorConfig, Running};
+use fathom_stationd::{start, Config, RotatorConfig, RotatorLink, Running};
 
 struct Shack {
     station: Running,
@@ -39,7 +39,7 @@ fn shack(armed: bool) -> Shack {
             backend: Backend::Rigctld { addr: radio.addr() },
         },
         rotator: Some(RotatorConfig {
-            addr: rotator.addr(),
+            link: RotatorLink::Rotctld(rotator.addr()),
             limits: fathom_ipc::RotatorLimits::default(),
         }),
         ..Config::default()
@@ -1037,4 +1037,65 @@ fn until_long(mut done: impl FnMut() -> bool) {
         assert!(Instant::now() < end, "it never happened");
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// A GS-232B controller behind a local bridge. It gets there at once.
+fn gs232() -> (SocketAddr, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = std::sync::Arc::clone(&told);
+    std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut out = stream.try_clone().unwrap();
+        let mut at = "AZ=010  EL=000".to_string();
+        for command in std::io::BufRead::split(std::io::BufReader::new(stream), b'\r') {
+            let Ok(command) = command.map(|c| String::from_utf8(c).unwrap()) else {
+                return;
+            };
+            if command == "C2" {
+                out.write_all(format!("{at}\r\n").as_bytes()).unwrap();
+                continue;
+            }
+            if let Some((az, el)) = command.strip_prefix('W').and_then(|w| w.split_once(' ')) {
+                at = format!("AZ={az}  EL={el}");
+            }
+            kept.lock().unwrap().push(command);
+        }
+    });
+    (addr, told)
+}
+
+#[test]
+fn a_controller_on_the_stations_own_port_turns_after_the_press_and_is_stopped() {
+    let (addr, told) = gs232();
+    let radio = FakeRigctld::start();
+    let station = start(Config {
+        listen: "127.0.0.1:0".parse().unwrap(),
+        panel: Some("127.0.0.1:0".parse().unwrap()),
+        rig: RigOptions {
+            passive_rx: true,
+            backend: Backend::Rigctld { addr: radio.addr() },
+        },
+        rotator: Some(RotatorConfig {
+            link: RotatorLink::Port(format!("gs232b:{addr}").parse().unwrap()),
+            limits: fathom_ipc::RotatorLimits::default(),
+        }),
+        ..Config::default()
+    })
+    .unwrap();
+    let shack = Shack {
+        station,
+        radio,
+        // Not used by this one.
+        rotator: FakeRotctld::start(),
+    };
+    until(|| page(&shack, "GET", "/status.json", "", "").contains(r#""rotator":{"#));
+    let mut app = join(&shack, "map");
+    let shown = aim(&shack, &mut app, "p1", 90.0);
+    assert!(told.lock().unwrap().is_empty());
+    press(&shack, "turn", &shown["id"]);
+    until(|| pointing(&shack)["over"] == true);
+    assert_eq!(pointing(&shack)["note"], "The antenna is there");
+    until(|| *told.lock().unwrap() == ["W090 000", "S"]);
 }

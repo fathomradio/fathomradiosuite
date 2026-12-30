@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 use super::*;
+use crate::IO_TIMEOUT;
+use serial2::SerialPort;
+use std::io::{Read, Write};
 use std::{net::TcpListener, thread};
 
 type Exchange = (&'static [u8], &'static [u8]);

@@ -19,6 +19,7 @@ use fathom_rig::{
 use crate::datamode::DataMode;
 use crate::extras::Extras;
 use crate::interlock::Wire;
+use crate::rotator::RotatorLink;
 use crate::rules::Meter;
 use crate::second::Second;
 use crate::uplink::Uplink;
@@ -714,8 +715,19 @@ pub(crate) fn uses(config: &Config) -> Vec<String> {
         Some(Port::Bridge(addr)) => uses.push(tcp(addr)),
         None => {}
     }
-    if let Some(rotator) = &config.rotator {
-        uses.push(Some(format!("the rotator at {}", rotator.addr)));
+    match config.rotator.as_ref().map(|r| &r.link) {
+        Some(RotatorLink::Port(fathom_rig::rotator::Options {
+            port: Port::Serial { path, .. },
+            ..
+        })) => uses.push(device(&path.to_string_lossy())),
+        Some(
+            RotatorLink::Rotctld(addr)
+            | RotatorLink::Port(fathom_rig::rotator::Options {
+                port: Port::Bridge(addr),
+                ..
+            }),
+        ) => uses.push(Some(format!("the rotator at {addr}"))),
+        None => {}
     }
     if let Some(addr) = &config.ampctld {
         uses.push(Some(format!("the amplifier at {addr}")));

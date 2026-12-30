@@ -22,7 +22,7 @@ use fathom_rig::rigctld::fake::FakeRigctld;
 use fathom_rig::rotctld::fake::FakeRotctld;
 use fathom_rig::{Backend, RigOptions};
 use fathom_stationd::extras::sockets;
-use fathom_stationd::{start, start_with, Config, RotatorConfig, Running};
+use fathom_stationd::{start, start_with, Config, RotatorConfig, RotatorLink, Running};
 use fathom_stream::{Block, Payload, StreamOffer, StreamServer};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -819,7 +819,7 @@ fn a_device_turns_and_chooses_the_antenna_only_when_both_may() {
     let addr = rotator.addr();
     let bench = bench_of("aerial", None, |config| {
         config.rotator = Some(RotatorConfig {
-            addr,
+            link: RotatorLink::Rotctld(addr),
             limits: fathom_ipc::RotatorLimits::default(),
         });
         config.antennas = sockets("1=Vertical,2=Beam").unwrap();

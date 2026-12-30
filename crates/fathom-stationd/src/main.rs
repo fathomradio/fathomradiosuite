@@ -20,8 +20,8 @@ use fathom_stationd::extras::sockets;
 use fathom_stationd::interlock::{End, Input, InterlockConfig, Wire};
 use fathom_stationd::radios::{change_radio, is_name, list_radios, RadiosChange};
 use fathom_stationd::{
-    setups, start, ClockConfig, Config, ForwardTo, RadiosConfig, RotatorConfig, Running,
-    DEFAULT_PANEL_PORT,
+    setups, start, ClockConfig, Config, ForwardTo, RadiosConfig, RotatorConfig, RotatorLink,
+    Running, DEFAULT_PANEL_PORT,
 };
 
 /// Tell the terminal. Whoever started the station may have stopped reading,
@@ -570,7 +570,16 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             "--panel" => {
                 config.panel = Some(address_or(&args, &mut index, DEFAULT_PANEL_PORT)?);
             }
-            "--rotctld" => rotator = Some(parse_addr(&value(&args, &mut index, arg)?)?),
+            "--rotctld" | "--rotator" if rotator.is_some() => {
+                return Err("name one rotator, with --rotctld or --rotator".into());
+            }
+            "--rotctld" => {
+                let addr = parse_addr(&value(&args, &mut index, arg)?)?;
+                rotator = Some(RotatorLink::Rotctld(addr));
+            }
+            "--rotator" => {
+                rotator = Some(RotatorLink::Port(value(&args, &mut index, arg)?.parse()?));
+            }
             "--app" => {
                 let app = fathom_stationd::apps::place(&value(&args, &mut index, arg)?)?;
                 config.apps.push(app);
@@ -652,11 +661,11 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
         index += 1;
     }
     config.rotator = match (rotator, rotator_limits) {
-        (Some(addr), limits) => Some(RotatorConfig {
-            addr,
+        (Some(link), limits) => Some(RotatorConfig {
+            link,
             limits: limits.unwrap_or_default(),
         }),
-        (None, Some(_)) => return Err("--rotator-limits requires --rotctld ADDR".into()),
+        (None, Some(_)) => return Err("--rotator-limits requires --rotctld or --rotator".into()),
         (None, None) => None,
     };
     config.gateway = match gateway {
@@ -1045,6 +1054,10 @@ PTT is not sent, and the rigctl t command is not sent.
                        not find it, such as an AppImage. Repeat for each
   --rotctld ADDR       Use a rotctld that is already running, such as
                        127.0.0.1:4533. It turns only for an app you allow
+  --rotator P:PORT,BAUD
+                       Use a rotator controller on a serial port instead,
+                       such as gs232b:/dev/ttyUSB1,9600. P is gs232a, gs232b,
+                       easycomm2, rot1prog, rot2prog or md01
   --ampctld ADDR       Use an ampctld that is already running, such as
                        127.0.0.1:4531. The amplifier follows the band, and
                        only you put it in the line, on the panel
@@ -1370,6 +1383,15 @@ mod tests {
         assert_eq!(limits.azimuth_deg, (-180.0, 180.0));
         assert_eq!(limits.elevation_deg, (-5.0, 90.0));
         assert!(args("--rotator-limits 0-360,0-90").is_err());
+        let own = args("--rotator gs232b:/dev/ttyUSB1,9600 --rotator-limits 0-450,0-90").unwrap();
+        assert!(matches!(own.rotator.unwrap().link, RotatorLink::Port(_)));
+        for bad in [
+            "--rotator gs232b:/dev/ttyUSB1",
+            "--rotator gs232b:192.0.2.1:4000",
+            "--rotctld 127.0.0.1:4533 --rotator gs232b:/dev/ttyUSB1,9600",
+        ] {
+            assert!(args(bad).is_err(), "{bad}");
+        }
         for bad in [
             "0-360",
             "360-0,0-90",

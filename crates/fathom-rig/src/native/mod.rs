@@ -7,15 +7,10 @@ mod profiles;
 mod text;
 pub use civ::{Level, ReceiverSwitch};
 
-use crate::{require_loopback, CONNECT_TIMEOUT, IO_TIMEOUT};
-use serial2::SerialPort;
-use std::io::{self, Read, Write};
-use std::net::{SocketAddr, TcpStream};
-use std::path::PathBuf;
-use std::time::{Duration, Instant};
-
-/// How long to wait before a lost port is opened again.
-const REOPEN_EVERY: Duration = Duration::from_secs(2);
+pub use crate::port::Port;
+use crate::port::{lost, Wire, REOPEN_EVERY};
+use std::io;
+use std::time::Instant;
 
 pub use profiles::{ModeCommand, Model, Profile, Protocol, PROFILES};
 
@@ -39,13 +34,6 @@ impl std::str::FromStr for Model {
     }
 }
 
-/// No discovery or serial control-line probing.
-#[derive(Clone, Debug)]
-pub enum Port {
-    Serial { path: PathBuf, baud: u32 },
-    Bridge(SocketAddr),
-}
-
 #[derive(Clone, Debug)]
 pub struct Options {
     pub model: Model,
@@ -59,11 +47,6 @@ fn invalid(message: &str) -> io::Error {
 }
 fn bad(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
-}
-
-enum Wire {
-    Serial(SerialPort),
-    Bridge(TcpStream),
 }
 
 /// One owner serializes all requests and reads back changes.
@@ -90,37 +73,12 @@ impl Options {
                 ));
             }
         }
-        match &self.port {
-            Port::Bridge(addr) if addr.port() == 0 => {
-                Err(invalid("CAT bridge needs a nonzero port"))
-            }
-            Port::Bridge(addr) => require_loopback(*addr),
-            Port::Serial { path, baud } if path.as_os_str().is_empty() || *baud == 0 => {
-                Err(invalid("serial CAT needs a path and positive baud rate"))
-            }
-            Port::Serial { .. } => Ok(()),
-        }
+        self.port.validate()
     }
 
     pub fn connect(&self) -> io::Result<Session> {
         self.validate()?;
-        Ok(Session::over(self.clone(), self.open()?))
-    }
-
-    fn open(&self) -> io::Result<Wire> {
-        Ok(match &self.port {
-            Port::Bridge(addr) => {
-                let stream = TcpStream::connect_timeout(addr, CONNECT_TIMEOUT)?;
-                stream.set_write_timeout(Some(IO_TIMEOUT))?;
-                stream.set_nodelay(true)?;
-                Wire::Bridge(stream)
-            }
-            Port::Serial { path, baud } => {
-                let mut device = SerialPort::open(path, *baud)?;
-                device.set_write_timeout(IO_TIMEOUT)?;
-                Wire::Serial(device)
-            }
-        })
+        Ok(Session::over(self.clone(), self.port.open()?))
     }
 }
 
@@ -155,7 +113,7 @@ impl Session {
         if Instant::now() < self.reopen_at {
             return Err(io::ErrorKind::NotConnected.into());
         }
-        let opened = self.options.open();
+        let opened = self.options.port.open();
         self.reopen_at = Instant::now() + REOPEN_EVERY;
         self.wire = Some(opened?);
         Ok(())
@@ -163,12 +121,9 @@ impl Session {
 
     /// A slow or odd reply leaves the port open. Anything else closes it.
     fn note<T>(&mut self, result: io::Result<T>) -> io::Result<T> {
-        use io::ErrorKind::{Interrupted, TimedOut, WouldBlock};
-        if let Err(err) = &result {
-            if !matches!(err.kind(), Interrupted | TimedOut | WouldBlock) {
-                self.wire = None;
-                self.reopen_at = Instant::now() + REOPEN_EVERY;
-            }
+        if result.as_ref().is_err_and(lost) {
+            self.wire = None;
+            self.reopen_at = Instant::now() + REOPEN_EVERY;
         }
         result
     }
@@ -185,8 +140,7 @@ impl Session {
     fn send(&mut self, bytes: &[u8]) -> io::Result<()> {
         let sent = match &mut self.wire {
             None => return Err(io::ErrorKind::NotConnected.into()),
-            Some(Wire::Bridge(s)) => s.write_all(bytes),
-            Some(Wire::Serial(s)) => s.write_all(bytes),
+            Some(wire) => wire.send(bytes),
         };
         self.note(sent)
     }
@@ -194,26 +148,15 @@ impl Session {
     // Limit both the frame length and total elapsed time even with unsolicited data.
     fn frame(&mut self, end: u8, deadline: Instant) -> io::Result<Vec<u8>> {
         let mut out = Vec::with_capacity(24);
-        let mut byte = [0];
         while out.len() < 96 {
-            let left = deadline.saturating_duration_since(Instant::now());
-            if left.as_millis() == 0 {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
             let read = match &mut self.wire {
                 None => return Err(io::ErrorKind::NotConnected.into()),
-                Some(Wire::Bridge(s)) => s
-                    .set_read_timeout(Some(left))
-                    .and_then(|()| s.read_exact(&mut byte)),
-                Some(Wire::Serial(s)) => s
-                    .set_read_timeout(left)
-                    .and_then(|()| s.read_exact(&mut byte)),
+                Some(wire) => wire.byte(deadline),
             };
-            self.note(read)?;
-            if byte[0] == end {
-                return Ok(out);
+            match self.note(read)? {
+                byte if byte == end => return Ok(out),
+                byte => out.push(byte),
             }
-            out.push(byte[0]);
         }
         Err(bad("oversized CAT reply"))
     }

@@ -51,7 +51,7 @@ pub mod wwv;
 
 pub use forward::ForwardTo;
 pub use radios::RadiosConfig;
-pub use rotator::RotatorConfig;
+pub use rotator::{RotatorConfig, RotatorLink};
 pub use serve::{start, start_with, Running};
 
 use std::net::{Ipv4Addr, SocketAddr};
