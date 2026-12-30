@@ -92,9 +92,13 @@ fn read(finder: &mut TonesFinder, pcm: &[f32], rate: SampleRate) -> Read {
     read
 }
 
-/// Olivia is only read at a chosen place.
+/// Olivia and MT63 are only read at a chosen place.
 fn looked_for() -> impl Iterator<Item = Tones> {
-    (Tones::ALL.into_iter()).filter(|mode| !mode.id.starts_with("olivia"))
+    (Tones::ALL.into_iter()).filter(|mode| {
+        !["olivia", "mt63"]
+            .iter()
+            .any(|name| mode.id.starts_with(name))
+    })
 }
 
 #[test]

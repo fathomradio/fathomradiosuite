@@ -1,4 +1,4 @@
-//! DominoEX, THOR, MFSK and Olivia against golden recordings and made-up trouble.
+//! DominoEX, THOR, MFSK, Olivia and MT63 against golden recordings and made-up trouble.
 //!
 //! Rebuild the recordings with
 //! `cargo test -p fathomdigital-modes --test tones -- --ignored write`.
@@ -66,6 +66,13 @@ fn with_noise(pcm: &[f32], rate: SampleRate, snr_db: f64, seed: u64) -> Vec<f32>
         .collect()
 }
 
+/// How many dB weaker a signal is than the tone that noise is set for, because
+/// its tones lie over each other.
+fn weaker(pcm: &[f32]) -> f64 {
+    let power = pcm.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / pcm.len() as f64;
+    10.0 * (0.125 / power).log10()
+}
+
 /// Edits that turn `a` into `b`.
 fn distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
@@ -114,7 +121,7 @@ fn golden_recordings_decode_and_still_match_the_encoder() {
     }
 }
 
-const EVERY_KIND: [&str; 7] = [
+const EVERY_KIND: [&str; 9] = [
     "dominoex-8",
     "dominoex-16",
     "thor-16",
@@ -122,6 +129,8 @@ const EVERY_KIND: [&str; 7] = [
     "mfsk16",
     "olivia-8-250",
     "olivia-32-1000",
+    "mt63-500-long",
+    "mt63-1000-short",
 ];
 
 #[test]
@@ -156,18 +165,21 @@ fn a_signal_beside_the_chosen_place_is_read_and_located() {
         ("olivia-4-250", 110.0),
         ("olivia-8-250", -55.0),
         ("olivia-32-1000", 30.0),
+        ("mt63-500-short", -14.0),
+        ("mt63-1000-long", 27.0),
     ] {
         let config = config(id);
         let beside = TonesConfig {
             centre_hz: config.centre_hz + off,
             ..config
         };
-        let pcm = with_noise(&encode(beside, &[TEXT; 3].join(" "), RATE), RATE, -5.0, 3);
+        let pcm = encode(beside, &[TEXT; 3].join(" "), RATE);
+        let pcm = with_noise(&pcm, RATE, -5.0 + weaker(&pcm), 3);
         let mut decoder = TonesDecoder::new(config);
         let mut out = Vec::new();
         decoder.push_samples(&pcm, RATE, &mut out).unwrap();
         let read: String = out.iter().map(|event| event.text.as_str()).collect();
-        assert!(distance(&read, &[TEXT; 3].join(" ")) < 3, "{id}: {read}");
+        assert!(distance(&read, &[TEXT; 3].join(" ")) < 3, "{id}: {read:?}");
         let found = f64::from(out.last().unwrap().offset_hz.unwrap());
         assert!((found - beside.centre_hz).abs() < 6.0, "{id}: {found}");
     }
@@ -371,25 +383,23 @@ fn noise() {
 }
 
 #[test]
-#[ignore = "prints how weak Olivia can be"]
-fn weak_olivia() {
+#[ignore = "prints how weak Olivia and MT63 can be"]
+fn weak_with_code() {
     let text = [TEXT; 3].join(" ");
-    let rows = (Tones::ALL.into_iter()).filter(|mode| mode.id.starts_with("olivia"));
+    let rows = (Tones::ALL.into_iter())
+        .filter(|mode| mode.id.starts_with("olivia") || mode.id.starts_with("mt63"));
     let lines = rows.map(|mode| {
         let text = text.clone();
         std::thread::spawn(move || {
             let config = TonesConfig::new(mode);
             let pcm = encode(config, &text, RATE);
-            // Its tones lie over each other, so it has less power than the
-            // tone that noise is set for.
-            let power = pcm.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / pcm.len() as f64;
-            let louder = 10.0 * (0.125 / power).log10();
+            let weaker = weaker(&pcm);
             let pcm = between(&pcm, RATE);
             let mut line = format!("{:15}", mode.id);
-            for snr in [-11.0, -12.0, -13.0, -14.0, -15.0, -16.0, -17.0] {
+            for snr in [-4.0, -6.0, -8.0, -9.0, -10.0, -11.0, -12.0] {
                 let wrong: usize = (1..=6)
                     .map(|seed| {
-                        let heard = with_noise(&pcm, RATE, snr + louder, seed * 77);
+                        let heard = with_noise(&pcm, RATE, snr + weaker, seed * 77);
                         distance(&decode(config, &heard, RATE), &text)
                     })
                     .sum();

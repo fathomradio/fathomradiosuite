@@ -156,6 +156,7 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
       ...["DominoEX", "THOR"].flatMap((name) => [4, 5, 8, 11, 16, 22].map((n) => [`${name.toLowerCase()}-${n}`, `${name} ${n}`])),
       ["mfsk8", "MFSK8"], ["mfsk16", "MFSK16"],
       ...["4/125", "4/250", "8/250", "8/500", "16/500", "16/1000", "32/1000"].map((size) => [`olivia-${size.replace("/", "-")}`, `Olivia ${size}`]),
+      ...[500, 1000, 2000].flatMap((width) => ["short", "long"].map((kind) => [`mt63-${width}-${kind}`, `MT63 ${width} ${kind}`])),
       ["hell", "Feld-Hell"], ["hell-smt", "S/MT-Hell"], ["hell-cmt", "C/MT-Hell"]].map(([id, name]) => ({ id: id!, name: name! })),
   },
   { label: "Whole periods", modes: [{ id: "ft8", name: "FT8" }, { id: "ft4", name: "FT4" }, { id: "wspr", name: "WSPR" }] },
@@ -359,8 +360,12 @@ export const isBpsk = (mode: string) => mode in BPSK
 /** The width of a signal in the modes with a known one. */
 export const widthOf = (mode: string) => PERIOD[mode]?.widthHz ?? BPSK[mode]?.widthHz
 
-/** What changes with the mode: broadcasts have a usual place. */
-export const modeChange = (mode: string): Partial<Settings> => (isBroadcast(mode) ? { mode, centerHz: 1700 } : isBpsk(mode) ? { mode, centerHz: BPSK[mode]!.centerHz } : { mode })
+/** MT63 begins at 500 Hz unless another place is chosen, and all of it has to fit in the audio. */
+const mt63Width = (mode: string) => (mode.startsWith("mt63-") ? Number(mode.split("-")[1]) : 0)
+const placeOf = (s: Settings) => Math.max(s.centerHz, mt63Width(s.mode) / 2 + 50)
+
+/** What changes with the mode: broadcasts and some others have a usual place. */
+export const modeChange = (mode: string): Partial<Settings> => (isBroadcast(mode) ? { mode, centerHz: 1700 } : isBpsk(mode) ? { mode, centerHz: BPSK[mode]!.centerHz } : mt63Width(mode) ? { mode, centerHz: 500 + mt63Width(mode) / 2 } : { mode })
 
 /**
  * `next` on top of `old`. Another mode comes with what it had last time, except
@@ -425,7 +430,7 @@ export function readingOf(s: Settings, clockMs = 0, dialHz: number | null = null
   if (s.mode === "freedv") return { kind: "voice", speaker: s.speaker, radio: s.output }
   if (s.mode === "wwv") return { kind: "time", dial_hz: dialHz }
   if (isPacket(s.mode)) return { kind: "packet", mode: s.mode, center_hz: isBpsk(s.mode) ? s.centerHz : null }
-  return { kind: "one", mode: s.mode, center_hz: s.centerHz, shift_hz: null, reverse: s.reverse }
+  return { kind: "one", mode: s.mode, center_hz: placeOf(s), shift_hz: null, reverse: s.reverse }
 }
 
 /** The radio always sends on its first dial. */
@@ -478,4 +483,4 @@ export const pictureOrder = (s: Settings, mode: string, text: string, picture?: 
 export const orderOf = (s: Settings, text: string, clockMs = 0): Order | null =>
   whyNotSend(s, text) || !s.output
     ? null
-    : { text, mode: s.mode, center_hz: s.centerHz, reverse: s.reverse, turn: s.turn, clock_ms: isPeriods(s.mode) ? clockMs : 0, output: s.output, rigctld: s.rigctld?.replace("localhost", "127.0.0.1") ?? null, max_tx_s: s.maxTxS }
+    : { text, mode: s.mode, center_hz: placeOf(s), reverse: s.reverse, turn: s.turn, clock_ms: isPeriods(s.mode) ? clockMs : 0, output: s.output, rigctld: s.rigctld?.replace("localhost", "127.0.0.1") ?? null, max_tx_s: s.maxTxS }

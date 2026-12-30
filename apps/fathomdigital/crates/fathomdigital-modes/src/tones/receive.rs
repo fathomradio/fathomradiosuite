@@ -13,8 +13,8 @@ use fathomdigital_dsp::{lowpass_taps, Complex32, Transform, Transforms};
 
 use super::code::{Decoder, Spread};
 use super::letters::{BinaryReader, DominoReader};
-use super::olivia::Receiver;
 use super::{gray, Kind, Tones, TonesConfig};
+use super::{mt63, olivia};
 
 /// Samples in a symbol after mixing.
 const EACH: usize = 128;
@@ -337,7 +337,9 @@ impl Follower {
         match self.config.mode.kind {
             Kind::Domino => true,
             Kind::Thor => self.near < 0.02,
-            Kind::Mfsk(_) | Kind::Olivia(_) => self.same < 0.15 && self.rival < 0.7,
+            Kind::Mfsk(_) | Kind::Olivia(_) | Kind::Mt63 { .. } => {
+                self.same < 0.15 && self.rival < 0.7
+            }
         }
     }
 
@@ -595,17 +597,21 @@ pub struct TonesDecoder {
 
 enum Work {
     Spectra(Box<(Front, Follower)>),
-    Olivia(Box<Receiver>),
+    Olivia(Box<olivia::Receiver>),
+    Mt63(Box<mt63::Receiver>),
 }
 
 impl Work {
     fn new(config: &TonesConfig, rate: SampleRate) -> Self {
-        if matches!(config.mode.kind, Kind::Olivia(_)) {
-            return Self::Olivia(Box::new(Receiver::new(config, rate)));
+        match config.mode.kind {
+            Kind::Olivia(_) => Self::Olivia(Box::new(olivia::Receiver::new(config, rate))),
+            Kind::Mt63 { long } => Self::Mt63(Box::new(mt63::Receiver::new(config, long, rate))),
+            _ => {
+                let follower = Follower::new(*config);
+                let front = Front::new(config, rate, follower.reach());
+                Self::Spectra(Box::new((front, follower)))
+            }
         }
-        let follower = Follower::new(*config);
-        let front = Front::new(config, rate, follower.reach());
-        Self::Spectra(Box::new((front, follower)))
     }
 
     fn push(&mut self, sample: f32) -> Option<String> {
@@ -615,6 +621,7 @@ impl Work {
                 front.push(sample).then(|| follower.step(&front.levels))?
             }
             Self::Olivia(receiver) => receiver.push(sample),
+            Self::Mt63(receiver) => receiver.push(sample),
         }
     }
 
@@ -622,6 +629,7 @@ impl Work {
         match self {
             Self::Spectra(both) => both.1.centre_hz(),
             Self::Olivia(receiver) => receiver.centre_hz(),
+            Self::Mt63(receiver) => receiver.centre_hz(),
         }
     }
 }

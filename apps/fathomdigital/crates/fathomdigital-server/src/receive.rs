@@ -2215,7 +2215,10 @@ fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
         encoder = Box::new(RttyEncoder::new(config));
     }
     if let Some(mut config) = tones_config(mode) {
-        config.centre_hz = 1_000.0;
+        // MT63 has a usual place of its own.
+        if !mode.starts_with("mt63") {
+            config.centre_hz = 1_000.0;
+        }
         encoder = Box::new(TonesEncoder::new(config));
     }
     let mut pcm = Vec::new();
@@ -2863,7 +2866,12 @@ mod tests {
             },
         ];
         all.extend(["rtty-50", "rtty-75"].map(one));
-        all.extend(Tones::ALL.map(|mode| one(mode.id)));
+        all.extend(Tones::ALL.map(|mode| Reading::One {
+            mode: mode.id.into(),
+            center_hz: (!mode.id.starts_with("mt63")).then_some(1_000.0),
+            shift_hz: None,
+            reverse: false,
+        }));
         for speed in ["63", "125", "250", "500"] {
             all.extend(["psk", "qpsk"].map(|kind| one(&format!("{kind}{speed}"))));
         }

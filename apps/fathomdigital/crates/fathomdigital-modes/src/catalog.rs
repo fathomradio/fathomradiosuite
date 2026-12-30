@@ -450,28 +450,52 @@ const CATALOG: &[ModeInfo] = &[
         "Greenman, DominoEX Technical Information",
     ),
     m(
-        "mt63-500",
+        "mt63-500-short",
         ModeFamily::Keyboard,
-        "MT63 500",
-        ModeStatus::Planned,
+        "MT63 500 short",
+        ModeStatus::InTree,
         500.0,
-        "Jalocha, MT63",
+        "Jalocha, MT63 (its program, GPL-2.0-or-later)",
     ),
     m(
-        "mt63-1000",
+        "mt63-500-long",
         ModeFamily::Keyboard,
-        "MT63 1000",
-        ModeStatus::Planned,
-        1000.0,
-        "Jalocha, MT63",
+        "MT63 500 long",
+        ModeStatus::InTree,
+        500.0,
+        "Jalocha, MT63 (its program, GPL-2.0-or-later)",
     ),
     m(
-        "mt63-2000",
+        "mt63-1000-short",
         ModeFamily::Keyboard,
-        "MT63 2000",
-        ModeStatus::Planned,
-        2000.0,
-        "Jalocha, MT63",
+        "MT63 1000 short",
+        ModeStatus::InTree,
+        1_000.0,
+        "Jalocha, MT63 (its program, GPL-2.0-or-later)",
+    ),
+    m(
+        "mt63-1000-long",
+        ModeFamily::Keyboard,
+        "MT63 1000 long",
+        ModeStatus::InTree,
+        1_000.0,
+        "Jalocha, MT63 (its program, GPL-2.0-or-later)",
+    ),
+    m(
+        "mt63-2000-short",
+        ModeFamily::Keyboard,
+        "MT63 2000 short",
+        ModeStatus::InTree,
+        2_000.0,
+        "Jalocha, MT63 (its program, GPL-2.0-or-later)",
+    ),
+    m(
+        "mt63-2000-long",
+        ModeFamily::Keyboard,
+        "MT63 2000 long",
+        ModeStatus::InTree,
+        2_000.0,
+        "Jalocha, MT63 (its program, GPL-2.0-or-later)",
     ),
     m(
         "hell",
@@ -859,7 +883,7 @@ pub fn psk_config(id: &str) -> Option<PskConfig> {
         .find(|config| config.id() == id)
 }
 
-/// Usual parameters of a DominoEX, THOR, MFSK or Olivia row.
+/// Usual parameters of a DominoEX, THOR, MFSK, Olivia or MT63 row.
 #[must_use]
 pub fn tones_config(id: &str) -> Option<TonesConfig> {
     let mode = Tones::ALL.into_iter().find(|mode| mode.id == id)?;

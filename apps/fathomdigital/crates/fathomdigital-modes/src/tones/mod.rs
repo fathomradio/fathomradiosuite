@@ -1,4 +1,5 @@
-//! DominoEX, THOR, MFSK and Olivia: text as a row of tones, one at a time.
+//! DominoEX, THOR, MFSK and Olivia: text as a row of tones, one at a time. And
+//! MT63, which has 64 at once.
 //!
 //! Written from descriptions by the authors of the modes: "MFSK16" and its
 //! specification, "DominoEX" and "DominoEX Technical Information" (Greenman),
@@ -16,8 +17,11 @@
 mod code;
 mod find;
 mod letters;
+mod mt63;
 mod olivia;
 mod receive;
+mod spectra;
+mod walsh;
 
 use std::f64::consts::TAU;
 
@@ -54,6 +58,10 @@ pub(crate) enum Kind {
     Mfsk(usize),
     /// The same.
     Olivia(usize),
+    /// Whether it spreads a character over twice the time.
+    Mt63 {
+        long: bool,
+    },
 }
 
 impl Kind {
@@ -74,7 +82,7 @@ const fn tones(id: &'static str, kind: Kind, baud: f64, spacing: usize) -> Tones
     }
 }
 
-const ALL: [Tones; 21] = [
+const ALL: [Tones; 27] = [
     tones("dominoex-4", Kind::Domino, 8_000.0 / 2_048.0, 2),
     tones("dominoex-5", Kind::Domino, 11_025.0 / 2_048.0, 2),
     tones("dominoex-8", Kind::Domino, 16_000.0 / 2_048.0, 2),
@@ -96,21 +104,28 @@ const ALL: [Tones; 21] = [
     tones("olivia-16-500", Kind::Olivia(4), 500.0 / 16.0, 1),
     tones("olivia-16-1000", Kind::Olivia(4), 1_000.0 / 16.0, 1),
     tones("olivia-32-1000", Kind::Olivia(5), 1_000.0 / 32.0, 1),
+    tones("mt63-500-short", Kind::Mt63 { long: false }, 5.0, 1),
+    tones("mt63-500-long", Kind::Mt63 { long: true }, 5.0, 1),
+    tones("mt63-1000-short", Kind::Mt63 { long: false }, 10.0, 1),
+    tones("mt63-1000-long", Kind::Mt63 { long: true }, 10.0, 1),
+    tones("mt63-2000-short", Kind::Mt63 { long: false }, 20.0, 1),
+    tones("mt63-2000-long", Kind::Mt63 { long: true }, 20.0, 1),
 ];
 
 impl Tones {
     /// Every row, by family and slowest first.
-    pub const ALL: [Self; 21] = ALL;
+    pub const ALL: [Self; 27] = ALL;
 
     /// The rows that [`TonesFinder`] looks for.
     fn found() -> impl Iterator<Item = Self> {
-        let left_out = |mode: &Self| matches!(mode.kind, Kind::Olivia(_));
+        let left_out = |mode: &Self| matches!(mode.kind, Kind::Olivia(_) | Kind::Mt63 { .. });
         Self::ALL.into_iter().filter(move |mode| !left_out(mode))
     }
 
     fn count(&self) -> usize {
         match self.kind {
             Kind::Mfsk(bits) | Kind::Olivia(bits) => 1 << bits,
+            Kind::Mt63 { .. } => 64,
             _ => 18,
         }
     }
@@ -118,6 +133,9 @@ impl Tones {
     /// From the lowest tone to the highest, with room for the keying.
     #[must_use]
     pub fn width_hz(&self) -> f64 {
+        if matches!(self.kind, Kind::Mt63 { .. }) {
+            return self.baud * 100.0;
+        }
         self.baud * (self.spacing * (self.count() - 1) + 1) as f64
     }
 
@@ -137,12 +155,18 @@ pub struct TonesConfig {
 }
 
 impl TonesConfig {
-    /// Around 1500 Hz on upper sideband.
+    /// Around 1500 Hz on upper sideband. MT63 has its lowest tone at 500 Hz, as
+    /// in the program of its author.
     #[must_use]
     pub fn new(mode: Tones) -> Self {
+        let mt63 = matches!(mode.kind, Kind::Mt63 { .. });
         Self {
             mode,
-            centre_hz: 1_500.0,
+            centre_hz: if mt63 {
+                500.0 + mode.width_hz() / 2.0
+            } else {
+                1_500.0
+            },
             reverse: false,
         }
     }
@@ -184,9 +208,6 @@ impl TonesEncoder {
     /// The tones of `text`, 0 the lowest.
     fn tones(&self, text: &str) -> Option<Vec<usize>> {
         let kind = self.config.mode.kind;
-        if let Kind::Olivia(bits) = kind {
-            return olivia::tones(text, bits);
-        }
         if kind == Kind::Domino {
             let mut numbers = Vec::new();
             (0..DOMINO_LEAD).for_each(|_| letters::domino_idle(&mut numbers));
@@ -243,15 +264,13 @@ impl ModeEncoder for TonesEncoder {
         out: &mut Vec<f32>,
     ) -> Result<(), ModeError> {
         self.config.check(rate)?;
-        let tones = self
-            .tones(text)
-            .ok_or_else(|| ModeError::Alphabet(self.info().name.to_string()))?;
-        if matches!(self.config.mode.kind, Kind::Olivia(_)) {
-            olivia::sound(&self.config, &tones, AMPLITUDE, rate, out);
-        } else {
-            self.sound(&tones, rate, out);
-        }
-        Ok(())
+        let config = &self.config;
+        let made = match config.mode.kind {
+            Kind::Olivia(bits) => olivia::encode(config, text, bits, rate, out),
+            Kind::Mt63 { long } => mt63::encode(config, text, long, rate, out),
+            _ => (self.tones(text)).map(|tones| self.sound(&tones, rate, out)),
+        };
+        made.ok_or_else(|| ModeError::Alphabet(self.info().name.to_string()))
     }
 }
 

@@ -10,6 +10,8 @@
 //! THOR and MFSK send "The IZ8BLY MFSK Varicode" bit by bit. A code starts
 //! with a 1 and ends with two zeros, and 001 is in none of them, so 001 is
 //! where the next one starts.
+//!
+//! Olivia and MT63 send characters as numbers of seven bits.
 
 /// DominoEX by character, one number to a digit. Zeros at the end of a code are
 /// not sent, except that the first digit always is.
@@ -226,6 +228,31 @@ impl BinaryReader {
     }
 }
 
+/// Text as numbers of seven bits, or nothing if a character has none.
+pub(super) fn seven(text: &str) -> Option<Vec<usize>> {
+    let fits = |ch: &char| matches!(ch, '\r' | '\n' | ' '..='~');
+    (text.chars())
+        .map(|ch| fits(&ch).then_some(ch as usize))
+        .collect()
+}
+
+/// One end of a line, whether a program sends one character for it or two.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Lines {
+    ended: bool,
+}
+
+impl Lines {
+    pub(super) fn push(&mut self, text: &str) -> Option<String> {
+        let mut text = text.to_string();
+        text.retain(|ch| {
+            let ended = std::mem::replace(&mut self.ended, ch == '\r');
+            !(ended && ch == '\n')
+        });
+        Some(text.replace('\r', "\n")).filter(|text| !text.is_empty())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,5 +316,17 @@ mod tests {
         let read: String = bits.iter().filter_map(|bit| reader.push(*bit)).collect();
         assert_eq!(read, text);
         assert_eq!(binary("€"), None);
+    }
+
+    #[test]
+    fn a_line_ends_once() {
+        let mut lines = Lines::default();
+        assert_eq!(
+            lines.push("a\r\nb\rc\nd\r").as_deref(),
+            Some("a\nb\nc\nd\n")
+        );
+        assert_eq!(lines.push("\n"), None);
+        assert_eq!(lines.push("\n").as_deref(), Some("\n"));
+        assert_eq!(seven("K\u{e9}"), None);
     }
 }

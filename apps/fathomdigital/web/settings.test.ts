@@ -76,6 +76,16 @@ test("DominoEX, THOR, MFSK and Olivia are read and sent at a chosen place", () =
   }
 })
 
+test("MT63 begins at 500 Hz, and a place that it does not fit in is moved", () => {
+  let s = changed({ ...DEFAULTS, output: { kind: "default" as const } }, { mode: "mt63-1000-long" })
+  assert.equal(s.centerHz, 1000)
+  s = changed(s, { mode: "mt63-2000-short" })
+  assert.equal(s.centerHz, 1500)
+  assert.equal(orderOf({ ...s, centerHz: 300 }, "CQ")?.center_hz, 1050)
+  const reading = readingOf({ ...s, centerHz: 300 })
+  assert.equal(reading.kind === "one" && reading.center_hz, 1050)
+})
+
 test("telemetry is received and never sent", () => {
   const s = { ...DEFAULTS, mode: "funcube", output: { kind: "default" as const } }
   assert.deepEqual(readingOf(s), { kind: "telemetry" })

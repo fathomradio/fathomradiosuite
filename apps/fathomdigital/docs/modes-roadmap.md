@@ -80,7 +80,7 @@ CW is not a row in this catalog. Keyboard Morse and the multi-channel skimmer bo
 | MFSK16, MFSK8 | 16 tones at 15.625 baud and 32 at 7.8125. K=7 code, diagonal interleaver, an alphabet of its own. From "MFSK16" with its specification (Greenman), "The IZ8BLY MFSK Varicode" and "The IZ8BLY Diagonal Interleaver" (Porcino) and "The MFSK FEC Coder". In tree: `tones`. MFSK32 and 64 are not described there | `mfsk16`, `mfsk8` |
 | DominoEX | 18 tones, the text is in the steps between them. Variants 4, 5, 8, 11, 16 and 22. From "DominoEX Technical Information" and "DominoEX Varicode Table" 2.0 (Greenman). In tree: `tones`. 44, 88 and micro are not described there | `dominoex-4` … `dominoex-22` |
 | THOR | DominoEX steps with the code and alphabet of MFSK16, from the same pages. In tree: `tones`. They do not have the codes of its second text, so that is not shown | `thor-4` … `thor-22` |
-| MT63 | 64 tones. 500, 1000, and 2000 Hz, long and short interleave | `mt63-500`, `mt63-1000`, `mt63-2000` |
+| MT63 | 64 carriers in 500, 1000 or 2000 Hz, each character spread over 32 or 64 symbols. The transmitter and its tables follow the program of the author, Pawel Jalocha (GPL version 2 or later, as in gMFSK); the receiver is our own. In tree: `tones`. Tested only with our own signals | `mt63-500-short` … `mt63-2000-long` |
 | Feld-Hell | 17.5 columns a second of 14 half dots, on or off, 122.5 baud. From "Hellschreiber Modes - Technical Specifications" (Greenman, 1998). In tree: `hell`, with a font of its own. The multi-tone kinds are from the same document: `hell-smt` with one tone at a time, 30 dots a second and 30 Hz between rows, and `hell-cmt` with tones together, 20 columns a second and 20 Hz between rows. Slow, FM, Duplo and PSK Hell are not described there | `hell`, `hell-smt`, `hell-cmt` |
 | IFKP, FSQ | Published keyboard modes from the same author as DominoEX and Thor | `ifkp`, `fsq` |
 
@@ -178,7 +178,7 @@ Decided on 2026-12-22. Planned:
 Decided on 2026-12-24:
 
 - **Slow-scan repeats and beacons.** Not for now. One press sends one picture.
-- **Waiting for a document.** Contestia, MT63 and SSDV stay planned until their specification can be read. NAVTEX keeps to the published ITU texts, without the IMO manual.
+- **Waiting for a document.** Contestia and SSDV stay planned until their specification can be read. NAVTEX keeps to the published ITU texts, without the IMO manual.
 
 FathomLogger sends completed contacts to outside loggers. This app hands its contacts to FathomLogger and sends no logging datagrams of its own.
 

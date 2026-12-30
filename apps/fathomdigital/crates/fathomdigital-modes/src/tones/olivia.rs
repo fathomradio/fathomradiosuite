@@ -11,16 +11,14 @@
 //! every place a block may end and every tuning nearby, and shows what fits
 //! better than noise does.
 
-use std::collections::VecDeque;
 use std::f64::consts::TAU;
 
+use super::letters::{seven, Lines};
+use super::spectra::Spectra;
+use super::walsh::{negative, walsh, BLOCK};
+use super::{gray, TonesConfig, AMPLITUDE};
 use fathomdigital_core::SampleRate;
-use fathomdigital_dsp::{lowpass_taps, Complex32, Transform, Transforms};
 
-use super::{gray, TonesConfig};
-
-/// Symbols in a block.
-const BLOCK: usize = 64;
 const SCRAMBLE: u64 = 0xE257_E6D0_2915_74EC;
 /// How far the scrambling moves from one character to the next.
 const MOVE: usize = 13;
@@ -53,41 +51,15 @@ const SURE: f32 = 3.5;
 /// Steps that a block may come early or late.
 const SLACK: usize = 2;
 
-fn letters(text: &str) -> Option<Vec<usize>> {
-    let fits = |ch: &char| matches!(ch, '\r' | '\n' | ' '..='~');
-    (text.chars())
-        .map(|ch| fits(&ch).then_some(ch as usize))
-        .collect()
-}
-
 /// Whether the scrambling turns symbol `time` of the character at `place`.
 fn turned(time: usize, place: usize) -> bool {
     SCRAMBLE >> ((time + MOVE * place) % BLOCK) & 1 == 1
 }
 
-/// Whether symbol `time` of a character is negative before the scrambling.
-fn negative(letter: usize, time: usize) -> bool {
-    ((letter & !time) % BLOCK).count_ones() % 2 == 1
-}
-
-/// The values as a sum of Walsh functions, by the character that each is.
-fn walsh(values: &mut [f32; BLOCK]) {
-    let mut half = 1;
-    while half < BLOCK {
-        for pair in values.chunks_exact_mut(2 * half) {
-            let (a, b) = pair.split_at_mut(half);
-            for (a, b) in a.iter_mut().zip(b) {
-                (*a, *b) = (*a + *b, *b - *a);
-            }
-        }
-        half *= 2;
-    }
-}
-
 /// The tones of `text`, `bits` characters to a block.
-pub(super) fn tones(text: &str, bits: usize) -> Option<Vec<usize>> {
+fn tones(text: &str, bits: usize) -> Option<Vec<usize>> {
     let mut out = Vec::new();
-    for block in letters(text)?.chunks(bits) {
+    for block in seven(text)?.chunks(bits) {
         out.extend((0..BLOCK).map(|time| {
             let number = (0..bits).fold(0, |number, place| {
                 // Nothing is sent as the character 0.
@@ -102,13 +74,14 @@ pub(super) fn tones(text: &str, bits: usize) -> Option<Vec<usize>> {
 }
 
 /// Each tone rises and falls over two symbols, so half of it is under the next.
-pub(super) fn sound(
+pub(super) fn encode(
     config: &TonesConfig,
-    tones: &[usize],
-    amplitude: f64,
+    text: &str,
+    bits: usize,
     rate: SampleRate,
     out: &mut Vec<f32>,
-) {
+) -> Option<()> {
+    let tones = tones(text, bits)?;
     let mode = &config.mode;
     let hz = f64::from(rate.hz());
     let symbol = hz / mode.baud;
@@ -129,7 +102,7 @@ pub(super) fn sound(
         let first = start.ceil() as usize;
         for at in first..(start + 2.0 * symbol).ceil() as usize {
             let into = at as f64 - start;
-            let level = amplitude * (into / symbol * TAU / 4.0).sin().powi(2);
+            let level = AMPLITUDE * (into / symbol * TAU / 4.0).sin().powi(2);
             if let Some(sample) = out.get_mut(from + at) {
                 *sample += (level * (phase + turn * into).sin()) as f32;
             }
@@ -142,105 +115,7 @@ pub(super) fn sound(
         let quarter = if chance >> 40 & 1 == 1 { 0.25 } else { -0.25 };
         phase = (phase + turn * symbol + TAU * quarter) % TAU;
     }
-}
-
-/// Turns audio into spectra of two symbols each.
-struct Front {
-    taps: Vec<f32>,
-    history: Vec<Complex32>,
-    at: usize,
-    turn: Complex32,
-    turning: Complex32,
-    /// Input samples to a sample of the output, and until the next one.
-    tick: f64,
-    wait: f64,
-    symbols: VecDeque<Complex32>,
-    /// Samples until the next spectrum.
-    left: usize,
-    window: Vec<f32>,
-    transform: Transform,
-    points: Vec<Complex32>,
-    /// Level by frequency, lowest first, from the lowest tone of the lowest
-    /// tuning.
-    levels: Vec<f32>,
-}
-
-impl Front {
-    fn new(config: &TonesConfig, rate: SampleRate) -> Self {
-        let (hz, count) = (f64::from(rate.hz()), config.mode.count());
-        let each = EACH * count;
-        // Flat over the tones, and gone where the lower rate would fold.
-        let edge = count as f64 / 2.0 + 3.0;
-        let stop = each as f64 - edge;
-        let length = (3.3 * hz / ((stop - edge) * config.mode.baud)).ceil() as usize | 1;
-        let cutoff = each as f64 / 2.0 * config.mode.baud / hz;
-        let taps =
-            lowpass_taps(cutoff.min(0.49) as f32, length.max(3)).unwrap_or_else(|_| vec![1.0]);
-        let angle = -TAU * config.centre_hz / hz;
-        let window = (0..2 * each).map(|n| {
-            let turn = (n as f64 + 0.5) / (2 * each) as f64;
-            (turn * TAU / 2.0).sin().powi(2) as f32
-        });
-        Self {
-            history: vec![Complex32::default(); 2 * taps.len()],
-            taps,
-            at: 0,
-            turn: Complex32::new(1.0, 0.0),
-            turning: Complex32::new(angle.cos() as f32, angle.sin() as f32),
-            tick: hz / (config.mode.baud * each as f64),
-            wait: 0.0,
-            symbols: vec![Complex32::default(); 2 * each].into(),
-            left: each / STEPS,
-            window: window.collect(),
-            transform: Transforms::default().plan(FINE * each, false),
-            points: vec![Complex32::default(); FINE * each],
-            levels: vec![0.0; FINE * (count - 1) + TUNINGS],
-        }
-    }
-
-    /// Whether `levels` are new.
-    fn push(&mut self, sample: f32, reverse: bool) -> bool {
-        let sample = if sample.is_finite() { sample } else { 0.0 };
-        let length = self.taps.len();
-        let mixed = self.turn * sample;
-        self.turn *= self.turning;
-        self.history[self.at] = mixed;
-        self.history[self.at + length] = mixed;
-        self.at = (self.at + 1) % length;
-        if self.at == 0 {
-            self.turn /= self.turn.norm();
-        }
-        self.wait -= 1.0;
-        if self.wait > 0.0 {
-            return false;
-        }
-        self.wait += self.tick;
-        let run = &self.history[self.at..self.at + length];
-        let value: Complex32 = run.iter().zip(&self.taps).map(|(x, tap)| x * tap).sum();
-        self.symbols.pop_front();
-        self.symbols
-            .push_back(if reverse { value.conj() } else { value });
-        self.left -= 1;
-        if self.left > 0 {
-            return false;
-        }
-        self.left = self.symbols.len() / 2 / STEPS;
-        self.points.fill(Complex32::default());
-        for ((point, value), part) in (self.points.iter_mut())
-            .zip(&self.symbols)
-            .zip(&self.window)
-        {
-            *point = value * part;
-        }
-        self.transform.run(&mut self.points);
-        let size = self.points.len();
-        // The middle is between two tones.
-        let below = self.levels.len() / 2;
-        for (n, level) in self.levels.iter_mut().enumerate() {
-            *level = self.points[(size + n - below) % size].norm();
-        }
-        true
-    }
+    Some(())
 }
 
 /// What a block that ends at some step would be.
@@ -472,33 +347,51 @@ impl Reader {
 
 pub(super) struct Receiver {
     config: TonesConfig,
-    front: Front,
+    spectra: Spectra,
+    /// Level by frequency, lowest first, from the lowest tone of the lowest
+    /// tuning.
+    levels: Vec<f32>,
     reader: Reader,
-    /// Whether the last character ended a line in the way of two.
-    ended: bool,
+    lines: Lines,
 }
 
 impl Receiver {
     pub(super) fn new(config: &TonesConfig, rate: SampleRate) -> Self {
+        let (baud, count) = (config.mode.baud, config.mode.count());
+        let each = EACH * count;
+        let window = (0..2 * each).map(|n| {
+            let turn = (n as f64 + 0.5) / (2 * each) as f64;
+            (turn * TAU / 2.0).sin().powi(2) as f32
+        });
+        let edge = (count as f64 / 2.0 + 3.0) * baud;
         Self {
             config: *config,
-            front: Front::new(config, rate),
+            spectra: Spectra::new(
+                config,
+                rate,
+                each as f64 * baud,
+                edge,
+                window.collect(),
+                each / STEPS,
+                FINE * each,
+            ),
+            levels: vec![0.0; FINE * (count - 1) + TUNINGS],
             reader: Reader::new(config.mode.kind.bits()),
-            ended: false,
+            lines: Lines::default(),
         }
     }
 
     pub(super) fn push(&mut self, sample: f32) -> Option<String> {
-        if !self.front.push(sample, self.config.reverse) {
+        if !self.spectra.push(sample) {
             return None;
         }
-        let mut text = self.reader.step(&self.front.levels)?;
-        // One end of a line, whether a program sends one character or two.
-        text.retain(|ch| {
-            let second = std::mem::replace(&mut self.ended, ch == '\r') && ch == '\n';
-            !second
-        });
-        Some(text.replace('\r', "\n")).filter(|text| !text.is_empty())
+        // The middle is between two tones.
+        let below = (self.levels.len() / 2) as isize;
+        for (n, level) in self.levels.iter_mut().enumerate() {
+            *level = self.spectra.at(n as isize - below).norm();
+        }
+        let text = self.reader.step(&self.levels)?;
+        self.lines.push(&text)
     }
 
     /// The middle of the signal that is read.
@@ -513,25 +406,6 @@ impl Receiver {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_character_is_its_own_walsh_function() {
-        for letter in 0..2 * BLOCK {
-            let mut values = std::array::from_fn(|time| {
-                if negative(letter, time) ^ (letter >= BLOCK) {
-                    -1.0
-                } else {
-                    1.0
-                }
-            });
-            walsh(&mut values);
-            for (n, value) in values.iter().enumerate() {
-                let size = if letter >= BLOCK { -64.0 } else { 64.0 };
-                let right = if n == letter % BLOCK { size } else { 0.0 };
-                assert_eq!(*value, right, "{letter} {n}");
-            }
-        }
-    }
 
     #[test]
     fn a_block_has_a_character_for_each_bit_and_zeros_after_the_text() {

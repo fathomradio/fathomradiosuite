@@ -230,6 +230,19 @@ Olivia is slow and is read in much noise. The first number is how many tones it 
 
 In simulated noise, 8/250 reads down to about −15 dB and 32/1000 to about −14 dB, in 2500 Hz. It has only been tested with our own signals.
 
+### MT63
+
+```bash
+cargo run -p fathomdigital-cli -- listen --mode mt63-1000-long
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/mt63-500-short.wav --mode mt63-500-short
+```
+
+MT63 sends 64 carriers at once and spreads each character over all of them and over some seconds, so a burst of noise or a missing part of the band does little harm. The number is its width in Hz: 500, 1000 or 2000, at 5, 10 or 20 characters a second. `short` and `long` say how long a character is spread. Both stations need the same width and kind. By custom the lowest carrier is at 500 Hz, which is the usual place here too: `--center` is 750, 1000 or 1500 Hz unless you say otherwise. A signal is found up to four carriers from the chosen place, and `--find` does not look for MT63.
+
+Text comes late: 3 s at 1000 Hz with `short` and 6 s with `long`, half of that at 2000 Hz and twice at 500 Hz. The carriers share the power, so keep the level low enough that the ALC does not move. Only plain letters, digits and signs can be sent.
+
+In simulated noise the narrow kinds read down to about −10 dB in 2500 Hz, those of 1000 Hz to about −7 dB and those of 2000 Hz to about −4 dB. It has only been tested with our own signals.
+
 ### Hell
 
 `decode`, `encode`, `listen` and `send` take `--mode hell`, with `--center` for the tone, 1000 Hz unless you say otherwise. It is written from "Hellschreiber Modes - Technical Specifications" (Murray Greenman, 1998).

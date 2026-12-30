@@ -17,6 +17,7 @@ A built program also contains libraries under the Apache License 2.0. That licen
 Third-party libraries, data and fonts keep their own licenses and notices.
 
 - The IBM Plex letter shapes: [brand/OFL.txt](brand/OFL.txt).
+- The waveform, transmitter and tables of MT63, in `crates/fathomdigital-modes/src/tones/mt63.rs`: from the program MT63, Copyright (C) 1999-2004 Pawel Jalocha, SP9VRC, under the GNU General Public License, version 2 or later. The copy used is the one in gMFSK.
 - The FreeDV waveform and networks: [their notice](crates/fathomdigital-modes/assets/freedv/NOTICE.txt).
 
 ## Contributions under the MIT License

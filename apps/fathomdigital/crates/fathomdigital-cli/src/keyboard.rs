@@ -35,7 +35,7 @@ usage: fathomdigital decode FILE.wav [--find [rtty|psk|tones] | MODE OPTIONS]
 pub(crate) const MODE_USAGE: &str =
     "mode options: [--mode rtty-45] [--shift 170] [--center 2210] [--reverse]
               --mode psk31|qpsk31|... [--center 1000] [--reverse]
-              --mode dominoex-11|thor-16|mfsk16|olivia-8-250|... [--center 1500] [--reverse]
+              --mode dominoex-11|thor-16|mfsk16|olivia-8-250|mt63-1000-long|... [--center 1500] [--reverse]
               --mode hell|hell-smt|hell-cmt [--center 1000]
               --mode ft8|ft4 [--depth fast|normal|deep] [--up-to 9000], and [--center 1525] for encode
               --mode wspr, and [--center 1500] for encode

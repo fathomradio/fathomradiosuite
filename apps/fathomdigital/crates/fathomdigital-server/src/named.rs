@@ -14,7 +14,7 @@ const AGAIN_MS: i64 = 60_000;
 /// A station that named itself.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Named {
-    /// `PSK31`, `QPSK31`, `RTTY`, `DOMINO`, `THOR`, `OLIVIA` or `MFSK16`.
+    /// `PSK31`, `QPSK31`, `RTTY`, `DOMINO`, `THOR`, `OLIVIA`, `MT63` or `MFSK16`.
     pub(crate) mode: String,
     pub(crate) center_hz: f64,
     pub(crate) snr_db: Option<f32>,
@@ -53,6 +53,9 @@ fn name_of(mode: &str) -> Option<String> {
     }
     if mode.starts_with("olivia-") {
         return Some("OLIVIA".into());
+    }
+    if mode.starts_with("mt63-") {
+        return Some("MT63".into());
     }
     let psk = mode.trim_start_matches('q').starts_with("psk");
     let psk = psk || mode.starts_with("mfsk");
@@ -270,6 +273,7 @@ mod tests {
             ("thor-4", "THOR"),
             ("mfsk16", "MFSK16"),
             ("olivia-8-250", "OLIVIA"),
+            ("mt63-1000-long", "MT63"),
         ] {
             assert_eq!(name_of(mode).as_deref(), Some(name));
         }
