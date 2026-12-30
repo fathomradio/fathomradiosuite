@@ -24,6 +24,8 @@ allow = [
 confidence-threshold = 0.8
 
 [licenses.private]
+# The Fathom crates are GPL-2.0-or-later and are not published. Only they skip
+# the list above. Crates from a registry are always checked against it.
 ignore = true
 
 [bans]

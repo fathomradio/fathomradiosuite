@@ -3,6 +3,7 @@ name = "fathomlogger-screens"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Shows the map and the spot list on other screens of a private network"
 readme = "../../README.md"
 

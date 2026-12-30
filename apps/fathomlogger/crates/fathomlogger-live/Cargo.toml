@@ -3,6 +3,7 @@ name = "fathomlogger-live"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Live exchange of a club log between computers on a private network"
 readme = "../../README.md"
 

@@ -3,6 +3,7 @@ name = "fathomlogger-sync"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Offline sync queue with retry, lease recovery, and conflict holds"
 readme = "../../README.md"
 

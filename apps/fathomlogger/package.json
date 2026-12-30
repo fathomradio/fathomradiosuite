@@ -1,6 +1,7 @@
 {
   "name": "fathomlogger-web",
   "private": true,
+  "license": "GPL-2.0-or-later",
   "type": "module",
   "workspaces": [
     ".foundation/packages/theme",

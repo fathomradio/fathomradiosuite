@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Looks, and adds a contact when the operator chose that. Written for the browser of an older TV: no newer syntax here.
 (function () {
   "use strict";

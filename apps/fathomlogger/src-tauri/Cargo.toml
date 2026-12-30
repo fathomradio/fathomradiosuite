@@ -3,7 +3,7 @@ name = "fathomlogger-desktop"
 version = "0.1.0"
 edition = "2021"
 description = "FathomLogger desktop shell for Windows, macOS and Linux"
-license = "MIT"
+license = "GPL-2.0-or-later"
 publish = false
 
 # Outside the engine workspace, like FathomCW's shell: `cargo test --workspace`

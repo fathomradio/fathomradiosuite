@@ -1,6 +1,6 @@
 # FathomLogger
 
-Start with the [tracking issue](CONTRIBUTING.md#workflow). Follow the [clean-room rules](CONTRIBUTING.md#clean-room-mit) and [fixture policy](CONTRIBUTING.md#fictional-callsigns).
+Start with the [tracking issue](CONTRIBUTING.md#workflow). Follow the [clean-room rules](CONTRIBUTING.md#clean-room) and [fixture policy](CONTRIBUTING.md#fictional-callsigns).
 
 Before changing behavior, check the [architecture](docs/architecture.md), [UI contract](docs/shared-ui-spec.md) and [roadmap](docs/roadmap.md). Keep SQLite authoritative offline. Preserve unknown fields and both POTA field sets on ADIF round trips.
 

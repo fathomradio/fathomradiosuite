@@ -3,6 +3,7 @@ name = "fathomlogger-awards"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "DXCC, WAS, VUCC, WAZ, IOTA, and POTA progress from logged QSOs"
 readme = "../../README.md"
 

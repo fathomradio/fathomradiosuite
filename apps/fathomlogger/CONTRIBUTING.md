@@ -32,11 +32,11 @@ Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`
 
 A new example, whatever its prefix, needs a four-letter suffix (for example `K1AMXR` or `DL1AMXT`). One- and two-letter suffixes are reserved for a call-shape test that says it is a shape test.
 
-## Clean-room MIT
+## Clean room
 
-FathomLogger is MIT. Write the logbook, ADIF, Cabrillo, award math, and the WSJT-X UDP codec from published specifications. Do not copy, translate, or vendor source, headers, or tables from a GPL or LGPL program.
+FathomLogger is GPL-2.0-or-later. Contributions are accepted under GPL-2.0-or-later. Write the logbook, ADIF, Cabrillo, award math, and the WSJT-X UDP codec from published specifications. Do not copy, translate, or vendor source, headers, or tables from a GPL or LGPL program.
 
-New dependencies must pass [deny.toml](deny.toml). The allow list is MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, and Unicode-DFS-2016. GPL and LGPL crates are rejected because they are not on that list. Run `cargo deny check` when you add or upgrade a crate, and again before you open a pull request.
+New third-party dependencies must pass [deny.toml](deny.toml). The allow list is MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib, Unicode-3.0, and Unicode-DFS-2016. GPL and LGPL crates are rejected because they are not on that list. Run `cargo deny check` when you add or upgrade a crate, and again before you open a pull request.
 
 ## Shared UI
 
