@@ -6,7 +6,7 @@ import { windowZoom } from "./zoom.ts"
 import README from "../README.md?raw"
 
 /** Every mode has its own part of the README. What is for people who build the app stays out. */
-const MANUAL = articles(README.replace(/^### /gm, "## "), ["Clean-room MIT", "Architecture", "Workspace", "Build and test", "Docs", "License"])
+const MANUAL = articles(README.replace(/^### /gm, "## "), ["Clean room", "Architecture", "Workspace", "Build and test", "Docs", "License"])
 
 const KEYS = [
   ["Esc", "Stop sending"],

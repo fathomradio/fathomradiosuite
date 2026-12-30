@@ -3,7 +3,7 @@ name = "fathomdigital-desktop"
 version = "0.1.0"
 edition = "2021"
 description = "FathomDigital desktop shell for Windows, macOS and Linux"
-license = "MIT"
+license = "GPL-2.0-or-later"
 publish = false
 
 # Outside the engine workspace, like the other Fathom shells: `cargo test

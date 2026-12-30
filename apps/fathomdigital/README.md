@@ -12,9 +12,9 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 
 **Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8 and FT4, decodes packet audio, and reads and writes RTTY, PSK, FT8 and FT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, PSK, RTTY and packet, sends PSK, RTTY, FT8 and FT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
 
-## Clean-room MIT
+## Clean room
 
-Implementation comes from published specifications, papers, and standards. Source from GPL and LGPL programs is not an input: not WSJT-X, JTDX, WSJT-Z, JS8Call, fldigi, QSSTV, or their test recordings. `deny.toml` rejects every crate whose license is outside this set:
+Implementation comes from published specifications, papers, and standards. Source from GPL and LGPL programs is not an input: not WSJT-X, JTDX, WSJT-Z, JS8Call, fldigi, QSSTV, or their test recordings. `deny.toml` rejects every third-party crate whose license is outside this set:
 
 `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Zlib`, `Unicode-3.0`.
 
@@ -551,4 +551,4 @@ Release builds use thin LTO and one codegen unit. Tests compile at `opt-level = 
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+The source is under the GNU General Public License, version 2 or later: [LICENSE](LICENSE). Built programs contain Apache-2.0 libraries and are distributed under version 3 or later. [NOTICE.md](NOTICE.md) has the copyright notice and the parts under other licenses.

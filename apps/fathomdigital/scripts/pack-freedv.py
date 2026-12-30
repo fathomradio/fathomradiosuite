@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Pack the published FreeDV weights into the file that FathomDigital reads.
 
   pack-freedv.py OUT DATA.c...

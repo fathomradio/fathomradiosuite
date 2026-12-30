@@ -1,5 +1,5 @@
 FathomDigital receives FreeDV digital voice with work from two projects. Its
-own license is MIT. These are theirs.
+own license is GPL-2.0-or-later. These are theirs.
 
 receive.bin holds weights of trained networks, taken unchanged from the
 generated C files that both projects publish, and packed with

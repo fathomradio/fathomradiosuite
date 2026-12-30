@@ -1,6 +1,6 @@
 # FathomDigital
 
-Start with the [tracking issue](CONTRIBUTING.md#workflow). Use [published specifications](CONTRIBUTING.md#clean-room-mit-and-denytoml) and only `N0CALL` and `FN31` in fixtures.
+Start with the [tracking issue](CONTRIBUTING.md#workflow). Use [published specifications](CONTRIBUTING.md#clean-room-and-denytoml) and only `N0CALL` and `FN31` in fixtures.
 
 Keep digital modes in `crates/fathomdigital-modes`. Leave CW, transport and logging to their [owning apps](CONTRIBUTING.md#suite-boundaries). Decoding and the UI must work without station or logger services.
 

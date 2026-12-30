@@ -21,9 +21,9 @@ Keep all CW code, catalog entries and Morse tables in FathomCW. FathomLogger own
 
 Use plain language in commits and PRs. Omit trailers (including `Co-authored-by`), generated footers and chat links.
 
-## Clean-room MIT and `deny.toml`
+## Clean room and `deny.toml`
 
-FathomDigital is MIT. Implement modes strictly from published specifications, papers, and standards. The following are not inputs, not even as a reference while typing:
+FathomDigital is GPL-2.0-or-later. Contributions are accepted under GPL-2.0-or-later. Implement modes strictly from published specifications, papers, and standards. The following are not inputs, not even as a reference while typing:
 
 - Source, headers, and generated tables from GPL or LGPL programs. WSJT-X, JTDX, WSJT-Z, JS8Call, fldigi, and QSSTV are GPL.
 - Proprietary modem implementations. VARA, PACTOR, CLOVER, and G-TOR are closed. They stay external TNC bridges in `fathomdigital-rig`.
@@ -34,7 +34,7 @@ You may read a protocol paper, an ITU or MIL standard, a TAPR specification, or 
 
 A mode that exists only as a menu entry in a closed program, with no independent public specification, does not get a catalog row.
 
-New dependencies must pass [`deny.toml`](deny.toml). The allowed licenses are `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Zlib`, and `Unicode-3.0`. Copyleft crates fail `cargo deny check`.
+New third-party dependencies must pass [`deny.toml`](deny.toml). The allowed licenses are `MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Zlib`, and `Unicode-3.0`. Copyleft crates fail `cargo deny check`.
 
 Hamlib is LGPL. Load it dynamically or talk to a separate `rigctld` process. Do not vendor it.
 
