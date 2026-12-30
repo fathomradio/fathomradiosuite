@@ -289,6 +289,9 @@ export function App({ backend }: { backend: Backend }) {
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState("")
   const [drawer, setDrawer] = useState(false)
+  /** A file is being read into the log. Logging goes on. */
+  const [importing, setImporting] = useState(false)
+  const sayImporting = () => setStatus("Importing. You can go on logging. If you quit before it ends, import the file again: what is in the log already is skipped")
   const [keys, setKeys] = useState(false)
   const [awards, setAwards] = useState(false)
   const [chaserOpen, setChaserOpen] = useState(false)
@@ -3550,30 +3553,38 @@ export function App({ backend }: { backend: Backend }) {
               <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setProgramsOpen(true) }}>Other logging programs…</Button>
               <Button size="sm" variant="outline" onClick={() => { setDrawer(false); setVoiceOpen(true) }}>Voice…</Button>
               <Button
+                disabled={importing}
                 size="sm"
                 variant="outline"
                 onClick={async () => {
+                  setImporting(true)
                   try {
-                    const said = await backend.importAdif()
+                    const said = await backend.importAdif(sayImporting)
                     if (said) setStatus(said)
                     refresh()
                   } catch (e) {
                     setStatus(String(e))
+                  } finally {
+                    setImporting(false)
                   }
                 }}
               >
                 Import…
               </Button>
               <Button
+                disabled={importing}
                 size="sm"
                 variant="outline"
                 onClick={async () => {
+                  setImporting(true)
                   try {
-                    const said = await backend.importCabrillo(digitalMode || null)
+                    const said = await backend.importCabrillo(digitalMode || null, sayImporting)
                     if (said) setStatus(said)
                     refresh()
                   } catch (e) {
                     setStatus(String(e))
+                  } finally {
+                    setImporting(false)
                   }
                 }}
               >

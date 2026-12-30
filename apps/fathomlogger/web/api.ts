@@ -1200,13 +1200,14 @@ export interface Backend {
   correctContacts(ids: number[], fix: BulkFix): Promise<Corrected>
   /** Groups of contacts with the same call, band and mode within `minutes`. */
   findDuplicates(minutes: number): Promise<Row[][]>
-  importAdif(): Promise<string | null>
+  /** `started` is told once a file is chosen. Null when none is. */
+  importAdif(started: () => void): Promise<string | null>
   /** Ask for a downloaded report and read it. Null when none was picked. */
   readConfirmations(source: "lotw" | "eqsl"): Promise<ConfirmedView | null>
   /** Fetch what came in since the last time, or everything. */
   fetchConfirmations(source: "lotw" | "eqsl", all: boolean): Promise<ConfirmedView>
   /** Import a Cabrillo log the operator picks. `digital` is the mode for DG lines. Null when they cancel. */
-  importCabrillo(digital: string | null): Promise<string | null>
+  importCabrillo(digital: string | null, started: () => void): Promise<string | null>
   exportAdif(): Promise<string | null>
   /** Contacts with summits in a time given in milliseconds, end not included. */
   summitChases(from: number, to: number): Promise<ChaseRow[]>
@@ -1594,13 +1595,17 @@ async function tauriBackend(): Promise<Backend> {
       const path = await dialog.open({ multiple: false, directory: false, filters: adif })
       return typeof path === "string" ? invoke("read_confirmations", { path, source }) : null
     },
-    async importAdif() {
+    async importAdif(started) {
       const path = await dialog.open({ multiple: false, directory: false, filters: adif })
-      return typeof path === "string" ? invoke("import_adif", { path }) : null
+      if (typeof path !== "string") return null
+      started()
+      return invoke("import_adif", { path })
     },
-    async importCabrillo(digital) {
+    async importCabrillo(digital, started) {
       const path = await dialog.open({ multiple: false, directory: false, filters: [{ name: "Cabrillo", extensions: ["log", "cbr", "txt"] }] })
-      return typeof path === "string" ? invoke("import_cabrillo", { path, digital }) : null
+      if (typeof path !== "string") return null
+      started()
+      return invoke("import_cabrillo", { path, digital })
     },
     async exportAdif() {
       const path = await dialog.save({ defaultPath: "fathomlogger.adi", filters: adif })

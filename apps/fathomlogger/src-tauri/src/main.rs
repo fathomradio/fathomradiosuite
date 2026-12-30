@@ -99,7 +99,7 @@ enum Qsy {
     Copied,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn logbook_info(desk: State<'_, Arc<Desk>>) -> Result<Info, String> {
     desk.info()
 }
@@ -109,22 +109,22 @@ fn save_profile(desk: State<'_, Arc<Desk>>, edit: ProfileEdit) -> Result<Info, S
     desk.save_profile(&edit)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn operators(desk: State<'_, Arc<Desk>>) -> Result<Vec<OperatorTotal>, String> {
     desk.operators(desk::now().0)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn log_totals(desk: State<'_, Arc<Desk>>) -> Result<desk::LogTotals, String> {
     desk.log_totals(desk::now().0)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn positions(desk: State<'_, Arc<Desk>>) -> Result<Vec<OperatorTotal>, String> {
     desk.positions(desk::now().0)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn shifts(desk: State<'_, Arc<Desk>>) -> Result<Vec<ShiftRow>, String> {
     desk.shifts()
 }
@@ -134,12 +134,12 @@ fn sit(desk: State<'_, Arc<Desk>>, seat: Seat) -> Result<Info, String> {
     desk.sit(&seat, desk::now_ms())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn awards(desk: State<'_, Arc<Desk>>, sources: Vec<QslSource>) -> Result<AwardBoard, String> {
     desk.awards(&sources)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn scorecard(
     desk: State<'_, Arc<Desk>>,
     sources: Vec<QslSource>,
@@ -147,7 +147,7 @@ fn scorecard(
     desk.scorecard(&sources)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn award_slots(
     desk: State<'_, Arc<Desk>>,
     award: String,
@@ -157,7 +157,7 @@ fn award_slots(
     desk.award_slots(&award, mode, &sources)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn check_entry(
     desk: State<'_, Arc<Desk>>,
     line: EntryLine,
@@ -166,13 +166,13 @@ fn check_entry(
     desk.check_in(&line, desk::now(), contest.as_ref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn contest_score(desk: State<'_, Arc<Desk>>, setup: ContestSetup) -> Result<ContestView, String> {
     desk.contest(&setup, desk::now())
 }
 
 /// Where the entry stands with QTCs, and with one station.
-#[tauri::command]
+#[tauri::command(async)]
 fn contest_qtcs(
     desk: State<'_, Arc<Desk>>,
     setup: ContestSetup,
@@ -181,17 +181,19 @@ fn contest_qtcs(
     desk.qtcs(&setup, &call)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_qtc(
     desk: State<'_, Arc<Desk>>,
     setup: ContestSetup,
     entry: desk::QtcEntry,
 ) -> Result<String, String> {
+    let _turn = desk.turn();
     desk.save_qtc(&setup, &entry, desk::now())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_qtc(desk: State<'_, Arc<Desk>>, id: i64) -> Result<(), String> {
+    let _turn = desk.turn();
     desk.delete_qtc(id)
 }
 
@@ -223,7 +225,7 @@ fn contest_spots(
     desk.contest_spots(&setup, &spots, desk::now())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn export_cabrillo(
     desk: State<'_, Arc<Desk>>,
     setup: ContestSetup,
@@ -254,7 +256,7 @@ fn post_score(
     Ok(scoreboard::post(user.as_str(), &report))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn export_edi(
     desk: State<'_, Arc<Desk>>,
     setup: ContestSetup,
@@ -264,51 +266,51 @@ fn export_edi(
     desk.export_edi(&setup, &header, &path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn log_entry(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     line: EntryLine,
     confirm_dupe: bool,
     contest: Option<ContestSetup>,
 ) -> Result<Logged, String> {
+    let _turn = desk.turn();
     let logged = desk.log_in(&line, confirm_dupe, desk::now(), contest.as_ref());
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     logged
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn open_contact(desk: State<'_, Arc<Desk>>, id: i64) -> Result<ContactView, String> {
     desk.contact(id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn edit_contact(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     id: i64,
     edit: ContactEdit,
 ) -> Result<Edited, String> {
+    let _turn = desk.turn();
     let edited = desk.edit_contact(id, &edit);
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     edited
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_contact(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     id: i64,
 ) -> Result<Row, String> {
+    let _turn = desk.turn();
     let row = desk.delete_contact(id);
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     row
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn shared_contacts(desk: State<'_, Arc<Desk>>, key_file: PathBuf) -> Result<SharedView, String> {
     desk.shared_contacts(&key_file)
 }
@@ -318,12 +320,11 @@ fn shared_contacts(desk: State<'_, Arc<Desk>>, key_file: PathBuf) -> Result<Shar
 fn share_log(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     setup: desk::ShareSetup,
 ) -> Result<desk::ShareView, String> {
     let view = desk.share(&setup)?;
     if view.added + view.updated > 0 {
-        renew_needs(&app, &desk, &link);
+        renew_needs(&app);
     }
     Ok(view)
 }
@@ -342,8 +343,7 @@ fn live_start(
     }
     let handle = app.clone();
     let stored = move || {
-        let (desk, link) = (handle.state::<Arc<Desk>>(), handle.state::<Link>());
-        renew_needs(&handle, &desk, &link);
+        renew_needs(&handle);
     };
     live.start(&desk, &setup, stored)
 }
@@ -462,7 +462,7 @@ fn screens_start(
             let contest = link.bus().in_contest();
             let said = screens::write(&desk, contest, entry);
             if let fathomlogger_screens::Written::Saved(text) = &said {
-                renew_needs(&write, &desk, &link);
+                renew_needs(&write);
                 let _ = write.emit("logged", format!("Logged from another screen: {text}"));
             }
             said
@@ -537,42 +537,42 @@ fn new_activation_key(path: PathBuf) -> Result<(), String> {
     share::new_key(&path)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn resolve_conflict(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     key_file: PathBuf,
     contact: String,
     version: String,
 ) -> Result<SharedView, String> {
+    let _turn = desk.turn();
     let left = desk.resolve_conflict(&key_file, &contact, &version);
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     left
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn restore_contact(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     id: i64,
 ) -> Result<Row, String> {
+    let _turn = desk.turn();
     let row = desk.restore_contact(id);
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     row
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn correct_contacts(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     ids: Vec<i64>,
     fix: BulkFix,
 ) -> Result<Corrected, String> {
+    let _turn = desk.turn();
     let done = desk.correct(&ids, &fix);
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     done
 }
 
@@ -580,27 +580,26 @@ fn correct_contacts(
 fn fill_contacts(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     ids: Vec<i64>,
     place: bool,
     grid: bool,
 ) -> Result<Corrected, String> {
     let done = desk.fill_contacts(&ids, place, grid);
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     done
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn find_duplicates(desk: State<'_, Arc<Desk>>, minutes: u32) -> Result<Vec<Vec<Row>>, String> {
     desk.duplicates(minutes)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn call_aids(desk: State<'_, Arc<Desk>>, typed: String) -> Result<CallAids, String> {
     desk.call_aids(&typed)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn sync_status(desk: State<'_, Arc<Desk>>) -> Result<Vec<TargetView>, String> {
     desk.sync_status()
 }
@@ -614,12 +613,12 @@ fn set_sync_target(
     desk.set_sync_target(target, on)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn queue_earlier(desk: State<'_, Arc<Desk>>, target: SyncTarget) -> Result<String, String> {
     desk.queue_earlier(target)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn retry_failed(desk: State<'_, Arc<Desk>>, target: SyncTarget) -> Result<Vec<TargetView>, String> {
     desk.retry_failed(target)
 }
@@ -630,7 +629,7 @@ fn builtin_contests() -> Vec<ContestDefinition> {
     fathomlogger_core::builtin_contests()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn load_contest_definition(
     desk: State<'_, Arc<Desk>>,
     file: PathBuf,
@@ -638,7 +637,7 @@ fn load_contest_definition(
     desk.load_contest_definition(&file)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn load_call_files(
     desk: State<'_, Arc<Desk>>,
     check_partial: Option<PathBuf>,
@@ -647,7 +646,7 @@ fn load_call_files(
     desk.load_call_files(check_partial.as_deref(), call_history.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn load_country_file(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
@@ -658,29 +657,28 @@ fn load_country_file(
     if link.bus().set_countries(desk.countries(), desk::now_ms()) {
         let _ = app.emit("bus", link.bus().view());
     }
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     Ok(loaded)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn marathon(desk: State<'_, Arc<Desk>>) -> Result<Vec<MarathonYear>, String> {
     desk.marathon(desk::now().0)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn import_cabrillo(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     path: PathBuf,
     digital: Option<String>,
 ) -> Result<String, String> {
     let said = desk.import_cabrillo(&path, digital.as_deref());
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     said
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn qsl_queue(
     desk: State<'_, Arc<Desk>>,
     route: Option<QslRoute>,
@@ -689,7 +687,7 @@ fn qsl_queue(
     desk.qsl_queue(route, per_card)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn contacts_with(
     desk: State<'_, Arc<Desk>>,
     call: String,
@@ -699,37 +697,46 @@ fn contacts_with(
     desk.contacts_with(&call, from.as_deref(), to.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn mark_qsl(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     ids: Vec<i64>,
     action: QslAction,
 ) -> Result<usize, String> {
+    let _turn = desk.turn();
     let done = desk.mark_qsl(&ids, &action, desk::now().0);
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     done
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn deleted_contacts(desk: State<'_, Arc<Desk>>) -> Result<Vec<Row>, String> {
     desk.deleted_contacts(RECENT)
 }
 
-/// After the log changed, recompute what each spot would add and show it.
-fn renew_needs(app: &tauri::AppHandle, desk: &Desk, link: &Link) {
-    let Ok(hunted) = desk.hunted() else {
-        return;
-    };
-    let view = {
-        let mut bus = link.bus();
-        if !bus.set_hunted(hunted, desk::now_ms()) {
+/// After the log changed, recompute what each spot would add and show it. It
+/// reads the whole log, so the caller does not wait for it.
+fn renew_needs(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        // One at a time, so what was read last is what shows.
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
+        let Ok(hunted) = app.state::<Arc<Desk>>().hunted() else {
             return;
-        }
-        bus.view().clone()
-    };
-    let _ = app.emit("bus", view);
+        };
+        let view = {
+            let link = app.state::<Link>();
+            let mut bus = link.bus();
+            if !bus.set_hunted(hunted, desk::now_ms()) {
+                return;
+            }
+            bus.view().clone()
+        };
+        let _ = app.emit("bus", view);
+    });
 }
 
 #[tauri::command(async)]
@@ -742,15 +749,14 @@ fn search_log(
     desk.find(&query, sort, limit.unwrap_or(RECENT).min(5_000))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn import_adif(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     path: PathBuf,
 ) -> Result<String, String> {
     let imported = desk.import(&path);
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     imported
 }
 
@@ -758,12 +764,11 @@ fn import_adif(
 fn read_confirmations(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     path: PathBuf,
     source: QslSource,
 ) -> Result<desk::ConfirmedView, String> {
     let read = desk.read_confirmations(&path, source);
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     read
 }
 
@@ -773,7 +778,6 @@ fn read_confirmations(
 fn fetch_confirmations(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     uploads: State<'_, uploads::Uploads>,
     source: QslSource,
     all: bool,
@@ -798,7 +802,7 @@ fn fetch_confirmations(
             let view = desk.take_confirmations(&report.adif, source)?;
             Ok((view, report.since))
         });
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     // The next fetch starts later only once these are in the log.
     match done {
         Ok((view, since)) => {
@@ -812,7 +816,7 @@ fn fetch_confirmations(
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn export_adif(desk: State<'_, Arc<Desk>>, path: PathBuf) -> Result<String, String> {
     desk.export(&path)
 }
@@ -920,13 +924,12 @@ fn bus_view(link: State<'_, Link>) -> BusView {
 fn set_hunt(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     hunt: Hunt,
     own: Vec<OwnHunt>,
     sources: Vec<QslSource>,
 ) {
     desk.set_hunt(hunt, own, sources);
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
 }
 
 /// Count only some contacts in awards, the scorecard and needed spots.
@@ -934,11 +937,10 @@ fn set_hunt(
 fn set_counted(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     counted: fathomlogger_core::Counted,
 ) -> Result<desk::CountedView, String> {
     let view = desk.set_counted(&counted)?;
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     Ok(view)
 }
 
@@ -966,7 +968,7 @@ fn set_history(app: tauri::AppHandle, link: State<'_, Link>, on: bool) {
     let _ = app.emit("bus", bus.view());
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn activity(
     desk: State<'_, Arc<Desk>>,
     query: String,
@@ -976,12 +978,12 @@ fn activity(
 }
 
 /// The heard stations of one day, to play back.
-#[tauri::command]
+#[tauri::command(async)]
 fn heard_day(desk: State<'_, Arc<Desk>>, from_ms: i64) -> Result<HeardDay, String> {
     desk.heard_day(from_ms)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn forget_heard(desk: State<'_, Arc<Desk>>, query: String, kind: String) -> Result<usize, String> {
     desk.forget_heard(&query, &kind)
 }
@@ -1369,7 +1371,6 @@ fn log_files(desk: State<'_, Arc<Desk>>) -> Result<logfiles::FilesView, String> 
 fn change_log_file(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     file: logfiles::LogFile,
     act: String,
 ) -> Result<logfiles::FilesView, String> {
@@ -1385,7 +1386,7 @@ fn change_log_file(
         "add" => desk.add_from_log_file(&file.path),
         _ => Err("unknown action".into()),
     }?;
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     desk.log_files_view(said)
 }
 
@@ -1394,7 +1395,6 @@ fn change_log_file(
 fn fetch_logbook(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     uploads: State<'_, uploads::Uploads>,
     service: SyncTarget,
 ) -> Result<logfiles::FilesView, String> {
@@ -1404,7 +1404,7 @@ fn fetch_logbook(
     let (account, secret) = uploads.login(service)?;
     let got = services::logbook(service, &login(&account, &secret));
     let said = desk.take_logbook(service, got)?;
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     desk.log_files_view(said)
 }
 
@@ -1413,14 +1413,13 @@ fn fetch_logbook(
 fn read_log_files(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     moment: logfiles::Moment,
 ) -> Result<Option<logfiles::FilesView>, String> {
     let (any, said) = desk.read_due_log_files(moment);
     if !any {
         return Ok(None);
     }
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     desk.log_files_view(said.join(". ")).map(Some)
 }
 
@@ -1628,7 +1627,7 @@ fn read_list(
         let file = file.into_path().map_err(|e| e.to_string())?;
         desk.lists.read(kind, &file, desk::now_ms())?;
         desk.lists_changed();
-        renew_needs(&app, &desk, &link);
+        renew_needs(&app);
         renew_homes(&app, &link, None);
     }
     Ok(desk.lists.view())
@@ -1643,7 +1642,7 @@ fn forget_list(
 ) -> Result<Vec<lists::ListView>, String> {
     desk.lists.forget(kind)?;
     desk.lists_changed();
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     renew_homes(&app, &link, None);
     Ok(desk.lists.view())
 }
@@ -1842,7 +1841,7 @@ fn tell_again(desk: State<'_, Arc<Desk>>, address: String) -> Result<String, Str
     desk.tell_again(&address)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn backup_problem(desk: State<'_, Arc<Desk>>) -> Option<String> {
     desk.backup_problem()
 }
@@ -1851,10 +1850,9 @@ fn backup_problem(desk: State<'_, Arc<Desk>>) -> Option<String> {
 fn restore_backup(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
 ) -> Result<logfiles::FilesView, String> {
     let said = desk.restore_backup()?;
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     desk.log_files_view(said)
 }
 
@@ -1879,12 +1877,11 @@ fn check_recovery(
 fn take_recovery(
     app: tauri::AppHandle,
     desk: State<'_, Arc<Desk>>,
-    link: State<'_, Link>,
     folder: PathBuf,
     countries: bool,
 ) -> Result<recovery::Taken, String> {
     let taken = recovery::take(&desk, &folder, countries)?;
-    renew_needs(&app, &desk, &link);
+    renew_needs(&app);
     Ok(taken)
 }
 
@@ -2459,7 +2456,7 @@ fn main() {
                             contestlog::Told::Said(said) => {
                                 let _ = app.emit("logged", said);
                             }
-                            contestlog::Told::Changed => renew_needs(&app, &desk, &link),
+                            contestlog::Told::Changed => renew_needs(&app),
                             contestlog::Told::Radio(rig) => {
                                 let mut bus = link.bus();
                                 if bus.set_contest_rig(rig) {
@@ -2484,7 +2481,7 @@ fn main() {
                             contestlog::Told::Said(said) => {
                                 let _ = app.emit("logged", said);
                             }
-                            contestlog::Told::Changed => renew_needs(&app, &desk, &link),
+                            contestlog::Told::Changed => renew_needs(&app),
                             contestlog::Told::Radio(rig) => {
                                 let mut bus = link.bus();
                                 if bus.set_holder(holder.holder(), rig) {

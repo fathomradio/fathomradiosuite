@@ -385,6 +385,8 @@ The CLI test decodes a Logged ADIF datagram and parses it with the ADIF crate. T
 
 `Desk` holds the one `LogbookHandle`. The commands `logbook_info`, `check_entry`, `log_entry`, `search_log`, `import_adif` and `export_adif` call it, so the window never opens SQLite. The logbook is `default_logbook_path()`: `FATHOMLOGGER_DB` when set, otherwise `logbook.sqlite` in the platform's application data folder. `fathomlogger path` prints it.
 
+Commands that touch the log are `#[tauri::command(async)]`, so they run beside each other and never on the window's own thread. An import of a large file does not freeze the window, and logging goes on during it. Commands that log or change contacts hold `Desk::turn`, so they run one at a time. An import does not hold it. `renew_needs` reads the whole log after a change and also runs in the background.
+
 `check_entry` runs on every keystroke. It returns the band, the problems by field, and the stored contact that makes the line a dupe: the same call, band and mode within `DEFAULT_DUPE_MINUTES` (30). `build_qso` fills station call, operator, grid, power and activation from the default profile; a reference typed on the line wins. `log_entry` stores the contact with `insert_qso_once` under its fingerprint, so a later import of the exported file leaves one record. A dupe is refused until the operator presses Enter a second time.
 
 `bus.rs` keeps the window's link to the station on loopback (`station_addr()`, 127.0.0.1:7311 by default). It connects at startup and retries every 2 s; without a station the window works as before and the peer dots stay muted. On the link it:

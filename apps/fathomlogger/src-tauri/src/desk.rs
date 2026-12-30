@@ -244,6 +244,8 @@ pub struct Desk {
     /// The upload queue, read from `sync_jobs` on first use. Every change
     /// goes through this lock and is saved before it is released.
     sync: Mutex<Option<SyncQueue>>,
+    /// Held while the window changes contacts, one change at a time.
+    turns: Mutex<()>,
     /// Held during an exchange with the shared folder, one at a time.
     sharing: Mutex<()>,
     /// The last exchange through a folder, for the station panel.
@@ -1674,6 +1676,7 @@ impl Desk {
             files: Mutex::new((None, None)),
             countries: Mutex::new(None),
             sync: Mutex::new(None),
+            turns: Mutex::new(()),
             sharing: Mutex::new(()),
             last_share: Mutex::new(None),
             relay: Relay::open(path),
@@ -2879,6 +2882,13 @@ impl Desk {
             .map(|(p, _)| p.display().to_string())
             .collect();
         Ok(format!("Exported {contest} to {}", names.join(", ")))
+    }
+
+    /// The window's commands run beside each other. One that logs or changes
+    /// contacts holds this, so that a second Enter sees the contact the first
+    /// one logged. An import does not, so logging goes on during one.
+    pub fn turn(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.turns.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Clears the worked cache when dropped, on every way out of a write,
@@ -5266,6 +5276,41 @@ mod tests {
             mode: "CW".into(),
             ..EntryLine::default()
         }
+    }
+
+    /// The window's commands run beside each other.
+    #[test]
+    fn a_second_enter_sees_the_first_and_an_import_holds_up_neither() {
+        let dir = scratch("turns");
+        std::fs::create_dir_all(&dir).unwrap();
+        let desk = Desk::open(&dir.join("log.sqlite")).unwrap();
+        let file = dir.join("in.adi");
+        // A contact a minute.
+        let record = |n: usize| {
+            format!(
+                "<CALL:6>K1AMXR <QSO_DATE:8>202601{:02} <TIME_ON:4>{:02}{:02} \
+                 <BAND:3>20m <MODE:2>CW <EOR>\n",
+                1 + n / 1_440,
+                n / 60 % 24,
+                n % 60
+            )
+        };
+        let records: String = (0..1_500).map(record).collect();
+        std::fs::write(&file, format!("x<EOH>\n{records}")).unwrap();
+        let enter = || {
+            let _turn = desk.turn();
+            desk.log_in(&line("W1AMXY"), false, now(), None).unwrap()
+        };
+        std::thread::scope(|s| {
+            let import = s.spawn(|| desk.import(&file).unwrap());
+            let both = [s.spawn(enter), s.spawn(enter)].map(|t| t.join().unwrap());
+            assert!(!import.is_finished(), "logging waited for the import");
+            let saved = both.iter().filter(|l| matches!(l, Logged::Saved { .. }));
+            assert_eq!(saved.count(), 1);
+            assert!(import.join().unwrap().contains("1500 new"));
+        });
+        assert_eq!(desk.log_totals(now().0).unwrap().contacts, 1_501);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     fn scratch(name: &str) -> PathBuf {
