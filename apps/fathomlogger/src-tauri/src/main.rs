@@ -17,6 +17,7 @@ mod lists;
 mod live;
 mod logfiles;
 mod lookup;
+mod muf;
 mod net;
 mod parks;
 mod phone;
@@ -1827,6 +1828,11 @@ fn radar(sky: State<'_, sky::Sky>) -> Result<radar::Radar, String> {
 }
 
 #[tauri::command(async)]
+fn usable_frequency(sky: State<'_, sky::Sky>) -> Result<muf::Usable, String> {
+    sky.usable()
+}
+
+#[tauri::command(async)]
 fn sun(sky: State<'_, sky::Sky>, view: String) -> Result<sky::Sun, String> {
     sky.sun(&view)
 }
@@ -2765,6 +2771,7 @@ fn main() {
             space_weather,
             aurora,
             radar,
+            usable_frequency,
             sun,
             heard_me,
             heard_in,

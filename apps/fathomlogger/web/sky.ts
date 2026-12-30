@@ -2,7 +2,7 @@
 
 import type { MapViewProps } from "@fathom/map"
 import { boxOutline } from "@fathom/map/projection"
-import type { Aurora, Radar, SkyScales, SpaceWeather } from "./api.ts"
+import type { Aurora, Radar, SkyScales, SpaceWeather, Usable } from "./api.ts"
 
 type PaintedRegion = NonNullable<MapViewProps["regions"]>[number]
 
@@ -12,6 +12,8 @@ export type SkyChoice = {
   /** How strongly the aurora is drawn. 1 is the usual. */
   strength: number
   radar: boolean
+  /** The highest usable frequency over 3000 km, or straight up. */
+  usable: "" | "far" | "up"
   sun: boolean
   sunView: string
 }
@@ -34,7 +36,7 @@ const read = (store: Store, key: string): Record<string, unknown> | null => {
 /** All are off until the operator turns them on. */
 export function readSky(store: Store = localStorage): SkyChoice {
   const v = read(store, KEY)
-  return { weather: v?.weather === true, aurora: v?.aurora === true, strength: typeof v?.strength === "number" ? Math.min(STRENGTHS.max, Math.max(STRENGTHS.min, v.strength)) : 1, radar: v?.radar === true, sun: v?.sun === true, sunView: SUN_VIEWS.find((s) => s === v?.sunView) ?? "195" }
+  return { weather: v?.weather === true, aurora: v?.aurora === true, strength: typeof v?.strength === "number" ? Math.min(STRENGTHS.max, Math.max(STRENGTHS.min, v.strength)) : 1, radar: v?.radar === true, usable: v?.usable === "far" || v?.usable === "up" ? v.usable : "", sun: v?.sun === true, sunView: SUN_VIEWS.find((s) => s === v?.sunView) ?? "195" }
 }
 export const saveSky = (choice: SkyChoice, store: Store = localStorage) => store.setItem(KEY, JSON.stringify(choice))
 
@@ -112,6 +114,52 @@ export function auroraRegions(a: Aurora | null, now: number, strength = 1): Pain
     })
     return rings.length ? [{ region: { code: `aurora-${level}`, name: "Aurora", rings }, title: `Aurora overhead: ${band(level)} likely`, color, opacity: opacity * strength }] : []
   })
+}
+/** Megahertz each step starts at, the lower end of an amateur band, with that band and its color. */
+export const USABLE = [
+  { from: 0, band: "", color: "#46307e" },
+  { from: 3.5, band: "80 m", color: "#3f4889" },
+  { from: 7, band: "40 m", color: "#31688e" },
+  { from: 10.1, band: "30 m", color: "#26838e" },
+  { from: 14, band: "20 m", color: "#1f9e89" },
+  { from: 18.068, band: "17 m", color: "#35b779" },
+  { from: 21, band: "15 m", color: "#6ece58" },
+  { from: 24.89, band: "12 m", color: "#b5de2b" },
+  { from: 28, band: "10 m", color: "#fde725" },
+  { from: 50, band: "6 m", color: "#f98e09" },
+] as const
+const usableStep = (tenths: number) => USABLE.filter((s) => tenths / 10 >= s.from).length - 1
+export const USABLE_KINDS = [["", "Off"], ["far", "Over 3000 km"], ["up", "Straight up (NVIS)"]] as const
+/** The files come every ten minutes, some 20 minutes after their time. Older than this, they say little about now. */
+export const USABLE_OLD_MS = 2 * 3_600_000
+
+/** The highest usable frequency as areas for the map, one for each step that occurs. */
+export function usableRegions(u: Usable | null, kind: SkyChoice["usable"], now: number): PaintedRegion[] {
+  if (!u || !kind || now - Date.parse(u.at) > USABLE_OLD_MS) return []
+  const steps = u[kind].map(usableStep)
+  return USABLE.flatMap(({ from, band, color }, step) => {
+    const rings = []
+    for (let row = 0; row < 72; row++) for (let at = 0; at < 72; at++) {
+      if (steps[row * 72 + at] !== step) continue
+      const start = at
+      // Short ones follow the curve of the latitude.
+      while (at + 1 < 72 && at + 1 - start < 3 && steps[row * 72 + at + 1] === step) at++
+      rings.push(boxOutline({ south: row * 2.5 - 90, north: row * 2.5 - 87.5, west: start * 5 - 180, east: at * 5 - 175 }, 3))
+    }
+    const upTo = USABLE[step + 1]?.from
+    const mhz = !from ? `below ${upTo} MHz` : upTo ? `${from} to ${upTo} MHz` : `${from} MHz or more`
+    return rings.length ? [{ region: { code: `usable-${step}`, name: "Highest usable frequency", rings }, title: `Highest usable frequency ${kind === "far" ? "over 3000 km" : "straight up"}: ${mhz}${band && `, up to ${band}`}`, color, opacity: 0.4 }] : []
+  })
+}
+/** The steps that are on the map. */
+export const usableLegend = (u: Usable, kind: "far" | "up") => {
+  const has = new Set(u[kind].map(usableStep))
+  return USABLE.flatMap((s, n) => (has.has(n) ? [{ color: s.color, text: s.band || "below 80 m" }] : []))
+}
+export function usableNote(u: Usable, kind: "far" | "up", now: number): { text: string; late: boolean } {
+  const at = Date.parse(u.at)
+  const late = now - at > USABLE_OLD_MS
+  return { text: `Highest usable band ${kind === "far" ? "over 3000 km" : "straight up"} at ${u.at.slice(11, 16)} UTC, ${ageText(at, now)}${late ? ": too old to draw" : ":"}`, late }
 }
 /** Decibels (dBZ) each level of the radar starts at, as the shell sends them, and its color. */
 export const RADAR = [

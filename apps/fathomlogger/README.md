@@ -1019,6 +1019,14 @@ them back beside it.
     strongest echo, so it is coarser than the radar. The time and age of the picture are below the map. After
     30 minutes without a new one it is no longer drawn. No color can also mean that no radar
     reaches there. Do not use it to decide whether you are safe from a storm.
+  - **Highest usable frequency**: the highest band that the F2 layer of the ionosphere sends back
+    now, over a hop of 3000 km or from straight up, for contacts nearby (NVIS). For a hop, look
+    at the map halfway between the stations, not at your own place. It is worked out here from
+    the height and density of the layer in NOAA's GloTEC model, in squares of 5 by 2.5 degrees,
+    and is about 20 minutes old when it comes. Where few stations measure, the model falls back
+    on the usual state of the ionosphere. It says nothing about noise, about absorption on the
+    low bands by day, or about sporadic E. After two hours without a new one it is no longer
+    drawn. Each is about 2.5 MB.
   - **Picture of the sun**: the newest one from the solar telescope of the GOES satellites, at
     one of six wavelengths. The time it was taken is written in it. Click it to make it large.
     Each is up to about 1.5 MB.

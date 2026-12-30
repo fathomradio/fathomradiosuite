@@ -1,13 +1,13 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { SpaceWeather } from "./api.ts"
-import { ageText, AURORA_OLD_MS, auroraRegions, keepWeather, RADAR_LATE_MS, RADAR_OLD_MS, radarNote, radarRegions, lastWeather, outlook, readSky, saveSky, skyFacts, storms, warning } from "./sky.ts"
+import { ageText, AURORA_OLD_MS, auroraRegions, keepWeather, RADAR_LATE_MS, RADAR_OLD_MS, radarNote, radarRegions, lastWeather, outlook, readSky, saveSky, skyFacts, storms, USABLE_OLD_MS, usableLegend, usableNote, usableRegions, warning } from "./sky.ts"
 
 const quiet: SpaceWeather = {
   flux: 151, sunspots: null, day: "2026-01-02", aIndex: 48, issued: null, kp: [{ from: "2026-01-02T21:00:00Z", kp: 4.33 }],
   now: { day: "2026-01-03", r: 0, s: 0, g: 0 }, next: [{ day: "2026-01-04", r: null, s: null, g: 0 }], problems: [], fetchedMs: Date.parse("2026-01-03T00:30:00Z"),
 }
-const OFF = { weather: false, aurora: false, strength: 1, radar: false, sun: false, sunView: "195" }
+const OFF = { weather: false, aurora: false, strength: 1, radar: false, usable: "" as const, sun: false, sunView: "195" }
 const NOW = quiet.fetchedMs + 60_000
 const store = () => {
   const all = new Map<string, string>()
@@ -66,6 +66,24 @@ test("the radar is areas by level, says its time, and is not drawn once it is ol
   assert.match(radarNote(radar, from + RADAR_OLD_MS + 1).text, /too old to draw$/)
   assert.deepEqual(radarRegions(radar, from + RADAR_OLD_MS + 1), [])
   assert.deepEqual(radarRegions(null, from), [])
+})
+
+test("the highest usable frequency is areas by band, and is not drawn once it is old", () => {
+  const at = "2026-01-03T00:35:00Z"
+  const from = Date.parse(at)
+  // 14.1 MHz everywhere but in one square, with 28 MHz over 3000 km.
+  const far = Array.from({ length: 72 * 72 }, (_, n) => (n === 52 * 72 + 21 ? 280 : 141))
+  const usable = { at, up: far.map((n) => Math.round(n / 3)), far, fetchedMs: 0 }
+  const got = usableRegions(usable, "far", from)
+  assert.deepEqual(got.map((r) => r.title), ["Highest usable frequency over 3000 km: 14 to 18.068 MHz, up to 20 m", "Highest usable frequency over 3000 km: 28 to 50 MHz, up to 10 m"])
+  assert.equal(got[1]!.region.rings.length, 1)
+  const ring = got[1]!.region.rings[0]!
+  assert.deepEqual([Math.min(...ring.map((p) => p.lat)), Math.max(...ring.map((p) => p.lat)), Math.min(...ring.map((p) => p.lon)), Math.max(...ring.map((p) => p.lon))], [40, 42.5, -75, -70])
+  assert.deepEqual(usableLegend(usable, "far").map((l) => l.text), ["20 m", "10 m"])
+  assert.deepEqual(usableLegend(usable, "up").map((l) => l.text), ["80 m", "40 m"])
+  assert.deepEqual(usableNote(usable, "up", from + 1_200_000), { text: "Highest usable band straight up at 00:35 UTC, 20 min ago:", late: false })
+  assert.match(usableNote(usable, "far", from + USABLE_OLD_MS + 1).text, /too old to draw$/)
+  assert.deepEqual([usableRegions(usable, "", from), usableRegions(null, "far", from), usableRegions(usable, "far", from + USABLE_OLD_MS + 1)], [[], [], []])
 })
 
 test("the age is in words", () => {

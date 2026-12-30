@@ -3,7 +3,7 @@ import { beaconMarks, BEACON_TURN_MS } from "@fathom/map/beacons"
 import { Button } from "@fathom/ui"
 import { distanceText } from "@fathom/ui/units"
 import { useCallback, useContext, useEffect, useMemo, useState, type MouseEvent } from "react"
-import type { Aurora, Radar, AwardSlots, Backend, ChanceMap, NearRow, Row, HeardWhere, QslSource, Sun } from "./api.ts"
+import type { Aurora, Radar, AwardSlots, Backend, ChanceMap, NearRow, Row, HeardWhere, QslSource, Sun, Usable } from "./api.ts"
 import { activationNote } from "./activations.ts"
 import { BANDS } from "./bandmap.ts"
 import { placeMarks, RADII, readPlaces, savePlaces } from "./near.ts"
@@ -22,7 +22,7 @@ import { giftRegions, giftsAt, giftText, inSeason, readGifts, saveGifts } from "
 import { AGES, bandShown, filterText, GROUPS, passes, readFilter, saveFilter, withMode, youngEnough, type MapFilter } from "./mapfilter.ts"
 import { spotAreas } from "./areas.ts"
 import { heardHeat, heardMarks, heardText, HORIZONS, readHeard, saveHeard, type HeardChoice } from "./heardme.ts"
-import { ageText, auroraLegend, auroraRegions, keepWeather, RADAR_EVERY_MS, radarLegend, radarNote, radarRegions, lastWeather, outlook, readSky, saveSky, SKY_EVERY_MS, skyFacts, STRENGTHS, SUN_VIEWS, warning, type SkyChoice } from "./sky.ts"
+import { ageText, auroraLegend, auroraRegions, keepWeather, RADAR_EVERY_MS, radarLegend, radarNote, radarRegions, lastWeather, outlook, readSky, saveSky, SKY_EVERY_MS, skyFacts, STRENGTHS, SUN_VIEWS, USABLE_KINDS, usableLegend, usableNote, usableRegions, warning, type SkyChoice } from "./sky.ts"
 
 type Props = {
   contacts: Row[]
@@ -52,7 +52,7 @@ type Props = {
   /** The operator is at this one. */
   onAt: (reference: string) => void
   /** Asked only while its choice under Display is on. */
-  sky: Pick<Backend, "chanceMap" | "spaceWeather" | "aurora" | "radar" | "sun" | "heardWhere">
+  sky: Pick<Backend, "chanceMap" | "spaceWeather" | "aurora" | "radar" | "usable" | "sun" | "heardWhere">
   /** Nothing is asked while this is true. */
   offline: boolean
   report: (problem: string) => void
@@ -210,14 +210,15 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
   const [skyOn, setSkyOn] = useState(readSky)
   const [weather, setWeather] = useState(lastWeather)
   const [aurora, setAurora] = useState<Aurora | null>(null)
-  const [skyProblem, setSkyProblem] = useState({ weather: "", aurora: "", radar: "", sun: "" })
+  const [skyProblem, setSkyProblem] = useState({ weather: "", aurora: "", radar: "", usable: "", sun: "" })
   const [radar, setRadar] = useState<Radar | null>(null)
+  const [usable, setUsable] = useState<Usable | null>(null)
   const [sun, setSun] = useState<Sun | null>(null)
   const [sunBig, setSunBig] = useState(false)
   useEffect(() => {
-    if (offline || (!skyOn.weather && !skyOn.aurora && !skyOn.sun)) return
+    if (offline || (!skyOn.weather && !skyOn.aurora && !skyOn.usable && !skyOn.sun)) return
     let live = true
-    const ask = <T,>(part: "weather" | "aurora" | "sun", of: () => Promise<T>, take: (got: T) => void) => {
+    const ask = <T,>(part: "weather" | "aurora" | "usable" | "sun", of: () => Promise<T>, take: (got: T) => void) => {
       if (!skyOn[part]) return
       const said = (text: string) => live && setSkyProblem((p) => ({ ...p, [part]: text }))
       of().then((got) => { if (live) { take(got); said("") } }, (e) => said(String(e)))
@@ -225,13 +226,14 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
     const both = () => {
       ask("weather", sky.spaceWeather, (w) => { setWeather(w); keepWeather(w) })
       ask("aurora", sky.aurora, setAurora)
+      ask("usable", sky.usable, setUsable)
       ask("sun", () => sky.sun(skyOn.sunView), setSun)
     }
     both()
     const every = setInterval(both, SKY_EVERY_MS)
     return () => { live = false; clearInterval(every) }
     // The strength is no reason to ask.
-  }, [skyOn.weather, skyOn.aurora, skyOn.sun, skyOn.sunView, sky, offline])
+  }, [skyOn.weather, skyOn.aurora, !skyOn.usable, skyOn.sun, skyOn.sunView, sky, offline])
   useEffect(() => {
     if (offline || !skyOn.radar) return
     let live = true
@@ -248,12 +250,14 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
   }
   const lights = useMemo(() => auroraRegions(skyOn.aurora ? aurora : null, minute * 60_000, skyOn.strength), [skyOn.aurora, skyOn.strength, aurora, minute])
   const rain = useMemo(() => radarRegions(skyOn.radar ? radar : null, minute * 60_000), [skyOn.radar, radar, minute])
+  const reach = useMemo(() => usableRegions(usable, skyOn.usable, minute * 60_000), [skyOn.usable, usable, minute])
+  const usableAge = usable && skyOn.usable && usableNote(usable, skyOn.usable, minute * 60_000)
   const radarAge = radar && radarNote(radar, minute * 60_000)
   const colored = useMemo(() => regionRows({ ...regions, band: awardBand, mode: awardMode }, list, counties), [regions, awardBand, awardMode, list, counties])
   const regionColor: Record<RegionState, string> = { needed: NEEDED, worked: display.cells.colors.worked, confirmed: display.cells.colors.confirmed }
   const painted = useMemo(() => colored.filter((r) => r.region.rings.length).map((r) => ({ region: r.region, title: regionTitle(r), color: regionColor[r.state], opacity: 0.3 })), [colored, display])
   // The award is over the aurora, so that its names stay in reach.
-  const drawn = useMemo(() => [...lights, ...rain, ...chances, ...painted, ...heat, ...sleigh], [lights, rain, chances, painted, heat, sleigh])
+  const drawn = useMemo(() => [...reach, ...lights, ...rain, ...chances, ...painted, ...heat, ...sleigh], [reach, lights, rain, chances, painted, heat, sleigh])
   const chooseRegions = (part: Partial<RegionChoice>) => {
     const next = { ...regions, ...part }
     // The list of another award is not this one's.
@@ -356,6 +360,11 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
           </label>
         )}
         <label className="flex items-center gap-2"><input type="checkbox" checked={skyOn.radar} onChange={(e) => chooseSky({ radar: e.target.checked })} />US weather radar</label>
+        <label className="flex items-center gap-2">Highest usable frequency
+          <select className={FIELD} value={skyOn.usable} onChange={(e) => chooseSky({ usable: e.target.value as SkyChoice["usable"] })}>
+            {USABLE_KINDS.map(([kind, name]) => <option key={kind} value={kind}>{name}</option>)}
+          </select>
+        </label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={skyOn.sun} onChange={(e) => chooseSky({ sun: e.target.checked })} />Picture of the sun</label>
         {skyOn.sun && (
           <label className="flex items-center gap-2 pl-6">Wavelength
@@ -512,6 +521,13 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
               <span className={radarAge?.late ? "text-amber" : "text-muted"}>{radarAge?.text ?? (skyProblem.radar ? "" : offline ? "No weather radar while offline" : "Asking for the weather radar…")}</span>
               {rain.length > 0 && radarLegend.map((l) => <span key={l.text} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: l.color }} />{l.text}</span>)}
               {skyProblem.radar && <span className="text-amber">{skyProblem.radar}</span>}
+            </p>
+          )}
+          {skyOn.usable && (
+            <p className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
+              <span className={usableAge && usableAge.late ? "text-amber" : "text-muted"}>{usableAge ? usableAge.text : skyProblem.usable ? "" : offline ? "No highest usable frequency while offline" : "Asking for the state of the ionosphere…"}</span>
+              {usable && reach.length > 0 && usableLegend(usable, skyOn.usable).map((l) => <span key={l.text} className="flex items-center gap-1"><span aria-hidden className="inline-block size-2.5 rounded-sm" style={{ background: l.color }} />{l.text}</span>)}
+              {skyProblem.usable && <span className="text-amber">{skyProblem.usable}</span>}
             </p>
           )}
           {skyOn.sun && (

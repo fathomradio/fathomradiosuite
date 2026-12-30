@@ -1156,6 +1156,16 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       }
       return { at: `${new Date(now().getTime() - 240_000).toISOString().slice(0, 19)}Z`, boxes, fetchedMs: now().getTime() }
     },
+    async usable() {
+      // More where the sun is high, made up.
+      const at = now()
+      const noon = 180 - (at.getUTCHours() + at.getUTCMinutes() / 60) * 15
+      const up = Array.from({ length: 72 * 72 }, (_, n) => {
+        const [lon, lat] = [(n % 72) * 5 - 177.5, Math.floor(n / 72) * 2.5 - 88.75].map((d) => (d * Math.PI) / 180) as [number, number]
+        return Math.round(30 + 80 * Math.max(0, Math.cos(lat) * Math.cos(lon - (noon * Math.PI) / 180)))
+      })
+      return { at: `${new Date(at.getTime() - 1_500_000).toISOString().slice(0, 19)}Z`, up, far: up.map((n) => Math.round(n * 3.1)), fetchedMs: at.getTime() }
+    },
     async sun(view) {
       const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128"/><circle cx="64" cy="60" r="40" fill="#c8701e"/><circle cx="50" cy="52" r="4" fill="#fff2c0"/><text x="64" y="122" font-size="7" fill="#fff" text-anchor="middle">Made up, ${Number(view)} angstroms</text></svg>`
       return { view, picture: `data:image/svg+xml,${encodeURIComponent(svg)}`, fetchedMs: now().getTime() }

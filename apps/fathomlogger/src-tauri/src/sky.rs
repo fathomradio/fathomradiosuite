@@ -13,10 +13,11 @@ use serde::Serialize;
 use serde_json::Value;
 use ureq::Agent;
 
+use crate::muf::{self, Usable};
 use crate::radar::{self, Radar};
 use crate::services::{agent, bytes_up_to};
 
-const FROM: &str = "https://services.swpc.noaa.gov";
+pub(crate) const FROM: &str = "https://services.swpc.noaa.gov";
 pub(crate) const SOURCE: &str = "NOAA";
 /// The files change every few minutes at most, and hours matter here.
 const EVERY_MS: i64 = 25 * 60_000;
@@ -105,6 +106,7 @@ pub struct Sky {
     weather: Kept<Weather>,
     aurora: Kept<Aurora>,
     radar: Kept<Radar>,
+    usable: Kept<Usable>,
     /// Of the view that was asked for last.
     sun: Mutex<(String, Kept<Sun>)>,
 }
@@ -126,6 +128,12 @@ impl Sky {
     pub fn radar(&self) -> Result<Radar, String> {
         kept(&self.radar, RADAR_MS, crate::desk::now_ms(), |now| {
             radar::radar(agent(), radar::FROM, now)
+        })
+    }
+
+    pub fn usable(&self) -> Result<Usable, String> {
+        kept(&self.usable, EVERY_MS, crate::desk::now_ms(), |now| {
+            muf::usable(agent(), now)
         })
     }
 
@@ -313,7 +321,7 @@ fn is_day(text: &str) -> bool {
 }
 
 /// A time in UTC, with or without its `Z`, as `2026-12-23T18:00:00Z`.
-fn moment(text: &str) -> Option<String> {
+pub(crate) fn moment(text: &str) -> Option<String> {
     let text = text.strip_suffix('Z').unwrap_or(text);
     let (day, time) = text.split_once('T')?;
     let good = is_day(day)
