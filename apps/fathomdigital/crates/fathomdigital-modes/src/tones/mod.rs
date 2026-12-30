@@ -5,7 +5,7 @@
 //! specification, "DominoEX" and "DominoEX Technical Information" (Greenman),
 //! and the pages on their alphabets, code and interleaver (Porcino, Greenman).
 //!
-//! In MFSK each of 16 or 32 tones is a number of its own. In DominoEX and THOR
+//! In MFSK each of 8, 16 or 32 tones is a number of its own. In DominoEX and THOR
 //! the number is in the step from one of 18 tones to the next, two more than
 //! the number and round the end, so tuning does not matter and no tone comes
 //! twice in a row. DominoEX sends its alphabet as it is. THOR and MFSK send
@@ -83,7 +83,7 @@ const fn tones(id: &'static str, kind: Kind, baud: f64, spacing: usize) -> Tones
     }
 }
 
-const ALL: [Tones; 34] = [
+const ALL: [Tones; 40] = [
     tones("dominoex-4", Kind::Domino, 8_000.0 / 2_048.0, 2),
     tones("dominoex-5", Kind::Domino, 11_025.0 / 2_048.0, 2),
     tones("dominoex-8", Kind::Domino, 16_000.0 / 2_048.0, 2),
@@ -96,8 +96,14 @@ const ALL: [Tones; 34] = [
     tones("thor-11", Kind::Thor, 11_025.0 / 1_024.0, 1),
     tones("thor-16", Kind::Thor, 16_000.0 / 1_024.0, 1),
     tones("thor-22", Kind::Thor, 22_050.0 / 1_024.0, 1),
+    tones("mfsk4", Kind::Mfsk(5), 8_000.0 / 2_048.0, 1),
     tones("mfsk8", Kind::Mfsk(5), 7.8125, 1),
+    tones("mfsk11", Kind::Mfsk(4), 11_025.0 / 1_024.0, 1),
     tones("mfsk16", Kind::Mfsk(4), 15.625, 1),
+    tones("mfsk22", Kind::Mfsk(4), 22_050.0 / 1_024.0, 1),
+    tones("mfsk31", Kind::Mfsk(3), 31.25, 1),
+    tones("mfsk32", Kind::Mfsk(4), 31.25, 1),
+    tones("mfsk64", Kind::Mfsk(4), 62.5, 1),
     tones("olivia-4-125", Kind::Olivia(2), 125.0 / 4.0, 1),
     tones("olivia-4-250", Kind::Olivia(2), 250.0 / 4.0, 1),
     tones("olivia-8-250", Kind::Olivia(3), 250.0 / 8.0, 1),
@@ -122,15 +128,16 @@ const ALL: [Tones; 34] = [
 
 impl Tones {
     /// Every row, by family and slowest first.
-    pub const ALL: [Self; 34] = ALL;
+    pub const ALL: [Self; 40] = ALL;
 
-    /// The rows that [`TonesFinder`] looks for.
+    /// The rows that [`TonesFinder`] looks for. Letters of
+    /// MFSK64 come out of other signals by chance, as it is so fast.
     fn found() -> impl Iterator<Item = Self> {
         let left_out = |mode: &Self| {
             matches!(
                 mode.kind,
                 Kind::Olivia(_) | Kind::Contestia(_) | Kind::Mt63 { .. }
-            )
+            ) || mode.id == "mfsk64"
         };
         Self::ALL.into_iter().filter(move |mode| !left_out(mode))
     }
@@ -230,7 +237,9 @@ impl TonesEncoder {
             return Some(walk(numbers.into_iter().map(usize::from)));
         }
         let size = kind.bits();
-        let mut bits = vec![false; LEAD * size / 2];
+        // Fewer bits to a tone need more tones, until the receiver is sure.
+        let lead = if size < 4 { 4 * LEAD } else { LEAD };
+        let mut bits = vec![false; lead * size / 2];
         letters::binary_idle(&mut bits);
         bits.extend(letters::binary(text)?);
         letters::binary_idle(&mut bits);

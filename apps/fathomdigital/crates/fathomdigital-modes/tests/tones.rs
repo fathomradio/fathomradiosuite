@@ -130,12 +130,14 @@ fn golden_recordings_decode_and_still_match_the_encoder() {
     }
 }
 
-const EVERY_KIND: [&str; 11] = [
+const EVERY_KIND: [&str; 13] = [
     "dominoex-8",
     "dominoex-16",
     "thor-16",
     "mfsk8",
     "mfsk16",
+    "mfsk31",
+    "mfsk32",
     "olivia-8-250",
     "olivia-32-1000",
     "contestia-8-250",

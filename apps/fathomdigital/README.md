@@ -208,14 +208,14 @@ The waveform and the networks come from two projects under BSD licenses. [Their 
 
 ### DominoEX, THOR and MFSK
 
-`decode`, `encode`, `listen` and `send` take `--mode dominoex-4`, `-5`, `-8`, `-11`, `-16` or `-22`, the same with `thor-`, and `mfsk8` or `mfsk16`. `--center` is halfway between the lowest and the highest tone, 1500 Hz unless you say otherwise. They are written from the authors' descriptions, which `docs/modes-roadmap.md` names.
+`decode`, `encode`, `listen` and `send` take `--mode dominoex-4`, `-5`, `-8`, `-11`, `-16` or `-22`, the same with `thor-`, and `mfsk4`, `mfsk8`, `mfsk11`, `mfsk16`, `mfsk22`, `mfsk31`, `mfsk32` or `mfsk64`. `--center` is halfway between the lowest and the highest tone, 1500 Hz unless you say otherwise. They are written from the authors' descriptions, which `docs/modes-roadmap.md` names.
 
 ```bash
 cargo run -p fathomdigital-cli -- listen --mode dominoex-11
 cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/mfsk16.wav --mode mfsk16
 ```
 
-`--find tones` reads every such signal between 250 and 3000 Hz at any speed, and says which mode it is. In the window, choose **Find DominoEX, THOR and MFSK**. A signal is shown once it has followed the rules of its mode for three seconds or more, and its first words are kept. Add `--reverse` for lower sideband. DominoEX and THOR have the same tones, so THOR that is too weak to read may be shown as DominoEX with wrong letters.
+`--find tones` reads every such signal between 250 and 3000 Hz at any speed, and says which mode it is. In the window, choose **Find DominoEX, THOR and MFSK**. A signal is shown once it has followed the rules of its mode for three seconds or more, and its first words are kept. Add `--reverse` for lower sideband. DominoEX and THOR have the same tones, so THOR that is too weak to read may be shown as DominoEX with wrong letters. MFSK64 is not looked for, and an Olivia 4/125 signal may be shown as MFSK32 with wrong letters.
 
 With a mode of its own, a DominoEX or THOR signal is found up to 60 Hz from the chosen place, MFSK up to two tones. THOR and MFSK correct errors, so their text comes some seconds late: 3 s with MFSK16, 13 s with THOR 4. DominoEX has a second text for when nobody types. It is shown in brackets on a line of its own. The second text of THOR is not shown, since its alphabet is not described. While sending, FathomDigital has no second text.
 

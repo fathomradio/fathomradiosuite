@@ -92,10 +92,10 @@ fn read(finder: &mut TonesFinder, pcm: &[f32], rate: SampleRate) -> Read {
     read
 }
 
-/// Olivia, Contestia and MT63 are only read at a chosen place.
+/// Olivia, Contestia, MT63 and MFSK64 are only read at a chosen place.
 fn looked_for() -> impl Iterator<Item = Tones> {
     (Tones::ALL.into_iter()).filter(|mode| {
-        !["olivia", "contestia", "mt63"]
+        !["olivia", "contestia", "mt63", "mfsk64"]
             .iter()
             .any(|name| mode.id.starts_with(name))
     })
@@ -104,7 +104,7 @@ fn looked_for() -> impl Iterator<Item = Tones> {
 #[test]
 fn each_mode_is_named_and_read_wherever_it_is() {
     for (n, mode) in looked_for().enumerate() {
-        let centre_hz = 640.0 + 137.0 * n as f64;
+        let centre_hz = 640.0 + 137.0 * (n % 16) as f64;
         let text = long(if mode.baud < 6.0 { 1 } else { 2 });
         let pcm = signal(mode.id, centre_hz, &text, RATE);
         let read = read(

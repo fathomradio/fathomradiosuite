@@ -86,7 +86,7 @@ test("calls between ALE stations are received and never sent", () => {
 })
 
 test("DominoEX, THOR, MFSK, Olivia and Contestia are read and sent at a chosen place", () => {
-  for (const mode of ["dominoex-4", "dominoex-22", "thor-11", "mfsk8", "mfsk16", "olivia-4-125", "olivia-32-1000", "contestia-8-250"]) {
+  for (const mode of ["dominoex-4", "dominoex-22", "thor-11", "mfsk4", "mfsk16", "mfsk64", "olivia-4-125", "olivia-32-1000", "contestia-8-250"]) {
     const s = { ...DEFAULTS, mode, centerHz: 1500, output: { kind: "default" as const } }
     assert.deepEqual(readingOf(s), { kind: "one", mode, center_hz: 1500, shift_hz: null, reverse: false })
     assert.equal(whyNotSend(s, "CQ"), null)

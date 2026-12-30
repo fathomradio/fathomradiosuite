@@ -338,7 +338,13 @@ impl Follower {
             Kind::Domino => true,
             Kind::Thor => self.near < 0.02,
             Kind::Mfsk(_) | Kind::Olivia(_) | Kind::Contestia(_) | Kind::Mt63 { .. } => {
-                self.same < 0.15 && self.rival < 0.7
+                // Other signals fit the faster ones more often.
+                let most = if self.config.mode.baud > 30.0 {
+                    0.5
+                } else {
+                    0.7
+                };
+                self.same < 0.15 && self.rival < most
             }
         }
     }

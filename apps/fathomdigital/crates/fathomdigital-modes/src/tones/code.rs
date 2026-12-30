@@ -14,8 +14,9 @@ pub(super) const DEPTH: usize = 42;
 
 /// Tones between two bits of one symbol on the air, "L" in the description.
 ///
-/// That names 10. MFSK8, with five bits to a tone, has 5: a recording made by
-/// another program reads with that alone.
+/// That names 10. MFSK4 and MFSK8, with five bits to a tone, have 5:
+/// recordings made by another program read with that alone, and those of MFSK11
+/// to MFSK64 with 10.
 pub(super) fn spread(bits: usize) -> usize {
     if bits == 5 {
         5
