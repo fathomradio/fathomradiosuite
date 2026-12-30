@@ -6,7 +6,7 @@
 
 On 2026-12-26.
 
-- **To build:** Airspy, HackRF and SDRplay through SoapySDR ([#2](https://github.com/fathomradio/fathomsdr/issues/2)). An RTL-SDR works through `rtl_tcp` since 2026-12-30, not yet tried on a real one. For the goals of the suite, `fathomsdr hunt` listens for the logger's stations in the background ([scanning with further receivers](https://github.com/fathomradio/fathom/issues/229)). It only receives. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
+- **To build:** moving the capture of a live receiver by itself, for scans of a whole band ([coverage](operating-coverage.md), R009, R011 and R012). An RTL-SDR through `rtl_tcp`, and Airspy, HackRF, SDRplay and others through SoapySDR, are built since 2026-12-30 ([#2](https://github.com/fathomradio/fathomsdr/issues/2)), not yet tried on real ones. For the goals of the suite, `fathomsdr hunt` listens for the logger's stations in the background ([scanning with further receivers](https://github.com/fathomradio/fathom/issues/229)). It only receives. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
 - **Waits for a published description:** C-QUAM AM stereo, and network receivers.
 - **Decided against:** tagged artist and title in RDS (RadioText+).
 - **Needs receivers and stations:** [#31](https://github.com/fathomradio/fathomsdr/issues/31).

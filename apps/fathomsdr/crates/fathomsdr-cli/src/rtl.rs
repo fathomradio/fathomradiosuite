@@ -227,7 +227,8 @@ fn off_when_interrupted(stream: &TcpStream) -> Result<(), String> {
     Ok(())
 }
 
-/// Take the voltage off and end the connection.
+/// Take the voltage off. The connection stays open, or the thread that reads
+/// it would take that for a fault.
 fn supply_off(mut stream: &TcpStream) {
     if stream.write_all(&command(BIAS_TEE, 0)).is_err() {
         return;
@@ -247,7 +248,6 @@ fn supply_off(mut stream: &TcpStream) {
             _ => {}
         }
     }
-    let _ = stream.shutdown(Shutdown::Both);
 }
 
 fn command(number: u8, value: u32) -> [u8; 5] {
@@ -259,6 +259,8 @@ impl Drop for RtlSource {
     fn drop(&mut self) {
         if self.bias_tee {
             supply_off(&self.stream);
+            // There is a second handle to it in `SUPPLIED`.
+            let _ = self.stream.shutdown(Shutdown::Both);
         }
     }
 }

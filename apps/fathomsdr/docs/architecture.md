@@ -1,6 +1,6 @@
 # FathomSDR architecture
 
-FathomSDR is the receive-only radio workspace. It owns capture adapters, virtual receiver placement, scanning and monitoring. Fathom supplies common DSP, device ownership, stream contracts, the waterfall and FathomMap. CW and Digital remain responsible for decoding their modes. It works on recordings, a sound input and an RTL-SDR.
+FathomSDR is the receive-only radio workspace. It owns capture adapters, virtual receiver placement, scanning and monitoring. Fathom supplies common DSP, device ownership, stream contracts, the waterfall and FathomMap. CW and Digital remain responsible for decoding their modes. It works on recordings, a sound input and SDR receivers.
 
 ## Implemented boundary
 
@@ -51,7 +51,7 @@ Streams to other programs use Fathom's [receive stream contract](https://github.
 
 `RtlSource`, named `live:rtl`, is also part of the command line. It is a client of `rtl_tcp`, which sends 12 bytes about the tuner and then `cu8` samples, and takes commands of 5 bytes. The source sends only the rate, frequency, gain, correction, direct sampling and bias supply. The server answers nothing, so rates, frequencies and the gain steps of each tuner are checked here. A refusal by the driver goes unseen. The server hands over 131,072 samples at once, half a second at the lowest rate. It drops its oldest samples without a word when the connection is too slow, and the comparison with the clock finds that. The bias supply is left alone unless asked for. It is switched off at the end and on an interrupt.
 
-SoapySDR would reach RTL-SDR, Airspy, HackRF and SDRplay through one adapter. Its Rust binding `soapysdr-sys` is under BSL-1.0, which `deny.toml` allows. The adapter is not built yet.
+`SoapySource`, named `live:soapy`, reaches Airspy, HackRF, SDRplay, RTL-SDR and others through SoapySDR and its Rust binding `soapysdr` (BSL-1.0 or Apache-2.0). It is behind the feature `soapy`, because it needs a C++ library. The samples are read as the receiver has them, in 8 or 16 bits or as floats, so a recording is exact and clipping can be seen. The rate, the frequency and the gain are read back from the driver, and one that settles more than 100 Hz away is refused. An overflow counts as a loss. Every call names the receiving direction, and the test's made-up driver writes down any that does not.
 
 The `rtl_tcp` protocol and `librtlsdr` have no published specification apart from their source. That is under GPL-2.0-or-later, and was used under the [rules for outside code](../CONTRIBUTING.md#outside-code).
 

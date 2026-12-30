@@ -1,6 +1,6 @@
 <h1><img src="brand/wordmark.svg" alt="FathomSDR" height="56"></h1>
 
-Look at and listen to timestamped I/Q recordings with several receivers at once, scan them, and pass their signals to decoders. There is a command line and an [app view](#app-view). Everything runs offline and only receives. It can also record and serve I/Q from an [RTL-SDR](#receive-from-an-rtl-sdr) or a [sound input](#receive-live). Neither has been tried on real equipment yet.
+Look at and listen to timestamped I/Q recordings with several receivers at once, scan them, and pass their signals to decoders. There is a command line and an [app view](#app-view). Everything runs offline and only receives. It can also record and serve I/Q from an [RTL-SDR](#receive-from-an-rtl-sdr), from [Airspy, HackRF, SDRplay and others](#receive-through-soapysdr) or from a [sound input](#receive-live). None has been tried on real equipment yet.
 
 Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
 
@@ -70,6 +70,26 @@ The first line it prints names the tuner and the gain. After that, `inspect`, `s
 `rtl_tcp` serves one program at a time and never says when it cannot do something. If a signal is not where it should be, look at what `rtl_tcp` prints.
 
 Tried so far with the code of `rtl_tcp` and a made-up receiver behind it, at 250,000 and 2,400,000 samples a second on Linux.
+
+### Receive through SoapySDR
+
+[SoapySDR](https://github.com/pothosware/SoapySDR/wiki) has drivers for Airspy, HackRF, SDRplay, RTL-SDR and other receivers. It is a library in C++, so FathomSDR is built with it only when you ask:
+
+```sh
+sudo apt install libsoapysdr-dev soapysdr-module-airspy soapysdr-module-hackrf
+cargo build --release --locked -p fathomsdr-cli --features soapy
+target/release/fathomsdr inputs
+target/release/fathomsdr record live:soapy=driver=airspy,serial=SERIAL 40m.sigmf-meta --center 7100000 --rate-in 3000000 --seconds 10
+```
+
+These are the packages of Debian and Ubuntu. For an SDRplay, install the maker's API and then [its driver](https://github.com/pothosware/SoapySDRPlay3). `inputs` lists the receivers it finds under the name that opens them, after the sound inputs. The serial number finds the same receiver on another USB port. With one receiver, `live:soapy` is enough.
+
+- `--rate-in` and `--gain` are refused with what the receiver takes, when its driver tells. Without `--gain` the receiver sets its own, or keeps what the driver chose when it cannot. The first line says which.
+- `--ppm N` corrects the oscillator where the driver can, and `--antenna NAME` picks a socket.
+- A frequency outside the range that the driver gives is tried and told, since some drivers do not know of a converter in the receiver.
+- Only receiving is ever asked of a device, also when it can transmit, as a HackRF can. A voltage for an antenna amplifier cannot be switched here.
+
+Tried so far with a made-up receiver, and with SoapySDR's own RTL-SDR driver over a made-up USB stick, on Linux.
 
 ### Make signals to try
 
@@ -327,6 +347,13 @@ cargo fmt --all -- --check
 cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo test --workspace --locked
 cargo deny check
+```
+
+With the SoapySDR library and a C++ compiler, also check the receivers behind it. The test builds a made-up driver and looks for no others:
+
+```sh
+cargo clippy --locked -p fathomsdr-cli --all-targets --features soapy -- -D warnings
+cargo test --locked -p fathomsdr-cli --features soapy --test soapy
 ```
 
 For the app view, run `npm run typecheck`, `npm run lint`, `npm test` and `npm run build` after the steps in [App view](#app-view).

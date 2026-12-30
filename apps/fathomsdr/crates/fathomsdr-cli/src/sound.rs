@@ -185,8 +185,8 @@ impl LiveSource for SoundSource {
     }
 }
 
-/// `fathomsdr inputs`: the inputs with two channels and their rates.
-pub fn list() -> Result<(), String> {
+/// The inputs with two channels and their rates.
+fn list_sound() -> Result<(), String> {
     let mut any = false;
     for device in input_devices().map_err(|e| e.to_string())? {
         // One without two channels has no rates for I/Q.
@@ -202,6 +202,17 @@ pub fn list() -> Result<(), String> {
         println!("no sound input with two channels");
     }
     Ok(())
+}
+
+/// `fathomsdr inputs`: sound inputs, and receivers in a build with SoapySDR.
+/// A computer without sound can still have a receiver.
+pub fn list() -> Result<(), String> {
+    let sound = list_sound();
+    #[cfg(feature = "soapy")]
+    for line in crate::soapy::list()? {
+        println!("{line}");
+    }
+    sound
 }
 
 #[cfg(test)]

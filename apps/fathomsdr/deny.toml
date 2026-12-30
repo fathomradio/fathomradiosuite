@@ -7,6 +7,10 @@
 # decision, because it ends the choice of version 2.
 # Dual-licensed crates pass when at least one allowed license applies.
 
+[graph]
+# Also what only an optional receiver needs.
+all-features = true
+
 [advisories]
 version = 2
 yanked = "warn"
