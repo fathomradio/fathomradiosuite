@@ -106,7 +106,7 @@ Analog SSTV is an FM subcarrier in an SSB channel. The catalog uses a 2400 Hz wa
 
 ## Winlink
 
-The message format is B2F, from the published Winlink B2F description. The waveform under it is one of the rows below. Internet access to a CMS is off until the operator turns it on.
+The message format is B2F, from the published [Winlink B2F description](https://winlink.org/B2F). It leaves the session, the block format and the compression to the documents of FBB, and does not say how the login answer is made. Pat has these under the MIT license. The waveform under it is one of the rows below. Internet access to a CMS is off until the operator turns it on.
 
 | Path | Catalog id | Where the samples go |
 | --- | --- | --- |
