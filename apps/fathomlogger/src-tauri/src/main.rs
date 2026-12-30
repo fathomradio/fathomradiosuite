@@ -11,6 +11,7 @@ mod cluster;
 mod contestlog;
 mod desk;
 mod diary;
+mod flora;
 mod holder;
 mod lists;
 mod live;
@@ -51,7 +52,7 @@ use fathomlogger_core::{
     SyncTarget,
 };
 use fathomlogger_ipc::ChosenRadio;
-use fathomlogger_spots::{Hunt, OwnHunt};
+use fathomlogger_spots::{Hunt, OwnHunt, SpotSource};
 use serde::Serialize;
 use tauri::{Emitter, Manager, RunEvent, State};
 
@@ -1477,13 +1478,27 @@ fn fetch_parks(app: &tauri::AppHandle) {
         return;
     }
     let now = desk::now_ms();
-    let Some(update) = app.state::<Arc<parks::Parks>>().fetch(now) else {
+    if let Some(update) = app.state::<Arc<parks::Parks>>().fetch(now) {
+        show_site(app, SpotSource::Pota, update, now);
+    }
+}
+
+/// Ask the WWFF site, and show what it has.
+fn fetch_flora(app: &tauri::AppHandle) {
+    if net::is_off() {
         return;
-    };
+    }
+    let now = desk::now_ms();
+    if let Some(update) = app.state::<Arc<flora::Flora>>().fetch(now) {
+        show_site(app, SpotSource::Wwff, update, now);
+    }
+}
+
+fn show_site(app: &tauri::AppHandle, source: SpotSource, update: parks::Update, now: i64) {
     let desk = app.state::<Arc<Desk>>();
     let link = app.state::<Link>();
     let mut bus = link.bus();
-    if bus.park_spots(update, now) {
+    if bus.site_spots(source, update, now) {
         bus::keep_heard(&mut bus, &desk);
         bus::mark_dupes(&mut bus, &desk);
         let _ = app.emit("bus", bus.view());
@@ -1508,6 +1523,31 @@ fn set_parks(
     if on && !was {
         thread::spawn(move || fetch_parks(&app));
     }
+}
+
+/// Switch the WWFF site on or off. The first answer comes in its own time.
+#[tauri::command]
+fn set_flora(
+    app: tauri::AppHandle,
+    link: State<'_, Link>,
+    flora: State<'_, Arc<flora::Flora>>,
+    on: bool,
+) {
+    let was = flora.is_on();
+    flora.set(on);
+    {
+        let mut bus = link.bus();
+        bus.set_flora(on);
+        let _ = app.emit("bus", bus.view());
+    }
+    if on && !was {
+        thread::spawn(move || fetch_flora(&app));
+    }
+}
+
+#[tauri::command]
+fn flora_feed(flora: State<'_, Arc<flora::Flora>>) -> flora::FloraView {
+    flora.view()
 }
 
 #[tauri::command]
@@ -1752,7 +1792,6 @@ fn set_offline(
     switch: State<'_, net::Switch>,
     link: State<'_, Link>,
     cluster: State<'_, cluster::Cluster>,
-    parks: State<'_, Arc<parks::Parks>>,
     off: bool,
 ) -> Result<(), String> {
     let done = switch.set(off);
@@ -1760,9 +1799,13 @@ fn set_offline(
         cluster.disconnect(None, &link.bus, |b| {
             let _ = app.emit("bus", b.view());
         });
-    } else if parks.is_on() {
+    } else {
+        // Each does nothing while it is off.
         let app = app.clone();
-        thread::spawn(move || fetch_parks(&app));
+        thread::spawn(move || {
+            fetch_parks(&app);
+            fetch_flora(&app);
+        });
     }
     let _ = app.emit("offline", net::is_off());
     done
@@ -2380,6 +2423,7 @@ fn main() {
         .manage(uploads::Uploads::open(&path))
         .manage(Arc::new(phone::Phone::open(&path)))
         .manage(Arc::new(parks::Parks::default()))
+        .manage(Arc::new(flora::Flora::default()))
         .manage(reception::Reception::default())
         .manage(sky::Sky::default())
         .manage(net::Switch::open(&path))
@@ -2497,6 +2541,7 @@ fn main() {
             thread::spawn(move || loop {
                 thread::sleep(std::time::Duration::from_millis(parks::EVERY_MS as u64));
                 fetch_parks(&parks);
+                fetch_flora(&parks);
             });
             let radio = Arc::clone(&handle.state::<Arc<ChosenRadio>>());
             let thread = thread::spawn(move || {
@@ -2730,6 +2775,8 @@ fn main() {
             recent_decodes,
             set_parks,
             parks_feed,
+            set_flora,
+            flora_feed,
             set_phone,
             set_phone_account,
             forget_phone,

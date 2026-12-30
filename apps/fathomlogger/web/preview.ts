@@ -1183,6 +1183,12 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       bus = { ...bus, parksOn: on, spots: [...bus.spots.filter((s) => !s.sources.includes("pota")), ...(on ? spots : [])] }
       showBus()
     },
+    setFlora: async (on) => {
+      const spots: SpotRow[] = [{ call: "W1AMXT", freqHz: 7_024_000, mhz: "7.0240", band: "40M", mode: "CW", sources: ["wwff"], reporter: "K1ABD", comment: "", heardMs: now().getTime() - 60_000, dupe: false, needs: ["new WWFF area"], activations: [{ program: "WWFF", reference: "KFF-9998", name: "Example Ridge", grid: "FN31PQ", status: "new" }] }]
+      bus = { ...bus, floraOn: on, spots: [...bus.spots.filter((s) => !s.sources.includes("wwff")), ...(on ? spots : [])] }
+      showBus()
+    },
+    floraFeed: async () => ({ on: bus.floraOn === true, fetchedMs: now().getTime() - 40_000, problem: "" }),
     parksFeed: async () => {
       const at = Math.floor(now().getTime() / 3_600_000) * 3_600_000
       const plan = (call: string, reference: string, hours: number, frequencies: string): PlannedPark => ({ call, reference, name: "Example Park", area: "US-CT", startMs: at + hours * 3_600_000, endMs: at + (hours + 3) * 3_600_000, frequencies, comment: "" })

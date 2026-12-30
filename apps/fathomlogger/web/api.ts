@@ -463,6 +463,7 @@ export type PhoneService = "pushover" | "ntfy"
 export type AlertFeeds = { cluster: boolean; suite: boolean; parks: boolean }
 /** A visit to a park that an activator announced. Times are UTC in ms. */
 export interface PlannedPark { call: string; reference: string; name: string; area: string; startMs: number; endMs: number; frequencies: string; comment: string }
+export interface FloraView { on: boolean; fetchedMs: number; problem: string }
 export interface ParksView { on: boolean; fetchedMs: number; problem: string; planned: PlannedPark[] }
 export interface PhoneView extends AlertFeeds {
   service: PhoneService
@@ -1309,6 +1310,9 @@ export interface Backend {
   /** Stations at parks from the park site, on or off. */
   setParks(on: boolean): Promise<void>
   parksFeed(): Promise<ParksView>
+  /** Stations in WWFF areas from the WWFF site, on or off. */
+  setFlora(on: boolean): Promise<void>
+  floraFeed(): Promise<FloraView>
   setPhone(service: PhoneService, on: boolean, feeds: AlertFeeds): Promise<PhoneView[]>
   setPhoneAccount(service: PhoneService, account: PhoneAccount): Promise<PhoneView[]>
   forgetPhone(service: PhoneService): Promise<PhoneView[]>
@@ -1686,6 +1690,8 @@ async function tauriBackend(): Promise<Backend> {
     phones: () => invoke("phones"),
     setParks: (on) => invoke("set_parks", { on }),
     parksFeed: () => invoke("parks_feed"),
+    setFlora: (on) => invoke("set_flora", { on }),
+    floraFeed: () => invoke("flora_feed"),
     setPhone: (service, on, feeds) => invoke("set_phone", { service, on, feeds }),
     setPhoneAccount: (service, account) => invoke("set_phone_account", { service, account }),
     forgetPhone: (service) => invoke("forget_phone", { service }),

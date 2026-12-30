@@ -15,7 +15,7 @@ export const FROM_LOOKUP = "home grid from a callsign lookup"
 export const FROM_PLACE = "grid of the park or summit"
 
 /** Who passed a report on, by the name its source has in the list. */
-const NETWORKS: Record<string, string> = { suite: "app on this station", cluster: "cluster", rbn: "RBN", pota: "POTA", sota: "SOTA", pskreporter: "PSK Reporter" }
+const NETWORKS: Record<string, string> = { suite: "app on this station", cluster: "cluster", rbn: "RBN", pota: "POTA", sota: "SOTA", wwff: "WWFF", pskreporter: "PSK Reporter" }
 
 /** Whether a reported grid was heard here, or passed on by others. */
 export const gridSaid = (sources: string[]) => (sources.length && sources.every((s) => s === "suite") ? "grid heard on the air" : "grid as reported")

@@ -5715,6 +5715,11 @@ mod tests {
         desk.set_hunt(serde_json::from_str(hunt).unwrap(), own, vec![]);
         assert!(said(&desk, 14_025_000).is_empty());
         assert_eq!(said(&desk, 7_025_000), ["new prefix on 40M"]);
+        // Every feed that the page offers is known here.
+        for feed in ["cluster", "rbn", "suite", "pota", "wwff"] {
+            let own = serde_json::json!({"feed": feed, "modes": [], "hunt": {"scope": "band"}});
+            serde_json::from_value::<fathomlogger_spots::OwnHunt>(own).unwrap();
+        }
         drop(desk);
         let _ = std::fs::remove_dir_all(&dir);
     }

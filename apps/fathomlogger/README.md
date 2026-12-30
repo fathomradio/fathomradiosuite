@@ -20,7 +20,7 @@ This repository contains the logbook engine, CLI and desktop window. See [docs/r
 - Scores a contest in memory: by default a dupe is the same call, band, and mode, with multipliers by DXCC entity, state, or grid. ARRL Field Day, Winter Field Day, the North American QSO Parties, CQ World Wide and CQ WPX are built in: choose one and it fills in the dates, checks the exchange and scores by its rules. A [contest definition](docs/contest-definitions.md) file adds points by mode group, county and exchange multipliers counted per band or mode, other dupe rules, and rovers.
 - Tracks DXCC, WAS, VUCC, WAZ, IOTA, and POTA activator and hunter credits.
 - Classifies POTA (activator, hunter, park-to-park, two-fer / N-fer) and SOTA (activator, chaser, summit-to-summit).
-- Merges spots from several telnet clusters, the Reverse Beacon Network, the POTA site and the Fathom apps on this computer, marks needed entities, and builds a one-click QSY. There is no feed for SOTA. WWFF spots come through a cluster.
+- Merges spots from several telnet clusters, the Reverse Beacon Network, the POTA and WWFF sites and the Fathom apps on this computer, marks needed entities, and builds a one-click QSY. There is no feed for SOTA.
 - Queues sync work with backoff, a lease so a dead worker is retried, and a conflict hold that does not retry itself.
 - Shares rig state on a local bus and decodes WSJT-X UDP schema 2 and 3, including Logged ADIF.
 
@@ -112,9 +112,9 @@ lists you imported. **Parks and summits** above the list hides the other spots.
 A World Wide Flora and Fauna (WWFF) area, such as `KFF-9998`, is known by its form. It is
 marked as new or worked, can be logged under **Their ref** or **My ref**, and is written to
 ADIF as `SIG`, `SIG_INFO` and `WWFF_REF`. Several are separated by commas. **Rules…** has
-**WWFF areas** among what to hunt. For their spots, add the cluster that WWFF runs for logging
-programs, on port 7300: its [Spotline page](https://wwff.co/spotline/) describes it. There is no
-list of WWFF areas in the app, so a spot shows no name and no place for one.
+**WWFF areas** among what to hunt. For their spots, turn on the WWFF site under **Settings**: see
+[Stations at parks](#stations-at-parks). There is no list of WWFF areas in the app, so a spot from
+elsewhere shows a name and a place only for an area that the WWFF site has named.
 
 A park reference needs the word POTA in the comment, or the prefix `US-` or
 `CA-`, because some radio models look like references. A station that spots
@@ -495,6 +495,13 @@ lists every two minutes, and sends nothing about you.
   heard without a park during its plan says **planned** beside it.
 - There is no such feed for summits. The Summits on the Air site does not allow apps
   like this one to use its live service.
+
+**Stations in WWFF areas** in **Settings** does the same for the World Wide Flora and Fauna
+program. It is off until you turn it on. The app then asks for the public list of its
+[Spotline](https://wwff.co/spotline/) every two minutes, which the program offers to other
+programs, and sends nothing about you. Only the newest report of a station counts. One that
+says QRT, or that is an hour old, takes the station off the list. The visits that WWFF
+activators plan are not shown.
 
 ## Alerts on your phone
 
@@ -1136,7 +1143,7 @@ listed for going back.
 
 **Settings** → **Keep off the internet** pauses everything that asks another computer on
 the internet: sending to and fetching from the logging services, callsign lookup, the DX
-cluster, park spots, PSK Reporter, list downloads, phone alerts, the live scoreboard, new versions and space
+cluster, park and WWFF spots, PSK Reporter, list downloads, phone alerts, the live scoreboard, new versions and space
 weather. The header says **Offline** as long as it is on, and the choice is kept for the next start.
 What was on stays chosen and goes on when you switch back, except the DX cluster, which
 you connect again. Contacts wait in the log meanwhile and are sent once. Phone alerts older

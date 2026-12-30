@@ -268,6 +268,7 @@ const LOG_SHOWN = 200
 const CLOCK_KEY = "fathomlogger.clock"
 const BUS_SPOTS_KEY = "fathomlogger.spots.bus"
 const PARKS_KEY = "fathomlogger.spots.parks"
+const FLORA_KEY = "fathomlogger.spots.wwff"
 const KEEP_HEARD_KEY = "fathomlogger.spots.history"
 const LOCAL_TIME_KEY = "fathomlogger.pinned.times"
 const SPOT_FOLLOW_KEY = "fathomlogger.spots.follow"
@@ -1295,6 +1296,7 @@ export function App({ backend }: { backend: Backend }) {
       if (localStorage.getItem(KEEP_HEARD_KEY) === "on") await backend.setHistory(true)
       if (localStorage.getItem(BUS_SPOTS_KEY) === "on") await backend.setBusSpots(true)
       if (localStorage.getItem(PARKS_KEY) === "on") await backend.setParks(true)
+      if (localStorage.getItem(FLORA_KEY) === "on") await backend.setFlora(true)
       const requested = version
       const view = await backend.busView()
       if (live && requested === version) setBus(view)
@@ -2312,7 +2314,7 @@ export function App({ backend }: { backend: Backend }) {
               setQuery(`call:${call}`)
             }} />
   )
-  const hasSpots = bus.spotsOn || !!bus.clusters?.length || bus.parksOn === true
+  const hasSpots = bus.spotsOn || !!bus.clusters?.length || bus.parksOn === true || bus.floraOn === true
   const mapPane = (
             <LogMap center={center} radioBand={dialBand} tuned={tuned} onMenu={openMenu} contacts={rows} spots={spots} home={info?.profile?.grid} own={info?.profile?.call} onLookup={(call) => {
               setMapOpen(false)
@@ -3460,6 +3462,20 @@ export function App({ backend }: { backend: Backend }) {
               />
               <span>Stations at parks, from the Parks on the Air site<span className="block text-xs text-muted">Asks the site for its public lists every two minutes. Nothing about you is sent.</span></span>
             </label>
+            <label className="mb-6 flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                role="switch"
+                className="mt-1"
+                aria-checked={bus.floraOn === true}
+                checked={bus.floraOn === true}
+                onChange={(e) => {
+                  localStorage.setItem(FLORA_KEY, e.target.checked ? "on" : "off")
+                  backend.setFlora(e.target.checked)
+                }}
+              />
+              <span>Stations in WWFF areas, from the WWFF site<span className="block text-xs text-muted">Asks the site for its public list every two minutes. Nothing about you is sent.</span></span>
+            </label>
             <ClusterSettings backend={backend} links={bus.clusters ?? []} />
             <section aria-label="Other screens" className="mb-6">
               <h3 className="mb-2 text-sm font-medium">Other screens</h3>
@@ -3471,7 +3487,7 @@ export function App({ backend }: { backend: Backend }) {
               <label className="mb-3 flex items-start gap-2 text-sm">
                 <input type="checkbox" role="switch" className="mt-1" aria-checked={offline} checked={offline} onChange={(e) => backend.setOffline(e.target.checked).catch((error) => setStatus(String(error)))} />
                 <span>Keep off the internet
-                  <span className="block text-xs text-muted">Pauses sending to and fetching from logging services, callsign lookup, the DX cluster, park spots, PSK Reporter, list downloads, phone alerts, the live scoreboard, new versions and NOAA. What is on stays chosen, and contacts wait in the log.</span>
+                  <span className="block text-xs text-muted">Pauses sending to and fetching from logging services, callsign lookup, the DX cluster, park and WWFF spots, PSK Reporter, list downloads, phone alerts, the live scoreboard, new versions and NOAA. What is on stays chosen, and contacts wait in the log.</span>
                   <span className="block text-xs text-muted">The log, the map, awards, contests, the station, your radio and a log shared on your own network go on.</span>
                 </span>
               </label>

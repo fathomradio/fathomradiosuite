@@ -49,6 +49,7 @@ function ThisApp({ backend, bus, offline, known }: { backend: Backend; bus: BusV
       parts("Uploads", backend.syncStatus().then((all) => all.map((t) => ({ name: t.name, on: t.on, waiting: t.waiting, failed: t.failed + t.conflicts, problem: t.lastError })))),
       parts("Lists", backend.lists().then((all) => all.filter((l) => l.rows || l.problem).map((l) => ({ name: `List ${l.kind}`, problem: l.problem })))),
       parts("Parks", backend.parksFeed().then((p) => [{ name: "Parks feed", on: p.on, problem: p.problem }])),
+      parts("WWFF", backend.floraFeed().then((f) => [{ name: "WWFF feed", on: f.on, problem: f.problem }])),
       parts("Phone", backend.phones().then((all) => all.map((p) => ({ name: `Phone ${p.service}`, on: p.on, waiting: p.waiting, problem: p.problem })))),
       parts("Backup", backend.backupProblem().then((problem) => [{ name: "Backup", problem }])),
     ])

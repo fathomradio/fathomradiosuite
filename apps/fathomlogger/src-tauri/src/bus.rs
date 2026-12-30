@@ -142,6 +142,8 @@ pub struct BusView {
     pub history_problem: Option<String>,
     /// Stations at parks come from the park site. Off until the operator turns it on.
     pub parks_on: bool,
+    /// Stations in WWFF areas come from the WWFF site. Off until the operator turns it on.
+    pub flora_on: bool,
     /// The cluster that the operator's own spots go to.
     pub cluster: Option<String>,
     pub cluster_session: u32,
@@ -936,18 +938,35 @@ impl Bus {
         }
     }
 
-    /// Take in what the park site has now. False once it is turned off.
-    pub fn park_spots(&mut self, update: crate::parks::Update, now: i64) -> bool {
-        if !self.view.parks_on {
+    pub fn set_flora(&mut self, on: bool) {
+        self.view.flora_on = on;
+        if !on {
+            self.remove_feed(SpotSource::Wwff);
+        }
+    }
+
+    /// Take in what the park site or the WWFF site has now. False once it is
+    /// turned off.
+    pub fn site_spots(
+        &mut self,
+        source: SpotSource,
+        update: crate::parks::Update,
+        now: i64,
+    ) -> bool {
+        let on = match source {
+            SpotSource::Pota => self.view.parks_on,
+            SpotSource::Wwff => self.view.flora_on,
+            _ => false,
+        };
+        if !on {
             return false;
         }
         for (reference, place) in update.places {
             // The operator's own list comes first.
             self.names.entry(reference).or_insert(place);
         }
-        self.spots.keep_listed(SpotSource::Pota, |call| {
-            update.active.contains(call.as_str())
-        });
+        self.spots
+            .keep_listed(source, |call| update.active.contains(call.as_str()));
         for spot in update.fresh {
             if now - spot.spotted_at_ms <= SPOT_WINDOW_MS {
                 self.take_in(spot, now);
@@ -1577,6 +1596,7 @@ fn source_name(source: SpotSource) -> &'static str {
         SpotSource::Rbn => "rbn",
         SpotSource::Pota => "pota",
         SpotSource::Sota => "sota",
+        SpotSource::Wwff => "wwff",
         SpotSource::PskReporter => "pskreporter",
     }
 }
@@ -2272,6 +2292,33 @@ mod tests {
                 utc_ms: Some(utc_ms),
             },
         }
+    }
+
+    #[test]
+    fn a_site_is_heard_only_while_it_is_on_and_takes_its_spots_along() {
+        let now = 3 * SPOT_WINDOW_MS;
+        let row = |id: i64, call: &str, ago_ms: i64| {
+            serde_json::json!({ "id": id, "activator": call, "frequency_khz": 14_044 + id, "mode": "CW",
+                "reference": "KFF-9998", "reference_name": "Example Ridge", "spot_time": (now - ago_ms) / 1_000 })
+        };
+        let rows = vec![row(1, "K1ABC", 0), row(2, "W1AMXY", 2 * SPOT_WINDOW_MS)];
+        let mut seen = Default::default();
+        let mut update = |rows| crate::flora::update(rows, &mut seen, now);
+        let mut bus = Bus::new(false);
+        assert!(!bus.site_spots(SpotSource::Wwff, update(rows.clone()), now));
+        assert!(bus.view.spots.is_empty());
+        bus.set_flora(true);
+        assert!(bus.site_spots(SpotSource::Wwff, update(vec![]), now));
+        assert!(bus.site_spots(SpotSource::Wwff, update(rows), now));
+        let shown: Vec<_> = bus.view.spots.iter().map(|s| s.call.as_str()).collect();
+        assert_eq!(shown, ["K1ABC"], "an old report is left out");
+        assert_eq!(bus.view.spots[0].sources, ["wwff"]);
+        // The park site says nothing about this one.
+        bus.set_parks(true);
+        assert!(bus.site_spots(SpotSource::Pota, crate::parks::Update::default(), now));
+        assert_eq!(bus.view.spots.len(), 1);
+        bus.set_flora(false);
+        assert!(bus.view.spots.is_empty());
     }
 
     #[test]

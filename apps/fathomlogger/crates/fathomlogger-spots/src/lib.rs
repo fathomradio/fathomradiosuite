@@ -28,6 +28,7 @@ pub enum SpotSource {
     Rbn,
     Pota,
     Sota,
+    Wwff,
     PskReporter,
 }
 
@@ -611,6 +612,17 @@ mod tests {
         assert_eq!(said(&heard, &[cluster]), ["new prefix"]);
         assert_eq!(said(&heard, &[suite, cluster]), ["new prefix"]);
         assert!(said(&heard, &[suite]).is_empty());
+        for (feed, source) in [
+            (Feed::Pota, SpotSource::Pota),
+            (Feed::Wwff, SpotSource::Wwff),
+        ] {
+            let hunted = Hunted {
+                own: vec![own(None, Some(feed), &[], &[NeedKind::Prefix])],
+                ..Hunted::default()
+            };
+            assert_eq!(needs_from(&heard, &[source].into(), &hunted).len(), 1);
+            assert_ne!(needs_from(&heard, &[suite].into(), &hunted).len(), 1);
+        }
         heard.mode = Some(Mode::Ft8);
         assert!(!said(&heard, &[suite]).contains(&"new prefix".to_string()));
         assert!(!said(&heard, &[suite]).is_empty(), "the usual hunt");

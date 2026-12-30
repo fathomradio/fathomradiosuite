@@ -160,6 +160,8 @@ pub enum Feed {
     Cluster,
     Rbn,
     Suite,
+    Pota,
+    Wwff,
 }
 
 impl Feed {
@@ -168,6 +170,8 @@ impl Feed {
             Self::Cluster => source == SpotSource::TelnetDxCluster,
             Self::Rbn => source == SpotSource::Rbn,
             Self::Suite => source == SpotSource::Suite,
+            Self::Pota => source == SpotSource::Pota,
+            Self::Wwff => source == SpotSource::Wwff,
         }
     }
 }

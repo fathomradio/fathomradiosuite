@@ -152,6 +152,8 @@ export type BusView = {
   decoders?: Decoder[]
   /** Stations at parks come from the park site. */
   parksOn?: boolean
+  /** Stations in WWFF areas come from the WWFF site. */
+  floraOn?: boolean
   /** Heard stations are kept beside the log. Off by default. */
   historyOn: boolean
   /** Why the last heard station could not be kept. */
