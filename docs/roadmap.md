@@ -26,13 +26,13 @@ The seven checklists have 246 rows:
 | Checklist | Done | Built, waits for a check | To build | Waits for something | Decided against |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | [Map](map-coverage.md) | 11 | 13 | 0 | 6 | 0 |
-| [Station](station-coverage.md) | 4 | 31 | 0 | 16 | 0 |
+| [Station](station-coverage.md) | 4 | 31 | 2 | 14 | 0 |
 | [Logger](https://github.com/fathomradio/fathomlogger/blob/main/docs/operating-coverage.md) | 21 | 46 | 0 | 1 | 1 |
-| [Digital](https://github.com/fathomradio/fathomdigital/blob/main/docs/operating-coverage.md) | 2 | 46 | 0 | 6 | 2 |
+| [Digital](https://github.com/fathomradio/fathomdigital/blob/main/docs/operating-coverage.md) | 2 | 46 | 3 | 3 | 2 |
 | [CW](https://github.com/fathomradio/fathomcw/blob/main/docs/operating-coverage.md) | 1 | 4 | 0 | 0 | 0 |
 | [SDR](https://github.com/fathomradio/fathomsdr/blob/main/docs/operating-coverage.md) | 0 | 7 | 4 | 2 | 0 |
 | [Satellite](https://github.com/fathomradio/fathomsatellite/blob/main/docs/operating-coverage.md) | 15 | 7 | 0 | 0 | 0 |
-| **All** | **54** | **154** | **4** | **31** | **3** |
+| **All** | **54** | **154** | **9** | **26** | **3** |
 
 Each checklist starts with the rows of each state and what they need. What can still be built is in [#26](https://github.com/fathomradio/fathom/issues/26).
 
@@ -199,7 +199,7 @@ Decided on 2026-12-24:
 
 - **Exact position.** The station panel may show the coordinates and altitude of a GPS receiver on this computer, only after the operator presses **Show**. Apps, other devices, reports and the log file never get them. Done.
 - **Map data.** Zone, county, time-zone, radar, solar and propagation layers may use public domain sources only, such as the US Census Bureau and NOAA. A layer without such a source stays out.
-- **Waiting for a published document.** VBAN audio and remote web receivers stay planned until their protocol can be read. GS-232 and SPID rotators waited as well, and are built since outside code is allowed.
+- **Waiting for a published document.** Remote web receivers stay planned until their protocol can be read. The description of VBAN audio can be read since 2026-12-30, and it is in progress. GS-232 and SPID rotators waited as well, and are built since outside code is allowed.
 
 Decided on 2026-12-22:
 
