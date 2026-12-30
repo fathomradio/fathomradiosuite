@@ -7,7 +7,9 @@
 //
 // The body is drawn by the GPU (WebGL2, see `GlBody` in @fathom/waterfall) or the CPU. The
 // GPU keeps the rows as bytes and colors them as it draws, so a palette or
-// level change costs nothing. The CPU colors each new row through a lookup
+// level change costs nothing. While the levels follow the noise, each row is
+// stored relative to the noise when it was drawn, so a later change of the
+// noise leaves it as it is. The CPU colors each new row through a lookup
 // table into an off-screen canvas and draws that in two pieces. Auto uses the
 // GPU unless there is no WebGL2, the renderer is software, or its first frames
 // are slower than the CPU's; a lost GPU context hands over to the CPU, which
@@ -15,11 +17,11 @@
 // always drawn with the 2D canvas, on top.
 
 import type { Analysis, Channel, Spectrogram } from "./types"
-import { LEGACY_RANGE, type ColumnRing } from "./column-ring"
+import { LEGACY_RANGE, type ColumnRing } from "./column-ring.ts"
 import type { WaterfallRenderer } from "./prefs"
-import { shownLines } from "./rewind"
+import { shownLines } from "./rewind.ts"
 import { GlBody, isSoftwareRenderer, probeGpu, type RendererStatus } from "@fathom/waterfall"
-import { dbWindow, niceTicks, visibleBins, type WaterfallView, DEFAULT_WATERFALL } from "./waterfall-view"
+import { dbWindow, levelBase, niceTicks, visibleBins, type WaterfallView, DEFAULT_WATERFALL } from "./waterfall-view.ts"
 
 const MAX_PAINT_COLUMNS = 1200
 
@@ -400,9 +402,10 @@ export function paintPassband(
     if (glCanvas.style.visibility !== shown) glCanvas.style.visibility = shown
   }
   // The GPU applies the palette and the levels as it draws, so only the CPU
-  // has to color the history again when they change.
+  // has to color the history again when they change. The GPU's rows are stored
+  // from the noise or from 0 dBFS, so it repaints when that changes.
   const manual = view.autoRange ? `auto|${view.wfAutoMinDb}|${view.wfAutoMaxDb}` : `fixed|${view.wfMinDb}|${view.wfMaxDb}`
-  const looks = gl ? "gpu" : `cpu|${options.paletteId}|${manual}`
+  const looks = gl ? `gpu|${view.autoRange}` : `cpu|${options.paletteId}|${manual}`
   const key = `${width}|${rows}|${bins}|${band.bin0}|${span}|${source.live}|${looks}`
   let p = painters.get(canvas)
   const fresh = !p || p.key !== key || p.epoch !== source.epoch || source.written < p.painted || (!!gl && (gl.width !== width || gl.rows !== rows))
@@ -477,6 +480,7 @@ export function paintPassband(
       glCanvas.height = height
     }
     gl.setPalette(options.paletteId, options.palette)
+    const base = levelBase(view, state.noiseDb)
     // A repaint uploads the whole ring at once; after that, one row per line.
     const whole = fresh ? new Uint8Array(width * rows) : null
     const ranges = fresh ? new Float32Array(rows * 2) : null
@@ -494,14 +498,14 @@ export function paintPassband(
         for (let b = map0[x] + 1; b < map1[x]; b += 1) if (row[b] > v) v = row[b]
         line[x] = v
       }
-      const range = source.range(t)
+      const [low, high] = source.range(t)
       if (ranges) {
-        ranges[y * 2] = range[0]
-        ranges[y * 2 + 1] = range[1]
-      } else gl.putRow(y, line, range)
+        ranges[y * 2] = low - base
+        ranges[y * 2 + 1] = high - base
+      } else gl.putRow(y, line, [low - base, high - base])
     }
     if (whole && ranges) gl.putAll(whole, ranges)
-    gl.draw(state.head % rows, lo, hi)
+    gl.draw(state.head % rows, lo - base, hi - base)
     if (render.phase === "gpu-probe") gl.finish()
   } else if (cpu) {
     for (let t = start; t < source.count; t += 1) {

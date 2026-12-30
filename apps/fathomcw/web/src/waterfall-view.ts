@@ -155,6 +155,11 @@ export function writeWaterfall(view: WaterfallView): string {
   return JSON.stringify(saved)
 }
 
+/** What the levels count from, in dBFS: the noise when they follow it, else 0. */
+export function levelBase(view: WaterfallView, noiseDb: number | null): number {
+  return view.autoRange && noiseDb !== null && Number.isFinite(noiseDb) ? noiseDb : 0
+}
+
 /** Color range of the waterfall, or scale of the spectrum, in dBFS. */
 export function dbWindow(view: WaterfallView, which: "waterfall" | "spectrum", noiseDb: number | null): { lo: number; hi: number } {
   if (view.autoRange && noiseDb !== null && Number.isFinite(noiseDb)) {
