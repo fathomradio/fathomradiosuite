@@ -10,6 +10,7 @@ use crate::psk::{PskConfig, PskDecoder, PskEncoder, PskSpeed};
 use crate::rtty::{RttyConfig, RttyDecoder, RttyEncoder, RttySpeed};
 use crate::sitor::{SitorConfig, SitorDecoder, SitorEncoder};
 use crate::tones::{Tones, TonesConfig, TonesDecoder, TonesEncoder};
+use crate::wspr::{WsprDecoder, WsprEncoder};
 
 const fn m(
     id: &'static str,
@@ -60,9 +61,9 @@ const CATALOG: &[ModeInfo] = &[
         "wspr",
         ModeFamily::WeakSignal,
         "WSPR",
-        ModeStatus::Planned,
+        ModeStatus::InTree,
         6.0,
-        "Taylor, WSPR protocol description",
+        "Talbot, The WSPR Coding Process, 2009",
     ),
     m(
         "jt65",
@@ -737,6 +738,9 @@ pub fn open_decoder(id: &str) -> Result<Box<dyn ModeDecoder>, ModeError> {
     if let Some(mode) = ft_mode(id) {
         return Ok(Box::new(FtDecoder::new(mode)));
     }
+    if id == "wspr" {
+        return Ok(Box::new(WsprDecoder::default()));
+    }
     if let Some(id) = sitor_id(id) {
         return Ok(Box::new(SitorDecoder::named(id, SitorConfig::default())));
     }
@@ -769,6 +773,9 @@ pub fn open_encoder(id: &str) -> Result<Box<dyn ModeEncoder>, ModeError> {
     }
     if let Some(mode) = ft_mode(id) {
         return Ok(Box::new(FtEncoder::new(mode, USUAL_HZ)));
+    }
+    if id == "wspr" {
+        return Ok(Box::new(WsprEncoder::default()));
     }
     if let Some(id) = sitor_id(id) {
         return Ok(Box::new(SitorEncoder::new(id, SitorConfig::default())));

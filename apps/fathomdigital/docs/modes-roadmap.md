@@ -47,7 +47,7 @@ Sources: the QEX description of FT4 and FT8 (Franke, Somerville, Taylor, July/Au
 | --- | --- | --- | --- |
 | FT8 | 15 s T/R, 77-bit messages, 8-GFSK, LDPC, Costas synchronization, about 50 Hz | `ft8` | In tree: `ft/`. Receive, supervised sending and audio files |
 | FT4 | 7.5 s T/R, 4-GFSK, about 90 Hz, same message family as FT8 | `ft4` | In tree: `ft/`. Receive, supervised sending and audio files |
-| WSPR | 4-FSK beacon, about 110.6 s, about 6 Hz | `wspr` | Planned |
+| WSPR | 4-FSK beacon, about 110.6 s, about 6 Hz. From "The WSPR Coding Process" (Talbot, 2009) and the ARRL's WSPR page. Calls with an addition and squares of six characters are not described there | `wspr` | In tree: `wspr/`. Receive, and audio files |
 | JT65 | 60 s, 65-FSK, Reed-Solomon, submodes A–C | `jt65` | Planned |
 | JT9 | 60 s, 9-FSK, submodes A–H | `jt9` | Planned |
 | FST4 | GFSK and LDPC. T/R 15, 30, 60, 120, 300, 900, 1800 s | `fst4` | Planned |
@@ -178,7 +178,7 @@ Decided on 2026-12-22. Planned:
 Decided on 2026-12-24:
 
 - **Slow-scan repeats and beacons.** Not for now. One press sends one picture.
-- **Waiting for a document.** Olivia, Contestia, WSPR, MT63 and SSDV stay planned until their specification can be read. NAVTEX keeps to the published ITU texts, without the IMO manual.
+- **Waiting for a document.** Olivia, Contestia, MT63 and SSDV stay planned until their specification can be read. NAVTEX keeps to the published ITU texts, without the IMO manual.
 
 FathomLogger sends completed contacts to outside loggers. This app hands its contacts to FathomLogger and sends no logging datagrams of its own.
 

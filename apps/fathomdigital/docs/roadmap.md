@@ -6,7 +6,8 @@ On 2026-12-26.
 
 - **Built:** FathomDigital's part of [remote operation](https://github.com/fathomradio/fathom/issues/231), [scanning](https://github.com/fathomradio/fathom/issues/229), the [waterfall](https://github.com/fathomradio/fathom/issues/230) and [one suite](https://github.com/fathomradio/fathom/issues/233).
 - **Built since then:** the small additions in [#16](https://github.com/fathomradio/fathomdigital/issues/16): notices of its own mail, reading a received form, the multi-tone kinds of Hell, and FAX480 pictures. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
-- **Waits for a published description:** AX.100 and GENESIS telemetry, Olivia, Contestia, WSPR, MFSK32, MT63, SSDV, RSID, Winlink B2F and the amateur parameters of HamDRM.
+- **Being built:** WSPR is received (D020). Its drift, distance and a list of the latest from each station are open.
+- **Waits for a published description:** AX.100 and GENESIS telemetry, Olivia, Contestia, MFSK32, MT63, SSDV, RSID, Winlink B2F and the amateur parameters of HamDRM.
 - **Decided against for now:** slow-scan pictures that repeat by themselves.
 - **Needs equipment:** [#57](https://github.com/fathomradio/fathomdigital/issues/57).
 

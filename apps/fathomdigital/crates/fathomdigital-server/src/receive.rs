@@ -37,6 +37,7 @@ use fathomdigital_modes::tones::{
     TonesConfig, TonesDecoder, TonesEncoder, TonesFinder, TonesSignal,
 };
 use fathomdigital_modes::wefax::{self, Density, End, FaxEvent, FaxReceiver, Sending};
+use fathomdigital_modes::wspr::WsprEncoder;
 use fathomdigital_modes::wwv::{self, Lock, Notes, Second, Station, TimeEvent, TimeReceiver};
 use fathomdigital_modes::{
     ft_mode, open_encoder, packet_speed, psk_config, rtty_speed, tones_config,
@@ -44,7 +45,7 @@ use fathomdigital_modes::{
 use serde::{Deserialize, Serialize};
 
 use crate::base64;
-use crate::periods::PeriodReader;
+use crate::periods::{PeriodMode, PeriodReader};
 use crate::recording::{Recorder, Recording};
 use crate::speaker::{RadioOutput, Speaker};
 use crate::stations::{self, StationNews};
@@ -172,7 +173,7 @@ pub enum Reading {
         #[serde(default)]
         center_hz: Option<f64>,
     },
-    /// Every signal of `ft8` or `ft4`, period by period.
+    /// Every signal of `ft8`, `ft4` or `wspr`, period by period.
     Periods {
         mode: String,
         /// `fast`, `normal` or `deep`.
@@ -549,7 +550,7 @@ enum Reader {
     One(Box<dyn ModeDecoder>),
     Packet(Box<PacketDemodulator>, packet::Receiver, Box<Stations>),
     /// The mode, what to add to this computer's clock, and how hard to look.
-    Periods(FtMode, i64, Depth, PeriodReader),
+    Periods(PeriodMode, i64, Depth, PeriodReader),
     Navtex(Box<NavtexReceiver>),
     Pages(PocsagReceiver),
     Calls(Box<AleReceiver>),
@@ -1224,7 +1225,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
             top_hz,
             expect,
         } => {
-            let ft = ft_mode(mode).ok_or_else(|| format!("{mode} has no periods"))?;
+            let ft = PeriodMode::named(mode).ok_or_else(|| format!("{mode} has no periods"))?;
             let depth = Depth::named(depth).ok_or("the depth is fast, normal or deep")?;
             if clock_ms.abs() > MAX_CLOCK_MS {
                 return Err("the clock is too far off. Set it in the system".into());
@@ -2109,7 +2110,7 @@ impl Run {
                 minute_ms = None;
             }
             // Periods have to lie on the clock.
-            if ft_mode(&mode).is_some() {
+            if PeriodMode::named(&mode).is_some() {
                 let started_ms = now_ms() - started.elapsed().as_millis() as i64;
                 let from = started_ms + played.as_millis() as i64 - step.as_millis() as i64;
                 at = (from * i64::from(rate.hz()) / 1_000).rem_euclid(audio.len() as i64) as usize;
@@ -2182,6 +2183,9 @@ pub fn test_signal(reading: &Reading) -> Result<(Vec<f32>, SampleRate), ModeErro
 fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
     if let Some(ft) = ft_mode(mode) {
         return test_periods(ft, rate);
+    }
+    if mode == "wspr" {
+        return test_beacons(rate);
     }
     if let Some(kind) = HellKind::named(mode) {
         return test_letters(kind, rate);
@@ -2443,6 +2447,29 @@ fn test_periods(mode: FtMode, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
         mixed.append(&mut period);
     }
     Ok(mixed)
+}
+
+/// A WSPR period with a strong signal and two weak ones, in noise.
+fn test_beacons(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
+    let mut period: Vec<f32> = Vec::new();
+    for (text, hz, gain) in [
+        ("K1ABC FN31 37", 1_450.0, 0.02),
+        ("K1ABD FN31 23", 1_500.0, 0.0008),
+        ("K1ABC FN31 0", 1_562.0, 0.0015),
+    ] {
+        let mut pcm = Vec::new();
+        WsprEncoder::new(hz).encode(text, rate, &mut pcm)?;
+        period.resize(pcm.len(), 0.0);
+        for (out, sample) in period.iter_mut().zip(&pcm) {
+            *out += gain * sample;
+        }
+    }
+    let mut x = 1u32;
+    for sample in &mut period {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *sample += 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
+    }
+    Ok(period)
 }
 
 #[cfg(test)]
@@ -3215,6 +3242,52 @@ mod tests {
         // This disk says how much it has.
         assert!(recorder.room_s().is_some());
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn a_wspr_period_comes_with_its_messages() {
+        let rate = SampleRate::HZ_12K;
+        let audio = test_audio("wspr", rate).unwrap();
+        let mut ear = Ear::new(&Reading::Periods {
+            mode: "wspr".into(),
+            depth: "normal".into(),
+            clock_ms: 0,
+            focus_hz: None,
+            top_hz: None,
+            expect: Expected::default(),
+        })
+        .unwrap();
+        let noon = 20_000 * 86_400_000 + 43_200_000;
+        for (n, block) in audio.chunks(600).enumerate() {
+            ear.push_at(block, rate, noon + (n as i64 + 1) * 50)
+                .unwrap();
+        }
+        let asked = Instant::now();
+        let period = loop {
+            ear.push_at(&[], rate, noon + 120_000).unwrap();
+            let news = ear.take().into_iter();
+            if let Some(period) = news.into_iter().find(|h| matches!(h, Heard::Period { .. })) {
+                break period;
+            }
+            assert!(asked.elapsed() < Duration::from_secs(60));
+            thread::sleep(POLL);
+        };
+        let Heard::Period {
+            mode,
+            start_ms,
+            messages,
+            left_out: false,
+            early: false,
+            ..
+        } = period
+        else {
+            panic!("{period:?}")
+        };
+        assert_eq!((mode.as_str(), start_ms), ("wspr", noon));
+        let texts: Vec<&str> = messages.iter().map(|m| m.text.as_str()).collect();
+        assert_eq!(texts, ["K1ABC FN31 37", "K1ABD FN31 23", "K1ABC FN31 0"]);
+        assert!(messages.iter().all(|m| m.dt_s.abs() < 0.1));
+        assert!((messages[1].freq_hz - 1_497.8).abs() < 0.2);
     }
 
     #[test]

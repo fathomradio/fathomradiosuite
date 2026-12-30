@@ -6,7 +6,7 @@ import type { RadioView } from "./api.ts"
 import { bandOf, BANDS, type BandName } from "@fathom/map/pins"
 
 /** What an entry is for. Speeds of one mode share its places. */
-export const PLAN_MODES = { ft8: "FT8", ft4: "FT4", psk: "PSK", rtty: "RTTY", tones: "DominoEX, THOR and MFSK", hell: "Hell", packet: "Packet 1200", hf: "Packet 300", navtex: "NAVTEX" } as const
+export const PLAN_MODES = { ft8: "FT8", ft4: "FT4", wspr: "WSPR", psk: "PSK", rtty: "RTTY", tones: "DominoEX, THOR and MFSK", hell: "Hell", packet: "Packet 1200", hf: "Packet 300", navtex: "NAVTEX" } as const
 export type PlanMode = keyof typeof PLAN_MODES
 
 export type Region = "" | "1" | "2" | "3"
@@ -36,6 +36,8 @@ const usual = (mode: PlanMode, rig: string, mhz: number[], region: Region = "", 
 export const USUAL: Place[] = [
   ...usual("ft8", "USB", [1.84, 3.573, 7.074, 10.136, 14.074, 18.1, 21.074, 24.915, 28.074, 50.313, 144.174]),
   ...usual("ft4", "USB", [3.575, 7.0475, 10.14, 14.08, 18.104, 21.14, 24.919, 28.18, 50.318, 144.17]),
+  // Signals are 1400 to 1600 Hz above the dial.
+  ...usual("wspr", "USB", [1.8366, 3.5686, 7.0386, 10.1387, 14.0956, 18.1046, 21.0946, 24.9246, 28.1246, 50.293, 144.489]),
   ...usual("psk", "USB", [1.838, 3.58, 7.07, 10.142, 14.07, 18.1, 21.07, 24.92, 28.12]),
   ...usual("psk", "USB", [7.04], "1", "", false),
   ...usual("rtty", "", [3.58, 7.04, 10.14, 14.08, 18.1, 21.08, 24.92, 28.08]),
@@ -51,7 +53,7 @@ const slot = (p: Place) => `${p.mode} ${bandOf(p.hz) ?? p.hz} ${p.region}`
 
 /** Which plan entries a mode of the receiver uses. */
 export function planMode(mode: string): PlanMode | undefined {
-  if (mode === "ft8" || mode === "ft4" || mode === "navtex") return mode
+  if (mode === "ft8" || mode === "ft4" || mode === "wspr" || mode === "navtex") return mode
   if (mode in HELL) return "hell"
   if (/tones|domino|thor|mfsk/.test(mode)) return "tones"
   if (mode.includes("psk")) return "psk"
@@ -139,7 +141,7 @@ export function placeAt(places: Place[], hz: number): { here: Place | null; go: 
 }
 
 /** What reads the entries of each kind. */
-const READS: Record<PlanMode, string> = { ft8: "ft8", ft4: "ft4", psk: "find_psk", rtty: "find_rtty", tones: "find_tones", hell: "hell", packet: "packet-1200", hf: "packet-300", navtex: "navtex" }
+const READS: Record<PlanMode, string> = { ft8: "ft8", ft4: "ft4", wspr: "wspr", psk: "find_psk", rtty: "find_rtty", tones: "find_tones", hell: "hell", packet: "packet-1200", hf: "packet-300", navtex: "navtex" }
 
 /**
  * The mode to read when the radio's dial has come to `hz`. Null away from the

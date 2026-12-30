@@ -2,7 +2,7 @@
 //!
 //! Every amateur mode in [`catalog`] is metadata. [`open_decoder`] and
 //! [`open_encoder`] open the modes whose codec is in this tree, which is
-//! [`ft`], [`psk`], [`rtty`], [`sitor`], [`pocsag`], [`ale`],
+//! [`ft`], [`wspr`], [`psk`], [`rtty`], [`sitor`], [`pocsag`], [`ale`],
 //! [`funcube`] and [`packet::audio`], and otherwise say why there is none. [`probe`] is an
 //! aligned tone used to exercise the traits; it is not transmitted on the air.
 //!
@@ -33,6 +33,7 @@ pub mod sstv;
 pub mod tones;
 mod varicode;
 pub mod wefax;
+pub mod wspr;
 pub mod wwv;
 
 pub use catalog::{

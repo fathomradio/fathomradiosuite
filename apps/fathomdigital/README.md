@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8 and FT4, decodes packet audio, and reads and writes RTTY, PSK, FT8 and FT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, PSK, RTTY and packet, sends PSK, RTTY, FT8 and FT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8 and FT4, decodes packet audio, and reads and writes RTTY, PSK, FT8, FT4 and WSPR in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, WSPR, PSK, RTTY and packet, sends PSK, RTTY, FT8 and FT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
 
 ## Outside code
 
@@ -358,6 +358,19 @@ Turn on **Frequencies on the air above the waterfall** in Settings to read the s
 `--depth fast` suits a slow computer and misses some of the weakest signals. `deep` takes two to three times as long as `normal` and reads a little more of the weakest FT8. A call in `<brackets>` was sent as a short code. It reads `<...>` until the whole call has been heard.
 
 A receiver that passes more than the usual 3 kHz can be read further up. `--up-to 9000` looks for signals up to 9 kHz above the dial. In the window, choose 6000 or 9000 Hz under **Show up to** in Settings, and the waterfall and the decoder both go that far. The audio must bring it: at 12000 samples a second it ends below 6 kHz. Looking up to 9 kHz takes about three times as long. You still send between 100 and 3900 Hz, so to answer a station further up, tune the radio to bring it to your place first.
+
+### WSPR
+
+`decode`, `listen` and `encode` take `--mode wspr`. A message is a call, a square and a power in dBm, and takes one period of two minutes that starts on an even minute.
+
+```bash
+cargo run -p fathomdigital-cli -- listen --mode wspr
+cargo run -p fathomdigital-cli -- encode wspr.wav "K1ABC FN31 37" --mode wspr
+```
+
+Set the radio to upper sideband and one of the frequencies under **Frequency**, such as 14.0956 MHz. All signals from 1320 to 1680 Hz above the dial are read, and each message is a line like those of FT8. In the window, choose WSPR under **Mode**.
+
+WSPR is written from "The WSPR Coding Process" by Andy Talbot (2009) and the figures on the ARRL's page about WSPR. Neither describes the messages for calls with an addition, such as `K1ABC/P`, and for squares of six characters, so those are not shown. WSPR is only received here: `encode` makes a file, and nothing sends it on the air. Heard stations are not given to FathomLogger or uploaded. Only our own signals in simulated noise have been read so far.
 
 ### A scope of the band
 

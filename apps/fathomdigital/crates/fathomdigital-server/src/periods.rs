@@ -1,4 +1,4 @@
-//! Reads FT8 and FT4 periods on a thread of its own.
+//! Reads the periods of FT8, FT4 and WSPR on a thread of its own.
 //!
 //! A period can take a second to read, and the sound device waits for less.
 
@@ -12,10 +12,78 @@ use fathomdigital_modes::ft::known::Expected;
 use fathomdigital_modes::ft::message::CallBook;
 use fathomdigital_modes::ft::periods::{Period, Periods};
 use fathomdigital_modes::ft::FtMode;
+use fathomdigital_modes::{ft_mode, wspr};
 
 /// Periods that may wait for their turn. A computer that is slower than this
 /// never catches up, so one is left out instead.
 const WAITING: usize = 2;
+
+/// A mode that is read a period at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeriodMode {
+    Ft(FtMode),
+    Wspr,
+}
+
+impl From<FtMode> for PeriodMode {
+    fn from(mode: FtMode) -> Self {
+        Self::Ft(mode)
+    }
+}
+
+impl PeriodMode {
+    /// The mode with this catalog id.
+    #[must_use]
+    pub fn named(id: &str) -> Option<Self> {
+        match id {
+            "wspr" => Some(Self::Wspr),
+            _ => ft_mode(id).map(Self::Ft),
+        }
+    }
+
+    /// Catalog id.
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Ft(mode) => mode.id(),
+            Self::Wspr => "wspr",
+        }
+    }
+
+    /// Width of a signal, from the lowest tone to past the highest.
+    #[must_use]
+    pub fn width_hz(self) -> f64 {
+        match self {
+            Self::Ft(mode) => mode.width_hz(),
+            Self::Wspr => 4.0 / wspr::SYMBOL_S,
+        }
+    }
+
+    fn periods(self) -> Periods {
+        match self {
+            Self::Ft(mode) => Periods::new(mode),
+            Self::Wspr => Periods::timed(wspr::timing()),
+        }
+    }
+}
+
+/// A WSPR message as the others are told. Its place is the lowest tone, too.
+fn as_ft(read: wspr::decode::Decode) -> Decode {
+    let middle = 1.5 / wspr::SYMBOL_S;
+    Decode {
+        text: read.text,
+        bits: u128::from(read.bits),
+        snr_db: read.snr_db,
+        dt_s: read.dt_s,
+        freq_hz: (read.freq_hz - middle) as f32,
+        quality: read.quality,
+        subtracted: false,
+        guessed: false,
+        focused: false,
+        assumed: false,
+        combined: false,
+    }
+}
 
 /// What was read in one period.
 #[derive(Clone, Debug, PartialEq)]
@@ -51,9 +119,11 @@ pub struct PeriodReader {
 }
 
 impl PeriodReader {
-    /// `live` audio leaves a period out rather than fall behind.
+    /// `live` audio leaves a period out rather than fall behind. WSPR is
+    /// always read in the same way, whatever the depth and the place.
     #[must_use]
-    pub fn new(mode: FtMode, depth: Depth, live: bool) -> Self {
+    pub fn new(mode: impl Into<PeriodMode>, depth: Depth, live: bool) -> Self {
+        let mode = mode.into();
         let (work, periods) = channel::<Period>();
         let (tell, done) = channel();
         let looks = Arc::new(Mutex::new(Looks::default()));
@@ -61,6 +131,10 @@ impl PeriodReader {
         // Not joined, so that a window that closes does not wait for a long
         // read. The thread ends after the period it is on.
         thread::spawn(move || {
+            let mode = match mode {
+                PeriodMode::Ft(mode) => mode,
+                PeriodMode::Wspr => return read_wspr(&periods, &tell),
+            };
             let mut decoder = PeriodDecoder::new(mode);
             let mut calls = CallBook::default();
             for period in periods {
@@ -86,7 +160,7 @@ impl PeriodReader {
             }
         });
         Self {
-            periods: Periods::new(mode),
+            periods: mode.periods(),
             live,
             looks,
             work,
@@ -167,6 +241,21 @@ impl PeriodReader {
     /// are complete are still read.
     pub fn reset(&mut self) {
         self.periods.reset();
+    }
+}
+
+fn read_wspr(periods: &Receiver<Period>, tell: &Sender<ReadPeriod>) {
+    let mut decoder = wspr::decode::PeriodDecoder::default();
+    for period in periods {
+        let found = decoder.decode(&period.audio, period.rate);
+        let read = ReadPeriod {
+            start_ms: period.start_ms,
+            found: Some(found.into_iter().map(as_ft).collect()),
+            early: false,
+        };
+        if tell.send(read).is_err() {
+            break;
+        }
     }
 }
 

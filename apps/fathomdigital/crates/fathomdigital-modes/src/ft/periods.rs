@@ -29,13 +29,32 @@ pub struct Period {
     pub early: bool,
 }
 
+/// How long the periods of a mode are, and how much of each is listened to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Timing {
+    pub period_ms: u32,
+    /// From the start of a period until every usual signal has ended.
+    pub listened_s: f64,
+}
+
+impl From<FtMode> for Timing {
+    fn from(mode: FtMode) -> Self {
+        Self {
+            period_ms: mode.period_ms(),
+            listened_s: START_S + mode.length_s() + LATE_S,
+        }
+    }
+}
+
 /// Collects audio until a period is complete.
 ///
 /// Sound arrives in pieces and a little late, now more and now less. The
 /// piece that was the least late says how the samples lie on the clock.
 #[derive(Debug)]
 pub struct Periods {
-    mode: FtMode,
+    timing: Timing,
+    /// Whether there is time to read a period before it is over.
+    can_early: bool,
     early: bool,
     rate: Option<SampleRate>,
     /// Samples taken since the start or the last [`reset`](Self::reset).
@@ -53,7 +72,17 @@ impl Periods {
     #[must_use]
     pub fn new(mode: FtMode) -> Self {
         Self {
-            mode,
+            can_early: mode == FtMode::Ft8,
+            ..Self::timed(mode.into())
+        }
+    }
+
+    /// Periods of another length, which are only given whole.
+    #[must_use]
+    pub fn timed(timing: Timing) -> Self {
+        Self {
+            timing,
+            can_early: false,
             early: false,
             rate: None,
             taken: 0,
@@ -66,19 +95,16 @@ impl Periods {
 
     /// Give each period of FT8 also before it is over.
     pub fn set_early(&mut self, early: bool) {
-        self.early = early && self.mode == FtMode::Ft8;
+        self.early = early && self.can_early;
     }
 
     /// Forget what was collected, after a gap or a retune.
     pub fn reset(&mut self) {
-        let early = self.early;
-        *self = Self::new(self.mode);
-        self.early = early;
-    }
-
-    /// How long a period is listened to.
-    fn listened_s(&self) -> f64 {
-        START_S + self.mode.length_s() + LATE_S
+        *self = Self {
+            can_early: self.can_early,
+            early: self.early,
+            ..Self::timed(self.timing)
+        };
     }
 
     /// Take `samples`, the last of which was heard at `now_ms`. Gives the
@@ -105,8 +131,8 @@ impl Periods {
         let origin = origin.min(self.fresh_origin_ms);
         self.origin_ms = Some(origin);
 
-        let length = f64::from(self.mode.period_ms());
-        let whole = (self.listened_s() * f64::from(rate.hz())) as usize;
+        let length = f64::from(self.timing.period_ms);
+        let whole = (self.timing.listened_s * f64::from(rate.hz())) as usize;
         let soon = (EARLY_S * f64::from(rate.hz())) as usize;
         let mut out = Vec::new();
         for (n, &sample) in samples.iter().enumerate() {
@@ -132,7 +158,7 @@ impl Periods {
                 let early = self.early && self.audio.len() == soon;
                 if early || self.audio.len() == whole {
                     out.push(Period {
-                        start_ms: self.current.unwrap_or(0) * i64::from(self.mode.period_ms()),
+                        start_ms: self.current.unwrap_or(0) * i64::from(self.timing.period_ms),
                         rate,
                         audio: self.audio.clone(),
                         early,

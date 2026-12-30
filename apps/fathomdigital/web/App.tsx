@@ -608,7 +608,7 @@ export function App({ backend }: { backend: Backend }) {
         />
       )}
       {letters && <HellPanel mode={settings.mode} lines={strips} running={live !== null} onClear={() => setStrips([])} onSave={savePicture} />}
-      {!pictures && !time && !fax && !speech && !letters && <DecodeColumn elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
+      {!pictures && !time && !fax && !speech && !letters && <DecodeColumn elsewhere={elsewhere} decodes={decodes} shared={!settings.share ? null : settings.mode === "wspr" ? "WSPR is not sent to the station" : file !== null || settings.source === "test" ? "Not sent to the station" : unshared ? `Not sent to the station: ${unshared}` : "Sent to the station"} live={file === null} mode={settings.mode} clockMs={clockMs} onClock={moveClock} passband={passband} pinned={pinned} onPin={setPinned} onOld={() => dispatch({ type: "old", periodMs: PERIOD[settings.mode]?.ms ?? null })} periods={periods} one={one} hover={hover} onHover={setHover} onPick={pick} onClear={() => dispatch({ type: "clear" })} onAnswer={answer} onSave={settings.mode === "pocsag" ? null : saveText} />}
     </>
   )
   return (
@@ -733,7 +733,7 @@ export function App({ backend }: { backend: Backend }) {
       )}
       <Composer
         backend={sender} pictures={pictures} whyNot={(text) => (file === null ? whyNotSend(settings, text) : "A recording is playing, so sending is off")} orderOf={(text) => (file === null ? orderOf(settings, text, clockMs) : null)}
-        periods={periods ? { contest: settings.contest, onContest: (contest) => change({ contest }), turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
+        periods={periods && settings.mode !== "wspr" ? { contest: settings.contest, onContest: (contest) => change({ contest }), turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
         elsewhere={elsewhere}
         log={{ rows: decodes.rows, mode: settings.mode, dialHz: file === null && radio?.connected && !radio.stale && radio.hz ? radio.hz : null, contest: radio?.contest ?? null }}
         follow={settings.loggerExchange} onFollow={() => change({ loggerExchange: !settings.loggerExchange })}
@@ -832,9 +832,11 @@ function DecodeColumn({ elsewhere, decodes, shared, live, mode, clockMs, onClock
   const [said, setSaid] = useState("")
   const { period } = decodes
   const newest = periods ? decodes.rows.findLast((r) => r.dtS !== undefined)?.atMs ?? null : null
-  const off = clockOff(period)
+  // Stations begin WSPR one or two seconds into the minute, so only more is worth a word.
+  const late = clockOff(period)
+  const off = mode === "wspr" && Math.abs(late ?? 0) < 1.5 ? null : late
   const shown = pinned === null ? decodes.rows : decodes.rows.filter((r) => r.signal === pinned || r.signal === null)
-  const slots = periods && live && passband ? slotsText(slotsAt(decodes, PERIOD[mode]!.ms, passband.lowHz, passband.highHz)) : ""
+  const slots = periods && mode !== "wspr" && live && passband ? slotsText(slotsAt(decodes, PERIOD[mode]!.ms, passband.lowHz, passband.highHz)) : ""
   const count = periods ? period?.count ?? 0 : decodes.signals.length
   const heard = `${count} ${periods ? "message" : "signal"}${count === 1 ? "" : "s"}`
   useEffect(() => {
@@ -939,7 +941,7 @@ function DecodeRow({ elsewhere, onSave, row, first, old, signal, marked, pinned,
         <span className="text-right text-muted" title={out ? "Sent" : "Strength in dB"}>{out ? "TX" : Math.round(row.snrDb!)}</span>
         <span className="text-right text-muted" title={out ? undefined : "Seconds later than usual"}>{out ? "" : signed(row.dtS!, 1)}</span>
         <span className="text-right text-muted" title="Lowest tone in Hz">{Math.round(row.hz!)}</span>
-        {out ? <span className="break-words">{row.text}</span> : (
+        {out || row.mode === "wspr" ? <span className="break-words">{row.text}</span> : (
           <button type="button" title={elsewhere ? `Write the answer. ${elsewhere}` : "Write the answer"} className={cn("text-left break-words hover:underline", cq && "font-medium text-amber")} onClick={() => onAnswer(row)}>{row.text}</button>
         )}
         {how && <span className="text-muted" title={how.words} aria-label={how.words}>{how.marks}</span>}

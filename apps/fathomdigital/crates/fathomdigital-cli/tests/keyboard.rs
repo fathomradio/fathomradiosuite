@@ -119,6 +119,36 @@ fn ft8_and_ft4_print_a_line_for_each_message() {
 }
 
 #[test]
+fn wspr_prints_a_line_for_each_message_and_is_not_sent() {
+    let golden = GOLDEN.replace("rtty-45", "wspr");
+    let out = digital(&["decode", &golden, "--mode", "wspr"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let line = text(&out.stdout);
+    let parts: Vec<&str> = line.trim_end().split('\t').collect();
+    assert_eq!((parts[0], parts[2]), ("00:00:00", "+0.0 s"), "{line}");
+    assert_eq!((parts[3], parts[4]), ("1498 Hz", "K1ABC FN31 37"));
+    let dir = std::env::temp_dir().join(format!("fathomdigital-wspr-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("wspr.wav");
+    let file = file.to_str().unwrap();
+    let how = ["--mode", "wspr", "--center", "1580"];
+    let made = digital(&[&["encode", file, "k1abd fn31 23"][..], &how].concat());
+    assert!(made.status.success(), "{}", text(&made.stderr));
+    let read = text(&digital(&["decode", file, "--mode", "wspr"]).stdout);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(read.ends_with("1578 Hz\tK1ABD FN31 23\n"), "{read}");
+    for bad in [
+        &["encode", "never.wav", "N0CALL FN31 37"][..],
+        &["encode", "never.wav", "K1ABC FN31 37", "--center", "900"],
+        &["decode", &golden, "--shift", "170"],
+        &["send", "K1ABC FN31 37"],
+    ] {
+        let out = digital(&[bad, &["--mode", "wspr"]].concat());
+        assert_eq!(out.status.code(), Some(1), "{bad:?}");
+    }
+}
+
+#[test]
 fn a_mode_without_a_codec_says_so() {
     let out = digital(&["decode", GOLDEN, "--mode", "jt65"]);
     assert_eq!(out.status.code(), Some(1));

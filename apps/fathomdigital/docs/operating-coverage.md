@@ -14,13 +14,14 @@ Sorted on 2026-12-25. The rows below have the details.
 | --- | --- | ---: |
 | Done | D007, D013 | 2 |
 | Built, waits for a check with real equipment or services ([#57](https://github.com/fathomradio/fathomdigital/issues/57)) | D001, D002, D003, D004, D005, D006, D012, D015, D016, D017, D018, D019, D025, D026, D027, D028, D030, D033, D034, D035, D037, D040, D041, D042, D043, D044, D045, D046, D048, D049, D050, D055, D056, D010, D011, D054, D014, D029, D051, D009, D036, D052, D021, D022, D023 | 45 |
-| Waits for a document, data, a license or a decision | D008, D020, D024, D031, D032, D047, D053 | 7 |
+| Partly built, the rest can be built now | D020 | 1 |
+| Waits for a document, data, a license or a decision | D008, D024, D031, D032, D047, D053 | 6 |
 | Decided against for now | D038, D039 | 2 |
 
 **Waits for a document**
 
 - D031: descriptions of AX.100 modes 5 and 6 and of GENESIS. FUNcube is built.
-- D008, D020, D024, D032: published descriptions of RSID, WSPR, Olivia, Contestia and SSDV.
+- D008, D024, D032: published descriptions of RSID, Olivia, Contestia and SSDV.
 - D047, D053: a decision whether recordings of passes by FathomSatellite are enough.
 
 **Decided against for now**
@@ -54,7 +55,7 @@ Sorted on 2026-12-25. The rows below have the details.
 - [ ] **D017** Provide fast and deep FT8 decoding, iterative subtraction, early results and a movable 50 Hz focus region. Compare misses and CPU at each depth. Progress: fast, normal and deep, with subtraction. Strong FT8 messages show two seconds before the period ends. A closer look within 25 Hz follows the chosen place. Reads and time at each depth are in the architecture notes, for simulated noise. Open: a comparison on real bands (#57).
 - [ ] **D018** Adjust FT4 and FT8 period skew visually without changing the system clock. Indicate skew, restore normal timing on retune and mark clear even, odd or shared slots. Progress: the window says how far off the signals are when the median start is 0.8 s or more early or late. One click follows the signals, or the correction is moved by 0.1 s. It counts for receiving and for the period to send in, is never written to the system clock, ends with the window and goes back to normal when the receiver is retuned. A line says whether the place to send at was clear or in use in the last even and odd period. Open: a check on the air.
 - [ ] **D019** Feed internal FT decodes through a separately selectable instance to roster, map and alerts. Disallow unsupported automatic replies. Progress: the window gives its messages to the station under its own name, and the logger shows them beside those of other programs. The station refuses to fill in a reply from outside, and nothing is answered by itself. Checked with a simulated radio. A second instance has its own name, input and settings, and its messages are told apart. Open: a check on the air.
-- [ ] **D020** Decode two-minute WSPR periods in the 1350–1650 Hz window. Show drift, power, distance, call, grid, timing and signal. Retain the latest per call and band.
+- [ ] **D020** Decode two-minute WSPR periods in the 1350–1650 Hz window. Show drift, power, distance, call, grid, timing and signal. Retain the latest per call and band. Progress: `--mode wspr` and the window read every signal from 1320 to 1680 Hz, with its period, dB, timing, place, call, grid and power. Checked with our own signals in simulated noise. Open: showing drift and distance, the latest per call and band, calls with an addition and squares of six characters, signals from another program and off-air recordings.
 - [ ] **D021** Decode simultaneous DominoEX and THOR signals at 4, 5, 8, 11, 16 and 22, including all-speed search, identification, tuning, CQ markers and contact drafts. Progress: `--find tones` and the window find, name and read every signal at any speed, with CQ lines marked, and one at a chosen place can be read and sent. Open: real signals.
 - [ ] **D022** Render Feld-Hell as readable strips with signal selection, tuning and saved frequency presets. Progress: the window shows the letters in lines, each twice, one above the other, with a click on the waterfall to tune, and saves them as a picture. The command line draws them as text. Messages can be sent, and frequencies kept in the plan. The two multi-tone kinds are there as well. Open: real signals.
 - [ ] **D023** Detect and decode parallel MFSK16 and MFSK32 signals with text, confidence, identification and recovery after audio gaps. Progress: MFSK16 and MFSK8 signals are found, named and read side by side, one at a chosen place can be read and sent, and reading goes on after a gap. Open: MFSK32, whose description was not found, and real signals.

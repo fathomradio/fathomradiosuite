@@ -17,7 +17,7 @@ use fathomdigital_server::turn::Turn;
 
 use crate::capture::{self, Capture};
 use crate::form;
-use crate::ft::FtOptions;
+use crate::ft::{FtOptions, WsprOptions};
 use crate::keyboard::{io_err, ModeOptions, MODE_USAGE};
 use crate::macros::Fields;
 use crate::packet::utc;
@@ -107,6 +107,9 @@ pub fn send(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let (file, rest) = capture::take(args)?;
     if let Some((ft, rest)) = FtOptions::take(&rest)? {
         return send_period(ft, &rest, file, out);
+    }
+    if WsprOptions::take(&rest)?.is_some() {
+        return Err("WSPR is not sent on the air yet. encode makes a file of it".into());
     }
     let (mode, rest) = ModeOptions::take(&rest)?;
     let options = parse(&rest)?;

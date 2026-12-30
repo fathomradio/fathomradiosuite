@@ -156,7 +156,7 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
       ...["DominoEX", "THOR"].flatMap((name) => [4, 5, 8, 11, 16, 22].map((n) => [`${name.toLowerCase()}-${n}`, `${name} ${n}`])),
       ["mfsk8", "MFSK8"], ["mfsk16", "MFSK16"], ["hell", "Feld-Hell"], ["hell-smt", "S/MT-Hell"], ["hell-cmt", "C/MT-Hell"]].map(([id, name]) => ({ id: id!, name: name! })),
   },
-  { label: "Whole periods", modes: [{ id: "ft8", name: "FT8" }, { id: "ft4", name: "FT4" }] },
+  { label: "Whole periods", modes: [{ id: "ft8", name: "FT8" }, { id: "ft4", name: "FT4" }, { id: "wspr", name: "WSPR" }] },
   { label: "Packet", modes: [{ id: "packet-1200", name: "Packet 1200" }, { id: "packet-300", name: "Packet 300 (HF)" }, { id: "packet-9600", name: "Packet 9600" }, { id: "packet-19200", name: "Packet 19200" }] },
   { label: "Satellite packet", modes: [["bpsk-1200", "BPSK 1200"], ["bpsk-2400", "BPSK 2400"], ["fsk-1200", "FSK 1200"], ["fsk-2400", "FSK 2400"], ["fsk-4800", "FSK 4800"]].map(([id, name]) => ({ id: id!, name: name! })) },
   { label: "Satellite telemetry", modes: [{ id: "funcube", name: "FUNcube" }] },
@@ -388,7 +388,7 @@ export function ownSound(s: Settings, own: boolean): Partial<Settings> {
 export const isPeriods = (mode: string) => MODES[2]!.modes.some((m) => m.id === mode)
 
 /** How long a period takes, and how wide a signal is. */
-export const PERIOD: Record<string, { ms: number; widthHz: number }> = { ft8: { ms: 15000, widthHz: 50 }, ft4: { ms: 7500, widthHz: 4 * (12000 / 576) } }
+export const PERIOD: Record<string, { ms: number; widthHz: number }> = { ft8: { ms: 15000, widthHz: 50 }, ft4: { ms: 7500, widthHz: 4 * (12000 / 576) }, wspr: { ms: 120000, widthHz: 4 * (12000 / 8192) } }
 
 /** The periods the station does not send in that was heard at `atMs`. */
 export const otherTurn = (mode: string, atMs: number): Turn => (Math.floor(atMs / PERIOD[mode]!.ms) % 2 ? "even" : "odd")
@@ -440,6 +440,7 @@ export function whyNotSend(s: Settings, text: string): string | null {
   if (isBroadcast(s.mode)) return "Safety broadcasts are only received"
   if (s.mode === "pocsag") return "Pages are only received"
   if (s.mode === "funcube") return "Telemetry is only received"
+  if (s.mode === "wspr") return "WSPR is only received here"
   if (s.mode === "ale-2g") return "ALE calls are only received"
   if (s.mode === "freedv") return "Digital voice is only received"
   if (s.mode === "wwv") return "Time signals are only received"

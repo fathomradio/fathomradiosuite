@@ -1,4 +1,4 @@
-//! FT8 and FT4 for `decode`, `encode` and `listen`: one line a message.
+//! FT8, FT4 and WSPR for `decode`, `encode` and `listen`: one line a message.
 
 use std::io::Write;
 
@@ -6,7 +6,8 @@ use fathomdigital_core::{ModeEncoder, SampleRate};
 use fathomdigital_modes::ft::decode::Depth;
 use fathomdigital_modes::ft::{FtEncoder, FtMode, USUAL_HZ};
 use fathomdigital_modes::ft_mode;
-use fathomdigital_server::periods::{PeriodReader, ReadPeriod};
+use fathomdigital_modes::wspr::{self, WsprEncoder};
+use fathomdigital_server::periods::{PeriodMode, PeriodReader, ReadPeriod};
 
 use crate::keyboard::io_err;
 use crate::listen::Listener;
@@ -21,6 +22,49 @@ pub(crate) struct FtOptions {
     pub base_hz: f64,
     /// How far up to look. Below 3500 Hz nothing changes.
     pub top_hz: f64,
+}
+
+/// WSPR in the options, which has only a place, and that for `encode`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WsprOptions {
+    pub center_hz: f64,
+}
+
+impl WsprOptions {
+    /// Take the options out of `args`, if they name WSPR. What is left belongs
+    /// to the command.
+    pub(crate) fn take(args: &[String]) -> Result<Option<(Self, Vec<String>)>, String> {
+        let Some(at) = args.iter().position(|arg| arg == "--mode") else {
+            return Ok(None);
+        };
+        if args.get(at + 1).map(String::as_str) != Some("wspr") {
+            return Ok(None);
+        }
+        let mut rest = [&args[..at], &args[at + 2..]].concat();
+        for option in ["--shift", "--reverse", "--find", "--depth", "--up-to"] {
+            if rest.iter().any(|arg| arg == option) {
+                return Err(format!("wspr has no {option}"));
+            }
+        }
+        let mut center_hz = wspr::USUAL_HZ;
+        if let Some(at) = rest.iter().position(|arg| arg == "--center") {
+            center_hz = rest
+                .get(at + 1)
+                .and_then(|hz| hz.parse().ok())
+                .filter(|hz| (1_400.0..=1_600.0).contains(hz))
+                .ok_or("WSPR is sent between 1400 and 1600 Hz")?;
+            rest.drain(at..at + 2);
+        }
+        Ok(Some((Self { center_hz }, rest)))
+    }
+
+    pub(crate) fn encode(&self, text: &str, rate: SampleRate) -> Result<Vec<f32>, String> {
+        let mut pcm = Vec::new();
+        WsprEncoder::new(self.center_hz)
+            .encode(text, rate, &mut pcm)
+            .map_err(|e| e.to_string())?;
+        Ok(pcm)
+    }
 }
 
 impl FtOptions {
@@ -99,6 +143,13 @@ impl FtReader {
         periods.set_top(options.top_hz);
         Self {
             periods,
+            file: (!live).then_some(0),
+        }
+    }
+
+    pub(crate) fn wspr(live: bool) -> Self {
+        Self {
+            periods: PeriodReader::new(PeriodMode::Wspr, Depth::default(), live),
             file: (!live).then_some(0),
         }
     }

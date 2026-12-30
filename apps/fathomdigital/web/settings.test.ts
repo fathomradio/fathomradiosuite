@@ -213,3 +213,10 @@ test("texts of other apps go out as the window sends, or are refused with its re
   assert.match((readyFor(ready, 0, true) as { not: string }).not, /recording/)
   assert.match((readyFor({ ...ready, mode: "pocsag" }, 0, false) as { not: string }).not, /only received/)
 })
+
+test("WSPR is read a period of two minutes at a time, and not sent", () => {
+  const s = { ...DEFAULTS, mode: "wspr" }
+  assert.equal(readingOf(s).kind, "periods")
+  assert.deepEqual(periodAt("wspr", 150_000, 0), { turn: "odd", part: 0.25, secondsLeft: 90 })
+  assert.match(whyNotSend({ ...s, output: { kind: "default" } }, "K1ABC FN31 37")!, /only received/)
+})
