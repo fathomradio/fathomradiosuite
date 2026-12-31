@@ -27,9 +27,10 @@ export function ReachList({ list, why, tracked, names, up, now, countdown, onSel
     </li>
   )
   const reachable = list.filter(c => c.reach === "work" || c.reach === "hear")
+  const unknown = list.length - reachable.length
   return (
     <details className="max-h-80 shrink-0 overflow-y-auto text-sm">
-      <summary>Within reach soon ({reachable.length})</summary>
+      <summary>Within reach soon ({reachable.length}{unknown > 0 && `, ${unknown} not known`})</summary>
       <p className="py-1 text-xs text-muted">Up for five minutes more, or rising within the hour. A tick keeps a satellite on the map with its coverage.</p>
       {why.length > 0 && <ul role="status" className="py-1 text-xs text-amber">{why.map(w => <li key={w}>{w}</li>)}</ul>}
       {GROUPS.map(([kind, title]) => {

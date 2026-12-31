@@ -80,9 +80,26 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, rest @ ..] if cmd == "route" => route(rest)?,
         [cmd, rest @ ..] if cmd == "fetch" => downloads::fetch(rest)?,
         [cmd, rest @ ..] if cmd == "app" => downloads::app(rest)?,
-        _ => return Err(USAGE.into()),
+        [cmd, ..] => return Err(misused(cmd)),
     }
     Ok(())
+}
+
+/// What to say when a command is unknown or its arguments do not fit: only
+/// that command's lines, where the whole list would scroll the reason away.
+fn misused(cmd: &str) -> String {
+    let own: Vec<_> = USAGE
+        .lines()
+        .skip_while(|line| line.split_whitespace().nth(1) != Some(cmd))
+        .enumerate()
+        .take_while(|(i, line)| *i == 0 || line.starts_with("      "))
+        .map(|(_, line)| line)
+        .collect();
+    if own.is_empty() {
+        format!("there is no command {cmd:?}\n{USAGE}")
+    } else {
+        format!("{cmd} needs other arguments\nUsage:\n{}", own.join("\n"))
+    }
 }
 
 /// The address after `--publish`, or the station's usual one. Loopback only.
@@ -1104,5 +1121,20 @@ mod tests {
         assert_eq!(super::utc(951_825_600.0), "2000-02-29T12:00:00Z");
         assert_eq!(super::utc(1_222_000_000.4), "2008-09-21T12:26:40Z");
         assert_eq!(super::utc(-1.0), "1969-12-31T23:59:59Z");
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+
+    #[test]
+    fn a_misused_command_shows_its_own_lines() {
+        let bogus = run(&["bogus".into()]).unwrap_err();
+        assert!(bogus.starts_with("there is no command \"bogus\"\nUsage:"));
+        let own = misused("next");
+        assert!(own.contains("  fathomsatellite next ELEMENTS_FILE"));
+        assert!(own.contains("--only"));
+        assert_eq!(own.matches("  fathomsatellite ").count(), 1);
     }
 }

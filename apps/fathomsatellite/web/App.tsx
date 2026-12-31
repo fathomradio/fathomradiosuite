@@ -1,7 +1,7 @@
 import { buildStationList, MapView, nextIndex, parseLocator, projectionChoiceId, projectionChoices, ProjectionSwitch, WHOLE_MAP } from "@fathom/map"
 import { applyTheme } from "@fathom/theme"
 import { Button, distanceText, orbitSpeedText, RecordingList, StationOffer, type Units } from "@fathom/ui"
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
 import example from "../examples/iss-2008.tle?raw"
 import { Help } from "./Help.tsx"
 import { own, satelliteReport } from "./report.ts"
@@ -328,8 +328,14 @@ export function App() {
       }} />
   )
 
+  // A section at the end of a column would otherwise open past the end of the window.
+  const showOpened = (e: MouseEvent) => {
+    const section = (e.target as Element).closest("summary")?.parentElement
+    if (section) setTimeout(() => section.scrollIntoView({ block: "nearest" }))
+  }
+
   return (
-    <div className="flex h-dvh min-h-0 flex-col">
+    <div className="flex h-dvh min-h-0 flex-col" onClick={showOpened}>
       <header className="flex flex-wrap items-end gap-2 border-b border-line bg-panel px-4 py-2">
         <h1 className="self-center text-base font-semibold">FathomSatellite</h1>
         <Field label="Orbital elements (TLE or OMM)">
@@ -402,7 +408,7 @@ export function App() {
       {exampleOn && (
         <p className="flex items-center gap-3 px-4 py-2 text-sm">
           Example only. Pass times use 2008 orbital data and a simulated station.
-          <Button size="sm" variant="outline" onClick={closeExample}>Close example</Button>
+          <Button size="sm" variant="outline" className="shrink-0" onClick={closeExample}>Close example</Button>
         </p>
       )}
 
