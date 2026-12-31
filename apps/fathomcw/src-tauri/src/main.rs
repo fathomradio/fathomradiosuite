@@ -759,7 +759,7 @@ fn main() {
     let managed = managed_rig::ManagedRig::new(config_dir().join("rigctld.json"));
     managed.resume_saved();
     let sending = fathomcw_keyer::Sending::default();
-    let (reloaded, closing) = (sending.clone(), sending.clone());
+    let reloaded = sending.clone();
     let app = tauri::Builder::default()
         .plugin(
             tauri_plugin_window_state::Builder::default()
@@ -774,6 +774,9 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         // The same: it opens only the page of a version.
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Downloaded::default())
+        .manage(updates::Left::default())
         .manage(ShellRadio { watch })
         .manage(managed.clone())
         .manage(desk)
@@ -870,20 +873,38 @@ fn main() {
             updates::updates_check,
             updates::updates_set,
             updates::updates_skip,
+            updates::updates_get,
+            updates::updates_install,
             updates::updates_open,
             window::window_picture,
             window::window_picture_save
         ])
         .build(tauri::generate_context!())
         .expect("error while building FathomCW");
-    app.run(move |_, event| {
-        // A rigctld FathomCW started goes when FathomCW does; one it found running stays.
+    app.run(|app, event| {
         if let tauri::RunEvent::Exit = event {
             log::info!("FathomCW closing");
-            closing.close();
-            managed.stop();
+            leave(app);
         }
     });
+}
+
+/// Lets go of the radio before the process ends. A rigctld FathomCW started
+/// goes when FathomCW does; one it found running stays.
+fn leave(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    app.state::<fathomcw_keyer::Sending>().close();
+    app.state::<managed_rig::ManagedRig>().stop();
+}
+
+/// Whether an update may close the app now.
+fn may_leave(app: &tauri::AppHandle) -> Result<(), String> {
+    use tauri::Manager;
+    let status = app.state::<fathomcw_keyer::Sending>().status();
+    if status.armed || status.sending.is_some() {
+        return Err("Sending is on. Turn it off first.".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

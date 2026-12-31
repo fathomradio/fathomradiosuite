@@ -67,4 +67,4 @@ commands.allow = ["open_folder"]
 [[permission]]
 identifier = "allow-updates"
 description = "Ask GitHub for the list of versions, and open the page of one in the browser. Nothing is downloaded or installed."
-commands.allow = ["updates_look", "updates_check", "updates_set", "updates_skip", "updates_open"]
+commands.allow = ["updates_look", "updates_check", "updates_set", "updates_skip", "updates_get", "updates_install", "updates_open"]

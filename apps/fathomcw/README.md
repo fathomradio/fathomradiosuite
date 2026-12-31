@@ -153,7 +153,7 @@ The desktop app is the web UI in a native window. The macOS, Windows and Linux b
 
 **Its folders.** **Open the log folder** and **Open the settings folder**, under Settings → Diagnostics in the desktop app, show this window's own folders in the file manager.
 
-**New versions.** Under Settings → Diagnostics, **Look for a new version once a day** is off at first. With it on, the app asks github.com for the list of versions and shows a button when a newer one is out. It opens the page of that version in your browser. Nothing is downloaded or installed, and older versions are listed for going back.
+**New versions.** Under Settings → Diagnostics, **Look for a new version once a day** is off at first. With it on, the app asks fathomradio.com for the list of versions and says when a newer one is out. **Download** gets it and checks its signature, and **Install and restart** closes the app and opens the new version. It is refused while sending is armed. This works for the Debian package and the AppImage, and is built but untried for the RPM package, Windows and macOS. Other copies open the page of the version. Older versions are listed for going back by hand. No version is published yet and the app has no public key, so for now it installs nothing: [what is missing](https://github.com/fathomradio/fathom/blob/main/docs/updates.md).
 
 **Several windows at once.** `fathom-desktop --instance "40 m"` opens a second window beside the first, for another receiver. The name has 1 to 24 letters, digits, spaces, `-` or `_`. Each has its own settings, radio and log file. Give the second one another [spot port](#telnet-spot-port), since two cannot listen on `7300`. Starting the same name again, or the usual window again, brings the one that runs to the front.
 

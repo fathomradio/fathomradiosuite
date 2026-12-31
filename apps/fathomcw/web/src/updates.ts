@@ -16,6 +16,8 @@ export const updates = {
   check: () => ask<UpdateView>("updates_check"),
   set: (on: boolean, test: boolean) => ask<UpdateView>("updates_set", { on, test }),
   skip: (version: string) => ask<UpdateView>("updates_skip", { version }),
+  get: (version: string) => ask<UpdateView>("updates_get", { version }),
+  install: (version: string) => ask<void>("updates_install", { version }),
   open: (page: string) => ask<void>("updates_open", { page }),
 }
 
