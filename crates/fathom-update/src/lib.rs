@@ -1,23 +1,29 @@
-//! Tells the operator that a newer version of a Fathom app can be downloaded.
+//! Tells the operator that a newer version of a Fathom app is out, and keeps
+//! track of installing it.
 //!
-//! Off until the operator turns it on. Then the app asks GitHub once a day for
-//! the list of its published versions. The question holds nothing about the
-//! operator or the computer. Nothing is downloaded and nothing is installed:
-//! the operator opens the page of a version and does that. Older versions are
-//! listed too, for going back.
+//! Off until the operator turns it on. Then the app asks the project's site
+//! once a day for the list of its published versions. The question holds
+//! nothing about the operator or the computer. Nothing is downloaded and
+//! nothing is installed until the operator says so for that version. Older
+//! versions are listed too, for going back by hand.
 //!
-//! This crate has no network code. The app hands over [`Fetch`].
+//! The list is one file for each app at [`LISTS`], written by
+//! `scripts/update-list.mjs`. It says where the page and the files of a version
+//! are, so those can move without a change to the copies that are out there.
+//! The list itself is not signed. What an app installs is: the app checks the
+//! signature of the file, and the version and the app that were signed with it.
 //!
-//! The answer is read as `release` and `release-asset` in GitHub's published
-//! `OpenAPI` description of its REST API (github/rest-api-description, version
-//! 2022-11-28, MIT).
+//! This crate has no network code and installs nothing. The app does both.
 
 mod version;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use base64::Engine;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 
 pub use version::Version;
 
@@ -28,26 +34,31 @@ const RETRY_MS: i64 = 3_600_000;
 const MAX_NOTES: usize = 4_000;
 /// The largest answer that is read.
 pub const MAX_ANSWER: usize = 4 * 1024 * 1024;
+/// Where the lists are. Every copy that is out there asks here, so this
+/// address has to go on working. See `docs/updates.md`.
+pub const LISTS: &str = "https://www.fathomradio.com/updates";
 
-/// Gets the text at an `https` address, at most [`MAX_ANSWER`] bytes. The
-/// error is for the operator.
+/// Gets the text at an `https` address, at most [`MAX_ANSWER`] bytes. Where
+/// there is no file (code 404) the text is empty. The error is for the
+/// operator.
 pub type Fetch<'a> = &'a dyn Fn(&str) -> Result<String, String>;
 
 /// Which app this is.
 #[derive(Clone, Copy, Debug)]
 pub struct App {
-    /// Its repository under `fathomradio`.
-    pub repo: &'static str,
+    /// The name of its list, `fathomlogger`.
+    pub name: &'static str,
     /// The version that runs, `env!("CARGO_PKG_VERSION")`.
     pub version: &'static str,
 }
 
 /// One file of a version for this computer.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct File {
     pub name: String,
     pub size: u64,
-    /// To check the download with, as GitHub computed it.
+    /// To check a download by hand with.
+    #[serde(default)]
     pub sha256: Option<String>,
 }
 
@@ -57,12 +68,23 @@ pub struct Release {
     pub version: String,
     /// Made for testing.
     pub test: bool,
-    /// Its page on GitHub, to open in a browser.
+    /// Its page, to open in a browser.
     pub page: String,
-    /// When it was published, as GitHub writes it.
+    /// When it was published, `2026-01-02T03:04:05Z`.
     pub published: String,
     pub notes: String,
     pub files: Vec<File>,
+    /// This copy can install it by itself.
+    pub install: bool,
+}
+
+/// How far the download of a version is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Got {
+    pub version: String,
+    pub percent: u8,
+    /// All of it is here, and its signature fits.
+    pub ready: bool,
 }
 
 /// What the operator sees.
@@ -76,9 +98,11 @@ pub struct View {
     pub newer: Option<Release>,
     /// To go back to, the newest first.
     pub older: Vec<Release>,
-    /// When GitHub last answered, Unix milliseconds.
+    /// When the site last answered, Unix milliseconds.
     pub checked_ms: Option<i64>,
     pub problem: Option<String>,
+    /// The version that is being downloaded, or waits to be installed.
+    pub got: Option<Got>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -93,35 +117,102 @@ struct Kept {
 #[derive(Default)]
 struct State {
     kept: Kept,
-    releases: Vec<(Version, Release)>,
+    releases: Vec<Known>,
     checked_ms: Option<i64>,
     problem: Option<String>,
+    got: Option<Got>,
+}
+
+struct Known {
+    version: Version,
+    release: Release,
+    /// What this copy would install.
+    signed: Option<Signed>,
 }
 
 /// The versions of one app, and what the operator chose about them.
 pub struct Updates {
     app: App,
     file: Option<PathBuf>,
+    target: Option<String>,
     state: Mutex<State>,
 }
 
 #[derive(Deserialize)]
-struct Answer {
-    tag_name: String,
-    html_url: String,
-    body: Option<String>,
-    draft: bool,
-    prerelease: bool,
-    published_at: Option<String>,
-    assets: Vec<Asset>,
+struct List {
+    /// Each is read by itself, so that one of a later kind hides no other.
+    releases: Vec<Value>,
 }
 
 #[derive(Deserialize)]
-struct Asset {
-    name: String,
-    size: u64,
-    state: String,
-    digest: Option<String>,
+struct Listed {
+    version: String,
+    #[serde(default)]
+    test: bool,
+    page: String,
+    #[serde(default)]
+    published: String,
+    #[serde(default)]
+    notes: String,
+    #[serde(default)]
+    files: Vec<File>,
+    /// By [`target`].
+    #[serde(default)]
+    platforms: HashMap<String, Signed>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Signed {
+    url: String,
+    signature: String,
+}
+
+/// What this copy installs, `linux-x86_64-deb`. `package` is the kind of
+/// package it came in: `deb`, `rpm`, `appimage`, `nsis`, `msi` or `app`.
+#[must_use]
+pub fn target(package: &str) -> String {
+    let os = match std::env::consts::OS {
+        "macos" => "darwin",
+        os => os,
+    };
+    let arch = match std::env::consts::ARCH {
+        "x86" => "i686",
+        "arm" => "armv7",
+        arch => arch,
+    };
+    format!("{os}-{arch}-{package}")
+}
+
+/// `page` when it is the page of a version on GitHub or on the project's site.
+#[must_use]
+pub fn page(page: &str) -> Option<&str> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "._-+".contains(c);
+    let part = |p: &str| p.starts_with(|c: char| c.is_ascii_alphanumeric()) && p.chars().all(plain);
+    if let Some(rest) = page.strip_prefix("https://github.com/fathomradio/") {
+        let (repo, tag) = rest.split_once("/releases/tag/")?;
+        return (part(repo) && part(tag)).then_some(page);
+    }
+    let rest = page.strip_prefix("https://www.fathomradio.com/")?;
+    rest.trim_end_matches('/')
+        .split('/')
+        .all(part)
+        .then_some(page)
+}
+
+/// Whether `signature` was made for a file of `product`, by the file name that
+/// was signed with it. One key signs all the apps, so without this look another
+/// app of the same version would fit. The signature has to be verified first.
+#[must_use]
+pub fn signed_for(signature: &str, product: &str) -> bool {
+    let read = base64::engine::general_purpose::STANDARD.decode(signature.trim());
+    let Some(text) = read.ok().and_then(|bytes| String::from_utf8(bytes).ok()) else {
+        return false;
+    };
+    text.lines()
+        .find_map(|line| line.strip_prefix("trusted comment: "))
+        .and_then(|comment| comment.split('\t').find_map(|f| f.strip_prefix("file:")))
+        .and_then(|file| file.strip_prefix(product))
+        .is_some_and(|rest| rest.starts_with(['_', '-', '.']))
 }
 
 impl Updates {
@@ -137,11 +228,20 @@ impl Updates {
         Self {
             app,
             file,
+            target: None,
             state: Mutex::new(State {
                 kept,
                 ..State::default()
             }),
         }
+    }
+
+    /// This copy can install the files for `target` by itself. Without one it
+    /// only tells of new versions.
+    #[must_use]
+    pub fn installs(mut self, target: Option<String>) -> Self {
+        self.target = target;
+        self
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -211,10 +311,7 @@ impl Updates {
         // Counted when it is asked, so that an app that is started often does
         // not ask each time.
         let _ = self.change(|kept| kept.asked_ms = Some(now_ms));
-        let address = format!(
-            "https://api.github.com/repos/fathomradio/{}/releases?per_page=30",
-            self.app.repo
-        );
+        let address = format!("{LISTS}/{}.json", self.app.name);
         let answer = fetch(&address).and_then(|text| self.read(&text));
         let mut state = self.state();
         match answer {
@@ -229,29 +326,104 @@ impl Updates {
         self.view()
     }
 
-    fn read(&self, text: &str) -> Result<Vec<(Version, Release)>, String> {
-        let answers: Vec<Answer> = serde_json::from_str(text)
-            .map_err(|_| "GitHub's answer could not be read".to_string())?;
-        let home = format!("https://github.com/fathomradio/{}/releases/", self.app.repo);
-        let mut releases: Vec<_> = answers
+    fn read(&self, text: &str) -> Result<Vec<Known>, String> {
+        if text.is_empty() {
+            return Err("No version has been published yet.".into());
+        }
+        let list: List = serde_json::from_str(text)
+            .map_err(|_| "The list of versions could not be read.".to_string())?;
+        let mut releases: Vec<_> = list
+            .releases
             .into_iter()
-            .filter(|a| !a.draft && a.html_url.starts_with(&home))
-            // A tag that is no version belongs to something else.
-            .filter_map(|a| Some((a.tag_name.parse::<Version>().ok()?, a)))
-            .map(|(version, a)| {
+            .filter_map(|listed| serde_json::from_value::<Listed>(listed).ok())
+            .filter(|listed| page(&listed.page).is_some())
+            .filter_map(|listed| Some((listed.version.parse::<Version>().ok()?, listed)))
+            .map(|(version, mut listed)| {
+                let signed = self
+                    .target
+                    .as_ref()
+                    .and_then(|target| listed.platforms.remove(target))
+                    .filter(|signed| signed.url.starts_with("https://"));
                 let release = Release {
                     version: version.to_string(),
-                    test: a.prerelease || version.is_test(),
-                    page: a.html_url,
-                    published: a.published_at.unwrap_or_default(),
-                    notes: a.body.unwrap_or_default().chars().take(MAX_NOTES).collect(),
-                    files: here(a.assets, std::env::consts::OS, std::env::consts::ARCH),
+                    test: listed.test || version.is_test(),
+                    page: listed.page,
+                    published: listed.published,
+                    notes: listed.notes.chars().take(MAX_NOTES).collect(),
+                    files: here(listed.files, std::env::consts::OS, std::env::consts::ARCH),
+                    install: signed.is_some(),
                 };
-                (version, release)
+                Known {
+                    version,
+                    release,
+                    signed,
+                }
             })
             .collect();
-        releases.sort_by(|a, b| b.0.cmp(&a.0));
+        releases.sort_by(|a, b| b.version.cmp(&a.version));
         Ok(releases)
+    }
+
+    /// What the updater of the app needs to download `version`: its number, and
+    /// the address and signature of the file for this copy. Only a version that
+    /// is newer than the one that runs has it.
+    ///
+    /// # Errors
+    ///
+    /// The text is for the operator.
+    pub fn signed(&self, version: &str) -> Result<Value, String> {
+        let current: Option<Version> = self.app.version.parse().ok();
+        let state = self.state();
+        let known = state
+            .releases
+            .iter()
+            .find(|known| known.release.version == version)
+            .filter(|known| Some(&known.version) > current.as_ref())
+            .ok_or("There is no newer version of that number.")?;
+        let signed = known.signed.as_ref().zip(self.target.as_ref());
+        let (signed, target) = signed.ok_or("This copy cannot install it by itself.")?;
+        Ok(json!({ "version": version, "platforms": { target: signed } }))
+    }
+
+    /// The download of `version` begins.
+    ///
+    /// # Errors
+    ///
+    /// Another one is under way.
+    pub fn begin(&self, version: &str) -> Result<(), String> {
+        let mut state = self.state();
+        if state.got.as_ref().is_some_and(|got| !got.ready) {
+            return Err("A version is being downloaded already.".into());
+        }
+        state.got = Some(Got {
+            version: version.into(),
+            percent: 0,
+            ready: false,
+        });
+        Ok(())
+    }
+
+    /// So much of `all` bytes has come.
+    pub fn came(&self, bytes: u64, all: Option<u64>) {
+        if let Some(got) = &mut self.state().got {
+            let share = all
+                .filter(|all| *all > 0)
+                .map_or(0, |all| bytes.saturating_mul(100) / all);
+            got.percent = u8::try_from(share.min(100)).unwrap_or(100);
+        }
+    }
+
+    /// The download ended. `ready` when all of it is here and may be installed,
+    /// otherwise it is forgotten.
+    pub fn ended(&self, ready: bool) {
+        let mut state = self.state();
+        if ready {
+            if let Some(got) = &mut state.got {
+                (got.percent, got.ready) = (100, true);
+            }
+        } else {
+            state.got = None;
+        }
     }
 
     /// What to show now.
@@ -266,15 +438,16 @@ impl Updates {
         let newer = state
             .releases
             .iter()
-            .find(|(_, r)| offered(r))
-            .filter(|(v, r)| Some(v) > current.as_ref() && Some(&*r.version) != skipped)
-            .map(|(_, r)| r.clone());
+            .find(|known| offered(&known.release))
+            .filter(|known| Some(&known.version) > current.as_ref())
+            .map(|known| known.release.clone())
+            .filter(|release| Some(&*release.version) != skipped);
         let older = state
             .releases
             .iter()
-            .filter(|(v, r)| Some(v) < current.as_ref() && offered(r))
+            .filter(|known| Some(&known.version) < current.as_ref() && offered(&known.release))
             .take(5)
-            .map(|(_, r)| r.clone())
+            .map(|known| known.release.clone())
             .collect();
         View {
             on: state.kept.on,
@@ -284,13 +457,14 @@ impl Updates {
             older,
             checked_ms: state.checked_ms,
             problem: state.problem.clone(),
+            got: state.got.clone(),
         }
     }
 }
 
 /// The files that fit this kind of computer, by the names that the packages
 /// have.
-fn here(assets: Vec<Asset>, os: &str, arch: &str) -> Vec<File> {
+fn here(files: Vec<File>, os: &str, arch: &str) -> Vec<File> {
     let ends: &[&str] = match os {
         "linux" => &[".deb", ".rpm", ".pkg.tar.zst", ".appimage", ".tar.gz"],
         "windows" => &[".exe", ".msi", ".zip"],
@@ -318,46 +492,31 @@ fn here(assets: Vec<Asset>, os: &str, arch: &str) -> Vec<File> {
         };
         ends.iter().any(|end| name.ends_with(end)) && words.iter().any(word)
     };
-    assets
-        .into_iter()
-        .filter(|a| a.state == "uploaded" && fits(&a.name))
-        .map(|a| File {
-            sha256: a
-                .digest
-                .and_then(|d| d.strip_prefix("sha256:").map(String::from))
-                .filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit())),
-            name: a.name,
-            size: a.size,
-        })
-        .collect()
+    files.into_iter().filter(|f| fits(&f.name)).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     const APP: App = App {
-        repo: "fathom",
+        name: "fathom",
         version: "1.2.0",
     };
     const DAY: i64 = 24 * 3_600_000;
 
     fn release(tag: &str, test: bool) -> serde_json::Value {
         json!({
-            "tag_name": tag, "draft": false, "prerelease": test, "name": null,
-            "html_url": format!("https://github.com/fathomradio/fathom/releases/tag/{tag}"),
-            "body": "What changed", "published_at": "2026-01-02T03:04:05Z", "assets": []
+            "version": tag, "test": test,
+            "page": format!("https://github.com/fathomradio/fathom/releases/tag/{tag}"),
+            "notes": "What changed", "published": "2026-01-02T03:04:05Z", "files": []
         })
     }
 
     fn answer(all: &[serde_json::Value]) -> impl Fn(&str) -> Result<String, String> {
-        let text = json!(all).to_string();
+        let text = json!({ "releases": all }).to_string();
         move |address| {
-            assert_eq!(
-                address,
-                "https://api.github.com/repos/fathomradio/fathom/releases?per_page=30"
-            );
+            assert_eq!(address, "https://www.fathomradio.com/updates/fathom.json");
             Ok(text.clone())
         }
     }
@@ -392,14 +551,114 @@ mod tests {
     }
 
     #[test]
-    fn a_page_elsewhere_and_a_draft_are_left_out() {
+    fn an_entry_that_does_not_fit_hides_no_other() {
         let updates = Updates::open(APP, None);
-        let mut elsewhere = release("v2.0.0", false);
-        elsewhere["html_url"] = json!("https://github.com/fathomradio/fathom.example/x");
-        let mut draft = release("v3.0.0", false);
-        draft["draft"] = json!(true);
-        let view = updates.check(0, &answer(&[elsewhere, draft]));
-        assert_eq!((view.newer, view.problem), (None, None));
+        let mut elsewhere = release("v3.0.0", false);
+        elsewhere["page"] = json!("https://github.com/fathomradio.example/x");
+        let later = json!({ "version": "v2.0.0", "page": 7 });
+        let view = updates.check(0, &answer(&[elsewhere, later, release("v1.3.0", false)]));
+        assert_eq!(view.newer.unwrap().version, "1.3.0");
+        let none = updates.check(0, &|_| Ok(String::new()));
+        assert!(none.problem.unwrap().contains("published yet"));
+    }
+
+    #[test]
+    fn only_pages_of_the_project_are_opened() {
+        for good in [
+            "https://github.com/fathomradio/fathomcw/releases/tag/v0.2.0-beta.1",
+            // One repository for all apps.
+            "https://github.com/fathomradio/fathomradiosuite/releases/tag/fathomcw-v1.0.0",
+            "https://www.fathomradio.com/downloads/fathomcw/",
+        ] {
+            assert_eq!(page(good), Some(good));
+        }
+        for bad in [
+            "https://github.com/fathomradio/fathomcw/releases/tag/",
+            "https://github.com/fathomradio/fathomcw/releases/tag/v1/../../x",
+            "https://github.com/fathomradio/../x/releases/tag/v1",
+            "https://www.fathomradio.com.example.com/x",
+            "https://www.fathomradio.com/../x",
+            "https://www.fathomradio.com/x?y",
+            "http://www.fathomradio.com/x",
+            "https://example.com/v0.2.0",
+            "file:///etc/hosts",
+        ] {
+            assert_eq!(page(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_newer_version_with_a_file_for_this_copy_can_be_installed() {
+        let mine = target("deb");
+        let with = |tag: &str, url: &str| {
+            let mut release = release(tag, false);
+            release["platforms"] = json!({ &mine: { "url": url, "signature": "s" } });
+            release
+        };
+        let all = [
+            with("v1.4.0", "http://example.com/a.deb"),
+            with("v1.3.0", "https://example.com/a.deb"),
+            with("v1.1.0", "https://example.com/a.deb"),
+        ];
+        let updates = Updates::open(APP, None).installs(Some(mine.clone()));
+        let view = updates.check(0, &answer(&all));
+        assert!(!view.newer.unwrap().install, "not over https");
+        assert!(updates.signed("1.4.0").is_err() && updates.signed("9.0.0").is_err());
+        assert!(updates.signed("1.1.0").is_err(), "never an older one");
+        let signed = updates.signed("1.3.0").unwrap();
+        assert_eq!(signed["version"], "1.3.0");
+        assert_eq!(
+            signed["platforms"][&mine]["url"],
+            "https://example.com/a.deb"
+        );
+
+        // A copy of another kind, or one without a key, only tells.
+        for other in [None, Some(target("rpm"))] {
+            let updates = Updates::open(APP, None).installs(other);
+            let view = updates.check(0, &answer(&all[1..]));
+            assert!(!view.newer.unwrap().install);
+            assert!(updates.signed("1.3.0").is_err());
+        }
+    }
+
+    #[test]
+    fn one_download_at_a_time_and_a_failed_one_is_forgotten() {
+        let updates = Updates::open(APP, None);
+        updates.begin("1.3.0").unwrap();
+        assert!(updates.begin("1.3.0").is_err());
+        updates.came(50, Some(200));
+        assert_eq!(updates.view().got.unwrap().percent, 25);
+        updates.came(50, None);
+        updates.came(50, Some(0));
+        assert_eq!(updates.view().got.unwrap().percent, 0);
+        updates.ended(true);
+        assert!(updates.view().got.unwrap().ready);
+        updates.begin("1.3.0").unwrap();
+        updates.ended(false);
+        assert_eq!(updates.view().got, None);
+    }
+
+    #[test]
+    fn a_signature_names_the_app_it_was_made_for() {
+        let of = |file: &str| {
+            let text = format!(
+                "untrusted comment: signature from tauri secret key\nAAAA\n\
+                 trusted comment: timestamp:1\tfile:{file}\tversion:1.3.0\nBBBB\n"
+            );
+            base64::engine::general_purpose::STANDARD.encode(text)
+        };
+        assert!(signed_for(
+            &of("Fathom Logger_1.3.0_amd64.deb"),
+            "Fathom Logger"
+        ));
+        assert!(signed_for(&of("FathomCW.app.tar.gz"), "FathomCW"));
+        assert!(!signed_for(
+            &of("FathomCW_1.3.0_amd64.deb"),
+            "Fathom Logger"
+        ));
+        assert!(!signed_for(&of("FathomCWX_1.3.0_amd64.deb"), "FathomCW"));
+        assert!(!signed_for("not base64", "FathomCW"));
+        assert!(!signed_for("", "FathomCW"));
     }
 
     #[test]
@@ -442,14 +701,12 @@ mod tests {
             "SHA256SUMS",
         ];
         let of = |os, arch| {
-            let assets = names.iter().map(|name| Asset {
+            let files = names.iter().map(|name| File {
                 name: (*name).into(),
                 size: 1,
-                state: "uploaded".into(),
-                digest: Some(format!("sha256:{}", "a".repeat(64))),
+                sha256: None,
             });
-            let files = here(assets.collect(), os, arch);
-            assert!(files.iter().all(|f| f.sha256.is_some()));
+            let files = here(files.collect(), os, arch);
             files.into_iter().map(|f| f.name).collect::<Vec<_>>()
         };
         assert_eq!(of("linux", "x86_64"), [names[0], names[3], names[7]]);

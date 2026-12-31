@@ -93,4 +93,6 @@ npm run typecheck
 npm run build
 npm run test -w @fathom/waterfall
 npm run test -w @fathom/map
+npm run test -w @fathom/ui
+node --test scripts/*.test.mjs
 ```

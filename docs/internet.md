@@ -16,14 +16,14 @@ Everything the suite needs to receive, decode, send, log and show a map is on th
 | FathomLogger | Live contest score | Contest Online ScoreBoard | Your account, and the score, categories and place of your entry |
 | FathomLogger | Space weather, aurora, highest usable frequency and the picture of the sun | NOAA | Nothing about you |
 | FathomLogger | US weather radar | NOAA's public store at Amazon | Nothing about you |
-| FathomLogger | New versions | GitHub | Nothing about you |
+| FathomLogger | New versions | fathomradio.com, and GitHub for a version you download | Nothing about you |
 | FathomSatellite, its local app | Orbital elements and transmitters | CelesTrak, AMSAT, SatNOGS, or an address you add | Your account where one is needed |
 | FathomSatellite, its local app | Announcements on a phone | The address you enter | The words of the announcement |
 | FathomSatellite, its local app | New versions | GitHub | Nothing about you |
 | FathomCW | Reports of what was heard | PSK Reporter | Your call and grid, and the stations heard |
-| FathomCW | New versions | GitHub | Nothing about you |
+| FathomCW | New versions | fathomradio.com, and GitHub for a version you download | Nothing about you |
 | FathomDigital | Winlink messages | The Winlink servers | Your call, proof that you know your password, and the messages you wrote |
-| FathomDigital | New versions | GitHub | Nothing about you |
+| FathomDigital | New versions | fathomradio.com, and GitHub for a version you download | Nothing about you |
 
 FathomModem, FathomSDR and the station ask nothing on the internet. Audio, decoder copies and other devices are held to this computer and private networks. A [private network tool](private-network.md) that the operator adds may itself use the internet.
 

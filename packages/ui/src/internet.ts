@@ -19,14 +19,14 @@ export const INTERNET: readonly InternetUse[] = [
   { app: "FathomLogger", feature: "Live contest score", asks: "Contest Online ScoreBoard", tells: "Your account, and the score, categories and place of your entry" },
   { app: "FathomLogger", feature: "Space weather, aurora, highest usable frequency and the picture of the sun", asks: "NOAA", tells: "Nothing about you" },
   { app: "FathomLogger", feature: "US weather radar", asks: "NOAA's public store at Amazon", tells: "Nothing about you" },
-  { app: "FathomLogger", feature: "New versions", asks: "GitHub", tells: "Nothing about you" },
+  { app: "FathomLogger", feature: "New versions", asks: "fathomradio.com, and GitHub for a version you download", tells: "Nothing about you" },
   { app: "FathomSatellite", feature: "Orbital elements and transmitters", asks: "CelesTrak, AMSAT, SatNOGS, or an address you add", tells: "Your account where one is needed" },
   { app: "FathomSatellite", feature: "Announcements on a phone", asks: "The address you enter", tells: "The words of the announcement" },
   { app: "FathomSatellite", feature: "New versions", asks: "GitHub", tells: "Nothing about you" },
   { app: "FathomCW", feature: "Reports of what was heard", asks: "PSK Reporter", tells: "Your call and grid, and the stations heard" },
-  { app: "FathomCW", feature: "New versions", asks: "GitHub", tells: "Nothing about you" },
+  { app: "FathomCW", feature: "New versions", asks: "fathomradio.com, and GitHub for a version you download", tells: "Nothing about you" },
   { app: "FathomDigital", feature: "Winlink messages", asks: "The Winlink servers", tells: "Your call, proof that you know your password, and the messages you wrote" },
-  { app: "FathomDigital", feature: "New versions", asks: "GitHub", tells: "Nothing about you" },
+  { app: "FathomDigital", feature: "New versions", asks: "fathomradio.com, and GitHub for a version you download", tells: "Nothing about you" },
 ]
 
 export const internetUse = (app: App) => INTERNET.filter((use) => use.app === app)

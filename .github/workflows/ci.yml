@@ -69,3 +69,5 @@ jobs:
         run: npm run test -w @fathom/ui
       - name: Theme tests
         run: npm run test -w @fathom/theme
+      - name: List of versions
+        run: node --test scripts/*.test.mjs
