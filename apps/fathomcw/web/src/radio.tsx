@@ -310,7 +310,7 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
         <label className="flex items-center gap-2 text-xs text-muted">
           API token
           <input
-            className="h-8 w-40 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
+            className="h-8 w-52 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
             value={token}
             placeholder="only off this machine"
             onChange={(event) => {

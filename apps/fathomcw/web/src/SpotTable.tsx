@@ -51,7 +51,7 @@ export function SpotHead({
   const mark = active ? (query.descending ? " ↓" : " ↑") : ""
   const order = sort === "utc" ? (query.descending ? "newest first" : "oldest first") : sort === "call" ? (query.descending ? "Z to A" : "A to Z") : query.descending ? "high to low" : "low to high"
   return (
-    <th className="px-3 py-2 font-medium" aria-sort={active ? (query.descending ? "descending" : "ascending") : "none"}>
+    <th className="px-3 font-medium" aria-sort={active ? (query.descending ? "descending" : "ascending") : "none"}>
       <button
         className="-mx-1 min-h-8 whitespace-nowrap px-1 tracking-wide"
         type="button"

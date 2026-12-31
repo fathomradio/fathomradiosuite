@@ -314,6 +314,7 @@ fn build(
     } else {
         panel
     };
+    let muted = readable(muted, text, &[window, panel]);
     SystemTheme {
         source: source.into(),
         name,
@@ -396,6 +397,36 @@ fn mix(a: [u8; 3], b: [u8; 3], amount_a: f32) -> [u8; 3] {
     [m(a[0], b[0]), m(a[1], b[1]), m(a[2], b[2])]
 }
 
+/// Desktop themes give the colour of disabled text, which is too faint for
+/// labels and hints. Move it towards the text until it reads (4.5 to 1).
+fn readable(mut color: [u8; 3], text: [u8; 3], on: &[[u8; 3]]) -> [u8; 3] {
+    let from = color;
+    for step in 1..=10u8 {
+        if on.iter().all(|back| contrast(color, *back) >= 4.5) {
+            break;
+        }
+        color = mix(text, from, f32::from(step) / 10.0);
+    }
+    color
+}
+
+/// The contrast ratio of WCAG 2.
+fn contrast(a: [u8; 3], b: [u8; 3]) -> f32 {
+    let light = |c: [u8; 3]| {
+        let [r, g, b] = c.map(|v| {
+            let v = f32::from(v) / 255.0;
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05
+    };
+    let (a, b) = (light(a), light(b));
+    a.max(b) / a.min(b)
+}
+
 fn luminance(c: [u8; 3]) -> f32 {
     (0.2126 * f32::from(c[0]) + 0.7152 * f32::from(c[1]) + 0.0722 * f32::from(c[2])) / 255.0
 }
@@ -458,7 +489,21 @@ mod tests {
         assert_eq!(p.window, "#efefef");
         assert_eq!(p.panel, "#ffffff");
         assert_eq!(p.accent, "#308cc6");
-        assert_eq!(p.muted, "#808080");
+        // The theme's own #808080 is too faint on this window.
+        assert_eq!(p.muted, "#666666");
+    }
+
+    #[test]
+    fn muted_text_can_be_read() {
+        for (window, panel, text) in [
+            ([250, 250, 251], [255, 255, 255], [0, 0, 6]),
+            ([34, 34, 38], [30, 30, 30], [255, 255, 255]),
+            ([239, 239, 239], [255, 255, 255], [0, 0, 0]),
+        ] {
+            let muted = readable(mix(text, window, 0.45), text, &[window, panel]);
+            assert!(contrast(muted, window) >= 4.5 && contrast(muted, panel) >= 4.5);
+        }
+        assert!((contrast([0; 3], [255; 3]) - 21.0).abs() < 0.01);
     }
 
     #[test]

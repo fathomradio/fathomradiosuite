@@ -196,7 +196,7 @@ export function DigitDial({
               </span>
               {d.digit}
             </span>
-            {dotAfter ? <span className="px-[1px] text-ink/50">.</span> : null}
+            {dotAfter ? <span className="px-[1px] text-muted">.</span> : null}
           </span>
         )
       })}

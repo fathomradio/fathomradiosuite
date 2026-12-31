@@ -191,8 +191,8 @@ function masterCallCount(text: string) {
 /** Colours for a contest spot: dupes fade and strike out, new multipliers stand out. */
 const STATUS_CLASS: Record<SpotStatus, string> = {
   dupe: "line-through opacity-50",
-  mult: "font-bold text-rose-400",
-  unconfirmed: "text-sky-400",
+  mult: "font-bold tone-mult",
+  unconfirmed: "tone-cue",
   new: "",
   unknown: "",
 }
@@ -3576,7 +3576,7 @@ export default function App() {
             Clear {(clearHz / 1000).toFixed(1)}
           </Button>
         ) : null}
-        <div ref={labelsRef} className="pointer-events-none absolute inset-x-0 top-0 h-16" role="group" aria-label="Stations on the band">
+        <div ref={labelsRef} className="pointer-events-none absolute inset-x-0 top-0 z-20 h-16" role="group" aria-label="Stations on the band">
           {labels.map((label) => {
             const star = Boolean(label.mark.call && watched(label.mark.call, watchRules))
             const listed = loggerMarkOf(label.mark, bandMarkers)
@@ -3773,7 +3773,7 @@ export default function App() {
             </Button>
           ) : null}
           {(live && !listenBlocked) || (player && mode === "offline") ? (
-            <div className="flex items-center gap-2" role="group" aria-label="Listen">
+            <div className="flex flex-wrap items-center justify-end gap-2" role="group" aria-label="Listen">
               <Button
                 size="sm"
                 variant={listening ? "default" : "outline"}
@@ -3870,10 +3870,10 @@ export default function App() {
                 <span
                   className={`rounded px-1.5 text-xs ${
                     statusOf(focus.call, focus.rfHz / 1000) === "mult"
-                      ? "bg-rose-500/25 font-bold text-rose-300"
+                      ? "bg-rose-500/25 font-bold tone-mult"
                       : statusOf(focus.call, focus.rfHz / 1000) === "dupe"
                         ? "bg-white/5 text-muted"
-                        : "bg-emerald-500/20 text-emerald-300"
+                        : "bg-emerald-500/20 tone-new"
                   }`}
                   data-testid="contest-status"
                 >
@@ -3898,9 +3898,9 @@ export default function App() {
                       segment.kind === "call"
                         ? "font-semibold text-amber"
                         : segment.kind === "cue"
-                          ? "text-sky-300"
+                          ? "tone-cue"
                           : segment.kind === "report"
-                            ? "text-pink-300"
+                            ? "tone-star"
                             : ""
                     // Each word is clickable: a call goes to the logger, a report or serial to the clipboard.
                     let at = start
@@ -3980,7 +3980,7 @@ export default function App() {
           {listedSpots.length !== spotRows.length ? `/${spotRows.length}` : ""}
         </span>
         <input
-          className="h-7 w-20 rounded-md border border-line bg-abyss px-2 font-mono text-ink"
+          className="h-7 w-28 rounded-md border border-line bg-abyss px-2 font-mono text-ink"
           placeholder="Search call"
           aria-label="Find a call"
           value={spotQuery.call}
@@ -4058,7 +4058,7 @@ export default function App() {
           </Button>
         </div>
       </div>
-      <div className="min-h-48 max-h-[45vh] overflow-auto lg:max-h-none lg:min-h-0 lg:flex-1">
+      <div className="min-h-48 max-h-[45vh] shrink-0 overflow-auto lg:max-h-none lg:min-h-36 lg:flex-1 lg:shrink">
         <table className="w-full text-left text-sm">
           <thead className="sticky top-0 bg-abyss text-[10px] tracking-wide text-muted">
             <tr>
@@ -4138,14 +4138,14 @@ export default function App() {
                 >
                   <td className="px-3 py-1.5 font-mono text-xs text-muted">{spot.timeUtc}</td>
                   <td
-                    className={`px-3 py-1.5 font-mono ${star ? "font-semibold text-pink-300" : spot.confirmed ? "text-amber" : "text-muted"}`}
+                    className={`px-3 py-1.5 font-mono ${star ? "font-semibold tone-star" : spot.confirmed ? "text-amber" : "text-muted"}`}
                     data-contest={status === "unknown" ? undefined : status}
                   >
                     {star ? "★ " : ""}
                     <span className={STATUS_CLASS[status]} title={describeStatus(status) || undefined}>
                       {spot.callsign}
                     </span>
-                    {status === "mult" ? <span className="ml-1 text-[9px] font-bold text-rose-400">MULT</span> : null}
+                    {status === "mult" ? <span className="ml-1 text-[9px] font-bold tone-mult">MULT</span> : null}
                     <ActivityTag spot={spot} />
                     {spot.confirmed ? null : <span className="ml-2 text-[10px] uppercase tracking-wide"> unconfirmed</span>}
                   </td>
@@ -4205,7 +4205,7 @@ export default function App() {
                 >
                   <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-muted">
                     {call ? <span className="font-semibold text-amber">{call}</span> : null}
-                    {mark?.doing ? <span className={mark.doing === "CQ" ? "font-semibold text-sky-500" : "text-muted"} title={DOING[mark.doing]}>{mark.doing}</span> : null}
+                    {mark?.doing ? <span className={mark.doing === "CQ" ? "font-semibold tone-cue" : "text-muted"} title={DOING[mark.doing]}>{mark.doing}</span> : null}
                     <span title="On the air, and in the audio">
                       {channel.gone ? (channel.rfHz / 1000).toFixed(1) : shownKhz(channel.frequencyHz)} kHz
                       {channel.gone || inputFormat.iq ? "" : ` · ${channel.frequencyHz.toFixed(0)} Hz`}
@@ -4259,7 +4259,7 @@ export default function App() {
                           ) : (
                             markCopy(piece.text, call ? [call] : []).map((part, m) =>
                               part.kind === "call" || part.kind === "cue" ? (
-                                <span key={`${n}-${m}`} className={part.kind === "call" ? "font-semibold text-amber" : "text-sky-500"}>
+                                <span key={`${n}-${m}`} className={part.kind === "call" ? "font-semibold text-amber" : "tone-cue"}>
                                   {part.text}
                                 </span>
                               ) : (
@@ -4855,9 +4855,9 @@ export default function App() {
         </div>
       ) : null}
       {error ? (
-        <div className="flex items-start gap-3 border-b border-red-900 bg-red-950/50 px-4 py-2 text-sm text-red-200" role="alert">
+        <div className="flex items-start gap-3 border-b alarm-bar px-4 py-2 text-sm" role="alert">
           <span className="flex-1">{error}</span>
-          <button type="button" className="text-red-200/80 hover:text-red-100" aria-label="Dismiss" onClick={() => setError("")}>
+          <button type="button" className="min-h-6 min-w-6 hover:text-ink" aria-label="Dismiss" onClick={() => setError("")}>
             ×
           </button>
         </div>
@@ -4943,7 +4943,7 @@ export default function App() {
                     </Button>
                   </Field>
                   <Field label="Status">
-                    <span className={spotFeed?.error || spotCallError ? "text-red-300" : "text-ink"} data-testid="spot-feed">
+                    <span className={spotFeed?.error || spotCallError ? "tone-alarm" : "text-ink"} data-testid="spot-feed">
                       {spotCallError || (spotFeed ? describeFeed(spotFeed) : "Spot port starting…")}
                     </span>
                   </Field>
@@ -4994,7 +4994,7 @@ export default function App() {
                     ) : null}
                   </Field>
                   {portError ? (
-                    <p className="text-xs text-red-300" role="alert">
+                    <p className="text-xs tone-alarm" role="alert">
                       {portError}
                     </p>
                   ) : null}
@@ -5073,7 +5073,7 @@ export default function App() {
                     />
                     Report my confirmed spots to PSK Reporter
                   </label>
-                  <p className={`mt-2 text-xs ${pskError || pskStatus?.error ? "text-red-300" : "text-ink"}`} data-testid="psk-status">
+                  <p className={`mt-2 text-xs ${pskError || pskStatus?.error ? "tone-alarm" : "text-ink"}`} data-testid="psk-status">
                     {pskError || pausedPsk(offline, pskSettings.enabled) || describePsk(pskStatus)}
                   </p>
                 </div>
@@ -5355,7 +5355,7 @@ export default function App() {
                   }}
                 />
                 {masterError ? (
-                  <span role="alert" className="basis-full text-xs text-rose-400">
+                  <span role="alert" className="basis-full text-xs tone-mult">
                     {masterError}
                   </span>
                 ) : null}
@@ -5442,7 +5442,7 @@ export default function App() {
                     </button>
                   ) : null}
                 </div>
-                {paletteError ? <p className="text-xs text-red-300">{paletteError}</p> : null}
+                {paletteError ? <p className="text-xs tone-alarm">{paletteError}</p> : null}
               </div>
             </Field>
             <Field
@@ -5609,7 +5609,7 @@ export default function App() {
             <Group title="Dupes and multipliers">
               <p className="mb-2 text-xs text-muted">
                 Spots and waterfall labels show <span className="text-ink/40 line-through">dupes</span> faded and{" "}
-                <span className="font-bold text-rose-400">new multipliers</span> in red. Press W to mark the followed call worked by hand.
+                <span className="font-bold tone-mult">new multipliers</span> in red. Press W to mark the followed call worked by hand.
               </p>
               <Field label="Multipliers" hint="Country and zone need a cty.dat file. WPX needs nothing.">
                 <select className={sel} aria-label="Multipliers" value={prefs.contestMults} onChange={(event) => setPref("contestMults", event.target.value as Prefs["contestMults"])}>
@@ -5705,7 +5705,7 @@ export default function App() {
                     />
                   </Field>
                   {prefs.contactLogListen && contactLogStatus ? (
-                    <p className={`text-xs ${contactLogStatus.error ? "text-rose-400" : "text-muted"}`}>
+                    <p className={`text-xs ${contactLogStatus.error ? "tone-mult" : "text-muted"}`}>
                       {contactLogStatus.error
                         ? contactLogStatus.error
                         : contactLogStatus.listening
@@ -5918,7 +5918,7 @@ export default function App() {
             <p className="mt-2 text-xs text-muted">
               Pauses PSK Reporter and the look for new versions. What is on stays chosen. Copying, sending, the radio, the spot port and receivers on your own network go on.
             </p>
-            {offlineError ? <p role="alert" className="mt-2 text-xs text-red-300">{offlineError}</p> : null}
+            {offlineError ? <p role="alert" className="mt-2 text-xs tone-alarm">{offlineError}</p> : null}
           </Group>
         ) : null}
         {settingsTab === "diagnostics" && hasTauri() ? (
@@ -5954,7 +5954,7 @@ export default function App() {
                 </>
               ) : null}
             </div>
-            {folderError ? <p role="alert" className="mb-2 text-xs text-red-300">{folderError}</p> : null}
+            {folderError ? <p role="alert" className="mb-2 text-xs tone-alarm">{folderError}</p> : null}
             <pre aria-label="Diagnostics" className="max-h-[60vh] overflow-auto whitespace-pre-wrap rounded border border-white/10 bg-black/20 p-2 font-mono text-[11px] text-ink">
               {diagText || "Collecting…"}
             </pre>

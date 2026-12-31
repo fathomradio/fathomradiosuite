@@ -1,0 +1,14 @@
+/* Text colours with a meaning. Each is mixed with the theme's own ink, so it
+   can be read on light and dark pages alike. Marks drawn over the waterfall,
+   which is dark in every theme, keep their own colours. */
+.tone-alarm { color: color-mix(in oklab, #ef4444 62%, var(--color-ink)); }
+.tone-mult { color: color-mix(in oklab, #f43f5e 62%, var(--color-ink)); }
+.tone-star { color: color-mix(in oklab, #ec4899 62%, var(--color-ink)); }
+.tone-cue { color: color-mix(in oklab, #0ea5e9 62%, var(--color-ink)); }
+.tone-new { color: color-mix(in oklab, #10b981 55%, var(--color-ink)); }
+
+.alarm-bar {
+  color: color-mix(in oklab, #ef4444 45%, var(--color-ink));
+  background: color-mix(in oklab, #ef4444 14%, transparent);
+  border-color: color-mix(in oklab, #ef4444 45%, transparent);
+}

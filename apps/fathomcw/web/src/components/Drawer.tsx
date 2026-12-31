@@ -117,7 +117,7 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 
 export function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <fieldset className="mb-5 min-w-0 border-t border-line pt-3">
+    <fieldset className="mb-5 mt-5 min-w-0 first:mt-0 border-t border-line pt-3">
       <legend className="pr-2 text-[11px] tracking-[0.16em] text-muted">{title.toUpperCase()}</legend>
       {children}
     </fieldset>
