@@ -100,7 +100,7 @@ export type BandChangeLimit = { categories: string[]; /** CATEGORY-TRANSMITTER v
 export type Check = { band: string | null; dupe: Row | null; problems: Problem[]; ready: boolean; contest: ContestCheck | null }
 
 export type PlacePoints = { sameCountry: number; sameContinent: number; otherContinent: number; northAmerica: number | null }
-export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "exchange" | "country" | "zone" | "section" | "location" | "prefix" | "list" | "field" | "subsquare" | "own-grid" | "itu" | "call" | "area" | "first-area" | "continent" | "last-character" | "area-character" | "region"
+export type Multiplier = "none" | "dxcc" | "state" | "grid" | "county" | "us-county" | "exchange" | "country" | "zone" | "section" | "location" | "prefix" | "list" | "field" | "subsquare" | "own-grid" | "itu" | "call" | "area" | "first-area" | "continent" | "last-character" | "area-character" | "region"
 
 /** When a rule of a contest applies: everything it names must hold. The logbook judges it. */
 export type Condition = {
@@ -204,6 +204,8 @@ export type ContestDefinition = {
   sums?: Condition[]
   /** Only this many of the parts count, the best ones. */
   bestSums?: number
+  /** Only the points of this many UTC days count, the best ones. */
+  bestDays?: number
   /** Bands that count as one band, in any mode. */
   bandsAsOne?: string[]
   /** Points more for a station already worked on the band in another mode. */

@@ -572,6 +572,11 @@ test("QSO parties, sprints and VHF events use the sponsor's UTC windows", () => 
     ["arlhs-spring", "2026-04-02T00:00", "2026-04-10T00:00"],
     ["ne-qso-party", "2026-04-25T14:00", "2026-04-27T02:00"],
     ["du3my", "2026-08-22T00:00", "2026-08-23T00:00"],
+    ["nd-qso-party", "2027-04-10T18:00", "2027-04-11T18:00"],
+    ["labre-rs-digi", "2027-02-07T00:00", "2027-02-08T00:00"],
+    ["yv-hf-ntl", "2027-01-09T00:00", "2027-01-10T00:00"],
+    ["was-county-qso-party", "2027-01-01T00:00", "2028-01-01T00:00"],
+    ["wia-ross-hull", "2027-01-01T00:00", "2027-02-01T00:00"],
   ];
   for (const [id, since, until] of dates) {
     const before = Date.parse(since + ":00Z") - 3_600_000;

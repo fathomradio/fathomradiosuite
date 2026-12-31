@@ -120,6 +120,11 @@ pub struct ContestRules {
     pub sums: Vec<Condition>,
     /// Only this many of `sums` count, the best ones.
     pub best_sums: Option<u32>,
+    /// Only the points of this many UTC days count, the best ones.
+    pub best_days: Option<u32>,
+    /// A station signing portable or mobile counts again from another US
+    /// county in the record.
+    pub their_county: bool,
     /// Bands that are one band, in any mode, for repeats and multipliers.
     pub bands_as_one: Vec<String>,
     /// Points more for a station worked on the band in another mode before.
@@ -539,6 +544,9 @@ pub enum Multiplier {
     State,
     Grid,
     County,
+    /// A county of the United States with its state, from the record.
+    #[serde(rename = "us-county")]
+    UsCounty,
     Exchange,
     /// A country on the DXCC and WAE lists, by the country file's prefix.
     Country,
@@ -599,6 +607,7 @@ impl Multiplier {
             Self::None
             | Self::State
             | Self::County
+            | Self::UsCounty
             | Self::Exchange
             | Self::Section
             | Self::Location
@@ -614,7 +623,7 @@ impl Multiplier {
             Self::Zone | Self::Itu => "zone",
             Self::State => "state",
             Self::Grid => "grid",
-            Self::County => "county",
+            Self::County | Self::UsCounty => "county",
             Self::Section => "section",
             Self::Prefix => "prefix",
             Self::Field => "field",
@@ -1094,6 +1103,10 @@ pub struct ContestDefinition {
     /// `/M`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub every_place: bool,
+    /// A station signing portable or mobile counts again from another US
+    /// county in the record.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub their_county: bool,
     /// A station counts again once either of the two has moved this many
     /// kilometres, by the squares sent and received.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1115,6 +1128,9 @@ pub struct ContestDefinition {
     /// Only this many of `sums` count, the best ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub best_sums: Option<u32>,
+    /// Only the points of this many UTC days count, the best ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub best_days: Option<u32>,
     /// Bands that count as one band: a station counts once on them all, in
     /// any mode, and a multiplier once for a `per` that has the band.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1395,6 +1411,10 @@ impl ContestDefinition {
         {
             return Err("bestSums is at least 1 and fewer than sums".into());
         }
+        let apart = self.band_sums || !self.sums.is_empty() || !self.multipliers.is_empty();
+        if self.best_days == Some(0) || (self.best_days.is_some() && apart) {
+            return Err("bestDays is at least 1, without multipliers, bandSums or sums".into());
+        }
         if !self.bands_as_one.is_empty() && self.band_sums {
             return Err("bandsAsOne goes without bandSums".into());
         }
@@ -1477,7 +1497,10 @@ impl ContestDefinition {
         if self.every_place && self.their_place.is_empty() {
             return Err("everyPlace needs theirPlace".into());
         }
-        let places = self.rover || !self.their_place.is_empty();
+        let places = self.rover || !self.their_place.is_empty() || self.their_county;
+        if self.their_county && !self.their_place.is_empty() {
+            return Err("theirCounty goes without theirPlace".into());
+        }
         if self.moved_km == Some(0) || (self.moved_km.is_some() && places) {
             return Err("movedKm is a distance, without rover or theirPlace".into());
         }
@@ -1781,6 +1804,8 @@ impl ContestDefinition {
             band_sums: self.band_sums,
             sums: self.sums.clone(),
             best_sums: self.best_sums,
+            best_days: self.best_days,
+            their_county: self.their_county,
             bands_as_one: self.bands_as_one.clone(),
             second_mode: self.second_mode,
             stretch_hours: None,
@@ -1972,6 +1997,11 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/mwc.json"),
         include_str!("../contests/rep-portugal-day-hf.json"),
         include_str!("../contests/labre-dx.json"),
+        include_str!("../contests/labre-rs-digi.json"),
+        include_str!("../contests/nd-qso-party.json"),
+        include_str!("../contests/yv-hf-ntl.json"),
+        include_str!("../contests/was-county-qso-party.json"),
+        include_str!("../contests/wia-ross-hull.json"),
         include_str!("../contests/batalha-do-jenipapo.json"),
         include_str!("../contests/gagarin.json"),
         include_str!("../contests/sangster-shield.json"),
@@ -2825,6 +2855,7 @@ impl ContestSession {
     pub fn score(&self) -> ContestScore {
         let (mut worked, mut mults) = (Worked::default(), Multipliers::default());
         let (mut points, mut extra) = (0u64, BTreeMap::new());
+        let mut days: BTreeMap<_, u64> = BTreeMap::new();
         let (mut dupes, mut not_counted, mut unplaced) = (0usize, 0usize, 0usize);
         for (index, qso) in self.qsos.iter().enumerate() {
             if self.rules.not_counted(qso).is_some() {
@@ -2836,7 +2867,10 @@ impl ContestSession {
                 continue;
             }
             match self.points(&worked, qso) {
-                Some(p) => points += u64::from(p),
+                Some(p) => {
+                    points += u64::from(p);
+                    *days.entry(qso.qso_date).or_insert(0) += u64::from(p);
+                }
                 None => unplaced += 1,
             }
             for key in self.multiplier_keys(qso) {
@@ -2847,7 +2881,12 @@ impl ContestSession {
         let multipliers = mults.count.max(self.rules.least_multipliers as usize)
             + self.rules.claimed_multipliers as usize;
         let qtcs = self.qtc_points();
-        let worth = points + u64::from(qtcs);
+        let counted = self.rules.best_days.map_or(points, |best| {
+            let mut days: Vec<u64> = days.into_values().collect();
+            days.sort_unstable_by(|a, b| b.cmp(a));
+            days.into_iter().take(best as usize).sum()
+        });
+        let worth = counted + u64::from(qtcs);
         let total = if self.rules.multipliers.iter().all(|m| m.bonus.is_some()) {
             worth
         } else {
@@ -3176,6 +3215,10 @@ impl ContestSession {
             let square = |grid: Option<Grid>| grid.map_or(String::new(), |g| g.as_str().into());
             let (mine, theirs) = (self.rules.my_grid(qso), their_grid(qso));
             return format!("{}|{}", square(mine), square(theirs));
+        }
+        if self.rules.their_county {
+            let county = qso.adif_value("CNTY").filter(|_| signs_portable(qso));
+            return county.and_then(crate::county_key).unwrap_or_default();
         }
         let moves = self.rules.every_place || signs_portable(qso);
         if self.rules.their_place.is_empty() || !moves {
@@ -3609,6 +3652,7 @@ fn multiplier_key(qso: &Qso, kind: Multiplier) -> Option<String> {
             .adif_value("CNTY")
             .or_else(received)
             .map(str::to_ascii_uppercase),
+        Multiplier::UsCounty => qso.adif_value("CNTY").and_then(crate::county_key),
         Multiplier::Field => their_grid(qso).map(|g| g.square()[..2].to_string()),
         Multiplier::Subsquare => their_grid(qso)
             .map(|g| g.as_str().to_string())

@@ -1,0 +1,118 @@
+{
+  "id": "WIA-ROSS-HULL",
+  "name": "Ross Hull Memorial VHF-UHF Contest",
+  "rules": "WIA rules, version 1.1 of 2021, read in December 2026",
+  "exchange": [
+    "RS or RST",
+    "serial number",
+    "grid square of six characters"
+  ],
+  "parts": [
+    {
+      "kind": "serial"
+    },
+    {
+      "kind": "grid"
+    }
+  ],
+  "scoring": [
+    {
+      "when": {
+        "bands": [
+          "6M"
+        ]
+      },
+      "distance": {
+        "perKm": 100,
+        "base": 1,
+        "times": 2,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": [
+          "2M"
+        ]
+      },
+      "distance": {
+        "perKm": 100,
+        "base": 1,
+        "times": 3,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": [
+          "70CM"
+        ]
+      },
+      "distance": {
+        "perKm": 100,
+        "base": 1,
+        "times": 5,
+        "six": true
+      }
+    },
+    {
+      "when": {
+        "bands": [
+          "23CM"
+        ]
+      },
+      "distance": {
+        "perKm": 100,
+        "base": 1,
+        "times": 8,
+        "six": true
+      }
+    },
+    {
+      "distance": {
+        "perKm": 100,
+        "base": 1,
+        "times": 10,
+        "six": true
+      }
+    }
+  ],
+  "bestDays": 7,
+  "slotMinutes": 1440,
+  "counts": [
+    {
+      "satellite": false
+    }
+  ],
+  "countsNote": "satellite contacts do not count",
+  "bands": [
+    "6M",
+    "2M",
+    "70CM",
+    "23CM",
+    "13CM",
+    "9CM",
+    "6CM",
+    "3CM",
+    "1.25CM",
+    "6MM",
+    "4MM",
+    "2.5MM",
+    "2MM",
+    "1MM"
+  ],
+  "modes": [
+    "CW",
+    "PH",
+    "DG"
+  ],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 1,
+      "day": 1,
+      "start": "0000",
+      "hours": 744
+    }
+  ]
+}

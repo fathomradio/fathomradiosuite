@@ -81,6 +81,7 @@ fn place(name: &str) -> (&'static str, &'static str, u16) {
         "Israel" => ("4X", "AS", 336),
         "Philippines" => ("DU", "OC", 375),
         "Argentina" => ("LU", "SA", 100),
+        "Venezuela" => ("YV", "SA", 148),
         "Canary Islands" => ("EA8", "AF", 29),
         other => panic!("{other} is not a place of these tests"),
     }
@@ -600,7 +601,7 @@ fn qso_parties() -> Vec<ContestDefinition> {
 #[test]
 fn every_qso_party_needs_a_station_of_its_area_and_counts_each_county() {
     let parties = qso_parties();
-    assert_eq!(parties.len(), 46);
+    assert_eq!(parties.len(), 47);
     for contest in parties {
         let name = contest.name.clone().unwrap();
         let counties = contest.lists["counties"].clone();
@@ -7306,4 +7307,140 @@ fn du3my_counts_zip_codes_and_two_letter_prefixes() {
         // Three ZIP codes, with DU, 4F and DW.
         (26, 6, 156)
     );
+}
+
+#[test]
+fn north_dakota_counts_places_once_and_takes_two_digital_modes() {
+    let name = "North Dakota QSO Party";
+    let away = Entry::new(name, "US", "CT");
+    assert_eq!(
+        away.scores(&[
+            (("K0ABC", "US", "40M", "CW", "CSS"), Ok(1)),
+            (("K0ABC", "US", "40M", "SSB", "CSS"), Ok(1)),
+            (("K0ABC", "US", "40M", "RTTY", "CSS"), Ok(1)),
+            (("K0ABC", "US", "40M", "PSK31", "CSS"), Err("dupe")),
+            (("K0ABD", "US", "40M", "PSK31", "BRN"), Ok(1)),
+            (("K0ABC", "US", "40M", "FT8", "CSS"), Err("RTTY or PSK")),
+            // A mobile counts again from its next county.
+            (("K0ABC", "US", "40M", "CW", "TRL"), Ok(1)),
+            (("K1ABC", "US", "40M", "CW", "MA"), Err("North Dakota")),
+        ]),
+        (5, 3, 15)
+    );
+    let home = Entry::new(name, "US", "CSS");
+    assert_eq!(
+        home.scores(&[
+            (("K0ABC", "US", "40M", "CW", "CSS"), Ok(1)),
+            (("K1ABC", "US", "40M", "CW", "MA"), Ok(1)),
+            (("K1ABC", "US", "2M", "FM", "MA"), Ok(1)),
+            (("K3ABC", "US", "40M", "CW", "DC"), Ok(1)),
+            (("VE3XYZ", "Canada", "20M", "CW", "ON"), Ok(1)),
+            // Another country is a point and no multiplier.
+            (("F5ABC", "France", "20M", "SSB", "DX"), Ok(1)),
+        ]),
+        (6, 4, 24)
+    );
+}
+
+#[test]
+fn labre_rs_pays_double_for_its_own_state() {
+    let entry = Entry::new("LABRE-RS Digi Contest", "US", "FN31");
+    assert_eq!(
+        entry.scores(&[
+            (("PY3AMXT", "Brazil", "20M", "FT8", "GF49"), Ok(2)),
+            (("PY3AMXT", "Brazil", "20M", "FT4", "GF49"), Ok(2)),
+            (("PY3AMXT", "Brazil", "20M", "FT8", "GF49"), Err("dupe")),
+            (("PU3AMXT", "Brazil", "40M", "FT8", "GF49"), Ok(2)),
+            (("PY2AMXT", "Brazil", "20M", "FT8", "GG66"), Ok(1)),
+            // Area 3 of another country is not the state.
+            (("K3ABC", "US", "20M", "FT8", "FM19"), Ok(1)),
+            (("K3ABC", "US", "20M", "CW", "FM19"), Err("CW")),
+        ]),
+        // GF, GG and FM on 20 meters, and GF on 40.
+        (8, 4, 32)
+    );
+}
+
+#[test]
+fn venezuela_counts_its_states_on_each_band() {
+    let entry = Entry::new("Venezuela National HF Contest", "Venezuela", "CA").signing("YV4AMXT");
+    assert_eq!(
+        entry.scores(&[
+            (("YV5AMXT", "Venezuela", "40M", "SSB", "DC"), Ok(1)),
+            (("YV5AMXT", "Venezuela", "80M", "SSB", "DC"), Ok(1)),
+            (("YV5AMXT", "Venezuela", "40M", "SSB", "DC"), Err("dupe")),
+            (("YV5AMXA", "Venezuela", "40M", "SSB", "DC"), Ok(1)),
+            (("YV7AMXA", "Venezuela", "40M", "SSB", "NE"), Ok(1)),
+            (("K1ABC", "US", "40M", "SSB", "CA"), Err("Venezuela")),
+        ]),
+        (4, 3, 12)
+    );
+}
+
+#[test]
+fn worked_all_counties_counts_counties_and_countries_by_band_and_mode() {
+    let entry = Entry::new("Worked All States / Counties QSO Party", "US", "");
+    let from = |contact: Contact, county: &str| {
+        let mut qso = entry.qso(contact);
+        qso.set_adif_value("CNTY", Some(county));
+        qso
+    };
+    let k1 = ("K1ABC", "US", "20M", "CW", "");
+    let mut session = entry.session();
+    assert_eq!(session.log(from(k1, "MA,Middlesex")).points, 1);
+    assert!(session.log(from(k1, "MA,Middlesex")).dupe);
+    // The same name in another state is another county.
+    let jersey = ("K2ABC", "US", "20M", "CW", "");
+    session.log(from(jersey, "NJ,Middlesex"));
+    session.log(from(("K1ABC", "US", "20M", "RTTY", ""), "MA,Middlesex"));
+    session.log(entry.qso(("F5ABC", "France", "20M", "CW", "")));
+    // Without a county in the record it is a point and the country.
+    session.log(entry.qso(("K3ABC", "US", "40M", "SSB", "")));
+    let wrong_band = session.log(entry.qso(("K3ABC", "US", "30M", "CW", "")));
+    assert!(wrong_band.not_counted.is_some());
+    // A mobile counts again from its next county.
+    let mobile = ("K4ABC/M", "US", "20M", "CW", "");
+    session.log(from(mobile, "GA,Cobb"));
+    assert!(!session.log(from(mobile, "GA,Bartow")).dupe);
+    assert!(session.log(from(mobile, "GA,Bartow")).dupe);
+    let score = session.score();
+    // Four counties and two countries in CW, a county and a country in
+    // RTTY, and a country in phone.
+    assert_eq!((score.points, score.multipliers, score.total), (7, 9, 63));
+}
+
+#[test]
+fn ross_hull_adds_the_seven_best_days() {
+    let entry = Entry::new(
+        "Ross Hull Memorial VHF-UHF Contest",
+        "Australia",
+        "1 QF22NE",
+    )
+    .signing("VK3AMXT");
+    let rules = entry
+        .contest
+        .rules_claiming(EntryClass::default(), &Claims::default());
+    assert_eq!(rules.best_days, Some(7));
+    let on = |day: u32, contact: Contact| {
+        let mut qso = entry.qso(contact);
+        qso.qso_date = UtcDate::parse_adif(&format!("202701{day:02}")).unwrap();
+        qso
+    };
+    let mut session = entry.session();
+    // The same square is up to 99 km: one point times the band.
+    let near = |band| ("VK3AMXA", "Australia", band, "SSB", "1 QF22NE");
+    for (band, points) in [("6M", 2), ("2M", 3), ("70CM", 5), ("23CM", 8), ("13CM", 10)] {
+        assert_eq!(session.log(on(1, near(band))).points, points, "{band}");
+    }
+    assert!(session.log(on(1, near("2M"))).dupe);
+    // About 712 km to Sydney is eight points, times three.
+    let far = ("VK2AMXT", "Australia", "2M", "CW", "2 QF56OD");
+    assert_eq!(session.log(on(2, far)).points, 24);
+    // One day later the station counts again.
+    for day in 3..=8 {
+        assert_eq!(session.log(on(day, near("6M"))).points, 2);
+    }
+    let score = session.score();
+    // Eight days were worked, and the least of them does not count.
+    assert_eq!((score.points, score.total), (28 + 24 + 12, 28 + 24 + 10));
 }

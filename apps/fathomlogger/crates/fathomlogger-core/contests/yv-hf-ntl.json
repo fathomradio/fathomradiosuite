@@ -1,0 +1,88 @@
+{
+  "id": "YV-HF-NTL",
+  "name": "Venezuela National HF Contest",
+  "rules": "ARV Caracas rules, read in December 2026",
+  "exchange": [
+    "RS",
+    "state in two letters, such as CA for Carabobo"
+  ],
+  "parts": [
+    {
+      "kind": "list",
+      "list": [
+        "estados"
+      ],
+      "name": "state"
+    }
+  ],
+  "counts": [
+    {
+      "mine": [
+        "YV"
+      ],
+      "theirs": [
+        "YV"
+      ]
+    }
+  ],
+  "countsNote": "both stations must be in Venezuela",
+  "lists": {
+    "estados": [
+      "AM",
+      "AN",
+      "AP",
+      "AR",
+      "BA",
+      "BO",
+      "CA",
+      "CO",
+      "DA",
+      "FA",
+      "GU",
+      "LA",
+      "LG",
+      "ME",
+      "MI",
+      "MO",
+      "NE",
+      "PO",
+      "SU",
+      "TA",
+      "TR",
+      "YA",
+      "ZU",
+      "DC",
+      "DF"
+    ]
+  },
+  "multipliers": [
+    {
+      "kind": "list",
+      "per": "band",
+      "list": [
+        "estados"
+      ],
+      "name": "state"
+    }
+  ],
+  "dupe": "band",
+  "points": {
+    "PH": 1
+  },
+  "bands": [
+    "80M",
+    "40M"
+  ],
+  "modes": [
+    "PH"
+  ],
+  "threeModes": true,
+  "dates": [
+    {
+      "month": 1,
+      "saturday": "2",
+      "start": "0000",
+      "hours": 24
+    }
+  ]
+}

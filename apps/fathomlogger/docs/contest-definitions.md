@@ -324,6 +324,11 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | [Amateur Radio Lighthouse Society](https://arlhs.com/events/) | Lighthouse Christmas Lights and Spring Lights QSO Party | December 2026 and April 2026 |
 | [Nebraska QSO Party](https://nebraskaqsoparty.com/qso-party-rules) | Nebraska QSO Party | 2026 |
 | [DX3H](https://dx3h.odoo.com/2026-du3my-contest-rules) | DU3MY Memorial Contest | 20 June 2026 |
+| [ARRL North Dakota Section](http://ndarrlsection.com/2026/2026_nd_qsp_party_rules.pdf) | North Dakota QSO Party | 2026 |
+| [LABRE-RS](https://hampass.com/digi-contest) | Digi Contest | 2027 |
+| [ARV, Santiago de León de Caracas](https://www.yv5arv.org/programas/concurso-nacional-de-hf) | Venezuela National HF Contest | read in December 2026 |
+| [N3FJP](https://n3fjp.com/wascntyqsoparty.html) | Worked All States / Counties QSO Party | read in December 2026 |
+| [WIA](https://www.wia.org.au/members/contests/rosshull/) | Ross Hull Memorial VHF-UHF Contest | version 1.1 of 2021, still on the sponsor's page in December 2026 |
 
 They are in [`crates/fathomlogger-core/contests/`](../crates/fathomlogger-core/contests/). Some sponsors announce each date without a rule for the next year. Once the last date in the file has passed, the dialog leaves the dates blank and you type them.
 
@@ -364,11 +369,13 @@ The files in [`contests/`](contests/) are fictional examples. Copy one and chang
 | `lists` | Lists of words the exchange is read against, by name: `{ "counties": ["ESS", "MID"] }`. `PQ=QC` takes `PQ` and counts it as `QC`. `#C` takes any number followed by `C`, `#C=X` counts each of those as `X`, and `#/#` two numbers with a stroke between. | none |
 | `theirPlace` | The lists that name the place of a station signing portable or mobile, such as `N0CALL/R`. It counts again from each place. `grid` is a grid square. | none |
 | `everyPlace` | When `true`, any station counts again from another place of `theirPlace`, not only one signing portable or mobile. | `false` |
+| `theirCounty` | When `true`, a station signing portable or mobile counts again from another US county, by `CNTY` in the record. Not together with `theirPlace`. | `false` |
 | `pauses` | Hours between two periods in which contacts do not count: `{ "day": "sunday", "hours": { "from": "0200", "until": "1200" } }`, in UTC on that day of the week. | none |
 | `againAfterPause` | When `true`, each stretch between two `pauses` is a period of its own. A station may be worked again in each, and a multiplier `per` `slot` or `band-slot` counts again in each. | `false` |
 | `bandSums` | When `true`, points are multiplied on each band by itself, and the score is the sum of the bands. | `false` |
 | `sums` | A list of [conditions](#conditions). The contacts each holds for are scored by themselves, and the results added: `[{ "modes": ["CW"] }, { "modes": ["PH"] }]`. | none |
 | `bestSums` | With `sums`, how many of the parts count: the best ones, such as 2 of 3 rounds. | all |
+| `bestDays` | Only the points of this many UTC days count, the best ones. Not together with multipliers, `bandSums` or `sums`. | all |
 | `bandsAsOne` | Bands that count as one band: `["6M", "2M"]`. A station counts once on them all, in any mode, and a multiplier `per` `band` once. Not together with `bandSums`. | none |
 | `secondMode` | Points more for a contact with a station already worked on the band in another mode. | `0` |
 | `stretch` | A shorter time for some entries: `{ "name": …, "hours": 24 }`. The dialog asks whether the name fits the entry. Contacts then count for that many hours from the first one. | none |
@@ -397,6 +404,7 @@ A multiplier `kind` is one of:
 - `state`: the US state, from the record or else from the received exchange;
 - `grid`: the four-character grid square, from the received exchange or else from the record;
 - `county`: the county in `CNTY` (ADIF writes `MA,Middlesex`; the state is left out), or else the received exchange;
+- `us-county`: the county in `CNTY` with its state, so `MA,Middlesex` and `NJ,Middlesex` are two;
 - `country`: the country by the DXCC and WAE lists, as your country file has it;
 - `zone`: the CQ zone in the received exchange, or else in the record;
 - `section`: the ARRL or RAC section in the received exchange;
@@ -765,3 +773,8 @@ A contest that has ended for good is taken off that list and out of the logbook.
 - Lighthouse Christmas Lights and Spring Lights: the sponsor gives no points and no order of results, so the score stays at 0. Type a lighthouse number as one word, such as `USA-001`. In the Spring Lights the serial number may be left out, and WARC bands do not count.
 - Nebraska QSO Party: the logbook scores the main contest. FT8 and FT4 by grid square are a contest of their own there, and the rules leave its mobile bonus open. Claim your power in the dialog. The rules do not place exactly 100 watts. The section manager and the six named officials bring their bonus once each. If you were in one of the three rare grid squares, claim the points of those contacts in the dialog. DC counts as a contact and as no multiplier, because the rules name the 50 states. The page gives its end as 0200 UTC on 27 April, and the local times beside it do not fit.
 - DU3MY Memorial Contest: this is a contest of stations in the Philippines. Log a station abroad with `0000`, which brings points and no multiplier. The prefixes are the two letters `DU` to `DZ` and `4D` to `4I`, each once. SSB and CW bring two points more than FM. The logbook does not check ZIP codes against a list.
+- North Dakota QSO Party: digital is RTTY and PSK only. Log a station abroad as `DX`, which brings a point and no multiplier. The rules count 13 places in Canada by a list of their own, with Labrador as `LB`, Newfoundland as `NF` and no Nunavut. `NL` is taken as `NF`. The date of 2027 follows the second Saturday of April, as in 2025 and 2026, so check it when the sponsor announces it.
+- LABRE-RS Digi Contest: a station counts once in FT8 and once in FT4 on each band. Any Brazilian call of area 3 counts as Rio Grande do Sul.
+- Venezuela National HF Contest: only stations in Venezuela take part, by voice. The sponsor's guide makes the code of a state from its first two letters, or from the first letter of each of two words: `CA` is Carabobo, `LG` La Guaira, `DC` Distrito Capital and `DF` Dependencias Federales. The rules give no contest name for the file, so it has the one of that guide.
+- Worked All States / Counties QSO Party: it runs all year. Each contact on every band counts, except on 60, 30, 17 and 12, those of other contests too, so choose this one only when no other contest is running. The county comes from `CNTY` in the record, and the logbook does not check its name against the sponsor's list. An independent city counts as the county the USA-CA rules put it in, so give that county. The sponsor works out the score from the ADIF file you upload.
+- Ross Hull Memorial VHF-UHF Contest: the score is that of the seven best days in all modes. The rules rank the two best days and each mode too, and the sponsor works those out from the whole log. Send the location as a grid square of six characters, or the points stay open. Contacts through repeaters, by reflection from the moon and across bands do not count, and the logbook leaves out only those through satellites.

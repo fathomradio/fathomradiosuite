@@ -1,0 +1,62 @@
+{
+  "id": "WAS-COUNTY-QSO-PARTY",
+  "name": "Worked All States / Counties QSO Party",
+  "rules": "N3FJP rules, read in December 2026",
+  "exchange": [
+    "report"
+  ],
+  "multipliers": [
+    {
+      "kind": "us-county",
+      "per": "band-mode"
+    },
+    {
+      "kind": "dxcc",
+      "per": "band-mode"
+    }
+  ],
+  "theirCounty": true,
+  "bands": [
+    "160M",
+    "80M",
+    "40M",
+    "20M",
+    "15M",
+    "10M",
+    "6M",
+    "4M",
+    "2M",
+    "1.25M",
+    "70CM",
+    "33CM",
+    "23CM",
+    "13CM",
+    "9CM",
+    "6CM",
+    "3CM",
+    "1.25CM",
+    "6MM",
+    "4MM",
+    "2.5MM",
+    "2MM",
+    "1MM"
+  ],
+  "modes": [
+    "CW",
+    "PH",
+    "DG"
+  ],
+  "threeModes": true,
+  "dates": [
+    {
+      "date": "2027-01-01",
+      "start": "0000",
+      "hours": 8760
+    },
+    {
+      "date": "2028-01-01",
+      "start": "0000",
+      "hours": 8784
+    }
+  ]
+}
