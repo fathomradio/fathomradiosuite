@@ -9,6 +9,7 @@ use crate::clock::ClockReader;
 use crate::fax::FaxReader;
 use crate::ft::{FtOptions, FtReader, SlowOptions};
 use crate::funcube::FuncubeReader;
+use crate::hades::HadesReader;
 use crate::hell::HellReader;
 use crate::listen::Listener;
 use crate::navtex::{self, NavtexReader};
@@ -50,6 +51,7 @@ pub(crate) const MODE_USAGE: &str =
               --mode rsid, for what modes the RSIDs in the audio name, to receive only
               --mode funcube, for the telemetry of FUNcube satellites, to receive only
               --mode ax100, for the frames of satellites with an AX.100 radio, to receive only
+              --mode hades [--pictures FOLDER], for the telemetry of AMSAT-EA's satellites, to receive only
               --mode sstv [--pictures FOLDER], to receive only
               --mode wefax [--charts FOLDER] [--start 120/576], to receive only
               --mode wwv, for the time signals of WWV and WWVH
@@ -184,6 +186,7 @@ pub(crate) enum Reader {
     Rsid(Box<RsidReader>),
     Funcube(Box<FuncubeReader>),
     Ax100(Box<Ax100Reader>),
+    Hades(Box<HadesReader>),
     Sstv(Box<SstvReader>),
     Clock(Box<ClockReader>),
     Fax(Box<FaxReader>),
@@ -327,6 +330,9 @@ impl Reader {
         if let Some((reader, rest)) = Ax100Reader::take(args, live)? {
             return Ok((Self::Ax100(Box::new(reader)), rest));
         }
+        if let Some((reader, rest)) = HadesReader::take(args, live)? {
+            return Ok((Self::Hades(Box::new(reader)), rest));
+        }
         if let Some((reader, rest)) = FuncubeReader::take(args, live)? {
             return Ok((Self::Funcube(Box::new(reader)), rest));
         }
@@ -391,6 +397,7 @@ impl Listener for Reader {
             Self::Pocsag(reader) => reader.push(samples, rate, out),
             Self::Funcube(reader) => reader.push(samples, rate, out),
             Self::Ax100(reader) => reader.push(samples, rate, out),
+            Self::Hades(reader) => reader.push(samples, rate, out),
             Self::Ale(reader) => reader.push(samples, rate, out),
             Self::Rsid(reader) => reader.push(samples, rate, out),
             Self::Sstv(reader) => reader.push(samples, rate, out),
@@ -413,6 +420,7 @@ impl Listener for Reader {
             Self::Pocsag(reader) => reader.reset(out),
             Self::Funcube(reader) => reader.reset(out),
             Self::Ax100(reader) => reader.reset(out),
+            Self::Hades(reader) => reader.reset(out),
             Self::Ale(reader) => reader.reset(out),
             Self::Rsid(reader) => reader.reset(out),
             Self::Sstv(reader) => reader.reset(out),
@@ -435,6 +443,7 @@ impl Listener for Reader {
             Self::Pocsag(reader) => reader.finish(out),
             Self::Funcube(reader) => reader.finish(out),
             Self::Ax100(reader) => reader.finish(out),
+            Self::Hades(reader) => reader.finish(out),
             Self::Ale(reader) => reader.finish(out),
             Self::Rsid(reader) => reader.finish(out),
             Self::Sstv(reader) => reader.finish(out),

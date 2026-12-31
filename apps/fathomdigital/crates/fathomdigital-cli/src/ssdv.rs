@@ -6,7 +6,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use fathomdigital_modes::ssdv::{packets, Album, Picture};
+use fathomdigital_modes::ssdv::{packets, Album, Packet, Picture};
 
 use crate::keyboard::io_err;
 
@@ -40,21 +40,31 @@ impl Keeper {
         out: &mut dyn Write,
     ) -> Result<(), String> {
         for packet in packets(bytes) {
-            let Some((key, picture)) = self.album.add(packet, at_ms) else {
-                continue;
-            };
-            let file = match self.files.get(&key) {
-                Some(file) => file.clone(),
-                None => {
-                    let file = new_file(&self.folder, picture)?;
-                    self.files.insert(key, file.clone());
-                    file
-                }
-            };
-            fs::write(&file, picture.jpeg()).map_err(|e| format!("{}: {e}", file.display()))?;
-            writeln!(out, "{}: {}", file.display(), about(picture)).map_err(io_err)?;
+            self.keep(packet, at_ms, out)?;
         }
         Ok(())
+    }
+
+    /// The same for a packet that was read already.
+    pub(crate) fn keep(
+        &mut self,
+        packet: Packet,
+        at_ms: i64,
+        out: &mut dyn Write,
+    ) -> Result<(), String> {
+        let Some((key, picture)) = self.album.add(packet, at_ms) else {
+            return Ok(());
+        };
+        let file = match self.files.get(&key) {
+            Some(file) => file.clone(),
+            None => {
+                let file = new_file(&self.folder, picture)?;
+                self.files.insert(key, file.clone());
+                file
+            }
+        };
+        fs::write(&file, picture.jpeg()).map_err(|e| format!("{}: {e}", file.display()))?;
+        writeln!(out, "{}: {}", file.display(), about(picture)).map_err(io_err)
     }
 }
 

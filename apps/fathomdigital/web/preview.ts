@@ -334,6 +334,7 @@ export function preview(): Backend {
         if (reading.kind === "pages" && at % 40 === 0) hear({ type: "page", mode: "pocsag", title: "1234567 | function 3 | 1200 baud", text: "TEST ONLY. N0CALL calling K1ABC", at_ms: Date.now() })
         if (reading.kind === "telemetry" && at % 40 === 0) hear({ type: "page", mode: "funcube", title: "FUNcube-1 | message 1 | sequence 1000", text: "TEST ONLY. NOT FROM A SATELLITE.", at_ms: Date.now() })
         if (reading.kind === "frames" && at % 40 === 0) hear({ type: "page", mode: "ax100", title: "AX.100 | 4800 baud | 16 bytes | 0 repaired", text: "000  54 45 53 54 20 4f 4e 4c  TEST ONL\n008  59 2e 20 4e 30 43 41 4c  Y. N0CAL", at_ms: Date.now() })
+        if (reading.kind === "hades" && at % 40 === 0) hear({ type: "page", mode: "hades", title: "HADES-L | message | clock 00:01:00 | 800 baud", text: "Message 1\nTEST ONLY. NOT FROM A SATELLITE.", at_ms: Date.now() })
         if (reading.kind === "calls" && at % 40 === 0) hear({ type: "page", mode: "ale-2g", title: "TO K1ABC | THIS WAS N0CALL", text: "TEST ONLY. NOT A REAL CALL.", at_ms: Date.now() })
         if (reading.kind.startsWith("find") && at % 150 === 20) {
           hear({ type: "announced", name: "Olivia 8/250", mode: "olivia-8-250", center_hz: 1499.6, reversed: false, at_ms: Date.now() })

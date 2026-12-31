@@ -3,7 +3,7 @@
 //! Every amateur mode in [`catalog`] is metadata. [`open_decoder`] and
 //! [`open_encoder`] open the modes whose codec is in this tree, which is
 //! [`ft`], [`wspr`], [`jt`], [`psk`], [`rtty`], [`sitor`], [`pocsag`], [`ale`],
-//! [`funcube`] and [`packet::audio`], and otherwise say why there is none. [`probe`] is an
+//! [`funcube`], [`ax100`], [`hades`] and [`packet::audio`], and otherwise say why there is none. [`probe`] is an
 //! aligned tone used to exercise the traits; it is not transmitted on the air.
 //!
 //! [`ax25_fcs`] delegates to the ISO-HDLC CRC. It is the one link-layer helper
@@ -16,9 +16,11 @@
 pub mod ale;
 pub mod ax100;
 mod catalog;
+mod framed;
 pub mod freedv;
 pub mod ft;
 pub mod funcube;
+pub mod hades;
 pub mod hell;
 mod ita2;
 pub mod jt;
@@ -146,6 +148,7 @@ mod tests {
             "sitor-b",
             "ale-2g",
             "ax100",
+            "hades",
             "wefax",
             "pocsag",
             "freedv",

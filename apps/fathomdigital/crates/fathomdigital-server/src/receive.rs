@@ -22,6 +22,7 @@ use fathomdigital_modes::ft::decode::Depth;
 use fathomdigital_modes::ft::known::Expected;
 use fathomdigital_modes::ft::{FtEncoder, FtMode};
 use fathomdigital_modes::funcube::{made_up, FuncubeEncoder, FuncubeReceiver, Report};
+use fathomdigital_modes::hades::{self, HadesEncoder, HadesReceiver};
 use fathomdigital_modes::hell::{HellConfig, HellEncoder, HellKind, HellReceiver};
 use fathomdigital_modes::jt::{Jt, JtEncoder};
 use fathomdigital_modes::navtex::{self, NavtexReceiver};
@@ -211,6 +212,9 @@ pub enum Reading {
     /// Frames of satellites with an AX.100 radio, at every speed. There is no
     /// way to send them.
     Frames,
+    /// Packets of the satellites of AMSAT-EA, at every speed. There is no way
+    /// to send them.
+    Hades,
     /// Slow-scan pictures in every format.
     Pictures,
     /// Weather charts.
@@ -604,6 +608,7 @@ enum Reader {
     Calls(Box<AleReceiver>),
     Telemetry(Box<FuncubeReceiver>),
     Frames(Box<Ax100Receiver>),
+    Hades(Box<HadesReceiver>, Box<Album>),
     Pictures(Box<SstvReceiver>),
     Time(Box<TimeReceiver>),
     /// With the newest order.
@@ -1066,6 +1071,15 @@ impl Ear {
                 ax100.push(samples, rate, &mut frames)?;
                 out.extend(frames.iter().map(|frame| frame_of(frame, at_ms)));
             }
+            Reader::Hades(hades, album) => {
+                let mut frames = Vec::new();
+                hades.push(samples, rate, &mut frames)?;
+                for frame in &frames {
+                    out.push(packet_of(frame, at_ms));
+                    let changed = frame.picture().and_then(|part| album.add(part, at_ms));
+                    out.extend(changed.map(|(number, picture)| ssdv_news(number, picture)));
+                }
+            }
             Reader::Calls(ale) => {
                 let mut calls = Vec::new();
                 ale.push(samples, rate, &mut calls)?;
@@ -1185,6 +1199,7 @@ impl Ear {
             }
             Reader::Telemetry(funcube) => funcube.reset(),
             Reader::Frames(ax100) => ax100.reset(),
+            Reader::Hades(hades, _) => hades.reset(),
             Reader::Time(time) => time.reset(),
             Reader::Voice(voice) => voice.reset(out),
             Reader::Fax(fax, _) => {
@@ -1365,6 +1380,7 @@ fn reader(reading: &Reading, out: &mut Vec<Heard>) -> Result<Reader, String> {
         Reading::Calls => Reader::Calls(Box::default()),
         Reading::Telemetry => Reader::Telemetry(Box::default()),
         Reading::Frames => Reader::Frames(Box::default()),
+        Reading::Hades => Reader::Hades(Box::default(), Box::default()),
         Reading::Pictures => Reader::Pictures(Box::default()),
         Reading::Time { .. } => Reader::Time(Box::default()),
         Reading::Fax { order, .. } => Reader::Fax(Box::default(), *order),
@@ -1503,6 +1519,15 @@ fn report_of(report: Report, at_ms: i64) -> Heard {
 fn frame_of(frame: &ax100::Frame, at_ms: i64) -> Heard {
     Heard::Page {
         mode: "ax100",
+        title: frame.title(),
+        text: frame.text(),
+        at_ms,
+    }
+}
+
+fn packet_of(frame: &hades::Frame, at_ms: i64) -> Heard {
+    Heard::Page {
+        mode: "hades",
         title: frame.title(),
         text: frame.text(),
         at_ms,
@@ -2364,6 +2389,7 @@ fn test_mode(reading: &Reading) -> String {
         Reading::Calls => "ale-2g",
         Reading::Telemetry => "funcube",
         Reading::Frames => "ax100",
+        Reading::Hades => "hades",
         Reading::Pictures => "sstv",
         Reading::Time { .. } => "wwv",
         Reading::Fax { .. } => "wefax",
@@ -2404,6 +2430,7 @@ fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
         "ale-2g" => return test_calls(rate),
         "funcube" => return test_telemetry(rate),
         "ax100" => return test_frames(rate),
+        "hades" => return test_satellite(rate),
         "sstv" => return test_pictures(rate),
         "wefax" => return Ok(test_fax(rate)),
         "freedv" => return Ok(test_voice(rate)),
@@ -2605,6 +2632,22 @@ fn test_frames(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
     for baud in ax100::BAUDS {
         let text = format!("TEST ONLY. NOT FROM A SATELLITE. {baud}");
         Ax100Encoder { baud }.frame(text.as_bytes(), rate, &mut pcm)?;
+        pcm.resize(pcm.len() + rate.hz() as usize / 2, 0.0);
+    }
+    let mut x = 1u32;
+    for sample in &mut pcm {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *sample = 0.2 * *sample + 0.05 * (x as f32 / u32::MAX as f32 - 0.5);
+    }
+    Ok(pcm)
+}
+
+/// A message of a made-up satellite at each speed, in noise.
+fn test_satellite(rate: SampleRate) -> Result<Vec<f32>, ModeError> {
+    let mut pcm = Vec::new();
+    for baud in hades::BAUDS {
+        let text = format!("TEST ONLY. NOT FROM A SATELLITE. {baud}");
+        HadesEncoder { baud }.frame(&HadesEncoder::message(&text), rate, &mut pcm)?;
         pcm.resize(pcm.len() + rate.hz() as usize / 2, 0.0);
     }
     let mut x = 1u32;
@@ -3071,6 +3114,27 @@ mod tests {
         assert_eq!(read.len(), 4, "{read:?}");
         assert_eq!(read[0], "ax100: AX.100 | 1200 baud | 37 bytes | 0 repaired");
         assert!(Keyboard::new("ax100", None, None, false).is_err());
+    }
+
+    #[test]
+    fn packets_of_hades_satellites_are_read_at_every_speed_and_cannot_be_sent() {
+        let (pcm, rate) = test_signal(&Reading::Hades).unwrap();
+        let mut ear = Ear::new(&Reading::Hades).unwrap();
+        for block in pcm.chunks(2_400) {
+            ear.push(block, rate).unwrap();
+        }
+        let read: Vec<String> = ear
+            .take()
+            .into_iter()
+            .filter_map(|h| match h {
+                Heard::Page { title, text, .. } => Some(format!("{title}: {text}")),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(read.len(), 4, "{read:?}");
+        let first = "HADES-L | message | clock 00:01:00 | 200 baud: Message 1\nTEST ONLY.";
+        assert!(read[0].starts_with(first), "{read:?}");
+        assert!(Keyboard::new("hades", None, None, false).is_err());
     }
 
     #[test]

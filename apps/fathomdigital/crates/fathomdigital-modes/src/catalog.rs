@@ -4,6 +4,7 @@ use crate::ale::{AleDecoder, AleEncoder};
 use crate::ax100::{Ax100Decoder, Ax100Encoder};
 use crate::ft::{FtDecoder, FtEncoder, FtMode, USUAL_HZ};
 use crate::funcube::{FuncubeDecoder, FuncubeEncoder};
+use crate::hades::{HadesDecoder, HadesEncoder};
 use crate::hell::HellKind;
 use crate::jt::{Jt, JtDecoder, JtEncoder};
 use crate::packet::audio::{PacketDecoder, PacketEncoder, PacketSpeed};
@@ -980,6 +981,14 @@ const CATALOG: &[ModeInfo] = &[
         "GomSpace, NanoCom AX100 Manual, 3.13.0",
     ),
     m(
+        "hades",
+        ModeFamily::Utility,
+        "HADES telemetry",
+        ModeStatus::InTree,
+        3600.0,
+        "AMSAT-EA, HADES-L Transmissions Description, 1.1",
+    ),
+    m(
         "funcube",
         ModeFamily::Utility,
         "FUNcube telemetry",
@@ -1057,6 +1066,9 @@ pub fn open_decoder(id: &str) -> Result<Box<dyn ModeDecoder>, ModeError> {
     if id == "ax100" {
         return Ok(Box::new(Ax100Decoder::default()));
     }
+    if id == "hades" {
+        return Ok(Box::new(HadesDecoder::default()));
+    }
     match packet_speed(id) {
         Some(speed) => Ok(Box::new(PacketDecoder::new(speed))),
         None => Err(no_codec(id)),
@@ -1099,6 +1111,9 @@ pub fn open_encoder(id: &str) -> Result<Box<dyn ModeEncoder>, ModeError> {
     }
     if id == "ax100" {
         return Ok(Box::new(Ax100Encoder::default()));
+    }
+    if id == "hades" {
+        return Ok(Box::new(HadesEncoder::default()));
     }
     match packet_speed(id) {
         Some(speed) => Ok(Box::new(PacketEncoder::new(speed))),

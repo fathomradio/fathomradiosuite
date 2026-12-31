@@ -18,11 +18,9 @@
 //! Its mode 6 is AX.25 with the scrambler of G3RUH, which
 //! [`crate::packet::audio`] reads.
 
-use std::collections::VecDeque;
-use std::f64::consts::PI;
-
 use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, ModeError, ModeInfo, SampleRate};
 
+use crate::framed::{bytes_of, Ear, Layout, Next};
 use crate::packet::shape;
 use crate::reed;
 
@@ -31,22 +29,17 @@ pub const BAUDS: [u32; 4] = [1_200, 2_400, 4_800, 9_600];
 
 /// First bit highest.
 const SYNC: u32 = 0x930B_51DE;
-const SYNC_BITS: usize = 32;
 const LENGTH_BITS: usize = 24;
 /// Bytes of a frame with its check bytes.
 const MOST: usize = 255;
 
-/// Values for each bit after the filter.
-const STEPS: usize = 8;
-/// Bits that the filter spans, and where it cuts off in bit rates.
-const SPAN: f64 = 6.0;
-const CUTOFF: f64 = 0.5;
-/// Places between two samples that the filter is worked out for.
-const PLACES: usize = 32;
-/// How well the sync word has to agree, up to 1.
-const LEAST: f32 = 0.7;
-/// Values that are kept: a whole frame, its sync word and some room.
-const KEPT: usize = (SYNC_BITS + LENGTH_BITS + 8 * MOST + 8) * STEPS;
+const LAYOUT: Layout = Layout {
+    sync: SYNC,
+    sync_bits: 32,
+    least: 0.7,
+    header: LENGTH_BITS,
+    most: LENGTH_BITS + 8 * MOST,
+};
 
 /// The 12 bits that protect a length.
 ///
@@ -93,6 +86,31 @@ fn crc(data: &[u8]) -> u32 {
             crc >> 1 ^ if crc & 1 == 1 { 0x82F6_3B78 } else { 0 }
         })
     })
+}
+
+/// Read the bits after a sync word.
+fn read(baud: u32, bits: &[bool], out: &mut Vec<Frame>) -> Next {
+    let field = bits[..LENGTH_BITS].iter();
+    let field = field.fold(0, |all, &bit| all << 1 | u32::from(bit));
+    let right = |n: &usize| (reed::PARITY + 1..=MOST).contains(n);
+    let Some(length) = length(field).filter(right) else {
+        return Next::Done;
+    };
+    let all = LENGTH_BITS + 8 * length;
+    if bits.len() < all {
+        return Next::Need(all);
+    }
+    let mut data = bytes_of(&bits[LENGTH_BITS..all]);
+    randomize(&mut data);
+    if let Some(repaired) = reed::repair(&mut data) {
+        data.truncate(length - reed::PARITY);
+        out.push(Frame {
+            baud,
+            data,
+            repaired,
+        });
+    }
+    Next::Done
 }
 
 /// A frame that was read.
@@ -149,208 +167,6 @@ impl Frame {
     }
 }
 
-/// Where a sync word was heard.
-#[derive(Clone, Copy, Debug)]
-struct Start {
-    /// The value at the middle of its last bit, counted from the first ever.
-    at: u64,
-    fit: f32,
-    /// The level between a 1 and a 0, and how far a 1 is above it.
-    middle: f32,
-    height: f32,
-}
-
-/// Listens at one speed.
-#[derive(Clone, Debug)]
-struct Ear {
-    baud: u32,
-    /// The filter at each of [`PLACES`] places between two samples.
-    taps: Vec<Vec<f32>>,
-    recent: VecDeque<f32>,
-    /// Samples from one filtered value to the next, and to the coming one.
-    step: f64,
-    until: f64,
-    values: VecDeque<f32>,
-    /// Values so far.
-    count: u64,
-    best: Option<Start>,
-    waiting: Vec<Start>,
-}
-
-impl Ear {
-    fn new(baud: u32, rate: f64) -> Self {
-        let bit = rate / f64::from(baud);
-        let half = SPAN / 2.0 * bit;
-        let count = (2.0 * half).ceil() as usize + 1;
-        let taps = (0..=PLACES)
-            .map(|place| {
-                let mut taps: Vec<f64> = (0..count)
-                    .map(|n| {
-                        let t = n as f64 - place as f64 / PLACES as f64 - half;
-                        if t.abs() >= half {
-                            return 0.0;
-                        }
-                        let x = 2.0 * CUTOFF * t / bit;
-                        let sinc = if x.abs() < 1.0e-9 {
-                            1.0
-                        } else {
-                            (PI * x).sin() / (PI * x)
-                        };
-                        sinc * (0.54 + 0.46 * (PI * t / half).cos())
-                    })
-                    .collect();
-                let sum: f64 = taps.iter().sum();
-                taps.iter_mut().for_each(|tap| *tap /= sum);
-                taps.into_iter().map(|tap| tap as f32).collect()
-            })
-            .collect();
-        Self {
-            baud,
-            taps,
-            recent: vec![0.0; count].into(),
-            step: bit / STEPS as f64,
-            until: 0.0,
-            values: vec![0.0; KEPT].into(),
-            count: 0,
-            best: None,
-            waiting: Vec::new(),
-        }
-    }
-
-    fn push(&mut self, sample: f32, out: &mut Vec<Frame>) {
-        self.recent.pop_front();
-        self.recent.push_back(sample);
-        self.until -= 1.0;
-        while self.until < 0.0 {
-            // The value lies this far before the newest sample.
-            let place = (-self.until * PLACES as f64).round() as usize;
-            let taps = &self.taps[place.min(PLACES)];
-            let (front, back) = self.recent.as_slices();
-            let newest_first = back.iter().rev().chain(front.iter().rev());
-            let value = newest_first.zip(taps).map(|(x, tap)| x * tap).sum();
-            self.until += self.step;
-            self.values.pop_front();
-            self.values.push_back(value);
-            self.count += 1;
-            self.look();
-            self.read(out);
-        }
-    }
-
-    /// See whether a sync word ends at the newest value.
-    fn look(&mut self) {
-        let level = |bit: usize| self.values[KEPT - 1 - (SYNC_BITS - 1 - bit) * STEPS];
-        let (mut sum, mut squares, mut fit) = (0.0f32, 0.0f32, 0.0f32);
-        for bit in 0..SYNC_BITS {
-            let value = level(bit);
-            sum += value;
-            squares += value * value;
-            // It has as many ones as zeros, so the middle does not matter.
-            fit += if SYNC >> (31 - bit) & 1 == 1 {
-                value
-            } else {
-                -value
-            };
-        }
-        let bits = SYNC_BITS as f32;
-        let (middle, height) = (sum / bits, fit / bits);
-        let spread = (squares / bits - middle * middle).max(1.0e-20).sqrt();
-        let new = Start {
-            at: self.count,
-            fit: height.abs() / spread,
-            middle,
-            height,
-        };
-        // The best place within a bit.
-        if self.best.is_none_or(|best| new.fit > best.fit) && new.fit > LEAST {
-            self.best = Some(new);
-        } else if let Some(best) = self.best {
-            if new.at - best.at >= STEPS as u64 {
-                self.waiting.push(best);
-                self.best = None;
-            }
-        }
-    }
-
-    /// Read the frames whose last bit has come.
-    fn read(&mut self, out: &mut Vec<Frame>) {
-        // Bits of what is after the sync word, with room for the clock.
-        let here =
-            |start: &Start, bits: usize| self.count - start.at >= ((bits + 1) * STEPS) as u64;
-        let mut done = None;
-        for (n, start) in self.waiting.iter().enumerate() {
-            if !here(start, LENGTH_BITS) {
-                continue;
-            }
-            // Only looked at when it can be decided, once a bit.
-            if !(self.count - start.at).is_multiple_of(STEPS as u64) {
-                continue;
-            }
-            let field = self.bits(start, LENGTH_BITS);
-            let field = field.iter().fold(0, |all, &bit| all << 1 | u32::from(bit));
-            let Some(length) = length(field).filter(|n| (reed::PARITY + 1..=MOST).contains(n))
-            else {
-                done = Some(n);
-                break;
-            };
-            let bits = LENGTH_BITS + 8 * length;
-            if here(start, bits) {
-                done = Some(n);
-                let bits = self.bits(start, bits);
-                let mut data: Vec<u8> = bits[LENGTH_BITS..]
-                    .chunks(8)
-                    .map(|byte| byte.iter().fold(0, |all, &bit| all << 1 | u8::from(bit)))
-                    .collect();
-                randomize(&mut data);
-                if let Some(repaired) = reed::repair(&mut data) {
-                    data.truncate(length - reed::PARITY);
-                    out.push(Frame {
-                        baud: self.baud,
-                        data,
-                        repaired,
-                    });
-                }
-                break;
-            }
-        }
-        if let Some(n) = done {
-            self.waiting.remove(n);
-        }
-    }
-
-    /// The bits after a sync word, with the clock and the middle followed.
-    fn bits(&self, start: &Start, count: usize) -> Vec<bool> {
-        let first = KEPT as f32 - 1.0 - (self.count - start.at) as f32;
-        let value = |at: f32| {
-            let whole = (at as usize).min(KEPT - 2);
-            let part = (at - whole as f32).min(1.0);
-            self.values[whole] * (1.0 - part) + self.values[whole + 1] * part
-        };
-        let steps = STEPS as f32;
-        let (mut at, mut middle) = (first, start.middle);
-        // One is above the middle, or below when the signal is upside down.
-        let up = start.height.signum();
-        let height = start.height.abs().max(1.0e-20);
-        let mut before = value(at) - middle;
-        (0..count)
-            .map(|_| {
-                at += steps;
-                let now = value(at) - middle;
-                if (now > 0.0) != (before > 0.0) {
-                    // Halfway between them the level is in the middle.
-                    let half = value(at - steps / 2.0) - middle;
-                    let late = (half * now.signum() / height).clamp(-1.0, 1.0);
-                    at -= 0.04 * steps * late;
-                }
-                let off = now - height * now.signum();
-                middle += 0.02 * off.clamp(-height, height);
-                before = now;
-                now * up > 0.0
-            })
-            .collect()
-    }
-}
-
 /// Reads frames at every speed that the audio has room for.
 #[derive(Clone, Debug, Default)]
 pub struct Ax100Receiver {
@@ -383,7 +199,7 @@ impl Ax100Receiver {
         if self.rate != Some(rate) {
             let bauds = BAUDS.into_iter().filter(|baud| rate.hz() >= 2 * baud);
             let ears: Vec<Ear> = bauds
-                .map(|baud| Ear::new(baud, f64::from(rate.hz())))
+                .map(|baud| Ear::new(baud, f64::from(rate.hz()), LAYOUT))
                 .collect();
             if ears.is_empty() {
                 return Err(ModeError::Invalid("the sample rate is too low for AX.100"));
@@ -394,7 +210,7 @@ impl Ax100Receiver {
         for sample in samples {
             let sample = if sample.is_finite() { *sample } else { 0.0 };
             for ear in &mut self.ears {
-                ear.push(sample, out);
+                ear.push(sample, &mut |baud, bits| read(baud, bits, out));
             }
         }
         Ok(())

@@ -299,6 +299,17 @@ Set the radio to FM and use its data or discriminator output, as for 9600 baud p
 
 In framing mode 6 the same radio sends AX.25, which the packet modes read at the same speeds.
 
+### HADES satellite telemetry
+
+`decode` and `listen` take `--mode hades`, for the satellites of AMSAT-EA: HADES-SA, HADES-L and UNNE-1B, and MARIA-G, HADES-R and HADES-ICM of the same family. It is written from the descriptions of transmissions that [AMSAT-EA](https://www.amsat-ea.org/proyectos/) publishes, and listens at 200, 400, 800 and 1600 baud at the same time. FathomDigital only receives it.
+
+```sh
+cargo run -p fathomdigital-cli -- listen --mode hades --pictures FOLDER
+cargo run -p fathomdigital-cli -- decode crates/fathomdigital-modes/tests/vectors/hades.wav --mode hades
+```
+
+Set the radio to narrow FM and use its data or discriminator output. The signal is less than 4 kHz wide, so a narrow filter hears a weak satellite better. Voltages, currents, temperatures, counters, messages and the last 90 minutes are shown with their units. The parts of a picture of HADES-SA are put together, and `--pictures` writes it as a JPEG file. Speech (Codec 2) is named and not played.
+
 ### Mode IDs (RSID)
 
 Some programs send 1.4 seconds of tones before a message that name its mode and place. Whatever mode is chosen, the window looks for these IDs between about 200 and 3800 Hz and adds a line for each. **Read this** on the line changes to that mode and place and reads the last minute again from the end of the ID, so the start of the message is not lost. A mode that FathomDigital does not read is only named.

@@ -22,6 +22,7 @@ Third-party libraries, data and fonts keep their own licenses and notices.
 - The tree of codes in `crates/fathomdigital-winlink/src/lzhuf.rs`: from Winlink-Compression, Copyright (c) Amateur Radio Safety Foundation, Inc., under the BSD 3-Clause License. Its text is in [licenses/Winlink-Compression.txt](licenses/Winlink-Compression.txt).
 - The answer to a gateway's challenge, in `crates/fathomdigital-winlink/src/login.rs`: from the program paclink-unix, Copyright 2006 Nicholas S. Castellano and others, under the GNU General Public License, version 2 or later.
 - The order of a Winlink session, the form of addresses, message IDs and position reports, in `crates/fathomdigital-winlink`: after wl2k-go, the library of the program Pat, Copyright (c) 2014-2017 Martin Hebnes Pedersen, LA5NTA, under the MIT License. Its terms are the same as those below.
+- What the packets of the HADES satellites hold, in `crates/fathomdigital-modes/src/hades.rs`: after the descriptions of transmissions by AMSAT-EA, under the Creative Commons Attribution 4.0 International License (<https://creativecommons.org/licenses/by/4.0/>), reworded and shortened. Scales and the order of bytes: facts from HADESx Decoder by N6RFM, under the MIT License. No code of either was copied. Three packets from the air in its tests are from there too.
 - The FreeDV waveform and networks: [their notice](crates/fathomdigital-modes/assets/freedv/NOTICE.txt).
 
 ## Contributions under the MIT License
