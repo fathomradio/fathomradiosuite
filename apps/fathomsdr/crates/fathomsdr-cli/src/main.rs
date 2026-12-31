@@ -113,7 +113,9 @@ stations looks for broadcast stations: fm every 100 kHz, fm-200 every
 keeps them as memories in a new file.
 broadcast writes one FM station in stereo, or in mono when the signal is
 weak, and prints the name, program and text it sends. The treble is set
-for 50 us; use --75us in the Americas.
+for 50 us; use --75us in the Americas. Below 30 MHz it writes an AM station,
+in stereo when that sends C-QUAM. --width is how much of it is heard, 10000
+Hz unless given.
 pipe writes the same audio to standard output as raw 16-bit little-endian
 mono at the audio rate, for a decoder reading standard input; messages go
 to standard error. --speed paces the output at that many times real time

@@ -7,6 +7,7 @@
 //! Everything here is receive-only. [`Live`] reads a receiver that the caller
 //! has opened, and can only change its frequency and gain.
 
+mod am_stereo;
 mod bank;
 mod broadcast;
 mod fanout;
@@ -30,6 +31,7 @@ mod stream;
 mod wav;
 mod writer;
 
+pub use am_stereo::{AmStereoDecoder, AmStereoReceiver, Broadcast, StationReceiver};
 pub use bank::{locator, Bank, BankError, BankMemory};
 pub use broadcast::{BroadcastReceiver, DeEmphasis, MultiplexDecoder, Stereo};
 pub use fanout::{Delivery, Fanout, Subscriber};

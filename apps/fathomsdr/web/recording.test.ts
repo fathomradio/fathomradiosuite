@@ -106,4 +106,5 @@ test("keys tune in steps that suit the mode", () => {
   assert.equal(keyTuned(cw, "ArrowDown", true), 7_029_910)
   assert.equal(keyTuned({ dialHz: 98_100_000, widthHz: 200_000, mode: "wfm" }, "ArrowUp", false), 98_200_000)
   assert.equal(keyTuned(cw, "a", false), null)
+  assert.equal(keyTuned({ dialHz: 1_000_000, widthHz: 10_000, mode: "ams" }, "ArrowUp", false), 1_001_000)
 })

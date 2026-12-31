@@ -35,6 +35,7 @@ const calls = {
   },
   set(r: Receiver, centerHz: number) {
     if (r.mode === "wfm") workspace.set_broadcast(r.id, r.dialHz, r.us75, r.mono, centerHz)
+    else if (r.mode === "ams") workspace.set_am_stereo(r.id, r.dialHz, r.widthHz, r.mono, centerHz)
     else workspace.set_receiver(r.id, r.dialHz, r.widthHz, r.mode, r.squelch, r.blanker, r.reduceDb, centerHz)
   },
   remove(id: number) {

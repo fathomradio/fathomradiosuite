@@ -4,7 +4,7 @@
 export interface Segment { start: number; centerHz: number | null; utcMs: number | null; gainDb: number | null; lost: boolean }
 export interface Info { rate: number; format: string; sampleBytes: number; segments: Segment[] }
 
-export type Mode = "am" | "fm" | "wfm" | "usb" | "lsb" | "cw"
+export type Mode = "am" | "ams" | "fm" | "wfm" | "usb" | "lsb" | "cw"
 export interface Receiver {
   id: number
   dialHz: number
@@ -13,8 +13,9 @@ export interface Receiver {
   squelch: boolean
   blanker: boolean
   reduceDb: number
-  /** FM broadcast: treble set for 75 µs, and no stereo. */
+  /** FM broadcast: treble set for 75 µs. */
   us75: boolean
+  /** A broadcast station: no stereo. */
   mono: boolean
   volume: number
   muted: boolean
@@ -22,12 +23,16 @@ export interface Receiver {
 
 export const MODES: Record<Mode, { name: string; widthHz: number }> = {
   am: { name: "AM", widthHz: 6000 },
+  ams: { name: "AM stereo", widthHz: 10000 },
   fm: { name: "FM", widthHz: 12500 },
   wfm: { name: "FM broadcast", widthHz: 200000 },
   usb: { name: "USB", widthHz: 2700 },
   lsb: { name: "LSB", widthHz: 2700 },
   cw: { name: "CW", widthHz: 500 },
 }
+
+/** Modes heard on two channels. */
+export const isStereo = (mode: Mode) => mode === "wfm" || mode === "ams"
 
 /** What a receiver noticed: its squelch, or that it is outside the capture there. */
 export interface Heard { id: number; sample: number; state: "open" | "closed" | "outside"; snrDb?: number }
@@ -133,7 +138,7 @@ export function gripAt(r: Tuned, hz: number, nearHz: number): Grip | null {
 }
 
 /** How far one step tunes: whole channels where there are channels, and fine for the rest. */
-export const TUNE_STEP: Record<Mode, number> = { am: 1000, fm: 1000, wfm: 100_000, usb: 10, lsb: 10, cw: 10 }
+export const TUNE_STEP: Record<Mode, number> = { am: 1000, ams: 1000, fm: 1000, wfm: 100_000, usb: 10, lsb: 10, cw: 10 }
 const MIN_WIDTH = 100
 
 /** The receiver while it is dragged by `grip` from `fromHz` to `toHz`. */

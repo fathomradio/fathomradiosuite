@@ -4,8 +4,8 @@ use std::fs::File;
 use std::io::BufWriter;
 
 use fathomsdr_core::{
-    beside, format_utc, Bank, BankMemory, BroadcastReceiver, DataRegion, DeEmphasis, Demod,
-    FoundStation, Iq, Memory, ReceiverConfig, StationBand, StationData, StationScan, WavWriter,
+    beside, format_utc, Bank, BankMemory, Broadcast, DataRegion, DeEmphasis, Demod, FoundStation,
+    Iq, Memory, ReceiverConfig, StationBand, StationData, StationReceiver, StationScan, WavWriter,
 };
 
 use crate::live::{Input, OPTIONS};
@@ -13,6 +13,10 @@ use crate::{at, split_flags, write_new, Lines, USAGE};
 
 /// How wide an FM station is.
 const BROADCAST_HZ: f64 = 200_000.0;
+/// How wide an AM station is heard, unless told otherwise.
+const AM_HZ: f64 = 10_000.0;
+/// Below this a station sends AM.
+const FM_FROM_HZ: f64 = 30e6;
 
 /// Print the stations of each tuning in a recording.
 pub fn stations(meta: &str, args: &[String]) -> Result<(), String> {
@@ -186,9 +190,13 @@ fn memory(station: &FoundStation, band: StationBand) -> BankMemory {
     }
 }
 
-/// Write one FM station's left and right.
+/// Write one station's left and right.
 pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
-    let (positional, mut flags) = split_flags(args, &OPTIONS, &["--75us", "--mono"])?;
+    let (positional, mut flags) = split_flags(
+        args,
+        &[&["--width"], &OPTIONS[..]].concat(),
+        &["--75us", "--mono"],
+    )?;
     let (data, dial, out) = match positional.as_slice() {
         [dial, out] => (None, *dial, *out),
         [data, dial, out] => (Some(*data), *dial, *out),
@@ -199,11 +207,25 @@ pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
         .ok()
         .filter(|hz: &f64| hz.is_finite())
         .ok_or_else(|| format!("invalid frequency {dial}"))?;
+    let fm = dial_hz >= FM_FROM_HZ;
+    let mut width_hz = if fm { BROADCAST_HZ } else { AM_HZ };
+    if let Some(at) = flags.iter().position(|(flag, _)| *flag == "--width") {
+        let (_, value) = flags.remove(at);
+        let value = value.unwrap_or_default();
+        width_hz = value
+            .parse()
+            .ok()
+            .filter(|hz| !fm && (2_000.0..=20_000.0).contains(hz))
+            .ok_or("--width is from 2000 to 20000 Hz, and for AM only")?;
+    }
+    if !fm && flags.iter().any(|(flag, _)| *flag == "--75us") {
+        return Err("--75us is for FM only".into());
+    }
     let input = Input::open_for(
         meta,
         data,
         &mut flags,
-        Some(&|rate| Ok(beside(dial_hz, BROADCAST_HZ, rate))),
+        Some(&|rate| Ok(beside(dial_hz, width_hz, rate))),
     )?;
     if input.is_endless() {
         return Err("say how long to listen with --seconds".into());
@@ -216,7 +238,12 @@ pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
     };
     let rate = input.sample_rate();
     let center = input.center_hz().unwrap_or(f64::NAN);
-    let mut rx = BroadcastReceiver::new(dial_hz, center, rate, de_emphasis)
+    let kind = if fm {
+        Broadcast::Fm(de_emphasis)
+    } else {
+        Broadcast::Am { width_hz }
+    };
+    let mut rx = StationReceiver::new(dial_hz, kind, center, rate)
         .map_err(|err| format!("{dial}: {err}"))?;
     rx.set_mono(has("--mono"));
     let audio_rate = rx.audio_rate();

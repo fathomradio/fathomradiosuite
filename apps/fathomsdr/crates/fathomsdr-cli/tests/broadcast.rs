@@ -111,3 +111,53 @@ fn a_station_is_found_and_written_in_stereo() {
     assert!(!dir.join("no.wav").exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn an_am_station_is_written_in_stereo() {
+    let dir = std::env::temp_dir().join(format!("fathomsdr-am-stereo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = |name: &str| dir.join(name).display().to_string();
+    // 1000 Hz on the right only, at 1010 kHz in a capture around 1000.
+    let rate = 48_000;
+    let data: Vec<u8> = (0..4 * rate)
+        .flat_map(|n| {
+            let t = f64::from(n) / f64::from(rate);
+            let right = 0.5 * (TAU * 1_000.0 * t).sin();
+            let phase = ((0.05 * (TAU * 25.0 * t).sin() - right) / (1.0 + right)).atan();
+            let (sin, cos) = (TAU * 10_000.0 * t + phase).sin_cos();
+            let height = 10_000.0 * (1.0 + right);
+            [cos, sin].map(|v| (height * v).round() as i16)
+        })
+        .flat_map(i16::to_le_bytes)
+        .collect();
+    std::fs::write(dir.join("am.sigmf-data"), data).unwrap();
+    let meta = r#"{"global": {"core:datatype": "ci16_le", "core:sample_rate": 48000, "core:version": "1.0.0"},
+        "captures": [{"core:sample_start": 0, "core:frequency": 1000000}], "annotations": []}"#;
+    std::fs::write(dir.join("am.sigmf-meta"), meta).unwrap();
+    let (meta, wav) = (path("am.sigmf-meta"), path("out.wav"));
+    let out = run(&["broadcast", &meta, "1010000", &wav, "--width", "8000"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(
+        text.contains(" s | stereo pilot\nwrote 4.00 s at 16000 Hz, stereo up to 100%"),
+        "{text}{:?}",
+        String::from_utf8(out.stderr)
+    );
+    let bytes = std::fs::read(&wav).unwrap();
+    let power = |side: usize| -> f64 {
+        let last = bytes[44..].as_chunks::<4>().0.iter().skip(48_000);
+        last.map(|c| f64::from(i16::from_le_bytes([c[2 * side], c[2 * side + 1]])).powi(2))
+            .sum()
+    };
+    assert!(power(1) > 300.0 * power(0), "{} and {}", power(0), power(1));
+
+    let no = path("no.wav");
+    for args in [
+        vec!["broadcast", &meta, "1010000", &no, "--75us"],
+        vec!["broadcast", &meta, "1010000", &no, "--width", "100"],
+        vec!["broadcast", &meta, "100000000", &no, "--width", "8000"],
+    ] {
+        assert_eq!(run(&args).status.code(), Some(2), "{args:?}");
+    }
+    assert!(!dir.join("no.wav").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

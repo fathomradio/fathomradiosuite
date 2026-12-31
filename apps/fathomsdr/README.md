@@ -284,6 +284,8 @@ cargo run --locked -q -p fathomsdr-cli -- broadcast RECORDING.sigmf-meta 1001000
 
 `broadcast` writes one FM station with its left and right sound. When the signal gets weak it goes over to mono little by little, as stereo needs a much stronger signal. `--mono` always gives mono. The treble is set for 50 µs. Use `--75us` for stations in the Americas and South Korea.
 
+Below 30 MHz `broadcast` writes an AM station. A few of them send stereo (C-QUAM). It is heard when the station's pilot is there and the signal is strong enough, and otherwise you hear what plain AM gives. `--width` is how much of the station is heard, from 2000 to 20000 Hz, and 10000 Hz unless you say so. In the app view, choose the mode **AM stereo**.
+
 The app view does the same: choose **Search** under **Broadcast stations**, then a station. The list is kept on this device.
 
 Many FM stations also send their name, the kind of program and a text such as the song (RDS, called RBDS in the Americas). Both the app and `broadcast` show them as they come:
@@ -377,7 +379,7 @@ Beside it are the keys, to print, what uses the internet, and the 30 themes.
 
 **Report for support**, below it, says what is open, how it is heard and what went wrong. The name of the recording, its frequencies and calls are left out. Read it, add what happened, and save or copy it: nothing is sent.
 
-**Log this station…** on the chosen receiver fills in a contact with its frequency, its mode and the time at that place in the recording, and saves it as an ADIF file for a logger. Made-up signals and FM broadcast stations cannot be logged.
+**Log this station…** on the chosen receiver fills in a contact with its frequency, its mode and the time at that place in the recording, and saves it as an ADIF file for a logger. Made-up signals, FM broadcast stations and stations in AM stereo cannot be logged.
 
 ## Verify
 

@@ -1,5 +1,5 @@
 import type { Engine } from "./engine.ts"
-import type { Heard, Receiver } from "./recording.ts"
+import { isStereo, type Heard, type Receiver } from "./recording.ts"
 
 /** Audio rate of the page. */
 const RATE = 48000
@@ -23,7 +23,7 @@ export class Player {
   /** Changes on every start and stop, so an old loop ends itself. */
   private run = 0
   playing = false
-  /** What FM broadcast receivers last said: `stereo` and `station` of the engine. */
+  /** What receivers for broadcast stations last said: `stereo` and `station` of the engine. */
   radio: Record<number, { stereo: number; station: string }> = {}
 
   constructor(
@@ -101,7 +101,7 @@ export class Player {
       if (!part) continue
       const { audio } = part
       this.radio[r.id] = { stereo: part.stereo, station: part.station }
-      const channels = r.mode === "wfm" ? 2 : 1
+      const channels = isStereo(r.mode) ? 2 : 1
       const length = Math.floor(audio.length / channels)
       const gain = this.gains.get(r.id)
       if (length === 0 || !gain) continue

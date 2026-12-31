@@ -8,18 +8,17 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## Where the open rows stand
 
-Sorted on 2026-12-30. The rows below have the details.
+Sorted on 2026-12-31. The rows below have the details.
 
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | none | 0 |
-| Built, waits for a check with real equipment or services ([#31](https://github.com/fathomradio/fathomsdr/issues/31)) | R002, R003, R004, R005, R006, R008, R009, R010, R011, R012, R013 | 11 |
-| Waits for a document, data, a license or a decision | R001, R007 | 2 |
+| Built, waits for a check with real equipment or services ([#31](https://github.com/fathomradio/fathomsdr/issues/31)) | R002, R003, R004, R005, R006, R008, R009, R010, R011, R012, R013, R007 | 12 |
+| Waits for a document, data, a license or a decision | R001 | 1 |
 
 **Waits for a document**
 
 - R001: descriptions of raw tuner streams and network receivers.
-- R007: a description of C-QUAM AM stereo.
 
 ## Radio inputs and control
 
@@ -32,7 +31,7 @@ Sorted on 2026-12-30. The rows below have the details.
 ## Listening, scanning and broadcast data
 
 - [ ] **R006** Demodulate USB, LSB, AM, narrow FM and wide FM at a selected point in the capture. Support output selection, volume, squelch, frequency and bandwidth control and correctly oriented LSB scale. Progress: `fathomsdr broadcast` and the app view hear broadcast FM, and the other modes work from recordings. `broadcast` and `audio` also take a live receiver, tested with a made-up one. Open: real receivers ([#31](https://github.com/fathomradio/fathomsdr/issues/31)), live ones in the app view, and the choice of an output, for which a browser asks to use the microphone.
-- [ ] **R007** Decode FM stereo with pilot indication and smooth weak-signal mono fallback, force mono and provide regional 50 or 75 µs de-emphasis. Decode C-QUAM AM stereo. Progress: pilot, gradual fall back to mono, forced mono and 50 or 75 µs, from ITU-R BS.450 and tested with made-up stations ([#34](https://github.com/fathomradio/fathomsdr/issues/34)). Open: C-QUAM, stations off the air.
+- [ ] **R007** Decode FM stereo with pilot indication and smooth weak-signal mono fallback, force mono and provide regional 50 or 75 µs de-emphasis. Decode C-QUAM AM stereo. Progress: pilot, gradual fall back to mono, forced mono and 50 or 75 µs, from ITU-R BS.450 and tested with made-up stations ([#34](https://github.com/fathomradio/fathomsdr/issues/34)). C-QUAM from the rules of the United States, 47 CFR 73.128, with its pilot, the same way back to mono and forced mono, tested with made-up stations. Open: stations of both kinds off the air.
 - [ ] **R008** Parse RDS and RBDS service name, program ID and type, North American call, scrolling text, RadioText and tagged artist and title. Mark incomplete fields and reject corrupt data. Progress: name, identity, kind, American call letters, changing names, text and clock, from the RBDS standard of 1998, with gaps shown and bad blocks left out ([#34](https://github.com/fathomradio/fathomsdr/issues/34)). Decided on 2026-12-24: tagged artist and title are left out, because their document needs terms that were not accepted. Open: stations off the air.
 - [ ] **R009** Scan broadcast FM in 100 or 200 kHz steps and AM in 9 or 10 kHz steps by region. Show progress, cancel, persist a selectable station list, mark stations on the spectrum and highlight the tuned channel. Progress: `fathomsdr stations` and the app view search what one capture holds, on each raster, with progress, cancel, a kept list and marks on the waterfall. `stations` also moves a live receiver through the whole band, tested with a made-up one. Open: stations off the air, and the same in the app view.
 - [ ] **R010** Simulate each demodulator including stereo and broadcast metadata. Populate a logging draft from the listening frequency and retain the distinction between capture center and tuned signal. Progress: `fathomsdr simulate` and the app view make signals in AM, narrow FM, both sidebands, Morse and stereo broadcast FM, and tests hear each one as what it is. The two stereo stations send a name and a text. The app view fills in a contact from the frequency listened on and the time in the recording and saves it as ADIF, and `fathomsdr draft` opens one in FathomLogger for review. The centre of the capture is in neither. Open: a live receiver.

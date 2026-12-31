@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import { Engine, threads } from "./engine.ts"
 import EngineWorker from "./engine.worker.ts?worker&inline"
 import { Player } from "./player.ts"
-import { elapsed, kHz, MODES, pairFiles, parseKHz, segmentAt, timePage, utcAt, zoomed, type Heard, type Info, type Mode, type Receiver, type View } from "./recording.ts"
+import { elapsed, isStereo, kHz, MODES, pairFiles, parseKHz, segmentAt, timePage, utcAt, zoomed, type Heard, type Info, type Mode, type Receiver, type View } from "./recording.ts"
 import { BANDS, isFm, merge, readStations, saveStations, stationName, type Band, type Station } from "./stations.ts"
 import { adif, canLog, whyNot } from "./draft.ts"
 import { readAbout, title, type About } from "./about.ts"
@@ -138,7 +138,7 @@ function Recording({ open, doing }: { open: Open; doing: RefObject<{ receivers: 
       if (!p?.playing) return
       setSample(p.position())
       const events = p.due()
-      setStereo(Object.fromEntries(live.current.filter(r => r.mode === "wfm").map(r => [r.id, p.radio[r.id]?.stereo ?? -1])))
+      setStereo(Object.fromEntries(live.current.filter(r => isStereo(r.mode)).map(r => [r.id, p.radio[r.id]?.stereo ?? -1])))
       setAbout(Object.fromEntries(live.current.filter(r => r.mode === "wfm").map(r => [r.id, readAbout(p.radio[r.id]?.station ?? "null")])))
       if (events.length > 0) setHeard(old => ({ ...old, ...Object.fromEntries(events.map(e => [e.id, e])) }))
     }, 100)
@@ -450,7 +450,7 @@ function ReceiverCard({ receiver: r, selected, stereo, heard, about, onSelect, o
   useEffect(() => setWidth(String(r.widthHz)), [r.widthHz])
   const name = `Receiver ${r.id}`
   const state = heard?.state === "outside" ? "Outside this part of the recording"
-    : r.mode === "wfm" ? (stereo === undefined ? "" : stereo < 0 ? "Mono station" : r.mono ? "Stereo station, heard in mono" : stereo < 0.05 ? "Stereo station, too weak for stereo" : `Stereo, ${Math.round(100 * stereo)}%`)
+    : isStereo(r.mode) ? (stereo === undefined ? "" : stereo < 0 ? "Mono station" : r.mono ? "Stereo station, heard in mono" : stereo < 0.05 ? "Stereo station, too weak for stereo" : `Stereo, ${Math.round(100 * stereo)}%`)
     : !r.squelch ? "" : heard?.state === "open" ? `Signal, ${Math.round(heard.snrDb ?? 0)} dB over the noise` : "Waiting for a signal"
   const tune = () => {
     const hz = parseKHz(freq)
@@ -476,15 +476,15 @@ function ReceiverCard({ receiver: r, selected, stereo, heard, about, onSelect, o
           onBlur={widen} onKeyDown={e => e.key === "Enter" && widen()} />
         <span>Hz</span></>}
       </div>
-      {r.mode === "wfm" ? (
+      {isStereo(r.mode) ? (
         <>
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2">Treble
+            {r.mode === "wfm" && <label className="flex items-center gap-2">Treble
               <select className={FIELD} value={r.us75 ? 75 : 50} onChange={e => onChange({ us75: e.target.value === "75" })}>
                 <option value={50}>50 µs</option>
                 <option value={75}>75 µs (Americas)</option>
               </select>
-            </label>
+            </label>}
             <label className="flex items-center gap-1"><input type="checkbox" checked={r.mono} onChange={e => onChange({ mono: e.target.checked })} /> Mono</label>
           </div>
           {about && <StationInfo about={about} />}

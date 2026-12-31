@@ -6,9 +6,9 @@
 
 use fathom_dsp::Resampler;
 use fathomsdr_core::{
-    decode, Block, BlockReader, BroadcastReceiver, DataRegion, DeEmphasis, Demod, ListenEvent,
-    Listener, ReceiverConfig, ReceiverError, Recording, RecordingWriter, Scene, Simulation,
-    Spectrum, Squelch, StationBand, StationScan, Tuning, VirtualReceiver,
+    decode, Block, BlockReader, Broadcast, DataRegion, DeEmphasis, Demod, ListenEvent, Listener,
+    ReceiverConfig, ReceiverError, Recording, RecordingWriter, Scene, Simulation, Spectrum,
+    Squelch, StationBand, StationReceiver, StationScan, Tuning, VirtualReceiver,
 };
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -116,12 +116,12 @@ enum Engine {
     Broadcast(Box<Station>),
 }
 
-/// An FM broadcast receiver, set up when the capture's center is known.
+/// A receiver for a broadcast station, set up when the capture's center is known.
 struct Station {
     dial_hz: f64,
-    de_emphasis: DeEmphasis,
+    kind: Broadcast,
     mono: bool,
-    rx: Option<BroadcastReceiver>,
+    rx: Option<StationReceiver>,
     outside: bool,
     pairs: Vec<[f32; 2]>,
 }
@@ -133,13 +133,14 @@ impl Station {
             Some(rx) => rx.process_block(block, &mut self.pairs),
             None => {
                 let center = block.center_hz.unwrap_or(f64::NAN);
-                BroadcastReceiver::new(self.dial_hz, center, block.sample_rate, self.de_emphasis)
-                    .and_then(|mut rx| {
+                StationReceiver::new(self.dial_hz, self.kind, center, block.sample_rate).and_then(
+                    |mut rx| {
                         rx.set_mono(self.mono);
                         let done = rx.process_block(block, &mut self.pairs);
                         self.rx = Some(rx);
                         done
-                    })
+                    },
+                )
             }
         };
         for pair in &self.pairs {
@@ -166,7 +167,7 @@ enum Settings {
     One(OneSettings),
     Broadcast {
         dial_hz: f64,
-        de_emphasis: DeEmphasis,
+        kind: Broadcast,
         mono: bool,
     },
 }
@@ -177,11 +178,11 @@ impl Settings {
             Self::One(one) => Engine::One(Box::new(one.listener())),
             Self::Broadcast {
                 dial_hz,
-                de_emphasis,
+                kind,
                 mono,
             } => Engine::Broadcast(Box::new(Station {
                 dial_hz,
-                de_emphasis,
+                kind,
                 mono,
                 rx: None,
                 outside: false,
@@ -352,15 +353,20 @@ impl Workspace {
         } else {
             DeEmphasis::Us50
         };
-        BroadcastReceiver::new(dial_hz, center_hz, self.recording.sample_rate, de_emphasis)
-            .map_err(|e: ReceiverError| e.to_string())?;
-        let settings = Settings::Broadcast {
-            dial_hz,
-            de_emphasis,
-            mono,
-        };
-        self.put(id, settings);
-        Ok(())
+        self.put_station(id, dial_hz, Broadcast::Fm(de_emphasis), mono, center_hz)
+    }
+
+    /// Add receiver `id` for an AM broadcast station that can send stereo, or
+    /// change it to one. Refused as `set_broadcast` does.
+    pub fn set_am_stereo(
+        &mut self,
+        id: u32,
+        dial_hz: f64,
+        width_hz: f64,
+        mono: bool,
+        center_hz: f64,
+    ) -> Result<(), String> {
+        self.put_station(id, dial_hz, Broadcast::Am { width_hz }, mono, center_hz)
     }
 
     /// How much of the stereo receiver `id` lets through, from 0 to 1. Less
@@ -370,7 +376,7 @@ impl Workspace {
         let Some(Engine::Broadcast(station)) = receiver.map(|r| &r.engine) else {
             return -1.0;
         };
-        let stereo = station.rx.as_ref().map(BroadcastReceiver::stereo);
+        let stereo = station.rx.as_ref().map(StationReceiver::stereo);
         stereo.filter(|s| s.pilot).map_or(-1.0, |s| s.blend)
     }
 
@@ -390,9 +396,9 @@ impl Workspace {
             return "null".into();
         };
         // The Americas have another table, and the other treble.
-        let region = match station.de_emphasis {
-            DeEmphasis::Us75 => DataRegion::NorthAmerica,
-            DeEmphasis::Us50 => DataRegion::Elsewhere,
+        let region = match station.kind {
+            Broadcast::Fm(DeEmphasis::Us75) => DataRegion::NorthAmerica,
+            _ => DataRegion::Elsewhere,
         };
         let call = data
             .call_letters()
@@ -453,6 +459,25 @@ impl Workspace {
             })
             .to_string(),
         }
+    }
+
+    fn put_station(
+        &mut self,
+        id: u32,
+        dial_hz: f64,
+        kind: Broadcast,
+        mono: bool,
+        center_hz: f64,
+    ) -> Result<(), String> {
+        StationReceiver::new(dial_hz, kind, center_hz, self.recording.sample_rate)
+            .map_err(|e: ReceiverError| e.to_string())?;
+        let settings = Settings::Broadcast {
+            dial_hz,
+            kind,
+            mono,
+        };
+        self.put(id, settings);
+        Ok(())
     }
 
     fn put(&mut self, id: u32, settings: Settings) {
@@ -518,7 +543,7 @@ impl Workspace {
         };
         let native = match &r.engine {
             Engine::One(listener) => listener.audio_rate(),
-            Engine::Broadcast(station) => station.rx.as_ref().map(BroadcastReceiver::audio_rate),
+            Engine::Broadcast(station) => station.rx.as_ref().map(StationReceiver::audio_rate),
         };
         let native = native.unwrap_or(0.0).round() as u32;
         let mut out = Vec::new();
@@ -703,6 +728,46 @@ mod tests {
         w.set_receiver(1, 100.0e6, 8_000.0, "am", false, false, 0.0, 100.0e6)
             .unwrap();
         assert!(w.stereo(1) < 0.0);
+    }
+
+    #[test]
+    fn an_am_station_is_heard_on_two_channels() {
+        const RATE: usize = 48_000;
+        let meta = r#"{"global": {"core:datatype": "ci16_le", "core:sample_rate": 48000, "core:version": "1.0.0"},
+            "captures": [{"core:sample_start": 0, "core:frequency": 1000000}], "annotations": []}"#;
+        let turn = std::f64::consts::TAU;
+        let data: Vec<u8> = (0..4 * RATE)
+            .flat_map(|n| {
+                let t = n as f64 / RATE as f64;
+                let left = 0.5 * (turn * 1_000.0 * t).sin();
+                let phase = ((left + 0.05 * (turn * 25.0 * t).sin()) / (1.0 + left)).atan();
+                let (sin, cos) = (turn * 5_000.0 * t + phase).sin_cos();
+                let height = 10_000.0 * (1.0 + left);
+                [cos, sin].map(|v| (height * v).round() as i16)
+            })
+            .flat_map(i16::to_le_bytes)
+            .collect();
+        let mut w = Workspace::new(meta).unwrap();
+        assert!(w
+            .set_am_stereo(1, 1_030e3, 10_000.0, false, 1_000e3)
+            .is_err());
+        for mono in [false, true] {
+            w.set_am_stereo(1, 1_005e3, 10_000.0, mono, 1_000e3)
+                .unwrap();
+            assert_eq!(w.listen(&data, 0.0).unwrap(), "[]");
+            assert_eq!(w.stereo(1) > 0.9, !mono);
+            assert!(w.stereo(1) >= 0.0);
+            assert_eq!(w.station(1), "null");
+            let audio = w.take_audio(1, 48_000);
+            let power = |side: &[f32]| {
+                side[side.len() * 3 / 4..]
+                    .iter()
+                    .map(|v| v * v)
+                    .sum::<f32>()
+            };
+            let (left, right) = audio.split_at(audio.len() / 2);
+            assert_eq!(power(left) > 100.0 * power(right), !mono);
+        }
     }
 
     #[test]
