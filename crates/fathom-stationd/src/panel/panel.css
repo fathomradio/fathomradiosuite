@@ -22,6 +22,12 @@ h2 { margin: 0 0 8px; font-size: 1rem; }
 main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 16px; margin: 16px 0; }
 main[hidden] { display: none; }
 section { padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+/* The dial, scope and meters stand beside several short sections, not one stretched one. */
+@media (min-width: 52rem) {
+  #radio-box:has(#tune-box:not([hidden])) { grid-row: span 3; }
+}
+details { margin-top: 16px; }
+p:empty { margin: 0; }
 .wide { grid-column: 1 / -1; overflow-x: auto; }
 .dial.after { margin-top: 16px; font-size: 1.25rem; }
 .dial { margin: 0 0 8px; font: 600 1.75rem/1.2 "IBM Plex Mono", ui-monospace, monospace; overflow-wrap: anywhere; }
@@ -56,7 +62,7 @@ td { border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 :is(#radios, #setups, #memories, #rules, #recordings) button { padding: 8px 12px; }
 :is(#setups, #memories) { grid-template-columns: 1fr auto; }
 :is(#setups, #memories):empty { display: none; }
-.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 8px 16px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: 8px 16px; }
 .fields label { display: grid; gap: 4px; color: var(--muted); }
 .fields :is(input, select) { min-width: 0; width: 100%; min-height: 44px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: Canvas; color: CanvasText; font: inherit; }
 #owner-why { margin: 0 0 8px; color: var(--muted); }

@@ -54,7 +54,9 @@ const MAX_REQUEST: usize = 8 * 1024;
 const MAX_BODY: usize = 2 * 1024;
 /// Answers that may wait for the station's loop.
 const MAX_ANSWERS: usize = 8;
-const MAX_CONNECTIONS: usize = 8;
+/// A browser opens spare connections and holds them for a while, so two or
+/// three open pages need many more than they use.
+const MAX_CONNECTIONS: usize = 32;
 /// The page asks once a second. A hidden one may ask less often.
 const WATCHED: Duration = Duration::from_secs(5);
 

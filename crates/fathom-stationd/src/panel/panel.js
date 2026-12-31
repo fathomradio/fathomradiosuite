@@ -1279,8 +1279,11 @@ $("place-show").addEventListener("click", () => {
   void place();
 });
 
-/** Whose station this is. Asked for once, and never part of the report. */
+/** Whose station this is. Asked for until it is known, and never part of the report. */
+let ownerKnown = false;
+let ownerAsking = false;
 async function owner(keep, said) {
+  ownerAsking = true;
   try {
     const got = await fetch("identity", {
       method: "POST",
@@ -1299,8 +1302,14 @@ async function owner(keep, said) {
     $("owner-units").value = kept.units ?? "";
     $("owner-theme").value = kept.theme ?? "";
     $("owner-said").textContent = said;
+    ownerKnown = true;
+    // Empty fields that were never filled in must not be saved over what is kept.
+    $("owner-save").disabled = false;
+    $("owner-forget").disabled = false;
   } catch {
     $("owner-said").textContent = "The station is not answering.";
+  } finally {
+    ownerAsking = false;
   }
 }
 $("owner-save").addEventListener("click", () => {
@@ -1388,6 +1397,7 @@ async function refresh() {
     $("panel").hidden = false;
     if (age_ms > OLD_MS) say("The station has stopped updating. These values are old.", true);
     else say("Connected", false);
+    if (!ownerKnown && !ownerAsking) void owner(null, "");
   } catch {
     say($("panel").hidden ? "The station is not answering." : "The station is not answering. These values are old.", true);
   }

@@ -62,8 +62,8 @@
           <label>App theme <select id="owner-theme"><option value="">Use app settings</option><optgroup label="Usual"><option value="system">System</option><option value="deep">Deep</option><option value="daylight">Daylight</option><option value="slate">Slate</option><option value="harbour">Harbour</option><option value="forest">Forest</option><option value="plum">Plum</option><option value="copper">Copper</option></optgroup><optgroup label="Light"><option value="paper">Paper</option><option value="rose">Rose</option><option value="quiet-light">Quiet, light</option></optgroup><optgroup label="At night"><option value="night">Night, red</option><option value="night-amber">Night, amber</option><option value="night-green">Night, green</option><option value="oled">Black, for OLED</option></optgroup><optgroup label="Easier to see"><option value="contrast">High contrast, dark</option><option value="contrast-light">High contrast, light</option><option value="safe">Colour-safe, dark</option><option value="safe-light">Colour-safe, light</option></optgroup><optgroup label="Few colours"><option value="quiet">Quiet, dark</option><option value="mono">Grey, dark</option><option value="mono-light">Grey, light</option></optgroup><optgroup label="Seasons"><option value="spring">Spring</option><option value="summer">Summer</option><option value="autumn">Autumn</option><option value="winter">Winter</option></optgroup><optgroup label="Old equipment"><option value="tube-green">Green tube</option><option value="tube-amber">Amber tube</option><option value="cassette">Cassette</option><option value="blueprint">Blueprint</option></optgroup></select></label>
         </div>
         <p class="buttons">
-          <button id="owner-save" type="button">Save</button>
-          <button id="owner-forget" type="button">Clear station settings</button>
+          <button id="owner-save" type="button" disabled>Save</button>
+          <button id="owner-forget" type="button" disabled>Clear station settings</button>
         </p>
         <p id="owner-said" role="status"></p>
       </section>
@@ -75,7 +75,7 @@
         <h2 id="interlocks-title">Interlocks</h2>
         <dl id="interlocks"></dl>
       </section>
-      <section aria-labelledby="radio-title">
+      <section id="radio-box" aria-labelledby="radio-title">
         <h2 id="radio-title">Radio</h2>
         <p class="dial"><span id="freq" role="spinbutton" aria-label="Frequency"></span> <span id="mode"></span></p>
         <dl id="radio"></dl>

@@ -176,7 +176,7 @@ fn another_name_or_a_change_is_refused() {
 #[test]
 fn stalled_visitors_neither_block_the_page_for_long_nor_stop_shutdown() {
     let (running, addr) = station();
-    let _stalled: Vec<_> = (0..12)
+    let _stalled: Vec<_> = (0..40)
         .map(|_| {
             let mut s = TcpStream::connect(addr).unwrap();
             let _ = s.write_all(b"GET / HT");
@@ -199,6 +199,14 @@ fn stalled_visitors_neither_block_the_page_for_long_nor_stop_shutdown() {
     drop(running);
     assert!(stopping.elapsed() < Duration::from_secs(3));
     assert!(TcpStream::connect(addr).is_err());
+}
+
+#[test]
+fn spare_connections_of_open_pages_do_not_shut_others_out() {
+    let (_running, addr) = station();
+    // A browser opens connections ahead of need. This is three pages' worth.
+    let _spare: Vec<_> = (0..18).map(|_| TcpStream::connect(addr).unwrap()).collect();
+    assert!(get(addr, "/").0.starts_with("HTTP/1.1 200 OK"));
 }
 
 #[test]
