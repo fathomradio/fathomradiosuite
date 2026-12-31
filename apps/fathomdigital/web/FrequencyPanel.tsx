@@ -98,7 +98,7 @@ export function FrequencyPanel({ backend, sending, radio, plan, onPlan, settings
         }}>
           {Object.entries(PLAN_MODES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
-        <select aria-label="Region" className={cn(FIELD, "flex-1")} value={settings.region} onChange={(e) => onSettings({ region: e.target.value as Region })}>
+        <select aria-label="Region" className={cn(FIELD, "min-w-48 flex-1")} value={settings.region} onChange={(e) => onSettings({ region: e.target.value as Region })}>
           {Object.entries(REGIONS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
       </div>
@@ -114,7 +114,7 @@ export function FrequencyPanel({ backend, sending, radio, plan, onPlan, settings
           <li key={p.id} className="flex items-center gap-2 py-1">
             <span className="min-w-0 flex-1">
               <span className="font-mono">{dialText(p.hz)}</span> {p.rig}
-              <span className="block truncate text-xs text-muted">{[bandOf(p.hz), p.main && "first", p.region && `region ${p.region}`, p.note, p.own && "yours"].filter(Boolean).join(" · ")}</span>
+              <span className="block truncate text-xs text-muted">{[bandOf(p.hz), p.main && "main frequency", p.region && `region ${p.region}`, p.note, p.own && "yours"].filter(Boolean).join(" · ")}</span>
             </span>
             <Button size="sm" variant="ghost" aria-label={`Change ${dialText(p.hz)}`} onClick={() => setDraft({ id: p.id, mhz: mhzText(p.hz), rig: p.rig, region: p.region, note: p.note, main: p.main })}>Change</Button>
             <Button size="sm" variant="ghost" aria-label={`Remove ${dialText(p.hz)}`} onClick={() => onPlan(drop(plan, p.id))}>Remove</Button>
@@ -145,7 +145,7 @@ export function FrequencyPanel({ backend, sending, radio, plan, onPlan, settings
             <input className={FIELD} maxLength={80} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
           </label>
         </div>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={draft.main} onChange={(e) => setDraft({ ...draft, main: e.target.checked })} />First one on its band</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={draft.main} onChange={(e) => setDraft({ ...draft, main: e.target.checked })} />Main frequency on its band</label>
         {wrong && <p className="text-xs text-amber">{wrong}</p>}
         <div className="flex gap-2">
           <Button size="sm" type="submit" disabled={!draft.mhz || !!wrong}>{draft.id ? "Save" : "Add"}</Button>

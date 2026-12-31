@@ -927,7 +927,7 @@ function DecodeColumn({ above, beacons, onForget, home, units, elsewhere, decode
   return (
     <section aria-label="Decodes" className="flex min-h-0 flex-1 flex-col border-line max-[959px]:border-t min-[960px]:w-[360px] min-[960px]:flex-none min-[960px]:border-l">
       <div className="flex h-8 shrink-0 items-center gap-1 border-b border-line px-2 text-xs text-muted">
-        <span className="mr-auto">{!periods ? heard : period ? `${utcTime(period.startMs)}, ${heard}` : "Waiting for a whole period"}</span>
+        <span className="mr-auto whitespace-nowrap">{!periods ? heard : period ? `${utcTime(period.startMs)}, ${heard}` : "Waiting for a whole period"}</span>
         <span role="status">{said}</span>
         <Button size="sm" variant="ghost" className="h-6" disabled={!listed} onClick={copy}>Copy all</Button>
         <Button size="sm" variant="ghost" className="h-6" disabled={!decodes.rows.length} title={periods ? "Remove all but the last two periods" : "Remove the text of signals that are gone"} onClick={onOld}>Clear older text</Button>
