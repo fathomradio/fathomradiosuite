@@ -93,6 +93,13 @@ export function formatFrequency(hz: number | null): string {
   return hz >= 1_000_000_000 && parseFrequency(text) !== hz ? `${plain(hz / 1_000_000_000, 9)}G` : text
 }
 
+/** At least three decimals, so that the frequencies of a list line up. */
+export function evenMhz(text: string): string {
+  if (!/^\d+(\.\d*)?$/.test(text)) return text
+  const [whole, part = ""] = text.split(".")
+  return `${whole}.${part.padEnd(3, "0")}`
+}
+
 /** Calls are typed in upper case; references too. */
 export function normalize(field: EntryField, value: string): string {
   return field === "call" || field === "theirRef" || field === "myRef" ? value.toUpperCase() : value

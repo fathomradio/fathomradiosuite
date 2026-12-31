@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import { previewBackend } from "./preview.ts"
-import { changeMode, defaultReport, spotDraft, formatFrequency, nextLine, normalize, parseFrequency, utcClock } from "./entry.ts"
+import { changeMode, defaultReport, spotDraft, evenMhz, formatFrequency, nextLine, normalize, parseFrequency, utcClock } from "./entry.ts"
 
 test("reports start at 599 for CW and digital and 59 for phone", () => {
   assert.equal(defaultReport("CW"), "599")
@@ -94,4 +94,12 @@ test("a satellite carries over, and a spot leaves it", () => {
   assert.deepEqual([nextLine(line).satellite, nextLine(line).downHz], ["AO-7", 29_450_000])
   assert.equal("satellite" in spotDraft(line, { call: "K1ABC", freqHz: 14_025_000, mode: "CW" })!, false)
   assert.equal("satellite" in nextLine({ freqHz: 1, mode: "", myRef: "" }), false)
+})
+
+test("a list of frequencies has at least three decimals", () => {
+  assert.equal(evenMhz("145"), "145.000")
+  assert.equal(evenMhz("14.25"), "14.250")
+  assert.equal(evenMhz("14.0745"), "14.0745")
+  assert.equal(evenMhz("10.368100005G"), "10.368100005G")
+  assert.equal(evenMhz(""), "")
 })

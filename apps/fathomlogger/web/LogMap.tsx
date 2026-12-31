@@ -72,6 +72,8 @@ function moonText(home: { lat: number; lon: number }, utc: Date): string {
   return look.belowHorizon ? `${at}, below the horizon` : look.low ? `${at}, low` : at
 }
 
+const intoView = (box: HTMLElement | null) => box?.scrollIntoView({ block: "nearest" })
+
 export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home, own, onLookup, sources, tuned, onMenu, selectedSpot, center, onSpot, onDraft, onContact, slots, nearPlaces, here, onAt, sky, offline, report }: Props) {
   const [hidden, setHidden] = useState(new Set<string>())
   const [contact, setContact] = useState<string | null>(null)
@@ -472,12 +474,13 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
         <Button size="sm" variant="ghost" aria-expanded={panel} onClick={() => setPanel(!panel)}>{panel ? "▾ Display" : "▸ Display"}</Button>
         <span className="text-xs text-muted">Current log results (up to 200) and filtered spots · {data.home ? `Home ${home}` : "Set a profile grid for range and bearing"}</span>
       </div>
-      <div className="grid min-h-0 flex-1 gap-4 @5xl:grid-cols-[minmax(0,1fr)_32rem]">
-        <div className="relative min-h-60 overflow-auto">
+      <div className="grid gap-4 @5xl:min-h-0 @5xl:flex-1 @5xl:grid-cols-[minmax(0,1fr)_32rem]">
+        {/* Beside the list the map fits the height there is. Above it, it scrolls with the page. */}
+        <div className="relative @5xl:min-h-60 @5xl:overflow-auto @5xl:[container-type:size]">
           {/* Over the map, so that nothing moves as the mouse does. */}
           {hovered && <div className="pointer-events-none absolute left-2 top-2 z-10 max-h-44 max-w-72 overflow-hidden rounded border border-line bg-panel p-2 opacity-95" aria-hidden><CellCard inspection={hovered} now={utc} /></div>}
           {panel && overMap && <MapControls onClose={() => setOverMap(false)}>{controls}</MapControls>}
-          <MapView layers={layerKeys} className="mx-auto max-w-[60vh]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} regions={drawn} areas={areas} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
+          <MapView layers={layerKeys} className="mx-auto max-w-[max(14rem,min(60vh,100cqh-1.5rem))]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} regions={drawn} areas={areas} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
           {regions.award && list && (
             <p className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
               <span className="text-muted">{[REGION_AWARDS[regions.award], awardBand, awardMode].filter(Boolean).join(", ")}:</span>
@@ -560,7 +563,8 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
         </div>
         <div className="flex min-h-48 min-w-0 flex-col gap-2">
           {panel && !overMap && (
-            <div className="flex max-h-[45vh] flex-col gap-3 overflow-auto rounded border border-line p-3">
+            // In one column this opens below the map, past the end of the window.
+            <div ref={intoView} className="flex max-h-[45vh] flex-col gap-3 overflow-auto rounded border border-line p-3">
               <Button size="sm" variant="ghost" className="self-start" onClick={() => setOverMap(true)}>Overlay on map</Button>
               {controls}
             </div>

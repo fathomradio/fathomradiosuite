@@ -115,7 +115,7 @@ export function ScoreboardPart({ backend, contest, state, field, name, call, onK
           Password
           <input name="board-password" type="password" autoComplete="off" className={field} value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
-        <div className="flex items-end gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           <Button size="sm" variant="outline" disabled={!password} onClick={() => keep(password)}>Save password</Button>
           <Button size="sm" variant="ghost" onClick={() => { change({ on: "" }); void keep(null) }}>Forget it</Button>
         </div>

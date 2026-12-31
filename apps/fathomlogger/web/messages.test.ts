@@ -25,6 +25,7 @@ test("the mode picks the message set", () => {
   assert.equal(messageKindFor("USB"), "voice");
   assert.equal(messageKindFor("FT8"), null);
   assert.equal(keyStrip(DEFAULT_MESSAGES.cw.keys).split(" · ")[0], "F1 CQ");
+  assert.ok(keyStrip(DEFAULT_MESSAGES.voice.keys).includes("F4 My call · F5 · F6 · F7 Again"), "a key without a name of its own is named once");
 });
 
 test("saved sets survive a restart and fill gaps from the defaults", () => {

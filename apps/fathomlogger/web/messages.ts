@@ -169,6 +169,6 @@ export function fillMessage(
 export function keyStrip(keys: MessageKey[]): string {
   return keys
     .filter((k) => k.text.trim())
-    .map((k) => `${k.key} ${k.label}`)
+    .map((k) => (k.label === k.key ? k.key : `${k.key} ${k.label}`))
     .join(" · ")
 }

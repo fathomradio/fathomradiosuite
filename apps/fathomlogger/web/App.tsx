@@ -200,6 +200,7 @@ import { bothActive, parkSpotFor, placeGrid, plannedNow, shows, SHOW, type ParkS
 import { type Decode, followedDecoder, followPick, following, modeGroup, dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, PEERS, rigDial, type BusView, type ClusterLink, type DraftRow, type SpotRow } from "./bus.ts"
 import { parseLocator } from "@fathom/map/geo"
 import {
+  evenMhz,
   formatFrequency,
   spotDraft,
   hasEntry,
@@ -2338,7 +2339,7 @@ export function App({ backend }: { backend: Backend }) {
                   setChoices({})
                 }}>Reset filters</Button>}
               </div>
-              {view.controls && <div className="flex flex-wrap items-center gap-2 px-2 py-1">
+              {view.controls && <div className="flex min-h-16 flex-wrap items-center gap-2 overflow-y-auto px-2 py-1">
                 <select aria-label="Spot band" className={FIELD} value={bandMap ? mapBand : spotBand} onChange={e => setSpotBand(e.target.value)}>
                   {!bandMap && <option value="">All bands</option>}
                   {(bandMap ? Object.keys(BANDS) : [...new Set([spotBand, ...bus.spots.map(s => s.band)])].filter(Boolean).sort()).map(b => <option key={b}>{b}</option>)}
@@ -2427,7 +2428,7 @@ export function App({ backend }: { backend: Backend }) {
                 localStorage.setItem(DECODER_FOLLOW_KEY, on ? "on" : "off")
                 setFollowDecoder(on)
               }} />
-              <div className={cn("flex flex-1 flex-col", space.on ? "min-h-48" : "min-h-0")} onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>
+              <div className="flex min-h-48 flex-1 flex-col" onPointerEnter={() => setPointing(true)} onPointerLeave={() => setPointing(false)}>
               {bandMap
                 ? <BandMap spots={spots} markOf={markOf} band={mapBand} dialHz={rigDial(bus)?.freqHz ?? null} selected={spotSel} onSelect={setSpotSel} onQsy={qsyTo} tuned={tuned} onMenu={openMenu} />
                 : view.look === "tiles"
@@ -3335,6 +3336,7 @@ export function App({ backend }: { backend: Backend }) {
         {awards && (
           <Layer label="Awards" wide onClose={() => setAwards(false)}>
             <AwardsPanel
+              countries={!!countryPath}
               backend={backend}
               logged={rows.length}
               onGoals={setGoals}
@@ -3731,16 +3733,16 @@ function LogTable({ whole, onSetup, rows, sort, onSort, onOpen }: { /** Nothing 
               onDoubleClick={() => onOpen(r.id)}
               className={cn("border-t border-line", i === active && "bg-wash")}
             >
-              <td className="px-3 py-1 font-mono">{r.date}</td>
+              <td className="whitespace-nowrap px-3 py-1 font-mono">{r.date}</td>
               <td className="px-3 py-1 font-mono">{r.time}</td>
-              <td className="px-3 py-1 font-mono font-medium">{r.call}</td>
+              <td className="whitespace-nowrap px-3 py-1 font-mono font-medium">{r.call}</td>
               <td className="px-3 py-1 font-mono">{r.band}</td>
               <td className="px-3 py-1 font-mono">{r.mode}</td>
-              <td className="px-3 py-1 font-mono">{r.mhz}{r.satellite && <span className="ml-2 rounded border border-line px-1 text-xs">{r.satellite}</span>}</td>
+              <td className="whitespace-nowrap px-3 py-1 font-mono">{evenMhz(r.mhz)}{r.satellite && <span className="ml-2 rounded border border-line px-1 text-xs">{r.satellite}</span>}</td>
               <td className="px-3 py-1 font-mono">{r.rstSent}</td>
               <td className="px-3 py-1 font-mono">{r.rstRcvd}</td>
               <td className="px-3 py-1 font-mono">{[r.exchangeSent, r.exchangeRcvd].filter(Boolean).join(" / ")}</td>
-              <td className="px-3 py-1 font-mono">{r.theirRef}</td>
+              <td className="whitespace-nowrap px-3 py-1 font-mono">{r.theirRef}</td>
               <td className="px-3 py-1 text-xs">{qslNames(r)}{r.wants?.length ? <span className="text-amber" title={`A confirmation would be your first for ${r.wants.join(", ")}`}>{qslNames(r) && " "}Wanted</span> : null}</td>
               <td className="px-3 py-1">{r.comment}</td>
             </tr>
@@ -4238,7 +4240,7 @@ function ContestPanel({
         <label className={label}>
           Exchange sent with every contact
           <input name="contest-sent" className={cn(FIELD, "uppercase")} autoComplete="off" spellCheck={false}
-            placeholder={form.definition?.exchange.join(", ") || "# for a serial number, @ for the UTC time"}
+            placeholder={form.definition?.exchange.join(", ") || "# serial, @ UTC time"}
             value={form.sentExchange} onChange={(e) => setForm({ ...form, sentExchange: e.target.value })} />
         </label>
         <label className={label}>
@@ -4584,7 +4586,7 @@ function CountedRule({ backend, logged, onCounted, onContact }: { backend: Backe
   )
 }
 
-function AwardsPanel({ backend, logged: saved, onContact, onQuery, onGoals }: { onGoals: (goals: Goal[]) => void; backend: Backend; logged: number; onContact: (id: number) => void; onQuery: (query: string) => void }) {
+function AwardsPanel({ backend, countries, logged: saved, onContact, onQuery, onGoals }: { /** Whether a country file is chosen. */ countries: boolean; onGoals: (goals: Goal[]) => void; backend: Backend; logged: number; onContact: (id: number) => void; onQuery: (query: string) => void }) {
   // Goes up when something else counts, so every view asks again.
   const [logged, setLogged] = useState(0)
   const onCounted = useCallback(() => setLogged((n) => n + 1), [])
@@ -4672,6 +4674,11 @@ function AwardsPanel({ backend, logged: saved, onContact, onQuery, onGoals }: { 
           empty={view === "band" ? "No contacts with a band yet." : "No contacts with a mode yet."}
         />
       )}
+      {!countries && saved > 0 && view !== "scorecard" && view !== "goals" ? (
+        <p className="text-xs text-amber">
+          No country file is chosen, so entities and zones count only for contacts whose record names them. Choose one under Settings.
+        </p>
+      ) : null}
       {board && board.fromCalls > 0 && view !== "scorecard" ? (
         <p className="text-xs text-muted">
           The entity or zone of {board.fromCalls} {board.fromCalls === 1 ? "contact" : "contacts"} came from the call and your country file, not
@@ -5255,7 +5262,7 @@ function LookUpPanel({ backend, start, on }: { backend: Backend; start: string; 
       e.preventDefault()
       setCall(typed.trim().toUpperCase())
     }}>
-      <div className="flex items-end gap-2">
+      <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs text-muted">Call
           <input ref={box} name="lookup-call" autoComplete="off" spellCheck={false} maxLength={20} className={cn(FIELD, "w-40 uppercase")} value={typed} onChange={(e) => setTyped(e.target.value)} />
         </label>
@@ -5501,7 +5508,7 @@ function OtherCalls({ name, about, secret, calls, onAdd, onDrop }: { name: strin
           </li>
         ))}
       </ul>
-      <div className="mt-1 flex items-end gap-2">
+      <div className="mt-1 flex flex-wrap items-end gap-2">
         {box("call", "Other call", { maxLength: 20, className: "uppercase" })}
         {box("value", about, secret ? { type: "password", maxLength: 500 } : { maxLength: 100, className: "font-sans" })}
         <Button size="sm" type="button" variant="outline" disabled={busy || !typed.call.trim() || !typed.value.trim()} onClick={() => work(onAdd(typed.call, typed.value), () => setTyped({ call: "", value: "" }))}>Add</Button>
@@ -5654,7 +5661,7 @@ function FetchConfirmations({ backend, source, busy, onFetch }: { backend: Backe
   return (
     <div className="flex flex-col gap-1 text-xs text-muted">
       {(!account.saved || edit) && (
-        <form aria-label={`${name} website account`} className="flex items-end gap-2" onSubmit={(e) => {
+        <form aria-label={`${name} website account`} className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
           e.preventDefault()
           setProblem("")
           backend.setAccount(source, typed.call, account.nickname, typed.secret).then((all) => {
@@ -5708,7 +5715,7 @@ function ReadConfirmations({ backend, onChanged, onContact }: { backend: Backend
   const more = (shown: number, all: number) => shown < all && <li className="text-muted">and {all - shown} more</li>
   return (
     <section aria-label="Read confirmations" className="flex flex-col gap-1">
-      <div className="flex items-end gap-2">
+      <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs text-muted">
           Confirmations from
           <select aria-label="Report from" value={source} onChange={(e) => setSource(e.target.value as "lotw" | "eqsl")} className={cn(FIELD, "font-sans")}>
@@ -5793,7 +5800,7 @@ function QslPanel({
   return (
     <div className="flex max-h-[70vh] flex-col gap-4 overflow-auto text-sm">
       <ReadConfirmations backend={backend} onChanged={onChanged} onContact={onContact} />
-      <section aria-label="Queue cards" className="flex items-end gap-2">
+      <section aria-label="Queue cards" className="flex flex-wrap items-end gap-2">
         <label className={label}>
           Queue the {rows.length} contacts the log shows, by
           <select aria-label="Queue route" value={queueRoute} onChange={(e) => setQueueRoute(e.target.value as QslRoute)} className={cn(FIELD, "font-sans")}>
@@ -5822,7 +5829,7 @@ function QslPanel({
 
       <section aria-label="Cards to send" className="flex flex-col gap-2 border-t border-line pt-3">
         <h3 className="font-medium">To send · {queueNote(cards)}</h3>
-        <div className="flex items-end gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           <label className={label}>
             Route
             <select aria-label="Route" value={filter} onChange={(e) => setFilter(e.target.value as QslRoute | "")} className={cn(FIELD, "font-sans")}>
@@ -5909,7 +5916,7 @@ function QslPanel({
       <section aria-label="Cards received" className="flex flex-col gap-2 border-t border-line pt-3">
         <h3 className="font-medium">Received</h3>
         <form
-          className="flex items-end gap-2"
+          className="flex flex-wrap items-end gap-2"
           onSubmit={async (e) => {
             e.preventDefault()
             try {
@@ -6051,7 +6058,7 @@ function JoinForm({ backend, share, onJoined }: { backend: Backend; share: Share
   const named = /^[A-Za-z0-9 -]{1,24}$/.test(share.label.trim())
   return (
     <div className="flex flex-col gap-2">
-      <form className="flex items-end gap-2" onSubmit={(e) => {
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
         e.preventDefault()
         void act(async () => {
           setPrint(null)
@@ -6077,7 +6084,7 @@ function JoinForm({ backend, share, onJoined }: { backend: Backend; share: Share
         }}>
           <p>Compare this with the fingerprint on the {direct ? "other" : "coordinator's"} screen. If any group differs, stop: another computer is answering.</p>
           <p className="break-words rounded-md border border-line p-2 font-mono text-xs" aria-label="Fingerprint">{print}</p>
-          <div className="flex items-end gap-2">
+          <div className="flex flex-wrap items-end gap-2">
             <label className="flex flex-col gap-1 text-xs text-muted">
               {direct ? "Code from that computer" : "Code from the coordinator"}
               <input className={cn(FIELD, "w-36 font-mono uppercase")} value={code} autoComplete="off" maxLength={12} onChange={(e) => setCode(e.target.value)} />
@@ -6502,7 +6509,7 @@ function CorrectPanel({
             : `Applies to the ${n} contacts the log shows. Search with Ctrl+F first to narrow them.`}{" "}
           Each change is a revision the contact's history lists.
         </p>
-        <div className="flex items-end gap-2">
+        <div className="flex flex-wrap items-end gap-2">
           <label className="flex flex-col gap-1 text-xs text-muted">
             Change
             <select
@@ -6537,7 +6544,7 @@ function CorrectPanel({
       </form>
       {lookup && <FillContacts backend={backend} rows={rows} onChanged={onChanged} />}
       <h3 className="text-sm font-medium">Duplicates</h3>
-      <div className="flex items-end gap-2">
+      <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs text-muted">
           Same call, band and mode within minutes
           <input aria-label="Duplicate window, minutes" value={minutes} onChange={(e) => setMinutes(e.target.value)} className={cn(FIELD, "w-20")} />
@@ -6847,7 +6854,7 @@ function ActivityPanel({
                     {r.contact === null ? kindOf(r) : <Button size="sm" variant="outline" onClick={() => onContact(r.contact!)}>{kindOf(r)}</Button>}
                   </td>
                   <td className="px-2 py-1 font-mono font-medium">{r.call}</td>
-                  <td className="px-2 py-1 font-mono">{r.mhz || r.band}</td>
+                  <td className="px-2 py-1 font-mono">{r.mhz ? evenMhz(r.mhz) : r.band}</td>
                   <td className="px-2 py-1 font-mono">{r.mode}</td>
                   <td className="px-2 py-1 text-xs">{r.heardBy}</td>
                   <td className="px-2 py-1">{r.comment}{r.clips.map((c) => <Button key={c.id} size="sm" variant="ghost" aria-label={`Hear ${clipLine(c)}`} onClick={() => backend.voicePlay({ kind: "clip", id: c.id }).catch((e) => setSaid(String(e)))}>Hear {Math.round(c.seconds)} s</Button>)}</td>
@@ -6919,8 +6926,11 @@ function Layer({
           if (e.defaultPrevented) return
           if (e.key === "Tab") {
             const panel = e.currentTarget
-            const items = [...panel.querySelectorAll<HTMLElement>("a[href],button,input,select,textarea,[tabindex]")]
+            const items = [...panel.querySelectorAll<HTMLElement>("a[href],button,input,select,summary,textarea,[tabindex]")]
               .filter(item => item.tabIndex >= 0 && !item.matches(":disabled") && item.getClientRects().length)
+              // Tab stops once in a group of radio buttons, at the chosen one.
+              .filter((item, _, all) => !(item instanceof HTMLInputElement) || item.type !== "radio" || !item.name || item.checked
+                || !all.some(other => other instanceof HTMLInputElement && other.type === "radio" && other.name === item.name && other.checked))
             const edge = e.shiftKey ? items[0] : items.at(-1)
             if (document.activeElement === panel || document.activeElement === edge) {
               e.preventDefault()
