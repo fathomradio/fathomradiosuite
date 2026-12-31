@@ -16,7 +16,7 @@ On 2026-12-30.
 | Station, workspace and radio control | Built, with 52 native receive profiles, three kinds of rotator controllers and the band scope of seven Icom radios. Waits for checks: [#7](https://github.com/fathomradio/fathom/issues/7) |
 | Field use and recovery | Built. A trial activation is left: [#7](https://github.com/fathomradio/fathom/issues/7). Band conditions wait for a public domain source: [#26](https://github.com/fathomradio/fathom/issues/26) |
 | Voice, contests, several transmitters | Built, waits for a check with real radios: [#7](https://github.com/fathomradio/fathom/issues/7) |
-| Remote access and releases | Remote operation is built, waits for checks with phones: [#7](https://github.com/fathomradio/fathom/issues/7). Linux has Debian, RPM and Arch packages of the station. Windows and macOS packages, signing and self-installing updates wait for certificates and keys: [#15](https://github.com/fathomradio/fathom/issues/15) |
+| Remote access and releases | Remote operation is built, waits for checks with phones: [#7](https://github.com/fathomradio/fathom/issues/7). Linux has Debian, RPM and Arch packages of the station. Installing updates from the desktop apps is built and waits for the maintainer's key ([updates.md](updates.md)). Windows and macOS packages wait for computers to try them on, and stay unsigned: [#15](https://github.com/fathomradio/fathom/issues/15) |
 | Live SDR receivers | Built in FathomSDR for RTL-SDR, Airspy, HackRF, SDRplay and others, and as an input of FathomCW. None has been tried yet: [FathomSDR #31](https://github.com/fathomradio/fathomsdr/issues/31) |
 | Goals for the suite | 106 built, 3 partly there: [#227](https://github.com/fathomradio/fathom/issues/227) |
 | Checks with equipment | [#7](https://github.com/fathomradio/fathom/issues/7) |
@@ -81,7 +81,7 @@ Contests come first. Of the goals, only three are open, and each waits for somet
 
 - **Spots straight from the SOTA site:** the site does not allow it. The POTA and WWFF sites are read.
 - **Spotting at the Parks on the Air site:** its permission. Its public documents say nothing about apps. Spots go out through a cluster until then.
-- **Updates that install themselves:** signing keys.
+- **Updates that install themselves:** built, and waits for the maintainer's key and a first published version. See [updates.md](updates.md).
 
 ## Ownership
 
