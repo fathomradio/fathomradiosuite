@@ -76,6 +76,8 @@ test("the dial says which mode is read, unless it says nothing or two things", (
   assert.equal(modeFor(USUAL, "", 14_074_000, "find_psk"), "ft8")
   assert.equal(modeFor(USUAL, "", 14_080_003, "ft8"), null)
   assert.equal(modeFor(USUAL, "", 14_070_000, "ft8"), "find_psk")
+  assert.equal(modeFor(USUAL, "", 14_078_000, "ft8"), "js8-normal")
+  assert.equal(modeFor(USUAL, "", 14_078_000, "js8-fast"), null)
   // One that belongs there already stays.
   assert.equal(modeFor(USUAL, "", 14_070_000, "qpsk63"), null)
   assert.equal(modeFor(USUAL, "", 14_100_000, "ft8"), null)

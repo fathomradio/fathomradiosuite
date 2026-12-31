@@ -2413,6 +2413,9 @@ pub fn test_signal(reading: &Reading) -> Result<(Vec<f32>, SampleRate), ModeErro
 /// Made-up signals to be played over and over.
 fn test_audio(mode: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
     if let Some(ft) = ft_mode(mode) {
+        if ft.is_js8() {
+            return test_messages(ft, rate);
+        }
         return test_periods(ft, rate);
     }
     if mode == "wspr" {
@@ -2716,6 +2719,34 @@ fn test_periods(mode: FtMode, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
             *sample += 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
         }
         mixed.append(&mut period);
+    }
+    Ok(mixed)
+}
+
+/// Messages of JS8 that begin in the same period and take one or more, in
+/// noise.
+fn test_messages(mode: FtMode, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
+    let mut mixed: Vec<f32> = Vec::new();
+    for (text, hz, gain) in [
+        ("K1ABC FN31: CQ CQ CQ", 700.0, 0.02),
+        ("K1ABD: K1ABC SNR -12", 1_200.0, 0.01),
+        (
+            "N0CALL: K1ABD THIS IS A TEST, NOT ON THE AIR",
+            1_700.0,
+            0.05,
+        ),
+    ] {
+        let mut pcm = Vec::new();
+        FtEncoder::new(mode, hz).encode(text, rate, &mut pcm)?;
+        mixed.resize(mixed.len().max(pcm.len()), 0.0);
+        for (out, sample) in mixed.iter_mut().zip(&pcm) {
+            *out += gain * sample;
+        }
+    }
+    let mut x = 1u32;
+    for sample in &mut mixed {
+        x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *sample += 0.01 * (x as f32 / u32::MAX as f32 - 0.5);
     }
     Ok(mixed)
 }
@@ -3697,10 +3728,14 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
     }
 
-    /// What was read in the test audio of a mode, from noon on.
+    /// What was read in the first period of the test audio of a mode, from noon on.
     fn read_at_noon(id: &str) -> Vec<Message> {
         let rate = SampleRate::HZ_12K;
-        let audio = test_audio(id, rate).unwrap();
+        let mut audio = test_audio(id, rate).unwrap();
+        // The first period only, since they come here faster than the clock.
+        if let Some(mode) = ft_mode(id) {
+            audio.truncate(mode.period_ms() as usize * 12);
+        }
         let mut ear = Ear::new(&Reading::Periods {
             mode: id.into(),
             depth: "normal".into(),
@@ -3757,6 +3792,19 @@ mod tests {
             let texts: Vec<&str> = messages.iter().map(|m| m.text.as_str()).collect();
             assert_eq!(texts, ["CQ K1ABC FN31", "K1ABC K1ABD -12"], "{id}");
             assert!((messages[0].freq_hz - 500.0).abs() < 0.5);
+        }
+    }
+
+    #[test]
+    fn js8_test_signals_are_read() {
+        for id in ["js8-normal", "js8-turbo"] {
+            let messages = read_at_noon(id);
+            let mut texts: Vec<&str> = messages.iter().map(|m| m.text.as_str()).collect();
+            texts.sort_unstable();
+            assert_eq!(texts.len(), 3, "{id}: {texts:?}");
+            assert_eq!(texts[0], "K1ABC: @ALLCALL CQ CQ CQ FN31");
+            assert!(texts[1].starts_with("K1ABD:"));
+            assert!(texts[2].starts_with("N0CALL:") && texts[2].ends_with('…'));
         }
     }
 

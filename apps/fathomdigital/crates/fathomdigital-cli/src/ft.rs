@@ -1,4 +1,4 @@
-//! FT8, FT4, WSPR, JT65, JT9 and JT4 for `decode`, `encode` and `listen`: one line a message.
+//! FT8, FT4, JS8, WSPR, JT65, JT9 and JT4 for `decode`, `encode` and `listen`: one line a message.
 
 use std::io::Write;
 

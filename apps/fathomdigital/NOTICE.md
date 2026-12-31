@@ -23,6 +23,8 @@ Third-party libraries, data and fonts keep their own licenses and notices.
 - The answer to a gateway's challenge, in `crates/fathomdigital-winlink/src/login.rs`: from the program paclink-unix, Copyright 2006 Nicholas S. Castellano and others, under the GNU General Public License, version 2 or later.
 - The order of a Winlink session, the form of addresses, message IDs and position reports, in `crates/fathomdigital-winlink`: after wl2k-go, the library of the program Pat, Copyright (c) 2014-2017 Martin Hebnes Pedersen, LA5NTA, under the MIT License. Its terms are the same as those below.
 - What the packets of the HADES satellites hold, in `crates/fathomdigital-modes/src/hades.rs`: after the descriptions of transmissions by AMSAT-EA, under the Creative Commons Attribution 4.0 International License (<https://creativecommons.org/licenses/by/4.0/>), reworded and shortened. Scales and the order of bytes: facts from HADESx Decoder by N6RFM, under the MIT License. No code of either was copied. Three packets from the air in its tests are from there too.
+- What the frames of JS8 say, in `crates/fathomdigital-js8`, and its tables in `crates/fathomdigital-modes/src/ft/tables87.rs`: from the js8 project, Copyright (c) 2026 Pieter Ibelings, under the MIT License. Its text is in [LICENSE-js8](crates/fathomdigital-js8/LICENSE-js8).
+- The word list of JS8 in the same crate: from JSC, Copyright (c) 2018 Jordan Sherer, Copyright (c) 2026 JS8Call (Official), under the MIT License. Its text is in [LICENSE-jsc](crates/fathomdigital-js8/LICENSE-jsc).
 - The FreeDV waveform and networks: [their notice](crates/fathomdigital-modes/assets/freedv/NOTICE.txt).
 
 ## Contributions under the MIT License

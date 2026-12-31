@@ -11,6 +11,7 @@ use fathomdigital_core::SampleRate;
 use fathomdigital_dsp::{map_parallel, Complex32, Transform, Transforms};
 
 use super::code::{Decoder, CODE_BITS};
+use super::js8::{self, Joiner};
 use super::known::{Expected, Known};
 use super::message::{calls_in, unpack, CallBook, MESSAGE_BITS};
 use super::wave::{shape, tones, FtMode, GROUP};
@@ -20,9 +21,6 @@ use super::wave::{shape, tones, FtMode, GROUP};
 const RATE: f64 = 12_000.0;
 /// Samples to a tone after a candidate is brought down to 0 Hz.
 const SLOW: usize = 32;
-/// When a transmission starts in its period.
-pub const START_S: f64 = 0.5;
-
 /// Lowest and highest place of a signal's lowest tone, unless told otherwise.
 const USUAL_HZ: (f64, f64) = (100.0, 3_500.0);
 const USUAL_WIDTH_HZ: f64 = USUAL_HZ.1 - USUAL_HZ.0;
@@ -88,8 +86,10 @@ impl Depth {
 
     /// Bits changed at once by ordered statistics. None at all without it.
     /// Three take FT4 longer than its short period allows a slow computer.
+    /// The check sum of JS8 is too short for it: noise would pass too often.
     fn flips(self, mode: FtMode) -> Option<usize> {
         match self {
+            _ if mode.is_js8() => None,
             Self::Fast => None,
             Self::Normal => Some(2),
             Self::Deep if mode == FtMode::Ft8 => Some(3),
@@ -203,6 +203,8 @@ pub struct PeriodDecoder {
     earlier: Vec<Earlier>,
     plans: Transforms,
     code: Decoder,
+    /// Puts the frames of JS8 together.
+    joiner: Option<Joiner>,
 }
 
 impl PeriodDecoder {
@@ -218,7 +220,8 @@ impl PeriodDecoder {
             period: None,
             earlier: Vec::new(),
             plans: Transforms::default(),
-            code: Decoder::default(),
+            code: Decoder::new(mode.code()),
+            joiner: mode.is_js8().then(|| Joiner::new(mode)),
         }
     }
 
@@ -250,7 +253,11 @@ impl PeriodDecoder {
 
     /// What a message at the chosen place is expected to hold.
     pub fn expect(&mut self, expected: &Expected) {
-        self.known = expected.known();
+        self.known = if self.mode.is_js8() {
+            Vec::new()
+        } else {
+            expected.known()
+        };
     }
 
     /// When the period that is read next started, in milliseconds since 1970.
@@ -263,8 +270,11 @@ impl PeriodDecoder {
     /// little longer than a period.
     fn len(&self) -> usize {
         match self.mode {
-            FtMode::Ft8 => 192_000,
+            FtMode::Ft8 | FtMode::Js8Normal => 192_000,
             FtMode::Ft4 => 96_768,
+            FtMode::Js8Slow => 368_640,
+            FtMode::Js8Fast => 132_000,
+            FtMode::Js8Turbo => 78_000,
         }
     }
 
@@ -359,21 +369,33 @@ impl PeriodDecoder {
             enough = found.len() == before && number > 0;
         }
         self.remember(unread);
+        if let Some(joiner) = &mut self.joiner {
+            joiner.next(self.period);
+        }
         // Calls first, so that the order does not matter for the codes.
         let empty = CallBook::default();
         for (read, ..) in &found {
-            if let Some(text) = unpack(read.message, &empty) {
+            let text = if self.mode.is_js8() {
+                None
+            } else {
+                unpack(read.message, &empty)
+            };
+            if let Some(text) = text {
                 calls_in(&text).for_each(|call| calls.hear(call));
             }
         }
         let mut out: Vec<Decode> = found
             .into_iter()
             .filter_map(|(read, snr_db, number)| {
+                let text = match &mut self.joiner {
+                    Some(joiner) => joiner.add(read.message, read.base_hz),
+                    None => unpack(read.message, calls)?,
+                };
                 Some(Decode {
-                    text: unpack(read.message, calls)?,
+                    text,
                     bits: read.message,
                     snr_db,
-                    dt_s: (read.start_s - START_S) as f32,
+                    dt_s: (read.start_s - self.mode.start_s()) as f32,
                     freq_hz: read.base_hz as f32,
                     drift_hz: None,
                     quality: read.quality,
@@ -463,10 +485,11 @@ impl PeriodDecoder {
                 })
             })
             .collect();
-        let nominal = (START_S / self.mode.symbol_s() * 4.0).round() as i64;
+        let nominal = (self.mode.start_s() / self.mode.symbol_s() * 4.0).round() as i64;
         let (early, late) = match self.mode {
-            FtMode::Ft8 => (62, 60),
-            FtMode::Ft4 => (90, 84),
+            FtMode::Ft8 | FtMode::Js8Normal | FtMode::Js8Fast => (62, 60),
+            FtMode::Ft4 | FtMode::Js8Turbo => (90, 84),
+            FtMode::Js8Slow => (31, 30),
         };
         let groups = self.mode.sync().len();
         let of_group = runs.len() / groups;
@@ -562,7 +585,7 @@ impl PeriodDecoder {
         let soft = soft_bits(mode, &heard);
         let read = |message: u128, least: f32, guessed: bool| {
             let quality = standing_out(mode, heard.iter().zip(&tones(mode, message)));
-            let sound = quality >= least && unpack(message, &CallBook::default()).is_some();
+            let sound = quality >= least && is_message(mode, message);
             sound.then_some(Read {
                 message,
                 base_hz: piece.base_hz + shift_hz,
@@ -813,6 +836,15 @@ impl PeriodDecoder {
     }
 }
 
+/// Whether these bits can be a message. Every frame of JS8 says something,
+/// but only its faster and slower speeds have frames of nothing but text.
+fn is_message(mode: FtMode, bits: u128) -> bool {
+    if mode.is_js8() {
+        return js8::is_frame(mode, bits);
+    }
+    unpack(bits, &CallBook::default()).is_some()
+}
+
 /// What became of a candidate.
 enum Tried {
     Read(Read),
@@ -853,8 +885,8 @@ fn least_assumed(mode: FtMode, known: &Known) -> f32 {
 /// the whole band to look like a message to the operator in.
 fn elsewhere(mode: FtMode) -> f32 {
     match mode {
-        FtMode::Ft8 => 1.15,
         FtMode::Ft4 => 1.3,
+        _ => 1.15,
     }
 }
 
@@ -866,8 +898,8 @@ fn least_combined(mode: FtMode) -> f32 {
 /// FT4 has half the tones, so noise looks half as much again like a message.
 fn chance(mode: FtMode) -> f32 {
     match mode {
-        FtMode::Ft8 => 1.0,
         FtMode::Ft4 => 1.5,
+        _ => 1.0,
     }
 }
 
@@ -887,8 +919,8 @@ const LEAST_CORRECTED: f32 = 0.15;
 /// The same for one found by ordered statistics, which finds one in noise too.
 fn least_guessed(mode: FtMode) -> f32 {
     match mode {
-        FtMode::Ft8 => 0.18,
         FtMode::Ft4 => 0.23,
+        _ => 0.18,
     }
 }
 
@@ -896,8 +928,8 @@ fn least_guessed(mode: FtMode) -> f32 {
 /// Nearly all of what noise offers is below it.
 fn least_known(mode: FtMode) -> f32 {
     match mode {
-        FtMode::Ft8 => 0.11,
         FtMode::Ft4 => 0.15,
+        _ => 0.11,
     }
 }
 
@@ -1021,8 +1053,8 @@ impl Piece {
 /// Soft bits from groups of one, two and more tones. Each set stands alone.
 fn soft_bits(mode: FtMode, heard: &[[Complex32; 8]]) -> Vec<[f32; CODE_BITS]> {
     let sizes: &[usize] = match mode {
-        FtMode::Ft8 => &[1, 2, 3],
         FtMode::Ft4 => &[1, 2, 4],
+        _ => &[1, 2, 3],
     };
     let bits = mode.bits();
     let mut sets: Vec<[f32; CODE_BITS]> = Vec::new();

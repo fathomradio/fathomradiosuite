@@ -1,19 +1,103 @@
-//! Error detection and correction: a 14 bit check sum and the (174, 91) code.
+//! Error detection and correction: a 14 bit check sum and the (174, 91) code,
+//! and for JS8 one of 12 bits and the (174, 87) code.
 //!
 //! The decoder tries belief propagation first and then ordered statistics,
 //! both as described in Lin and Costello, "Error Control Coding", which the
 //! QEX article names for them.
 
 use super::message::MESSAGE_BITS;
-use super::tables::{CHECKS_OF_BIT, GENERATOR};
+use super::{tables, tables87};
 
 /// Bits of a code word.
 pub(super) const CODE_BITS: usize = 174;
-/// Message and check sum.
-const DATA_BITS: usize = 91;
-const CHECKS: usize = CODE_BITS - DATA_BITS;
 const CRC_BITS: u32 = 14;
 const CRC_POLYNOMIAL: u32 = 0x6757;
+/// The check sum of JS8, without its highest bit.
+const CRC12_POLYNOMIAL: u32 = 0xC06;
+/// Turned in it, so that an old FT8 is no JS8.
+const CRC12_CHANGE: u32 = 42;
+
+/// Which code and check sum a mode has.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Code {
+    /// 77 bits and a check sum of 14, then the parity bits.
+    #[default]
+    Ft,
+    /// The parity bits, then 75 bits and a check sum of 12.
+    Js8,
+}
+
+impl Code {
+    /// Message and check sum.
+    const fn data_bits(self) -> usize {
+        match self {
+            Self::Ft => 91,
+            Self::Js8 => 87,
+        }
+    }
+
+    const fn checks(self) -> usize {
+        CODE_BITS - self.data_bits()
+    }
+
+    fn checks_of_bit(self) -> &'static [[u8; 3]; CODE_BITS] {
+        match self {
+            Self::Ft => &tables::CHECKS_OF_BIT,
+            Self::Js8 => &tables87::CHECKS_OF_BIT,
+        }
+    }
+
+    /// Message and check sum as one number.
+    fn with_sum(self, message: u128) -> u128 {
+        match self {
+            Self::Ft => message << CRC_BITS | u128::from(crc14(message)),
+            Self::Js8 => message << 12 | u128::from(crc12(message)),
+        }
+    }
+
+    fn word(self, data: u128) -> [bool; CODE_BITS] {
+        let bits = self.data_bits();
+        let bit = |at: usize| data >> (bits - 1 - at) & 1 == 1;
+        let odd = |row: u128| (data & row).count_ones() % 2 == 1;
+        std::array::from_fn(|at| match self {
+            Self::Ft if at < bits => bit(at),
+            Self::Ft => odd(tables::GENERATOR[at - bits]),
+            Self::Js8 if at < self.checks() => odd(tables87::GENERATOR[at]),
+            Self::Js8 => bit(at - self.checks()),
+        })
+    }
+
+    /// The code word of a message, first bit first.
+    pub(super) fn encode(self, message: u128) -> [bool; CODE_BITS] {
+        self.word(self.with_sum(message))
+    }
+
+    /// The message in a code word whose check sum is right.
+    fn message_of(self, word: &[bool; CODE_BITS]) -> Option<u128> {
+        let (data, sum_bits) = match self {
+            Self::Ft => (&word[..self.data_bits()], CRC_BITS),
+            Self::Js8 => (&word[self.checks()..], 12),
+        };
+        let data = data.iter().fold(0u128, |n, &bit| n << 1 | u128::from(bit));
+        let message = data >> sum_bits;
+        (message != 0 && self.with_sum(message) == data).then_some(message)
+    }
+}
+
+/// Check sum of the 75 bits of a JS8 frame, and of one zero that makes them
+/// whole bytes with the sum. The register takes the bits in at its low end.
+fn crc12(frame: u128) -> u32 {
+    let mut rest = 0;
+    for at in (0..88).rev() {
+        let bit = (frame << 13 >> at & 1) as u32;
+        let top = rest >> 11 & 1;
+        rest = (rest << 1 | bit) & 0xFFF;
+        if top == 1 {
+            rest ^= CRC12_POLYNOMIAL;
+        }
+    }
+    rest ^ CRC12_CHANGE
+}
 
 /// Rounds of belief propagation.
 const ROUNDS: usize = 30;
@@ -36,28 +120,6 @@ pub(super) fn crc14(message: u128) -> u32 {
     rest
 }
 
-/// The code word of a message, first bit first.
-pub(super) fn encode(message: u128) -> [bool; CODE_BITS] {
-    code_word(message << CRC_BITS | u128::from(crc14(message)))
-}
-
-fn code_word(data: u128) -> [bool; CODE_BITS] {
-    std::array::from_fn(|at| match at.checked_sub(DATA_BITS) {
-        None => data >> (DATA_BITS - 1 - at) & 1 == 1,
-        Some(row) => (data & GENERATOR[row]).count_ones() % 2 == 1,
-    })
-}
-
-/// The message in a code word whose check sum is right.
-fn message_of(word: &[bool; CODE_BITS]) -> Option<u128> {
-    let data = word[..DATA_BITS]
-        .iter()
-        .fold(0u128, |n, &bit| n << 1 | u128::from(bit));
-    let message = data >> CRC_BITS;
-    let sum = (data & ((1 << CRC_BITS) - 1)) as u32;
-    (message != 0 && crc14(message) == sum).then_some(message)
-}
-
 /// How a message was recovered.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Corrected {
@@ -68,24 +130,26 @@ pub(super) struct Corrected {
 
 /// Tables shared by all decoding.
 pub(super) struct Decoder {
+    code: Code,
     /// Bits of each parity check, and which of the bit's three checks it is.
     checks: Vec<Vec<(usize, usize)>>,
     /// The code words of the single data bits.
     rows: Vec<[u64; 3]>,
 }
 
-impl Default for Decoder {
-    fn default() -> Self {
-        let mut checks = vec![Vec::new(); CHECKS];
-        for (bit, of_bit) in CHECKS_OF_BIT.iter().enumerate() {
+impl Decoder {
+    pub(super) fn new(code: Code) -> Self {
+        let mut checks = vec![Vec::new(); code.checks()];
+        for (bit, of_bit) in code.checks_of_bit().iter().enumerate() {
             for (nth, &check) in of_bit.iter().enumerate() {
                 checks[usize::from(check)].push((bit, nth));
             }
         }
-        let rows = (0..DATA_BITS)
-            .map(|at| packed(&code_word(1 << (DATA_BITS - 1 - at)), |bit| bit))
+        let bits = code.data_bits();
+        let rows = (0..bits)
+            .map(|at| packed(&code.word(1 << (bits - 1 - at)), |bit| bit))
             .collect();
-        Self { checks, rows }
+        Self { code, checks, rows }
     }
 }
 
@@ -107,7 +171,7 @@ impl Decoder {
     ) -> (Option<Corrected>, [f32; CODE_BITS]) {
         let mut from_check = [[0.0f32; 3]; CODE_BITS];
         let mut belief = *soft;
-        let (mut fewest, mut stuck) = (CHECKS, 0);
+        let (mut fewest, mut stuck) = (self.checks.len(), 0);
         for round in 0..=ROUNDS {
             let word = belief.map(|b| b > 0.0);
             let odd = |check: &&Vec<(usize, usize)>| {
@@ -115,7 +179,7 @@ impl Decoder {
             };
             let failed = self.checks.iter().filter(odd).count();
             if failed == 0 {
-                let found = message_of(&word).map(|message| Corrected {
+                let found = self.code.message_of(&word).map(|message| Corrected {
                     message,
                     guessed: false,
                 });
@@ -147,7 +211,7 @@ impl Decoder {
         (None, belief)
     }
 
-    /// Ordered statistics: re-encode from the 91 surest independent bits, with
+    /// Ordered statistics: re-encode from the 91 or 87 surest independent bits, with
     /// up to `flips` of them changed, and keep the word closest to `soft`.
     pub(super) fn closest(&self, soft: &[f32; CODE_BITS], flips: usize) -> Option<Corrected> {
         let mut order: [usize; CODE_BITS] = std::array::from_fn(|n| n);
@@ -157,11 +221,12 @@ impl Decoder {
             place[bit] = at;
         }
         let mut rows: Vec<[u64; 3]> = self.rows.iter().map(|row| moved(row, &place)).collect();
-        let mut sure = Vec::with_capacity(DATA_BITS);
+        let data_bits = self.code.data_bits();
+        let mut sure = Vec::with_capacity(data_bits);
         for column in 0..CODE_BITS {
             let has = |row: &[u64; 3]| row[column / 64] >> (column % 64) & 1 == 1;
             let done = sure.len();
-            let Some(pivot) = (done..DATA_BITS).find(|&n| has(&rows[n])) else {
+            let Some(pivot) = (done..data_bits).find(|&n| has(&rows[n])) else {
                 continue;
             };
             rows.swap(done, pivot);
@@ -172,11 +237,11 @@ impl Decoder {
                 }
             }
             sure.push(column);
-            if sure.len() == DATA_BITS {
+            if sure.len() == data_bits {
                 break;
             }
         }
-        if sure.len() < DATA_BITS {
+        if sure.len() < data_bits {
             return None;
         }
         let hard = packed(&soft.map(|s| s > 0.0), |at| order[at]);
@@ -215,7 +280,7 @@ impl Decoder {
         try_flips(&flipped, &cost, &start, flips, &mut best);
         add(&mut word, &best.1);
         let word = std::array::from_fn(|bit| word[place[bit] / 64] >> (place[bit] % 64) & 1 == 1);
-        message_of(&word).map(|message| Corrected {
+        self.code.message_of(&word).map(|message| Corrected {
             message,
             guessed: true,
         })
@@ -329,34 +394,37 @@ mod tests {
 
     #[test]
     fn the_two_published_matrices_belong_together() {
-        let decoder = Decoder::default();
-        for at in 0..DATA_BITS {
-            let word = code_word(1 << at);
-            for check in &decoder.checks {
-                assert_eq!(check.iter().filter(|(bit, _)| word[*bit]).count() % 2, 0);
+        for code in [Code::Ft, Code::Js8] {
+            let decoder = Decoder::new(code);
+            for at in 0..code.data_bits() {
+                let word = code.word(1 << at);
+                for check in &decoder.checks {
+                    assert_eq!(check.iter().filter(|(bit, _)| word[*bit]).count() % 2, 0);
+                }
             }
+            assert!(decoder.checks.iter().all(|c| (5..=7).contains(&c.len())));
         }
-        assert!(decoder.checks.iter().all(|c| c.len() == 6 || c.len() == 7));
     }
 
     #[test]
     fn wrong_bits_are_put_right() {
-        let decoder = Decoder::default();
-        let word = encode(example());
-        let mut heard = soft(&word);
-        for at in (3..CODE_BITS).step_by(17) {
-            heard[at] = -heard[at] / 4.0;
+        for (code, message) in [(Code::Ft, example()), (Code::Js8, example() >> 2)] {
+            let decoder = Decoder::new(code);
+            let mut heard = soft(&code.encode(message));
+            for at in (3..CODE_BITS).step_by(17) {
+                heard[at] = -heard[at] / 4.0;
+            }
+            let found = decoder.propagate(&heard).0.unwrap();
+            assert_eq!((found.message, found.guessed), (message, false));
+            let found = decoder.closest(&heard, 1).unwrap();
+            assert_eq!((found.message, found.guessed), (message, true));
         }
-        let found = decoder.propagate(&heard).0.unwrap();
-        assert_eq!((found.message, found.guessed), (example(), false));
-        let found = decoder.closest(&heard, 1).unwrap();
-        assert_eq!((found.message, found.guessed), (example(), true));
     }
 
     #[test]
     fn a_word_with_a_wrong_check_sum_or_of_zeros_is_refused() {
-        let decoder = Decoder::default();
-        let word = code_word(example() << CRC_BITS | 1);
+        let decoder = Decoder::new(Code::Ft);
+        let word = Code::Ft.word(example() << CRC_BITS | 1);
         assert_eq!(decoder.propagate(&soft(&word)).0, None);
         assert_eq!(decoder.propagate(&[-4.0; CODE_BITS]).0, None);
         assert_eq!(decoder.closest(&[-4.0; CODE_BITS], 1), None);

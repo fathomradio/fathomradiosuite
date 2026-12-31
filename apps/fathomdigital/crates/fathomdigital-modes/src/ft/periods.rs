@@ -2,7 +2,6 @@
 
 use fathomdigital_core::SampleRate;
 
-use super::decode::START_S;
 use super::wave::FtMode;
 
 /// Later than usual that a signal can start and still be heard to its end.
@@ -41,7 +40,7 @@ impl From<FtMode> for Timing {
     fn from(mode: FtMode) -> Self {
         Self {
             period_ms: mode.period_ms(),
-            listened_s: START_S + mode.length_s() + LATE_S,
+            listened_s: mode.start_s() + mode.length_s() + LATE_S,
         }
     }
 }

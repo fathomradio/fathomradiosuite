@@ -24,7 +24,7 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
   whyNot: (text: string) => string | null
   orderOf: (text: string) => Order | null
   /** For modes with periods: the periods to send in, and a message to start from. */
-  periods: { /** For WSPR: the power our message names. */ power: { dbm: number; onDbm: (dbm: number) => void; onWrite: () => void } | null; contest: Contest | null; /** Null in modes without contests. */ onContest: ((contest: Contest | null) => void) | null; turn: Turn; onTurn: (turn: Turn) => void; draft: { to: string; text: string } | null; onCq: () => void } | null
+  periods: { /** For WSPR: the power our message names. */ power: { dbm: number; onDbm: (dbm: number) => void; onWrite: () => void } | null; contest: Contest | null; /** Null in modes without contests. */ onContest: ((contest: Contest | null) => void) | null; /** Null in JS8, whose stations send whenever they like. */ turn: Turn | null; onTurn: (turn: Turn) => void; draft: { to: string; text: string } | null; onCq: () => void } | null
   /** What a contact is logged from. The dial is null while it is not known. */
   log: { rows: Row[]; mode: string; dialHz: number | null; contest: { id: string; exchange: string } | null }
   /** The exchange is the one the logger sends, but in FT8 and FT4. */
@@ -147,11 +147,11 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
               </select>
             </>
           ) : <Button size="sm" variant="ghost" title="Write a CQ" onClick={periods.onCq}>CQ</Button>}
-          <select aria-label="Periods to send in" className={cn(FIELD, "w-36")} value={periods.turn} onChange={(e) => periods.onTurn(e.target.value as Turn)}>
+          {periods.turn && <select aria-label="Periods to send in" className={cn(FIELD, "w-36")} value={periods.turn} onChange={(e) => periods.onTurn(e.target.value as Turn)}>
             <option value="next">Next period</option>
             <option value="even">Even periods</option>
             <option value="odd">Odd periods</option>
-          </select>
+          </select>}
           {periods.onContest && <select
             aria-label="Exchange" title="For your own CQ and the answers to it. The answer to another station's contest CQ follows that CQ." className={cn(FIELD, "w-36")}
             value={periods.contest ?? ""} onChange={(e) => periods.onContest?.((e.target.value || null) as Contest | null)}
@@ -185,7 +185,7 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
       {!periods && !pictures && <Button size="sm" variant="ghost" title={forms.length ? "ICS 213 general messages. Some were received." : "ICS 213 general message"} onClick={() => { setReading(forms.length > 0); setForm(true) }}>{forms.length ? `Form (${forms.length} received)` : "Form"}</Button>}
       {pictures ? <p className="text-xs text-muted">Your callsign and grid for the cards are here.</p> : <div className="flex min-w-[min(20rem,100%)] flex-1 items-center gap-2">
       <textarea
-        ref={box} rows={1} aria-label="Text to send" placeholder={periods?.power ? "Your call, square and power" : periods ? "Click a message to answer it" : "Text to send"} maxLength={2000} spellCheck={false}
+        ref={box} rows={1} aria-label="Text to send" placeholder={periods?.power ? "Your call, square and power" : periods?.turn === null ? "N0CALL FN31: your text, or click a message" : periods ? "Click a message to answer it" : "Text to send"} maxLength={2000} spellCheck={false}
         className={cn(FIELD, "min-w-0 flex-1 resize-none py-2 font-mono", text.includes("\n") ? "h-28" : "h-10")} value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -201,7 +201,7 @@ export function Composer({ elsewhere, backend, pictures, whyNot, orderOf, period
       {progress ? (
         <Button variant="outline" title="Escape" onClick={() => backend.stopSending().catch(fail)}>{wait === null ? "Stop sending" : "Cancel"}</Button>
       ) : (
-        <Button disabled={why !== null} title={why ?? (periods ? "Ctrl+Enter. Keys the radio once, in the next period that suits." : "Ctrl+Enter. Keys the radio.")} onClick={send}>Send</Button>
+        <Button disabled={why !== null} title={why ?? (periods?.turn === null ? "Ctrl+Enter. Sends from the next period on. A long text takes several, and the radio stays keyed." : periods ? "Ctrl+Enter. Keys the radio once, in the next period that suits." : "Ctrl+Enter. Keys the radio.")} onClick={send}>Send</Button>
       )}
       </div>}
       {form && (

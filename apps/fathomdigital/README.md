@@ -10,7 +10,7 @@ FathomDigital is the digital-modes application in the Fathom amateur-radio suite
 - [FathomModem](https://github.com/fathomradio/fathommodem) is the open HF data modem.
 - [FathomLogger](https://github.com/fathomradio/fathomlogger) is the local-first logbook.
 
-**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8, FT4, WSPR, JT65, JT9 and JT4, decodes packet audio, and reads and writes RTTY, PSK, FT8, FT4, WSPR, JT65, JT9 and JT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, WSPR, JT65, JT9, JT4, PSK, RTTY and packet, sends PSK, RTTY, FT8, FT4, WSPR, JT65, JT9 and JT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, writes and exchanges Winlink messages, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
+**Development status.** The CLI prints the version and mode catalog, monitors packet, decodes and sends live RTTY, PSK, FT8, FT4, JS8, WSPR, JT65, JT9 and JT4, decodes packet audio, and reads and writes RTTY, PSK, FT8, FT4, JS8, WSPR, JT65, JT9 and JT4 in WAV files. The desktop window shows the waterfall, decodes live FT8, FT4, JS8, WSPR, JT65, JT9, JT4, PSK, RTTY and packet, sends PSK, RTTY, FT8, FT4, JS8, WSPR, JT65, JT9 and JT4 text, shows APRS stations on a map, exchanges APRS messages through a KISS TNC, writes and exchanges Winlink messages, and moves files over FathomModem. It has not been tried with a radio. Keep it out of operator release bundles until then. Cargo publication of the catalog CLI is disabled. See the [mode roadmap](docs/modes-roadmap.md) for what comes next.
 
 ## Outside code
 
@@ -37,6 +37,7 @@ crates/fathomdigital-rig      CAT, FathomModem TCP ports, TNC bridge
 crates/fathomdigital-files    file transfers over a running FathomModem
 crates/fathomdigital-winlink  Winlink messages: format, session, ways to a gateway
 crates/fathomdigital-modes    catalog, RTTY, PSK, packet audio, the channel probe, and receive-only KISS/AX.25/APRS
+crates/fathomdigital-js8      what the frames of JS8 say, and the frames for a text
 crates/fathomdigital-server   loopback session API
 crates/fathomdigital-wasm     catalog and one waterfall column for the browser
 crates/fathomdigital-cli      `version`, `modes`, `decode`, `encode`, `listen`, `send`, `devices`, `mail`, `macro`, `form`, `split`, `files`, `winlink` and the receive-only `packet` monitor
@@ -454,6 +455,30 @@ cargo run -p fathomdigital-cli -- send "K1ABC FN31 37" --mode wspr --max-tx-s 12
 ```
 
 WSPR is written from "The WSPR Coding Process" by Andy Talbot (2009) and the figures on the ARRL's page about WSPR. The messages for longer calls and squares follow facts in WSJT 9.7 by Joe Taylor (GPL version 2 or later) and weakmon by Robert Morris (MIT). Heard stations are not given to FathomLogger or uploaded. Two recordings from the air were read, with one station each.
+
+### JS8
+
+JS8 sends free text and short commands in periods, a few letters in each, and is read about as deep in the noise as FT8. `decode`, `listen`, `encode` and `send` take four speeds:
+
+| `--mode` | Period | Width |
+| --- | ---: | ---: |
+| `js8-slow` | 30 s | 25 Hz |
+| `js8-normal` | 15 s | 50 Hz |
+| `js8-fast` | 10 s | 80 Hz |
+| `js8-turbo` | 6 s | 160 Hz |
+
+```bash
+cargo run -p fathomdigital-cli -- listen --mode js8-normal
+cargo run -p fathomdigital-cli -- send "N0CALL FN31: CQ CQ CQ" --mode js8-normal --output default
+```
+
+A text begins with your own call, a grid if you like, and a colon. After that comes a CQ, `HB` for a heartbeat, another call with a command such as `K1ABC SNR -12`, or anything you want to say. A long text takes several periods, one after the other, and is sent with one press of Send. The radio stays keyed from the first to the last, and **Longest message** or `--max-tx-s` limits how long that may be.
+
+A received message is shown again after each period with all of it so far. `…` stands for what was not read, or is still to come. A station that was not heard from the start has no call, so its message begins with `…`.
+
+In the window, choose one of the speeds under **Mode**. All stations have to use the same one to read each other. Click a message to start an answer: a report for a station that called, or both calls for you to go on from when the message was for you. The program never answers by itself, also not to commands such as `SNR?`, and it does not relay or keep messages for others. The messages are not given to the station.
+
+JS8 is written from the description and tables in the [js8](https://github.com/ibelinp/js8) project by Pieter Ibelings, under the MIT License. A two-minute recording made with other software was read in full. Nothing was tried on the air.
 
 ### JT65, JT9 and JT4
 

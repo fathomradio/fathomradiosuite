@@ -21,7 +21,9 @@ use fathomdigital_core::macros::Macros;
 use fathomdigital_core::store::Store;
 use fathomdigital_files::{Ask, Worker};
 use fathomdigital_modes::ft::exchange::{Contest, Reply, Station};
-use fathomdigital_modes::jt_mode;
+use fathomdigital_modes::ft::js8;
+use fathomdigital_modes::ft::FtMode;
+use fathomdigital_modes::{ft_mode, jt_mode};
 use fathomdigital_server::compose::{Order, Sender};
 use fathomdigital_server::mail;
 use fathomdigital_server::radio::Radio;
@@ -766,6 +768,16 @@ fn period_text(
 ) -> Result<Reply, String> {
     let macros = macro_store()?.read()?;
     let mine = |field: &str| macros.station.get(field).map_or("", String::as_str);
+    if ft_mode(&mode).is_some_and(FtMode::is_js8) {
+        let (call, grid) = (mine("mycall"), mine("mygrid"));
+        return match heard {
+            Some(heard) => js8::reply(call, grid, &heard, snr_db.unwrap_or(0.0)),
+            None => js8::cq(call, grid).map(|text| Reply {
+                to: String::new(),
+                text,
+            }),
+        };
+    }
     let mut station =
         Station::new(mine("mycall"), mine("mygrid"))?.in_contest(contest, mine("myexchange"));
     if jt_mode(&mode).is_some() {

@@ -366,7 +366,7 @@ export interface Backend {
   stopSending(): Promise<void>
   macros(change: MacroChange | null): Promise<Macros>
   fillMacro(name: string, given: Record<string, string>): Promise<string>
-  /** The usual answer to a message in FT8, FT4, JT65, JT9 or JT4, or a CQ. Only text. */
+  /** The usual answer to a message in FT8, FT4, JS8, JT65, JT9 or JT4, or a CQ. Only text. */
   periodText(mode: string, heard: { text: string; snrDb: number } | null, contest: Contest | null): Promise<{ to: string; text: string }>
   /** What a receiver makes of a picture through noise. Nothing is sent. */
   rehearse(mode: string, rgb: string): Promise<string>

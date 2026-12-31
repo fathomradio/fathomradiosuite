@@ -12,7 +12,7 @@ import { isActive } from "./files.ts"
 import { FilesPanel } from "./FilesPanel.tsx"
 import { FIELD, Layer } from "./Layer.tsx"
 import { adifMode, appName, names } from "./contact.ts"
-import { topsOf, isBpsk, widthOf, DEPTHS, DETAILS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isPacket, isBroadcast, changed, textName, isOne, isPeriods, isFt, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readingSince, taking as takingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
+import { topsOf, isBpsk, widthOf, DEPTHS, DETAILS, FLOORS_DB, SPANS_DB, STEPS_HZ, isLocal, isPacket, isBroadcast, changed, textName, isOne, isPeriods, isFt, isJs8, MAX_CLOCK_MS, MAX_TX_S, MODES, clockText, fileName, RECORD_MIN, recordingName, orderOf, otherTurn, PERIOD, periodAt, readingOf, readingSince, taking as takingOf, readyFor, NO_ORDER, readSettings, saveSettings, sourceOf, GAIN_DB, modeName, passChange, hasOwnSound, ownSound, whyNotPicture, pictureOrder, whyNotSend, type Settings } from "./settings.ts"
 import { newMail } from "./mail.ts"
 import { HelpPanel } from "./HelpPanel.tsx"
 import { digitalReport } from "./report.ts"
@@ -495,7 +495,7 @@ export function App({ backend }: { backend: Backend }) {
       const reply = await backend.periodText(settings.mode, row && { text: row.text, snrDb: row.snrDb ?? 0 }, isFt(settings.mode) ? settings.contest : null)
       setDraft(reply)
       setProblem(null)
-      if (row) change({ turn: otherTurn(row.mode, row.atMs) })
+      if (row && !isJs8(row.mode)) change({ turn: otherTurn(row.mode, row.atMs) })
       if (row && file === null && settings.source !== "test") sayPicked(reply.to, row.radioHz ?? null)
     } catch (e) {
       setProblem(String(e))
@@ -791,7 +791,7 @@ export function App({ backend }: { backend: Backend }) {
         periods={periods ? { power: beaconing ? { dbm: settings.powerDbm, onDbm: (powerDbm) => {
           change({ powerDbm })
           void writeBeacon(powerDbm)
-        }, onWrite: () => writeBeacon() } : null, contest: isFt(settings.mode) ? settings.contest : null, onContest: isFt(settings.mode) ? (contest) => change({ contest }) : null, turn: settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
+        }, onWrite: () => writeBeacon() } : null, contest: isFt(settings.mode) ? settings.contest : null, onContest: isFt(settings.mode) ? (contest) => change({ contest }) : null, turn: isJs8(settings.mode) ? null : settings.turn, onTurn: (turn) => change({ turn }), draft, onCq: () => answer(null) } : null}
         elsewhere={elsewhere}
         log={{ rows: decodes.rows, mode: settings.mode, dialHz: file === null && radio?.connected && !radio.stale && radio.hz ? radio.hz : null, contest: radio?.contest ?? null }}
         follow={settings.loggerExchange} onFollow={() => change({ loggerExchange: !settings.loggerExchange })}

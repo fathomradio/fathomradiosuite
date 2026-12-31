@@ -65,6 +65,14 @@ test("the mode ID goes before a message only when that is on", () => {
   assert.equal(parseSettings(JSON.stringify(s)).announce, true)
 })
 
+test("JS8 is sent from the next period on, whatever the turn was", () => {
+  const s = { ...DEFAULTS, mode: "js8-fast", turn: "odd" as const, output: { kind: "default" as const } }
+  const order = orderOf(s, "N0CALL FN31: CQ CQ CQ")
+  assert.equal(order?.turn, "next")
+  assert.equal(order?.center_hz, s.centerHz)
+  assert.equal(widthOf("js8-turbo"), 160)
+})
+
 test("safety broadcasts are read at their usual place and never sent", () => {
   const s = { ...DEFAULTS, ...modeChange("navtex"), output: { kind: "default" as const } }
   assert.deepEqual(readingOf(s), { kind: "broadcast", mode: "navtex", center_hz: 1700, reverse: false })

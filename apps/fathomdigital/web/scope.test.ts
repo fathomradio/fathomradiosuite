@@ -34,7 +34,7 @@ test("the parts in no amateur band are told", () => {
 test("a click goes to a mode's frequency on its shading, and else brings the signal to the chosen place", () => {
   const view = viewOf(line, 0, null)
   const all = marksOf(USUAL, "", null, view)
-  assert.deepEqual([...new Set(all.map((m) => m.name))].sort(), ["FT4", "FT8", "PSK", "RTTY", "WSPR"])
+  assert.deepEqual([...new Set(all.map((m) => m.name))].sort(), ["FT4", "FT8", "JS8", "PSK", "RTTY", "WSPR"])
   const ft8 = marksOf(USUAL, "", "ft8", view)
   assert.deepEqual(clickAt(14_075_200, ft8, 1, 1500), { hz: 14_074_000, rig: "USB" })
   assert.deepEqual(clickAt(14_030_000, ft8, 1, 1500), { hz: 14_028_500, rig: null })

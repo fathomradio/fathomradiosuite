@@ -262,7 +262,7 @@ fn every_usual_rate_and_an_early_or_late_start_are_read() {
         // late as FT4 is listened to.
         let late = match mode {
             FtMode::Ft8 => 2.6,
-            FtMode::Ft4 => 1.4,
+            _ => 1.4,
         };
         for start in [-0.5, late] {
             let sent = [signal("K1ABC K1ABD 73", -5.0, 700.0, start)];

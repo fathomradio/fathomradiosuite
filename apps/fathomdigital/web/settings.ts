@@ -158,6 +158,9 @@ export const DEFAULTS: Settings = {
   mapMinutes: 60, mapProjection: "mercator", units: "metric", followPicks: false,
 }
 
+/** JS8 at each of its speeds: id, name, length of a period and width. */
+const JS8: [string, string, number, number][] = [["js8-slow", "JS8 slow", 30000, 25], ["js8-normal", "JS8 normal", 15000, 50], ["js8-fast", "JS8 fast", 10000, 80], ["js8-turbo", "JS8 turbo", 6000, 160]]
+
 /** JT65, JT9 and JT4 with each of their spacings: id, name, and width from the spacing, the tones and the length of a tone. */
 const JT: [string, string, number][] = [
   ...[1, 2, 4].map((n, i): [string, string, number] => [`jt65-${"abc"[i]}`, `JT65${"ABC"[i]}`, (65 * n + 1) * (11025 / 4096)]),
@@ -179,7 +182,7 @@ export const MODES: { label: string; modes: { id: string; name: string }[] }[] =
       ...[500, 1000, 2000].flatMap((width) => ["short", "long"].map((kind) => [`mt63-${width}-${kind}`, `MT63 ${width} ${kind}`])),
       ["hell", "Feld-Hell"], ["hell-smt", "S/MT-Hell"], ["hell-cmt", "C/MT-Hell"]].map(([id, name]) => ({ id: id!, name: name! })),
   },
-  { label: "Whole periods", modes: [{ id: "ft8", name: "FT8" }, { id: "ft4", name: "FT4" }, { id: "wspr", name: "WSPR" }, ...JT.map(([id, name]) => ({ id, name }))] },
+  { label: "Whole periods", modes: [{ id: "ft8", name: "FT8" }, { id: "ft4", name: "FT4" }, ...JS8.map(([id, name]) => ({ id, name })), { id: "wspr", name: "WSPR" }, ...JT.map(([id, name]) => ({ id, name }))] },
   { label: "Packet", modes: [{ id: "packet-1200", name: "Packet 1200" }, { id: "packet-300", name: "Packet 300 (HF)" }, { id: "packet-9600", name: "Packet 9600" }, { id: "packet-19200", name: "Packet 19200" }] },
   { label: "Satellite packet", modes: [["bpsk-1200", "BPSK 1200"], ["bpsk-2400", "BPSK 2400"], ["fsk-1200", "FSK 1200"], ["fsk-2400", "FSK 2400"], ["fsk-4800", "FSK 4800"]].map(([id, name]) => ({ id: id!, name: name! })) },
   { label: "Satellite telemetry", modes: [{ id: "funcube", name: "FUNcube" }, { id: "ax100", name: "AX.100" }, { id: "hades", name: "HADES (AMSAT-EA)" }] },
@@ -436,8 +439,11 @@ export const isPeriods = (mode: string) => MODES[2]!.modes.some((m) => m.id === 
 /** The modes that have contests, and whose messages are given to the station. */
 export const isFt = (mode: string) => mode === "ft8" || mode === "ft4"
 
+/** Messages of JS8 may take several periods, one after the other, and have no turns. */
+export const isJs8 = (mode: string) => mode.startsWith("js8-")
+
 /** How long a period takes, and how wide a signal is. */
-export const PERIOD: Record<string, { ms: number; widthHz: number }> = { ft8: { ms: 15000, widthHz: 50 }, ft4: { ms: 7500, widthHz: 4 * (12000 / 576) }, wspr: { ms: 120000, widthHz: 4 * (12000 / 8192) }, ...Object.fromEntries(JT.map(([id, , widthHz]) => [id, { ms: 60000, widthHz }])) }
+export const PERIOD: Record<string, { ms: number; widthHz: number }> = { ft8: { ms: 15000, widthHz: 50 }, ft4: { ms: 7500, widthHz: 4 * (12000 / 576) }, wspr: { ms: 120000, widthHz: 4 * (12000 / 8192) }, ...Object.fromEntries(JS8.map(([id, , ms, widthHz]) => [id, { ms, widthHz }])), ...Object.fromEntries(JT.map(([id, , widthHz]) => [id, { ms: 60000, widthHz }])) }
 
 /** The periods the station does not send in that was heard at `atMs`. */
 export const otherTurn = (mode: string, atMs: number): Turn => (Math.floor(atMs / PERIOD[mode]!.ms) % 2 ? "even" : "odd")
@@ -528,4 +534,4 @@ export const pictureOrder = (s: Settings, mode: string, text: string, picture?: 
 export const orderOf = (s: Settings, text: string, clockMs = 0): Order | null =>
   whyNotSend(s, text) || !s.output
     ? null
-    : { text, mode: s.mode, center_hz: placeOf(s), reverse: s.reverse, turn: s.turn, clock_ms: isPeriods(s.mode) ? clockMs : 0, output: s.output, rigctld: s.rigctld?.replace("localhost", "127.0.0.1") ?? null, max_tx_s: s.maxTxS, ...(s.announce && !isPeriods(s.mode) && { announce: true }) }
+    : { text, mode: s.mode, center_hz: placeOf(s), reverse: s.reverse, turn: isJs8(s.mode) ? "next" : s.turn, clock_ms: isPeriods(s.mode) ? clockMs : 0, output: s.output, rigctld: s.rigctld?.replace("localhost", "127.0.0.1") ?? null, max_tx_s: s.maxTxS, ...(s.announce && !isPeriods(s.mode) && { announce: true }) }

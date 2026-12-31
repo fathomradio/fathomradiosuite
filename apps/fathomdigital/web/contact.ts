@@ -2,7 +2,7 @@
 // the list, never made up: what was not received stays empty.
 
 import type { Row } from "./decodes.ts"
-import { PERIOD } from "./settings.ts"
+import { isJs8, PERIOD } from "./settings.ts"
 
 /** One side's message to the other, without the two callsigns. */
 type Said = { rest: string[]; row: Row }
@@ -15,7 +15,9 @@ const isReport = (word: string) => /^R?[+-]\d{2}$/.test(word)
 function said(rows: Row[], to: string, from: string): Said[] {
   return rows.flatMap((row) => {
     if (row.kind === "repeat" || row.kind === "note" || row.played) return []
-    const words = row.text.trim().split(/\s+/).map(bare)
+    // JS8 names the sender first, perhaps with a grid when it is sent here.
+    const js8 = isJs8(row.mode) ? /^([^\s:]+)[^:]*:\s*(\S+)\s*(.*)$/.exec(row.text.trim()) : null
+    const words = (js8 ? `${js8[2]} ${js8[1]} ${js8[3]}` : row.text.trim()).split(/\s+/).map(bare)
     if (words[0] === "TU;") words.shift()
     return words[0] === to && words[1] === from ? [{ rest: words.slice(2), row }] : []
   })
@@ -77,6 +79,7 @@ export const appName = (id: string) => APPS[id] ?? id
 /** ADIF's name for a mode that contacts are made in, or null for one the operator names in the logger. */
 export function adifMode(id: string): string | null {
   if (id === "ft8" || id === "ft4") return id.toUpperCase()
+  if (isJs8(id)) return "JS8"
   const jt = /^(jt65|jt9|jt4)-[a-h]$/.exec(id)
   if (jt) return jt[1]!.toUpperCase()
   if (id.startsWith("rtty")) return "RTTY"

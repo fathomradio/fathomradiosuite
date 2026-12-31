@@ -1,4 +1,5 @@
 //! FT8 and FT4: short exchanges in fixed periods, readable far below the noise.
+//! JS8, which sends free text in the same way, is read and sent here too.
 //!
 //! Written from "The FT4 and FT8 Communication Protocols" by Franke,
 //! Somerville and Taylor, QEX July/August 2020, and from the tables and
@@ -18,13 +19,15 @@ use fathomdigital_core::{DecodeEvent, ModeDecoder, ModeEncoder, ModeError, ModeI
 mod code;
 pub mod decode;
 pub mod exchange;
+pub mod js8;
 pub mod known;
 pub mod message;
 pub mod periods;
 mod tables;
+mod tables87;
 mod wave;
 
-use decode::{PeriodDecoder, START_S};
+use decode::PeriodDecoder;
 use message::CallBook;
 use periods::Periods;
 pub use wave::{tones, waveform, FtMode};
@@ -57,7 +60,7 @@ impl FtDecoder {
 
 impl ModeDecoder for FtDecoder {
     fn info(&self) -> ModeInfo {
-        crate::mode(self.decoder.mode().id()).expect("both modes are in the catalog")
+        crate::mode(self.decoder.mode().id()).expect("all these modes are in the catalog")
     }
 
     fn reset(&mut self) {
@@ -89,7 +92,8 @@ impl ModeDecoder for FtDecoder {
     }
 }
 
-/// Makes the audio of one whole period for each message.
+/// Makes the audio of one whole period for each message, and of several for a
+/// longer one in JS8.
 pub struct FtEncoder {
     mode: FtMode,
     base_hz: f64,
@@ -102,23 +106,34 @@ impl FtEncoder {
         Self { mode, base_hz }
     }
 
-    /// The signal alone, without the silence around it.
+    /// The signal alone, without the silence around it. In JS8 the silence
+    /// between the periods of one message is there.
     ///
     /// # Errors
     ///
     /// The text does not fit in a message.
     pub fn signal(&self, text: &str, rate: SampleRate) -> Result<Vec<f32>, ModeError> {
-        let message = message::pack(text).map_err(|e| ModeError::Message(e.to_string()))?;
-        let tones = tones(self.mode, message);
-        let mut signal = waveform(self.mode, &tones, self.base_hz, f64::from(rate.hz()));
-        signal.iter_mut().for_each(|sample| *sample *= LEVEL);
-        Ok(signal)
+        let hz = f64::from(rate.hz());
+        let messages = if self.mode.is_js8() {
+            js8::frames(self.mode, text)?
+        } else {
+            vec![message::pack(text).map_err(|e| ModeError::Message(e.to_string()))?]
+        };
+        let mut all = Vec::new();
+        for (n, message) in messages.into_iter().enumerate() {
+            let start = n as f64 * f64::from(self.mode.period_ms()) / 1_000.0 * hz;
+            all.resize(start.round() as usize, 0.0);
+            let tones = tones(self.mode, message);
+            let signal = waveform(self.mode, &tones, self.base_hz, hz);
+            all.extend(signal.into_iter().map(|sample| sample * LEVEL));
+        }
+        Ok(all)
     }
 }
 
 impl ModeEncoder for FtEncoder {
     fn info(&self) -> ModeInfo {
-        crate::mode(self.mode.id()).expect("both modes are in the catalog")
+        crate::mode(self.mode.id()).expect("all these modes are in the catalog")
     }
 
     fn encode(
@@ -131,9 +146,10 @@ impl ModeEncoder for FtEncoder {
         let signal = self.signal(text, rate)?;
         let from = out.len();
         let whole = (f64::from(self.mode.period_ms()) / 1_000.0 * hz) as usize;
-        out.resize(from + (START_S * hz) as usize, 0.0);
+        let periods = signal.len().div_ceil(whole).max(1);
+        out.resize(from + (self.mode.start_s() * hz) as usize, 0.0);
         out.extend(signal);
-        out.resize(from + whole, 0.0);
+        out.resize(from + periods * whole, 0.0);
         Ok(())
     }
 }

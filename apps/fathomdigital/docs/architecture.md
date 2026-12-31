@@ -135,7 +135,7 @@ The bench target `crates/fathomdigital-dsp/benches/spectrum.rs` times a 4096-poi
 - `Planned` — public specification, codec not in this tree yet.
 - `FathomModem` — the waveform runs in FathomModem. This process keeps the session.
 - `ExternalTnc` — closed protocol, TCP only.
-- `InTree` — a codec in this workspace whose golden vector passes. RTTY, PSK, QPSK, packet audio, FT8, FT4, WSPR, JT65, JT9 and JT4 today. The channel probe uses it too, and is not in the catalog.
+- `InTree` — a codec in this workspace whose golden vector passes. RTTY, PSK, QPSK, packet audio, FT8, FT4, JS8, WSPR, JT65, JT9 and JT4 today. The channel probe uses it too, and is not in the catalog.
 
 `ModeDecoder::push_samples` appends to a caller-owned `Vec<DecodeEvent>`. `ModeEncoder::encode` appends to a caller-owned sample buffer and leaves that buffer unchanged on error.
 
@@ -183,6 +183,8 @@ Over the whole band, with twelve signals in a period, in 12 periods at each leve
 A period takes about as long as before. Made-up messages: none that assumed the operator's call in 432 FT8 and 672 FT4 periods with signals and 736 of noise alone, and none from two periods in 420 with signals and 280 of noise.
 
 Each number of the chosen place comes from 16 to 40 periods at each level, so it can be off by a few tenths. Wrong messages stay rare: with all of it known, 2 in 240 FT8 periods with a signal and none in 160 of noise, and for FT4 2 in 96 and none in 64. A closing word has no check sum of its own left, so a station whose call differs by one letter can still pass for the one expected. `fast` needs about 0.7 dB more. FT8 may start up to 2.4 s late in a file, and FT4 1 s. Only our own encoder has been used, so signals of another program, off-air signals and Raspberry Pi 5 are not tested.
+
+JS8 goes through the same decoder with other known tones, another code (174 bits for 87) and a check sum of 12 bits. Its tones are not smoothed. Steps 5 and 6 are the same. Nothing is assumed, no uncertain bits are tried out and no periods are added up, because the shorter check sum would let more wrong messages through. What a frame says is in `fathomdigital-js8`, without audio or clock. A `Joiner` puts the frames of a station together by their place, and gives up a message after three missing periods. In simulated white noise, 8 to 10 of 10 messages are read at −23 dB (slow), −20 dB (normal), −18 dB (fast) and −15 dB (turbo).
 
 WSPR is read a period at a time too, 2.5 s after the usual end of its signals. Its decoder works on complex samples at 375 Hz around 1500 Hz:
 
@@ -359,7 +361,7 @@ The Send button is the only control in the window that keys a radio for text. Fi
 - `web/decodes.ts` turns the text into rows. Each signal has its own open row, so signals that talk at the same time do not mix.
 - The waterfall draws with WebGL2. On a software rasterizer it draws the same bytes on the CPU.
 - An FT8 or FT4 message is encoded first and then waits for its period (`turn`). The station is asked for the transmitter 1 second before, so waiting holds nothing. A stop while waiting never keys. A period that is joined late loses its start and keeps its place in time.
-- FT8, FT4, WSPR, JT65, JT9 and JT4 are read on a thread of their own (`periods`), and each period comes to the page as one message. Live audio never waits for it. FT8 is also read after 12 s of its period, at `fast`, unless the computer still has another one to read. The whole period follows with the same messages under the same names, and only the new ones go to the station. When two periods are waiting, the next one is left out and the window says so.
+- FT8, FT4, JS8, WSPR, JT65, JT9 and JT4 are read on a thread of their own (`periods`), and each period comes to the page as one message. Live audio never waits for it. FT8 is also read after 12 s of its period, at `fast`, unless the computer still has another one to read. The whole period follows with the same messages under the same names, and only the new ones go to the station. When two periods are waiting, the next one is left out and the window says so.
 - Settings stay in the page's local storage. Receive starts with the window only if it was running when the window closed.
 
 `src-tauri` is its own Cargo workspace, so the crates build without a system webview. The page opened in a browser shows made-up signals and is marked as a preview.

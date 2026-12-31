@@ -2,7 +2,7 @@
 //!
 //! One [`Order`] is one press of Send. It becomes audio before the station is
 //! asked for the transmitter, and it keys once. Nothing here repeats or
-//! answers. A message of FT8, FT4, WSPR, JT65, JT9 or JT4 waits for its period, and
+//! answers. A message of FT8, FT4, JS8, WSPR, JT65, JT9 or JT4 waits for its period, and
 //! each period needs another press.
 
 use std::net::SocketAddr;
@@ -62,7 +62,7 @@ pub struct Order {
     pub text: String,
     pub mode: String,
     pub center_hz: Option<f64>,
-    /// The period of an FT8, FT4, WSPR, JT65, JT9 or JT4 message.
+    /// The period of an FT8, FT4, JS8, WSPR, JT65, JT9 or JT4 message.
     #[serde(default)]
     pub turn: Turn,
     /// What to add to this computer's clock to get UTC, for those periods.

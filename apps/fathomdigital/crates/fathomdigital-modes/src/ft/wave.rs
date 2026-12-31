@@ -2,17 +2,43 @@
 
 use std::f64::consts::{LN_2, PI, TAU};
 
-use super::code::{encode, CODE_BITS};
+use super::code::{Code, CODE_BITS};
 
-/// What tells the two modes apart.
+/// FT8, FT4 and the four speeds of JS8, which is made after FT8.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FtMode {
     Ft8,
     Ft4,
+    Js8Slow,
+    Js8Normal,
+    Js8Fast,
+    Js8Turbo,
 }
 
 impl FtMode {
+    /// The modes for short contacts, with their own messages.
     pub const ALL: [Self; 2] = [Self::Ft8, Self::Ft4];
+    /// The speeds of JS8.
+    pub const JS8: [Self; 4] = [
+        Self::Js8Slow,
+        Self::Js8Normal,
+        Self::Js8Fast,
+        Self::Js8Turbo,
+    ];
+
+    /// One of the speeds of JS8.
+    #[must_use]
+    pub fn is_js8(self) -> bool {
+        Self::JS8.contains(&self)
+    }
+
+    pub(super) fn code(self) -> Code {
+        if self.is_js8() {
+            Code::Js8
+        } else {
+            Code::Ft
+        }
+    }
 
     /// Catalog id.
     #[must_use]
@@ -20,6 +46,10 @@ impl FtMode {
         match self {
             Self::Ft8 => "ft8",
             Self::Ft4 => "ft4",
+            Self::Js8Slow => "js8-slow",
+            Self::Js8Normal => "js8-normal",
+            Self::Js8Fast => "js8-fast",
+            Self::Js8Turbo => "js8-turbo",
         }
     }
 
@@ -27,8 +57,21 @@ impl FtMode {
     #[must_use]
     pub fn period_ms(self) -> u32 {
         match self {
-            Self::Ft8 => 15_000,
+            Self::Ft8 | Self::Js8Normal => 15_000,
             Self::Ft4 => 7_500,
+            Self::Js8Slow => 30_000,
+            Self::Js8Fast => 10_000,
+            Self::Js8Turbo => 6_000,
+        }
+    }
+
+    /// When a transmission starts in its period.
+    #[must_use]
+    pub fn start_s(self) -> f64 {
+        match self {
+            Self::Js8Fast => 0.2,
+            Self::Js8Turbo => 0.1,
+            _ => 0.5,
         }
     }
 
@@ -36,8 +79,11 @@ impl FtMode {
     #[must_use]
     pub fn symbol_s(self) -> f64 {
         match self {
-            Self::Ft8 => 0.160,
+            Self::Ft8 | Self::Js8Normal => 0.160,
             Self::Ft4 => 0.048,
+            Self::Js8Slow => 0.320,
+            Self::Js8Fast => 0.100,
+            Self::Js8Turbo => 0.050,
         }
     }
 
@@ -45,8 +91,8 @@ impl FtMode {
     #[must_use]
     pub fn symbols(self) -> usize {
         match self {
-            Self::Ft8 => 79,
             Self::Ft4 => 105,
+            _ => 79,
         }
     }
 
@@ -58,8 +104,8 @@ impl FtMode {
     /// Code bits a tone carries.
     pub(super) fn bits(self) -> usize {
         match self {
-            Self::Ft8 => 3,
             Self::Ft4 => 2,
+            _ => 3,
         }
     }
 
@@ -75,24 +121,32 @@ impl FtMode {
         self.symbols() as f64 * self.symbol_s()
     }
 
-    /// Bandwidth of the smoothing filter in symbols.
-    fn smoothing(self) -> f64 {
+    /// Bandwidth of the smoothing filter in symbols. JS8 has none.
+    fn smoothing(self) -> Option<f64> {
         match self {
-            Self::Ft8 => 2.0,
-            Self::Ft4 => 1.0,
+            Self::Ft8 => Some(2.0),
+            Self::Ft4 => Some(1.0),
+            _ => None,
         }
     }
 
     /// The known tones, and where each group of them starts.
     pub(super) fn sync(self) -> &'static [(usize, &'static [u8])] {
         const S: &[u8] = &[3, 1, 4, 0, 6, 5, 2];
+        const J: &[u8] = &[4, 2, 5, 6, 1, 3, 0];
         match self {
             Self::Ft8 => &[(0, S), (36, S), (72, S)],
+            Self::Js8Normal => &[(0, J), (36, J), (72, J)],
             Self::Ft4 => &[
                 (1, &[0, 1, 3, 2]),
                 (34, &[1, 0, 2, 3]),
                 (67, &[2, 3, 1, 0]),
                 (100, &[3, 2, 0, 1]),
+            ],
+            Self::Js8Slow | Self::Js8Fast | Self::Js8Turbo => &[
+                (0, &[0, 6, 2, 3, 5, 4, 1]),
+                (36, &[1, 5, 0, 2, 3, 6, 4]),
+                (72, &[2, 5, 0, 6, 4, 1, 3]),
             ],
         }
     }
@@ -100,8 +154,8 @@ impl FtMode {
     /// Where each group of 29 tones with code bits starts.
     pub(super) fn data(self) -> &'static [usize] {
         match self {
-            Self::Ft8 => &[7, 43],
             Self::Ft4 => &[5, 38, 71],
+            _ => &[7, 43],
         }
     }
 
@@ -110,6 +164,7 @@ impl FtMode {
         match self {
             Self::Ft8 => &[0b000, 0b001, 0b011, 0b010, 0b110, 0b100, 0b101, 0b111],
             Self::Ft4 => &[0b00, 0b01, 0b11, 0b10],
+            _ => &[0, 1, 2, 3, 4, 5, 6, 7],
         }
     }
 
@@ -121,8 +176,8 @@ impl FtMode {
         const FT4: u128 =
             0b0100101001011110100010_0110110100101100001000_1010011110010101010110_11111000101;
         match self {
-            Self::Ft8 => message,
             Self::Ft4 => message ^ FT4,
+            _ => message,
         }
     }
 }
@@ -133,7 +188,7 @@ pub(super) const GROUP: usize = 29;
 /// The tones that carry `message`.
 #[must_use]
 pub fn tones(mode: FtMode, message: u128) -> Vec<u8> {
-    let word: [bool; CODE_BITS] = encode(mode.whiten(message));
+    let word: [bool; CODE_BITS] = mode.code().encode(mode.whiten(message));
     let value = |bits: &[bool]| bits.iter().fold(0u8, |n, &bit| n << 1 | u8::from(bit));
     let tone = |bits: &[bool]| {
         let value = value(bits);
@@ -176,11 +231,14 @@ pub(super) fn shape(
     rate: f64,
 ) -> impl Iterator<Item = (f64, f64)> + '_ {
     let symbol = mode.symbol_s() * rate;
-    let k = PI * (2.0 / LN_2).sqrt() * mode.smoothing();
-    let pulse = move |t: f64| 0.5 * (erf(k * (t + 0.5)) - erf(k * (t - 0.5)));
+    let k = (mode.smoothing()).map(|width| PI * (2.0 / LN_2).sqrt() * width);
+    let pulse = move |t: f64| match k {
+        Some(k) => 0.5 * (erf(k * (t + 0.5)) - erf(k * (t - 0.5))),
+        None => f64::from((-0.5..0.5).contains(&t)),
+    };
     let ramp = match mode {
-        FtMode::Ft8 => 1.0 / 8.0,
         FtMode::Ft4 => 1.0,
+        _ => 1.0 / 8.0,
     };
     let all = tones.len() as f64;
     let mut phase = 0.0;

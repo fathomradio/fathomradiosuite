@@ -30,13 +30,19 @@ test("a roundup's strength is left out, and a grid is an exchange only in a cont
   assert.equal(exchanged(usual, "N0CALL", "K1ABC", true, NOW).rcvd, "FN42")
 })
 
+test("JS8 names the sender first", () => {
+  const mode = "js8-normal"
+  const rows = [row("K1ABC: @ALLCALL CQ CQ CQ FN42", "text", 60, { mode }), row("N0CALL FN31: K1ABC SNR -07", "sent", 45, { mode }), row("K1ABC: N0CALL SNR -12", "text", 15, { mode })]
+  assert.deepEqual(exchanged(rows, "N0CALL", "K1ABC", false, NOW), { atMs: NOW - 15_000, grid: "", sent: "", rcvd: "", note: "Report sent -07, received -12" })
+})
+
 test("old messages and recordings are no part of a contact", () => {
   const rows = [row("N0CALL K1ABC 2A EMA", "text", 700), row("N0CALL K1ABC 3A CT", "text", 20, { played: true })]
   assert.equal(exchanged(rows, "N0CALL", "K1ABC", true, NOW).rcvd, "")
 })
 
 test("modes go by ADIF's names, and Winter Field Day bars two", () => {
-  assert.deepEqual(["ft8", "ft4", "rtty-45", "qpsk31", "olivia-8-250", "contestia-8-250", "mt63-500-short", "jt65-b", "jt9-h", "hell"].map(adifMode), ["FT8", "FT4", "RTTY", "QPSK31", "OLIVIA", "CONTESTI", "MT63", "JT65", "JT9", null])
+  assert.deepEqual(["ft8", "ft4", "js8-turbo", "rtty-45", "qpsk31", "olivia-8-250", "contestia-8-250", "mt63-500-short", "jt65-b", "jt9-h", "hell"].map(adifMode), ["FT8", "FT4", "JS8", "RTTY", "QPSK31", "OLIVIA", "CONTESTI", "MT63", "JT65", "JT9", null])
   assert.ok(barred("WFD", "ft8"))
   assert.equal(barred("WFD", "rtty-45"), null)
   assert.equal(barred("ARRL-FIELD-DAY", "ft8"), null)

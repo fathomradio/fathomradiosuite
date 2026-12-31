@@ -1,4 +1,4 @@
-//! When a message of FT8, FT4, WSPR, JT65, JT9 or JT4 goes out.
+//! When a message of FT8, FT4, JS8, WSPR, JT65, JT9 or JT4 goes out.
 //!
 //! One message takes one period. [`next`] finds the period, [`wait`] waits for
 //! it until the operator stops, and [`from_now`] leaves out what should have
@@ -10,7 +10,7 @@ use std::thread;
 use std::time::Duration;
 
 use fathomdigital_core::SampleRate;
-use fathomdigital_modes::ft::{self, FtMode};
+use fathomdigital_modes::ft::FtMode;
 use fathomdigital_modes::jt::{self, Jt};
 use fathomdigital_modes::{ft_mode, jt_mode, wspr};
 use serde::Deserialize;
@@ -55,10 +55,12 @@ impl From<FtMode> for Slot {
     fn from(mode: FtMode) -> Self {
         Self {
             period_ms: mode.period_ms().into(),
-            start_ms: (ft::decode::START_S * 1_000.0) as i64,
+            start_ms: (mode.start_s() * 1_000.0) as i64,
             latest_ms: match mode {
                 FtMode::Ft8 => 2_500,
                 FtMode::Ft4 => 1_000,
+                // Whole frames only: nothing is known of their text beforehand.
+                _ => 1_000,
             },
         }
     }

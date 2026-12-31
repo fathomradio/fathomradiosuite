@@ -3,7 +3,7 @@
 
 import type { UpdateView } from "@fathom/ui"
 import type { Backend, Heard, Macros, Mail, RadioView, Reading, ScopeSeen, Sending, Transfers, WinlinkView } from "./api.ts"
-import { PERIOD } from "./settings.ts"
+import { isJs8, PERIOD } from "./settings.ts"
 import type { Place, Station } from "./stations.ts"
 
 const SIGNALS = [
@@ -13,6 +13,7 @@ const SIGNALS = [
 ]
 
 const BEACONS: [string, number, number][] = [["K1ABC FN31 37", 1448, -3], ["K1ABD FN31 23", 1498, -27], ["K1ABC/P 0", 1560, -21], ["<K1ABD/P> FN31AB 23", 1583, -24]]
+const TEXTS: [string, number, number][] = [["K1ABC: @ALLCALL CQ CQ CQ FN31", 700, -4], ["K1ABD: K1ABC HELLO …", 1200, -14]]
 const MINUTE: [string, number, number][] = [["CQ K1ABC FN31", 500, -4], ["K1ABC K1ABD -12", 1000, -20]]
 const PERIODS = [
   [["CQ K1ABC FN31", 900, -6], ["K1ABD K1ABC -12", 1650, -18], ["CQ N0CALL", 2300, 2]],
@@ -243,7 +244,7 @@ export function preview(): Backend {
           const before = Math.floor((Date.now() + reading.clock_ms) / length) - 1
           if (period !== before) {
             period = before
-            const messages = (reading.mode === "wspr" ? BEACONS : reading.mode.startsWith("jt") ? MINUTE : PERIODS[before % 2]!).map(([text, freq_hz, snr_db], n) => ({ id: id + n, text, freq_hz, snr_db, dt_s: 0.9 + 0.1 * n + (reading.kind === "periods" ? reading.clock_ms : 0) / 1000, quality: 0.9 - 0.25 * n, early: length === 15000 && n === 0, subtracted: n === 1, guessed: n === 2, focused: false, assumed: false, combined: false, ...(reading.kind === "periods" && reading.mode === "wspr" && { drift_hz: 1 - n }) }))
+            const messages = (reading.mode === "wspr" ? BEACONS : reading.mode.startsWith("jt") ? MINUTE : isJs8(reading.mode) ? TEXTS : PERIODS[before % 2]!).map(([text, freq_hz, snr_db], n) => ({ id: id + n, text, freq_hz, snr_db, dt_s: 0.9 + 0.1 * n + (reading.kind === "periods" ? reading.clock_ms : 0) / 1000, quality: 0.9 - 0.25 * n, early: reading.kind === "periods" && reading.mode === "ft8" && n === 0, subtracted: n === 1, guessed: n === 2, focused: false, assumed: false, combined: false, ...(reading.kind === "periods" && reading.mode === "wspr" && { drift_hz: 1 - n }) }))
             id += messages.length
             const all = { type: "period", mode: reading.mode, start_ms: before * length, width_hz: PERIOD[reading.mode]!.widthHz, messages, left_out: false, early: false } as const
             if (reading.mode === "ft8") {
@@ -352,7 +353,11 @@ export function preview(): Backend {
       clearInterval(timer)
       hear({ type: "ended", why: null })
     },
-    async periodText(_, heard, contest) {
+    async periodText(mode, heard, contest) {
+      if (isJs8(mode)) {
+        const to = heard?.text.split(":")[0] ?? ""
+        return { to, text: `N0CALL FN31: ${heard ? `${to} SNR ${heard.snrDb < 0 ? "-" : "+"}${String(Math.abs(Math.round(heard.snrDb))).padStart(2, "0")}` : "CQ CQ CQ"}` }
+      }
       if (!heard) return { to: "", text: `CQ ${contest ? `${{ grid: "TEST", field_day: "FD", roundup: "RU" }[contest]} ` : ""}N0CALL` }
       const to = heard.text.replace("CQ TEST", "CQ").split(" ")[1]!
       return { to, text: `${to} N0CALL` }

@@ -1,4 +1,4 @@
-//! Reads the periods of FT8, FT4, WSPR, JT65, JT9 and JT4 on a thread of its own.
+//! Reads the periods of FT8, FT4, JS8, WSPR, JT65, JT9 and JT4 on a thread of its own.
 //!
 //! A period can take a second to read, and the sound device waits for less.
 

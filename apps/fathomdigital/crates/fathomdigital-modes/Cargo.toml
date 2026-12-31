@@ -12,6 +12,7 @@ readme = "../../README.md"
 fathomdigital-core = { workspace = true }
 fathomdigital-dsp = { workspace = true }
 fathomdigital-fec = { workspace = true }
+fathomdigital-js8 = { workspace = true }
 fathom-fec = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }

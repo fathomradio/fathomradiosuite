@@ -56,7 +56,7 @@ Sources: the QEX description of FT4 and FT8 (Franke, Somerville, Taylor, July/Au
 | MSK144 | Meteor scatter, MSK, short frames (about 72 ms) | `msk144` | Planned |
 | JT4 | EME 4-FSK, 60 s, submodes A–G widen the spacing. From "The JT4 Coding Process" (Talbot, 2009) | `jt4-a` to `jt4-g` | In tree: `jt/`. Receive and send. The shorthand messages wait for a description |
 | Echo | EME delay and SNR of the station's own echo. Not a message mode | `echo` | Planned |
-| JS8 | Directed messages on a 15 s frame derived from FT8, as documented for JS8 | `js8` | Planned |
+| JS8 | Free text and commands on frames derived from FT8, at four speeds (6, 10, 15 and 30 s). From the description and tables of the js8 project by Pieter Ibelings (MIT) | `js8-slow`, `-normal`, `-fast`, `-turbo` | In tree: `ft/` and `fathomdigital-js8`. Receive, and send once for each press. No automatic answers, relays or stored messages |
 
 The article allows the names FT4 and FT8 only for programs that keep to its definitions and do not make contacts without an operator. Sending respects both. One press of Send is one transmission in one period. The program suggests the usual answer to a message the operator clicks. It does not answer, repeat or go on by itself, and there is no setting for it.
 
@@ -179,6 +179,7 @@ On 2026-12-30 recordings that other programs or stations made, from sigidwiki.co
 - **Read:** PSK31 to PSK500 and QPSK31 to QPSK500, RTTY at 45 baud, MFSK4, 8, 11, 16, 22, 31, 32 and 64, DominoEX 4, 5, 8, 11, 16 and 22, THOR 4, 5, 8, 11, 16 and 22, Olivia and Contestia in all seven sizes, MT63 500 S, 500 L, 1000 L, 2000 S and 2000 L, JT65A, JT65B, JT65C, JT4A, JT9A to JT9H, WSPR, FT4, packet at 300 and 1200 baud, ALE 2G calls, Robot 36, two of Feld-Hell and one RSID.
 - **Read:** AX.100 frames of five satellites at 1200, 4800 and 9600 baud, in six recordings of the SatNOGS network. 272 of the 273 frames that its stations had read there were read, and many others, nearly all with a checksum that is right. In a seventh recording the one frame that a station noted was not found.
 - **Read:** HADES packets of three satellites, in the six recordings of real passes that come with HADESx Decoder: status and power of UNNE-1B, temperatures and power of HADES-L, five of six packets of speech, and six parts of a picture of HADES-SA. One weak packet of UNNE-1B was not read. The recordings are of the radio signal, and were turned into FM audio with a small script. HADES-L needed a filter 5 kHz wide.
+- **Read:** JS8 at normal speed, on 2026-12-31: all nine frames of a recording of two minutes.
 - **Read in part:** MT63 1000 S, with its beginning garbled.
 - **Not read:** a recording of JT65C at twice the speed, which is another mode, and a second one of packet at 300 baud. Why the packet is not read is not known yet.
 - **Too short to say:** clips of 5 seconds of DominoEX 8, THOR 4, Olivia 8/500 and MT63 500, of which longer recordings were read.

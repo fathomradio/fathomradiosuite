@@ -253,12 +253,36 @@ const CATALOG: &[ModeInfo] = &[
         "EME echo measurement",
     ),
     m(
-        "js8",
+        "js8-slow",
         ModeFamily::WeakSignal,
-        "JS8",
-        ModeStatus::Planned,
+        "JS8 Slow",
+        ModeStatus::InTree,
+        25.0,
+        "js8 project by Pieter Ibelings, JS8_SPEC.md",
+    ),
+    m(
+        "js8-normal",
+        ModeFamily::WeakSignal,
+        "JS8 Normal",
+        ModeStatus::InTree,
         50.0,
-        "JS8 directed frames, from the published format",
+        "js8 project by Pieter Ibelings, JS8_SPEC.md",
+    ),
+    m(
+        "js8-fast",
+        ModeFamily::WeakSignal,
+        "JS8 Fast",
+        ModeStatus::InTree,
+        80.0,
+        "js8 project by Pieter Ibelings, JS8_SPEC.md",
+    ),
+    m(
+        "js8-turbo",
+        ModeFamily::WeakSignal,
+        "JS8 Turbo",
+        ModeStatus::InTree,
+        160.0,
+        "js8 project by Pieter Ibelings, JS8_SPEC.md",
     ),
     m(
         "psk31",
@@ -1151,10 +1175,11 @@ pub fn tones_config(id: &str) -> Option<TonesConfig> {
     Some(TonesConfig::new(mode))
 }
 
-/// Mode of the FT8 and FT4 rows.
+/// Mode of the FT8, FT4 and JS8 rows.
 #[must_use]
 pub fn ft_mode(id: &str) -> Option<FtMode> {
-    FtMode::ALL.into_iter().find(|mode| mode.id() == id)
+    let all = FtMode::ALL.into_iter().chain(FtMode::JS8);
+    all.into_iter().find(|mode| mode.id() == id)
 }
 
 /// Mode of the JT65, JT9 and JT4 rows.
