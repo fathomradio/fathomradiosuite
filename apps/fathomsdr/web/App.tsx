@@ -303,9 +303,9 @@ function Recording({ open, doing }: { open: Open; doing: RefObject<{ receivers: 
           <ReceiverCard key={r.id} receiver={r} selected={r.id === selected} stereo={playing ? stereo[r.id] : undefined} heard={playing ? heard[r.id] : undefined} about={playing ? about[r.id] : undefined}
             onSelect={() => setSelected(r.id === selected ? null : r.id)} onChange={part => change(r.id, part)} onRemove={() => remove(r.id)} />
         ))}
+        {receivers.length > 0 && <p className="text-xs text-muted">Leave noise reduction off for signals you will decode.</p>}
         {chosen && canLog(chosen.mode) && open.signals.length === 0 && <LogDraft key={`${chosen.id} ${chosen.dialHz} ${chosen.mode}`} receiver={chosen} utc={utc} from={open.name} />}
         <Stations open={open} center={center} sample={sample} stations={stations} tuned={chosen?.dialHz} onKeep={keep} onListen={listenTo} />
-        <p className="text-xs text-muted">Leave noise reduction off for signals you will decode.</p>
       </section>
     </main>
   )
@@ -472,9 +472,10 @@ function ReceiverCard({ receiver: r, selected, stereo, heard, about, onSelect, o
         <select className={FIELD} aria-label={`${name} mode`} value={r.mode} onChange={e => { const mode = e.target.value as Mode; onChange({ mode, widthHz: MODES[mode].widthHz }) }}>
           {Object.entries(MODES).map(([id, m]) => <option key={id} value={id}>{m.name}</option>)}
         </select>
-        {r.mode !== "wfm" && <><input className={`${FIELD} w-16 font-mono`} aria-label={`${name} width in hertz`} value={width} inputMode="numeric" onChange={e => setWidth(e.target.value)}
+        {/* A field and its unit stay on one line. */}
+        {r.mode !== "wfm" && <span className="flex items-center gap-2"><input className={`${FIELD} w-16 font-mono`} aria-label={`${name} width in hertz`} value={width} inputMode="numeric" onChange={e => setWidth(e.target.value)}
           onBlur={widen} onKeyDown={e => e.key === "Enter" && widen()} />
-        <span>Hz</span></>}
+        <span>Hz</span></span>}
       </div>
       {isStereo(r.mode) ? (
         <>

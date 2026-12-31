@@ -182,9 +182,26 @@ fn run(args: &[String]) -> Result<(), String> {
         [cmd, from, rest @ ..] if cmd == "hunt" => hunt::hunt(from, rest)?,
         [cmd, meta, rest @ ..] if cmd == "draft" => draft::draft(meta, rest)?,
         [cmd, meta, rest @ ..] if cmd == "schedule" => schedule(meta, rest)?,
-        _ => return Err(USAGE.into()),
+        [cmd, ..] => return Err(misused(cmd)),
     }
     Ok(())
+}
+
+/// What to say when a command is unknown or its arguments do not fit: only
+/// that command's lines, where the whole list would scroll the reason away.
+fn misused(cmd: &str) -> String {
+    let own: Vec<_> = USAGE
+        .lines()
+        .skip_while(|line| line.split_whitespace().nth(1) != Some(cmd))
+        .enumerate()
+        .take_while(|(i, line)| *i == 0 || line.starts_with("      "))
+        .map(|(_, line)| line)
+        .collect();
+    if own.is_empty() {
+        format!("there is no command {cmd:?}\n{USAGE}")
+    } else {
+        format!("{cmd} needs other arguments\nUsage:\n{}", own.join("\n"))
+    }
 }
 
 /// The metadata and the path of its data file.
@@ -1189,5 +1206,20 @@ fn main() -> ExitCode {
             eprintln!("{error}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+
+    #[test]
+    fn a_misused_command_shows_its_own_lines() {
+        let bogus = run(&["bogus".into()]).unwrap_err();
+        assert!(bogus.starts_with("there is no command \"bogus\"\nUsage:"));
+        let own = misused("scan");
+        assert!(own.contains("  fathomsdr scan RECORDING"));
+        assert!(own.contains("--dwell"));
+        assert_eq!(own.matches("  fathomsdr ").count(), 1);
     }
 }
