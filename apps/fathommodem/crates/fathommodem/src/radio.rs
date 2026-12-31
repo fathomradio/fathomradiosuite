@@ -366,7 +366,7 @@ pub fn rig_status(args: &RigStatusArgs) -> Result<(), String> {
     }
     match client.ptt() {
         Ok(on) => println!("transmitting: {}", if on { "yes" } else { "no" }),
-        Err(e) => println!("PTT state: {e}"),
+        Err(e) => println!("PTT state not read: {e}"),
     }
     drop(managed);
     Ok(())

@@ -308,7 +308,10 @@ pub fn start_on(config: ServerConfig, mut air: Box<dyn Air>) -> io::Result<Serve
                     .checked_add(k as u16)
                     .ok_or_else(|| invalid("port out of range"))?
             };
-            let listener = TcpListener::bind(SocketAddr::new(config.bind, port))?;
+            let at = SocketAddr::new(config.bind, port);
+            // Four ports are taken in turn, so say which one was refused.
+            let listener = TcpListener::bind(at)
+                .map_err(|e| io::Error::new(e.kind(), format!("cannot listen on {at}: {e}")))?;
             addrs.push(listener.local_addr()?);
             listeners.push((i, kind, listener));
         }
@@ -1302,6 +1305,11 @@ mod tests {
                 assert_ne!(addr.port(), 0);
             }
         }
+        // A second server on a port in use names that port.
+        let mut second = config(&["N0CALL"], 1.0);
+        second.stations[0].base_port = ports[0].command.port();
+        let refused = start(second).err().unwrap().to_string();
+        assert!(refused.contains(&ports[0].command.to_string()), "{refused}");
         server.shutdown();
     }
 }
