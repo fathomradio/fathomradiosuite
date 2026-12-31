@@ -30,16 +30,16 @@ fathomdigital-rig = { path = "crates/fathomdigital-rig" }
 fathomdigital-modes = { path = "crates/fathomdigital-modes" }
 fathomdigital-server = { path = "crates/fathomdigital-server" }
 fathomdigital-winlink = { path = "crates/fathomdigital-winlink" }
-fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "54c6bea1022a3fa0da8c414d6bd0ff73bc75562b" }
-fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "54c6bea1022a3fa0da8c414d6bd0ff73bc75562b" }
-fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "54c6bea1022a3fa0da8c414d6bd0ff73bc75562b" }
-fathom-fec = { git = "https://github.com/fathomradio/fathom", rev = "54c6bea1022a3fa0da8c414d6bd0ff73bc75562b" }
-fathom-instance = { git = "https://github.com/fathomradio/fathom", rev = "54c6bea1022a3fa0da8c414d6bd0ff73bc75562b" }
-fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "54c6bea1022a3fa0da8c414d6bd0ff73bc75562b" }
-fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "54c6bea1022a3fa0da8c414d6bd0ff73bc75562b" }
-fathom-recordings = { git = "https://github.com/fathomradio/fathom", rev = "54c6bea1022a3fa0da8c414d6bd0ff73bc75562b" }
-fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "54c6bea1022a3fa0da8c414d6bd0ff73bc75562b" }
-fathom-stream = { git = "https://github.com/fathomradio/fathom", rev = "54c6bea1022a3fa0da8c414d6bd0ff73bc75562b" }
+fathom-audio = { git = "https://github.com/fathomradio/fathom", rev = "5801d3f0b4957ccde603d15c5006c0bb9aefd1f8" }
+fathom-client = { git = "https://github.com/fathomradio/fathom", rev = "5801d3f0b4957ccde603d15c5006c0bb9aefd1f8" }
+fathom-dsp = { git = "https://github.com/fathomradio/fathom", rev = "5801d3f0b4957ccde603d15c5006c0bb9aefd1f8" }
+fathom-fec = { git = "https://github.com/fathomradio/fathom", rev = "5801d3f0b4957ccde603d15c5006c0bb9aefd1f8" }
+fathom-instance = { git = "https://github.com/fathomradio/fathom", rev = "5801d3f0b4957ccde603d15c5006c0bb9aefd1f8" }
+fathom-ipc = { git = "https://github.com/fathomradio/fathom", rev = "5801d3f0b4957ccde603d15c5006c0bb9aefd1f8" }
+fathom-stationd = { git = "https://github.com/fathomradio/fathom", rev = "5801d3f0b4957ccde603d15c5006c0bb9aefd1f8" }
+fathom-recordings = { git = "https://github.com/fathomradio/fathom", rev = "5801d3f0b4957ccde603d15c5006c0bb9aefd1f8" }
+fathom-rig = { git = "https://github.com/fathomradio/fathom", rev = "5801d3f0b4957ccde603d15c5006c0bb9aefd1f8" }
+fathom-stream = { git = "https://github.com/fathomradio/fathom", rev = "5801d3f0b4957ccde603d15c5006c0bb9aefd1f8" }
 hound = "3.5"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"

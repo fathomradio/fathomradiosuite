@@ -40,6 +40,8 @@ export type Updates = {
   check(): Promise<UpdateView>
   set(on: boolean, test: boolean): Promise<UpdateView>
   skip(version: string): Promise<UpdateView>
+  get(version: string): Promise<UpdateView>
+  install(version: string): Promise<void>
   open(page: string): Promise<void>
 }
 
@@ -384,7 +386,7 @@ export interface Backend {
   /** Give FT8 and FT4 messages to the station of this computer, or stop. */
   share(on: boolean): Promise<void>
   /** Why messages cannot be given, or null when they can. */
-  /** Newer versions. Off until the operator turns it on, and nothing is installed. */
+  /** Newer versions. Off until the operator turns it on, and each is installed only when they say so. */
   updates: Updates
   /** What the daily question brought. */
   onUpdates(show: (view: UpdateView) => void): Promise<() => void>
@@ -477,6 +479,8 @@ export async function connect(): Promise<Backend> {
       check: () => invoke("updates_check"),
       set: (on, test) => invoke("updates_set", { on, test }),
       skip: (version) => invoke("updates_skip", { version }),
+      get: (version) => invoke("updates_get", { version }),
+      install: (version) => invoke("updates_install", { version }),
       open: (page) => invoke("updates_open", { page }),
     },
     onUpdates: (show) => listen<UpdateView>("updates", (e) => show(e.payload)),

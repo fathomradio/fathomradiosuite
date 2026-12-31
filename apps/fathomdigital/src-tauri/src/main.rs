@@ -900,6 +900,23 @@ fn end_winlink(app: &tauri::AppHandle) {
     }
 }
 
+/// Unkeys before the process ends.
+fn leave(app: &tauri::AppHandle) {
+    let mouth = app.state::<Mouth>();
+    *mouth.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    end_winlink(app);
+}
+
+/// Whether an update may close the app now.
+fn may_leave(app: &tauri::AppHandle) -> Result<(), String> {
+    let mouth = app.state::<Mouth>();
+    let mouth = mouth.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if mouth.as_ref().is_some_and(|sender| !sender.is_over()) {
+        return Err("A message is being sent. Stop it first.".into());
+    }
+    Ok(())
+}
+
 fn main() {
     let chosen = Instance::from_args(std::env::args().skip(1))
         .and_then(|(instance, _)| fathomdigital_core::be_instance(instance));
@@ -934,6 +951,9 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Downloaded::default())
+        .manage(updates::Left::default())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_filename(states)
@@ -1071,6 +1091,8 @@ fn main() {
             updates::updates_check,
             updates::updates_set,
             updates::updates_skip,
+            updates::updates_get,
+            updates::updates_install,
             updates::updates_open
         ])
         .build(tauri::generate_context!())
@@ -1082,10 +1104,7 @@ fn main() {
                 show(app);
             }
             if let tauri::RunEvent::Exit = event {
-                // Unkeys before the process ends.
-                let mouth = app.state::<Mouth>();
-                *mouth.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
-                end_winlink(app);
+                leave(app);
             }
         });
 }
