@@ -1143,9 +1143,15 @@ Windows and macOS follow.
 ## New versions
 
 **Look for a new version once a day**, in Settings, is off at first. With it on, the app
-asks github.com for the list of versions and says when a newer one is out. A button opens
-its page in your browser. Nothing is downloaded or installed, and older versions are
-listed for going back.
+asks fathomradio.com for the list of versions and says when a newer one is out. **Download**
+gets it and checks its signature, and **Install and restart** closes the app and opens the
+new version. It is refused while voice keying is on. This works for the Debian
+package and the AppImage, and is built but untried for the RPM package, Windows and macOS.
+Other copies open the page of the version. Older versions are listed for going back by hand.
+
+No version is published yet and the app has no public key, so for now it installs nothing.
+[New versions and installing them](https://github.com/fathomradio/fathom/blob/main/docs/updates.md)
+says what is missing.
 
 ## Before you go offline
 

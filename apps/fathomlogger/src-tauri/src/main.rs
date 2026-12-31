@@ -2367,6 +2367,29 @@ fn read_out_clip(voice: State<'_, Arc<voice::Voice>>, id: String) -> Result<Stri
     voice.read_out(&id)
 }
 
+/// Whether an update may close the app now.
+fn may_leave(app: &tauri::AppHandle) -> Result<(), String> {
+    if app.state::<Link>().bus().vox_on() {
+        return Err("Voice keying is on. Turn it off first.".into());
+    }
+    Ok(())
+}
+
+fn leave(app: &tauri::AppHandle) {
+    // Say goodbye to the station before the process ends.
+    app.state::<live::Live>().stop();
+    app.state::<screens::Wall>().stop();
+    let link = app.state::<Link>();
+    app.state::<cluster::Cluster>()
+        .disconnect(None, &link.bus, |_| {});
+    link.stop.store(true, Ordering::Relaxed);
+    let thread = link.thread.lock().unwrap_or_else(|p| p.into_inner()).take();
+    if let Some(thread) = thread {
+        let _ = thread.join();
+    }
+    practice::clear();
+}
+
 fn main() {
     practice::choose();
     if practice::folder().is_none() {
@@ -2413,6 +2436,9 @@ fn main() {
         .manage(window::Taken::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Downloaded::default())
+        .manage(updates::Left::default())
         .manage(desk.clone())
         .manage(link)
         .manage(Arc::new(fathomlogger_ipc::chosen_radio(
@@ -2807,24 +2833,15 @@ fn main() {
             updates::updates_check,
             updates::updates_set,
             updates::updates_skip,
+            updates::updates_get,
+            updates::updates_install,
             updates::updates_open
         ])
         .build(tauri::generate_context!())
         .expect("the window failed to start");
     app.run(|app, event| {
         if let RunEvent::Exit = event {
-            // Say goodbye to the station before the process ends.
-            app.state::<live::Live>().stop();
-            app.state::<screens::Wall>().stop();
-            let link = app.state::<Link>();
-            app.state::<cluster::Cluster>()
-                .disconnect(None, &link.bus, |_| {});
-            link.stop.store(true, Ordering::Relaxed);
-            let thread = link.thread.lock().unwrap_or_else(|p| p.into_inner()).take();
-            if let Some(thread) = thread {
-                let _ = thread.join();
-            }
-            practice::clear();
+            leave(app);
         }
     });
 }

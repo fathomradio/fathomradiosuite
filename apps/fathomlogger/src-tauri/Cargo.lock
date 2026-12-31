@@ -1183,7 +1183,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1227,7 +1227,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 [[package]]
 name = "fathom-adif"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=54c6bea1022a3fa0da8c414d6bd0ff73bc75562b#54c6bea1022a3fa0da8c414d6bd0ff73bc75562b"
+source = "git+https://github.com/fathomradio/fathom?rev=5801d3f0b4957ccde603d15c5006c0bb9aefd1f8#5801d3f0b4957ccde603d15c5006c0bb9aefd1f8"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1235,7 +1235,7 @@ dependencies = [
 [[package]]
 name = "fathom-applog"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=54c6bea1022a3fa0da8c414d6bd0ff73bc75562b#54c6bea1022a3fa0da8c414d6bd0ff73bc75562b"
+source = "git+https://github.com/fathomradio/fathom?rev=5801d3f0b4957ccde603d15c5006c0bb9aefd1f8#5801d3f0b4957ccde603d15c5006c0bb9aefd1f8"
 dependencies = [
  "log",
  "serde",
@@ -1244,7 +1244,7 @@ dependencies = [
 [[package]]
 name = "fathom-audio"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=54c6bea1022a3fa0da8c414d6bd0ff73bc75562b#54c6bea1022a3fa0da8c414d6bd0ff73bc75562b"
+source = "git+https://github.com/fathomradio/fathom?rev=5801d3f0b4957ccde603d15c5006c0bb9aefd1f8#5801d3f0b4957ccde603d15c5006c0bb9aefd1f8"
 dependencies = [
  "cpal",
  "thiserror 2.0.21",
@@ -1253,7 +1253,7 @@ dependencies = [
 [[package]]
 name = "fathom-callsign"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=54c6bea1022a3fa0da8c414d6bd0ff73bc75562b#54c6bea1022a3fa0da8c414d6bd0ff73bc75562b"
+source = "git+https://github.com/fathomradio/fathom?rev=5801d3f0b4957ccde603d15c5006c0bb9aefd1f8#5801d3f0b4957ccde603d15c5006c0bb9aefd1f8"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1261,7 +1261,7 @@ dependencies = [
 [[package]]
 name = "fathom-dsp"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=54c6bea1022a3fa0da8c414d6bd0ff73bc75562b#54c6bea1022a3fa0da8c414d6bd0ff73bc75562b"
+source = "git+https://github.com/fathomradio/fathom?rev=5801d3f0b4957ccde603d15c5006c0bb9aefd1f8#5801d3f0b4957ccde603d15c5006c0bb9aefd1f8"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1269,12 +1269,12 @@ dependencies = [
 [[package]]
 name = "fathom-instance"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=54c6bea1022a3fa0da8c414d6bd0ff73bc75562b#54c6bea1022a3fa0da8c414d6bd0ff73bc75562b"
+source = "git+https://github.com/fathomradio/fathom?rev=5801d3f0b4957ccde603d15c5006c0bb9aefd1f8#5801d3f0b4957ccde603d15c5006c0bb9aefd1f8"
 
 [[package]]
 name = "fathom-ipc"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=54c6bea1022a3fa0da8c414d6bd0ff73bc75562b#54c6bea1022a3fa0da8c414d6bd0ff73bc75562b"
+source = "git+https://github.com/fathomradio/fathom?rev=5801d3f0b4957ccde603d15c5006c0bb9aefd1f8#5801d3f0b4957ccde603d15c5006c0bb9aefd1f8"
 dependencies = [
  "serde",
  "serde_json",
@@ -1284,7 +1284,7 @@ dependencies = [
 [[package]]
 name = "fathom-pairing"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=54c6bea1022a3fa0da8c414d6bd0ff73bc75562b#54c6bea1022a3fa0da8c414d6bd0ff73bc75562b"
+source = "git+https://github.com/fathomradio/fathom?rev=5801d3f0b4957ccde603d15c5006c0bb9aefd1f8#5801d3f0b4957ccde603d15c5006c0bb9aefd1f8"
 dependencies = [
  "rcgen",
  "ring",
@@ -1298,7 +1298,7 @@ dependencies = [
 [[package]]
 name = "fathom-recordings"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=54c6bea1022a3fa0da8c414d6bd0ff73bc75562b#54c6bea1022a3fa0da8c414d6bd0ff73bc75562b"
+source = "git+https://github.com/fathomradio/fathom?rev=5801d3f0b4957ccde603d15c5006c0bb9aefd1f8#5801d3f0b4957ccde603d15c5006c0bb9aefd1f8"
 dependencies = [
  "serde",
  "serde_json",
@@ -1307,8 +1307,9 @@ dependencies = [
 [[package]]
 name = "fathom-update"
 version = "0.1.0"
-source = "git+https://github.com/fathomradio/fathom?rev=54c6bea1022a3fa0da8c414d6bd0ff73bc75562b#54c6bea1022a3fa0da8c414d6bd0ff73bc75562b"
+source = "git+https://github.com/fathomradio/fathom?rev=5801d3f0b4957ccde603d15c5006c0bb9aefd1f8#5801d3f0b4957ccde603d15c5006c0bb9aefd1f8"
 dependencies = [
+ "base64 0.23.1",
  "serde",
  "serde_json",
 ]
@@ -1386,6 +1387,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
+ "tauri-plugin-updater",
  "tauri-plugin-window-state",
  "ureq",
  "webkit2gtk",
@@ -1452,6 +1454,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b0a5cff589680ff103df1735af675a35ebc6c8cf4e380414febcd1d08c7e26a"
 dependencies = [
  "memoffset",
+]
+
+[[package]]
+name = "filetime"
+version = "0.2.30"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
+dependencies = [
+ "cfg-if",
+ "libc",
 ]
 
 [[package]]
@@ -1789,7 +1801,7 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps 9.0.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2039,6 +2051,22 @@ dependencies = [
  "smallvec",
  "tokio",
  "want",
+]
+
+[[package]]
+name = "hyper-tls"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "70206fc6890eaca9fde8a0bf71caa2ddfc9fe045ac9e5c70df101a7dbde866e0"
+dependencies = [
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "native-tls",
+ "tokio",
+ "tokio-native-tls",
+ "tower-service",
 ]
 
 [[package]]
@@ -2571,6 +2599,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
 
 [[package]]
+name = "minisign-verify"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "beec7eed7f5c4e28fcd0d431e33deda1cc005573e05cf652d00039e7a8877075"
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2621,7 +2655,7 @@ dependencies = [
  "png",
  "serde",
  "thiserror 2.0.21",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3004,6 +3038,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-osa-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f112d1746737b0da274ef79a23aac283376f335f4095a083a267a082f21db0c0"
+dependencies = [
+ "bitflags",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+]
+
+[[package]]
 name = "objc2-quartz-core"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3153,6 +3199,20 @@ checksum = "7e27344bab6bd370563c941d3bc338c1af8c6b93245abbe4a9a75f7c03a8c41f"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "osakit"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "732c71caeaa72c065bb69d7ea08717bd3f4863a4f451402fc9513e29dbd5261b"
+dependencies = [
+ "objc2",
+ "objc2-foundation",
+ "objc2-osa-kit",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -3543,15 +3603,19 @@ dependencies = [
  "http-body",
  "http-body-util",
  "hyper",
+ "hyper-tls",
  "hyper-util",
  "js-sys",
  "log",
+ "native-tls",
  "percent-encoding",
  "pin-project-lite",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "sync_wrapper",
  "tokio",
+ "tokio-native-tls",
  "tokio-util",
  "tower",
  "tower-http",
@@ -3661,7 +3725,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4068,7 +4132,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
 dependencies = [
  "libc",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4304,6 +4368,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tar"
+version = "0.4.47"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
+dependencies = [
+ "filetime",
+ "libc",
+ "xattr",
+]
+
+[[package]]
 name = "target-lexicon"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4499,6 +4574,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "tauri-plugin-updater"
+version = "2.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d957abbcb3f9f6c76d22a3a0f012f30880640d0bccb5634d2b12a9937e4c872b"
+dependencies = [
+ "base64 0.23.1",
+ "dirs",
+ "flate2",
+ "futures-util",
+ "http",
+ "infer",
+ "libc",
+ "log",
+ "minisign-verify",
+ "osakit",
+ "percent-encoding",
+ "reqwest",
+ "semver",
+ "serde",
+ "serde_json",
+ "tar",
+ "tauri",
+ "tauri-plugin",
+ "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "url",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "tauri-plugin-window-state"
 version = "2.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4621,7 +4728,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4725,6 +4832,16 @@ dependencies = [
  "pin-project-lite",
  "socket2",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "tokio-native-tls"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbae76ab933c85776efabc971569dd6119c580d8f5d448769dec1764bf796ef2"
+dependencies = [
+ "native-tls",
+ "tokio",
 ]
 
 [[package]]
@@ -4882,7 +4999,7 @@ dependencies = [
  "png",
  "serde",
  "thiserror 2.0.21",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4911,7 +5028,7 @@ checksum = "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
 dependencies = [
  "memoffset",
  "tempfile",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5300,7 +5417,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5321,7 +5438,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-quartz-core",
  "raw-window-handle",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
  "windows-version",
 ]
 
@@ -5712,7 +5829,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
 dependencies = [
  "cfg-if",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5807,6 +5924,16 @@ dependencies = [
  "rusticata-macros",
  "thiserror 2.0.21",
  "time",
+]
+
+[[package]]
+name = "xattr"
+version = "1.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "963d6fab92d5504b971dc8bd90ca743c2575e590bc8071ea5bc571598667ae08"
+dependencies = [
+ "libc",
+ "rustix",
 ]
 
 [[package]]

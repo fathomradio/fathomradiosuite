@@ -1058,6 +1058,8 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       check: async () => (version = { ...version, checked_ms: Date.now() }),
       set: async (on, test) => (version = { ...version, on, test }),
       skip: async () => version,
+      get: async () => version,
+      install: async () => {},
       open: async () => {},
     },
     onUpdates: async () => () => {},
