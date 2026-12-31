@@ -96,6 +96,14 @@ test("packet and telemetry in BPSK are not the same", () => {
   assert.equal(readerFor(undefined), undefined)
 })
 
+test("the packets of the HADES satellites are named", () => {
+  const hades = { ...linear, satellite: 68446, kind: "digital" as const, mode: "SSDV", description: "SSDV", baud: 800 }
+  assert.equal(readerFor(hades)?.mode, "hades")
+  assert.equal(readerFor({ ...hades, satellite: 101102, mode: "FSK", description: "Mode U - 800bps FSK TLM" })?.mode, "hades")
+  assert.equal(readerFor({ ...hades, satellite: 101101, mode: "BPSK", description: "Mode U - 200bps BPSK TLM", baud: 200 })?.mode, undefined)
+  assert.equal(readerFor({ ...hades, satellite: 1 })?.mode, undefined)
+})
+
 test("FUNcube telemetry is heard in USB in the middle of the audio", () => {
   const funcube = { ...linear, satellite: 39444, kind: "digital" as const, mode: "BPSK", description: "BPSK Telemetry", baud: 1200 }
   assert.equal(readerFor(funcube)?.mode, "funcube")

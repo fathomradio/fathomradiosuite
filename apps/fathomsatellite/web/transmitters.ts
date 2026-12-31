@@ -97,6 +97,10 @@ const FSK: Record<number, string> = { 1200: "fsk-1200", 2400: "fsk-2400", 4800: 
 export const isFuncube = (t: Transmitter) =>
   t.kind === "digital" && /^D?BPSK/i.test(t.mode) && t.baud === 1200 && !PACKET.test(t.description) && (t.satellite === 39444 || /funcube/i.test(t.description))
 
+/** HADES-SA, UNNE-1B and HADES-L of AMSAT-EA, which send packets of their own kind in FM. */
+const HADES = [68446, 101101, 101102]
+const isHades = (t: Transmitter) => HADES.includes(t.satellite) && /^(FSK|SSDV)\b/i.test(t.mode) && [200, 400, 800, 1600].includes(t.baud ?? 0)
+
 /**
  * What a published signal needs to be read. BPSK is used both for packets and
  * for telemetry frames, which one decoder does not both read, so it is named
@@ -105,6 +109,7 @@ export const isFuncube = (t: Transmitter) =>
 export function readerFor(t: Transmitter | undefined): Reader | undefined {
   if (!t) return undefined
   const mode = t.mode.toUpperCase(), all = `${t.mode} ${t.description}`
+  if (isHades(t)) return { name: "HADES telemetry in FathomDigital", mode: "hades" }
   const own = /\b(FT8|FT4|B?PSK31|PSK63|PSK125|QPSK31|QPSK63)\b/.exec(all.toUpperCase())?.[1]
   if (own) return { name: `${own} in FathomDigital`, mode: own.replace("BPSK", "PSK").toLowerCase() }
   if (t.kind === "sstv") return { name: "SSTV", mode: "sstv" }
