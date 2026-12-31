@@ -15,15 +15,21 @@ pub(super) const START_MS: f64 = 2.0 * TURN_MS * TURNS as f64;
 pub(super) const START_HZ: f64 = 500.0 / TURN_MS;
 
 /// Milliseconds and tone of everything in the header.
-pub(crate) fn header(code: u8) -> Vec<(f64, f64)> {
+pub(crate) fn header(code: u16) -> Vec<(f64, f64)> {
     let mut parts = vec![
         (300.0, LEADER_HZ),
         (10.0, SYNC_HZ),
         (300.0, LEADER_HZ),
         (30.0, SYNC_HZ),
     ];
-    let odd = code.count_ones() % 2 == 1;
-    let bits = (0..7).map(|n| code >> n & 1 == 1).chain([odd]);
+    // Other programs know Robot B&W 12 by a code with the wrong parity.
+    let wrong = SstvMode::RobotBw12.code() == Some(code);
+    let odd = u16::from((code.count_ones() % 2 == 1) != wrong);
+    let (word, count) = match code {
+        0..=0x7F => (code | odd << 7, 8),
+        _ => (code, 16),
+    };
+    let bits = (0..count).map(|n| word >> n & 1 == 1);
     parts.extend(bits.map(|one| (30.0, if one { 1_100.0 } else { 1_300.0 })));
     parts.push((30.0, SYNC_HZ));
     parts
@@ -68,7 +74,7 @@ pub fn encode(
             for part in (0..PHASING).flat_map(|line| mode.parts(line)) {
                 let hz = match part {
                     Part::Tone(_, hz) => hz,
-                    Part::Scan(..) => WHITE_HZ,
+                    Part::Scan(..) | Part::Hold(_) => WHITE_HZ,
                 };
                 tones.play(part.ms(), |_| hz);
             }
@@ -77,17 +83,20 @@ pub fn encode(
     if mode.first_ms() > 0.0 {
         tones.play(mode.first_ms(), |_| SYNC_HZ);
     }
+    let mut last = BLACK_HZ;
     for line in 0..mode.lines() {
         for part in mode.parts(line) {
             match part {
                 Part::Tone(ms, hz) => tones.play(ms, |_| hz),
+                Part::Hold(ms) => tones.play(ms, |_| last),
                 Part::Scan(ms, paint) => {
                     let row = scan(mode, picture, line, paint);
-                    tones.play(ms, |share| {
-                        let x = (share * row.len() as f64) as usize;
+                    let hz = |x: usize| {
                         let value = f64::from(row[x.min(row.len() - 1)]);
                         BLACK_HZ + value / 255.0 * (WHITE_HZ - BLACK_HZ)
-                    });
+                    };
+                    tones.play(ms, |share| hz((share * row.len() as f64) as usize));
+                    last = hz(row.len());
                 }
             }
         }
@@ -123,9 +132,10 @@ impl Tones<'_> {
 fn scan(mode: SstvMode, picture: &Picture, line: usize, paint: Paint) -> Vec<f32> {
     let first = line * mode.rows();
     // The rows that share their color, two in some modes.
-    let shared = match mode {
-        SstvMode::Robot36 => [line & !1, line | 1],
-        _ => [first, first + mode.rows() - 1],
+    let shared = if mode.shares_color() {
+        [line & !1, line | 1]
+    } else {
+        [first, first + mode.rows() - 1]
     };
     let diff = |x: usize, n: usize| {
         let [a, b] = shared.map(|y| split(picture.pixel(x, y))[n]);

@@ -805,6 +805,14 @@ const CATALOG: &[ModeInfo] = &[
         "Dayton SSTV mode paper, 2000",
     ),
     m(
+        "sstv-mmsstv",
+        ModeFamily::Image,
+        "SSTV MP, MR and ML",
+        ModeStatus::InTree,
+        2400.0,
+        "Image Communication on Short Waves, OK2MNM",
+    ),
+    m(
         "sstv-wraase",
         ModeFamily::Image,
         "SSTV Wraase",

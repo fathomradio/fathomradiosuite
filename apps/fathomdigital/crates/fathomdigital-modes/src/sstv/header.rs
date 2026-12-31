@@ -13,15 +13,20 @@ const BIT_S: f64 = 0.03;
 const BIT: usize = 3;
 /// Looks at the leader: all windows that lie wholly inside its second half.
 const LEADER: usize = 28;
-/// From the first of these to the stop bit.
-const LOOKS: usize = LEADER + 1 + 9 * BIT + 2;
+/// Bits of a code with its parity: the usual ones, and those of MMSSTV.
+const CODES: [usize; 2] = [8, 16];
+/// From the first look at the leader to the stop bit of the longest code.
+const LOOKS: usize = looks(CODES[1]);
+const fn looks(bits: usize) -> usize {
+    LEADER + 1 + (bits + 1) * BIT + 2
+}
 /// How far off a station may be tuned.
 pub(super) const OFF_HZ: f64 = 1_000.0;
 
 /// A header that was heard.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Header {
-    pub code: u8,
+    pub code: u16,
     /// The sample after its last one.
     pub end: f64,
     /// How much too high every tone is.
@@ -73,7 +78,7 @@ impl HeaderFinder {
             self.first += 1;
         }
         self.look();
-        if let Some((score, off_hz, code)) = self.judge() {
+        for (score, off_hz, code) in CODES.map(|bits| self.judge(bits)).into_iter().flatten() {
             if self.best.is_none_or(|(best, ..)| score > best) {
                 let end = (self.first + self.audio.len() as u64) as f64;
                 let found = Header { code, end, off_hz };
@@ -125,18 +130,20 @@ impl HeaderFinder {
         (hz * self.padded.len() as f64 / self.rate).round() as usize
     }
 
-    /// How well the last looks fit a header: score, how far off and code.
-    fn judge(&self) -> Option<(f32, f64, u8)> {
-        if self.looks.len() < LOOKS {
+    /// How well the last looks fit a header with a code of `bits`: score, how
+    /// far off and code.
+    fn judge(&self, bits: usize) -> Option<(f32, f64, u16)> {
+        if self.looks.len() < looks(bits) {
             return None;
         }
         let step = self.rate / self.padded.len() as f64;
         let reach = (OFF_HZ / step) as i64;
         let place = |hz: f64, off: i64| (self.bin(hz) as i64 + off) as usize;
         let share = |look: usize, bin: usize| self.looks[look].get(bin).copied().unwrap_or(0.0);
-        let stop = LOOKS - 1;
-        let start = stop - 9 * BIT;
-        let mut best: Option<(f32, f64, u8)> = None;
+        let stop = self.looks.len() - 1;
+        let start = stop - (bits + 1) * BIT;
+        let lead = stop + 1 - looks(bits);
+        let mut best: Option<(f32, f64, u16)> = None;
         for off in -reach..=reach {
             let sync = place(SYNC_HZ, off);
             let ends = share(start, sync).min(share(stop, sync));
@@ -144,24 +151,37 @@ impl HeaderFinder {
                 continue;
             }
             let leader = place(LEADER_HZ, off);
-            let steady = (0..LEADER).map(|n| share(n, leader)).sum::<f32>() / LEADER as f32;
+            let steady = (0..LEADER).map(|n| share(lead + n, leader)).sum::<f32>() / LEADER as f32;
             if steady < 0.25 {
                 continue;
             }
+            // Right up to the start bit, or this is the middle of a long code.
+            let last = (LEADER - 4..LEADER).map(|n| share(lead + n, leader));
+            if last.sum::<f32>() < 0.2 * 4.0 {
+                continue;
+            }
             let (one, zero) = (place(1_100.0, off), place(1_300.0, off));
-            let mut word = 0u32;
+            let mut word = 0u16;
             let mut sure = 0.0;
             let mut clear = true;
-            for n in 0..8 {
+            for n in 0..bits {
                 let look = start + BIT * (n + 1);
                 let (one, zero) = (share(look, one), share(look, zero));
                 clear &= one.max(zero) > 0.2 && one.max(zero) > 1.5 * one.min(zero);
-                word |= u32::from(one > zero) << n;
-                sure += one.max(zero) / 8.0;
+                word |= u16::from(one > zero) << n;
+                sure += one.max(zero) / bits as f32;
             }
-            let code = (word & 0x7F) as u8;
+            // Programs send Robot B&W 12 with the wrong parity.
+            let (code, even) = if bits == 8 {
+                let code = word & 0x7F;
+                let even = word.count_ones().is_multiple_of(2);
+                (code, even || SstvMode::RobotBw12.code() == Some(code))
+            } else {
+                // Its parity is in the code already.
+                (word, true)
+            };
             let known = SstvMode::ALL.iter().any(|mode| mode.code() == Some(code));
-            if !clear || !known || !word.count_ones().is_multiple_of(2) {
+            if !clear || !known || !even {
                 continue;
             }
             let score = steady + ends + sure;
@@ -197,7 +217,7 @@ impl HeaderFinder {
             .map(|end| (fit(end), end))
             .max_by(|a, b| a.0.total_cmp(&b.0))
             .map_or(found.end, |(_, end)| end);
-        let leader = end - (10.0 * BIT_S + 0.25) * self.rate;
+        let leader = end - ((parts.len() - 3) as f64 * BIT_S + 0.25) * self.rate;
         let off_hz = (-15..=15)
             .map(|n| found.off_hz + f64::from(n))
             .map(|off| (power(leader, 0.2, LEADER_HZ + off), off))

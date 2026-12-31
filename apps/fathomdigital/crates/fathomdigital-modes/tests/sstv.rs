@@ -17,13 +17,17 @@ fn seconds(mode: SstvMode) -> usize {
         _ => 6,
     }
 }
-const FAMILIES: [SstvMode; 7] = [
+const FAMILIES: [SstvMode; 11] = [
     SstvMode::Martin2,
     SstvMode::Scottie2,
     SstvMode::Robot36,
     SstvMode::Pd50,
     SstvMode::P3,
     SstvMode::Wraase180,
+    SstvMode::Robot24,
+    SstvMode::Wraase120,
+    SstvMode::Mp73,
+    SstvMode::Mr73,
     SstvMode::Fax480,
 ];
 

@@ -2,8 +2,12 @@
 //! the picture is brighter.
 //!
 //! Written from "Proposal for SSTV Mode Specifications" by JL Barber, N7CXI,
-//! presented at the Dayton SSTV forum on 20 May 2000. Every time and tone
-//! here is from that paper, and so are its color formulas.
+//! presented at the Dayton SSTV forum on 20 May 2000. The times and tones are
+//! from that paper, and so are its color formulas. For the modes that it does
+//! not describe, they are from "Image Communication on Short Waves" by Martin
+//! Bruchanov, OK2MNM: Robot 12 and 24, SC2-60 and 120, and the MP, MR and ML
+//! modes of MMSSTV. Where that book rounds the line of a Robot mode, the times
+//! were measured in recordings of other programs.
 //!
 //! FAX480 is a gray picture from the same paper. A tone and phasing lines come
 //! before it, and no code.
@@ -51,12 +55,14 @@ pub(crate) enum Paint {
 pub(crate) enum Part {
     Tone(f64, f64),
     Scan(f64, Paint),
+    /// The tone before it goes on.
+    Hold(f64),
 }
 
 impl Part {
     fn ms(self) -> f64 {
         match self {
-            Self::Tone(ms, _) | Self::Scan(ms, _) => ms,
+            Self::Tone(ms, _) | Self::Scan(ms, _) | Self::Hold(ms) => ms,
         }
     }
 }
@@ -69,8 +75,14 @@ pub enum SstvMode {
     Scottie1,
     Scottie2,
     ScottieDx,
+    RobotBw8,
+    RobotBw12,
+    Robot12,
+    Robot24,
     Robot36,
     Robot72,
+    Wraase60,
+    Wraase120,
     Wraase180,
     P3,
     P5,
@@ -82,18 +94,37 @@ pub enum SstvMode {
     Pd180,
     Pd240,
     Pd290,
+    Mp73,
+    Mp115,
+    Mp140,
+    Mp175,
+    Mr73,
+    Mr90,
+    Mr115,
+    Mr140,
+    Mr175,
+    Ml180,
+    Ml240,
+    Ml280,
+    Ml320,
     Fax480,
 }
 
 impl SstvMode {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 38] = [
         Self::Martin1,
         Self::Martin2,
         Self::Scottie1,
         Self::Scottie2,
         Self::ScottieDx,
+        Self::RobotBw8,
+        Self::RobotBw12,
+        Self::Robot12,
+        Self::Robot24,
         Self::Robot36,
         Self::Robot72,
+        Self::Wraase60,
+        Self::Wraase120,
         Self::Wraase180,
         Self::P3,
         Self::P5,
@@ -105,6 +136,19 @@ impl SstvMode {
         Self::Pd180,
         Self::Pd240,
         Self::Pd290,
+        Self::Mp73,
+        Self::Mp115,
+        Self::Mp140,
+        Self::Mp175,
+        Self::Mr73,
+        Self::Mr90,
+        Self::Mr115,
+        Self::Mr140,
+        Self::Mr175,
+        Self::Ml180,
+        Self::Ml240,
+        Self::Ml280,
+        Self::Ml320,
         Self::Fax480,
     ];
 
@@ -117,8 +161,14 @@ impl SstvMode {
             Self::Scottie1 => "scottie-1",
             Self::Scottie2 => "scottie-2",
             Self::ScottieDx => "scottie-dx",
+            Self::RobotBw8 => "robot-bw-8",
+            Self::RobotBw12 => "robot-bw-12",
+            Self::Robot12 => "robot-12",
+            Self::Robot24 => "robot-24",
             Self::Robot36 => "robot-36",
             Self::Robot72 => "robot-72",
+            Self::Wraase60 => "sc2-60",
+            Self::Wraase120 => "sc2-120",
             Self::Wraase180 => "sc2-180",
             Self::P3 => "p3",
             Self::P5 => "p5",
@@ -130,6 +180,19 @@ impl SstvMode {
             Self::Pd180 => "pd-180",
             Self::Pd240 => "pd-240",
             Self::Pd290 => "pd-290",
+            Self::Mp73 => "mp-73",
+            Self::Mp115 => "mp-115",
+            Self::Mp140 => "mp-140",
+            Self::Mp175 => "mp-175",
+            Self::Mr73 => "mr-73",
+            Self::Mr90 => "mr-90",
+            Self::Mr115 => "mr-115",
+            Self::Mr140 => "mr-140",
+            Self::Mr175 => "mr-175",
+            Self::Ml180 => "ml-180",
+            Self::Ml240 => "ml-240",
+            Self::Ml280 => "ml-280",
+            Self::Ml320 => "ml-320",
             Self::Fax480 => "fax480",
         }
     }
@@ -143,8 +206,14 @@ impl SstvMode {
             Self::Scottie1 => "Scottie 1",
             Self::Scottie2 => "Scottie 2",
             Self::ScottieDx => "Scottie DX",
+            Self::RobotBw8 => "Robot B&W 8",
+            Self::RobotBw12 => "Robot B&W 12",
+            Self::Robot12 => "Robot 12",
+            Self::Robot24 => "Robot 24",
             Self::Robot36 => "Robot 36",
             Self::Robot72 => "Robot 72",
+            Self::Wraase60 => "SC2-60",
+            Self::Wraase120 => "SC2-120",
             Self::Wraase180 => "SC2-180",
             Self::P3 => "P3",
             Self::P5 => "P5",
@@ -156,6 +225,19 @@ impl SstvMode {
             Self::Pd180 => "PD 180",
             Self::Pd240 => "PD 240",
             Self::Pd290 => "PD 290",
+            Self::Mp73 => "MP 73",
+            Self::Mp115 => "MP 115",
+            Self::Mp140 => "MP 140",
+            Self::Mp175 => "MP 175",
+            Self::Mr73 => "MR 73",
+            Self::Mr90 => "MR 90",
+            Self::Mr115 => "MR 115",
+            Self::Mr140 => "MR 140",
+            Self::Mr175 => "MR 175",
+            Self::Ml180 => "ML 180",
+            Self::Ml240 => "ML 240",
+            Self::Ml280 => "ML 280",
+            Self::Ml320 => "ML 320",
             Self::Fax480 => "FAX480",
         }
     }
@@ -165,17 +247,24 @@ impl SstvMode {
         Self::ALL.into_iter().find(|mode| mode.id() == id)
     }
 
-    /// The code in the header. FAX480 has none.
+    /// The code in the header. FAX480 has none. One with more than seven bits
+    /// has its own parity.
     #[must_use]
-    pub const fn code(self) -> Option<u8> {
+    pub const fn code(self) -> Option<u16> {
         Some(match self {
             Self::Martin1 => 44,
             Self::Martin2 => 40,
             Self::Scottie1 => 60,
             Self::Scottie2 => 56,
             Self::ScottieDx => 76,
+            Self::RobotBw8 => 2,
+            Self::RobotBw12 => 6,
+            Self::Robot12 => 0,
+            Self::Robot24 => 4,
             Self::Robot36 => 8,
             Self::Robot72 => 12,
+            Self::Wraase60 => 59,
+            Self::Wraase120 => 63,
             Self::Wraase180 => 55,
             Self::P3 => 113,
             Self::P5 => 114,
@@ -187,6 +276,19 @@ impl SstvMode {
             Self::Pd180 => 96,
             Self::Pd240 => 97,
             Self::Pd290 => 94,
+            Self::Mp73 => 0x2523,
+            Self::Mp115 => 0x2923,
+            Self::Mp140 => 0x2A23,
+            Self::Mp175 => 0x2C23,
+            Self::Mr73 => 0x4523,
+            Self::Mr90 => 0x4623,
+            Self::Mr115 => 0x4923,
+            Self::Mr140 => 0x4A23,
+            Self::Mr175 => 0x4C23,
+            Self::Ml180 => 0x8523,
+            Self::Ml240 => 0x8623,
+            Self::Ml280 => 0x8923,
+            Self::Ml320 => 0x8A23,
             Self::Fax480 => return None,
         })
     }
@@ -195,7 +297,9 @@ impl SstvMode {
     #[must_use]
     pub const fn size(self) -> (usize, usize) {
         match self {
+            Self::RobotBw8 | Self::RobotBw12 | Self::Robot12 | Self::Robot24 => (160, 120),
             Self::Robot36 | Self::Robot72 => (320, 240),
+            Self::Ml180 | Self::Ml240 | Self::Ml280 | Self::Ml320 => (640, 496),
             Self::P3 | Self::P5 | Self::P7 | Self::Pd120 | Self::Pd180 | Self::Pd240 => (640, 496),
             Self::Pd160 => (512, 400),
             Self::Pd290 => (800, 616),
@@ -213,9 +317,23 @@ impl SstvMode {
             | Self::Pd160
             | Self::Pd180
             | Self::Pd240
-            | Self::Pd290 => 2,
+            | Self::Pd290
+            | Self::Mp73
+            | Self::Mp115
+            | Self::Mp140
+            | Self::Mp175 => 2,
             _ => 1,
         }
+    }
+
+    /// Shades of gray only.
+    pub(crate) const fn is_gray(self) -> bool {
+        matches!(self, Self::RobotBw8 | Self::RobotBw12 | Self::Fax480)
+    }
+
+    /// Two lines share their colors, and each has one of them.
+    pub(crate) const fn shares_color(self) -> bool {
+        matches!(self, Self::Robot12 | Self::Robot36)
     }
 
     pub(crate) const fn lines(self) -> usize {
@@ -260,7 +378,7 @@ impl SstvMode {
     /// Everything in line `line`, in order.
     pub(crate) fn parts(self, line: usize) -> Vec<Part> {
         use Paint::{Blue, BlueDiff, Bright, Gray, Green, Red, RedDiff};
-        use Part::{Scan, Tone};
+        use Part::{Hold, Scan, Tone};
         let black = |ms| Tone(ms, BLACK_HZ);
         let martin = |scan| {
             vec![
@@ -307,34 +425,78 @@ impl SstvMode {
                 Scan(scan, Bright(1)),
             ]
         };
+        let wraase = |half| {
+            vec![
+                Tone(5.522_5, SYNC_HZ),
+                black(0.5),
+                Scan(half, Red),
+                Scan(2.0 * half, Green),
+                Scan(half, Blue),
+            ]
+        };
+        let robot_gray = |scan| vec![Tone(6.0, SYNC_HZ), black(2.0), Scan(scan, Gray)];
+        // Robot 12 and 24 are 36 and 72 in two thirds of the time.
+        let robot_half = |share: f64| {
+            let even = line.is_multiple_of(2);
+            vec![
+                Tone(9.0 * share, SYNC_HZ),
+                black(3.0 * share),
+                Scan(88.0 * share, Bright(0)),
+                Tone(4.5 * share, if even { BLACK_HZ } else { WHITE_HZ }),
+                Tone(1.5 * share, LEADER_HZ),
+                Scan(44.0 * share, if even { RedDiff } else { BlueDiff }),
+            ]
+        };
+        let robot_full = |share: f64| {
+            vec![
+                Tone(9.0 * share, SYNC_HZ),
+                black(3.0 * share),
+                Scan(138.0 * share, Bright(0)),
+                black(4.5 * share),
+                Tone(1.5 * share, LEADER_HZ),
+                Scan(69.0 * share, RedDiff),
+                Tone(4.5 * share, WHITE_HZ),
+                black(1.5 * share),
+                Scan(69.0 * share, BlueDiff),
+            ]
+        };
+        let mp = |scan| {
+            vec![
+                Tone(9.0, SYNC_HZ),
+                black(1.0),
+                Scan(scan, Bright(0)),
+                Scan(scan, RedDiff),
+                Scan(scan, BlueDiff),
+                Scan(scan, Bright(1)),
+            ]
+        };
+        // MR and ML: the colors take half as long as the brightness.
+        let mr = |scan| {
+            vec![
+                Tone(9.0, SYNC_HZ),
+                black(1.0),
+                Scan(scan, Bright(0)),
+                Hold(0.1),
+                Scan(scan / 2.0, RedDiff),
+                Hold(0.1),
+                Scan(scan / 2.0, BlueDiff),
+                Hold(0.1),
+            ]
+        };
         match self {
             Self::Martin1 => martin(146.432),
             Self::Martin2 => martin(73.216),
             Self::Scottie1 => scottie(138.24),
             Self::Scottie2 => scottie(88.064),
             Self::ScottieDx => scottie(345.6),
-            Self::Robot36 => {
-                let even = line.is_multiple_of(2);
-                vec![
-                    Tone(9.0, SYNC_HZ),
-                    black(3.0),
-                    Scan(88.0, Bright(0)),
-                    Tone(4.5, if even { BLACK_HZ } else { WHITE_HZ }),
-                    Tone(1.5, LEADER_HZ),
-                    Scan(44.0, if even { RedDiff } else { BlueDiff }),
-                ]
-            }
-            Self::Robot72 => vec![
-                Tone(9.0, SYNC_HZ),
-                black(3.0),
-                Scan(138.0, Bright(0)),
-                black(4.5),
-                Tone(1.5, LEADER_HZ),
-                Scan(69.0, RedDiff),
-                Tone(4.5, WHITE_HZ),
-                black(1.5),
-                Scan(69.0, BlueDiff),
-            ],
+            Self::RobotBw8 => robot_gray(58.9),
+            Self::RobotBw12 => robot_gray(92.0),
+            Self::Robot12 => robot_half(2.0 / 3.0),
+            Self::Robot24 => robot_full(2.0 / 3.0),
+            Self::Robot36 => robot_half(1.0),
+            Self::Robot72 => robot_full(1.0),
+            Self::Wraase60 => wraase(58.594),
+            Self::Wraase120 => wraase(117.375),
             Self::Wraase180 => vec![
                 Tone(5.522_5, SYNC_HZ),
                 black(0.5),
@@ -352,6 +514,19 @@ impl SstvMode {
             Self::Pd180 => pd(183.04),
             Self::Pd240 => pd(244.48),
             Self::Pd290 => pd(228.8),
+            Self::Mp73 => mp(140.0),
+            Self::Mp115 => mp(223.0),
+            Self::Mp140 => mp(270.0),
+            Self::Mp175 => mp(340.0),
+            Self::Mr73 => mr(138.0),
+            Self::Mr90 => mr(171.0),
+            Self::Mr115 => mr(220.0),
+            Self::Mr140 => mr(269.0),
+            Self::Mr175 => mr(337.0),
+            Self::Ml180 => mr(176.5),
+            Self::Ml240 => mr(236.5),
+            Self::Ml280 => mr(277.5),
+            Self::Ml320 => mr(317.5),
             Self::Fax480 => vec![Tone(5.12, SYNC_HZ), Scan(262.144, Gray)],
         }
     }
@@ -458,9 +633,10 @@ pub fn test_picture(mode: SstvMode) -> Picture {
                     [shade / 2, 60, 200 - shade / 2]
                 }
             };
-            let color = match mode {
-                SstvMode::Fax480 => [gray(color); 3],
-                _ => color,
+            let color = if mode.is_gray() {
+                [gray(color); 3]
+            } else {
+                color
             };
             picture.set(x, y, color);
         }

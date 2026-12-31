@@ -141,7 +141,7 @@ impl PulseFinder {
             }
             // Nothing of a picture is lower than its sync pulses.
             let below = sums(0, bin.saturating_sub((230.0 / step) as usize));
-            for mode in SstvMode::ALL {
+            for mode in SstvMode::ALL.into_iter().filter(|mode| told(*mode)) {
                 let Some((score, first)) = regular(mode, &here, &below) else {
                     continue;
                 };
@@ -159,6 +159,15 @@ impl PulseFinder {
         }
         best.map(|(_, found)| found)
     }
+}
+
+/// Robot 12 and Robot B&W 12 have the same line and pulse, and these pictures
+/// are nearly over when enough of their lines were heard.
+fn told(mode: SstvMode) -> bool {
+    !matches!(
+        mode,
+        SstvMode::RobotBw8 | SstvMode::RobotBw12 | SstvMode::Robot12
+    )
 }
 
 /// How well `here` repeats every line of `mode`, and the look at its first

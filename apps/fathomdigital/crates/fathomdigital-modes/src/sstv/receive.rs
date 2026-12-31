@@ -566,8 +566,8 @@ impl Drawing {
 
     /// Give out the lines that are new.
     fn paint(&mut self, out: &mut Vec<PictureEvent>) {
-        // In Robot 36 two lines share their colors.
-        let together = if self.mode == SstvMode::Robot36 { 2 } else { 1 };
+        // In Robot 12 and 36 two lines share their colors.
+        let together = if self.mode.shares_color() { 2 } else { 1 };
         let ready = self.pulses.len() / together * together;
         if ready == self.painted {
             return;
@@ -588,7 +588,7 @@ impl Drawing {
         // Black, for lines without color yet.
         let mut values = vec![[0.0f32, 128.0, 128.0]; (to - from) * rows * width];
         let mut rgb = false;
-        let gray = self.mode == SstvMode::Fax480;
+        let gray = self.mode.is_gray();
         for line in from..to {
             let mut at = 0.0;
             for part in self.mode.parts(line) {
@@ -604,7 +604,7 @@ impl Drawing {
                     };
                     rgb |= matches!(paint, Paint::Red);
                     let mut lines = line..line + 1;
-                    if self.mode == SstvMode::Robot36 && channel > 0 {
+                    if self.mode.shares_color() && channel > 0 {
                         lines = line & !1..(line | 1) + 1;
                     }
                     for line in lines.filter(|n| (from..to).contains(n)) {
@@ -671,7 +671,7 @@ impl Drawing {
         if lines + 4 >= self.mode.lines() {
             lines = self.pulses.len();
         }
-        if self.mode == SstvMode::Robot36 {
+        if self.mode.shares_color() {
             lines &= !1;
         }
         // A few chance pulses are no picture.

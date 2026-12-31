@@ -78,7 +78,7 @@ export function PicturePanel({ shots, onSave, onLog, onDelete, onCards }: {
     return (
       <section aria-label="Pictures" className="flex min-h-0 flex-1 flex-col gap-2 border-line p-4 text-sm text-muted max-[959px]:border-t min-[960px]:w-[440px] min-[960px]:flex-none min-[960px]:border-l">
         <p className="text-ink">No pictures yet.</p>
-        <p>Any slow-scan picture shows here as it comes: Martin, Scottie, Robot, PD, Pasokon, SC2-180 and FAX480. Tune so that the lowest tone, the sync pulse, is at the first mark on the waterfall. A picture up to 1 kHz off is found too.</p>
+        <p>Any slow-scan picture shows here as it comes: Martin, Scottie, Robot, PD, Pasokon, SC2, MP, MR, ML and FAX480. Tune so that the lowest tone, the sync pulse, is at the first mark on the waterfall. A picture up to 1 kHz off is found too.</p>
         <p>One whose beginning you missed is found after a few seconds.</p>
         <Button size="sm" variant="outline" className="self-start" onClick={onCards}>Send a picture</Button>
       </section>

@@ -89,15 +89,18 @@ Keyboard transmit macros are built, on the command line and in the desktop windo
 
 ## Image
 
-Analog SSTV is written from "Proposal for SSTV Mode Specifications" by JL Barber, N7CXI, presented at the Dayton SSTV forum on 20 May 2000. It gives the line timings, the tones and the VIS codes. In tree: `sstv/`. The desktop window sends a picture at a press. The command line only makes test audio. MMSSTV and QSSTV are not the source of the constants. Not built, because that paper does not describe them: Robot 12 and 24, Wraase SC-2 120, and AVT.
+Analog SSTV is written from "Proposal for SSTV Mode Specifications" by JL Barber, N7CXI, presented at the Dayton SSTV forum on 20 May 2000. It gives the line timings, the tones and the VIS codes. In tree: `sstv/`. The desktop window sends a picture at a press. The command line only makes test audio. MMSSTV and QSSTV are not the source of the constants. That paper does not describe Robot 12 and 24, Wraase SC-2 60 and 120, or the MP, MR and ML modes of MMSSTV. Their times and codes are from the tables in "Image Communication on Short Waves" by Martin Bruchanov, OK2MNM (sstv-handbook.com). Not built: AVT, Martin HQ, the narrow modes of MMSSTV, and Robot B&W 24 and 36, whose times that book gives in two ways that do not agree.
+
+The recordings of Robot B&W 8 and 12 and of Robot 24 on sigidwiki.com, which other programs made, read in full. They are not kept here. They also showed that programs send Robot B&W 12 with the wrong parity, so FathomDigital does too and reads both. No recording was found of Robot 12, SC-2 60 and 120, MP, MR or ML: those were tested only with FathomDigital's own signals.
 
 | Family | Modes the operator expects | Catalog id |
 | --- | --- | --- |
 | Martin | M1, M2 | `sstv-martin` |
 | Scottie | S1, S2, DX | `sstv-scottie` |
-| Robot | 36, 72 (12 and 24 need a description) | `sstv-robot` |
+| Robot | 12, 24, 36, 72, and in black and white 8 and 12 | `sstv-robot` |
 | PD | 50, 90, 120, 160, 180, 240, 290 | `sstv-pd` |
-| Wraase | SC-2 180 (120 needs a description) | `sstv-wraase` |
+| Wraase | SC-2 60, 120, 180 | `sstv-wraase` |
+| MMSSTV | MP 73, 115, 140, 175; MR 73, 90, 115, 140, 175; ML 180, 240, 280, 320 | `sstv-mmsstv` |
 | Pasokon | P3, P5, P7 | `sstv-pasokon` |
 | FAX480 | 512 by 480 in shades of gray, with a start tone and phasing lines in the place of a code. Not a weather fax | `sstv-fax480` |
 | HamDRM | Amateur DRM parameter sets inside an SSB channel. Open image codec only | `hamdrm` |
