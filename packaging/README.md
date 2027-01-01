@@ -55,3 +55,7 @@ Saved setups, paired devices and radio names stay in your own folder. Installing
 ## Without installing
 
 The `.tar.gz` holds the same programs. It is also the one for a system without a package here, such as NixOS. Alpine does not run it, because it uses another C library. Unpack it anywhere and run `bin/fathom-stationd`. Keep each version in its own folder to go back to it.
+
+## License and source
+
+The programs are under the GNU General Public License, version 3 or later. The texts are in `copyright` or `LICENSE` of the package, or beside this file in the portable archive. The source that they were built from is `fathom-station-VERSION-source.tar.xz`, in the same place as the download.

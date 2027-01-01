@@ -7,10 +7,10 @@
 # Debian 11, Ubuntu 20.04, 64 or 32-bit Raspberry Pi OS 11, Fedora, openSUSE
 # Leap 15.3, RHEL 9 and Arch. armhf needs an ARMv7 processor, so a Pi 2 or newer.
 #
-# Needs dpkg-deb, rpmbuild, bsdtar, zstd, python3 and cargo-zigbuild with zig (pip install
+# Needs dpkg-deb, rpmbuild, bsdtar, zstd, xz, python3 and cargo-zigbuild with zig (pip install
 # cargo-zigbuild ziglang), which links for an older glibc and for ARM. ALSA's
 # library is taken from the distribution's own package, only to link with.
-# Everything is written to target/packages.
+# Everything is written to target/packages, with the source beside it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -113,7 +113,7 @@ Name: fathom-station
 Version: ${VERSION/-/\~}
 Release: 1
 Summary: ${about^}
-License: GPL-2.0-or-later
+License: GPL-3.0-or-later
 URL: https://github.com/fathomradio/fathom
 Recommends: hamlib
 %description
@@ -150,7 +150,7 @@ builddate = $SOURCE_DATE_EPOCH
 packager = Fathom Radio <https://github.com/fathomradio/fathom>
 size = $(du -bs "$files/usr" | cut -f1)
 arch = $pacarch
-license = GPL-2.0-or-later
+license = GPL-3.0-or-later
 depend = glibc>=$GLIBC
 depend = alsa-lib
 optdepend = hamlib: many radios through rigctld
@@ -167,6 +167,20 @@ INFO
     -C "$files" -c .MTREE .PKGINFO usr | zstd -q -19 -f -o "$OUT/fathom-station-$VERSION-1-$pacarch.pkg.tar.zst"
 }
 
+# The source that the packages are built from, with every Rust library. Whoever
+# gets a package must be able to get it, so it belongs beside them.
+source_archive() {
+  local name="fathom-station-$VERSION-source" stage=target/package-source
+  git diff --quiet HEAD || { echo "commit your changes first" >&2; exit 1; }
+  rm -rf "$stage" && mkdir -p "$stage/$name/.cargo"
+  git archive HEAD | tar -x -C "$stage/$name"
+  (cd "$stage/$name" && cargo vendor --locked --versioned-dirs vendor >>.cargo/config.toml 2>/dev/null)
+  git rev-parse HEAD >"$stage/$name/COMMIT"
+  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
+    -C "$stage" -c "$name" | xz -T0 -6 >"$OUT/$name.tar.xz"
+}
+
 [ $# -gt 0 ] || set -- amd64 arm64 armhf
+source_archive
 for arch in "$@"; do package "$arch"; done
-(cd "$OUT" && sha256sum -- *.deb *.rpm *.pkg.tar.zst *.tar.gz >SHA256SUMS && cat SHA256SUMS)
+(cd "$OUT" && sha256sum -- *.deb *.rpm *.pkg.tar.zst *.tar.gz *.tar.xz >SHA256SUMS && cat SHA256SUMS)
