@@ -30,6 +30,16 @@ test('public assets are local and release links point to versioned GitHub pages'
   assert.doesNotMatch(home, /localhost|vite\.svg|react\.svg|<!--app-->/)
 })
 
+test('the licenses of the bundled code and fonts are served and linked', () => {
+  assert.match(home, /href="\/licenses\.txt"/)
+  const text = read('licenses.txt')
+  for (const name of ['react', 'react-dom', 'scheduler', '@fontsource/ibm-plex-mono', '@fontsource/ibm-plex-sans']) {
+    assert.match(text, new RegExp('^' + name + ' \\d', 'm'), name)
+  }
+  assert.match(text, /Copyright \(c\) Meta Platforms/)
+  assert.match(text, /SIL OPEN FONT LICENSE/i)
+})
+
 test('Static security headers and static error page are included', () => {
   assert.match(read('_headers'), /Content-Security-Policy: .*script-src 'self'/)
   assert.match(read('404.html'), /noindex/)

@@ -89,6 +89,6 @@ export function App() {
         </section>
       </div>
     </main>
-    <footer><div className="wrap bar"><Brand /><a href="#top">Back to top <Arrow up /></a></div></footer>
+    <footer><div className="wrap bar"><Brand /><a href="/licenses.txt">Licenses</a><a href="#top">Back to top <Arrow up /></a></div></footer>
   </>
 }
