@@ -37,7 +37,7 @@ import { ChaserPanel } from "./ChaserPanel.tsx"
 import { NearPanel } from "./NearPanel.tsx"
 import { OutingsPanel } from "./OutingsPanel.tsx"
 import { seedOf } from "./practice-desk.ts"
-import { countsMorse } from "./practice.ts"
+import { practiceModes } from "./practice-modes.ts"
 import { CallFollower } from "./follow-call.ts"
 import { busOf, freeSerial, onDial, radioName, type Held, type WaitingLine } from "./two-radios.ts"
 import { OtherLine } from "./OtherLine.tsx"
@@ -152,6 +152,7 @@ import {
   keyStrip,
   MESSAGE_KEYS,
   messageKindFor,
+  practiceMessages,
   readMessages,
   saveMessages,
   type MessageKind,
@@ -1660,14 +1661,15 @@ export function App({ backend }: { backend: Backend }) {
     backend.setOnTop(view.onTop).catch((e) => setStatus(String(e)))
   }, [backend, view.onTop])
 
+  const kindNow = backend.practice ? "cw" : messageKindFor(line.mode)
   /** What a function key would send now, or null after saying why not. `change` alters the text first. */
   const compose = async (key: string, change: (text: string) => string = (text) => text): Promise<Outgoing | null> => {
-    const kind = messageKindFor(line.mode)
+    const kind = kindNow
     if (!kind) {
       setStatus(`No function-key messages for ${line.mode || "this mode"}`)
       return null
     }
-    const set = messages[kind]
+    const set = backend.practice ? practiceMessages(messages, line.mode) : messages[kind]
     const message = keysOf(set, contestMode).find((k) => k.key === key)
     if (!message || !message.text.trim()) {
       setStatus(`${key} has no ${kind === "cw" ? "CW" : "voice"} message`)
@@ -2146,7 +2148,7 @@ export function App({ backend }: { backend: Backend }) {
     }
     if (e.key === "Enter") {
       e.preventDefault()
-      if (contestMode === "off" || !contest || !messageKindFor(line.mode)) submit()
+      if (contestMode === "off" || !contest || !kindNow) submit()
       // Held down, it must not run through the contact.
       else if (e.repeat) return
       else if (e.shiftKey) {
@@ -2827,16 +2829,16 @@ export function App({ backend }: { backend: Backend }) {
             <StationFound found={found} looking={looking} onLookUp={() => lookUp(found !== null)} />
           )}
           {!spotsOnly && <ListedLine backend={backend} call={line.call} reference={line.theirRef} renew={drawer} />}
-          {!spotsOnly && messageKindFor(line.mode) && (
+          {!spotsOnly && kindNow && (
             <p className="mt-1 font-mono text-xs text-muted" aria-label="Function keys">
-              {second !== null && `${radioName(radio)}: `}{keyStrip(keysOf(messages[messageKindFor(line.mode)!], contestMode))}
+              {second !== null && `${radioName(radio)}: `}{keyStrip(keysOf(messages[kindNow], contestMode))}
               {bus.connected && !bus.messages ? " · Fathom Station is too old to send messages" : ""}
             </p>
           )}
           {bus.voice && (!spotsOnly || vox !== "off") && (vox !== "off" || bus.voice.sending !== "" || messageKindFor(line.mode) === "voice") && (
             <SenderBar sender={bus.voice} onArm={armVox} talkKey={talkKey} talk={talk} onStop={() => stopMessage()} />
           )}
-          {contest && !spotsOnly && messageKindFor(line.mode) && (
+          {contest && !spotsOnly && kindNow && (
             <div role="group" aria-label="Contest mode" className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
               <span>Contest mode</span>
               {(["off", "run", "search"] as const).map((m) => (
@@ -2864,7 +2866,7 @@ export function App({ backend }: { backend: Backend }) {
               )}
               {contestMode !== "off" && (
                 <span className="font-mono" aria-label="What Enter does">
-                  {stepWords(nextStep(contestMode, line.call, line.exchangeRcvd, told), messages[messageKindFor(line.mode)!], contestMode, repeatCq)}
+                  {stepWords(nextStep(contestMode, line.call, line.exchangeRcvd, told), messages[kindNow!], contestMode, repeatCq)}
                 </span>
               )}
               {cqLine && <span className="font-mono text-amber">{second !== null && cqs.current ? `${radioName(cqs.current.radio)}: ` : ""}{cqLine}</span>}
@@ -3222,7 +3224,7 @@ export function App({ backend }: { backend: Backend }) {
               assistance={contest ? unassistedLine(unassisted) : ""}
               onPractice={backend.practice ? null : async (setup) => {
                 if (!info?.profile) throw "Set your callsign in Settings first"
-                await backend.startPractice(seedOf(info.profile, setup, localStorage))
+                await backend.startPractice(seedOf(info.profile, setup, localStorage, line.mode))
               }}
               board={scoreboard}
               call={info?.profile?.call ?? ""}
@@ -3243,7 +3245,7 @@ export function App({ backend }: { backend: Backend }) {
               freqHz={line.freqHz}
               mode={line.mode}
               field={FIELD}
-              onSend={messageKindFor(line.mode) !== "cw" ? null : (text) => {
+              onSend={kindNow !== "cw" ? null : (text) => {
                 endCqs()
                 void transmit({ key: "QTC", kind: "cw", text, label: "QTC", wpm: messages.cw.wpm })
               }}
@@ -4340,8 +4342,8 @@ function ContestPanel({
             </Button>
           )}
           {onPractice && (
-            <Button type="button" size="sm" variant="outline" disabled={!countsMorse(form.definition)}
-              title={countsMorse(form.definition) ? "Practice contacts with simulated Morse stations, in a separate window" : "Practice is in Morse, and this contest does not count it"}
+            <Button type="button" size="sm" variant="outline" disabled={!practiceModes(form.definition).length}
+              title={practiceModes(form.definition).length ? "Practice contacts with simulated stations, in a separate window" : "Practice is in CW, phone, RTTY and PSK, and this contest counts none of them"}
               onClick={() => {
                 // Without a contest the stations send a serial number.
                 const setup = form.id.trim() ? filled() : null

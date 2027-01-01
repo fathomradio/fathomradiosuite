@@ -89,6 +89,10 @@ export function messageKindFor(mode: string): MessageKind | null {
   return null
 }
 
+/** In a practice the made-up stations answer the text of the CW messages in every mode, so a recording is never asked for. */
+export const practiceMessages = (messages: Messages, mode: string): MessageSet =>
+  messageKindFor(mode) === "cw" ? messages.cw : { ...messages.cw, cut: false }
+
 type Store = Pick<Storage, "getItem" | "setItem">
 
 function readSet(saved: unknown, fallback: MessageSet): MessageSet {

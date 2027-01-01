@@ -868,16 +868,26 @@ keeps its own contest mode and its place in the contact.
 
 **Practice…** in the Contest dialog opens a second window with the contest the dialog shows,
 your messages and your call files. Made-up stations answer your CQ there, or call CQ
-themselves, in Morse on the computer's usual sound output. Work them on the entry line as in
-the contest. The line at the top sets the speed, how many call at once and the noise, and
-says after each contact whether the call and the exchange were copied right. A call that you
-finish or correct while its message is sounding goes into the message, as it does on the air.
+themselves, on the computer's usual sound output. Work them on the entry line as in the
+contest. The line at the top sets the mode, the speed, how many call at once and the noise,
+and says after each contact whether the call and the exchange were copied right. A call that
+you finish or correct while its message is sounding goes into the message, as it does on the
+air, except on phone.
+
+- **CW:** the stations send Morse, each at a speed and pitch of its own.
+- **Phone:** they speak with the voices of this computer, one after the other, and spell their
+  calls as Alfa, Bravo, Charlie. Your message is spoken too. No voice service on the internet
+  is used. A computer without a voice of its own shows their words instead.
+- **RTTY** and **PSK:** what they send is printed letter by letter, one line for each station,
+  with more wrong letters when there is more noise. RTTY is heard too, and PSK is not.
+
+In every mode `F1` to `F8` send the text of your CW messages, and no recording is played. The
+list of modes has those that the contest counts. FT8 and FT4 cannot be practised.
 
 Nothing is sent. The practice has no connection to the station, the radio or the internet,
 and its log is deleted with the window. The stations send what the contest exchanges. Their
 calls are made up, and a real station may have one of them, so nothing from a practice
-belongs in a log. Without a contest they send a serial number. A practice on phone and in
-digital modes is not built.
+belongs in a log. Without a contest they send a serial number.
 
 ## Tiles and a small window
 

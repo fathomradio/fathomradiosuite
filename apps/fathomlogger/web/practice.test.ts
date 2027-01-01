@@ -2,7 +2,9 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import type { ContestSetup } from "./api.ts"
-import { begun, countsMorse, exchangeOf, keying, madeUp, PracticeBand, practiceLine, PRACTICE_START, sameExchange, type Heard, type PracticeWay } from "./practice.ts"
+import { PracticeSound } from "./practice-sound.ts"
+import { garbled, letterMs, PracticeScreen, practiceModes, spoken, teleprinted } from "./practice-modes.ts"
+import { begun, exchangeOf, keying, lasts, madeUp, PracticeBand, practiceLine, PRACTICE_START, sameExchange, type Heard, type PracticeWay } from "./practice.ts"
 
 /** Dice that fall the same way each time. */
 function dice(seed: number) {
@@ -15,10 +17,10 @@ function dice(seed: number) {
 const setup = (parts: { kind: string; letters?: string; also?: string[]; list?: string[]; or?: { kind: string }[]; optional?: boolean }[], more = {}) =>
   ({ id: "TEST", points: 1, multiplier: "none", since: null, definition: { report: true, modes: [], parts: parts.map((p) => ({ letters: "", also: [], ...p })), ...more } }) as unknown as ContestSetup
 
-function band(way: PracticeWay, contest: ContestSetup | null = null, seed = 3) {
+function band(way: PracticeWay, contest: ContestSetup | null = null, seed = 3, mode = "CW", sounding = () => false) {
   const heard: Heard[] = []
   const phases: string[] = []
-  const b = new PracticeBand({ myCall: "N0CALL", contest, dice: dice(seed), settings: { ...PRACTICE_START, way, callers: 1 }, hear: (s) => heard.push(...s), told: (id, phase) => phases.push(`${id} ${phase}`) })
+  const b = new PracticeBand({ myCall: "N0CALL", contest, dice: dice(seed), sounding, settings: { ...PRACTICE_START, way, mode, callers: 1 }, hear: (s) => heard.push(...s), told: (id, phase) => phases.push(`${id} ${phase}`) })
   let now = 0
   /** Let time pass in steps, and give what stations said. */
   const wait = (ms: number) => {
@@ -28,7 +30,7 @@ function band(way: PracticeWay, contest: ContestSetup | null = null, seed = 3) {
   }
   const send = (text: string) => {
     const id = b.send(text, 30, now)
-    return { id, answer: wait(keying(text, 30).ms + 200) }
+    return { id, answer: wait(lasts(mode, text, mode === "CW" ? 30 : PRACTICE_START.talk) + 200) }
   }
   b.begin(way, now)
   return { b, heard, phases, wait, send }
@@ -141,8 +143,6 @@ test("stations send what the contest exchanges", () => {
     assert.match(exchangeOf(home, setup([{ kind: "zone" }, { ...place, optional: true }]), roll), home.place === "DX" ? /^\d\d$/ : /^\d\d [A-Z]{2}$/)
     assert.match(exchangeOf(home, setup([{ kind: "grid" }, { kind: "itu" }]), roll), /^[A-R]{2}\d\d \d+$/)
   }
-  assert.equal(countsMorse(setup([], { modes: ["PH"] }).definition), false)
-  assert.equal(countsMorse(null), true)
 })
 
 test("a number is the same however it is written", () => {
@@ -150,4 +150,122 @@ test("a number is the same however it is written", () => {
   assert.ok(sameExchange("3A EMA", " 3a  ema "))
   for (const typed of ["", "6", "5 5", "E"]) assert.ok(!sameExchange("005", typed), typed)
   assert.ok(!sameExchange("TN", "09"), "Tennessee is no number")
+})
+
+test("a contest is practised in the modes that it counts", () => {
+  const modes = (more: object) => practiceModes(setup([], more).definition)
+  assert.deepEqual(practiceModes(null), ["CW", "SSB", "RTTY"])
+  assert.deepEqual(modes({ modes: ["PH"] }), ["SSB"])
+  assert.deepEqual(modes({ modes: ["FM"] }), ["FM"])
+  assert.deepEqual(modes({ modes: ["DG"] }), ["PSK31"])
+  assert.deepEqual(modes({ modes: ["DG"], threeModes: true }), ["RTTY"])
+  assert.deepEqual(modes({ modes: ["DG"], onlyModes: ["PSK63", "BPSK63"] }), ["PSK63"])
+  assert.deepEqual(modes({ modes: ["CW", "PH", "RY"], notModes: ["RTTY"] }), ["CW", "SSB"])
+  assert.deepEqual(modes({ modes: ["DG"], onlyModes: ["FT8", "FT4"] }), [], "those programs have their own windows")
+})
+
+test("a run works the same on phone and in RTTY", () => {
+  for (const [mode, sent] of [["SSB", /^59 \d\d$/], ["RTTY", /^599 \d\d$/]] as const) {
+    const { b, send } = band("run", setup([{ kind: "zone" }]), 3, mode)
+    let calls: Heard[] = []
+    for (let n = 0; n < 5 && !calls.length; n++) calls = send("CQ TEST N0CALL").answer
+    const call = calls[0]!.text.split(" ")[0]!
+    assert.equal(calls[0]!.mode, mode)
+    const said = send(`${call} 59 05`).answer[0]!.text
+    assert.match(said, sent, "no cut numbers")
+    assert.equal(b.logged({ call, exchangeRcvd: said.split(" ")[1]! })!.right, true)
+  }
+})
+
+test("another mode brings other stations", () => {
+  const { b, phases, send } = band("run")
+  while (!b.calls.length) send("CQ N0CALL")
+  b.send("TU", 30, 0)
+  b.turnTo("SSB", 0)
+  assert.match(phases.at(-1)!, /stopped$/)
+  assert.deepEqual([b.calls, b.settings.mode], [[], "SSB"])
+})
+
+test("a voice that is still speaking is waited for, but not for ever", () => {
+  let speaking = true
+  const { b, phases, wait } = band("run", null, 3, "SSB", () => speaking)
+  const id = b.send("TU", null, 0)
+  wait(lasts("SSB", "TU", PRACTICE_START.talk) + 1000)
+  assert.equal(phases.at(-1), `${id} sending`)
+  speaking = false
+  wait(100)
+  assert.equal(phases.at(-1), `${id} sent`)
+  speaking = true
+  const other = b.send("TU", null, 3000)
+  wait(20_000)
+  assert.equal(phases.at(-1), `${other} sent`)
+})
+
+test("a message on the air can be changed in RTTY, and not on phone", () => {
+  for (const [mode, taken] of [["RTTY", "K1ABC 599"], ["SSB", "K1AB 599"]] as const) {
+    const { b, heard } = band("run", null, 3, mode)
+    const told: unknown[] = []
+    Object.assign(b, { told: (...all: unknown[]) => told.push(all.at(-1)) })
+    const id = b.send("K1AB 599", null, 0)
+    b.change(id, "K1ABC 599", 300)
+    assert.equal(told.at(-1), taken)
+    assert.equal(heard.length, mode === "RTTY" ? 2 : 1)
+  }
+})
+
+test("a message is spoken as operators say it", () => {
+  assert.equal(spoken("K1AB/P 59 05"), "Kilo one Alfa Bravo stroke Papa, five nine, zero five")
+  assert.equal(spoken("CQ TEST"), "C Q, contest")
+  assert.equal(spoken("WA 814 JIM", ["JIM"]), "Whiskey Alfa, eight one four, Jim")
+  assert.equal(spoken("TU K1A"), "thank you, Kilo one Alfa")
+  assert.equal(spoken("K1A?"), "Kilo one Alfa again")
+})
+
+test("RTTY has the codes of the teleprinter alphabet", () => {
+  // Letters shift, R Y, figures shift, 5 9, letters shift, E.
+  assert.deepEqual(teleprinted("RY59E"), [31, 10, 21, 27, 16, 24, 31, 1])
+  assert.deepEqual(teleprinted("A 1"), [31, 3, 4, 27, 23])
+  assert.deepEqual(teleprinted("QA0?/"), [31, 23, 3, 27, 22, 25, 29])
+  // RY takes three codes of 165 ms.
+  assert.equal(Math.round(letterMs("RTTY", "RY") * 2), 495)
+})
+
+test("what is received prints letter by letter, and stops when the operator sends", () => {
+  const screen = new PracticeScreen()
+  screen.add({ mine: false, text: "K1AMXR", letterMs: 100, inMs: 200 }, 0)
+  assert.deepEqual(screen.lines(100), [])
+  assert.deepEqual(screen.lines(450), [{ mine: false, text: "K1A" }])
+  screen.add({ mine: true, text: "K1AB", letterMs: 100, inMs: 0 }, 450)
+  screen.add({ mine: true, text: "K1AMXR", letterMs: 100, inMs: -200 }, 650)
+  assert.deepEqual(screen.lines(5000), [{ mine: false, text: "K1A" }, { mine: true, text: "K1AMXR" }])
+  assert.equal(garbled("K1 AB", 0, () => 0), "K1 AB")
+  assert.match(garbled("K1 AB", 1, () => 0.5), /^\w\w \w\w$/)
+})
+
+test("only voices of this computer speak, and the operator cuts them short", async () => {
+  const said: { text: string; voice: { name: string } }[] = []
+  let cancelled = 0
+  const voices = [{ name: "Far", lang: "en-US", localService: false, default: true }, { name: "Own", lang: "en-US", localService: true, default: false }, { name: "Eigen", lang: "de-DE", localService: true, default: false }]
+  Object.assign(globalThis, {
+    speechSynthesis: { getVoices: () => voices, speak: (u: (typeof said)[number]) => said.push(u), cancel: () => cancelled++, speaking: false, pending: false },
+    SpeechSynthesisUtterance: class { text: string; constructor(text: string) { this.text = text } },
+  })
+  try {
+    const sound = new PracticeSound()
+    Object.assign(sound, { context: { currentTime: 0 } })
+    sound.tune("SSB")
+    assert.equal(sound.heard("SSB"), true)
+    const station = { from: "K1AMXR", text: "K1A", mode: "SSB", speed: 1, offsetHz: 0, level: 0.5, inMs: 0 }
+    sound.play([station])
+    assert.equal(sound.speaking(), true, "about to speak")
+    await new Promise((wake) => setTimeout(wake, 10))
+    assert.deepEqual(said.map((u) => [u.text, u.voice.name]), [["Kilo one Alfa", "Own"]])
+    sound.play([{ ...station, inMs: 5 }, { ...station, from: "me", text: "TU" }])
+    await new Promise((wake) => setTimeout(wake, 20))
+    assert.deepEqual([said.length, said[1]!.text, cancelled], [2, "thank you", 1])
+    voices.splice(1)
+    assert.equal(sound.heard("SSB"), false, "a voice on the internet is none")
+  } finally {
+    Object.assign(globalThis, { speechSynthesis: undefined, SpeechSynthesisUtterance: undefined })
+  }
 })

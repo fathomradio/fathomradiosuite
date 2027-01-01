@@ -6,6 +6,7 @@
 
 import type { ContestSetup, ExchangePart } from "./api.ts"
 import type { EntryFields } from "./entry.ts"
+import { kindOf, letterMs, spokenMs } from "./practice-modes.ts"
 
 const MORSE: Record<string, string> = {
   A: ".-", B: "-...", C: "-.-.", D: "-..", E: ".", F: "..-.", G: "--.", H: "....", I: "..", J: ".---", K: "-.-", L: ".-..", M: "--",
@@ -44,20 +45,30 @@ export function begun(text: string, wpm: number, ms: number): number {
   return 0
 }
 
+/** How long `text` takes, in ms. `speed` is WPM in Morse and the rate of a voice on phone. */
+export function lasts(mode: string, text: string, speed: number): number {
+  const kind = kindOf(mode)
+  return kind === "cw" ? keying(text, speed).ms : kind === "phone" ? spokenMs(text, speed) : text.length * letterMs(mode, text)
+}
+
 /** Something to hear: the operator's own sending, or a station. */
-export type Heard = { from: "me" | string; text: string; wpm: number; /** From the operator's pitch. */ offsetHz: number; /** 0 to 1. */ level: number; /** From now, in ms. Below zero for a message that goes on with another end. */ inMs: number }
+export type Heard = { from: "me" | string; text: string; mode: string; /** WPM in Morse, and the rate of a voice on phone. */ speed: number; /** From the operator's pitch. */ offsetHz: number; /** 0 to 1. */ level: number; /** From now, in ms. Below zero for a message that goes on with another end. */ inMs: number }
 
 export type PracticeWay = "run" | "search"
 export type PracticeSettings = {
   /** Whether stations answer a CQ, or call CQ themselves. */
   way: PracticeWay
+  /** As on the entry line, such as `CW`, `SSB` or `RTTY`. */
+  mode: string
   wpm: number
+  /** How fast the voices on phone talk. 1 is their own speed. */
+  talk: number
   /** The most that call at once. */
   callers: number
   /** 0 to 1. */
   noise: number
 }
-export const PRACTICE_START: PracticeSettings = { way: "run", wpm: 24, callers: 2, noise: 0.3 }
+export const PRACTICE_START: PracticeSettings = { way: "run", mode: "CW", wpm: 24, talk: 1.2, callers: 2, noise: 0.3 }
 
 /** What a logged contact was, beside what was sent. */
 export type Marked = { call: string; exchange: string; loggedCall: string; loggedExchange: string; right: boolean; wrong: "call" | "exchange" | null }
@@ -92,7 +103,7 @@ const ABROAD: { prefix: string; zone: number; itu: number; grid: string }[] = [
   { prefix: "VK", zone: 30, itu: 59, grid: "QF56" },
   { prefix: "ZS", zone: 38, itu: 57, grid: "KG33" },
 ]
-const NAMES = ["ALEX", "ANN", "AVERY", "BOB", "CHRIS", "DAVE", "ED", "JIM", "JO", "KIM", "LEE", "MIKE", "PAT", "ROBIN", "SAM", "TOM"]
+export const NAMES = ["ALEX", "ANN", "AVERY", "BOB", "CHRIS", "DAVE", "ED", "JIM", "JO", "KIM", "LEE", "MIKE", "PAT", "ROBIN", "SAM", "TOM"]
 
 type Home = { call: string; zone: number; itu: number; grid: string; section: string; place: string }
 
@@ -168,18 +179,10 @@ function apart(a: string, b: string): number {
 
 const tidy = (text: string) => text.trim().toUpperCase().replace(/\s+/g, " ")
 
-type Station = Home & { exchange: string; wpm: number; offsetHz: number; level: number; /** How often it still calls or repeats by itself. */ patience: number }
-type Own = { id: string; text: string; wpm: number; from: number; endsAt: number }
+type Station = Home & { exchange: string; /** Beside the speed that is set. */ pace: number; offsetHz: number; level: number; /** How often it still calls or repeats by itself. */ patience: number }
+type Own = { id: string; text: string; speed: number; from: number; endsAt: number }
 /** What became of a message. After a change `text` is what goes out, and `note` why it was not taken. */
 export type Told = (id: string, phase: "sending" | "sent" | "stopped", note?: string, text?: string) => void
-
-/** Whether a contest counts Morse, so that it can be practised here. */
-export function countsMorse(definition: ContestSetup["definition"]): boolean {
-  const only = definition?.onlyModes ?? []
-  if (only.length) return only.includes("CW")
-  const modes = definition?.modes ?? []
-  return !modes.length || modes.includes("CW")
-}
 
 export class PracticeBand {
   settings: PracticeSettings
@@ -191,6 +194,8 @@ export class PracticeBand {
   private readonly dice: Dice
   private readonly hear: (sounds: Heard[]) => void
   private readonly told: Told
+  /** Whether something is still to be heard, where that cannot be told from the text. */
+  private readonly sounding: () => boolean
   private own: Own | null = null
   private sent = 0
   /** Those who call, or in search the one who calls CQ. */
@@ -201,18 +206,26 @@ export class PracticeBand {
   private nextAt: number | null = null
   private worked: Station[] = []
 
-  constructor(o: { myCall: string; contest: ContestSetup | null; settings?: PracticeSettings; dice?: Dice; hear: (sounds: Heard[]) => void; told: Told }) {
+  constructor(o: { myCall: string; contest: ContestSetup | null; settings?: PracticeSettings; dice?: Dice; hear: (sounds: Heard[]) => void; told: Told; sounding?: () => boolean }) {
     this.myCall = o.myCall.trim().toUpperCase()
     this.contest = o.contest
     this.settings = o.settings ?? PRACTICE_START
     this.dice = o.dice ?? Math.random
     this.hear = o.hear
     this.told = o.told
+    this.sounding = o.sounding ?? (() => false)
   }
 
   /** The calls to be heard now, for tests. */
   get calls(): string[] {
     return this.there.map((s) => s.call)
+  }
+
+  /** Another mode, with other stations. */
+  turnTo(mode: string, now: number): void {
+    this.stop()
+    this.settings = { ...this.settings, mode }
+    this.begin(this.settings.way, now)
   }
 
   /** Start over with nobody there, or in search with one that calls CQ. */
@@ -226,12 +239,13 @@ export class PracticeBand {
   /** The operator sends. What it answers comes when the sending is over. */
   send(text: string, wpm: number | null, now: number): string {
     if (this.own) this.told(this.own.id, "stopped")
-    const speed = wpm ?? this.settings.wpm
+    const { mode, talk } = this.settings
+    const speed = kindOf(mode) === "cw" ? (wpm ?? this.settings.wpm) : talk
     const id = `practice-${++this.sent}`
     const whole = tidy(text)
-    this.own = { id, text: whole, wpm: speed, from: now, endsAt: now + keying(whole, speed).ms }
+    this.own = { id, text: whole, speed, from: now, endsAt: now + lasts(mode, whole, speed) }
     this.nextAt = null
-    this.hear([{ from: "me", text: whole, wpm: speed, offsetHz: 0, level: 0.5, inMs: 0 }])
+    this.hear([{ from: "me", text: whole, mode, speed, offsetHz: 0, level: 0.5, inMs: 0 }])
     this.told(id, "sending")
     return id
   }
@@ -241,9 +255,13 @@ export class PracticeBand {
     const own = this.own
     if (own?.id !== id) return false
     const next = tidy(text)
-    if (next.startsWith(own.text.slice(0, begun(own.text, own.wpm, now - own.from)))) {
-      this.own = { ...own, text: next, endsAt: own.from + keying(next, own.wpm).ms }
-      this.hear([{ from: "me", text: next, wpm: own.wpm, offsetHz: 0, level: 0.5, inMs: own.from - now }])
+    const { mode } = this.settings
+    const kind = kindOf(mode)
+    // What a voice was told to say cannot be changed.
+    const out = kind === "cw" ? begun(own.text, own.speed, now - own.from) : kind === "text" ? Math.floor((now - own.from) / letterMs(mode, own.text)) + 1 : own.text.length
+    if (next.startsWith(own.text.slice(0, out))) {
+      this.own = { ...own, text: next, endsAt: own.from + lasts(mode, next, own.speed) }
+      this.hear([{ from: "me", text: next, mode, speed: own.speed, offsetHz: 0, level: 0.5, inMs: own.from - now }])
       this.told(id, "sending", "", next)
     } else {
       this.told(id, "sending", "that part has been sent", own.text)
@@ -262,7 +280,9 @@ export class PracticeBand {
 
   tick(now: number): void {
     if (this.own) {
-      if (now < this.own.endsAt) return
+      const { from, endsAt } = this.own
+      // A voice may take longer than thought, and one that hangs is not waited for.
+      if (now < endsAt || (this.sounding() && now < endsAt + 5000 + (endsAt - from))) return
       const { id, text } = this.own
       this.own = null
       this.told(id, "sent")
@@ -270,7 +290,7 @@ export class PracticeBand {
       else this.answerSearch(text, now)
       return
     }
-    if (this.nextAt === null || now < this.nextAt) return
+    if (this.nextAt === null || now < this.nextAt || (this.sounding() && now < this.nextAt + 15_000)) return
     this.nextAt = null
     if (this.settings.way === "search") return this.with ? this.repeat(now) : this.callCq(now)
     if (this.with) return this.repeat(now)
@@ -303,7 +323,7 @@ export class PracticeBand {
     return {
       ...home,
       exchange: again?.exchange ?? exchangeOf(home, this.contest, this.dice),
-      wpm: Math.max(10, Math.round(this.settings.wpm * (0.85 + 0.3 * this.dice()))),
+      pace: 0.85 + 0.3 * this.dice(),
       offsetHz: Math.round(300 * (this.dice() - 0.5)),
       level: 0.15 + 0.6 * this.dice(),
       patience: 3,
@@ -312,8 +332,10 @@ export class PracticeBand {
 
   /** `station` says it, and when nobody answers something follows after `wait` ms. */
   private say(station: Station, text: string, now: number, inMs: number, wait: number): void {
-    this.hear([{ from: station.call, text, wpm: station.wpm, offsetHz: station.offsetHz, level: station.level, inMs }])
-    this.nextAt = Math.max(this.nextAt ?? 0, now + inMs + keying(text, station.wpm).ms + wait)
+    const { mode, wpm, talk } = this.settings
+    const speed = kindOf(mode) === "cw" ? Math.max(10, Math.round(wpm * station.pace)) : talk * station.pace
+    this.hear([{ from: station.call, text, mode, speed, offsetHz: station.offsetHz, level: station.level, inMs }])
+    this.nextAt = Math.max(this.nextAt ?? 0, now + inMs + lasts(mode, text, speed) + wait)
   }
 
   private pileUp(callers: Station[], now: number): void {
@@ -321,12 +343,13 @@ export class PracticeBand {
   }
 
   private report(): string {
-    return this.contest?.definition?.report === false ? "" : "5NN "
+    const kind = kindOf(this.settings.mode)
+    return this.contest?.definition?.report === false ? "" : kind === "cw" ? "5NN " : kind === "phone" ? "59 " : "599 "
   }
 
   /** The exchange as it is sent, with numbers cut short at times. */
   private exchangeSent(s: Station): string {
-    const cut = this.dice() < 0.4
+    const cut = this.dice() < 0.4 && kindOf(this.settings.mode) === "cw"
     return this.report() + s.exchange.split(" ").map((word) => (cut && /^\d+$/.test(word) ? word.replaceAll("0", "T").replaceAll("9", "N") : word)).join(" ")
   }
 

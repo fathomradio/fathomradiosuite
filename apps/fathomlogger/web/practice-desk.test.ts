@@ -40,7 +40,7 @@ test("messages go to the made-up stations and never to the real backend", async 
     })
     let now = 0
     const seed = seedOf(profile, null, { getItem: () => null })
-    const practice = practiceBackend(real, seed, () => now, { wake() {}, level() {}, play() {}, hush() {} })
+    const practice = practiceBackend(real, seed, () => now, { wake() {}, level() {}, play() {}, hush() {}, tune() {}, heard: () => false, speaking: () => false })
     const seen: string[] = []
     await practice.onBus((bus: BusView) => bus.message && seen.push(bus.message.phase))
     assert.equal((await practice.busView()).messages, true)
@@ -58,6 +58,12 @@ test("messages go to the made-up stations and never to the real backend", async 
     await practice.stationPicked("K1ABC", "", null)
     await assert.rejects(() => practice.armVox(true, false, ""))
     await assert.rejects((practice.connectCluster as () => Promise<unknown>)())
+    practice.practice!.change({ mode: "SSB" })
+    assert.deepEqual((await practice.busView()).rig, { freqHz: 14_200_000, mode: "SSB", stale: false })
+    await practice.sendMessage("cw", "CQ N0CALL", "F1", null)
+    now += 1e6
+    assert.deepEqual(practice.practice!.screen(), [{ mine: true, text: "CQ N0CALL" }], "written where there is no voice")
+    assert.deepEqual(practice.practice!.modes(), ["CW", "SSB", "RTTY"])
     assert.deepEqual(asked, [])
     await practice.log({ call: "K1ABC", exchangeRcvd: "1" } as never, false, null)
     assert.deepEqual(asked, ["log"], "the practice's own log")
