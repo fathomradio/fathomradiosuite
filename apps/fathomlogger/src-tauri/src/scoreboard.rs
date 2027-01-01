@@ -44,7 +44,8 @@ pub struct Report {
     pub state: String,
     pub grid: String,
     pub rows: Vec<BoardRow>,
-    pub score: u64,
+    /// Below zero in a contest that counts that way.
+    pub score: i64,
     /// UTC, such as `2026-12-26 17:30:00`.
     pub at: String,
 }
@@ -163,10 +164,11 @@ fn xml(r: &Report) -> String {
     line(&mut out, "grid4", &r.grid);
     out.push_str("</qth>\n<breakdown>\n");
     let mut total = BoardRow::default();
+    let sign = if r.score < 0 { "-" } else { "" };
     for row in &r.rows {
         // Contacts without a band are in the total alone.
         if !row.band.is_empty() {
-            push_row(&mut out, board_band(row.band), row.mode, row);
+            push_row(&mut out, board_band(row.band), row.mode, row, sign);
         }
         total.qsos += row.qsos;
         total.points += row.points;
@@ -174,7 +176,7 @@ fn xml(r: &Report) -> String {
             *total.multipliers.entry(kind).or_insert(0) += count;
         }
     }
-    push_row(&mut out, "total", "ALL", &total);
+    push_row(&mut out, "total", "ALL", &total, sign);
     out.push_str(&format!(
         "</breakdown>\n<score>{}</score>\n<timestamp>{}</timestamp>\n</dynamicresults>\n",
         r.score, r.at
@@ -189,13 +191,13 @@ fn line(out: &mut String, name: &str, value: &str) {
     }
 }
 
-fn push_row(out: &mut String, band: &str, mode: &str, row: &BoardRow) {
+fn push_row(out: &mut String, band: &str, mode: &str, row: &BoardRow, sign: &str) {
     let place = format!("band=\"{band}\" mode=\"{mode}\"");
     out.push_str(&format!("<qso {place}>{}</qso>\n", row.qsos));
     for (kind, count) in &row.multipliers {
         out.push_str(&format!("<mult {place} type=\"{kind}\">{count}</mult>\n"));
     }
-    out.push_str(&format!("<point {place}>{}</point>\n", row.points));
+    out.push_str(&format!("<point {place}>{sign}{}</point>\n", row.points));
 }
 
 /// `20M` is `20` in the examples. The bands below 2 m have no example.
@@ -270,6 +272,17 @@ mod tests {
             at: "2026-11-28 01:02:03".into(),
             ..Report::default()
         }
+    }
+
+    #[test]
+    fn a_score_below_zero_has_its_sign_on_every_band() {
+        let text = xml(&Report {
+            score: -30,
+            ..report()
+        });
+        assert!(text.contains("<score>-30</score>"));
+        assert!(text.contains("<point band=\"20\" mode=\"CW\">-7</point>"));
+        assert!(text.contains("<point band=\"total\" mode=\"ALL\">-10</point>"));
     }
 
     #[test]

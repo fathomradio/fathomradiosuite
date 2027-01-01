@@ -2697,7 +2697,7 @@ export function App({ backend }: { backend: Backend }) {
             ) : line.call && problemFor("call") ? (
               <span className="text-muted">{problemFor("call")?.message}</span>
             ) : check?.contest && line.call ? (
-              <span className={check.contest.newMultiplier || check.contest.bandChange || check.contest.notCounted ? "text-amber" : "text-muted"}>{checkNote(check.contest)}</span>
+              <span className={check.contest.newMultiplier || check.contest.bandChange || check.contest.notCounted ? "text-amber" : "text-muted"}>{checkNote(check.contest, contest?.definition?.negative)}</span>
             ) : null}
             {status && <span className="ml-3">{status}</span>}
             {parkSpot && Date.now() < parkSpot.untilMs && (
@@ -4378,7 +4378,7 @@ function ContestPanel({
                 <tr key={b.band}>
                   <td>{b.band ? b.band.toLowerCase() : "no band"}</td>
                   <td className="text-right">{b.qsos}</td>
-                  <td className="text-right">{b.points}</td>
+                  <td className="text-right">{score.total < 0 ? "−" : ""}{b.points}</td>
                   <td className="text-right">{b.multipliers}</td>
                 </tr>
               ))}

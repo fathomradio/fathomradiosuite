@@ -882,7 +882,8 @@ pub struct ContestView {
     /// What `factor` is divided by.
     pub factor_over: u64,
     pub bonus: u64,
-    pub total: u64,
+    /// Below zero in a contest that counts that way.
+    pub total: i64,
     /// The most minutes on the air for the entry's category.
     pub on_limit: Option<u32>,
     /// The next serial number, when the exchange has one.

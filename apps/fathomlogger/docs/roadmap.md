@@ -10,7 +10,7 @@ The [multi-operator roadmap](#multi-operator-pota-and-club-stations) starts with
 
 On 2027-01-01.
 
-- **To build:** the [list of contests to offer by name](https://github.com/fathomradio/fathomlogger/issues/226): 459 of 545 are built.
+- **To build:** the [list of contests to offer by name](https://github.com/fathomradio/fathomlogger/issues/226): 460 of 545 are built.
 - **Goals:** nothing is left to build in this app. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
 - **Waits for data:** the status of QSL bureaus, for which no public list was found (L016).
 - **Decided against on 2027-01-01,** as they need someone's permission first: a live SOTA feed ([#221](https://github.com/fathomradio/fathomlogger/issues/221), L046) and sending spots to the Parks on the Air site ([#222](https://github.com/fathomradio/fathomlogger/issues/222)). Spots still go out through a cluster, and the POTA and WWFF sites are still read.

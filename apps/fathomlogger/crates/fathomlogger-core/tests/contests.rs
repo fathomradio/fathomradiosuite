@@ -172,7 +172,7 @@ impl Entry {
 
     /// Points, multipliers and the total, after checking that each contact
     /// brings what its last field says: points, or why it has none.
-    fn scores(&self, contacts: &[(Contact, Result<u32, &str>)]) -> (u64, usize, u64) {
+    fn scores(&self, contacts: &[(Contact, Result<u32, &str>)]) -> (u64, usize, i64) {
         let mut session = self.session();
         for (contact, expected) in contacts {
             let seen = session.log(self.qso(*contact));
@@ -2965,7 +2965,7 @@ type Timed = (
 );
 
 /// As [`Entry::scores`], for contacts that are not all at one time.
-fn scores_over_time(entry: &Entry, contacts: &[Timed]) -> (u64, usize, u64) {
+fn scores_over_time(entry: &Entry, contacts: &[Timed]) -> (u64, usize, i64) {
     let mut session = entry.session();
     for (day, time, contact, expected) in contacts {
         let mut qso = entry.qso(*contact);
@@ -4241,9 +4241,9 @@ fn the_six_metre_group_adds_points_for_what_is_new() {
     let (points, _, total) =
         entry.scores(&[(("G5KW", "England", "6M", "SSB", "67 IO90IR 2952"), Ok(0))]);
     // A country, a square, a member and one of the committee.
-    assert_eq!(total, points + 1500 + 1000);
+    assert_eq!(total, points as i64 + 1500 + 1000);
     let far = entry.scores(&[(("EA5NW", "Spain", "6M", "CW", "7 IM98AA"), Ok(1414))]);
-    assert_eq!(far.2, far.0 + 1000 + 1000);
+    assert_eq!(far.2, far.0 as i64 + 1000 + 1000);
 }
 
 #[test]
@@ -4594,7 +4594,7 @@ fn wae_qtcs_bring_a_point_each_and_ten_with_one_station() {
     session.add_qtc(first.clone());
     let after = session.score();
     assert_eq!((after.points, after.qtcs), (before.points, 7));
-    assert_eq!(after.total, before.total + 7 * before.multipliers as u64);
+    assert_eq!(after.total, before.total + 7 * before.multipliers as i64);
     assert_eq!((session.qtc_left("DL1ABC"), session.next_qtc()), (3, 2));
     assert_eq!(session.qtc_offer("DL1ABC").len(), 3);
     // A correction does not stand in its own way.
@@ -5331,7 +5331,7 @@ fn farroupilha_and_aram_score_by_their_rules() {
         (("EA1ABC", "Spain", "6M", "SSB", "001 IN52AA"), Ok(103)),
         (("EA1ABC", "Spain", "6M", "CW", "002 IN52AA"), Err("dupe")),
     ]);
-    assert_eq!((squares, total), (1, points));
+    assert_eq!((squares, total), (1, points as i64));
 }
 
 #[test]
@@ -5391,7 +5391,7 @@ fn polish_monthly_contests() {
         (("SP8ABC", "Poland", "2M", "FT8", "004 KO11FF"), Ok(294)),
         (("SP8ABC", "Poland", "2M", "FT8", "005 KO11FF"), Err("dupe")),
     ]);
-    assert_eq!(total, points);
+    assert_eq!(total, points as i64);
 }
 
 #[test]
@@ -6014,7 +6014,7 @@ fn arrl_10_ghz_counts_a_station_again_after_a_move_of_16_km() {
     let at = |call, grid| (call, "US", "3CM", "SSB", grid);
     assert_eq!(
         log(first, "0900", "FN31PR", at("K1ABC", "FN42AA")),
-        (Ok(far), u64::from(far) + 100)
+        (Ok(far), i64::from(far) + 100)
     );
     // The next locator is some 7 km away, and the one after that 28 km.
     let dupe = || Err("dupe".to_string());
@@ -6030,7 +6030,7 @@ fn arrl_10_ghz_counts_a_station_again_after_a_move_of_16_km() {
     let further = km("FN31PR", "FN42EA");
     assert_eq!(moved, Ok(further));
     // The call brings its 100 points only once on the band.
-    assert_eq!(total, u64::from(far + further) + 100);
+    assert_eq!(total, i64::from(far + further) + 100);
     // The entrant moves instead.
     let own = log(second, "0910", "FN32PR", at("K1ABC", "FN42AA"));
     assert_eq!(own.0, Ok(km("FN32PR", "FN42AA")));
@@ -6145,7 +6145,7 @@ fn ukrainian_and_serbian_contests_pay_for_the_host() {
             (
                 u64::from(21 + near + far),
                 5,
-                u64::from(21 + near + far) * 5
+                i64::from(21 + near + far) * 5
             ),
             "{name}"
         );
@@ -6155,7 +6155,7 @@ fn ukrainian_and_serbian_contests_pay_for_the_host() {
                 ((other, host, "20M", "CW", place), Ok(1)),
                 (("F5ABC", "France", "20M", "CW", "5"), Ok(near)),
             ]),
-            (u64::from(1 + near), 2, u64::from(1 + near) * 2),
+            (u64::from(1 + near), 2, i64::from(1 + near) * 2),
             "{name}"
         );
     }
@@ -6600,6 +6600,46 @@ fn zombie_shuffle_combines_high_bands_and_counts_rebirths() {
 }
 
 #[test]
+fn sasquatch_stomp_counts_below_zero() {
+    let e = Entry::new("Sasquatch Stomp", "US", "WA 999 WAYNE");
+    // The sponsor's own example, with other calls.
+    let mut session = e.session();
+    for (call, report, received, points) in [
+        ("K1AMXR", "599", "WA 814 YETI", 814 + 999),
+        ("K1AMXT", "559", "GA 936 JIM", 936),
+        ("N0CALL", "599", "WA 363 LEN", 363),
+        // Outside the Stomp, so the report counts.
+        ("W1AMXT", "559", "MD JAMES", 559),
+    ] {
+        let mut qso = e.qso((call, "US", "20M", "CW", received));
+        qso.rst_rcvd = Some(report.into());
+        let seen = session.log(qso);
+        assert_eq!(
+            (seen.points, seen.exchange, seen.dupe),
+            (points, None, false)
+        );
+    }
+    let score = session.score();
+    assert_eq!((score.points, score.factor), (2672 + 999, 4));
+    assert_eq!(score.total, -(3671 * 4) - 9999);
+
+    let day = "20270326";
+    let again = ("K1AMXR", "US", "40M", "CW", "WA 998 YETINA");
+    let worth = Ok(998 + 999);
+    assert_eq!(
+        scores_over_time(
+            &e,
+            &[
+                (day, "1900", again, worth),
+                (day, "1959", again, Err("dupe")),
+                (day, "2000", again, worth),
+            ]
+        ),
+        (3994, 0, -(3994 * 2) - 9999)
+    );
+}
+
+#[test]
 fn russian_160_restarts_dupes_but_keeps_regions_between_rounds() {
     let e = Entry::new("Russian 160 Meter Contest", "Russia", "KO85");
     let day = "20261218";
@@ -7022,7 +7062,7 @@ fn wake_up_counts_kilometres_times_stations() {
     assert_eq!((score.qsos, score.multipliers), (4, 2));
     // FN31 to EM12 is 2344 km.
     assert_eq!(score.points, 4 * 2344);
-    assert_eq!(score.total, score.points * 2);
+    assert_eq!(score.total, score.points as i64 * 2);
 }
 
 #[test]

@@ -211,7 +211,7 @@ function whenNote(c: Condition | undefined): string {
 function ruleNote(r: ScoreRule, others: number): string {
   const d = r.distance
   const distance = d?.table?.length ? "points by a table of distances" : d && `${d.base ? `${d.base} + ` : ""}1 per ${d.perKm === 1 ? "" : `${d.perKm} `}km${d.most ? `, at most ${d.most}` : ""}${(d.times ?? 1) !== 1 ? `, × ${d.times! / (d.over ?? 1)}` : ""}`
-  const number = r.perNumber && `${r.perNumber === 1 ? "" : `${r.perNumber} × `}the number received`
+  const number = r.perNumber && `${r.perNumber === 1 ? "" : `${r.perNumber} × `}the number received${r.orReport ? ", or the report without one" : ""}${r.besides ? `, and ${r.besides} more` : ""}`
   return [whenNote(r.when) || (others ? "else" : ""), distance ?? number ?? `${r.points ?? 0}${r.degrees ? " + 1 per degree" : ""}${r.clocks ? " + 1 per hour between the clocks" : ""}${r.tens ? " + 1 per ten degrees" : ""}`].filter(Boolean).join(" ")
 }
 
@@ -248,7 +248,7 @@ export function definitionNote(d: ContestDefinition): string {
     + (d.againAfterAnother ? ", again after one contact between" : "")
   const scope = { contest: "", band: " per band", mode: " per mode", "band-mode": " per band and mode", slot: ` per ${slot}`, "band-slot": ` per band and ${slot}`, "band-mode-slot": ` per band, mode and ${slot}` }
   const bonus = (d.bonusStations ?? []).map((b) => `${b.points} bonus points for ${b.calls?.join(", ") ?? `each ${list(b.received)}`}${scope[b.per ?? "contest"]}`)
-  return [d.name ?? d.id, points, mults, d.multiplyByQsos ? "multiply by valid QSOs" : null, d.bandSums ? "each band scored by itself" : d.sums?.length ? `scored by itself ${d.sums.map(whenNote).join(", ")}${d.bestSums ? `, the best ${d.bestSums} count` : ""}` : null, d.bestDays ? `the best ${d.bestDays} UTC days count` : null, dupe, d.bandsAsOne?.length ? `one contact per station on ${d.bandsAsOne.map((b) => b.toLowerCase()).join(", ")} together` : null, d.secondMode ? `${d.secondMode} pt more in a second mode` : null, d.rover ? "rover" : null, d.qtc ? `QTCs, ${d.qtc.most} at most with one station` : null, d.fixedBonus ? `plus ${d.fixedBonus} points` : null, ...bonus].filter(Boolean).join(" · ")
+  return [d.name ?? d.id, d.negative ? "every point counts below zero, and the lowest score wins" : null, points, mults, d.multiplyByQsos ? "multiply by valid QSOs" : null, d.bandSums ? "each band scored by itself" : d.sums?.length ? `scored by itself ${d.sums.map(whenNote).join(", ")}${d.bestSums ? `, the best ${d.bestSums} count` : ""}` : null, d.bestDays ? `the best ${d.bestDays} UTC days count` : null, dupe, d.bandsAsOne?.length ? `one contact per station on ${d.bandsAsOne.map((b) => b.toLowerCase()).join(", ")} together` : null, d.secondMode ? `${d.secondMode} pt more in a second mode` : null, d.rover ? "rover" : null, d.qtc ? `QTCs, ${d.qtc.most} at most with one station` : null, d.fixedBonus ? `plus ${d.fixedBonus} points` : null, ...bonus].filter(Boolean).join(" · ")
 }
 
 /** The limits that bind an entry in `category` with so many `transmitters`, worded: `10 min on a band before changing · 8 band changes an hour`. */
@@ -342,14 +342,18 @@ export function setupFrom(form: {
   }
 }
 
+const signed = (n: number) => (n < 0 ? `−${-n}` : String(n))
+
 /** `TEST-SPRINT · 12 contacts · 24 pts × 8 = 192`, and what does not count. */
 export function scoreLine(id: string, v: Omit<ContestView, "rates">, multiplies: boolean): string {
   const contacts = `${v.qsos} contact${v.qsos === 1 ? "" : "s"}`
   const dupes = v.dupes ? ` (+${v.dupes} dupe${v.dupes === 1 ? "" : "s"})` : ""
   const factors = [multiplies ? v.multipliers : null, (v.factor ?? 1) !== 1 ? (v.factor ?? 1) / (v.factorOver ?? 1) : null].filter((f) => f != null)
-  const bonus = v.bonus ? ` + ${v.bonus}` : ""
-  const points = v.qtcs ? `(${v.points} + ${v.qtcs} QTCs)` : `${v.points} pts`
-  const score = !factors.length && !bonus ? `${v.total} pts` : `${points}${factors.map((f) => ` × ${f}`).join("")}${bonus} = ${v.total}`
+  // The parts of a total below zero come without a sign.
+  const below = v.total < 0
+  const bonus = v.bonus ? ` ${below ? "−" : "+"} ${v.bonus}` : ""
+  const points = below ? `−${v.points} pts` : v.qtcs ? `(${v.points} + ${v.qtcs} QTCs)` : `${v.points} pts`
+  const score = !factors.length && !bonus ? `${signed(v.total)} pts` : `${points}${factors.map((f) => ` × ${f}`).join("")}${bonus} = ${signed(v.total)}`
   const aside = [v.notCounted ? `${v.notCounted} not counted` : null, v.unplaced ? `${v.unplaced} with no points yet` : null].filter(Boolean)
   return [id, `${contacts}${dupes}`, score, ...aside].join(" · ")
 }
@@ -377,8 +381,8 @@ export function planLine(setup: ContestSetup, v: Pick<ContestView, "qsos" | "mul
 }
 
 /** What logging the line would add, before Enter: `+2 pts, new multiplier`. */
-export function checkNote(c: ContestCheck): string {
-  const note = `+${c.points} pt${c.points === 1 ? "" : "s"}${c.newMultiplier ? ", new multiplier" : ""}`
+export function checkNote(c: ContestCheck, negative = false): string {
+  const note = `${negative ? "−" : "+"}${c.points} pt${c.points === 1 ? "" : "s"}${c.newMultiplier ? ", new multiplier" : ""}`
   return [note, c.notCounted, c.bandChange].filter(Boolean).join(" · ")
 }
 

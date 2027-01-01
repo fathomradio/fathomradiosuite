@@ -584,6 +584,13 @@ test("QSO parties, sprints and VHF events use the sponsor's UTC windows", () => 
   }
 });
 
+test("a contest that counts below zero shows its signs", () => {
+  const view = { qsos: 4, dupes: 0, points: 3671, multipliers: 0, total: -24683, factor: 4, factorOver: 1, bonus: 9999, notCounted: 0, unplaced: 0 } as unknown as Parameters<typeof scoreLine>[1]
+  assert.equal(scoreLine("X", view, false), "X · 4 contacts · −3671 pts × 4 − 9999 = −24683")
+  assert.equal(checkNote({ points: 936, newMultiplier: false }, true), "−936 pts")
+  assert.match(definitionNote(builtin("sasquatch")), /below zero.*the number received, or the report without one, and 999 more/)
+})
+
 test("Zombie Shuffle starts at 3 pm on the operator's clock", () => {
   const dates = builtin("zombie").dates
   const local = (hour: number) => new Date(2026, 9, 30, hour).toISOString().slice(0, 16)

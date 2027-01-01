@@ -30,6 +30,9 @@ pub struct ContestRules {
     /// Points for a contact whose mode group has no entry in `points_by_mode`.
     pub points_per_qso: u32,
     pub multiply_by_qsos: bool,
+    /// The total is below zero, and the lowest wins. Points are amounts
+    /// below zero until the total.
+    pub negative: bool,
     pub double_dx_bands: Vec<String>,
     pub zone_points: Vec<Vec<u32>>,
     /// Points by Cabrillo mode group: `CW`, `PH`, `FM`, `RY`, `DG`.
@@ -253,7 +256,11 @@ impl ContestRules {
                 return Some(rule.points? + around.min(24 * 60 - around) / 60);
             }
             if rule.per_number.is_some() {
-                return rule.number_points(qso.srx.as_deref().unwrap_or(""));
+                let report = qso.rst_rcvd.as_deref().filter(|_| rule.or_report);
+                let received = qso.srx.as_deref().unwrap_or("");
+                return rule
+                    .number_points(received)
+                    .or_else(|| rule.number_points(report?));
             }
             return match &rule.distance {
                 Some(distance) => {
@@ -1003,6 +1010,10 @@ pub struct ContestDefinition {
     pub points: BTreeMap<String, u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub multiply_by_qsos: bool,
+    /// Every point and bonus counts below zero, so the total is negative and
+    /// the lowest wins. They are written without a sign.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub negative: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub double_dx_bands: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1373,7 +1384,9 @@ impl ContestDefinition {
                 rule.distance.is_some(),
                 rule.per_number.is_some(),
             ];
+            let by_number = rule.per_number.is_some();
             ways.into_iter().filter(|way| *way).count() != 1
+                || ((rule.or_report || rule.besides > 0) && !by_number)
                 || ((rule.degrees || rule.clocks || rule.tens) && rule.points.is_none())
                 || (rule.last_number && rule.per_number.is_none())
                 || (rule.distance.as_ref()).is_some_and(|d| {
@@ -1385,6 +1398,9 @@ impl ContestDefinition {
             return Err(
                 "each scoring rule needs points, perNumber or a distance with perKm".into(),
             );
+        }
+        if self.negative && self.edi {
+            return Err("negative goes without edi".into());
         }
         if self.again_after_pause && (self.pauses.is_empty() || self.slot_minutes.is_some()) {
             return Err("againAfterPause needs pauses, and goes without slotMinutes".into());
@@ -1774,6 +1790,7 @@ impl ContestDefinition {
             id: self.id.trim().to_ascii_uppercase(),
             points_per_qso: self.points_per_qso,
             multiply_by_qsos: self.multiply_by_qsos,
+            negative: self.negative,
             double_dx_bands: self.double_dx_bands.clone(),
             zone_points: self.zone_points.clone(),
             points_by_mode: self.points.clone(),
@@ -2376,6 +2393,7 @@ pub fn builtin_contests() -> Vec<ContestDefinition> {
         include_str!("../contests/bccparty.json"),
         include_str!("../contests/rus-160.json"),
         include_str!("../contests/zombie.json"),
+        include_str!("../contests/sasquatch.json"),
         include_str!("../contests/volta-rtty.json"),
         include_str!("../contests/wrtc.json"),
         include_str!("../contests/rcwc-rpx.json"),
@@ -2517,7 +2535,9 @@ pub struct ContestScore {
     /// What `factor` is divided by.
     pub factor_over: u64,
     pub bonus: u64,
-    pub total: u64,
+    /// Below zero when the rules count that way. The parts of it above have
+    /// no sign.
+    pub total: i64,
 }
 
 /// One band's part of the score. Dupes and contacts that do not count are
@@ -2865,6 +2885,11 @@ impl ContestSession {
     }
 
     pub fn score(&self) -> ContestScore {
+        self.amounts().0
+    }
+
+    /// The score, and its total without a sign.
+    fn amounts(&self) -> (ContestScore, u64) {
         let (mut worked, mut mults) = (Worked::default(), Multipliers::default());
         let (mut points, mut extra) = (0u64, BTreeMap::new());
         let mut days: BTreeMap<_, u64> = BTreeMap::new();
@@ -2924,7 +2949,8 @@ impl ContestSession {
             total
         };
         let total = (total.saturating_mul(factor) / factor_over).saturating_add(bonus);
-        ContestScore {
+        let signed = i64::try_from(total).unwrap_or(i64::MAX);
+        let score = ContestScore {
             qsos,
             dupes,
             points,
@@ -2935,8 +2961,9 @@ impl ContestSession {
             factor,
             factor_over,
             bonus,
-            total,
-        }
+            total: if self.rules.negative { -signed } else { signed },
+        };
+        (score, total)
     }
 
     /// What the bands, or the parts the rules name, score by themselves,
@@ -2954,8 +2981,8 @@ impl ContestSession {
             session.rules.sums.clear();
             (session.rules.factor, session.rules.factor_over) = (0, 0);
             session.rules.bonus = 0;
-            let score = session.score();
-            score.total - score.bonus
+            let (score, total) = session.amounts();
+            total - score.bonus
         };
         let mut scores: Vec<u64> = parts.into_iter().map(alone).collect();
         if let Some(best) = self.rules.best_sums {

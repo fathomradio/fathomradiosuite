@@ -141,7 +141,7 @@ fn cabrillo(args: Vec<String>) -> Result<String, String> {
         .map_err(|e| e.to_string())?;
     let claimed_score = flags
         .get("--score")
-        .map(|v| v.parse::<u64>())
+        .map(|v| v.parse::<i64>())
         .transpose()
         .map_err(|_| "invalid --score")?;
     let text = fs::read_to_string(&path).map_err(|err| format!("{path}: {err}"))?;

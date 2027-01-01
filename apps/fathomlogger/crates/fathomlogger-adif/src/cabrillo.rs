@@ -11,7 +11,7 @@ pub struct CabrilloLog<'a> {
     pub category_band: &'a str,
     pub category_power: &'a str,
     pub category_mode: &'a str,
-    pub claimed_score: Option<u64>,
+    pub claimed_score: Option<i64>,
     pub operators: Option<&'a str>,
     pub grid: Option<&'a str>,
     pub name: Option<&'a str>,

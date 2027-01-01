@@ -112,7 +112,7 @@ export type Condition = {
 
 /** Points by the distance between two grid squares. */
 export type DistancePoints = { perKm: number; base?: number; least?: number; most?: number; round?: "up" | "down" | "nearest"; times?: number; /** What it is divided by at the end. */ over?: number; /** The radius of the Earth in meters. */ radius?: number; six?: boolean; /** Where a point starts to take more kilometres. */ beyond?: { km: number; perKm: number }; roundLast?: boolean; /** Kilometers and the points up to them, in place of `perKm`. */ table?: [number, number][] }
-export type ScoreRule = { when?: Condition; points?: number; distance?: DistancePoints; degrees?: boolean; clocks?: boolean; tens?: boolean; lastNumber?: boolean; /** Points for each unit of the number received. */ perNumber?: number }
+export type ScoreRule = { when?: Condition; points?: number; distance?: DistancePoints; degrees?: boolean; clocks?: boolean; tens?: boolean; lastNumber?: boolean; /** Points besides those of `perNumber`. */ besides?: number; /** The report is the number when the exchange has none. */ orReport?: boolean; /** Points for each unit of the number received. */ perNumber?: number }
 
 /** One part of an exchange, and the other forms it may take. */
 export type ExchangePart = {
@@ -145,6 +145,8 @@ export type ContestDefinition = {
   zonePoints?: number[][]
   doubleDxBands?: string[]
   multiplyByQsos?: boolean
+  /** Every point counts below zero. Points and bonuses have no sign, and the total has one. */
+  negative?: boolean
   fixedBonus?: number
   points: Record<string, number>
   multipliers: MultiplierRule[]

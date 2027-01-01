@@ -603,6 +603,10 @@ pub struct Beyond {
     pub per_km: u32,
 }
 
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
 fn one() -> u32 {
     1
 }
@@ -678,6 +682,12 @@ pub struct ScoreRule {
     /// `perNumber` is for the last number of the exchange, not the first.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub last_number: bool,
+    /// Points besides those of `perNumber`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub besides: u32,
+    /// The signal report received is the number when the exchange has none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub or_report: bool,
     /// One point more for each whole hour between the clocks of the two
     /// stations, the shorter way round, by offsets they send such as `0530E`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -703,7 +713,8 @@ impl ScoreRule {
         } else {
             numbers.next()
         };
-        Some(self.per_number?.saturating_mul(found?))
+        let points = self.per_number?.saturating_mul(found?);
+        Some(points.saturating_add(self.besides))
     }
 }
 
