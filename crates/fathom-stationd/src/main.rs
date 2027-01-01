@@ -631,7 +631,15 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                 rotator = Some(RotatorLink::Rotctld(addr));
             }
             "--rotator" => {
-                rotator = Some(RotatorLink::Port(value(&args, &mut index, arg)?.parse()?));
+                let text = value(&args, &mut index, arg)?;
+                rotator = Some(match text.strip_prefix("pst:") {
+                    Some(addr) => {
+                        let addr = parse_addr(addr)?;
+                        fathom_rig::pstrotator::Client::new(addr).map_err(|err| err.to_string())?;
+                        RotatorLink::PstRotator(addr)
+                    }
+                    None => RotatorLink::Port(text.parse()?),
+                });
             }
             "--app" => {
                 let app = fathom_stationd::apps::place(&value(&args, &mut index, arg)?)?;
@@ -716,6 +724,14 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             }
         }
         index += 1;
+    }
+    if let (Some(RotatorLink::PstRotator(_)), Some(limits)) = (&rotator, &rotator_limits) {
+        if limits.azimuth_deg.0 < 0.0 || limits.azimuth_deg.1 > 360.0 {
+            return Err(
+                "PstRotator counts the azimuth from 0 to 360. Set an overlap or a stop in the south in PstRotator itself"
+                    .into(),
+            );
+        }
     }
     config.rotator = match (rotator, rotator_limits) {
         (Some(link), limits) => Some(RotatorConfig {
@@ -1177,6 +1193,8 @@ Antenna rotator and amplifier:
                        Use a rotator controller on a serial port, such as
                        gs232b:/dev/ttyUSB1,9600. P is gs232a, gs232b,
                        easycomm2, rot1prog, rot2prog or md01
+  --rotator pst:ADDR   Use PstRotator on this computer with its UDP Control
+                       turned on, such as pst:127.0.0.1:12000
   --rotator-limits L   Allowed azimuth and elevation. Default 0-360,0-90. Use
                        -180-180,0-90 for a rotator with its stop in the south
   --uplink-vfo VFO     VFO that a satellite app may set for transmit: VFOA,
@@ -1530,7 +1548,14 @@ mod tests {
         assert!(args("--rotator-limits 0-360,0-90").is_err());
         let own = args("--rotator gs232b:/dev/ttyUSB1,9600 --rotator-limits 0-450,0-90").unwrap();
         assert!(matches!(own.rotator.unwrap().link, RotatorLink::Port(_)));
+        let pst = args("--rotator pst:127.0.0.1:12000 --rotator-limits 10-350,0-90").unwrap();
+        assert!(matches!(
+            pst.rotator.unwrap().link,
+            RotatorLink::PstRotator(_)
+        ));
         for bad in [
+            "--rotator pst:192.0.2.1:12000",
+            "--rotator pst:127.0.0.1:12000 --rotator-limits 0-450,0-90",
             "--rotator gs232b:/dev/ttyUSB1",
             "--rotator gs232b:192.0.2.1:4000",
             "--rotctld 127.0.0.1:4533 --rotator gs232b:/dev/ttyUSB1,9600",

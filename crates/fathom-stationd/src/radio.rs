@@ -734,6 +734,7 @@ pub(crate) fn uses(config: &Config) -> Vec<String> {
         })) => uses.push(device(&path.to_string_lossy())),
         Some(
             RotatorLink::Rotctld(addr)
+            | RotatorLink::PstRotator(addr)
             | RotatorLink::Port(fathom_rig::rotator::Options {
                 port: Port::Bridge(addr),
                 ..

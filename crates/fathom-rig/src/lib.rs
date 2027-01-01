@@ -46,6 +46,7 @@ pub mod models;
 pub mod native;
 #[cfg(feature = "serial")]
 pub mod port;
+pub mod pstrotator;
 pub mod ptt;
 pub mod qsy;
 pub mod rigctld;

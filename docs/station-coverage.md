@@ -13,8 +13,8 @@ Sorted on 2027-01-01. The rows below have the details.
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | F007, F009, F040, F050 | 4 |
-| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F011, F021, F026, F039, F022, F002, F004, F005, F006, F031, F048, F012, F044, F032, F036, F013, F014, F033, F034, F024 | 34 |
-| To build | F016, F017, F018, F019, F027, F043 | 6 |
+| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F011, F021, F026, F039, F022, F002, F004, F005, F006, F031, F048, F012, F044, F032, F036, F013, F014, F033, F034, F024, F027 | 35 |
+| To build | F016, F017, F018, F019, F043 | 5 |
 | Waits for a document, data, a license or a decision | F001, F042, F015, F025 | 4 |
 | Decided against for now | F008, F038, F041 | 3 |
 
@@ -25,6 +25,7 @@ Sorted on 2027-01-01. The rows below have the details.
 - F013, F014: nothing is left to build. Open the folder in a real file manager on each system, and look at the log after some days of use.
 - F033, F034: nothing is left to build. They need programs and devices of other makers, and F034 a computer with IPv6.
 - F024: nothing is left to build. It needs a real Icom radio, on USB and on the network.
+- F027: nothing is left to build. It needs a real rotator.
 
 **To build**
 
@@ -32,7 +33,6 @@ Sources were found on 2027-01-01 or before. Trying each with a real device stays
 
 - F016, F017: screens that announce themselves. Roku publishes its [control protocol](https://developer.roku.com/dev/docs/external-control-api), and DLNA builds on the published UPnP documents. Cast and AirPlay were not looked into yet.
 - F018, F019: video streams. [x264](https://www.videolan.org/developers/x264.html) is under GPL-2.0-or-later, which fits since the change of license.
-- F027: positions over UDP. The manual of PstRotator describes its questions and answers.
 - F043: the settings files of other decoder programs, as their published source reads them.
 
 **Waits for a document, a computer or the maintainer**
@@ -80,7 +80,7 @@ Sources were found on 2027-01-01 or before. Trying each with a real device stays
 - [ ] **F024** Request radio spectrum over CI-V or LAN with supported widths, rate checks and specific configuration guidance. Treat missing scope as recoverable. Progress: the scope of the IC-705, IC-7300, IC-7300MK2, IC-7610, IC-7760, IC-7850 and IC-9700 over CI-V on the panel ([band scope](station-api.md#band-scope)), with a choice of its width, a check of the baud rate and the menu settings to look at when nothing comes; and [over the network](fathomrig.md#an-icom-radio-on-your-network) from the IC-705, IC-7610, IC-7850 and IC-9700; tested with simulated radios. Open: a real radio (#7).
 - [ ] **F025** Route the IC-9700 12 kHz IF over USB or LAN as a named input. Maintain 10 kHz or 48 kHz processing as appropriate and restore audio on disable, disconnect or exit.
 - [ ] **F026** Enforce one supervised keying lease, checking radio capabilities, hardware line conflicts and data-mode preferences. Require independent release on timeout, panic, signal and link loss. Progress: several radios on one computer take turns, or transmit together on separate bands with nothing shared when the operator allows it for both; a station lost while transmitting blocks the others. Two stations cannot use one port. Tested with simulated radios. The mode for digital signals and the line that keys are settings of each radio, and a line with other work cannot key. Contacts and other computers on the control lines of a serial port keep it from keying ([interlocks](station-api.md#interlocks)). Open: real radios and interlocks.
-- [ ] **F027** Support GS-232A/B, Easycomm II and SPID Rot2Prog serial framing, rotctld and UDP position feedback. Configure transport and azimuth and elevation limits before connecting. Progress: rotctld, and GS-232A/B, Easycomm II, SPID Rot1Prog, Rot2Prog and MD-01 on a serial port or a local bridge ([the rotator](station-api.md#tracking-lease)), with limits, tested with simulated controllers. Open: position over UDP, and a real rotator (#7).
+- [ ] **F027** Support GS-232A/B, Easycomm II and SPID Rot2Prog serial framing, rotctld and UDP position feedback. Configure transport and azimuth and elevation limits before connecting. Progress: rotctld, and GS-232A/B, Easycomm II, SPID Rot1Prog, Rot2Prog and MD-01 on a serial port or a local bridge ([the rotator](station-api.md#tracking-lease)), with limits; and PstRotator over UDP on this computer. Tested with simulated controllers. Open: a real rotator, and the real PstRotator (#7).
 - [ ] **F028** Aim from a roster, map or satellite track. Show measured and commanded angles, enforce mechanical limits and provide immediate operator stop. Progress: a pointing request from a map or roster is shown on the station panel with the angle now and the angle to turn to. The operator turns it once within the limits and can stop it. A satellite is followed under a lease. Open: a real rotator (#7).
 - [ ] **F029** Read serial GPS position and UTC offline. Distinguish no data, no fix and a valid fix. Show coordinates, locator, altitude, clock error and receiver status. Progress: the station reads a serial receiver without a network, reports the clock error, the satellites and what is missing, and gives the locator to apps when the operator turns that on (API 1.18). Apps, other devices and reports never get the coordinates. The station panel shows coordinates and altitude after a press of **Show position**. Open: a real receiver (#7).
 - [ ] **F030** Apply a stable GPS locator after boundary hysteresis, prevent decoder overrides while enabled and record position changes. Retain the last accepted location when disabled. Progress: the station holds a square until the receiver is ten seconds in another one and 50 m past the edge, and keeps the last one when the fix is lost. FathomLogger offers it for the station profile and keeps a record of the profile's grids with their time and source. Open: other apps, and a real receiver (#7).

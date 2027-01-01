@@ -13,6 +13,7 @@ use fathom_ipc::{
     Session, StationLink, SuiteEvent, SuitePeer, TrackingEnd, TrackingGrant, TrackingRequest,
     TrackingStep, UplinkStep,
 };
+use fathom_rig::pstrotator::fake::FakePstRotator;
 use fathom_rig::rigctld::fake::FakeRigctld;
 use fathom_rig::rotctld::fake::FakeRotctld;
 use fathom_rig::{Backend, RigOptions};
@@ -27,9 +28,14 @@ struct Shack {
 const DOWN: u64 = 435_640_000;
 
 fn shack(armed: bool) -> Shack {
+    let rotator = FakeRotctld::start();
+    let link = RotatorLink::Rotctld(rotator.addr());
+    shack_with(armed, rotator, link)
+}
+
+fn shack_with(armed: bool, rotator: FakeRotctld, link: RotatorLink) -> Shack {
     let radio = FakeRigctld::start();
     radio.state().frequency = 145_800_000;
-    let rotator = FakeRotctld::start();
     let station = start(Config {
         listen: "127.0.0.1:0".parse().unwrap(),
         panel: Some("127.0.0.1:0".parse().unwrap()),
@@ -39,7 +45,7 @@ fn shack(armed: bool) -> Shack {
             backend: Backend::Rigctld { addr: radio.addr() },
         },
         rotator: Some(RotatorConfig {
-            link: RotatorLink::Rotctld(rotator.addr()),
+            link,
             limits: fathom_ipc::RotatorLimits::default(),
         }),
         ..Config::default()
@@ -384,6 +390,28 @@ fn a_lost_app_stops_the_rotator_and_a_new_one_starts_over() {
     } = shack;
     drop(station);
     assert_eq!(rotator.state().commands.last().unwrap(), "S");
+}
+
+#[test]
+fn pstrotator_turns_under_a_lease_and_stops_with_it() {
+    let program = FakePstRotator::start();
+    program.state().position = (190.0, Some(10.0));
+    let link = RotatorLink::PstRotator(program.addr());
+    let shack = shack_with(false, FakeRotctld::start(), link);
+    let mut app = join(&shack, "tracker");
+    assert!(program.state().commands.is_empty());
+    let lease = lend(&shack, &mut app, request()).lease;
+    point(&mut app, lease, 200.4, 20.0);
+    until(|| program.state().commands.len() == 1);
+    drop(app);
+    until(|| program.state().commands.len() == 2);
+    assert_eq!(
+        program.state().commands,
+        [
+            "<PST><TRACK>0</TRACK><AZIMUTH>200</AZIMUTH><ELEVATION>20</ELEVATION></PST>",
+            "<PST><STOP>1</STOP></PST>"
+        ]
+    );
 }
 
 #[test]

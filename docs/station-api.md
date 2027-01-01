@@ -441,6 +441,13 @@ It never comes back by itself. The app needs a new request and a new answer. One
 
 `--rotator PROTOCOL:PORT,BAUD` uses a controller on a serial port without a rotctld, such as `--rotator gs232b:/dev/ttyUSB1,9600`. A local bridge that carries the same bytes is named by its address, as in `gs232b:127.0.0.1:4000`. The limits, the lease and **Turn** are the same.
 
+`--rotator pst:127.0.0.1:12000` uses PstRotator on this computer. Turn on **UDP Control** in its Setup menu. It answers on the next port, 12001, so no other program can use that one.
+
+- It turns in whole degrees from 0 to 360. Set an overlap, or a stop in the south, in PstRotator itself.
+- A turn switches off PstRotator's own tracking, and so does a stop. Turn it on again there when you want it back.
+- It confirms neither. The station asks for the position after each, and says so when nothing answers.
+- A rotator that reports no elevation is turned in azimuth only.
+
 | Protocol | Controller | Turns in | Stop |
 | --- | --- | --- | --- |
 | `gs232a`, `gs232b` | Yaesu GS-232A and GS-232B, and the many that speak them | Whole degrees | Not answered |
