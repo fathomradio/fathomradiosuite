@@ -6,7 +6,7 @@ The format is frozen at version 3. A draft of [version 4](on-air-format-v4.md) a
 
 Version 2 added the robust profile, control frames on it, and two data modes on it at the bottom of the mode ladder. Version 3 added the 500 Hz and 2800 Hz profiles, profile values 2 and 3. Everything else is as in version 2, apart from the version number: the link protocol and its mode ladder still use only the 2300 Hz and robust profiles, and broadcast and datagram frames may use any profile.
 
-Nothing in this format is encrypted or obscured. Every frame type carries the sending station's callsign as plain ASCII at regular intervals (see [Station identification](#station-identification)). An optional ed25519 signature on broadcasts proves who sent a file; it hides nothing. The widest profile occupies 2719 Hz, inside the 2.8 kHz limit.
+Nothing in this format is encrypted or obscured. Every frame type carries the sending station's callsign as plain ASCII at regular intervals (see [Station identification](#station-identification)). An optional ed25519 signature on broadcasts proves who sent a file; it hides nothing. The carriers of the widest profile span 2719 Hz, and its signal stays inside 2.8 kHz at the points 26 dB down.
 
 ## Conventions
 
@@ -26,7 +26,7 @@ A frame is, in order: a synchronisation preamble, a reference symbol, the header
 | Profile field | 0 | 1 | 2 | 3 |
 | Carriers | 73, 31.25 Hz apart | as 2300 Hz | 31, 15.625 Hz apart | 87, 31.25 Hz apart |
 | Centre | 1500 Hz | 1500 Hz | 1500 Hz | 1625 Hz |
-| Occupied bandwidth | 2281 Hz (360 to 2641 Hz) | as 2300 Hz | 484 Hz (1258 to 1742 Hz) | 2719 Hz (266 to 2984 Hz) |
+| Width of the carriers | 2281 Hz (360 to 2641 Hz) | as 2300 Hz | 484 Hz (1258 to 1742 Hz) | 2719 Hz (266 to 2984 Hz) |
 | Symbol, of which cyclic prefix | 37 ms, 5 ms | as 2300 Hz | 69 ms, 5 ms | as 2300 Hz |
 | Pilots | every 4th carrier and the last | as 2300 Hz | every 6th carrier and the last | every 4th carrier and the last |
 | Data carriers | 54 | 54 | 25 | 64 |
@@ -46,7 +46,7 @@ The payload is the frame's `blocks` codeword slots. In a frame with redundancy v
 
 | Byte | Bits | Field |
 |---|---|---|
-| 0 | 7-4 | Format version: 2 |
+| 0 | 7-4 | Format version: 3 |
 | 0 | 3-0 | Frame type |
 | 1 | 7-5 | Profile |
 | 1 | 4-2 | Modulation |
@@ -227,8 +227,8 @@ A receiver drops a datagram frame unless every codeword decodes, the CRC holds a
 
 ## Station identification
 
-- Control frames: the connect and disconnect messages carry both callsigns, and a station in a long session sends an identification message at least every 10 minutes.
-- Broadcast frames: the metadata record carries the sending station's callsign, and it opens every over.
+- Control frames: the connect and disconnect messages carry both callsigns, and a station in a long session sends an identification message at least every 10 minutes. A station whose session ends without the disconnect exchange sends one identification message as its last transmission.
+- Broadcast frames: the metadata record carries the sending station's callsign, and it opens every over. The last over also ends with it.
 - Datagram frames: every datagram carries the sending station's callsign.
 
 ## Test vectors

@@ -162,8 +162,18 @@ pub struct ServeArgs {
     /// yet.
     #[arg(help_heading = "Files and messages", long, value_name = "DIR")]
     save_sessions: Option<PathBuf>,
-    /// Do not answer connect requests.
+    /// Answer stations that call. On a radio this transmits without
+    /// asking, so stay at the controls. A client can turn it on and off
+    /// too. The simulator always answers, unless --no-listen is given.
     #[arg(help_heading = "Connections from programs", long)]
+    answer: bool,
+    /// Do not answer connect requests. On a radio this is so without
+    /// --answer.
+    #[arg(
+        help_heading = "Connections from programs",
+        long,
+        conflicts_with = "answer"
+    )]
     no_listen: bool,
     /// LDPC decoder threads; defaults to up to two, none with
     /// --single-thread.
@@ -331,7 +341,7 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     let known_keys = args.known_keys.as_deref().map(read_known).transpose()?;
     radio::install_safety();
     let mut engine = EngineConfig::new(call);
-    engine.listen = !args.no_listen;
+    engine.listen = args.answer;
     engine.format = args.format.format();
     engine.broadcast_profile = args.broadcast_profile.profile().id;
     engine.repair_percent = args.repair;
@@ -367,10 +377,10 @@ fn serve_radio(args: &ServeArgs, single_thread: bool) -> Result<(), String> {
     say(format_args!("{}", radio.summary));
     say(format_args!(
         "the radio transmits when a client asks{}; Ctrl-C stops and unkeys it",
-        if args.no_listen {
-            ""
-        } else {
+        if args.answer {
             " and to answer stations that call"
+        } else {
+            ". It answers no calls until a client says so or you start it with --answer"
         }
     ));
     // Keep rigctld running as long as the server.

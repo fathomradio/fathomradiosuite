@@ -18,18 +18,31 @@
 //! without adding any out-of-band power. The known preamble and
 //! reference symbols are not clipped; their phases are chosen for low
 //! peaks instead.
+//!
+//! What the symbol edges leave beyond the outer carriers would take the
+//! 2800 Hz profile past 2.8 kHz, so its finished frames go through a short
+//! band-pass filter. To a receiver the filter is part of the channel: the
+//! pilots measure its gain. It moves the signal later by half its length,
+//! into the silence that ends each frame. The other profiles have room,
+//! and go without it because it costs 64-QAM some margin on fading paths.
 
 use alloc::vec;
 use alloc::vec::Vec;
 use core::f64::consts::TAU;
 
-use fathommodem_dsp::{Complex32, Fft};
+use fathommodem_dsp::{fir, Complex32, Fft, Window};
 
 use crate::conv;
 use crate::error::PhyError;
 use crate::header::{FrameHeader, HEADER_BITS};
 use crate::profile::{Profile, AUDIO_RATE};
 use crate::symbols::Known;
+
+/// Taps of the band-pass filter: one more than the shortest silence after
+/// a frame, so its tail ends with the frame.
+const FILTER_TAPS: usize = 65;
+/// Distance from the outer carriers to the filter's -6 dB points, in hertz.
+const FILTER_EDGE_HZ: f32 = 10.0;
 
 /// RMS level of the payload audio, before clipping.
 pub const AUDIO_RMS: f32 = 0.25;
@@ -127,6 +140,8 @@ pub struct Transmitter {
     ramp: Vec<f32>,
     in_band: Vec<bool>,
     gain: f32,
+    /// Band-pass filter for finished frames; empty for none.
+    filter: Vec<f32>,
     buf: Vec<Complex32>,
     stats: PaprStats,
     stats_count: usize,
@@ -164,6 +179,7 @@ impl Transmitter {
         // envelope power 1 / n^2, and the real part half of that.
         let envelope_rms = libm::sqrtf(profile.carriers as f32) / n as f32;
         let gain = AUDIO_RMS * core::f32::consts::SQRT_2 / envelope_rms;
+        let filter = band_filter(&profile);
         let known = crate::profile::ProfileId::ALL
             .iter()
             .map(|id| id.profile())
@@ -179,6 +195,7 @@ impl Transmitter {
             ramp,
             in_band,
             gain,
+            filter,
             buf: vec![Complex32::ZERO; n],
             stats: PaprStats::default(),
             stats_count: 0,
@@ -292,6 +309,9 @@ impl Transmitter {
         if self.stats_count > 0 {
             self.stats.mean /= self.stats_count as f32;
         }
+        if !self.filter.is_empty() {
+            self.narrow(&mut out[start..]);
+        }
         Ok(())
     }
 
@@ -336,6 +356,20 @@ impl Transmitter {
         self.stats_count += 1;
     }
 
+    /// Send a finished frame through the band-pass filter, in place.
+    fn narrow(&self, frame: &mut [f32]) {
+        // From the end, so the samples still needed are unchanged.
+        for t in (0..frame.len()).rev() {
+            let first = t.saturating_sub(self.filter.len() - 1);
+            frame[t] = frame[first..=t]
+                .iter()
+                .rev()
+                .zip(&self.filter)
+                .map(|(x, h)| x * h)
+                .sum();
+        }
+    }
+
     /// Write the symbol in `self.buf` at `pos` with a cyclic prefix of
     /// `cp` samples and a body of `len` samples, tapered at both ends.
     /// Returns the start of the next symbol.
@@ -378,6 +412,25 @@ fn fill_symbol(
             *bin = chunks.next().map_or(Complex32::ZERO, |c| modulation.map(c));
         }
     }
+}
+
+/// The band-pass filter for frames of `profile`, or nothing.
+fn band_filter(profile: &Profile) -> Vec<f32> {
+    if !profile.filtered {
+        return Vec::new();
+    }
+    let outer = (profile.carriers - 1) as f32 / 2.0 * profile.carrier_spacing_hz();
+    let reach = outer + FILTER_EDGE_HZ;
+    let centre = profile.center_hz as f32;
+    let mut taps = vec![0.0; FILTER_TAPS];
+    fir::bandpass(
+        (centre - reach) / AUDIO_RATE as f32,
+        (centre + reach) / AUDIO_RATE as f32,
+        Window::Kaiser { beta: 2.0 },
+        &mut taps,
+    )
+    .expect("the profile lies inside the audio band");
+    taps
 }
 
 /// Duration of a frame with `header`, in seconds.

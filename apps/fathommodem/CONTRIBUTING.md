@@ -48,7 +48,7 @@ Third-party dependencies must pass `cargo deny check`. [deny.toml](deny.toml) is
 
 - **Privacy:** internet features are off by default. No telemetry.
 - **Network:** the host interface binds to 127.0.0.1 by default. Sharing on the LAN must be an explicit user choice.
-- **Part 97:** no encryption and no obscuring of content. Signatures are for authenticity only. Station identification is always sent in plain text. Stay within 2.8 kHz occupied bandwidth.
+- **Part 97:** no encryption and no obscuring of content. Signatures are for authenticity only. Station identification is always sent in plain text. Stay within 2.8 kHz to the points 26 dB down, which a test in `fathommodem-phy` checks. Every session, broadcast and message ends with the callsign, also when it is stopped early.
 - **Transmit safety:** tests never key a radio. PTT runs only under an explicit user action. Preserve the PTT watchdog, the key guard, and the release on panic and on signal. A passive receive path never sends PTT and never sends the rigctl `t` command.
 - **Radio and serial settings** (handshake, baud, address, and the related control lines) default to the Hamlib or driver default. Only pass a value the user explicitly chose.
 - **Audio:** Linux is PipeWire-first but must keep working with PulseAudio, JACK and direct ALSA. macOS uses Core Audio. Windows uses WASAPI.

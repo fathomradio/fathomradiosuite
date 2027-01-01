@@ -316,9 +316,10 @@ mod tests {
     use super::SimNet;
     use crate::engine::{
         Addressee, Engine, EngineConfig, EngineError, FileOptions, HostEvent, LinkState,
+        OverContent,
     };
     use crate::transfer::{Direction, Peer, Transfer, TransferKind, TransferState};
-    use fathommodem_link::{Callsign, FailReason};
+    use fathommodem_link::{Callsign, FailReason, OverKind};
     use fathommodem_sim::ChannelConfig;
 
     const PLAIN: FileOptions = FileOptions {
@@ -910,6 +911,29 @@ mod tests {
         let heard = net.engine_mut(1).take_transfers();
         assert_eq!(states(&heard), vec![TransferState::Verified]);
         assert_eq!(heard[0].id, stopped.id);
+    }
+
+    #[test]
+    fn a_dropped_session_or_broadcast_ends_with_the_callsign() {
+        for broadcast in [false, true] {
+            let mut net = net(20.0, &["N0CALL", "K1AMXT"]);
+            let data = bulletin(30_000, 3);
+            if broadcast {
+                net.engine_mut(0)
+                    .broadcast_file("a.txt", &data, PLAIN, None)
+                    .unwrap();
+            } else {
+                net.engine_mut(0).send(call("K1AMXT"), data, None).unwrap();
+            }
+            net.advance(60_000);
+            net.engine_mut(0).abort();
+            assert!(!net.engine(0).is_idle(), "broadcast {broadcast}");
+            let now = net.now() + 60_000;
+            let over = net.engine_mut(0).poll(now).expect("one more over");
+            assert_eq!(over.content, OverContent::Session(OverKind::Identify));
+            assert!(over.identifies);
+            assert!(net.engine(0).is_idle());
+        }
     }
 
     #[test]

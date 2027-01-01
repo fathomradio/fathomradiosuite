@@ -272,6 +272,9 @@ pub struct OutgoingBroadcast {
     format: BroadcastFormat,
     next: u64,
     total: u64,
+    /// Whether the metadata, with the callsign, went out after the last
+    /// data packet.
+    closed: bool,
     sequence: u8,
     size: u64,
 }
@@ -302,6 +305,7 @@ impl OutgoingBroadcast {
             format: request.format,
             next: 0,
             total,
+            closed: false,
             sequence: 0,
             size: request.contents.len() as u64,
         })
@@ -341,7 +345,7 @@ impl OutgoingBroadcast {
     /// Whether every over has been taken.
     #[must_use]
     pub fn is_done(&self) -> bool {
-        self.next >= self.total
+        self.next >= self.total && self.closed
     }
 
     /// Whether an over of at most `max_samples` of audio holds the metadata
@@ -352,7 +356,9 @@ impl OutgoingBroadcast {
     }
 
     /// The frames of the next over: the metadata, then data packets,
-    /// with the metadata again after every [`META_INTERVAL`] of them. The
+    /// with the metadata again after every [`META_INTERVAL`] of them and
+    /// after the last, so that the broadcast ends with the callsign. Where
+    /// it does not fit there, it makes an over of its own. The
     /// over is at most `max_samples` of audio when the broadcast
     /// [`fits`](Self::fits).
     pub fn next_over(
@@ -388,6 +394,12 @@ impl OutgoingBroadcast {
             self.sender.data_packet(self.next, &mut stream);
             self.next += 1;
             since_meta += 1;
+        }
+        if self.next >= self.total && stream.len() / unit + segments <= budget {
+            for i in 0..segments {
+                self.sender.meta_packet(i, &mut stream);
+            }
+            self.closed = true;
         }
         stream
             .chunks(unit * BLOCKS_PER_FRAME)
@@ -713,7 +725,7 @@ mod tests {
     }
 
     #[test]
-    fn every_over_starts_with_the_callsign() {
+    fn every_over_starts_with_the_callsign_and_the_last_ends_with_it() {
         let profile = Profile::WIDE_2300;
         let file = contents(20_000);
         let mut tx = OutgoingBroadcast::new(&request(&file, BroadcastFormat::Robust)).unwrap();
@@ -730,6 +742,23 @@ mod tests {
         };
         // The first codeword of each over is the same metadata packet.
         assert_eq!(lead(&first), lead(&second));
+
+        // So is one of the last frame, whether it shares an over with data
+        // or has one of its own because the time was up.
+        for limit in [usize::MAX, 30 * 8000, 20 * 8000, 15 * 8000] {
+            let mut tx = OutgoingBroadcast::new(&request(&file, BroadcastFormat::Robust)).unwrap();
+            let mut last = Vec::new();
+            while !tx.is_done() {
+                last = tx.next_over(&profile, limit, &mut codes);
+            }
+            let frame = last.last().unwrap();
+            let blocks = usize::from(frame.header.blocks);
+            let il = fathommodem_fec::Interleaver::new(n, blocks).unwrap();
+            let mut words = vec![false; n * blocks];
+            il.deinterleave(&frame.bits, &mut words).unwrap();
+            let meta = lead(&first);
+            assert!(words.chunks(n).any(|w| w == meta), "{limit}");
+        }
     }
 
     #[test]

@@ -71,7 +71,8 @@
 //! identifies at the start and the end of the session. During a long
 //! session each station adds an identification message to its next over
 //! once [`StationConfig::id_interval_ms`] has passed since it last
-//! identified.
+//! identified. A station whose session ends in any other way, after an
+//! over that did not identify, sends one more over that does.
 //!
 //! # Resuming
 //!
@@ -692,6 +693,8 @@ pub struct Station {
     state: State,
     reply: Option<Reply>,
     last_id_ms: Option<u64>,
+    /// When this station's last over ended, if it did not identify.
+    unidentified: Option<u64>,
     /// Last session that ended here, to answer a repeated disconnect.
     last_session: Option<(u8, Callsign)>,
     next_session: u8,
@@ -734,6 +737,7 @@ impl Station {
             state: State::Idle,
             reply: None,
             last_id_ms: None,
+            unidentified: None,
             last_session: None,
             next_session: 1,
             version: VERSION,
@@ -769,7 +773,20 @@ impl Station {
     /// Whether the station is out of any session and has nothing to send.
     #[must_use]
     pub fn is_idle(&self) -> bool {
-        matches!(self.state, State::Idle) && self.reply.is_none()
+        matches!(self.state, State::Idle) && self.reply.is_none() && self.unidentified.is_none()
+    }
+
+    /// When this station's last over ended, if it did not identify. Once
+    /// the session is over, one more over is due that does.
+    #[must_use]
+    pub fn unidentified(&self) -> Option<u64> {
+        self.unidentified
+    }
+
+    /// Have an identification sent for overs that ended at `end`, which
+    /// another station object or a broadcast sent.
+    pub fn identify_for(&mut self, end: u64) {
+        self.unidentified = Some(end);
     }
 
     /// Whether a session is up.
@@ -1027,7 +1044,7 @@ impl Station {
             return Some(reply.due);
         }
         match &self.state {
-            State::Idle => None,
+            State::Idle => self.unidentified.map(|end| end + self.config.turnaround_ms),
             State::Calling(c) => Some(c.deadline.unwrap_or(0)),
             State::Connected(s) => Some(match &s.role {
                 Role::Holding(h) => match h.deadline {
@@ -1120,11 +1137,26 @@ impl Station {
             return Some(over);
         }
         match mem::replace(&mut self.state, State::Idle) {
-            State::Idle => None,
+            State::Idle => self.poll_identify(now),
             State::Calling(c) => self.poll_calling(now, c),
             State::Connected(s) => self.poll_session(now, s),
             State::Closing(c) => self.poll_closing(now, c),
         }
+    }
+
+    /// The closing identification, when the last over did not have one.
+    fn poll_identify(&mut self, now: u64) -> Option<Transmission> {
+        let end = self.unidentified?;
+        if now < end + self.config.turnaround_ms {
+            return None;
+        }
+        if now > end + self.config.id_interval_ms {
+            // The channel was busy for so long that it would say nothing.
+            self.unidentified = None;
+            return None;
+        }
+        let from = self.config.call;
+        Some(self.send_control(now, OverKind::Identify, vec![Message::Ident { from }]))
     }
 
     fn poll_calling(&mut self, now: u64, mut c: Calling) -> Option<Transmission> {
@@ -1367,7 +1399,7 @@ impl Station {
                 self.count_burst(mode, &over);
                 let end = now + over.duration_ms();
                 h.deadline = Some(self.answer_deadline(end));
-                self.count_over(&over);
+                self.count_over(now, &over);
                 s.role = Role::Holding(h);
                 return Ok(Some(over));
             }
@@ -1390,7 +1422,7 @@ impl Station {
             }
             let over = burst.over.clone();
             self.count_burst(burst.mode, &over);
-            self.count_over(&over);
+            self.count_over(now, &over);
             h.deadline = Some(self.answer_deadline(now + over.duration_ms()));
             h.current = Some(burst);
             s.role = Role::Holding(h);
@@ -1427,7 +1459,8 @@ impl Station {
         self.stats.data_air_ms += over.duration_ms();
     }
 
-    fn count_over(&mut self, over: &Transmission) {
+    fn count_over(&mut self, now: u64, over: &Transmission) {
+        self.unidentified = (!over.identifies).then(|| now + over.duration_ms());
         self.stats.overs += 1;
         self.stats.air_ms += over.duration_ms();
     }
@@ -1586,7 +1619,7 @@ impl Station {
             frames: vec![frame],
             identifies,
         };
-        self.count_over(&over);
+        self.count_over(now, &over);
         over
     }
 

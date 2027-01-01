@@ -56,6 +56,8 @@ pub enum OverKind {
     Turn,
     /// Asks for the channel.
     Break,
+    /// Only identifies, after a session that ended without it.
+    Identify,
 }
 
 /// One transmission: frames sent back to back.

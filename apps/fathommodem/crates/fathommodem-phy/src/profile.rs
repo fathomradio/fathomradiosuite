@@ -154,6 +154,9 @@ pub struct Profile {
     /// Increments of extra parity sent with each codeword of a first
     /// transmission.
     pub extra_parity: usize,
+    /// Whether the transmitter cuts what is left beyond the outer
+    /// carriers with a filter.
+    pub filtered: bool,
 }
 
 impl Profile {
@@ -178,6 +181,7 @@ impl Profile {
         header_rotation: 0,
         detect_threshold: 0.05,
         extra_parity: 0,
+        filtered: false,
     };
 
     /// The robust low-SNR profile. It has the carriers and symbols of
@@ -222,6 +226,7 @@ impl Profile {
         header_rotation: 0,
         detect_threshold: 0.05,
         extra_parity: 0,
+        filtered: false,
     };
 
     /// 87 carriers 31.25 Hz apart around 1625 Hz: 2719 Hz occupied, from
@@ -232,6 +237,7 @@ impl Profile {
         first_carrier: -43,
         carriers: 87,
         center_hz: 1625,
+        filtered: true,
         reference_offset: WIDE_2800_REFERENCE_OFFSET,
         ..Self::WIDE_2300
     };

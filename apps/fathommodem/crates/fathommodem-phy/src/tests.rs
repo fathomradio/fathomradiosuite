@@ -689,3 +689,76 @@ fn every_profile_stays_inside_its_band() {
         assert!(near_db < -24.0, "{id:?} {near_db} dB 200 Hz outside");
     }
 }
+
+/// Width between the outermost frequencies whose power is within 26 dB of
+/// the middle of the signal, as a spectrum display shows it, and width of
+/// the band that holds all but a part 26 dB below the rest. In hertz.
+fn widths(audio: &[f32]) -> (f32, f32) {
+    const N: usize = 4096;
+    let fft = Fft::new(N).unwrap();
+    let mut window = vec![0.0; N];
+    Window::Hann.periodic(&mut window);
+    let mut power = vec![0.0f32; N / 2];
+    for block in audio.windows(N).step_by(N / 2) {
+        let mut buf: Vec<Complex32> = block
+            .iter()
+            .zip(&window)
+            .map(|(x, w)| Complex32::new(x * w, 0.0))
+            .collect();
+        fft.forward(&mut buf);
+        for (p, x) in power.iter_mut().zip(&buf) {
+            *p += x.norm_sqr();
+        }
+    }
+    let hz = crate::AUDIO_RATE as f32 / N as f32;
+    let down = 10f32.powf(-2.6);
+    let total: f32 = power.iter().sum();
+
+    // The typical level inside the signal is the median of its strong part.
+    let mut strong: Vec<f32> = power.clone();
+    strong.sort_by(|a, b| b.total_cmp(a));
+    let level = strong[(400.0 / hz) as usize / 2];
+    let above = |p: &&f32| **p > level * down;
+    let first = power.iter().position(|p| above(&p)).unwrap();
+    let last = power.iter().rposition(|p| above(&p)).unwrap();
+
+    let side = total * down / (1.0 + down) / 2.0;
+    let reach = |powers: &mut dyn Iterator<Item = &f32>| {
+        let mut sum = 0.0;
+        powers
+            .take_while(|p| {
+                sum += **p;
+                sum < side
+            })
+            .count()
+    };
+    let low = reach(&mut power.iter());
+    let high = power.len() - reach(&mut power.iter().rev());
+    ((last - first) as f32 * hz, (high - low) as f32 * hz)
+}
+
+/// 47 CFR 97.3(a)(8) measures bandwidth 26 dB down, and 97.307(f)(3) allows
+/// 2.8 kHz on HF. Both readings of "26 dB down" have to fit.
+#[test]
+fn every_profile_keeps_inside_its_bandwidth() {
+    let mut rng = Rng(2_800);
+    for (id, display, power) in [
+        (ProfileId::Narrow500, 820.0, 620.0),
+        (ProfileId::Wide2300, 2680.0, 2320.0),
+        (ProfileId::Robust2300, 2680.0, 2320.0),
+        (ProfileId::Wide2800, 2800.0, 2700.0),
+    ] {
+        for modulation in [Modulation::Bpsk, Modulation::Qam64] {
+            let h = on(id, modulation, 12, 0);
+            let mut tx = Transmitter::new(id.profile(), PaprControl::default());
+            let mut audio = Vec::new();
+            for _ in 0..6 {
+                let bits = payload(&mut rng, &h);
+                tx.modulate(&h, &bits, &mut audio).unwrap();
+            }
+            let (seen, holds) = widths(&audio);
+            assert!(seen <= display, "{id:?} {modulation:?}: {seen} Hz");
+            assert!(holds <= power, "{id:?} {modulation:?}: {holds} Hz");
+        }
+    }
+}

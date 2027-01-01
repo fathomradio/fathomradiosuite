@@ -1087,7 +1087,9 @@ impl Engine {
     }
 
     /// Drop the session or broadcast under way at once, without telling
-    /// the other station. Requests still waiting are kept.
+    /// the other station. Requests still waiting are kept. If the last over
+    /// did not end with the callsign, one more over follows that only
+    /// identifies.
     pub fn abort(&mut self) {
         let in_session = self.state != LinkState::Idle || !self.station.is_idle();
         if in_session {
@@ -1098,6 +1100,9 @@ impl Engine {
                     station.keep(session);
                 }
                 station.start_sessions_at(self.station.next_session());
+                if let Some(end) = self.station.unidentified() {
+                    station.identify_for(end);
+                }
                 self.station = station;
             }
             self.end_session_transfers(false);
@@ -1114,6 +1119,9 @@ impl Engine {
                     out.bytes_sent(),
                     Some(out.size()),
                 );
+                if out.bytes_sent() > 0 {
+                    self.station.identify_for(self.now);
+                }
             }
             self.events.push(HostEvent::Aborted { tag });
         }

@@ -323,6 +323,25 @@ fn the_link_dropping_out_ends_the_session_on_both_sides() {
         remote: call("N0CALL"),
         reason: FailReason::Idle
     }));
+    // The caller sent data and turns after it last identified. The other
+    // station's last over was its accept, which did.
+    let last = |side| log.overs.iter().rfind(|o| o.from == side).unwrap();
+    assert_eq!(last(Side::A).kind, OverKind::Identify);
+    assert!(last(Side::A).identifies);
+    assert_eq!(last(Side::B).kind, OverKind::Accept);
+    assert!(a.is_idle() && b.is_idle());
+}
+
+#[test]
+fn an_identification_that_comes_too_late_is_dropped() {
+    let mut a = Station::new(StationConfig::new(call("N0CALL"))).unwrap();
+    a.identify_for(1_000);
+    assert!(!a.is_idle());
+    assert!(a.poll(1_000).is_none(), "the turnaround first");
+    let over = a.clone().poll(5_000).unwrap();
+    assert_eq!((over.kind, over.identifies), (OverKind::Identify, true));
+    assert!(a.poll(3_600_000).is_none());
+    assert!(a.is_idle());
 }
 
 #[test]
