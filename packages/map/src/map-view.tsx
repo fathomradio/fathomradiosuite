@@ -27,6 +27,7 @@ import {
   type Projection,
 } from "./projection.ts"
 import { WHOLE_MAP, gestureView, keyMove, viewBox, viewToMap, zoomAt, type ViewState } from "./view.ts"
+import type { Backdrop } from "./street-map.tsx"
 import { describeRow, formatBearing, formatDistance, type StationRow } from "./stations.ts"
 
 /** Projected units are scaled to this many SVG units. */
@@ -81,6 +82,8 @@ export interface MapViewProps {
    * say the status there too. Keep the array between renders.
    */
   regions?: readonly PaintedRegion[]
+  /** A street map under everything, from `useStreetMap`. Mercator maps only. */
+  backdrop?: Backdrop
   /** Areas drawn as an outline only, over the cells and under the stations. */
   areas?: readonly OutlinedArea[]
   /** Maidenhead cells from `buildCells`, drawn under the pins. */
@@ -167,6 +170,7 @@ export function MapView({
   display,
   moon: plainMoon = false,
   regions = NO_REGIONS,
+  backdrop: givenBackdrop,
   areas = NO_AREAS,
   cells = [],
   cellStyle: plainCells = DEFAULT_CELL_STYLE,
@@ -290,6 +294,7 @@ export function MapView({
     return { point, title: moonTitle(home ? lunarLook(home, at) : undefined) }
   }, [moon, utcMs, projection, home])
   const round = projection.kind === "azimuthal"
+  const backdrop = round ? undefined : givenBackdrop
 
   // Drag and pinch. A press becomes a gesture only after it moves a few
   // pixels, so a click still selects a marker.
@@ -425,6 +430,18 @@ export function MapView({
           {round ? <circle r={S} /> : <rect x={-S} y={-S} width={2 * S} height={2 * S} />}
         </clipPath>
         <g clipPath="url(#fathom-map-frame)" fill="none" strokeLinejoin="round">
+          {backdrop ? (
+            <>
+              {/* Where a tile is missing, the coarse coast still shows. */}
+              <path vectorEffect="non-scaling-stroke" d={base.coast} {...drawn("coast")} />
+              <g data-backdrop pointerEvents="none" aria-hidden>
+                {backdrop.images.map((t) => (
+                  <image key={`${t.z}/${t.x}/${t.y}:${t.left}`} href={t.href} x={(t.left - t.size * backdrop.bleed) * S} y={(t.top - t.size * backdrop.bleed) * S} width={t.size * (1 + 2 * backdrop.bleed) * S} height={t.size * (1 + 2 * backdrop.bleed) * S} preserveAspectRatio="none" />
+                ))}
+                {backdrop.brightness !== 1 ? <rect x={-S} y={-S} width={2 * S} height={2 * S} fill={backdrop.brightness < 1 ? "black" : "white"} opacity={Math.min(0.7, Math.abs(1 - backdrop.brightness))} /> : null}
+              </g>
+            </>
+          ) : null}
           {shade.map((s, i) => (
             <path key={i} vectorEffect="non-scaling-stroke" d={s.d} fillRule="evenodd" fill="black" stroke="none" opacity={s.opacity} />
           ))}
@@ -460,7 +477,12 @@ export function MapView({
           <path vectorEffect="non-scaling-stroke" d={base.states} {...drawn("states")} />
           <path vectorEffect="non-scaling-stroke" d={base.countries} {...drawn("countries")} />
           <path vectorEffect="non-scaling-stroke" d={base.zones} {...drawn("zones")} strokeDasharray="8 3" />
-          <path vectorEffect="non-scaling-stroke" d={base.coast} {...drawn("coast")} />
+          {backdrop ? null : <path vectorEffect="non-scaling-stroke" d={base.coast} {...drawn("coast")} />}
+          {backdrop?.labels.map((l) => (
+            <text key={`name:${l.name}:${l.x}`} x={l.x * S} y={l.y * S} fontSize={l.size * px} textAnchor="middle" dominantBaseline="central" fill={backdrop.ink} stroke={backdrop.halo} strokeWidth={3 * px} paintOrder="stroke" pointerEvents="none" aria-hidden>
+              {l.name}
+            </text>
+          ))}
           <path vectorEffect="non-scaling-stroke" d={base.fields} {...drawn("grid")} />
           {squares ? <path vectorEffect="non-scaling-stroke" d={squares} {...drawn("grid")} strokeWidth={drawn("grid").strokeWidth / 2} /> : null}
           {labels.map((l) => (
@@ -680,7 +702,7 @@ export function MapView({
               ? ` · ${formatDistance(cursor.distanceKm, distanceUnit)} · ${formatBearing(cursor.bearing)}`
               : "")
           : "\u00a0"}
-        {coastline || showZones ? <span className="float-right">{[coastline && BASE_ATTRIBUTION, showZones && TIMEZONES_ATTRIBUTION].filter(Boolean).join(" · ")}</span> : null}
+        {coastline || showZones || backdrop ? <span className="float-right">{[coastline && BASE_ATTRIBUTION, backdrop?.attribution, showZones && TIMEZONES_ATTRIBUTION].filter(Boolean).join(" · ")}</span> : null}
       </figcaption>
     </figure>
   )

@@ -22,6 +22,7 @@
     "./pointing": "./src/pointing.ts",
     "./projection": "./src/projection.ts",
     "./stations": "./src/stations.ts",
+    "./streets": "./src/streets.ts",
     "./sun": "./src/sun.ts",
     "./view": "./src/view.ts"
   },
