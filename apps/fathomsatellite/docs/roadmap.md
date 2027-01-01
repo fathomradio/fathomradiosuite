@@ -4,7 +4,7 @@
 
 ## Where things stand
 
-On 2026-12-26.
+On 2027-01-01.
 
 - **To build:** nothing here. The [goals for the suite](https://github.com/fathomradio/fathom/issues/227) that touch this app are built: shared recordings, units and theme.
 - **Needs a radio, a rotator and real passes:** [#50](https://github.com/fathomradio/fathomsatellite/issues/50).
