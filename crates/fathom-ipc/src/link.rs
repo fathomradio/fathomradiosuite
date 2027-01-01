@@ -339,14 +339,17 @@ impl Session {
         })
     }
 
-    /// Read every event already buffered, without waiting.
+    /// Read every event already buffered, without waiting. What came before
+    /// the peer closed is given first, and the error the next time.
     ///
     /// # Errors
     ///
     /// The peer closed, or a frame was not valid.
     pub fn drain(&mut self) -> io::Result<Vec<SuiteEvent>> {
-        self.read_available()?;
-        Ok(self.pending.drain(..).collect())
+        match self.read_available() {
+            Err(err) if self.pending.is_empty() || !is_close(&err) => Err(err),
+            _ => Ok(self.pending.drain(..).collect()),
+        }
     }
 
     fn prepend(&mut self, events: Vec<SuiteEvent>) {
@@ -428,6 +431,17 @@ fn write_all(stream: &mut TcpStream, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// Whether a read failed because the peer went away.
+fn is_close(err: &io::Error) -> bool {
+    matches!(
+        err.kind(),
+        io::ErrorKind::UnexpectedEof
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::BrokenPipe
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -459,6 +473,26 @@ mod tests {
         let mut hub = RigHub::new();
         hub.claim(SuitePeer::FathomCw).unwrap();
         assert_eq!(hub.owner(), Some(SuitePeer::FathomCw));
+    }
+
+    #[test]
+    fn what_came_before_a_close_is_given_before_the_error() {
+        let server = Server::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let mut from = TcpStream::connect(server.local_addr().unwrap()).unwrap();
+        let mut session = server.accept().unwrap();
+        session.set_nonblocking(true).unwrap();
+        // As long as one read, so that the next read finds the close.
+        let bye = |len: usize| SuiteEvent::Bye {
+            client: "x".repeat(len),
+        };
+        let more = encode_frame(&bye(0)).unwrap().len();
+        let frame = encode_frame(&bye(8192 - more)).unwrap();
+        assert_eq!(frame.len(), 8192);
+        from.write_all(&frame).unwrap();
+        drop(from);
+        thread::sleep(Duration::from_millis(50));
+        assert_eq!(session.drain().unwrap().len(), 1);
+        assert!(session.drain().is_err());
     }
 
     #[test]
