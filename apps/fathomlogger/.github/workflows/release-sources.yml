@@ -1,0 +1,39 @@
+name: Release sources
+
+# The packages contain code under the GPL, so whoever gets one must be able to
+# get the source it was built from. The archive goes out with every published
+# release.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Find the shared foundation's commit
+        id: pin
+        run: echo "rev=$(sed -n 's/^fathom-.*rev = "\([0-9a-f]\{40\}\)".*/\1/p' Cargo.toml | sort -u)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: fathomradio/fathom
+          ref: ${{ steps.pin.outputs.rev }}
+          fetch-depth: 0
+          path: .foundation
+          token: ${{ secrets.FATHOM_READ_TOKEN }}
+          persist-credentials: false
+      - name: Write the source archive
+        run: |
+          git config --global url."file://$GITHUB_WORKSPACE/.foundation".insteadOf https://github.com/fathomradio/fathom
+          CARGO_NET_GIT_FETCH_WITH_CLI=true scripts/source.sh dist-sources
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" dist-sources/* --clobber --repo "${{ github.repository }}"

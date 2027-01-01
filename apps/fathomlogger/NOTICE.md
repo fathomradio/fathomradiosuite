@@ -14,7 +14,7 @@ A built program also contains libraries under the Apache License 2.0. That licen
 
 ## Parts under other licenses
 
-Third-party libraries, data and fonts keep their own licenses and notices.
+Third-party libraries, data and fonts keep their own licenses and notices. Each package has the texts named here in its `licenses` folder. `third-party-licenses.txt` there, written by [web/licenses.ts](web/licenses.ts) for each build, has the license of every library in the program and its page, and where to get the source of each Rust library.
 
 - The IBM Plex letter shapes: [brand/OFL.txt](brand/OFL.txt).
 - The outlines of time zones in the map: © OpenStreetMap contributors, under the Open Database License 1.0, [licenses/ODbL-1.0.txt](licenses/ODbL-1.0.txt). They come from [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder) by way of the npm package geo-tz, and are simplified. The data and how it was made are in [fathom](https://github.com/fathomradio/fathom/tree/main/packages/map/data).
