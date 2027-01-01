@@ -14,7 +14,7 @@ A built program also contains libraries under the Apache License 2.0. That licen
 
 ## Parts under other licenses
 
-Third-party libraries, data and fonts keep their own licenses and notices.
+Third-party libraries, data and fonts keep their own licenses and notices. Each package has the texts named here in its `licenses` folder. `third-party-licenses.txt` there, written by [web/licenses.ts](web/licenses.ts) for each build, has the license of every library in the program and its page, and where to get the source of each Rust library.
 
 - The IBM Plex letter shapes: [brand/OFL.txt](brand/OFL.txt).
 - The Hamlib files in the Windows installer: [packaging/hamlib/SOURCE.txt](packaging/hamlib/SOURCE.txt).

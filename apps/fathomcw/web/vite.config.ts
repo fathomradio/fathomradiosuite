@@ -2,6 +2,8 @@ import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 
+import { licenses } from "./licenses.ts"
+
 export default defineConfig({
   build: {
     assetsInlineLimit: 0,
@@ -18,7 +20,14 @@ export default defineConfig({
       },
     },
   },
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    licenses([
+      { manifest: "../src-tauri/Cargo.toml", crate: "fathom-desktop" },
+      { manifest: "../Cargo.toml", crate: "fathom-wasm", target: "wasm32-unknown-unknown" },
+    ]),
+  ],
   // Resolve the linked @fathom packages through node_modules, so their
   // imports use this app's React and Tailwind helpers.
   resolve: { preserveSymlinks: true },

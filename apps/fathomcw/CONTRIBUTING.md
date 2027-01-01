@@ -137,9 +137,10 @@ cargo test -p fathom-server --features soapy --test soapy
 
 When the change touches the desktop shell, the web UI, or the decoder, also run the checks for that area.
 
-- **Desktop shell:**
+- **Desktop shell.** It needs the built page, with its list of licenses:
 
   ```bash
+  (cd web && npm run build)
   (cd src-tauri && cargo test)
   ```
 

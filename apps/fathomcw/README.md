@@ -572,7 +572,11 @@ On macOS and Linux, `./scripts/build-desktop.sh` runs everything after the `carg
 
 On Windows, `scripts\build-desktop.ps1` does the same, and also downloads the Hamlib zip (checked against `packaging/hamlib/sources.sha256`) and builds the `hamlib.lib` import library the linker needs, using `lib.exe` from Visual Studio Build Tools. It takes the same arguments, for example `scripts\build-desktop.ps1 --bundles nsis`. If PowerShell refuses to run scripts, use `powershell -ExecutionPolicy Bypass -File scripts\build-desktop.ps1`.
 
-`cargo tauri dev` opens a window against the Vite dev server. Release bundles are written to `src-tauri/target/release/bundle/` (`.app` / `.dmg` on macOS, `.msi` / `.exe` on Windows, `.deb` / `.AppImage` on Linux). Installers must be built on the matching OS. Release builds are not signed or notarized, so Windows and macOS warn when they are opened for the first time.
+`cargo tauri dev` opens a window against the Vite dev server. Run `npm run build` in `web/` once before. Release bundles are written to `src-tauri/target/release/bundle/` (`.app` / `.dmg` on macOS, `.msi` / `.exe` on Windows, `.deb` / `.AppImage` on Linux). Installers must be built on the matching OS. Release builds are not signed or notarized, so Windows and macOS warn when they are opened for the first time.
+
+Whoever gets a package must be able to get its source. Commit, then run `scripts/source.sh OUT_DIR` and put the archive that it writes beside the packages. It holds this repository, the shared code and every Rust library, 70 MB or so. A release published on GitHub gets it by itself. The `licenses` folder of an installed package has the license texts.
+
+The source of the Hamlib files in the Windows installer comes from `scripts/third-party-sources.sh OUT_DIR`. An AppImage also holds libraries of the system that it was built on, such as WebKitGTK. Their source is not in the archive, so do not hand out an AppImage without it. The Debian package does not have them.
 
 ### Command line
 
