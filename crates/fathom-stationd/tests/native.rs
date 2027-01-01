@@ -59,7 +59,7 @@ fn icom(listener: TcpListener) -> std::thread::JoinHandle<(u8, u8)> {
         let (mut port, _) = listener.accept().unwrap();
         port.set_read_timeout(Some(Duration::from_millis(20)))
             .unwrap();
-        let (mut on, mut data) = (0, 0);
+        let (mut on, mut data, mut wide) = (0, 0, false);
         let mut got = Vec::new();
         let mut buffer = [0; 64];
         loop {
@@ -83,16 +83,25 @@ fn icom(listener: TcpListener) -> std::thread::JoinHandle<(u8, u8)> {
                         data = *to;
                         vec![0xfb]
                     }
+                    [0x27, 0x14, 0, 0] => vec![0xfb],
+                    [0x27, 0x15, 0, side @ ..] => {
+                        assert_eq!(side, [0x00, 0x50, 0x02, 0x00, 0x00]);
+                        wide = true;
+                        vec![0xfb]
+                    }
                     _ => vec![0xfa],
                 };
                 send(&mut port, &reply);
             }
             if (on, data) == (1, 1) {
-                // 14.000 to 14.350 MHz in eleven parts.
-                send(
-                    &mut port,
-                    b"\x27\x00\x00\x01\x11\x01\x00\x00\x00\x14\x00\x00\x00\x35\x14\x00\x00",
-                );
+                // In eleven parts: 25 kHz around 14.074 MHz, or 14.000 to
+                // 14.350 MHz.
+                let head: &[u8] = if wide {
+                    b"\x27\x00\x00\x01\x11\x00\x00\x40\x07\x14\x00\x00\x50\x02\x00\x00\x00"
+                } else {
+                    b"\x27\x00\x00\x01\x11\x01\x00\x00\x00\x14\x00\x00\x00\x35\x14\x00\x00"
+                };
+                send(&mut port, head);
                 for part in [2, 3, 4, 5, 6, 7, 8, 9, 0x10, 0x11] {
                     let points = if part == 0x11 { 25 } else { 50 };
                     let head = [0x27, 0x00, 0x00, part, 0x11];
@@ -159,16 +168,34 @@ fn the_panel_shows_the_scope_and_the_station_leaves_it_as_it_was() {
         assert!(Instant::now() < until, "{status}{scope}");
         std::thread::sleep(Duration::from_millis(50));
     }
+    let post = |body: &str| {
+        let length = body.len();
+        ask(panel, &format!("POST /scope HTTP/1.1\r\nHost: {panel}\r\nOrigin: http://{panel}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n\r\n{body}"))
+    };
+    assert!(post(r#"{"width_hz":7}"#).starts_with("HTTP/1.1 400"));
+    assert!(post(r#"{"width_hz":50000}"#).starts_with("HTTP/1.1 204"));
+    while !get(panel, "/scope.json").contains(r#""low_hz":14049000,"high_hz":14099000"#) {
+        assert!(Instant::now() < until);
+        get(panel, "/status.json");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     drop(running);
     assert_eq!(radio.join().unwrap(), (0, 0));
 }
 
 fn get(addr: SocketAddr, path: &str) -> String {
+    ask(
+        addr,
+        &format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\n\r\n"),
+    )
+}
+
+fn ask(addr: SocketAddr, request: &str) -> String {
     let mut stream = TcpStream::connect(addr).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();
-    write!(stream, "GET {path} HTTP/1.1\r\nHost: {addr}\r\n\r\n").unwrap();
+    stream.write_all(request.as_bytes()).unwrap();
     let mut reply = String::new();
     stream.read_to_string(&mut reply).unwrap();
     reply

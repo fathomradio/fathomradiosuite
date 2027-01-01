@@ -319,6 +319,19 @@ fn gateway_link(args: Vec<String>) -> ExitCode {
     }
 }
 
+/// The radio's network user and password, on the first two lines of a file.
+/// They are not options, because other programs can see those.
+fn radio_login(addr: SocketAddr, file: &str) -> Result<fathom_rig::icomnet::Login, String> {
+    let text = std::fs::read_to_string(file).map_err(|err| format!("{file}: {err}"))?;
+    let mut lines = text.lines();
+    let mut line = || lines.next().unwrap_or_default().to_string();
+    Ok(fathom_rig::icomnet::Login {
+        addr,
+        user: line(),
+        password: line(),
+    })
+}
+
 /// One passive exchange, no station server, no shadow dial on failure.
 fn check_native(config: Config) -> std::io::Result<()> {
     let Some(opts) = config.native else {
@@ -452,6 +465,8 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     let mut gps_grid = false;
     let mut gps_delay = None;
     let mut bridge = None;
+    let mut network: Option<SocketAddr> = None;
+    let mut network_login = None;
     let mut baud = None;
     let mut civ_address = None;
     let mut line = None;
@@ -504,6 +519,15 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
             "--scope" => config.scope = true,
             "--native" => native = Some(value(&args, &mut index, arg)?.parse::<Model>()?),
             "--cat-bridge" => bridge = Some(parse_addr(&value(&args, &mut index, arg)?)?),
+            "--network" => {
+                let text = value(&args, &mut index, arg)?;
+                let port = fathom_rig::icomnet::CONTROL_PORT;
+                let addr = text
+                    .parse()
+                    .or_else(|_| text.parse().map(|ip| SocketAddr::new(ip, port)));
+                network = Some(addr.map_err(|_| "--network is an address such as 192.168.1.20")?);
+            }
+            "--network-login" => network_login = Some(value(&args, &mut index, arg)?),
             "--baud" => {
                 baud = Some(
                     value(&args, &mut index, arg)?
@@ -772,13 +796,21 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
                     .into(),
             );
         }
-        let port = match (device, baud, bridge) {
-            (Some(path), Some(baud), None) => Port::Serial {
+        let port = match (device, baud, bridge, network) {
+            (None, None, None, Some(addr)) => {
+                let file = network_login.ok_or("--network needs --network-login FILE")?;
+                Port::Network(radio_login(addr, &file)?)
+            }
+            (Some(path), Some(baud), None, None) => Port::Serial {
                 path: path.into(),
                 baud,
             },
-            (None, None, Some(addr)) => Port::Bridge(addr),
-            _ => return Err("choose --device PATH --baud N or --cat-bridge ADDR".into()),
+            (None, None, Some(addr), None) => Port::Bridge(addr),
+            _ => {
+                return Err(
+                    "choose --device PATH --baud N, --cat-bridge ADDR or --network ADDR".into(),
+                )
+            }
         };
         let opts = Options {
             model: profile,
@@ -794,6 +826,9 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Config>, Strin
     }
     if config.scope {
         return Err("--scope needs --native with an Icom radio that has a band scope".into());
+    }
+    if network.is_some() || network_login.is_some() {
+        return Err("--network needs --native with an Icom radio".into());
     }
     if bridge.is_some() || (!manage && (baud.is_some() || civ_address.is_some())) {
         return Err("native CAT options require --native".into());
@@ -1106,9 +1141,15 @@ Radio without Hamlib (experimental, receive only):
   --native PROFILE     Use one of them. Cannot be combined with --arm-tx
   --cat-bridge ADDR    Connect through a TCP bridge on this computer instead of
                        a serial port
+  --network ADDR       Connect to an Icom radio on your network by its address,
+                       such as 192.168.1.20. Its control port is 50001 unless
+                       you add another. Needs --network-login
+  --network-login FILE
+                       File with the radio's network user on its first line and
+                       the password on its second
   --civ-address HEX    CI-V address of an Icom radio, such as 94
   --scope              Show the band scope of an Icom radio on the panel. Needs
-                       115200 baud
+                       115200 baud or --network
 
 Transmitting:
   --arm-tx             Allow apps to transmit. Off by default
@@ -1404,6 +1445,27 @@ mod tests {
         ] {
             assert!(args(bad).is_err(), "{bad}");
         }
+        let file = std::env::temp_dir().join(format!("fathom-login-{}", std::process::id()));
+        std::fs::write(&file, "operator\nnot a secret\n").unwrap();
+        let login = format!("--network-login {}", file.display());
+        for bad in [
+            "--native ic-705 --network 192.168.1.20".to_string(),
+            format!("--network 192.168.1.20 {login}"),
+            format!("--native ic-705 --network 198.51.100.7 {login}"),
+            format!("--native k4 --network 192.168.1.20 {login}"),
+            format!("--native ic-705 --network 192.168.1.20 {login} --arm-tx"),
+            format!("--native ic-705 --network 192.168.1.20 {login} --baud 19200"),
+        ] {
+            assert!(args(&bad).is_err(), "{bad}");
+        }
+        for (addr, port) in [("192.168.1.20", 50001), ("192.168.1.20:50011", 50011)] {
+            let config = args(&format!("--native ic-705 --scope --network {addr} {login}"));
+            let Some(Port::Network(login)) = config.unwrap().native.map(|n| n.port) else {
+                panic!("not a network port");
+            };
+            assert_eq!((login.addr.port(), &*login.user), (port, "operator"));
+        }
+        let _ = std::fs::remove_file(&file);
         let scope = args("--scope --native ic-7300 --device COM3 --baud 115200");
         assert!(scope.unwrap().scope);
         assert!(args("--native k3 --cat-bridge 127.0.0.1:7000 --cat none").is_err());

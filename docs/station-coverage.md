@@ -13,8 +13,8 @@ Sorted on 2027-01-01. The rows below have the details.
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | F007, F009, F040, F050 | 4 |
-| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F011, F021, F026, F039, F022, F002, F004, F005, F006, F031, F048, F012, F044, F032, F036, F013, F014, F033, F034 | 33 |
-| To build | F016, F017, F018, F019, F024, F027, F043 | 7 |
+| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F011, F021, F026, F039, F022, F002, F004, F005, F006, F031, F048, F012, F044, F032, F036, F013, F014, F033, F034, F024 | 34 |
+| To build | F016, F017, F018, F019, F027, F043 | 6 |
 | Waits for a document, data, a license or a decision | F001, F042, F015, F025 | 4 |
 | Decided against for now | F008, F038, F041 | 3 |
 
@@ -24,6 +24,7 @@ Sorted on 2027-01-01. The rows below have the details.
 - F012, F044: nothing is left to build. They need a real speaker (fathomradio/fathomlogger#144).
 - F013, F014: nothing is left to build. Open the folder in a real file manager on each system, and look at the log after some days of use.
 - F033, F034: nothing is left to build. They need programs and devices of other makers, and F034 a computer with IPv6.
+- F024: nothing is left to build. It needs a real Icom radio, on USB and on the network.
 
 **To build**
 
@@ -31,7 +32,6 @@ Sources were found on 2027-01-01 or before. Trying each with a real device stays
 
 - F016, F017: screens that announce themselves. Roku publishes its [control protocol](https://developer.roku.com/dev/docs/external-control-api), and DLNA builds on the published UPnP documents. Cast and AirPlay were not looked into yet.
 - F018, F019: video streams. [x264](https://www.videolan.org/developers/x264.html) is under GPL-2.0-or-later, which fits since the change of license.
-- F024: Icom's network connection, with [kappanhang](https://github.com/nonoo/kappanhang) (MIT) as a source, and setting the width of the scope. A large piece of work. The scope over CI-V is built.
 - F027: positions over UDP. The manual of PstRotator describes its questions and answers.
 - F043: the settings files of other decoder programs, as their published source reads them.
 
@@ -77,7 +77,7 @@ Sources were found on 2027-01-01 or before. Trying each with a real device stays
 - [ ] **F021** Tune by digit, wheel, keyboard or direct entry and choose bands, frequency, mode, data sideband, offsets and forced VFO addressing. Preserve settings per radio. Progress: the panel keeps named frequencies, tunes to them and steps through them, and sets the clarifier and the antenna of a radio through `rigctld` ([more of the radio](station-api.md#more-of-the-radio)); and tunes by digit, wheel, arrow keys, direct entry, band and mode; tested with simulated radios. `DATA` is each radio's own mode for digital signals, by band. The settings are saved for each radio. Open: real radios.
 - [ ] **F022** Support rigctld, XML-RPC, serial CI-V and text CAT plus network radio control. Expose host, credentials, address, baud, explicit line settings and stable serial device identity. Progress: `rigctld`, XML-RPC, Kenwood text CAT and 52 native CI-V and text CAT profiles for receiving; speed, CI-V address, data and stop bits, parity, handshake and the RTS and DTR lines of a managed `rigctld`. A port can be named by `/dev/serial/by-id`. `--rigctld-password-file` gives a `rigctld` the password it asks for, tried with Hamlib 4.5.5. The station panel offers the models of the installed Hamlib, the serial ports and these settings, saves them as a setup and starts the station again with it, receive only. Open: real radios (#7).
 - [ ] **F023** Handle dual-band main and sub receivers, band conflicts and safe restoration. Prevent swaps during transmit and restore the previous selection after a supervised operation. Progress: [the second dial](station-api.md#the-second-dial) is read, set and swapped, never during transmit, and the first VFO is selected again or the station does not key; tested with a simulated rigctld. Open: bands that a radio does not allow on both receivers beyond its own refusal, real dual-band radios.
-- [ ] **F024** Request radio spectrum over CI-V or LAN with supported widths, rate checks and specific configuration guidance. Treat missing scope as recoverable. Progress: the scope of the IC-705, IC-7300, IC-7300MK2, IC-7610, IC-7760, IC-7850 and IC-9700 over CI-V on the panel ([band scope](station-api.md#band-scope)), with the width that the radio is set to, a check of the baud rate and the menu settings to look at when nothing comes; tested with a simulated radio. Open: network connections, setting the width, and a real radio (#7).
+- [ ] **F024** Request radio spectrum over CI-V or LAN with supported widths, rate checks and specific configuration guidance. Treat missing scope as recoverable. Progress: the scope of the IC-705, IC-7300, IC-7300MK2, IC-7610, IC-7760, IC-7850 and IC-9700 over CI-V on the panel ([band scope](station-api.md#band-scope)), with a choice of its width, a check of the baud rate and the menu settings to look at when nothing comes; and [over the network](fathomrig.md#an-icom-radio-on-your-network) from the IC-705, IC-7610, IC-7850 and IC-9700; tested with simulated radios. Open: a real radio (#7).
 - [ ] **F025** Route the IC-9700 12 kHz IF over USB or LAN as a named input. Maintain 10 kHz or 48 kHz processing as appropriate and restore audio on disable, disconnect or exit.
 - [ ] **F026** Enforce one supervised keying lease, checking radio capabilities, hardware line conflicts and data-mode preferences. Require independent release on timeout, panic, signal and link loss. Progress: several radios on one computer take turns, or transmit together on separate bands with nothing shared when the operator allows it for both; a station lost while transmitting blocks the others. Two stations cannot use one port. Tested with simulated radios. The mode for digital signals and the line that keys are settings of each radio, and a line with other work cannot key. Contacts and other computers on the control lines of a serial port keep it from keying ([interlocks](station-api.md#interlocks)). Open: real radios and interlocks.
 - [ ] **F027** Support GS-232A/B, Easycomm II and SPID Rot2Prog serial framing, rotctld and UDP position feedback. Configure transport and azimuth and elevation limits before connecting. Progress: rotctld, and GS-232A/B, Easycomm II, SPID Rot1Prog, Rot2Prog and MD-01 on a serial port or a local bridge ([the rotator](station-api.md#tracking-lease)), with limits, tested with simulated controllers. Open: position over UDP, and a real rotator (#7).

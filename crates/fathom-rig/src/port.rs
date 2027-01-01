@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-//! One serial port, or a local socket that carries its bytes.
+//! One serial port, or something else that carries its bytes.
 
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -9,13 +9,19 @@ use std::time::{Duration, Instant};
 
 use serial2::SerialPort;
 
+use crate::icomnet::{Login, Network};
 use crate::{require_loopback, CONNECT_TIMEOUT, IO_TIMEOUT};
 
 /// Where a device is. Nothing is searched for.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Port {
-    Serial { path: PathBuf, baud: u32 },
+    Serial {
+        path: PathBuf,
+        baud: u32,
+    },
     Bridge(SocketAddr),
+    /// The CI-V port of an Icom radio on the network.
+    Network(Login),
 }
 
 impl Port {
@@ -29,6 +35,7 @@ impl Port {
                 invalid("a serial port needs a path and a positive baud rate")
             }
             Port::Serial { .. } => Ok(()),
+            Port::Network(login) => login.validate(),
         }
     }
 
@@ -40,6 +47,7 @@ impl Port {
                 stream.set_nodelay(true)?;
                 Wire::Bridge(stream)
             }
+            Port::Network(login) => Wire::Network(Network::open(login)?),
             Port::Serial { path, baud } => {
                 let mut device = SerialPort::open(path, *baud)?;
                 device.set_write_timeout(IO_TIMEOUT)?;
@@ -53,6 +61,7 @@ impl Port {
 pub(crate) enum Wire {
     Serial(SerialPort),
     Bridge(TcpStream),
+    Network(Network),
 }
 
 impl Wire {
@@ -60,6 +69,7 @@ impl Wire {
         match self {
             Wire::Bridge(s) => s.write_all(bytes),
             Wire::Serial(s) => s.write_all(bytes),
+            Wire::Network(n) => n.send(bytes),
         }
     }
 
@@ -71,6 +81,7 @@ impl Wire {
         }
         let mut byte = [0];
         match self {
+            Wire::Network(n) => return n.byte(deadline),
             Wire::Bridge(s) => s
                 .set_read_timeout(Some(left))
                 .and_then(|()| s.read_exact(&mut byte)),
@@ -85,6 +96,10 @@ impl Wire {
     pub(crate) fn drain(&mut self) -> io::Result<()> {
         match self {
             Wire::Serial(s) => s.discard_input_buffer(),
+            Wire::Network(n) => {
+                n.drain();
+                Ok(())
+            }
             Wire::Bridge(s) => {
                 s.set_nonblocking(true)?;
                 let mut junk = [0; 256];

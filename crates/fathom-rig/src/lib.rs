@@ -33,6 +33,9 @@ use std::time::Duration;
 pub mod ampctld;
 mod ctl;
 pub mod hamlib;
+/// An Icom radio on the network.
+#[cfg(feature = "serial")]
+pub mod icomnet;
 pub mod kenwood;
 mod leftover;
 pub mod link;

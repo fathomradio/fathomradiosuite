@@ -1359,6 +1359,10 @@ function drawScope({ low_hz, high_hz, top, levels, problem = "" }) {
   const says = problem || (levels && !levels.length ? "No band scope at this frequency." : "");
   if ($("scope-says").textContent !== says) $("scope-says").textContent = says;
   $("scope-low").textContent = sweep ? dial(Math.max(0, low_hz)) : "";
+  if (sweep && document.activeElement !== $("scope-width")) {
+    const width = String(high_hz - low_hz);
+    $("scope-width").value = [...$("scope-width").options].some((o) => o.value === width) ? width : "";
+  }
   $("scope-high").textContent = sweep ? dial(high_hz) : "";
   if (!levels?.length) return;
   const { color } = getComputedStyle(canvas);
@@ -1373,6 +1377,13 @@ function drawScope({ low_hz, high_hz, top, levels, problem = "" }) {
   pen.fillStyle = getComputedStyle(document.body).color;
   pen.fillRect(at * width - 1, 0, 2, height);
 }
+const WIDTHS = [5, 10, 20, 50, 100, 200, 500, 1000];
+$("scope-width").append(option("", "As on the radio"), ...WIDTHS.map((khz) => option(String(khz * 1000), khz < 1000 ? `${khz} kHz` : "1 MHz")));
+$("scope-width").addEventListener("change", (e) => {
+  const width_hz = Number(e.target.value);
+  e.target.blur();
+  if (width_hz) void post("scope", { width_hz }, "radio-problem");
+});
 $("scope").addEventListener("click", (e) => {
   if (!sweep) return;
   const box = $("scope").getBoundingClientRect();

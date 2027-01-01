@@ -836,10 +836,11 @@ The panel can show the band scope of an Icom radio on native CAT: `ic-705`, `ic-
 fathom-stationd --native ic-7300 --device /dev/ttyUSB0 --baud 115200 --scope
 ```
 
-In the radio's menu, set **CI-V USB Port** to **Unlink from [REMOTE]** and **CI-V USB Baud Rate** to **115200**. The station refuses a slower serial port. When the radio sends nothing for five seconds, the panel names these two settings. Everything else goes on without the scope.
+In the radio's menu, set **CI-V USB Port** to **Unlink from [REMOTE]** and **CI-V USB Baud Rate** to **115200**. The station refuses a slower serial port. An IC-705, IC-7610, IC-7850 or IC-9700 can send it [over your network](fathomrig.md#an-icom-radio-on-your-network) instead, without these settings. When the radio sends nothing for five seconds, the panel names these two settings. Everything else goes on without the scope.
 
-- The scope is read only while the panel is open. The station switches the radio's scope on when it is off. When nobody looks, or the station stops, it ends the data and leaves the scope as it was. A station that is killed cannot do that.
+- The scope is read only while the panel is open. The station switches the radio's scope on when it is off. When nobody looks, or the station stops, it ends the data and switches the scope off again when it was off. A station that is killed cannot do that.
 - The picture has the edges that the radio is set to, and the line marks the dial. A click tunes there, to the nearest 100 Hz. The heights are the radio's own and are not calibrated.
+- **Width of the scope** sets how much is shown, from 5 kHz to 1 MHz with the dial in the middle. A radio that showed fixed edges changes to that. The radio keeps the width after the station stops.
 - On a radio with two receivers it is the scope of the main one.
 - The picture is for the panel only. It is not in the diagnostics report and apps do not get it.
 

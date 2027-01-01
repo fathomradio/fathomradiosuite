@@ -156,8 +156,9 @@ pub struct Worker {
     jobs: Sender<Job>,
     done: Receiver<Done>,
     stop: Arc<AtomicBool>,
-    /// Waited for when there is a band scope to leave as it was.
-    scoped: Option<thread::JoinHandle<()>>,
+    /// Waited for when the radio has to be given back: its band scope left as
+    /// it was, or its network connection closed.
+    waited: Option<thread::JoinHandle<()>>,
 }
 
 impl Worker {
@@ -168,12 +169,13 @@ impl Worker {
         gate: Arc<Gate>,
         rules: Arc<Rules>,
         scope: Option<Arc<ScopeBoard>>,
+        networked: bool,
     ) -> std::io::Result<Self> {
         let (jobs, job_rx) = mpsc::channel();
         let (done_tx, done) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
-        let scoped = scope.is_some();
+        let waits = scope.is_some() || networked;
         let run = move || {
             run(
                 &radio,
@@ -193,7 +195,7 @@ impl Worker {
             jobs,
             done,
             stop,
-            scoped: scoped.then_some(thread),
+            waited: waits.then_some(thread),
         })
     }
 
@@ -211,7 +213,7 @@ impl Worker {
 impl Drop for Worker {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        if let Some(thread) = self.scoped.take() {
+        if let Some(thread) = self.waited.take() {
             let _ = thread.join();
         }
     }

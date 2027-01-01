@@ -43,7 +43,7 @@ enum Kind {
         client: RigctldClient,
         managed: Option<Managed>,
     },
-    Native(fathom_rig::native::Session),
+    Native(Box<fathom_rig::native::Session>),
     Kenwood(Kenwood),
     XmlRpc(XmlRpcCat),
     Hamlib(DynamicHamlib),
@@ -92,7 +92,7 @@ impl Radio {
             }
             let name = format!("fathomrig/{}", opts.model.profile().id);
             return Ok(match opts.connect() {
-                Ok(radio) => Self::live(Kind::Native(radio), &name, true),
+                Ok(radio) => Self::live(Kind::Native(Box::new(radio)), &name, true),
                 Err(err) => Self::shadow(&format!("{name}: {err}"), true),
             });
         }
@@ -539,7 +539,7 @@ impl Radio {
     /// What reads the band scope, for a native radio.
     pub(crate) fn scope(&mut self) -> Option<&mut dyn crate::scope::Source> {
         match &mut self.kind {
-            Kind::Native(radio) => Some(radio),
+            Kind::Native(radio) => Some(radio.as_mut()),
             _ => None,
         }
     }
@@ -724,6 +724,7 @@ pub(crate) fn uses(config: &Config) -> Vec<String> {
     match config.native.as_ref().map(|n| &n.port) {
         Some(Port::Serial { path, .. }) => uses.push(device(&path.to_string_lossy())),
         Some(Port::Bridge(addr)) => uses.push(tcp(addr)),
+        Some(Port::Network(login)) => uses.push(Some(format!("the radio at {}", login.addr))),
         None => {}
     }
     match config.rotator.as_ref().map(|r| &r.link) {
@@ -738,7 +739,8 @@ pub(crate) fn uses(config: &Config) -> Vec<String> {
                 ..
             }),
         ) => uses.push(Some(format!("the rotator at {addr}"))),
-        None => {}
+        // No rotator is reached that way.
+        Some(RotatorLink::Port(_)) | None => {}
     }
     if let Some(addr) = &config.ampctld {
         uses.push(Some(format!("the amplifier at {addr}")));

@@ -31,9 +31,11 @@ pub struct Restart {
 }
 
 /// The options about the radio that take a value.
-const ABOUT_RADIO: [&str; 11] = [
+const ABOUT_RADIO: [&str; 13] = [
     "--native",
     "--cat-bridge",
+    "--network",
+    "--network-login",
     "--baud",
     "--civ-address",
     "--line",

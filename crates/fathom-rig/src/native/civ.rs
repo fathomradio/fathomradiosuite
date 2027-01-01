@@ -4,6 +4,16 @@ use super::{bad, Session};
 use crate::IO_TIMEOUT;
 use std::{io, time::Instant};
 
+/// Ten digits, lowest first.
+pub(super) fn to_bcd(mut hz: u64) -> [u8; 5] {
+    let mut data = [0; 5];
+    for byte in &mut data {
+        *byte = (((hz / 10 % 10) << 4) | (hz % 10)) as u8;
+        hz /= 100;
+    }
+    data
+}
+
 impl Session {
     // CI-V commands 03/04 read frequency and mode. 05/06 expect FB or FA.
     pub(super) fn civ(&mut self, cmd: u8, sub: Option<u8>, data: &[u8]) -> io::Result<Vec<u8>> {
@@ -62,13 +72,8 @@ impl Session {
             _ => Err(bad("invalid CI-V mode or filter")),
         }
     }
-    pub(super) fn civ_set(&mut self, mut hz: u64, mode: Option<u8>) -> io::Result<()> {
-        let mut data = [0; 5];
-        for byte in &mut data {
-            *byte = (((hz / 10 % 10) << 4) | (hz % 10)) as u8;
-            hz /= 100;
-        }
-        self.civ(5, None, &data)?;
+    pub(super) fn civ_set(&mut self, hz: u64, mode: Option<u8>) -> io::Result<()> {
+        self.civ(5, None, &to_bcd(hz))?;
         if let Some(code) = mode {
             self.civ(6, None, &[code])?;
         }

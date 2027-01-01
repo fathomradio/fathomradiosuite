@@ -428,6 +428,9 @@ fn the_scope_comes_between_other_replies_and_is_left_as_it_was() {
                 b"\xfe\xfe\x94\xe0\x04\xfd",
                 b"\xfe\xfe\xe0\x94\x04\x01\x01\xfd",
             ),
+            (b"\xfe\xfe\x94\xe0\x27\x14\x00\x00\xfd", OK),
+            // 50 kHz to each side.
+            (b"\xfe\xfe\x94\xe0\x27\x15\x00\x00\x00\x05\x00\x00\xfd", OK),
             (b"\xfe\xfe\x94\xe0\x27\x11\x00\xfd", STOPPED),
             (b"\xfe\xfe\x94\xe0\x27\x10\x00\xfd", OK),
         ],
@@ -437,8 +440,11 @@ fn the_scope_comes_between_other_replies_and_is_left_as_it_was() {
             assert_eq!(r.mode().unwrap(), "USB");
             let sweep = r.read_scope(Instant::now()).unwrap().unwrap();
             assert_eq!((sweep.low_hz, sweep.high_hz), (14_000_000, 14_350_000));
+            r.set_scope_width(100_000).unwrap();
+            assert!(r.set_scope_width(99_999).is_err());
             r.stop_scope().unwrap();
             r.stop_scope().unwrap();
+            assert!(r.set_scope_width(100_000).is_err());
         },
     );
 }

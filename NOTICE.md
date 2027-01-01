@@ -19,6 +19,7 @@ Third-party libraries, data and fonts keep their own licenses and notices.
 - The IBM Plex letter shapes: [brand/OFL.txt](brand/OFL.txt).
 - The [outlines of time zones](packages/map/src/timezones-data.ts) in the map package: © OpenStreetMap contributors, under the Open Database License 1.0, [licenses/ODbL-1.0.txt](licenses/ODbL-1.0.txt). See [their notice](packages/map/data/timezones-NOTICE.md).
 - The [table of radios](crates/fathom-rig/src/native/profiles.rs), the [band scope](crates/fathom-rig/src/native/scope.rs) and the [rotator protocols](crates/fathom-rig/src/rotator.rs) in fathom-rig: partly from [Hamlib](https://github.com/Hamlib/Hamlib) 5.0.0~git (2d459f237fd7), under LGPL-2.1-or-later, [licenses/LGPL-2.1.txt](licenses/LGPL-2.1.txt). Its copyright lines are in those files.
+- The [network connection to Icom radios](crates/fathom-rig/src/icomnet.rs) in fathom-rig: from [kappanhang](https://github.com/nonoo/kappanhang) (66f2369), under the MIT License. Its notice is in that file.
 
 ## Contributions under the MIT License
 

@@ -29,7 +29,7 @@ Third-party dependencies must pass `cargo deny check`. [deny.toml](deny.toml) is
 
 ## Station and safety
 
-- Bind listeners and CAT clients to loopback. `127.0.0.1` is the address the managed daemon uses. The one exception is `fathom-gateway`, within the rules in [docs/gateway-design.md](docs/gateway-design.md).
+- Bind listeners and CAT clients to loopback. `127.0.0.1` is the address the managed daemon uses. Listeners have one exception, `fathom-gateway`, within the rules in [docs/gateway-design.md](docs/gateway-design.md). CAT clients have one as well: an Icom radio that the operator names with `--network`, at an IPv4 address of a private network, receive only.
 - One process owns the rig and PTT. `fathom-stationd` is that process. An app that cannot reach it opens a standalone link and keeps receiving. An app that keys while the station is up asks for the PTT lease.
 - Arm a PTT watchdog on every key. Hold the key in the RAII guard. Install the panic and signal release at startup so a fault or SIGINT or SIGTERM lets the transmitter go.
 - Passive receive reads frequency and mode. It does not send PTT. It does not send the rigctl `t` command.

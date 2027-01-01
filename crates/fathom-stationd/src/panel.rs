@@ -810,6 +810,14 @@ fn take(head: &str, path: &str, body: &str, host: &str, shared: &Shared) -> Repl
             Err(_) => ("400 Bad Request", text, "Not an answer.\n".into(), ""),
         };
     }
+    if path == "/scope" {
+        return match (serde_json::from_str(body), shared.scope.get()) {
+            (Ok(width), Some(scope)) if scope.choose(&width) => {
+                ("204 No Content", text, String::new(), "")
+            }
+            _ => ("400 Bad Request", text, "Not a width.\n".into(), ""),
+        };
+    }
     if path == "/rules" {
         return match serde_json::from_str::<rules::Change>(body) {
             Ok(change) => {
@@ -921,7 +929,7 @@ fn respond(request: &str, addr: SocketAddr, shared: &Shared) -> Vec<u8> {
         "POST",
         "/tracking" | "/transmit" | "/point" | "/position" | "/radios" | "/follow" | "/start"
         | "/connect" | "/launch" | "/recordings" | "/try" | "/quit" | "/second" | "/identity"
-        | "/memories" | "/radio" | "/clock" | "/rules",
+        | "/memories" | "/radio" | "/clock" | "/rules" | "/scope",
     ) = (host, method, path)
     {
         take(head, path, sent, host, shared)

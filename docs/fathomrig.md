@@ -24,7 +24,23 @@ cargo run -p fathom-stationd -- check-native --native ic-7300 --device /dev/ttyU
 cargo run -p fathom-stationd -- --native ic-7300 --device /dev/ttyUSB0 --baud 19200 --civ-address 94
 ```
 
-For a transparent serial bridge, replace the device and baud options with a loopback socket carrying the radio's raw bytes. A rigctld server speaks a different protocol. Keep using `--rigctld` for that server. `--cat LINK` takes the same transports as one string, such as `--cat rigctld:127.0.0.1:4532` or `--cat kenwood:/dev/ttyUSB0,9600`; every network host must be loopback.
+For a transparent serial bridge, replace the device and baud options with a loopback socket carrying the radio's raw bytes. A rigctld server speaks a different protocol. Keep using `--rigctld` for that server. `--cat LINK` takes the same transports as one string, such as `--cat rigctld:127.0.0.1:4532` or `--cat kenwood:/dev/ttyUSB0,9600`; every network host there must be loopback.
+
+### An Icom radio on your network
+
+The IC-705, IC-7610, IC-7850 and IC-9700 have a network connection of their own, which needs no cable to the computer. Turn on **Network Control** in the radio's network settings, and set a network user and password there. Put the two into a file that only you can read, the user on the first line and the password on the second:
+
+```sh
+fathom-stationd check-native --native ic-705 --network 192.168.1.20 --network-login ~/.config/fathom/radio-login
+fathom-stationd --native ic-705 --network 192.168.1.20 --network-login ~/.config/fathom/radio-login --scope
+```
+
+- The control port is 50001 unless the address has another, such as `192.168.1.20:50011`. The CI-V port is the next number.
+- **Use it on a network you trust.** The radio's protocol hides the user and the password with a fixed table and does not encrypt anything. Only IPv4 addresses of a private network are taken. To reach a radio from elsewhere, use a VPN.
+- It is receive only, like all native CAT. The port for sound is never opened, so nothing is sent to the radio but CI-V. Take the sound another way.
+- The radio takes one program at a time. The station logs out when it stops. A station that is killed cannot, and the radio can refuse a login until it noticed or was switched off and on.
+- Lost packets are asked for again. When the radio says nothing for five seconds, the station connects again.
+- Tested with a made-up radio only.
 
 ### A managed rigctld never outlives the app
 

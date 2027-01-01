@@ -13,7 +13,7 @@ use crate::port::{lost, Wire, REOPEN_EVERY};
 use std::io;
 use std::time::Instant;
 
-pub use scope::{Sweep, SCOPE_BAUD};
+pub use scope::{Sweep, SCOPE_BAUD, SCOPE_WIDTHS};
 
 pub use profiles::{ModeCommand, Model, Profile, Protocol, PROFILES};
 
@@ -70,8 +70,11 @@ pub struct Session {
 impl Options {
     /// Validate all options before touching any port.
     pub fn validate(&self) -> io::Result<()> {
+        let civ = matches!(self.model.profile().protocol, Protocol::Civ { .. });
+        if matches!(self.port, Port::Network(_)) && !civ {
+            return Err(invalid("only Icom radios are reached over the network"));
+        }
         if let Some(addr) = self.civ_address {
-            let civ = matches!(self.model.profile().protocol, Protocol::Civ { .. });
             if !civ || !(1..=0xdf).contains(&addr) {
                 return Err(invalid(
                     "CI-V address requires a CI-V profile and hex 01..DF",

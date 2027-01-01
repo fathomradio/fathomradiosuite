@@ -7,7 +7,7 @@
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use fathom_rig::native::Sweep;
+use fathom_rig::native::{Sweep, SCOPE_WIDTHS};
 
 /// A picture older than this is not shown.
 const OLD: Duration = Duration::from_secs(3);
@@ -19,12 +19,21 @@ const AGAIN: Duration = Duration::from_secs(10);
 const LOOK: Duration = Duration::from_millis(60);
 
 /// Said when the radio took the request and sends nothing.
-const SILENT: &str = "The radio sends no scope. In its menu set CI-V USB Port to Unlink from [REMOTE] and CI-V USB Baud Rate to 115200.";
+const SILENT: &str = "The radio sends no scope. If it is on a USB port, in its menu set CI-V USB Port to Unlink from [REMOTE] and CI-V USB Baud Rate to 115200.";
 
 /// What the panel shows.
 #[derive(Default)]
 pub(crate) struct ScopeBoard {
     newest: Mutex<(Option<(Instant, Sweep)>, String)>,
+    /// The width that the operator chose and the radio does not have yet.
+    width: Mutex<Option<u32>>,
+}
+
+/// The operator chose a width.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Width {
+    width_hz: u32,
 }
 
 /// The picture on the page.
@@ -51,6 +60,22 @@ impl ScopeBoard {
         *newest = (sweep.map(|s| (Instant::now(), s)), problem.into());
     }
 
+    /// Keep a width for the radio. False when it has no such width.
+    pub(crate) fn choose(&self, width: &Width) -> bool {
+        let known = SCOPE_WIDTHS.contains(&width.width_hz);
+        if known {
+            *self.width.lock().unwrap_or_else(PoisonError::into_inner) = Some(width.width_hz);
+        }
+        known
+    }
+
+    fn take_width(&self) -> Option<u32> {
+        self.width
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
     pub(crate) fn picture(&self) -> Picture {
         let newest = self.newest.lock().unwrap_or_else(PoisonError::into_inner);
         let line = newest.0.as_ref().filter(|(at, _)| at.elapsed() < OLD);
@@ -70,6 +95,7 @@ impl ScopeBoard {
 pub(crate) trait Source {
     fn start_scope(&mut self) -> std::io::Result<()>;
     fn read_scope(&mut self, until: Instant) -> std::io::Result<Option<Sweep>>;
+    fn set_scope_width(&mut self, width_hz: u32) -> std::io::Result<()>;
     fn stop_scope(&mut self) -> std::io::Result<()>;
 }
 
@@ -79,6 +105,9 @@ impl Source for fathom_rig::native::Session {
     }
     fn read_scope(&mut self, until: Instant) -> std::io::Result<Option<Sweep>> {
         Self::read_scope(self, until)
+    }
+    fn set_scope_width(&mut self, width_hz: u32) -> std::io::Result<()> {
+        Self::set_scope_width(self, width_hz)
     }
     fn stop_scope(&mut self) -> std::io::Result<()> {
         Self::stop_scope(self)
@@ -92,6 +121,8 @@ pub(crate) struct Watch {
     running: Option<Instant>,
     /// When a radio that refused may be asked again.
     again: Option<Instant>,
+    /// Why the radio did not take the width, until the next choice.
+    refused: String,
 }
 
 impl Watch {
@@ -112,10 +143,16 @@ impl Watch {
             }
             self.running = Some(Instant::now());
         }
+        if let Some(width) = board.take_width() {
+            self.refused = match radio.set_scope_width(width) {
+                Ok(()) => String::new(),
+                Err(err) => format!("The width was not set: {err}"),
+            };
+        }
         match radio.read_scope(Instant::now() + LOOK) {
             Ok(Some(sweep)) => {
                 self.running = Some(Instant::now());
-                board.put(Some(sweep), "");
+                board.put(Some(sweep), &self.refused);
             }
             Ok(None) => {
                 if self.running.is_some_and(|since| since.elapsed() >= FIRST) {
@@ -166,6 +203,13 @@ mod tests {
                 top: 160,
             }))
         }
+        fn set_scope_width(&mut self, width_hz: u32) -> std::io::Result<()> {
+            self.did.push("width");
+            if width_hz == 5_000 {
+                return Err(std::io::Error::other("CI-V command refused"));
+            }
+            Ok(())
+        }
         fn stop_scope(&mut self) -> std::io::Result<()> {
             self.did.push("stop");
             Ok(())
@@ -183,6 +227,21 @@ mod tests {
         watch.work(&mut radio, false, &board);
         watch.stop(&mut radio);
         assert_eq!(radio.did, ["start", "stop"]);
+    }
+
+    #[test]
+    fn a_width_is_sent_once_and_a_refusal_is_said() {
+        let (mut radio, mut watch, board) = <(Fake, Watch, ScopeBoard)>::default();
+        assert!(!board.choose(&Width { width_hz: 7 }));
+        assert!(board.choose(&Width { width_hz: 5_000 }));
+        watch.work(&mut radio, true, &board);
+        watch.work(&mut radio, true, &board);
+        assert_eq!(radio.did, ["start", "width"]);
+        let picture = board.picture();
+        assert!(picture.line.is_some() && picture.problem.contains("width"));
+        assert!(board.choose(&Width { width_hz: 10_000 }));
+        watch.work(&mut radio, true, &board);
+        assert!(board.picture().problem.is_empty());
     }
 
     #[test]

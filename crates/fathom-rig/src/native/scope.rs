@@ -37,6 +37,11 @@ use std::time::Instant;
 /// The slowest serial port on which these radios send their scope.
 pub const SCOPE_BAUD: u32 = 115_200;
 
+/// The widths that these radios can show around the dial, in hertz.
+pub const SCOPE_WIDTHS: [u32; 8] = [
+    5_000, 10_000, 20_000, 50_000, 100_000, 200_000, 500_000, 1_000_000,
+];
+
 /// One line of the band scope.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Sweep {
@@ -253,7 +258,27 @@ impl Session {
         Ok(self.scope.as_mut().and_then(|s| s.done.take()))
     }
 
-    /// Stop the scope data and leave the scope as it was.
+    /// Show this many hertz with the dial in the middle. It stays so on the
+    /// radio, also after the scope is stopped.
+    ///
+    /// # Errors
+    ///
+    /// The scope was not started, the radio has no such width, or it refused.
+    pub fn set_scope_width(&mut self, width_hz: u32) -> io::Result<()> {
+        if self.scope.is_none() {
+            return Err(io::ErrorKind::NotConnected.into());
+        }
+        if !SCOPE_WIDTHS.contains(&width_hz) {
+            return Err(super::invalid("the scope does not have this width"));
+        }
+        // The main scope, with the dial in the middle.
+        self.civ(0x27, Some(0x14), &[0, 0])?;
+        // The radio counts to each side.
+        let [a, b, c, d, e] = super::civ::to_bcd(u64::from(width_hz / 2));
+        self.civ(0x27, Some(0x15), &[0, a, b, c, d, e]).map(drop)
+    }
+
+    /// Stop the scope data and leave the scope switched as it was.
     ///
     /// # Errors
     ///
