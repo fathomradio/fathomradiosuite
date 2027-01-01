@@ -2,7 +2,8 @@
 //!
 //! Written from ITU-R Recommendation M.540-2. A message is `ZCZC`, a space,
 //! the station's letter, the subject's letter, a two-digit number, a new line,
-//! the text and `NNNN`. The IMO gives the letters their meaning.
+//! the text and `NNNN`. What the letters mean is from the IMO NAVTEX manual,
+//! MSC.1/Circ.1403/Rev.2.
 //!
 //! A message is never left out here, whatever is wrong with it. What is
 //! missing is said instead.
@@ -45,15 +46,23 @@ impl Heading {
         })
     }
 
-    /// What the subject's letter means. Only the ones that a receiver may not
-    /// be told to leave out, and ice reports, are named here.
+    /// What the subject's letter means. The other letters are not in use, or
+    /// each service gives them a meaning of its own.
     #[must_use]
     pub fn subject_name(&self) -> Option<&'static str> {
         match self.subject {
             'A' => Some("navigational warning"),
             'B' => Some("meteorological warning"),
             'C' => Some("ice report"),
-            'D' => Some("search and rescue information"),
+            'D' => Some("search and rescue, piracy or tsunami warning"),
+            'E' => Some("weather forecast"),
+            'F' => Some("pilot and vessel traffic service"),
+            'G' => Some("AIS"),
+            'H' => Some("LORAN"),
+            'J' => Some("satellite navigation"),
+            'K' => Some("other electronic navigation aid"),
+            'L' => Some("additional navigational warning"),
+            'Z' => Some("no messages on hand"),
             _ => None,
         }
     }

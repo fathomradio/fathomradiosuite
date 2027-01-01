@@ -253,7 +253,7 @@ Nominal bandwidths in the catalog are waterfall placeholders. The roadmap says w
 
 `fathomdigital_modes::packet` is the receive side of FathomPacket. It takes bytes from a KISS TNC and produces reports. `packet::audio` does the same for a sound signal, so no TNC is needed. The catalog row `ax25` stays `Planned` until a supervised transmit path exists.
 
-The audio receiver mixes each tone to zero and sums it over one bit. At 1200 baud it makes five decisions with different weights for the two tones, because FM equipment often favours one. At 300 baud it listens at five tunings 45 Hz apart. Each decision has its own bit clock and looks for flags, bit stuffing and a correct check sequence. A frame found by several is reported once. The command line only receives: no command sends packet audio.
+The audio receiver mixes each tone to zero and sums it over one bit. At 1200 baud it makes five decisions with different weights for the two tones, because FM equipment often favours one. At 300 baud it listens at 43 tunings 45 Hz apart, so that the lower tone may lie anywhere from 520 to 2410 Hz. Each decision has its own bit clock and looks for flags, bit stuffing and a correct check sequence. A frame found by several is reported once. The command line only receives: no command sends packet audio.
 
 | Layer | Source document | What is read |
 | --- | --- | --- |

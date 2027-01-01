@@ -118,7 +118,7 @@ The message format is B2F, from the published [Winlink B2F description](https://
 | B2F messages | `winlink-b2f` | Not a waveform. Bandwidth 0. In tree, over the internet, a TNC program with the AGWPE interface, or FathomModem |
 | AX.25 2.2 | `ax25` | Link layer. Receive over KISS, with APRS decoding, is in `packet`. FCS is `ax25_fcs` |
 | 1200 baud packet | `packet-1200` | Bell 202 AFSK, 1200 and 2200 Hz. In tree: `packet/audio.rs` |
-| 300 baud packet | `packet-300` | HF, 200 Hz shift, 1600 and 1800 Hz. In tree: `packet/audio.rs` |
+| 300 baud packet | `packet-300` | HF, 200 Hz shift, sent on 1600 and 1800 Hz and read anywhere from 520 to 2610 Hz. In tree: `packet/audio.rs` |
 | Fast packet | `packet-9600`, `packet-19200`, `fsk-1200`, `fsk-2400`, `fsk-4800`, `bpsk-1200`, `bpsk-2400` | James Miller, G3RUH: 9600 Baud Packet Radio Modem Design (1988) and The Shape of Bits to Come (1991). In tree: `packet/baseband.rs`. Receive, and audio files |
 | ARDOP | `ardop` | FathomModem |
 | VARA, PACTOR, CLOVER, G-TOR | `*-bridge` | External TNC. KISS and AGWPE are the open transports (`TncKind`) |
@@ -183,8 +183,9 @@ On 2026-12-30 recordings that other programs or stations made, from sigidwiki.co
 - **Read:** HADES packets of three satellites, in the six recordings of real passes that come with HADESx Decoder: status and power of UNNE-1B, temperatures and power of HADES-L, five of six packets of speech, and six parts of a picture of HADES-SA. One weak packet of UNNE-1B was not read. The recordings are of the radio signal, and were turned into FM audio with a small script. HADES-L needed a filter 5 kHz wide.
 - **Read:** JS8 at normal speed, on 2026-12-31: all nine frames of a recording of two minutes.
 - **Read:** HamDRM, on 2027-01-01. A recording of 90 seconds gave its picture of 640 by 480 whole, from 126 of 199 parts, because it has parts to spare. Signals that QSSTV 9.5.8 made were read in all 72 forms, and in its four kinds with parts to spare. QSSTV read a file from FathomDigital in all 72 forms. Both ran on one computer, with no radio and no noise.
+- **Read without retuning since 2027-01-01:** both recordings of packet at 300 baud. Their tones lie 600 Hz below and 510 Hz above the usual ones, and the receiver listened only 100 Hz to each side.
 - **Read in part:** MT63 1000 S, with its beginning garbled.
-- **Not read:** a recording of JT65C at twice the speed, which is another mode, and a second one of packet at 300 baud. Why the packet is not read is not known yet.
+- **Not read:** a recording of JT65C at twice the speed, which is another mode.
 - **Too short to say:** clips of 5 seconds of DominoEX 8, THOR 4, Olivia 8/500 and MT63 500, of which longer recordings were read.
 - MFSK8 read nothing at first. The description names one interleaver, which is that of MFSK16; MFSK8 spreads its bits over half as many tones. Versions before 2026-12-30 can neither read nor be read by other programs in MFSK8.
 - Strong JT65 signals were missed at first, most of all JT65C, because the far tones of a signal looked too strong beside the known one. With that corrected, a busy minute of JT65A from the air gives eight messages where it gave five.

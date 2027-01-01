@@ -620,7 +620,7 @@ cargo run -p fathomdigital-cli -- split off
 
 ### Packet monitor
 
-`packet` reads KISS frames, or packet audio at 1200 or 300 baud, and prints the AX.25 header and APRS report of each: positions, Mic-E, objects, items, weather, telemetry, status and messages. It never writes to the TNC and opens no radio, so it cannot transmit, digipeat or gate. The fixture is built from fictional frames by `crates/fathomdigital-modes/tests/packet_fixture.rs`.
+`packet` reads KISS frames, or packet audio at 1200 or 300 baud, and prints the AX.25 header and APRS report of each: positions, Mic-E, objects, items, weather, telemetry, status and messages. At 300 baud the two tones may lie anywhere from 520 to 2610 Hz. It never writes to the TNC and opens no radio, so it cannot transmit, digipeat or gate. The fixture is built from fictional frames by `crates/fathomdigital-modes/tests/packet_fixture.rs`.
 
 ```bash
 cargo run -p fathomdigital-cli -- packet crates/fathomdigital-modes/tests/data/aprs-sample.kiss

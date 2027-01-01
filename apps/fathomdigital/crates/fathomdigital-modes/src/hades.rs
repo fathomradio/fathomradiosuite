@@ -404,7 +404,10 @@ impl Frame {
             Kind::Lofith => self.lofith(),
             Kind::Picture => return self.picture_line(),
             Kind::Speech => {
-                vec!["Codec 2 speech. It is not played.".to_string()]
+                vec![
+                    "Codec 2 speech. It is not played, because no description says at which rate."
+                        .to_string(),
+                ]
             }
             Kind::Sun | Kind::Experiment | Kind::Pattern => {
                 let hex: Vec<String> = data[1..].iter().map(|b| format!("{b:02x}")).collect();

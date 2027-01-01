@@ -138,11 +138,13 @@ impl PacketSpeed {
         crate::mode(self.id()).expect("every speed is a catalog row")
     }
 
-    /// How far off tune each tone filter pair listens.
-    fn offsets(self) -> &'static [f64] {
+    /// How far from the usual tones each tone filter pair listens, in hertz.
+    /// On HF it is the whole width of a voice channel: stations also use other
+    /// tones, 2110 and 2310 Hz for example, and dials differ.
+    fn offsets(self) -> Vec<f64> {
         match self {
-            Self::Hf300 => &[-90.0, -45.0, 0.0, 45.0, 90.0],
-            _ => &[0.0],
+            Self::Hf300 => (-24..=18).map(|n| f64::from(n) * 45.0).collect(),
+            _ => vec![0.0],
         }
     }
 
@@ -520,7 +522,9 @@ impl PacketDemodulator {
             .copied()
             .map(Slicer::new)
             .collect();
-        self.pairs = (self.speed.offsets().iter())
+        self.pairs = (self.speed.offsets().into_iter())
+            // At a low rate the highest ones do not fit.
+            .filter(|off| *off == 0.0 || high + off < 0.45 * hz)
             .map(|off| Pair {
                 low: ToneFilter::new(low + off, hz, length),
                 high: ToneFilter::new(high + off, hz, length),

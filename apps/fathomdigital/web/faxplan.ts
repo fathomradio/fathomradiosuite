@@ -63,13 +63,30 @@ export interface Way {
 }
 
 /**
- * How likely a frequency gets through, from the length of the path and the
- * sun over it. This is a rule of thumb and no forecast: it knows nothing of
- * the solar cycle, storms, the noise here or the antennas.
+ * The smoothed sunspot number that NOAA's Space Weather Prediction Center
+ * predicted on 2027-01-01, for the first of January and July of each year.
+ */
+const SUNSPOTS: [year: number, number: number][] = [[2026.5, 82], [2027, 81], [2027.5, 74], [2028, 58], [2028.5, 44], [2029, 33], [2029.5, 24], [2030, 17], [2030.5, 11]]
+
+/** That number on a day, between the ones above. Before and after them it stays. */
+export function sunspots(ms: number): number {
+  const year = 1970 + ms / (365.2425 * DAY_MS)
+  const at = SUNSPOTS.findIndex(([y]) => y > year)
+  if (at < 1) return SUNSPOTS.at(at)![1]
+  const [[y0, n0], [y1, n1]] = [SUNSPOTS[at - 1]!, SUNSPOTS[at]!]
+  return n0 + ((n1 - n0) * (year - y0)) / (y1 - y0)
+}
+
+/**
+ * How likely a frequency gets through, from the length of the path, the sun
+ * over it and the solar cycle. This is a rule of thumb and no forecast: it
+ * knows nothing of storms, the noise here or the antennas.
  *
  * Each hop is up to 3500 km. The ionosphere above its middle bends back
  * frequencies up to a few megahertz straight up, more with the sun, and up to
- * three times that at a slant. By day the layers below take away the low ones.
+ * three times that at a slant. In the maps of ITU-R P.1239 the highest that is
+ * bent back at a slant is about half as high again at 100 sunspots as at none;
+ * the numbers below are for 70. By day the layers below take away the low ones.
  */
 export function way(hz: number, from: LatLon, to: LatLon, ms: number): Way {
   const { distanceKm: km, bearing = 0 } = path(from, to)
@@ -80,10 +97,11 @@ export function way(hz: number, from: LatLon, to: LatLon, ms: number): Way {
   const hop = km / hops
   // Half a hop along the ground against a layer 300 km up.
   const slant = Math.min(3.2, Math.hypot(1, hop / 2 / 300) / (1 + hop / 14_000))
+  const cycle = (1 + sunspots(ms) / 200) / 1.35
   let [highest, lowest] = [99, 0]
   for (let n = 0; n < hops; n++) {
     const sun = Math.max(0, Math.sin((solarElevation(destination(from, bearing, hop * (n + 0.5)), new Date(ms)) * Math.PI) / 180))
-    highest = Math.min(highest, (4 + 5 * Math.sqrt(sun)) * slant)
+    highest = Math.min(highest, (4 + 5 * Math.sqrt(sun)) * cycle * slant)
     lowest = Math.max(lowest, 1.5 + 5 * sun * Math.min(1, hop / 2000))
   }
   // Best a little below the highest that is bent back.

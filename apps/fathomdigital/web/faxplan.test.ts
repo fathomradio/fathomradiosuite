@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { FAX_STATIONS } from "./faxes.ts"
-import { coming, dialOf, follow, FRESH, isChart, LATE_MS, onAir, sender, way, ways, type Follow, type Now } from "./faxplan.ts"
+import { coming, dialOf, follow, FRESH, isChart, LATE_MS, onAir, sender, sunspots, way, ways, type Follow, type Now } from "./faxplan.ts"
 
 const FN31 = { lat: 41.5, lon: -73 }
 const boston = FAX_STATIONS.find((s) => s.call === "NMF")!
@@ -35,6 +35,16 @@ test("low ones carry at night and high ones by day", () => {
   assert.equal(way(4235e3, boston.place, { lat: 42, lon: -71 }, at("03:00")).chance, "good")
   // Without a place of our own nothing is claimed.
   assert.deepEqual(ways(boston, undefined, at("03:00")).map((w) => w.hz), onAir(boston, at("03:00")))
+})
+
+test("a high one carries less when the sun has few spots", () => {
+  const noon = (year: number) => Date.UTC(year, 0, 1, 15)
+  assert.deepEqual([2020, 2027, 2040].map((y) => Math.round(sunspots(noon(y)))), [82, 81, 11])
+  const between = sunspots(Date.UTC(2029, 3, 1))
+  assert.ok(between > 24 && between < 33)
+  const here = { lat: 42, lon: -100 }
+  const score = (year: number) => way(17e6, boston.place, here, noon(year)).score
+  assert.ok(score(2030) < score(2027))
 })
 
 /** Runs the plan second by second. `radio` says where the dial is. */

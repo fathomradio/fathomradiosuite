@@ -208,7 +208,10 @@ fn retune(pcm: &[f32], off: f64) -> Vec<f32> {
 fn hf_packet_is_read_off_tune() {
     let speed = PacketSpeed::Hf300;
     let pcm = beacons(speed, 1, RATE);
-    for off in [-100.0, -65.0, -20.0, 0.0, 30.0, 70.0, 100.0] {
+    // 510 Hz is a pair of tones that other programs use, 2110 and 2310 Hz.
+    for off in [
+        -1_000.0, -600.0, -100.0, -65.0, -20.0, 0.0, 30.0, 70.0, 100.0, 510.0, 800.0,
+    ] {
         assert_eq!(decode(speed, &retune(&pcm, off), RATE), BEACON, "{off} Hz");
     }
 }
