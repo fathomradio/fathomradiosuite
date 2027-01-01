@@ -8,12 +8,13 @@ The [multi-operator roadmap](#multi-operator-pota-and-club-stations) starts with
 
 ## Where things stand
 
-On 2026-12-30.
+On 2027-01-01.
 
 - **To build:** the [list of contests to offer by name](https://github.com/fathomradio/fathomlogger/issues/226): 451 of 606 are built.
-- **Open in the goals:** a direct feed of SOTA spots, which its site does not allow ([#221](https://github.com/fathomradio/fathomlogger/issues/221)), and a check of the hunted parks file with a real one and spotting to Parks on the Air ([#222](https://github.com/fathomradio/fathomlogger/issues/222)). Each issue says what it waits for. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
+- **Goals:** nothing is left to build in this app. The [index of the goals](https://github.com/fathomradio/fathom/issues/227) has all ten areas.
 - **Waits for data:** the status of QSL bureaus, for which no public list was found (L016).
-- **Decided against for now:** a live SOTA feed, and roles in a shared club log.
+- **Decided against on 2027-01-01,** as they need someone's permission first: a live SOTA feed ([#221](https://github.com/fathomradio/fathomlogger/issues/221), L046) and sending spots to the Parks on the Air site ([#222](https://github.com/fathomradio/fathomlogger/issues/222)). Spots still go out through a cluster, and the POTA and WWFF sites are still read.
+- **Decided against for now:** roles in a shared club log.
 - **Needs real accounts, programs or equipment:** [#144](https://github.com/fathomradio/fathomlogger/issues/144), and a try of a shared contest log on two computers, the last open line of [#214](https://github.com/fathomradio/fathomlogger/issues/214).
 
 ## FathomVoice and station history
@@ -108,7 +109,7 @@ Listeners, still off until enabled, feeding `Aggregator`.
 
 - Telnet DX cluster. Several clusters and the Reverse Beacon Network at once.
 - RBN. Built as a kind of cluster connection. Not tried with the real network.
-- POTA activity API. The SOTA feed is left out, because its terms do not allow it (2026-12-24).
+- POTA activity API. The SOTA feed is left out, because its terms do not allow it without an agreement (2026-12-24, and for good on 2027-01-01).
 - PSK Reporter.
 - De-duplication across sources, needed-entity highlighting from `AwardTracker::worked_set`, and one-click QSY through the rig hub rather than a second COM port.
 
