@@ -4,11 +4,11 @@ The apps listed below pin `fathomradio/fathom` in `[workspace.dependencies]`. CI
 
 ## Current pin
 
-Since 2027-01-01 every app uses a foundation commit under GPL-2.0-or-later. The three apps with a map have moved on for the newer one. What changed between their commit and FathomModem's is in the map package and the suite check's own code. FathomCW and FathomSDR have moved on for the [shared receiver code](https://github.com/fathomradio/fathom/issues/311), and with it got native Icom and rotator changes in `fathom-rig` and `fathom-stationd`. The station API is the same in all of them. Its time zone outlines are under the Open Database License, so each of the three ships `licenses/ODbL-1.0.txt` and names the source in `NOTICE.md`.
+Since 2027-01-01 every app uses a foundation commit under GPL-2.0-or-later. The three apps with a map have moved on for the newer one. What changed between their commit and FathomModem's is in the map package and the suite check's own code. FathomCW and FathomSDR have moved on for the [shared receiver code](https://github.com/fathomradio/fathom/issues/311), and with it got native Icom and rotator changes in `fathom-rig` and `fathom-stationd`. The station API is the same in all of them. The newest commit keeps telling a radio to stop that did not take its unkey, and releases it when the terminal closes ([#325](https://github.com/fathomradio/fathom/pull/325)); the apps at an older one do not have that yet. Its time zone outlines are under the Open Database License, so each of the three ships `licenses/ODbL-1.0.txt` and names the source in `NOTICE.md`.
 
 | Commit | Apps |
 | --- | --- |
-| `feb4729d25ec79378538265eec6d1eac618e326a` (API 1.47) | FathomDigital ([#199](https://github.com/fathomradio/fathomdigital/pull/199)), FathomLogger ([#332](https://github.com/fathomradio/fathomlogger/pull/332)), FathomSatellite ([#89](https://github.com/fathomradio/fathomsatellite/pull/89)) |
+| `55a318f03b6d89a076153a07c760964c9eb4a4cc` (API 1.47) | FathomDigital ([#208](https://github.com/fathomradio/fathomdigital/pull/208)), FathomLogger ([#343](https://github.com/fathomradio/fathomlogger/pull/343)), FathomSatellite ([#92](https://github.com/fathomradio/fathomsatellite/pull/92)) |
 | `c2ee05ac8a4362323c11de7a507c21cfb862d98f` (API 1.47) | FathomSDR ([#86](https://github.com/fathomradio/fathomsdr/pull/86)) |
 | `5a1d75eeec1d383933d5de3cc1eaccf7e43d4ea3` (API 1.47) | FathomCW ([#273](https://github.com/fathomradio/fathomcw/pull/273)) |
 | `0368c438f9b4f8cf4af41625b28cfeb9af89bf33` (API 1.47) | FathomModem ([#95](https://github.com/fathomradio/fathommodem/pull/95)) |
