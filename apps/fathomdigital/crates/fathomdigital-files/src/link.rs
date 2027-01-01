@@ -88,6 +88,14 @@ impl Link {
         }
     }
 
+    /// Have the modem answer stations that call, or not. It goes back to its
+    /// own setting when this connection ends, so the radio does not go on
+    /// answering without a program that takes the call.
+    pub fn answer(&mut self, on: bool) -> Result<(), String> {
+        self.ask(json!({"op": "listen", "on": on, "while_connected": true}))
+            .map(|_| ())
+    }
+
     /// The next event, or `None` when none came in `wait`.
     pub fn next(&mut self, wait: Duration) -> Result<Option<Value>, String> {
         if !self.early.is_empty() {

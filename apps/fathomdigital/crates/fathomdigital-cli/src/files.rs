@@ -80,8 +80,13 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
         }
         ["listen"] => {
             files.connect(modem)?;
+            files.receive()?;
             let call = files.call().unwrap_or_default().to_string();
-            writeln!(out, "{call} is ready for files at {modem}").map_err(io_err)?;
+            writeln!(
+                out,
+                "{call} is ready for files at {modem} and answers stations that call"
+            )
+            .map_err(io_err)?;
             follow(&mut files, None, limit, out)
         }
         ["send", file] => {

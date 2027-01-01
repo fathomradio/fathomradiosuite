@@ -7,7 +7,7 @@ import { utcTime, type Row } from "./decodes.ts"
 import { formsIn, type Found } from "./forms.ts"
 import { FIELD, Layer } from "./Layer.tsx"
 import { wattsText } from "./beacons.ts"
-import { CONTESTS, POWERS_DBM } from "./settings.ts"
+import { CONTESTS, POWERS_DBM, unnamed } from "./settings.ts"
 
 export type Progress = { seconds: number; endsAt: number; through: string } | { startsAt: number } | "asking" | null
 
@@ -91,6 +91,7 @@ export function Composer({ stationChanges, elsewhere, backend, pictures, whyNot,
   }, [elsewhere])
 
   const why = whyNot(text)
+  const anonymous = why ? null : unnamed(text, macros.station.mycall)
   const send = () => {
     const order = orderOf(text)
     if (!order || progress) return
@@ -197,7 +198,7 @@ export function Composer({ stationChanges, elsewhere, backend, pictures, whyNot,
         }}
       />
       <span role="status" className={cn("max-w-40 text-xs", progress ? "text-amber" : "text-muted")}>
-        {progress === "asking" ? "Waiting for the transmitter…" : wait !== null ? `Starts in ${wait} s` : left !== null ? <span title={through}>Transmitting, {left} s left</span> : why && text.trim() ? why : ""}
+        {progress === "asking" ? "Waiting for the transmitter…" : wait !== null ? `Starts in ${wait} s` : left !== null ? <span title={through}>Transmitting, {left} s left</span> : why && text.trim() ? why : anonymous ? <span className="text-amber">{anonymous}</span> : ""}
       </span>
       {progress ? (
         <Button variant="outline" title="Esc" onClick={() => backend.stopSending().catch(fail)}>{wait === null ? "Stop transmitting" : "Cancel"}</Button>

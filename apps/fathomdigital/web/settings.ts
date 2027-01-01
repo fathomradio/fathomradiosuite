@@ -523,6 +523,14 @@ export function whyNotSend(s: Settings, text: string): string | null {
   return text.trim() ? null : "Write a message first"
 }
 
+/** What to say about a text that does not name this station, or null. Sending it is still possible: not every over needs the callsign. */
+export function unnamed(text: string, mycall: string | undefined): string | null {
+  if (!text.trim()) return null
+  const own = mycall?.trim().toUpperCase()
+  if (!own) return "Your callsign is not set. Enter it in Settings, under Station"
+  return text.toUpperCase().includes(own) ? null : "Your callsign is not in this text"
+}
+
 /** What a text of another app would be sent as. Its own text is put in later. */
 export function readyFor(s: Settings, clockMs: number, playing: boolean): Ready {
   const why = playing ? "A recording is open, so transmitting is off" : s.mode === "wspr" ? "WSPR transmits only from this window" : whyNotSend(s, "text")

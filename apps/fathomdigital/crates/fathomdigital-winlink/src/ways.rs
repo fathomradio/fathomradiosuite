@@ -512,8 +512,8 @@ fn modem_as(addr: SocketAddr, call: &str) -> Result<Link, String> {
     Ok(link)
 }
 
-/// Wait for a station that calls the modem at `addr`. The modem answers calls
-/// by itself, and this talks to the station then. Returns who it was.
+/// Wait for a station that calls the modem at `addr`. The modem answers one
+/// call by itself, and this talks to the station then. Returns who it was.
 ///
 /// # Errors
 ///
@@ -525,6 +525,7 @@ pub fn modem_call<'a>(
     stop: &'a AtomicBool,
 ) -> Result<(Wire<'a>, String), String> {
     let mut link = modem_as(addr, call)?;
+    link.answer(true)?;
     let until = Instant::now() + WAITING;
     while Instant::now() < until {
         if stop.load(std::sync::atomic::Ordering::SeqCst) {
@@ -537,6 +538,8 @@ pub fn modem_call<'a>(
         if event["event"] == json!("connected") && event["caller"] == json!(false) {
             let other = event["remote"].as_str().unwrap_or_default();
             let other = other.to_ascii_uppercase();
+            // Nobody after this one.
+            link.answer(false)?;
             let modem = Modem {
                 link,
                 up: true,

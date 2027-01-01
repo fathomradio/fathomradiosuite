@@ -249,7 +249,8 @@ Options:
   fathomdigital files delete NUMBER
 
 Sends and receives files through a running FathomModem. send, broadcast and
-resume transmit with the modem's radio. Files are not encrypted.
+resume transmit with the modem's radio. So does listen, to answer stations that
+call while it runs. Files are not encrypted.
 
   NUMBER             The number that list shows
 

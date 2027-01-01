@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { topsOf, changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, passChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, readingSince, taking, readyFor, sourceOf, percentOf, whyNotPicture, whyNotSend, widthOf, type Settings } from "./settings.ts"
+import { topsOf, changed, hasOwnSound, ownSound, clockText, DEFAULTS, textName, recordingName, fileName, isLocal, modeChange, passChange, orderOf, otherTurn, parseSettings, periodAt, readingOf, readingSince, taking, unnamed, readyFor, sourceOf, percentOf, whyNotPicture, whyNotSend, widthOf, type Settings } from "./settings.ts"
 
 test("stored settings come back, and anything odd is the default", () => {
   assert.deepEqual(parseSettings(null), DEFAULTS)
@@ -10,6 +10,13 @@ test("stored settings come back, and anything odd is the default", () => {
   assert.deepEqual(parseSettings(JSON.stringify(own)), own)
   const odd = { source: "ftp", mode: "jt65", depth: "all", centerHz: 9e9, stream: "192.0.2.1:7312", modem: 3, topHz: 1, running: "yes", output: { kind: "file" }, rigctld: "192.0.2.1:4532", maxTxS: 9999 }
   assert.deepEqual(parseSettings(JSON.stringify(odd)), DEFAULTS)
+})
+
+test("a text without the callsign is pointed out", () => {
+  assert.equal(unnamed("  ", "N0CALL"), null)
+  assert.equal(unnamed("cq de n0call k", "N0CALL "), null)
+  assert.match(unnamed("TU 73", "N0CALL")!, /not in this text/)
+  assert.match(unnamed("TU 73", undefined)!, /not set/)
 })
 
 test("only this computer can be named", () => {

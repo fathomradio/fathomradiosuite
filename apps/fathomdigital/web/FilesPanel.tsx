@@ -51,7 +51,7 @@ export function FilesPanel({ backend, view, settings, onSettings }: {
           />
         </label>
         <p role="status" className={cn("text-xs", settings.files && view.problem ? "text-amber" : "text-muted")}>
-          {view.call ? `Connected as ${view.call}. FathomModem controls the transmitter.` : settings.files ? (view.problem ?? "Connecting…") : "Not connected. Other stations cannot send you files now."}
+          {view.call ? `Connected as ${view.call}. FathomModem answers stations that call, so stay at the radio.` : settings.files ? (view.problem ?? "Connecting…") : "Not connected. Other stations cannot send you files now."}
         </p>
       </section>
 

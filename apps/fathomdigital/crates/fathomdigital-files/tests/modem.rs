@@ -95,7 +95,7 @@ fn last(files: &Files) -> &Entry {
 #[ignore = "needs a FathomModem program"]
 fn a_file_arrives_whole_and_the_sender_knows() {
     let dir = scratch("whole");
-    let modem = Modem::start(&dir.join("modem"), 8410, 20, &[]);
+    let modem = Modem::start(&dir.join("modem"), 8410, 20, &["--no-listen"]);
     let mut a = Files::open(&dir.join("a")).unwrap();
     let mut b = Files::open(&dir.join("b")).unwrap();
     assert!(Files::open(&dir.join("a")).is_err());
@@ -137,6 +137,12 @@ fn a_file_arrives_whole_and_the_sender_knows() {
         last(a).state == State::Sent && last(b).name == "net.txt"
     });
     assert_eq!(last(&b).signature.as_deref(), Some("unsigned"));
+
+    // This station answers nobody until it is told to take files.
+    a.receive().unwrap();
+    b.send("N0CALL", "back.txt", b"de K1ABC", false).unwrap();
+    until(&mut a, &mut b, "back", |_, b| !last(b).state.is_active());
+    assert_eq!(last(&b).state, State::Verified);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

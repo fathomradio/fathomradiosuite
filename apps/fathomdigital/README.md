@@ -731,7 +731,7 @@ Two stations can also exchange messages without Winlink, by radio. One presses *
 
 - Nobody is answered unless you press **Wait for a call**. It answers one station, for up to an hour, and then ends. Closing the window ends it too.
 - A packet TNC answers a call to your callsign by itself from that moment on. One on another channel of the TNC is cut off.
-- FathomModem answers calls by itself whenever it runs. Turn off receiving files under **Files**, or end `files listen`, before you wait for a Winlink call, because both would answer.
+- FathomModem answers a call by itself while you wait, and stops when the waiting ends. Turn off receiving files under **Files**, or end `files listen`, before you wait for a Winlink call, because both would answer.
 
 By radio, one press keys the radio many times until the session ends. **Stop** ends it. If you end the command line itself during a session through FathomModem, end the session in the modem too.
 

@@ -3,8 +3,9 @@
 //! [`Files`] keeps a list of transfers and the files received, in one folder
 //! of this computer. It talks to the modem's native port on loopback. The
 //! modem owns the radio. A file goes out only when the operator sends it or
-//! resumes it. The one thing sent without asking is the answer that a file
-//! arrived whole, in the session the other station opened.
+//! resumes it. The modem answers stations that call only after
+//! [`Files::receive`], and then sends the answer that a file arrived whole, in
+//! the session the other station opened.
 
 #![forbid(unsafe_code)]
 
@@ -102,6 +103,12 @@ impl Files {
         self.book.kept(&kept);
         self.link = Some(link);
         self.save()
+    }
+
+    /// Take files from now on: the modem answers stations that call, until
+    /// this connection ends. That keys the radio without asking again.
+    pub fn receive(&mut self) -> Result<(), String> {
+        self.link()?.answer(true)
     }
 
     /// Leave the modem. A transfer under way counts as stopped here, though

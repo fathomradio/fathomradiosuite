@@ -18,12 +18,13 @@ const POLL: Duration = Duration::from_millis(50);
 /// Progress is shown at most this often.
 const SHOW: Duration = Duration::from_millis(250);
 
-/// What the window can ask. Only `send`, `broadcast` and `resume` lead to a
-/// transmission, each once.
+/// What the window can ask. `send`, `broadcast` and `resume` lead to a
+/// transmission, each once. `modem` lets the modem answer callers.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Ask {
-    /// Stay connected to the modem at this address, or to none.
+    /// Stay connected to the modem at this address, or to none. While
+    /// connected, the modem answers stations that call.
     Modem {
         addr: Option<SocketAddr>,
     },
@@ -156,7 +157,8 @@ fn run(
                 retry = Instant::now() + RETRY;
             }
         } else if let Some(addr) = wanted.filter(|_| Instant::now() >= retry) {
-            problem = files.connect(addr).err();
+            let ready = files.connect(addr).and_then(|()| files.receive());
+            problem = ready.err();
             retry = Instant::now() + RETRY;
         }
         if first || asked || shown_at.elapsed() >= SHOW {
