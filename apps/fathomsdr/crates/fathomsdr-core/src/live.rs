@@ -88,6 +88,12 @@ pub trait LiveSource: Send {
     fn at_once(&self) -> usize {
         0
     }
+
+    /// Whether the receiver said, since this was last asked, that it was
+    /// overloaded. Only for one that says so beside its samples.
+    fn overloaded(&mut self) -> bool {
+        false
+    }
 }
 
 /// A change to a running receiver.
@@ -117,6 +123,8 @@ struct Cutter {
     /// Epoch and samples of the blocks that were taken.
     epoch: usize,
     given: u64,
+    /// The receiver said that it was overloaded in the next block.
+    overloaded: bool,
     any: bool,
     /// Something is missing before the next block.
     gap: bool,
@@ -141,6 +149,7 @@ impl Cutter {
             pending: Vec::new(),
             epoch: 0,
             given: 0,
+            overloaded: false,
             any: false,
             gap: true,
             anchor_ns: 0,
@@ -225,7 +234,8 @@ impl Cutter {
         let clipped = samples
             .iter()
             .filter(|s| s[0].abs() >= FULL || s[1].abs() >= FULL)
-            .count();
+            .count()
+            .max(usize::from(std::mem::take(&mut self.overloaded)));
         let epoch = self.epoch + usize::from(self.gap && self.any);
         let block = Block {
             epoch,
@@ -437,6 +447,7 @@ fn read(
                 if last.replace(tuned).is_some_and(|was| was != tuned) {
                     cutter.cut(true);
                 }
+                cutter.overloaded |= source.overloaded();
                 cutter.push(
                     &buf[..n],
                     now_ns(),

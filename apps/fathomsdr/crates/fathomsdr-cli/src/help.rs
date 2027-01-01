@@ -75,8 +75,8 @@ problems found in it.",
 Steps through frequencies, stops where there is a signal, and reports what it
 heard and when.
 
-  SOURCE             RECORDING.sigmf-meta [RECORDING.sigmf-data], or live:rtl or
-                     live:soapy. See fathomsdr help live
+  SOURCE             RECORDING.sigmf-meta [RECORDING.sigmf-data], or live:rtl,
+                     live:kiwi or live:soapy. See fathomsdr help live
   FREQ:WIDTH:MODE    Frequency and filter width in Hz, and the mode: am, fm,
                      usb, lsb or cw. For example 7074000:3000:usb
   GRID               Grid square of the transmitter, if known
@@ -103,8 +103,8 @@ Example:
 Writes the audio of one signal to OUT.wav and its timing to OUT.json. A live
 receiver needs --seconds.
 
-  SOURCE             RECORDING.sigmf-meta [RECORDING.sigmf-data], or live:rtl or
-                     live:soapy. See fathomsdr help live
+  SOURCE             RECORDING.sigmf-meta [RECORDING.sigmf-data], or live:rtl,
+                     live:kiwi or live:soapy. See fathomsdr help live
   FREQ:WIDTH:MODE    Frequency and filter width in Hz, and the mode: am, fm,
                      usb, lsb or cw. For example 7074000:3000:usb
 
@@ -122,8 +122,8 @@ Options:
 
 Searches a band for broadcast stations.
 
-  SOURCE             RECORDING.sigmf-meta [RECORDING.sigmf-data], or live:rtl or
-                     live:soapy. See fathomsdr help live
+  SOURCE             RECORDING.sigmf-meta [RECORDING.sigmf-data], or live:rtl,
+                     live:kiwi or live:soapy. See fathomsdr help live
   fm, fm-200         FM every 100 kHz, or every 200 kHz as in the Americas
   am, am-10          AM every 9 kHz, or every 10 kHz as in the Americas
 
@@ -138,8 +138,8 @@ Writes one broadcast station to OUT.wav, in stereo when it is strong enough, and
 prints the name, program and text it sends. A live receiver needs
 --seconds. Below 30 MHz it writes an AM station.
 
-  SOURCE             RECORDING.sigmf-meta [RECORDING.sigmf-data], or live:rtl or
-                     live:soapy. See fathomsdr help live
+  SOURCE             RECORDING.sigmf-meta [RECORDING.sigmf-data], or live:rtl,
+                     live:kiwi or live:soapy. See fathomsdr help live
 
 Options:
   --75us             Treble setting for the Americas. Default 50 us
@@ -170,8 +170,8 @@ Sends the audio of one signal to standard output as raw 16-bit little-endian
 mono samples, for a decoder. Messages go to standard error.
 
   SOURCE             RECORDING.sigmf-meta [RECORDING.sigmf-data], or a live
-                     source: live:test, live:sound, live:rtl or live:soapy. See
-                     fathomsdr help live
+                     source: live:test, live:sound, live:rtl, live:kiwi or
+                     live:soapy. See fathomsdr help live
   FREQ:WIDTH:MODE    Frequency and filter width in Hz, and the mode: am, fm,
                      usb, lsb or cw. For example 7074000:3000:usb
                      The mode can also be iq: the filtered signal as I and Q
@@ -201,8 +201,8 @@ Offers the I/Q of a recording or receiver, and the audio of one signal when you
 name it, to the Fathom apps on this computer.
 
   SOURCE             RECORDING.sigmf-meta [RECORDING.sigmf-data], or a live
-                     source: live:test, live:sound, live:rtl or live:soapy. See
-                     fathomsdr help live
+                     source: live:test, live:sound, live:rtl, live:kiwi or
+                     live:soapy. See fathomsdr help live
   FREQ:WIDTH:MODE    Frequency and filter width in Hz, and the mode: am, fm,
                      usb, lsb or cw. For example 7074000:3000:usb
 
@@ -228,8 +228,8 @@ Listens on the frequency of every station listed in FathomLogger that the
 receiver can reach, and tells the logger where there is a signal. The logger can
 then skip the silent ones.
 
-  LIVE_SOURCE        live:test, live:sound, live:rtl or live:soapy. See
-                     fathomsdr help live
+  LIVE_SOURCE        live:test, live:sound, live:rtl, live:kiwi or
+                     live:soapy. See fathomsdr help live
 
 Options:
   --as NAME          Name of the stream in the apps
@@ -252,8 +252,8 @@ One that fails later leaves the others running.
 Records a live receiver to a SigMF file, and adds it to the list of recordings
 that all Fathom apps on this computer share.
 
-  LIVE_SOURCE        live:test, live:sound, live:rtl or live:soapy. See
-                     fathomsdr help live
+  LIVE_SOURCE        live:test, live:sound, live:rtl, live:kiwi or
+                     live:soapy. See fathomsdr help live
 
 Options:
   --seconds N        How long to record. Without it, until Ctrl+C
@@ -271,7 +271,8 @@ Lists the recordings of all Fathom apps on this computer.",
     ),
     (
         "inputs",
-        "  fathomsdr inputs [live:rtl[=HOST:PORT]|live:soapy[=ARGS]]
+        "  fathomsdr inputs [live:rtl[=HOST:PORT]|live:kiwi=HOST[:PORT]|
+                    live:soapy[=ARGS]]
 
 Lists the sound inputs with two channels and their sample rates. With a
 receiver, shows what it is, what it can do, and where it was last used.",
@@ -319,13 +320,18 @@ Options:
       --rate-in HZ [--center HZ] [OPTIONS]
 
 Live sources take the place of a recording. scan, stations, audio and broadcast
-take live:rtl and live:soapy. There --center can be left out, as in pipe.
+take live:rtl, live:kiwi and live:soapy. There --center can be left out, as in
+pipe.
 
   live:test          Signals made on this computer, for trying things out
   live:sound[=NAME]  I and Q on the left and right channel of a sound input
   live:rtl[=HOST:PORT]
                      An RTL-SDR, through its program rtl_tcp. Start that first.
                      Default 127.0.0.1:1234
+  live:kiwi=HOST[:PORT]
+                     A KiwiSDR on the network, 12 kHz of it. Default port 8073.
+                     Leave --rate-in out. A password goes into the environment
+                     variable FATHOMSDR_KIWI_PASSWORD
   live:soapy[=ARGS]  Airspy, HackRF, SDRplay and others, in a build with
                      SoapySDR. ARGS choose one: driver=airspy
 

@@ -367,7 +367,13 @@ impl StationReceiver {
                 Self::Fm(Box::new(rx))
             }
             Broadcast::Am { width_hz } => {
-                let rx = AmStereoReceiver::new(dial_hz, width_hz, center_hz, input_rate, 16_000.0)?;
+                let rx = AmStereoReceiver::new(
+                    dial_hz,
+                    width_hz,
+                    center_hz,
+                    input_rate,
+                    16_000f64.min(input_rate),
+                )?;
                 Self::Am(Box::new(rx))
             }
         })

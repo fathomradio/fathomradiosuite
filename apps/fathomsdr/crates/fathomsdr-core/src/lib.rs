@@ -27,6 +27,7 @@ mod schedule;
 mod simulate;
 mod spectrum;
 mod stations;
+mod steady;
 mod stream;
 mod wav;
 mod writer;
@@ -56,6 +57,7 @@ pub use schedule::{
 pub use simulate::{MadeUp, Scene, Simulation};
 pub use spectrum::Spectrum;
 pub use stations::{FoundStation, StationBand, StationScan};
+pub use steady::Steady;
 pub use stream::{Block, BlockReader, StreamError};
 pub use wav::WavWriter;
 pub use writer::{RecordingWriter, Tuning};

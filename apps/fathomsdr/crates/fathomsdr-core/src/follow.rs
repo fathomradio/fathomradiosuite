@@ -91,6 +91,10 @@ impl LiveSource for Converter {
     fn at_once(&self) -> usize {
         self.inner.at_once()
     }
+
+    fn overloaded(&mut self) -> bool {
+        self.inner.overloaded()
+    }
 }
 
 #[cfg(test)]

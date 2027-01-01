@@ -17,6 +17,7 @@ A built program also contains libraries under the Apache License 2.0. That licen
 Third-party libraries, data and fonts keep their own licenses and notices.
 
 - The commands of `rtl_tcp` and the gain steps of its tuners, in `crates/fathomsdr-cli/src/rtl.rs`, follow [rtl-sdr](https://github.com/rtlsdrblog/rtl-sdr-blog) at commit 81c394d. Copyright (C) 2012-2014 Steve Markgraf, 2012-2013 Hoernchen and 2012 Dimitri Stolnikov, GPL-2.0-or-later.
+- The protocol of the KiwiSDR, in `crates/fathomsdr-cli/src/kiwi.rs`, follows [kiwiclient](https://github.com/jks-prv/kiwiclient) 1.12 at commit 0ceb35e. Copyright (C) 2017 Dmitry Janushkevich, 2017-2026 John Seamons, ZL4VO/KF6VO, 2017-2026 Christoph Mayer, DL1CH, 2020-2026 Rik van Riel and 2021-2026 additional contributors, GPL-2.0-or-later.
 - The IBM Plex letter shapes: [brand/OFL.txt](brand/OFL.txt).
 
 ## Contributions under the MIT License

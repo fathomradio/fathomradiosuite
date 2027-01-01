@@ -2,8 +2,9 @@
 //!
 //! `live:test` makes signals on this computer, to try everything without a
 //! receiver, `live:sound` reads I/Q from a sound input, `live:rtl` an
-//! RTL-SDR through its `rtl_tcp`, and `live:soapy` any receiver that SoapySDR
-//! has a driver for, in a build with the feature `soapy`.
+//! RTL-SDR through its `rtl_tcp`, `live:kiwi` a KiwiSDR over the network, and
+//! `live:soapy` any receiver that SoapySDR has a driver for, in a build with
+//! the feature `soapy`.
 
 use std::fs::File;
 use std::io::{BufReader, Write};
@@ -17,6 +18,7 @@ use fathomsdr_core::{
 
 use crate::control::{self, Takes, Turn};
 use crate::dial::Dial;
+use crate::kiwi::{KiwiSource, PASSWORD};
 use crate::last::{self, Last};
 use crate::rtl::{self, Direct, RtlSetup, RtlSource};
 use crate::sound::{Center, SoundSource};
@@ -45,7 +47,7 @@ const SPECIAL: [(&str, &[&str]); 5] = [
     ("--direct", &["rtl"]),
     ("--bias-tee", &["rtl", "soapy"]),
     ("--antenna", &["soapy"]),
-    ("--converter", &["rtl", "soapy"]),
+    ("--converter", &["rtl", "soapy", "kiwi"]),
 ];
 
 /// Fastest and slowest a receiver may run.
@@ -54,22 +56,27 @@ const RATES: std::ops::RangeInclusive<f64> = 8_000.0..=20_000_000.0;
 /// An overload that goes on is told again after this many seconds.
 const OVERLOAD_AGAIN_S: f64 = 10.0;
 
+/// Where a command puts the centre at a rate when the operator does not say.
+type Usual<'a> = &'a dyn Fn(f64) -> Result<f64, String>;
+
 /// Where the centre comes from.
-#[derive(Clone, Copy, PartialEq)]
-enum Middle {
+#[derive(Clone, Copy)]
+enum Middle<'a> {
     At(f64),
+    Usual(Usual<'a>),
     /// The dial of the station's radio.
     Dial,
     /// Where the receiver was last used.
     Last,
 }
 
-pub struct Setup {
-    middle: Middle,
+pub struct Setup<'a> {
+    middle: Middle<'a>,
     /// From that dial up to the centre.
     offset_hz: Option<f64>,
     station: Option<SocketAddr>,
-    sample_rate: f64,
+    /// None for a receiver that has one rate and tells it.
+    sample_rate: Option<f64>,
     gain_db: Option<f64>,
     /// Q comes first.
     swapped: bool,
@@ -81,11 +88,18 @@ pub struct Setup {
     converter_hz: Option<f64>,
 }
 
-impl Setup {
-    /// The centre on the air, for the receiver of this name after `live:`.
-    fn center_hz(&self, receiver: &str) -> Result<f64, String> {
+impl Setup<'_> {
+    fn rate(&self) -> Result<f64, String> {
+        self.sample_rate
+            .ok_or("a live receiver needs --rate-in".into())
+    }
+
+    /// The centre on the air, for the receiver of this name after `live:`,
+    /// which runs at `rate`.
+    fn center_hz(&self, receiver: &str, rate: f64) -> Result<f64, String> {
         match self.middle {
             Middle::At(hz) => Ok(hz),
+            Middle::Usual(at) => at(rate),
             Middle::Dial => Err("--center dial is for live:sound".into()),
             Middle::Last => last::read(receiver)
                 .map(|last| last.center_hz)
@@ -151,7 +165,7 @@ impl Input {
         from: &str,
         data: Option<&String>,
         flags: &mut Vec<Flag<'_>>,
-        usual_hz: Option<&dyn Fn(f64) -> Result<f64, String>>,
+        usual_hz: Option<Usual<'_>>,
     ) -> Result<Self, String> {
         let own: Vec<Flag<'_>> = flags
             .extract_if(.., |(flag, _)| OPTIONS.contains(flag))
@@ -178,13 +192,22 @@ impl Input {
         let get = |name: &str| last(name).map(|value| number(name, value)).transpose();
         let need = |name: &str| get(name)?.ok_or_else(|| format!("a live receiver needs {name}"));
         let kind = name.split('=').next().unwrap_or_default();
+        let middle = match (last("--center"), usual_hz) {
+            (Some(Some("dial")), _) => Middle::Dial,
+            (Some(Some("last")), _) if ["rtl", "soapy", "kiwi"].contains(&kind) => Middle::Last,
+            (None, Some(usual)) if kind != "sound" => Middle::Usual(usual),
+            _ => Middle::At(need("--center")?),
+        };
+        let sample_rate = if kind == "kiwi" {
+            None
+        } else {
+            Some(need("--rate-in")?)
+        };
+        if sample_rate.is_none() && last("--rate-in").is_some() {
+            return Err("a KiwiSDR has a rate of its own, so leave --rate-in out".into());
+        }
         let setup = Setup {
-            middle: match (last("--center"), usual_hz) {
-                (Some(Some("dial")), _) => Middle::Dial,
-                (Some(Some("last")), _) if ["rtl", "soapy"].contains(&kind) => Middle::Last,
-                (None, Some(usual)) if kind != "sound" => Middle::At(usual(need("--rate-in")?)?),
-                _ => Middle::At(need("--center")?),
-            },
+            middle,
             offset_hz: get("--offset")?,
             station: match last("--dial-of") {
                 None => None,
@@ -195,7 +218,7 @@ impl Input {
                         .ok_or("--dial-of takes a loopback address such as 127.0.0.1:7311")?,
                 ),
             },
-            sample_rate: need("--rate-in")?,
+            sample_rate,
             gain_db: get("--gain")?,
             swapped: match last("--order") {
                 None | Some(Some("iq")) => false,
@@ -231,10 +254,12 @@ impl Input {
         if matches!(setup.middle, Middle::At(hz) if hz < 0.0) {
             return Err("--center must not be negative".into());
         }
-        if setup.middle != Middle::Dial && (setup.offset_hz.is_some() || setup.station.is_some()) {
+        if !matches!(setup.middle, Middle::Dial)
+            && (setup.offset_hz.is_some() || setup.station.is_some())
+        {
             return Err("--offset and --dial-of go with --center dial".into());
         }
-        if !RATES.contains(&setup.sample_rate) || setup.sample_rate.fract() != 0.0 {
+        if sample_rate.is_some_and(|rate| !RATES.contains(&rate) || rate.fract() != 0.0) {
             return Err("--rate-in must be a whole number from 8000 to 20000000".into());
         }
         for (flag, kinds) in SPECIAL {
@@ -388,7 +413,12 @@ impl Input {
     }
 }
 
-fn receiver(name: &str, setup: &Setup) -> Result<Opened, String> {
+fn receiver(name: &str, setup: &Setup<'_>) -> Result<Opened, String> {
+    if let Some(rest) = name.strip_prefix("kiwi") {
+        if rest.is_empty() || rest.starts_with('=') {
+            return through_kiwi(rest.trim_start_matches('='), setup);
+        }
+    }
     if let Some(rest) = name.strip_prefix("sound") {
         let device = match rest.strip_prefix('=') {
             Some(device) if !device.is_empty() => Some(device),
@@ -403,7 +433,7 @@ fn receiver(name: &str, setup: &Setup) -> Result<Opened, String> {
                 Center::Above(dial, setup.offset_hz.unwrap_or(0.0))
             }
         };
-        let mut source = SoundSource::open(device, center, setup.sample_rate, setup.swapped)?;
+        let mut source = SoundSource::open(device, center, setup.rate()?, setup.swapped)?;
         if setup.gain_db.is_some() {
             source.set_gain(setup.gain_db)?;
         }
@@ -421,23 +451,25 @@ fn receiver(name: &str, setup: &Setup) -> Result<Opened, String> {
     };
     if name != "test" && rtl.is_none() && soapy.is_none() {
         return Err(format!(
-            "there is no receiver {name}. There are live:test, live:sound, live:rtl and live:soapy"
+            "there is no receiver {name}. There are live:test, live:sound, live:rtl, \
+             live:kiwi and live:soapy"
         ));
     }
     if setup.swapped {
         return Err("--order is for live:sound".into());
     }
+    let rate = setup.rate()?;
     if let Some(wanted) = soapy {
         return through_soapy(wanted, setup);
     }
     if let Some(addr) = rtl {
         let remembered = format!("rtl={addr}");
-        let center_hz = setup.tuned_hz(setup.center_hz(&remembered)?)?;
+        let center_hz = setup.tuned_hz(setup.center_hz(&remembered, rate)?)?;
         let source = RtlSource::open(
             addr,
             &RtlSetup {
                 center_hz,
-                sample_rate: setup.sample_rate,
+                sample_rate: rate,
                 gain_db: setup.gain_db,
                 ppm: setup.ppm,
                 direct: setup.direct,
@@ -449,18 +481,40 @@ fn receiver(name: &str, setup: &Setup) -> Result<Opened, String> {
         tell_supply(setup);
         return Ok((setup.converted(Box::new(source)), Some(remembered)));
     }
-    let mut source = TestSource::new(setup.center_hz(name)?, setup.sample_rate);
+    let mut source = TestSource::new(setup.center_hz(name, rate)?, rate);
     source.set_gain(setup.gain_db)?;
     Ok((Box::new(source), None))
 }
 
-fn tell_supply(setup: &Setup) {
+fn kiwi_at(addr: &str) -> Result<&str, String> {
+    match addr {
+        "" => Err("say where the KiwiSDR is: live:kiwi=HOST or live:kiwi=HOST:PORT".into()),
+        _ => Ok(addr),
+    }
+}
+
+fn through_kiwi(addr: &str, setup: &Setup<'_>) -> Result<Opened, String> {
+    let addr = kiwi_at(addr)?;
+    if setup.swapped {
+        return Err("--order is for live:sound".into());
+    }
+    let remembered = format!("kiwi={addr}");
+    let mut source = KiwiSource::open(addr)?;
+    let center_hz = setup.center_hz(&remembered, source.sample_rate())?;
+    source.start(setup.tuned_hz(center_hz)?, setup.gain_db)?;
+    let [name, ..] = source.about();
+    let gain = gain_words(source.gain_db());
+    eprintln!("{name} | {} samples/s | {gain}", source.sample_rate());
+    Ok((setup.converted(Box::new(source)), Some(remembered)))
+}
+
+fn tell_supply(setup: &Setup<'_>) {
     if setup.bias_tee {
         eprintln!("there is a voltage on the antenna socket until this ends");
     }
 }
 
-/// `fathomsdr inputs live:rtl` or `live:soapy`: what one receiver is.
+/// `fathomsdr inputs live:rtl`, `live:kiwi` or `live:soapy`: what one receiver is.
 pub fn about(from: &str) -> Result<(), String> {
     let name = from.strip_prefix("live:").unwrap_or(from);
     let (kind, wanted) = name.split_once('=').unwrap_or((name, ""));
@@ -473,8 +527,14 @@ pub fn about(from: &str) -> Result<(), String> {
             };
             (rtl::about(addr)?, format!("rtl={addr}"))
         }
+        "kiwi" => {
+            let addr = kiwi_at(wanted)?;
+            let mut lines = KiwiSource::open(addr)?.about().to_vec();
+            lines.push(format!("a password goes into {PASSWORD}"));
+            (lines, format!("kiwi={addr}"))
+        }
         "soapy" => about_soapy(wanted)?,
-        _ => return Err("inputs tells about live:rtl or live:soapy".into()),
+        _ => return Err("inputs tells about live:rtl, live:kiwi or live:soapy".into()),
     };
     println!("{}", lines.join("\n"));
     match last::read(&remembered) {
@@ -491,14 +551,15 @@ fn about_soapy(wanted: &str) -> Result<(Vec<String>, String), String> {
 }
 
 #[cfg(feature = "soapy")]
-fn through_soapy(wanted: &str, setup: &Setup) -> Result<Opened, String> {
+fn through_soapy(wanted: &str, setup: &Setup<'_>) -> Result<Opened, String> {
     let (name, args) = crate::soapy::one(wanted)?;
     let remembered = format!("soapy={name}");
+    let rate = setup.rate()?;
     let source = crate::soapy::SoapySource::open(
         args,
         &crate::soapy::SoapySetup {
-            center_hz: setup.tuned_hz(setup.center_hz(&remembered)?)?,
-            sample_rate: setup.sample_rate,
+            center_hz: setup.tuned_hz(setup.center_hz(&remembered, rate)?)?,
+            sample_rate: rate,
             gain_db: setup.gain_db,
             ppm: setup.ppm,
             antenna: setup.antenna.clone(),
@@ -519,7 +580,7 @@ fn about_soapy(_: &str) -> Result<(Vec<String>, String), String> {
 }
 
 #[cfg(not(feature = "soapy"))]
-fn through_soapy(_: &str, setup: &Setup) -> Result<Opened, String> {
+fn through_soapy(_: &str, setup: &Setup<'_>) -> Result<Opened, String> {
     // Read here too, so that both builds take the same options.
     let _ = &setup.antenna;
     Err(NO_SOAPY.into())

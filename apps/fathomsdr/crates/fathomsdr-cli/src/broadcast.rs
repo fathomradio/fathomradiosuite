@@ -209,6 +209,7 @@ pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
         .ok_or_else(|| format!("invalid frequency {dial}"))?;
     let fm = dial_hz >= FM_FROM_HZ;
     let mut width_hz = if fm { BROADCAST_HZ } else { AM_HZ };
+    let mut said = fm;
     if let Some(at) = flags.iter().position(|(flag, _)| *flag == "--width") {
         let (_, value) = flags.remove(at);
         let value = value.unwrap_or_default();
@@ -217,15 +218,24 @@ pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
             .ok()
             .filter(|hz| !fm && (2_000.0..=20_000.0).contains(hz))
             .ok_or("--width is from 2000 to 20000 Hz, and for AM only")?;
+        said = true;
     }
     if !fm && flags.iter().any(|(flag, _)| *flag == "--75us") {
         return Err("--75us is for FM only".into());
     }
+    // The usual width gives way to a narrow capture, as of a KiwiSDR.
+    let fits = |rate: f64| {
+        if said {
+            width_hz
+        } else {
+            width_hz.min(rate / 2.0)
+        }
+    };
     let input = Input::open_for(
         meta,
         data,
         &mut flags,
-        Some(&|rate| Ok(beside(dial_hz, width_hz, rate))),
+        Some(&|rate| Ok(beside(dial_hz, fits(rate), rate))),
     )?;
     if input.is_endless() {
         return Err("say how long to listen with --seconds".into());
@@ -237,6 +247,13 @@ pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
         DeEmphasis::Us50
     };
     let rate = input.sample_rate();
+    if fits(rate) < width_hz {
+        eprintln!(
+            "the filter is {} Hz wide, as the capture is narrow",
+            fits(rate)
+        );
+    }
+    let width_hz = fits(rate);
     let center = input.center_hz().unwrap_or(f64::NAN);
     let kind = if fm {
         Broadcast::Fm(de_emphasis)

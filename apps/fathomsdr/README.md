@@ -1,6 +1,6 @@
 <h1><img src="brand/wordmark.svg" alt="FathomSDR" height="56"></h1>
 
-Look at and listen to timestamped I/Q recordings with several receivers at once, scan them, and pass their signals to decoders. There is a command line and an [app view](#app-view). Everything runs offline and only receives. It can also record and serve I/Q from an [RTL-SDR](#receive-from-an-rtl-sdr), from [Airspy, HackRF, SDRplay and others](#receive-through-soapysdr) or from a [sound input](#receive-live). None has been tried on real equipment yet.
+Look at and listen to timestamped I/Q recordings with several receivers at once, scan them, and pass their signals to decoders. There is a command line and an [app view](#app-view). Everything runs offline and only receives. It can also record and serve I/Q from an [RTL-SDR](#receive-from-an-rtl-sdr), from [Airspy, HackRF, SDRplay and others](#receive-through-soapysdr), from a [KiwiSDR](#receive-from-a-kiwisdr) or from a [sound input](#receive-live). None has been tried on real equipment yet.
 
 Part of the [Fathom suite](https://github.com/fathomradio/fathom). See the [architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [contribution workflow](CONTRIBUTING.md).
 
@@ -71,9 +71,30 @@ The first line it prints names the tuner and the gain. After that, `inspect`, `s
 
 Tried so far with the code of `rtl_tcp` and a made-up receiver behind it, at 250,000 and 2,400,000 samples a second on Linux.
 
+### Receive from a KiwiSDR
+
+A [KiwiSDR](http://kiwisdr.com) is a shortwave receiver, 0 to 30 MHz, that is reached over the network. FathomSDR takes one of its channels, which is 12 kHz wide:
+
+```sh
+target/release/fathomsdr inputs live:kiwi=HOST
+target/release/fathomsdr pipe live:kiwi=HOST 7074000:3000:usb --rate 48000 \
+  | aplay -t raw -f S16_LE -c 1 -r 48000
+target/release/fathomsdr record live:kiwi=HOST 40m.sigmf-meta --center 7030000 --seconds 60
+```
+
+- `HOST` or `HOST:PORT` is the receiver's name or address. The port is 8073 unless told.
+- The receiver has a rate of its own, usually 12000, so `--rate-in` is left out.
+- `--gain DB` is from 0 to 120. Without it the receiver sets its own, and the strength of a recording then goes up and down with it.
+- `broadcast` hears an AM station 6000 Hz wide, because there is no room for more, and `stations live:kiwi=HOST am` takes a minute and a half for the band. FM is out of its reach.
+- A password goes into the environment variable `FATHOMSDR_KIWI_PASSWORD`. It is not shown, but the connection has no encryption.
+
+Many KiwiSDRs are open to the public, and each belongs to somebody. The owner decides how many programs other than a browser may connect and for how long. Look at the receiver's own page first and keep to what it says. FathomSDR appears there as `FathomSDR`, takes one channel, and never connects again by itself. A search through a whole band belongs on a receiver of your own.
+
+The times in a recording are when the samples arrived, so they are late by the way through the network. Tried so far only with a made-up receiver.
+
 ### Search and scan with a receiver
 
-A receiver that FathomSDR can tune, `live:rtl` or `live:soapy`, does what the commands for recordings do:
+A receiver that FathomSDR can tune, `live:rtl`, `live:kiwi` or `live:soapy`, does what the commands for recordings do:
 
 ```sh
 target/release/fathomsdr stations live:rtl fm --rate-in 2400000 --bank stations.csv
@@ -104,9 +125,9 @@ target/release/fathomsdr pipe live:rtl 7030000:500:cw --rate-in 1024000 --contro
 
 What cannot be done is told, and the receiver goes on as it was. After each change of gain or center 0.15 s are left out, or more with an RTL-SDR at a low rate. `radios` does not take it.
 
-`live:rtl` and `live:soapy` also have:
+`live:rtl`, `live:kiwi` and `live:soapy` also have:
 
-- `--center last` tunes to where the receiver was last used. `inputs live:rtl` shows that, with the gain, the rate and what the receiver is. It is kept in a small file on this computer, for each receiver by its serial number, or by its address with `rtl_tcp`. Searches and scans do not change it.
+- `--center last` tunes to where the receiver was last used. `inputs live:rtl` shows that, with the gain, the rate and what the receiver is. It is kept in a small file on this computer, for each receiver by its serial number, or by its address with `rtl_tcp` and a KiwiSDR. Searches and scans do not change it.
 - `--converter HZ` is for a box before the receiver that moves shortwave up, such as `--converter 125000000`, or one that moves microwaves down, such as `--converter -9750000000`. All frequencies, also those in a recording, are then the ones on the air. Use the converter's real frequency when you know how far it is off. Leave this out for a converter that is built into the receiver and switched by its driver, as in an RTL-SDR Blog V4. It does not go with `--direct`, and a converter that turns the band around is not supported.
 
 Tried so far only with made-up receivers.

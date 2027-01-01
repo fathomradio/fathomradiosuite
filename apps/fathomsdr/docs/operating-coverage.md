@@ -8,23 +8,19 @@ These are acceptance requirements. Check a row only after all listed behaviors a
 
 ## Where the open rows stand
 
-Sorted on 2026-12-31. The rows below have the details.
+Sorted on 2027-01-01. The rows below have the details.
 
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | none | 0 |
-| Built, waits for a check with real equipment or services ([#31](https://github.com/fathomradio/fathomsdr/issues/31)) | R002, R003, R004, R005, R006, R008, R009, R010, R011, R012, R013, R007 | 12 |
-| Waits for a document, data, a license or a decision | R001 | 1 |
-
-**Waits for a document**
-
-- R001: descriptions of raw tuner streams and network receivers.
+| Built, waits for a check with real equipment or services ([#31](https://github.com/fathomradio/fathomsdr/issues/31)) | R001, R002, R003, R004, R005, R006, R007, R008, R009, R010, R011, R012, R013 | 13 |
+| Waits for a document, data, a license or a decision | none | 0 |
 
 ## Radio inputs and control
 
-- [ ] **R001** Connect network I/Q servers, receiver control endpoints and raw tuner streams. Configure source, host, port, device, rate and reconnect status and detect occupied or missing devices. Progress: I/Q comes in from a sound input chosen by name, at a rate it offers, with losses and an unplugged device told, or from `rtl_tcp` at a host and port, where a server in use or missing is told. Its centre can follow the dial of the station's radio. Open: a real radio (#31), network servers, and raw tuner streams, which wait for a published description.
+- [ ] **R001** Connect network I/Q servers, receiver control endpoints and raw tuner streams. Configure source, host, port, device, rate and reconnect status and detect occupied or missing devices. Progress: I/Q comes in from a sound input chosen by name, at a rate it offers, with losses and an unplugged device told, or from `rtl_tcp` at a host and port, where a server in use or missing is told. Its centre can follow the dial of the station's radio. The raw stream of a tuner comes through `rtl_tcp`. A KiwiSDR gives one channel of I/Q over the network, chosen by host and port, and says when it is full, off, wants a password or ends the connection ([#77](https://github.com/fathomradio/fathomsdr/issues/77)). Nothing connects again by itself. All tested with made-up ones. Open: a real radio, `rtl_tcp` and KiwiSDR ([#31](https://github.com/fathomradio/fathomsdr/issues/31)).
 - [ ] **R002** Support USB RTL receivers and both wideband and HF receiver families. Select devices by identity. Offer gain, frequency correction, direct sampling, guarded bias supply and platform driver guidance. Progress: live sources with gain, retuning, loss marking and removal, tested with made-up signals, and I/Q from a sound input. An RTL-SDR through `rtl_tcp` with gain steps, frequency correction, direct sampling, a bias supply that is off unless asked for, and driver guidance, tested with a made-up receiver. Airspy, HackRF, SDRplay and others work through SoapySDR, chosen by driver and serial number, with frequency correction, a choice of antenna and the same guarded bias supply. Open: a check with real ones ([#31](https://github.com/fathomradio/fathomsdr/issues/31)).
-- [ ] **R003** Receive from network and USB transceiver boards. Show model, firmware, tuning limits, saved frequency, gain and automatic gain mode. Keep all transmit controls outside the receiver. Progress: a HackRF and other boards receive through SoapySDR, with their tuning limits, rates, gain and automatic gain. No call names the transmitting side. `inputs` shows a receiver's model, firmware, limits and gain, and where it was last used, and `--center last` goes there again ([#70](https://github.com/fathomradio/fathomsdr/issues/70)). Open: network receivers, and a check with a real board ([#31](https://github.com/fathomradio/fathomsdr/issues/31)).
+- [ ] **R003** Receive from network and USB transceiver boards. Show model, firmware, tuning limits, saved frequency, gain and automatic gain mode. Keep all transmit controls outside the receiver. Progress: a HackRF and other boards receive through SoapySDR, with their tuning limits, rates, gain and automatic gain. No call names the transmitting side. `inputs` shows a receiver's model, firmware, limits and gain, and where it was last used, and `--center last` goes there again ([#70](https://github.com/fathomradio/fathomsdr/issues/70)). A KiwiSDR shows its version, limits and gain over the network ([#77](https://github.com/fathomradio/fathomsdr/issues/77)). Open: a check with a real board ([#31](https://github.com/fathomradio/fathomsdr/issues/31)).
 - [ ] **R004** Expose named I/Q sources per VFO, distinguish true input bandwidth from selected audio span and route wideband data to scope, CW and Digital with discontinuity and overload indications. Progress: `serve` gives the capture to programs on this computer at its true rate, or one receiver's audio, with losses told to each. Each `serve` can have a name that the apps list. The app view marks where a recording was overloaded. `radios` serves several from one program, each under its name, and says when one is overloaded. FathomDigital's band scope and the page of a FathomCW listener show an overload of the stream they read. Open: a check with real receivers.
 - [ ] **R005** Support device-specific span, tuning cursor, passband markings and interactive tuning while protecting receiver streams from expensive UI redraws. Progress: the app view shows a tuning cursor with its frequency and passband. The selected receiver is tuned by a click, by dragging it or by keys, and its width by dragging an edge. The cursor draws neither the waterfall nor the list, and a drag reaches the receiver once, when it ends. Open: the span of a live device.
 
