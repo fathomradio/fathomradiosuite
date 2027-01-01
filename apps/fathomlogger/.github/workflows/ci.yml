@@ -8,6 +8,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A newer push to main takes the place of a run that is still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -43,6 +48,8 @@ jobs:
           npm test
           npm run build
       - uses: dtolnay/rust-toolchain@stable
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Clippy
