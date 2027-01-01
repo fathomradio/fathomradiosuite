@@ -28,7 +28,7 @@ On-air format version 4 will carry resumable connected sessions, extra parity on
 1. **Send extra parity on request (incremental-redundancy HARQ).** Connected sessions repeat a failed codeword bit for bit and combine the repeats. The rate-compatible LDPC family and the redundancy-version field already exist, but the link layer drops redundancy versions other than 0. Keep the failed codeword's soft values, ask for the next increment, combine and decode again, and fall back to a full repeat after the last increment. Require simulator gains on moderate and poor fading against repeats only, without loss on AWGN. Measured, and left out for now: see below.
 2. **Sign broadcasts started from `serve` or host clients.** Done: `serve --key`, and `sign` in the native `broadcast` request.
 3. **Use the 500 Hz and 2800 Hz profiles for live broadcasts and datagrams.** Done: `serve --broadcast-profile`, and `bandwidth_hz` in native requests.
-4. **Report receive audio level and channel-busy state to hosts.** Done: the native `monitor` request.
+4. **Report receive audio level and channel-busy state to hosts.** Done: the native `monitor` request. The busy state looks for signals rather than loudness, tried with an hour of recorded shortwave. It does not notice signals that fill the passband evenly, such as digital broadcasts, nor very weak Morse. Live bands are in [#78](https://github.com/fathomradio/fathommodem/issues/78).
 
    **What the simulator showed.** A codeword that fails once costs one more slot either way, so extra parity can only save those that fail again. In 30 kB transfers, ten seeds each, that was this share of all codewords received:
 
