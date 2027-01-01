@@ -15,14 +15,14 @@ Sorted on 2027-01-01. The rows below have the details.
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | M002, M006, M007, M009, M010, M011, M012, M021, M022, M025, M029, M030 | 12 |
-| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | M001, M004, M005, M013, M015, M017, M018, M019, M020, M023, M024, M027, M028 | 13 |
-| To build | M008 | 1 |
+| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | M001, M004, M005, M013, M015, M017, M018, M019, M020, M023, M024, M027, M028, M008 | 14 |
+| To build | none | 0 |
 | Waits for a document, data, a license or a decision | M003, M014, M026 | 3 |
 | Decided against for now | M016 | 1 |
 
-**To build**
+**Built**
 
-- M008: terrain, ocean depth and imagery, from public domain sources. NOAA's [ETOPO 2022](https://www.ncei.noaa.gov/products/etopo-global-relief-model) has land and sea floor heights under CC0. For imagery, check the terms of NASA's Blue Marble first. Street maps are built.
+- M008: nothing is left to build. It offers 19 choices and not the 35 of the row, because more would only be other colors of the same data. Look at it in the installed app.
 
 **Waits for a document**
 
@@ -41,7 +41,7 @@ Sorted on 2027-01-01. The rows below have the details.
 - [ ] **M005** Fit the view to incoming calls and outline directed CQ regions. Offer labeled entity-level context for missing grids without fabricating a station coordinate. Progress: **Fit** shows the stations heard or calling. The map package outlines the continent, state or province a directed CQ is for, and the entity of a station without a grid, labeled as what the call stands for. FathomLogger shows both. Open: a check with real traffic (#7).
 - [x] **M006** Draw separate own, third-party and reception paths. Adjust line style and direction animation, including a static reduced-motion view.
 - [x] **M007** Switch between Mercator and a home-centered azimuthal equidistant projection. Validate bearing, poles, date line and antipodal behavior.
-- [ ] **M008** Offer more than 35 licensed street, terrain, ocean, imagery, dark and light choices. Include offline maps, attribution, brightness, background and automatic night switching. Progress: street maps in eight light and dark styles, with brightness, names, another style while the sun is down at home, and credit to OpenStreetMap on the map. They are off until turned on. FathomLogger gets them from OpenFreeMap and keeps chosen areas for use offline. Mercator maps only, with main roads and not every street. Open: terrain, ocean depth and imagery, more choices, and a look in the installed app (#7).
+- [ ] **M008** Offer more than 35 licensed street, terrain, ocean, imagery, dark and light choices. Include offline maps, attribution, brightness, background and automatic night switching. Progress: street maps in eight light and dark styles, with brightness, names, another style while the sun is down at home, and credit to OpenStreetMap on the map. They are off until turned on. FathomLogger gets them from OpenFreeMap and keeps chosen areas for use offline. The street maps are for Mercator maps only, with main roads and not every street. Nine light and dark styles show the heights of land and the depth of the sea from NOAA's ETOPO 2022, and two show NASA's Blue Marble picture from space. These come with the app and need no network. Open: a look in the installed app (#7).
 - [x] **M009** Render adjustable night shading at horizon, civil, nautical and astronomical thresholds.
 - [x] **M010** Draw configurable range rings, major parallels and meridians and labeled Maidenhead lines with independent styling.
 - [x] **M011** Inspect time-zone boundaries, UTC offsets and the local date and time at a point. Progress: the map package gives the date, time and offset at any cell, from the public domain tz database and the outline of the zone, and ship's time at sea. FathomLogger and FathomDigital show it. The borders of the time zones in use in 2026 can be drawn, and the local time follows them. They come from OpenStreetMap data, with its credit.

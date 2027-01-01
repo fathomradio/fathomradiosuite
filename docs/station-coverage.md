@@ -13,8 +13,8 @@ Sorted on 2027-01-01. The rows below have the details.
 | State | Rows | Count |
 | --- | --- | ---: |
 | Done | F007, F009, F040, F050 | 4 |
-| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F011, F021, F026, F039, F022, F002, F004, F005, F006, F031, F048, F012, F044, F032, F036, F013, F014, F033, F034, F024, F027, F043 | 36 |
-| To build | F016, F017, F018, F019 | 4 |
+| Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | F003, F010, F020, F023, F028, F029, F030, F035, F037, F045, F046, F047, F049, F051, F011, F021, F026, F039, F022, F002, F004, F005, F006, F031, F048, F012, F044, F032, F036, F013, F014, F033, F034, F024, F027, F043, F016, F017, F018, F019 | 40 |
+| To build | none | 0 |
 | Waits for a document, data, a license or a decision | F001, F042, F015, F025 | 4 |
 | Decided against for now | F008, F038, F041 | 3 |
 
@@ -27,13 +27,8 @@ Sorted on 2027-01-01. The rows below have the details.
 - F024: nothing is left to build. It needs a real Icom radio, on USB and on the network.
 - F027: nothing is left to build. It needs a real rotator.
 - F043: nothing is left to build. It needs the real WSJT-X and JTDX, and a display that follows them.
-
-**To build**
-
-Sources were found on 2027-01-01 or before. Trying each with a real device stays a check.
-
-- F016, F017: screens that announce themselves. Roku publishes its [control protocol](https://developer.roku.com/dev/docs/external-control-api), and DLNA builds on the published UPnP documents. Cast and AirPlay were not looked into yet.
-- F018, F019: video streams. [x264](https://www.videolan.org/developers/x264.html) is under GPL-2.0-or-later, which fits since the change of license.
+- F016, F017: nothing is left to build for DLNA. They need a real TV. Three kinds of screens stay out, by their terms as read on 2027-01-01. Roku's [page](https://developer.roku.com/dev/docs/external-control-api) says that its commands may not come from apps of others. Google Cast's [terms](https://developers.google.com/cast/docs/terms) ask for a registration with Google and forbid casting without Google's own kit. Apple publishes no description of AirPlay.
+- F018, F019: nothing is left to build. They need VLC, OBS Studio and a real TV. The stream has no name to choose and does not announce itself, because its address is a secret. The encoder is Cisco's [openh264](https://github.com/cisco/openh264) (BSD-2-Clause), in software.
 
 **Waits for a document, a computer or the maintainer**
 
@@ -66,10 +61,10 @@ Sources were found on 2027-01-01 or before. Trying each with a real device stays
 
 ## Casting and secondary displays
 
-- [ ] **F016** Cast either the map or the roster to multiple displays. Discover, rescan, pair, select individually, stop all and optionally reconnect remembered targets. Progress: FathomLogger shows the map, the spot list, both or nothing on each accepted screen, through the web browser of a TV, tablet or second monitor. One switch stops all, and remembered screens return by themselves. A web browser does not announce itself, so finding a screen waits for a display protocol (F017). Open: that, and real TVs.
-- [ ] **F017** Provide authenticated or explicitly trusted local display adapters for Cast, Roku, AirPlay and DLNA. Distinguish unsupported players and report preparation, connection errors, viewers and disconnects. Open: every adapter. Each needs a published protocol description, and a player to try it on.
-- [ ] **F018** Publish optional HLS and MPEG-TS streams through the approved local gateway. Copy URLs, open playback, configure name, port and announcements, and stop publication on shutdown. Open: all of it.
-- [ ] **F019** Preserve and restore window dimensions, support fixed 16:9 output, hardware or software encoding, 1–30 fps and software resolutions from 480p to 4K. Progress: the page in FathomLogger fits itself to a screen from 480p to 4K and draws the map without pixels. Open: video.
+- [ ] **F016** Cast either the map or the roster to multiple displays. Discover, rescan, pair, select individually, stop all and optionally reconnect remembered targets. Progress: FathomLogger shows the map, the spot list, both or nothing on each accepted screen, through the web browser of a TV, tablet or second monitor. One switch stops all, and remembered screens return by themselves. TVs that take video over DLNA are found when the operator asks for it. The map runs on several at once, and they stop one by one or together ([#336](https://github.com/fathomradio/fathomlogger/pull/336), [#337](https://github.com/fathomradio/fathomlogger/pull/337)). A DLNA TV is not started again by itself. Open: real TVs (#7).
+- [ ] **F017** Provide authenticated or explicitly trusted local display adapters for Cast, Roku, AirPlay and DLNA. Distinguish unsupported players and report preparation, connection errors, viewers and disconnects. Progress: DLNA in FathomLogger, off until the operator chooses a network. It says when a TV starts, plays, is paused, has stopped or does not answer, gives the TV's own words when it refuses, and counts who watches. The video goes over the network unencrypted, which was decided on 2027-01-01 because TVs take no certificate that the computer makes. Roku, Cast and AirPlay stay out, because of their terms. Open: a real TV (#7).
+- [ ] **F018** Publish optional HLS and MPEG-TS streams through the approved local gateway. Copy URLs, open playback, configure name, port and announcements, and stop publication on shutdown. Progress: FathomLogger streams the map and the spot list in both forms, off by default, to programs on the same computer or to one private network ([#335](https://github.com/fathomradio/fathomlogger/pull/335)). The port can be chosen, the addresses can be copied and renewed, and the stream ends with the app. FFmpeg plays both. Open: VLC and OBS Studio (#7).
+- [ ] **F019** Preserve and restore window dimensions, support fixed 16:9 output, hardware or software encoding, 1–30 fps and software resolutions from 480p to 4K. Progress: the page in FathomLogger fits itself to a screen from 480p to 4K and draws the map without pixels. The video is 16:9 at 480p to 4K with 1 to 30 pictures in a second, encoded in software, and the window keeps its size and place. Open: a look at 4K on a real screen, and the load on a Raspberry Pi (#7).
 
 ## Station, radio and motion
 
