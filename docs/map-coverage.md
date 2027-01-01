@@ -6,7 +6,7 @@ The existing [map package](../packages/map/README.md) supplies geometry and an a
 
 These are acceptance requirements. Check a row only after all listed behaviors and its applicable compatibility cases in the suite tracker pass. Record a test, supported platforms and any remaining limits in the tracking issue. A simulation alone cannot establish live service or hardware support.
 
-Decided on 2026-12-24: layers use public domain data only, such as the US Census Bureau and NOAA. A layer without such a source stays out.
+Decided on 2026-12-24: layers use public domain data only, such as the US Census Bureau and NOAA. A layer without such a source stays out. Decided on 2027-01-01: street maps and time zone borders are the exception, and may come from OpenStreetMap data with its credit on the map.
 
 ## Where the open rows stand
 
@@ -16,13 +16,21 @@ Sorted on 2026-12-30. The rows below have the details.
 | --- | --- | ---: |
 | Done | M002, M006, M007, M009, M010, M012, M021, M022, M025, M029, M030 | 11 |
 | Built, waits for a check with real equipment or services ([#7](https://github.com/fathomradio/fathom/issues/7)) | M001, M004, M005, M013, M015, M017, M018, M019, M020, M023, M024, M027, M028 | 13 |
-| Waits for a document, data, a license or a decision | M003, M011, M014, M026, M008, M016 | 6 |
+| To build | M008, M011 | 2 |
+| Waits for a document, data, a license or a decision | M003, M014, M026 | 3 |
+| Decided against for now | M016 | 1 |
+
+**To build**
+
+- M008, M011: street maps and the borders of time zones, from OpenStreetMap data.
 
 **Waits for a document**
 
-- M003, M011, M014, M026: outlines of entities and time zones, propagation layers and band conditions from a public domain source.
-- M008: street, terrain and imagery maps whose license allows this use.
-- M016: outlines of the CQ and ITU zones. The rest of the row is built. Outlines under the MIT license exist, but they do not say what they were drawn from, and they are not public domain.
+- M003, M014, M026: outlines of entities, propagation layers and band conditions from a public domain source.
+
+**Decided against for now**
+
+- M016: CQ and ITU zones, decided on 2027-01-01. Outlines under the MIT license exist, but they do not say what they were drawn from. The rest of the row is built.
 
 ## Geography and map navigation
 
@@ -36,12 +44,12 @@ Sorted on 2026-12-30. The rows below have the details.
 - [ ] **M008** Offer more than 35 licensed street, terrain, ocean, imagery, dark and light choices. Include offline maps, attribution, brightness, background and automatic night switching.
 - [x] **M009** Render adjustable night shading at horizon, civil, nautical and astronomical thresholds.
 - [x] **M010** Draw configurable range rings, major parallels and meridians and labeled Maidenhead lines with independent styling.
-- [ ] **M011** Inspect time-zone boundaries, UTC offsets and the local date and time at a point. Progress: the map package gives the date, time and offset at any cell, from the public domain tz database, and ship's time at sea. FathomLogger and FathomDigital show it. Open: boundaries, as the only public domain outlines are of 2012.
+- [ ] **M011** Inspect time-zone boundaries, UTC offsets and the local date and time at a point. Progress: the map package gives the date, time and offset at any cell, from the public domain tz database, and ship's time at sea. FathomLogger and FathomDigital show it. Open: boundaries, which may come from OpenStreetMap data since 2027-01-01, as the only public domain outlines are of 2012.
 - [x] **M012** Plot the sublunar point. Show lunar azimuth and elevation from home with below-horizon and low-elevation warnings.
 - [ ] **M013** Overlay US weather radar with ten-minute refresh, timestamp and stale-state handling. Progress: FathomLogger draws rain in three strengths from NOAA's radar mosaic, only when turned on. It asks every ten minutes, gives the time of the picture, warns after 15 minutes and takes the rain off the map after 30. It covers the 48 contiguous states, not Alaska, Hawaii or the territories. Read with real pictures from NOAA. Open: a check in the installed app (#7).
 - [ ] **M014** Cycle or directly select MUF, NVIS critical frequency, sporadic E, aurora probability, VHF ducting and 6 m Es layers. Include legends, opacity and an eleven-hour Es time offset either way. Progress: FathomLogger draws the aurora over the map in three levels with a legend, from NOAA's forecast and only when turned on, as faint or strong as the operator likes. It draws the highest usable frequency over 3000 km or straight up (NVIS), worked out from NOAA's GloTEC model of the present state, with a legend by band. Open: sporadic E and VHF ducting, which need a public domain source, and the time offset.
 - [ ] **M015** Display who heard the operator as individual reports or a heat map. Show observer, signal, time, path, total and an editable age horizon. Overlay or replace cells. Progress: FathomLogger shows both from the PSK Reporter reports that it keeps, for one band or all and up to 24 hours back, with the total, over the cells. Tested with made-up reports. The heat map can take the place of the cells. Open: real reports on the map (#7).
-- [ ] **M016** Color CQ and ITU zones, continents, US states and counties, DXCC, contiguous US grids and Canadian provinces by needed, worked or confirmed. Inspect band and mode breakdowns and retain other overlays on request. Progress: the map package paints states and provinces in any color. FathomLogger colors both by needed, worked or confirmed, on one band or mode or on all, with the counts and the bands of a state. It colors DXCC entities, continents and contiguous US grids the same way. US counties are colored from outlines of the Census Bureau, without Alaska, which has none that awards count. Open: CQ and ITU zones, which have no public domain outlines.
+- [ ] **M016** Color CQ and ITU zones, continents, US states and counties, DXCC, contiguous US grids and Canadian provinces by needed, worked or confirmed. Inspect band and mode breakdowns and retain other overlays on request. Progress: the map package paints states and provinces in any color. FathomLogger colors both by needed, worked or confirmed, on one band or mode or on all, with the counts and the bands of a state. It colors DXCC entities, continents and contiguous US grids the same way. US counties are colored from outlines of the Census Bureau, without Alaska, which has none that awards count. Decided on 2027-01-01: CQ and ITU zones are left out, as they have no public domain outlines.
 - [ ] **M017** Rank summit, park and DX markers in that order. Indicate radio match, worked status and active target, group overlapping markers by entity and expand all members. Progress: the map package ranks and joins markers of one entity and opens all members, and can ring or hollow a marker. FathomLogger uses it. Open: real spots (#7).
 - [ ] **M018** Filter participating spotter flags by band and mode. Reveal locator, range, bearing and contact status and open a lookup. Progress: FathomLogger shows the stations that heard the operator or the station of a selected spot, with grid, range, bearing, signal, band, mode and time, by the band and modes that are chosen for the whole map. A selected mark looks up its call in the log. Open: a check with a live service.
 - [ ] **M019** Render APRS symbols for stations and named objects with an adjustable age limit, count and restart persistence for 24 hours. Progress: FathomDigital draws a picture for the symbols of stations and named objects, lists what each stands for, has an age limit, and keeps the last 24 hours across a restart. Every symbol that the published reference names has a picture, which a test checks, and any other is a plain mark. Open: a check with real traffic (#7).

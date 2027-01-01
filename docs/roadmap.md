@@ -25,18 +25,18 @@ The seven checklists have 246 rows:
 
 | Checklist | Done | Built, waits for a check | To build | Waits for something | Decided against |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| [Map](map-coverage.md) | 11 | 13 | 0 | 6 | 0 |
-| [Station](station-coverage.md) | 4 | 33 | 0 | 14 | 0 |
+| [Map](map-coverage.md) | 11 | 13 | 2 | 3 | 1 |
+| [Station](station-coverage.md) | 4 | 33 | 0 | 11 | 3 |
 | [Logger](https://github.com/fathomradio/fathomlogger/blob/main/docs/operating-coverage.md) | 21 | 46 | 0 | 1 | 1 |
 | [Digital](https://github.com/fathomradio/fathomdigital/blob/main/docs/operating-coverage.md) | 2 | 52 | 0 | 0 | 2 |
 | [CW](https://github.com/fathomradio/fathomcw/blob/main/docs/operating-coverage.md) | 1 | 4 | 0 | 0 | 0 |
 | [SDR](https://github.com/fathomradio/fathomsdr/blob/main/docs/operating-coverage.md) | 0 | 12 | 0 | 1 | 0 |
 | [Satellite](https://github.com/fathomradio/fathomsatellite/blob/main/docs/operating-coverage.md) | 15 | 7 | 0 | 0 | 0 |
-| **All** | **54** | **167** | **0** | **22** | **3** |
+| **All** | **54** | **167** | **2** | **16** | **7** |
 
 Each checklist starts with the rows of each state and what they need. What can still be built is in [#26](https://github.com/fathomradio/fathom/issues/26).
 
-Since 2026-12-30 the suite is under GPL-2.0-or-later, and [outside code](../CONTRIBUTING.md#outside-code) with a fitting license may be used with credit. A search for such sources on 2026-12-30 unlocked the HADES satellites, AM stereo, JS8 and more slow-scan picture formats. For Icom's network connection (F024) there is an [MIT source](https://github.com/nonoo/kappanhang), and building it would be a large piece of work. For KiwiSDR network receivers (part of R001) there is a [GPL-2.0-or-later source](https://github.com/jks-prv/kiwiclient).
+Since 2026-12-30 the suite is under GPL-2.0-or-later, and [outside code](../CONTRIBUTING.md#outside-code) with a fitting license may be used with credit. A search for such sources on 2026-12-30 unlocked the HADES satellites, AM stereo, JS8 and more slow-scan picture formats. For Icom's network connection (F024) there is an [MIT source](https://github.com/nonoo/kappanhang), and building it would be a large piece of work. For KiwiSDR network receivers (part of R001) there is a [GPL-2.0-or-later source](https://github.com/jks-prv/kiwiclient). It was chosen on 2027-01-01 as the next large feature.
 
 ## What comes first
 
@@ -201,7 +201,7 @@ Decided on 2026-12-25:
 Decided on 2026-12-24:
 
 - **Exact position.** The station panel may show the coordinates and altitude of a GPS receiver on this computer, only after the operator presses **Show**. Apps, other devices, reports and the log file never get them. Done.
-- **Map data.** Zone, county, time-zone, radar, solar and propagation layers may use public domain sources only, such as the US Census Bureau and NOAA. A layer without such a source stays out.
+- **Map data.** Zone, county, time-zone, radar, solar and propagation layers may use public domain sources only, such as the US Census Bureau and NOAA. A layer without such a source stays out. Since 2027-01-01 street maps and time-zone borders may come from OpenStreetMap data, with its credit on the map.
 - **Waiting for a published document.** Remote web receivers stay planned until their protocol can be read. The description of VBAN audio can be read since 2026-12-30, and it is built. GS-232 and SPID rotators waited as well, and are built since outside code is allowed.
 
 Decided on 2026-12-22:
