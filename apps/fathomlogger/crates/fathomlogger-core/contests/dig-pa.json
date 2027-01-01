@@ -1,0 +1,69 @@
+{
+  "id": "DIG-PA",
+  "name": "DIG Netherlands Contest (DIG-PA)",
+  "rules": "DIG-PA rules, read in January 2027, dates of 2026",
+  "exchange": [
+    "RS(T)",
+    "member number from DIG members"
+  ],
+  "parts": [
+    {
+      "kind": "list",
+      "list": [
+        "members"
+      ],
+      "name": "DIG member number",
+      "optional": true
+    }
+  ],
+  "lists": {
+    "members": [
+      "#"
+    ]
+  },
+  "scoring": [
+    {
+      "when": {
+        "received": [
+          "members"
+        ]
+      },
+      "points": 10
+    },
+    {
+      "points": 1
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "DIG member",
+      "when": {
+        "received": [
+          "members"
+        ]
+      }
+    },
+    {
+      "kind": "country",
+      "per": "contest"
+    }
+  ],
+  "dupe": "contest",
+  "bands": [
+    "80M"
+  ],
+  "modes": [
+    "CW",
+    "PH"
+  ],
+  "dates": [
+    {
+      "date": "2026-09-28",
+      "start": "1700",
+      "hours": 1,
+      "minutes": 30
+    }
+  ]
+}

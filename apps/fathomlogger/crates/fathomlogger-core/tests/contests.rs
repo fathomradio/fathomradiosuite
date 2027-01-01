@@ -7444,3 +7444,204 @@ fn ross_hull_adds_the_seven_best_days() {
     // Eight days were worked, and the least of them does not count.
     assert_eq!((score.points, score.total), (28 + 24 + 12, 28 + 24 + 10));
 }
+
+#[test]
+fn moscow_counts_its_stations_oblasts_and_countries() {
+    let cw = Entry::new("Moscow Championship, CW", "Russia", "001M");
+    assert_eq!(
+        cw.scores(&[
+            (("R1AMXT", "Russia", "80M", "CW", "004L"), Ok(1)),
+            (("R1AMXT", "Russia", "80M", "CW", "005L"), Err("dupe")),
+            (("R1AMXT", "Russia", "40M", "CW", "006L"), Ok(1)),
+            (("EW1AMXT", "Belarus", "40M", "CW", "003"), Ok(1)),
+        ]),
+        (3, 0, 3)
+    );
+    let mixed = Entry::new("Moscow Championship, mixed", "Russia", "001 SP").at("0500");
+    let contacts = [
+        (("R3AMXT", "Russia", "80M", "CW", "001 MA"), Ok(4)),
+        (("R3AMXT", "Russia", "80M", "SSB", "002 MA"), Ok(4)),
+        (("R3AMXA", "Russia", "80M", "CW", "003 MA"), Ok(4)),
+        (("R3DMXT", "Russia", "80M", "CW", "001 MO"), Ok(2)),
+        (("R3DMXT", "Russia", "80M", "CW", "002 MO"), Err("dupe")),
+        (("EW1AMXT", "Belarus", "80M", "CW", "001 DX"), Ok(2)),
+        (("EW1AMXT", "Belarus", "40M", "CW", "002 DX"), Ok(2)),
+    ];
+    // Two Moscow stations, an oblast and a country on 80, a country on 40.
+    assert_eq!(mixed.scores(&contacts), (18, 5, 90));
+    let mut session = mixed.session();
+    let again = ("R3AMXT", "Russia", "80M", "CW", "001 MA");
+    session.log(mixed.qso(again));
+    let later = Entry::new("Moscow Championship, mixed", "Russia", "009 SP").at("0530");
+    assert!(!session.log(later.qso(again)).dupe);
+}
+
+#[test]
+fn smolensk_multiplies_by_its_own_stations() {
+    let name = "Smolensk HF Cup (R3L)";
+    let away = Entry::new(name, "Russia", "001").at("1710");
+    assert_eq!(
+        away.scores(&[
+            (("R3LMXT", "Russia", "80M", "SSB", "001 SM"), Ok(1)),
+            (("R3LMXT", "Russia", "40M", "SSB", "002 SM"), Ok(1)),
+            (("R3LMXT", "Russia", "40M", "SSB", "003 SM"), Err("dupe")),
+            (("R4AMXT", "Russia", "40M", "SSB", "001"), Ok(1)),
+            (("R4AMXT", "Russia", "40M", "CW", "002"), Err("SSB counts")),
+        ]),
+        (3, 2, 6)
+    );
+    // In the next half hour the same station counts again, also as a multiplier.
+    let mut session = away.session();
+    let smolensk = ("R3LMXT", "Russia", "80M", "SSB", "001 SM");
+    session.log(away.qso(smolensk));
+    let later = Entry::new(name, "Russia", "002").at("1730");
+    session.log(later.qso(smolensk));
+    let score = session.score();
+    assert_eq!((score.points, score.multipliers, score.total), (2, 2, 4));
+    let home = Entry::new(
+        "Smolensk HF Cup (R3L), stations in the oblast",
+        "Russia",
+        "001",
+    )
+    .at("1810");
+    assert_eq!(
+        home.scores(&[
+            (("R3LMXT", "Russia", "80M", "CW", "001"), Ok(1)),
+            (("R4AMXT", "Russia", "80M", "CW", "001"), Ok(1)),
+        ])
+        .2,
+        2
+    );
+}
+
+#[test]
+fn r6h_counts_each_station_once_as_a_multiplier() {
+    let mixed = Entry::new("R6H Championship, mixed", "Russia", "001").at("1210");
+    assert_eq!(
+        mixed.scores(&[
+            (("R6HMXT", "Russia", "80M", "CW", "001"), Ok(1)),
+            (("R6HMXT", "Russia", "80M", "SSB", "002"), Ok(1)),
+            (("R6HMXT", "Russia", "40M", "CW", "003"), Ok(1)),
+            (("R6HMXT", "Russia", "40M", "CW", "004"), Err("dupe")),
+            (("R4AMXT", "Russia", "40M", "CW", "001"), Ok(1)),
+        ]),
+        (4, 2, 8)
+    );
+    // The two modes are scored apart: 2 x 1 in SSB and 1 x 1 in CW.
+    let name = "R6H Championship, SSB and CW";
+    let ssb = Entry::new(name, "Russia", "001").at("1510");
+    let cw = Entry::new(name, "Russia", "003").at("1710");
+    let mut session = ssb.session();
+    session.log(ssb.qso(("R6HMXT", "Russia", "80M", "SSB", "001")));
+    session.log(ssb.qso(("R6HMXT", "Russia", "40M", "SSB", "002")));
+    session.log(cw.qso(("R6HMXT", "Russia", "80M", "CW", "003")));
+    let early = session.log(ssb.qso(("R6HMXT", "Russia", "40M", "CW", "004")));
+    assert!(early.not_counted.is_some());
+    assert_eq!(session.score().total, 3);
+}
+
+#[test]
+fn podkarpackie_adds_one_to_its_multipliers() {
+    let entry = Entry::new("SP-PK Contest", "Poland", "AB");
+    assert_eq!(
+        entry.scores(&[
+            (("SP8PRZ", "Poland", "80M", "CW", "K"), Ok(20)),
+            (("SP8AMXT", "Poland", "80M", "CW", "KLN"), Ok(5)),
+            (("SP8AMXT", "Poland", "80M", "SSB", "KLN"), Ok(5)),
+            (("SP8AMXT", "Poland", "80M", "SSB", "KLN"), Err("dupe")),
+            (("SP5AMXT", "Poland", "80M", "SSB", "WA"), Ok(1)),
+            (("DL1AMXT", "Germany", "80M", "CW", "001"), Ok(1)),
+        ]),
+        // The organizer, one county and the one that is added.
+        (32, 3, 96)
+    );
+    // Without a station of the region the points count once.
+    assert_eq!(
+        entry.scores(&[(("SP5AMXT", "Poland", "80M", "SSB", "WA"), Ok(1))]),
+        (1, 1, 1)
+    );
+}
+
+#[test]
+fn dig_pa_counts_a_station_once() {
+    let entry = Entry::new("DIG Netherlands Contest (DIG-PA)", "Netherlands", "1234");
+    assert_eq!(
+        entry.scores(&[
+            (("PA3AMXT", "Netherlands", "80M", "SSB", "2345"), Ok(10)),
+            (("PA3AMXT", "Netherlands", "80M", "CW", "2345"), Err("dupe")),
+            (("DL1AMXT", "Germany", "80M", "CW", "345"), Ok(10)),
+            (("DL2AMXT", "Germany", "80M", "CW", ""), Ok(1)),
+        ]),
+        // Two members and two countries.
+        (21, 4, 84)
+    );
+}
+
+#[test]
+fn yo_digital_has_four_quarters_in_each_mode() {
+    let first = Entry::new("YO Digital Contest, BPSK63", "Romania", "001").at("1600");
+    let yo = ("YO4AMXT", "Romania", "80M", "BPSK63", "001");
+    assert_eq!(
+        first.scores(&[
+            (yo, Ok(1)),
+            (yo, Err("dupe")),
+            (("YO5AMXT", "Romania", "80M", "RTTY", "001"), Err("RTTY")),
+        ]),
+        (1, 0, 1)
+    );
+    let next = Entry::new("YO Digital Contest, BPSK63", "Romania", "002").at("1615");
+    let mut session = first.session();
+    session.log(first.qso(yo));
+    assert!(!session.log(next.qso(yo)).dupe);
+    let rtty = Entry::new("YO Digital Contest, RTTY", "Romania", "001");
+    assert_eq!(
+        rtty.scores(&[(("YO4AMXT", "Romania", "80M", "RTTY", "001"), Ok(1))])
+            .2,
+        1
+    );
+}
+
+#[test]
+fn worked_all_provinces_counts_provinces_and_clubs_on_each_band() {
+    let name = "Worked All Provinces of the Netherlands (VRZA WAP)";
+    let entry = Entry::new(name, "Netherlands", "001 ZL").at("1430");
+    let contacts = [
+        (("PA3AMXT", "Netherlands", "2M", "SSB", "001 GR"), Ok(10)),
+        (
+            ("PA3AMXT", "Netherlands", "2M", "FM", "002 GR"),
+            Err("dupe"),
+        ),
+        (("PA3AMXT", "Netherlands", "70CM", "FM", "003 GR"), Ok(10)),
+        // A club station is a multiplier besides its province.
+        (("PI4GN", "Netherlands", "2M", "SSB", "001 GR"), Ok(10)),
+        (("DL1AMXT", "Germany", "2M", "CW", "001 JO31"), Ok(1)),
+    ];
+    assert_eq!(entry.scores(&contacts), (31, 3, 93));
+    // After 1700 the station counts again, and its province does not.
+    let mut session = entry.session();
+    let pa = ("PA3AMXT", "Netherlands", "2M", "SSB", "001 GR");
+    session.log(entry.qso(pa));
+    session.log(Entry::new(name, "Netherlands", "002 ZL").at("1700").qso(pa));
+    let score = session.score();
+    assert_eq!((score.points, score.multipliers, score.total), (20, 1, 20));
+}
+
+#[test]
+fn popov_cup_pays_for_each_kilometre() {
+    let entry = Entry::new("Popov Cup, VHF", "Russia", "001 LO88DA").at("1500");
+    let mut session = entry.session();
+    let near = ("R9FMXT", "Russia", "2M", "FM", "001 LO88DA");
+    assert_eq!(session.log(entry.qso(near)).points, 4);
+    let by_cw = ("R9FMXT", "Russia", "2M", "CW", "002 LO88DA");
+    assert!(session.log(entry.qso(by_cw)).dupe);
+    // One degree of latitude is 111 km.
+    let north = ("R9FMXA", "Russia", "2M", "SSB", "001 LO89DA");
+    assert_eq!(session.log(entry.qso(north)).points, 111);
+    let between = Entry::new("Popov Cup, VHF", "Russia", "003 LO88DA").at("1800");
+    assert!(session.log(between.qso(near)).not_counted.is_some());
+    let morning = Entry::new("Popov Cup, VHF", "Russia", "003 LO88DA").at("0200");
+    let mut again = morning.qso(near);
+    again.qso_date = UtcDate::parse_adif("20270103").unwrap();
+    assert_eq!(session.log(again).points, 4);
+    assert_eq!(session.score().total, 119);
+}

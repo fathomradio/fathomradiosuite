@@ -1,0 +1,44 @@
+{
+  "id": "MSK-LND",
+  "name": "Moscow Championship, CW",
+  "rules": "SRR Moscow rules for 2026",
+  "exchange": [
+    "RST",
+    "serial number, with the letter of the team in one word, such as 001M"
+  ],
+  "parts": [
+    {
+      "kind": "list",
+      "list": [
+        "teams"
+      ],
+      "name": "number with the letter of the team, or a number alone",
+      "or": [
+        {
+          "kind": "serial"
+        }
+      ]
+    }
+  ],
+  "lists": {
+    "teams": [
+      "#M",
+      "#L"
+    ]
+  },
+  "dupe": "band",
+  "bands": [
+    "80M",
+    "40M"
+  ],
+  "modes": [
+    "CW"
+  ],
+  "dates": [
+    {
+      "date": "2026-11-14",
+      "start": "0500",
+      "hours": 2
+    }
+  ]
+}

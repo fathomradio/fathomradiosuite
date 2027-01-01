@@ -329,6 +329,14 @@ These definitions come with the logbook and are chosen by name in the same dialo
 | [ARV, Santiago de León de Caracas](https://www.yv5arv.org/programas/concurso-nacional-de-hf) | Venezuela National HF Contest | read in December 2026 |
 | [N3FJP](https://n3fjp.com/wascntyqsoparty.html) | Worked All States / Counties QSO Party | read in December 2026 |
 | [WIA](https://www.wia.org.au/members/contests/rosshull/) | Ross Hull Memorial VHF-UHF Contest | version 1.1 of 2021, still on the sponsor's page in December 2026 |
+| [SRR Moscow](https://r3a.su/tablica-sorevnovanij-po-radiosvjazi-na-kv-i-ukv-provodimyh-mgo-srr) | Moscow Championship, CW and mixed | 2026 |
+| [SRR Smolensk](https://smolradio.ru/news/chempionat_smolenskoj_oblasti_2026/2026-09-03-2924) | Smolensk HF Cup (R3L), also called the Smolensk Oblast Championship | 2026 |
+| [SRR](https://srr.ru/wp-content/uploads/2026/04/Reglament_CHSKFO-YUFO_KV-TLG-TLF_2026.pdf) | R6H Championship, for the North Caucasus and the South of Russia, in SSB and CW, and [mixed](https://srr.ru/wp-content/uploads/2026/11/Reglament_CHFO-SKFO-YUFO_KV-SM_YUgRossii_2026.pdf) | 2026 |
+| [SP8PRZ, OT-18 PZK](https://ot18.pzk.org.pl/zawody-podkarpackie/) | SP-PK Contest (Zawody Podkarpackie) | 2026 |
+| [DIG-PA](https://dig-pa.veron.nl/dig-pa-contest/) | DIG Netherlands Contest | read in January 2027, with the date of September 2026 |
+| [FRR](https://www.hamradio.ro/regulamente/) | YO Digital Contest, the Romanian championship in BPSK63 and RTTY | in force since March 2024 |
+| [VRZA](https://www.vrza.nl/wp/wedstrijden/) | Worked All Provinces of the Netherlands (WAP) | 2026 |
+| [SRR Perm](http://r9f.ucoz.ru/) | Popov Cup, VHF | 2026 |
 
 They are in [`crates/fathomlogger-core/contests/`](../crates/fathomlogger-core/contests/). Some sponsors announce each date without a rule for the next year. Once the last date in the file has passed, the dialog leaves the dates blank and you type them.
 
@@ -534,6 +542,14 @@ A contest that has ended for good is taken off that list and out of the logbook.
 - CQ World Scouts Contest: the exchange does not name the federal unit of a Brazilian station. Fill in its state, such as `RJ`, and it counts as a multiplier on each band. The date is that of 2026.
 - OM Activity Contest: a log is for one month. The rules number the contacts through without regard to stages, so check with the sponsor before starting again at 1 each month. The start is by the clock of the computer. The logbook does not check that the first hour is in CW and the second in SSB.
 - WAPC: the sponsor also calls it the Mulan WAP Contest. Hong Kong, Macau and Taiwan stations send a province code, and count as a province and as a DXCC entity. The rules do not give a contest name for the log file.
+- Moscow Championship: in CW, set the exchange to `#M` for the team of Moscow. Others may send the number alone. The mixed contest wants the letters of your oblast, or `DX`. The sponsor asks for the Ermak form of the Cabrillo file.
+- Smolensk HF Cup: the exchange does not tell where a station is. Type `SM` after the number of each station in Smolensk Oblast, such as `014 SM`, as it brings the multipliers. The mark stays out of the Cabrillo file. Stations in the oblast have no multipliers, so choose the contest made for them. The limit of 15 band changes in each half hour is not checked.
+- R6H Championship in SSB and CW: the sponsor ranks the two modes apart. The logbook scores each by itself and shows the sum. Serial numbers go on from one mode to the next. The rules give no contest name for the log file.
+- SP-PK: a station in Podkarpackie sends `K` and its county in one word, such as `KLN`. The list of multipliers has one for every entry, because the rules add one to the count. The limit of 100 watts is not checked, and an entry needs five contacts. The rules give no contest name for the log file.
+- DIG Netherlands Contest: leave the number out for a station that is no DIG member. The rules give the hours in GMT, and these are the hours here. In March the clock in the Netherlands then shows one hour less than the sponsor's page says, so check with the sponsor.
+- YO Digital Contest: numbers start again at 001 for the hour of RTTY, so it is a contest of its own here. Start it from the Contest dialog at 1700 UTC and add the two scores. The sponsor wants one log for both.
+- Worked All Provinces of the Netherlands: a club station of the VRZA that uses a special call for the contest does not count as one here. Look for these on the sponsor's page. The sponsor does not take EDI or ADIF files.
+- Popov Cup, VHF: the rules do not say how to round a kilometre, so the logbook counts whole ones. The sponsor takes EDI files. The date is that of 2026.
 - SMIRK: leave the number out for a station that is no member. The date is that of 2026, and the sponsor wants its summary sheet with the log.
 - State and Canadian QSO parties:
   - Set the exchange to send first. A county of the party's area in it makes yours a station of that area, and the multipliers follow. A mobile station changes it at each county line, and may then work everyone again.

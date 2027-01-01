@@ -1,0 +1,34 @@
+{
+  "id": "YO-DIGITAL-PSK",
+  "name": "YO Digital Contest, BPSK63",
+  "rules": "FRR rules in force since March 2024, read in January 2027",
+  "exchange": [
+    "RST",
+    "serial number"
+  ],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "dupe": "band",
+  "slotMinutes": 15,
+  "bands": [
+    "80M"
+  ],
+  "onlyModes": [
+    "PSK63",
+    "BPSK63"
+  ],
+  "dates": [
+    {
+      "weekday": "monday",
+      "week": 1,
+      "months": [
+        9
+      ],
+      "start": "1600",
+      "hours": 1
+    }
+  ]
+}

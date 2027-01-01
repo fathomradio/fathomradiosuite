@@ -1,0 +1,75 @@
+{
+  "id": "R6H-CHAMP",
+  "name": "R6H Championship, SSB and CW",
+  "rules": "SRR rules for 2026",
+  "exchange": [
+    "RS(T)",
+    "serial number"
+  ],
+  "parts": [
+    {
+      "kind": "serial"
+    }
+  ],
+  "multipliers": [
+    {
+      "kind": "call",
+      "per": "contest",
+      "name": "station"
+    }
+  ],
+  "sums": [
+    {
+      "modes": [
+        "PH"
+      ]
+    },
+    {
+      "modes": [
+        "CW"
+      ]
+    }
+  ],
+  "dupe": "band-mode",
+  "slotMinutes": 30,
+  "bands": [
+    "80M",
+    "40M"
+  ],
+  "modes": [
+    "CW",
+    "PH"
+  ],
+  "counts": [
+    {
+      "modes": [
+        "PH"
+      ],
+      "hours": [
+        {
+          "from": "1500",
+          "until": "1700"
+        }
+      ]
+    },
+    {
+      "modes": [
+        "CW"
+      ],
+      "hours": [
+        {
+          "from": "1700",
+          "until": "1900"
+        }
+      ]
+    }
+  ],
+  "countsNote": "SSB counts from 1500 to 1700 UTC and CW from 1700 to 1900",
+  "dates": [
+    {
+      "date": "2026-05-03",
+      "start": "1500",
+      "hours": 4
+    }
+  ]
+}
