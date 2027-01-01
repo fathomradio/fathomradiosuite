@@ -14,10 +14,10 @@ publish = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-fathom-recordings = { git = "https://github.com/fathomradio/fathom", rev = "0368c438f9b4f8cf4af41625b28cfeb9af89bf33" }
-fathom-applog = { git = "https://github.com/fathomradio/fathom", rev = "0368c438f9b4f8cf4af41625b28cfeb9af89bf33" }
-fathom-instance = { git = "https://github.com/fathomradio/fathom", rev = "0368c438f9b4f8cf4af41625b28cfeb9af89bf33" }
-fathom-update = { git = "https://github.com/fathomradio/fathom", rev = "0368c438f9b4f8cf4af41625b28cfeb9af89bf33" }
+fathom-recordings = { git = "https://github.com/fathomradio/fathom", rev = "feb4729d25ec79378538265eec6d1eac618e326a" }
+fathom-applog = { git = "https://github.com/fathomradio/fathom", rev = "feb4729d25ec79378538265eec6d1eac618e326a" }
+fathom-instance = { git = "https://github.com/fathomradio/fathom", rev = "feb4729d25ec79378538265eec6d1eac618e326a" }
+fathom-update = { git = "https://github.com/fathomradio/fathom", rev = "feb4729d25ec79378538265eec6d1eac618e326a" }
 fathomdigital-audio = { path = "../crates/fathomdigital-audio" }
 fathomdigital-core = { path = "../crates/fathomdigital-core" }
 fathomdigital-files = { path = "../crates/fathomdigital-files" }

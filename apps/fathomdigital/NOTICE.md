@@ -17,6 +17,8 @@ A built program also contains libraries under the Apache License 2.0. That licen
 Third-party libraries, data and fonts keep their own licenses and notices.
 
 - The IBM Plex letter shapes: [brand/OFL.txt](brand/OFL.txt).
+- The outlines of time zones in the map: © OpenStreetMap contributors, under the Open Database License 1.0, [licenses/ODbL-1.0.txt](licenses/ODbL-1.0.txt). They come from [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder) by way of the npm package geo-tz, and are simplified. The data and how it was made are in [fathom](https://github.com/fathomradio/fathom/tree/main/packages/map/data).
+- The relief in the map: NOAA ETOPO 2022, under CC0 1.0. The picture from space: NASA Earth Observatory, Blue Marble: Next Generation, in the public domain in the United States.
 - The waveform, transmitter and tables of MT63, in `crates/fathomdigital-modes/src/tones/mt63.rs`: from the program MT63, Copyright (C) 1999-2004 Pawel Jalocha, SP9VRC, under the GNU General Public License, version 2 or later. The copy used is the one in gMFSK.
 - How additions to a call are numbered in WSPR, in `crates/fathomdigital-modes/src/wspr/message.rs`: from the program WSJT 9.7, Copyright (C) 2001-2014 Joseph H. Taylor, Jr., K1JT, under the GNU General Public License, version 2 or later.
 - The tree of codes in `crates/fathomdigital-winlink/src/lzhuf.rs`: from Winlink-Compression, Copyright (c) Amateur Radio Safety Foundation, Inc., under the BSD 3-Clause License. Its text is in [licenses/Winlink-Compression.txt](licenses/Winlink-Compression.txt).
