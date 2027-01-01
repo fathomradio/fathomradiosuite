@@ -1,4 +1,4 @@
-// What the page shows from the station bus: the peer dots in the top bar,
+// What the page shows from the station bus: the connected apps in the top bar,
 // the radio's dial, and the spot pane. The shell keeps the link; these are
 // the small rules the page applies to what it reports.
 
@@ -214,27 +214,32 @@ export function newDrafts(drafts: DraftRow[], seen: Set<string>): DraftRow[] {
 
 export const NO_BUS: BusView = { connected: false, cluster: null, clusterSession: 0, peers: [], owner: null, rig: null, spotsOn: false, historyOn: false, historyProblem: null, spots: [], messages: false, drafts: [] }
 
-/** The top bar's dots, left to right, as the UI spec lists them. */
+/** The names of the apps that can be at the station, in the order the top bar shows them. */
 export const PEERS: { id: string; label: string }[] = [
   { id: "fathomcw", label: "FathomCW" },
   { id: "fathomdigital", label: "FathomDigital" },
   { id: "fathommodem", label: "FathomModem" },
-  { id: "wsjtx", label: "WSJT-X" },
+  { id: "fathomsdr", label: "FathomSDR" },
+  { id: "fathomsatellite", label: "FathomSatellite" },
+  { id: "wsjt-x", label: "WSJT-X" },
 ]
 
-export type DotState = "absent" | "present" | "owner"
+/** An app at the station now. `owner` is the one that controls the radio. */
+export type ConnectedApp = { label: string; owner: boolean }
 
-export function dotState(view: BusView, peer: string): DotState {
-  if (!view.connected) return "absent"
-  if (view.owner === peer) return "owner"
-  return view.peers.includes(peer) ? "present" : "absent"
+/** The apps that are connected now: none without the station, and none that is not running. */
+export function connectedApps(view: BusView): ConnectedApp[] {
+  if (!view.connected) return []
+  const here = PEERS.filter((p) => view.owner === p.id || view.peers.includes(p.id)).map((p) => ({ label: p.label, owner: view.owner === p.id }))
+  // Decoders that report over UDP are no clients of the station. They come with their own name,
+  // while a suite app's decodes carry its id, with the instance's name behind it when it has one.
+  const ofSuite = (program: string) => PEERS.some((p) => program === p.id || program.startsWith(`${p.id} `))
+  const heard = (view.decoders ?? []).map((d) => d.program).filter((program) => !ofSuite(program) && !here.some((a) => a.label === program))
+  return [...here, ...heard.map((label) => ({ label, owner: false }))]
 }
 
-/** Words for a dot, for its tooltip and screen readers. */
-export function dotLabel(label: string, state: DotState): string {
-  if (state === "owner") return `${label}: running, and controls the radio`
-  return state === "present" ? `${label}: running` : `${label}: not running`
-}
+/** Words for a connected app, for its tooltip and screen readers. */
+export const appWords = (app: ConnectedApp) => `${app.label}: connected${app.owner ? ", and controls the radio" : ""}`
 
 /** The dial to fill the entry line from: a fresh reading of an open radio, else none. */
 export function rigDial(view: BusView): { freqHz: number; mode: string } | null {

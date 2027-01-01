@@ -97,7 +97,7 @@ The active theme is a setting, remembered, and included in a settings backup. A 
 
 - `:focus-visible` is a 2px solid `var(--color-amber)` outline, offset 1px. Do not remove outlines. Do not replace them with a glow that only shows on hover.
 - Hit targets in the entry line are at least 32px tall. The log table can be denser: one QSO per row, mono call and frequency.
-- The top bar carries, from left to right: the mark and name, the clock, frequency, mode, band, **Hold frequency**, **Start phone contact**, **Satellite**, a status dot for each other app (FathomCW, FathomDigital, FathomModem, WSJT-X), my callsign and the operator, then the app's windows, **Tools**, **Layout…**, **Help** and **Settings**. A dot is muted when that app is not running and ink when it is. The app that controls the radio has the amber ring.
+- The top bar carries, from left to right: the mark and name, the clock, frequency, mode, band, **Hold frequency**, **Start phone contact**, **Satellite**, the apps that are connected, my callsign and the operator, then the app's windows, **Tools**, **Layout…**, **Help** and **Settings**. An app is listed only while it is connected, and a decoder that reports over UDP by its own name. With none connected there is no list. The app that controls the radio has the amber ring.
 - Settings open in one panel along the right edge, with tabs. The shortcut is `S`.
 - `?` opens **Help** at the keyboard shortcuts. `Esc` closes the window on top. `Esc` does not delete the QSO being typed unless the entry line itself is focused and the operator confirms a clear.
 

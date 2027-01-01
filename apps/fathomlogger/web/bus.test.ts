@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { nextLine } from "./entry.ts"
-import { dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, rigDial, followedDecoder, following, followPick, type BusView, type Decoder } from "./bus.ts"
+import { appWords, connectedApps, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, rigDial, followedDecoder, following, followPick, type BusView, type Decoder } from "./bus.ts"
 
 const live: BusView = {
   ...NO_BUS,
@@ -12,14 +12,21 @@ const live: BusView = {
   rig: { freqHz: 14_025_000, mode: "cw", stale: false },
 }
 
-test("dots are muted without the station, ink when present, ringed for the owner", () => {
-  assert.equal(dotState(NO_BUS, "fathomcw"), "absent")
-  assert.equal(dotState({ ...live, connected: false }, "fathomcw"), "absent")
-  assert.equal(dotState(live, "fathomcw"), "owner")
-  assert.equal(dotState(live, "fathomdigital"), "present")
-  assert.equal(dotState(live, "fathommodem"), "absent")
-  assert.equal(dotLabel("FathomCW", "owner"), "FathomCW: running, and controls the radio")
-  assert.equal(dotLabel("WSJT-X", "absent"), "WSJT-X: not running")
+test("only connected apps are listed, and the owner of the radio is marked", () => {
+  assert.deepEqual(connectedApps(NO_BUS), [])
+  assert.deepEqual(connectedApps({ ...live, connected: false }), [])
+  assert.deepEqual(connectedApps({ ...live, peers: [], owner: null }), [])
+  assert.deepEqual(connectedApps(live), [{ label: "FathomCW", owner: true }, { label: "FathomDigital", owner: false }])
+  assert.deepEqual(connectedApps({ ...live, peers: ["fathomsatellite", "fathomsdr", "other"], owner: null }).map((a) => a.label), ["FathomSDR", "FathomSatellite"])
+  assert.equal(appWords({ label: "FathomCW", owner: true }), "FathomCW: connected, and controls the radio")
+  assert.equal(appWords({ label: "FathomCW", owner: false }), "FathomCW: connected")
+})
+
+test("a decoder that reports over UDP is listed once, by its own name", () => {
+  const decoder = (program: string): Decoder => ({ program, dialHz: 14_074_000, mode: "FT8", myCall: "N0CALL", dxCall: "", txEnabled: false, transmitting: false, txMessage: "", periodS: 15 })
+  const decoders = ["WSJT-X", "fathomdigital", "fathomdigital Portable", "WSJT-X - portable"].map(decoder)
+  assert.deepEqual(connectedApps({ ...live, peers: ["fathomdigital"], owner: null, decoders }).map((a) => a.label), ["FathomDigital", "WSJT-X", "WSJT-X - portable"])
+  assert.deepEqual(connectedApps({ ...live, peers: ["wsjt-x"], owner: null, decoders: [decoder("WSJT-X")] }).map((a) => a.label), ["WSJT-X"])
 })
 
 test("only a fresh reading of an open radio fills the dial", () => {

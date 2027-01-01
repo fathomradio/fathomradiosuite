@@ -197,7 +197,7 @@ import { QtcPanel } from "./QtcPanel.tsx"
 import { ScreensPanel } from "./ScreensPanel.tsx"
 import { CardRequest, ListedLine, ListsSection } from "./ListsSection.tsx"
 import { bothActive, parkSpotFor, placeGrid, plannedNow, shows, SHOW, type ParkSpot, type Show } from "./activations.ts"
-import { type Decode, followedDecoder, followPick, following, modeGroup, dotLabel, dotState, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, PEERS, rigDial, type BusView, type ClusterLink, type DraftRow, type SpotRow } from "./bus.ts"
+import { type Decode, followedDecoder, followPick, following, modeGroup, appWords, connectedApps, moveSpot, newDrafts, newGrid, spotKey, NO_BUS, PEERS, rigDial, type BusView, type ClusterLink, type DraftRow, type SpotRow } from "./bus.ts"
 import { parseLocator } from "@fathom/map/geo"
 import {
   evenMhz,
@@ -364,6 +364,7 @@ export function App({ backend }: { backend: Backend }) {
   /** The serial number that this contact had before the line changed. */
   const [held, setHeld] = useState<Held>(null)
   const bus = useMemo(() => busOf(ownBus, radio), [ownBus, radio])
+  const apps = useMemo(() => connectedApps(bus), [bus])
   const messageNow = useRef(ownBus.message)
   messageNow.current = ownBus.message
   const [space, setSpaceNow] = useState(() => PANELS.read(localStorage))
@@ -2566,26 +2567,16 @@ export function App({ backend }: { backend: Backend }) {
             }}>
             Satellite
           </Button>
-          <ul aria-label="Other Fathom apps" className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {PEERS.map((p) => {
-              const state = dotState(bus, p.id)
-              return (
-                <li key={p.id} className="flex items-center gap-1 text-xs text-muted" title={dotLabel(p.label, state)}>
-                  <span
-                    role="img"
-                    aria-label={dotLabel(p.label, state)}
-                    data-state={state}
-                    className={cn(
-                      "inline-block size-2.5 rounded-full",
-                      state === "absent" ? "bg-line" : "bg-ink",
-                      state === "owner" && "ring-2 ring-amber ring-offset-1 ring-offset-panel",
-                    )}
-                  />
-                  {p.label}
+          {apps.length > 0 && (
+            <ul aria-label="Connected apps" className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {apps.map((app) => (
+                <li key={app.label} className="flex items-center gap-1 text-xs text-muted" title={appWords(app)}>
+                  <span role="img" aria-label={appWords(app)} className={cn("inline-block size-2.5 rounded-full bg-ink", app.owner && "ring-2 ring-amber ring-offset-1 ring-offset-panel")} />
+                  {app.label}
                 </li>
-              )
-            })}
-          </ul>
+              ))}
+            </ul>
+          )}
           {info?.profile
             ? <span className="min-w-0 truncate text-sm text-muted" title={`My callsign. Logbook: ${info.path}`}>{info.profile.call}{info.profile.activity && ` · ${info.profile.activity}`}</span>
             : <Button variant="outline" size="sm" className="text-amber" onClick={() => openSettings("station")}>Set my callsign…</Button>}
