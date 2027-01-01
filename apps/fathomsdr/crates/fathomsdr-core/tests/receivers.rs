@@ -376,3 +376,41 @@ fn a_passband_comes_out_as_iq() {
         assert!(level(-4_000.0) < 0.002, "{}", level(-4_000.0));
     }
 }
+
+#[test]
+fn audio_comes_at_a_whole_rate_from_a_capture_that_does_not_divide() {
+    // A sound card clock's odd division, and one that divides to 20161.3 Hz.
+    for rate in [196_078.0, 1_250_000.0] {
+        for (demod, pitch) in [(Demod::Usb, 1_300.0), (Demod::Am, 700.0)] {
+            let config = ReceiverConfig {
+                dial_hz: CENTER + 20_000.0,
+                bandwidth_hz: 9_000.0,
+                demod,
+                audio_rate_hz: 8_000.0,
+            };
+            let mut rx = VirtualReceiver::new(config, CENTER, rate).unwrap();
+            let heard_at = rx.audio_rate();
+            assert_eq!(heard_at.fract(), 0.0);
+            assert!(heard_at >= 18_000.0 && heard_at < rate / rx.decimation() as f64);
+            let samples = match demod {
+                Demod::Usb => synth(rate, 1.0, carrier(20_000.0 + pitch, 0.5)),
+                _ => synth(rate, 1.0, |t| {
+                    let level = 0.5 * (1.0 + 0.5 * (TAU * pitch * t).sin());
+                    carrier(20_000.0, level)(t)
+                }),
+            };
+            let audio = listen(&mut rx, &samples);
+            // One second of sound, less what the filters hold back.
+            assert!((audio.len() as f64 - heard_at).abs() < 0.01 * heard_at);
+            let heard = amplitude(settled(&audio), heard_at, pitch);
+            let sent = if demod == Demod::Usb { 0.5 } else { 0.25 };
+            assert!(db(heard / sent).abs() < 0.5, "{rate} {demod:?} {heard}");
+            // Nothing beside the tone: no clicks where a sample is left out.
+            let all = rms(settled(&audio));
+            assert!(
+                db((all * 2f64.sqrt() / heard).abs()) < 0.05,
+                "{all} {heard}"
+            );
+        }
+    }
+}

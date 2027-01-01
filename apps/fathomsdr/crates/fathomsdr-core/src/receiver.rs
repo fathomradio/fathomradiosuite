@@ -14,6 +14,7 @@
 use std::fmt;
 
 use crate::samples::Iq;
+use crate::steady::Steady;
 use crate::stream::Block;
 
 /// How to turn the passband into audio.
@@ -112,10 +113,6 @@ impl Stage {
             factor,
             phase: 0,
         })
-    }
-
-    pub(crate) fn factor(&self) -> usize {
-        self.factor
     }
 
     pub(crate) fn reset(&mut self) {
@@ -224,6 +221,9 @@ pub struct VirtualReceiver {
     audio_rate: f64,
     mixer: Oscillator,
     stages: Vec<Stage>,
+    /// Brings the audio to a whole rate when the input's does not divide
+    /// evenly.
+    whole: Option<Steady>,
     /// Shifts the filtered passband back for SSB, or adds the CW pitch.
     beat: Option<Oscillator>,
     previous: Iq,
@@ -287,7 +287,7 @@ impl VirtualReceiver {
             return Err(ReceiverError::TooNarrow);
         }
         let total = (input_rate / wanted).floor().max(1.0) as usize;
-        let audio_rate = input_rate / total as f64;
+        let (whole, audio_rate) = whole_rate(input_rate / total as f64);
 
         let side = config.side_hz();
         let offset = config.dial_hz + side - center_hz;
@@ -328,6 +328,7 @@ impl VirtualReceiver {
             audio_rate,
             mixer: Oscillator::new(-offset / input_rate),
             stages,
+            whole,
             beat,
             previous: [0.0; 2],
             carrier: 0.0,
@@ -347,12 +348,13 @@ impl VirtualReceiver {
         self.center_hz
     }
 
-    /// Audio samples per second.
+    /// Audio samples per second. This is a whole number.
     pub fn audio_rate(&self) -> f64 {
         self.audio_rate
     }
 
-    /// Input samples per audio sample.
+    /// Input samples per audio sample, before the audio is brought to a whole
+    /// rate. That changes it by less than 1%.
     pub fn decimation(&self) -> usize {
         self.stages.iter().map(|s| s.factor).product()
     }
@@ -364,7 +366,7 @@ impl VirtualReceiver {
     /// its band.
     pub fn noise_bandwidth_hz(&self) -> f64 {
         let last = self.stages.last().expect("at least one stage");
-        let rate_in = self.audio_rate * last.factor as f64;
+        let rate_in = self.input_rate / self.decimation() as f64 * last.factor as f64;
         let gain: f64 = last.taps.iter().map(|&t| f64::from(t).powi(2)).sum();
         rate_in * gain
     }
@@ -377,6 +379,9 @@ impl VirtualReceiver {
         for stage in &self.stages {
             total += stage.taps.len() as u64 * rate_factor;
             rate_factor *= stage.factor as u64;
+        }
+        if self.whole.is_some() {
+            total += Steady::SPAN as u64 * rate_factor;
         }
         total
     }
@@ -402,6 +407,9 @@ impl VirtualReceiver {
         for stage in &mut self.stages {
             stage.reset();
         }
+        if let Some(whole) = &mut self.whole {
+            whole.restart();
+        }
         if let Some(beat) = &mut self.beat {
             beat.reset();
         }
@@ -418,6 +426,9 @@ impl VirtualReceiver {
         let mut s = self.mixer.mix(sample);
         for stage in &mut self.stages {
             s = stage.push(s)?;
+        }
+        if let Some(whole) = &mut self.whole {
+            s = whole.next(s)?;
         }
         let power = f64::from(s[0]).powi(2) + f64::from(s[1]).powi(2);
         self.power_sum += power;
@@ -509,6 +520,17 @@ impl VirtualReceiver {
             self.reset();
         }
         Ok(())
+    }
+}
+
+/// The whole rate to hand out for samples that come at `rate`, and what brings
+/// them to it if they need it. Files and streams of audio can only say a whole
+/// number of samples per second.
+pub(crate) fn whole_rate(rate: f64) -> (Option<Steady>, f64) {
+    match Steady::to_whole(rate) {
+        Some((steady, to)) => (Some(steady), to),
+        None if (rate - rate.round()).abs() <= 1e-6 => (None, rate.round()),
+        None => (None, rate),
     }
 }
 

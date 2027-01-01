@@ -161,3 +161,42 @@ fn an_am_station_is_written_in_stereo() {
     assert!(!dir.join("no.wav").exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_capture_rate_that_does_not_divide_is_heard_all_the_same() {
+    let dir = std::env::temp_dir().join(format!("fathomsdr-odd-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = |name: &str| dir.join(name).display().to_string();
+    let rate = 196_078;
+    let data: Vec<u8> = (0..rate)
+        .flat_map(|n| {
+            let t = f64::from(n) / f64::from(rate);
+            let level = 0.5 + 0.25 * (TAU * 600.0 * t).sin();
+            let (sin, cos) = (TAU * 20_000.0 * t).sin_cos();
+            [cos, sin].map(|v| (127.5 + 127.0 * level * v).round() as u8)
+        })
+        .collect();
+    std::fs::write(dir.join("am.sigmf-data"), data).unwrap();
+    let meta = r#"{"global": {"core:datatype": "cu8", "core:sample_rate": 196078, "core:version": "1.0.0"},
+        "captures": [{"core:sample_start": 0, "core:frequency": 4810000}], "annotations": []}"#;
+    std::fs::write(dir.join("am.sigmf-meta"), meta).unwrap();
+    let meta = path("am.sigmf-meta");
+    let (radio, sound) = (path("radio.wav"), path("sound.wav"));
+    for args in [
+        &["broadcast", &meta, "4830000", &radio][..],
+        &["audio", &meta, "4830000:9000:am", &sound],
+        &["pipe", &meta, "4830000:9000:am"],
+        &["pipe", &meta, "4830000:9000:am", "--rate", "48000"],
+    ] {
+        let out = run(args);
+        let said = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {said}");
+    }
+    // 196078 / 9 is 21786.44, and 196078 / 10 is 19607.8.
+    for (name, rate) in [(radio, 21_786u32), (sound, 19_607)] {
+        let wav = std::fs::read(name).unwrap();
+
+        assert_eq!(wav[24..28], rate.to_le_bytes());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

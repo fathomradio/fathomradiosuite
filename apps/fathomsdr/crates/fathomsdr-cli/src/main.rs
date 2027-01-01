@@ -869,11 +869,6 @@ fn audio(meta: &str, args: &[String]) -> Result<(), String> {
         Ok(rx) => rx.audio_rate(),
         Err(err) => return Err(format!("{mem}: {err}")),
     };
-    if (audio_rate - audio_rate.round()).abs() > 1e-6 {
-        return Err(format!(
-            "the audio rate {audio_rate} Hz is not a whole number; choose a capture rate that divides evenly"
-        ));
-    }
     let audio_rate = audio_rate.round() as u32;
     let wav_file = std::fs::File::create_new(out).map_err(|err| format!("{out}: {err}"))?;
     let mut wav = WavWriter::new(std::io::BufWriter::new(wav_file), audio_rate)

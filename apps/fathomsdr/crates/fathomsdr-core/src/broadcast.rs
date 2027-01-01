@@ -12,7 +12,8 @@
 //! never touches `M`.
 
 use crate::rds::{RadioDataReceiver, StationData};
-use crate::receiver::{stage_factors, Oscillator, Stage};
+use crate::receiver::{stage_factors, whole_rate, Oscillator, Stage};
+use crate::steady::Steady;
 use crate::{Block, Demod, Iq, ReceiverConfig, ReceiverError, VirtualReceiver};
 
 /// Frequency deviation that gives full-scale audio.
@@ -94,6 +95,10 @@ pub struct MultiplexDecoder {
     center: f32,
     center_step: f32,
     stages: Vec<Stage>,
+    /// Brings the audio to a whole rate when the multiplex's does not divide
+    /// evenly.
+    whole: Option<Steady>,
+    audio_rate: f64,
 }
 
 impl MultiplexDecoder {
@@ -130,6 +135,7 @@ impl MultiplexDecoder {
                 ((1.0 - turn.cos()) / len as f64) as f32
             })
             .collect();
+        let (whole, audio_rate) = whole_rate(now);
         let one_pole = |seconds: f64| (1.0 - (-1.0 / (seconds * rate)).exp()) as f32;
         Ok(Self {
             rate,
@@ -152,13 +158,14 @@ impl MultiplexDecoder {
             center: 0.0,
             center_step: one_pole(0.05),
             stages,
+            whole,
+            audio_rate,
         })
     }
 
-    /// Left and right pairs per second.
+    /// Left and right pairs per second. This is a whole number.
     pub fn audio_rate(&self) -> f64 {
-        let total: usize = self.stages.iter().map(Stage::factor).product();
-        self.rate / total as f64
+        self.audio_rate
     }
 
     /// Hear mono, whatever is sent.
@@ -187,6 +194,9 @@ impl MultiplexDecoder {
         for stage in &mut self.stages {
             stage.reset();
         }
+        if let Some(whole) = &mut self.whole {
+            whole.restart();
+        }
     }
 
     /// Append the left and right samples of `multiplex` to `audio`.
@@ -213,6 +223,9 @@ impl MultiplexDecoder {
             let mut ms: Option<Iq> = Some(self.held);
             for stage in &mut self.stages {
                 ms = ms.and_then(|s| stage.push(s));
+            }
+            if let Some(whole) = &mut self.whole {
+                ms = ms.and_then(|s| whole.next(s));
             }
             if let Some([m, s]) = ms {
                 audio.push([m + s, m - s]);

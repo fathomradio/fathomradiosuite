@@ -130,6 +130,22 @@ fn left_and_right_come_apart() {
 }
 
 #[test]
+fn stereo_comes_at_a_whole_rate_from_any_multiplex() {
+    let rate = 1_250_000.0 / 6.0;
+    let sent: Vec<f32> = (0..(1.5 * rate) as usize)
+        .map(|n| STEREO.at(n as f64 / rate) as f32)
+        .collect();
+    let mut decoder = MultiplexDecoder::new(rate, DeEmphasis::Us50).unwrap();
+    let heard_at = decoder.audio_rate();
+    assert_eq!(heard_at, 52_083.0);
+    let mut audio = Vec::new();
+    decoder.process(&sent, &mut audio);
+    let audio = &audio[audio.len() / 2..];
+    assert!(db(tone(audio, 0, 1_000.0, heard_at) / 0.4).abs() < 0.5);
+    assert!(db(tone(audio, 0, 400.0, heard_at) / 0.4) < -30.0);
+}
+
+#[test]
 fn the_treble_boost_goes_with_the_right_constant() {
     let loud = |tau, de_emphasis| {
         let station = Station {

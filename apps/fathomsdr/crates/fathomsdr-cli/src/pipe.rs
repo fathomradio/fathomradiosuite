@@ -368,12 +368,7 @@ pub fn pipe(meta: &str, args: &[String]) -> Result<(), String> {
         None => Tap::Audio(Box::new(listener(config, flags)?)),
     };
     let mut rates = match wanted {
-        Some(hz) if f64::from(hz) != native => {
-            if native.fract() != 0.0 {
-                return Err(format!("cannot resample from {native} Hz"));
-            }
-            Some(Rates::new(native as u32, hz, tap.channels())?)
-        }
+        Some(hz) if f64::from(hz) != native => Some(Rates::new(native as u32, hz, tap.channels())?),
         _ => None,
     };
     let out_rate = wanted.map_or(native, f64::from);

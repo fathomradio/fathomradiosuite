@@ -264,11 +264,6 @@ pub fn listen(meta: &str, args: &[String]) -> Result<(), String> {
         .map_err(|err| format!("{dial}: {err}"))?;
     rx.set_mono(has("--mono"));
     let audio_rate = rx.audio_rate();
-    if (audio_rate - audio_rate.round()).abs() > 1e-6 {
-        return Err(format!(
-            "the audio rate {audio_rate} Hz is not a whole number; choose a capture rate that divides evenly"
-        ));
-    }
     let failed = |err: std::io::Error| format!("{out}: {err}");
     let wav_file = File::create_new(out).map_err(failed)?;
     let mut wav =
