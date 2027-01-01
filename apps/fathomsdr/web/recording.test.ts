@@ -80,6 +80,8 @@ test("frequencies and times are read and written plainly", () => {
 
 test("a recording needs both of its files", () => {
   const f = (name: string) => ({ name })
+  assert.deepEqual(pairFiles([f("a.WAV")]), { wave: f("a.WAV") })
+  assert.ok("error" in pairFiles([f("a.wav"), f("b.wav")]))
   assert.deepEqual(pairFiles([f("a.sigmf-data"), f("a.sigmf-meta")]), { meta: f("a.sigmf-meta"), data: f("a.sigmf-data") })
   for (const bad of [[], [f("a.sigmf-meta")], [f("a.sigmf-data")], [f("a.sigmf-meta"), f("b.sigmf-data")], [f("a.sigmf-meta"), f("b.sigmf-meta")]]) {
     assert.ok("error" in pairFiles(bad))

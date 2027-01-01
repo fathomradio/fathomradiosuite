@@ -32,7 +32,8 @@ pub fn stations(meta: &str, args: &[String]) -> Result<(), String> {
         "fm-200" => StationBand::Fm200,
         "am" => StationBand::Am9,
         "am-10" => StationBand::Am10,
-        _ => return Err(format!("{band} is not fm, fm-200, am or am-10")),
+        "sw" => StationBand::Shortwave,
+        _ => return Err(format!("{band} is not fm, fm-200, am, am-10 or sw")),
     };
     if let Some((flag, _)) = flags
         .iter()

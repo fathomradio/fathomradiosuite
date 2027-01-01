@@ -40,18 +40,62 @@ pub enum StationBand {
     Am9,
     /// AM every 10 kHz from 530 to 1700 kHz, as in the Americas.
     Am10,
+    /// AM every 5 kHz in the shortwave broadcast bands.
+    Shortwave,
 }
 
+/// Where the ITU lets broadcasters send on shortwave, in any of its regions,
+/// as the first and the last channel in hertz.
+const SHORTWAVE: [(u32, u32); 15] = [
+    (2_300_000, 2_495_000),
+    (3_200_000, 3_400_000),
+    (3_900_000, 4_000_000),
+    (4_750_000, 4_995_000),
+    (5_005_000, 5_060_000),
+    (5_900_000, 6_200_000),
+    (7_200_000, 7_450_000),
+    (9_400_000, 9_900_000),
+    (11_600_000, 12_100_000),
+    (13_570_000, 13_870_000),
+    (15_100_000, 15_800_000),
+    (17_480_000, 17_900_000),
+    (18_900_000, 19_020_000),
+    (21_450_000, 21_850_000),
+    (25_670_000, 26_100_000),
+];
+
 impl StationBand {
-    /// The first and the last channel, and the step between them, in hertz.
+    /// The pieces of the band, as their first and last channel in hertz.
     #[must_use]
-    pub fn raster(self) -> (u32, u32, u32) {
+    pub fn pieces(self) -> &'static [(u32, u32)] {
         match self {
-            Self::Fm100 => (87_500_000, 108_000_000, 100_000),
-            Self::Fm200 => (87_900_000, 107_900_000, 200_000),
-            Self::Am9 => (531_000, 1_602_000, 9_000),
-            Self::Am10 => (530_000, 1_700_000, 10_000),
+            Self::Fm100 => &[(87_500_000, 108_000_000)],
+            Self::Fm200 => &[(87_900_000, 107_900_000)],
+            Self::Am9 => &[(531_000, 1_602_000)],
+            Self::Am10 => &[(530_000, 1_700_000)],
+            Self::Shortwave => &SHORTWAVE,
         }
+    }
+
+    /// From one channel to the next, in hertz.
+    #[must_use]
+    pub fn step(self) -> u32 {
+        match self {
+            Self::Fm100 => 100_000,
+            Self::Fm200 => 200_000,
+            Self::Am9 => 9_000,
+            Self::Am10 => 10_000,
+            Self::Shortwave => 5_000,
+        }
+    }
+
+    /// Every channel, from the lowest up, in hertz.
+    pub fn channels(self) -> impl Iterator<Item = f64> {
+        let step = self.step() as usize;
+        let pieces = self.pieces().iter();
+        pieces
+            .flat_map(move |&(first, last)| (first..=last).step_by(step))
+            .map(f64::from)
     }
 
     /// Where to put the center of captures at `rate` so that together they
@@ -63,19 +107,24 @@ impl StationBand {
         // How far a channel may be from the center. A little is kept back for
         // a receiver that does not tune to the hertz.
         let reach = rate / 2.0 * TRUSTED - room - 200.0;
-        let (first, last, step) = self.raster();
-        let (last, step) = (f64::from(last), f64::from(step));
-        let mut from = f64::from(first);
+        let step = f64::from(self.step());
         let mut centers = Vec::new();
         if !(reach >= 0.0 && reach.is_finite()) {
             return centers;
         }
-        while from <= last {
-            let highest = from + reach;
-            let between = from + ((highest - from) / step - 0.5).floor() * step + step / 2.0;
-            let center = if between > from { between } else { highest };
+        let mut held = 0.0;
+        for from in self.channels() {
+            if from <= held {
+                continue;
+            }
+            let between = from + (reach / step - 0.5).floor() * step + step / 2.0;
+            let center = if between > from {
+                between
+            } else {
+                from + reach
+            };
             centers.push(center);
-            from += (((center + reach - from) / step).floor().max(0.0) + 1.0) * step;
+            held = center + reach;
         }
         centers
     }
@@ -181,7 +230,6 @@ impl StationScan {
         let floor = *quiet.select_nth_unstable_by(mid, f64::total_cmp).1;
         let floor = floor.max(1e-20);
 
-        let (first, last, step) = self.band.raster();
         let half = if fm { 80_000.0 } else { AM_OFF_HZ };
         let room = if fm {
             WIDTH_HZ / 2.0
@@ -207,14 +255,14 @@ impl StationScan {
         };
         let least = if fm { FM_LEAST_DB } else { AM_LEAST_DB };
         let mut found = Vec::new();
-        for hz in (first..=last).step_by(step as usize).map(f64::from) {
+        for hz in self.band.channels() {
             let Some(own) = power(hz) else { continue };
             let snr_db = 10.0 * (own / noise).log10();
             if snr_db < least {
                 continue;
             }
             // An AM carrier is over all of its own sound. FM is judged by ear.
-            let near = f64::from(step) / 2.0;
+            let near = f64::from(self.band.step()) / 2.0;
             let from = bin(hz - near).max(0.0) as usize;
             let to = (bin(hz + near) as usize).min(size - 1);
             if fm || line[from..=to].iter().all(|&p| p <= own) {

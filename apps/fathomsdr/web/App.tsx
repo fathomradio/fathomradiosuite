@@ -5,7 +5,7 @@ import EngineWorker from "./engine.worker.ts?worker&inline"
 import { Player, type Reel } from "./player.ts"
 import { changeReceiver, liveState, liveView, moveFor, newest, samplesFrom, type Change, type LiveState } from "./live.ts"
 import { elapsed, isStereo, kHz, MODES, pairFiles, parseKHz, segmentAt, timePage, utcAt, zoomed, type Heard, type Info, type Mode, type Receiver, type View } from "./recording.ts"
-import { BANDS, isFm, merge, readStations, saveStations, stationName, type Band, type Station } from "./stations.ts"
+import { BANDS, bandAt, isFm, merge, readStations, saveStations, stationName, type Band, type Station } from "./stations.ts"
 import { adif, canLog, whyNot } from "./draft.ts"
 import { readAbout, title, type About } from "./about.ts"
 import { Help, SettingsPanel } from "./Help.tsx"
@@ -22,7 +22,9 @@ type Open = { id: number; signals: Signal[]; name: string; engine: Engine; info:
 let opened = 0
 async function load(engine: Engine, name: string, meta: string, data: Blob, signals: Signal[] = []): Promise<Open> {
   const info = await engine.open(meta, data)
-  const total = Math.floor(data.size / info.sampleBytes)
+  return recording(engine, name, info, Math.floor(data.size / info.sampleBytes), signals)
+}
+function recording(engine: Engine, name: string, info: Info, total: number, signals: Signal[] = []): Open {
   if (total === 0) throw Error(`${name} has no samples.`)
   if (info.segments.every(s => s.centerHz === null)) throw Error(`${name} does not give the frequency it was recorded on.`)
   return { id: (opened += 1), signals, name, engine, info, total, live: null, receivers: [] }
@@ -60,6 +62,8 @@ export function App({ module }: { module: WebAssembly.Module }) {
   const [hasLive, setHasLive] = useState(false)
   /** Why the live receiver did not take a change. It may have been opened anew since. */
   const [refused, setRefused] = useState("")
+  /** A WAV file that does not say where the receiver was tuned. */
+  const [asking, setAsking] = useState<File | null>(null)
   const files = useRef<HTMLInputElement>(null)
   useAppKeys({ help: () => setHelp("keys"), settings: () => setSettings(true) })
   /** Open what `get` gives. The recording that was open stays until then. */
@@ -71,6 +75,7 @@ export function App({ module }: { module: WebAssembly.Module }) {
       open?.engine.close()
       setOpen(next)
       setMessage("")
+      setAsking(null)
     } catch (e) {
       engine.close()
       setMessage(text(e))
@@ -87,9 +92,20 @@ export function App({ module }: { module: WebAssembly.Module }) {
     })
     return () => { gone = true }
   }, [])
+  const openWave = (file: File, told?: number) => show(async engine => {
+    const wave = await engine.wave(file, file.name)
+    const centerHz = told ?? wave.centerHz
+    if (centerHz === null) {
+      setAsking(file)
+      throw Error(`${file.name} does not say where the receiver was tuned.`)
+    }
+    return recording(engine, file.name.replace(/\.wav$/i, ""), await engine.openWave(file, file.name, centerHz), wave.samples)
+  })
   const choose = async (files: File[]) => {
+    setAsking(null)
     const pair = pairFiles(files)
     if ("error" in pair) return setMessage(pair.error)
+    if ("wave" in pair) return openWave(pair.wave)
     await show(async engine => load(engine, pair.meta.name.replace(/\.sigmf-meta$/, ""), await pair.meta.text(), pair.data))
   }
   const example = (kind: keyof typeof MADE) => show(async engine => {
@@ -102,7 +118,7 @@ export function App({ module }: { module: WebAssembly.Module }) {
       <AppBar app="FathomSDR" clock={<Clock />} helpOpen={help !== null} onHelp={() => setHelp("last")} settingsOpen={settings} onSettings={() => setSettings(true)}>
         {hasLive && <Button size="sm" disabled={busy || (open?.live ?? null) !== null} onClick={() => void goLive()}>Live receiver</Button>}
         <Button size="sm" variant={hasLive ? "outline" : undefined} disabled={busy} onClick={() => files.current?.click()}>Open recording…</Button>
-        <input ref={files} type="file" multiple hidden accept=".sigmf-meta,.sigmf-data"
+        <input ref={files} type="file" multiple hidden accept=".sigmf-meta,.sigmf-data,.wav"
           onChange={e => { const picked = [...(e.target.files ?? [])]; e.target.value = ""; if (picked.length > 0) void choose(picked) }} />
         <span role="group" aria-label="Sample recordings" className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted">Samples</span>
@@ -114,17 +130,34 @@ export function App({ module }: { module: WebAssembly.Module }) {
       }, Date.now(), navigator.userAgent)} />}
       {settings && <SettingsPanel onClose={() => setSettings(false)} />}
       {message && <p role={busy ? "status" : "alert"} className="px-4 py-2">{message}</p>}
+      {asking && <AskCenter key={asking.name} busy={busy} onTold={hz => void openWave(asking, hz)} onCancel={() => { setAsking(null); setMessage("") }} />}
       {open?.live && refused && <p role="alert" className="px-4 pt-2 text-sm text-amber">{refused}</p>}
       {open ? <Recording key={open.id} open={open} doing={doing} onRefused={setRefused} onReopen={list => void goLive(list)} /> : (
         <main className="mx-auto my-8 flex w-[calc(100%-2rem)] max-w-xl flex-col gap-3 rounded-xl border border-line bg-panel p-6 shadow-sm">
           <h2 className="text-lg font-semibold">Listen to an I/Q recording</h2>
           <p>An I/Q recording holds a whole piece of the spectrum. You can tune any signal in it, as often as you like.</p>
-          <p>Press <strong className="font-medium">Open recording…</strong> and select the two files of a SigMF recording together: <code className="font-mono text-sm">.sigmf-meta</code> and <code className="font-mono text-sm">.sigmf-data</code>. They stay on this device.</p>
+          <p>Press <strong className="font-medium">Open recording…</strong> and select the two files of a SigMF recording together: <code className="font-mono text-sm">.sigmf-meta</code> and <code className="font-mono text-sm">.sigmf-data</code>. Or select one I/Q recording of another program in a <code className="font-mono text-sm">.wav</code> file. It all stays on this device.</p>
           <p className="text-sm text-muted">No recording yet? Open one of the samples, then click a signal in the waterfall to hear it.</p>
           <p className="border-t border-line pt-3 text-xs font-medium text-muted">Receive only. No radio needed.</p>
         </main>
       )}
     </div>
+  )
+}
+
+/** Asks for the middle of a recording that does not tell it. */
+function AskCenter({ busy, onTold, onCancel }: { busy: boolean; onTold: (hz: number) => void; onCancel: () => void }) {
+  const [typed, setTyped] = useState("")
+  const hz = parseKHz(typed)
+  return (
+    <form className="flex flex-wrap items-center gap-2 px-4 pb-2 text-sm" onSubmit={e => { e.preventDefault(); if (hz !== null) onTold(hz) }}>
+      <label className="flex items-center gap-2">Center frequency in kHz
+        <input className={`${FIELD} w-32 font-mono`} value={typed} inputMode="decimal" autoFocus onChange={e => setTyped(e.target.value)} />
+      </label>
+      <Button size="sm" type="submit" disabled={busy || hz === null}>Open</Button>
+      <Button size="sm" type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
+      <span className="text-muted">The frequency that was in the middle of the other program's waterfall.</span>
+    </form>
   )
 }
 
@@ -535,7 +568,7 @@ function Stations({ open, info, total, now, move, onMove, center, sample, statio
   onKeep: (list: Station[]) => void; onListen: (s: Station) => void
 }) {
   const { engine } = open
-  const [band, setBand] = useState<Band>(isFm(center) ? "fm" : "am")
+  const [band, setBand] = useState<Band>(bandAt(center))
   const [done, setDone] = useState<[number, number] | null>(null)
   const [said, setSaid] = useState("")
   const run = useRef(0)
@@ -582,8 +615,7 @@ function Stations({ open, info, total, now, move, onMove, center, sample, statio
       }
       if (mine === run.current) {
         setSaid(found.size === 0 ? "No stations found." : `${found.size} found.`)
-        const [from, to] = isFm(places[0]!) ? [87e6, 108.5e6] : [500e3, 1750e3]
-        onKeep(merge(stations, [...found.values()], from, to))
+        onKeep(merge(stations, [...found.values()], BANDS[band].low, BANDS[band].high))
       }
       await go(back)
     } catch (e) {

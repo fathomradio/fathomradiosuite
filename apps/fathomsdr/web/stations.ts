@@ -1,12 +1,15 @@
 // The broadcast stations found, kept on this device.
 
 export const BANDS = {
-  fm: { name: "FM, every 100 kHz", fm: true },
-  "fm-200": { name: "FM, every 200 kHz (Americas)", fm: true },
-  am: { name: "AM, every 9 kHz", fm: false },
-  "am-10": { name: "AM, every 10 kHz (Americas)", fm: false },
+  fm: { name: "FM, every 100 kHz", low: 87e6, high: 108.5e6 },
+  "fm-200": { name: "FM, every 200 kHz (Americas)", low: 87e6, high: 108.5e6 },
+  am: { name: "AM, every 9 kHz", low: 500e3, high: 1750e3 },
+  "am-10": { name: "AM, every 10 kHz (Americas)", low: 500e3, high: 1750e3 },
+  sw: { name: "Shortwave, every 5 kHz", low: 2300e3, high: 26.1e6 },
 } as const
 export type Band = keyof typeof BANDS
+/** The band to offer for a receiver that is at `hz`. */
+export const bandAt = (hz: number): Band => (isFm(hz) ? "fm" : hz > BANDS.am.high ? "sw" : "am")
 
 export interface Station { hz: number; snrDb: number; stereo: boolean; atCenter: boolean }
 
@@ -39,4 +42,12 @@ export function saveStations(list: readonly Station[], store: Pick<Storage, "set
   try {
     store.setItem(KEY, JSON.stringify(list))
   } catch { /* A full store only means they are not kept. */ }
+}
+
+/** Which stations have room for their name on the picture: the tuned ones, then the strongest. `room` is in the unit of `at`. */
+export function named<T extends Station & { at: number }>(list: readonly T[], tuned: ReadonlySet<number>, room: number): (T & { named: boolean })[] {
+  const taken: number[] = []
+  const first = [...list].sort((a, b) => Number(tuned.has(b.hz)) - Number(tuned.has(a.hz)) || b.snrDb - a.snrDb)
+  const chosen = new Set(first.filter(s => taken.every(at => Math.abs(at - s.at) >= room) && taken.push(s.at)).map(s => s.hz))
+  return list.map(s => ({ ...s, named: chosen.has(s.hz) }))
 }

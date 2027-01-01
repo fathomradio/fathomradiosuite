@@ -4,14 +4,16 @@
 //! the bytes with the capture sample they start at. Nothing here opens a
 //! device, uses the network or sends anything to a radio.
 
+use std::io::{Error, Read, Seek, SeekFrom};
+
 use fathom_dsp::Resampler;
 use fathomsdr_core::{
-    decode, Block, BlockReader, Broadcast, DataRegion, DeEmphasis, Demod, ListenEvent, Listener,
-    ReceiverConfig, ReceiverError, Recording, RecordingWriter, Scene, Simulation, Spectrum,
-    Squelch, StationBand, StationReceiver, StationScan, Tuning, VirtualReceiver,
+    decode, name_tells, Block, BlockReader, Broadcast, DataRegion, DeEmphasis, Demod, ListenEvent,
+    Listener, ReceiverConfig, ReceiverError, Recording, RecordingWriter, Scene, Simulation,
+    Spectrum, Squelch, StationBand, StationReceiver, StationScan, Tuning, VirtualReceiver, WaveIq,
 };
 use serde_json::{json, Value};
-use wasm_bindgen::prelude::wasm_bindgen;
+use wasm_bindgen::prelude::{wasm_bindgen, JsValue};
 
 /// Samples handed to the receivers at once.
 const BLOCK: usize = 16_384;
@@ -89,6 +91,116 @@ impl MadeUp {
     pub fn data(self) -> Result<Vec<u8>, String> {
         let (data, _) = self.writer.finish().map_err(|e| e.to_string())?;
         Ok(data)
+    }
+}
+
+#[wasm_bindgen]
+extern "C" {
+    /// A file the page reads for this module: its `size`, and `read` for the
+    /// bytes from one place to another.
+    pub type PageFile;
+    #[wasm_bindgen(method, getter)]
+    fn size(this: &PageFile) -> f64;
+    #[wasm_bindgen(method, catch)]
+    fn read(this: &PageFile, from: f64, to: f64) -> Result<Vec<u8>, JsValue>;
+}
+
+/// Reads a [`PageFile`] from a place of its own.
+struct Reader {
+    file: PageFile,
+    at: u64,
+}
+
+impl Read for Reader {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        let to = self.at + out.len() as u64;
+        let bytes = self
+            .file
+            .read(self.at as f64, to as f64)
+            .map_err(|_| Error::other("the file could not be read"))?;
+        let count = bytes.len().min(out.len());
+        out[..count].copy_from_slice(&bytes[..count]);
+        self.at += count as u64;
+        Ok(count)
+    }
+}
+
+impl Seek for Reader {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        let at = match to {
+            SeekFrom::Start(at) => Some(at),
+            SeekFrom::End(by) => (self.file.size() as u64).checked_add_signed(by),
+            SeekFrom::Current(by) => self.at.checked_add_signed(by),
+        };
+        self.at = at.ok_or_else(|| Error::other("no such place in the file"))?;
+        Ok(self.at)
+    }
+}
+
+/// An I/Q recording that another program wrote as a WAV file.
+#[wasm_bindgen]
+pub struct Wave {
+    wave: WaveIq,
+    center_hz: Option<f64>,
+    utc_ns: Option<i128>,
+}
+
+#[wasm_bindgen]
+impl Wave {
+    /// Read the header. What it does not say is taken from the file's name.
+    #[wasm_bindgen(constructor)]
+    pub fn new(file: PageFile, name: &str) -> Result<Wave, String> {
+        Self::open(&mut Reader { file, at: 0 }, name)
+    }
+
+    /// `{centerHz, dataStart, sampleBytes, samples, cutShort}`. The bytes are those
+    /// in the file.
+    pub fn info(&self) -> String {
+        let bytes = self.wave.sample_bytes() as u64;
+        json!({
+            "centerHz": self.center_hz,
+            "dataStart": self.wave.data_start,
+            "sampleBytes": bytes,
+            "samples": self.wave.data_bytes / bytes,
+            "cutShort": self.wave.cut_short,
+        })
+        .to_string()
+    }
+
+    /// `SigMF` metadata for the samples that `convert` gives.
+    pub fn meta(&self, center_hz: f64) -> Result<String, String> {
+        let wave = &self.wave;
+        let mut writer = RecordingWriter::new(wave.datatype(), wave.sample_rate, Vec::new())
+            .map_err(|e| e.to_string())?;
+        let tuning = Tuning {
+            frequency_hz: Some(center_hz),
+            utc_ns: self.utc_ns,
+            ..Tuning::default()
+        };
+        writer
+            .begin_segment(tuning, false)
+            .map_err(|e| e.to_string())?;
+        let recording = writer.recording();
+        recording.to_sigmf_meta().map_err(|e| e.to_string())
+    }
+
+    /// Whole samples of the file as `meta` describes them.
+    pub fn convert(&self, bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        self.wave.convert(bytes, false, &mut out);
+        out
+    }
+}
+
+impl Wave {
+    fn open(file: &mut (impl Read + Seek), name: &str) -> Result<Self, String> {
+        let wave = WaveIq::read(file).map_err(|e| e.to_string())?;
+        let (center_hz, utc_ns) = name_tells(name);
+        Ok(Self {
+            center_hz: wave.center_hz.or(center_hz),
+            utc_ns: wave.utc_ns.or(utc_ns),
+            wave,
+        })
     }
 }
 
@@ -444,7 +556,7 @@ impl Workspace {
     }
 
     /// Get ready to search the bytes for stations around `center_hz`. `band`
-    /// is `fm`, `fm-200`, `am` or `am-10`. Returns how many places to check.
+    /// is `fm`, `fm-200`, `am`, `am-10` or `sw`. Returns how many places to check.
     pub fn scan_start(
         &mut self,
         bytes: &[u8],
@@ -584,6 +696,7 @@ fn station_band(name: &str) -> Result<StationBand, String> {
         "fm-200" => StationBand::Fm200,
         "am" => StationBand::Am9,
         "am-10" => StationBand::Am10,
+        "sw" => StationBand::Shortwave,
         _ => return Err("unknown band".into()),
     })
 }
@@ -627,6 +740,46 @@ mod tests {
         assert_eq!(info["segments"][1]["centerHz"], 7_100_000.0);
         assert_eq!(info["segments"][1]["lost"], true);
         assert!(Workspace::new("{}").is_err());
+    }
+
+    #[test]
+    fn a_wav_file_is_heard_like_a_recording() {
+        // The example's samples, as 24-bit ones with a WAV header.
+        let samples = decode(Workspace::new(META).unwrap().recording.datatype, DATA).0;
+        let body: Vec<u8> = samples
+            .iter()
+            .flatten()
+            .flat_map(|v| ((v * 8_388_607.0) as i32).to_le_bytes()[..3].to_vec())
+            .collect();
+        let mut file = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
+        file.extend(16u32.to_le_bytes());
+        file.extend([1u16, 2].into_iter().flat_map(u16::to_le_bytes));
+        file.extend([24_000u32, 144_000].into_iter().flat_map(u32::to_le_bytes));
+        file.extend([6u16, 24].into_iter().flat_map(u16::to_le_bytes));
+        file.extend(b"data");
+        file.extend((body.len() as u32).to_le_bytes());
+        file.extend(&body);
+        let open = |name| Wave::open(&mut std::io::Cursor::new(&file), name).unwrap();
+
+        let info: Value = serde_json::from_str(&open("evening.wav").info()).unwrap();
+        assert_eq!(info["centerHz"], Value::Null);
+        assert_eq!(
+            (&info["dataStart"], &info["sampleBytes"]),
+            (&44.into(), &6.into())
+        );
+        assert_eq!(info["samples"], samples.len());
+        let wave = open("A_20270101_120000Z_7100kHz.wav");
+        let info: Value = serde_json::from_str(&wave.info()).unwrap();
+        assert_eq!(info["centerHz"], CENTER);
+
+        let mut w = Workspace::new(&wave.meta(CENTER).unwrap()).unwrap();
+        let info: Value = serde_json::from_str(&w.info()).unwrap();
+        assert_eq!(info["segments"][0]["centerHz"], CENTER);
+        assert_eq!(info["segments"][0]["utcMs"], 1_798_804_800_000i64);
+        am(&mut w, 1, true);
+        let events = w.listen(&wave.convert(&body), 0.0).unwrap();
+        assert!(events.contains("\"open\""), "{events}");
+        assert!(Wave::open(&mut std::io::Cursor::new(DATA), "a.wav").is_err());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
-import { initSync, MadeUp, Workspace } from "./pkg/fathomsdr_web.js"
-import type { Heard, Receiver } from "./recording.ts"
+import { initSync, MadeUp, Wave, Workspace } from "./pkg/fathomsdr_web.js"
+import type { Heard, Receiver, WaveInfo } from "./recording.ts"
 
 // One thread of the engine. It reads the recording itself, so samples never
 // pass through the page. `Engine` in engine.ts decides who does what.
@@ -13,8 +13,20 @@ let workspace: Workspace
 let data: Blob | string
 let sampleBytes = 1
 let made: MadeUp | null = null
+/** What the samples need when the file is a WAV file. */
+let wave: { file: Wave; info: WaveInfo } | null = null
+
+function openWave(file: Blob, name: string) {
+  const reader = new FileReaderSync()
+  const opened = new Wave({ size: file.size, read: (from: number, to: number) => new Uint8Array(reader.readAsArrayBuffer(file.slice(from, to))) }, name)
+  return { file: opened, info: JSON.parse(opened.info()) as WaveInfo }
+}
 
 async function read(from: number, to: number) {
+  if (wave && typeof data !== "string") {
+    const { dataStart, sampleBytes } = wave.info
+    return wave.file.convert(new Uint8Array(await data.slice(dataStart + from * sampleBytes, dataStart + to * sampleBytes).arrayBuffer()))
+  }
   if (typeof data !== "string") return new Uint8Array(await data.slice(from * sampleBytes, to * sampleBytes).arrayBuffer())
   const answer = await fetch(`${data}&from=${from}&to=${to}`)
   if (!answer.ok) throw Error("This part is no longer kept.")
@@ -31,6 +43,17 @@ const calls = {
     data = file
     const info = workspace.info()
     sampleBytes = (JSON.parse(info) as { sampleBytes: number }).sampleBytes
+    return info
+  },
+  /** What the header of a WAV file says. */
+  wave(file: Blob, name: string): WaveInfo {
+    return openWave(file, name).info
+  },
+  /** Open a WAV file that was recorded around `centerHz`. */
+  openWave(file: Blob, name: string, centerHz: number): string {
+    const opened = openWave(file, name)
+    const info = calls.open(opened.file.meta(centerHz), file)
+    wave = opened
     return info
   },
   /** More of a live receiver, with its `Info` as JSON. */

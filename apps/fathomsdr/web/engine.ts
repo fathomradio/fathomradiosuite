@@ -1,5 +1,5 @@
 import type { Answer, Ask, Calls } from "./engine.worker.ts"
-import type { Heard, Info, Receiver } from "./recording.ts"
+import type { Heard, Info, Receiver, WaveInfo } from "./recording.ts"
 
 /** The part of a `Worker` that is used here, so that tests can stand in for it. */
 export interface Thread {
@@ -63,6 +63,15 @@ export class Engine {
 
   async open(meta: string, data: Blob | string): Promise<Info> {
     const all = await Promise.all(this.hands.map(hand => hand.ask("open", meta, data)))
+    return JSON.parse(all[0]!) as Info
+  }
+
+  /** What the header of a WAV file says. */
+  wave(file: Blob, name: string): Promise<WaveInfo> { return this.hands[0]!.ask("wave", file, name) }
+
+  /** Open a WAV file that was recorded around `centerHz`. */
+  async openWave(file: Blob, name: string, centerHz: number): Promise<Info> {
+    const all = await Promise.all(this.hands.map(hand => hand.ask("openWave", file, name, centerHz)))
     return JSON.parse(all[0]!) as Info
   }
 

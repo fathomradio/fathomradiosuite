@@ -99,7 +99,7 @@ fn fm_stations_are_found_with_their_stereo() {
 fn an_empty_band_has_no_stations() {
     let rate = 1_000_000.0;
     assert_eq!(find(fm(rate, &[]), 98.0e6, rate, StationBand::Fm100), []);
-    for band in [StationBand::Am9, StationBand::Am10] {
+    for band in [StationBand::Am9, StationBand::Am10, StationBand::Shortwave] {
         assert_eq!(find(fm(rate, &[]), 1.0e6, rate, band), []);
     }
     // Not enough to look at, and no numbers at all.
@@ -145,27 +145,59 @@ fn am_carriers_are_found_on_their_raster() {
 }
 
 #[test]
+fn shortwave_stations_are_found_in_their_bands_only() {
+    let rate = 1_000_000.0;
+    let mut dice = Noise(7);
+    // On 5950, 5955 and 6070 kHz, and on 6300, where no broadcast band is.
+    let samples: Vec<[f32; 2]> = (0..StationScan::samples_wanted(rate))
+        .map(|n| {
+            let t = n as f64 / rate;
+            let (mut re, mut im) = (NOISE * dice.next(), NOISE * dice.next());
+            for (offset, height) in [
+                (-102_500.0, 0.2),
+                (-97_500.0, 0.05),
+                (17_500.0, 0.02),
+                (247_500.0, 0.2),
+            ] {
+                let level = height * (1.0 + 0.5 * (TAU * 900.0 * t).sin());
+                let (sin, cos) = (TAU * offset * t).sin_cos();
+                re += level * cos;
+                im += level * sin;
+            }
+            [re as f32, im as f32]
+        })
+        .collect();
+    let found = find(samples, 6.0525e6, rate, StationBand::Shortwave);
+    let seen: Vec<_> = found.iter().map(|s| s.hz).collect();
+    assert_eq!(seen, [5_950e3, 5_955e3, 6_070e3], "{found:?}");
+}
+
+#[test]
 fn a_few_captures_hold_the_whole_band() {
     let bands = [
         (StationBand::Fm100, 100_000.0),
         (StationBand::Fm200, 100_000.0),
         (StationBand::Am9, 4_000.0),
         (StationBand::Am10, 4_000.0),
+        (StationBand::Shortwave, 4_000.0),
     ];
     for (band, room) in bands {
         for rate in [250_000.0, 1_024_000.0, 2_400_000.0, 20_000_000.0] {
             let centers = band.tunings(rate);
-            let (first, last, step) = band.raster();
+            let step = band.step();
             let within = |hz: f64, center: f64| (hz - center).abs() + room <= 0.45 * rate;
-            for hz in (first..=last).step_by(step as usize).map(f64::from) {
+            for hz in band.channels() {
                 let held = centers.iter().any(|&center| within(hz, center));
                 assert!(held, "{band:?} at {rate}: {hz}");
             }
             // None is needless.
-            let most = f64::from(last - first)
-                / (0.9 * rate - 2.0 * room - 2.0 * f64::from(step)).max(f64::from(step));
+            let reach = (0.9 * rate - 2.0 * room - 2.0 * f64::from(step)).max(f64::from(step));
+            let pieces = band.pieces().iter();
+            let most: f64 = pieces
+                .map(|(first, last)| f64::from(last - first) / reach + 2.0)
+                .sum();
             assert!(
-                centers.len() as f64 <= most + 2.0,
+                centers.len() as f64 <= most,
                 "{band:?} at {rate}: {}",
                 centers.len()
             );

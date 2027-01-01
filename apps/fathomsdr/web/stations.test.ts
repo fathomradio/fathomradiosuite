@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { merge, readStations, saveStations, stationName, type Station } from "./stations.ts"
+import { bandAt, merge, named, readStations, saveStations, stationName, type Station } from "./stations.ts"
 
 const at = (hz: number): Station => ({ hz, snrDb: 30, stereo: true, atCenter: false })
 
@@ -26,4 +26,15 @@ test("stations are kept, and damage is left out", () => {
 test("names say the band", () => {
   assert.equal(stationName(100.1e6), "100.1 MHz")
   assert.equal(stationName(1_008_000), "1008 kHz")
+})
+
+test("the search starts with the band that is open", () => {
+  assert.deepEqual([1e6, 9.65e6, 98e6].map(bandAt), ["am", "sw", "fm"])
+})
+
+test("names on the picture do not cover each other", () => {
+  const list = [[1, 10, 20], [2, 12, 40], [3, 15, 30], [4, 30, 5]].map(([hz, place, snrDb]) => ({ ...at(hz!), at: place!, snrDb: snrDb! }))
+  const shown = (tuned: number[]) => named(list, new Set(tuned), 5).filter(s => s.named).map(s => s.hz)
+  assert.deepEqual(shown([]), [2, 4])
+  assert.deepEqual(shown([1]), [1, 3, 4])
 })

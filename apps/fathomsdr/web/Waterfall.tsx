@@ -2,7 +2,7 @@ import { BUILT_IN_PALETTES, findPalette, paletteWords } from "@fathom/waterfall"
 import { useEffect, useRef, useState } from "react"
 import { liveLineSamples } from "./live.ts"
 import { COLUMNS, elapsed, fftSize, kHz, levels, LINES, lineOrder, lineSamples, overloadSamples, passband, runs, segmentAt, ticks, type Info, type Receiver, type View } from "./recording.ts"
-import { stationName, type Station } from "./stations.ts"
+import { named, stationName, type Station } from "./stations.ts"
 import { Tuner } from "./Tuner.tsx"
 import type { Engine } from "./engine.ts"
 
@@ -25,6 +25,9 @@ type Props = {
 
 /** The lines of a live receiver, by where they start. They are kept while the picture moves. */
 interface Kept { key: string; lines: Map<number, Float32Array>; clipped: Map<number, number>; asked: Set<number>; all: boolean }
+
+/** Room for the name of a station. */
+const LABEL_PX = 76
 
 /** Time runs down the picture, from the start of the part shown. */
 export function Waterfall({ engine, info, total, liveFrom, view, centerHz, sample, receivers, selected, stations, onPick, onTune }: Props) {
@@ -135,6 +138,8 @@ export function Waterfall({ engine, info, total, liveFrom, view, centerHz, sampl
   const x = (offset: number) => ((offset - view.low) / (view.high - view.low)) * 100
   const overloaded = overload ? runs(overload.lines) : []
   const y = (at: number) => ((at - view.from) / (view.to - view.from)) * 100
+  const tuned = new Set(receivers.map(r => r.dialHz))
+  const shown = named(stations.map(s => ({ ...s, at: x(s.hz - centerHz) })).filter(s => s.at > 0 && s.at < 100), tuned, (100 * LABEL_PX) / (canvas.current?.clientWidth || 900))
   return (
     <section aria-label="Waterfall" className="flex min-w-0 flex-col gap-1">
       <div className="flex flex-wrap items-center gap-4 text-sm">
@@ -178,14 +183,11 @@ export function Waterfall({ engine, info, total, liveFrom, view, centerHz, sampl
           ))}
           {sample >= view.from && sample <= view.to && <path d={`M0 ${y(sample)}H100`} stroke="white" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
         </svg>
-        {stations.map(s => ({ ...s, left: x(s.hz - centerHz) })).filter(s => s.left > 0 && s.left < 100).map(s => {
-          const tuned = receivers.some(r => r.dialHz === s.hz)
-          return (
-            <span key={s.hz} className={`pointer-events-none absolute top-0 -translate-x-1/2 border-l px-1 text-xs whitespace-nowrap ${tuned ? "border-white bg-white text-black" : "border-white bg-black/70 text-white"}`} style={{ left: `${s.left}%` }}>
-              {stationName(s.hz)}
-            </span>
-          )
-        })}
+        {shown.map(s => (
+          <span key={s.hz} className={`pointer-events-none absolute top-0 h-2 border-l border-white ${s.named ? "z-10" : ""}`} style={{ left: `${s.at}%` }}>
+            {s.named && <span className={`absolute top-0 left-0 -translate-x-1/2 px-1 text-xs whitespace-nowrap ${tuned.has(s.hz) ? "bg-white text-black" : "bg-black/70 text-white"}`}>{stationName(s.hz)}</span>}
+          </span>
+        ))}
         {info.segments.filter(s => s.start > Math.max(0, view.from) && s.start < view.to).map(s => (
           <span key={s.start} className="pointer-events-none absolute left-1 bg-black/70 px-1 text-xs text-white" style={{ top: `${y(s.start)}%` }}>
             {segmentAt(info, s.start).centerHz === null ? "New capture" : `Retuned to ${kHz(s.centerHz!)} kHz`}{s.lost ? ", with samples missing before it" : ""}

@@ -190,16 +190,16 @@ wrote 5 s of made-up signals | all.sigmf-meta
 
 ### Open a recording of another program
 
-Many receiver programs write I/Q as a WAV file with two channels. `import` makes a SigMF recording of it, which every other command and the app open:
+Many receiver programs write I/Q as a WAV file with two channels. The [app view](#app-view) opens it as it is: choose the file with **Open recording…**. For the other commands, `import` makes a SigMF recording of it:
 
 ```sh
 cargo run --release --locked -q -p fathomsdr-cli -- import evening.wav evening.sigmf-meta
 ```
 
 - It reads 8, 16, 24 and 32-bit samples, also in files over 4 GB and in files that were cut off. The WAV file is not changed. The copy needs about as much space again, or a third more from 24 bits.
-- The center and the start are taken from the file, or else from a name such as `NAME_20270101_120000Z_7100kHz.wav`. When neither has the center, give it with `--center 7100000`.
-- Some programs write local time, and the file does not tell. Compare the start that is shown, and put it right with `--start 2027-01-01T12:00:00Z`.
-- When upper and lower sideband are exchanged, use `--order qi`.
+- The center and the start are taken from the file, or else from a name such as `NAME_20270101_120000Z_7100kHz.wav`. When neither has the center, give it with `--center 7100000`. The app view asks for it.
+- Some programs write local time, and the file does not tell. Compare the start that is shown, and put it right with `--start 2027-01-01T12:00:00Z`. The app view takes it as it is, so check the time before you log a contact from it.
+- When upper and lower sideband are exchanged, use `--order qi` and open the SigMF recording.
 
 Tried with the files of three other programs: medium wave and shortwave stations are at their frequencies.
 
@@ -336,7 +336,7 @@ cargo run --locked -q -p fathomsdr-cli -- stations RECORDING.sigmf-meta fm --ban
 cargo run --locked -q -p fathomsdr-cli -- broadcast RECORDING.sigmf-meta 100100000 station.wav
 ```
 
-`stations` lists the broadcast stations a recording holds: `fm` every 100 kHz, `fm-200` every 200 kHz as in the Americas, `am` every 9 kHz and `am-10` every 10 kHz. It needs 0.4 seconds on each frequency. `--bank` keeps the list as memories in a new file. A station at the very edge of the recording is left out.
+`stations` lists the broadcast stations a recording holds: `fm` every 100 kHz, `fm-200` every 200 kHz as in the Americas, `am` every 9 kHz, `am-10` every 10 kHz and `sw` every 5 kHz in the shortwave broadcast bands. It needs 0.4 seconds on each frequency. `--bank` keeps the list as memories in a new file. A station at the very edge of the recording is left out.
 
 `broadcast` writes one FM station with its left and right sound. When the signal gets weak it goes over to mono little by little, as stereo needs a much stronger signal. `--mono` always gives mono. The treble is set for 50 µs. Use `--75us` for stations in the Americas and South Korea.
 
@@ -425,7 +425,7 @@ npm run build
 npm run preview      # http://127.0.0.1:43122, this computer only
 ```
 
-Choose a recording's `.sigmf-meta` and `.sigmf-data` files together, or try the simulated recordings: **All modes** has AM, narrow FM, both sidebands and Morse, and **FM broadcast** has a strong stereo station, a weak one and a mono one. Click one in the list to hear it. They are made on this device, and stations found in them are not kept. Click a signal to put a receiver on it, or type a frequency. The cursor shows the frequency and the passband a click would give. Drag the selected receiver to tune it, or an edge of its passband to make it wider or narrower. With the waterfall in focus, the arrow keys tune it: 10 Hz for sidebands and Morse, 1 kHz for AM and narrow FM, a channel for broadcast FM, and ten times as much with Shift or Page Up and Page Down. What is heard changes once, when you let go. Each receiver has its own mode, width, squelch, noise blanker, noise reduction, volume and mute. **Back 5 s** and the slider replay any part. Zoom in frequency, or show 10 s, 1 min or 10 min at a time. A retune is marked with a dashed line, and a receiver that does not fit the new frequency says so. A bar at the left marks where the receiver was overloaded, with how much of the part shown that is. Signals there may be distorted or not real at all. In a very long part only some of the samples are looked at, and the page says so.
+Choose a recording's `.sigmf-meta` and `.sigmf-data` files together, or a `.wav` file with [I/Q of another program](#open-a-recording-of-another-program), or try the simulated recordings: **All modes** has AM, narrow FM, both sidebands and Morse, and **FM broadcast** has a strong stereo station, a weak one and a mono one. Click one in the list to hear it. They are made on this device, and stations found in them are not kept. Click a signal to put a receiver on it, or type a frequency. The cursor shows the frequency and the passband a click would give. Drag the selected receiver to tune it, or an edge of its passband to make it wider or narrower. With the waterfall in focus, the arrow keys tune it: 10 Hz for sidebands and Morse, 1 kHz for AM and narrow FM, a channel for broadcast FM, and ten times as much with Shift or Page Up and Page Down. What is heard changes once, when you let go. Each receiver has its own mode, width, squelch, noise blanker, noise reduction, volume and mute. **Back 5 s** and the slider replay any part. Zoom in frequency, or show 10 s, 1 min or 10 min at a time. A retune is marked with a dashed line, and a receiver that does not fit the new frequency says so. A bar at the left marks where the receiver was overloaded, with how much of the part shown that is. Signals there may be distorted or not real at all. In a very long part only some of the samples are looked at, and the page says so.
 
 The receivers and the waterfall are worked out on several processor cores, all but one. The file is read a piece at a time on this device and sent nowhere; the built page is not allowed to connect to any other host. By itself it plays recordings. Started with `fathomsdr window`, it also tunes that receiver. Nothing in it can key a radio. There is no installer yet.
 

@@ -3,6 +3,8 @@
 /** One capture segment, as `Workspace.info` in the WebAssembly package gives it. */
 export interface Segment { start: number; centerHz: number | null; utcMs: number | null; gainDb: number | null; lost: boolean }
 export interface Info { rate: number; format: string; sampleBytes: number; segments: Segment[] }
+/** What the header or the name of a WAV file says. Bytes are those in the file. */
+export interface WaveInfo { centerHz: number | null; dataStart: number; sampleBytes: number; samples: number; cutShort: boolean }
 
 export type Mode = "am" | "ams" | "fm" | "wfm" | "usb" | "lsb" | "cw"
 export interface Receiver {
@@ -198,10 +200,11 @@ export function utcAt(info: Info, sample: number): string | null {
   return new Date(s.utcMs + ((sample - s.start) / info.rate) * 1000).toISOString().replace("T", " ").slice(0, 19) + "Z"
 }
 
-/** The two files of a recording among those the operator chose, or what is missing. */
-export function pairFiles<T extends { name: string }>(files: readonly T[]): { meta: T; data: T } | { error: string } {
+/** The recording among the files the operator chose: one WAV file or the two of SigMF, or what is missing. */
+export function pairFiles<T extends { name: string }>(files: readonly T[]): { meta: T; data: T } | { wave: T } | { error: string } {
+  if (files.length === 1 && /\.wav$/i.test(files[0]!.name)) return { wave: files[0]! }
   const meta = files.filter(f => f.name.endsWith(".sigmf-meta"))
-  if (meta.length !== 1) return { error: meta.length === 0 ? "Select the .sigmf-meta file and its .sigmf-data file together." : "Select the files of one recording only." }
+  if (meta.length !== 1) return { error: meta.length === 0 ? "Select the .sigmf-meta file and its .sigmf-data file together, or one .wav file." : "Select the files of one recording only." }
   const base = meta[0]!.name.slice(0, -"meta".length)
   const data = files.find(f => f.name === `${base}data`)
   return data ? { meta: meta[0]!, data } : { error: `Choose ${base}data together with ${meta[0]!.name}.` }

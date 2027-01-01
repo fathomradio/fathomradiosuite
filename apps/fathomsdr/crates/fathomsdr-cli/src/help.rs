@@ -122,7 +122,7 @@ Options:
     ),
     (
         "stations",
-        "  fathomsdr stations SOURCE fm|fm-200|am|am-10 [--bank FILE]
+        "  fathomsdr stations SOURCE fm|fm-200|am|am-10|sw [--bank FILE]
 
 Searches a band for broadcast stations.
 
@@ -130,6 +130,8 @@ Searches a band for broadcast stations.
                      live:kiwi or live:soapy. See fathomsdr help live
   fm, fm-200         FM every 100 kHz, or every 200 kHz as in the Americas
   am, am-10          AM every 9 kHz, or every 10 kHz as in the Americas
+  sw                 Shortwave, AM every 5 kHz in the broadcast bands from
+                     2300 to 26100 kHz
 
 Options:
   --bank FILE        Save the stations as memories in a new file",
