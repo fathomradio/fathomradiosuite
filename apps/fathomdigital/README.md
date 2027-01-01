@@ -714,6 +714,7 @@ You need a callsign and a Winlink account. **Connect** makes one connection, sen
 By radio, one press keys the radio many times until the session ends. **Stop** ends it. If you end the command line itself during a session through FathomModem, end the session in the modem too.
 
 - The password proves who you are and is never sent itself. The window forgets it when it closes. The command line reads it from the first line of the file you name, so that it is not in the list of running programs.
+- **Also fetch for**, or `--also`, names other callsigns of yours and tactical addresses. Their messages come in the same session. An address with a password needs it: the window asks for each, and the password file has lines such as `OCANN password` after the first. The gateway decides whether it gives the messages out.
 - Winlink messages are not encrypted. By radio anyone can read them, and many licenses forbid hiding what is said.
 - "At the gateway" means that a gateway took the message, not that somebody read it. When a session breaks off, a message that the gateway did not confirm waits for the next one. A message that is offered twice is kept once.
 - A message and its files may be up to 999999 bytes after compression. Each gateway has its own, lower limit and may refuse more. By radio keep them small.

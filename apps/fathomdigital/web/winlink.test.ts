@@ -3,7 +3,7 @@ import { test } from "node:test"
 
 import type { WinlinkEntry, WinlinkView } from "./api.ts"
 import { parseSettings } from "./settings.ts"
-import { answerTo, degrees, listOf, stateText, unreadOf, wayOf, whyNotConnect } from "./winlink.ts"
+import { alsoOf, answerTo, degrees, listOf, stateText, unreadOf, wayOf, whyNotConnect } from "./winlink.ts"
 
 const message = (over: Partial<WinlinkEntry>): WinlinkEntry => ({ number: 1, date_ms: 0, from: "SMTP:someone@example.org", to: ["N0CALL"], cc: [], subject: "Hello", packed: null, files: [], state: "received", unread: true, ...over })
 const view = (over: Partial<WinlinkView>): WinlinkView => ({ internet: false, messages: [], doing: null, ended: null, problem: null, ...over })
@@ -22,6 +22,12 @@ test("a way by radio names its gateway and stays on this computer", () => {
   assert.equal(whyNotConnect(settings, view({})), null)
   assert.match(whyNotConnect({ ...settings, winlinkTo: "" }, view({}))!, /gateway/)
   assert.deepEqual(wayOf({ ...settings, winlinkWay: "modem", modem: "localhost:8303" }), { way: "modem", addr: "127.0.0.1:8303", to: "K1ABC-10" })
+})
+
+test("other calls are fetched for once, and without one's own", () => {
+  const settings = parseSettings(JSON.stringify({ winlinkCall: "n0call", winlinkAlso: "ocann, K1ABC ocann;N0CALL" }))
+  assert.deepEqual(alsoOf(settings), ["OCANN", "K1ABC"])
+  assert.deepEqual(alsoOf(parseSettings(null)), [])
 })
 
 test("a message at the gateway does not count as read", () => {

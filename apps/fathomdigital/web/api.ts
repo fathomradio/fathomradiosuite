@@ -234,6 +234,9 @@ export type WinlinkView = {
 
 export type WinlinkWay = { way: "internet" } | { way: "packet"; tnc: string; port: number; to: string; via: string[] } | { way: "modem"; addr: string; to: string }
 
+/** A callsign or a tactical address with its password, or an empty one. */
+export type WinlinkAccount = { call: string; password: string }
+
 export type WinlinkAsk =
   | { op: "look" | "stop" }
   | { op: "internet"; on: boolean }
@@ -242,7 +245,7 @@ export type WinlinkAsk =
   | { op: "seen" | "again" | "remove"; number: number }
   | { op: "save"; number: number; index: number; path: string }
   /** Connects, or keys a radio. Only a press of the operator does this. The password is not saved. */
-  | ({ op: "connect"; call: string; password: string } & WinlinkWay)
+  | ({ op: "connect"; also: WinlinkAccount[] } & WinlinkAccount & WinlinkWay)
 
 export type Ask =
   | { op: "modem"; addr: string | null }

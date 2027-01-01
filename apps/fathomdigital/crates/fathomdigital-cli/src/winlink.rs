@@ -4,7 +4,7 @@
 //! session with a gateway, over the internet or by radio. The internet is
 //! refused until the operator turned it on.
 
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,6 +13,7 @@ use fathomdigital_rig::{ModemEndpoint, TncEndpoint, TncKind};
 use fathomdigital_winlink::book::{Book, Draft, Entry, State};
 use fathomdigital_winlink::desk::{connect, said, Way};
 use fathomdigital_winlink::message::date;
+use fathomdigital_winlink::session::Account;
 
 use crate::help::USAGE;
 use crate::keyboard::io_err;
@@ -33,6 +34,7 @@ struct Options {
     modem: Option<SocketAddr>,
     port: u8,
     via: Vec<String>,
+    also: Vec<String>,
     password: Option<PathBuf>,
     dir: Option<PathBuf>,
 }
@@ -65,6 +67,7 @@ fn parse(args: &[String]) -> Result<Options, String> {
             }
             "--port" => options.port = value.parse().map_err(|_| odd())?,
             "--via" => options.via.extend(list()),
+            "--also" => options.also.extend(list()),
             "--password-file" => options.password = Some(value.into()),
             "--dir" => options.dir = Some(value.into()),
             _ => return Err(USAGE.into()),
@@ -119,23 +122,46 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             book.allow_internet(*word == "on")?;
             format!("Winlink over the internet is {word}")
         }
-        ["connect", way @ ..] => return call(&book, way, options, out),
+        ["connect", way @ ..] => return call(&book, way, &options, out),
         _ => return Err(USAGE.into()),
     };
     writeln!(out, "{says}").map_err(io_err)
 }
 
-fn call(book: &Book, way: &[&str], options: Options, out: &mut dyn Write) -> Result<(), String> {
+/// Who logs in, and whose messages are fetched too. The first line of
+/// `secrets` is the password of the one, and `CALL PASSWORD` after it those of
+/// the others.
+fn accounts(options: &Options, secrets: &str) -> (Account, Vec<Account>) {
+    let mut lines = secrets.lines();
+    let own = Account {
+        call: options.draft.call.clone(),
+        password: lines.next().map(Into::into),
+    };
+    let known: Vec<(&str, &str)> = lines.filter_map(|l| l.trim().split_once(' ')).collect();
+    let password = |call: &str| {
+        let of = known
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(call));
+        of.map(|(_, password)| password.trim().to_string())
+    };
+    let also = options.also.iter().map(|call| Account {
+        call: call.clone(),
+        password: password(call),
+    });
+    (own, also.collect())
+}
+
+fn call(book: &Book, way: &[&str], options: &Options, out: &mut dyn Write) -> Result<(), String> {
     let default = |text: &str| text.parse().expect("a loopback address");
     let way = match way {
         ["internet"] => Way::Internet {
-            server: options.server,
+            server: options.server.clone(),
         },
         ["packet", to] => Way::Packet {
             tnc: options.tnc.unwrap_or_else(|| default(AGWPE)),
             port: options.port,
             to: (*to).into(),
-            via: options.via,
+            via: options.via.clone(),
         },
         ["modem", to] => Way::Modem {
             addr: options.modem.unwrap_or(ModemEndpoint::loopback().api),
@@ -143,32 +169,22 @@ fn call(book: &Book, way: &[&str], options: Options, out: &mut dyn Write) -> Res
         },
         _ => return Err(USAGE.into()),
     };
-    let password = match &options.password {
-        None => None,
+    let secrets = match &options.password {
+        None => String::new(),
         Some(path) => {
-            let file = std::fs::File::open(path);
-            let file = file.map_err(|e| format!("{}: {e}", path.display()))?;
-            let mut line = String::new();
-            let read = std::io::BufReader::new(file).read_line(&mut line);
-            read.map_err(|e| format!("{}: {e}", path.display()))?;
-            Some(line.trim_end_matches(['\r', '\n']).to_string())
+            let text = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            String::from_utf8(text).map_err(|_| format!("{}: not text", path.display()))?
         }
     };
+    let (own, also) = accounts(options, &secrets);
     let mut said_last = String::new();
-    let (summary, result) = connect(
-        book,
-        &way,
-        &options.draft.call,
-        password,
-        &STOP,
-        |what, _, _| {
-            if what != said_last && writeln!(out, "{what}").is_err() {
-                // Nobody reads this any more.
-                STOP.store(true, Ordering::SeqCst);
-            }
-            what.clone_into(&mut said_last);
-        },
-    );
+    let (summary, result) = connect(book, &way, &own, &also, &STOP, |what, _, _| {
+        if what != said_last && writeln!(out, "{what}").is_err() {
+            // Nobody reads this any more.
+            STOP.store(true, Ordering::SeqCst);
+        }
+        what.clone_into(&mut said_last);
+    });
     writeln!(out, "{}", said(summary)).map_err(io_err)?;
     result
 }
@@ -227,4 +243,20 @@ fn show(book: &Book, number: u32, out: &mut dyn Write) -> Result<(), String> {
         writeln!(out, "{}", plain(line)).map_err(io_err)?;
     }
     book.seen(number)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_password_file_has_one_for_each_call() {
+        let args = ["--call", "N0CALL", "--also", "OCANN, K1ABD"].map(String::from);
+        let options = parse(&args).unwrap();
+        let (own, also) = accounts(&options, "my own one\r\nocann an other\r\n");
+        assert!(own.password.as_deref() == Some("my own one"));
+        assert!(also[0].call == "OCANN" && also[0].password.as_deref() == Some("an other"));
+        assert!(also[1].call == "K1ABD" && also[1].password.is_none());
+        assert!(accounts(&options, "").0.password.is_none());
+    }
 }

@@ -217,7 +217,9 @@ messages are not encrypted.
 Options:
   --dir FOLDER       Another message folder
   --password-file FILE
-                     File with your Winlink password, for connect
+                     File with your Winlink password, for connect. Lines after
+                     the first can be CALL PASSWORD, for --also
+  --also CALL,CALL   Fetch for these callsigns and tactical addresses too
   --tnc ADDRESS      AGWPE TNC. Default 127.0.0.1:8000
   --port N           Channel of the TNC. Default 0
   --modem ADDRESS    FathomModem. Default 127.0.0.1:8303",

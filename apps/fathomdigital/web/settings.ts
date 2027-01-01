@@ -130,6 +130,8 @@ export type Settings = {
   mailPath: string
   /** Winlink: my callsign, the way to a gateway, the gateway, and the TNC with its channel and digipeaters. */
   winlinkCall: string
+  /** Other callsigns and tactical addresses to fetch for. */
+  winlinkAlso: string
   winlinkWay: "internet" | "packet" | "modem"
   winlinkTo: string
   winlinkTnc: string
@@ -154,7 +156,7 @@ export const DEFAULTS: Settings = {
   pictureFolder: null,
   recordMin: 60, recordSmall: false, announce: false, share: false, keepOpen: false, cropCharts: false, faxPicks: [], radio: false, followDial: false, followPass: false, events: "off", scope: false, scopeName: null, scopeSpanHz: 0, scopeAll: false, before: null, region: "", locked: false, modem: "127.0.0.1:8303", files: false,
   tnc: "127.0.0.1:8302", mail: false, mailCall: "", mailPath: "WIDE1-1",
-  winlinkCall: "", winlinkWay: "internet", winlinkTo: "", winlinkTnc: "127.0.0.1:8000", winlinkPort: 0, winlinkVia: "",
+  winlinkCall: "", winlinkAlso: "", winlinkWay: "internet", winlinkTo: "", winlinkTnc: "127.0.0.1:8000", winlinkPort: 0, winlinkVia: "",
   mapMinutes: 60, mapProjection: "mercator", units: "metric", followPicks: false,
 }
 
@@ -289,7 +291,7 @@ export function parseSettings(raw: string | null): Settings {
     const read: unknown = JSON.parse(raw ?? "{}")
     if (read && typeof read === "object") v = read
   } catch { /* unreadable settings are the defaults */ }
-  const text = (key: "theme" | "palette" | "mailCall" | "mailPath" | "mapProjection" | "winlinkCall" | "winlinkTo" | "winlinkVia", other: string) => (typeof v[key] === "string" ? (v[key] as string).slice(0, 64) : other)
+  const text = (key: "theme" | "palette" | "mailCall" | "mailPath" | "mapProjection" | "winlinkCall" | "winlinkAlso" | "winlinkTo" | "winlinkVia", other: string) => (typeof v[key] === "string" ? (v[key] as string).slice(0, 64) : other)
   const among = (key: "speed" | "lowHz" | "guideS" | "stepHz" | "mapMinutes", all: number[]) => (all.includes(v[key] as number) ? (v[key] as number) : DEFAULTS[key])
   const addr = (key: "stream" | "modem" | "tnc" | "winlinkTnc") => (typeof v[key] === "string" && isLocal(v[key] as string) ? (v[key] as string) : DEFAULTS[key])
   /** What modes share or keep for themselves. */
@@ -355,6 +357,7 @@ export function parseSettings(raw: string | null): Settings {
     mailCall: text("mailCall", ""),
     mailPath: text("mailPath", DEFAULTS.mailPath),
     winlinkCall: text("winlinkCall", ""),
+    winlinkAlso: text("winlinkAlso", ""),
     winlinkWay: v.winlinkWay === "packet" || v.winlinkWay === "modem" ? v.winlinkWay : "internet",
     winlinkTo: text("winlinkTo", ""),
     winlinkTnc: addr("winlinkTnc"),

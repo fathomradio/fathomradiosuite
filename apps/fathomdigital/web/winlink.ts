@@ -38,6 +38,9 @@ export function degrees(text: string, most: number): number | null {
   return NUMBER.test(t) && Math.abs(value) <= most ? value : null
 }
 
+/** The calls to fetch for besides one's own, each once. */
+export const alsoOf = (s: Settings) => [...new Set(listOf(s.winlinkAlso.toUpperCase()))].filter((call) => call !== s.winlinkCall.trim().toUpperCase())
+
 const plain = (addr: string) => addr.replace("localhost", "127.0.0.1")
 
 /** The way to a gateway as it is set. */

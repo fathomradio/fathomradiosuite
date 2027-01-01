@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::book::{own_call, Book, Desk, Draft, List};
-use crate::message::Message;
-use crate::session::{self, Caller, Summary};
+use crate::message::{is_call, Message};
+use crate::session::{self, Account, Caller, Summary};
 use crate::ways;
 
 /// Progress is shown at most this often.
@@ -40,7 +40,32 @@ pub enum Way {
     Modem { addr: SocketAddr, to: String },
 }
 
-/// Do one session, and say how it went. Only this connects or keys anything.
+/// At most so many more calls in one session.
+const MOST_CALLS: usize = 16;
+
+/// `also` as it goes out: each call once, and never the one that logs in.
+fn others(own: &str, also: &[Account]) -> Result<Vec<Account>, String> {
+    let mut others: Vec<Account> = Vec::new();
+    for one in also.iter().filter(|a| !a.call.trim().is_empty()) {
+        let call = one.call.trim().to_ascii_uppercase();
+        if !is_call(&call) {
+            return Err(format!("{call:?} is no callsign or tactical address"));
+        }
+        let password = one.password.clone();
+        if call != own && others.iter().all(|o| o.call != call) {
+            others.push(Account { call, password });
+        }
+    }
+    if others.len() > MOST_CALLS {
+        return Err(format!(
+            "at most {MOST_CALLS} more callsigns fit one session"
+        ));
+    }
+    Ok(others)
+}
+
+/// Do one session, and say how it went. `also` are other calls and tactical
+/// addresses whose messages are fetched with it. Only this connects or keys anything.
 ///
 /// # Errors
 ///
@@ -48,13 +73,14 @@ pub enum Way {
 pub fn connect(
     book: &Book,
     way: &Way,
-    call: &str,
-    password: Option<String>,
+    own: &Account,
+    also: &[Account],
     stop: &AtomicBool,
     mut show: impl FnMut(&str, usize, usize),
 ) -> (Summary, Result<(), String>) {
-    let opened = || {
-        let call = own_call(call)?;
+    let mut opened = || {
+        let call = own_call(&own.call)?;
+        let also = others(&call, also)?;
         let claim = book.claim()?;
         let gateway = |to: &str| {
             let to = to.trim().to_ascii_uppercase();
@@ -86,7 +112,9 @@ pub fn connect(
                 (ways::modem(*addr, &call, &to, stop)?, to)
             }
         };
-        Ok((wire, Caller { call, password, to }, claim))
+        let password = own.password.clone();
+        let own = Account { call, password };
+        Ok((wire, Caller { own, also, to }, claim))
     };
     match opened() {
         Ok((wire, caller, _claim)) => session::run(wire, &caller, &mut Desk { book, show }),
@@ -128,9 +156,11 @@ pub enum Ask {
     Connect {
         #[serde(flatten)]
         way: Way,
-        call: String,
-        /// Kept only until the session ends.
-        password: String,
+        /// Its password is kept only until the session ends.
+        #[serde(flatten)]
+        own: Account,
+        #[serde(default)]
+        also: Vec<Account>,
     },
     Stop,
 }
@@ -262,11 +292,7 @@ impl Worker {
                 index,
                 path,
             } => book.save(number, index, &path),
-            Ask::Connect {
-                way,
-                call,
-                password,
-            } => self.connect(way, call, password),
+            Ask::Connect { way, own, also } => self.connect(way, own, also),
             Ask::Stop => {
                 self.shared.stop.store(true, Ordering::SeqCst);
                 Ok(())
@@ -276,7 +302,7 @@ impl Worker {
         done
     }
 
-    fn connect(&self, way: Way, call: String, password: String) -> Result<(), String> {
+    fn connect(&self, way: Way, own: Account, also: Vec<Account>) -> Result<(), String> {
         let mut session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
         if session.as_ref().is_some_and(|s| !s.is_finished()) {
             return Err("a Winlink session is under way already".into());
@@ -299,14 +325,7 @@ impl Worker {
                 set(&shared, (Some(Doing { what, done, total }), None, None));
                 shared.show();
             };
-            let (summary, result) = connect(
-                &shared.book,
-                &way,
-                &call,
-                Some(password),
-                &shared.stop,
-                show,
-            );
+            let (summary, result) = connect(&shared.book, &way, &own, &also, &shared.stop, show);
             set(&shared, (None, Some(said(summary)), result.err()));
             shared.show();
         }));

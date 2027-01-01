@@ -18,7 +18,7 @@ import { HelpPanel } from "./HelpPanel.tsx"
 import { SettingsPanel } from "./SettingsPanel.tsx"
 import { digitalReport } from "./report.ts"
 import { MailPanel } from "./MailPanel.tsx"
-import { NOTHING, unreadOf } from "./winlink.ts"
+import { alsoOf, NOTHING, unreadOf } from "./winlink.ts"
 import { WinlinkPanel } from "./WinlinkPanel.tsx"
 import { hearStation, homeOf, NONE, readStations, saveStations, type Stations } from "./stations.ts"
 import { BeaconList } from "./BeaconList.tsx"
@@ -88,7 +88,7 @@ export function App({ backend }: { backend: Backend }) {
   const [mail, setMail] = useState<Mail>({ call: null, inbox: [], outbox: [], problem: null })
   const [winlink, setWinlink] = useState<WinlinkView>({ internet: false, messages: [], doing: null, ended: null, problem: null })
   // Only here, and gone with the window.
-  const [winlinkPassword, setWinlinkPassword] = useState("")
+  const [winlinkPasswords, setWinlinkPasswords] = useState<Record<string, string>>({})
   const [winlinkDraft, setWinlinkDraft] = useState(NOTHING)
   const [open, setOpen] = useState<"frequency" | "files" | "mail" | "winlink" | "stations" | "settings" | "help" | "recordings" | null>(null)
   const [helpAt, setHelpAt] = useState<HelpTab | null>(null)
@@ -187,7 +187,7 @@ export function App({ backend }: { backend: Backend }) {
   /** When the list of the station's events was closed. What was there at the start is old. */
   const [eventsClosed, setEventsClosed] = useState(Date.now)
   useEffect(() => {
-    if (open === "help") backend.macros(null).then(({ station: s }) => setOwn([s.mycall, s.mygrid, s.myname, settings.mailCall, settings.winlinkCall]), () => {})
+    if (open === "help") backend.macros(null).then(({ station: s }) => setOwn([s.mycall, s.mygrid, s.myname, settings.mailCall, settings.winlinkCall, ...alsoOf(settings)]), () => {})
   }, [open])
   const dial = useRef<number | null>(null)
   /** From the dial to the middle of the chosen signal. */
@@ -832,7 +832,7 @@ export function App({ backend }: { backend: Backend }) {
       )}
       {open === "winlink" && (
         <Layer title="Winlink" onClose={() => setOpen(null)}>
-          <WinlinkPanel backend={backend} view={winlink} settings={settings} onSettings={change} password={winlinkPassword} onPassword={setWinlinkPassword} draft={winlinkDraft} onDraft={setWinlinkDraft} />
+          <WinlinkPanel backend={backend} view={winlink} settings={settings} onSettings={change} passwords={winlinkPasswords} onPasswords={setWinlinkPasswords} draft={winlinkDraft} onDraft={setWinlinkDraft} />
         </Layer>
       )}
       {open === "stations" && (

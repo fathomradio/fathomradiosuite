@@ -16,7 +16,7 @@ use fathomdigital_winlink::book::{Book, Draft, State};
 use fathomdigital_winlink::desk::{connect, Ask, Way, Worker};
 use fathomdigital_winlink::lzhuf::{compress, expand};
 use fathomdigital_winlink::message::Message;
-use fathomdigital_winlink::session::Summary;
+use fathomdigital_winlink::session::{Account, Summary};
 use serde_json::{json, Value};
 
 struct Folder(PathBuf);
@@ -173,13 +173,18 @@ fn gateway(play: impl FnOnce(&mut Far) + Send + 'static) -> (Way, JoinHandle<()>
     (Way::Internet { server }, thread)
 }
 
+fn account(call: &str, password: Option<&str>) -> Account {
+    let (call, password) = (call.into(), password.map(Into::into));
+    Account { call, password }
+}
+
 fn session(book: &Book, way: &Way) -> (Summary, Result<(), String>) {
     let stop = AtomicBool::new(false);
     connect(
         book,
         way,
-        "N0CALL",
-        Some("FooBar".into()),
+        &account("N0CALL", Some("FooBar")),
+        &[],
         &stop,
         |_, _, _| {},
     )
@@ -389,7 +394,15 @@ fn a_wrong_password_and_an_odd_station_are_told() {
         far.say("[WL2K-5.0-B2FWIHJM$]\r;PQ: 23753528\rCMS>\r");
         assert!(far.line().starts_with("***"));
     });
-    let why = connect(&book, &way, "N0CALL", None, &stop, |_, _, _| {}).1;
+    let why = connect(
+        &book,
+        &way,
+        &account("N0CALL", None),
+        &[],
+        &stop,
+        |_, _, _| {},
+    )
+    .1;
     far.join().unwrap();
     assert!(why.unwrap_err().contains("password"));
     assert_eq!(states(&book), [State::Waiting]);
@@ -762,4 +775,44 @@ fn the_window_can_name_each_way() {
             ..
         }
     ));
+}
+
+#[test]
+fn messages_for_other_calls_are_asked_for_in_the_same_session() {
+    let folder = Folder::new("also");
+    let book = folder.book();
+    let also = [
+        account("ocann", Some("FOOBAR")),
+        account("K1ABD", None),
+        account("n0call", Some("again")),
+        account(" ", None),
+        account("OCANN", None),
+    ];
+    let stop = AtomicBool::new(false);
+    let own = account("N0CALL", Some("FooBar"));
+    let (way, far) = gateway(|far| {
+        far.door();
+        far.say("[WL2K-5.0-B2FWIHJM$]\r;PQ: 23753528\rCMS>\r");
+        // Each with its own answer to the one challenge.
+        assert_eq!(far.line(), ";FW: N0CALL OCANN|72768415 K1ABD");
+        assert!(far.line().starts_with("[FathomDigital-"));
+        assert_eq!(far.line(), ";PR: 95074758");
+        far.line();
+        assert_eq!(far.line(), "FF");
+        far.say("FQ\r");
+    });
+    connect(&book, &way, &own, &also, &stop, |_, _, _| {})
+        .1
+        .unwrap();
+    far.join().unwrap();
+
+    let odd = [account("no call", None)];
+    let why = connect(&book, &way, &own, &odd, &stop, |_, _, _| {}).1;
+    assert!(why.unwrap_err().contains("no callsign"));
+    let ask = json!({"op": "connect", "way": "internet", "call": "N0CALL", "password": "x",
+        "also": [{"call": "OCANN", "password": "y"}]});
+    let Ask::Connect { own, also, .. } = serde_json::from_value(ask).unwrap() else {
+        unreachable!()
+    };
+    assert!(own == account("N0CALL", Some("x")) && also == [account("OCANN", Some("y"))]);
 }

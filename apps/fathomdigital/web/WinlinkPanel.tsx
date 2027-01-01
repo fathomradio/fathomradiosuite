@@ -5,18 +5,21 @@ import type { Backend, WinlinkAsk, WinlinkEntry, WinlinkView } from "./api.ts"
 import { utcTime } from "./decodes.ts"
 import { FIELD } from "./Layer.tsx"
 import { fileName, isLocal, type Settings } from "./settings.ts"
-import { answerTo, degrees, isWritten, listOf, nameOf, NOTHING, sizeText, stateText, wayOf, whyNotConnect, type Written } from "./winlink.ts"
+import { alsoOf, answerTo, degrees, isWritten, listOf, nameOf, NOTHING, sizeText, stateText, wayOf, whyNotConnect, type Written } from "./winlink.ts"
+
+/** No callsign is called so. */
+const OWN = ""
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 
-export function WinlinkPanel({ backend, view, settings, onSettings, password, onPassword, draft, onDraft: setDraft }: {
+export function WinlinkPanel({ backend, view, settings, onSettings, passwords, onPasswords, draft, onDraft: setDraft }: {
   backend: Backend
   view: WinlinkView
   settings: Settings
   onSettings: (change: Partial<Settings>) => void
-  /** Kept only while the window is open. */
-  password: string
-  onPassword: (password: string) => void
+  /** By callsign. Kept only while the window is open. */
+  passwords: Record<string, string>
+  onPasswords: (passwords: Record<string, string>) => void
   /** The message being written, which stays when the panel closes. */
   draft: Written
   onDraft: (draft: Written) => void
@@ -42,6 +45,7 @@ export function WinlinkPanel({ backend, view, settings, onSettings, password, on
   }
   const ask = (what: WinlinkAsk) => attempt(() => backend.winlink(what))
   const call = settings.winlinkCall.trim().toUpperCase()
+  const also = alsoOf(settings)
   const radio = settings.winlinkWay !== "internet"
   const why = whyNotConnect(settings, view)
   const waiting = view.messages.filter((m) => m.state === "waiting").length
@@ -103,9 +107,19 @@ export function WinlinkPanel({ backend, view, settings, onSettings, password, on
         </label>
         <label className="flex items-center justify-between gap-2">
           Winlink password
-          <input type="password" autoComplete="off" className={cn(FIELD, "w-44")} value={password} onChange={(e) => onPassword(e.target.value)} />
+          <input type="password" autoComplete="off" className={cn(FIELD, "w-44")} value={passwords[OWN] ?? ""} onChange={(e) => onPasswords({ ...passwords, [OWN]: e.target.value })} />
         </label>
-        <p className="text-xs text-muted">The password of your Winlink account. It is not saved and has to be typed again next time.</p>
+        <label className="flex items-center justify-between gap-2">
+          Also fetch for
+          <input className={cn(FIELD, "w-44 font-mono uppercase placeholder:normal-case")} maxLength={64} placeholder="Other callsigns" title="Other callsigns of yours and tactical addresses, with a comma between them" value={settings.winlinkAlso} onChange={(e) => onSettings({ winlinkAlso: e.target.value })} />
+        </label>
+        {also.map((name) => (
+          <label key={name} className="flex items-center justify-between gap-2">
+            <span className="min-w-0 truncate">Password of {name}</span>
+            <input type="password" autoComplete="off" placeholder="If it has one" className={cn(FIELD, "w-44")} value={passwords[name] ?? ""} onChange={(e) => onPasswords({ ...passwords, [name]: e.target.value })} />
+          </label>
+        ))}
+        <p className="text-xs text-muted">Passwords of Winlink accounts are not saved and have to be typed again next time.</p>
         <label className="flex items-center justify-between gap-2">
           Connect through
           <select className={cn(FIELD, "w-44")} value={settings.winlinkWay} onChange={(e) => onSettings({ winlinkWay: e.target.value as Settings["winlinkWay"] })}>
@@ -165,7 +179,7 @@ export function WinlinkPanel({ backend, view, settings, onSettings, password, on
         <div className="flex items-center gap-2">
           {doing
             ? <Button size="sm" variant="outline" onClick={() => void ask({ op: "stop" })}>Stop</Button>
-            : <Button size="sm" disabled={busy || why !== null} title={radio ? "Transmits with the radio" : "Connects once over the internet"} onClick={() => ask({ op: "connect", call, password, ...wayOf(settings) })}>Connect</Button>}
+            : <Button size="sm" disabled={busy || why !== null} title={radio ? "Transmits with the radio" : "Connects once over the internet"} onClick={() => ask({ op: "connect", call, password: passwords[OWN] ?? "", also: also.map((name) => ({ call: name, password: passwords[name] ?? "" })), ...wayOf(settings) })}>Connect</Button>}
           <span role="status" className="text-xs text-muted">
             {doing
               ? `${doing.what || "Starting"}${doing.total ? `, ${Math.floor((100 * doing.done) / doing.total)}%` : ""}`

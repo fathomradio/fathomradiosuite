@@ -12,6 +12,8 @@
 //! hears which are wanted, and sends those. `FF` says that it has none, and
 //! `FQ` that neither side has any.
 
+use serde::Deserialize;
+
 use crate::lzhuf;
 use crate::message::Message;
 use crate::wire::Wire;
@@ -93,12 +95,53 @@ pub trait Post {
     fn show(&mut self, doing: &str, done: usize, total: usize);
 }
 
-/// Who calls, and whom. It holds a password, so it has no `Debug`.
+/// A call or a tactical address that messages go to. It holds a password, so
+/// it has no `Debug`.
+#[derive(Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Account {
+    pub call: String,
+    #[serde(default)]
+    pub password: Option<String>,
+}
+
+impl Account {
+    fn answer(&self, challenge: &str) -> Option<String> {
+        let password = self.password.as_deref().filter(|p| !p.is_empty())?;
+        Some(login::answer(challenge, password))
+    }
+}
+
+/// Who calls, and whom.
 #[derive(Clone)]
 pub struct Caller {
-    pub call: String,
-    pub password: Option<String>,
+    /// The one that logs in.
+    pub own: Account,
+    /// Others whose messages are fetched too.
+    pub also: Vec<Account>,
     pub to: String,
+}
+
+impl Caller {
+    /// The lines that say who is here and prove it.
+    fn hello(&self, challenge: Option<&str>) -> Result<String, String> {
+        let mut lines = format!(";FW: {}", self.own.call);
+        for one in &self.also {
+            // Each has its own answer to the same challenge. A gateway may let
+            // a tactical address pass without.
+            match challenge.and_then(|c| one.answer(c)) {
+                Some(answer) => lines += &format!(" {}|{answer}", one.call),
+                None => lines += &format!(" {}", one.call),
+            }
+        }
+        let version = fathomdigital_core::version();
+        lines += &format!("\r[FathomDigital-{version}-B2FHM$]\r");
+        if let Some(challenge) = challenge {
+            let answer = self.own.answer(challenge);
+            let answer = answer.ok_or("the gateway asks for the password of your account")?;
+            lines += &format!(";PR: {answer}\r");
+        }
+        Ok(format!("{lines}; {} DE {}", self.to, self.own.call))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -217,15 +260,7 @@ impl<P: Post> Session<'_, '_, P> {
         if knows_b2 != Some(true) {
             return Err("the other station does not know Winlink messages".into());
         }
-        let version = fathomdigital_core::version();
-        let mut lines = format!(";FW: {}\r[FathomDigital-{version}-B2FHM$]\r", caller.call);
-        if let Some(challenge) = challenge {
-            let password = caller.password.as_deref().filter(|p| !p.is_empty());
-            let password = password.ok_or("the gateway asks for the password of your account")?;
-            lines += &format!(";PR: {}\r", login::answer(&challenge, password));
-        }
-        self.wire
-            .say(&format!("{lines}; {} DE {}", caller.to, caller.call))
+        self.wire.say(&caller.hello(challenge.as_deref())?)
     }
 
     /// Our turn. True when both sides are done.
