@@ -407,3 +407,60 @@ pub(super) const EXTENSION_5_6: [&[(u8, u8)]; 72] = [
     &[(12, 73), (16, 22), (20, 36)],
     &[(1, 83), (4, 91), (22, 89)],
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::{RATE_1_2, RATE_2_3, RATE_3_4, RATE_5_6};
+    use crate::ldpc::Rate;
+
+    /// `docs/waveform.md` describes the codes for other receivers, so its
+    /// tables must be these.
+    #[test]
+    fn the_documented_tables_are_these() {
+        let doc = include_str!("../../../../docs/waveform.md");
+        for rate in Rate::ALL {
+            let base: Vec<&[i8]> = match rate {
+                Rate::R1_2 => RATE_1_2.iter().map(|r| &r[..]).collect(),
+                Rate::R2_3 => RATE_2_3.iter().map(|r| &r[..]).collect(),
+                Rate::R3_4 => RATE_3_4.iter().map(|r| &r[..]).collect(),
+                Rate::R5_6 => RATE_5_6.iter().map(|r| &r[..]).collect(),
+            };
+            let (num, den) = rate.fraction();
+            let heading = format!("### Rate {num}/{den}\n");
+            let section = doc.split(&heading).nth(1).expect("a section");
+            let section = section.split("### ").next().unwrap();
+            let rows = section.split("```").nth(1).expect("a base matrix");
+            let documented: Vec<Vec<i8>> = rows
+                .lines()
+                .skip(1)
+                .map(|line| {
+                    line.split_whitespace()
+                        .map(|x| if x == "." { -1 } else { x.parse().unwrap() })
+                        .collect()
+                })
+                .collect();
+            assert_eq!(documented, base, "{rate:?}");
+
+            let extension = super::extension(rate);
+            let mut seen = 0;
+            for line in section.lines() {
+                let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+                let Some(Ok(row)) = cells.get(1).map(|c| c.parse::<usize>()) else {
+                    continue;
+                };
+                for (increment, cell) in cells[2..5].iter().enumerate() {
+                    let blocks: Vec<(u8, u8)> = cell
+                        .split(' ')
+                        .map(|b| {
+                            let (col, shift) = b.split_once(':').unwrap();
+                            (col.parse().unwrap(), shift.parse().unwrap())
+                        })
+                        .collect();
+                    assert_eq!(blocks, extension[24 * increment + row], "{rate:?} {row}");
+                    seen += 1;
+                }
+            }
+            assert_eq!(seen, extension.len());
+        }
+    }
+}

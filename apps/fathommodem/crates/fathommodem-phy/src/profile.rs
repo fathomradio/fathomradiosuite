@@ -188,8 +188,8 @@ impl Profile {
     /// the 2300 Hz profile, so one receiver front end serves both, but a
     /// preamble twice as long, for detection at lower SNR, eight header
     /// symbols that send the coded header four times on different
-    /// carriers, and the first increment of extra parity after every
-    /// codeword, which halves the code rate.
+    /// carriers, and three increments of extra parity after every
+    /// codeword, which leave a quarter of the code rate.
     pub const ROBUST_2300: Self = Self {
         id: ProfileId::Robust2300,
         sync_repeats: 12,

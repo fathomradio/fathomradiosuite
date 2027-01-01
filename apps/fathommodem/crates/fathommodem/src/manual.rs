@@ -2,13 +2,14 @@
 //! that they can be read and searched without a network.
 
 /// Name on the page, and the page.
-const PAGES: [(&str, &str); 4] = [
+const PAGES: [(&str, &str); 5] = [
     ("FathomModem", include_str!("../../../README.md")),
     ("KISS port", include_str!("../../../docs/kiss.md")),
     (
         "On-air format",
         include_str!("../../../docs/on-air-format.md"),
     ),
+    ("Waveform", include_str!("../../../docs/waveform.md")),
     (
         "On-air format, draft of version 4",
         include_str!("../../../docs/on-air-format-v4.md"),

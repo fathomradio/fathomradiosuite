@@ -63,6 +63,18 @@ pub const REFERENCE_OFFSET: usize = 37;
 mod tests {
     use super::{sequence, PERIOD};
 
+    /// The start given in `docs/waveform.md`.
+    #[test]
+    fn sequence_starts_as_documented() {
+        let doc = include_str!("../../../docs/waveform.md");
+        let start: String = sequence()[..40]
+            .chunks(8)
+            .map(|c| c.iter().map(|&b| if b { '1' } else { '0' }).collect())
+            .collect::<Vec<String>>()
+            .join(" ");
+        assert!(doc.contains(&format!("\n{start}\n")), "{start}");
+    }
+
     #[test]
     fn sequence_has_full_period_and_balance() {
         let seq = sequence();
