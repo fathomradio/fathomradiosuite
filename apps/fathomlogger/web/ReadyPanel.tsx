@@ -24,8 +24,8 @@ export function ReadyPanel({ backend, bus, countries, countryPath, onCountries, 
   const [problem, setProblem] = useState("")
   const look = useCallback(() => {
     setProblem("")
-    Promise.all([backend.info(), backend.logFiles(), backend.lists(), backend.liveView(), backend.syncStatus()]).then(
-      ([info, files, lists, live, targets]) => setHere({ profile: info.profile, files, lists, live, waiting: targets.filter((t) => t.on).reduce((sum, t) => sum + t.waiting, 0) }),
+    Promise.all([backend.info(), backend.logFiles(), backend.lists(), backend.liveView(), backend.syncStatus(), backend.streets()]).then(
+      ([info, files, lists, live, targets, streets]) => setHere({ profile: info.profile, files, lists, live, streets: streets.areas, waiting: targets.filter((t) => t.on).reduce((sum, t) => sum + t.waiting, 0) }),
       (e) => setProblem(String(e)),
     )
   }, [backend])

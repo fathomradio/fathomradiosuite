@@ -36,6 +36,7 @@ mod sky;
 mod sound;
 mod speaker;
 mod stationpage;
+mod streets;
 mod trail;
 mod updates;
 mod uploads;
@@ -1837,6 +1838,66 @@ fn sun(sky: State<'_, sky::Sky>, view: String) -> Result<sky::Sun, String> {
     sky.sun(&view)
 }
 
+/// A piece of the street map. None while it is not here and may not be asked for.
+#[tauri::command(async)]
+fn street_tile(
+    streets: State<'_, streets::Streets>,
+    z: u8,
+    x: u32,
+    y: u32,
+) -> Result<tauri::ipc::Response, String> {
+    let ask = !net::is_off();
+    streets
+        .tile(
+            services::agent(),
+            streets::FROM,
+            ask,
+            (z, x, y),
+            desk::now_ms(),
+        )
+        .map(tauri::ipc::Response::new)
+}
+
+#[tauri::command(async)]
+fn streets(streets: State<'_, streets::Streets>) -> Result<streets::View, String> {
+    streets.view()
+}
+
+#[tauri::command(async)]
+fn keep_streets(
+    streets: State<'_, streets::Streets>,
+    name: String,
+    bounds: streets::Bounds,
+) -> Result<streets::Ended, String> {
+    net::allowed()?;
+    streets.keep(
+        services::agent(),
+        streets::FROM,
+        &name,
+        bounds,
+        desk::now_ms(),
+    )
+}
+
+#[tauri::command(async)]
+fn complete_streets(
+    streets: State<'_, streets::Streets>,
+    id: i64,
+) -> Result<streets::Ended, String> {
+    net::allowed()?;
+    streets.complete(services::agent(), streets::FROM, id, desk::now_ms())
+}
+
+#[tauri::command]
+fn stop_streets(streets: State<'_, streets::Streets>) {
+    streets.stop();
+}
+
+#[tauri::command(async)]
+fn forget_streets(streets: State<'_, streets::Streets>, id: Option<i64>) -> Result<(), String> {
+    streets.forget(id)
+}
+
 #[tauri::command]
 fn contest_log(log: State<'_, Arc<contestlog::ContestLog>>) -> contestlog::View {
     log.view()
@@ -2458,6 +2519,7 @@ fn main() {
         .manage(Arc::new(flora::Flora::default()))
         .manage(reception::Reception::default())
         .manage(sky::Sky::default())
+        .manage(streets::Streets::open(&path))
         .manage(net::Switch::open(&path))
         .manage(cluster::Cluster::default())
         .manage(live::Live::default())
@@ -2797,6 +2859,12 @@ fn main() {
             space_weather,
             aurora,
             radar,
+            street_tile,
+            streets,
+            keep_streets,
+            complete_streets,
+            stop_streets,
+            forget_streets,
             usable_frequency,
             sun,
             heard_me,

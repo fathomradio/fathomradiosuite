@@ -17,6 +17,8 @@ A built program also contains libraries under the Apache License 2.0. That licen
 Third-party libraries, data and fonts keep their own licenses and notices.
 
 - The IBM Plex letter shapes: [brand/OFL.txt](brand/OFL.txt).
+- The outlines of time zones in the map: © OpenStreetMap contributors, under the Open Database License 1.0, [licenses/ODbL-1.0.txt](licenses/ODbL-1.0.txt). They come from [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder) by way of the npm package geo-tz, and are simplified. The data and how it was made are in [fathom](https://github.com/fathomradio/fathom/tree/main/packages/map/data).
+- The street map is not part of the program. An operator who turns it on gets it from OpenFreeMap: © OpenMapTiles, data © OpenStreetMap contributors, under the Open Database License 1.0.
 
 ## Contributions under the MIT License
 

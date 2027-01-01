@@ -47,7 +47,7 @@ import type {
   SyncTarget,
   TargetView,
   Seat,
-  ShiftRow, HeardWhere, Days } from "./api.ts"
+  ShiftRow, HeardWhere, Days, StreetArea } from "./api.ts"
 import { parseLocator, path } from "@fathom/map/geo"
 import { ratesOf, wholeDefinition } from "./contest.ts"
 import { ownRefs } from "./outings.ts"
@@ -236,6 +236,7 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
     ...row, grid: grid || null, confirmations: qsl.get(row.id)?.rcvd ? ["card"] : [],
   })
   let profile: Profile | null = null
+  let streetAreas: StreetArea[] = [{ id: 1, name: "Example Park", have: 388, of: 412, bytes: 19_800_000 }]
   let seat: Seat = { position: null, helper: null }
   const shifts: ShiftRow[] = []
   const startShift = (operator: string, to: Seat) => {
@@ -1157,6 +1158,31 @@ export function previewBackend(now: () => Date = () => new Date()): Backend {
       }
       return { at: `${new Date(now().getTime() - 240_000).toISOString().slice(0, 19)}Z`, boxes, fetchedMs: now().getTime() }
     },
+    async streetTile(z, x, y) {
+      // An island with two roads and a town in every piece, made up.
+      const part = (field: number, bytes: number[]): number[] => [field * 8 + 2, ...(bytes.length < 128 ? [bytes.length] : [(bytes.length % 128) + 128, bytes.length >> 7]), ...bytes]
+      const text = (field: number, of: string) => part(field, [...new TextEncoder().encode(of)])
+      const layer = (name: string, kind: number, shape: number[], tags: [string, string][]) =>
+        part(3, [...text(1, name), ...part(2, [...part(2, tags.flatMap((_, n) => [n, n])), 24, kind, ...part(4, shape)]), ...tags.flatMap(([key]) => text(3, key)), ...tags.flatMap(([, value]) => part(4, text(1, value))), 40, 100, 120, 2])
+      return new Uint8Array([
+        ...layer("water", 3, [9, 0, 0, 26, 200 % 128 + 128, 1, 0, 0, 20, 199 % 128 + 128, 1, 0, 15], [["class", "lake"]]),
+        ...layer("transportation", 2, [9, 0, 100, 18, 120, 20, 80, 19], [["class", "motorway"]]),
+        ...layer("transportation", 2, [9, 100, 30, 10, 40, 100], [["class", "primary"]]),
+        ...layer("place", 1, [9, 120, 120], [["class", "town"], ["name", `Example ${z}/${x}/${y}`]]),
+      ])
+    },
+    streets: async () => ({ areas: streetAreas, shown: 1_240_000, going: null }),
+    keepStreets: async (name) => {
+      const id = Math.max(0, ...streetAreas.map((a) => a.id)) + 1
+      streetAreas = [...streetAreas, { id, name: name.trim(), have: 412, of: 412, bytes: 21_300_000 }]
+      return { id, cut: 0, stopped: false, problem: null }
+    },
+    completeStreets: async (id) => {
+      streetAreas = streetAreas.map((a) => (a.id === id ? { ...a, have: a.of } : a))
+      return { id, cut: 0, stopped: false, problem: null }
+    },
+    stopStreets: async () => {},
+    forgetStreets: async (id) => { streetAreas = streetAreas.filter((a) => a.id !== id) },
     async usable() {
       // More where the sun is high, made up.
       const at = now()

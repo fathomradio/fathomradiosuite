@@ -1,4 +1,4 @@
-import { CellCard, clampView, DisplayPanel, fitView, inspectCell, lunarLook, MapControls, MapView, parseLocator, placeAt, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, WHOLE_MAP, type StationRow } from "@fathom/map"
+import { CellCard, clampView, DisplayPanel, fitView, inspectCell, lunarLook, MapControls, MapView, parseLocator, placeAt, project, projectionChoiceId, ProjectionSwitch, saveView, StationList, SunCard, useStreetMap, WHOLE_MAP, type StationRow } from "@fathom/map"
 import { beaconMarks, BEACON_TURN_MS } from "@fathom/map/beacons"
 import { Button } from "@fathom/ui"
 import { distanceText } from "@fathom/ui/units"
@@ -13,6 +13,8 @@ import { spotKey, type SpotRow } from "./bus.ts"
 import type { SortBy } from "./columns.ts"
 import type { RosterRow } from "./rules.ts"
 import { logMap } from "./map.ts"
+import { boundsOf, readStreets, saveStreets, streetNote } from "./streets.ts"
+import { StreetSection } from "./StreetSection.tsx"
 import { isInside } from "@fathom/map/places"
 import { cellsOf, projectionFor, readDisplay, readProjection, readViews, saveDisplay, saveProjection, saveViews } from "./mapview.ts"
 import { chanceMapText, chanceSquares, readChanceChoice, saveChanceChoice, STEPS, type ChanceChoice } from "./chancemap.ts"
@@ -53,6 +55,8 @@ type Props = {
   onAt: (reference: string) => void
   /** Asked only while its choice under Display is on. */
   sky: Pick<Backend, "chanceMap" | "spaceWeather" | "aurora" | "radar" | "usable" | "sun" | "heardWhere">
+  /** Asked only while the street map is on. */
+  streets: Pick<Backend, "streetTile" | "streets" | "keepStreets" | "completeStreets" | "stopStreets" | "forgetStreets">
   /** Nothing is asked while this is true. */
   offline: boolean
   report: (problem: string) => void
@@ -74,7 +78,7 @@ function moonText(home: { lat: number; lon: number }, utc: Date): string {
 
 const intoView = (box: HTMLElement | null) => box?.scrollIntoView({ block: "nearest" })
 
-export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home, own, onLookup, sources, tuned, onMenu, selectedSpot, center, onSpot, onDraft, onContact, slots, nearPlaces, here, onAt, sky, offline, report }: Props) {
+export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home, own, onLookup, sources, tuned, onMenu, selectedSpot, center, onSpot, onDraft, onContact, slots, nearPlaces, here, onAt, sky, streets, offline, report }: Props) {
   const [hidden, setHidden] = useState(new Set<string>())
   const [contact, setContact] = useState<string | null>(null)
   const minute = Math.floor(Date.now() / 60000)
@@ -271,6 +275,11 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
   const unseen = colored.length - painted.length
   const [days, setDays] = useState(1)
   const projection = useMemo(() => projectionFor(chosen, data.home), [chosen, data.home?.lat, data.home?.lon])
+  const [street, setStreet] = useState(readStreets)
+  // A new function when the network comes back, so that what failed is asked for again.
+  const loadStreet = useCallback(({ z, x, y }: { z: number; x: number; y: number }) => streets.streetTile(z, x, y), [streets, offline])
+  const streetMap = useStreetMap({ choice: street, projection, view, home: data.home, now: utc, load: loadStreet })
+  const streetSays = street.on ? streetNote({ round: projection.kind !== "mercator", offline, ...streetMap }) : ""
   const inPlace = heardOn.show === "heat" && heardOn.alone
   const cells = useMemo(() => (inPlace ? [] : cellsOf(rows, display, data.home, Date.now())), [data, hidden, display, inPlace])
   // The card names the stations of a grid also while no grids are colored.
@@ -352,6 +361,10 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
           )}
         </div>
       </fieldset>
+      <StreetSection backend={streets} choice={street} home={!!data.home} offline={offline} bounds={boundsOf(projection, view)} onChange={(next) => {
+        setStreet(next)
+        saveStreets(next)
+      }} />
       <fieldset className="flex flex-col gap-1 text-sm">
         <legend className="font-semibold">From NOAA, over the internet</legend>
         <label className="flex items-center gap-2"><input type="checkbox" checked={skyOn.weather} onChange={(e) => chooseSky({ weather: e.target.checked })} />Space weather</label>
@@ -480,7 +493,8 @@ export function LogMap({ contacts: allContacts, spots: allSpots, radioBand, home
           {/* Over the map, so that nothing moves as the mouse does. */}
           {hovered && <div className="pointer-events-none absolute left-2 top-2 z-10 max-h-44 max-w-72 overflow-hidden rounded border border-line bg-panel p-2 opacity-95" aria-hidden><CellCard inspection={hovered} now={utc} /></div>}
           {panel && overMap && <MapControls onClose={() => setOverMap(false)}>{controls}</MapControls>}
-          <MapView layers={layerKeys} className="mx-auto max-w-[max(14rem,min(60vh,100cqh-1.5rem))]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} regions={drawn} areas={areas} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
+          <MapView layers={layerKeys} className="mx-auto max-w-[max(14rem,min(60vh,100cqh-1.5rem))]" rows={rows} projection={projection} view={view} onViewChange={setView} utc={utc} home={data.home} display={display} backdrop={streetMap.backdrop} regions={drawn} areas={areas} cells={cells} cellPrecision={display.cells.precision} onInspectCell={setCell} onHoverCell={setOver} selectedKey={selected?.key} onSelect={select} groupBy={entityOf} onGroup={(rows) => setGroup(rows.map((r) => r.key))} />
+          {streetSays && <p role="status" className="text-center text-xs text-amber">{streetSays}</p>}
           {regions.award && list && (
             <p className="flex flex-wrap justify-center gap-x-3 text-xs tabular-nums">
               <span className="text-muted">{[REGION_AWARDS[regions.award], awardBand, awardMode].filter(Boolean).join(", ")}:</span>

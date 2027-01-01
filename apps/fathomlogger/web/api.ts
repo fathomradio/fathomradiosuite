@@ -1025,6 +1025,17 @@ export interface Radar {
   boxes: [level: number, south: number, north: number, west: number, east: number][]
   fetchedMs: number
 }
+/** An area of the street map that is kept: its pieces that are here, of those it has. */
+export type StreetArea = { id: number; name: string; have: number; of: number; bytes: number }
+export type StreetStore = {
+  areas: StreetArea[]
+  /** Bytes of pieces that were shown and are in no area. */
+  shown: number
+  going: { name: string; done: number; of: number; bytes: number } | null
+}
+export type StreetEnd = { id: number; cut: number; stopped: boolean; problem: string | null }
+/** Degrees. `east` passes 180 over the date line. */
+export type StreetBounds = { south: number; north: number; west: number; east: number }
 export type Aurora = { at: string; strips: [level: number, lat: number, west: number, east: number][]; fetchedMs: number }
 
 export interface Backend {
@@ -1312,6 +1323,15 @@ export interface Backend {
   aurora(): Promise<Aurora>
   radar(): Promise<Radar>
   usable(): Promise<Usable>
+  /** A piece of the street map, or nothing when it is not here and may not be asked for. */
+  streetTile(z: number, x: number, y: number): Promise<Uint8Array | null>
+  streets(): Promise<StreetStore>
+  /** Returns when the download is over. `streets` tells how far it is. */
+  keepStreets(name: string, bounds: StreetBounds): Promise<StreetEnd>
+  completeStreets(id: number): Promise<StreetEnd>
+  stopStreets(): Promise<void>
+  /** An area, or with null all that was only shown. */
+  forgetStreets(id: number | null): Promise<void>
   /** The newest picture of the sun at one of the wavelengths of `SUN_VIEWS`. */
   sun(view: string): Promise<Sun>
   /** Who heard `call` in the last hour, each with the band, from the kept reports. */
@@ -1700,6 +1720,15 @@ async function tauriBackend(): Promise<Backend> {
     aurora: () => invoke("aurora"),
     radar: () => invoke("radar"),
     usable: () => invoke("usable_frequency"),
+    streetTile: async (z, x, y) => {
+      const bytes = await invoke<ArrayBuffer>("street_tile", { z, x, y })
+      return bytes.byteLength ? new Uint8Array(bytes) : null
+    },
+    streets: () => invoke("streets"),
+    keepStreets: (name, bounds) => invoke("keep_streets", { name, bounds }),
+    completeStreets: (id) => invoke("complete_streets", { id }),
+    stopStreets: () => invoke("stop_streets"),
+    forgetStreets: (id) => invoke("forget_streets", { id }),
     sun: (view) => invoke("sun", { view }),
     heardMe: (call) => invoke("heard_me", { call }),
     heardIn: (call) => invoke("heard_in", { call }),

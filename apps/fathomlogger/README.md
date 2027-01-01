@@ -965,8 +965,8 @@ and twilight there, and when both ends are in the greyline over the next 1 to 30
 that card beside the map while you look at other squares, up to six of them. Rest the
 mouse on a square for a short look at the same. The card also gives the country, in the
 United States, Canada and Australia the state or province, and the local date and time
-there. The time is that of the city it names, so near the border of a time zone it can be
-an hour off, and at sea it is ship's time. Borders are coarse, and a country is not a DXCC
+there. The time follows the borders of the time zones in use today, good to a few kilometers,
+and at sea it is ship's time. Other borders are coarse, and a country is not a DXCC
 entity. All of it is on this computer. **Fit to spots** shows all spots that
 have a place as close as they allow.
 
@@ -987,7 +987,7 @@ them back beside it.
 
 - **Projection**: Mercator, Mercator centered on home, or the round map from home, where
   a straight line from the middle is the beam heading.
-- **Lines**: coastlines, borders of countries and of states, meridians, tropics, grid squares with their names, and range
+- **Lines**: coastlines, borders of countries, of states and of time zones, meridians, tropics, grid squares with their names, and range
   rings from home, each with its color, strength and width.
 - **Paths** of decoded messages: stations that call you, stations that call each other
   and stations heard here. Each is solid, dashed or dotted, and its dashes can move from
@@ -1008,6 +1008,19 @@ them back beside it.
   apart, and none of counties in Alaska. They are counted, and a line says how many there are. DXCC entities that are needed
   come from the country file. Click a part for the bands it was worked on, and see **Awards** for the same
   as a list.
+- **Street map, over the internet**: roads, towns, water and borders under everything else, off
+  until you turn it on. It needs one of the Mercator projections. Choose among eight styles, light and dark, another
+  style while the sun is down at your grid, the brightness, and whether places are named. It
+  shows main roads and not every street, since the closest view is about 80 km across.
+  - Pieces come from [OpenFreeMap](https://openfreemap.org/) as you move the map, so OpenFreeMap
+    can see which area you look at. Nothing else about you is sent. What was shown stays on this
+    computer, up to 200 MB, and works without internet.
+  - **Keep for offline use**: move the map to where you are going, zoom in, give the area a name
+    and download it before you leave. One download has at most 1,000 pieces and 50 MB. A smaller
+    area has closer detail. An area stays until you remove it. **Check this computer…** names
+    the areas you have.
+  - The data is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under
+    the Open Database License, in the form of [OpenMapTiles](https://openmaptiles.org/).
 - **From NOAA, over the internet**: all are off until you turn them on.
   - **Space weather**: solar flux, sunspots, the A index and the latest three-hour Kp below
     the map, with a warning in a storm and the forecast for storms in the next days.
@@ -1057,7 +1070,7 @@ them back beside it.
 It is kept on this computer. **Reset map display** undoes it, except the kept views.
 
 Check **Log reported grid** only after verifying the locator for that call.
-Use **Back to log** to return to the table. No download or account is needed.
+Use **Back to log** to return to the table. Without the street map and the choices from NOAA, no download is needed. None needs an account.
 
 With any of these on, FathomLogger asks the Space Weather Prediction Center
 of NOAA every 30 minutes while the map is open, and for the radar NOAA's public store at
@@ -1156,8 +1169,8 @@ says what is missing.
 
 **Settings**, **System**, **Stay offline** pauses everything that asks another computer on
 the internet: sending to and fetching from the logging services, callsign lookup, the DX
-cluster, park and WWFF spots, PSK Reporter, list downloads, phone alerts, the live scoreboard, new versions and space
-weather. The header says **Offline** as long as it is on, and the choice is kept for the next start.
+cluster, park and WWFF spots, PSK Reporter, list downloads, phone alerts, the live scoreboard, new versions, space
+weather and new pieces of the street map. The header says **Offline** as long as it is on, and the choice is kept for the next start.
 What was on stays chosen and goes on when you switch back, except the DX cluster, which
 you connect again. Contacts wait in the log meanwhile and are sent once. Phone alerts older
 than ten minutes are dropped. The log, map, awards, station, radio, and a log
@@ -1165,7 +1178,7 @@ shared on your own network work as before.
 
 **Check this computer…** lists what is here for a day without a
 network: your station call, grid and operator, the backup, the clock, the radio, the
-shared log, the park, summit and call lists with their age, the country file and
+shared log, the park, summit and call lists with their age, the country file, the areas of the street map and
 contacts that still wait for a service. What you would miss comes first. At a park the
 park list counts as missing, at a summit the summit list does.
 

@@ -10,7 +10,7 @@ const DAY = 86_400_000
 const list = (kind: ListKind, days: number, rows = 1000) => ({ kind, rows, fetchedMs: NOW - days * DAY, fresh: false, busy: false, problem: "" }) as ListView
 const profile: Profile = { call: "N0CALL", grid: "FN31", operator: "N0CALL", powerW: null, activity: "POTA US-9998", antenna: null, rig: null }
 const good: Here = {
-  profile, files: { backup: "/media/stick/log.adi", backupProblem: null }, lists: [list("parks", 2)], countries: true, live: null, waiting: 0,
+  profile, files: { backup: "/media/stick/log.adi", backupProblem: null }, lists: [list("parks", 2)], countries: true, live: null, streets: [], waiting: 0,
   bus: { connected: true, owner: "station", rig: { freqHz: 14_025_000, mode: "CW", stale: false } as RigView, clock: { source: "gps", offsetMs: 100, stale: false } },
 }
 const mark = (here: Here, name: string) => readiness(here, NOW).find((i) => i.name === name)?.mark
@@ -46,4 +46,11 @@ test("the shared log names who lacks contacts", () => {
   assert.equal(live("together", [computer("Here", 0, true), computer("Tent 2", 0)])?.mark, "ready")
   assert.match(live("together", [computer("Tent 2", 3), computer("Tent 3", null)])!.says, /Tent 2, Tent 3 do not/)
   assert.equal(live("lost", [])?.mark, "look")
+})
+
+test("a kept street map is named, and one with gaps is worth a look", () => {
+  const area = { id: 1, name: "Camp", have: 9, of: 9, bytes: 1 }
+  const says = (streets: Here["streets"]) => readiness({ ...good, streets }, NOW).find((i) => i.name === "Map")!
+  assert.deepEqual([says([]).says, says([area]).says], ["Built in", "Built in, with the street map of Camp"])
+  assert.equal(says([area, { ...area, have: 2, name: "Lake" }]).mark, "look")
 })

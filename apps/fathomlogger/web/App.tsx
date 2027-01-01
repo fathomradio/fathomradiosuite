@@ -2342,7 +2342,7 @@ export function App({ backend }: { backend: Backend }) {
               setQuery(`call:${call}`)
             }} nearPlaces={backend.nearPlaces} here={hereGrid} onAt={(reference) => setLine((now) => ({ ...now, myRef: withPlace(now.myRef, reference, true) }))} sources={readQslSources()}
               selectedSpot={selectedSpot} onSpot={selectSpot} onDraft={draftSpot} onContact={setContactId}
-              slots={(award, mode) => backend.awardSlots(award, readQslSources(), mode)} sky={backend} offline={offline} report={setStatus} />
+              slots={(award, mode) => backend.awardSlots(award, readQslSources(), mode)} sky={backend} streets={backend} offline={offline} report={setStatus} />
   )
   const logPane = <LogTable whole={!searching || !query.trim()} onSetup={() => setRulesOpen("setup")} rows={rows} sort={logSort} onSort={setLogSort} onOpen={setContactId} />
   const bandBars = (<ActivityBars counts={counts} band={chosenBand} onBand={(b) => (b || !bandMap) && setSpotBand(b)}

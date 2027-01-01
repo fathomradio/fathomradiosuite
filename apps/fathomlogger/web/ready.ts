@@ -1,7 +1,7 @@
 // What to have on this computer before leaving for a place without a network.
 // It only looks at what is here. Nothing is fetched, saved or sent.
 
-import type { FilesView, ListKind, ListView, LiveView, Profile } from "./api.ts"
+import type { FilesView, ListKind, ListView, LiveView, Profile, StreetArea } from "./api.ts"
 import type { BusView } from "./bus.ts"
 import { listNote, LISTS } from "./lists.ts"
 
@@ -16,6 +16,8 @@ export type Here = {
   countries: boolean
   live: Pick<LiveView, "state" | "computers"> | null
   bus: Pick<BusView, "connected" | "owner" | "rig" | "clock">
+  /** Areas of the street map that are kept. */
+  streets: StreetArea[]
   /** Contacts that services have not taken yet. */
   waiting: number
 }
@@ -72,6 +74,13 @@ function shared({ live }: Here): Item[] {
   return [late.length ? { name, mark: "look", says: `${late.map((c) => c.name).join(", ")} ${late.length === 1 ? "does" : "do"} not have every contact` } : { name, mark: "ready", says: `${others.length} other ${others.length === 1 ? "computer has" : "computers have"} every contact` }]
 }
 
+function map({ streets }: Here): Item {
+  const name = "Map"
+  const lacking = streets.filter((a) => a.have < a.of)
+  if (lacking.length) return { name, mark: "look", says: `Built in. The street map of ${lacking.map((a) => a.name).join(", ")} is not complete` }
+  return { name, mark: "ready", says: streets.length ? `Built in, with the street map of ${streets.map((a) => a.name).join(", ")}` : "Built in" }
+}
+
 /** Everything to look at, the worst first. */
 export function readiness(here: Here, now: number): Item[] {
   const sig = here.profile?.activity?.split(" ")[0]
@@ -87,7 +96,7 @@ export function readiness(here: Here, now: number): Item[] {
     listOf(here, "us", now, "extra"),
     listOf(here, "canada", now, "extra"),
     here.waiting > 0 ? { name: "Uploads", mark: "look", says: `${here.waiting} ${here.waiting === 1 ? "contact waits" : "contacts wait"} for a service. They stay queued while you are offline` } : { name: "Uploads", mark: "ready", says: "Nothing waits" },
-    { name: "Map", mark: "ready", says: "Built in" },
+    map(here),
     { name: "Awards and history", mark: "ready", says: "Counted from this log" },
   ]
   const order: Mark[] = ["missing", "look", "ready", "extra"]
