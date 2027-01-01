@@ -44,7 +44,7 @@ fathom-stationd --native ic-705 --network 192.168.1.20 --network-login ~/.config
 
 ### A managed rigctld never outlives the app
 
-A rigctld started by `Managed` or `RigctldManager` stops on drop, on panic and on SIGINT/SIGTERM. It also stops when the app is killed outright:
+A rigctld started by `Managed` or `RigctldManager` stops on drop, on panic, on SIGINT, SIGTERM and SIGHUP, and with a closed Windows console. It also stops when the app is killed outright:
 
 - **Linux:** the kernel sends it SIGTERM when its parent dies (`PR_SET_PDEATHSIG`).
   - Every child is started from one long-lived thread, because the signal follows the forking thread.

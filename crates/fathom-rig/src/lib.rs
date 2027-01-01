@@ -22,9 +22,10 @@
 //! [`Link::read`] and [`Link::tune`] read and move any open radio the same
 //! way. [`CatWatch`] polls one on its own thread for apps that show the dial.
 //!
-//! [`install_tx_release`] arms the panic hook and, on Unix, SIGINT and
-//! SIGTERM. Those paths call [`shutdown`], which unkeys every transmitter
-//! and stops every `rigctld` this process started.
+//! [`install_tx_release`] and [`on_stop`] arm the panic hook and what tells
+//! the process to end: signals, Ctrl-C and a closed terminal. Those paths call
+//! [`shutdown`], which unkeys every transmitter and stops every `rigctld` this
+//! process started.
 
 use std::io;
 use std::net::SocketAddr;
@@ -66,7 +67,7 @@ pub use models::{list_models, parse_model_list, search_models, RigModel};
 pub use ptt::{release_all, KeyGuard, Ptt, PttSwitch};
 pub use qsy::{qsy_radio, QsyDone, QsyRadio, BAND_MEMORY_SETTLE};
 pub use rigctld::{Client as RigctldClient, Managed, RigctldConfig};
-pub use signal::install_tx_release;
+pub use signal::{install_tx_release, on_stop};
 pub use watch::{CatSnapshot, CatState, CatWatch};
 pub use xmlrpc::XmlRpcCat;
 

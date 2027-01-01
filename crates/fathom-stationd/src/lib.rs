@@ -14,7 +14,7 @@
 //! Clients that cannot connect get [`fathom_ipc::StationLink::Standalone`] from
 //! [`fathom_ipc::open`] and keep running. One client holds the transmit lease.
 //! The lease is dropped when that client disconnects, when it expires, or when
-//! the PTT watchdog unkeys the radio. Panic and SIGINT or SIGTERM release the
+//! the PTT watchdog unkeys the radio. Panic, a signal and a closed terminal release the
 //! transmitter.
 
 mod amplifier;

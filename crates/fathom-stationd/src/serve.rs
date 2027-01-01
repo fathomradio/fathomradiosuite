@@ -125,7 +125,7 @@ impl Running {
             .map(|g| g.as_ref().map_err(String::as_str))
     }
 
-    /// Block until SIGINT, SIGTERM, or the accept loop ends.
+    /// Block until the process is told to end or the accept loop ends.
     ///
     /// Installs the panic hook and the signal release. Tests use [`Drop`]
     /// instead, so a test does not replace the process signal handlers.

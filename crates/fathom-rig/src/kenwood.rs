@@ -42,9 +42,17 @@ impl Port for serial2::SerialPort {
     }
 }
 
+/// Opens the connection again after it was lost.
+type Reopen = Box<dyn FnMut() -> io::Result<Box<dyn Port>> + Send>;
+
 /// A Kenwood CAT session.
+///
+/// A connection that was lost, such as a USB cable pulled out, is opened again
+/// with the next command.
 pub struct Kenwood {
     port: Box<dyn Port>,
+    reopen: Reopen,
+    lost: bool,
     pending: Vec<u8>,
     passive_rx: bool,
     keyed: bool,
@@ -58,10 +66,12 @@ impl Kenwood {
     /// The address is not loopback, or nothing accepts the connection.
     pub fn connect(addr: SocketAddr) -> io::Result<Self> {
         require_loopback(addr)?;
-        let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)?;
-        stream.set_write_timeout(Some(IO_TIMEOUT))?;
-        stream.set_nodelay(true)?;
-        Self::over(Box::new(stream))
+        Self::over(Box::new(move || {
+            let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)?;
+            stream.set_write_timeout(Some(IO_TIMEOUT))?;
+            stream.set_nodelay(true)?;
+            Ok(Box::new(stream) as Box<dyn Port>)
+        }))
     }
 
     /// Open a Kenwood radio on a serial port. The session starts passive.
@@ -77,16 +87,22 @@ impl Kenwood {
                 "serial CAT needs a port and a baud rate",
             ));
         }
-        let mut port = serial2::SerialPort::open(path, baud)
-            .map_err(|err| io::Error::new(err.kind(), format!("serial {path}: {err}")))?;
-        port.set_write_timeout(IO_TIMEOUT)?;
-        Self::over(Box::new(port))
+        let path = path.to_string();
+        Self::over(Box::new(move || {
+            let mut port = serial2::SerialPort::open(&path, baud)
+                .map_err(|err| io::Error::new(err.kind(), format!("serial {path}: {err}")))?;
+            port.set_write_timeout(IO_TIMEOUT)?;
+            Ok(Box::new(port) as Box<dyn Port>)
+        }))
     }
 
-    fn over(mut port: Box<dyn Port>) -> io::Result<Self> {
+    fn over(mut reopen: Reopen) -> io::Result<Self> {
+        let mut port = reopen()?;
         port.set_wait(IO_TIMEOUT)?;
         let mut radio = Self {
             port,
+            reopen,
+            lost: false,
             pending: Vec::new(),
             passive_rx: true,
             keyed: false,
@@ -199,6 +215,9 @@ impl Kenwood {
         if self.passive_rx {
             return Err(passive_error());
         }
+        // A connection the other end closed still takes one write, which
+        // would lose the unkey without an error.
+        self.drain();
         self.send(if on { "TX" } else { "RX" })?;
         self.keyed = on;
         Ok(())
@@ -210,8 +229,20 @@ impl Kenwood {
         if self.passive_rx && is_ptt_command(body) {
             return Err(passive_error());
         }
-        self.port.write_all(format!("{body};").as_bytes())?;
-        self.port.flush()
+        if self.lost {
+            let mut port = (self.reopen)()?;
+            port.set_wait(IO_TIMEOUT)?;
+            port.write_all(b"AI0;")?;
+            self.port = port;
+            self.pending.clear();
+            self.lost = false;
+        }
+        let sent = self
+            .port
+            .write_all(format!("{body};").as_bytes())
+            .and_then(|()| self.port.flush());
+        self.lost = sent.is_err();
+        sent
     }
 
     /// Ask with `want;` and return the first sentence that answers it,
@@ -242,8 +273,15 @@ impl Kenwood {
             let mut buf = [0_u8; 256];
             for _ in 0..16 {
                 match self.port.read(&mut buf) {
-                    Ok(n) if n > 0 => self.pending.extend_from_slice(&buf[..n]),
-                    _ => break,
+                    Ok(0) => {
+                        self.lost = true;
+                        break;
+                    }
+                    Ok(n) => self.pending.extend_from_slice(&buf[..n]),
+                    Err(err) => {
+                        self.lost |= !is_wait(&err);
+                        break;
+                    }
                 }
             }
             let _ = self.port.set_wait(IO_TIMEOUT);
@@ -268,8 +306,12 @@ impl Kenwood {
                 return Err(io::Error::other("Kenwood CAT sent no sentence end"));
             }
             let mut buf = [0_u8; 256];
-            let n = self.port.read(&mut buf)?;
+            let n = self
+                .port
+                .read(&mut buf)
+                .inspect_err(|err| self.lost |= !is_wait(err))?;
             if n == 0 {
+                self.lost = true;
                 return Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,
                     "Kenwood CAT closed",
@@ -278,6 +320,12 @@ impl Kenwood {
             self.pending.extend_from_slice(&buf[..n]);
         }
     }
+}
+
+/// The port is there, and nothing came in time.
+fn is_wait(err: &io::Error) -> bool {
+    use io::ErrorKind::{Interrupted, TimedOut, WouldBlock};
+    matches!(err.kind(), TimedOut | WouldBlock | Interrupted)
 }
 
 fn is_end(byte: u8) -> bool {
@@ -477,6 +525,33 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_connection_is_opened_again_to_unkey() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let state = fake::FakeKenwood::state_only();
+        let radio_state = std::sync::Arc::clone(&state);
+        let (cut, cuts) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                cut.send(stream.try_clone().unwrap()).unwrap();
+                fake::serve(stream, &radio_state);
+            }
+        });
+        let mut radio = Kenwood::connect(addr).unwrap();
+        radio.arm_transmit();
+        radio.set_ptt(true).unwrap();
+        radio.frequency_hz().unwrap();
+        assert!(state.lock().unwrap().ptt);
+        cuts.recv()
+            .unwrap()
+            .shutdown(std::net::Shutdown::Both)
+            .unwrap();
+        radio.set_ptt(false).unwrap();
+        assert_eq!(radio.frequency_hz().unwrap(), 14_025_000);
+        assert!(!state.lock().unwrap().ptt);
+    }
+
+    #[test]
     fn sentences_nobody_asked_for_are_skipped() {
         let fake = fake::FakeKenwood::start();
         let mut radio = Kenwood::connect(fake.addr()).unwrap();
@@ -512,7 +587,9 @@ mod tests {
         let state = fake::FakeKenwood::state_only();
         let served = std::sync::Arc::clone(&state);
         std::thread::spawn(move || fake::serve(peer, &served));
-        let mut radio = Kenwood::over(Box::new(device)).unwrap();
+        let mut device = Some(Box::new(device) as Box<dyn Port>);
+        let open = move || device.take().ok_or(io::ErrorKind::NotFound.into());
+        let mut radio = Kenwood::over(Box::new(open)).unwrap();
         assert_eq!(radio.frequency_hz().unwrap(), 14_025_000);
         radio.set_frequency_hz(3_573_000).unwrap();
         assert_eq!(radio.frequency_hz().unwrap(), 3_573_000);

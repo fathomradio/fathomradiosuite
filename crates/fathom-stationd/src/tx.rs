@@ -35,7 +35,8 @@ impl KeyView {
         }
     }
 
-    /// Whether the transmitter is keyed.
+    /// Whether the transmitter is keyed, or did not take its unkey and may
+    /// still be.
     #[must_use]
     pub fn is_keyed(&self) -> bool {
         self.keyed.load(Ordering::SeqCst)
@@ -116,7 +117,11 @@ impl Tx {
             .map_err(|_| io::Error::other("PTT stopped"))?;
         match rx.recv_timeout(Duration::from_secs(2)) {
             Ok(result) => result,
-            Err(_) => Err(io::Error::other("key timed out")),
+            Err(_) => {
+                // It may still key after this answer.
+                self.release();
+                Err(io::Error::other("key timed out"))
+            }
         }
     }
 
@@ -205,7 +210,8 @@ fn owner(switch: PttSwitch, rx: Receiver<Cmd>, keyed: Arc<AtomicBool>, trips: Ar
             Err(RecvTimeoutError::Timeout) => {
                 if live.is_none() {
                     if let Some(switch) = held.as_ref() {
-                        keyed.store(switch.is_keyed(), Ordering::SeqCst);
+                        let on = switch.is_keyed() || switch.unkey_pending();
+                        keyed.store(on, Ordering::SeqCst);
                         trips.store(switch.watchdog_trips(), Ordering::SeqCst);
                     }
                 }
@@ -303,12 +309,14 @@ fn stop_live(
         return;
     };
     job.flag.store(true, Ordering::SeqCst);
-    if let Ok(returned) = job.back.recv_timeout(Duration::from_secs(2)) {
+    // A radio that answers slowly can take longer than any limit set here,
+    // and without the switch nothing could be keyed again.
+    let _ = job.handle.join();
+    if let Ok(returned) = job.back.try_recv() {
         keyed.store(returned.is_keyed(), Ordering::SeqCst);
         trips.store(returned.watchdog_trips(), Ordering::SeqCst);
         *held = Some(returned);
     }
-    let _ = job.handle.join();
     keyed.store(false, Ordering::SeqCst);
 }
 

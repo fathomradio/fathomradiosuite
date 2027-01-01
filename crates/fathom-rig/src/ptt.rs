@@ -128,9 +128,15 @@ impl Ptt for FakePtt {
 const RELEASE_TRIES: u32 = 3;
 /// How often a keyed transmitter is asked whether it still is.
 const KEYED_CHECK: Duration = Duration::from_millis(100);
+/// How often a transmitter that did not take its unkey is told again.
+const UNKEY_AGAIN: Duration = Duration::from_secs(1);
+/// How long that goes on after the switch is dropped.
+const UNKEY_AFTER_DROP: Duration = Duration::from_secs(30);
 
 struct Watch {
     deadline: Option<Instant>,
+    /// When to unkey again, after a transmitter that was keyed did not take it.
+    unkey: Option<Instant>,
     stop: bool,
 }
 
@@ -152,7 +158,11 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Inner {
     fn release(&self, ptt: &mut dyn Ptt) -> io::Result<()> {
         self.generation.fetch_add(1, Ordering::SeqCst);
-        lock(&self.watch).deadline = None;
+        let pending = {
+            let mut watch = lock(&self.watch);
+            watch.deadline = None;
+            watch.unkey.take().is_some()
+        };
         let mut result = Ok(());
         for _ in 0..RELEASE_TRIES {
             result = ptt.set(false);
@@ -160,8 +170,21 @@ impl Inner {
                 break;
             }
         }
-        self.keyed.store(false, Ordering::SeqCst);
+        let keyed = self.keyed.swap(false, Ordering::SeqCst);
+        if result.is_err() && (keyed || pending) {
+            lock(&self.watch).unkey = Some(Instant::now() + UNKEY_AGAIN);
+            self.wake.notify_all();
+        }
         result
+    }
+
+    /// Unkey a transmitter that did not take it before, unless it has been
+    /// keyed anew or unkeyed since.
+    fn unkey_again(&self) {
+        let mut ptt = lock(&self.ptt);
+        if lock(&self.watch).unkey.is_some() {
+            let _ = self.release(ptt.as_mut());
+        }
     }
 
     /// Notice a key that something else ended. A busy transmitter is asked
@@ -209,7 +232,20 @@ pub fn release_all() {
     }
 }
 
+/// Whether a transmitter of this process is keyed.
+#[cfg(any(unix, windows))]
+pub(crate) fn any_keyed() -> bool {
+    lock(&SWITCHES)
+        .iter()
+        .filter_map(Weak::upgrade)
+        .any(|switch| switch.keyed.load(Ordering::SeqCst))
+}
+
 /// A [`Ptt`] with a watchdog, release on drop, and [`release_all`].
+///
+/// A keyed transmitter that cannot be told to unkey, because its connection
+/// is gone, is told again every second until it takes it or is keyed anew.
+/// After the switch is dropped that goes on for half a minute.
 pub struct PttSwitch {
     inner: Arc<Inner>,
     watchdog: Option<JoinHandle<()>>,
@@ -239,6 +275,7 @@ impl PttSwitch {
             max_key,
             watch: Mutex::new(Watch {
                 deadline: None,
+                unkey: None,
                 stop: false,
             }),
             wake: Condvar::new(),
@@ -268,7 +305,11 @@ impl PttSwitch {
     pub fn key(&self) -> io::Result<KeyGuard<'_>> {
         let mut ptt = lock(&self.inner.ptt);
         let generation = self.inner.generation.fetch_add(1, Ordering::SeqCst) + 1;
-        lock(&self.inner.watch).deadline = Some(Instant::now() + self.inner.max_key);
+        {
+            let mut watch = lock(&self.inner.watch);
+            watch.deadline = Some(Instant::now() + self.inner.max_key);
+            watch.unkey = None;
+        }
         self.inner.wake.notify_all();
         self.inner.keyed.store(true, Ordering::SeqCst);
         if let Err(err) = ptt.set(true) {
@@ -295,6 +336,13 @@ impl PttSwitch {
     #[must_use]
     pub fn is_keyed(&self) -> bool {
         self.inner.keyed.load(Ordering::SeqCst)
+    }
+
+    /// Whether the transmitter has not taken its last unkey, so that it may
+    /// still transmit.
+    #[must_use]
+    pub fn unkey_pending(&self) -> bool {
+        lock(&self.inner.watch).unkey.is_some()
     }
 
     /// Keys the watchdog has ended.
@@ -358,9 +406,14 @@ impl Drop for KeyGuard<'_> {
 impl Drop for PttSwitch {
     fn drop(&mut self) {
         let _ = self.release();
-        lock(&self.inner.watch).stop = true;
+        let pending = {
+            let mut watch = lock(&self.inner.watch);
+            watch.stop = true;
+            watch.unkey.is_some()
+        };
         self.inner.wake.notify_all();
-        if let Some(thread) = self.watchdog.take() {
+        // The thread goes on by itself while the transmitter may be keyed.
+        if let Some(thread) = self.watchdog.take().filter(|_| !pending) {
             let _ = thread.join();
         }
     }
@@ -368,9 +421,29 @@ impl Drop for PttSwitch {
 
 fn watchdog(inner: &Inner) {
     let mut watch = lock(&inner.watch);
+    let mut dropped = None;
     loop {
         if watch.stop {
-            return;
+            let since = *dropped.get_or_insert_with(Instant::now);
+            if watch.unkey.is_none() || since.elapsed() > UNKEY_AFTER_DROP {
+                return;
+            }
+        }
+        if let Some(at) = watch.unkey {
+            let now = Instant::now();
+            if now < at {
+                watch = inner
+                    .wake
+                    .wait_timeout(watch, at - now)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
+            } else {
+                // Keying takes the transmitter's lock before this one.
+                drop(watch);
+                inner.unkey_again();
+                watch = lock(&inner.watch);
+            }
+            continue;
         }
         match watch.deadline {
             None => {
@@ -513,6 +586,51 @@ mod tests {
         assert!(guard.holds());
         assert!(guard.release().is_ok());
         assert_eq!(switched.watchdog_trips(), 1);
+    }
+
+    #[test]
+    fn a_radio_that_did_not_take_its_unkey_is_told_again() {
+        struct Gone(FakePtt, Arc<AtomicBool>);
+        impl Ptt for Gone {
+            fn set(&mut self, on: bool) -> io::Result<()> {
+                if self.1.load(Ordering::SeqCst) {
+                    return Err(io::Error::other("no cable"));
+                }
+                self.0.set(on)
+            }
+            fn describe(&self) -> String {
+                "gone".into()
+            }
+        }
+        let comes_back = |fake: &FakePtt, gone: &AtomicBool| {
+            assert!(fake.is_keyed());
+            gone.store(false, Ordering::SeqCst);
+            let since = Instant::now();
+            while fake.is_keyed() {
+                assert!(since.elapsed() < Duration::from_secs(5));
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let _serial = serial();
+        let (fake, gone) = (FakePtt::new(), Arc::new(AtomicBool::new(false)));
+        let ptt = Gone(fake.clone(), Arc::clone(&gone));
+        let switched = PttSwitch::new(Box::new(ptt), Duration::from_secs(20)).unwrap();
+
+        let guard = switched.key().unwrap();
+        gone.store(true, Ordering::SeqCst);
+        assert!(guard.release().is_err());
+        assert!(switched.unkey_pending());
+        comes_back(&fake, &gone);
+        let told = fake.log().len();
+        thread::sleep(UNKEY_AGAIN + KEYED_CHECK);
+        assert!(!switched.unkey_pending());
+        assert_eq!(fake.log().len(), told);
+
+        // The same when nobody holds the switch any more.
+        std::mem::forget(switched.key().unwrap());
+        gone.store(true, Ordering::SeqCst);
+        drop(switched);
+        comes_back(&fake, &gone);
     }
 
     #[test]
