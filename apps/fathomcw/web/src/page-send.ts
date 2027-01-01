@@ -31,7 +31,7 @@ async function post<T>(what: string, body: object, last = false): Promise<T> {
       signal: AbortSignal.timeout(ANSWER_MS),
     })
   } catch {
-    throw new Error("The listener did not answer.")
+    throw new Error("The listener is not responding.")
   }
   const answer = (await response.json().catch(() => ({}))) as T & { reason?: string }
   if (!response.ok) throw new Error(answer.reason ?? `The listener answered ${response.status}.`)
@@ -70,14 +70,14 @@ async function status(): Promise<SendStatus> {
   if (asked) {
     session = null
     drop()
-    idle = closed("", now.ended ?? "not armed")
+    idle = closed("", now.ended ?? "transmitting is not allowed")
   }
-  return now.armedBy ? { ...idle, open: false, station: `${now.armedBy} is armed` } : idle
+  return now.armedBy ? { ...idle, open: false, station: `${now.armedBy} may transmit now` } : idle
 }
 
 async function send(text: string, label: string) {
   const [mine, of] = [round, session]
-  if (!of) throw new Error("Arm sending first.")
+  if (!of) throw new Error("Press Allow transmitting first.")
   const next = texts.then(async () => {
     if (mine !== round) return
     number += 1

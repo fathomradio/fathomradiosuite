@@ -13,7 +13,7 @@ export type RecordingTags = {
   call?: string
   /** Where it was recorded: a grid square or a place. */
   qth?: string
-  /** Dial (receiver audio) or centre (I/Q), kHz. */
+  /** Dial (receiver audio) or center (I/Q), kHz. */
   qrgKhz?: number
   /** "I/Q" for left-I right-Q stereo, "audio" for receiver audio. */
   chan: "I/Q" | "audio"
@@ -185,7 +185,7 @@ export function recordingName(at: Date, dialKhz: number, iq: boolean): string {
 }
 
 /**
- * The dial or centre in a recording's name, in kHz: Fathom's `7025.000kHz`,
+ * The dial or center in a recording's name, in kHz: Fathom's `7025.000kHz`,
  * or the `_7025kHz_` and `_7025000Hz_` forms common in SDR recordings. Null
  * when there is none.
  */

@@ -28,7 +28,7 @@ beforeEach(async () => {
 })
 
 test("nothing is asked for before this page is armed", async () => {
-  await assert.rejects(sendFromPage("send_text", { text: "CQ", label: "" }), /Arm/)
+  await assert.rejects(sendFromPage("send_text", { text: "CQ", label: "" }), /Allow transmitting/)
   await sendFromPage("send_stop")
   await sendFromPage("send_speed", speed)
   await sendFromPage("send_close")
@@ -74,10 +74,10 @@ test("a page the listener disarmed says why and stays disarmed", async () => {
   answer = (order) => (order.what === "status" ? { armedBy: null, ended: "lost contact", keyer: null } : usual(order))
   const now = (await sendFromPage("send_status")) as SendStatus
   assert.deepEqual([now.armed, now.open, now.lines], [false, true, ["lost contact"]])
-  await assert.rejects(sendFromPage("send_text", { text: "CQ", label: "" }), /Arm/)
+  await assert.rejects(sendFromPage("send_text", { text: "CQ", label: "" }), /Allow transmitting/)
   answer = (order) => (order.what === "status" ? { armedBy: "Phone", ended: null, keyer: null } : usual(order))
   const other = (await sendFromPage("send_status")) as SendStatus
-  assert.deepEqual([other.open, other.station], [false, "Phone is armed"])
+  assert.deepEqual([other.open, other.station], [false, "Phone may transmit now"])
 })
 
 test("closing while arming is on its way disarms at the listener", async () => {
@@ -88,5 +88,5 @@ test("closing while arming is on its way disarms at the listener", async () => {
   arrive({ session: "k2" })
   await arming
   assert.deepEqual(orders.at(-1), { what: "disarm", body: { session: "k2" } })
-  await assert.rejects(sendFromPage("send_text", { text: "CQ", label: "" }), /Arm/)
+  await assert.rejects(sendFromPage("send_text", { text: "CQ", label: "" }), /Allow transmitting/)
 })

@@ -353,16 +353,16 @@ export function ManagedRigctld({ ports, onChanged }: { ports: string[]; onChange
             <label className={labelClass}>
               <input
                 type="checkbox"
-                aria-label="Share the radio on the network"
+                aria-label="Let other computers control the radio"
                 checked={config.share_on_network}
                 onChange={(event) => set("share_on_network", event.target.checked)}
               />
-              Share the radio on the network
+              Let other computers control the radio
             </label>
           </div>
           {config.share_on_network ? (
             <p className="text-[11px] text-amber">
-              rigctld has no password: anyone who can reach this computer on the listen address can tune and key the radio. Leave this off unless the network is yours.
+              rigctld has no password: anyone who can reach this computer on the listen address can tune the radio and make it transmit. Leave this off unless the network is yours.
             </p>
           ) : null}
           <div className="flex flex-wrap items-center gap-2">
@@ -417,7 +417,7 @@ export function RigctldStatusView({ status }: { status: RigctldStatus }) {
     STATE_TEXT[status.state] ?? status.state,
     status.pid ? `pid ${status.pid}` : "",
     status.restarts ? `${status.restarts} restart${status.restarts === 1 ? "" : "s"}` : "",
-    status.state === "running" ? (status.radioOk ? "radio answering" : "radio not answering") : "",
+    status.state === "running" ? (status.radioOk ? "radio responding" : "radio not responding") : "",
   ].filter(Boolean)
   return (
     <div className="flex flex-col gap-1 rounded-md border border-line px-3 py-2 text-xs" aria-label="rigctld status">

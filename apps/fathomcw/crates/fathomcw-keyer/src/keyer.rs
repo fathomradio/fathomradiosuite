@@ -158,7 +158,11 @@ impl Event {
     /// operator's own text.
     fn state(&self) -> Option<MessageState> {
         let (message, phase, note) = match self {
-            Self::Unarmed(m) => (m, MessagePhase::Refused, "sending is not armed in FathomCW"),
+            Self::Unarmed(m) => (
+                m,
+                MessagePhase::Refused,
+                "transmitting is not allowed in FathomCW",
+            ),
             Self::Refused(m, why) => (m, MessagePhase::Refused, why.as_str()),
             Self::Sending(m) | Self::Changed(m) => (m, MessagePhase::Sending, ""),
             Self::Unchanged(m, why) => (m, MessagePhase::Sending, why.as_str()),
@@ -193,10 +197,10 @@ impl fmt::Display for Message {
 impl fmt::Display for Event {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Armed => write!(f, "armed"),
-            Self::Disarmed => write!(f, "not armed"),
-            Self::NotArmed(why) => write!(f, "not armed: {why}"),
-            Self::Unarmed(m) => write!(f, "not armed, not sent: {m}"),
+            Self::Armed => write!(f, "transmitting is allowed"),
+            Self::Disarmed => write!(f, "transmitting is off"),
+            Self::NotArmed(why) => write!(f, "transmitting is off: {why}"),
+            Self::Unarmed(m) => write!(f, "transmitting is off, not sent: {m}"),
             Self::Queued(m) => write!(f, "waiting: {m}"),
             Self::Changed(m) => write!(f, "changed: {m}"),
             Self::Unchanged(m, why) => write!(f, "not changed, {why}: {m}"),
@@ -492,11 +496,11 @@ impl Worker {
                 None
             }
             Command::Arm(false) => {
-                self.clear("disarmed");
+                self.clear("transmitting was turned off");
                 if self.out.take().is_some() {
                     (self.report)(Event::Disarmed);
                 }
-                Some("disarmed".into())
+                Some("transmitting was turned off".into())
             }
             Command::Speed(speed) => {
                 self.config.speed = speed;
@@ -695,7 +699,7 @@ impl Worker {
         while self
             .out
             .as_mut()
-            .ok_or("disarmed")?
+            .ok_or("transmitting was turned off")?
             .queued()
             .map_err(|err| err.to_string())?
             > 0
@@ -726,14 +730,24 @@ impl Worker {
         let guard = taken.switch.key().map_err(|err| err.to_string())?;
         (self.report)(Event::Sending(current.message.clone()));
 
-        if self.out.as_mut().ok_or("disarmed")?.key().is_some() {
+        if self
+            .out
+            .as_mut()
+            .ok_or("transmitting was turned off")?
+            .key()
+            .is_some()
+        {
             let sent = self.close_and_open(sender, length, most, &mut current, &guard);
             // However it ended, the key opens before the radio is unkeyed.
             let opened = self.set_key(false);
             sent.and(opened)?;
             return guard.release().map_err(|err| err.to_string());
         }
-        let rate = self.out.as_ref().ok_or("disarmed")?.rate();
+        let rate = self
+            .out
+            .as_ref()
+            .ok_or("transmitting was turned off")?
+            .rate();
         let mut tone = Tone::new(sender, rate, self.config.pitch_hz, self.config.level);
         let samples = |s: f64| (s * f64::from(rate)).ceil() as usize;
         let mut whole = samples(length.as_secs_f64());
@@ -758,7 +772,7 @@ impl Worker {
                 whole = samples(length.as_secs_f64()).max(done);
                 left = whole - done;
             }
-            let out = self.out.as_mut().ok_or("disarmed")?;
+            let out = self.out.as_mut().ok_or("transmitting was turned off")?;
             let queued = out.queued().map_err(|err| err.to_string())?;
             if left == 0 && queued == 0 {
                 break;
@@ -785,7 +799,7 @@ impl Worker {
     fn set_key(&mut self, down: bool) -> Result<(), String> {
         match self.out.as_mut().and_then(|out| out.key()) {
             Some(key) => key.set(down).map_err(|err| err.to_string()),
-            None if down => Err("disarmed".into()),
+            None if down => Err("transmitting was turned off".into()),
             None => Ok(()),
         }
     }
@@ -846,7 +860,7 @@ impl Worker {
             }
         }
         // The watch on the line may have opened the key.
-        let out = self.out.as_mut().ok_or("disarmed")?;
+        let out = self.out.as_mut().ok_or("transmitting was turned off")?;
         out.queued().map(drop).map_err(|err| err.to_string())
     }
 }

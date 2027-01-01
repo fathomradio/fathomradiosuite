@@ -43,7 +43,7 @@ export function DigitDial({
     pendingRef.current = pending
   }, [pending])
   const shown = pending ?? hz
-  // The "radio did not move" note goes after a few seconds.
+  // The "radio was not tuned" note goes after a few seconds.
   useEffect(() => {
     if (!notice) return
     const id = window.setTimeout(() => setNotice(false), 4000)
@@ -132,7 +132,7 @@ export function DigitDial({
       ref={group}
       className="inline-flex select-none items-baseline font-mono text-xl font-semibold text-ink"
       role="group"
-      aria-label="Dial digits"
+      aria-label="Frequency digits"
       data-testid="digit-dial"
       onDoubleClick={() => {
         const from = undoClickStep()
@@ -202,7 +202,7 @@ export function DigitDial({
       })}
       {notice ? (
         <span role="status" className="ml-2 self-center text-xs font-normal text-amber" data-testid="dial-unchanged">
-          radio did not move
+          radio was not tuned
         </span>
       ) : null}
     </span>

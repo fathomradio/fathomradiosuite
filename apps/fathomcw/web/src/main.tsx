@@ -6,7 +6,6 @@ import { createRoot } from 'react-dom/client'
 // System tokens with the desktop theme's palette when it can read one (see
 // system-theme.ts).
 import "@fathom/ui"
-import "./tones.css"
 import App from "./App.tsx"
 
 createRoot(document.getElementById('root')!).render(

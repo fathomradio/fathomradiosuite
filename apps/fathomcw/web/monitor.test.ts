@@ -22,7 +22,7 @@ for (const width of [100, 250, 500]) {
   })
 }
 
-test("wide passes everything and odd centres are clamped", () => {
+test("wide passes everything and odd centers are clamped", () => {
   assert.ok(monitorStages(600, 0, 48_000).every((stage) => stage.type === "allpass"))
   assert.equal(monitorCenter(-450, 48_000), 450, "IQ offsets are signed")
   assert.equal(monitorCenter(30, 8_000), 100)
@@ -104,7 +104,7 @@ test("wheel and Ctrl+Up/Down step the Listen width from 20 to 700 Hz", () => {
   assert.equal(width, 20)
 })
 
-test("dragging a passband edge sets a width centred on the station", () => {
+test("dragging a passband edge sets a width centerd on the station", () => {
   assert.equal(widthFromEdge(600, 700), 200)
   assert.equal(widthFromEdge(600, 500), 200, "either edge")
   assert.equal(widthFromEdge(600, 603), MIN_LISTEN_HZ)

@@ -210,7 +210,7 @@ export async function reportDecodeStats(stats: DecodeStats): Promise<void> {
   }
 }
 
-/** What Settings → Diagnostics shows: the shell's log and counters. */
+/** What Settings, Diagnostics shows: the shell's log and counters. */
 export type ShellDiagnostics = {
   version: string
   os: string

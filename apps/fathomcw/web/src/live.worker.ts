@@ -45,7 +45,7 @@ export type LiveStart = {
   band: { low: number; high: number }
   masterText: string
   copies: number
-  /** Interleaved stereo I/Q from an SDR sound card; the dial is its centre. */
+  /** Interleaved stereo I/Q from an SDR sound card; the dial is its center. */
   iq?: boolean
   /** Read the frames as Q, I. */
   swapIq?: boolean

@@ -16,11 +16,11 @@ use crate::config;
 
 #[derive(Args)]
 pub struct DevicesArgs {
-    /// TOML file of the listener. When omitted, `/etc/fathom.toml` is used if
+    /// Settings file of `fathom serve`. Without it, `/etc/fathom.toml` is used if
     /// it exists.
     #[arg(long, global = true)]
     config: Option<PathBuf>,
-    /// Folder of the listener's devices, when it was given with --pair-dir.
+    /// Folder of the paired devices, if `fathom serve` runs with --pair-dir.
     #[arg(long, value_name = "DIR", global = true)]
     dir: Option<PathBuf>,
     #[command(subcommand)]
@@ -29,19 +29,19 @@ pub struct DevicesArgs {
 
 #[derive(Subcommand)]
 enum What {
-    /// Show the address, the fingerprint and the devices.
+    /// List the devices, with the address and the fingerprint.
     List,
-    /// Show a one-time code, then ask about the device that uses it.
+    /// Let a device in. Shows a one-time code for it.
     Add,
     /// Let a device send CW with your transmitter.
     AllowSend { device: String },
-    /// Take that back. Sending from it stops at once.
+    /// Forbid a device to send CW. What it sends stops at once.
     NoSend { device: String },
-    /// Take a device out. Its connections close at once.
+    /// Remove a device. Its connections close at once.
     Remove { device: String },
-    /// Stop what a page is sending and disarm it.
+    /// Stop transmitting from any device, at once.
     Stop,
-    /// Accept devices again after the address went away.
+    /// Open the page to devices again after the network address was lost.
     Open,
 }
 
@@ -128,11 +128,11 @@ pub fn run(args: DevicesArgs) -> Result<(), String> {
             let device = find(&view.devices, &device)?;
             let id = device.id.clone();
             ask(&dir, Command::Remove { id })?;
-            println!("{} is removed", device.name);
+            println!("Removed {}.", device.name);
         }
         What::Stop => {
             ask(&dir, Command::Stop)?;
-            println!("stopped, and no page is armed");
+            println!("Stopped. No device is allowed to transmit until its page asks again.");
         }
         What::Open => {
             ask(&dir, Command::Open)?;
@@ -152,13 +152,13 @@ fn list(view: &View) {
         view.fingerprint.as_deref().unwrap_or("-")
     );
     if let Some(name) = &view.armed {
-        println!("armed        {name}");
+        println!("sending from {name}");
     }
     if let Some(fault) = &view.fault {
         println!("problem      {fault}");
     }
     if view.devices.is_empty() {
-        println!("no devices; `fathom devices add` lets one in");
+        println!("No devices. `fathom devices add` lets one in.");
     }
     for device in &view.devices {
         println!(
@@ -167,7 +167,7 @@ fn list(view: &View) {
             if device.may_send {
                 "may send"
             } else {
-                "looks only"
+                "view only"
             },
             device.name,
             device.seen.as_deref().unwrap_or("never")
@@ -235,14 +235,14 @@ fn answer(dir: &Path, asked: &Waiting) -> Result<(), String> {
     };
     ask(dir, command)?;
     if !accept {
-        println!("{name} was refused");
+        println!("{name} was not let in.");
         return Ok(());
     }
-    println!("{name} is in and can look.");
+    println!("{name} is let in and can view the page.");
     if yes("Let it send CW with your transmitter?")? {
         let id = id.clone();
         ask(dir, Command::Send { id, on: true })?;
-        println!("{name} may send CW. Sending must still be armed on its page each time.");
+        println!("{name} may send CW. Transmitting must still be allowed on its page each time.");
     } else {
         println!("It cannot send. `fathom devices allow-send` changes that.");
     }

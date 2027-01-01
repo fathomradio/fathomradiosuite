@@ -27,6 +27,6 @@ test("the operator's tuning, sending and a lost radio end it", () => {
   assert.equal(whyStop({ ...fine, put: null, at: 7_030 }), "")
   assert.match(whyStop({ ...fine, at: 14_060 }), /tuned elsewhere/)
   assert.match(whyStop({ ...fine, at: null }), /tuned elsewhere/)
-  assert.match(whyStop({ ...fine, sending: true }), /Send window/)
+  assert.match(whyStop({ ...fine, sending: true }), /transmit panel/)
   assert.match(whyStop({ ...fine, radio: false }), /no radio/)
 })

@@ -1,5 +1,4 @@
-import { Button } from "@fathom/ui"
-import { X } from "lucide-react"
+import { Button, SidePanel } from "@fathom/ui"
 import { Fragment, useEffect, useRef, useState } from "react"
 import { FILTER_WIDTHS, KEEP_MINUTES, recentRows, type Clip, type RecentRow } from "../recent"
 import { rfHz } from "../tune"
@@ -9,7 +8,6 @@ import { styleName } from "../keying"
 import { ConversationView } from "./ConversationView"
 import { Field, inputClass } from "./Drawer"
 import { KeyingView } from "./KeyingView"
-import { useDialogFocus } from "./use-dialog-focus"
 
 export type RecentOptions = { copies: number; masterText: string; iqBalance: boolean }
 /** Same span the station list uses to call two traces one station, and a little more. */
@@ -24,7 +22,7 @@ function copyClip(worker: Worker, id: number, clip: Clip, sensitivity: number, o
       if (msg.kind === "progress") onDone(msg.totalSeconds ? (msg.doneSeconds ?? 0) / msg.totalSeconds : 0)
       else if (msg.kind === "done") resolve(msg.analysis ?? null)
       else if (msg.message === "The recording produced no audio.") resolve(null)
-      else reject(new Error(msg.message ?? "Could not copy that."))
+      else reject(new Error(msg.message ?? "Could not decode that."))
     }
     const { tune } = clip
     worker.postMessage({
@@ -70,7 +68,6 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
   options: RecentOptions
   onClose: () => void
 }) {
-  const dialogRef = useRef<HTMLElement>(null)
   const worker = useRef<Worker | null>(null)
   const [seconds, setSeconds] = useState(60)
   const [sensitivity, setSensitivity] = useState(1)
@@ -83,22 +80,12 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
   const [shown, setShown] = useState<string | null>(null)
   /** Rows that were copied with a filter of the operator's choice, by key. A null text is still being copied. */
   const [filtered, setFiltered] = useState<Record<string, Filtered>>({})
-  useDialogFocus(true, dialogRef)
 
   useEffect(() => {
     const timer = window.setInterval(() => setHeld(kept()), 1000)
     return () => window.clearInterval(timer)
   }, [kept])
   useEffect(() => () => worker.current?.terminate(), [])
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
-      event.stopPropagation()
-      onClose()
-    }
-    window.addEventListener("keydown", onKey, true)
-    return () => window.removeEventListener("keydown", onKey, true)
-  }, [onClose])
 
   const stop = () => {
     worker.current?.terminate()
@@ -169,14 +156,9 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
   const tracks = result?.rows.map((row) => ({ id: row.key, call: row.calls[0] ?? "", rfHz: row.rfHz, chars: row.chars })) ?? []
   const toggle = (key: string) => setShown((old) => (old === key ? null : key))
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-2 sm:p-4">
-      <section ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Copy again" className="flex max-h-full w-full max-w-4xl flex-col gap-2 overflow-auto rounded-lg border border-line bg-abyss p-4 text-sm shadow-2xl">
-        <div className="flex items-center">
-          <h2 className="font-semibold">Copy again</h2>
-          <button type="button" className="ml-auto rounded-md p-1 text-muted hover:text-ink" aria-label="Close copy again" onClick={onClose}><X size={18} /></button>
-        </div>
-        <p className="text-xs text-muted">Decodes audio you already received, while Live carries on. This is a replay: nothing here is spotted, reported or sent.</p>
-        <Field label="Audio" hint={keep === 0 ? (onKeep ? "Keeping is off." : "The listener keeps no audio. Start it with --keep-minutes 2.") : `${Math.floor(held)} s held. A high I/Q rate holds less.`}>
+    <SidePanel title="Decode again" wide onClose={onClose}>
+        <p className="text-xs text-muted">Decodes the last minutes of audio again, for example with another filter. Live decoding continues. Nothing here is spotted, reported or transmitted.</p>
+        <Field label="Audio" hint={keep === 0 ? (onKeep ? "No audio is kept. Choose a length under Keep." : "The listener keeps no audio. Start it with --keep-minutes 2.") : `${Math.floor(held)} s held. A high I/Q rate holds less.`}>
           <select className={inputClass} aria-label="How far back" value={seconds} onChange={(e) => setSeconds(Number(e.target.value))}>
             {[30, 60, 120, 300, 600].filter((s) => s <= Math.max(60, keep * 60)).map((s) => <option key={s} value={s}>Last {spanName(s)}</option>)}
           </select>
@@ -186,20 +168,20 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
           </select></> : null}
         </Field>
         <Field label="Signals">
-          <select className={inputClass} aria-label="Signals to copy" value={sensitivity} onChange={(e) => setSensitivity(Number(e.target.value))}>
+          <select className={inputClass} aria-label="Signals to decode" value={sensitivity} onChange={(e) => setSensitivity(Number(e.target.value))}>
             <option value={1}>Normal</option>
             <option value={2}>Weaker too, with more errors</option>
           </select>
           {followedHz !== null ? <label className="flex items-center gap-1"><input type="checkbox" checked={near} onChange={(e) => setNear(e.target.checked)} /> Only within {NEAR_HZ} Hz of the followed station</label> : null}
         </Field>
         <div className="flex items-center gap-3">
-          {progress === null ? <Button size="sm" disabled={held < 1} onClick={() => void copy()}>Copy again</Button> : <Button size="sm" onClick={stop}>Stop</Button>}
+          {progress === null ? <Button size="sm" disabled={held < 1} onClick={() => void copy()}>Decode again</Button> : <Button size="sm" onClick={stop}>Stop</Button>}
           {progress !== null ? <span role="status">Copying, {Math.round(progress * 100)}%</span> : null}
         </div>
         {error ? <p role="alert" className="text-amber">{error}</p> : null}
         {result ? (
           <section aria-label="Replay results" className="min-w-0">
-            <p role="status">Replay of {clock(result.from)} to {clock(result.to)} on {result.dials.map((khz) => khz.toFixed(1)).join(", ")} kHz: {rows.length === 0 ? "nothing copied." : `${rows.length} ${rows.length === 1 ? "signal" : "signals"}.`}</p>
+            <p role="status">Replay of {clock(result.from)} to {clock(result.to)} on {result.dials.map((khz) => khz.toFixed(1)).join(", ")} kHz: {rows.length === 0 ? "nothing decoded." : `${rows.length} ${rows.length === 1 ? "signal" : "signals"}.`}</p>
             {rows.length > 0 ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-left">
@@ -217,14 +199,14 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
                         <td className="py-1 pr-3 font-mono">{Math.round(row.wpm)}</td>
                         <td className="py-1 pr-3 font-mono">{Math.round(row.snrDb)}</td>
                         <td className="py-1 pr-3">
-                          <select className="rounded-md border border-line bg-panel text-xs" title="Copy this signal again through a filter of this width" aria-label={`Filter for ${(row.rfHz / 1000).toFixed(2)} kHz`} value={other?.widthHz ?? 0} onChange={(e) => void filter(row, Number(e.target.value))}>
+                          <select className="rounded-md border border-line bg-panel text-xs" title="Decode this signal again through a filter of this width" aria-label={`Filter for ${(row.rfHz / 1000).toFixed(2)} kHz`} value={other?.widthHz ?? 0} onChange={(e) => void filter(row, Number(e.target.value))}>
                             <option value={0}>Automatic</option>
                             {FILTER_WIDTHS.map((hz) => <option key={hz} value={hz}>{hz} Hz</option>)}
                           </select>
                         </td>
                         <td className="py-1 font-mono">{row.text}{row.keying ? <button type="button" className="ml-2 font-sans text-xs text-muted underline hover:text-ink" aria-expanded={shown === row.key} onClick={() => toggle(row.key)}>Keying{styleName(row.keying) ? `: ${styleName(row.keying)}` : ""}</button> : null}
                           {twoSides(overs) ? <button type="button" className="ml-2 font-sans text-xs text-muted underline hover:text-ink" aria-expanded={shown === `talk ${row.key}`} onClick={() => toggle(`talk ${row.key}`)}>Conversation</button> : null}
-                          {other ? <p role="status" className="mt-1 border-l-2 border-line pl-2"><span className="font-sans text-xs text-muted">At {other.widthHz} Hz: </span>{other.text ? other.text : <span className="font-sans text-xs text-muted">{other.text === null ? "copying…" : other.error ?? "nothing copied."}</span>}</p> : null}</td>
+                          {other ? <p role="status" className="mt-1 border-l-2 border-line pl-2"><span className="font-sans text-xs text-muted">At {other.widthHz} Hz: </span>{other.text ? other.text : <span className="font-sans text-xs text-muted">{other.text === null ? "copying…" : other.error ?? "nothing decoded."}</span>}</p> : null}</td>
                       </tr>
                       {shown === row.key && row.keying ? <tr><td colSpan={7} className="pb-3"><KeyingView keying={row.keying} /></td></tr> : null}
                       {shown === `talk ${row.key}` ? <tr><td colSpan={7} className="pb-3"><ConversationView overs={overs} clock={clock} /></td></tr> : null}
@@ -237,7 +219,6 @@ export function RecentCopy({ kept, clips, keep, onKeep, liveCalls, followedHz, o
             ) : null}
           </section>
         ) : null}
-      </section>
-    </div>
+    </SidePanel>
   )
 }

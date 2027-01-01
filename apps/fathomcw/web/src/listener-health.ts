@@ -1,6 +1,6 @@
 // What a listener reports at /api/health: its input, decoder and memory.
 // A page served by a listener polls it to show a stopped input and to fill
-// Settings → Diagnostics.
+// Settings, Diagnostics.
 
 import { describeSource } from "./status-line.ts"
 

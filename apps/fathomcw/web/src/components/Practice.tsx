@@ -1,5 +1,4 @@
-import { Button } from "@fathom/ui"
-import { X } from "lucide-react"
+import { Button, SidePanel } from "@fathom/ui"
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { DecodeCancelled, decodeFile, startDecoder } from "../decoder"
 import { RecordingPlayer } from "../player"
@@ -15,7 +14,6 @@ import {
 } from "../practice"
 import { Field, inputClass } from "./Drawer"
 import { NumberInput } from "./NumberInput"
-import { useDialogFocus } from "./use-dialog-focus"
 
 const KINDS: [LessonKind, string, string][] = [
   ["groups", "Course: random groups", "Groups"],
@@ -38,14 +36,14 @@ function load(): Saved {
   }
 }
 
+const TABS = [{ id: "copy", label: "Copy by ear" }, { id: "recording", label: "Copy a recording" }, { id: "send", label: "Sending" }] as const
+
 /** Learn to copy and send Morse. It works alone: no radio, no network, and nothing goes to the spots or a log. */
 export function Practice({ live, listener, onClose }: { live: boolean; listener: boolean; onClose: () => void }) {
-  const dialogRef = useRef<HTMLElement>(null)
   const [saved, setSaved] = useState(load)
   const [tab, setTab] = useState<"copy" | "recording" | "send">("copy")
   const [ready, setReady] = useState(false)
   const [error, setError] = useState("")
-  useDialogFocus(true, dialogRef)
 
   useEffect(() => {
     let gone = false
@@ -59,15 +57,6 @@ export function Practice({ live, listener, onClose }: { live: boolean; listener:
       // Storage refused: progress lasts until the page closes.
     }
   }, [saved])
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
-      event.stopPropagation()
-      onClose()
-    }
-    window.addEventListener("keydown", onKey, true)
-    return () => window.removeEventListener("keydown", onKey, true)
-  }, [onClose])
 
   const change = useCallback((part: Partial<Saved>) => setSaved((old) => {
     const next = { ...old, ...part }
@@ -75,23 +64,14 @@ export function Practice({ live, listener, onClose }: { live: boolean; listener:
   }), [])
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-2 sm:p-4">
-      <section ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Morse practice"
-        className="flex max-h-full w-full max-w-3xl flex-col gap-3 overflow-auto rounded-lg border border-line bg-abyss p-4 text-sm shadow-2xl">
-        <div className="flex items-center gap-2">
-          <h2 className="mr-3 font-semibold">Morse practice</h2>
-          <Button size="sm" variant={tab === "copy" ? "default" : "outline"} aria-pressed={tab === "copy"} onClick={() => setTab("copy")}>Copy</Button>
-          <Button size="sm" variant={tab === "recording" ? "default" : "outline"} aria-pressed={tab === "recording"} onClick={() => setTab("recording")}>Recording</Button>
-          <Button size="sm" variant={tab === "send" ? "default" : "outline"} aria-pressed={tab === "send"} onClick={() => setTab("send")}>Send</Button>
-          <button type="button" className="ml-auto rounded-md p-1 text-muted hover:text-ink" aria-label="Close practice" onClick={onClose}><X size={18} /></button>
-        </div>
-        <p className="text-xs text-muted">Practice never keys a radio and never adds a spot or a log entry.</p>
+    <SidePanel title="Morse practice" centered tabs={TABS} tab={tab} onTab={setTab} onClose={onClose}>
+        <p className="text-xs text-muted">Practice never transmits, and never adds a spot or a contact.</p>
         {listener ? <p className="text-amber">Use headphones. If the listener's input can hear this computer's speaker, it would copy your practice as a signal.</p> : null}
         {error ? <p role="alert" className="text-amber">{error}</p> : null}
         {live ? (
-          <p role="alert">Stop Live first. Otherwise the decoder could hear the practice sound and spot it.</p>
+          <p role="alert">Press Stop listening first. Otherwise the decoder could hear the practice sound and spot it.</p>
         ) : !ready ? (
-          <p className="text-muted">Getting ready.</p>
+          <p className="text-muted">Starting…</p>
         ) : tab === "copy" ? (
           <CopyPractice saved={saved} change={change} setSaved={setSaved} setError={setError} />
         ) : tab === "recording" ? (
@@ -99,8 +79,7 @@ export function Practice({ live, listener, onClose }: { live: boolean; listener:
         ) : (
           <SendPractice saved={saved} change={change} setError={setError} />
         )}
-      </section>
-    </div>
+    </SidePanel>
   )
 }
 

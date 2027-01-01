@@ -38,8 +38,8 @@ export function setListenerLink(link: ListenerLink) {
   listenerLink = link
 }
 
-export const LISTENER_OFFLINE = "The listener is offline, so the radio did not move. FathomCW is reconnecting."
-const LISTENER_UNREACHABLE = "Could not reach the listener, so the radio did not move."
+export const LISTENER_OFFLINE = "The listener is offline, so the radio was not tuned. FathomCW is reconnecting."
+const LISTENER_UNREACHABLE = "Could not reach the listener, so the radio was not tuned."
 
 const qsys = new Coalescer<string>()
 
@@ -102,7 +102,7 @@ async function askListener(payload: object): Promise<string | "no-radio"> {
       // A move to another band reads the radio's mode for up to a second.
       signal: AbortSignal.timeout(3000),
     })
-    if (response.status === 401) return "This listener wants an API token. Set fathom.apiToken in local storage."
+    if (response.status === 401) return "This listener needs its API token. Enter it in Settings, Radio."
     const type = response.headers.get("content-type") ?? ""
     if (!response.ok || !type.includes("json")) return "no-radio"
     const body = (await response.json()) as QsyReply
@@ -134,7 +134,7 @@ const CW_MODES = new Set(["CW", "CWR", "CW-R"])
 
 export function tuned(frequencyHz: number | undefined, mode?: string | null) {
   const dial = (frequencyHz ?? 0) / 1000
-  const text = `Tuned the radio. Dial is now ${dial.toFixed(3)} kHz.`
+  const text = `Tuned the radio. Frequency is now ${dial.toFixed(3)} kHz.`
   const shown = mode?.trim().toUpperCase()
   if (!shown || CW_MODES.has(shown)) return text
   return `${text} The radio is in ${shown}.`

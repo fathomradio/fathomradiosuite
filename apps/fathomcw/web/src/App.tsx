@@ -5,10 +5,10 @@ import { foldSpectrum, EMPTY_COLUMNS, binLabel, displayOf } from "./live-spectru
 import { savedSettings, savedWaterfall, savedInputFormat, INPUT_FORMAT_KEY, savedPrefs, savedText, savedMonitor, BAND_KEY, readBand } from "./receiver-settings"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
 import { useSyncRef } from "./latest-ref"
-import { CircleHelp, GraduationCap, Pause, Play, Radio, Settings as SettingsIcon, Upload } from "lucide-react"
+import { Pause, Play, Radio, Upload } from "lucide-react"
 import type { RecordingEntry } from "@fathom/ui/recordings"
-import { ArrangePanels, Button, RecordingList, StationOffer, UpdatePanel, useWindowPicture, useZoom, WorkspaceView, ZoomControl } from "@fathom/ui"
-import { isThemeName, THEME_GROUPS, themeLabel } from "@fathom/theme/names"
+import { AppBar, ArrangePanels, Button, Clock, DisplaySettings, RecordingList, StationOffer, UpdatePanel, useWindowPicture, useZoom, WorkspaceView, type HelpTab } from "@fathom/ui"
+import { isThemeName } from "@fathom/theme/names"
 import { DecodeCancelled, decodeFile, isRawName, startDecoder, type DecodeUpdate } from "./decoder"
 import type { LiveError, LiveIn, LiveUpdate } from "./live.worker"
 import type { Analysis, Mode, Spot } from "./types"
@@ -83,7 +83,6 @@ import { ConversationView } from "./components/ConversationView"
 import { RecentCopy } from "./components/RecentCopy"
 import { fetchListenerClips, readKeep, RECENT_KEY, RecentAudio } from "./recent"
 import { HelpOverlay } from "./components/HelpOverlay"
-import { UtcClock } from "./components/UtcClock"
 import { BANDS, bandOf, bandTarget, rememberBand } from "./bands"
 import { BEACON_CALLS, BEACONS, NCDXF, TURN_MS, beaconKhz, beaconOn, nextTurnIn, whyStop } from "./beacons"
 import { CALLING, PLAN_REGIONS, US_LICENSE_MARKS, addBookmark, bandPlanFor, bookmarkName, cwSegment, inCwSegment, offsetForRf, removeBookmark, renameBookmark, type PlanMark, type PlanRegion } from "./bandplan"
@@ -162,10 +161,10 @@ import { windowZoom } from "./zoom"
 const LOG_KEY = "fathom.log"
 const CTY_KEY = "fathom.cty"
 /** Shown on a call-shaped word that nothing backs up yet. */
-const UNSURE_TITLE = "Not confirmed: heard once and not spotted, so it may be a bust"
+const UNSURE_TITLE = "Not confirmed: heard once and not spotted, so it may be a wrong call"
 const MASTER_KEY = "fathom.master"
 const MASTER_NAME_KEY = "fathom.masterName"
-const DIAL_SET = "Dial set to "
+const DIAL_SET = "Frequency set to "
 
 /** Each segment with where it starts in the joined text. */
 function withStarts<T extends { text: string }>(segments: T[]): (T & { start: number })[] {
@@ -176,7 +175,7 @@ function withStarts<T extends { text: string }>(segments: T[]): (T & { start: nu
     return { ...segment, start: at }
   })
 }
-const RECORDING_DIAL = "Recording: band buttons only set the dial label; the radio was not moved."
+const RECORDING_DIAL = "A recording is open, so the band button only changed the frequency shown. The radio was not tuned."
 
 /** Callsign lines in a MASTER.SCP file (comments start with `#` or `!`). */
 function masterCallCount(text: string) {
@@ -224,6 +223,7 @@ export default function App() {
   const [mode, setMode] = useState<Mode>(() => startingMode(savedPrefs(), hasTauri()))
   const [settingsTab, setSettingsTab] = useState("station")
   const [helpOpen, setHelpOpen] = useState(false)
+  const [helpAt, setHelpAt] = useState<HelpTab | null>(null)
   const [practiceOpen, setPracticeOpen] = useState(false)
   const [sendOpen, setSendOpen] = useState(false)
   const [menu, setMenu] = useState<MenuAt | null>(null)
@@ -274,7 +274,7 @@ export default function App() {
   /** An unassisted entry. Everything below takes what was read from here, so nothing of it shows. */
   const hideCopy = contestView?.unassisted === true && mode === "live"
   const analysis = useMemo(() => (hideCopy ? withoutCopy(heardAnalysis) : heardAnalysis), [heardAnalysis, hideCopy])
-  const [statusNote, setStatusNote] = useState({ text: "Drop a recording to copy it offline.", at: 0 })
+  const [statusNote, setStatusNote] = useState({ text: "Drop a recording here to decode it.", at: 0 })
   const status = statusNote.text
   /** Show a message on the status line. A repeat of the same message shows it again. */
   const setStatus = useCallback((next: string | ((old: string) => string)) => {
@@ -615,7 +615,7 @@ export default function App() {
         setStatus(
           everConnected
             ? "Listener connected again."
-            : "Connected to the listener. Click a trace or a call to follow it, and press ? for the keys.",
+            : "Connected to the listener. Click a trace or a call to select it. Press ? for all keys.",
         )
         void loadServerInputs()
         if (cancelled) return
@@ -724,7 +724,7 @@ export default function App() {
     }
   }, [setStatus])
 
-  // "Dial set to …" from a band button or bookmark names a dial. Once the
+  // "Frequency set to …" from a band button or bookmark names a dial. Once the
   // dial moves (typed, or a radio connects), that line would be stale.
   const [dialSeen, setDialSeen] = useState<{ dialKhz: number; catConnected: boolean } | null>(null)
   if (dialSeen?.dialKhz !== dialKhz || dialSeen.catConnected !== catConnected) {
@@ -768,7 +768,7 @@ export default function App() {
   // Live decode counters: to the shell for SKIMMER/SETT, and to Diagnostics.
   const [diagText, setDiagText] = useState("")
   const [diagCopied, setDiagCopied] = useState(false)
-  const diagnosticsOpen = settingsOpen && settingsTab === "diagnostics"
+  const diagnosticsOpen = settingsOpen && settingsTab === "system"
   useEffect(() => {
     if (!live && !diagnosticsOpen) return
     const tick = async () => {
@@ -933,7 +933,7 @@ export default function App() {
   }, [listener, shell])
 
   // A listener reports its input and decoder at /api/health: poll it for the
-  // stopped-input banner and Settings → Diagnostics.
+  // stopped-input banner and Settings, Diagnostics.
   useEffect(() => {
     if (!listener || listenerOffline) return
     let stop = false
@@ -1206,15 +1206,15 @@ export default function App() {
     if (calls === 0) {
       setMasterError(
         masterText
-          ? `${file.name} has no callsigns, so it was not loaded. ${masterName} is still in use.`
-          : `${file.name} has no callsigns, so it was not loaded. Load a MASTER.SCP list of active contest calls.`,
+          ? `${file.name} has no callsigns, so it was not opened. ${masterName} is still in use.`
+          : `${file.name} has no callsigns, so it was not opened. Open a MASTER.SCP list of active contest calls.`,
       )
       return
     }
     setMasterError("")
     setMasterText(text)
     setMasterName(file.name)
-    setStatus(`Loaded ${file.name} (${calls.toLocaleString()} calls). Calls in that list confirm after one copy, and it is kept for next time.`)
+    setStatus(`Loaded ${file.name} (${calls.toLocaleString()} calls). Calls in that list are confirmed after being decoded once. The list is kept.`)
   }
 
   async function takeFile(file: File) {
@@ -1507,7 +1507,7 @@ export default function App() {
     const onDropped = (frames: number) => {
       if (generation !== captureGen.current || !native || captureRef.current?.native !== native) return
       const seconds = frames / native.sampleRate
-      setStatus(`Audio lost: ${seconds < 1 ? `${Math.round(seconds * 1000)} ms` : `${seconds.toFixed(1)} s`} since Start, because this computer fell behind. Copy may have gaps; a lower sample rate or frame rate helps.`)
+      setStatus(`Audio lost: ${seconds < 1 ? `${Math.round(seconds * 1000)} ms` : `${seconds.toFixed(1)} s`} since Start, because this computer fell behind. The text may have gaps. A lower sample rate or frame rate helps.`)
     }
     native = await startNativeCapture(deviceId, rate, iq ? 2 : 1, onSamples, onFault, onDropped)
     if (generation !== captureGen.current || !wantLiveRef.current) {
@@ -1592,7 +1592,7 @@ export default function App() {
     } catch (err) {
       if (context) void context.close()
       const why = err instanceof Error && err.message ? ` (${err.message})` : ""
-      return { ok: false as const, error: `Listen is not available for this input${why}; decoding goes on.` }
+      return { ok: false as const, error: `Audio playback is not available for this input${why}; decoding continues.` }
     }
   }
 
@@ -1703,12 +1703,12 @@ export default function App() {
     const inputs = await refreshBrowserInputs()
     // WebKitGTK records one channel twice, which mirrors every station about the dial.
     if (iq && inputs.some((device) => isNativeInput(device.deviceId)))
-      setError("This window's browser input is mono, so I/Q shows every station twice. Pick a “(direct)” input.")
+      setError("This window's browser input is mono, so I/Q shows every station twice. Choose an input marked “(direct)”.")
   }
   useSyncRef(startMicRef, startMic)
   useSyncRef(stopMicRef, stopMic)
 
-  // Start the input at launch when the operator asked for that.
+  // Start listening at launch when the operator asked for that.
   const autoStarted = useRef(false)
   useEffect(() => {
     if (autoStarted.current || !prefs.autoStart || mode !== "live" || listener) return
@@ -1736,7 +1736,7 @@ export default function App() {
     lastRecordingRef.current = new File([blob], name, { type: "audio/wav" })
     setHasLastRecording(true)
     const clock = formatClock(recorder.seconds)
-    const saved = (where: string) => setStatus(`Saved ${where} (${clock}). Play last opens it in Recording mode to copy it again.`)
+    const saved = (where: string) => setStatus(`Saved ${where} (${clock}). Open last recording decodes it again.`)
     // The desktop app writes the file itself, so it can go on the shared list.
     if (shell) {
       const about = { startMs: recorder.startedAt.getTime(), seconds: recorder.seconds, khz: tuneRef.current.dialKhz, iq: recorder.channels === 2 }
@@ -2405,7 +2405,7 @@ export default function App() {
   /** Mark the followed call worked on its band, or unmark it. */
   function toggleWorked() {
     if (!focus?.call) {
-      setStatus("Follow a station with a call first (click it, or press ↑ / ↓).")
+      setStatus("Select a station with a call first. Click it, or press Up or Down.")
       return
     }
     const band = bandOf(focus.rfHz / 1000)
@@ -2535,7 +2535,7 @@ export default function App() {
     if (hideCopy || mode !== "live") return
     const mark = marks.find((m) => m.call === call)
     if (mark) setSelectedRf(mark.rfHz)
-    setStatus(mark ? `${call} was picked in ${app}. The radio has not moved.` : `${call} was picked in ${app}. It is not copied here now.`)
+    setStatus(mark ? `${call} was picked in ${app}. The radio was not tuned.` : `${call} was picked in ${app}. It is not heard here now.`)
   })
   const bandMarkers = hideCopy || mode !== "live" ? [] : loggerList
   // What was listed before goes as well.
@@ -2749,7 +2749,7 @@ export default function App() {
     const khz = focus ? focus.rfHz / 1000 : tunedRf !== null ? tunedRf / 1000 : shownDial
     const label = focus?.call || ""
     setPrefs((old) => ({ ...old, bookmarks: addBookmark(old.bookmarks, khz, label) }))
-    setStatus(`Bookmarked ${label ? `${label} at ` : ""}${khz.toFixed(1)} kHz. Rename it in Settings → Bookmarks.`)
+    setStatus(`Saved to Memories: ${label ? `${label} at ` : ""}${khz.toFixed(1)} kHz. Rename it in Settings, Memories.`)
   }
 
   /** The digit readout moved the dial: retune the radio there, or set the label. */
@@ -2793,7 +2793,7 @@ export default function App() {
   function followBeacon(call: string) {
     beaconPut.current = null
     setBeacon(call)
-    if (!call) setStatus("Stopped following the beacon.")
+    if (!call) setStatus("Stopped tuning to the beacon.")
   }
   const beaconView = () => ({ put: beaconPut.current, at: tunedRf === null ? null : tunedRf / 1000, radio: !noRadioToMove, sending: sendOpen })
   const beaconTurn = async (call: string) => {
@@ -2877,7 +2877,7 @@ export default function App() {
   async function copyFocusCall() {
     const call = focus?.call
     if (!call) {
-      setStatus("Follow a station with a call first (click it, or press ↑ / ↓).")
+      setStatus("Select a station with a call first. Click it, or press Up or Down.")
       return
     }
     try {
@@ -2888,6 +2888,10 @@ export default function App() {
     }
   }
 
+  const openHelp = (tab: HelpTab | null) => {
+    setHelpAt(tab)
+    setHelpOpen(true)
+  }
   const handleKey = (event: KeyboardEvent) => {
     // Practice has its own keys, and none of them may move the radio. Neither
     // may the arrows and Enter that someone reads the manual with.
@@ -2895,7 +2899,7 @@ export default function App() {
     // A drawer owns its arrows. Enter and Space on a control activate only
     // that control, never a tune or playback command behind it.
     const target = event.target instanceof HTMLElement ? event.target : null
-    if (settingsOpen || target?.closest('[role="dialog"], [role="menu"], [contenteditable="true"]')) return
+    if (settingsOpen || target?.closest('dialog, [role="dialog"], [role="menu"], [contenteditable="true"]')) return
     if ((event.key === "Enter" || event.key === " ") && target?.closest('button, summary, a[href], [role="button"], [role="tab"]')) return
     const tag = (event.target as HTMLElement | null)?.tagName
     if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return
@@ -2929,7 +2933,7 @@ export default function App() {
       if (focus) void pickStation(focus, true, true)
     } else if (key === "l" || key === "L") {
       if (listener && !(mode === "offline" && player)) {
-        setStatus("Listen plays audio captured on this computer. The listener only sends the waterfall and spots, so there is nothing to play here.")
+        setStatus("Only audio received on this computer can be played. The listener sends the waterfall and spots, but no audio.")
       } else if (listenBlocked && !(mode === "offline" && player)) setStatus(listenBlocked)
       else toggleListen()
     } else if (key === "c" || key === "C") {
@@ -2937,7 +2941,7 @@ export default function App() {
     } else if (key === "r" || key === "R") {
       if (recordSeconds !== null) finishRecording()
       else if (live) startRecording()
-      else if (listener) setStatus("Recording works on audio captured on this computer. To keep the listener's audio, record it where the listener runs.")
+      else if (listener) setStatus("Only audio received on this computer can be recorded. To record the listener's audio, record where the listener runs.")
     } else if (key === " ") {
       event.preventDefault()
       if (mode === "offline" && player) togglePlay()
@@ -2960,12 +2964,12 @@ export default function App() {
       void goBand(next.name)
     } else if (key === "s" || key === "S") {
       setSettingsOpen((open) => !open)
-    } else if (key === "b" || key === "B") {
+    } else if (key === "m" || key === "M" || key === "b" || key === "B") {
       bookmarkHere()
     } else if (key === "w" || key === "W") {
       toggleWorked()
     } else if (key === "?") {
-      setHelpOpen(true)
+      openHelp("keys")
     }
   }
   useSyncRef(keyRef, handleKey)
@@ -3053,7 +3057,7 @@ export default function App() {
     const items: MenuItem[] = [{ label: "Tune the radio here", hint: "Enter", onSelect: tuneIt }]
     if (canListen) {
       items.push({
-        label: listening ? "Listen here (already on)" : "Listen here",
+        label: listening ? "Play the audio here (on already)" : "Play the audio here",
         hint: "L",
         onSelect: () => {
           followRf(rf)
@@ -3065,11 +3069,11 @@ export default function App() {
     if (call) items.push({ label: `Copy ${call}`, hint: "C", onSelect: () => void copyText(call, `Copied ${call}. Paste it into your logger.`) })
     items.push({ label: `Copy ${khz.toFixed(1)} kHz`, onSelect: () => void copyText(khz.toFixed(1), `Copied ${khz.toFixed(1)} kHz.`) })
     items.push({
-      label: "Bookmark",
+      label: "Save to Memories",
       hint: "B",
       onSelect: () => {
         setPrefs((old) => ({ ...old, bookmarks: addBookmark(old.bookmarks, khz, call) }))
-        setStatus(`Bookmarked ${call ? `${call} at ` : ""}${khz.toFixed(1)} kHz. Rename it in Settings → Bookmarks.`)
+        setStatus(`Saved to Memories: ${call ? `${call} at ` : ""}${khz.toFixed(1)} kHz. Rename it in Settings, Memories.`)
       },
     })
     setMenu({ x, y, title: call ? `${call}  ${khz.toFixed(1)} kHz` : `${khz.toFixed(1)} kHz`, items })
@@ -3210,7 +3214,7 @@ export default function App() {
           ref={spectrumBox}
           style={{ height: prefs.spectrumPx }}
           className="w-full shrink-0 cursor-crosshair bg-abyss"
-          title="Click to follow (or tune). Double-click always tunes. Shift-click centers the zoom. Right-click for more."
+          title="Click a signal to select it. Double-click tunes the radio to it. Shift+click centers the zoom. Right-click for more."
           onPointerDown={(event) => {
             pointerDownAt.current = { x: event.clientX, y: event.clientY }
           }}
@@ -3265,7 +3269,7 @@ export default function App() {
         <canvas
           ref={waterfallBox}
           className="absolute inset-0 h-full w-full cursor-crosshair"
-          title="Click to follow (or tune). Double-click always tunes. Shift-click centers the zoom. Right-click for more."
+          title="Click a signal to select it. Double-click tunes the radio to it. Shift+click centers the zoom. Right-click for more."
           onPointerDown={(event) => {
             pointerDownAt.current = { x: event.clientX, y: event.clientY }
           }}
@@ -3314,15 +3318,15 @@ export default function App() {
                   <p className="mb-2 font-semibold text-ink">{live ? "Listening…" : "Ready to listen"}</p>
                   <p className="mb-3 text-muted">
                     {live
-                      ? "Stations appear here as soon as they are copied, usually within a few seconds."
+                      ? "Stations appear here as soon as their calls are decoded, usually within a few seconds."
                       : listener
                         ? "The listener is not sending audio yet. Check its input below."
-                        : "Pick your radio's audio input above (or I/Q for an SDR) and press Start."}
+                        : "Choose your radio's audio input above (or I/Q for an SDR) and press Start listening."}
                   </p>
                   {!live && !listener ? (
                     <Button onClick={() => void toggleMic()}>
                       <Radio size={16} />
-                      Start
+                      Start listening
                     </Button>
                   ) : null}
                 </>
@@ -3332,7 +3336,7 @@ export default function App() {
                   <p className="mb-3 text-muted">Drop a WAV, MP3, FLAC, or I/Q file anywhere here, or open one.</p>
                   <Button disabled={busy} onClick={() => fileRef.current?.click()}>
                     <Upload size={16} />
-                    Open a recording
+                    Open recording…
                   </Button>
                 </>
               )}
@@ -3342,7 +3346,7 @@ export default function App() {
                   <button type="button" className="min-h-6 text-amber underline" onClick={() => { setSettingsTab("radio"); setSettingsOpen(true) }}>
                     Open radio settings
                   </button>{" "}
-                  to link the dial and enable click-to-tune.
+                  to connect it. A click then tunes it.
                 </p>
               ) : null}
             </div>
@@ -3377,8 +3381,8 @@ export default function App() {
             data-center={Math.round(passband.centerHz)}
             title={
               passband.slice
-                ? "Listen slice. Drag it to hear another part of the band (the radio stays put), drag an edge to set the width, or turn the wheel over it."
-                : "Tuned passband. Drag to retune, drag an edge to set the width, or turn the wheel over it."
+                ? "Audio filter. Drag it to hear another part of the band without tuning the radio. Drag an edge, or turn the wheel over it, to set the width."
+                : "Audio filter. Drag it to another station. Drag an edge, or turn the wheel over it, to set the width."
             }
             onPointerDown={(event) => {
               if (event.button !== 0) return
@@ -3443,8 +3447,8 @@ export default function App() {
                 aria-valuenow={boxWidthHz}
                 title={
                   passband.slice
-                    ? `Drag to set the slice width (${SLICE_MIN_HZ} to ${SLICE_MAX_HZ} Hz). The wheel over the slice steps it.`
-                    : "Drag to set the Listen filter width (20 to 700 Hz). The wheel over the passband steps it."
+                    ? `Drag to set the filter width (${SLICE_MIN_HZ} to ${SLICE_MAX_HZ} Hz). The wheel over the filter changes it in steps.`
+                    : "Drag to set the filter width (20 to 700 Hz). The wheel over the filter changes it in steps."
                 }
                 onPointerDown={(event) => {
                   event.stopPropagation()
@@ -3468,7 +3472,7 @@ export default function App() {
             ))}
           </div>
         ) : null}
-        <div className="pointer-events-none absolute inset-x-0 bottom-5 h-6" role="group" aria-label="Bookmarks">
+        <div className="pointer-events-none absolute inset-x-0 bottom-5 h-6" role="group" aria-label="Memories">
           {bookmarkFlags.map(({ bookmark, left }) => (
             <button
               key={bookmark.khz}
@@ -3476,7 +3480,7 @@ export default function App() {
               data-bookmark={bookmark.khz.toFixed(2)}
               className="pointer-events-auto absolute -translate-x-1/2 whitespace-nowrap rounded border border-emerald-400/80 bg-emerald-500/25 px-1.5 py-px font-mono text-[10px] leading-4 text-emerald-100 shadow"
               style={{ left: `${left * 100}%` }}
-              title={`Bookmark ${bookmarkName(bookmark)} · ${bookmark.khz.toFixed(1)} kHz. Click to tune.`}
+              title={`Memory ${bookmarkName(bookmark)} · ${bookmark.khz.toFixed(1)} kHz. Click to tune.`}
               onClick={() => void goBookmark(bookmark.khz)}
             >
               ⚑ {bookmarkName(bookmark)}
@@ -3491,7 +3495,7 @@ export default function App() {
               data-pin={(row.rfHz / 1000).toFixed(2)}
               className={`pointer-events-auto absolute -translate-x-1/2 whitespace-nowrap rounded border px-1.5 py-px font-mono text-[10px] leading-4 shadow ${row.gone ? "border-dashed border-sky-300 bg-black/75 text-sky-200" : "border-sky-400 bg-sky-500/25 text-sky-100"}`}
               style={{ left: `${left * 100}%` }}
-              title={`Pinned · ${(row.rfHz / 1000).toFixed(1)} kHz${row.gone ? " · no signal now" : ""}. Click to follow.`}
+              title={`Pinned · ${(row.rfHz / 1000).toFixed(1)} kHz${row.gone ? " · no signal now" : ""}. Click to select it.`}
               onClick={() => followRf(row.rfHz)}
               {...linking(row.rfHz)}
             >
@@ -3514,7 +3518,7 @@ export default function App() {
           <SnrChart
             history={snrHistory}
             version={snrVersion}
-            idle={!live ? (listener && mode === "live" ? "Measures this computer's own input. A listener sends its waterfall without the audio, so there is nothing to measure here." : "Start live input to measure.") : !snrBand ? (inputFormat.iq ? "Click a station's trace to measure it." : "Follow a station, or press Listen, to measure the Listen slice.") : undefined}
+            idle={!live ? (listener && mode === "live" ? "Measures this computer's own input. A listener sends its waterfall without the audio, so there is nothing to measure here." : "Start live input to measure.") : !snrBand ? (inputFormat.iq ? "Click a station's trace to measure it." : "Select a station, or press Play audio, to measure what the audio filter passes.") : undefined}
             onMark={() => {
               snrHistory.mark(Date.now())
               setSnrVersion(snrHistory.version)
@@ -3694,11 +3698,11 @@ export default function App() {
           <span className="hidden xl:inline">
             {player.recording.iq
               ? focus
-                ? "Playing the followed station"
-                : "Follow a station to hear it"
+                ? "Playing the selected station"
+                : "Select a station to hear it"
               : listening && focus
-                ? "Playing the followed station only"
-                : "Press L to hear only the followed station"}
+                ? "Playing only the selected station"
+                : "Press L to hear only the selected station"}
           </span>
         </div>
       ) : null}
@@ -3734,7 +3738,7 @@ export default function App() {
           ) : null}
           {fileInfo.tags.QRG ? (
             <>
-              <dt>{player.recording.iq ? "Centre" : "Dial"}</dt>
+              <dt>{player.recording.iq ? "Center" : "Dial"}</dt>
               <dd className="font-mono text-ink">{fileInfo.tags.QRG} kHz</dd>
             </>
           ) : null}
@@ -3764,7 +3768,7 @@ export default function App() {
           ) : null}
           {focus?.call && canPick ? (
             <Button variant="outline" size="sm" title="Open this station in FathomLogger for review. Nothing is logged until you save it there." onClick={() => void pickToLogger(focus.call, focus.rfHz, Date.now(), focusCopy)}>
-              Send to Logger
+              Open in FathomLogger
             </Button>
           ) : null}
           {focus && (catConnected || listener) ? (
@@ -3773,24 +3777,24 @@ export default function App() {
             </Button>
           ) : null}
           {(live && !listenBlocked) || (player && mode === "offline") ? (
-            <div className="flex flex-wrap items-center justify-end gap-2" role="group" aria-label="Listen">
+            <div className="flex flex-wrap items-center justify-end gap-2" role="group" aria-label="Audio of the selected station">
               <Button
                 size="sm"
                 variant={listening ? "default" : "outline"}
                 aria-pressed={listening}
                 title={
                   live
-                    ? "Hear the slice of the band under the Listen box, at the CW pitch. Following a station moves the slice there (L)"
-                    : "Hear the followed station through a narrow filter (L)"
+                    ? "Hear the part of the band inside the audio filter, at the CW pitch. Selecting a station moves the filter there (L)"
+                    : "Hear only the selected station, through a narrow filter (L)"
                 }
                 onClick={toggleListen}
               >
-                {listening ? "Listening" : "Listen"}
+                {listening ? "Stop audio" : "Play audio"}
               </Button>
               {live ? (
                 <>
                   <span className="font-mono" data-testid="listen-at">
-                    {sliceCenterRf !== null ? `slice ${(sliceCenterRf / 1000).toFixed(2)} kHz` : "no slice"}
+                    {sliceCenterRf !== null ? `${(sliceCenterRf / 1000).toFixed(2)} kHz` : "No station selected"}
                   </span>
                   <input
                     type="range"
@@ -3798,8 +3802,8 @@ export default function App() {
                     max={SLICE_MAX_HZ}
                     step="10"
                     className="w-28"
-                    aria-label="Listen slice width"
-                    title={`Slice width, ${SLICE_MIN_HZ} to ${SLICE_MAX_HZ} Hz. Ctrl+Up / Ctrl+Down, the wheel over the slice, or its edges on the waterfall set it too.`}
+                    aria-label="Audio filter width"
+                    title={`Filter width, ${SLICE_MIN_HZ} to ${SLICE_MAX_HZ} Hz. Ctrl+Up / Ctrl+Down, the wheel over the filter, or its edges on the waterfall set it too.`}
                     value={monitorPrefs.sliceWidthHz}
                     onChange={(event) => setMonitorPrefs((p) => ({ ...p, sliceWidthHz: clampSliceWidth(Number(event.target.value)) }))}
                   />
@@ -3815,8 +3819,8 @@ export default function App() {
               {live ? null : (
               <select
                 className={sel}
-                aria-label="Listen filter width"
-                title="Listen filter width. Ctrl+Up / Ctrl+Down, the mouse wheel over the passband, or its edges on the waterfall set any width from 20 to 700 Hz."
+                aria-label="Audio filter width"
+                title="Audio filter width. Ctrl+Up / Ctrl+Down, the mouse wheel over the filter, or its edges on the waterfall set any width from 20 to 700 Hz."
                 value={monitorPrefs.widthHz}
                 onChange={(event) => setMonitorPrefs((p) => ({ ...p, widthHz: Number(event.target.value) }))}
               >
@@ -3831,11 +3835,11 @@ export default function App() {
               )}
               <label
                 className="flex items-center gap-1"
-                title="Level the station so loud and weak signals sound alike. Holds through the gaps, so the noise does not pump."
+                title="Automatic gain control: loud and weak stations sound equally loud."
               >
                 <input
                   type="checkbox"
-                  aria-label="Listen AGC"
+                  aria-label="Audio AGC"
                   checked={monitorPrefs.agc}
                   onChange={(event) => setMonitorPrefs((p) => ({ ...p, agc: event.target.checked }))}
                 />
@@ -3847,7 +3851,7 @@ export default function App() {
                 max="1"
                 step="0.05"
                 className="w-24"
-                aria-label="Listen volume"
+                aria-label="Volume"
                 value={monitorPrefs.volume}
                 onChange={(event) => setMonitorPrefs((p) => ({ ...p, volume: Number(event.target.value) }))}
               />
@@ -3951,21 +3955,21 @@ export default function App() {
             {mode === "offline" ? (
               <div className="mt-2">
                 <button type="button" className="text-xs text-muted underline hover:text-ink" aria-expanded={talkOpen} onClick={() => setTalkOpen(!talkOpen)}>Conversation</button>
-                {talkOpen ? (twoSides(talk) ? <ConversationView overs={talk} clock={(ms) => fileClock(ms / 1000)} /> : <p className="text-sm text-muted">No other station was copied in contact with this one.</p>) : null}
+                {talkOpen ? (twoSides(talk) ? <ConversationView overs={talk} clock={(ms) => fileClock(ms / 1000)} /> : <p className="text-sm text-muted">No station was heard in contact with this one.</p>) : null}
               </div>
             ) : null}
           </>
         ) : (
           <p className="text-sm text-muted">
             {marks.length
-              ? "Click a trace or a call, or press ↑ / ↓, to follow one station here. Press ? for every key."
-              : "Stations show up here, and on the waterfall, as soon as they are copied."}
+              ? "Click a trace or a call, or press Up or Down, to select a station. Its text and audio appear here. Press ? for all keys."
+              : "Stations appear here and on the waterfall as soon as their calls are decoded."}
           </p>
         )}
       </section>
   )
   const waterfallPane = (
-    <section className="flex min-h-[320px] min-w-0 flex-col border-b border-line lg:border-b-0">
+    <section className="flex min-h-[320px] min-w-0 flex-col border-b border-line max-lg:order-first lg:border-b-0">
       {waterfallPart}
       {tunedPart}
     </section>
@@ -3974,7 +3978,7 @@ export default function App() {
   const spotsPart = (
     <>
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2 text-xs text-muted">
-        <span className="tracking-[0.16em]">SPOTS</span>
+        <span className="font-medium text-ink">Spots</span>
         <span className="font-mono text-[11px]" data-testid="spot-count">
           {listedSpots.length}
           {listedSpots.length !== spotRows.length ? `/${spotRows.length}` : ""}
@@ -4002,7 +4006,7 @@ export default function App() {
         <select
           className="h-7 rounded-md border border-line bg-abyss px-2 text-ink"
           aria-label="Confirmed filter"
-          title={`Confirmed = copied ${copies} time${copies === 1 ? "" : "s"}`}
+          title={`Confirmed means decoded ${copies} time${copies === 1 ? "" : "s"}`}
           value={spotQuery.validity}
           onChange={(event) => setSpotQuery((query) => ({ ...query, validity: event.target.value as SpotQuery["validity"] }))}
         >
@@ -4033,7 +4037,7 @@ export default function App() {
             <Button
               variant="outline"
               size="sm"
-              title="Empty the spot list. Calls already heard stay hidden until they are heard again on a new frequency."
+              title="Empties the list. A call appears again when it is heard on another frequency."
               disabled={!spotRows.length}
               onClick={() => {
                 hideSpots(spotRows, hiddenSpots.current)
@@ -4064,7 +4068,7 @@ export default function App() {
             <tr>
               <SpotHead
                 label={mode === "offline" ? "Time" : "UTC"}
-                hint={mode === "offline" ? "Where in the recording the call was last copied (minutes:seconds)" : "Time last heard, UTC"}
+                hint={mode === "offline" ? "Where in the recording the call was last heard (minutes:seconds)" : "Time last heard, UTC"}
                 sort="utc"
                 query={spotQuery}
                 onSort={pickSort}
@@ -4159,8 +4163,8 @@ export default function App() {
               <tr>
                 <td className="px-3 py-6 text-sm text-muted" colSpan={5}>
                   {hideCopy ? "Hidden: this entry is unassisted." : spotRows.length
-                    ? "No spot matches your filters. Clear the call box, or loosen CQ only and the limits in Settings → Spots."
-                    : "No spots yet. A call stays dim until it has been copied enough times near the same frequency."}
+                    ? "No spot matches your filters. Clear the call box, or loosen CQ only and the limits in Settings, Spots and alerts."
+                    : "No spots yet. A call stays dim until it has been decoded often enough on the same frequency to be sure of it."}
                 </td>
               </tr>
             ) : null}
@@ -4172,7 +4176,7 @@ export default function App() {
   const copyPart = (
         <>
           <div className="flex items-center gap-2 border-t border-line px-3 py-2 text-xs text-muted">
-            <span className="tracking-[0.16em]">DECODED TEXT</span>
+            <span className="font-medium text-ink">Decoded text</span>
             <Button
               size="sm"
               variant="outline"
@@ -4183,10 +4187,10 @@ export default function App() {
               {copyNarrowOpen ? "Hide" : "Show"}
             </Button>
             <Button size="sm" variant={copyPaused ? "default" : "outline"} onClick={() => setCopyPaused((paused) => !paused)}>
-              {copyPaused ? "Resume copy" : "Pause copy"}
+              {copyPaused ? "Resume text" : "Pause text"}
             </Button>
             <Button size="sm" variant="outline" onClick={() => setCopyRows((rows) => clearCopy(rows))}>
-              Clear copy
+              Clear text
             </Button>
           </div>
           <div className={`max-h-80 space-y-3 overflow-auto px-4 py-3 lg:block lg:max-h-72 ${copyNarrowOpen ? "" : "hidden"}`} data-testid="copy-cards">
@@ -4216,12 +4220,13 @@ export default function App() {
                     <button
                       className="rounded border border-line px-2 py-0.5 text-[10px] tracking-wide"
                       type="button"
+                      title={channel.locked ? "Add new text to this row again" : "Stop adding new text to this row, so that you can read it"}
                       onClick={(event) => {
                         event.stopPropagation()
                         setCopyRows((rows) => toggleLock(rows, channel.id))
                       }}
                     >
-                      {channel.locked ? "Locked" : "Follow"}
+                      {channel.locked ? "Resume" : "Hold"}
                     </button>
                     {(
                       [
@@ -4277,7 +4282,7 @@ export default function App() {
         </>
   )
   const spotsPane = (
-    <aside className={`order-first flex min-w-0 flex-col border-b lg:order-none lg:min-h-0 lg:border-b-0 ${prefs.spotsSide === "left" ? "lg:border-r" : "lg:border-l"} border-line`}>
+    <aside className={`flex min-w-0 flex-col border-b lg:min-h-0 lg:border-b-0 ${prefs.spotsSide === "left" ? "lg:border-r" : "lg:border-l"} border-line`}>
       {spotsPart}
       {prefs.showCopy ? copyPart : null}
     </aside>
@@ -4323,14 +4328,14 @@ export default function App() {
   const settingsTabs = [
     { id: "station", label: "Station" },
     { id: "radio", label: "Radio" },
-    { id: "decoder", label: "Decoder" },
-    { id: "spots", label: "Spots & alerts" },
+    { id: "decoder", label: "Decoding" },
+    { id: "spots", label: "Spots and alerts" },
     { id: "contest", label: "Contest" },
     { id: "waterfall", label: "Waterfall" },
-    { id: "bookmarks", label: "Bookmarks" },
+    { id: "bookmarks", label: "Memories" },
     { id: "display", label: "Display" },
     { id: "backup", label: "Backup" },
-    { id: "diagnostics", label: "Diagnostics" },
+    { id: "system", label: "System" },
   ]
 
   return (
@@ -4343,19 +4348,43 @@ export default function App() {
         if (file) void takeFile(file)
       }}
     >
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-4 py-2">
-        <h1 className="m-0 flex items-center gap-2 text-base font-semibold" title="FathomCW · Morse decoder">
-          <img src="/favicon.svg" width="24" height="24" alt="" />
-          FathomCW
-        </h1>
+      <AppBar
+        app="FathomCW" clock={<Clock seconds={prefs.utcSeconds} />}
+        helpOpen={helpOpen} onHelp={() => openHelp(null)} settingsOpen={settingsOpen} onSettings={() => setSettingsOpen(true)}
+        actions={<>
+          {newer ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setNewer(null)
+                setSettingsTab("system")
+                setSettingsOpen(true)
+              }}
+            >
+              Version {newer} available
+            </Button>
+          ) : null}
+          <Button variant="ghost" size="sm" title="Learn and practice Morse. It never transmits" onClick={() => {
+            // Practice never runs beside a keyer that could transmit.
+            setSendOpen(false)
+            setPracticeOpen(true)
+          }}>Practice</Button>
+          {canSend ? (
+            <Button variant={sendOpen ? "default" : "outline"} size="sm" aria-pressed={sendOpen} title="Transmit Morse through Fathom Station" onClick={() => setSendOpen((open) => !open)}>
+              Transmit CW…
+            </Button>
+          ) : null}
+        </>}
+      >
         <div
           className="flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-line bg-panel px-2 py-1"
           aria-label="Frequency"
-          title={rig?.error || rig?.link || "No radio connected. Enter the dial frequency or open Settings → Radio."}
+          title={rig?.error || rig?.link || "No radio connected. Enter the frequency yourself, or choose your radio in Settings, Radio."}
         >
           <button
             type="button"
-            className={`inline-flex min-h-8 items-center gap-1 whitespace-nowrap rounded px-1.5 font-mono text-[11px] hover:bg-white/5 ${
+            className={`inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded px-1.5 text-xs hover:bg-white/5 ${
               rig?.state === "connected" ? "text-foam" : rig?.state === "reconnecting" ? "text-amber" : "text-muted"
             }`}
             aria-label={`Radio: ${rigLabel(rig)}. Open radio settings`}
@@ -4366,7 +4395,7 @@ export default function App() {
             }}
           >
             <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${rig?.state === "connected" ? "bg-foam" : rig?.state === "reconnecting" ? "bg-amber" : "bg-muted"}`} />
-            CAT {rig?.state === "connected" ? "✓" : rig?.state === "unknown" ? "?" : "✗"}
+            {rigLabel(rig)}
           </button>
           {catConnected && (rig?.modeNote ?? rigModeNote(rig?.mode)) ? (
             <span className="text-[11px] text-amber" title={rig?.modeNote ?? rigModeNote(rig?.mode) ?? ""}>
@@ -4382,7 +4411,7 @@ export default function App() {
                 hz={dialKhz * 1000}
                 onChange={(hz) => void dialFromDigits(hz / 1000)}
                 onEdit={(hz) => !catConnected && setDialDraft(String(Number((hz / 1000).toFixed(3))))}
-                onUnchanged={(hz) => setStatus(`The dial stays at ${dialKhz.toFixed(3)} kHz: nothing tuned to ${(hz / 1000).toFixed(3)} kHz. Connect a radio in Settings → Radio to tune from here.`)}
+                onUnchanged={(hz) => setStatus(`No radio is connected, so nothing was tuned to ${(hz / 1000).toFixed(3)} kHz. Choose your radio in Settings, Radio. Double-click the frequency to type it yourself.`)}
               />
             </span>
           ) : (
@@ -4390,8 +4419,8 @@ export default function App() {
               autoFocus
               className="h-8 w-32 bg-transparent text-right font-mono text-xl font-semibold text-ink outline-none"
               inputMode="decimal"
-              aria-label="Dial kHz"
-              title="Dial frequency in kHz"
+              aria-label="Frequency in kHz"
+              title="Frequency in kHz"
               value={dialDraft}
               onChange={(event) => {
                 setDialDraft(event.target.value)
@@ -4404,14 +4433,13 @@ export default function App() {
               }}
             />
           )}
-          <span className="text-xs text-muted" title="The dial reads MHz . kHz . Hz">MHz</span>
+          <span className="text-xs text-muted" title="Read as MHz . kHz . Hz">MHz</span>
           <span className="whitespace-nowrap font-mono text-xs text-muted">
-            {catConnected ? rig?.mode : "no radio"}
-            {currentBand ? ` · ${currentBand} m` : ""}
+            {[catConnected ? rig?.mode : "", currentBand ? `${currentBand} m` : ""].filter(Boolean).join(" · ")}
           </span>
           <label
             className="ml-1 flex items-center gap-1 text-[11px] text-muted"
-            title="Type your radio's RIT (clarifier) offset when it is on, so the waterfall scale matches what you hear. FathomCW does not set RIT on the radio, and spot frequencies and clicks always use the station's own frequency. -9999 to 9999 Hz."
+            title="RIT (clarifier) shifts only the receive frequency. If it is on, enter its offset here so that the waterfall scale is right. FathomCW does not set RIT on the radio, and spot frequencies and clicks always use the station's own frequency. -9999 to 9999 Hz."
           >
             RIT
             <input
@@ -4442,7 +4470,7 @@ export default function App() {
               className={`h-7 min-w-8 rounded px-1.5 font-mono text-xs ${
                 currentBand === band.name ? "bg-amber text-abyss" : "text-muted hover:bg-white/5 hover:text-ink"
               }`}
-              title={`${band.name} m: ${bandTarget(band.name, prefs.bandMemory)?.toFixed(1)} kHz${catConnected ? "" : " (sets the dial label; no radio)"}`}
+              title={`${band.name} m: ${bandTarget(band.name, prefs.bandMemory)?.toFixed(1)} kHz${catConnected ? "" : " (changes only the frequency shown, because no radio is connected)"}`}
               onClick={() => void goBand(band.name)}
             >
               {band.name}
@@ -4454,27 +4482,12 @@ export default function App() {
             {beaconHere ? <span title="By the computer's clock. A beacon may be off the air.">Turn of <span className="font-mono">{beaconHere}</span>, {BEACONS[beaconHere]}</span> : null}
             {beacon ? (
               <Button size="sm" onClick={() => followBeacon("")}>
-                Stop following {beacon}
+                Stop tuning to {beacon}
               </Button>
             ) : null}
           </div>
         ) : null}
-        <div className="ml-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-2">
           <div className="flex rounded-md border border-line p-0.5">
-            <ModeButton
-              active={mode === "offline"}
-              onClick={() => {
-                if (listener && followServer.current) {
-                  // Leave the listener running, but stop drawing it so a recording can be opened here.
-                  followServer.current = false
-                  if (!player) setAnalysis(null)
-                  setStatus("Recording mode. The listener keeps running; press Live to watch it again.")
-                }
-                setMode("offline")
-              }}
-            >
-              Recording
-            </ModeButton>
             <ModeButton
               active={mode === "live"}
               onClick={() => {
@@ -4484,61 +4497,27 @@ export default function App() {
             >
               Live
             </ModeButton>
-          </div>
-          <UtcClock seconds={prefs.utcSeconds} />
-          <button
-            type="button"
-            className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs text-muted hover:bg-white/5 hover:text-ink"
-            aria-label="Practice"
-            title="Learn and practice Morse"
-            onClick={() => {
-              // Practice never runs beside a keyer that could transmit.
-              setSendOpen(false)
-              setPracticeOpen(true)
-            }}
-          >
-            <GraduationCap size={16} aria-hidden="true" />
-            <span className="hidden sm:inline">Practice</span>
-          </button>
-          <button
-            type="button"
-            className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-xs text-muted hover:bg-white/5 hover:text-ink"
-            aria-label="Help"
-            title="Quick start and keyboard shortcuts (?)"
-            onClick={() => setHelpOpen(true)}
-          >
-            <CircleHelp size={16} aria-hidden="true" />
-            <span className="hidden sm:inline">Help</span>
-          </button>
-          {canSend ? (
-            <Button variant={sendOpen ? "default" : "outline"} size="sm" aria-pressed={sendOpen} title="Send CW through the station" onClick={() => setSendOpen((open) => !open)}>
-              Send CW
-            </Button>
-          ) : null}
-          {newer ? (
-            <Button
-              variant="ghost"
-              size="sm"
+            <ModeButton
+              active={mode === "offline"}
               onClick={() => {
-                setNewer(null)
-                setSettingsTab("diagnostics")
-                setSettingsOpen(true)
+                if (listener && followServer.current) {
+                  // Leave the listener running, but stop drawing it so a recording can be opened here.
+                  followServer.current = false
+                  if (!player) setAnalysis(null)
+                  setStatus("Open a recording to decode it. The listener keeps running. Press Live to return to it.")
+                }
+                setMode("offline")
               }}
             >
-              Version {newer} available
-            </Button>
-          ) : null}
-          <Button variant={settingsOpen ? "default" : "outline"} size="sm" aria-label="Settings" title="Settings (S)" onClick={() => setSettingsOpen((open) => !open)}>
-            <SettingsIcon size={15} />
-            <span className="hidden sm:inline">Settings</span>
-          </Button>
-        </div>
+              Recording
+            </ModeButton>
+          </div>
         {busy ? (
           <div className="h-1 basis-full overflow-hidden rounded-full bg-line">
             <div className="h-full bg-amber transition-[width] duration-300" style={{ width: `${Math.round(progress * 100)}%` }} />
           </div>
         ) : null}
-      </header>
+      </AppBar>
 
       {sendOpen && canSend ? <SendPanel onPage={!shell} split={focusSplit} call={focus?.call ?? ""} myCall={spotterCall} rigMode={rig?.mode ?? null} onClose={closeSend} /> : null}
 
@@ -4547,7 +4526,7 @@ export default function App() {
           <>
             <Button size="sm" disabled={busy} onClick={() => fileRef.current?.click()}>
               <Upload size={15} />
-              Open a recording
+              Open recording…
             </Button>
             {fileName && !isRawName(fileName) ? null : (
             <label className="flex items-center gap-2 text-xs text-muted" title="Only raw files (s16, f32, cf32, cs16, cu8) need this. WAV and MP3 carry their own rate.">
@@ -4578,12 +4557,12 @@ export default function App() {
             {listener ? null : (
               <Button size="sm" variant={live || inputLost ? "default" : "outline"} onClick={() => void toggleMic()}>
                 <Radio size={15} />
-                {live || inputLost ? "Stop" : "Start"}
+                {live || inputLost ? "Stop listening" : "Start listening"}
               </Button>
             )}
             {listener && listenerHealth?.recent ? (
-              <Button size="sm" variant="outline" title="Decode the listener's last minutes again while it carries on" onClick={() => setRecentOpen(true)}>
-                Copy again
+              <Button size="sm" variant="outline" title="Decode the last minutes again, while the listener continues" onClick={() => setRecentOpen(true)}>
+                Decode again…
               </Button>
             ) : null}
             {listener && serverSource !== "audio input" ? (
@@ -4631,7 +4610,7 @@ export default function App() {
               <>
                 <label
                   className="flex items-center gap-2 text-xs text-muted"
-                  title="I/Q is the stereo output of an SDR or a radio's I/Q port: left I, right Q. The dial is the centre of the band you see."
+                  title="I/Q is the stereo output of an SDR or a radio's I/Q port: left I, right Q. The dial is the center of the band you see."
                 >
                   Format
                   <select
@@ -4671,7 +4650,7 @@ export default function App() {
                     })()
                   : null}
                 {inputFormat.iq ? (
-                  <label className="flex items-center gap-2 text-xs text-muted" title="Tick this if the band looks mirrored: stations below the centre show above it.">
+                  <label className="flex items-center gap-2 text-xs text-muted" title="Tick this if the band looks mirrored: stations below the center show above it.">
                     <input
                       type="checkbox"
                       checked={inputFormat.swap}
@@ -4685,22 +4664,22 @@ export default function App() {
                   variant={recording ? "default" : "outline"}
                   disabled={!live}
                   aria-pressed={recording}
-                  title={live ? "Record the input to a WAV you can open in Recording mode (R)" : "Start the input to record"}
+                  title={live ? "Save the received audio to a WAV file (R)" : "Start listening first"}
                   onClick={() => (recording ? finishRecording() : startRecording())}
                 >
-                  {recording ? `● Stop and save ${formatClock(recordSeconds ?? 0)}` : "Record"}
+                  {recording ? `● Stop recording ${formatClock(recordSeconds ?? 0)}` : "Start recording"}
                 </Button>
-                <Button size="sm" variant="outline" disabled={!live || hideCopy} title={hideCopy ? "Off in an unassisted entry" : live ? "Decode the last minutes again while Live carries on" : "Start the input first"} onClick={() => setRecentOpen(true)}>
-                  Copy again
+                <Button size="sm" variant="outline" disabled={!live || hideCopy} title={hideCopy ? "Off in an unassisted entry" : live ? "Decode the last minutes again, while live decoding continues" : "Start listening first"} onClick={() => setRecentOpen(true)}>
+                  Decode again…
                 </Button>
                 {shell && !recording ? (
-                  <Button size="sm" variant="outline" title="What the Fathom apps recorded on this computer" onClick={() => setListOpen(true)}>
+                  <Button size="sm" variant="outline" title="Recordings made by the Fathom apps on this computer" onClick={() => setListOpen(true)}>
                     Recordings
                   </Button>
                 ) : null}
                 {hasLastRecording && !recording ? (
-                  <Button size="sm" variant="outline" title="Open the last recording in Recording mode and copy it again" onClick={playLast}>
-                    Play last
+                  <Button size="sm" variant="outline" title="Open the last recording and decode it" onClick={playLast}>
+                    Open last recording
                   </Button>
                 ) : null}
               </>
@@ -4709,7 +4688,7 @@ export default function App() {
         )}
         <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-muted">
           {bandList.length ? (
-            <label className="flex items-center gap-1.5" title="The band the listener draws, on every page that shows it. All bands are copied all the time.">
+            <label className="flex items-center gap-1.5" title="The band the listener draws, on every page that shows it. All bands are decoded all the time.">
               Show
               <select
                 className="h-8 rounded-md border border-line bg-abyss px-2 text-ink"
@@ -4731,7 +4710,7 @@ export default function App() {
               Other bands
             </label>
           ) : null}
-          <label className="flex items-center gap-1.5" title="Width of the band on screen. The mouse wheel over the waterfall zooms around the pointer; Shift+wheel pans. Zoom stops at 64 FFT bins across; a larger FFT size (Settings → Display FFT) zooms deeper.">
+          <label className="flex items-center gap-1.5" title="Width of the band on screen. The mouse wheel over the waterfall zooms around the pointer; Shift+wheel pans. Zoom stops at 64 FFT bins across; a larger FFT size (Settings, Waterfall) zooms deeper.">
             Zoom
             <input
               type="range"
@@ -4836,7 +4815,7 @@ export default function App() {
       ) : null}
       {listener && listenerOffline ? (
         <div className="border-b border-amber/40 bg-amber/10 px-4 py-2 text-sm text-amber" role="alert" data-testid="listener-offline">
-          Listener offline, retrying. The waterfall and spots are frozen and the radio state is unknown until it answers again.
+          The listener is not responding. Trying again. The waterfall and spots stand still until it responds.
         </div>
       ) : null}
       {listener && (serverStalled || listenerInputProblem) && !live && !listenerOffline ? (
@@ -4851,7 +4830,7 @@ export default function App() {
       ) : null}
       {inputLost ? (
         <div className="border-b border-amber/40 bg-amber/10 px-4 py-2 text-sm text-amber">
-          Input lost ({inputLost}). FathomCW will listen again when that device comes back.
+          Input lost ({inputLost}). FathomCW continues when that device is connected again.
         </div>
       ) : null}
       {error ? (
@@ -4887,7 +4866,7 @@ export default function App() {
 
       {space.on ? (
         <main className="flex min-h-0 flex-1 flex-col">
-          <WorkspaceView set={PANELS} all={space} onChange={setSpace} draw={(id) => ({ waterfall: waterfallPart, tuned: tunedPart, spots: spotsPart, copy: copyPart })[id]} empty="Every panel is hidden. Settings, Display shows them." />
+          <WorkspaceView set={PANELS} all={space} onChange={setSpace} draw={(id) => ({ waterfall: waterfallPart, tuned: tunedPart, spots: spotsPart, copy: copyPart })[id]} empty="Every panel is hidden. Turn them on in Settings, under Display." />
         </main>
       ) : (
       <main className="grid flex-1 grid-cols-1 lg:min-h-0 lg:[grid-template-columns:var(--cols)]" style={{ ["--cols" as string]: gridColumns }}>
@@ -4906,7 +4885,7 @@ export default function App() {
       )}
 
       <Drawer open={listOpen} title="Recordings" onClose={() => setListOpen(false)}>
-        {listOpen ? <RecordingList read={readRecordings} forget={forgetRecording} open={{ name: "Copy it", can: canCopy, go: openListed }} /> : null}
+        {listOpen ? <RecordingList read={readRecordings} forget={forgetRecording} open={{ name: "Decode", can: canCopy, go: openListed }} /> : null}
       </Drawer>
 
       <Drawer open={settingsOpen} title="Settings" tabs={settingsTabs} tab={settingsTab} onTab={setSettingsTab} onClose={closeSettings}>
@@ -4927,7 +4906,7 @@ export default function App() {
             <Group title="Spot port for loggers (telnet)">
               {shell ? (
                 <div role="group" aria-label="Logger spot feed">
-                  <Field label="Your call" hint="Sent as the spotter on the telnet port (CALL-#). Saved on this computer.">
+                  <Field label="My callsign" hint="Sent as the spotter on the telnet port (CALL-#). Saved on this computer.">
                     <input
                       className={`${inputClass} w-28 font-mono uppercase`}
                       aria-label="Spotter callsign"
@@ -5009,7 +4988,7 @@ export default function App() {
                 </div>
               ) : listener ? (
                 <div role="group" aria-label="Logger feed">
-                  <Field label="Your call">
+                  <Field label="My callsign">
                     <span className="font-mono text-ink" data-testid="listener-call">
                       {serverCall || "not set"}
                     </span>
@@ -5038,7 +5017,7 @@ export default function App() {
                     Off unless you turn it on. When on, {listener ? "the listener" : "FathomCW"} sends pskreporter.info your call, grid and antenna, and every
                     confirmed station it copies (call, frequency, SNR, time), at most every five minutes. Busted calls are never sent.
                   </p>
-                  <Field label="Grid square" hint="Your Maidenhead locator, 4 or 6 characters.">
+                  <Field label="My grid square" hint="The Maidenhead locator of your station, 4 or 6 characters, such as FN31.">
                     <input
                       className={`${inputClass} w-24 font-mono`}
                       aria-label="PSK Reporter grid"
@@ -5092,7 +5071,7 @@ export default function App() {
                 onChange={(event) => setPref("watchList", event.target.value)}
               />
               <p className="mt-1 text-xs text-muted">
-                Calls to flag with ★, one or more per line. * matches any run, ? one character, # starts a note. {watchRules.length} pattern
+                Calls to mark with ★, one or more per line. * matches any run, ? one character, # starts a note. {watchRules.length} pattern
                 {watchRules.length === 1 ? "" : "s"}.
               </p>
               <Field label="Beep">
@@ -5121,7 +5100,7 @@ export default function App() {
             <p className="mb-3 text-xs text-muted">
               {catConnected
                 ? `Connected: ${rigLabel(rig)} · ${(dialKhz).toFixed(3)} kHz ${rig?.mode ?? ""}`
-                : "With a radio connected the dial follows the VFO, clicks tune it, and band buttons change band."}
+                : "With a radio connected, FathomCW shows its frequency, clicks tune it, and the band buttons change band."}
             </p>
             {catConnected && (rig?.modeNote ?? rigModeNote(rig?.mode)) ? (
               <p className="mb-3 text-xs text-amber" role="status">{rig?.modeNote ?? rigModeNote(rig?.mode)}</p>
@@ -5129,12 +5108,12 @@ export default function App() {
             <RadioSetup current={rig?.link} onChanged={() => void readRig().then((next) => next && setRig(next))} />
             <Group title="Frequency">
               <p className="text-xs text-muted">
-                These change what the dial read over CAT means on the air, and are undone when FathomCW tunes the radio. A listener on a Pi reads its own radio and does not use them.
+                Corrections between the frequency the radio reports and the one on the air. A listener on another computer reads its own radio and does not use them.
               </p>
-              <Field label="Transverter offset kHz" hint="Added to the radio's dial. A 2 m transverter on a 28 MHz IF is 116000. 0 without one.">
+              <Field label="Transverter offset (kHz)" hint="Added to the radio's frequency. 116000 for a 2 m transverter with a 28 MHz radio. 0 without a transverter.">
                 <NumberInput
                   className="w-28"
-                  label="Transverter offset kHz"
+                  label="Transverter offset (kHz)"
                   integer={false}
                   min={-TRANSVERTER_MAX_KHZ}
                   max={TRANSVERTER_MAX_KHZ}
@@ -5142,18 +5121,18 @@ export default function App() {
                   onCommit={setTransverterKhz}
                 />
               </Field>
-              <Field label="Calibration ppm" hint="Reference error of the radio (or transverter). +1 ppm moves 14 MHz up 14 Hz.">
+              <Field label="Calibration (ppm)" hint="Corrects a radio whose frequency is slightly off. +1 part per million moves 14 MHz up 14 Hz.">
                 <input
                   key={`ppm-${ppm}`}
                   className={`${inputClass} w-20 font-mono`}
                   inputMode="decimal"
-                  aria-label="Calibration ppm"
+                  aria-label="Calibration (ppm)"
                   defaultValue={ppm}
                   onBlur={(event) => setPpm(Math.max(-200, Math.min(200, Number(event.target.value) || 0)))}
                   onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
                 />
               </Field>
-              <Field label="Known frequency (kHz)" hint="Follow a signal whose frequency you know (a beacon, WWV, a net station), type where it really is, and press Calibrate.">
+              <Field label="Known frequency (kHz)" hint="Select a signal whose exact frequency you know, such as a beacon or WWV, enter that frequency, and press Calibrate.">
                 <input
                   className={`${inputClass} w-28 font-mono`}
                   inputMode="decimal"
@@ -5170,7 +5149,7 @@ export default function App() {
                     if (!focus) return
                     const next = ppmFrom(focus.rfHz, Number(calTrueKhz) * 1000, ppm)
                     if (Math.abs(next) > 200) {
-                      setError(`That would be ${next.toFixed(1)} ppm. Check the frequency and that you are following the right signal.`)
+                      setError(`That would be ${next.toFixed(1)} ppm. Check the frequency and that the right signal is selected.`)
                       return
                     }
                     setPpm(next)
@@ -5179,7 +5158,7 @@ export default function App() {
                 >
                   Calibrate
                 </Button>
-                <span className="text-xs text-muted">{focus ? `Following ${focus.call || "a signal"} at ${(focus.rfHz / 1000).toFixed(3)} kHz` : "Follow a signal first"}</span>
+                <span className="text-xs text-muted">{focus ? `Selected: ${focus.call || "a signal"} at ${(focus.rfHz / 1000).toFixed(3)} kHz` : "Select a signal first"}</span>
               </Field>
               {!isIdentity(dialMap) ? (
                 <Button size="sm" variant="outline" onClick={() => { setTransverterKhz(0); setPpm(0) }}>
@@ -5225,7 +5204,7 @@ export default function App() {
                   <option value="lsb">LSB</option>
                 </select>
               </Field>
-              <Field label="Dial shows" hint="Auto uses a carrier dial for CW and CW-R, and a suppressed-carrier dial for USB and LSB.">
+              <Field label="Displayed frequency is" hint="Automatic fits most radios: in CW the radio shows the station's frequency, in USB and LSB the suppressed carrier.">
                 <select className={sel} aria-label="Dial reads" value={dialReference} onChange={(event) => setDialReference(event.target.value)}>
                   <option value="auto">Auto</option>
                   <option value="carrier">Carrier (CW)</option>
@@ -5233,8 +5212,8 @@ export default function App() {
                 </select>
               </Field>
             </Group>
-            <Group title="Copy">
-              <Field label="Sensitivity" hint="Higher hears weaker carriers, and more noise.">
+            <Group title="Decoding">
+              <Field label="Sensitivity" hint="Higher finds weaker stations, and more false ones.">
                 <input
                   type="range"
                   min="0.4"
@@ -5252,8 +5231,8 @@ export default function App() {
               </Field>
               {listener ? null : (
                 <Field
-                  label="Live squelch dB"
-                  hint="Live copy and waterfall labels show a station only once its SNR reaches this, so an empty band prints nothing. Noise reads 0 to 2 dB; readable CW reads 4 dB and up. 0 shows everything the decoder follows."
+                  label="Squelch (dB)"
+                  hint="Shows a station only if it is at least this strong, so that noise on an empty band prints nothing. Noise measures 0 to 2 dB, readable Morse 4 dB and up. 0 shows everything."
                 >
                   <input
                     className={`${inputClass} w-16 font-mono`}
@@ -5282,7 +5261,7 @@ export default function App() {
                   ))}
                 </select>
               </Field>
-              <Field label="I/Q balance" hint="I/Q input and I/Q recordings only. Measures the gain and phase mismatch between I and Q and corrects it, so a strong station leaves less of a mirror image on the other side of the centre. Diagnostics shows the measured image rejection.">
+              <Field label="I/Q balance" hint="I/Q input and I/Q recordings only. Measures the gain and phase mismatch between I and Q and corrects it, so a strong station leaves less of a mirror image on the other side of the center. Diagnostics shows the measured image rejection.">
                 <label className="flex items-center gap-2 text-xs text-muted">
                   <input
                     type="checkbox"
@@ -5302,7 +5281,7 @@ export default function App() {
                 hint={
                   listener
                     ? "The listener decodes its whole input. This range applies to audio decoded on this computer."
-                    : "Only decode carriers in this range (distance from centre for I/Q). 0 – 0 decodes everything."
+                    : "Decodes only signals in this range of audio frequencies (for I/Q, the distance from the center). 0 to 0 decodes everything."
                 }
               >
                 <NumberInput label="Decode band lower limit (Hz)" min={0} max={DECODE_BAND_MAX_HZ} disabled={listener} value={bandLowHz} onCommit={setBandLowHz} />
@@ -5315,11 +5294,11 @@ export default function App() {
                 ) : null}
               </Field>
               <Field
-                label="Copies needed to confirm a call"
+                label="Times decoded to confirm a call"
                 hint={
                   listener
                     ? "Set on the listener with --copies (shown here as it reports it)."
-                    : "Independent copies before a call is confirmed and sent to your logger. Calls in Master.scp need one."
+                    : "How often a call must be decoded before it is confirmed and sent to your logger. Calls in Master.scp need one."
                 }
               >
                 <NumberInput className="w-16" label="Copies" min={1} max={COPIES_MAX} disabled={listener} value={copies} onCommit={setCopies} />
@@ -5327,7 +5306,7 @@ export default function App() {
               <Field label="Master.scp" hint="The MASTER.SCP list of active contest calls. Use it to check decoded callsigns. FathomCW keeps your local copy and never downloads the file.">
                 {listener ? <span className="text-xs text-muted">Set on the listener with --master-scp.</span> : null}
                 <Button size="sm" variant="outline" disabled={listener} onClick={() => masterRef.current?.click()}>
-                  {masterText ? `${masterName} · ${masterCalls.toLocaleString()} calls` : "Load Master.scp"}
+                  {masterText ? `${masterName} · ${masterCalls.toLocaleString()} calls` : "Open Master.scp…"}
                 </Button>
                 {masterText ? (
                   <Button
@@ -5339,7 +5318,7 @@ export default function App() {
                       setMasterError("")
                     }}
                   >
-                    Unload
+                    Close
                   </Button>
                 ) : null}
                 <input
@@ -5367,7 +5346,7 @@ export default function App() {
           <>
             <Group title="Spot list">
               <Field label="Remove spots after (minutes)" hint="A spot leaves the list this long after it was last heard.">
-                <NumberInput className="w-16" label="Spot lifetime minutes" min={1} max={SPOT_TTL_MAX_MIN} value={spotTtlMin} onCommit={setSpotTtlMin} />
+                <NumberInput className="w-16" label="Remove spots after (minutes)" min={1} max={SPOT_TTL_MAX_MIN} value={spotTtlMin} onCommit={setSpotTtlMin} />
               </Field>
               <Field label="CQ only">
                 <input type="checkbox" aria-label="CQ only" checked={prefs.cqOnly} onChange={(event) => setPref("cqOnly", event.target.checked)} />
@@ -5406,7 +5385,7 @@ export default function App() {
         {settingsTab === "waterfall" ? (
           <>
           <Group title="Waterfall">
-            <Field label="Palette" hint="Load your own as a JSON list of hex colors, weakest first.">
+            <Field label="Palette" hint="Open your own as a JSON list of hex colors, weakest first.">
               <div className="flex flex-col gap-1.5">
                 <select
                   className={sel}
@@ -5423,12 +5402,12 @@ export default function App() {
                 <div className="h-2.5 w-full rounded-sm" style={{ background: paletteGradient(palette.colors) }} data-testid="palette-preview" />
                 <div className="flex gap-2 text-xs">
                   <label className="cursor-pointer text-amber underline">
-                    Load…
+                    Open…
                     <input
                       type="file"
                       accept=".json,application/json"
                       className="hidden"
-                      aria-label="Load palette"
+                      aria-label="Open palette"
                       onChange={(event) => {
                         const file = event.target.files?.[0]
                         event.target.value = ""
@@ -5446,10 +5425,10 @@ export default function App() {
               </div>
             </Field>
             <Field
-              label="Auto levels (track the noise floor)"
+              label="Automatic levels"
               hint={`Keeps the noise near black and adjusts as the band changes. The levels below are then dB above the noise${noiseShown !== null ? ` (now ${noiseShown.toFixed(0)} dBFS)` : ""}.`}
             >
-              <input type="checkbox" aria-label="Follow the noise" checked={waterfall.autoRange} onChange={(event) => setAutoRange(event.target.checked)} />
+              <input type="checkbox" aria-label="Automatic levels" checked={waterfall.autoRange} onChange={(event) => setAutoRange(event.target.checked)} />
             </Field>
             <DbRange
               label="Waterfall levels"
@@ -5517,11 +5496,11 @@ export default function App() {
                 </select>
               </div>
             </Field>
-            <Field label="Peak SNR chart" hint="A small chart of the Listen slice's peak signal over the noise, second by second, for the last five minutes. Mark drops A, B, … so you can compare antennas or settings. Live input only: it measures the Listen slice, or on I/Q before there is one, the station you follow.">
+            <Field label="Peak SNR chart" hint="A small chart of the peak signal over the noise inside the audio filter, for the last five minutes. Mark sets A, B, … so that you can compare antennas or settings. Live input only.">
               <input type="checkbox" aria-label="Show peak SNR chart" checked={waterfall.snrChart} onChange={(event) => setWaterfall((view) => ({ ...view, snrChart: event.target.checked }))} />
             </Field>
           </Group>
-          <Group title="Display FFT">
+          <Group title="Resolution">
             <p className="text-xs text-muted">These change only the picture of live input, never what is decoded.</p>
             <Field label="FFT size" hint={`A longer FFT draws narrower, sharper traces but blurs fast keying.${analysis ? ` Input: ${(analysis.sampleRate / 1000).toFixed(analysis.sampleRate % 1000 ? 1 : 0)} kHz.` : ""}`}>
               <select className={sel} aria-label="FFT size" value={waterfall.fftSize} onChange={(event) => setWaterfall((view) => ({ ...view, fftSize: Number(event.target.value) }))}>
@@ -5560,18 +5539,18 @@ export default function App() {
               <input type="checkbox" aria-label="Darken key clicks" checked={waterfall.hideClicks} onChange={(event) => setWaterfall((view) => ({ ...view, hideClicks: event.target.checked }))} />
             </Field>
           </Group>
-          <Group title="Stations and use of the band">
+          <Group title="Stations and band occupancy">
             <Field label="Stations from FathomLogger" hint="Marks the logger's spots on the waterfall: green for a station heard here, blue with a dashed line for one that others reported. ★ is new and • is needed. Only in the desktop app.">
               <input type="checkbox" aria-label="Stations from FathomLogger" checked={prefs.markers} onChange={(event) => setPref("markers", event.target.checked)} />
             </Field>
-            <Field label="Follow the station I pick in another Fathom app" hint="Selects it on the waterfall when it is copied here. It never tunes or sends, and it is off in an unassisted entry. Only in the desktop app.">
-              <input type="checkbox" aria-label="Follow the station I pick in another Fathom app" checked={prefs.followPicks} onChange={(event) => setPref("followPicks", event.target.checked)} />
+            <Field label="Select the station I select in another Fathom app" hint="Only if it is decoded here. It never tunes or transmits, and it is off in an unassisted contest entry. Only in the desktop app.">
+              <input type="checkbox" aria-label="Select the station I select in another Fathom app" checked={prefs.followPicks} onChange={(event) => setPref("followPicks", event.target.checked)} />
             </Field>
             <Field label="Speed and strength on labels">
               <input type="checkbox" aria-label="Speed and strength on labels" checked={prefs.labelDetail} onChange={(event) => setPref("labelDetail", event.target.checked)} />
             </Field>
-            <Field label="Use of the band" hint="A strip under the live waterfall shows how much of the time each frequency had a signal over about 10 minutes, with clear stretches in green. A button goes to the nearest clear one.">
-              <input type="checkbox" aria-label="Use of the band" checked={prefs.occupancy} onChange={(event) => setPref("occupancy", event.target.checked)} />
+            <Field label="Band occupancy" hint="A strip under the live waterfall shows how much of the time each frequency had a signal over about 10 minutes, with clear stretches in green. A button goes to the nearest clear one.">
+              <input type="checkbox" aria-label="Band occupancy" checked={prefs.occupancy} onChange={(event) => setPref("occupancy", event.target.checked)} />
             </Field>
           </Group>
           <Group title="Band plan">
@@ -5606,10 +5585,10 @@ export default function App() {
         ) : null}
         {settingsTab === "contest" ? (
           <>
-            <Group title="Dupes and multipliers">
+            <Group title="Duplicates and multipliers">
               <p className="mb-2 text-xs text-muted">
                 Spots and waterfall labels show <span className="text-ink/40 line-through">dupes</span> faded and{" "}
-                <span className="font-bold tone-mult">new multipliers</span> in red. Press W to mark the followed call worked by hand.
+                <span className="font-bold tone-mult">new multipliers</span> in red. Press W to mark the selected call worked by hand.
               </p>
               <Field label="Multipliers" hint="Country and zone need a cty.dat file. WPX needs nothing.">
                 <select className={sel} aria-label="Multipliers" value={prefs.contestMults} onChange={(event) => setPref("contestMults", event.target.value as Prefs["contestMults"])}>
@@ -5620,19 +5599,19 @@ export default function App() {
                   <option value="wpx">Prefix once (CQ WPX)</option>
                 </select>
               </Field>
-              <Field label="Dupes" hint="Most contests count each band again.">
-                <select className={sel} aria-label="Dupe rule" value={prefs.contestDupes} onChange={(event) => setPref("contestDupes", event.target.value as Prefs["contestDupes"])}>
+              <Field label="Duplicates" hint="Most contests count each band again.">
+                <select className={sel} aria-label="Duplicate rule" value={prefs.contestDupes} onChange={(event) => setPref("contestDupes", event.target.value as Prefs["contestDupes"])}>
                   <option value="band">Once per band</option>
                   <option value="contest">Once per contest</option>
                 </select>
               </Field>
-              <Field label="cty.dat" hint="A cty.dat country file. Load it from disk; FathomCW never downloads it.">
+              <Field label="cty.dat" hint="A cty.dat country file. FathomCW never downloads it.">
                 <Button size="sm" variant="outline" onClick={() => ctyRef.current?.click()}>
-                  {cty ? `${cty.entities} countries loaded` : "Load cty.dat"}
+                  {cty ? `${cty.entities} countries loaded` : "Open cty.dat"}
                 </Button>
                 {cty ? (
                   <Button size="sm" variant="outline" onClick={() => setCtyText("")}>
-                    Unload
+                    Close
                   </Button>
                 ) : null}
                 <input
@@ -5649,7 +5628,7 @@ export default function App() {
                 />
               </Field>
               {prefs.contestMults !== "none" && prefs.contestMults !== "wpx" && !cty ? (
-                <p className="text-xs text-amber">Load cty.dat to see country and zone multipliers.</p>
+                <p className="text-xs text-amber">Open a cty.dat file to see country and zone multipliers.</p>
               ) : null}
             </Group>
             <Group title="Your log">
@@ -5658,7 +5637,7 @@ export default function App() {
                   {contestLog.length} {contestLog.length === 1 ? "contact" : "contacts"}
                 </span>
                 <Button size="sm" variant="outline" onClick={() => logRef.current?.click()}>
-                  Import log
+                  Import log…
                 </Button>
                 <Button
                   size="sm"
@@ -5726,18 +5705,18 @@ export default function App() {
           </>
         ) : null}
         {settingsTab === "bookmarks" ? (
-          <Group title="Bookmarks">
+          <Group title="Memories">
             <p className="mb-2 text-xs text-muted">
               Press B to bookmark the station you are following (or where the radio is listening). Bookmarks show as flags on
               the waterfall; click one to tune there.
             </p>
             <div className="mb-3">
               <Button size="sm" variant="outline" onClick={bookmarkHere}>
-                Bookmark here
+                Save this frequency
               </Button>
             </div>
             {prefs.bookmarks.length ? (
-              <table className="w-full text-sm" aria-label="Bookmark list">
+              <table className="w-full text-sm" aria-label="Saved frequencies">
                 <tbody>
                   {prefs.bookmarks.map((bookmark) => (
                     <tr key={bookmark.khz} className="border-t border-line/60">
@@ -5757,7 +5736,7 @@ export default function App() {
                         <Button
                           size="sm"
                           variant="outline"
-                          aria-label={`Delete bookmark ${bookmark.khz.toFixed(1)} kHz`}
+                          aria-label={`Remove ${bookmark.khz.toFixed(1)} kHz`}
                           onClick={() => setPref("bookmarks", removeBookmark(prefs.bookmarks, bookmark.khz))}
                         >
                           Delete
@@ -5768,7 +5747,7 @@ export default function App() {
                 </tbody>
               </table>
             ) : (
-              <p className="text-sm text-muted">No bookmarks yet.</p>
+              <p className="text-sm text-muted">No memories yet. Save a frequency with M or the button above.</p>
             )}
             <h3 className="mb-1 mt-5 text-sm font-medium">Calling frequencies and beacons</h3>
             <p className="mb-2 text-xs text-muted">
@@ -5793,40 +5772,27 @@ export default function App() {
               </tbody>
             </table>
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-              <select className={sel} aria-label="Beacon to follow" value={beaconChoice} onChange={(event) => setBeaconChoice(event.target.value)}>
+              <select className={sel} aria-label="Beacon to tune to" value={beaconChoice} onChange={(event) => setBeaconChoice(event.target.value)}>
                 {BEACON_CALLS.map((call) => <option key={call} value={call}>{call}, {BEACONS[call]}</option>)}
               </select>
               <Button size="sm" variant="outline" disabled={noRadioToMove || sendOpen} onClick={() => followBeacon(beacon === beaconChoice ? "" : beaconChoice)}>
-                {beacon === beaconChoice ? "Stop following" : "Follow"}
+                {beacon === beaconChoice ? "Stop following the beacon" : "Follow the beacon"}
               </Button>
               <p className="basis-full text-xs text-muted">
                 Tunes the radio to each band when that beacon has its turn there: five bands in 50 seconds, every three minutes. It goes by
-                this computer's clock. Tuning the radio yourself or opening Send ends it.
+                this computer's clock. Tuning the radio yourself or opening the transmit panel ends it.
               </p>
             </div>
           </Group>
         ) : null}
         {settingsTab === "display" ? (
           <>
-            <Group title="Look">
-              <Field
-                label="Theme"
-                hint={prefs.theme === "system" ? describeSystemTheme(systemTheme) : prefs.theme === "night" ? "Night keeps everything red for a dark shack." : undefined}
-              >
-                <select className={sel} aria-label="Theme" value={prefs.theme} onChange={(event) => setPref("theme", event.target.value as Prefs["theme"])}>
-                  {THEME_GROUPS.map((g) => (
-                    <optgroup key={g.label} label={g.label}>
-                      {g.themes.map((t) => <option key={t} value={t}>{themeLabel(t)}</option>)}
-                    </optgroup>
-                  ))}
-                </select>
-              </Field>
-              {shell ? <StationOffer className="mb-3" ask={stationIdentity} own={{ theme: isThemeName(prefs.theme) ? prefs.theme : "system" }} onUse={({ theme }) => theme && setPref("theme", theme)} /> : null}
-              {zoom ? (
-                <Field label="Size of the contents" hint="Ctrl with +, - and 0 does the same.">
-                  <ZoomControl zoom={zoom} />
-                </Field>
-              ) : null}
+            <DisplaySettings
+              theme={isThemeName(prefs.theme) ? prefs.theme : "system"} onTheme={(name) => setPref("theme", name)} zoom={zoom}
+              themeNote={prefs.theme === "system" ? describeSystemTheme(systemTheme) : prefs.theme === "night" ? "Night keeps everything red for a dark shack." : undefined}
+            />
+            {shell ? <StationOffer ask={stationIdentity} own={{ theme: isThemeName(prefs.theme) ? prefs.theme : "system" }} onUse={({ theme }) => theme && setPref("theme", theme)} /> : null}
+            <Group title="Text and clock">
               <Field label="Text size">
                 <select className={sel} aria-label="Text size" value={prefs.textScale} onChange={(event) => setPref("textScale", Number(event.target.value))}>
                   <option value="0.9">Small</option>
@@ -5839,7 +5805,7 @@ export default function App() {
                 <input type="range" min="11" max="24" step="1" aria-label="Copy text size" value={prefs.copyPx} onChange={(event) => setPref("copyPx", Number(event.target.value))} />
                 <span className="font-mono text-xs">{prefs.copyPx}</span>
               </Field>
-              <Field label="UTC seconds">
+              <Field label="Seconds on the clock">
                 <input type="checkbox" aria-label="UTC seconds" checked={prefs.utcSeconds} onChange={(event) => setPref("utcSeconds", event.target.checked)} />
               </Field>
             </Group>
@@ -5860,7 +5826,7 @@ export default function App() {
                 <input type="checkbox" aria-label="Show copy cards" checked={prefs.showCopy} onChange={(event) => setPref("showCopy", event.target.checked)} />
               </Field>
             </Group>
-            <Group title="Start-up">
+            <Group title="Startup">
               <Field label="Start in">
                 <select className={sel} aria-label="Open in" value={prefs.startMode} onChange={(event) => setPref("startMode", event.target.value as Prefs["startMode"])}>
                   <option value="last">Last used</option>
@@ -5868,8 +5834,8 @@ export default function App() {
                   <option value="offline">Recording</option>
                 </select>
               </Field>
-              <Field label="Start listening at launch" hint="Listen as soon as FathomCW opens in Live.">
-                <input type="checkbox" aria-label="Start the input at launch" checked={prefs.autoStart} onChange={(event) => setPref("autoStart", event.target.checked)} />
+              <Field label="Start listening at launch" hint="Starts listening as soon as FathomCW opens in Live.">
+                <input type="checkbox" aria-label="Start listening at launch" checked={prefs.autoStart} onChange={(event) => setPref("autoStart", event.target.checked)} />
               </Field>
             </Group>
           </>
@@ -5885,10 +5851,10 @@ export default function App() {
                 variant="outline"
                 onClick={() => downloadText(`fathom-settings-${utcDate()}.json`, JSON.stringify(exportSettings(localStorage), null, 2), "application/json")}
               >
-                Export settings
+                Export settings…
               </Button>
               <Button size="sm" variant="outline" onClick={() => backupRef.current?.click()}>
-                Import settings
+                Import settings…
               </Button>
               <Button size="sm" variant="ghost" onClick={() => resetSettings()}>
                 Reset to defaults
@@ -5909,24 +5875,24 @@ export default function App() {
             {backupNote ? <p className="mt-3 text-xs text-ink">{backupNote}</p> : null}
           </Group>
         ) : null}
-        {settingsTab === "diagnostics" && hasTauri() ? (
-          <Group title="Going offline">
+        {settingsTab === "system" && hasTauri() ? (
+          <Group title="Updates">
+            <UpdatePanel {...updates} />
+          </Group>
+        ) : null}
+        {settingsTab === "system" && hasTauri() ? (
+          <Group title="Offline use">
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" role="switch" checked={offline} onChange={(event) => void changeOffline(event.target.checked)} />
-              Keep off the internet
+              Stay offline
             </label>
             <p className="mt-2 text-xs text-muted">
-              Pauses PSK Reporter and the look for new versions. What is on stays chosen. Copying, sending, the radio, the spot port and receivers on your own network go on.
+              Pauses PSK Reporter and the check for updates. Your choices are kept. Decoding, transmitting, the radio, the spot port and receivers on your own network keep working.
             </p>
             {offlineError ? <p role="alert" className="mt-2 text-xs tone-alarm">{offlineError}</p> : null}
           </Group>
         ) : null}
-        {settingsTab === "diagnostics" && hasTauri() ? (
-          <Group title="New versions">
-            <UpdatePanel {...updates} />
-          </Group>
-        ) : null}
-        {settingsTab === "diagnostics" ? (
+        {settingsTab === "system" ? (
           <Group title="Diagnostics">
             <p className="mb-3 text-xs text-muted">
               What the live decoder, the radio link and the spot port are doing, with the newest log lines. Copy it into a report. It refreshes every two seconds while this tab is open.
@@ -5945,12 +5911,12 @@ export default function App() {
                 {diagCopied ? "Copied" : "Copy"}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => downloadText(`fathom-diagnostics-${utcDate()}.txt`, diagText, "text/plain")}>
-                Save as file
+                Save…
               </Button>
               {hasTauri() ? (
                 <>
-                  <Button size="sm" variant="ghost" onClick={() => showFolder("log")}>Open the log folder</Button>
-                  <Button size="sm" variant="ghost" onClick={() => showFolder("settings")}>Open the settings folder</Button>
+                  <Button size="sm" variant="ghost" onClick={() => showFolder("log")}>Open log folder</Button>
+                  <Button size="sm" variant="ghost" onClick={() => showFolder("settings")}>Open settings folder</Button>
                 </>
               ) : null}
             </div>
@@ -5961,7 +5927,11 @@ export default function App() {
           </Group>
         ) : null}
       </Drawer>
-      <HelpOverlay open={helpOpen} onClose={closeHelp} listener={listener} desktop={shell} />
+      <HelpOverlay open={helpOpen} at={helpAt} onClose={closeHelp} listener={listener} desktop={shell} onDiagnostics={() => {
+        setHelpOpen(false)
+        setSettingsTab("system")
+        setSettingsOpen(true)
+      }} />
       {recentOpen ? (
         <RecentCopy kept={recentSeconds} clips={recentClips} keep={listener ? listenerHealth?.recent?.keepMinutes ?? 0 : keepMinutes} onKeep={listener ? undefined : changeKeep} liveCalls={new Set(confirmedCalls)} followedHz={followedRf} options={{ copies, masterText, iqBalance }} onClose={closeRecent} />
       ) : null}

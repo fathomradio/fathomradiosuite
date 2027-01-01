@@ -28,7 +28,7 @@ async function shell(command: string, args?: object) {
   return (tauriInvoke() ?? sendFromPage)(command, args)
 }
 
-/** Send CW through the station. The keyer lives as long as this panel and starts unarmed every time. */
+/** Transmit Morse through Fathom Station. The keyer lives as long as this panel and starts unarmed every time. */
 export function SendPanel({ onPage, split, call, myCall, rigMode, onClose }: { /** Served by a listener, where the operator sets the sound output and its level. */ onPage: boolean; /** Of the followed station. */ split: Split | null; call: string; myCall: string; rigMode: string | null; onClose: () => void }) {
   const [settings, setSettings] = useState(load)
   const [status, setStatus] = useState<SendStatus | null>(null)
@@ -131,22 +131,22 @@ export function SendPanel({ onPage, split, call, myCall, rigMode, onClose }: { /
   return (
     <section aria-label="Send CW" className={`flex flex-col gap-2 border-b px-4 py-2 text-sm ${armed ? "border-amber bg-amber/10" : "border-line bg-panel/60"}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant={armed ? "default" : "outline"} aria-pressed={armed} disabled={!status?.open} onClick={() => run("send_arm", { on: !armed, ...speed.current })}>{armed ? "Armed" : "Arm"}</Button>
+        <Button size="sm" variant={armed ? "default" : "outline"} aria-pressed={armed} disabled={!status?.open} onClick={() => run("send_arm", { on: !armed, ...speed.current })}>{armed ? "Stop transmitting" : "Allow transmitting"}</Button>
         <form className="flex min-w-48 flex-1 gap-2" onSubmit={(event) => {
           event.preventDefault()
-          if (!armed) return setError("Arm sending first. The text is still here.")
+          if (!armed) return setError("Press Allow transmitting first. Your text is still here.")
           send(typed, "")
           setTyped("")
           box.current?.focus()
         }}>
-          <input ref={box} className={`${inputClass} w-full font-mono`} aria-label="Text to send" placeholder="Type, then Enter to send. Esc stops." maxLength={200} autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
-          <Button size="sm" type="submit" disabled={!typed.trim()}>Send</Button>
+          <input ref={box} className={`${inputClass} w-full font-mono`} aria-label="Text to send" placeholder="Type your text. Enter transmits it, Esc stops" maxLength={200} autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
+          <Button size="sm" type="submit" disabled={!typed.trim()}>Transmit</Button>
         </form>
         <Button size="sm" variant="outline" disabled={!active} onClick={() => run("send_stop")}>Stop</Button>
         <NumberInput label="Sending speed" value={charWpm} min={SEND_LIMITS.charWpm[0]} max={SEND_LIMITS.charWpm[1]} className="w-14" onCommit={(value) => setSpeed({ charWpm: value })} />
         <span className="text-xs text-muted">WPM</span>
         <Button size="sm" variant="ghost" aria-expanded={setup} onClick={() => setSetup((open) => !open)}>Set up</Button>
-        <button type="button" className="rounded-md p-1 text-muted hover:text-ink" aria-label="Close sending" title="Close, and stop at once" onClick={onClose}><X size={18} /></button>
+        <button type="button" className="rounded-md p-1 text-muted hover:text-ink" aria-label="Close the transmit panel" title="Close, and stop transmitting at once" onClick={onClose}><X size={18} /></button>
       </div>
       <div className="flex flex-wrap items-center gap-1">
         {memories.map((memory, i) => memory ? (
@@ -154,7 +154,7 @@ export function SendPanel({ onPage, split, call, myCall, rigMode, onClose }: { /
         ) : null)}
       </div>
       <p role="status">
-        {status?.sending ? <strong>Sending: {status.sending}</strong> : armed ? `Armed. Messages from this ${onPage ? "page" : "panel and from other suite apps"} are transmitted.` : "Not armed. Nothing is transmitted."}
+        {status?.sending ? <strong>Transmitting: {status.sending}</strong> : armed ? `Transmitting is allowed. Messages from this ${onPage ? "page" : "panel and from other Fathom apps"} go on the air.` : "Transmitting is not allowed. Nothing goes on the air."}
         {status && status.waiting > 0 ? ` ${status.waiting} waiting.` : ""}
         {status && status.station && !status.connected ? ` Station: ${status.station}.` : ""}
       </p>
@@ -164,10 +164,10 @@ export function SendPanel({ onPage, split, call, myCall, rigMode, onClose }: { /
       {lines.length > 0 ? <p className="truncate text-xs text-muted" title={lines.slice(-10).join("\n")}>Last: {lines[lines.length - 1]}</p> : null}
       {setup ? (
         <div className="max-w-2xl border-t border-line pt-2">
-          {onPage ? <p className="text-xs text-muted">The sound output, its level and the time limit are set at the listener. Closing this page, or losing contact with the listener for 3 seconds, stops at once and disarms.</p> : <>
-          <p className="text-xs text-muted">Sending needs the Fathom station service running with transmit allowed, and a radio on USB fed by the sound card, or on CW with a serial line at its key jack. Try it into a dummy load first. Changing a setting below disarms.</p>
+          {onPage ? <p className="text-xs text-muted">The sound output, its level and the time limit are set at the listener. Closing this page, or losing contact with the listener for 3 seconds, stops at once, and transmitting has to be allowed again.</p> : <>
+          <p className="text-xs text-muted">Needs Fathom Station with transmitting allowed, and a radio either in USB with this computer's sound as its audio input, or in CW with a serial line at its key jack. Try it into a dummy load first. After a change below, allow transmitting again.</p>
           <RadioPicker className="my-2" field={`${inputClass} max-w-full`} look={lookAtRadios} choose={chooseRadio} disabled={status?.armed} />
-          <Field label="Key jack" hint="A raised line closes the key. Use a port with nothing else on it. A port may raise its lines for a moment when you press Arm, so try it first with the radio's break-in off.">
+          <Field label="Key jack" hint="A raised line closes the key. Use a port with nothing else on it. A port may raise its lines for a moment when you press Allow transmitting, so try it first with the radio's break-in off.">
             <select className={`${inputClass} max-w-full`} aria-label="Key jack port" value={keyPort} onChange={(e) => setSettings((old) => ({ ...old, keyPort: e.target.value }))}>
               <option value="">Not used, send a tone</option>
               {keyPort && !ports.includes(keyPort) ? <option value={keyPort}>{keyPort} (not found)</option> : null}
@@ -192,7 +192,7 @@ export function SendPanel({ onPage, split, call, myCall, rigMode, onClose }: { /
             <input type="range" aria-label="Level" min={1} max={100} defaultValue={Math.round(level * 100)} onPointerUp={(e) => { const value = e.currentTarget.valueAsNumber / 100; setSettings((old) => ({ ...old, level: value })) }} onKeyUp={(e) => { const value = e.currentTarget.valueAsNumber / 100; setSettings((old) => ({ ...old, level: value })) }} />
             <span className="font-mono">{Math.round(level * 100)}%</span>
           </Field>
-          <Field label="Tone" hint="The signal is this far above the dial on USB.">
+          <Field label="Tone" hint="In USB, your signal is this far above the radio's frequency.">
             <NumberInput label="Tone" value={pitchHz} min={SEND_LIMITS.pitchHz[0]} max={SEND_LIMITS.pitchHz[1]} onCommit={(value) => setSettings((old) => ({ ...old, pitchHz: value }))} /><span>Hz</span>
           </Field>
           </>}
@@ -201,12 +201,12 @@ export function SendPanel({ onPage, split, call, myCall, rigMode, onClose }: { /
             <NumberInput label="Overall speed" value={overallWpm} min={SEND_LIMITS.overallWpm[0]} max={charWpm} onCommit={(value) => setSpeed({ overallWpm: value })} /><span>WPM</span>
           </Field>
           {onPage ? null : <>
-          <Field label="Wait after keying"><NumberInput label="Wait after keying" value={leadMs} min={SEND_LIMITS.leadMs[0]} max={SEND_LIMITS.leadMs[1]} onCommit={(value) => setSettings((old) => ({ ...old, leadMs: value }))} /><span>ms</span></Field>
-          <Field label="Wait before unkeying" hint="Raise it if endings are cut."><NumberInput label="Wait before unkeying" value={tailMs} min={SEND_LIMITS.tailMs[0]} max={SEND_LIMITS.tailMs[1]} onCommit={(value) => setSettings((old) => ({ ...old, tailMs: value }))} /><span>ms</span></Field>
-          <Field label="Longest message" hint="Longer ones are refused before keying."><NumberInput label="Longest message" value={maxKeyS} min={SEND_LIMITS.maxKeyS[0]} max={SEND_LIMITS.maxKeyS[1]} onCommit={(value) => setSettings((old) => ({ ...old, maxKeyS: value }))} /><span>s</span></Field>
+          <Field label="Wait before the first character"><NumberInput label="Wait before the first character" value={leadMs} min={SEND_LIMITS.leadMs[0]} max={SEND_LIMITS.leadMs[1]} onCommit={(value) => setSettings((old) => ({ ...old, leadMs: value }))} /><span>ms</span></Field>
+          <Field label="Wait before stopping" hint="Raise it if endings are cut."><NumberInput label="Wait before stopping" value={tailMs} min={SEND_LIMITS.tailMs[0]} max={SEND_LIMITS.tailMs[1]} onCommit={(value) => setSettings((old) => ({ ...old, tailMs: value }))} /><span>ms</span></Field>
+          <Field label="Longest message" hint="Longer ones are not transmitted."><NumberInput label="Longest message" value={maxKeyS} min={SEND_LIMITS.maxKeyS[0]} max={SEND_LIMITS.maxKeyS[1]} onCommit={(value) => setSettings((old) => ({ ...old, maxKeyS: value }))} /><span>s</span></Field>
           </>}
           {memories.map((memory, i) => (
-            <Field key={i} label={`F${i + 1}`} hint={i === memories.length - 1 ? "{CALL} is the station you follow, {MYCALL} your call. Prosigns are written like <SK>." : undefined}>
+            <Field key={i} label={`F${i + 1}`} hint={i === memories.length - 1 ? "{CALL} is the station you selected, {MYCALL} your call. Prosigns are written like <SK>." : undefined}>
               <input className={`${inputClass} w-full font-mono`} aria-label={`F${i + 1} text`} maxLength={200} spellCheck={false} value={memory} onChange={(e) => { const value = e.target.value; setSettings((old) => ({ ...old, memories: old.memories.map((m, n) => (n === i ? value : m)) })) }} />
             </Field>
           ))}

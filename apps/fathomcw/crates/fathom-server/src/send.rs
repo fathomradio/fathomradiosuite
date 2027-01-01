@@ -11,11 +11,12 @@ use fathomcw_keyer::{open_output, KeyOn, Keyer, KeyerConfig, Message, Requests, 
 
 #[derive(Args)]
 pub struct SendArgs {
-    /// Transmit from the start. Without it, messages are only shown until
-    /// you type /arm.
+    /// Allow transmitting from the start. Without it, messages are only shown
+    /// until you type /arm.
     #[arg(long)]
     arm: bool,
-    /// Sound card output that feeds the radio. Default: the system's.
+    /// Sound output that feeds the radio. Without it, the system's default is
+    /// used.
     #[arg(long, value_name = "DEVICE")]
     audio_out: Option<String>,
     /// Serial port whose control line closes the radio's key, with the radio
@@ -114,12 +115,17 @@ pub fn run(args: &SendArgs) -> Result<(), String> {
         move || open_output(port.as_deref(), on, device.as_deref()),
         |event| println!("{event}"),
     )?;
-    println!("Type text to send it. Enter alone stops at once.");
-    println!("/arm  /disarm  /wpm N  /quit");
+    println!("Type text and press Enter to send it. Enter alone stops at once.");
+    println!("  /arm      Allow transmitting");
+    println!("  /disarm   Stop transmitting");
+    println!("  /wpm N    Set the speed in words per minute");
+    println!("  /quit     Stop and end the program");
     if args.arm {
         keyer.arm(true);
     } else {
-        println!("not armed: messages are shown and nothing is sent");
+        println!(
+            "Transmitting is not allowed yet. Messages are only shown. Type /arm to allow it."
+        );
     }
     let requests = Requests::start(args.station.into(), who, &keyer, true, |said| {
         println!("station: {said}");
@@ -140,7 +146,7 @@ pub fn run(args: &SendArgs) -> Result<(), String> {
             }
             // Dropping the keyer stops at once.
             Line::Quit => return Ok(()),
-            Line::Unknown(line) => println!("not a command: {line}"),
+            Line::Unknown(line) => println!("{line} is not a command. Nothing was sent."),
         }
     }
     keyer.finish();

@@ -72,7 +72,7 @@ test("a station in the slice plays at the pitch, at its own level", () => {
   assert.ok(Math.abs(level(audio, slice.outputRate, 600) - 0.5) < 0.02, `level ${level(audio, slice.outputRate, 600)}`)
 })
 
-test("higher in the band sounds higher, and below the slice centre sounds lower", () => {
+test("higher in the band sounds higher, and below the slice center sounds lower", () => {
   const slice = new ListenSlice(RATE)
   slice.set(-8000, 500, 600, false)
   const above = slice.push(carrier(-7850, 0.5))
@@ -117,7 +117,7 @@ test("swap reads the channels the other way round", () => {
   assert.ok(level(audio, slice.outputRate, 600) > 0.45)
 })
 
-test("the centre line (DC) is removed", () => {
+test("the center line (DC) is removed", () => {
   const slice = new ListenSlice(RATE)
   slice.set(0, 500, 600, false)
   const frames = new Float32Array(RATE)

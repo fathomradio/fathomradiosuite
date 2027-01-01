@@ -47,8 +47,8 @@ export type FollowView = {
 
 /** Why following has to end, or nothing. The operator's own tuning always wins. */
 export function whyStop(view: FollowView): string {
-  if (view.sending) return "Stopped following the beacon: the Send window is open."
-  if (!view.radio) return "Stopped following the beacon: there is no radio to tune."
-  if (view.put !== null && (view.at === null || Math.abs(view.at - view.put) > 0.5)) return "Stopped following the beacon: the radio was tuned elsewhere."
+  if (view.sending) return "Stopped tuning to the beacon: the transmit panel is open."
+  if (!view.radio) return "Stopped tuning to the beacon: there is no radio to tune."
+  if (view.put !== null && (view.at === null || Math.abs(view.at - view.put) > 0.5)) return "Stopped tuning to the beacon: the radio was tuned elsewhere."
   return ""
 }

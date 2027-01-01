@@ -37,7 +37,7 @@ export function normalizeGrid(text: string): string | null {
 /** Why it cannot be turned on yet, or null. */
 export function pskBlocker(call: string, grid: string): string | null {
   const c = call.trim().toUpperCase()
-  if (!c || c === "N0CALL") return "Set your callsign first (Logger feed above)."
+  if (!c || c === "N0CALL") return "Enter your callsign above first."
   if (!normalizeGrid(grid)) return "Enter your grid square, like FN31 or FN31pr."
   return null
 }

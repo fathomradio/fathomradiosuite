@@ -7,7 +7,7 @@ type Listen = (event: string, hear: (event: { payload: UpdateView }) => void) =>
 /** Newer versions of the desktop app. The listener's page has none of this. */
 function ask<T>(command: string, args?: object): Promise<T> {
   const invoke = tauriInvoke()
-  if (!invoke) return Promise.reject(new Error("Only the desktop app looks for new versions."))
+  if (!invoke) return Promise.reject(new Error("Only the desktop app checks for updates."))
   return invoke(command, args) as Promise<T>
 }
 

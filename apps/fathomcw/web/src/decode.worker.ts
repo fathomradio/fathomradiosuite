@@ -120,7 +120,7 @@ async function copyFiltered(msg: FilterJob) {
     }
     post({ kind: "filtered", id: msg.id, channel })
   } catch (err) {
-    post({ kind: "filtered", id: msg.id, channel: null, message: err instanceof Error ? err.message : "Could not copy that." })
+    post({ kind: "filtered", id: msg.id, channel: null, message: err instanceof Error ? err.message : "Could not decode that." })
   }
 }
 

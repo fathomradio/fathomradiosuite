@@ -469,7 +469,7 @@ fn an_unarmed_keyer_shows_requests_and_never_asks_to_transmit() {
     let told = b.told("1");
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].0, MessagePhase::Refused);
-    assert!(told[0].1.contains("not armed"), "{told:?}");
+    assert!(told[0].1.contains("not allowed"), "{told:?}");
     b.wait(|e| matches!(e, Event::Unarmed(m) if m.id.is_empty()));
     // Arming later does not bring them back.
     b.keyer().arm(true);
@@ -503,8 +503,8 @@ fn disarming_or_closing_mid_message_unkeys() {
     b.ask("2", "TU");
     b.wait_sending("1");
     b.keyer().arm(false);
-    assert_eq!(b.stopped("1"), "disarmed");
-    assert_eq!(b.stopped("2"), "disarmed");
+    assert_eq!(b.stopped("1"), "transmitting was turned off");
+    assert_eq!(b.stopped("2"), "transmitting was turned off");
     until("unkey", || !b.ptt.is_keyed());
     b.ask("3", "TU");
     b.wait(|e| matches!(e, Event::Unarmed(m) if m.id == "3"));

@@ -1,4 +1,4 @@
-// The text Settings → Diagnostics shows and copies: what the live decoder,
+// The text Settings, Diagnostics shows and copies: what the live decoder,
 // the radio link and the spot port are doing, then the shell's newest log lines.
 
 import type { LiveCounters } from "./squelch.ts"

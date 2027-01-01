@@ -365,7 +365,7 @@ async fn one_page_at_a_time_and_a_late_text_is_not_sent() {
     let speed = json!({"charWpm": 40, "overallWpm": 40});
     let (status, body) = bench.post("/api/send/arm", &tablet, speed).await;
     assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(body["reason"], "Phone is armed already");
+    assert_eq!(body["reason"], "Phone may already transmit");
     // Even one that learned the key of the page.
     assert_eq!(
         bench.text(&tablet, &session, 2, "TU").await,

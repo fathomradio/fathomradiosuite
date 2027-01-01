@@ -101,7 +101,7 @@ export function describeStatus(status: SpotStatus): string {
     case "unconfirmed":
       return "Worked, not confirmed (from your logger)"
     case "dupe":
-      return "Dupe: already worked"
+      return "Duplicate: already worked"
     case "mult":
       return "New multiplier"
     case "new":

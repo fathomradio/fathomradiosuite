@@ -164,18 +164,18 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
     try {
       const result = await (action === "test" ? testLink(link) : applyLink(link))
       if (result.ok === false) {
-        setNote(result.reason || result.error || "The radio did not answer.")
+        setNote(result.reason || result.error || "The radio is not responding.")
       } else if (action === "test") {
         const khz = (result.frequencyHz ?? 0) / 1000
         setNote(`Read ${khz.toFixed(3)} kHz ${result.mode ?? ""} ${result.band ? `· ${result.band} m` : ""}`.trim())
       } else {
-        const where = result.overridden ? "Saved. FATHOM_CAT is overriding that setting." : "CAT updated."
-        const khz = typeof result.frequencyHz === "number" ? ` Dial ${(result.frequencyHz / 1000).toFixed(3)} kHz ${result.mode ?? ""}.` : ""
+        const where = result.overridden ? "Saved. FATHOM_CAT is overriding that setting." : "Saved."
+        const khz = typeof result.frequencyHz === "number" ? ` The radio is on ${(result.frequencyHz / 1000).toFixed(3)} kHz ${result.mode ?? ""}.` : ""
         setNote(`${where}${khz} ${result.error ?? ""}`.trim())
         onChanged()
       }
     } catch (err) {
-      setNote(err instanceof Error ? err.message : "The radio did not answer.")
+      setNote(err instanceof Error ? err.message : "The radio is not responding.")
     } finally {
       setBusy(false)
     }
@@ -184,7 +184,7 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
   return (
     <section className="flex flex-col gap-3 border-b border-line bg-panel/80 px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs tracking-[0.16em] text-muted">RADIO</span>
+        <span className="text-xs text-muted">Radio</span>
         <select
           className="h-8 rounded-md border border-line bg-abyss px-2 text-sm text-ink"
           aria-label="Radio link"
@@ -209,8 +209,8 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
             value={fields.transport}
             onChange={(event) => setFields({ ...fields, transport: event.target.value === "serial" ? "serial" : "tcp" })}
           >
-            <option value="tcp">TCP</option>
-            <option value="serial">Serial</option>
+            <option value="tcp">Network (TCP)</option>
+            <option value="serial">Serial or USB</option>
           </select>
         ) : null}
         {hamlib ? (
@@ -224,7 +224,7 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
               />
             ) : (
               <label className="flex items-center gap-2 text-xs text-muted">
-                Model
+                Hamlib model number
                 <input
                   className="h-8 w-24 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
                   value={fields.model}
@@ -237,8 +237,8 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
               value={fields.transport}
               onChange={(event) => setFields({ ...fields, transport: event.target.value === "serial" ? "serial" : "tcp" })}
             >
-              <option value="tcp">TCP</option>
-              <option value="serial">Serial</option>
+              <option value="tcp">Network (TCP)</option>
+              <option value="serial">Serial or USB</option>
             </select>
           </>
         ) : null}
@@ -255,7 +255,7 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
       {showTcp ? (
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2 text-xs text-muted">
-              Host
+              Address
               <input
                 className="h-8 w-40 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
                 value={fields.host}
@@ -291,7 +291,7 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
             </select>
           </label>
           <label className="flex items-center gap-2 text-xs text-muted">
-            Baud
+            Speed (baud)
             <select
               className="h-8 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
               value={fields.baud}
@@ -312,7 +312,7 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
           <input
             className="h-8 w-52 rounded-md border border-line bg-abyss px-2 font-mono text-sm text-ink"
             value={token}
-            placeholder="only off this machine"
+            placeholder="Only for another computer"
             onChange={(event) => {
               setToken(event.target.value)
               try {
@@ -329,7 +329,7 @@ export function RadioSetup({ current, onChanged }: { current?: string | null; on
         <Button disabled={busy} onClick={() => void run("apply")}>
           Apply
         </Button>
-        <span className="font-mono text-xs text-muted">{link || "no radio"}</span>
+        <span className="font-mono text-xs text-muted">{link}</span>
       </div>
       {note ? <p className="text-xs text-foam">{note}</p> : null}
       {presets.find((preset) => inferKind(preset) === kind)?.detail ? (
@@ -379,7 +379,7 @@ async function testLink(cat: string): Promise<RigSnapshot> {
       headers: authHeaders(),
       body: JSON.stringify({ cat }),
     })
-    if (response.status === 401) return { state: "off", ok: false, reason: "API token required" }
+    if (response.status === 401) return { state: "off", ok: false, reason: "This listener needs its API token" }
     const type = response.headers.get("content-type") ?? ""
     if (type.includes("json")) return (await response.json()) as RigSnapshot
   } catch {
@@ -397,12 +397,12 @@ async function applyLink(cat: string): Promise<RigSnapshot> {
       headers: authHeaders(),
       body: JSON.stringify({ cat }),
     })
-    if (response.status === 401) return { state: "off", ok: false, reason: "API token required" }
+    if (response.status === 401) return { state: "off", ok: false, reason: "This listener needs its API token" }
     const type = response.headers.get("content-type") ?? ""
     if (response.ok && type.includes("json")) return { ...(await response.json() as RigSnapshot), ok: true }
     if (type.includes("json")) {
       const body = (await response.json()) as RigSnapshot
-      return { ...body, ok: false, reason: body.reason || "Could not save CAT" }
+      return { ...body, ok: false, reason: body.reason || "The radio setting was not saved" }
     }
   } catch {
     if (!invoke) throw new Error("No listener is running.")

@@ -16,7 +16,7 @@ export const SLICE_DEFAULT_HZ = 500
 
 /** Rate after decimation; the slice and the pitch fit well inside it. */
 const TARGET_RATE = 24000
-/** Removes the centre line (DC) before mixing, so it is not heard near 0 Hz. */
+/** Removes the center line (DC) before mixing, so it is not heard near 0 Hz. */
 const DC_CORNER_HZ = 10
 /** Fourth-order Butterworth low-pass as two biquads. */
 const BUTTERWORTH_Q = [0.5411961, 1.3065630]

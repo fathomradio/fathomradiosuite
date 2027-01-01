@@ -105,7 +105,7 @@ export function SnrChart({ history, version, idle, onMark, onClear, onClose }: P
           <button type="button" className="rounded border border-line px-1 hover:border-amber hover:text-amber" title="Clear the history and marks" onClick={onClear}>
             Clear
           </button>
-          <button type="button" className="rounded border border-line px-1 hover:border-amber hover:text-amber" aria-label="Hide the SNR chart" title="Hide (Settings › Waterfall turns it back on)" onClick={onClose}>
+          <button type="button" className="rounded border border-line px-1 hover:border-amber hover:text-amber" aria-label="Hide the SNR chart" title="Hide (Settings, Waterfall turns it back on)" onClick={onClose}>
             ×
           </button>
         </span>

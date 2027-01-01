@@ -111,7 +111,7 @@ export const DEFAULT_PREFS: Prefs = {
   labelDetail: false,
   occupancy: true,
   otherBands: true,
-  utcSeconds: false,
+  utcSeconds: true,
   startMode: "last",
   autoStart: false,
   lastMode: null,

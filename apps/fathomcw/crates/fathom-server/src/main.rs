@@ -23,7 +23,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use fathom_core::{
     analyze_audio, analyze_iq, format_cluster_spot, format_cluster_spot_now, load_offline,
     write_wav, Analysis, AnalyzeOptions, BandSource, BlankerLevel, ConfirmConfig, CopyLedger,
@@ -63,8 +63,24 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// Shown after `--help`.
+const EXAMPLES: &str = "\
+Examples:
+  fathom serve --browser --audio --call N0CALL
+  fathom decode recording.wav --dial-khz 7030
+  fathom practice lesson --help
+  fathom send
+
+Only 'send' and the devices that you allow can put your radio on the air.";
+
 #[derive(Parser)]
-#[command(name = "fathom", about = "Copy every Morse signal in the passband")]
+#[command(
+    name = "fathom",
+    version,
+    about = "FathomCW: decodes every Morse signal in the receiver's passband.",
+    help_template = "{name} {version}\n{about}\n\nUsage: {usage}\n\n{all-args}{after-help}",
+    after_help = EXAMPLES
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -72,58 +88,63 @@ struct Cli {
 
 #[derive(clap::Args)]
 struct ServeArgs {
-    /// TOML file. When omitted, `/etc/fathom.toml` is used if it exists.
+    /// Settings file in TOML format. Without it, `/etc/fathom.toml` is used if
+    /// it exists.
     #[arg(long)]
     config: Option<PathBuf>,
-    /// Open the HTTP port: the web page, `/ws`, and the API. Off by default.
-    /// `--browser false` turns off a config-file `browser = true`.
-    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    /// Serve the web page and its API. Off by default. `--browser false` turns
+    /// off `browser = true` in the settings file.
+    #[arg(help_heading = "Connections from programs", long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
     browser: Option<bool>,
     /// Serve the page over TLS at this private address of this computer, such
     /// as 192.168.1.20:8788, to devices let in with `fathom devices add`. Off
-    /// by default. A device the operator allows can send CW from it.
-    #[arg(long, value_name = "ADDR")]
+    /// by default. A device that you allow can send CW from it.
+    #[arg(help_heading = "Connections from programs", long, value_name = "ADDR")]
     pair: Option<SocketAddr>,
     /// Folder for the paired devices and the TLS key.
-    #[arg(long, value_name = "DIR")]
+    #[arg(help_heading = "Connections from programs", long, value_name = "DIR")]
     pair_dir: Option<PathBuf>,
-    /// Default 127.0.0.1:8787.
-    #[arg(long)]
+    /// Address of the web page. Default 127.0.0.1:8787.
+    #[arg(help_heading = "Connections from programs", long)]
     http: Option<SocketAddr>,
-    /// Default 127.0.0.1:7300.
-    #[arg(long)]
+    /// Address of the telnet spot port. Default 127.0.0.1:7300.
+    #[arg(help_heading = "Connections from programs", long)]
     telnet: Option<SocketAddr>,
-    /// Default web/dist.
-    #[arg(long)]
+    /// Folder of the web page. Default web/dist.
+    #[arg(help_heading = "Connections from programs", long)]
     web: Option<PathBuf>,
-    #[arg(long)]
+    /// Decode this WAV file instead of a receiver.
+    #[arg(help_heading = "Sound and receivers", long)]
     wav: Option<PathBuf>,
-    /// Default 7000.
-    #[arg(long)]
+    /// Radio frequency in kHz while no radio is connected. Default 7000.
+    #[arg(help_heading = "Radio control", long)]
     dial_khz: Option<f64>,
-    /// Default N0CALL.
-    #[arg(long)]
+    /// Your callsign, as the spotter in every spot. Default N0CALL.
+    #[arg(help_heading = "Spots", long)]
     call: Option<String>,
-    /// rigctld:host:port, kenwood:host:port, hamlib:MODEL@port, or flrig:host:port.
-    /// With --start-rigctld it defaults to that rigctld's address.
-    #[arg(long)]
+    /// Radio control: rigctld:host:port, kenwood:host:port, hamlib:MODEL@port,
+    /// or flrig:host:port. With --start-rigctld it defaults to the address of
+    /// that rigctld.
+    #[arg(help_heading = "Radio control", long)]
     cat: Option<String>,
-    /// Sound-card capture. `--audio false` turns off a config-file `audio = true`.
-    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    /// Listen to a sound card. `--audio false` turns off `audio = true` in the
+    /// settings file.
+    #[arg(help_heading = "Sound and receivers", long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
     audio: Option<bool>,
-    /// Optional substring, e.g. "USB Audio CODEC".
-    #[arg(long)]
+    /// Sound card, by a part of its name, such as "USB Audio CODEC".
+    #[arg(help_heading = "Sound and receivers", long)]
     audio_device: Option<String>,
-    /// Read signed 16-bit little-endian mono PCM from stdin.
-    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    /// Read signed 16-bit little-endian mono samples from standard input.
+    #[arg(help_heading = "Sound and receivers", long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
     raw_s16: Option<bool>,
-    /// Default 8000.
-    #[arg(long)]
+    /// Sample rate of --raw-s16 in Hz. Default 8000.
+    #[arg(help_heading = "Sound and receivers", long)]
     sample_rate: Option<u32>,
-    /// rtl_tcp host:port. --rtl-width says how much around the center is copied.
-    #[arg(long)]
+    /// RTL-SDR receiver through rtl_tcp, as host:port. --rtl-width sets how
+    /// much around the center is decoded.
+    #[arg(help_heading = "Sound and receivers", long)]
     rtl_tcp: Option<String>,
-    /// Copy a band from an I/Q stream on this computer, such as FathomSDR's:
+    /// Decode a band from an I/Q stream on this computer, such as FathomSDR's:
     /// 127.0.0.1:7312 for all of it, or 127.0.0.1:7312@7030 for 24 kHz
     /// around 7030 kHz (@7030/48 for 48 kHz). tci://ADDR:PORT/RECEIVER reads
     /// a network radio that speaks TCI, and rtl_tcp://ADDR:PORT@7030 a
@@ -131,135 +152,159 @@ struct ServeArgs {
     /// soapy://driver=NAME,serial=NUMBER@7030 reads a receiver on this
     /// computer; `fathom receivers` lists them. Repeat for more bands. All
     /// their spots go to the one telnet port. Off by default.
-    #[arg(long, value_name = "ADDR[@KHZ[/WIDTH]]")]
+    #[arg(
+        help_heading = "Sound and receivers",
+        long,
+        value_name = "ADDR[@KHZ[/WIDTH]]"
+    )]
     iq_stream: Vec<String>,
     /// Show the spots heard with a tci:// radio on that radio's own
     /// display. Off by default.
-    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    #[arg(help_heading = "Sound and receivers", long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
     radio_spots: Option<bool>,
     /// Send the waterfall's lines as UDP datagrams to another program at
     /// this address, on this computer or a private network. Off by default.
-    #[arg(long, value_name = "ADDR:PORT")]
+    #[arg(
+        help_heading = "Connections from programs",
+        long,
+        value_name = "ADDR:PORT"
+    )]
     spectrum_udp: Option<String>,
-    /// Default 14025000, the 20 m CW segment. 14070000 is the FT8 center.
-    #[arg(long)]
+    /// Center frequency of the RTL-SDR receiver in Hz. Default 14025000, the CW
+    /// part of 20 m.
+    #[arg(help_heading = "Sound and receivers", long)]
     center_hz: Option<u64>,
-    /// Default 240000.
-    #[arg(long)]
+    /// Sample rate of the RTL-SDR receiver in Hz. Default 240000.
+    #[arg(help_heading = "Sound and receivers", long)]
     rtl_rate: Option<u32>,
-    /// How much of the band around the center to copy, in kHz: 24 to 192.
-    /// Default 24. More takes more of the processor.
-    #[arg(long, value_name = "KHZ")]
+    /// How much of the band around the center to decode, in kHz: 24 to 192.
+    /// Default 24. More needs more of the processor.
+    #[arg(help_heading = "Sound and receivers", long, value_name = "KHZ")]
     rtl_width: Option<u32>,
     /// Tuner gain in dB. Omit for automatic gain.
-    #[arg(long)]
+    #[arg(help_heading = "Sound and receivers", long)]
     rtl_gain: Option<f32>,
-    /// RTL2832 AGC. `--rtl-agc false` turns it off.
-    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    /// The automatic gain control of the RTL2832 chip. `--rtl-agc false` turns
+    /// it off.
+    #[arg(help_heading = "Sound and receivers", long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
     rtl_agc: Option<bool>,
-    /// Direct sampling: 0 off, 1 I, 2 Q. Default 2.
-    #[arg(long)]
+    /// Direct sampling, for shortwave on some receivers: 0 off, 1 input I, 2
+    /// input Q. Default 2.
+    #[arg(help_heading = "Sound and receivers", long)]
     rtl_direct: Option<u8>,
-    /// Frequency correction in ppm.
-    #[arg(long)]
+    /// Frequency correction of the receiver in parts per million.
+    #[arg(help_heading = "Sound and receivers", long)]
     rtl_ppm: Option<i32>,
-    /// Detector openness. 1.0 is normal.
-    #[arg(long)]
+    /// How readily a weak signal is decoded. Above 1 finds more signals and
+    /// more errors. Default 1.
+    #[arg(help_heading = "Decoding", long)]
     sensitivity: Option<f32>,
-    /// Impulse noise blanker: off, low, medium, high. Default off.
-    #[arg(long)]
+    /// Noise blanker against clicks: off, low, medium, high. Default off.
+    #[arg(help_heading = "Decoding", long)]
     noise_blanker: Option<String>,
-    /// Correct gain and phase mismatch between I and Q, for `rtl_tcp` and I/Q streams. Default off.
-    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    /// Correct gain and phase differences between I and Q, which show as mirror
+    /// images. For rtl_tcp and I/Q streams. Off by default.
+    #[arg(help_heading = "Decoding", long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
     iq_balance: Option<bool>,
-    /// Hide carriers and spots quieter than this, in dB. Default 3; 0 is off.
-    #[arg(long)]
+    /// Hide signals and spots weaker than this, in dB. Default 3. 0 hides none.
+    #[arg(help_heading = "Decoding", long)]
     squelch_db: Option<f32>,
-    /// Decoder threads. Default 0: one per core less one.
-    #[arg(long)]
+    /// Decoder threads. Default 0: one for each processor core but one.
+    #[arg(help_heading = "Decoding", long)]
     decode_workers: Option<usize>,
-    /// Sound-card sample rate. Omit for the device default.
-    #[arg(long)]
+    /// Sample rate of the sound card in Hz. Without it, the card's own rate is
+    /// used.
+    #[arg(help_heading = "Sound and receivers", long)]
     audio_rate: Option<u32>,
-    /// tracing level: error, warn, info, debug, trace. Default info.
+    /// How much to log: error, warn, info, debug, trace. Default info.
     #[arg(long)]
     log_level: Option<String>,
-    /// Append structured logs to this file as well as stderr.
+    /// Also write the log to this file.
     #[arg(long)]
     log_file: Option<PathBuf>,
-    /// Sidetone, hertz. Default 600.
-    #[arg(long)]
+    /// CW pitch of the radio in Hz. Default 600.
+    #[arg(help_heading = "Decoding", long)]
     pitch_hz: Option<f64>,
-    /// cw, cw-r, usb, lsb, or auto (follow the radio mode, otherwise CW). Default auto.
-    #[arg(long)]
+    /// cw, cw-r, usb, lsb, or auto, which follows the radio's mode. Default
+    /// auto.
+    #[arg(help_heading = "Decoding", long)]
     sideband: Option<String>,
-    /// auto, carrier, or suppressed. Default auto.
-    #[arg(long)]
+    /// What the radio's frequency shows: carrier (usual in CW), suppressed
+    /// (usual in SSB), or auto. Default auto.
+    #[arg(help_heading = "Decoding", long)]
     dial_reference: Option<String>,
-    /// Default 2.
-    #[arg(long)]
+    /// How often a call must be decoded before it is spotted, when it is not in
+    /// the call list. Default 2.
+    #[arg(help_heading = "Spots", long)]
     copies: Option<u32>,
-    /// Default 1.
-    #[arg(long)]
+    /// The same for a call in the call list. Default 1.
+    #[arg(help_heading = "Spots", long)]
     master_copies: Option<u32>,
-    /// Default 600.
-    #[arg(long)]
+    /// How long a decoded call counts toward a spot, in seconds. Default 600.
+    #[arg(help_heading = "Spots", long)]
     confirm_secs: Option<u64>,
-    /// Default 0.2.
-    #[arg(long)]
+    /// Calls farther apart than this are different spots, in kHz. Default 0.2.
+    #[arg(help_heading = "Spots", long)]
     confirm_khz: Option<f64>,
-    #[arg(long)]
+    /// List of known calls (Super Check Partial, MASTER.SCP).
+    #[arg(help_heading = "Spots", long)]
     master_scp: Option<PathBuf>,
-    #[arg(long)]
+    /// Password that telnet clients must give.
+    #[arg(help_heading = "Connections from programs", long)]
     telnet_password: Option<String>,
-    #[arg(long)]
+    /// Your grid square.
+    #[arg(help_heading = "Spots", long)]
     grid: Option<String>,
-    #[arg(long)]
+    /// Your location, as telnet clients see it.
+    #[arg(help_heading = "Spots", long)]
     qth: Option<String>,
-    /// Minutes of input to keep in memory for the page's Copy again, 0 to 10.
-    /// Default 2 with --browser. At most 64 MB, so wide I/Q keeps less.
-    #[arg(long)]
+    /// Minutes of sound to keep for Decode again on the page, 0 to 10. Default
+    /// 2 with --browser. At most 64 MB, so wide I/Q keeps less.
+    #[arg(help_heading = "Decoding", long)]
     keep_minutes: Option<u32>,
     /// Upload confirmed spots to PSK Reporter (needs --call and --grid). Off by default.
-    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    #[arg(help_heading = "Spots", long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
     psk_reporter: Option<bool>,
-    /// Antenna description PSK Reporter shows, e.g. "Inverted V".
-    #[arg(long)]
+    /// Your antenna, as PSK Reporter shows it, such as "Inverted V".
+    #[arg(help_heading = "Spots", long)]
     antenna: Option<String>,
-    /// Required for mutating requests from a non-loopback client when the HTTP bind is not loopback.
-    #[arg(long)]
+    /// Secret that clients on other computers must send before they can change
+    /// the radio or send sound.
+    #[arg(help_heading = "Connections from programs", long)]
     api_token: Option<String>,
-    /// Start and supervise a rigctld for the radio (settings from the
-    /// config file's [rigctld] table and the --rigctld-* flags). If a
-    /// rigctld already answers on its listen address, that one is used.
-    /// Off by default.
-    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
+    /// Start rigctld for the radio and keep it running. Its settings are
+    /// --rigctld-* or the [rigctld] table of the settings file. A rigctld that
+    /// already runs at the address is used instead. Off by default.
+    #[arg(help_heading = "Radio control", long, action = clap::ArgAction::Set, num_args = 0..=1, default_missing_value = "true")]
     start_rigctld: Option<bool>,
-    /// Hamlib model number for the managed rigctld (`fathom rig-models` lists them).
-    #[arg(long)]
+    /// Hamlib model number of the radio. `fathom rig-models` lists them.
+    #[arg(help_heading = "Radio control", long)]
     rigctld_model: Option<u32>,
     /// Radio port for the managed rigctld: a serial port (/dev/ttyUSB0,
-    /// COM3) or host:port of a radio on the network.
-    #[arg(long)]
+    /// Port of the radio: a serial port (/dev/ttyUSB0, COM3), or host:port of a
+    /// radio on the network.
+    #[arg(help_heading = "Radio control", long)]
     rigctld_device: Option<String>,
-    /// Serial speed for the managed rigctld, in bits per second. Omit for
-    /// the model's default.
-    #[arg(long)]
+    /// Serial speed in bits per second. Without it, the model's default is
+    /// used.
+    #[arg(help_heading = "Radio control", long)]
     rigctld_baud: Option<u32>,
-    /// The rigctld program. Omit to look in PATH and the usual install folders.
-    #[arg(long)]
+    /// The rigctld program, if it is not on PATH or in the usual install
+    /// folders.
+    #[arg(help_heading = "Radio control", long)]
     rigctld_path: Option<String>,
 }
 
 #[derive(Subcommand)]
 enum Command {
-    /// Write the built-in mixed-fist passband, or stations of your own, to a WAV file.
+    /// Write a test recording with made-up CW signals to a WAV file.
     Generate {
+        /// WAV file to write.
         output: PathBuf,
         /// A station as HZ:WPM:TEXT, such as "700:20:CQ DE N0CALL". Repeat it for up to 20.
         #[arg(long = "station", value_name = "HZ:WPM:TEXT")]
         stations: Vec<String>,
-        /// How far each of your stations stands above the noise, in dB over the whole passband.
+        /// Strength of each station above the noise of the whole passband, in dB.
         #[arg(
             long,
             default_value_t = 15.0,
@@ -271,57 +316,65 @@ enum Command {
     /// Learn Morse: make lessons and score your copy or your sending.
     #[command(subcommand)]
     Practice(fathom_server::learn::PracticeCommand),
-    /// Send CW through the station owner. Nothing is sent until it is armed.
+    /// Send CW from the keyboard. Nothing is transmitted until you allow it.
     Send(fathom_server::send::SendArgs),
-    /// Let devices into a listener that runs with --pair, and choose which may send CW.
+    /// Choose which phones and tablets may open the page and send CW.
     Devices(paired::DevicesArgs),
-    /// List the receivers that SoapySDR finds, as --iq-stream takes them.
+    /// List the SDR receivers that SoapySDR finds.
     Receivers,
-    /// Decode a WAV file and print text plus cluster spots.
+    /// Decode a WAV file and print the text and the spots.
     Decode {
+        /// WAV file to read.
         wav: PathBuf,
+        /// Radio frequency of the recording, in kHz.
         #[arg(long, default_value_t = 7000.0)]
         dial_khz: f64,
+        /// Your callsign, as the spotter in every spot.
         #[arg(long, default_value = "N0CALL")]
         call: String,
-        /// Sidetone, hertz. A carrier at this pitch is the dial frequency on a CW radio.
+        /// CW pitch of the radio in Hz. A signal at this pitch is on the
+        /// radio's frequency.
         #[arg(long, default_value_t = 600.0)]
         pitch_hz: f64,
         /// cw, cw-r, usb, lsb, or auto (CW when no radio mode is available).
         #[arg(long, default_value = "auto")]
         sideband: String,
-        /// auto, carrier, or suppressed. Auto is carrier for CW and CW-R, suppressed for USB and LSB.
+        /// What the radio's frequency shows: carrier, suppressed, or auto, which
+        /// is carrier in CW and suppressed in USB and LSB.
         #[arg(long, default_value = "auto")]
         dial_reference: String,
-        /// Independent copies before a call that is not in Master.scp is published.
+        /// How often a call must be decoded before it is spotted, when it is not
+        /// in the call list.
         #[arg(long, default_value_t = 2)]
         copies: u32,
-        /// Independent copies before a Master.scp call is published.
+        /// The same for a call in the call list.
         #[arg(long, default_value_t = 1)]
         master_copies: u32,
-        /// How long a copy still counts, in seconds.
+        /// How long a decoded call counts toward a spot, in seconds.
         #[arg(long, default_value_t = 600)]
         confirm_secs: u64,
-        /// Copies farther apart than this are different spots, in kHz.
+        /// Calls farther apart than this are different spots, in kHz.
         #[arg(long, default_value_t = 0.2)]
         confirm_khz: f64,
-        /// Super Check Partial MASTER.SCP. Also read from data/MASTER.SCP when this is omitted.
+        /// List of known calls (Super Check Partial). Without it, data/MASTER.SCP
+        /// is used if it exists.
         #[arg(long)]
         master_scp: Option<PathBuf>,
     },
-    /// Serve a telnet spot port, an optional live source, and (with `--browser`) the web UI.
+    /// Decode live, and serve the spots and the web page to other programs.
     ///
-    /// Omitted flags come from `--config` or `/etc/fathom.toml`, then from the built-in defaults.
+    /// An option that you leave out comes from `--config` or `/etc/fathom.toml`, then from its
+    /// default.
     Serve(Box<ServeArgs>),
-    /// List the radio models the installed Hamlib supports.
+    /// List the radio models that the installed Hamlib supports.
     RigModels {
-        /// Only rows whose maker or model contains this text.
+        /// Show only makers and models that contain this text.
         search: Option<String>,
         /// The rigctld program to ask. Omit to look for one, else use the linked library.
         #[arg(long)]
         rigctld_path: Option<String>,
     },
-    /// Run the decoder scenarios and print the results table.
+    /// Measure the decoder. For developers.
     Bench {
         /// Also write the markdown table to this path.
         #[arg(long)]
@@ -487,7 +540,12 @@ enum CatTick {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let cli = Cli::parse();
+    // 80 columns suit every terminal, as in the other Fathom programs.
+    let matches = Cli::command().max_term_width(80).get_matches();
+    let cli = match Cli::from_arg_matches(&matches) {
+        Ok(cli) => cli,
+        Err(e) => e.exit(),
+    };
     match cli.command {
         Command::Bench {
             out,
@@ -533,7 +591,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 std::fs::write(&path, &table)?;
-                println!("wrote {}", path.display());
+                println!("Wrote {}", path.display());
             }
         }
         Command::Practice(command) => println!("{}", fathom_server::learn::run(command)?),
@@ -543,7 +601,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Command::Receivers => {
             let found = fathom_server::soapy::list()?;
             if found.is_empty() {
-                println!("no receiver found");
+                println!("No receivers found.");
             }
             found.iter().for_each(|line| println!("{line}"));
         }
@@ -1081,7 +1139,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     if !args.browser {
-        println!("browser access off (add --browser or `browser = true` to serve the web UI)");
+        println!("browser access off (add --browser or `browser = true` to serve the web page)");
         std::future::pending::<()>().await;
         return Ok(());
     }
@@ -1096,7 +1154,7 @@ async fn serve(args: ServeSettings) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let app = router(state.clone(), args.web.clone());
-    println!("web UI  http://{}", args.http);
+    println!("web page  http://{}", args.http);
     let listener = tokio::net::TcpListener::bind(args.http).await?;
     axum::serve(
         listener,

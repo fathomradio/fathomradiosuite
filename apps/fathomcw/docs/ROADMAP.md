@@ -62,4 +62,4 @@ Refs fathomradio/fathom#64
 
 ### Low priority display items
 
-Built: marks for QRL? and reports beside a call, its newest copy when you point at it, **Darken key clicks** for the waterfall, a view of how evenly a station is keyed (under Copy again), and the listener's spectrum over UDP.
+Built: marks for QRL? and reports beside a call, its newest copy when you point at it, **Darken key clicks** for the waterfall, a view of how evenly a station is keyed (under Decode again), and the listener's spectrum over UDP.

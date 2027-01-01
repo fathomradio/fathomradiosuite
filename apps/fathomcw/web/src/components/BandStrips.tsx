@@ -47,7 +47,7 @@ function Strip({ band, pictures, spots, palette, onShow }: { band: Band; picture
   }, [band.index, pictures, palette])
   const khz = (hz: number) => (hz / 1000).toFixed(0)
   return (
-    <button type="button" className="relative block h-[72px] w-full shrink-0 cursor-pointer overflow-hidden border-b border-line bg-black text-left" title={`${band.label}. Click to show this band in full. All bands are copied all the time.`} aria-label={`Show ${band.label}`} data-band-strip={band.index} onClick={() => onShow(band.index)}>
+    <button type="button" className="relative block h-[72px] w-full shrink-0 cursor-pointer overflow-hidden border-b border-line bg-black text-left" title={`${band.label}. Click to show this band in full. All bands are decoded all the time.`} aria-label={`Show ${band.label}`} data-band-strip={band.index} onClick={() => onShow(band.index)}>
       <canvas ref={canvas} height={PICTURE_LINES} aria-hidden="true" className="absolute inset-0 h-full w-full" style={{ visibility: edges ? "visible" : "hidden" }} />
       <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1 font-mono text-[10px] leading-4 text-white">
         {band.label}

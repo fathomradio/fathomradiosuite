@@ -58,8 +58,8 @@ export async function readRig(): Promise<RigSnapshot | null> {
 }
 
 export function rigLabel(rig: RigSnapshot | null) {
-  if (!rig || rig.state === "off") return "CAT off"
-  if (rig.state === "connected") return "CAT connected"
-  if (rig.state === "unknown") return "CAT state unknown"
-  return "CAT disconnected"
+  if (!rig || rig.state === "off") return "No radio"
+  if (rig.state === "connected") return "Radio connected"
+  if (rig.state === "unknown") return "Radio unknown"
+  return "Radio not responding"
 }

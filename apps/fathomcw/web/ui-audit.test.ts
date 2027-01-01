@@ -43,7 +43,7 @@ test("the status line keeps messages over the receiver summary", () => {
   const summary = "Live · audio from stdin, 8 kHz · 6 signals"
   assert.equal(statusLine("Tuned the radio.", true, summary), "Tuned the radio.")
   assert.equal(statusLine("Tuned the radio.", false, summary), summary)
-  assert.equal(statusLine("Drop a recording to copy it offline.", false, ""), "Drop a recording to copy it offline.")
+  assert.equal(statusLine("Drop a recording here to decode it.", false, ""), "Drop a recording here to decode it.")
   assert.equal(describeSource("stdin pcm", 8000), "audio from stdin, 8 kHz")
   assert.equal(describeSource("audio input", 44100), "audio from the sound card, 44.1 kHz")
   assert.equal(describeSource("rtl_tcp"), "RTL-SDR over rtl_tcp")

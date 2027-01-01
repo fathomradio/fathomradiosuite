@@ -137,7 +137,9 @@ pub fn radios_choose(
     name: Option<String>,
 ) -> Result<(), String> {
     if state.status().armed {
-        return Err("Sending is armed. Disarm it before you change the radio".into());
+        return Err(
+            "Transmitting is allowed. Press Stop transmitting before you change the radio".into(),
+        );
     }
     radio.choose(name.as_deref())
 }
@@ -273,7 +275,7 @@ mod tests {
             sending
                 .status()
                 .lines
-                .contains(&"not armed, not sent: CQ".into())
+                .contains(&"transmitting is off, not sent: CQ".into())
         });
         assert_eq!(keyed(), 0);
 

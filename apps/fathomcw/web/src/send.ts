@@ -76,8 +76,8 @@ export function readSend(text: string | null): SendSettings {
 
 /** A memory with the calls filled in, or why it cannot be sent. */
 export function fillMemory(text: string, call: string, myCall: string): { text: string } | { error: string } {
-  if (text.includes("{MYCALL}") && !myCall) return { error: "Set your call in Settings, Station first." }
-  if (text.includes("{CALL}") && !call) return { error: "Follow a station with a call first." }
+  if (text.includes("{MYCALL}") && !myCall) return { error: "Enter your callsign in Settings, Station first." }
+  if (text.includes("{CALL}") && !call) return { error: "Select a station with a call first." }
   const filled = text.replaceAll("{MYCALL}", myCall).replaceAll("{CALL}", call).trim()
   const wrong = /\{[^}]*\}?/.exec(filled)
   if (wrong) return { error: `${wrong[0]} is not a field. Use {CALL} or {MYCALL}.` }

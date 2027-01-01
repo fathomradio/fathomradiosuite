@@ -1,4 +1,4 @@
-// Listen to one station: the live input through two band-pass stages centred on
+// Listen to one station: the live input through two band-pass stages centerd on
 // the station's audio offset, so a crowded band sounds like a single signal.
 
 import { SLICE_DEFAULT_HZ, clampSliceWidth } from "./listen-slice.ts"
@@ -29,7 +29,7 @@ export function stepWidth(widthHz: number, direction: 1 | -1): number {
   return [...LISTEN_STEPS].reverse().find((step) => step < width) ?? MIN_LISTEN_HZ
 }
 
-/** Dragging a passband edge: the filter stays centred on the station, so the width is twice the distance. */
+/** Dragging a passband edge: the filter stays centerd on the station, so the width is twice the distance. */
 export function widthFromEdge(centerHz: number, edgeHz: number): number {
   return clampWidth(Math.max(2 * Math.abs(edgeHz - centerHz), MIN_LISTEN_HZ))
 }
@@ -84,7 +84,7 @@ export function monitorStages(centerHz: number, widthHz: number, sampleRate: num
   const nyquist = sampleRate / 2
   const center = monitorCenter(centerHz, sampleRate)
   if (!(widthHz > 0)) return BUTTERWORTH_4.map(() => ({ type: "allpass" as BiquadFilterType, frequency: center, Q: 0.0001 }))
-  // Edges sit width/2 either side of the station; the transform's centre is
+  // Edges sit width/2 either side of the station; the transform's center is
   // their geometric mean.
   const low = Math.max(center - Math.max(widthHz, 20) / 2, 30)
   const high = Math.min(center + Math.max(widthHz, 20) / 2, nyquist - 30)
@@ -144,7 +144,7 @@ export function monitorGain(on: boolean, volume: number): number {
   return v * v * 4
 }
 
-/** A centre move larger than this is a hop to another station. */
+/** A center move larger than this is a hop to another station. */
 const HOP_HZ = 40
 
 const agcModules = new WeakMap<BaseAudioContext, Promise<void>>()
@@ -218,7 +218,7 @@ export class AudioMonitor {
 
   set(center: number, width: number, on: boolean, volume: number, agc = true) {
     const moved = center !== this.center || width !== this.width
-    // Following a drifting station moves the centre a few Hz: same station.
+    // Following a drifting station moves the center a few Hz: same station.
     const hopped = Math.abs(center - this.center) > HOP_HZ
     this.center = center
     this.width = width

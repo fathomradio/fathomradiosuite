@@ -135,8 +135,8 @@ export async function fetchListenerClips(seconds: number, token = "") {
   const headers: Record<string, string> = {}
   if (token) headers["x-api-token"] = token
   const response = await fetch(`/api/recent?seconds=${seconds}`, { method: "POST", headers })
-  if (response.status === 401) throw new Error("The listener needs its API token before it hands over audio.")
-  if (response.status === 404 || response.status === 405) throw new Error("This listener is too old to copy again.")
+  if (response.status === 401) throw new Error("This listener needs its API token before it sends audio. Enter it in Settings, Radio.")
+  if (response.status === 404 || response.status === 405) throw new Error("This listener is too old to decode its recent audio again.")
   if (!response.ok) throw new Error(`The listener answered ${response.status}.`)
   return readListenerClips(new Uint8Array(await response.arrayBuffer()))
 }

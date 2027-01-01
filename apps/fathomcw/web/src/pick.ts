@@ -21,7 +21,7 @@ export async function sendPick(pick: Pick, listener: boolean): Promise<string> {
     const token = apiToken()
     if (token) headers["x-api-token"] = token
     const response = await fetch("/api/pick", { method: "POST", headers, body: JSON.stringify(pick), signal: AbortSignal.timeout(6000) })
-    if (response.status === 401) return "This listener wants an API token. Set fathom.apiToken in local storage."
+    if (response.status === 401) return "This listener needs its API token. Enter it in Settings, Radio."
     if (!response.ok) return "This listener cannot send to FathomLogger. Update it."
     const body = (await response.json()) as { ok?: boolean; reason?: string }
     return body.ok ? done : (body.reason ?? "The listener could not send it.")

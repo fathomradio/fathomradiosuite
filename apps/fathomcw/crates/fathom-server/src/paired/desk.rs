@@ -193,7 +193,7 @@ impl Desk {
             return Err("The operator has not let this device send".into());
         }
         if let Some(armed) = &self.armed {
-            return Err(format!("{} is armed already", armed.name));
+            return Err(format!("{} may already transmit", armed.name));
         }
         let session = secret::key()?;
         let card = Arc::clone(&self.card);
@@ -215,7 +215,7 @@ impl Desk {
             last: 0,
         });
         self.devices
-            .log("armed to send", &caller.name, Some(caller.from));
+            .log("was allowed to transmit", &caller.name, Some(caller.from));
         Ok(session)
     }
 
@@ -227,7 +227,7 @@ impl Desk {
                 armed.heard = now;
                 Ok(armed)
             }
-            _ => Err("This page is not armed".into()),
+            _ => Err("Transmitting is not allowed on this page".into()),
         }
     }
 
@@ -306,7 +306,7 @@ impl Desk {
 
     pub(crate) fn disarm(&mut self, caller: &Caller, session: &str, now: Instant) {
         if self.page(caller, session, now).is_ok() {
-            self.end("not armed");
+            self.end("transmitting is off");
         }
     }
 
@@ -317,7 +317,7 @@ impl Desk {
         };
         self.sending.close();
         tracing::info!("CW from the page ended: {why}");
-        self.devices.log("no longer armed", &armed.name, None);
+        self.devices.log("stopped transmitting", &armed.name, None);
         self.ended = Some((armed.session, why.into()));
     }
 

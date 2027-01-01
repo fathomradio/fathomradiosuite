@@ -16,4 +16,4 @@ export async function setOffline(off: boolean): Promise<void> {
 
 /** What PSK Reporter says while the app is kept off the internet, or null when it speaks for itself. */
 export const pausedPsk = (offline: boolean, chosen: boolean): string | null =>
-  offline && chosen ? "Paused: the app is kept off the internet (Settings → Diagnostics). Nothing is sent." : null
+  offline && chosen ? "Paused, because the app stays offline (Settings, System). Nothing is sent." : null

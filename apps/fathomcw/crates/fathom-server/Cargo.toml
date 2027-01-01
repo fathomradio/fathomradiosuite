@@ -16,7 +16,7 @@ soapy = ["dep:soapysdr", "dep:num-complex"]
 
 [dependencies]
 axum = { version = "0.8", features = ["ws"] }
-clap = { version = "=4.6.10", features = ["derive"] }
+clap = { version = "=4.6.10", features = ["derive", "wrap_help"] }
 fathom-audio = { workspace = true }
 fathom-core = { path = "../fathom-core", features = ["serde", "codecs"] }
 fathomcw-rig = { path = "../fathomcw-rig", features = ["serde"] }
