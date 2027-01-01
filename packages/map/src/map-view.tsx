@@ -82,7 +82,7 @@ export interface MapViewProps {
    * say the status there too. Keep the array between renders.
    */
   regions?: readonly PaintedRegion[]
-  /** A street map under everything, from `useStreetMap`. Mercator maps only. */
+  /** A street map, relief or picture under everything, from `useStreetMap` or `useRelief`. */
   backdrop?: Backdrop
   /** Areas drawn as an outline only, over the cells and under the stations. */
   areas?: readonly OutlinedArea[]
@@ -170,7 +170,7 @@ export function MapView({
   display,
   moon: plainMoon = false,
   regions = NO_REGIONS,
-  backdrop: givenBackdrop,
+  backdrop,
   areas = NO_AREAS,
   cells = [],
   cellStyle: plainCells = DEFAULT_CELL_STYLE,
@@ -294,7 +294,6 @@ export function MapView({
     return { point, title: moonTitle(home ? lunarLook(home, at) : undefined) }
   }, [moon, utcMs, projection, home])
   const round = projection.kind === "azimuthal"
-  const backdrop = round ? undefined : givenBackdrop
 
   // Drag and pinch. A press becomes a gesture only after it moves a few
   // pixels, so a click still selects a marker.

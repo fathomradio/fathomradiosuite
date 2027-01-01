@@ -21,6 +21,8 @@
     "./places": "./src/places.ts",
     "./pointing": "./src/pointing.ts",
     "./projection": "./src/projection.ts",
+    "./relief": "./src/relief.ts",
+    "./relief-map": "./src/relief-map.tsx",
     "./stations": "./src/stations.ts",
     "./streets": "./src/streets.ts",
     "./sun": "./src/sun.ts",
